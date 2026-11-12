@@ -1,0 +1,373 @@
+/**
+ * Shared harness for the evals under `apps/api/evals/`. An eval registers its
+ * scenarios, how to run one against a model, and how the result reads in a
+ * table; the harness owns the command line, the model x scenario x repeat
+ * loop, the common run record, the report, and the exit code.
+ */
+import type { TokenUsage } from "@tanstack/ai";
+import { Result, TaggedError } from "better-result";
+import { parseArgs } from "node:util";
+
+export const EVAL_OUTCOME = {
+  pass: "pass",
+  fail: "fail",
+  /** The run could not be scored: the model never resolved, the provider
+   *  refused, or the run threw. Says nothing about the model's quality. */
+  error: "error",
+} as const;
+type EvalOutcome = (typeof EVAL_OUTCOME)[keyof typeof EVAL_OUTCOME];
+
+export type EvalModelTarget<TModel> =
+  | { type: "resolved"; id: string; model: TModel }
+  | { type: "resolution-error"; id: string; message: string };
+
+export type EvalRunResult<TDetail> = {
+  outcome: EvalOutcome;
+  /** Why a run did not pass, one short entry per reason. */
+  issues: readonly string[];
+  latencyMs: number;
+  usage: TokenUsage | null;
+  /** Everything else the eval measured; kept whole in the JSON record. */
+  detail: TDetail;
+};
+
+export type EvalColumn<TDetail> = {
+  header: string;
+  align: "left" | "right";
+  cell: (detail: TDetail) => string;
+};
+
+type EvalReportShape<TDetail> = {
+  /** Eval-specific table columns, between `outcome` and `issues`. */
+  columns: readonly EvalColumn<TDetail>[];
+  /** Extra text for a model's summary line, after the pass count. */
+  summarize?: (details: readonly TDetail[]) => string;
+};
+
+export type EvalDefinition<
+  TModel,
+  TScenario extends { id: string },
+  TDetail,
+> = EvalReportShape<TDetail> & {
+  id: string;
+  defaultModels: readonly string[];
+  scenarios: readonly TScenario[];
+  resolveModels: (
+    specs: readonly string[],
+  ) => Promise<EvalModelTarget<TModel>[]> | EvalModelTarget<TModel>[];
+  run: (args: {
+    model: TModel;
+    modelId: string;
+    scenario: TScenario;
+    repeat: number;
+  }) => Promise<EvalRunResult<TDetail>>;
+};
+
+export type EvalRunRecord<TDetail> = {
+  evalId: string;
+  modelId: string;
+  scenarioId: string;
+  repeat: number;
+  outcome: EvalOutcome;
+  issues: readonly string[];
+  latencyMs: number;
+  usage: TokenUsage | null;
+  /** Null when no run happened to measure. */
+  detail: TDetail | null;
+};
+
+type EvalRunOptions = {
+  models: readonly string[];
+  runs: number;
+  scenarioFilter: string | null;
+};
+
+export class EvalUsageError extends TaggedError("EvalUsageError")<{
+  message: string;
+}> {}
+
+type RunEvalArgs<TModel, TScenario extends { id: string }, TDetail> = {
+  definition: EvalDefinition<TModel, TScenario, TDetail>;
+  options: EvalRunOptions;
+  log: (line: string) => void;
+};
+
+export const runEval = async <
+  TModel,
+  TScenario extends { id: string },
+  TDetail,
+>({
+  definition,
+  options,
+  log,
+}: RunEvalArgs<TModel, TScenario, TDetail>): Promise<
+  Result<EvalRunRecord<TDetail>[], EvalUsageError>
+> => {
+  const scenarios = definition.scenarios.filter(
+    (scenario) =>
+      options.scenarioFilter === null || scenario.id === options.scenarioFilter,
+  );
+  if (scenarios.length === 0) {
+    return Result.err(
+      new EvalUsageError({
+        message:
+          `Unknown scenario "${String(options.scenarioFilter)}" for ${definition.id}; ` +
+          `known: ${definition.scenarios.map((scenario) => scenario.id).join(", ")}`,
+      }),
+    );
+  }
+  const targets = await definition.resolveModels(options.models);
+  const records: EvalRunRecord<TDetail>[] = [];
+  for (const target of targets) {
+    for (const scenario of scenarios) {
+      for (let repeat = 1; repeat <= options.runs; repeat += 1) {
+        log(`${target.id} · ${scenario.id} · run ${String(repeat)}`);
+        const identity = {
+          evalId: definition.id,
+          modelId: target.id,
+          scenarioId: scenario.id,
+          repeat,
+        };
+        if (target.type === "resolution-error") {
+          records.push({
+            ...identity,
+            outcome: EVAL_OUTCOME.error,
+            issues: [target.message],
+            latencyMs: 0,
+            usage: null,
+            detail: null,
+          });
+          continue;
+        }
+        const start = performance.now();
+        // One crashed run must not discard the paid runs before it.
+        const result = await Result.tryPromise({
+          try: async () =>
+            await definition.run({
+              model: target.model,
+              modelId: target.id,
+              scenario,
+              repeat,
+            }),
+          catch: (error) =>
+            error instanceof Error ? error.message : String(error),
+        });
+        records.push(
+          Result.isError(result)
+            ? {
+                ...identity,
+                outcome: EVAL_OUTCOME.error,
+                issues: [result.error],
+                latencyMs: Math.round(performance.now() - start),
+                usage: null,
+                detail: null,
+              }
+            : { ...identity, ...result.value },
+        );
+      }
+    }
+  }
+  return Result.ok(records);
+};
+
+export type EvalModelSummary = {
+  modelId: string;
+  runs: number;
+  passed: number;
+  failed: number;
+  errors: number;
+  /** Passed over scored runs; null when every run errored. */
+  passRate: number | null;
+  inputTokens: number;
+  outputTokens: number;
+};
+
+export const summarizeEvalRuns = (
+  records: readonly EvalRunRecord<unknown>[],
+): EvalModelSummary[] =>
+  [...new Set(records.map((record) => record.modelId))].map((modelId) => {
+    const modelRecords = records.filter((record) => record.modelId === modelId);
+    const count = (outcome: EvalOutcome) =>
+      modelRecords.filter((record) => record.outcome === outcome).length;
+    const passed = count(EVAL_OUTCOME.pass);
+    const failed = count(EVAL_OUTCOME.fail);
+    return {
+      modelId,
+      runs: modelRecords.length,
+      passed,
+      failed,
+      errors: count(EVAL_OUTCOME.error),
+      passRate: passed + failed === 0 ? null : passed / (passed + failed),
+      inputTokens: modelRecords.reduce(
+        (sum, record) => sum + (record.usage?.promptTokens ?? 0),
+        0,
+      ),
+      outputTokens: modelRecords.reduce(
+        (sum, record) => sum + (record.usage?.completionTokens ?? 0),
+        0,
+      ),
+    };
+  });
+
+const tableCell = (text: string): string =>
+  text.replaceAll("|", "\\|").replaceAll("\n", " ");
+
+export const renderEvalReport = <TDetail>(
+  { columns, summarize }: EvalReportShape<TDetail>,
+  records: readonly EvalRunRecord<TDetail>[],
+): string => {
+  const lines: string[] = [];
+  for (const summary of summarizeEvalRuns(records)) {
+    const modelRecords = records.filter(
+      (record) => record.modelId === summary.modelId,
+    );
+    lines.push(
+      `\n### ${summary.modelId}\n`,
+      `| ${["scenario", "run", "outcome", ...columns.map((column) => column.header), "issues", "ms"].join(" | ")} |`,
+      `| ${["---", "---:", "---", ...columns.map((column) => (column.align === "right" ? "---:" : "---")), "---", "---:"].join(" | ")} |`,
+    );
+    for (const record of modelRecords) {
+      const { detail } = record;
+      lines.push(
+        `| ${[
+          record.scenarioId,
+          String(record.repeat),
+          record.outcome,
+          ...columns.map((column) =>
+            detail === null ? "-" : column.cell(detail),
+          ),
+          record.issues.length === 0 ? "-" : record.issues.join("; "),
+          String(record.latencyMs),
+        ]
+          .map(tableCell)
+          .join(" | ")} |`,
+      );
+    }
+    const details = modelRecords.flatMap((record) =>
+      record.detail === null ? [] : [record.detail],
+    );
+    const extra = summarize?.(details) ?? "";
+    lines.push(
+      "",
+      [
+        `passed ${String(summary.passed)}/${String(summary.runs)}`,
+        `errors ${String(summary.errors)}`,
+        ...(extra === "" ? [] : [extra]),
+        `tokens ${String(summary.inputTokens)} in / ${String(summary.outputTokens)} out`,
+      ].join(", "),
+    );
+  }
+  return lines.join("\n");
+};
+
+// Every run is a paid request; keep a typo from turning into a bill.
+const MAX_RUNS = 20;
+
+export type EvalCliOptions = EvalRunOptions & { jsonPath: string | null };
+
+export const parseEvalCliArgs = (
+  argv: readonly string[],
+  defaultModels: readonly string[],
+): Result<EvalCliOptions, EvalUsageError> => {
+  const parsed = Result.try({
+    try: () =>
+      parseArgs({
+        args: [...argv],
+        options: {
+          models: { type: "string" },
+          runs: { type: "string" },
+          scenario: { type: "string" },
+          json: { type: "string" },
+        },
+        strict: true,
+        allowPositionals: false,
+      }).values,
+    catch: (error) =>
+      new EvalUsageError({
+        message: error instanceof Error ? error.message : String(error),
+      }),
+  });
+  if (Result.isError(parsed)) {
+    return parsed;
+  }
+  const { models, runs, scenario, json } = parsed.value;
+  const runCount = runs === undefined ? 1 : Number(runs);
+  if (!Number.isSafeInteger(runCount) || runCount < 1 || runCount > MAX_RUNS) {
+    return Result.err(
+      new EvalUsageError({
+        message: `--runs takes a whole number from 1 to ${String(MAX_RUNS)}, got "${String(runs)}"`,
+      }),
+    );
+  }
+  const modelSpecs =
+    models === undefined
+      ? defaultModels
+      : models
+          .split(",")
+          .map((spec) => spec.trim())
+          .filter((spec) => spec !== "");
+  if (modelSpecs.length === 0) {
+    return Result.err(
+      new EvalUsageError({ message: "--models needs at least one model id" }),
+    );
+  }
+  return Result.ok({
+    models: modelSpecs,
+    runs: runCount,
+    scenarioFilter: scenario ?? null,
+    jsonPath: json ?? null,
+  });
+};
+
+/**
+ * Entry point of an eval file: parses the command line, runs the eval,
+ * prints the Markdown report, and writes the full record when `--json` is
+ * given. Exits non-zero when a run could not be scored, so a run that
+ * measured nothing does not read as a result.
+ */
+export const runEvalCli = async <
+  TModel,
+  TScenario extends { id: string },
+  TDetail,
+>(
+  definition: EvalDefinition<TModel, TScenario, TDetail>,
+): Promise<void> => {
+  const startedAt = new Date().toISOString();
+  const outcome = await Result.gen(async function* () {
+    const options = yield* parseEvalCliArgs(
+      process.argv.slice(2),
+      definition.defaultModels,
+    );
+    const runs = yield* Result.await(
+      runEval({
+        definition,
+        options,
+        log: (line) => {
+          process.stderr.write(`${line}\n`);
+        },
+      }),
+    );
+    return Result.ok({ options, runs });
+  });
+  if (Result.isError(outcome)) {
+    process.stderr.write(`${outcome.error.message}\n`);
+    process.exitCode = 2;
+    return;
+  }
+  const { options, runs } = outcome.value;
+  process.stdout.write(`${renderEvalReport(definition, runs)}\n`);
+  const summary = summarizeEvalRuns(runs);
+  if (options.jsonPath !== null) {
+    await Bun.write(
+      options.jsonPath,
+      JSON.stringify(
+        { eval: definition.id, startedAt, summary, runs },
+        null,
+        2,
+      ),
+    );
+  }
+  if (summary.some((model) => model.errors > 0)) {
+    process.exitCode = 1;
+  }
+};

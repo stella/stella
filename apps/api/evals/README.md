@@ -21,6 +21,46 @@ bun run eval:create-document -- --task en-nda --json /tmp/out.json --sources-dir
 Model ids take the `provider::modelId` form or a bare id resolved through
 the default provider chain (see `getTanStackTextModelById`).
 
+## Shared harness
+
+`lib/harness.ts` owns what every eval repeats: the command line, the loop
+over models, scenarios and repeats, the run record, the report, and the exit
+code. An eval file keeps its fixtures and scoring and ends in one call:
+
+```ts
+await runEvalCli({
+  id: "extraction",
+  defaultModels: ["gpt-5.6-luna"],
+  scenarios: TASKS, // each has an `id`
+  resolveModels: resolveModelTargets,
+  run: async ({ model, scenario }) => ({
+    outcome, // pass, fail, or error (could not be scored)
+    issues, // why a run did not pass
+    latencyMs,
+    usage,
+    detail, // everything else the eval measured
+  }),
+  columns: [
+    { header: "correct", align: "right", cell: (d) => String(d.correct) },
+  ],
+});
+```
+
+Every harness eval takes `--models a,b`, `--runs n` (1 to 20), `--scenario
+id` and `--json path`. The JSON holds one record per run in the same shape
+for every eval (`evalId`, `modelId`, `scenarioId`, `repeat`, `outcome`,
+`issues`, `latencyMs`, `usage`, `detail`) plus a per-model summary. A run
+that could not be scored exits non-zero.
+
+Resolve models with `resolveModelTargets` (`lib/org-model-targets.ts`) when
+the code under test picks its model by role, or `resolveChatModelTargets`
+(`lib/chat-model-targets.ts`) when the eval calls `chat()` itself. Both read
+the provider keys in `.env` and accept the same model ids.
+
+On the harness so far: `extraction.ts`, `suggest-changes-precision.ts`. The
+other evals still carry their own command line (`--task` instead of
+`--scenario`).
+
 ## Conventions
 
 - One file per eval, named after the surface it measures.

@@ -6,6 +6,8 @@ import type { BYOKProvider, ModelOverrideGroup } from "@stll/ai-catalog";
 import { env } from "@/api/env";
 import type { OrgAIConfig, OrgAIModelSelection } from "@/api/lib/ai-config";
 
+import type { EvalModelTarget } from "./harness";
+
 // The workflow and playbook paths dispatch through the "pdf" model role, so
 // the only way to steer them at a given model is an `OrgAIConfig` BYOK
 // override — the same mechanism org AI settings use. Every role is pointed
@@ -134,19 +136,21 @@ const buildOrgAIConfig = (selection: ModelSelection): OrgAIConfig => {
 // that panic is an expected per-spec outcome, so it is caught at this
 // boundary and turned into the documented "error" score for every task and
 // repeat of that model.
-export type ModelTarget =
-  | { type: "resolved"; id: string; modelId: string; orgAIConfig: OrgAIConfig }
-  | { type: "resolution-error"; id: string; message: string };
+export type OrgModel = { modelId: string; orgAIConfig: OrgAIConfig };
 
-export const resolveModelTargets = (specs: readonly string[]): ModelTarget[] =>
+export const resolveModelTargets = (
+  specs: readonly string[],
+): EvalModelTarget<OrgModel>[] =>
   specs.map((spec) => {
     try {
       const selection = resolveModelSelection(spec);
       return {
         type: "resolved",
         id: spec,
-        modelId: selection.modelId,
-        orgAIConfig: buildOrgAIConfig(selection),
+        model: {
+          modelId: selection.modelId,
+          orgAIConfig: buildOrgAIConfig(selection),
+        },
       };
     } catch (error) {
       if (!Panic.is(error)) {
