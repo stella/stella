@@ -2,7 +2,7 @@
 
 // Package scaffolder.
 //
-//   bun run new-package <name> --description "<one line>"
+//   bun run new-package <name> --description "<one line>" [--with-property-tests]
 //
 // Extraction has to be cheaper than duplication, or duplication wins: this
 // writes the five files a workspace package needs (package.json, tsconfig.json,
@@ -16,31 +16,44 @@ import path from "node:path";
 
 const REPO_ROOT = path.resolve(import.meta.dir, "..");
 const KNIP_REL = "knip.json";
-const USAGE = 'bun run new-package <name> --description "<one line>"';
+const USAGE =
+  'bun run new-package <name> --description "<one line>" [--with-property-tests]';
 const KEBAB_CASE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/u;
+
+const PROPERTY_TEST_SCRIPT =
+  "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')";
 
 type ScaffoldOptions = {
   readonly name: string;
   readonly description: string;
   readonly root: string;
+  readonly withPropertyTests?: boolean;
 };
 
 type ParsedArgs =
-  | ({ readonly status: "ok" } & ScaffoldOptions)
+  | ({
+      readonly status: "ok";
+      readonly withPropertyTests: boolean;
+    } & Omit<ScaffoldOptions, "withPropertyTests">)
   | { readonly status: "error"; readonly message: string };
 
-const FLAGS = ["--description", "--root"] as const;
+const VALUE_FLAGS = ["--description", "--root"] as const;
 
-type Flag = (typeof FLAGS)[number];
+type ValueFlag = (typeof VALUE_FLAGS)[number];
 
 export const parseArgs = (argv: readonly string[]): ParsedArgs => {
   let name: string | null = null;
   let description: string | null = null;
   let root = REPO_ROOT;
+  let withPropertyTests = false;
 
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i] ?? "";
-    const flag: Flag | undefined = FLAGS.find(
+    if (arg === "--with-property-tests") {
+      withPropertyTests = true;
+      continue;
+    }
+    const flag: ValueFlag | undefined = VALUE_FLAGS.find(
       (candidate) => arg === candidate || arg.startsWith(`${candidate}=`),
     );
     if (flag !== undefined) {
@@ -85,7 +98,13 @@ export const parseArgs = (argv: readonly string[]): ParsedArgs => {
     };
   }
 
-  return { status: "ok", name, description: description.trim(), root };
+  return {
+    status: "ok",
+    name,
+    description: description.trim(),
+    root,
+    withPropertyTests,
+  };
 };
 
 // --- Templates ---------------------------------------------------------------
@@ -97,6 +116,7 @@ export const parseArgs = (argv: readonly string[]): ParsedArgs => {
 const packageJsonTemplate = ({
   name,
   description,
+  withPropertyTests = false,
 }: Omit<ScaffoldOptions, "root">): string =>
   `${JSON.stringify(
     {
@@ -111,13 +131,18 @@ const packageJsonTemplate = ({
       scripts: {
         clean: "git clean -xdf .cache .turbo node_modules",
         test: "bun test src",
+        ...(withPropertyTests ? { "test:property": PROPERTY_TEST_SCRIPT } : {}),
         typecheck: "bun check --no-pretty --all --project=tsconfig.json",
         lint: `cd ../.. && bun scripts/lint.ts packages/${name}`,
         "lint:fix": `cd ../.. && bun scripts/lint.ts --fix packages/${name}`,
       },
       devDependencies: {
+        ...(withPropertyTests
+          ? { "@stll/property-testing": "workspace:*" }
+          : {}),
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
+        ...(withPropertyTests ? { "fast-check": "catalog:" } : {}),
       },
     },
     null,
@@ -160,7 +185,7 @@ const sentence = (description: string): string => {
 const readmeTemplate = ({
   name,
   description,
-}: Omit<ScaffoldOptions, "root">): string =>
+}: Omit<ScaffoldOptions, "root" | "withPropertyTests">): string =>
   [
     `# @stll/${name}`,
     "",
@@ -197,7 +222,7 @@ const insertKnipWorkspace = (source: string, name: string): KnipInsertion => {
   const key = `${PACKAGE_PREFIX}${name}`;
   const block = [
     `    "${key}": {`,
-    '      "entry": ["src/index.ts", "src/**/*.test.ts"]',
+    '      "entry": ["src/**/*.test.ts"]',
     "    },",
   ];
   const lines = source.split("\n");
@@ -258,6 +283,7 @@ export const scaffoldPackage = ({
   name,
   description,
   root,
+  withPropertyTests = false,
 }: ScaffoldOptions): ScaffoldResult => {
   if (!KEBAB_CASE.test(name)) {
     return {
@@ -290,7 +316,7 @@ export const scaffoldPackage = ({
   const files = [
     {
       rel: `${rel}/package.json`,
-      content: packageJsonTemplate({ name, description }),
+      content: packageJsonTemplate({ name, description, withPropertyTests }),
     },
     { rel: `${rel}/tsconfig.json`, content: TSCONFIG_TEMPLATE },
     { rel: `${rel}/bunfig.toml`, content: BUNFIG_TEMPLATE },
@@ -328,10 +354,14 @@ if (import.meta.main) {
     [
       "",
       "Next:",
-      "  1. bun install",
+      "  1. throttle run -- bun install  (run `bun --no-env-file dedupe --check` if adding external deps)",
       `  2. add "@stll/${parsed.name}": "workspace:*" to every consuming package.json`,
       `  3. move the code into packages/${parsed.name}/src and export it from src/index.ts`,
-      "  4. bun run lint:ws",
+      parsed.withPropertyTests
+        ? `  4. add at least one *.test.ts using fc.assert or assertProperty (test:property is wired)`
+        : `  4. if adding fc.assert/assertProperty tests, re-scaffold with --with-property-tests (or add test:property, @stll/property-testing, fast-check)`,
+      `  5. if any turbo.json task reads packages/${parsed.name}/**, add "$TURBO_ROOT$/packages/${parsed.name}/**" to its inputs (knip.json is already registered)`,
+      "  6. bun run lint:ws && bun run verify --fast",
     ].join("\n"),
   );
 }
