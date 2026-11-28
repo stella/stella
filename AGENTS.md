@@ -312,9 +312,15 @@ Network fetches in CI go through `scripts/retry.sh` (`scripts/gh-retry.sh` for
 the GitHub API) or a cache-first action, in a step with its own
 `timeout-minutes`; `scripts/check-ci-network-steps.ts` enforces both.
 
-`bun run verify` runs the local package checks from `ci-checks` in
-`.github/workflows/ci.yml`; use it before pushing code changes instead of
-hand-picking individual checks. For changes confined to documentation or skill
+Before `git push`, run `bun run verify --fast` (or `bun run verify:fast`) for a
+`<20s` diff-aware local preflight: it runs `--type-aware --type-check` lint on
+changed TypeScript files plus the path-scoped guards touched by your diff
+(`dedupe`, `parser-versions`, `generated-files`, `ratchet`, and `test-peak-rss`
+memory batches) to catch common CI failures in seconds locally.
+
+`bun run verify` runs the full local package checks from `ci-checks` in
+`.github/workflows/ci.yml`; use it before pushing broader code changes instead
+of hand-picking individual checks. For changes confined to documentation or skill
 instructions, run the owning generators and validators plus formatting checks
 instead. Passing does not certify `ci-result`: a pull request runs the core
 checks, the web and landing builds, and the path-scoped image smokes (the API
