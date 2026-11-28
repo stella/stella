@@ -554,35 +554,69 @@ const restartPassTooOldToProveTx = async (
     : null;
 };
 
-/** How a renewal found the route's open pass. */
+/** When each current route's proving pass started, by index id. */
+const currentProofStarts = (
+  read: CorpusIndexGenerationRouteProofs,
+): Map<string, string> => {
+  switch (read.type) {
+    case "all_current":
+      return new Map(
+        read.routes.map(({ indexId, provenPassStartedAtUs }) => [
+          indexId,
+          provenPassStartedAtUs,
+        ]),
+      );
+    case "not_ready":
+      return new Map(
+        read.routes.flatMap(({ indexId, status }) =>
+          status.type === "current"
+            ? [[indexId, status.provenPassStartedAtUs] as const]
+            : [],
+        ),
+      );
+    case "generation_absent":
+    case "open_route_set":
+      return new Map();
+    default:
+      read satisfies never;
+      return panic("Unhandled route proofs reading");
+  }
+};
+
+/** What a renewal did on one route. */
 export type CorpusIndexRouteRenewal =
-  /** The pass that followed the route's proof, started over now. */
+  /** The route's proof is current and its pass started within the bound. */
+  | { type: "fresh"; provenPassStartedAtUs: string }
+  /** The open pass started within the bound; it resumes. */
+  | { type: "kept"; pass: CorpusIndexRouteCensusPass }
+  /** The open pass started before the bound and was started over now. */
   | {
       type: "restarted";
       restart: CorpusIndexRoutePassRestart;
       pass: CorpusIndexRouteCensusPass;
     }
   /**
-   * A pass that started after the route's proof (an earlier renewal's, or
-   * one a revocation started), or on a route never proven: kept, so a
-   * renewal stopped before its pass proved resumes it.
+   * Another writer moved the open pass between the read and the restart (a
+   * proof, a revocation, another renewal); its pass, as read again, stands.
    */
-  | { type: "kept"; pass: CorpusIndexRouteCensusPass };
+  | { type: "moved"; pass: CorpusIndexRouteCensusPass };
 
 /**
- * Renew the named routes' proofs: start over the pass that followed each
- * route's proof, so the proof that pass ends in counts from now, without
- * touching the proof itself. A route keeps reading the proof it holds,
- * current or not, until a pass started here proves it, so a renewal never
- * voids or shortens the proof being read. A proof starts its successor pass
- * as it is recorded (`pass_number` one past `proven_pass_number`); any later
- * pass (a restart's, a revocation's, an earlier renewal's) started after the
- * proof and is kept, so a renewal stopped before its pass proved resumes it.
- * A restarted pass keeps the engine incarnation it read, so the next page
- * still revokes the proof if the index was replaced. Each restart is a
- * compare-and-set on the pass read just before; a pass another writer moved
- * first started after the proof too, and is kept. A route with no pass yet is
- * absent from the result: its first page starts one.
+ * Renew the named routes' proofs so each counts for at least the maximum age
+ * less `olderThanHours` from now. A route whose proof is current and whose
+ * pass started within `olderThanHours` is fresh and left alone, so a renewal
+ * rerun after it succeeded, or after it renewed some routes, writes nothing
+ * for them. Any other route's open pass is kept if it started within the
+ * bound (a renewal stopped before its pass proved resumes it) and otherwise
+ * started over now. A renewal never touches a route's proof: the route keeps
+ * reading it, current or not, until a pass proves the route again, so it is
+ * never voided or shortened. A restarted pass keeps the engine incarnation
+ * it read, so the next page still revokes the proof if the index was
+ * replaced. Each restart is a compare-and-set on the pass read just before,
+ * with the age judged again at the write. A route with no pass yet is absent
+ * from the result: its first page starts one. `boundUs` is the renewal's
+ * instant less `olderThanHours` on the database clock: a proof whose pass
+ * started then or later is one this renewal accepts.
  */
 export const renewCorpusIndexRouteProofsTx = async (
   tx: Transaction,
@@ -590,25 +624,59 @@ export const renewCorpusIndexRouteProofsTx = async (
     family,
     generation,
     indexIds,
-  }: Omit<CorpusIndexRoute, "indexId"> & { indexIds: readonly string[] },
-): Promise<Map<string, CorpusIndexRouteRenewal>> => {
-  if (indexIds.length === 0) {
-    return new Map();
+    olderThanHours,
+  }: Omit<CorpusIndexRoute, "indexId"> & {
+    indexIds: readonly string[];
+    olderThanHours: number;
+  },
+): Promise<{
+  boundUs: string;
+  renewals: Map<string, CorpusIndexRouteRenewal>;
+}> => {
+  const boundUs = requiredText(
+    executedRows(
+      await tx.execute(sql`
+        SELECT ${epochMicros(
+          sql`clock_timestamp() - make_interval(secs => ${Math.round(olderThanHours * 3600)})`,
+        )}::text AS bound_us
+      `),
+    ).at(0),
+    "bound_us",
+  );
+  const proofsRead = await readCorpusIndexRouteProofsTx(
+    tx,
+    { family, generation },
+    { maxAgeHours: olderThanHours },
+  );
+  const fresh = currentProofStarts(proofsRead);
+  const renewing = indexIds.filter((indexId) => !fresh.has(indexId));
+  const renewals = new Map<string, CorpusIndexRouteRenewal>(
+    indexIds.flatMap((indexId) => {
+      const provenPassStartedAtUs = fresh.get(indexId);
+      return provenPassStartedAtUs === undefined
+        ? []
+        : [[indexId, { type: "fresh", provenPassStartedAtUs }] as const];
+    }),
+  );
+  if (renewing.length === 0) {
+    return { boundUs, renewals };
   }
   const ofGeneration = sql`${proofs.family} = ${family}
     AND ${proofs.generation} = ${generation}`;
+  const startedWithinBound = startedWithinMaxAge(
+    sql`${proofs.passStartedAt}`,
+    olderThanHours,
+  );
   const readOpen = async () =>
     new Map(
       executedRows(
         await tx.execute(sql`
           SELECT ${proofs.indexId} AS index_id, ${passColumns},
-            ${proofs.provenPassNumber} IS NOT NULL
-              AND ${proofs.passNumber} = ${proofs.provenPassNumber} + 1
-              AS follows_proof
+            ${startedWithinBound} AS young_enough
           FROM ${proofs}
           WHERE ${ofGeneration}
             AND ${proofs.indexId} IN (${sql.join(
-              indexIds.map((indexId) => sql`${indexId}`),
+              renewing.map((indexId) => sql`${indexId}`),
               sql`, `,
             )})
         `),
@@ -616,14 +684,14 @@ export const renewCorpusIndexRouteProofsTx = async (
         requiredText(row, "index_id"),
         {
           pass: passOf(row),
-          followsProof: isRecord(row) && row["follows_proof"] === true,
+          youngEnough: isRecord(row) && row["young_enough"] === true,
         },
       ]),
     );
   const open = await readOpen();
-  const following = [...open].filter(([, { followsProof }]) => followsProof);
+  const tooOld = [...open].filter(([, { youngEnough }]) => !youngEnough);
   const restarted =
-    following.length === 0
+    tooOld.length === 0
       ? new Map<string, CorpusIndexRouteCensusPass>()
       : new Map(
           (
@@ -647,46 +715,51 @@ export const renewCorpusIndexRouteProofsTx = async (
               WHERE ${ofGeneration}
                 AND (${proofs.indexId}, ${proofs.passNumber}, ${proofs.passId})
                   IN (${sql.join(
-                    following.map(
+                    tooOld.map(
                       ([indexId, { pass }]) =>
                         sql`(${indexId}, ${pass.number}::int, ${pass.id}::uuid)`,
                     ),
                     sql`, `,
                   )})
+                AND NOT ${startedWithinBound}
               RETURNING ${proofs.indexId} AS index_id, ${passColumns}
             `,
             )
           ).map((row) => [requiredText(row, "index_id"), passOf(row)]),
         );
-  // A pass another writer moved before the restart started after the proof.
-  const current = following.every(([indexId]) => restarted.has(indexId))
-    ? open
-    : await readOpen();
-  return new Map(
-    [...current].map(
-      ([indexId, { pass }]): [string, CorpusIndexRouteRenewal] => {
-        const started = restarted.get(indexId);
-        const abandoned = open.get(indexId)?.pass ?? pass;
-        return [
-          indexId,
-          started === undefined
-            ? { type: "kept", pass }
-            : {
-                type: "restarted",
-                restart: {
-                  reason: "renewal",
-                  abandoned: {
-                    number: abandoned.number,
-                    inspected: abandoned.inspected,
-                    elapsedMs: abandoned.elapsedMs,
-                  },
-                },
-                pass: started,
+  const lost = tooOld.filter(([indexId]) => !restarted.has(indexId));
+  const reread = lost.length === 0 ? open : await readOpen();
+  for (const [indexId, { pass, youngEnough }] of open) {
+    const started = restarted.get(indexId);
+    const moved = reread.get(indexId)?.pass;
+    renewals.set(
+      indexId,
+      ((): CorpusIndexRouteRenewal => {
+        if (youngEnough) {
+          return { type: "kept", pass };
+        }
+        if (started !== undefined) {
+          return {
+            type: "restarted",
+            restart: {
+              reason: "renewal",
+              abandoned: {
+                number: pass.number,
+                inspected: pass.inspected,
+                elapsedMs: pass.elapsedMs,
               },
-        ];
-      },
-    ),
-  );
+            },
+            pass: started,
+          };
+        }
+        return {
+          type: "moved",
+          pass: moved ?? panic(`Route proof row was lost: ${indexId}`),
+        };
+      })(),
+    );
+  }
+  return { boundUs, renewals };
 };
 
 /**

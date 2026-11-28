@@ -165,6 +165,7 @@ import {
   createCorpusIndexRouteProofBrake,
   runCorpusIndexRouteProofs,
 } from "@/api/lib/legal-search/corpus-index-route-proof-runner";
+import type { CorpusIndexGenerationRouteProofs } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import {
   advanceCorpusIndexGenerationSeedingTx,
   type CorpusIndexSeedingAdvance,
@@ -304,11 +305,13 @@ Options (prove):
                          (repeatable); a route the generation does not declare
                          is refused. --until-current then stops once the named
                          routes are current.
-  --renew                Start over the pass that followed each named route's
-                         proof, so its next proof counts from now; the
-                         route's proof stays read until the new pass proves
-                         it, and a renewal stopped first resumes on the next
-                         --renew run. Needs --route.
+  --renew-older-than <h> Renew each named route whose proof's pass started
+                         at least h hours ago (1 to ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS - 1)}): its open pass
+                         resumes if it started less than h hours ago and
+                         starts over otherwise. The route's proof stays read
+                         until a new pass proves it; a route renewed less
+                         than h hours ago is left alone, so a rerun
+                         converges. Needs --route.
 
 Exit codes (serve): 0 flipped (or, dry run, every check passed), 3 parity
 regressions, 4 undecided, 10 registry, 11 route proofs, 12 seeding, 13 engine
@@ -556,7 +559,7 @@ type CommandValues = {
   "only-requested"?: boolean | undefined;
   concurrency?: string | undefined;
   route?: string[] | undefined;
-  renew?: boolean | undefined;
+  "renew-older-than"?: string | undefined;
 };
 
 /** Why `prove`'s options do not fit the command, or null when they do. */
@@ -568,8 +571,9 @@ const proveOptionRefusal = (
     if (values.apply === true || values["dry-run"] === true) {
       return "prove writes only route proofs and the repairs a census owes; it takes no --apply or --dry-run.";
     }
-    return values.renew === true && values.route === undefined
-      ? "--renew needs --route: name each route to renew; a whole generation is never renewed at once."
+    return values["renew-older-than"] !== undefined &&
+      values.route === undefined
+      ? "--renew-older-than needs --route: name each route to renew; a whole generation is never renewed at once."
       : null;
   }
   return values.hours !== undefined ||
@@ -577,8 +581,8 @@ const proveOptionRefusal = (
     values["only-requested"] === true ||
     values.concurrency !== undefined ||
     values.route !== undefined ||
-    values.renew === true
-    ? "--hours, --until-current, --only-requested, --concurrency, --route and --renew belong to prove."
+    values["renew-older-than"] !== undefined
+    ? "--hours, --until-current, --only-requested, --concurrency, --route and --renew-older-than belong to prove."
     : null;
 };
 
@@ -668,6 +672,23 @@ const parseProveCommand = (
   if (routes?.some((route) => route.length === 0) === true) {
     return usageError("--route needs a route (index) id.");
   }
+  const renewOlderThan = values["renew-older-than"];
+  const renewOlderThanHours =
+    renewOlderThan === undefined
+      ? null
+      : parseWholeNumber(
+          renewOlderThan,
+          0,
+          CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS - 1,
+        );
+  if (
+    renewOlderThan !== undefined &&
+    (renewOlderThanHours === null || renewOlderThanHours === 0)
+  ) {
+    return usageError(
+      `--renew-older-than must be a whole number of hours from 1 to ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS - 1)}.`,
+    );
+  }
   return Result.ok({
     type: "prove",
     target,
@@ -681,7 +702,7 @@ const parseProveCommand = (
         : {
             type: "routes",
             indexIds: [...new Set(routes)],
-            renew: values.renew === true,
+            renewOlderThanHours,
           },
   });
 };
@@ -809,7 +830,7 @@ const parseCorpusGenerationCommand = (
           "only-requested": { type: "boolean" },
           concurrency: { type: "string" },
           route: { type: "string", multiple: true },
-          renew: { type: "boolean" },
+          "renew-older-than": { type: "string" },
         },
       }),
     catch: (cause) =>
@@ -1998,13 +2019,14 @@ const proveRunExit = (
 ): { code: number; line: string } => {
   if (selection.type === "routes") {
     // A selected route counts as the run last read it: a renewed one only
-    // once a pass started at the renewal proved it.
+    // once a pass started within the renewal's bound proved it.
     if (run.routes.length > 0 && run.routes.every(({ current }) => current)) {
       return {
         code: PROVE_EXIT.current,
-        line: selection.renew
-          ? "every selected route is current, proven by a pass started at the renewal"
-          : "every selected route is current",
+        line:
+          selection.renewOlderThanHours === null
+            ? "every selected route is current"
+            : `every selected route is current, proven by a pass started less than ${String(selection.renewOlderThanHours)} h before the renewal`,
       };
     }
   } else if (
@@ -2155,6 +2177,11 @@ const runProve = async (
   for (const line of describeProofs(run)) {
     write(line);
   }
+  if (selection.type === "routes") {
+    for (const line of selectedExpiryLines(run)) {
+      write(line);
+    }
+  }
   const exit = proveRunExit(run, selection);
   write(exit.line);
   return Result.ok(exit.code);
@@ -2164,7 +2191,59 @@ const runProve = async (
 const selectionLabel = (selection: CorpusIndexRouteProofSelection): string =>
   selection.type === "every_route"
     ? ""
-    : `, routes ${selection.indexIds.join(", ")}${selection.renew ? ", renewing them" : ""}`;
+    : `, routes ${selection.indexIds.join(", ")}${selection.renewOlderThanHours === null ? "" : `, renewing those proven ${String(selection.renewOlderThanHours)} h ago or more`}`;
+
+/** When the route's current proof's pass started; null when not current. */
+const currentProofStartUs = (
+  proofs: CorpusIndexGenerationRouteProofs | undefined,
+  indexId: string,
+): string | null => {
+  switch (proofs?.type) {
+    case undefined:
+    case "generation_absent":
+    case "open_route_set":
+      return null;
+    case "all_current":
+      return (
+        proofs.routes.find((route) => route.indexId === indexId)
+          ?.provenPassStartedAtUs ?? null
+      );
+    case "not_ready": {
+      const status = proofs.routes.find(
+        (reading) => reading.indexId === indexId,
+      )?.status;
+      return status?.type === "current" ? status.provenPassStartedAtUs : null;
+    }
+    default:
+      proofs satisfies never;
+      return panic("Unhandled route proofs reading");
+  }
+};
+
+/** Where an operator reads proof expiries: the team's clock. */
+const PROOF_EXPIRY_TIME_ZONE = "Europe/Prague";
+
+/**
+ * Until when each selected route's proof counts: its proving pass's start
+ * plus the maximum age, as the run last read it.
+ */
+const selectedExpiryLines = (
+  run: Extract<CorpusIndexRouteProofRun, { type: "ran" }>,
+): string[] =>
+  run.routes.map(({ route }) => {
+    const startUs = currentProofStartUs(
+      run.proofs.get(route.generation),
+      route.indexId,
+    );
+    if (startUs === null) {
+      return `  ${route.generation}/${route.indexId}: no current proof`;
+    }
+    const expires = Temporal.Instant.fromEpochMilliseconds(
+      Number(BigInt(startUs) / 1000n) +
+        CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS * 3_600_000,
+    ).toZonedDateTimeISO(PROOF_EXPIRY_TIME_ZONE);
+    return `  ${route.generation}/${route.indexId}: proof counts until ${expires.toString({ smallestUnit: "minute" })}`;
+  });
 
 /** Exit codes of `retire`, one per class of refusal, so a wrapper can tell them apart. */
 const RETIRE_EXIT = {

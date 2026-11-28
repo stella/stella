@@ -32,14 +32,16 @@
  * generation (`selection`); it then proves that generation alone, walks only
  * those routes, refuses a name the generation's manifest does not declare
  * before writing anything, and its `untilCurrent` ends once those routes are
- * current. A renewal starts over, before the first page, the pass that
- * followed each named route's proof (`renewCorpusIndexRouteProofsTx`), so the
- * proof it ends in counts from now rather than from that proof; a pass that
- * started after the proof is kept, so a renewal stopped before its pass
- * proved resumes it. It never touches the route's proof: the flip keeps
- * reading that proof, current or not, until the renewal's pass replaces it,
- * and the run counts a renewed route current only once a pass started at the
- * renewal or later proves it.
+ * current. A renewal with a bound of N hours runs before the first page
+ * (`renewCorpusIndexRouteProofsTx`): a route whose proof's pass started less
+ * than N hours ago is left alone, any other route's open pass is kept if it
+ * started less than N hours ago and started over otherwise, so a rerun after
+ * a renewal, whole or partial, converges instead of starting passes over
+ * again. It never touches a route's proof: the flip keeps reading that proof,
+ * current or not, until a new pass replaces it, and the run counts a renewed
+ * route current only once a pass that started less than N hours before the
+ * renewal proves it. A renewal the fence refuses past the patience stops the
+ * run as `lock_unavailable` with nothing written.
  *
  * Never inside a flip. Every transaction of the runner joins the shared side
  * of the projection mutation fence first, with a short lock timeout; the
@@ -215,14 +217,20 @@ type UnknownRoutesRefusal = {
 
 /**
  * Which routes a run walks: every declared route of every proven generation,
- * or the named routes of the requested generation alone. A renewal starts each
- * named route's open pass over before the first page, keeping the proof the
- * route holds, and counts the route current only once a pass started then
- * proves it.
+ * or the named routes of the requested generation alone, optionally renewed
+ * first (see the header).
  */
 export type CorpusIndexRouteProofSelection =
   | { type: "every_route" }
-  | { type: "routes"; indexIds: readonly string[]; renew: boolean };
+  | {
+      type: "routes";
+      indexIds: readonly string[];
+      /**
+       * Renew each named route whose proof's pass started longer ago than
+       * this many hours (`renewCorpusIndexRouteProofsTx`); null to only walk.
+       */
+      renewOlderThanHours: number | null;
+    };
 
 /**
  * The generations a run proves: the requested one (building or serving),
@@ -343,9 +351,10 @@ type CorpusIndexRouteProofRouteReport = {
   /** Whether the run's latest reading of the proofs found this one current. */
   current: boolean;
   /**
-   * When the run renewed the route, the start of the pass it began (epoch
-   * microseconds): only a proof whose pass started then or later counts as
-   * current for the run. Null when the route was not renewed.
+   * When the run renewed the route, the earliest start of a proving pass the
+   * renewal accepts (epoch microseconds, the renewal's instant less its
+   * bound): only a proof whose pass started then or later counts as current
+   * for the run. Null when the route was not renewed.
    */
   renewedFromUs: string | null;
   pages: number;
@@ -952,50 +961,84 @@ const selectRoutes = (
 };
 
 /**
- * Renew each route before the first page (`renewCorpusIndexRouteProofsTx`),
- * and remember when the renewing pass started: the route's proof keeps being
- * read until a pass started then proves it. A route with no pass yet has no
- * proof to renew; its first page starts its first pass.
+ * Renew the selected routes before the first page
+ * (`renewCorpusIndexRouteProofsTx`) and record, on each report, the earliest
+ * start of a proving pass the renewal accepts. The renewal joins the fence as
+ * every page does: refused, it is tried again until the fence patience is
+ * spent, and then the run stops as `lock_unavailable` with nothing written.
+ * Any other failure stops the run as `failed`, also with nothing written.
  */
 const renewRoutes = async (
-  runInTransaction: Runner,
+  { runInTransaction, options }: Pick<Walk, "runInTransaction" | "options">,
   reports: readonly RouteReport[],
-  write: (line: string) => void,
-): Promise<void> => {
+  olderThanHours: number,
+  refusedSince: number | null = null,
+): Promise<CorpusIndexRouteProofStop | null> => {
   const first = reports.at(0);
   if (first === undefined) {
-    return;
+    return null;
   }
-  const renewals = await runInTransaction(
-    async (tx) =>
-      await renewCorpusIndexRouteProofsTx(tx, {
-        family: first.route.family,
-        generation: first.route.generation,
-        indexIds: reports.map(({ route }) => route.indexId),
-      }),
-  );
-  for (const report of reports) {
-    write(
-      `  ${routeName(report.route)}: ${renewalLine(report, renewals.get(report.route.indexId))}`,
+  const renewed = await Result.tryPromise({
+    try: async () =>
+      await runInTransaction(
+        async (tx) =>
+          await renewCorpusIndexRouteProofsTx(tx, {
+            family: first.route.family,
+            generation: first.route.generation,
+            indexIds: reports.map(({ route }) => route.indexId),
+            olderThanHours,
+          }),
+      ),
+    catch: (cause) => cause,
+  });
+  if (renewed.isErr()) {
+    if (!isLockWaitRefusal(renewed.error)) {
+      return {
+        type: "failed",
+        route: first.route,
+        failures: 1,
+        cause: renewed.error,
+      };
+    }
+    const since = refusedSince ?? options.now();
+    const heldMs = options.now() - since;
+    if (heldMs >= options.fencePatienceMs) {
+      return { type: "lock_unavailable", heldMs };
+    }
+    await options.sleep(FAILURE_BACKOFF_MS);
+    return await renewRoutes(
+      { runInTransaction, options },
+      reports,
+      olderThanHours,
+      since,
     );
   }
+  const { boundUs, renewals } = renewed.value;
+  for (const report of reports) {
+    report.renewedFromUs = boundUs;
+    options.write(
+      `  ${routeName(report.route)}: ${renewalLine(report, renewals.get(report.route.indexId), olderThanHours)}`,
+    );
+  }
+  return null;
 };
 
-/**
- * Apply one route's renewal to its report (the start of the renewing pass)
- * and say what it did.
- */
+/** What one route's renewal did, as the run reports it. */
 const renewalLine = (
   report: RouteReport,
   renewal: CorpusIndexRouteRenewal | undefined,
+  olderThanHours: number,
 ): string => {
   if (renewal === undefined) {
     return "no pass yet; its first pass starts with its first page";
   }
-  report.renewedFromUs = renewal.pass.startedAtUs;
   switch (renewal.type) {
+    case "fresh":
+      return `its proof's pass started less than ${String(olderThanHours)} h ago; nothing to renew`;
     case "kept":
-      return `renewing; pass ${String(renewal.pass.number)} started after the route's proof and resumes (${String(renewal.pass.inspected)} rows walked)`;
+      return `renewing; pass ${String(renewal.pass.number)} started less than ${String(olderThanHours)} h ago and resumes (${String(renewal.pass.inspected)} rows walked)`;
+    case "moved":
+      return `renewing; another run moved its pass first, so pass ${String(renewal.pass.number)} stands (${String(renewal.pass.inspected)} rows walked)`;
     case "restarted":
       logCorpusIndexRoutePassRestart({
         route: report.route,
@@ -1053,8 +1096,23 @@ export const runCorpusIndexRouteProofs = async (
     return panic("More routes than a run can walk");
   }
   const runInTransaction = fencedRunner(options.runInTransaction);
-  if (selection.type === "routes" && selection.renew) {
-    await renewRoutes(runInTransaction, reports, options.write);
+  const renewalStop =
+    selection.type === "routes" && selection.renewOlderThanHours !== null
+      ? await renewRoutes(
+          { runInTransaction, options },
+          reports,
+          selection.renewOlderThanHours,
+        )
+      : null;
+  if (renewalStop !== null) {
+    // The renewal was refused: nothing was written, and no route is judged.
+    return {
+      type: "ran",
+      generations,
+      stop: renewalStop,
+      routes: reports,
+      proofs: initial,
+    };
   }
   markCurrent(reports, initial);
   const walk: Walk = {
