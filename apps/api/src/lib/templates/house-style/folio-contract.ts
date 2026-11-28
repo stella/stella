@@ -78,6 +78,11 @@ export type DocxBlock = {
   /** The paragraph alignment in effect (`w:jc`): the paragraph's own, else
    *  its style's. Absent when neither states one. */
   alignment?: string;
+  /** How much of the paragraph's text the reader sees in bold (style,
+   *  character styles and runs): `all`, or `some` (a name set apart from
+   *  the rest of its line). Absent when none is, and from an engine that
+   *  does not read it. */
+  bold?: "all" | "some";
   /** The space the paragraph states for itself in front of it and behind
    *  it, in twentieths of a point; a side it does not state is left out.
    *  Absent when it states neither, and from an engine that does not
@@ -440,6 +445,11 @@ export type TemplatePlanSourceItem = {
   /** Keeps the paragraph on the page of the one after it. An engine that
    *  does not know the option writes the paragraph without it. */
   keepNext?: boolean;
+  /** `"source"`: the paragraph's runs show the emphasis the source's text
+   *  shows over the style they go to (what the style gives and the source
+   *  did not show is switched off). Set only from a block's `bold`, which
+   *  an engine without the option does not report. */
+  emphasis?: "source";
   /** The paragraph's own indent, over its style's and its list level's,
    *  in twentieths of a point. As `keepNext`, it is left out by an engine
    *  that does not know it. */
@@ -615,6 +625,10 @@ export type SourceHeadersReport = {
      *  another section. Absent from an engine that carries the first
      *  section's alone. */
     laterSectionParts?: number;
+    /** Headers and footers whose page number was left out because the
+     *  template's own numbers the same pages. Absent from an engine that
+     *  shows both. */
+    pageNumbers?: number;
   };
   /** Output headers and footers that show two page numbers: the
    *  template's and the source's. Absent from an engine that does not
@@ -846,6 +860,7 @@ const blockSchema = v.strictObject({
   pageBreakBefore: v.exactOptional(v.literal(true)),
   endsSection: v.exactOptional(v.literal(true)),
   alignment: v.exactOptional(v.string()),
+  bold: v.exactOptional(v.picklist(["all", "some"])),
   spacing: v.exactOptional(
     v.strictObject({
       before: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(0))),

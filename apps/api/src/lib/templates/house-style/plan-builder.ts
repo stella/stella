@@ -3734,6 +3734,15 @@ type ParagraphItemOptions = {
   endsSection: TemplatePlanSection | undefined;
 };
 
+/**
+ * Whether a paragraph's runs show the source's emphasis over the style it
+ * takes: a party's line with bold text. The source sets a party's name
+ * apart in bold from its address and number, or the whole line; the
+ * template's party style would make all of it bold or none of it.
+ */
+const showsSourceEmphasis = ({ role, block }: Placement): boolean =>
+  role === "party" && block.bold !== undefined;
+
 /** A paragraph's item and, for a split heading, its title's bare item. */
 const paragraphItems = ({
   context,
@@ -3795,6 +3804,7 @@ const paragraphItems = ({
     ...(tabStops !== undefined && tabStopsOnly ? { tabStopsOnly: true } : {}),
     ...(alignment === undefined ? {} : { alignment }),
     ...(outlineLevel === undefined ? {} : { outlineLevel }),
+    ...(showsSourceEmphasis(placement) ? { emphasis: "source" } : {}),
   };
   return title === undefined
     ? [item]
