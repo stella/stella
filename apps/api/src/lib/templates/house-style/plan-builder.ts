@@ -454,6 +454,8 @@ const NO_SECTIONS: readonly DocxSection[] = [];
 const NO_HEALTH: readonly TemplateHealthFinding[] = [];
 
 const CLAUSE_ROLES = ["clause1", "clause2", "clause3"] as const;
+/** A table the engine reports no cells for. */
+const NO_CELLS: Readonly<NonNullable<DocxBlock["cells"]>> = [];
 /** Numbered provisions below an article: clauses and their items. */
 const PROVISION_ROLES: ReadonlySet<HouseStyleRole> = new Set([
   ...CLAUSE_ROLES,
@@ -3694,15 +3696,18 @@ const tableItem = (
   const { blockById } = context;
   const nested: TemplatePlanNestedParagraph[] = [];
   // The cells that hold a provision placed in the template's styles.
-  const withProvision = new Set(
-    (table.cells ?? []).flatMap(({ blockIds }) =>
+  const withProvision = new Set<string>();
+  for (const { blockIds } of table.cells ?? NO_CELLS) {
+    if (
       blockIds.some((id) =>
         PROVISION_ROLES.has(placementById.get(id)?.role ?? "body"),
       )
-        ? blockIds
-        : [],
-    ),
-  );
+    ) {
+      for (const id of blockIds) {
+        withProvision.add(id);
+      }
+    }
+  }
   for (const inner of insideOf(table, blockById)) {
     const placement = placementById.get(inner.id);
     if (placement !== undefined) {
