@@ -26,7 +26,7 @@ import {
   taskNameSchema,
   taskStatusFilterSchema,
   timeEntryInvoiceNarrativeSchema,
-  timeEntryNarrativeSchema,
+  timeEntryNarrativeInputSchema,
   workflowReasonSchema,
 } from "./domain-schemas";
 
@@ -78,7 +78,12 @@ describe("domain-schemas", () => {
       ["taskStatusFilterSchema", taskStatusFilterSchema, 1, 32],
       ["taskNameSchema", taskNameSchema, 1, 255],
       ["ianaTimeZoneIdSchema", ianaTimeZoneIdSchema, 1, 64],
-      ["timeEntryNarrativeSchema", timeEntryNarrativeSchema, 0, 10_000],
+      [
+        "timeEntryNarrativeInputSchema",
+        timeEntryNarrativeInputSchema,
+        0,
+        10_000,
+      ],
       [
         "timeEntryInvoiceNarrativeSchema",
         timeEntryInvoiceNarrativeSchema,

@@ -108,7 +108,7 @@ export const ianaTimeZoneIdSchema = v.pipe(
 );
 
 /** Time-entry work narrative (0..10_000 chars). */
-export const timeEntryNarrativeSchema = v.pipe(
+export const timeEntryNarrativeInputSchema = v.pipe(
   v.string(),
   v.minLength(0),
   v.maxLength(10_000),

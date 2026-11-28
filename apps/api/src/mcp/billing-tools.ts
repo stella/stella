@@ -13,7 +13,7 @@ import {
   nonEmptyStringSchema,
   positiveIntegerSchema,
   timeEntryInvoiceNarrativeSchema,
-  timeEntryNarrativeSchema,
+  timeEntryNarrativeInputSchema,
 } from "@stll/api-contract/domain-schemas";
 import { BILLING_MATTER_READ_PERMISSION, roles } from "@stll/permissions";
 
@@ -927,7 +927,7 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
       ),
       narrative: v.optional(
         v.pipe(
-          timeEntryNarrativeSchema,
+          timeEntryNarrativeInputSchema,
           v.description("Description of the work; required when creating"),
         ),
       ),
