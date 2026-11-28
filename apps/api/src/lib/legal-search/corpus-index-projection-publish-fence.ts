@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import { corpusIndexProjectionIntents } from "@/api/db/schema";
+import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { corpusIndexMaturationPeriodMs } from "@/api/lib/legal-search/corpus-index-config";
 import {
   type CorpusIndexManifest,
@@ -258,6 +259,29 @@ export const corpusProjectionAcceptedAppendCleanupFence = (
   transitionAt: Date | SQL,
 ): CorpusProjectionCleanupFence =>
   cleanupFence(acceptedRevisionBarrier(manifest), transitionAt);
+
+/**
+ * How long a copy a newer applied revision replaced stays undeletable after
+ * the proof that replaced it. A public search resolves the revision a state
+ * names once per request and reads that copy from the engine later in the
+ * same request, so a delete issued while such a request runs could leave the
+ * entity out of one response. Such a request answers within the load
+ * balancer's 60 s idle window, its statements each within the public search
+ * budget; four of those budgets cover it with room.
+ */
+export const CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS =
+  4 * PUBLIC_READ_STATEMENT_TIMEOUT_MS.search;
+
+/**
+ * The earliest instant a replaced copy's delete may be claimed: its cleanup
+ * fence as an accepted append (`corpusProjectionAcceptedAppendCleanupFence`),
+ * and no sooner than the read grace after the proof that replaced it.
+ */
+export const corpusProjectionReplacedCopyCleanupNotBefore = (
+  fenceCleanupNotBefore: SQL,
+  transitionAt: Date,
+): SQL =>
+  sql`GREATEST(${fenceCleanupNotBefore}, ${transitionAt}::timestamptz + make_interval(secs => ${CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS / 1000}))`;
 
 /**
  * Where a state that stopped naming `retiredRevision` goes in the append

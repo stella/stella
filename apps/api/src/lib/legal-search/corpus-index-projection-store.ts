@@ -68,6 +68,7 @@ import {
   corpusProjectionAppendPublishBarrier,
   corpusProjectionOfflineIndexerEndedAt,
   corpusProjectionOfflineRequestLeaseFloor,
+  corpusProjectionReplacedCopyCleanupNotBefore,
   corpusProjectionUnrecordedAppendCleanupFence,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
@@ -1847,7 +1848,11 @@ type LockAcceptedProjectionRowsOptions = {
   intentIds: readonly ProjectionIntentId[];
   /** The one index every revision must belong to. */
   indexId: string | null;
-  /** Also lock the revisions the states name (a proof retires them). */
+  /**
+   * Also lock the revisions the states name, in a generation whose hits
+   * carry their revision (a proof retires them there); a `query_only`
+   * generation never retires one, so its locks stay as they were.
+   */
   lockNamedRevisions: boolean;
 };
 
@@ -1905,7 +1910,9 @@ const lockAcceptedProjectionRowsTx = async (
       generation: identity.generation,
       entityIds: [...new Set(identities.map(({ entityId }) => entityId))],
       intentIds,
-      lockNamedRevisions,
+      lockNamedRevisions:
+        lockNamedRevisions &&
+        corpusIndexRevisionRetrieval(manifest).type === "stored",
     });
   return {
     manifest,
@@ -2950,7 +2957,10 @@ const writeCorpusProjectionProofTransitionsTx = async (
       cleanupNotBefore: byIntent(
         ({ type }) =>
           statusOf(type) === CLEANUP_PENDING_STATUS ? cleanupNotBefore : null,
-        cleanupNotBefore,
+        corpusProjectionReplacedCopyCleanupNotBefore(
+          cleanupNotBefore,
+          transitionAt,
+        ),
         sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
       ),
       // A replaced copy's barrier, if it never recorded one: every proof
@@ -3077,7 +3087,9 @@ const REPLACED_REVISION_MESSAGE =
  * readers are given the named copy only, so before it they read the old one
  * and after it the new one, never neither and never both. The delete names
  * only the old revision (`corpusProjectionRevisionsQuery`), behind the same
- * fence as any cleanup of an accepted append. A `query_only` generation
+ * fence as any cleanup of an accepted append and no sooner than a search that
+ * began before the proof can still read the old copy
+ * (`corpusProjectionReplacedCopyCleanupNotBefore`). A `query_only` generation
  * appends a replacement only once the named copy settled, so it has none.
  */
 const replacedRevisions = ({

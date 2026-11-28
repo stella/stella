@@ -89,6 +89,7 @@ import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-cont
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   corpusIndexProjectionAppendGateIsClear,
+  corpusIndexProjectionAppendIsReachableBesideNamedCopy,
   corpusIndexProjectionAppendIsUnblocked,
   corpusIndexProjectionAppendRequestCap,
   corpusIndexProjectionAppendRequestIsFull,
@@ -4457,6 +4458,11 @@ const appendIsUnblocked = corpusIndexProjectionAppendIsUnblocked(
   corpusIndexProjectionStates,
 );
 
+const appendIsReachableBesideNamedCopy =
+  corpusIndexProjectionAppendIsReachableBesideNamedCopy(
+    corpusIndexProjectionStates,
+  );
+
 /**
  * No other revision of the state's entity holds its append back
  * (`corpusIndexProjectionAppendGateIsClear`), correlated to
@@ -4481,18 +4487,16 @@ export const corpusProjectionAppendGateIsClear = (
  * Which states the walk may reach at all. A `query_only` generation leaves
  * out a replacement of a named copy until that copy settles
  * (`corpusIndexProjectionAppendIsUnblocked`, the partial index the walk then
- * reads). A generation whose hits carry their revision appends it beside the
- * named copy, so every state that needs work is a candidate and the gate
- * decides.
+ * reads). A generation whose hits carry their revision appends a replacement
+ * at a newer epoch beside the named copy, so it reaches those as well, and
+ * the gate decides (`corpusIndexProjectionAppendIsReachableBesideNamedCopy`).
  */
-const appendWalkReaches = (
-  retrieval: CorpusRevisionRetrieval,
-): SQL | undefined => {
+const appendWalkReaches = (retrieval: CorpusRevisionRetrieval): SQL => {
   switch (retrieval.type) {
     case "query_only":
       return appendIsUnblocked;
     case "stored":
-      return undefined;
+      return appendIsReachableBesideNamedCopy;
     default:
       retrieval satisfies never;
       return panic(`Unhandled revision retrieval: ${String(retrieval)}`);

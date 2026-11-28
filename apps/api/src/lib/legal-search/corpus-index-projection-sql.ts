@@ -109,6 +109,28 @@ export const corpusIndexProjectionAppendIsUnblocked = ({
   appliedRevisionSettled: SQLWrapper;
 }) => sql`(${appliedRevision} IS NULL OR ${appliedRevisionSettled})`;
 
+/**
+ * One source of truth for the stored-revision append walk: this row names no
+ * live revision, or names one whose replacement is at a newer epoch, which is
+ * appended beside it. A row that names a live revision at its own desired
+ * epoch (a repair of the served revision itself) cannot be appended: that
+ * epoch's append row is the named revision, so a reservation would find its
+ * place taken. The walk never offers such a row, so it never holds the queue
+ * head while takeable rows wait behind it.
+ */
+export const corpusIndexProjectionAppendIsReachableBesideNamedCopy = ({
+  appliedRevision,
+  appliedRevisionSettled,
+  appliedEpoch,
+  desiredEpoch,
+}: {
+  appliedRevision: SQLWrapper;
+  appliedRevisionSettled: SQLWrapper;
+  appliedEpoch: SQLWrapper;
+  desiredEpoch: SQLWrapper;
+}) =>
+  sql`(${appliedRevision} IS NULL OR ${appliedRevisionSettled} OR ${desiredEpoch} > ${appliedEpoch})`;
+
 export const corpusIndexProjectionIsBlocked = (workStatus: SQLWrapper) =>
   sql`${workStatus} = 'blocked'`;
 
