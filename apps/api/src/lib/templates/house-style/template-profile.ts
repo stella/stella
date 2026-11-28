@@ -179,6 +179,11 @@ export type TemplateProfile = {
    *  the field takes no levels, and from a profile made before this was
    *  read. */
   contentsDepth?: number;
+  /** The kept contents' caption (`Obsah`), when it is a line of its own
+   *  that names the contents and says nothing else: a document with a
+   *  caption of its own shows its words there. Absent when there is none,
+   *  and from a profile made before this was read. */
+  contentsCaption?: { blockId: string; text: string };
   /** The template's styles for the lines of a table of contents, by the
    *  level their name gives (`toc 1` → 1): a source's contents that stay
    *  as lines of text are set in them. Absent when the template defines
@@ -277,6 +282,8 @@ const GENERIC_FILLER = [
 ] as const;
 /** Literal text of a level beyond counters and their delimiters. */
 const LEVEL_WORDS = /[^\s\d.()[\]\-–—/:,;%]/u;
+/** The longest caption a profile records. */
+const CAPTION_MAX = 80;
 /** A line that heads a table of contents and says nothing else. */
 const CONTENTS_CAPTION =
   /^(?:obsah|contents|table of contents|inhalt|inhaltsverzeichnis)[ \u00A0]*:?$/iu;
@@ -1139,12 +1146,14 @@ const inferRegions = ({
   | "slots"
   | "contentsStyles"
   | "contentsDepth"
+  | "contentsCaption"
   | "contentsLineStyles"
 > => {
   const order = topLevel.map(({ id }) => id);
   const contents: string[] = [];
   let contentsStyles: string[] | undefined;
   let contentsDepth: number | undefined;
+  let contentsCaption: TemplateProfile["contentsCaption"];
   const contentsField = fields.find(
     ({ kind, blockId }) => kind === CONTENTS_FIELD && blockId !== undefined,
   );
@@ -1172,6 +1181,7 @@ const inferRegions = ({
         CONTENTS_CAPTION.test(caption.text.trim())
       ) {
         contents.push(caption.id);
+        contentsCaption = { blockId: caption.id, text: caption.text.trim() };
       }
       const endsInHeading = to > from && endsInNextHeading(topLevel[to], roles);
       contents.push(...order.slice(from, endsInHeading ? to : to + 1));
@@ -1300,6 +1310,7 @@ const inferRegions = ({
     },
     ...(contentsStyles === undefined ? {} : { contentsStyles }),
     ...(contentsDepth === undefined ? {} : { contentsDepth }),
+    ...(contentsCaption === undefined ? {} : { contentsCaption }),
     ...contentsLineStylesOf(styles),
   };
 };
@@ -2194,6 +2205,12 @@ const profileSchema = v.strictObject({
   ),
   contentsDepth: v.exactOptional(
     v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(9)),
+  ),
+  contentsCaption: v.exactOptional(
+    v.strictObject({
+      blockId: idSchema,
+      text: v.pipe(v.string(), v.maxLength(CAPTION_MAX)),
+    }),
   ),
   contentsLineStyles: v.exactOptional(
     v.pipe(
