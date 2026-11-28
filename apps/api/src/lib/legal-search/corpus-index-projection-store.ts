@@ -2299,7 +2299,9 @@ const settleCommittedCorpusProjectionAppendsTx = async (
       transitions,
       transitionAt,
       states,
-      namedRevisions,
+      // A named revision another proof applied after this one's census read
+      // it is locked among the accepted ones.
+      namedRevisions: new Map([...intents, ...namedRevisions]),
     });
   }
   return decisions.map(proofOutcomeOf);
@@ -2871,7 +2873,11 @@ type WriteCorpusProjectionProofTransitionsOptions = {
   transitionAt: Date;
   /** The states the proof locked, as they were before it. */
   states: ProjectionRowsByIntent["states"];
-  /** The revisions those states named, locked after them. */
+  /**
+   * Every revision the proof locked after its states: the ones those states
+   * name, and the accepted ones (one of which a state may name if another
+   * proof applied it first).
+   */
   namedRevisions: LockedAcceptedProjectionRows["namedRevisions"];
 };
 

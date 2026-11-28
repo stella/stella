@@ -878,26 +878,34 @@ if (!databaseUrl || !runPostgresTests) {
             async (tx) => await prove(tx, replacement.census),
           );
           await proving.held;
-          // While the proof is open, a reader is still given the served copy,
-          // and a cleanup claim neither waits on it nor takes it.
-          expect(await servedRevision(secondDb)).toBe(served);
-          expect(await statusOf(secondDb, served)).toBe("applied");
-          const claimed = await unblocked(
-            secondDb.transaction(async (tx) => {
-              await tx.execute(sql`SET LOCAL lock_timeout = '10s'`);
-              return await claimCorpusProjectionCleanupTx(tx, {
-                family: "case_law",
-                generation: GENERATION,
-                indexId: fixture.indexId,
-                limit: 8,
-                leaseMs: 60_000,
-              });
-            }),
-            "the cleanup claim to pass over the proof's rows",
-          );
-          expect(claimed.leases).toEqual([]);
-          proving.release();
-          expect(await proving.done).toEqual([
+          // Released on every path, so a failed check below never leaves the
+          // proof holding the one connection the cleanup needs.
+          const outcomes = await (async () => {
+            try {
+              // While the proof is open, a reader is still given the served copy,
+              // and a cleanup claim neither waits on it nor takes it.
+              expect(await servedRevision(secondDb)).toBe(served);
+              expect(await statusOf(secondDb, served)).toBe("applied");
+              const claimed = await unblocked(
+                secondDb.transaction(async (tx) => {
+                  await tx.execute(sql`SET LOCAL lock_timeout = '10s'`);
+                  return await claimCorpusProjectionCleanupTx(tx, {
+                    family: "case_law",
+                    generation: GENERATION,
+                    indexId: fixture.indexId,
+                    limit: 8,
+                    leaseMs: 60_000,
+                  });
+                }),
+                "the cleanup claim to pass over the proof's rows",
+              );
+              expect(claimed.leases).toEqual([]);
+            } finally {
+              proving.release();
+            }
+            return await proving.done;
+          })();
+          expect(outcomes).toEqual([
             expect.objectContaining({
               intentId: replacement.lease.intentId,
               status: "applied",

@@ -1073,3 +1073,66 @@ test("states that name their applied copy at their own desired epoch never hold 
     expect((await stateOf(V10, n)).workStatus).toBe("repair_scheduled");
   }
 });
+
+test("a proof whose batch also holds the served copy still retires it when it names the replacement", async () => {
+  const old = await standServed(V10, 14);
+  await desireEpoch(V10, 14, 2);
+  const [lease] = await reserve(V10, 14, revision(95));
+  if (lease === undefined) {
+    panic("Expected the replacement to be reserved beside the served copy");
+  }
+  expect(await start(lease)).toBe("started");
+  held.set(lease.intentId, 1);
+  const recorded = await runInTransaction(
+    async (tx) =>
+      await recordAcceptedCorpusProjectionAppendsTx(tx, {
+        accepted: [
+          {
+            intentId: lease.intentId,
+            leaseToken: lease.leaseToken,
+            documentCount: 1,
+          },
+        ],
+        delivery: { type: "ingest_api" },
+      }),
+  );
+  expect(recorded.at(0)?.status).toBe("accepted");
+  // A census that read the served copy as committed before another proof
+  // applied it, and the replacement beside it.
+  const oldDocuments =
+    (
+      await db
+        .select({
+          count: corpusIndexProjectionIntents.expectedDocumentCount,
+        })
+        .from(corpusIndexProjectionIntents)
+        .where(eq(corpusIndexProjectionIntents.id, old))
+    ).at(0)?.count ?? panic("The served copy has no document count");
+  held.set(old, oldDocuments);
+  const census = await proveCorpusProjectionRevisionsPresent({
+    client: engine,
+    indexId: lease.indexId,
+    expected: [
+      { revision: old, documentCount: oldDocuments },
+      { revision: lease.intentId, documentCount: 1 },
+    ],
+  });
+  if (census.isErr()) {
+    panic("The fake engine refused a census");
+  }
+  await runInTransaction(
+    async (tx) =>
+      await proveAcceptedCorpusProjectionAppendsTx(tx, {
+        indexId: lease.indexId,
+        census: census.value,
+        timing: {
+          type: "request_waited",
+          failureMessage: "projection append is not fully searchable",
+        },
+      }),
+  );
+  expect(await statusOf(lease.intentId)).toBe("applied");
+  expect(await readersSee(V10, 14)).toEqual([lease.intentId]);
+  // The served copy was in the batch, and is still sent to cleanup.
+  expect(await statusOf(old)).toBe("cleanup_pending");
+});
