@@ -265,6 +265,7 @@ done
     struct HelperFixture {
       dir: crate::harness_archive::tests::TempDir,
       bundle: PathBuf,
+      started_app: Option<std::process::Child>,
     }
 
     const FAKE_EXECUTABLE: &str = "fake-desktop";
@@ -274,9 +275,9 @@ done
         let dir = crate::harness_archive::tests::TempDir::new();
         let bundle = dir.path().join("stella desktop.app");
         let macos = bundle.join("Contents").join("MacOS");
-        std::fs::create_dir_all(&macos).unwrap();
+        crate::local_store::create_private_dir(&macos).unwrap();
         let bin = dir.path().join("bin");
-        std::fs::create_dir_all(&bin).unwrap();
+        crate::local_store::create_private_dir(&bin).unwrap();
         let logs = dir.path().display().to_string();
 
         write_script(
@@ -299,16 +300,22 @@ done
           &bin.join("logger"),
           &format!("#!/bin/sh\necho \"$*\" >> '{logs}/logger.log'\n"),
         );
-        Self { dir, bundle }
+        Self {
+          dir,
+          bundle,
+          started_app: None,
+        }
       }
 
-      fn start_app(&self) {
-        Command::new(self.bundle.join("Contents/MacOS").join(FAKE_EXECUTABLE))
-          .stdin(Stdio::null())
-          .stdout(Stdio::null())
-          .stderr(Stdio::null())
-          .spawn()
-          .unwrap();
+      fn start_app(&mut self) {
+        let child =
+          Command::new(self.bundle.join("Contents/MacOS").join(FAKE_EXECUTABLE))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        self.started_app = Some(child);
         while !self.pid_file().exists() {
           std::thread::sleep(std::time::Duration::from_millis(10));
         }
@@ -361,13 +368,18 @@ done
             "fake app was not stopped",
           );
         }
+        if let Some(mut child) = self.started_app.take() {
+          crate::logging::best_effort(child.wait(), "fake app was not reaped");
+        }
       }
     }
 
     fn write_script(path: &Path, body: &str) {
-      use std::os::unix::fs::PermissionsExt;
-      std::fs::write(path, body).unwrap();
-      std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+      use std::io::Write;
+      crate::local_store::create_harness_file(path, true)
+        .unwrap()
+        .write_all(body.as_bytes())
+        .unwrap();
     }
 
     #[test]
@@ -387,7 +399,7 @@ done
 
     #[test]
     fn helper_leaves_an_instance_that_is_already_running_alone() {
-      let fixture = HelperFixture::new(0);
+      let mut fixture = HelperFixture::new(0);
       fixture.start_app();
 
       assert!(fixture.run_helper().success());
