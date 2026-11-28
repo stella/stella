@@ -161,6 +161,7 @@ import {
 import { CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
 import {
   type CorpusIndexRouteProofRun,
+  type CorpusIndexRouteProofSelection,
   createCorpusIndexRouteProofBrake,
   runCorpusIndexRouteProofs,
 } from "@/api/lib/legal-search/corpus-index-route-proof-runner";
@@ -299,6 +300,15 @@ Options (prove):
   --only-requested       Prove the named generation alone: not the serving
                          one, nor the one the latest flip demoted.
   --concurrency <n>      Routes walked at once (default ${String(PROVE_DEFAULT_CONCURRENCY)}, at most ${String(PROVE_MAX_CONCURRENCY)}).
+  --route <index>        Walk only this route of the named generation
+                         (repeatable); a route the generation does not declare
+                         is refused. --until-current then stops once the named
+                         routes are current.
+  --renew                Start over the pass that followed each named route's
+                         proof, so its next proof counts from now; the
+                         route's proof stays read until the new pass proves
+                         it, and a renewal stopped first resumes on the next
+                         --renew run. Needs --route.
 
 Exit codes (serve): 0 flipped (or, dry run, every check passed), 3 parity
 regressions, 4 undecided, 10 registry, 11 route proofs, 12 seeding, 13 engine
@@ -376,6 +386,16 @@ class CorpusGenerationSearchEndpointMissingError extends TaggedError(
   "CorpusGenerationSearchEndpointMissingError",
 )<{ message: string }> {}
 
+class CorpusGenerationUnknownRouteError extends TaggedError(
+  "CorpusGenerationUnknownRouteError",
+)<{
+  message: string;
+  family: CorpusFamily;
+  generation: string;
+  unknown: string[];
+  declared: string[];
+}> {}
+
 export class CorpusGenerationLaneBusyError extends TaggedError(
   "CorpusGenerationLaneBusyError",
 )<{ message: string }> {}
@@ -394,6 +414,7 @@ type CorpusGenerationRefusal =
   | RegistryRefusal
   | CorpusGenerationSearchEndpointMissingError
   | ParityRefusal
+  | CorpusGenerationUnknownRouteError
   | CorpusGenerationLaneBusyError;
 
 /** A target the code declares, with the manifest it is bound to. */
@@ -432,6 +453,7 @@ type CorpusGenerationCommand =
       untilCurrent: boolean;
       onlyRequested: boolean;
       concurrency: number;
+      selection: CorpusIndexRouteProofSelection;
     }
   | {
       type: "retire";
@@ -533,6 +555,8 @@ type CommandValues = {
   "until-current"?: boolean | undefined;
   "only-requested"?: boolean | undefined;
   concurrency?: string | undefined;
+  route?: string[] | undefined;
+  renew?: boolean | undefined;
 };
 
 /** Why `prove`'s options do not fit the command, or null when they do. */
@@ -541,15 +565,20 @@ const proveOptionRefusal = (
   values: CommandValues,
 ): string | null => {
   if (name === "prove") {
-    return values.apply === true || values["dry-run"] === true
-      ? "prove writes only route proofs and the repairs a census owes; it takes no --apply or --dry-run."
+    if (values.apply === true || values["dry-run"] === true) {
+      return "prove writes only route proofs and the repairs a census owes; it takes no --apply or --dry-run.";
+    }
+    return values.renew === true && values.route === undefined
+      ? "--renew needs --route: name each route to renew; a whole generation is never renewed at once."
       : null;
   }
   return values.hours !== undefined ||
     values["until-current"] === true ||
     values["only-requested"] === true ||
-    values.concurrency !== undefined
-    ? "--hours, --until-current, --only-requested and --concurrency belong to prove."
+    values.concurrency !== undefined ||
+    values.route !== undefined ||
+    values.renew === true
+    ? "--hours, --until-current, --only-requested, --concurrency, --route and --renew belong to prove."
     : null;
 };
 
@@ -608,6 +637,53 @@ const commandOptionRefusal = (
     return "parity only reads; it takes no --apply or --dry-run.";
   }
   return seedOptionRefusal(name, values);
+};
+
+/** `prove`: its budget, its pace and the routes it walks. */
+const parseProveCommand = (
+  target: DeclaredTarget,
+  values: CommandValues,
+): Result<CorpusGenerationCommand, CorpusGenerationUsageError> => {
+  const hours = parseWholeNumber(
+    values.hours,
+    PROVE_DEFAULT_HOURS,
+    PROVE_MAX_HOURS,
+  );
+  const concurrency = parseWholeNumber(
+    values.concurrency,
+    PROVE_DEFAULT_CONCURRENCY,
+    PROVE_MAX_CONCURRENCY,
+  );
+  if (hours === null || hours === 0) {
+    return usageError(
+      `--hours must be a whole number from 1 to ${String(PROVE_MAX_HOURS)}.`,
+    );
+  }
+  if (concurrency === null || concurrency === 0) {
+    return usageError(
+      `--concurrency must be a whole number from 1 to ${String(PROVE_MAX_CONCURRENCY)}.`,
+    );
+  }
+  const routes = values.route;
+  if (routes?.some((route) => route.length === 0) === true) {
+    return usageError("--route needs a route (index) id.");
+  }
+  return Result.ok({
+    type: "prove",
+    target,
+    hours,
+    untilCurrent: values["until-current"] === true,
+    onlyRequested: values["only-requested"] === true,
+    concurrency,
+    selection:
+      routes === undefined
+        ? { type: "every_route" }
+        : {
+            type: "routes",
+            indexIds: [...new Set(routes)],
+            renew: values.renew === true,
+          },
+  });
 };
 
 const parseServeCommand = (
@@ -732,6 +808,8 @@ const parseCorpusGenerationCommand = (
           "until-current": { type: "boolean" },
           "only-requested": { type: "boolean" },
           concurrency: { type: "string" },
+          route: { type: "string", multiple: true },
+          renew: { type: "boolean" },
         },
       }),
     catch: (cause) =>
@@ -856,36 +934,8 @@ const parseCorpusGenerationCommand = (
           )
         : Result.ok({ type: "seed", target: target.value, pages });
     }
-    case "prove": {
-      const hours = parseWholeNumber(
-        values.hours,
-        PROVE_DEFAULT_HOURS,
-        PROVE_MAX_HOURS,
-      );
-      const concurrency = parseWholeNumber(
-        values.concurrency,
-        PROVE_DEFAULT_CONCURRENCY,
-        PROVE_MAX_CONCURRENCY,
-      );
-      if (hours === null || hours === 0) {
-        return usageError(
-          `--hours must be a whole number from 1 to ${String(PROVE_MAX_HOURS)}.`,
-        );
-      }
-      if (concurrency === null || concurrency === 0) {
-        return usageError(
-          `--concurrency must be a whole number from 1 to ${String(PROVE_MAX_CONCURRENCY)}.`,
-        );
-      }
-      return Result.ok({
-        type: "prove",
-        target: target.value,
-        hours,
-        untilCurrent: values["until-current"] === true,
-        onlyRequested: values["only-requested"] === true,
-        concurrency,
-      });
-    }
+    case "prove":
+      return parseProveCommand(target.value, values);
     default:
       name satisfies never;
       return panic(`Unhandled command: ${String(name)}`);
@@ -1944,8 +1994,22 @@ const PROVE_EXIT = {
 /** The exit code a proof run ends with, and the line that says why. */
 const proveRunExit = (
   run: Extract<CorpusIndexRouteProofRun, { type: "ran" }>,
+  selection: CorpusIndexRouteProofSelection,
 ): { code: number; line: string } => {
-  if ([...run.proofs.values()].every(({ type }) => type === "all_current")) {
+  if (selection.type === "routes") {
+    // A selected route counts as the run last read it: a renewed one only
+    // once a pass started at the renewal proved it.
+    if (run.routes.length > 0 && run.routes.every(({ current }) => current)) {
+      return {
+        code: PROVE_EXIT.current,
+        line: selection.renew
+          ? "every selected route is current, proven by a pass started at the renewal"
+          : "every selected route is current",
+      };
+    }
+  } else if (
+    [...run.proofs.values()].every(({ type }) => type === "all_current")
+  ) {
     return {
       code: PROVE_EXIT.current,
       line: "every route of every proven generation is current",
@@ -2027,10 +2091,11 @@ const runProve = async (
     untilCurrent,
     onlyRequested,
     concurrency,
+    selection,
   }: Extract<CorpusGenerationCommand, { type: "prove" }>,
 ): Promise<Result<number, CorpusGenerationRefusal>> => {
   write(
-    `prove ${target.family}/${target.generation} (at most ${String(hours)} h${untilCurrent ? ", until every route is current" : ""}${onlyRequested ? ", this generation only" : ""})`,
+    `prove ${target.family}/${target.generation} (at most ${String(hours)} h${untilCurrent ? ", until every route is current" : ""}${onlyRequested ? ", this generation only" : ""}${selectionLabel(selection)})`,
   );
   write(declaredLine(target));
   const budgetMs = hours * 3_600_000;
@@ -2054,6 +2119,7 @@ const runProve = async (
       budget: { endsAt, pages: PROVE_MAX_PAGES },
       onlyRequested,
       untilCurrent,
+      selection,
       concurrency,
       fencePatienceMs: PROVE_PATIENCE_MS,
       now,
@@ -2070,6 +2136,17 @@ const runProve = async (
       }),
     );
   }
+  if (run.type === "unknown_routes") {
+    return Result.err(
+      new CorpusGenerationUnknownRouteError({
+        message: `${target.family}/${run.generation} declares no route ${run.unknown.join(", ")}; its routes are ${run.declared.length === 0 ? "none" : run.declared.join(", ")}`,
+        family: target.family,
+        generation: run.generation,
+        unknown: run.unknown,
+        declared: run.declared,
+      }),
+    );
+  }
   for (const report of run.routes) {
     write(
       `  ${report.route.generation}/${report.route.indexId}: ${String(report.pages)} pages, ${String(report.proofs)} proofs, ${String(report.repairs)} drift repairs this run`,
@@ -2078,10 +2155,16 @@ const runProve = async (
   for (const line of describeProofs(run)) {
     write(line);
   }
-  const exit = proveRunExit(run);
+  const exit = proveRunExit(run, selection);
   write(exit.line);
   return Result.ok(exit.code);
 };
+
+/** How the run's opening line names its routes: nothing for every route. */
+const selectionLabel = (selection: CorpusIndexRouteProofSelection): string =>
+  selection.type === "every_route"
+    ? ""
+    : `, routes ${selection.indexIds.join(", ")}${selection.renew ? ", renewing them" : ""}`;
 
 /** Exit codes of `retire`, one per class of refusal, so a wrapper can tell them apart. */
 const RETIRE_EXIT = {

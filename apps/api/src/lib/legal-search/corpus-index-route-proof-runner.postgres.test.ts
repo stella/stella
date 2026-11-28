@@ -11,7 +11,11 @@
  * pass; while a flip holds the projection mutation fence, the runner
  * records nothing and stops instead of interleaving with it; and two runners
  * picking up a pass too old to prove restart it once, under any interleaving,
- * while a revocation interleaved with that restart wins.
+ * while a revocation interleaved with that restart wins. `--route` walks only
+ * the named routes and refuses one the generation does not declare before
+ * writing anything; `--renew` needs `--route`; and a renewal keeps the route's
+ * current proof read while its pass runs, resumes on the next renewal, and
+ * replaces the proof only once a pass started at the renewal proves it.
  *
  * The suite registers a serving generation, so it runs alone on a fresh
  * clone (`EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS`).
@@ -128,6 +132,7 @@ const run = async (
     budget: { endsAt: clock.now() + 20_000, pages: 500 },
     onlyRequested: false,
     untilCurrent: true,
+    selection: { type: "every_route" },
     concurrency: 1,
     fencePatienceMs: 0,
     pageLimit: 2,
@@ -138,9 +143,65 @@ const run = async (
     write: () => undefined,
     ...overrides,
   });
-  return ran.type === "ran"
-    ? ran
-    : panic(`The run was refused: ${ran.generation} is ${String(ran.status)}`);
+  switch (ran.type) {
+    case "ran":
+      return ran;
+    case "refused":
+      return panic(
+        `The run was refused: ${ran.generation} is ${String(ran.status)}`,
+      );
+    case "unknown_routes":
+      return panic(`The run named unknown routes: ${ran.unknown.join(", ")}`);
+    default:
+      ran satisfies never;
+      return panic("Unhandled route proof run");
+  }
+};
+
+/** The generation's proofs, as the flip would read them now. */
+const v10Proofs = async (db: GatedTestDb) =>
+  await runnerOf(db)(
+    async (tx) =>
+      await readCorpusIndexRouteProofsTx(tx, {
+        family: "case_law",
+        generation: FLIP_V10,
+      }),
+  );
+
+/** The route's current proof as the flip would read it now; null when not current. */
+const currentProofOf = async (db: GatedTestDb, indexId: string) => {
+  const read = await v10Proofs(db);
+  switch (read.type) {
+    case "all_current":
+      return (
+        read.routes
+          .filter((route) => route.indexId === indexId)
+          .map(({ provenAtUs, provenPassStartedAtUs }) => ({
+            provenAtUs,
+            provenPassStartedAtUs,
+          }))
+          .at(0) ?? null
+      );
+    case "not_ready":
+      return (
+        read.routes.flatMap(({ indexId: id, status }) =>
+          id === indexId && status.type === "current"
+            ? [
+                {
+                  provenAtUs: status.provenAtUs,
+                  provenPassStartedAtUs: status.provenPassStartedAtUs,
+                },
+              ]
+            : [],
+        )[0] ?? null
+      );
+    case "generation_absent":
+    case "open_route_set":
+      return null;
+    default:
+      read satisfies never;
+      return panic("Unhandled route proofs reading");
+  }
 };
 
 const verdictOf = (
@@ -887,6 +948,161 @@ if (!databaseUrl || !runPostgresTests) {
             }
           },
         });
+      });
+    });
+
+    test("prove --route refuses a route the generation does not declare, before writing anything", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        const before = await proofRows(db);
+        const refused = await runCommand(db, fixture, [
+          "prove",
+          "--family",
+          "case_law",
+          "--generation",
+          FLIP_V10,
+          "--until-current",
+          "--route",
+          POL_V10,
+          "--route",
+          "case_law_nowhere",
+        ]);
+        expect(refused.code).toBe(1);
+        const err = refused.err.join("\n");
+        expect(err).toContain("CorpusGenerationUnknownRouteError");
+        expect(err).toContain("declares no route case_law_nowhere");
+        expect(err).toContain(POL_V10);
+        expect(await proofRows(db)).toEqual(before);
+      });
+    });
+
+    test("prove --renew without --route is refused before reading anything", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        const before = await proofRows(db);
+        const refused = await runCommand(db, fixture, [
+          "prove",
+          "--family",
+          "case_law",
+          "--generation",
+          FLIP_V10,
+          "--until-current",
+          "--renew",
+        ]);
+        expect(refused.code).toBe(1);
+        expect(refused.err.join("\n")).toContain(
+          "--renew needs --route: name each route to renew; a whole generation is never renewed at once.",
+        );
+        expect(await proofRows(db)).toEqual(before);
+      });
+    });
+
+    test("prove --route walks only the named route of the requested generation and ends once it is current", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        const before = await proofRows(db);
+        const proved = await runCommand(db, fixture, [
+          "prove",
+          "--family",
+          "case_law",
+          "--generation",
+          FLIP_V10,
+          "--until-current",
+          "--route",
+          POL_V10,
+        ]);
+        expect({ code: proved.code, err: proved.err }).toEqual({
+          code: 0,
+          err: [],
+        });
+        expect(proved.out).toContain(`proving ${FLIP_V10} (requested)`);
+        expect(proved.out).not.toContain(`proving ${FLIP_V7}`);
+        expect(proved.out).toContain("every selected route is current");
+        expect(await currentProofOf(db, POL_V10)).not.toBeNull();
+        // No other route was walked: their rows are exactly as they were.
+        const others = (rows: Awaited<ReturnType<typeof proofRows>>) =>
+          rows.filter(
+            ({ generation, indexId }) =>
+              generation !== FLIP_V10 || indexId !== POL_V10,
+          );
+        expect(others(await proofRows(db))).toEqual(others(before));
+      });
+    });
+
+    test("a renewal keeps the route's current proof served while its pass runs, and replaces it once a pass started at the renewal proves", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        await run(db, fixture, { onlyRequested: true });
+        const proven =
+          (await currentProofOf(db, POL_V10)) ??
+          panic("The route was not proven");
+        const before = await proofRow(db, POL_V10);
+        const renewal = {
+          type: "routes",
+          indexIds: [POL_V10],
+          renew: true,
+        } as const;
+
+        // Stopped after one page: the pass that followed the proof started
+        // over, and the proof the flip reads did not move.
+        const stopped = await run(db, fixture, {
+          selection: renewal,
+          budget: { endsAt: clock.now() + 20_000, pages: 1 },
+        });
+        expect(stopped.stop).toEqual({ type: "budget_spent" });
+        expect(stopped.routes.map(({ route }) => route.indexId)).toEqual([
+          POL_V10,
+        ]);
+        const renewed =
+          stopped.routes.at(0) ?? panic("The renewed route has no report");
+        const renewedFromUs =
+          renewed.renewedFromUs ?? panic("The route was not renewed");
+        expect(renewed.current).toBe(false);
+        expect(BigInt(renewedFromUs)).toBeGreaterThan(
+          BigInt(proven.provenAtUs),
+        );
+        expect(await currentProofOf(db, POL_V10)).toEqual(proven);
+        expect((await v10Proofs(db)).type).toBe("all_current");
+        const during = await proofRow(db, POL_V10);
+        expect(during).toMatchObject({
+          passNumber: before.passNumber + 1,
+          passInspected: 2,
+          provenPassNumber: before.provenPassNumber,
+          provenInspected: before.provenInspected,
+          revokedPassNumber: before.revokedPassNumber,
+        });
+
+        // The next renewal resumes that pass rather than starting it over,
+        // and ends once it proves the route.
+        const resumed = await runCommand(db, fixture, [
+          "prove",
+          "--family",
+          "case_law",
+          "--generation",
+          FLIP_V10,
+          "--until-current",
+          "--route",
+          POL_V10,
+          "--renew",
+        ]);
+        expect({ code: resumed.code, err: resumed.err }).toEqual({
+          code: 0,
+          err: [],
+        });
+        expect(resumed.out).toContain(
+          `pass ${String(during.passNumber)} started after the route's proof and resumes (2 rows walked)`,
+        );
+        expect(resumed.out).toContain(
+          "every selected route is current, proven by a pass started at the renewal",
+        );
+        expect(await proofRow(db, POL_V10)).toMatchObject({
+          provenPassNumber: during.passNumber,
+          provenInspected: DECISIONS.length,
+        });
+        const replaced =
+          (await currentProofOf(db, POL_V10)) ??
+          panic("The renewed route is not current");
+        expect(replaced.provenPassStartedAtUs).toBe(renewedFromUs);
       });
     });
   });

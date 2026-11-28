@@ -28,6 +28,19 @@
  * (`pass_too_old_to_prove`). A crash or a stop resumes from the cursor the
  * store holds.
  *
+ * Selected routes and renewal. A run may name routes of the requested
+ * generation (`selection`); it then proves that generation alone, walks only
+ * those routes, refuses a name the generation's manifest does not declare
+ * before writing anything, and its `untilCurrent` ends once those routes are
+ * current. A renewal starts over, before the first page, the pass that
+ * followed each named route's proof (`renewCorpusIndexRouteProofsTx`), so the
+ * proof it ends in counts from now rather than from that proof; a pass that
+ * started after the proof is kept, so a renewal stopped before its pass
+ * proved resumes it. It never touches the route's proof: the flip keeps
+ * reading that proof, current or not, until the renewal's pass replaces it,
+ * and the run counts a renewed route current only once a pass started at the
+ * renewal or later proves it.
+ *
  * Never inside a flip. Every transaction of the runner joins the shared side
  * of the projection mutation fence first, with a short lock timeout; the
  * flip holds its exclusive side for its whole decision, so no page is read or
@@ -76,12 +89,15 @@ import {
   type CorpusIndexRouteProofPage,
   initialCorpusIndexRouteCensusPageSize,
   isCorpusIndexReadTimeout,
+  logCorpusIndexRoutePassRestart,
   nextCorpusIndexRouteCensusPageSize,
 } from "@/api/lib/legal-search/corpus-index-route-proof";
 import {
   type CorpusIndexGenerationRouteProofs,
   type CorpusIndexRoute,
+  type CorpusIndexRouteRenewal,
   readCorpusIndexRouteProofsTx,
+  renewCorpusIndexRouteProofsTx,
 } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { isLockWaitRefusal } from "@/api/lib/pg-error";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
@@ -187,6 +203,26 @@ type GenerationsRefusal = {
   /** The requested generation's registry status; null when unregistered. */
   status: string | null;
 };
+
+/** Routes a run was asked to walk that the requested generation does not declare. */
+type UnknownRoutesRefusal = {
+  type: "unknown_routes";
+  generation: string;
+  unknown: string[];
+  /** The routes the generation's registered manifest declares. */
+  declared: string[];
+};
+
+/**
+ * Which routes a run walks: every declared route of every proven generation,
+ * or the named routes of the requested generation alone. A renewal starts each
+ * named route's open pass over before the first page, keeping the proof the
+ * route holds, and counts the route current only once a pass started then
+ * proves it.
+ */
+export type CorpusIndexRouteProofSelection =
+  | { type: "every_route" }
+  | { type: "routes"; indexIds: readonly string[]; renew: boolean };
 
 /**
  * The generations a run proves: the requested one (building or serving),
@@ -306,6 +342,12 @@ type CorpusIndexRouteProofRouteReport = {
   route: CorpusIndexRoute;
   /** Whether the run's latest reading of the proofs found this one current. */
   current: boolean;
+  /**
+   * When the run renewed the route, the start of the pass it began (epoch
+   * microseconds): only a proof whose pass started then or later counts as
+   * current for the run. Null when the route was not renewed.
+   */
+  renewedFromUs: string | null;
   pages: number;
   proofs: number;
   repairs: number;
@@ -318,7 +360,10 @@ type CorpusIndexRouteProofRouteReport = {
 };
 
 type CorpusIndexRouteProofStop =
-  /** Every route of every proven generation is current (`untilCurrent`). */
+  /**
+   * Every route of every proven generation, or every selected route, is
+   * current (`untilCurrent`).
+   */
   | { type: "all_current" }
   /** The run's time or page budget is spent. */
   | { type: "budget_spent" }
@@ -341,6 +386,7 @@ type CorpusIndexRouteProofStop =
 
 export type CorpusIndexRouteProofRun =
   | GenerationsRefusal
+  | UnknownRoutesRefusal
   | {
       type: "ran";
       generations: CorpusIndexProofGeneration[];
@@ -370,6 +416,12 @@ export type CorpusIndexRouteProofRunOptions = {
    * walk no route whose proof is current while another's is not.
    */
   untilCurrent: boolean;
+  /**
+   * The routes to walk (`CorpusIndexRouteProofSelection`). Named routes
+   * belong to the requested generation, so a run selecting routes proves that
+   * generation alone.
+   */
+  selection: CorpusIndexRouteProofSelection;
   /** Routes walked at once; their transactions still run one at a time. */
   concurrency: number;
   /** How long the fence may stay held before the run stops. */
@@ -650,8 +702,56 @@ const applyStep = async (
   }
 };
 
-/** Whether one reading of a generation's proofs found the route current. */
+/**
+ * When the current proof of the route, in one reading of its generation's
+ * proofs, started its pass (epoch microseconds); null when it is not current.
+ */
+const currentProofStartUs = (
+  read: CorpusIndexGenerationRouteProofs | undefined,
+  indexId: string,
+): string | null => {
+  if (read === undefined) {
+    return null;
+  }
+  switch (read.type) {
+    case "all_current":
+      return (
+        read.routes.find((route) => route.indexId === indexId)
+          ?.provenPassStartedAtUs ?? null
+      );
+    case "not_ready": {
+      const status = read.routes.find(
+        (reading) => reading.indexId === indexId,
+      )?.status;
+      return status?.type === "current" ? status.provenPassStartedAtUs : null;
+    }
+    case "generation_absent":
+    case "open_route_set":
+      return null;
+    default:
+      read satisfies never;
+      return panic("Unhandled route proofs reading");
+  }
+};
+
+/**
+ * Whether one reading of a generation's proofs found the route current: and
+ * for a route the run renewed, proven by a pass started at the renewal or
+ * later.
+ */
 const isCurrent = (
+  read: CorpusIndexGenerationRouteProofs | undefined,
+  report: RouteReport,
+): boolean => {
+  if (report.renewedFromUs === null) {
+    return isAnyProofCurrent(read, report.route.indexId);
+  }
+  const startUs = currentProofStartUs(read, report.route.indexId);
+  return startUs !== null && BigInt(startUs) >= BigInt(report.renewedFromUs);
+};
+
+/** Whether one reading of a generation's proofs found the route current. */
+const isAnyProofCurrent = (
   read: CorpusIndexGenerationRouteProofs | undefined,
   indexId: string,
 ): boolean => {
@@ -681,10 +781,7 @@ const markCurrent = (
   proofs: ReadonlyMap<string, CorpusIndexGenerationRouteProofs>,
 ): void => {
   for (const report of reports) {
-    report.current = isCurrent(
-      proofs.get(report.route.generation),
-      report.route.indexId,
-    );
+    report.current = isCurrent(proofs.get(report.route.generation), report);
   }
 };
 
@@ -706,7 +803,7 @@ const refreshProofs = async (walk: Walk): Promise<void> => {
   }
   walk.refreshes.applied = reading;
   markCurrent(walk.reports, proofs);
-  walk.stop ??= untilCurrentStop(walk.options.untilCurrent, proofs);
+  walk.stop ??= untilCurrentStop(walk.options, proofs, walk.reports);
 };
 
 /**
@@ -770,11 +867,27 @@ const work = async (walk: Walk): Promise<void> => {
   }
 };
 
+/**
+ * An `untilCurrent` run's stop once every route it proves is current: every
+ * route of every proven generation, or every selected route.
+ */
 const untilCurrentStop = (
-  untilCurrent: boolean,
+  {
+    untilCurrent,
+    selection,
+  }: Pick<CorpusIndexRouteProofRunOptions, "untilCurrent" | "selection">,
   proofs: ReadonlyMap<string, CorpusIndexGenerationRouteProofs>,
-): CorpusIndexRouteProofStop | null =>
-  untilCurrent && allCurrent(proofs) ? { type: "all_current" } : null;
+  reports: readonly RouteReport[],
+): CorpusIndexRouteProofStop | null => {
+  if (!untilCurrent) {
+    return null;
+  }
+  const current =
+    selection.type === "every_route"
+      ? allCurrent(proofs)
+      : reports.length > 0 && reports.every((report) => report.current);
+  return current ? { type: "all_current" } : null;
+};
 
 /** One report per declared route of every generation that has a route set. */
 const routeReports = (
@@ -793,6 +906,7 @@ const routeReports = (
     return read.routes.map(({ indexId }) => ({
       route: { ...target, indexId },
       current: false,
+      renewedFromUs: null,
       pages: 0,
       proofs: 0,
       repairs: 0,
@@ -802,6 +916,98 @@ const routeReports = (
       pageSize: initialCorpusIndexRouteCensusPageSize(),
     }));
   });
+
+/**
+ * The reports of the routes the run walks: every declared one, or the named
+ * routes of the requested generation, each of which it must declare.
+ */
+const selectRoutes = (
+  target: Omit<CorpusIndexRoute, "indexId">,
+  selection: CorpusIndexRouteProofSelection,
+  declared: RouteReport[],
+): { type: "selected"; reports: RouteReport[] } | UnknownRoutesRefusal => {
+  if (selection.type === "every_route") {
+    return { type: "selected", reports: declared };
+  }
+  const requested = declared.filter(
+    ({ route }) => route.generation === target.generation,
+  );
+  const declaredIds = new Set(requested.map(({ route }) => route.indexId));
+  const unknown = selection.indexIds.filter(
+    (indexId) => !declaredIds.has(indexId),
+  );
+  if (unknown.length > 0) {
+    return {
+      type: "unknown_routes",
+      generation: target.generation,
+      unknown,
+      declared: [...declaredIds],
+    };
+  }
+  const named = new Set(selection.indexIds);
+  return {
+    type: "selected",
+    reports: requested.filter(({ route }) => named.has(route.indexId)),
+  };
+};
+
+/**
+ * Renew each route before the first page (`renewCorpusIndexRouteProofsTx`),
+ * and remember when the renewing pass started: the route's proof keeps being
+ * read until a pass started then proves it. A route with no pass yet has no
+ * proof to renew; its first page starts its first pass.
+ */
+const renewRoutes = async (
+  runInTransaction: Runner,
+  reports: readonly RouteReport[],
+  write: (line: string) => void,
+): Promise<void> => {
+  const first = reports.at(0);
+  if (first === undefined) {
+    return;
+  }
+  const renewals = await runInTransaction(
+    async (tx) =>
+      await renewCorpusIndexRouteProofsTx(tx, {
+        family: first.route.family,
+        generation: first.route.generation,
+        indexIds: reports.map(({ route }) => route.indexId),
+      }),
+  );
+  for (const report of reports) {
+    write(
+      `  ${routeName(report.route)}: ${renewalLine(report, renewals.get(report.route.indexId))}`,
+    );
+  }
+};
+
+/**
+ * Apply one route's renewal to its report (the start of the renewing pass)
+ * and say what it did.
+ */
+const renewalLine = (
+  report: RouteReport,
+  renewal: CorpusIndexRouteRenewal | undefined,
+): string => {
+  if (renewal === undefined) {
+    return "no pass yet; its first pass starts with its first page";
+  }
+  report.renewedFromUs = renewal.pass.startedAtUs;
+  switch (renewal.type) {
+    case "kept":
+      return `renewing; pass ${String(renewal.pass.number)} started after the route's proof and resumes (${String(renewal.pass.inspected)} rows walked)`;
+    case "restarted":
+      logCorpusIndexRoutePassRestart({
+        route: report.route,
+        pass: renewal.pass,
+        restarted: renewal.restart,
+      });
+      return `renewing; pass ${String(renewal.restart.abandoned.number)} (${String(renewal.restart.abandoned.inspected)} rows walked) started over as pass ${String(renewal.pass.number)}, and the route's proof stays read until the new pass proves it`;
+    default:
+      renewal satisfies never;
+      return panic("Unhandled route renewal");
+  }
+};
 
 /**
  * Walk the proofs until the budget ends, or with `untilCurrent` until every
@@ -823,12 +1029,13 @@ export const runCorpusIndexRouteProofs = async (
   }
   // Pages read and write under the fence; the run's own reports only read.
   const read = options.runInTransaction;
+  const { selection } = options;
   const resolved = await read(
     async (tx) =>
       await readCorpusIndexProofGenerationsTx(
         tx,
         options.target,
-        options.onlyRequested,
+        options.onlyRequested || selection.type === "routes",
       ),
   );
   if (resolved.type === "refused") {
@@ -836,19 +1043,28 @@ export const runCorpusIndexRouteProofs = async (
   }
   const { generations } = resolved;
   const initial = await read(async (tx) => await readProofsTx(tx, generations));
-  const reports = routeReports(generations, initial, options.write);
+  const declared = routeReports(generations, initial, options.write);
+  const selected = selectRoutes(options.target, selection, declared);
+  if (selected.type === "unknown_routes") {
+    return selected;
+  }
+  const { reports } = selected;
   if (reports.length > ROUTES_MAX) {
     return panic("More routes than a run can walk");
+  }
+  const runInTransaction = fencedRunner(options.runInTransaction);
+  if (selection.type === "routes" && selection.renew) {
+    await renewRoutes(runInTransaction, reports, options.write);
   }
   markCurrent(reports, initial);
   const walk: Walk = {
     options,
-    runInTransaction: fencedRunner(options.runInTransaction),
+    runInTransaction,
     read,
     generations,
     reports,
     pages: 0,
-    stop: untilCurrentStop(options.untilCurrent, initial),
+    stop: untilCurrentStop(options, initial, reports),
     lockRefusedSince: null,
     next: 0,
     busy: new Set(),
@@ -864,6 +1080,11 @@ export const runCorpusIndexRouteProofs = async (
     );
   }
   const proofs = await read(async (tx) => await readProofsTx(tx, generations));
+  if (selection.type === "routes") {
+    // The run's verdict on its selected routes is the reading after its last
+    // page, renewals included.
+    markCurrent(reports, proofs);
+  }
   return {
     type: "ran",
     generations,

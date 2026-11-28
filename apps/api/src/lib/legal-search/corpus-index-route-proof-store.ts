@@ -141,7 +141,14 @@ const isRoute = ({ family, generation, indexId }: CorpusIndexRoute): SQL =>
  * the phase end under inflow; what is applied later, at any key, carried its
  * own presence proof.
  */
-const presentThrough = ({ family, generation, indexId }: CorpusIndexRoute) =>
+const presentThrough = ({
+  family,
+  generation,
+  indexId,
+}: Omit<CorpusIndexRoute, "indexId"> & {
+  /** The route's id, or the column of the proof row being written. */
+  indexId: string | SQL;
+}) =>
   sql`(
     SELECT ${states.entityId}
     FROM ${states}
@@ -545,6 +552,141 @@ const restartPassTooOldToProveTx = async (
         },
       }
     : null;
+};
+
+/** How a renewal found the route's open pass. */
+export type CorpusIndexRouteRenewal =
+  /** The pass that followed the route's proof, started over now. */
+  | {
+      type: "restarted";
+      restart: CorpusIndexRoutePassRestart;
+      pass: CorpusIndexRouteCensusPass;
+    }
+  /**
+   * A pass that started after the route's proof (an earlier renewal's, or
+   * one a revocation started), or on a route never proven: kept, so a
+   * renewal stopped before its pass proved resumes it.
+   */
+  | { type: "kept"; pass: CorpusIndexRouteCensusPass };
+
+/**
+ * Renew the named routes' proofs: start over the pass that followed each
+ * route's proof, so the proof that pass ends in counts from now, without
+ * touching the proof itself. A route keeps reading the proof it holds,
+ * current or not, until a pass started here proves it, so a renewal never
+ * voids or shortens the proof being read. A proof starts its successor pass
+ * as it is recorded (`pass_number` one past `proven_pass_number`); any later
+ * pass (a restart's, a revocation's, an earlier renewal's) started after the
+ * proof and is kept, so a renewal stopped before its pass proved resumes it.
+ * A restarted pass keeps the engine incarnation it read, so the next page
+ * still revokes the proof if the index was replaced. Each restart is a
+ * compare-and-set on the pass read just before; a pass another writer moved
+ * first started after the proof too, and is kept. A route with no pass yet is
+ * absent from the result: its first page starts one.
+ */
+export const renewCorpusIndexRouteProofsTx = async (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    indexIds,
+  }: Omit<CorpusIndexRoute, "indexId"> & { indexIds: readonly string[] },
+): Promise<Map<string, CorpusIndexRouteRenewal>> => {
+  if (indexIds.length === 0) {
+    return new Map();
+  }
+  const ofGeneration = sql`${proofs.family} = ${family}
+    AND ${proofs.generation} = ${generation}`;
+  const readOpen = async () =>
+    new Map(
+      executedRows(
+        await tx.execute(sql`
+          SELECT ${proofs.indexId} AS index_id, ${passColumns},
+            ${proofs.provenPassNumber} IS NOT NULL
+              AND ${proofs.passNumber} = ${proofs.provenPassNumber} + 1
+              AS follows_proof
+          FROM ${proofs}
+          WHERE ${ofGeneration}
+            AND ${proofs.indexId} IN (${sql.join(
+              indexIds.map((indexId) => sql`${indexId}`),
+              sql`, `,
+            )})
+        `),
+      ).map((row) => [
+        requiredText(row, "index_id"),
+        {
+          pass: passOf(row),
+          followsProof: isRecord(row) && row["follows_proof"] === true,
+        },
+      ]),
+    );
+  const open = await readOpen();
+  const following = [...open].filter(([, { followsProof }]) => followsProof);
+  const restarted =
+    following.length === 0
+      ? new Map<string, CorpusIndexRouteCensusPass>()
+      : new Map(
+          (
+            await writeRouteProofTx(
+              tx,
+              sql`
+              UPDATE ${proofs}
+              SET pass_number = ${proofs.passNumber} + 1,
+                pass_id = gen_random_uuid(),
+                pass_started_at = clock_reading.at,
+                pass_through = ${presentThrough({
+                  family,
+                  generation,
+                  indexId: sql`${proofs.indexId}`,
+                })},
+                pass_expectation = 'present',
+                pass_cursor = NULL,
+                pass_inspected = 0,
+                updated_at = clock_reading.at
+              FROM (SELECT clock_timestamp() AS at) AS clock_reading
+              WHERE ${ofGeneration}
+                AND (${proofs.indexId}, ${proofs.passNumber}, ${proofs.passId})
+                  IN (${sql.join(
+                    following.map(
+                      ([indexId, { pass }]) =>
+                        sql`(${indexId}, ${pass.number}::int, ${pass.id}::uuid)`,
+                    ),
+                    sql`, `,
+                  )})
+              RETURNING ${proofs.indexId} AS index_id, ${passColumns}
+            `,
+            )
+          ).map((row) => [requiredText(row, "index_id"), passOf(row)]),
+        );
+  // A pass another writer moved before the restart started after the proof.
+  const current = following.every(([indexId]) => restarted.has(indexId))
+    ? open
+    : await readOpen();
+  return new Map(
+    [...current].map(
+      ([indexId, { pass }]): [string, CorpusIndexRouteRenewal] => {
+        const started = restarted.get(indexId);
+        const abandoned = open.get(indexId)?.pass ?? pass;
+        return [
+          indexId,
+          started === undefined
+            ? { type: "kept", pass }
+            : {
+                type: "restarted",
+                restart: {
+                  reason: "renewal",
+                  abandoned: {
+                    number: abandoned.number,
+                    inspected: abandoned.inspected,
+                    elapsedMs: abandoned.elapsedMs,
+                  },
+                },
+                pass: started,
+              },
+        ];
+      },
+    ),
+  );
 };
 
 /**
