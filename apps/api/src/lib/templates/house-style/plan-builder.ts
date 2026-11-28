@@ -454,6 +454,12 @@ const NO_SECTIONS: readonly DocxSection[] = [];
 const NO_HEALTH: readonly TemplateHealthFinding[] = [];
 
 const CLAUSE_ROLES = ["clause1", "clause2", "clause3"] as const;
+/** Numbered provisions below an article: clauses and their items. */
+const PROVISION_ROLES: ReadonlySet<HouseStyleRole> = new Set([
+  ...CLAUSE_ROLES,
+  "letter",
+  "roman",
+]);
 
 /** Where a role without a style of its own lands, nearest first. */
 const STYLE_FALLBACK = {
@@ -3561,8 +3567,19 @@ const looseNumberingOf = (
 const looseCellOf = (
   context: Context,
   inner: DocxBlock,
+  /** Whether the paragraph's cell holds a provision placed in the
+   *  template's styles: the paragraph is its follow-on text. */
+  followsProvision: boolean,
 ): TemplatePlanNestedParagraph | undefined => {
   const styleId = context.profile.tableText?.styleId;
+  // Without a table style, the follow-on text of a provision set in a cell
+  // takes the template's body text, as the provision above it takes its
+  // style: one size of text in the cell, not the template's bare default.
+  const textStyle =
+    styleId ??
+    (followsProvision && inner.text.trim() !== ""
+      ? context.profile.roles.body?.styleId
+      : undefined);
   const kept = looseNumberingOf(context, inner);
   const labelled = kept === null && shownLabelOf(inner) !== null;
   // Where its text stands in the cell is the table's own layout: a centred
@@ -3588,7 +3605,7 @@ const looseCellOf = (
   // Marks of the source's page it holds are written without it.
   const marked = context.pageMarks.has(inner.id);
   if (
-    styleId === undefined &&
+    textStyle === undefined &&
     !labelled &&
     kept === null &&
     alignment === undefined &&
@@ -3600,7 +3617,7 @@ const looseCellOf = (
   }
   return {
     blockId: inner.id,
-    ...(styleId === undefined ? {} : { styleId }),
+    ...(textStyle === undefined ? {} : { styleId: textStyle }),
     ...(labelled ? { numbering: null, labelAsText: true } : {}),
     ...(kept === null ? {} : { numbering: kept }),
     ...(alignment === undefined ? {} : { alignment }),
@@ -3676,6 +3693,16 @@ const tableItem = (
 ): TemplatePlanSourceItem => {
   const { blockById } = context;
   const nested: TemplatePlanNestedParagraph[] = [];
+  // The cells that hold a provision placed in the template's styles.
+  const withProvision = new Set(
+    (table.cells ?? []).flatMap(({ blockIds }) =>
+      blockIds.some((id) =>
+        PROVISION_ROLES.has(placementById.get(id)?.role ?? "body"),
+      )
+        ? blockIds
+        : [],
+    ),
+  );
   for (const inner of insideOf(table, blockById)) {
     const placement = placementById.get(inner.id);
     if (placement !== undefined) {
@@ -3695,7 +3722,7 @@ const tableItem = (
         ...(context.pageMarks.has(inner.id) ? { dropPageShapes: true } : {}),
       });
     } else if (inner.kind === "paragraph") {
-      const loose = looseCellOf(context, inner);
+      const loose = looseCellOf(context, inner, withProvision.has(inner.id));
       if (loose !== undefined) {
         nested.push(loose);
       }

@@ -2711,6 +2711,56 @@ describe("buildTemplatePlan, tables and omissions", () => {
     });
   });
 
+  test("the follow-on text of a provision in a cell takes the template's body text", () => {
+    const base = manifestOf([
+      "SMLOUVA O DODÁVCE",
+      "Článek I.\nPředmět",
+      numbered("1.", "Dodavatel dodá zboží do skladu objednatele.", 10),
+      "Zboží bude dodáno v pracovní dny od 8 do 16 hodin.",
+      "Poznámka v jiné buňce.",
+      "Článek II.\nCena",
+      numbered("1.", "Cena činí 100 Kč.", 11),
+    ]);
+    const [title, heading, clause, followOn, other, ...rest] = base.blocks;
+    if (
+      title === undefined ||
+      heading === undefined ||
+      clause === undefined ||
+      followOn === undefined ||
+      other === undefined
+    ) {
+      throw new Error("fixture");
+    }
+    const table: DocxBlock = {
+      ...clause,
+      id: "t0",
+      kind: "table",
+      text: "",
+      label: null,
+      numbering: null,
+      hash: "ht0",
+      cells: [
+        { row: 0, col: 0, blockIds: [clause.id, followOn.id] },
+        { row: 0, col: 1, blockIds: [other.id] },
+      ],
+    };
+    const manifest: DocxBlockManifest = {
+      ...base,
+      blocks: [title, heading, table, clause, followOn, other, ...rest],
+    };
+    const { plan } = build(manifest);
+    const nested =
+      sourceItems(plan).find(({ blockId }) => blockId === "t0")?.nested ?? [];
+    const styleOf = (id: string) =>
+      nested.find(({ blockId }) => blockId === id)?.styleId;
+    expect(PROFILE.roles.body?.styleId).toBeDefined();
+    expect(PROFILE.roles.clause1?.styleId).toBeDefined();
+    expect(styleOf(clause.id)).toBe(PROFILE.roles.clause1?.styleId);
+    expect(styleOf(followOn.id)).toBe(PROFILE.roles.body?.styleId);
+    // Text of a cell without a provision keeps the template's table text.
+    expect(styleOf(other.id)).toBeUndefined();
+  });
+
   test("the template's contents stand in front of the heading that opens the preamble, not under it", () => {
     const profile = inferTemplateProfile(
       contractTemplate({ contents: "empty" }),
