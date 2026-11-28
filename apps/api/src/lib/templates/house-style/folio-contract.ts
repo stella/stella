@@ -379,7 +379,7 @@ export type TemplatePlanSection = {
 
 /** A paragraph indent a plan states; a side left out stays as it is. */
 /** The characters that fill the space in front of a tab stop. */
-export type TemplatePlanTabLeader =
+type TemplatePlanTabLeader =
   "dot" | "hyphen" | "underscore" | "heavy" | "middleDot";
 
 /** A tab stop a paragraph of the source has, from the margin. */
