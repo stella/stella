@@ -131,7 +131,7 @@ const CONTENTS_COLUMN =
 /** A drafting note to whoever fills the document in (`NB: update this
  *  table …`, `[Note: …]`): it may stand between a caption and its lines. */
 const DRAFTING_NOTE =
-  /^(?:\[.*\]|n\.?[  ]?b(?:\.|[  ]*:)|note[  ]*:|pozn(?:ámka)?[  ]*[.:]|hinweis[  ]*:|anm(?:erkung)?[  ]*[.:])/isu;
+  /^(?:\[[^\]]*\]$|n\.?[  ]?b(?:\.|[  ]*:)|note[  ]*:|pozn(?:ámka)?[  ]*[.:]|hinweis[  ]*:|anm(?:erkung)?[  ]*[.:])/isu;
 
 /** Of the lines with text in front of a table of contents, the caption and
  *  the column heads that head it, nearest first. A rule or a column head

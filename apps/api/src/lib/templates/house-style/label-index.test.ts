@@ -656,6 +656,7 @@ describe("buildLabelIndex", () => {
   test("a sentence or two notes between a caption and its lines part them", () => {
     for (const between of [
       ["The contents are listed below."],
+      ["[Supplier] shall deliver the goods."],
       ["NB: update this table.", "[Note: delete before signing.]"],
     ]) {
       const manifest = manifestOf([
