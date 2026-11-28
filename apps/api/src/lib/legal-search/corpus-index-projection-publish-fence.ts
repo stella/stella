@@ -275,13 +275,16 @@ export const CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS =
 /**
  * The earliest instant a replaced copy's delete may be claimed: its cleanup
  * fence as an accepted append (`corpusProjectionAcceptedAppendCleanupFence`),
- * and no sooner than the read grace after the proof that replaced it.
+ * and no sooner than the read grace after the proof that replaced it. The
+ * grace runs from the clock as the statement scheduling the cleanup executes,
+ * not from the instant the proof read at its start: only the state repoint
+ * and the commit follow that statement, so the replacement becomes visible
+ * with the whole grace still ahead of it.
  */
 export const corpusProjectionReplacedCopyCleanupNotBefore = (
   fenceCleanupNotBefore: SQL,
-  transitionAt: Date,
 ): SQL =>
-  sql`GREATEST(${fenceCleanupNotBefore}, ${transitionAt}::timestamptz + make_interval(secs => ${CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS / 1000}))`;
+  sql`GREATEST(${fenceCleanupNotBefore}, clock_timestamp() + make_interval(secs => ${CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS / 1000}))`;
 
 /**
  * Where a state that stopped naming `retiredRevision` goes in the append

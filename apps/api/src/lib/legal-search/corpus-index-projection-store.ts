@@ -2963,10 +2963,7 @@ const writeCorpusProjectionProofTransitionsTx = async (
       cleanupNotBefore: byIntent(
         ({ type }) =>
           statusOf(type) === CLEANUP_PENDING_STATUS ? cleanupNotBefore : null,
-        corpusProjectionReplacedCopyCleanupNotBefore(
-          cleanupNotBefore,
-          transitionAt,
-        ),
+        corpusProjectionReplacedCopyCleanupNotBefore(cleanupNotBefore),
         sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
       ),
       // A replaced copy's barrier, if it never recorded one: every proof
