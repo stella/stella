@@ -746,8 +746,11 @@ export const corpusIndexProjectionStates = p.pgTable(
         t.entityId,
       )
       .where(corpusIndexProjectionNeedsWork(t)),
-    // The append claim's walk. A replacement waiting on its old revision is
-    // left out, so the walk never crosses that backlog however long it grows.
+    // The append claim's walk in a `query_only` generation. A replacement
+    // waiting on its old revision is left out, so the walk never crosses that
+    // backlog however long it grows. A generation whose hits carry their
+    // revision appends a replacement beside the served copy and walks the
+    // pending indexes instead.
     p
       .index("corpus_index_projection_states_append_route_idx")
       .on(

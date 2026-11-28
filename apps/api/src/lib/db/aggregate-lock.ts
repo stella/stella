@@ -4467,19 +4467,43 @@ export const corpusProjectionAppendGateIsClear = (
 ): SQL =>
   corpusIndexProjectionAppendGateIsClear({
     retrieval,
+    namedRevision: corpusIndexProjectionStates.appliedRevision,
     others: (condition) => sql`
       SELECT 1
       FROM ${corpusIndexProjectionIntents} outstanding
       WHERE outstanding.family = ${corpusIndexProjectionStates.family}
         AND outstanding.generation = ${corpusIndexProjectionStates.generation}
         AND outstanding.entity_id = ${corpusIndexProjectionStates.entityId}
-        AND ${condition(sql`outstanding.status`)}`,
+        AND ${condition({ status: sql`outstanding.status`, id: sql`outstanding.id` })}`,
   });
 
 /**
+ * Which states the walk may reach at all. A `query_only` generation leaves
+ * out a replacement of a named copy until that copy settles
+ * (`corpusIndexProjectionAppendIsUnblocked`, the partial index the walk then
+ * reads). A generation whose hits carry their revision appends it beside the
+ * named copy, so every state that needs work is a candidate and the gate
+ * decides.
+ */
+const appendWalkReaches = (
+  retrieval: CorpusRevisionRetrieval,
+): SQL | undefined => {
+  switch (retrieval.type) {
+    case "query_only":
+      return appendIsUnblocked;
+    case "stored":
+      return undefined;
+    default:
+      retrieval satisfies never;
+      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
+};
+
+/**
  * A state the append walk takes once its queue instant comes: an upsert that
- * needs work, names no live copy, and has nothing holding its append back.
- * The walk's own predicate; the deferred-state wake reads the same one.
+ * needs work, that the walk reaches (`appendWalkReaches`), and that has
+ * nothing holding its append back. The walk's own predicate; the
+ * deferred-state wake reads the same one.
  */
 const appendWalkTakes = (retrieval: CorpusRevisionRetrieval) =>
   and(
@@ -4490,7 +4514,7 @@ const appendWalkTakes = (retrieval: CorpusRevisionRetrieval) =>
       "repair_scheduled",
     ]),
     pendingDesiredState,
-    appendIsUnblocked,
+    appendWalkReaches(retrieval),
     corpusProjectionAppendGateIsClear(retrieval),
   );
 
@@ -4956,11 +4980,18 @@ type CorpusProjectionAcceptedRowsOptions = {
   generation: string;
   entityIds: readonly string[];
   intentIds: readonly SafeId<"corpusIndexProjectionIntent">[];
+  /**
+   * Also lock the revisions the states name as applied, which a proof
+   * retires when it names a replacement (`namedRevisions`).
+   */
+  lockNamedRevisions: boolean;
 };
 
 /**
  * The rows that recording or proving an accepted append decides on, state
- * rows before their revisions as every projection writer takes them.
+ * rows before their revisions as every projection writer takes them. The
+ * revisions the states name, when asked for, are locked with the accepted
+ * ones, in one id-ordered pass after the states.
  */
 export const lockCorpusProjectionAcceptedRows = async (
   tx: Transaction,
@@ -4969,6 +5000,7 @@ export const lockCorpusProjectionAcceptedRows = async (
     generation,
     entityIds,
     intentIds,
+    lockNamedRevisions,
   }: CorpusProjectionAcceptedRowsOptions,
 ) => {
   const states = await tx
@@ -4984,14 +5016,27 @@ export const lockCorpusProjectionAcceptedRows = async (
     .orderBy(asc(corpusIndexProjectionStates.entityId))
     .limit(entityIds.length)
     .for("update");
-  const intents = await tx
+  const accepted = new Set<string>(intentIds);
+  const named = lockNamedRevisions
+    ? states.flatMap(({ appliedRevision }) =>
+        appliedRevision === null || accepted.has(appliedRevision)
+          ? []
+          : [appliedRevision],
+      )
+    : [];
+  const ids = [...new Set([...intentIds, ...named])];
+  const locked = await tx
     .select()
     .from(corpusIndexProjectionIntents)
-    .where(inArray(corpusIndexProjectionIntents.id, [...intentIds]))
+    .where(inArray(corpusIndexProjectionIntents.id, ids))
     .orderBy(asc(corpusIndexProjectionIntents.id))
-    .limit(intentIds.length)
+    .limit(ids.length)
     .for("update");
-  return { states, intents };
+  return {
+    states,
+    intents: locked.filter(({ id }) => accepted.has(id)),
+    namedRevisions: locked.filter(({ id }) => !accepted.has(id)),
+  };
 };
 
 /**

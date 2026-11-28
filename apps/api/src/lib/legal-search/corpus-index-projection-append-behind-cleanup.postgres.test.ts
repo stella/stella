@@ -3,9 +3,10 @@
  * PostgreSQL with two connections, so each race is a real one: two reservers
  * of the same entities, a reservation against the old revision's
  * settlement (in both orders), and the new revision's proof against an
- * erasure. Every one ends in the state one transaction after the other would
- * leave, with one append-producing revision per entity and epoch, and none
- * waits on a lock it cannot be granted.
+ * erasure, and a reader and a cleanup claim against the proof of a replacement
+ * appended beside the served copy. Every one ends in the state one
+ * transaction after the other would leave, with one append-producing revision
+ * per entity and epoch, and none waits on a lock it cannot be granted.
  */
 import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
@@ -741,6 +742,188 @@ if (!databaseUrl || !runPostgresTests) {
             );
           expect(state).toEqual({ appliedAction: null, appliedRevision: null });
         } finally {
+          await cleanUp(firstDb, fixture);
+        }
+      });
+    });
+
+    test("a reader and a cleanup claim during a replacement's proof see the served copy, and after it only the replacement", async () => {
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { db: firstDb } = openClient();
+        const { db: secondDb } = openClient();
+        const fixture = await seed(firstDb, 1);
+        const [entityId] = fixture.entityIds;
+        const ofState = and(
+          eq(corpusIndexProjectionStates.generation, GENERATION),
+          eq(corpusIndexProjectionStates.entityId, entityId ?? ""),
+        );
+        const servedRevision = async (db: GatedTestDb) =>
+          (
+            await db
+              .select({ revision: corpusIndexProjectionStates.appliedRevision })
+              .from(corpusIndexProjectionStates)
+              .where(ofState)
+          ).at(0)?.revision ?? null;
+        const statusOf = async (db: GatedTestDb, id: ProjectionIntentId) =>
+          (
+            await db
+              .select({ status: corpusIndexProjectionIntents.status })
+              .from(corpusIndexProjectionIntents)
+              .where(eq(corpusIndexProjectionIntents.id, id))
+          ).at(0)?.status ?? panic(`No revision ${id}`);
+        /** Reserve, start and accept the entity's next revision. */
+        const appendNext = async () => {
+          const lease: CorpusProjectionIntentLease =
+            (
+              await firstDb.transaction(
+                async (tx) => await reserve(tx, fixture),
+              )
+            ).at(0) ?? panic("Expected the entity to be reserved");
+          expect(
+            await firstDb.transaction(
+              async (tx) =>
+                await startCorpusProjectionAppendTx(tx, {
+                  intentId: lease.intentId,
+                  leaseToken: lease.leaseToken,
+                }),
+            ),
+          ).toBe("started");
+          expect(
+            (
+              await firstDb.transaction(
+                async (tx) =>
+                  await recordAcceptedCorpusProjectionAppendsTx(tx, {
+                    accepted: [
+                      {
+                        intentId: lease.intentId,
+                        leaseToken: lease.leaseToken,
+                        documentCount: 1,
+                      },
+                    ],
+                    delivery: { type: "ingest_api" },
+                  }),
+              )
+            ).at(0)?.status,
+          ).toBe("accepted");
+          const census = await proveCorpusProjectionRevisionsPresent({
+            client: {
+              aggregate: async () =>
+                Result.ok({
+                  projection_revisions: {
+                    buckets: [{ key: lease.intentId, doc_count: 1 }],
+                    doc_count_error_upper_bound: 0,
+                    sum_other_doc_count: 0,
+                  },
+                }),
+            },
+            indexId: fixture.indexId,
+            expected: [{ revision: lease.intentId, documentCount: 1 }],
+          });
+          return census.isOk()
+            ? { lease, census: census.value }
+            : panic("Expected a census");
+        };
+        const prove = async (
+          tx: SuiteTransaction,
+          census: Awaited<ReturnType<typeof appendNext>>["census"],
+        ) =>
+          await proveAcceptedCorpusProjectionAppendsTx(tx, {
+            indexId: fixture.indexId,
+            census,
+            timing: {
+              type: "request_waited",
+              failureMessage: "projection append is not fully searchable",
+            },
+          });
+        try {
+          // The first attempt's delete settles, and a first copy is served.
+          const settlement = await readSettlementProof(firstDb, fixture);
+          await firstDb.transaction(
+            async (tx) =>
+              await settleCorpusProjectionCleanupTx(tx, { proof: settlement }),
+          );
+          const first = await appendNext();
+          await firstDb.transaction(
+            async (tx) => await prove(tx, first.census),
+          );
+          const served = first.lease.intentId;
+          expect(await servedRevision(firstDb)).toBe(served);
+
+          // A newer version of the decision: its replacement is appended
+          // beside the served copy.
+          await firstDb.transaction(async (tx) => {
+            await tx
+              .update(caseLawDecisions)
+              .set({ projectionEpoch: 2n })
+              .where(
+                eq(
+                  caseLawDecisions.id,
+                  toSafeId<"caseLawDecision">(entityId ?? ""),
+                ),
+              );
+            await tx
+              .update(corpusIndexProjectionStates)
+              .set({
+                desiredEpoch: 2n,
+                desiredFingerprint: "f".repeat(64),
+                updatedAt: SEEDED_AT,
+              })
+              .where(ofState);
+          });
+          const replacement = await appendNext();
+          expect(replacement.lease.epoch).toBe(2n);
+
+          const proving = holding(
+            firstDb,
+            async (tx) => await prove(tx, replacement.census),
+          );
+          await proving.held;
+          // While the proof is open, a reader is still given the served copy,
+          // and a cleanup claim neither waits on it nor takes it.
+          expect(await servedRevision(secondDb)).toBe(served);
+          expect(await statusOf(secondDb, served)).toBe("applied");
+          const claimed = await unblocked(
+            secondDb.transaction(async (tx) => {
+              await tx.execute(sql`SET LOCAL lock_timeout = '10s'`);
+              return await claimCorpusProjectionCleanupTx(tx, {
+                family: "case_law",
+                generation: GENERATION,
+                indexId: fixture.indexId,
+                limit: 8,
+                leaseMs: 60_000,
+              });
+            }),
+            "the cleanup claim to pass over the proof's rows",
+          );
+          expect(claimed.leases).toEqual([]);
+          proving.release();
+          expect(await proving.done).toEqual([
+            expect.objectContaining({
+              intentId: replacement.lease.intentId,
+              status: "applied",
+            }),
+          ]);
+          // After it, the replacement alone is named, and the old copy is
+          // queued for its exact delete.
+          expect(await servedRevision(secondDb)).toBe(
+            replacement.lease.intentId,
+          );
+          expect(await statusOf(secondDb, served)).toBe("cleanup_pending");
+          expect(await statusOf(secondDb, replacement.lease.intentId)).toBe(
+            "applied",
+          );
+        } finally {
+          // The state names a revision; it goes before the history does.
+          await firstDb
+            .update(corpusIndexGenerations)
+            .set({ status: "retired" })
+            .where(
+              and(
+                eq(corpusIndexGenerations.family, "case_law"),
+                eq(corpusIndexGenerations.generation, GENERATION),
+              ),
+            );
+          await firstDb.delete(corpusIndexProjectionStates).where(ofState);
           await cleanUp(firstDb, fixture);
         }
       });

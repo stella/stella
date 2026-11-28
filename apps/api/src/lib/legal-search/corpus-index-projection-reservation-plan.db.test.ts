@@ -436,3 +436,32 @@ test("states a repair stopped naming cost the route's claim nothing while their 
   expect(large.buffers).toBeLessThanOrEqual(Math.round(small.buffers * 1.25));
   expect(large.buffers / large.reservedRows).toBeLessThanOrEqual(25);
 }, 600_000);
+
+// timeout: seeds and vacuums thousands of rows in PGlite, with no signal to await.
+test("a stored-revision generation takes replacements of served copies from the queue at a flat cost", async () => {
+  const stored: CorpusRevisionRetrieval = {
+    type: "stored",
+    field: "projection_revision",
+  };
+  await seed(2);
+  const firstWaiting = CONVERGED + IN_FLIGHT + RESERVABLE + 1;
+  const REPLACEMENTS = 500;
+  await seedWaitingReplacements(REPLACEMENTS, firstWaiting);
+  const small = await explainReservation(INDEX_ID, ELIGIBILITY_AT, stored);
+  expect(small.reservedRows).toBe(LIMIT);
+  expect(planText(small)).not.toContain("Seq Scan");
+  // The walk reads a needs-work index in queue order (by route where the
+  // planner finds it narrower): replacements of a served copy are work the
+  // gate admits, not a backlog it has to cross.
+  expect(planText(small)).toMatch(
+    /corpus_index_projection_states_pending(?:_route)?_idx/u,
+  );
+
+  // Ten times the replacements queued, and the claim costs the same.
+  await seedWaitingReplacements(REPLACEMENTS * 9, firstWaiting + REPLACEMENTS);
+  const large = await explainReservation(INDEX_ID, ELIGIBILITY_AT, stored);
+  expect(large.reservedRows).toBe(LIMIT);
+  expect(planText(large)).not.toContain("Seq Scan");
+  expect(large.buffers).toBeLessThanOrEqual(Math.round(small.buffers * 1.25));
+  expect(large.buffers / large.reservedRows).toBeLessThanOrEqual(25);
+}, 600_000);
