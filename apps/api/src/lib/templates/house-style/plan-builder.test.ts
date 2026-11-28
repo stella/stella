@@ -2761,6 +2761,36 @@ describe("buildTemplatePlan, tables and omissions", () => {
     expect(styleOf(other.id)).toBeUndefined();
   });
 
+  test("a party's line with bold text shows the source's emphasis, one without keeps the template's", () => {
+    const base = manifestOf([
+      "SMLOUVA O DODÁVCE",
+      "Dodavatel: Horák Stavby s.r.o., se sídlem Dlouhá 1, Praha, IČO: 00000001",
+      "a",
+      "Objednatel: Tiskárna Vltavín a.s., se sídlem Krátká 2, Brno, IČO: 00000002",
+      "Článek I.\nPředmět",
+      numbered("1.", "Dodavatel dodá zboží.", 10),
+    ]);
+    const manifest: DocxBlockManifest = {
+      ...base,
+      blocks: base.blocks.map((block): DocxBlock => {
+        if (block.text.startsWith("Dodavatel:")) {
+          return { ...block, bold: "some" };
+        }
+        const heading =
+          block.text.startsWith("SMLOUVA") || block.text.startsWith("Článek");
+        return heading ? { ...block, bold: "all" } : block;
+      }),
+    };
+    const { plan } = build(manifest);
+    expect(itemOf(plan, manifest, "Dodavatel:")?.emphasis).toBe("source");
+    expect(itemOf(plan, manifest, "Objednatel:")).not.toHaveProperty(
+      "emphasis",
+    );
+    // A title or a heading in bold takes the template's look.
+    expect(itemOf(plan, manifest, "SMLOUVA")).not.toHaveProperty("emphasis");
+    expect(itemOf(plan, manifest, "Článek I.")).not.toHaveProperty("emphasis");
+  });
+
   test("the template's contents stand in front of the heading that opens the preamble, not under it", () => {
     const profile = inferTemplateProfile(
       contractTemplate({ contents: "empty" }),

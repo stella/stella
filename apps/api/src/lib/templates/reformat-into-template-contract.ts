@@ -112,7 +112,9 @@ export const REFORMAT_NOTE_ITEM_KINDS = [
    *  template's part serves pages that take other content;
    *  `unsupportedObjects`: an embedded object other than a picture;
    *  `laterSectionParts`: a later section's own, where the output merges
-   *  that section into another). */
+   *  that section into another; `pageNumbers`: the document's own page
+   *  number, where the template's header or footer already numbers those
+   *  pages; the rest of that header or footer is kept). */
   "source_header_left_out",
   /** `count` links of the document to a place in itself (a bookmark, a
    *  heading) show as plain text in the output: they no longer jump.
