@@ -28,7 +28,10 @@ import type {
   AmbiguityResolver,
 } from "@/api/lib/templates/house-style/ambiguity";
 import { closeNumberParts } from "@/api/lib/templates/house-style/designators";
-import { TemplateEngineError } from "@/api/lib/templates/house-style/folio-contract";
+import {
+  TemplateEngineError,
+  textFieldsOf,
+} from "@/api/lib/templates/house-style/folio-contract";
 import type {
   DocxBlockManifest,
   TemplateEngineRefusal,
@@ -53,6 +56,7 @@ import {
   isBulleted,
   proposeBlockRoles,
 } from "@/api/lib/templates/house-style/role-proposer";
+import type { HouseStyleRole } from "@/api/lib/templates/house-style/role-proposer";
 import {
   inferTemplateProfile,
   validateTemplateProfile,
@@ -84,14 +88,44 @@ const vouchedBySource = (
   const target = manifest.blocks.find(({ id }) => id === targetBlockId);
   return (
     target?.selfNumbers !== undefined &&
-    block?.crossReferences?.some(
+    block !== undefined &&
+    textFieldsOf(block).some(
       ({ start, end, targetBlockId: cited }) =>
         cited === targetBlockId &&
         block.text.slice(start, end) === expectedText,
-    ) === true &&
+    ) &&
     !report.leftovers.fields.some(({ kind }) => SELF_NUMBERING_KINDS.test(kind))
   );
 };
+
+/** Whether a reference result is of a field the plan wrote as a PAGEREF. */
+const isPageReference = (
+  { references }: TemplatePlan,
+  { blockId, targetBlockId, expectedText }: ReferenceResult,
+): boolean =>
+  references?.some(
+    (reference) =>
+      reference.field === "PAGEREF" &&
+      reference.blockId === blockId &&
+      reference.targetBlockId === targetBlockId &&
+      reference.expectedText === expectedText,
+  ) === true;
+
+/**
+ * Whether a reference's field text is contradicted: neither the engine nor
+ * the source vouches for it. A page reference shows a page, which the
+ * output's layout gives when it opens: no text vouches for it, and none
+ * has to.
+ */
+const contradicted = (
+  manifest: DocxBlockManifest,
+  report: TemplatePlanReport,
+  plan: TemplatePlan,
+  result: ReferenceResult,
+): boolean =>
+  !isPageReference(plan, result) &&
+  result.predictedText !== result.expectedText &&
+  !(result.predictedText === null && vouchedBySource(manifest, report, result));
 
 /** Applies of one document; each repair costs one. */
 const ATTEMPTS_MAX = 8;
@@ -180,7 +214,12 @@ export type Formatted = {
   profile: TemplateProfile;
   note: FormattingNote;
   outcome: FormattingOutcome;
+  /** The role questions no answer decided: each block and the roles it was
+   *  offered, the one it was placed as first. */
+  roleQuestions: RoleQuestion[];
 };
+
+type RoleQuestion = { blockId: string; options: HouseStyleRole[] };
 
 type Exclusions = {
   numbering: Set<string>;
@@ -343,6 +382,20 @@ const withInternalLinks = (
         ],
       };
 
+/** The note says how many of the source's comments the output carries and
+ *  how many had no place, where the source has any. */
+const withSourceComments = (
+  note: FormattingNote,
+  { sourceComments }: TemplatePlanReport,
+): FormattingNote =>
+  sourceComments === undefined ||
+  (sourceComments.kept === 0 && sourceComments.leftOut === 0)
+    ? note
+    : {
+        ...note,
+        items: [...note.items, { kind: "sourceComments", ...sourceComments }],
+      };
+
 /** The note says which fields of the source the output shows as text. */
 const withFieldsAsText = (
   note: FormattingNote,
@@ -376,6 +429,22 @@ const leftOf = ({
   droppedComments: dropped.comments,
   droppedSectionBreaks: dropped.sectionBreaks,
 });
+
+/** The role questions no answer decided, with the roles each was offered. */
+const roleQuestionsLeft = (
+  open: readonly AmbiguityItem[],
+  decisions: ReadonlyMap<string, string>,
+): RoleQuestion[] =>
+  open.flatMap((item) =>
+    item.kind === "blockRole" && !decisions.has(item.id)
+      ? [
+          {
+            blockId: item.blockId,
+            options: item.options.map(({ role }) => role),
+          },
+        ]
+      : [],
+  );
 
 /** Source and output page counts, when the engine can lay both out. */
 const measurePages = async (
@@ -591,13 +660,8 @@ export const formatOntoTemplate = async ({
       repaired = exclude("numbering", blockId, "labelDiffers") || repaired;
     }
     for (const result of report.references.results) {
-      const { targetBlockId, expectedText, predictedText } = result;
-      // A field text neither the engine nor the source vouches for counts
-      // as contradicted.
-      if (
-        predictedText !== expectedText &&
-        !(predictedText === null && vouchedBySource(manifest, report, result))
-      ) {
+      const { targetBlockId, predictedText } = result;
+      if (contradicted(manifest, report, built.plan, result)) {
         const cause =
           predictedText === null ? "fieldTextUnverified" : "fieldTextDiffers";
         repaired = exclude("targets", targetBlockId, cause) || repaired;
@@ -638,9 +702,13 @@ export const formatOntoTemplate = async ({
     plan: built.plan,
     profile,
     note: withInternalLinks(
-      withFieldsAsText(withSourceHeaders(built.note, report), report),
+      withFieldsAsText(
+        withSourceComments(withSourceHeaders(built.note, report), report),
+        report,
+      ),
       report,
     ),
     outcome: { attempts, repairs, ...leftOf(report), pages },
+    roleQuestions: roleQuestionsLeft(open, decisions),
   });
 };

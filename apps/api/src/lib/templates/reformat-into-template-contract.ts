@@ -3,6 +3,27 @@
  * that produce it, so the chat projection reads it without the formatter.
  */
 
+/** The roles a caller may give a paragraph the formatter asks about: the
+ *  house style's roles, each placed in the template's style for it. */
+export const REFORMAT_PARAGRAPH_ROLES = [
+  "title",
+  "party",
+  "recital",
+  "articleHeading",
+  "clause1",
+  "clause2",
+  "clause3",
+  "letter",
+  "roman",
+  "bullet",
+  "continuation",
+  "signature",
+  "annexList",
+  "annexHeading",
+  "heading",
+  "body",
+] as const;
+
 /** The tag that marks an organisation template as a house style to apply. */
 export const HOUSE_STYLE_TEMPLATE_TAG = "house-style";
 
@@ -89,12 +110,24 @@ export const REFORMAT_NOTE_ITEM_KINDS = [
    *  in the output: `reason` says which (`firstPageParts`: the output does
    *  not set its first page apart; `evenPageParts`; `sharedParts`: the
    *  template's part serves pages that take other content;
-   *  `unsupportedObjects`: an embedded object other than a picture). */
+   *  `unsupportedObjects`: an embedded object other than a picture;
+   *  `laterSectionParts`: a later section's own, where the output merges
+   *  that section into another). */
   "source_header_left_out",
   /** `count` links of the document to a place in itself (a bookmark, a
    *  heading) show as plain text in the output: they no longer jump.
    *  Check them against the document. */
   "internal_links_as_text",
+  /** `count` headers or footers of the output show two page numbers: the
+   *  template's own and the document's, which came along with its header
+   *  or footer. Delete the one that is not wanted. */
+  "source_header_page_number_twice",
+  /** `count` comments of the document are in the output on the text they
+   *  were made on. */
+  "comments_kept",
+  /** `count` comments of the document were anchored where the output has
+   *  no place (an omitted line, a note, a header) and are not in it. */
+  "comments_left_out",
   /** A finding of the formatter this tool does not word yet; `reason`
    *  names it. */
   "other",
