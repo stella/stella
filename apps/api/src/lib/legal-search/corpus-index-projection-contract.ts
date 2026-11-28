@@ -114,9 +114,12 @@ export const CORPUS_INDEX_LAUNCH_BLOCKING_INTENT_STATUSES =
  * that entity.
  *
  * - `holds`: it can still create or expose an append (reserved through
- *   applied; an `applied` revision the walk can meet is one its state does
- *   not name, so a census still has to decide it), or it waits for an
- *   operator (`cleanup_stalled`). The new append waits.
+ *   applied), or it waits for an operator (`cleanup_stalled`). The new
+ *   append waits. One exception, in a generation whose hits carry their
+ *   revision: the `applied` revision the entity's state names is the copy
+ *   readers are given, and a replacement is appended beside it; the
+ *   replacement's proof sends it to cleanup, so it counts toward the
+ *   revisions being deleted instead (`corpusIndexProjectionAppendGateIsClear`).
  * - `deleting`: an exact delete of that revision is queued, issued or
  *   awaiting settlement; at most `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS`
  *   of them at once. The delete names its revision

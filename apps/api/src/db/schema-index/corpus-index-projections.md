@@ -86,13 +86,13 @@ corpus_index_projection_states.created_at                timestamptz  default,no
 corpus_index_projection_states.updated_at                timestamptz  default,not null  corpus-index-projections.ts:683
 ```
 
-## case_law_ranking_signal_changes · `caseLawRankingSignalChanges` · corpus-index-projections.ts:903 · rls
+## case_law_ranking_signal_changes · `caseLawRankingSignalChanges` · corpus-index-projections.ts:906 · rls
 
 Case-law decisions whose ranking signals may have moved since their projection was derived: an authority write that moved the decision's bucket, or a publicati…
 
 ```text
-case_law_ranking_signal_changes.decision_id    uuid         pk,not null       corpus-index-projections.ts:906
-case_law_ranking_signal_changes.change_count   bigint       default,not null  corpus-index-projections.ts:907
-case_law_ranking_signal_changes.enqueued_at    timestamptz  default,not null  corpus-index-projections.ts:911
-case_law_ranking_signal_changes.claimed_until  timestamptz  null              corpus-index-projections.ts:913  A drain's lease on the row; null while no drain holds it.
+case_law_ranking_signal_changes.decision_id    uuid         pk,not null       corpus-index-projections.ts:909
+case_law_ranking_signal_changes.change_count   bigint       default,not null  corpus-index-projections.ts:910
+case_law_ranking_signal_changes.enqueued_at    timestamptz  default,not null  corpus-index-projections.ts:914
+case_law_ranking_signal_changes.claimed_until  timestamptz  null              corpus-index-projections.ts:916  A drain's lease on the row; null while no drain holds it.
 ```

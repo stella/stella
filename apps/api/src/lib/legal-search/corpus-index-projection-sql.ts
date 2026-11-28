@@ -90,10 +90,14 @@ export const corpusIndexProjectionNeedsWork = ({
 )`;
 
 /**
- * One source of truth for the append queue and its partial index: this row
- * names no revision that is still live. A replacement of a named copy stays
- * out until that copy settles, so a claim costs the rows it can take rather
- * than every replacement still waiting its turn. The queue's append-gate probe
+ * One source of truth for the `query_only` append queue and its partial
+ * index: this row names no revision that is still live. Readers of such a
+ * generation cannot tell two copies of an entity apart, so a replacement of a
+ * named copy stays out until that copy settles, and a claim costs the rows it
+ * can take rather than every replacement still waiting its turn. A generation
+ * whose hits carry their revision appends a replacement beside the copy its
+ * state names (`corpusIndexProjectionAppendGateIsClear`), so its walk does
+ * not read this. The queue's append-gate probe
  * (`corpusIndexProjectionIntentHoldsAppend`) remains the authority; this only
  * keeps the walk from reaching what it would refuse.
  */
@@ -104,6 +108,28 @@ export const corpusIndexProjectionAppendIsUnblocked = ({
   appliedRevision: SQLWrapper;
   appliedRevisionSettled: SQLWrapper;
 }) => sql`(${appliedRevision} IS NULL OR ${appliedRevisionSettled})`;
+
+/**
+ * One source of truth for the stored-revision append walk: this row names no
+ * live revision, or names one whose replacement is at a newer epoch, which is
+ * appended beside it. A row that names a live revision at its own desired
+ * epoch (a repair of the served revision itself) cannot be appended: that
+ * epoch's append row is the named revision, so a reservation would find its
+ * place taken. The walk never offers such a row, so it never holds the queue
+ * head while takeable rows wait behind it.
+ */
+export const corpusIndexProjectionAppendIsReachableBesideNamedCopy = ({
+  appliedRevision,
+  appliedRevisionSettled,
+  appliedEpoch,
+  desiredEpoch,
+}: {
+  appliedRevision: SQLWrapper;
+  appliedRevisionSettled: SQLWrapper;
+  appliedEpoch: SQLWrapper;
+  desiredEpoch: SQLWrapper;
+}) =>
+  sql`(${appliedRevision} IS NULL OR ${appliedRevisionSettled} OR ${desiredEpoch} > ${appliedEpoch})`;
 
 export const corpusIndexProjectionIsBlocked = (workStatus: SQLWrapper) =>
   sql`${workStatus} = 'blocked'`;
@@ -346,34 +372,66 @@ const corpusIndexProjectionIntentHoldsAppend = (
 const corpusIndexProjectionIntentIsDeleting = (status: SQLWrapper) =>
   sql`${status} IN (${sqlLiteralValues(CORPUS_INDEX_DELETING_INTENT_STATUSES)})`;
 
+/** Another revision of the entity, as the append gate reads it. */
+export type CorpusProjectionGateRevision = {
+  status: SQLWrapper;
+  id: SQLWrapper;
+};
+
+/** The revision the state names as applied: the copy readers are given. */
+const corpusIndexProjectionIntentIsNamedApplied = (
+  { status, id }: CorpusProjectionGateRevision,
+  namedRevision: SQLWrapper,
+) =>
+  sql`(${status} = 'applied' AND ${id} IS NOT DISTINCT FROM ${namedRevision})`;
+
 /**
  * One source of truth for "nothing holds back a new append of this entity",
  * shared by the append queue, the operator's unpark and the deferred-state
  * wake. `others(condition)` is a subquery selecting the entity's other
- * revisions whose status meets `condition`, correlated by the caller.
+ * revisions that meet `condition`, correlated by the caller, and
+ * `namedRevision` is the revision its state names as applied.
  *
- * - `query_only`: no other revision is outstanding.
- * - `stored`: none holds the append (`corpusIndexProjectionIntentHoldsAppend`),
- *   and at most `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS` is being
- *   deleted, so the index never holds more than one older copy beside the
- *   one readers are given.
+ * - `query_only`: no other revision is outstanding, the named one included:
+ *   readers cannot tell two copies apart, so a replacement waits for the
+ *   named copy to settle.
+ * - `stored`: readers are given only the named copy, so a replacement is
+ *   appended beside it, and its proof retires the named copy in the same
+ *   transaction that names the replacement. No other revision holds the
+ *   append (`corpusIndexProjectionIntentHoldsAppend`; the named copy does
+ *   not), and the revisions being deleted, counted with the named copy that
+ *   proof will retire, are at most `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS`,
+ *   so the index never holds more than one older copy beside the one readers
+ *   are given.
  */
 export const corpusIndexProjectionAppendGateIsClear = ({
   others,
+  namedRevision,
   retrieval,
 }: {
-  others: (condition: (status: SQLWrapper) => SQL) => SQL;
+  others: (condition: (revision: CorpusProjectionGateRevision) => SQL) => SQL;
+  namedRevision: SQLWrapper;
   retrieval: CorpusRevisionRetrieval;
 }): SQL => {
   switch (retrieval.type) {
     case "query_only":
-      return sql`NOT EXISTS (${others(corpusIndexProjectionIntentIsOutstanding)})`;
+      return sql`NOT EXISTS (${others(({ status }) => corpusIndexProjectionIntentIsOutstanding(status))})`;
     case "stored":
       return sql`(
-        NOT EXISTS (${others((status) => corpusIndexProjectionIntentHoldsAppend(status, retrieval))})
+        NOT EXISTS (${others(
+          (
+            revision,
+          ) => sql`${corpusIndexProjectionIntentHoldsAppend(revision.status, retrieval)}
+            AND NOT ${corpusIndexProjectionIntentIsNamedApplied(revision, namedRevision)}`,
+        )})
         AND (
           SELECT count(*)
-          FROM (${others(corpusIndexProjectionIntentIsDeleting)} LIMIT ${sql.raw(String(CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS + 1))}) AS deleting
+          FROM (${others(
+            (
+              revision,
+            ) => sql`(${corpusIndexProjectionIntentIsDeleting(revision.status)}
+              OR ${corpusIndexProjectionIntentIsNamedApplied(revision, namedRevision)})`,
+          )} LIMIT ${sql.raw(String(CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS + 1))}) AS deleting
         ) <= ${sql.raw(String(CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS))}
       )`;
     default:

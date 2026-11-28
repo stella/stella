@@ -16,7 +16,7 @@
  */
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
 
@@ -57,6 +57,7 @@ import {
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
+import { CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import { corpusIndexProjectionAppendGateIsClear } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import {
   abandonCorpusProjectionAppendTx,
@@ -684,24 +685,29 @@ test("an erasure during the overlap fences the new revision and waits for both",
   expect((await stateOf(V10, 6)).appliedAction).toBeNull();
 });
 
-test("the reservation gate holds back exactly what the contract says, for any mix of other revisions", async () => {
+test("the reservation gate holds back exactly what the contract says, for any mix of other revisions and the copy the state names", async () => {
+  const NAMED = revision(900);
   const gateHolds = async (
-    statuses: readonly CorpusIndexIntentStatus[],
+    others: readonly { status: CorpusIndexIntentStatus; named: boolean }[],
     retrieval: CorpusRevisionRetrieval,
   ): Promise<boolean> => {
     const values =
-      statuses.length === 0
-        ? sql`SELECT NULL::text AS status WHERE false`
+      others.length === 0
+        ? sql`SELECT NULL::text AS status, NULL::uuid AS id WHERE false`
         : sql`VALUES ${sql.join(
-            statuses.map((status) => sql`(${status}::text)`),
+            others.map(
+              ({ status, named }, index) =>
+                sql`(${status}::text, ${named ? NAMED : revision(901 + index)}::uuid)`,
+            ),
             sql`, `,
           )}`;
     const { rows } = await db.execute<{ clear: boolean }>(
       sql`SELECT ${corpusIndexProjectionAppendGateIsClear({
         retrieval,
+        namedRevision: sql`${NAMED}::uuid`,
         others: (condition) => sql`
-          SELECT 1 FROM (${values}) AS other (status)
-          WHERE ${condition(sql`other.status`)}`,
+          SELECT 1 FROM (${values}) AS other (status, id)
+          WHERE ${condition({ status: sql`other.status`, id: sql`other.id` })}`,
       })} AS clear`,
     );
     return !(rows.at(0)?.clear ?? panic("The gate probe returned no row"));
@@ -715,23 +721,46 @@ test("the reservation gate holds back exactly what the contract says, for any mi
     field: "projection_revision",
   };
   await assertProperty(
-    "the reservation gate holds back exactly what the contract says, for any mix of other revisions",
+    "the reservation gate holds back exactly what the contract says, for any mix of other revisions and the copy the state names",
     fc.asyncProperty(
       fc.array(fc.constantFrom(...CORPUS_INDEX_INTENT_STATUSES), {
         maxLength: 6,
       }),
-      async (statuses) => {
-        const gate = statuses.map(
-          (status) => CORPUS_INDEX_INTENT_APPEND_GATE[status],
+      fc.option(fc.constantFrom(...CORPUS_INDEX_INTENT_STATUSES), {
+        nil: null,
+      }),
+      async (statuses, namedStatus) => {
+        const others = [
+          ...statuses.map((status) => ({ status, named: false })),
+          ...(namedStatus === null
+            ? []
+            : [{ status: namedStatus, named: true }]),
+        ];
+        const servesNamedCopy = (other: (typeof others)[number]) =>
+          other.named && other.status === "applied";
+        // The copy readers are given is appended beside, and counts as the
+        // revision its replacement's proof will send to cleanup.
+        const holding = others.filter(
+          (other) =>
+            CORPUS_INDEX_INTENT_APPEND_GATE[other.status] === "holds" &&
+            !servesNamedCopy(other),
         );
-        // At most one revision being deleted may sit beside a new append.
-        expect(await gateHolds(statuses, stored)).toBe(
-          gate.includes("holds") ||
-            gate.filter((disposition) => disposition === "deleting").length >
-              CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS,
+        const deleting = others.filter(
+          (other) =>
+            CORPUS_INDEX_INTENT_APPEND_GATE[other.status] === "deleting" ||
+            servesNamedCopy(other),
         );
-        expect(await gateHolds(statuses, queryOnly)).toBe(
-          gate.some((disposition) => disposition !== "quiescent"),
+        expect(await gateHolds(others, stored)).toBe(
+          holding.length > 0 ||
+            deleting.length > CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS,
+        );
+        // A generation that cannot tell copies apart waits for every one,
+        // the named copy included.
+        expect(await gateHolds(others, queryOnly)).toBe(
+          others.some(
+            ({ status }) =>
+              CORPUS_INDEX_INTENT_APPEND_GATE[status] !== "quiescent",
+          ),
         );
       },
     ),
@@ -782,4 +811,328 @@ test("a second revision being deleted holds the append back until one of them se
   // One left being deleted: the append runs beside it.
   const [lease] = await reserve(V10, 8, revision(53));
   expect(lease?.intentId).toBe(revision(53));
+});
+
+/**
+ * The read grace of a replaced copy has run out: its fence moved into the
+ * past, as the claim reads it on the database clock.
+ */
+const elapseReadGrace = async (id: ProjectionIntentId) => {
+  await db
+    .update(corpusIndexProjectionIntents)
+    .set({ cleanupNotBefore: sql`clock_timestamp() - interval '1 second'` })
+    .where(eq(corpusIndexProjectionIntents.id, id));
+};
+
+/** A newer desired upsert of an entity the generation already serves. */
+const desireEpoch = async (
+  generation: Generation,
+  n: number,
+  epoch: number,
+) => {
+  await db
+    .update(caseLawDecisions)
+    .set({ projectionEpoch: BigInt(epoch) })
+    .where(eq(caseLawDecisions.id, toSafeId<"caseLawDecision">(entityId(n))));
+  await db
+    .update(corpusIndexProjectionStates)
+    .set({
+      desiredEpoch: BigInt(epoch),
+      desiredFingerprint: fingerprint(epoch),
+      updatedAt: QUEUED_AT,
+    })
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.generation, generation),
+        eq(corpusIndexProjectionStates.entityId, entityId(n)),
+      ),
+    );
+};
+
+/**
+ * The copies of the entity a reader of a stored-revision generation is
+ * given: the revision PostgreSQL names as applied, while the engine holds it.
+ */
+const readersSee = async (generation: Generation, n: number) => {
+  const { appliedRevision } = await stateOf(generation, n);
+  return appliedRevision !== null && held.has(appliedRevision)
+    ? [appliedRevision]
+    : [];
+};
+
+/**
+ * A served entity of `generation`, its copy held by the engine. Every active
+ * generation has the decision's desired state, as the seeding guard demands.
+ */
+const standServed = async (generation: Generation, n: number) => {
+  await fixture.seedShown(generation === V7 ? V10 : V7, n);
+  await fixture.seedShown(generation, n);
+  const { appliedRevision } = await stateOf(generation, n);
+  if (appliedRevision === null) {
+    return panic("Expected the seeded entity to be served");
+  }
+  held.set(appliedRevision, 1);
+  return appliedRevision;
+};
+
+test("a stored-revision replacement is appended beside the served copy, and its proof sends the old copy to cleanup in the same transaction", async () => {
+  const old = await standServed(V10, 11);
+  expect(await readersSee(V10, 11)).toEqual([old]);
+  await desireEpoch(V10, 11, 2);
+
+  // The named copy does not hold the replacement back.
+  const [lease] = await reserve(V10, 11, revision(61));
+  if (lease === undefined) {
+    panic("Expected the replacement to be reserved beside the served copy");
+  }
+  expect(lease.epoch).toBe(2n);
+  expect(await start(lease)).toBe("started");
+  held.set(lease.intentId, 1);
+  const recorded = await runInTransaction(
+    async (tx) =>
+      await recordAcceptedCorpusProjectionAppendsTx(tx, {
+        accepted: [
+          {
+            intentId: lease.intentId,
+            leaseToken: lease.leaseToken,
+            documentCount: 1,
+          },
+        ],
+        delivery: { type: "ingest_api" },
+      }),
+  );
+  expect(recorded.at(0)?.status).toBe("accepted");
+  // Both copies are in the engine; readers are still given the old one.
+  expect(await readersSee(V10, 11)).toEqual([old]);
+  expect(await statusOf(old)).toBe("applied");
+
+  const census = await proveCorpusProjectionRevisionsPresent({
+    client: engine,
+    indexId: lease.indexId,
+    expected: [{ revision: lease.intentId, documentCount: 1 }],
+  });
+  if (census.isErr()) {
+    panic("The fake engine refused a census");
+  }
+  const proved = await runInTransaction(
+    async (tx) =>
+      await proveAcceptedCorpusProjectionAppendsTx(tx, {
+        indexId: lease.indexId,
+        census: census.value,
+        timing: {
+          type: "request_waited",
+          failureMessage: "projection append is not fully searchable",
+        },
+      }),
+  );
+  expect(proved.at(0)?.status).toBe("applied");
+  // One transaction named the replacement and retired the old copy.
+  expect(await readersSee(V10, 11)).toEqual([lease.intentId]);
+  expect(await statusOf(old)).toBe("cleanup_pending");
+  expect(await statusOf(lease.intentId)).toBe("applied");
+  const replaced = (
+    await db
+      .select({ lastError: corpusIndexProjectionIntents.lastError })
+      .from(corpusIndexProjectionIntents)
+      .where(eq(corpusIndexProjectionIntents.id, old))
+  ).at(0);
+  expect(replaced?.lastError).toBe(
+    "projection revision replaced by a newer applied revision",
+  );
+  // A search that began before the proof may still read the old copy: its
+  // delete waits out the read grace after the proof.
+  const graced = (
+    await db.execute<{ graced: boolean }>(sql`
+      SELECT cleanup_not_before >= updated_at
+        + make_interval(secs => ${CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS / 1000})
+        AS graced
+      FROM corpus_index_projection_intents
+      WHERE id = ${old}::uuid`)
+  ).rows.at(0)?.graced;
+  expect(graced).toBe(true);
+  const tooSoon = await runInTransaction(
+    async (tx) =>
+      await claimCorpusProjectionCleanupTx(tx, {
+        family: "case_law",
+        generation: V10,
+        scope: subject(11),
+        indexId: routeOf(V10),
+        limit: 8,
+        leaseMs: 60_000,
+      }),
+  );
+  expect(tooSoon.leases.map(({ intentId }) => intentId)).not.toContain(old);
+
+  // Past the grace, its delete names the old revision alone and leaves the
+  // new copy served.
+  await elapseReadGrace(old);
+  await issueDelete(V10, 11, old);
+  expect(acceptedDeletes).toEqual([`projection_revision:"${old}"`]);
+  expect(await readersSee(V10, 11)).toEqual([lease.intentId]);
+  matureSplits();
+  expect(await settlementTurn(V10)).toEqual(["settled"]);
+  expect(await statusOf(old)).toBe("settled");
+  expect(held.has(old)).toBe(false);
+  expect(await readersSee(V10, 11)).toEqual([lease.intentId]);
+  expect((await stateOf(V10, 11)).appliedRevision).toBe(lease.intentId);
+  // Converged: nothing more to reserve.
+  expect(await reserve(V10, 11, revision(62))).toEqual([]);
+});
+
+test("a stored-revision replacement waits while the copy its predecessor replaced is still being deleted", async () => {
+  await standServed(V10, 12);
+  await desireEpoch(V10, 12, 2);
+  const [second] = await reserve(V10, 12, revision(71));
+  if (second === undefined) {
+    panic("Expected the first replacement to be reserved");
+  }
+  await appendAndApply(second);
+  const { appliedRevision: first } = await stateOf(V10, 12);
+  expect(first).toBe(second.intentId);
+  const retiring =
+    (
+      await db
+        .select({ id: corpusIndexProjectionIntents.id })
+        .from(corpusIndexProjectionIntents)
+        .where(
+          and(
+            eq(corpusIndexProjectionIntents.generation, V10),
+            eq(corpusIndexProjectionIntents.entityId, entityId(12)),
+            eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
+          ),
+        )
+    ).at(0)?.id ?? panic("Expected the replaced copy in cleanup");
+
+  // A third version arrives before the replaced copy's delete settles: the
+  // served copy plus the one being deleted already use the budget.
+  await desireEpoch(V10, 12, 3);
+  expect(await reserve(V10, 12, revision(72))).toEqual([]);
+  expect(await readersSee(V10, 12)).toEqual([second.intentId]);
+
+  await elapseReadGrace(retiring);
+  await issueDelete(V10, 12, retiring);
+  matureSplits();
+  expect(await settlementTurn(V10)).toEqual(["settled"]);
+  const [third] = await reserve(V10, 12, revision(72));
+  expect(third?.intentId).toBe(revision(72));
+  expect(third?.epoch).toBe(3n);
+});
+
+test("a query_only replacement still waits for the served copy to settle", async () => {
+  const old = await standServed(V7, 13);
+  await desireEpoch(V7, 13, 2);
+  // Readers of v7 cannot tell two copies apart: nothing is appended beside
+  // the copy they are given.
+  expect(await reserve(V7, 13, revision(81))).toEqual([]);
+  expect(await statusOf(old)).toBe("applied");
+  expect((await stateOf(V7, 13)).appliedRevision).toBe(old);
+});
+
+test("states that name their applied copy at their own desired epoch never hold the stored walk's head", async () => {
+  // As many repairs of a served revision as one reservation takes, queued
+  // ahead of a takeable first append: none can be appended (their epoch's
+  // append row is the named copy), so the walk must not offer them.
+  const heads = [21, 22, 23, 24, 25, 26, 27, 28];
+  for (const n of heads) {
+    // db-await-in-loop: fixture rows, in order
+    await standServed(V10, n);
+  }
+  await db
+    .update(corpusIndexProjectionStates)
+    .set({
+      workStatus: "repair_scheduled",
+      updatedAt: new Date(QUEUED_AT.getTime() - 60 * 60_000),
+    })
+    .where(
+      and(
+        eq(corpusIndexProjectionStates.generation, V10),
+        inArray(corpusIndexProjectionStates.entityId, heads.map(entityId)),
+      ),
+    );
+  await fixture.seedShown(V7, 29);
+  await desire(V10, 29);
+  const leases = await runInTransaction(
+    async (tx) =>
+      await reserveCorpusProjectionIntentsTx(tx, {
+        family: "case_law",
+        generation: V10,
+        scope: {
+          type: "subjects",
+          entityIds: [...heads, 29].map((n) =>
+            toSafeId<"caseLawDecision">(entityId(n)),
+          ),
+        },
+        limit: heads.length,
+        leaseMs: CORPUS_PROJECTION_LEASE_MAX_MS,
+        newIntentId: () => revision(91),
+      }),
+  );
+  expect(leases.map(({ entityId: id }) => id)).toEqual([entityId(29)]);
+  for (const n of heads) {
+    // db-await-in-loop: one read per repaired state
+    expect((await stateOf(V10, n)).workStatus).toBe("repair_scheduled");
+  }
+});
+
+test("a proof whose batch also holds the served copy still retires it when it names the replacement", async () => {
+  const old = await standServed(V10, 14);
+  await desireEpoch(V10, 14, 2);
+  const [lease] = await reserve(V10, 14, revision(95));
+  if (lease === undefined) {
+    panic("Expected the replacement to be reserved beside the served copy");
+  }
+  expect(await start(lease)).toBe("started");
+  held.set(lease.intentId, 1);
+  const recorded = await runInTransaction(
+    async (tx) =>
+      await recordAcceptedCorpusProjectionAppendsTx(tx, {
+        accepted: [
+          {
+            intentId: lease.intentId,
+            leaseToken: lease.leaseToken,
+            documentCount: 1,
+          },
+        ],
+        delivery: { type: "ingest_api" },
+      }),
+  );
+  expect(recorded.at(0)?.status).toBe("accepted");
+  // A census that read the served copy as committed before another proof
+  // applied it, and the replacement beside it.
+  const oldDocuments =
+    (
+      await db
+        .select({
+          count: corpusIndexProjectionIntents.expectedDocumentCount,
+        })
+        .from(corpusIndexProjectionIntents)
+        .where(eq(corpusIndexProjectionIntents.id, old))
+    ).at(0)?.count ?? panic("The served copy has no document count");
+  held.set(old, oldDocuments);
+  const census = await proveCorpusProjectionRevisionsPresent({
+    client: engine,
+    indexId: lease.indexId,
+    expected: [
+      { revision: old, documentCount: oldDocuments },
+      { revision: lease.intentId, documentCount: 1 },
+    ],
+  });
+  if (census.isErr()) {
+    panic("The fake engine refused a census");
+  }
+  await runInTransaction(
+    async (tx) =>
+      await proveAcceptedCorpusProjectionAppendsTx(tx, {
+        indexId: lease.indexId,
+        census: census.value,
+        timing: {
+          type: "request_waited",
+          failureMessage: "projection append is not fully searchable",
+        },
+      }),
+  );
+  expect(await statusOf(lease.intentId)).toBe("applied");
+  expect(await readersSee(V10, 14)).toEqual([lease.intentId]);
+  // The served copy was in the batch, and is still sent to cleanup.
+  expect(await statusOf(old)).toBe("cleanup_pending");
 });

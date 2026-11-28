@@ -68,6 +68,7 @@ import {
   corpusProjectionAppendPublishBarrier,
   corpusProjectionOfflineIndexerEndedAt,
   corpusProjectionOfflineRequestLeaseFloor,
+  corpusProjectionReplacedCopyCleanupNotBefore,
   corpusProjectionUnrecordedAppendCleanupFence,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
@@ -166,10 +167,12 @@ const readPostgresClock = async (tx: Transaction): Promise<Date> => {
  * Reserve exact append attempts only once no earlier revision of the entity
  * holds the append back (`CORPUS_INDEX_INTENT_APPEND_GATE`): every one is
  * terminal, or, in a generation whose hits carry their revision, is being
- * deleted exactly. The revision a state serves holds it, so a replacement
- * waits here, served at its current revision; nothing queues a served
- * revision for cleanup to make room. The operator controls how often and how
- * broadly this bounded primitive runs.
+ * deleted exactly or is the copy the state names. There a replacement is
+ * appended beside the named copy, which readers keep being given until the
+ * replacement's proof names it and sends the old copy to cleanup in the same
+ * transaction. In a `query_only` generation the named revision holds the
+ * append, so a replacement waits, served at its current revision. The
+ * operator controls how often and how broadly this bounded primitive runs.
  */
 export const reserveCorpusProjectionIntentsTx = async <
   Family extends CorpusFamily,
@@ -1845,10 +1848,21 @@ type LockAcceptedProjectionRowsOptions = {
   intentIds: readonly ProjectionIntentId[];
   /** The one index every revision must belong to. */
   indexId: string | null;
+  /**
+   * Also lock the revisions the states name, in a generation whose hits
+   * carry their revision (a proof retires them there); a `query_only`
+   * generation never retires one, so its locks stay as they were.
+   */
+  lockNamedRevisions: boolean;
 };
 
 type LockedAcceptedProjectionRows = ProjectionRowsByIntent & {
   manifest: CorpusIndexManifest;
+  /** The revisions the states name as applied, by id, when asked for. */
+  namedRevisions: ReadonlyMap<
+    ProjectionIntentId,
+    typeof corpusIndexProjectionIntents.$inferSelect
+  >;
 };
 
 /**
@@ -1859,7 +1873,7 @@ type LockedAcceptedProjectionRows = ProjectionRowsByIntent & {
  */
 const lockAcceptedProjectionRowsTx = async (
   tx: Transaction,
-  { intentIds, indexId }: LockAcceptedProjectionRowsOptions,
+  { intentIds, indexId, lockNamedRevisions }: LockAcceptedProjectionRowsOptions,
 ): Promise<LockedAcceptedProjectionRows | null> => {
   const identities = await tx
     .select({
@@ -1890,16 +1904,23 @@ const lockAcceptedProjectionRowsTx = async (
     identity.family,
     identity.generation,
   );
-  const { states, intents } = await lockCorpusProjectionAcceptedRows(tx, {
-    family: identity.family,
-    generation: identity.generation,
-    entityIds: [...new Set(identities.map(({ entityId }) => entityId))],
-    intentIds,
-  });
+  const { states, intents, namedRevisions } =
+    await lockCorpusProjectionAcceptedRows(tx, {
+      family: identity.family,
+      generation: identity.generation,
+      entityIds: [...new Set(identities.map(({ entityId }) => entityId))],
+      intentIds,
+      lockNamedRevisions:
+        lockNamedRevisions &&
+        corpusIndexRevisionRetrieval(manifest).type === "stored",
+    });
   return {
     manifest,
     states: new Map(states.map((state) => [state.entityId, state])),
     intents: new Map(intents.map((intent) => [intent.id, intent])),
+    namedRevisions: new Map(
+      namedRevisions.map((revision) => [revision.id, revision]),
+    ),
   };
 };
 
@@ -1947,6 +1968,7 @@ export const recordAcceptedCorpusProjectionAppendsTx = async (
   const rows = await lockAcceptedProjectionRowsTx(tx, {
     intentIds: accepted.map(({ intentId }) => intentId),
     indexId: null,
+    lockNamedRevisions: false,
   });
   if (rows === null) {
     return accepted.map(({ intentId }) => ({ status: "lease_lost", intentId }));
@@ -2215,11 +2237,15 @@ const settleCommittedCorpusProjectionAppendsTx = async (
     ...unproven.map(({ revision }) => revision),
   ];
   validateAcceptedBatch(intentIds);
-  const rows = await lockAcceptedProjectionRowsTx(tx, { intentIds, indexId });
+  const rows = await lockAcceptedProjectionRowsTx(tx, {
+    intentIds,
+    indexId,
+    lockNamedRevisions: true,
+  });
   if (rows === null) {
     return intentIds.map((intentId) => ({ status: "not_accepted", intentId }));
   }
-  const { manifest, states, intents } = rows;
+  const { manifest, states, intents, namedRevisions } = rows;
   const transitionAt = testNow ?? (await readPostgresClock(tx));
   const locked = (intentId: ProjectionIntentId, documentCount: number) => {
     const intent = intents.get(intentId);
@@ -2272,6 +2298,10 @@ const settleCommittedCorpusProjectionAppendsTx = async (
       manifest,
       transitions,
       transitionAt,
+      states,
+      // A named revision another proof applied after this one's census read
+      // it is locked among the accepted ones.
+      namedRevisions: new Map([...intents, ...namedRevisions]),
     });
   }
   return decisions.map(proofOutcomeOf);
@@ -2841,6 +2871,14 @@ type WriteCorpusProjectionProofTransitionsOptions = {
   manifest: CorpusIndexManifest;
   transitions: readonly ProofTransition[];
   transitionAt: Date;
+  /** The states the proof locked, as they were before it. */
+  states: ProjectionRowsByIntent["states"];
+  /**
+   * Every revision the proof locked after its states: the ones those states
+   * name, and the accepted ones (one of which a state may name if another
+   * proof applied it first).
+   */
+  namedRevisions: LockedAcceptedProjectionRows["namedRevisions"];
 };
 
 const STALE_PROOF_MESSAGE =
@@ -2849,7 +2887,8 @@ const STALE_PROOF_MESSAGE =
 /**
  * Write every revision one proof decided, in one statement: a proven revision
  * becomes applied, a stale or unproven one goes to cleanup behind the
- * barrier it stored. Then the authoritative state of each applied entity and
+ * barrier it stored, and so does each copy an applied revision replaces
+ * (`replacedRevisions`). Then the authoritative state of each applied entity and
  * the retry of each unproven one, under the charge its timing decides; the
  * retry writes a new revision, so a late publication of the old one is a
  * survivor cleanup deletes. The caller holds the state and
@@ -2861,27 +2900,39 @@ const writeCorpusProjectionProofTransitionsTx = async (
     manifest,
     transitions,
     transitionAt,
+    states,
+    namedRevisions,
   }: WriteCorpusProjectionProofTransitionsOptions,
 ): Promise<void> => {
   // audit: skip - proof bookkeeping on the derived public corpus projection
+  const retired = replacedRevisions({
+    manifest,
+    transitions,
+    states,
+    namedRevisions,
+  });
   const byIntent = (
     value: (transition: ProofTransition) => SQL | null,
+    replaced: SQL | null,
     fallback: SQL,
   ) =>
     sqlCaseFragment({
       operand: sql`${corpusIndexProjectionIntents.id}`,
-      branches: transitions.flatMap((transition) => {
-        const branch = value(transition);
-        return branch === null
+      branches: [
+        ...transitions.flatMap((transition) => {
+          const branch = value(transition);
+          return branch === null
+            ? []
+            : [sql`WHEN ${transition.intent.id}::uuid THEN ${branch}`];
+        }),
+        ...(replaced === null
           ? []
-          : [sql`WHEN ${transition.intent.id}::uuid THEN ${branch}`];
-      }),
+          : retired.map((id) => sql`WHEN ${id}::uuid THEN ${replaced}`)),
+      ],
       fallback,
     });
-  const { cleanupNotBefore } = corpusProjectionAcceptedAppendCleanupFence(
-    manifest,
-    transitionAt,
-  );
+  const { cleanupNotBefore, appendPublishBarrierAt } =
+    corpusProjectionAcceptedAppendCleanupFence(manifest, transitionAt);
   const statusOf = (kind: ProofTransition["type"]): CorpusIndexIntentStatus => {
     switch (kind) {
       case "apply":
@@ -2901,16 +2952,26 @@ const writeCorpusProjectionProofTransitionsTx = async (
     .set({
       status: byIntent(
         ({ type }) => sql`${statusOf(type)}`,
+        sql`${CLEANUP_PENDING_STATUS}`,
         sql`${corpusIndexProjectionIntents.status}`,
       ),
       appliedAt: byIntent(
         ({ type }) => (type === "apply" ? sql`${transitionAt}` : null),
+        null,
         sql`${corpusIndexProjectionIntents.appliedAt}`,
       ),
       cleanupNotBefore: byIntent(
         ({ type }) =>
           statusOf(type) === CLEANUP_PENDING_STATUS ? cleanupNotBefore : null,
+        corpusProjectionReplacedCopyCleanupNotBefore(cleanupNotBefore),
         sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
+      ),
+      // A replaced copy's barrier, if it never recorded one: every proof
+      // transition already carries the barrier its acceptance stored.
+      appendPublishBarrierAt: byIntent(
+        () => null,
+        appendPublishBarrierAt,
+        sql`${corpusIndexProjectionIntents.appendPublishBarrierAt}`,
       ),
       lastError: byIntent(
         (transition) => {
@@ -2927,23 +2988,32 @@ const writeCorpusProjectionProofTransitionsTx = async (
               return panic(`Unhandled proof transition: ${String(transition)}`);
           }
         },
+        sql`${REPLACED_REVISION_MESSAGE}`,
         sql`${corpusIndexProjectionIntents.lastError}`,
       ),
       updatedAt: transitionAt,
     })
     .where(
-      and(
-        inArray(
-          corpusIndexProjectionIntents.id,
-          transitions.map(({ intent }) => intent.id),
+      or(
+        and(
+          inArray(
+            corpusIndexProjectionIntents.id,
+            transitions.map(({ intent }) => intent.id),
+          ),
+          eq(corpusIndexProjectionIntents.status, "append_committed"),
         ),
-        eq(corpusIndexProjectionIntents.status, "append_committed"),
+        retired.length === 0
+          ? undefined
+          : and(
+              inArray(corpusIndexProjectionIntents.id, retired),
+              eq(corpusIndexProjectionIntents.status, APPLIED_STATUS),
+            ),
       ),
     )
     .returning({ id: corpusIndexProjectionIntents.id });
-  if (written.length !== transitions.length) {
+  if (written.length !== transitions.length + retired.length) {
     return panic(
-      `Projection proof wrote ${written.length} of ${transitions.length} locked revisions`,
+      `Projection proof wrote ${written.length} of ${transitions.length + retired.length} locked revisions`,
     );
   }
   const applied = transitions.flatMap(({ type, intent }) =>
@@ -3009,6 +3079,51 @@ const writeCorpusProjectionProofTransitionsTx = async (
   await chargeGivenUpRevisionsTx(tx, { transitions, transitionAt });
 };
 
+const REPLACED_REVISION_MESSAGE =
+  "projection revision replaced by a newer applied revision";
+
+/**
+ * The copies an applied proof replaces: in a generation whose hits carry
+ * their revision, each applied entity's previously named revision, still
+ * `applied`. The proof sends them to cleanup in the statement that applies
+ * their replacements, and names the replacements in the same transaction:
+ * readers are given the named copy only, so before it they read the old one
+ * and after it the new one, never neither and never both. The delete names
+ * only the old revision (`corpusProjectionRevisionsQuery`), behind the same
+ * fence as any cleanup of an accepted append and no sooner than a search that
+ * began before the proof can still read the old copy
+ * (`corpusProjectionReplacedCopyCleanupNotBefore`). A `query_only` generation
+ * appends a replacement only once the named copy settled, so it has none.
+ */
+const replacedRevisions = ({
+  manifest,
+  transitions,
+  states,
+  namedRevisions,
+}: Pick<
+  WriteCorpusProjectionProofTransitionsOptions,
+  "manifest" | "transitions" | "states" | "namedRevisions"
+>): ProjectionIntentId[] => {
+  switch (corpusIndexRevisionRetrieval(manifest).type) {
+    case "query_only":
+      return [];
+    case "stored":
+      return transitions.flatMap(({ type, intent }) => {
+        if (type !== "apply") {
+          return [];
+        }
+        const named = states.get(intent.entityId)?.appliedRevision ?? null;
+        return named !== null &&
+          named !== intent.id &&
+          namedRevisions.get(named)?.status === APPLIED_STATUS
+          ? [named]
+          : [];
+      });
+    default:
+      return panic("Unhandled revision retrieval");
+  }
+};
+
 type ChargedProofTransition = {
   intent: ProofTransition["intent"];
   charge: AppendFailureCharge;
@@ -3027,7 +3142,10 @@ const chargeGivenUpRevisionsTx = async (
   {
     transitions,
     transitionAt,
-  }: Omit<WriteCorpusProjectionProofTransitionsOptions, "manifest">,
+  }: Pick<
+    WriteCorpusProjectionProofTransitionsOptions,
+    "transitions" | "transitionAt"
+  >,
 ): Promise<void> => {
   // audit: skip - proof bookkeeping on the derived public corpus projection
   const unproven = transitions.flatMap(
