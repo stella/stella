@@ -570,6 +570,10 @@ export const formatOntoTemplate = async ({
     open,
     await resolveAmbiguities(structuredClone(open)),
   );
+  const roleItems = open.filter(
+    (item): item is Extract<AmbiguityItem, { kind: "blockRole" }> =>
+      item.kind === "blockRole",
+  );
 
   const exclusions: Exclusions = {
     numbering: new Set(),
@@ -611,6 +615,7 @@ export const formatOntoTemplate = async ({
       mode,
       index,
       decisions,
+      roleItems,
       suspicions,
       exclusions,
       sourceHighlightColors: highlighted.value,
