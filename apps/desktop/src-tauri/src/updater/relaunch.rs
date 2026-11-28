@@ -327,14 +327,15 @@ done
       }
 
       // A process that names the app's executable only in its arguments,
-      // the way a debugger or editor would.
+      // the way a debugger or editor would. The trailing `:` keeps the shell
+      // from exec'ing `sleep`, which would drop the path from its arguments.
       fn start_process_naming_the_app(&mut self) {
         let executable = self.executable();
         self.start(
           OsStr::new("/bin/sh"),
           &[
             OsStr::new("-c"),
-            OsStr::new("sleep 30"),
+            OsStr::new("sleep 30; :"),
             executable.as_os_str(),
           ],
         );
