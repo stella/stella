@@ -634,6 +634,10 @@ export type SourceHeadersReport = {
    *  template's and the source's. Absent from an engine that does not
    *  count them. */
   pageNumbersTwice?: number;
+  /** Headers where a picture of the document's own header lies over a
+   *  picture of the template's (a logo on the firm's logo). Absent from an
+   *  engine that does not look. */
+  pictureOverlaps?: number;
 };
 
 /** The part of the engine's report the plan is repaired and the formatting
