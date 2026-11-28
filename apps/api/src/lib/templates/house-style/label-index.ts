@@ -111,8 +111,8 @@ const ANNEX_LIST_INTRO =
   /(?:příloh|annex|schedule|appendi|exhibit|anlage|anhang|anhänge)[^.]{0,80}:[ \u00A0]*$/iu;
 
 /** A line that heads a table of contents and says nothing else. */
-const CONTENTS_CAPTION =
-  /^(?:obsah|contents?|table of contents?|inhalt|inhaltsverzeichnis)[ \u00A0]*:?$/iu;
+export const CONTENTS_CAPTION =
+  /^(?:obsah|contents?|table of contents?|inhalt|inhaltsverzeichnis|tartalom(?:jegyzék)?|spis treści)[ \u00A0]*:?$/iu;
 
 /** The longest caption of a group of lines inside a table of contents. */
 const CONTENTS_GROUP_MAX = 40;

@@ -2789,11 +2789,62 @@ describe("buildTemplatePlan, tables and omissions", () => {
         item.kind === "source" &&
         item.blockId === blockIdOf(manifest, "Dodavatel:"),
     );
-    expect(plan.body[supplier - 1]).toEqual({
-      kind: "template",
-      templateBlockIds: ["p4", "p5", "p6", "p7"],
-    });
+    // The source's caption in the template's caption paragraph, then the
+    // template's field.
+    expect(plan.body.slice(supplier - 2, supplier)).toEqual([
+      {
+        kind: "slot",
+        templateBlockId: "p4",
+        sourceBlockIds: [blockIdOf(manifest, "Obsah")],
+      },
+      { kind: "template", templateBlockIds: ["p5", "p6", "p7"] },
+    ]);
     expect(plan.body.filter(({ kind }) => kind === "template")).toHaveLength(1);
+  });
+
+  test("the source's own contents caption heads the template's contents in its words", () => {
+    const profile = inferTemplateProfile(
+      contractTemplate({ contents: "empty" }),
+    );
+    expect(profile.contentsCaption?.blockId).toBe("p4");
+    const manifest = manifestOf([
+      "SUPPLY AGREEMENT",
+      "Table of Contents",
+      { text: "1. Subject\t2", styleName: "toc 1" },
+      "Supplier: Horák Stavby s.r.o., registered office Dlouhá 1, Praha, ID No. 00000001",
+      "and",
+      "Customer: Tiskárna Vltavín a.s., registered office Krátká 2, Brno, ID No. 00000002",
+      "Article I.\nSubject",
+      numbered("1.", "The supplier delivers the goods.", 10),
+    ]);
+    const { plan } = build(manifest, "keepSource", { profile });
+    const caption = blockIdOf(manifest, "Table of Contents");
+    const at = plan.body.findIndex(
+      (item) => item.kind === "slot" && item.templateBlockId === "p4",
+    );
+    expect(plan.body[at]).toEqual({
+      kind: "slot",
+      templateBlockId: "p4",
+      sourceBlockIds: [caption],
+    });
+    expect(plan.body[at + 1]).toEqual({
+      kind: "template",
+      templateBlockIds: ["p5", "p6", "p7"],
+    });
+    expect(plan.omit.map(({ blockId }) => blockId)).not.toContain(caption);
+    // A caption with the template's own word leaves its paragraph alone.
+    const same = manifestOf([
+      "SUPPLY AGREEMENT",
+      "CONTENTS",
+      { text: "1. Subject\t2", styleName: "toc 1" },
+      "Article I.\nSubject",
+      numbered("1.", "The supplier delivers the goods.", 10),
+    ]);
+    expect(
+      build(same, "keepSource", { profile }).plan.body.filter(
+        ({ kind }) => kind === "slot",
+      ),
+    ).toEqual([]);
   });
 
   test("a heading in front of the source's contents does not take the template's contents", () => {
@@ -2817,7 +2868,7 @@ describe("buildTemplatePlan, tables and omissions", () => {
     );
     expect(plan.body[article - 1]).toEqual({
       kind: "template",
-      templateBlockIds: ["p4", "p5", "p6", "p7"],
+      templateBlockIds: ["p5", "p6", "p7"],
     });
     expect(plan.body.filter(({ kind }) => kind === "template")).toHaveLength(1);
   });
@@ -2849,8 +2900,8 @@ describe("buildTemplatePlan, tables and omissions", () => {
         contentsLineStyles: [{ level: 1, styleId: "TOC1" }],
       },
     });
+    // The document's caption heads the template's contents; its lines go.
     expect(plan.omit.map(({ reason }) => reason)).toEqual([
-      "sourceToc",
       "sourceToc",
       "sourceToc",
     ]);

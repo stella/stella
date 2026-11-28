@@ -48,6 +48,7 @@ import { readHeadLines } from "@/api/lib/templates/house-style/head-fields";
 import type { HeadField } from "@/api/lib/templates/house-style/head-fields";
 import {
   buildLabelIndex,
+  CONTENTS_CAPTION,
   isRunningText,
   printedLabel,
 } from "@/api/lib/templates/house-style/label-index";
@@ -3911,10 +3912,41 @@ const buildBody = (context: Context, placed: Placed, breaks: boolean): Body => {
   const standsAtSourceContents = topLevel.some(
     ({ id }) => omitted.get(id) === "sourceToc",
   );
+  // The source's own caption over its contents, which give way to the
+  // template's: where its words are others than the template's, they head
+  // the template's contents (a document in English keeps "Contents", not
+  // "Obsah"). The same word keeps the template's paragraph as it is.
+  const caption = profile.contentsCaption;
+  const sourceCaption = topLevel.find(
+    ({ id, text }) =>
+      omitted.get(id) === "sourceToc" &&
+      CONTENTS_CAPTION.test(text.trim()) &&
+      caption !== undefined &&
+      text.trim().toLocaleLowerCase() !== caption.text.toLocaleLowerCase(),
+  );
+  const captionAt =
+    caption === undefined ? -1 : contents.indexOf(caption.blockId);
   const keepContents = (): void => {
     contentsPending = false;
     contentsKept = true;
-    body.push({ kind: "template", templateBlockIds: contents });
+    if (sourceCaption !== undefined && captionAt !== -1) {
+      omitted.delete(sourceCaption.id);
+      const before = contents.slice(0, captionAt);
+      const after = contents.slice(captionAt + 1);
+      if (before.length > 0) {
+        body.push({ kind: "template", templateBlockIds: before });
+      }
+      body.push({
+        kind: "slot",
+        templateBlockId: contents[captionAt] ?? "",
+        sourceBlockIds: [sourceCaption.id],
+      });
+      if (after.length > 0) {
+        body.push({ kind: "template", templateBlockIds: after });
+      }
+    } else {
+      body.push({ kind: "template", templateBlockIds: contents });
+    }
     items.push({
       kind: "templateBlocksKept",
       region: "contents",
