@@ -23,11 +23,11 @@ const KNIP_FIXTURE = `{
       "entry": ["src/server.ts!"]
     },
     "packages/alpha": {
-      "entry": ["src/index.ts"]
+      "entry": ["src/**/*.test.ts"]
     },
     // A comment JSON.parse/stringify would drop.
     "packages/zulu": {
-      "entry": ["src/index.ts"]
+      "entry": ["src/**/*.test.ts"]
     }
   },
   "ignoreWorkspaces": ["packages/typescript-config"]
@@ -39,10 +39,10 @@ const KNIP_FIXTURE = `{
 const KNIP_TRAILING_FIXTURE = `{
   "workspaces": {
     "packages/alpha": {
-      "entry": ["src/index.ts"]
+      "entry": ["src/**/*.test.ts"]
     },
     "packages/zulu": {
-      "entry": ["src/index.ts"]
+      "entry": ["src/**/*.test.ts"]
     },
     "apps/web": {
       "entry": ["src/client.tsx"]
@@ -100,6 +100,7 @@ test("scaffolds the package files and registers the knip workspace", () => {
     description: "matter date arithmetic shared by the API and the web client",
     exports: { ".": "./src/index.ts" },
     scripts: {
+      clean: "git clean -xdf .cache .turbo node_modules",
       test: "bun test src",
       typecheck: "bun check --no-pretty --all --project=tsconfig.json",
       lint: "cd ../.. && bun scripts/lint.ts packages/matter-dates",
@@ -110,6 +111,28 @@ test("scaffolds the package files and registers the knip workspace", () => {
       "bun-types": "catalog:",
     },
   });
+  expect(read(root, "packages/matter-dates/package.json")).not.toContain(
+    '"test:property"',
+  );
+
+  const bunfig: unknown = Bun.TOML.parse(
+    read(root, "packages/matter-dates/bunfig.toml"),
+  );
+  expect(bunfig).toEqual({
+    install: { auto: "disable" },
+    test: {
+      preload: ["../../packages/scripts/src/test-event-loop-watchdog.ts"],
+    },
+  });
+  expect(
+    existsSync(
+      path.resolve(
+        REPO_ROOT,
+        "packages/matter-dates",
+        "../../packages/scripts/src/test-event-loop-watchdog.ts",
+      ),
+    ),
+  ).toBe(true);
 
   expect(read(root, "packages/matter-dates/src/index.ts")).toContain(
     "export {};",
@@ -117,8 +140,17 @@ test("scaffolds the package files and registers the knip workspace", () => {
   expect(read(root, "packages/matter-dates/README.md")).toContain(
     "## What lives here",
   );
-  expect(read(root, "packages/matter-dates/tsconfig.json")).toContain(
-    "@stll/typescript-config/base.json",
+  expect(JSON.parse(read(root, "packages/matter-dates/tsconfig.json"))).toEqual(
+    {
+      extends: "@stll/typescript-config/base.json",
+      compilerOptions: {
+        lib: ["ESNext"],
+        module: "ESNext",
+        types: ["bun-types"],
+      },
+      include: ["."],
+      exclude: ["node_modules"],
+    },
   );
 
   const knip = read(root, "knip.json");
@@ -129,16 +161,94 @@ test("scaffolds the package files and registers the knip workspace", () => {
   expect(knip.indexOf('"packages/matter-dates"')).toBeLessThan(
     knip.indexOf('"packages/zulu"'),
   );
-  expect(knip).toContain(
-    '      "entry": ["src/index.ts", "src/**/*.test.ts"]\n',
-  );
+  expect(knip).toContain('      "entry": ["src/**/*.test.ts"]\n');
   expect(JSON.parse(knip.replaceAll(/^\s*\/\/.*$/gmu, ""))).toMatchObject({
     workspaces: {
       "packages/matter-dates": {
-        entry: ["src/index.ts", "src/**/*.test.ts"],
+        entry: ["src/**/*.test.ts"],
       },
     },
   });
+});
+
+test("scaffolds test:property and property-testing devDependencies with --with-property-tests", () => {
+  const root = createRoot();
+
+  const result = scaffoldPackage({
+    name: "matter-dates",
+    description: "matter date arithmetic shared by the API and the web client",
+    root,
+    withPropertyTests: true,
+  });
+  expect(result.status).toBe("created");
+
+  const rawManifest = read(root, "packages/matter-dates/package.json");
+  const manifest: unknown = JSON.parse(rawManifest);
+  const expectedPropertyScript =
+    "bun test --preload @stll/property-testing/preload $(grep -rlE 'fc\\.assert|assertProperty' src --include='*.test.ts')";
+
+  expect(manifest).toMatchObject({
+    scripts: {
+      "test:property": expectedPropertyScript,
+    },
+    devDependencies: {
+      "@stll/property-testing": "workspace:*",
+      "@stll/typescript-config": "workspace:*",
+      "bun-types": "catalog:",
+      "fast-check": "catalog:",
+    },
+  });
+
+  // Verify the generated selector matches packages/property-testing/src/convention.test.ts:
+  // selects fc.assert and assertProperty tests, ignores ordinary and regex-wildcard lookalikes.
+  const selector = /\$\((grep\s[^)]+)\)/u.exec(expectedPropertyScript)?.at(1);
+  expect(selector).toBeDefined();
+  const pkgDir = path.join(root, "packages/matter-dates");
+  writeFileSync(
+    path.join(pkgDir, "src/legacy.test.ts"),
+    "fc.assert(property);\n",
+  );
+  writeFileSync(
+    path.join(pkgDir, "src/shared.test.ts"),
+    'assertProperty("shared", property);\n',
+  );
+  writeFileSync(
+    path.join(pkgDir, "src/ordinary.test.ts"),
+    'test("ordinary", () => {});\n',
+  );
+  writeFileSync(
+    path.join(pkgDir, "src/not-dot.test.ts"),
+    "fcXassert(property);\n",
+  );
+
+  const selection = Bun.spawnSync(["sh", "-c", selector ?? ""], {
+    cwd: pkgDir,
+    stderr: "pipe",
+    stdout: "pipe",
+  });
+  expect(selection.exitCode).toBe(0);
+  expect(selection.stderr.toString()).toBe("");
+  expect(
+    selection.stdout.toString().trim().split("\n").filter(Boolean).toSorted(),
+  ).toEqual(["src/legacy.test.ts", "src/shared.test.ts"]);
+
+  const formatter = Bun.spawnSync(
+    [
+      process.execPath,
+      "fmt",
+      "--stdin-filepath",
+      "packages/matter-dates/package.json",
+    ],
+    {
+      cwd: REPO_ROOT,
+      stdin: Buffer.from(rawManifest),
+      stderr: "pipe",
+      stdout: "pipe",
+    },
+  );
+  expect(formatter.stderr.toString()).toBe("");
+  expect(formatter.exitCode).toBe(0);
+  expect(formatter.stdout.toString()).toBe(rawManifest);
 });
 
 // The scaffold's own output is the fixture, and bun fmt is the oracle: no
@@ -193,7 +303,7 @@ test("appends after the last packages entry when the name sorts last", () => {
   );
   expect(JSON.parse(knip.replaceAll(/^\s*\/\/.*$/gmu, ""))).toMatchObject({
     workspaces: {
-      "packages/zzz-last": { entry: ["src/index.ts", "src/**/*.test.ts"] },
+      "packages/zzz-last": { entry: ["src/**/*.test.ts"] },
     },
   });
 });
@@ -209,7 +319,7 @@ test("keeps the trailing comma when a non-package workspace follows", () => {
   const knip = read(root, "knip.json");
   expect(JSON.parse(knip)).toMatchObject({
     workspaces: {
-      "packages/zzz-last": { entry: ["src/index.ts", "src/**/*.test.ts"] },
+      "packages/zzz-last": { entry: ["src/**/*.test.ts"] },
       "apps/web": { entry: ["src/client.tsx"] },
     },
   });
@@ -270,5 +380,19 @@ test("rejects a missing or empty description", () => {
     status: "ok",
     name: "matter-dates",
     description: "shared matter dates",
+    withPropertyTests: false,
+  });
+  expect(
+    parseArgs([
+      "matter-dates",
+      "--description",
+      "shared matter dates",
+      "--with-property-tests",
+    ]),
+  ).toMatchObject({
+    status: "ok",
+    name: "matter-dates",
+    description: "shared matter dates",
+    withPropertyTests: true,
   });
 });
