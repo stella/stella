@@ -10,13 +10,27 @@ import {
   resourceRef,
   WORKSPACE_CONTACT_ROLES,
 } from "@stll/api-contract";
-import { apiDateSchema } from "@stll/api-contract/api-date";
 import { contactBirthDateSchema } from "@stll/api-contract/contact-date";
 import {
   MAX_CONTACT_NATIONALITY_CODES,
   updateContactBodySchema,
 } from "@stll/api-contract/contact-write";
 import { displayNameSchema } from "@stll/api-contract/display-name";
+import {
+  boundedApiDateSchema,
+  businessRegistryQuerySchema,
+  contactSearchQuerySchema,
+  counterpartyIdentifierSchema,
+  matterBillingReferenceSchema,
+  matterReferenceInputSchema,
+  nonEmptyStringSchema,
+  organizationRegisteredNameSchema,
+  personNamePartSchema,
+  positiveIntegerSchema,
+  taskNameSchema,
+  taskStatusFilterSchema,
+  workflowReasonSchema,
+} from "@stll/api-contract/domain-schemas";
 import { DEFAULT_FILE_PROPERTY_NAME } from "@stll/api-contract/property-policy";
 import {
   organizationMemberSelectorSchema,
@@ -220,15 +234,13 @@ const saveMatterArgsSchema = nullAsAbsent(
       ),
       reference: v.optional(
         v.pipe(
-          v.string(),
-          v.minLength(1),
-          v.maxLength(64),
+          matterReferenceInputSchema,
           v.description("Matter reference (file number)"),
         ),
       ),
       billing_reference: v.optional(
         v.pipe(
-          v.nullable(v.pipe(v.string(), v.maxLength(128))),
+          v.nullable(matterBillingReferenceSchema),
           v.description("Billing reference; pass null to clear"),
         ),
       ),
@@ -542,8 +554,7 @@ const listContactsArgsSchema = nullAsAbsent(
   v.strictObject({
     q: v.optional(
       v.pipe(
-        v.string(),
-        v.maxLength(512),
+        contactSearchQuerySchema,
         v.description("Search contact display names"),
       ),
     ),
@@ -556,10 +567,7 @@ const listContactsArgsSchema = nullAsAbsent(
     }),
     limit: v.optional(
       v.pipe(
-        v.number(),
-        v.integer(),
-        v.minValue(1),
-        v.maxValue(LIMITS.contactsPageSizeMax),
+        positiveIntegerSchema(LIMITS.contactsPageSizeMax),
         v.description("Maximum contacts to return"),
       ),
     ),
@@ -1132,9 +1140,7 @@ const lookupBusinessRegistryArgsSchema = nullAsAbsent(
       v.description("Business register to query"),
     ),
     query: v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(256),
+      businessRegistryQuerySchema,
       v.description(
         "Canonical identifier (e.g. company number, VAT number) or company name (KRS names are verified)",
       ),
@@ -1214,9 +1220,7 @@ const checkCounterpartySubjectSchema = v.variant("type", [
   v.strictObject({
     type: v.pipe(v.literal("company-id"), v.description("Business ID")),
     company_id: v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(32),
+      counterpartyIdentifierSchema,
       v.description(
         "Business ID (e.g. IČO 26863154); sanctions resolves its registered name.",
       ),
@@ -1230,30 +1234,17 @@ const checkCounterpartySubjectSchema = v.variant("type", [
   v.strictObject({
     type: v.pipe(v.literal("tax-id"), v.description("Taxpayer")),
     tax_id: v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(32),
+      counterpartyIdentifierSchema,
       v.description("Tax ID, e.g. DIČ CZ45274649"),
     ),
   }),
   v.strictObject({
     type: v.pipe(v.literal("person"), v.description("Person")),
-    first_name: v.pipe(
-      v.string(),
-      v.minLength(2),
-      v.maxLength(100),
-      v.description("First name"),
-    ),
-    last_name: v.pipe(
-      v.string(),
-      v.minLength(2),
-      v.maxLength(100),
-      v.description("Surname"),
-    ),
+    first_name: v.pipe(personNamePartSchema, v.description("First name")),
+    last_name: v.pipe(personNamePartSchema, v.description("Surname")),
     birth_date: v.optional(
       v.pipe(
-        apiDateSchema,
-        v.maxLength(10),
+        boundedApiDateSchema,
         v.description(
           "Full birth date; use date_of_birth for partial dates, never invent a day.",
         ),
@@ -1281,16 +1272,12 @@ const checkCounterpartySubjectSchema = v.variant("type", [
       v.description("Organization name (sanctions only)"),
     ),
     name: v.pipe(
-      v.string(),
-      v.minLength(1),
-      v.maxLength(512),
+      organizationRegisteredNameSchema,
       v.description("Registered name"),
     ),
     company_id: v.optional(
       v.pipe(
-        v.string(),
-        v.minLength(1),
-        v.maxLength(32),
+        counterpartyIdentifierSchema,
         v.description("Known registration number; screened with the name"),
       ),
     ),
@@ -1485,8 +1472,7 @@ const listTasksArgsSchema = nullAsAbsent(
     ),
     date_from: v.optional(
       v.pipe(
-        apiDateSchema,
-        v.maxLength(10),
+        boundedApiDateSchema,
         v.description(
           "List only tasks due on or after this ISO date (YYYY-MM-DD)",
         ),
@@ -1494,8 +1480,7 @@ const listTasksArgsSchema = nullAsAbsent(
     ),
     date_to: v.optional(
       v.pipe(
-        apiDateSchema,
-        v.maxLength(10),
+        boundedApiDateSchema,
         v.description(
           "List only tasks due on or before this ISO date (YYYY-MM-DD)",
         ),
@@ -1503,18 +1488,13 @@ const listTasksArgsSchema = nullAsAbsent(
     ),
     status: v.optional(
       v.pipe(
-        v.string(),
-        v.minLength(1),
-        v.maxLength(32),
+        taskStatusFilterSchema,
         v.description("List only tasks with this status"),
       ),
     ),
     limit: v.optional(
       v.pipe(
-        v.number(),
-        v.integer(),
-        v.minValue(1),
-        v.maxValue(LIMITS.myTasksPageSizeMax),
+        positiveIntegerSchema(LIMITS.myTasksPageSizeMax),
         v.description(
           `Max tasks to return (default ${LIMITS.myTasksPageSizeDefault})`,
         ),
@@ -1770,9 +1750,7 @@ const saveTaskArgsSchema = nullAsAbsent(
       ),
       name: v.optional(
         v.pipe(
-          v.string(),
-          v.minLength(1),
-          v.maxLength(255),
+          taskNameSchema,
           v.description("Task name; required when creating"),
         ),
       ),
@@ -1804,16 +1782,13 @@ const saveTaskArgsSchema = nullAsAbsent(
       ),
       due_date: v.optional(
         v.pipe(
-          v.nullable(v.pipe(apiDateSchema, v.maxLength(10))),
+          v.nullable(boundedApiDateSchema),
           v.description("Due date (ISO YYYY-MM-DD); pass null to clear"),
         ),
       ),
       workflow_reason: v.optional(
         v.pipe(
-          v.string(),
-          v.trim(),
-          v.minLength(1),
-          v.maxLength(1000),
+          workflowReasonSchema,
           v.description("Reason for a governed status or deadline change"),
         ),
       ),
@@ -1827,8 +1802,7 @@ const saveTaskArgsSchema = nullAsAbsent(
       ),
       remove_assignee_user_id: v.optional(
         v.pipe(
-          v.string(),
-          v.minLength(1),
+          nonEmptyStringSchema,
           v.description("User ID to unassign from the task"),
         ),
       ),

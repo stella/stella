@@ -11,6 +11,7 @@
     ".": "./src/index.ts",
     "./realtime-mutation-digest": "./src/realtime-mutation-digest.ts",
     "./api-date": "./src/api-date.ts",
+    "./domain-schemas": "./src/domain-schemas.ts",
     "./contact-date": "./src/contact-date.ts",
     "./contact-write": "./src/contact-write.ts",
     "./display-name": "./src/display-name.ts",
