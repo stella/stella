@@ -728,12 +728,16 @@ type RoleUncertainItem = Extract<FormattingNoteItem, { kind: "roleUncertain" }>;
 /** Whether a paragraph carries the same doubt as the item before it. */
 const continuesRun = (
   run: RoleUncertainItem | null,
-  next: Pick<RoleUncertainItem, "role" | "alternative" | "styleId">,
+  next: Pick<
+    RoleUncertainItem,
+    "role" | "alternative" | "styleId" | "alternativeStyleId"
+  >,
 ): run is RoleUncertainItem =>
   run !== null &&
   run.role === next.role &&
   run.alternative === next.alternative &&
-  run.styleId === next.styleId;
+  run.styleId === next.styleId &&
+  run.alternativeStyleId === next.alternativeStyleId;
 
 const noteUncertainRoles = (
   context: Context,
@@ -768,7 +772,7 @@ const noteUncertainRoles = (
       run = null;
       continue;
     }
-    if (continuesRun(run, { role, alternative, styleId })) {
+    if (continuesRun(run, { role, alternative, styleId, alternativeStyleId })) {
       run.lastBlockId = block.id;
       run.blocks += 1;
       continue;
