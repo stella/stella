@@ -509,10 +509,86 @@ export type CorpusIndexRouteCensusStart =
   /** The engine holds no index under the route's id. */
   | { type: "index_missing" };
 
+/** A route's open pass, as read just before a restart of it. */
+type OpenRoutePass = { indexId: string; pass: CorpusIndexRouteCensusPass };
+
+/**
+ * The one writer of a pass restart that is not a revocation
+ * (`CorpusIndexRoutePassRestartReason`): start the named open passes of one
+ * generation over from their beginning, without touching their proofs. Each
+ * is a compare-and-set on the pass read just before, with its age judged
+ * again at the write (it must not have started within `maxAgeHours`), so a
+ * pass another runner or a revocation moved first stands and is absent from
+ * the result. `incarnation` binds the engine incarnation the caller's page
+ * read; null keeps the one the pass read, so the next page still revokes the
+ * proof if the index was replaced. Returns the new passes by index id.
+ */
+const restartRoutePassesTx = async (
+  tx: Transaction,
+  {
+    family,
+    generation,
+    open,
+    maxAgeHours,
+    incarnation,
+  }: Pick<CorpusIndexRoute, "family" | "generation"> & {
+    open: readonly OpenRoutePass[];
+    maxAgeHours: number;
+    incarnation: string | null;
+  },
+): Promise<Map<string, CorpusIndexRouteCensusPass>> => {
+  if (open.length === 0) {
+    return new Map();
+  }
+  const restarted = await writeRouteProofTx(
+    tx,
+    sql`
+    UPDATE ${proofs}
+    SET pass_number = ${proofs.passNumber} + 1,
+      pass_id = gen_random_uuid(),
+      pass_started_at = clock_reading.at,
+      pass_through = ${presentThrough({
+        family,
+        generation,
+        indexId: sql`${proofs.indexId}`,
+      })},
+      pass_expectation = 'present',
+      pass_cursor = NULL,
+      pass_inspected = 0,
+      pass_index_incarnation = ${incarnation ?? sql`${proofs.passIndexIncarnation}`},
+      updated_at = clock_reading.at
+    FROM (SELECT clock_timestamp() AS at) AS clock_reading
+    WHERE ${proofs.family} = ${family}
+      AND ${proofs.generation} = ${generation}
+      AND (${proofs.indexId}, ${proofs.passNumber}, ${proofs.passId})
+        IN (${sql.join(
+          open.map(
+            ({ indexId, pass }) =>
+              sql`(${indexId}, ${pass.number}::int, ${pass.id}::uuid)`,
+          ),
+          sql`, `,
+        )})
+      AND NOT ${startedWithinMaxAge(sql`${proofs.passStartedAt}`, maxAgeHours)}
+    RETURNING ${proofs.indexId} AS index_id, ${passColumns}
+  `,
+  );
+  return new Map(
+    restarted.map((row) => [requiredText(row, "index_id"), passOf(row)]),
+  );
+};
+
+/** What a restart gave up, as its log and the renewal report it. */
+const restartOf = (
+  reason: CorpusIndexRoutePassRestartReason,
+  { number, inspected, elapsedMs }: CorpusIndexRouteCensusPass,
+): CorpusIndexRoutePassRestart => ({
+  reason,
+  abandoned: { number, inspected, elapsedMs },
+});
+
 /**
  * Start the route's open pass over from its beginning, on the incarnation the
- * page read, without touching its proof. A compare-and-set on the pass's
- * number and id, with the age re-judged at the write: null when another
+ * page read (`restartRoutePassesTx` at the maximum age): null when another
  * runner or a revocation moved the pass first, which then stands.
  */
 const restartPassTooOldToProveTx = async (
@@ -521,36 +597,15 @@ const restartPassTooOldToProveTx = async (
   pass: CorpusIndexRouteCensusPass,
   incarnation: string,
 ): Promise<CorpusIndexRoutePassRestart | null> => {
-  const restarted = await writeRouteProofTx(
-    tx,
-    sql`
-    UPDATE ${proofs}
-    SET pass_number = ${proofs.passNumber} + 1,
-      pass_id = gen_random_uuid(),
-      pass_started_at = clock_reading.at,
-      pass_through = ${presentThrough(route)},
-      pass_expectation = 'present',
-      pass_cursor = NULL,
-      pass_inspected = 0,
-      pass_index_incarnation = ${incarnation},
-      updated_at = clock_reading.at
-    FROM (SELECT clock_timestamp() AS at) AS clock_reading
-    WHERE ${isRoute(route)}
-      AND ${proofs.passNumber} = ${pass.number}
-      AND ${proofs.passId} = ${pass.id}::uuid
-      AND NOT ${startedWithinMaxAge(sql`${proofs.passStartedAt}`)}
-    RETURNING ${proofs.indexId}
-  `,
-  );
-  return restarted.length === 1
-    ? {
-        reason: "pass_too_old_to_prove",
-        abandoned: {
-          number: pass.number,
-          inspected: pass.inspected,
-          elapsedMs: pass.elapsedMs,
-        },
-      }
+  const restarted = await restartRoutePassesTx(tx, {
+    family: route.family,
+    generation: route.generation,
+    open: [{ indexId: route.indexId, pass }],
+    maxAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+    incarnation,
+  });
+  return restarted.has(route.indexId)
+    ? restartOf("pass_too_old_to_prove", pass)
     : null;
 };
 
@@ -690,43 +745,13 @@ export const renewCorpusIndexRouteProofsTx = async (
     );
   const open = await readOpen();
   const tooOld = [...open].filter(([, { youngEnough }]) => !youngEnough);
-  const restarted =
-    tooOld.length === 0
-      ? new Map<string, CorpusIndexRouteCensusPass>()
-      : new Map(
-          (
-            await writeRouteProofTx(
-              tx,
-              sql`
-              UPDATE ${proofs}
-              SET pass_number = ${proofs.passNumber} + 1,
-                pass_id = gen_random_uuid(),
-                pass_started_at = clock_reading.at,
-                pass_through = ${presentThrough({
-                  family,
-                  generation,
-                  indexId: sql`${proofs.indexId}`,
-                })},
-                pass_expectation = 'present',
-                pass_cursor = NULL,
-                pass_inspected = 0,
-                updated_at = clock_reading.at
-              FROM (SELECT clock_timestamp() AS at) AS clock_reading
-              WHERE ${ofGeneration}
-                AND (${proofs.indexId}, ${proofs.passNumber}, ${proofs.passId})
-                  IN (${sql.join(
-                    tooOld.map(
-                      ([indexId, { pass }]) =>
-                        sql`(${indexId}, ${pass.number}::int, ${pass.id}::uuid)`,
-                    ),
-                    sql`, `,
-                  )})
-                AND NOT ${startedWithinBound}
-              RETURNING ${proofs.indexId} AS index_id, ${passColumns}
-            `,
-            )
-          ).map((row) => [requiredText(row, "index_id"), passOf(row)]),
-        );
+  const restarted = await restartRoutePassesTx(tx, {
+    family,
+    generation,
+    open: tooOld.map(([indexId, { pass }]) => ({ indexId, pass })),
+    maxAgeHours: olderThanHours,
+    incarnation: null,
+  });
   const lost = tooOld.filter(([indexId]) => !restarted.has(indexId));
   const reread = lost.length === 0 ? open : await readOpen();
   for (const [indexId, { pass, youngEnough }] of open) {
@@ -741,14 +766,7 @@ export const renewCorpusIndexRouteProofsTx = async (
         if (started !== undefined) {
           return {
             type: "restarted",
-            restart: {
-              reason: "renewal",
-              abandoned: {
-                number: pass.number,
-                inspected: pass.inspected,
-                elapsedMs: pass.elapsedMs,
-              },
-            },
+            restart: restartOf("renewal", pass),
             pass: started,
           };
         }
