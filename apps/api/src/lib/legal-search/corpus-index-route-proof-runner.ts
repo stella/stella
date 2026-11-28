@@ -1096,6 +1096,8 @@ export const runCorpusIndexRouteProofs = async (
     return panic("More routes than a run can walk");
   }
   const runInTransaction = fencedRunner(options.runInTransaction);
+  const renews =
+    selection.type === "routes" && selection.renewOlderThanHours !== null;
   const renewalStop =
     selection.type === "routes" && selection.renewOlderThanHours !== null
       ? await renewRoutes(
@@ -1114,7 +1116,12 @@ export const runCorpusIndexRouteProofs = async (
       proofs: initial,
     };
   }
-  markCurrent(reports, initial);
+  // A renewal runs after the first reading: judge the routes from a reading
+  // taken after it, so a proof revoked in between is never taken as current.
+  const judged = renews
+    ? await read(async (tx) => await readProofsTx(tx, generations))
+    : initial;
+  markCurrent(reports, judged);
   const walk: Walk = {
     options,
     runInTransaction,
@@ -1122,7 +1129,7 @@ export const runCorpusIndexRouteProofs = async (
     generations,
     reports,
     pages: 0,
-    stop: untilCurrentStop(options, initial, reports),
+    stop: untilCurrentStop(options, judged, reports),
     lockRefusedSince: null,
     next: 0,
     busy: new Set(),

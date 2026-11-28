@@ -1320,5 +1320,40 @@ if (!databaseUrl || !runPostgresTests) {
         expect(await proofRows(db)).toEqual(before);
       });
     });
+
+    test("a proof revoked between the run's first reading and its renewal is walked again, not taken as current", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        await run(db, fixture, { onlyRequested: true });
+        // Fresh, so the renewal leaves it alone; revoked just before the
+        // renewal's transaction (the run's third), after its first reading.
+        let calls = 0;
+        const revokingRunner = async <T>(
+          work: (tx: Transaction) => Promise<T>,
+        ): Promise<T> => {
+          calls += 1;
+          if (calls === 3) {
+            await runnerOf(db)(
+              async (tx) =>
+                await revokeCorpusIndexRouteProofTx(
+                  tx,
+                  POL_ROUTE,
+                  "present_drift",
+                ),
+            );
+          }
+          return await runnerOf(db)(work);
+        };
+        const ran = await run(db, fixture, {
+          runInTransaction: revokingRunner,
+          selection: renewalOf([POL_V10]),
+        });
+        expect(calls).toBeGreaterThan(3);
+        expect(ran.stop).toEqual({ type: "all_current" });
+        // The revoked route was walked and proven again by a new pass.
+        expect(pagesOf(ran)[POL_V10]).toBeGreaterThan(0);
+        expect(await currentProofOf(db, POL_V10)).not.toBeNull();
+      });
+    });
   });
 }
