@@ -11,7 +11,14 @@
  * pass; while a flip holds the projection mutation fence, the runner
  * records nothing and stops instead of interleaving with it; and two runners
  * picking up a pass too old to prove restart it once, under any interleaving,
- * while a revocation interleaved with that restart wins.
+ * while a revocation interleaved with that restart wins. `--route` walks only
+ * the named routes and refuses one the generation does not declare before
+ * writing anything; `--renew-older-than` needs `--route`; a renewal keeps the
+ * route's current proof read while its pass runs, resumes on the next
+ * renewal, replaces the proof once a young pass proves it, and leaves a
+ * route it renewed alone on every rerun, whole or partial; two renewals of
+ * one route restart it once, the loser reading the pass that stands; and a
+ * renewal the projection fence refuses stops the run with nothing written.
  *
  * The suite registers a serving generation, so it runs alone on a fresh
  * clone (`EXCLUSIVE_SHARED_TABLE_DDL_TEST_PATHS`).
@@ -43,6 +50,7 @@ import {
   type CorpusIndexRouteCensusStart,
   readCorpusIndexRouteProofsTx,
   recordCorpusIndexRouteCensusPageTx,
+  renewCorpusIndexRouteProofsTx,
   revokeCorpusIndexRouteProofTx,
   startCorpusIndexRouteCensusPageTx,
 } from "@/api/lib/legal-search/corpus-index-route-proof-store";
@@ -128,6 +136,7 @@ const run = async (
     budget: { endsAt: clock.now() + 20_000, pages: 500 },
     onlyRequested: false,
     untilCurrent: true,
+    selection: { type: "every_route" },
     concurrency: 1,
     fencePatienceMs: 0,
     pageLimit: 2,
@@ -138,9 +147,65 @@ const run = async (
     write: () => undefined,
     ...overrides,
   });
-  return ran.type === "ran"
-    ? ran
-    : panic(`The run was refused: ${ran.generation} is ${String(ran.status)}`);
+  switch (ran.type) {
+    case "ran":
+      return ran;
+    case "refused":
+      return panic(
+        `The run was refused: ${ran.generation} is ${String(ran.status)}`,
+      );
+    case "unknown_routes":
+      return panic(`The run named unknown routes: ${ran.unknown.join(", ")}`);
+    default:
+      ran satisfies never;
+      return panic("Unhandled route proof run");
+  }
+};
+
+/** The generation's proofs, as the flip would read them now. */
+const v10Proofs = async (db: GatedTestDb) =>
+  await runnerOf(db)(
+    async (tx) =>
+      await readCorpusIndexRouteProofsTx(tx, {
+        family: "case_law",
+        generation: FLIP_V10,
+      }),
+  );
+
+/** The route's current proof as the flip would read it now; null when not current. */
+const currentProofOf = async (db: GatedTestDb, indexId: string) => {
+  const read = await v10Proofs(db);
+  switch (read.type) {
+    case "all_current":
+      return (
+        read.routes
+          .filter((route) => route.indexId === indexId)
+          .map(({ provenAtUs, provenPassStartedAtUs }) => ({
+            provenAtUs,
+            provenPassStartedAtUs,
+          }))
+          .at(0) ?? null
+      );
+    case "not_ready":
+      return (
+        read.routes.flatMap(({ indexId: id, status }) =>
+          id === indexId && status.type === "current"
+            ? [
+                {
+                  provenAtUs: status.provenAtUs,
+                  provenPassStartedAtUs: status.provenPassStartedAtUs,
+                },
+              ]
+            : [],
+        )[0] ?? null
+      );
+    case "generation_absent":
+    case "open_route_set":
+      return null;
+    default:
+      read satisfies never;
+      return panic("Unhandled route proofs reading");
+  }
 };
 
 const verdictOf = (
@@ -240,6 +305,57 @@ const expireProof = async (db: GatedTestDb, indexId: string) => {
       ),
     );
 };
+
+/** `hours` before the database clock. */
+const hoursAgo = (hours: number) =>
+  sql`clock_timestamp() - make_interval(secs => ${hours * 3600})`;
+
+/**
+ * Move the route's proof, and the pass that followed it, `hours` back, still
+ * within the maximum age, and its group's attestation further back, so the
+ * proof reads current and is `hours` old.
+ */
+const ageProof = async (db: GatedTestDb, indexId: string, hours: number) => {
+  await db
+    .update(corpusIndexGroupEnrollments)
+    .set({ attestedAt: hoursAgo(hours + 2) })
+    .where(
+      and(
+        eq(corpusIndexGroupEnrollments.generation, FLIP_V10),
+        eq(corpusIndexGroupEnrollments.physicalIndexId, indexId),
+      ),
+    );
+  await db
+    .update(corpusIndexRouteProofs)
+    .set({
+      provenPassStartedAt: hoursAgo(hours + 1),
+      provenAt: hoursAgo(hours),
+      passStartedAt: hoursAgo(hours),
+    })
+    .where(
+      and(
+        eq(corpusIndexRouteProofs.generation, FLIP_V10),
+        eq(corpusIndexRouteProofs.indexId, indexId),
+      ),
+    );
+};
+
+/** Walk and renew these routes of v10, those proven 24 h ago or more. */
+const renewalOf = (indexIds: readonly string[]) =>
+  ({ type: "routes", indexIds, renewOlderThanHours: 24 }) as const;
+
+/** The operator command renewing these routes of v10 until they are current. */
+const renewArgs = (indexIds: readonly string[]) => [
+  "prove",
+  "--family",
+  "case_law",
+  "--generation",
+  FLIP_V10,
+  "--until-current",
+  ...indexIds.flatMap((indexId) => ["--route", indexId]),
+  "--renew-older-than",
+  "24",
+];
 
 /** The route holding the decisions, as the store addresses it. */
 const POL_ROUTE = {
@@ -458,7 +574,7 @@ if (!databaseUrl || !runPostgresTests) {
         ]);
         expect(misplaced.code).toBe(1);
         expect(misplaced.err.join("\n")).toContain(
-          "--only-requested and --concurrency belong to prove",
+          "--only-requested, --concurrency, --route and --renew-older-than belong to prove",
         );
       });
     });
@@ -887,6 +1003,356 @@ if (!databaseUrl || !runPostgresTests) {
             }
           },
         });
+      });
+    });
+
+    test("prove --route refuses a route the generation does not declare, before writing anything", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        const before = await proofRows(db);
+        const refused = await runCommand(db, fixture, [
+          "prove",
+          "--family",
+          "case_law",
+          "--generation",
+          FLIP_V10,
+          "--until-current",
+          "--route",
+          POL_V10,
+          "--route",
+          "case_law_nowhere",
+        ]);
+        expect(refused.code).toBe(1);
+        const err = refused.err.join("\n");
+        expect(err).toContain("CorpusGenerationUnknownRouteError");
+        expect(err).toContain("declares no route case_law_nowhere");
+        expect(err).toContain(POL_V10);
+        expect(await proofRows(db)).toEqual(before);
+      });
+    });
+
+    test("prove --renew-older-than without --route is refused before reading anything", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        const before = await proofRows(db);
+        const refused = await runCommand(db, fixture, [
+          "prove",
+          "--family",
+          "case_law",
+          "--generation",
+          FLIP_V10,
+          "--until-current",
+          "--renew-older-than",
+          "24",
+        ]);
+        expect(refused.code).toBe(1);
+        expect(refused.err.join("\n")).toContain(
+          "--renew-older-than needs --route: name each route to renew; a whole generation is never renewed at once.",
+        );
+        expect(await proofRows(db)).toEqual(before);
+      });
+    });
+
+    test("prove --route walks only the named route of the requested generation and ends once it is current", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        const before = await proofRows(db);
+        const proved = await runCommand(db, fixture, [
+          "prove",
+          "--family",
+          "case_law",
+          "--generation",
+          FLIP_V10,
+          "--until-current",
+          "--route",
+          POL_V10,
+        ]);
+        expect({ code: proved.code, err: proved.err }).toEqual({
+          code: 0,
+          err: [],
+        });
+        expect(proved.out).toContain(`proving ${FLIP_V10} (requested)`);
+        expect(proved.out).not.toContain(`proving ${FLIP_V7}`);
+        expect(proved.out).toContain("every selected route is current");
+        expect(await currentProofOf(db, POL_V10)).not.toBeNull();
+        // No other route was walked: their rows are exactly as they were.
+        const others = (rows: Awaited<ReturnType<typeof proofRows>>) =>
+          rows.filter(
+            ({ generation, indexId }) =>
+              generation !== FLIP_V10 || indexId !== POL_V10,
+          );
+        expect(others(await proofRows(db))).toEqual(others(before));
+      });
+    });
+
+    test("a renewal keeps the route's current proof read while its pass runs, resumes on the next run, and a rerun after it succeeded writes nothing", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        await run(db, fixture, { onlyRequested: true });
+        await ageProof(db, POL_V10, 30);
+        const proven =
+          (await currentProofOf(db, POL_V10)) ??
+          panic("The aged proof is not current");
+        const before = await proofRow(db, POL_V10);
+
+        // Stopped after one page: the pass, 30 h old, started over, and the
+        // proof the flip reads did not move.
+        const stopped = await run(db, fixture, {
+          selection: renewalOf([POL_V10]),
+          budget: { endsAt: clock.now() + 20_000, pages: 1 },
+        });
+        expect(stopped.stop).toEqual({ type: "budget_spent" });
+        expect(
+          stopped.routes.map(({ route, current }) => [route.indexId, current]),
+        ).toEqual([[POL_V10, false]]);
+        expect(await currentProofOf(db, POL_V10)).toEqual(proven);
+        expect((await v10Proofs(db)).type).toBe("all_current");
+        const during = await proofRow(db, POL_V10);
+        expect(during).toMatchObject({
+          passNumber: before.passNumber + 1,
+          passInspected: 2,
+          provenPassNumber: before.provenPassNumber,
+          provenInspected: before.provenInspected,
+          revokedPassNumber: before.revokedPassNumber,
+        });
+
+        // The next renewal resumes that pass, now younger than the bound,
+        // and ends once it proves the route.
+        const resumed = await runCommand(db, fixture, renewArgs([POL_V10]));
+        expect({ code: resumed.code, err: resumed.err }).toEqual({
+          code: 0,
+          err: [],
+        });
+        expect(resumed.out).toContain(
+          `pass ${String(during.passNumber)} started less than 24 h ago and resumes (2 rows walked)`,
+        );
+        expect(resumed.out).toContain(
+          "every selected route is current, proven by a pass started less than 24 h before the renewal",
+        );
+        expect(resumed.out).toMatch(
+          new RegExp(
+            `${POL_V10}: proof counts until \\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}[+-]\\d{2}:\\d{2}\\[Europe/Prague\\]`,
+            "u",
+          ),
+        );
+        const replaced = await proofRow(db, POL_V10);
+        expect(replaced).toMatchObject({
+          provenPassNumber: during.passNumber,
+          provenInspected: DECISIONS.length,
+        });
+        const renewedProof =
+          (await currentProofOf(db, POL_V10)) ??
+          panic("The renewed route is not current");
+        expect(BigInt(renewedProof.provenPassStartedAtUs)).toBeGreaterThan(
+          BigInt(proven.provenPassStartedAtUs),
+        );
+
+        // Renewed less than 24 h ago: a rerun leaves the route alone.
+        const again = await runCommand(db, fixture, renewArgs([POL_V10]));
+        expect({ code: again.code, err: again.err }).toEqual({
+          code: 0,
+          err: [],
+        });
+        expect(again.out).toContain(
+          `${POL_V10}: its proof's pass started less than 24 h ago; nothing to renew`,
+        );
+        expect(await proofRow(db, POL_V10)).toEqual(replaced);
+      });
+    });
+
+    test("a renewal rerun after renewing only some routes converges: renewed routes are left alone", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        await run(db, fixture, { onlyRequested: true });
+        const read = await v10Proofs(db);
+        const other =
+          (read.type === "all_current"
+            ? read.routes.find(({ indexId }) => indexId !== POL_V10)?.indexId
+            : undefined) ?? panic("The generation has one route only");
+        await ageProof(db, POL_V10, 30);
+        await ageProof(db, other, 30);
+
+        // One route renewed so far, as a renewal stopped part way leaves it.
+        const first = await run(db, fixture, {
+          selection: renewalOf([POL_V10]),
+        });
+        expect(first.stop).toEqual({ type: "all_current" });
+        const renewedPol = await proofRow(db, POL_V10);
+
+        // The rerun names both: the renewed one is left alone, the other is
+        // renewed.
+        const second = await run(db, fixture, {
+          selection: renewalOf([POL_V10, other]),
+        });
+        expect(second.stop).toEqual({ type: "all_current" });
+        expect(pagesOf(second)[POL_V10]).toBe(0);
+        expect(pagesOf(second)[other]).toBeGreaterThan(0);
+        expect(await proofRow(db, POL_V10)).toEqual(renewedPol);
+
+        // Once both are renewed, a third run writes nothing at all.
+        const settled = await proofRows(db);
+        const third = await run(db, fixture, {
+          selection: renewalOf([POL_V10, other]),
+        });
+        expect(third.stop).toEqual({ type: "all_current" });
+        expect(pagesOf(third)).toEqual({ [POL_V10]: 0, [other]: 0 });
+        expect(await proofRows(db)).toEqual(settled);
+      });
+    });
+
+    test("two renewals of one route restart its pass once, and the one that loses the compare-and-set reads the pass that stands", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        await run(db, fixture, { onlyRequested: true });
+        await ageProof(db, POL_V10, 30);
+        const aged = await proofRow(db, POL_V10);
+        const original =
+          (
+            await db
+              .select({
+                passStartedAt: corpusIndexRouteProofs.passStartedAt,
+                passId: corpusIndexRouteProofs.passId,
+              })
+              .from(corpusIndexRouteProofs)
+              .where(
+                and(
+                  eq(corpusIndexRouteProofs.generation, FLIP_V10),
+                  eq(corpusIndexRouteProofs.indexId, POL_V10),
+                ),
+              )
+          ).at(0) ?? panic(`No proof row for ${POL_V10}`);
+        const outcomes: string[] = [];
+        const seen = new Set<string>();
+        const renewer = {
+          steps: [
+            {
+              name: "renew",
+              run: async (tx: Transaction) => {
+                const { renewals } = await renewCorpusIndexRouteProofsTx(tx, {
+                  family: "case_law",
+                  generation: FLIP_V10,
+                  indexIds: [POL_V10],
+                  olderThanHours: 24,
+                });
+                outcomes.push(
+                  renewals.get(POL_V10)?.type ?? panic("No renewal outcome"),
+                );
+              },
+            },
+          ],
+        };
+        await withInterleaving({
+          databaseUrl,
+          a: renewer,
+          b: renewer,
+          reset: async () => {
+            outcomes.length = 0;
+            await db
+              .update(corpusIndexRouteProofs)
+              .set({
+                passNumber: aged.passNumber,
+                passId: original.passId,
+                passStartedAt: original.passStartedAt,
+                passCursor: null,
+                passInspected: 0,
+                passExpectation: "present",
+              })
+              .where(
+                and(
+                  eq(corpusIndexRouteProofs.generation, FLIP_V10),
+                  eq(corpusIndexRouteProofs.indexId, POL_V10),
+                ),
+              );
+          },
+          readState: async () => await polPassState(db),
+          invariant: ({ outcomes: transactions, state }) => {
+            expect(transactions).toEqual({
+              a: { status: "committed" },
+              b: { status: "committed" },
+            });
+            // One restart between them; the other renewal kept or read it.
+            expect(state).toMatchObject({
+              passNumber: aged.passNumber + 1,
+              passInspected: 0,
+              revokeReason: null,
+              young: true,
+            });
+            expect(outcomes.filter((type) => type === "restarted")).toEqual([
+              "restarted",
+            ]);
+            for (const type of outcomes) {
+              seen.add(type);
+            }
+          },
+        });
+        // Both read before either wrote, in some order: the second's
+        // compare-and-set lost and it read the pass the first started.
+        expect(seen.has("moved")).toBe(true);
+        expect(await currentProofOf(db, POL_V10)).not.toBeNull();
+      });
+    });
+
+    test("a renewal the projection fence refuses stops the run as lock_unavailable with nothing written", async () => {
+      await withDb(async (db, flipDb) => {
+        const fixture = await standPair(db);
+        await run(db, fixture, { onlyRequested: true });
+        await ageProof(db, POL_V10, 30);
+        const before = await proofRows(db);
+        const fenced = Promise.withResolvers<undefined>();
+        const release = Promise.withResolvers<undefined>();
+        const flip = flipDb.transaction(async (tx) => {
+          await lockCorpusIndexProjectionFlipTx(asTestRaw<Transaction>(tx));
+          fenced.resolve(undefined);
+          await release.promise;
+        });
+        await fenced.promise;
+        const refused = await Result.tryPromise(
+          async () =>
+            await run(db, fixture, { selection: renewalOf([POL_V10]) }),
+        );
+        release.resolve(undefined);
+        await flip;
+        const stopped = refused.isOk()
+          ? refused.value
+          : panic("The renewal failed instead of stopping");
+        expect(stopped.stop).toMatchObject({ type: "lock_unavailable" });
+        expect(stopped.routes.map(({ pages }) => pages)).toEqual([0]);
+        expect(await proofRows(db)).toEqual(before);
+      });
+    });
+
+    test("a proof revoked between the run's first reading and its renewal is walked again, not taken as current", async () => {
+      await withDb(async (db) => {
+        const fixture = await standPair(db);
+        await run(db, fixture, { onlyRequested: true });
+        // Fresh, so the renewal leaves it alone; revoked just before the
+        // renewal's transaction (the run's third), after its first reading.
+        let calls = 0;
+        const revokingRunner = async <T>(
+          work: (tx: Transaction) => Promise<T>,
+        ): Promise<T> => {
+          calls += 1;
+          if (calls === 3) {
+            await runnerOf(db)(
+              async (tx) =>
+                await revokeCorpusIndexRouteProofTx(
+                  tx,
+                  POL_ROUTE,
+                  "present_drift",
+                ),
+            );
+          }
+          return await runnerOf(db)(work);
+        };
+        const ran = await run(db, fixture, {
+          runInTransaction: revokingRunner,
+          selection: renewalOf([POL_V10]),
+        });
+        expect(calls).toBeGreaterThan(3);
+        expect(ran.stop).toEqual({ type: "all_current" });
+        // The revoked route was walked and proven again by a new pass.
+        expect(pagesOf(ran)[POL_V10]).toBeGreaterThan(0);
+        expect(await currentProofOf(db, POL_V10)).not.toBeNull();
       });
     });
   });

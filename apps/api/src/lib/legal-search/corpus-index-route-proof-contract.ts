@@ -50,9 +50,12 @@ export const CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS = 72;
  * - `pass_too_old_to_prove`: the pass started longer ago than the maximum
  *   age, so the proof its end would write is expired the instant it is
  *   written; walking on would cost a whole pass and prove nothing.
+ * - `renewal`: an operator renews the route's proof before it expires; the
+ *   proof the new pass would replace keeps being read until it does.
  */
 const CORPUS_INDEX_ROUTE_PASS_RESTART_REASONS = [
   "pass_too_old_to_prove",
+  "renewal",
 ] as const;
 export type CorpusIndexRoutePassRestartReason =
   (typeof CORPUS_INDEX_ROUTE_PASS_RESTART_REASONS)[number];
