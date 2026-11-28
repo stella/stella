@@ -5,12 +5,16 @@ import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants"
 
 import {
   caseLawSources,
+  corpusIndexGenerations,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { executedRows } from "@/api/lib/db/executed-rows";
-import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  CORPUS_INDEX_ACTIVE_GENERATION_STATUSES,
+  type CorpusFamily,
+} from "@/api/lib/legal-search/corpus-generation-contract";
 import { readServedCorpusIndexGenerationsTx } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
 import {
   type CorpusIndexProjectionQueueStatus,
@@ -66,6 +70,11 @@ type CaseLawFreshnessReport = {
     repairs: number;
     ageSeconds: number;
   } | null;
+  /**
+   * Every active generation's, building ones included, and every generation
+   * a jurisdiction was flipped to: a replacement that waits in a building
+   * generation is measured before a flip makes it serve.
+   */
   waitingReplacements: readonly CaseLawWaitingReplacements[];
 };
 const requiredNumber = (row: unknown, key: string): number => {
@@ -223,7 +232,7 @@ export const readServedCaseLawBacklogTx = async (
 export const CASE_LAW_WAITING_REPLACEMENT_SCAN_CAP = 10_000;
 
 /**
- * Replacements of one served index that are still served at their previous
+ * Replacements of one index that are still served at their previous
  * revision: the desired epoch moved past the applied one, and the revision
  * the state names is still `applied`. Nothing appends a replacement before
  * its applied revision settles, and nothing queues a served revision for
@@ -335,6 +344,40 @@ const requiredText = (row: unknown, key: string): string => {
 const nullableNumber = (row: unknown, key: string): number | null =>
   isRecord(row) && row[key] === null ? null : requiredNumber(row, key);
 
+/**
+ * Active generations one report measures, at most. A family keeps a handful
+ * (the serving one, a candidate or two); past this many the report fails
+ * loudly rather than measure some of them.
+ */
+const ACTIVE_GENERATION_READ_LIMIT = 32;
+
+/**
+ * The family's active generations (building and serving), in name order,
+ * read from the registry, one row per generation.
+ */
+const readActiveCaseLawGenerationsTx = async (
+  tx: Transaction,
+): Promise<string[]> => {
+  const rows = await tx
+    .select({ generation: corpusIndexGenerations.generation })
+    .from(corpusIndexGenerations)
+    .where(
+      and(
+        eq(corpusIndexGenerations.family, "case_law"),
+        inArray(
+          corpusIndexGenerations.status,
+          CORPUS_INDEX_ACTIVE_GENERATION_STATUSES,
+        ),
+      ),
+    )
+    .orderBy(corpusIndexGenerations.generation)
+    .limit(ACTIVE_GENERATION_READ_LIMIT + 1);
+  if (rows.length > ACTIVE_GENERATION_READ_LIMIT) {
+    return panic("More active case-law generations than the report reads");
+  }
+  return rows.map(({ generation }) => generation);
+};
+
 const readCaseLawWaitingReplacementsTx = async (
   tx: Transaction,
   generations: readonly string[],
@@ -342,7 +385,7 @@ const readCaseLawWaitingReplacementsTx = async (
   const reports: CaseLawWaitingReplacements[] = [];
   for (const generation of generations) {
     const rows = executedRows(
-      // db-await-in-loop: one bounded read per served generation, a handful at most
+      // db-await-in-loop: one bounded read per measured generation, a handful at most
       await tx.execute(caseLawWaitingReplacementsQuery(generation)),
     );
     for (const row of rows) {
@@ -372,7 +415,7 @@ const oldestUnpublishedAgeOf = (
 export const readCaseLawFreshnessReportTx = async (
   tx: Transaction,
 ): Promise<CaseLawFreshnessReport> => {
-  const [sourceRows, serving, identifierRows] = await Promise.all([
+  const [sourceRows, serving, identifierRows, active] = await Promise.all([
     tx
       .select({
         source: caseLawSources.adapterKey,
@@ -392,6 +435,7 @@ export const readCaseLawFreshnessReportTx = async (
       FROM case_law_decision_identifier_backfills
       WHERE version = 'typed-identifiers-v1'
     `),
+    readActiveCaseLawGenerationsTx(tx),
   ]);
   const served = Result.isOk(serving) ? serving.value : null;
   const servedGenerations =
@@ -421,10 +465,9 @@ export const readCaseLawFreshnessReportTx = async (
     sourceAges: sourceRows,
     convergence,
     lastCompletedIdentifierPass,
-    waitingReplacements: await readCaseLawWaitingReplacementsTx(
-      tx,
-      servedGenerations,
-    ),
+    waitingReplacements: await readCaseLawWaitingReplacementsTx(tx, [
+      ...new Set([...servedGenerations, ...active]),
+    ]),
   };
 };
 
