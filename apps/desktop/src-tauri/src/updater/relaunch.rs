@@ -53,10 +53,9 @@ mod macos {
   //
   // A retry first checks for a running instance: the single-instance
   // socket is bound asynchronously after startup, so two launches close
-  // together can both stay up. The check matches the executable path in
-  // `ps` output through `case`, a literal match that this helper's own
-  // command line (bundle and executable name as separate arguments)
-  // cannot satisfy.
+  // together can both stay up. The check compares each process's
+  // executable (`ps -o comm=`, no arguments) with the bundle's, so a
+  // process that only names the app in its arguments does not count.
   const RELAUNCH_SCRIPT: &str = r#"
 fallback() {
   logger -t stella-relaunch "update installed, relaunch failed: $1"
@@ -64,10 +63,12 @@ fallback() {
   exit 1
 }
 running() {
-  case "$(ps -axww -o command=)" in
-    *"$executable"|*"$executable"[[:space:]]*) return 0 ;;
-  esac
-  return 1
+  ps -axww -o comm= | {
+    while IFS= read -r command; do
+      if [ "$command" = "$executable" ]; then exit 0; fi
+    done
+    exit 1
+  }
 }
 i=0
 while kill -0 "$1" 2>/dev/null; do
@@ -260,12 +261,13 @@ done
     }
 
     // Runs the real helper script against stand-in `open`, `osascript` and
-    // `logger` commands and a stand-in app whose executable is a shell
-    // script, so `ps` shows its path the way it shows a launched app's.
+    // `logger` commands and a stand-in app whose executable is a symlink to
+    // `/bin/sleep`, so `ps -o comm=` reports the bundle path it was started
+    // through. (macOS kills a copied system binary.)
     struct HelperFixture {
       dir: crate::harness_archive::tests::TempDir,
       bundle: PathBuf,
-      started_app: Option<std::process::Child>,
+      started: Vec<std::process::Child>,
     }
 
     const FAKE_EXECUTABLE: &str = "fake-desktop";
@@ -280,16 +282,14 @@ done
         crate::local_store::create_private_dir(&bin).unwrap();
         let logs = dir.path().display().to_string();
 
-        write_script(
-          &macos.join(FAKE_EXECUTABLE),
-          "#!/bin/sh\necho $$ > \"$(dirname \"$0\")/pid\"\nexec 0<&- 1>&- 2>&-\nsleep 30\n",
-        );
+        std::os::unix::fs::symlink("/bin/sleep", macos.join(FAKE_EXECUTABLE)).unwrap();
         write_script(
           &bin.join("open"),
           &format!(
             "#!/bin/sh\necho \"$*\" >> '{logs}/open.log'\n\
              if [ \"$(wc -l < '{logs}/open.log')\" -le {open_failures} ]; then exit 1; fi\n\
-             \"$3/Contents/MacOS/{FAKE_EXECUTABLE}\" &\n"
+             \"$3/Contents/MacOS/{FAKE_EXECUTABLE}\" 30 </dev/null >/dev/null 2>&1 &\n\
+             echo $! > '{logs}/app.pid'\n"
           ),
         );
         write_script(
@@ -303,22 +303,36 @@ done
         Self {
           dir,
           bundle,
-          started_app: None,
+          started: Vec::new(),
         }
       }
 
+      fn executable(&self) -> PathBuf {
+        self.bundle.join("Contents/MacOS").join(FAKE_EXECUTABLE)
+      }
+
+      fn start(&mut self, command: &mut Command) {
+        let child = command
+          .stdin(Stdio::null())
+          .stdout(Stdio::null())
+          .stderr(Stdio::null())
+          .spawn()
+          .unwrap();
+        self.started.push(child);
+      }
+
       fn start_app(&mut self) {
-        let child =
-          Command::new(self.bundle.join("Contents/MacOS").join(FAKE_EXECUTABLE))
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        self.started_app = Some(child);
-        while !self.pid_file().exists() {
-          std::thread::sleep(std::time::Duration::from_millis(10));
-        }
+        let mut command = Command::new(self.executable());
+        command.arg("30");
+        self.start(&mut command);
+      }
+
+      // A process that names the app's executable only in its arguments,
+      // the way a debugger or editor would.
+      fn start_process_naming_the_app(&mut self) {
+        let mut command = Command::new("/bin/sh");
+        command.arg("-c").arg("sleep 30").arg(self.executable());
+        self.start(&mut command);
       }
 
       fn run_helper(&self) -> std::process::ExitStatus {
@@ -346,7 +360,7 @@ done
       }
 
       fn pid_file(&self) -> PathBuf {
-        self.bundle.join("Contents/MacOS/pid")
+        self.dir.path().join("app.pid")
       }
 
       fn app_launched(&self) -> bool {
@@ -368,8 +382,9 @@ done
             "fake app was not stopped",
           );
         }
-        if let Some(mut child) = self.started_app.take() {
-          crate::logging::best_effort(child.wait(), "fake app was not reaped");
+        for mut child in self.started.drain(..) {
+          crate::logging::best_effort(child.kill(), "fake process was not stopped");
+          crate::logging::best_effort(child.wait(), "fake process was not reaped");
         }
       }
     }
@@ -405,6 +420,17 @@ done
       assert!(fixture.run_helper().success());
 
       assert_eq!(fixture.log("open.log"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn helper_launches_when_the_app_path_is_only_another_process_argument() {
+      let mut fixture = HelperFixture::new(0);
+      fixture.start_process_naming_the_app();
+
+      assert!(fixture.run_helper().success());
+
+      assert_eq!(fixture.log("open.log").len(), 1);
+      assert!(fixture.app_launched());
     }
   }
 }
