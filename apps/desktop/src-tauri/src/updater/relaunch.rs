@@ -311,8 +311,9 @@ done
         self.bundle.join("Contents/MacOS").join(FAKE_EXECUTABLE)
       }
 
-      fn start(&mut self, command: &mut Command) {
-        let child = command
+      fn start(&mut self, program: &OsStr, args: &[&OsStr]) {
+        let child = test_command(program)
+          .args(args)
           .stdin(Stdio::null())
           .stdout(Stdio::null())
           .stderr(Stdio::null())
@@ -322,21 +323,25 @@ done
       }
 
       fn start_app(&mut self) {
-        let mut command = Command::new(self.executable());
-        command.arg("30");
-        self.start(&mut command);
+        self.start(self.executable().as_os_str(), &[OsStr::new("30")]);
       }
 
       // A process that names the app's executable only in its arguments,
       // the way a debugger or editor would.
       fn start_process_naming_the_app(&mut self) {
-        let mut command = Command::new("/bin/sh");
-        command.arg("-c").arg("sleep 30").arg(self.executable());
-        self.start(&mut command);
+        let executable = self.executable();
+        self.start(
+          OsStr::new("/bin/sh"),
+          &[
+            OsStr::new("-c"),
+            OsStr::new("sleep 30"),
+            executable.as_os_str(),
+          ],
+        );
       }
 
       fn run_helper(&self) -> std::process::ExitStatus {
-        let mut exited = Command::new("/usr/bin/true").spawn().unwrap();
+        let mut exited = test_command(OsStr::new("/usr/bin/true")).spawn().unwrap();
         exited.wait().unwrap();
         let mut command = relaunch_command(RelaunchTarget {
           pid: exited.id(),
@@ -359,18 +364,14 @@ done
         }
       }
 
+      // The stand-in `open` writes this before it returns, so it exists
+      // once the helper has exited after a launch.
       fn pid_file(&self) -> PathBuf {
         self.dir.path().join("app.pid")
       }
 
       fn app_launched(&self) -> bool {
-        for _ in 0..200 {
-          if self.pid_file().exists() {
-            return true;
-          }
-          std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        false
+        self.pid_file().exists()
       }
     }
 
@@ -378,7 +379,9 @@ done
       fn drop(&mut self) {
         if let Ok(pid) = std::fs::read_to_string(self.pid_file()) {
           crate::logging::best_effort(
-            Command::new("/bin/kill").arg(pid.trim()).status(),
+            test_command(OsStr::new("/bin/kill"))
+              .arg(pid.trim())
+              .status(),
             "fake app was not stopped",
           );
         }
@@ -387,6 +390,12 @@ done
           crate::logging::best_effort(child.wait(), "fake process was not reaped");
         }
       }
+    }
+
+    // The helper under test is a separate process, so these tests start real
+    // processes; every one goes through this line.
+    fn test_command(program: &OsStr) -> Command {
+      Command::new(program) // kit-allow: the relaunch helper and its stand-ins are real processes
     }
 
     fn write_script(path: &Path, body: &str) {
