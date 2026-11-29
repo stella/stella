@@ -626,13 +626,16 @@ if (!databaseUrl || !runPostgres) {
         currency: "EUR",
         timeEntryIds: [],
       } satisfies Parameters<typeof createInvoice.handler>[0]["body"];
+      const audited: unknown[] = [];
       const invoke = async (
         requestBody: Parameters<typeof createInvoice.handler>[0]["body"],
       ) =>
         await createInvoice.handler(
           createTestHandlerContext<Parameters<typeof createInvoice.handler>[0]>(
             {
-              audit: NO_AUDIT,
+              audit: async (_tx, event) => {
+                audited.push(event);
+              },
               scopedDb: scoped(scenario, userId),
               safeDb: createMembershipSafeDb(markRlsDatabase(db), {
                 organizationId,
@@ -674,6 +677,8 @@ if (!databaseUrl || !runPostgres) {
           result: first,
         });
       }
+      const auditedByCreate = audited.length;
+      expect(auditedByCreate).toBeGreaterThan(0);
       // The response was lost; the composer retries with the same key.
       const replayed = await invoke(body);
       if (!(replayed instanceof Response)) {
@@ -684,6 +689,7 @@ if (!databaseUrl || !runPostgres) {
       expect(replayed.headers.get("Idempotency-Replayed")).toBe("true");
       expect(await replayed.json()).toMatchObject({ id: first.id });
       expect(await matterDrafts()).toEqual([{ id: first.id }]);
+      expect(audited).toHaveLength(auditedByCreate);
 
       const changed = await invoke({ ...body, invoiceDate: "2026-10-17" });
       if (!(changed instanceof HttpStatusResponse)) {
@@ -693,6 +699,7 @@ if (!databaseUrl || !runPostgres) {
       }
       expect(changed.code).toBe(422);
       expect(await matterDrafts()).toEqual([{ id: first.id }]);
+      expect(audited).toHaveLength(auditedByCreate);
     });
 
     test("client prefill keeps its selected matters and query cost as other client matters grow", async () => {
