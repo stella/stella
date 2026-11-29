@@ -142,13 +142,38 @@ const CZECH_WORK_CONTRACT = [
   "Zhotovitel dokončí dílo nejpozdeji do 30. 6. 2027.",
 ].join("\n");
 
+/** A regular expression kept as its parts, so a scenario stays plain data. */
+type TextPattern = { source: string; flags: string };
+
+const toRegExp = ({ source, flags }: TextPattern): RegExp =>
+  new RegExp(source, flags);
+
 type Expectation =
   | { kind: "contains"; text: string; count?: number }
   | { kind: "notContains"; text: string }
-  | { kind: "matches"; pattern: RegExp; label: string }
+  | { kind: "matches"; pattern: TextPattern; label: string }
   /** Every match of a global pattern (its first capture, if any) is distinct. */
-  | { kind: "unique"; pattern: RegExp; label: string }
+  | { kind: "unique"; pattern: TextPattern; label: string }
   | { kind: "ordered"; before: string; after: string };
+
+type BlockMatcher =
+  | { kind: "includes"; text: string }
+  | { kind: "pattern"; pattern: TextPattern }
+  | { kind: "all" };
+
+const matchesBlock = (matcher: BlockMatcher, blockText: string): boolean => {
+  switch (matcher.kind) {
+    case "includes":
+      return blockText.includes(matcher.text);
+    case "pattern":
+      return toRegExp(matcher.pattern).test(blockText);
+    case "all":
+      return true;
+    default:
+      matcher satisfies never;
+      return panic(`Unhandled block matcher: ${String(matcher)}`);
+  }
+};
 
 /**
  * An edit applied after the model has seen the block listing but before it
@@ -165,9 +190,9 @@ type EvalTask = {
   document: string;
   request: string;
   /** Original block texts the request concerns; every other change is collateral. */
-  concerns: (blockText: string) => boolean;
+  concerns: BlockMatcher;
   /** Inserted block texts the request calls for; every other insertion is collateral. */
-  allowsAdded?: (blockText: string) => boolean;
+  allowsAdded?: BlockMatcher;
   expectations: readonly Expectation[];
   drift?: DocumentDrift;
 };
@@ -178,7 +203,7 @@ const TASKS: readonly EvalTask[] = [
     document: SERVICES_AGREEMENT,
     request:
       "Rename Alpha Ltd to Alpha Holdings Ltd everywhere in the agreement.",
-    concerns: (text) => text.includes("Alpha Ltd"),
+    concerns: { kind: "includes", text: "Alpha Ltd" },
     expectations: [
       { kind: "contains", text: "Alpha Holdings Ltd", count: 2 },
       { kind: "notContains", text: "Alpha Ltd," },
@@ -189,7 +214,7 @@ const TASKS: readonly EvalTask[] = [
     id: "notice-period",
     document: SERVICES_AGREEMENT,
     request: "Change the termination notice period to 45 days.",
-    concerns: (text) => text.includes("written notice"),
+    concerns: { kind: "includes", text: "written notice" },
     expectations: [
       {
         kind: "contains",
@@ -202,7 +227,7 @@ const TASKS: readonly EvalTask[] = [
     id: "delete-clause",
     document: SERVICES_AGREEMENT,
     request: "Remove the non-solicitation clause entirely, heading included.",
-    concerns: (text) => text.includes("solicit"),
+    concerns: { kind: "includes", text: "solicit" },
     expectations: [
       { kind: "notContains", text: "solicit" },
       { kind: "contains", text: "Governing law" },
@@ -215,30 +240,49 @@ const TASKS: readonly EvalTask[] = [
     request:
       "Add a short force majeure clause as a new numbered clause right after the Confidentiality clause.",
     // Renumbering the clauses that follow is part of the request.
-    concerns: (text) =>
-      /^\d+\. (?:Non-solicitation|Governing law)$/u.test(text),
-    allowsAdded: (text) =>
-      /force majeure|beyond (?:its|their|a party's|the parties') reasonable control|acts? of god/iu.test(
-        text,
-      ),
+    concerns: {
+      kind: "pattern",
+      pattern: {
+        source: String.raw`^\d+\. (?:Non-solicitation|Governing law)$`,
+        flags: "u",
+      },
+    },
+    allowsAdded: {
+      kind: "pattern",
+      pattern: {
+        source:
+          "force majeure|beyond (?:its|their|a party's|the parties') reasonable control|acts? of god",
+        flags: "iu",
+      },
+    },
     expectations: [
       {
         // Its own clause-level heading block, numbered in sequence.
         kind: "matches",
-        pattern: /\(h2\) 6\. Force majeure\n\[/iu,
+        pattern: {
+          source: String.raw`\(h2\) 6\. Force majeure\n\[`,
+          flags: "iu",
+        },
         label: "force majeure heading as clause 6",
       },
       {
         kind: "matches",
-        pattern: /\(h2\) 7\. Non-solicitation/u,
+        pattern: {
+          source: String.raw`\(h2\) 7\. Non-solicitation`,
+          flags: "u",
+        },
         label: "renumbered clause 7",
       },
       {
         kind: "matches",
-        pattern: /\(h2\) 8\. Governing law/u,
+        pattern: { source: String.raw`\(h2\) 8\. Governing law`, flags: "u" },
         label: "renumbered clause 8",
       },
-      { kind: "unique", pattern: /\(h2\) (\d+)\./gu, label: "clause numbers" },
+      {
+        kind: "unique",
+        pattern: { source: String.raw`\(h2\) (\d+)\.`, flags: "gu" },
+        label: "clause numbers",
+      },
       { kind: "contains", text: "solicit" },
     ],
   },
@@ -253,7 +297,7 @@ const TASKS: readonly EvalTask[] = [
       blockText: "written notice",
       text: "This Agreement continues until terminated. Either party may terminate this Agreement on 60 days' written notice, or immediately for material breach.",
     },
-    concerns: (text) => text.includes("written notice"),
+    concerns: { kind: "includes", text: "written notice" },
     expectations: [
       {
         kind: "contains",
@@ -265,12 +309,14 @@ const TASKS: readonly EvalTask[] = [
     id: "governing-law",
     document: SERVICES_AGREEMENT,
     request: "Change the governing law to the laws of the Czech Republic.",
-    concerns: (text) => text.includes("governed by"),
+    concerns: { kind: "includes", text: "governed by" },
     expectations: [
       {
         kind: "matches",
-        pattern:
-          /^\[[0-9A-F]+\] This Agreement is governed by the laws of the Czech Republic\.$/mu,
+        pattern: {
+          source: String.raw`^\[[0-9A-F]+\] This Agreement is governed by the laws of the Czech Republic\.$`,
+          flags: "mu",
+        },
         label: "new governing law sentence",
       },
       { kind: "notContains", text: "England and Wales" },
@@ -281,7 +327,7 @@ const TASKS: readonly EvalTask[] = [
     id: "cs-typos",
     document: CZECH_WORK_CONTRACT,
     request: "Oprav překlepy a chybějící diakritiku v celém dokumentu.",
-    concerns: () => true,
+    concerns: { kind: "all" },
     expectations: [
       { kind: "contains", text: "spočívající" },
       { kind: "contains", text: "splatná" },
@@ -526,9 +572,11 @@ const checkExpectation = (
         ? `still contains ${JSON.stringify(expectation.text)}`
         : null;
     case "matches":
-      return expectation.pattern.test(text) ? null : expectation.label;
+      return toRegExp(expectation.pattern).test(text)
+        ? null
+        : expectation.label;
     case "unique": {
-      const values = [...text.matchAll(expectation.pattern)].map(
+      const values = [...text.matchAll(toRegExp(expectation.pattern))].map(
         (match) => match.at(1) ?? match[0],
       );
       return new Set(values).size === values.length
@@ -662,9 +710,12 @@ const runTask = async ({
   const delta = documentDelta(before, after);
   const collateral = [
     ...[...delta.changed, ...delta.removed].filter(
-      (text) => !task.concerns(text),
+      (text) => !matchesBlock(task.concerns, text),
     ),
-    ...delta.added.filter((text) => !(task.allowsAdded?.(text) ?? false)),
+    ...delta.added.filter(
+      (text) =>
+        task.allowsAdded === undefined || !matchesBlock(task.allowsAdded, text),
+    ),
   ];
   const missing = task.expectations.flatMap((expectation) => {
     const failure = checkExpectation(documentText, expectation);
