@@ -81,7 +81,6 @@ mod dictation_sounds;
 mod dictation_spelling;
 mod dictation_trace;
 mod dictation_words;
-#[cfg(dictation)]
 mod dictation_worker;
 mod document_sessions;
 #[cfg(test)]
