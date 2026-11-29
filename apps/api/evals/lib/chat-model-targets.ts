@@ -14,11 +14,11 @@ type ResolveChatModelTargetsOptions = {
 };
 
 /**
- * Resolves model specs to adapters for evals that call `chat()` themselves.
- * Goes through the same provider-key override as `resolveModelTargets`, so
- * every eval accepts the same specs and reads the same credentials. A spec
- * that does not resolve becomes an error target, so the other models still
- * run.
+ * Turns the model names from `--models` into model adapters an eval can call
+ * directly, for evals that run the conversation with `chat()` themselves.
+ * Builds on `resolveModelTargets`, so every eval accepts the same names and
+ * reads the same provider keys from `.env`. A name that does not resolve
+ * becomes an error target, so the other models still run.
  */
 export const resolveChatModelTargets = async ({
   specs,
