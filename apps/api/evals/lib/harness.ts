@@ -5,7 +5,7 @@
  * loop, the common run record, the report, and the exit code.
  */
 import type { TokenUsage } from "@tanstack/ai";
-import { Result, TaggedError } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import { parseArgs } from "node:util";
 
 import type { JsonValue } from "@/api/lib/json-value";
@@ -134,42 +134,49 @@ export const runEval = async <
           scenarioId: scenario.id,
           repeat,
         };
-        if (target.type === "resolution-error") {
-          records.push({
-            ...identity,
-            outcome: EVAL_OUTCOME.error,
-            issues: [target.message],
-            latencyMs: 0,
-            usage: null,
-            detail: null,
-          });
-          continue;
+        switch (target.type) {
+          case "resolution-error":
+            records.push({
+              ...identity,
+              outcome: EVAL_OUTCOME.error,
+              issues: [target.message],
+              latencyMs: 0,
+              usage: null,
+              detail: null,
+            });
+            break;
+          case "resolved": {
+            const start = performance.now();
+            // One crashed run must not discard the paid runs before it.
+            const result = await Result.tryPromise({
+              try: async () =>
+                await definition.run({
+                  model: target.model,
+                  modelId: target.id,
+                  scenario,
+                  repeat,
+                }),
+              catch: (error) =>
+                error instanceof Error ? error.message : String(error),
+            });
+            records.push(
+              Result.isError(result)
+                ? {
+                    ...identity,
+                    outcome: EVAL_OUTCOME.error,
+                    issues: [result.error],
+                    latencyMs: Math.round(performance.now() - start),
+                    usage: null,
+                    detail: null,
+                  }
+                : { ...identity, ...result.value },
+            );
+            break;
+          }
+          default:
+            target satisfies never;
+            panic(`Unhandled model target: ${String(target)}`);
         }
-        const start = performance.now();
-        // One crashed run must not discard the paid runs before it.
-        const result = await Result.tryPromise({
-          try: async () =>
-            await definition.run({
-              model: target.model,
-              modelId: target.id,
-              scenario,
-              repeat,
-            }),
-          catch: (error) =>
-            error instanceof Error ? error.message : String(error),
-        });
-        records.push(
-          Result.isError(result)
-            ? {
-                ...identity,
-                outcome: EVAL_OUTCOME.error,
-                issues: [result.error],
-                latencyMs: Math.round(performance.now() - start),
-                usage: null,
-                detail: null,
-              }
-            : { ...identity, ...result.value },
-        );
       }
     }
   }

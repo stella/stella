@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
 import type { ModelTask } from "@stll/ai-catalog";
 
@@ -31,27 +31,37 @@ export const resolveChatModelTargets = async ({
   return await Promise.all(
     resolveModelTargets(specs).map(
       async (target): Promise<EvalModelTarget<ResolvedTanStackTextModel>> => {
-        if (target.type === "resolution-error") {
-          return target;
+        switch (target.type) {
+          case "resolution-error":
+            return target;
+          case "resolved": {
+            const model = await Result.tryPromise({
+              try: async () =>
+                await resolveTanStackTextModel({
+                  userId: null,
+                  modelId: target.model.modelId,
+                  orgAIConfig: target.model.orgAIConfig,
+                  dataClass: "customer",
+                  managedAIResidency: "eu",
+                  task,
+                  organizationId: null,
+                  admission: NO_ORGANIZATION_MODEL_DISPATCH,
+                }),
+              catch: (error) =>
+                error instanceof Error ? error.message : String(error),
+            });
+            return Result.isError(model)
+              ? {
+                  type: "resolution-error",
+                  id: target.id,
+                  message: model.error,
+                }
+              : { type: "resolved", id: target.id, model: model.value };
+          }
+          default:
+            target satisfies never;
+            return panic(`Unhandled model target: ${String(target)}`);
         }
-        const model = await Result.tryPromise({
-          try: async () =>
-            await resolveTanStackTextModel({
-              userId: null,
-              modelId: target.model.modelId,
-              orgAIConfig: target.model.orgAIConfig,
-              dataClass: "customer",
-              managedAIResidency: "eu",
-              task,
-              organizationId: null,
-              admission: NO_ORGANIZATION_MODEL_DISPATCH,
-            }),
-          catch: (error) =>
-            error instanceof Error ? error.message : String(error),
-        });
-        return Result.isError(model)
-          ? { type: "resolution-error", id: target.id, message: model.error }
-          : { type: "resolved", id: target.id, model: model.value };
       },
     ),
   );
