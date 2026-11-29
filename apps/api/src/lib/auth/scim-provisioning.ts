@@ -54,7 +54,7 @@ export type CreateScimProvisioningPluginOptions = {
 export const createScimProvisioningPlugin = ({
   secret,
   readOrganizationSeatLimit,
-}: CreateScimProvisioningPluginOptions) => {
+}: CreateScimProvisioningPluginOptions): ReturnType<typeof scim> => {
   const resolveUser = async (
     input: SCIMIdentityResolutionInput,
     context: SCIMIdentityResolutionContext,
