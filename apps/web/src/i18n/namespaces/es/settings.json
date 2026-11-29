@@ -842,7 +842,7 @@
           "scimTokenRevokedAt": "Revocado",
           "seatLimitLabel": "Límite de puestos",
           "seatLimitPlaceholder": "Sin límite",
-          "seatsActive": "{count, plural, one {# puesto activo} other {# puestos activos}}",
+          "seatsActive": "{count, plural, one {# puesto activo} many {# puestos activos} other {# puestos activos}}",
           "seatsUsed": "{active} de {limit} puestos ocupados",
           "signInLink": "Enlace de inicio de sesión",
           "spEntityId": "Entity ID (URL de metadatos)",

@@ -47,5 +47,3 @@ export const ssoSetupSearchSchema = routeSearchSchema({
     undefined,
   ),
 });
-
-export type SsoSetupSearch = v.InferOutput<typeof ssoSetupSearchSchema>;
