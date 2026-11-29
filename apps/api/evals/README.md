@@ -52,6 +52,11 @@ for every eval (`evalId`, `modelId`, `scenarioId`, `repeat`, `outcome`,
 `issues`, `latencyMs`, `usage`, `detail`) plus a per-model summary. A run
 that could not be scored exits non-zero.
 
+A scenario is data, and scoring is code in the eval: a scenario holds only
+values JSON can hold (a pattern is its source and flags, not a `RegExp`), and
+the eval's `run` function decides what they mean. The compiler holds `detail`
+to the same rule.
+
 Resolve models with `resolveModelTargets` (`lib/org-model-targets.ts`) when
 the code under test picks its model by role, or `resolveChatModelTargets`
 (`lib/chat-model-targets.ts`) when the eval calls `chat()` itself. Both read
@@ -60,6 +65,13 @@ the provider keys in `.env` and accept the same model ids.
 On the harness so far: `extraction.ts`, `suggest-changes-precision.ts`. The
 other evals still carry their own command line (`--task` instead of
 `--scenario`).
+
+Outside the harness for good: the `-local` evals, which call no provider (a
+person runs the prompts through a local agent and the script scores the
+results); `e2e/playbook-journey.ts` and
+`apps/api/scripts/chat-orientation-eval.ts`, which drive a running stack over
+HTTP; `avt-verification.ts`, which measures accuracy over labelled sets with
+its own subcommands; and `recording-cleanup.ts`, which scores nothing.
 
 ## Conventions
 
