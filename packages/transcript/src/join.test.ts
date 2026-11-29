@@ -55,7 +55,7 @@ const letters = (text: string): string =>
 describe("properties", () => {
   test("no letter of the dictation is lost or added", () => {
     assertProperty(
-      "dictation join keeps every letter",
+      "no letter of the dictation is lost or added",
       fc.property(
         passage,
         passage,
@@ -76,7 +76,7 @@ describe("properties", () => {
 
   test("only spaces are taken back, and only the ones before the text", () => {
     assertProperty(
-      "dictation join erases only trailing spaces",
+      "only spaces are taken back, and only the ones before the text",
       fc.property(
         passage,
         passage,
@@ -99,7 +99,7 @@ describe("properties", () => {
 
   test("joining what a join typed again changes nothing", () => {
     assertProperty(
-      "dictation join is a fixed point on its own output",
+      "joining what a join typed again changes nothing",
       fc.property(
         passage,
         passage,
@@ -132,7 +132,7 @@ describe("properties", () => {
       .tuple(passage, fc.constantFrom(".", "!", "?", "…", "؟"), gap)
       .map((parts) => parts.join(""));
     assertProperty(
-      "dictation join capitalises after a sentence end",
+      "after a sentence's end the next word starts with a capital",
       fc.property(
         ended,
         lowercase,
