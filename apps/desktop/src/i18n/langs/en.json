@@ -965,6 +965,7 @@
       "title": "Settings for an app"
     },
     "preview": {
+      "cancelAgain": "Press Esc again to discard this dictation.",
       "finishing": "Finishing…",
       "label": "What you have said so far",
       "listening": "Listening…",

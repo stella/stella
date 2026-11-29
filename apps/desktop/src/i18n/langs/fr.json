@@ -965,6 +965,7 @@
       "title": "Réglages pour une app"
     },
     "preview": {
+      "cancelAgain": "Appuyez à nouveau sur Échap pour abandonner cette dictée.",
       "finishing": "Finalisation…",
       "label": "Ce que vous avez dicté jusqu’ici",
       "listening": "Écoute…",

@@ -965,6 +965,7 @@
       "title": "Einstellungen für eine App"
     },
     "preview": {
+      "cancelAgain": "Drücken Sie erneut Esc, um dieses Diktat zu verwerfen.",
       "finishing": "Wird abgeschlossen…",
       "label": "Bisher Diktiertes",
       "listening": "Hört zu…",

@@ -965,6 +965,7 @@
       "title": "Beállítások egy alkalmazáshoz"
     },
     "preview": {
+      "cancelAgain": "A diktálás elvetéséhez nyomja meg újra az Esc billentyűt.",
       "finishing": "Befejezés…",
       "label": "Az eddig diktált szöveg",
       "listening": "Figyelés…",

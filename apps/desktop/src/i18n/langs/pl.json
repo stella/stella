@@ -965,6 +965,7 @@
       "title": "Ustawienia dla aplikacji"
     },
     "preview": {
+      "cancelAgain": "Naciśnij ponownie Esc, aby odrzucić to dyktowanie.",
       "finishing": "Kończenie…",
       "label": "Dotychczas podyktowany tekst",
       "listening": "Słucham…",

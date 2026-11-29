@@ -54,6 +54,7 @@ mod diagnostics;
 mod dictation;
 mod dictation_app_settings;
 mod dictation_audio;
+mod dictation_cancel_confirm;
 mod dictation_citations;
 mod dictation_cleanup;
 mod dictation_cloud;

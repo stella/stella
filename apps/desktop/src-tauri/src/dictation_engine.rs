@@ -330,6 +330,14 @@ fn act(
       dictation_preview::lock(app, dictation::hold_key(app).named());
       Some(active)
     }
+    Action::AskCancel => {
+      dictation_preview::ask_cancel(app);
+      Some(active)
+    }
+    Action::KeepRecording => {
+      dictation_preview::keep_recording(app);
+      Some(active)
+    }
     Action::Finish => {
       complete(app, active, worker, Ending::Key);
       None

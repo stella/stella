@@ -20,12 +20,18 @@ type Snapshot = {
   anchor: "top" | "bottom";
   /** Absent: none, as outside a locked dictation. */
   finishKey?: string;
+  /** Absent: hidden, as before a long dictation's first cancel. */
+  cancel?: "hidden" | "pressAgain";
 };
 
 const HIDDEN: Snapshot = { stage: "hidden", text: "", anchor: "top" };
 
-/** The snapshot as the native side answers it: `finishKey` always set. */
-const answered = (snapshot: Snapshot) => ({ finishKey: null, ...snapshot });
+/** The snapshot as the native side answers it: every field set. */
+const answered = (snapshot: Snapshot) => ({
+  finishKey: null,
+  cancel: "hidden",
+  ...snapshot,
+});
 
 test.use({ deviceScaleFactor: 2 });
 
@@ -170,6 +176,35 @@ test("a hands-free dictation says how to finish before any text", async ({
   });
   await expect(card(page)).toContainText("Finishing…");
   await expect(card(page)).not.toContainText("Esc to cancel");
+});
+
+test("a long dictation's first Escape asks for a second", async ({ page }) => {
+  await openPanel(page, "light", {
+    stage: "listening",
+    text: "",
+    anchor: "top",
+    cancel: "pressAgain",
+  });
+  await expect(card(page)).toBeVisible();
+  await expect(card(page)).toContainText("Press Esc again to discard");
+
+  await answer(page, {
+    stage: "listening",
+    text: "The parties agree.",
+    anchor: "top",
+  });
+  await expect(card(page)).toContainText("The parties agree.");
+  await expect(card(page)).not.toContainText("Esc again");
+
+  // Beside a password field the ask shows with no stage and no text.
+  await answer(page, {
+    stage: "hidden",
+    text: "",
+    anchor: "top",
+    cancel: "pressAgain",
+  });
+  await expect(card(page)).toBeVisible();
+  await expect(card(page)).not.toContainText("Listening");
 });
 
 test("nothing shows before the first text or for a hidden dictation", async ({
