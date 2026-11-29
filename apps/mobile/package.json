@@ -101,7 +101,7 @@
     "@stll/sha256": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@types/react": "catalog:react19",
-    "agent-device": "0.21.39",
+    "agent-device": "0.21.43",
     "bun-types": "catalog:",
     "expo-doctor": "1.21.8",
     "fast-check": "catalog:",
