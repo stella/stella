@@ -1,4 +1,3 @@
-import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -9,14 +8,9 @@ import { Switch } from "@stll/ui/switch";
 
 import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import { useFormatter } from "@/i18n/formatting-context";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { detached } from "@/lib/detached";
 import { useDevStore } from "@/lib/dev-store";
-import { queryView } from "@/lib/query-view.logic";
-import {
-  featureEnrolmentsOptions,
-  useFeatureEnrolment,
-} from "@/queries/feature-enrolments";
+import { useFeatureEnrolment } from "@/queries/feature-enrolments";
 import {
   BETA_FEATURES,
   BetaFeatureRow,
@@ -82,27 +76,29 @@ const BetaFeatureToggle = ({
   );
 };
 
-type FeatureEnrolment = NonNullable<
-  ReturnType<typeof useFeatureEnrolment>["feature"]
->;
+type FeatureEnrolments = ReturnType<typeof useFeatureEnrolment>;
+
+type FeatureEnrolment = Extract<
+  FeatureEnrolments["view"],
+  { type: "items" }
+>["items"]["features"][number];
 
 type SelfServeFeaturePanelProps = {
-  featureId: SelfServeFeatureId;
+  feature: FeatureEnrolment;
   /** Every offered feature, for the ones this one requires and stops. */
   features: readonly FeatureEnrolment[];
+  mutation: FeatureEnrolments["mutation"];
 };
 
-/** A self-serve feature's toggle; nothing when this deployment does not offer it. */
+/** A self-serve feature's toggle. */
 function SelfServeFeaturePanel({
-  featureId,
+  feature,
   features,
+  mutation,
 }: SelfServeFeaturePanelProps) {
   const t = useTranslations();
   const format = useFormatter();
-  const { feature, mutation } = useFeatureEnrolment(featureId);
-  if (!feature) {
-    return null;
-  }
+  const { featureId } = feature;
   const titles = (ids: readonly SelfServeFeatureId[]) =>
     format.list(
       ids.map((id) => t(BETA_FEATURES[SELF_SERVE_BETA_FEATURES[id]].title)),
@@ -115,6 +111,7 @@ function SelfServeFeaturePanel({
     .filter((other) => other.enrolled && other.requires.includes(featureId))
     .map((other) => other.featureId);
   const blocked = !feature.enrolled && missing.length > 0;
+  // One change can turn several features off, so every toggle waits for it.
   return (
     <BetaFeatureToggle
       checked={feature.enrolled}
@@ -134,7 +131,7 @@ function SelfServeFeaturePanel({
             })
           : undefined
       }
-      onCheckedChange={(next) => mutation.mutate(next)}
+      onCheckedChange={(enrolled) => mutation.mutate({ featureId, enrolled })}
     />
   );
 }
@@ -142,15 +139,7 @@ function SelfServeFeaturePanel({
 /** Every toggle reads one list, so its loading and its failure show once. */
 function SelfServeFeaturePanels() {
   const t = useTranslations();
-  const user = useAuthenticatedUser();
-  const view = queryView(
-    useQuery(
-      featureEnrolmentsOptions({
-        userId: user.id,
-        organizationId: user.activeOrganizationId,
-      }),
-    ),
-  );
+  const { mutation, view } = useFeatureEnrolment();
   switch (view.type) {
     case "pending":
       return (
@@ -187,11 +176,12 @@ function SelfServeFeaturePanels() {
     case "items":
       return (
         <>
-          {view.items.features.map(({ featureId }) => (
+          {view.items.features.map((feature) => (
             <SelfServeFeaturePanel
-              featureId={featureId}
+              feature={feature}
               features={view.items.features}
-              key={featureId}
+              key={feature.featureId}
+              mutation={mutation}
             />
           ))}
         </>
