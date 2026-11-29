@@ -33,8 +33,9 @@ use crate::{
   dictation_citations, dictation_cleanup,
   dictation_cloud::{self, CloudSession, Destination},
   dictation_context::{self, CleanupContext, Sharing},
+  dictation_continuation,
   dictation_focus::{self, FocusTarget, Insertion},
-  dictation_format::{AppClass, Segment},
+  dictation_format::{AppClass, Segment, Stroke},
   dictation_gesture::DictationId,
   dictation_hold_key::{Action, HoldChoice},
   dictation_input,
@@ -97,6 +98,8 @@ struct Active {
   id: DictationId,
   capture: Capture,
   focus: Option<FocusTarget>,
+  /// The dictation typed before, when this one may continue it.
+  continues: Option<dictation_continuation::Previous>,
   context: CleanupContext,
   trace: Trace,
   /// How often the panel checks for a password field between results.
@@ -264,6 +267,8 @@ fn press(
   worker: &mut Option<Worker>,
 ) -> Option<Active> {
   let trace = Trace::pressed();
+  // Read first, closest to the press.
+  let continues = dictation_continuation::at_press();
   dictation::clear_failure(app);
   // The microphone belongs to the dictation, not to a test of it.
   dictation_microphone::stop_test(app);
@@ -292,6 +297,7 @@ fn press(
         id,
         capture,
         focus,
+        continues,
         context,
         trace,
         password_watch: dictation_preview::PasswordWatch::default(),
@@ -389,6 +395,7 @@ fn complete(
   let Active {
     mut capture,
     focus,
+    continues,
     context,
     mut trace,
     ..
@@ -416,6 +423,7 @@ fn complete(
     capture,
     Delivery {
       focus: focus.as_ref(),
+      continues: continues.as_ref(),
       context: &context,
       trace: &trace,
       ending,
@@ -648,6 +656,8 @@ const fn globe_key() -> GlobeKey {
 /// Where a dictation goes and why recording stopped.
 struct Delivery<'a> {
   focus: Option<&'a FocusTarget>,
+  /// The dictation typed before, when this one may continue it.
+  continues: Option<&'a dictation_continuation::Previous>,
   context: &'a CleanupContext,
   trace: &'a Trace,
   ending: Ending,
@@ -662,6 +672,7 @@ fn finish(
 ) -> Result<Delivered, Failed> {
   let Delivery {
     focus,
+    continues,
     context,
     trace,
     ending,
@@ -818,8 +829,24 @@ fn finish(
     cleanup,
   }
   .log();
-  let (delivered, insert_took) =
-    dictation_trace::timed(|| deliver(app, text, cleaned.as_deref(), focus, moved));
+  let words = crate::dictation_words::words(app);
+  let joining = dictation_continuation::Joining {
+    previous: continues,
+    names: &words,
+    language: language.speaker.first().copied().unwrap_or_default(),
+  };
+  let (delivered, insert_took) = dictation_trace::timed(|| {
+    deliver(
+      app,
+      text,
+      cleaned.as_deref(),
+      Target {
+        focus,
+        joining: &joining,
+      },
+      moved,
+    )
+  });
   let (result, focus_read, kept_in_history) = delivered;
   Line::Insert {
     duration: insert_took,
@@ -861,9 +888,10 @@ fn deliver(
   app: &AppHandle,
   text: &str,
   cleaned: Option<&[Segment]>,
-  focus: Option<&FocusTarget>,
+  target: Target<'_>,
   moved: &mut Option<dictation_focus::Moved>,
 ) -> (Result<(), Failed>, Option<Duration>, bool) {
+  let Target { focus, joining } = target;
   // Focus may have moved to a password field meanwhile: such text is
   // neither kept nor typed.
   if dictation_focus::in_password_field(dictation_focus::current(app).as_ref()) {
@@ -885,13 +913,19 @@ fn deliver(
     );
   }
   let mut focus_read = None;
-  let typed = type_into_focus(app, text, cleaned, focus, &mut focus_read, moved);
-  if typed.is_ok()
-    && let Some(target) = focus
-  {
-    crate::dictation_edits::after_typing(app, &plain, target.process_id());
+  let typed = type_into_focus(
+    app,
+    text,
+    cleaned,
+    Target { focus, joining },
+    &mut focus_read,
+    moved,
+  );
+  if let (Ok(typed), Some(target)) = (&typed, focus) {
+    // What went into the field, joined to the dictation before.
+    crate::dictation_edits::after_typing(app, typed, target.process_id());
   }
-  let result = typed.map_err(|failure| Failed {
+  let result = typed.map(drop).map_err(|failure| Failed {
     failure,
     kept_in_history,
   });
@@ -914,15 +948,23 @@ fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>) {
   // The app focused when it was asked for is the only one typed into.
   let mut focus_read = None;
   let mut moved = None;
+  let alone = dictation_continuation::Joining {
+    previous: None,
+    names: &[],
+    language: "",
+  };
   match type_into_focus(
     app,
     &last.transcript,
     last.cleaned.as_deref(),
-    asked_in,
+    Target {
+      focus: asked_in,
+      joining: &alone,
+    },
     &mut focus_read,
     &mut moved,
   ) {
-    Ok(()) => tracing::info!("dictation retype: typed"),
+    Ok(_typed) => tracing::info!("dictation retype: typed"),
     Err(failure) => tracing::info!(?failure, "dictation retype: nothing typed"),
   }
 }
@@ -972,14 +1014,42 @@ fn discard(live: Live<Engines>, worker: &mut Option<Worker>) {
   }
 }
 
+/// Where a dictation goes: the app pressed in, and the dictation before
+/// that it may continue.
+#[derive(Clone, Copy)]
+struct Target<'a> {
+  focus: Option<&'a FocusTarget>,
+  joining: &'a dictation_continuation::Joining<'a>,
+}
+
+/// Types the dictation into the app pressed in, and returns the text that
+/// went in.
 fn type_into_focus(
   app: &AppHandle,
   text: &str,
   cleaned: Option<&[Segment]>,
-  focus: Option<&FocusTarget>,
+  target: Target<'_>,
   focus_read: &mut Option<Duration>,
   moved: &mut Option<dictation_focus::Moved>,
-) -> Result<(), Failure> {
+) -> Result<String, Failure> {
+  let Target { focus, joining } = target;
+  let typed = type_checked(app, text, cleaned, target, focus_read, moved);
+  match &typed {
+    Ok(strokes) => dictation_continuation::typed(focus, strokes, joining.previous),
+    Err(_) => dictation_continuation::forget(),
+  }
+  typed.map(|strokes| dictation_continuation::typed_text(&strokes))
+}
+
+fn type_checked(
+  app: &AppHandle,
+  text: &str,
+  cleaned: Option<&[Segment]>,
+  target: Target<'_>,
+  focus_read: &mut Option<Duration>,
+  moved: &mut Option<dictation_focus::Moved>,
+) -> Result<Vec<Stroke>, Failure> {
+  let Target { focus, joining } = target;
   // A modifier still held down would turn typed text into shortcuts.
   if !dictation_input::wait_for_released_modifiers() {
     return Err(Failure::ShortcutHeld);
@@ -1002,11 +1072,16 @@ fn type_into_focus(
     Insertion::FocusUnconfirmed => return Err(Failure::FocusUnconfirmed),
   }
   let class = AppClass::of(focus.and_then(|target| target.identifier.as_deref()));
-  dictation_input::send(
-    &dictation_cleanup::strokes(text, cleaned, class),
-    Pacing::of(class),
-  )
-  .map_err(|_typing| Failure::Accessibility)
+  let strokes = dictation_continuation::join(
+    dictation_cleanup::strokes(text, cleaned, class),
+    joining,
+    current.as_ref(),
+  );
+  // The field changes now: a watch of the dictation before ends unlearned.
+  crate::dictation_edits::stop();
+  dictation_input::send(&strokes, Pacing::of(class))
+    .map_err(|_typing| Failure::Accessibility)?;
+  Ok(strokes)
 }
 
 /// How one stretch becomes text: stella AI for this dictation, or the

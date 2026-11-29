@@ -313,6 +313,9 @@ pub const fn is_bidi_control(character: char) -> bool {
 pub enum Key {
   Return,
   B,
+  /// Takes back a space the dictation before typed, when the next one
+  /// continues it with a comma or a full stop (`dictation_continuation`).
+  Backspace,
 }
 
 /// Text with every control and separator replaced by a space and every
