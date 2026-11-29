@@ -74,6 +74,10 @@ const ENABLED_SNAPSHOT = {
   retypeShortcut: true,
   retypeShortcutTaken: false,
   shortcutTaken: false,
+  stopPhrases: {
+    builtIn: ["konec diktátu", "end dictation", "stop dictation"],
+    mode: "builtIn",
+  },
   whileDictating: "nothing",
   whileDictatingOffered: ["nothing", "lower", "pause"],
 };
@@ -1871,4 +1875,99 @@ test("instructions and the model are offered only while cleanup runs", async () 
     view.queryByRole("textbox", { name: cleanupInstructions.title }),
   ).toBeNull();
   expect(view.queryByRole("combobox", { name: cleanupModel.title })).toBeNull();
+});
+
+const { stopPhrases } = defaultMessages.dictation;
+
+test("hands-free offers stop phrases: the built-in ones until the speaker lists their own", async () => {
+  const saved: unknown[] = [];
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
+    if (command !== "dictation_set_stop_phrases") {
+      return undefined;
+    }
+    saved.push(payload);
+    return {
+      ...ENABLED_SNAPSHOT,
+      stopPhrases: {
+        builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+        mode: "own",
+        phrases: ["hotovo, odeslat"],
+      },
+    };
+  });
+  const field = view.getByRole("textbox", { name: stopPhrases.phrases });
+  expect(field.getAttribute("placeholder")).toBe(
+    "konec diktátu\nend dictation\nstop dictation",
+  );
+
+  fireEvent.change(field, { target: { value: " hotovo, odeslat \n\n" } });
+  await act(async () => {
+    fireEvent.blur(field);
+  });
+  await waitFor(() => {
+    expect(saved).toEqual([
+      { choice: { mode: "own", phrases: ["hotovo, odeslat"] } },
+    ]);
+  });
+  const stored = view.getByRole("textbox", { name: stopPhrases.phrases });
+  expect(stored instanceof HTMLTextAreaElement && stored.value).toBe(
+    "hotovo, odeslat",
+  );
+
+  // Emptied, the field goes back to the built-in phrases.
+  fireEvent.change(stored, { target: { value: "" } });
+  await act(async () => {
+    fireEvent.blur(stored);
+  });
+  await waitFor(() => {
+    expect(saved).toEqual([
+      { choice: { mode: "own", phrases: ["hotovo, odeslat"] } },
+      { choice: { mode: "builtIn" } },
+    ]);
+  });
+});
+
+test("stop phrases can be turned off, and a list the native side refuses is said so", async () => {
+  const saved: unknown[] = [];
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
+    if (command !== "dictation_set_stop_phrases") {
+      return undefined;
+    }
+    saved.push(payload);
+    const choice = asked(payload, "choice");
+    if (typeof choice === "object" && choice !== null && "phrases" in choice) {
+      throw new TypeError("a phrase needs at least two words");
+    }
+    return {
+      ...ENABLED_SNAPSHOT,
+      stopPhrases: {
+        builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+        mode: "off",
+      },
+    };
+  });
+  const field = view.getByRole("textbox", { name: stopPhrases.phrases });
+  fireEvent.change(field, { target: { value: "hotovo" } });
+  await act(async () => {
+    fireEvent.blur(field);
+  });
+  expect(await view.findByText(stopPhrases.saveFailed)).toBeTruthy();
+
+  await act(async () => {
+    view.getByRole("switch", { name: stopPhrases.title }).click();
+  });
+  await waitFor(() => {
+    expect(saved.at(-1)).toEqual({ choice: { mode: "off" } });
+  });
+  await waitFor(() => {
+    expect(
+      view.queryByRole("textbox", { name: stopPhrases.phrases }),
+    ).toBeNull();
+  });
+});
+
+test("stop phrases are offered only with hands-free on", async () => {
+  const view = await renderSetting({ ...ENABLED_SNAPSHOT, keyMode: "hold" });
+
+  expect(view.queryByRole("switch", { name: stopPhrases.title })).toBeNull();
 });

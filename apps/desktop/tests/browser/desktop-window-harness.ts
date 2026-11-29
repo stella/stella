@@ -298,6 +298,26 @@ const openWindow = async (
           },
         ]),
       ),
+      // The native side answers the choice with the built-in phrases it
+      // keeps offering.
+      dictation_set_stop_phrases: (args) => {
+        const current = data.dictation["stopPhrases"];
+        const choice = args["choice"];
+        if (
+          typeof current !== "object" ||
+          current === null ||
+          !("builtIn" in current) ||
+          typeof choice !== "object" ||
+          choice === null
+        ) {
+          return null;
+        }
+        data.dictation = {
+          ...data.dictation,
+          stopPhrases: { ...choice, builtIn: current.builtIn },
+        };
+        return data.dictation;
+      },
       dictation_download_model: () => {
         data.dictation = {
           ...data.dictation,

@@ -12,6 +12,8 @@ import { isHoldKey, isKeyMode } from "../shared/hold-key";
 import type { HoldKey, KeyMode } from "../shared/hold-key";
 import { isShortcutKeys } from "../shared/shortcut-keys";
 import type { ShortcutKeys } from "../shared/shortcut-keys";
+import { isStopPhrases } from "../shared/stop-phrases";
+import type { StopPhrases } from "../shared/stop-phrases";
 import { reportOnboardingFailure } from "./onboarding-telemetry";
 
 /** The parts of the native dictation snapshot (`dictation.rs`) setup shows. */
@@ -78,6 +80,8 @@ export type DictationSnapshot = {
   /** Whether cleanup also gets the focused window's title. */
   shareWindowTitle: boolean;
   shortcutTaken: boolean;
+  /** The phrases that finish a hands-free dictation. */
+  stopPhrases: StopPhrases;
   /** Whether this computer can read the text before the cursor. */
   textBeforeCursorAvailable: boolean;
 };
@@ -130,6 +134,7 @@ const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   typeof value["shareTextBeforeCursor"] === "boolean" &&
   typeof value["shareWindowTitle"] === "boolean" &&
   typeof value["shortcutTaken"] === "boolean" &&
+  isStopPhrases(value["stopPhrases"]) &&
   typeof value["textBeforeCursorAvailable"] === "boolean";
 
 /** A model that is neither on disk nor on its way. */

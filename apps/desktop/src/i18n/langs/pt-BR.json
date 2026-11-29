@@ -984,6 +984,13 @@
       "title": "Sons"
     },
     "speechModel": "Modelo de fala",
+    "stopPhrases": {
+      "description": "Em um ditado com mãos livres, diga uma destas frases e faça uma pausa para terminar. A frase não é digitada.",
+      "hint": "Uma frase por linha. Deixe o campo vazio para usar as frases mostradas.",
+      "phrases": "Frases que terminam um ditado",
+      "saveFailed": "Não foi possível salvar as frases. Cada uma precisa de pelo menos duas palavras.",
+      "title": "Terminar por voz"
+    },
     "title": "Ditado",
     "transcribeRecording": {
       "description": "Converte em texto um arquivo de gravador, um memorando de voz ou a gravação de uma reunião de até 4 horas.",
@@ -1165,6 +1172,7 @@
         "bodyMac": "Segure {shortcut} e fale, e o texto aparece onde você está digitando. Primeiro, permita o microfone para que a stella possa ouvir você, e a Acessibilidade para que ela possa digitar o texto.",
         "choose": "Microfone para ditar",
         "handsFree": "Para um ditado longo, pressione {shortcut} duas vezes rapidamente e fale sem segurar a tecla. Pressione-a de novo para terminar.",
+        "stopPhrase": "Ou diga “{phrase}” e faça uma pausa.",
         "title": "Deixe a stella ouvir você"
       },
       "screens": {

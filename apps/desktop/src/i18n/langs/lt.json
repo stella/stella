@@ -984,6 +984,13 @@
       "title": "Garsai"
     },
     "speechModel": "Kalbos modelis",
+    "stopPhrases": {
+      "description": "Diktuodami nelaikydami klavišo, norėdami baigti pasakykite vieną iš šių frazių ir padarykite pauzę. Frazė neįrašoma.",
+      "hint": "Viena frazė eilutėje. Palikus lauką tuščią, naudojamos rodomos frazės.",
+      "phrases": "Diktavimą baigiančios frazės",
+      "saveFailed": "Frazių išsaugoti nepavyko. Kiekvienoje turi būti bent du žodžiai.",
+      "title": "Baigti balsu"
+    },
     "title": "Diktavimas",
     "transcribeRecording": {
       "description": "Iki 4 valandų trukmės diktofono failą, balso pastabą ar susitikimo įrašą paverčia tekstu.",
@@ -1165,6 +1172,7 @@
         "bodyMac": "Laikykite {shortcut} ir kalbėkite, o tekstas atsiras ten, kur rašote. Pirmiausia leiskite naudoti mikrofoną, kad stella jus girdėtų, ir Pritaikymą neįgaliesiems, kad ji galėtų įvesti tekstą.",
         "choose": "Mikrofonas diktavimui",
         "handsFree": "Ilgam diktavimui greitai du kartus paspauskite {shortcut} ir kalbėkite nelaikydami klavišo. Norėdami baigti, paspauskite jį dar kartą.",
+        "stopPhrase": "Arba pasakykite „{phrase}“ ir padarykite pauzę.",
         "title": "Leiskite stella jus girdėti"
       },
       "screens": {

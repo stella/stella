@@ -984,6 +984,13 @@
       "title": "Helid"
     },
     "speechModel": "Kõnemudel",
+    "stopPhrases": {
+      "description": "Käed-vabad dikteerimisel öelge lõpetamiseks üks neist fraasidest ja tehke paus. Fraasi ei kirjutata.",
+      "hint": "Üks fraas rea kohta. Kui jätate välja tühjaks, kehtivad kuvatud fraasid.",
+      "phrases": "Dikteerimise lõpetavad fraasid",
+      "saveFailed": "Fraase ei õnnestunud salvestada. Igas fraasis peab olema vähemalt kaks sõna.",
+      "title": "Lõpetamine häälega"
+    },
     "title": "Dikteerimine",
     "transcribeRecording": {
       "description": "Muudab kuni 4 tunni pikkuse diktofonifaili, häälmärkme või koosoleku salvestise tekstiks.",
@@ -1165,6 +1172,7 @@
         "bodyMac": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks, ja Juurdepääsetavus, et ta saaks teksti sisestada.",
         "choose": "Dikteerimise mikrofon",
         "handsFree": "Pika dikteerimise jaoks vajutage kiiresti kaks korda {shortcut} ja rääkige ilma klahvi all hoidmata. Lõpetamiseks vajutage seda uuesti.",
+        "stopPhrase": "Või öelge „{phrase}“ ja tehke paus.",
         "title": "Laske rakendusel stella end kuulda"
       },
       "screens": {

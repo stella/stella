@@ -1,0 +1,590 @@
+//! Phrases a speaker says to steer a dictation instead of dictating them.
+//! A stop phrase ("konec diktátu", "end dictation") as the last words
+//! before a pause finishes a hands-free dictation, and never reaches the
+//! text.
+//!
+//! A phrase matches whole words only, in any case, with or without
+//! diacritics, apostrophes or hyphens, and with punctuation anywhere around
+//! its words, since the speech model writes "Konec diktatu." as readily as
+//! "konec diktátu". A longer word may also take another ending ("diktátem"
+//! for "diktátu"), as Czech and Slovak speakers inflect. A phrase must have
+//! two words and six letters, so one common word never ends a dictation.
+//! Pure: tested without a model or a clock.
+
+#![cfg_attr(
+  not(dictation),
+  allow(dead_code, reason = "only builds with the speech engine listen")
+)]
+
+use serde::{Deserialize, Serialize};
+
+use crate::dictation_spelling::{Piece, fold, pieces};
+
+/// The fewest words in a phrase.
+const MIN_WORDS: usize = 2;
+/// The fewest letters in a phrase, its words together.
+const MIN_LETTERS: usize = 6;
+/// The most characters in one phrase.
+pub const MAX_PHRASE_CHARS: usize = 60;
+/// The most phrases a speaker lists.
+pub const MAX_PHRASES: usize = 8;
+/// A word of at least this many letters may end otherwise: its first this
+/// many letters, and at most `ENDING_LETTERS` more on either side.
+const STEM_LETTERS: usize = 5;
+const ENDING_LETTERS: usize = 2;
+/// The stored choices besides a list, which is stored as a JSON array.
+/// Nothing stored means the built-in phrases too.
+const BUILT_IN_VALUE: &str = "builtIn";
+const OFF_VALUE: &str = "off";
+
+/// The phrases that finish a hands-free dictation, by the language they
+/// are said in. A speaker's languages pick theirs; English is the default
+/// for a language without its own.
+const STOP_PHRASES: &[(&str, &[&str])] = &[
+  ("cs", &["konec diktátu"]),
+  ("de", &["Diktat beenden"]),
+  ("en", &["end dictation", "stop dictation"]),
+  ("es", &["fin del dictado"]),
+  ("et", &["dikteerimise lõpp"]),
+  ("fr", &["fin de la dictée"]),
+  ("hu", &["diktálás vége"]),
+  ("lt", &["diktavimo pabaiga"]),
+  ("lv", &["diktēšanas beigas"]),
+  ("pl", &["koniec dyktowania"]),
+  ("pt", &["fim do ditado"]),
+  ("sk", &["koniec diktátu"]),
+];
+const FALLBACK_LANGUAGE: &str = "en";
+
+/// Which phrases a dictation listens for: the built-in ones for the
+/// speaker's languages, the speaker's own, or none.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(tag = "mode", rename_all = "camelCase")]
+pub enum Phrases {
+  #[default]
+  BuiltIn,
+  Own {
+    phrases: Vec<String>,
+  },
+  Off,
+}
+
+impl Phrases {
+  /// The stored choice; anything unreadable reads as the built-in phrases.
+  pub fn parse(stored: Option<&str>) -> Self {
+    match stored {
+      None | Some(BUILT_IN_VALUE) => Self::BuiltIn,
+      Some(OFF_VALUE) => Self::Off,
+      Some(stored) => match serde_json::from_str::<Vec<String>>(stored)
+        .ok()
+        .and_then(|phrases| own_phrases(phrases).ok())
+      {
+        Some(phrases) => Self::Own { phrases },
+        None => {
+          tracing::warn!("stored dictation phrases are unreadable");
+          Self::BuiltIn
+        }
+      },
+    }
+  }
+
+  /// What is stored for the choice.
+  pub fn stored(&self) -> String {
+    match self {
+      Self::BuiltIn => BUILT_IN_VALUE.to_string(),
+      Self::Own { phrases } => serde_json::Value::from(phrases.clone()).to_string(),
+      Self::Off => OFF_VALUE.to_string(),
+    }
+  }
+
+  /// The phrases listened for by a speaker of `languages`.
+  pub fn listened(&self, languages: &[&str]) -> Vec<String> {
+    match self {
+      Self::BuiltIn => built_in_stop_phrases(languages),
+      Self::Own { phrases } => phrases.clone(),
+      Self::Off => Vec::new(),
+    }
+  }
+
+  /// The choice as the settings window shows it, with the built-in phrases
+  /// for `languages` it offers.
+  pub fn snapshot(&self, languages: &[&str]) -> PhrasesSnapshot {
+    let built_in = built_in_stop_phrases(languages);
+    match self {
+      Self::BuiltIn => PhrasesSnapshot::BuiltIn { built_in },
+      Self::Own { phrases } => PhrasesSnapshot::Own {
+        phrases: phrases.clone(),
+        built_in,
+      },
+      Self::Off => PhrasesSnapshot::Off { built_in },
+    }
+  }
+
+  /// The choice as asked for, with an own list checked as [`own_phrases`]
+  /// checks it.
+  pub fn checked(self) -> Result<Self, PhrasesProblem> {
+    match self {
+      Self::Own { phrases } => {
+        own_phrases(phrases).map(|phrases| Self::Own { phrases })
+      }
+      other => Ok(other),
+    }
+  }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(tag = "mode", rename_all = "camelCase")]
+pub enum PhrasesSnapshot {
+  #[serde(rename_all = "camelCase")]
+  BuiltIn { built_in: Vec<String> },
+  #[serde(rename_all = "camelCase")]
+  Own {
+    phrases: Vec<String>,
+    built_in: Vec<String>,
+  },
+  #[serde(rename_all = "camelCase")]
+  Off { built_in: Vec<String> },
+}
+
+/// Why a speaker's list cannot be listened for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PhrasesProblem {
+  Empty,
+  TooMany,
+  TooLong,
+  TooFewWords,
+  TooFewLetters,
+}
+
+impl PhrasesProblem {
+  pub const fn message(self) -> &'static str {
+    match self {
+      Self::Empty => "list at least one phrase",
+      Self::TooMany => "list at most eight phrases",
+      Self::TooLong => "a phrase has at most sixty characters",
+      Self::TooFewWords => "a phrase needs at least two words",
+      Self::TooFewLetters => "a phrase needs at least six letters",
+    }
+  }
+}
+
+/// A speaker's list as it is kept: each phrase trimmed, blank ones and
+/// repeats (as matched) left out, in the order given.
+pub fn own_phrases(raw: Vec<String>) -> Result<Vec<String>, PhrasesProblem> {
+  let mut kept: Vec<String> = Vec::new();
+  let mut keys: Vec<Vec<String>> = Vec::new();
+  for phrase in raw {
+    let phrase = phrase.trim();
+    if phrase.is_empty() {
+      continue;
+    }
+    if phrase.chars().count() > MAX_PHRASE_CHARS {
+      return Err(PhrasesProblem::TooLong);
+    }
+    let words = keys_of(phrase);
+    if words.len() < MIN_WORDS {
+      return Err(PhrasesProblem::TooFewWords);
+    }
+    let letters = words
+      .iter()
+      .flat_map(|word| word.chars())
+      .filter(|character| character.is_alphabetic())
+      .count();
+    if letters < MIN_LETTERS {
+      return Err(PhrasesProblem::TooFewLetters);
+    }
+    if !keys.contains(&words) {
+      keys.push(words);
+      kept.push(phrase.to_string());
+    }
+  }
+  if kept.is_empty() {
+    return Err(PhrasesProblem::Empty);
+  }
+  if kept.len() > MAX_PHRASES {
+    return Err(PhrasesProblem::TooMany);
+  }
+  Ok(kept)
+}
+
+/// The built-in stop phrases of `languages` (language tags), each once, in
+/// the order of the languages; English's when none has its own.
+pub fn built_in_stop_phrases(languages: &[&str]) -> Vec<String> {
+  let mut phrases: Vec<String> = Vec::new();
+  for language in languages {
+    let primary = language.split(['-', '_']).next().unwrap_or_default();
+    if let Some((_, listed)) = STOP_PHRASES
+      .iter()
+      .find(|(code, _)| code.eq_ignore_ascii_case(primary))
+    {
+      for phrase in *listed {
+        if !phrases.iter().any(|known| known == phrase) {
+          phrases.push((*phrase).to_string());
+        }
+      }
+    }
+  }
+  if phrases.is_empty() {
+    return built_in_stop_phrases(&[FALLBACK_LANGUAGE]);
+  }
+  phrases
+}
+
+/// Whether the last words of `text` are one of `phrases`.
+pub fn ends_with_phrase(text: &str, phrases: &[String]) -> bool {
+  trailing_start(text, phrases).is_some()
+}
+
+/// `text` without the phrase its last words are, or `None` when they are
+/// none of `phrases`. What only joined the phrase to the text (spaces,
+/// commas, colons, semicolons, dashes) goes with it; a sentence's own full
+/// stop stays: "Děkuji. Konec diktátu." reads "Děkuji.".
+pub fn strip_trailing(text: &str, phrases: &[String]) -> Option<String> {
+  let start = trailing_start(text, phrases)?;
+  Some(text[..start].trim_end_matches(joining).to_string())
+}
+
+/// A word of the text, folded for matching, and where it starts.
+struct Word {
+  key: String,
+  start: usize,
+}
+
+fn words(text: &str) -> Vec<Word> {
+  let mut words = Vec::new();
+  let mut offset = 0;
+  for piece in pieces(text) {
+    let (raw, is_word) = match piece {
+      Piece::Word(raw) => (raw, true),
+      Piece::Between(raw) => (raw, false),
+    };
+    if is_word {
+      words.push(Word {
+        key: fold(raw),
+        start: offset,
+      });
+    }
+    offset += raw.len();
+  }
+  words
+}
+
+fn keys_of(phrase: &str) -> Vec<String> {
+  words(phrase).into_iter().map(|word| word.key).collect()
+}
+
+/// Where in `text` the phrase its last words are starts; the longest phrase
+/// when several end it.
+fn trailing_start(text: &str, phrases: &[String]) -> Option<usize> {
+  let spoken = words(text);
+  phrases
+    .iter()
+    .filter_map(|phrase| {
+      let wanted = keys_of(phrase);
+      if wanted.len() < MIN_WORDS || spoken.len() < wanted.len() {
+        return None;
+      }
+      let tail = &spoken[spoken.len() - wanted.len()..];
+      tail
+        .iter()
+        .zip(&wanted)
+        .all(|(word, key)| same_word(&word.key, key))
+        .then(|| tail[0].start)
+    })
+    .min()
+}
+
+/// Whether a spoken word is the phrase's word: the same letters, or past a
+/// long enough stem another short ending.
+fn same_word(spoken: &str, wanted: &str) -> bool {
+  if spoken == wanted {
+    return true;
+  }
+  let stem = spoken
+    .chars()
+    .zip(wanted.chars())
+    .take_while(|(left, right)| left == right)
+    .count();
+  stem >= STEM_LETTERS
+    && spoken.chars().count() - stem <= ENDING_LETTERS
+    && wanted.chars().count() - stem <= ENDING_LETTERS
+}
+
+const fn joining(character: char) -> bool {
+  character.is_whitespace() || matches!(character, ',' | ';' | ':' | '-' | '–' | '—')
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  fn phrases(list: &[&str]) -> Vec<String> {
+    list.iter().map(|phrase| (*phrase).to_string()).collect()
+  }
+
+  /// A dictation, the phrases listened for, and the text once its stop
+  /// phrase is stripped; `None` when it does not end with one.
+  const CASES: &[(&str, &[&str], Option<&str>)] = &[
+    (
+      "Děkuji. Konec diktátu.",
+      &["konec diktátu"],
+      Some("Děkuji."),
+    ),
+    ("děkuji, konec diktatu", &["konec diktátu"], Some("děkuji")),
+    (
+      "Děkuji – KONEC DIKTÁTU!",
+      &["konec diktátu"],
+      Some("Děkuji"),
+    ),
+    (
+      "S pozdravem konec diktátem",
+      &["konec diktátu"],
+      Some("S pozdravem"),
+    ),
+    (
+      "Ďakujem. Koniec diktátu.",
+      &["koniec diktátu"],
+      Some("Ďakujem."),
+    ),
+    (
+      "We ship on Friday. End dictation.",
+      &["end dictation"],
+      Some("We ship on Friday."),
+    ),
+    ("We ship. Stop-dictation.", &["stop dictation"], None),
+    ("konec diktátu", &["konec diktátu"], Some("")),
+    ("Konec diktátu a pak dál.", &["konec diktátu"], None),
+    ("To je konec diktátoru", &["konec diktátu"], None),
+    ("Koncem diktátu", &["konec diktátu"], None),
+    ("nekonec diktátu", &["konec diktátu"], None),
+    ("Fin de la dictée.", &["fin de la dictée"], Some("")),
+    ("Szia. Diktálás vége", &["diktálás vége"], Some("Szia.")),
+    (
+      "Text, end dictation, stop dictation",
+      &["stop dictation", "end dictation"],
+      Some("Text, end dictation"),
+    ),
+    ("", &["konec diktátu"], None),
+    ("konec diktátu", &[], None),
+  ];
+
+  #[test]
+  fn every_case_strips_as_listed() {
+    for (text, listed, expected) in CASES {
+      assert_eq!(
+        strip_trailing(text, &phrases(listed)).as_deref(),
+        *expected,
+        "{text}"
+      );
+      assert_eq!(
+        ends_with_phrase(text, &phrases(listed)),
+        expected.is_some(),
+        "{text}"
+      );
+    }
+  }
+
+  /// Deterministic random choices, so each run tries the same inputs.
+  struct Draws(u64);
+
+  impl Draws {
+    fn next(&mut self) -> u64 {
+      self.0 ^= self.0 << 13;
+      self.0 ^= self.0 >> 7;
+      self.0 ^= self.0 << 17;
+      self.0
+    }
+
+    fn pick<'a>(&mut self, from: &[&'a str]) -> &'a str {
+      from[(self.next() % from.len() as u64) as usize]
+    }
+  }
+
+  const WORDS: &[&str] = &[
+    "smlouva",
+    "podle",
+    "§",
+    "odst.",
+    "1",
+    "konec",
+    "diktátu,",
+    "lhůta",
+    "Tribunal",
+    "end",
+    "dictation",
+    "nájemce",
+    "a",
+    "–",
+    "dne",
+    "12.",
+    "listopadu",
+    "koniec",
+  ];
+  const PUNCTUATION: &[&str] = &["", ".", ",", "!", " ", "…", ":"];
+
+  fn dictated(draws: &mut Draws) -> String {
+    let count = draws.next() % 12;
+    (0..count)
+      .map(|_| draws.pick(WORDS))
+      .collect::<Vec<_>>()
+      .join(" ")
+  }
+
+  /// The phrase as a speech model may write it: any case, with or without
+  /// its diacritics, with punctuation after it.
+  fn spoken(phrase: &str, draws: &mut Draws) -> String {
+    let words = phrase
+      .split(' ')
+      .map(|word| match draws.next() % 3 {
+        0 => word.to_uppercase(),
+        1 => fold(word),
+        _ => word.to_string(),
+      })
+      .collect::<Vec<_>>()
+      .join(" ");
+    format!("{words}{}", draws.pick(PUNCTUATION))
+  }
+
+  #[test]
+  fn a_dictation_that_ends_with_a_phrase_loses_only_the_phrase() {
+    let mut draws = Draws(0x9e37_79b9_7f4a_7c15);
+    for language in ["cs", "sk", "en", "de", "fr", "hu", "pl", "lv"] {
+      let listed = built_in_stop_phrases(&[language]);
+      let named = listed.iter().map(String::as_str).collect::<Vec<_>>();
+      for _ in 0..200 {
+        let before = format!(
+          "{}{}",
+          dictated(&mut draws),
+          draws.pick(&[" ", ", ", ". ", " – "])
+        );
+        let phrase = spoken(draws.pick(&named), &mut draws);
+        let joined = format!("{before}{phrase}");
+        assert_eq!(
+          strip_trailing(&joined, &listed).as_deref(),
+          Some(before.trim_end_matches(joining)),
+          "{joined}"
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn a_dictation_that_goes_on_after_a_phrase_is_never_stripped() {
+    let mut draws = Draws(0x2545_f491_4f6c_dd1d);
+    let listed = built_in_stop_phrases(&["cs", "en"]);
+    for _ in 0..500 {
+      let text = format!(
+        "{} {} {} slovo{}",
+        dictated(&mut draws),
+        draws.pick(&["konec diktátu", "end dictation"]),
+        dictated(&mut draws),
+        draws.pick(PUNCTUATION)
+      );
+      assert_eq!(strip_trailing(&text, &listed), None, "{text}");
+    }
+  }
+
+  #[test]
+  fn text_without_a_phrase_is_never_stripped() {
+    let mut draws = Draws(0x1234_5678_9abc_def1);
+    let listed = built_in_stop_phrases(&["cs", "sk", "en"]);
+    let plain = ["smlouva", "lhůta", "nájemce", "dne", "podle", "Tribunal"];
+    for _ in 0..500 {
+      let count = draws.next() % 10;
+      let text = (0..count)
+        .map(|_| draws.pick(&plain))
+        .collect::<Vec<_>>()
+        .join(" ");
+      assert_eq!(strip_trailing(&text, &listed), None, "{text}");
+    }
+  }
+
+  #[test]
+  fn the_speakers_languages_pick_the_built_in_phrases() {
+    assert_eq!(built_in_stop_phrases(&["cs"]), ["konec diktátu"]);
+    assert_eq!(
+      built_in_stop_phrases(&["cs", "sk", "en"]),
+      [
+        "konec diktátu",
+        "koniec diktátu",
+        "end dictation",
+        "stop dictation"
+      ]
+    );
+    assert_eq!(built_in_stop_phrases(&["pt-BR"]), ["fim do ditado"]);
+    assert_eq!(
+      built_in_stop_phrases(&["ru"]),
+      ["end dictation", "stop dictation"]
+    );
+    assert_eq!(
+      built_in_stop_phrases(&[]),
+      ["end dictation", "stop dictation"]
+    );
+  }
+
+  #[test]
+  fn every_built_in_phrase_is_a_valid_own_phrase() {
+    for (_, listed) in STOP_PHRASES {
+      let listed = listed.iter().map(|phrase| (*phrase).to_string()).collect();
+      assert!(own_phrases(listed).is_ok());
+    }
+  }
+
+  #[test]
+  fn an_own_list_is_trimmed_deduplicated_and_checked() {
+    assert_eq!(
+      own_phrases(phrases(&[
+        " konec diktátu ",
+        "",
+        "Konec diktatu",
+        "hotovo hotovo"
+      ])),
+      Ok(phrases(&["konec diktátu", "hotovo hotovo"]))
+    );
+    assert_eq!(own_phrases(phrases(&["", " "])), Err(PhrasesProblem::Empty));
+    assert_eq!(
+      own_phrases(phrases(&["konec"])),
+      Err(PhrasesProblem::TooFewWords)
+    );
+    assert_eq!(
+      own_phrases(phrases(&["a b c"])),
+      Err(PhrasesProblem::TooFewLetters)
+    );
+    assert_eq!(
+      own_phrases(vec!["slovo ".repeat(11)]),
+      Err(PhrasesProblem::TooLong)
+    );
+    let many = (0..=MAX_PHRASES)
+      .map(|index| format!("konec číslo{index}"))
+      .collect();
+    assert_eq!(own_phrases(many), Err(PhrasesProblem::TooMany));
+  }
+
+  #[test]
+  fn the_choice_survives_storing() {
+    for choice in [
+      Phrases::BuiltIn,
+      Phrases::Off,
+      Phrases::Own {
+        phrases: phrases(&["hotovo a dost"]),
+      },
+    ] {
+      assert_eq!(Phrases::parse(Some(&choice.stored())), choice);
+    }
+    assert_eq!(Phrases::parse(None), Phrases::BuiltIn);
+    assert_eq!(Phrases::parse(Some("[\"x\"]")), Phrases::BuiltIn);
+    assert_eq!(Phrases::parse(Some("{")), Phrases::BuiltIn);
+  }
+
+  #[test]
+  fn off_listens_for_nothing_and_built_in_follows_the_languages() {
+    assert!(Phrases::Off.listened(&["cs"]).is_empty());
+    assert_eq!(Phrases::BuiltIn.listened(&["sk"]), ["koniec diktátu"]);
+    assert_eq!(
+      Phrases::BuiltIn.snapshot(&["cs"]),
+      PhrasesSnapshot::BuiltIn {
+        built_in: phrases(&["konec diktátu"])
+      }
+    );
+  }
+}
