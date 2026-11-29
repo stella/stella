@@ -1304,7 +1304,7 @@
     },
     "packages/docx-utils": {
       "name": "@stll/docx-utils",
-      "version": "0.3.8",
+      "version": "0.3.9",
       "dependencies": {
         "@stll/docx-core": "catalog:",
         "better-result": "catalog:",
