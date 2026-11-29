@@ -72,6 +72,7 @@ const ENABLED_SNAPSHOT = {
   lockGestures: "doubleTap",
   model: { status: "ready" },
   modelBytes: 740_363_168,
+  speechBackend: null,
   phase: "idle",
   recentApps: [],
   retypeKeys: { code: "KeyV", modifiers: ["control", "alt", "shift"] },
@@ -2075,4 +2076,33 @@ test("instruction phrases are offered with cleanup off too, and saved on their o
   // Each list has its own row: the stop phrases' field is untouched.
   const stop = view.getByRole("textbox", { name: stopPhrases.phrases });
   expect(stop instanceof HTMLTextAreaElement && stop.value).toBe("");
+});
+
+test("Windows says where the speech model runs, and why on the processor after a crash", async () => {
+  const messages = defaultMessages.dictation.speechBackend;
+  const crashed = await renderSetting({
+    ...ENABLED_SNAPSHOT,
+    speechBackend: "cpuAfterGpuCrash",
+  });
+  await waitFor(() => {
+    expect(crashed.getByText(messages.title)).toBeTruthy();
+  });
+  expect(crashed.getByText(messages.cpuAfterGpuCrash)).toBeTruthy();
+  crashed.unmount();
+
+  const gpu = await renderSetting({
+    ...ENABLED_SNAPSHOT,
+    speechBackend: "gpu",
+  });
+  await waitFor(() => {
+    expect(gpu.getByText(messages.gpu)).toBeTruthy();
+  });
+  gpu.unmount();
+
+  // A Mac has no choice to show.
+  const mac = await renderSetting(ENABLED_SNAPSHOT);
+  await waitFor(() => {
+    expect(mac.getByText(defaultMessages.dictation.speechModel)).toBeTruthy();
+  });
+  expect(mac.queryByText(messages.title)).toBeNull();
 });

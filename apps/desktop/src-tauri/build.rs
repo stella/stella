@@ -21,6 +21,26 @@ fn configure_dictation() {
   if apple_silicon {
     link_clang_runtime();
   }
+  if os == "windows" && arch == "x86_64" {
+    link_vulkan_loader();
+  }
+}
+
+/// The speech engine's Vulkan backend links the vulkan-1 import library by
+/// name, found in the Vulkan SDK. The loader DLL itself comes with the
+/// graphics driver, not with Windows, so it is delay-loaded: without one,
+/// stella still starts, and `dictation_gpu` keeps the speech engine off
+/// Vulkan.
+fn link_vulkan_loader() {
+  println!("cargo:rerun-if-env-changed=VULKAN_SDK");
+  if let Some(sdk) = std::env::var_os("VULKAN_SDK") {
+    println!(
+      "cargo:rustc-link-search=native={}",
+      std::path::Path::new(&sdk).join("Lib").display()
+    );
+  }
+  println!("cargo:rustc-link-arg=/DELAYLOAD:vulkan-1.dll");
+  println!("cargo:rustc-link-lib=delayimp");
 }
 
 /// The speech engine's Objective-C checks OS versions through `@available`,

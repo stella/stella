@@ -991,6 +991,12 @@
       "description": "Tocar um som curto e discreto quando a gravação começa e quando termina.",
       "title": "Sons"
     },
+    "speechBackend": {
+      "cpu": "No processador",
+      "cpuAfterGpuCrash": "No processador: a placa de vídeo travou duas vezes ao iniciar o modelo de fala. A stella tentará novamente após a próxima atualização.",
+      "gpu": "Na placa de vídeo",
+      "title": "Onde o modelo de fala é executado"
+    },
     "speechModel": "Modelo de fala",
     "stopPhrases": {
       "description": "Em um ditado com mãos livres, diga uma destas frases e faça uma pausa para terminar. A frase não é digitada.",

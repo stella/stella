@@ -380,6 +380,12 @@ jobs:
       # baptiste0928/cargo-install caches ~/.cargo/bin/<binary>
       # keyed on tool + version + runner image, so subsequent runs
       # short-circuit the ~5 min source compile.
+      # The Windows x64 speech engine builds its Vulkan backend against it.
+      - name: Install the Vulkan SDK
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        timeout-minutes: 20
+        uses: ./.github/actions/setup-vulkan-sdk
+
       - name: Build and sign Windows artifacts
         if: matrix.os == 'windows'
         uses: ./.github/actions/desktop-windows-build

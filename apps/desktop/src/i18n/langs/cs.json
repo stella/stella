@@ -991,6 +991,12 @@
       "description": "Přehrát krátký tichý zvuk, když nahrávání začne a když skončí.",
       "title": "Zvuky"
     },
+    "speechBackend": {
+      "cpu": "Na procesoru",
+      "cpuAfterGpuCrash": "Na procesoru: grafická karta při spouštění modelu řeči dvakrát spadla. stella ji zkusí znovu po příští aktualizaci.",
+      "gpu": "Na grafické kartě",
+      "title": "Kde běží model řeči"
+    },
     "speechModel": "Model řeči",
     "stopPhrases": {
       "description": "Při diktování bez držení řekněte jednu z těchto frází a odmlčte se, diktování tím skončí. Fráze se nenapíše.",

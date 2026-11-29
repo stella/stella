@@ -203,6 +203,9 @@ export type DictationSnapshot = {
   lockGestures: LockGestures;
   model: DictationModel;
   modelBytes: number;
+  /** Where this computer runs the speech model, on Windows; `null` where
+   *  there is no choice. */
+  speechBackend: SpeechBackend | null;
   phase: "idle" | "recording" | "transcribing";
   /** The phrases that finish a hands-free dictation. */
   stopPhrases: VoicePhrases;
@@ -220,6 +223,15 @@ export type DictationSnapshot = {
   whileDictating: WhileDictating;
   whileDictatingOffered: WhileDictating[];
 };
+
+/** Mirrors `Backend` in `dictation_gpu.rs`, each with its line. */
+const SPEECH_BACKEND_LABELS = {
+  cpu: "speechBackend.cpu",
+  cpuAfterGpuCrash: "speechBackend.cpuAfterGpuCrash",
+  gpu: "speechBackend.gpu",
+} as const;
+
+type SpeechBackend = keyof typeof SPEECH_BACKEND_LABELS;
 
 const BYTES_PER_MEGABYTE = 1_000_000;
 const PERCENT = 100;
@@ -561,6 +573,9 @@ const DictationPage = ({
                 }}
                 removeFailed={removeFailed}
               />
+              {snapshot.speechBackend === null ? null : (
+                <DictationSpeechBackendRow backend={snapshot.speechBackend} />
+              )}
             </SettingsSection>
           )}
           {snapshot.keepsInHistory && (
@@ -1306,6 +1321,19 @@ const DictationModelRow = ({
         size={size}
       />
     </SettingsRow>
+  );
+};
+
+/** Where the speech model runs, and why on the processor after the graphics
+ *  card crashed starting it. */
+const DictationSpeechBackendRow = ({ backend }: { backend: SpeechBackend }) => {
+  const t = useTranslations("dictation");
+  return (
+    <SettingsRow
+      description={t(SPEECH_BACKEND_LABELS[backend])}
+      id="dictation-speech-backend"
+      title={t("speechBackend.title")}
+    />
   );
 };
 

@@ -991,6 +991,12 @@
       "description": "Reproducir un sonido breve y suave cuando empieza la grabación y cuando termina.",
       "title": "Sonidos"
     },
+    "speechBackend": {
+      "cpu": "En el procesador",
+      "cpuAfterGpuCrash": "En el procesador: la tarjeta gráfica falló dos veces al iniciar el modelo de voz. stella volverá a intentarlo tras su próxima actualización.",
+      "gpu": "En la tarjeta gráfica",
+      "title": "Dónde se ejecuta el modelo de voz"
+    },
     "speechModel": "Modelo de voz",
     "stopPhrases": {
       "description": "En un dictado manos libres, diga una de estas frases y haga una pausa para terminar. La frase no se escribe.",

@@ -991,6 +991,12 @@
       "description": "Rövid, halk hang lejátszása, amikor a felvétel elindul, és amikor véget ér.",
       "title": "Hangok"
     },
+    "speechBackend": {
+      "cpu": "A processzoron",
+      "cpuAfterGpuCrash": "A processzoron: a videokártya kétszer összeomlott a beszédmodell indításakor. A stella a következő frissítése után újra megpróbálja.",
+      "gpu": "A videokártyán",
+      "title": "Hol fut a beszédmodell"
+    },
     "speechModel": "Beszédmodell",
     "stopPhrases": {
       "description": "Nyomva tartás nélküli diktáláskor mondja ki az egyik kifejezést, majd tartson szünetet a befejezéshez. A kifejezés nem kerül a szövegbe.",

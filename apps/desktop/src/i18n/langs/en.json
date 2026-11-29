@@ -991,6 +991,12 @@
       "description": "Play a short, quiet sound when recording starts and when it stops.",
       "title": "Sounds"
     },
+    "speechBackend": {
+      "cpu": "On the processor",
+      "cpuAfterGpuCrash": "On the processor: the graphics card crashed twice while the speech model started. stella tries it again after its next update.",
+      "gpu": "On the graphics card",
+      "title": "Where the speech model runs"
+    },
     "speechModel": "Speech model",
     "stopPhrases": {
       "description": "In a hands-free dictation, say one of these phrases and pause to finish. The phrase isn’t typed.",

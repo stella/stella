@@ -991,6 +991,12 @@
       "description": "Émettre un son bref et discret au début et à la fin de l’enregistrement.",
       "title": "Sons"
     },
+    "speechBackend": {
+      "cpu": "Sur le processeur",
+      "cpuAfterGpuCrash": "Sur le processeur : la carte graphique a planté deux fois au démarrage du modèle vocal. stella réessaiera après sa prochaine mise à jour.",
+      "gpu": "Sur la carte graphique",
+      "title": "Où le modèle vocal s’exécute"
+    },
     "speechModel": "Modèle vocal",
     "stopPhrases": {
       "description": "En dictée mains libres, dites l’une de ces phrases puis marquez une pause pour terminer. La phrase n’est pas saisie.",

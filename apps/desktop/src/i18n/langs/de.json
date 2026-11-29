@@ -991,6 +991,12 @@
       "description": "Einen kurzen, leisen Ton abspielen, wenn die Aufnahme beginnt und wenn sie endet.",
       "title": "Töne"
     },
+    "speechBackend": {
+      "cpu": "Auf dem Prozessor",
+      "cpuAfterGpuCrash": "Auf dem Prozessor: Die Grafikkarte ist beim Start des Sprachmodells zweimal abgestürzt. stella versucht es nach dem nächsten Update erneut.",
+      "gpu": "Auf der Grafikkarte",
+      "title": "Wo das Sprachmodell läuft"
+    },
     "speechModel": "Sprachmodell",
     "stopPhrases": {
       "description": "Sagen Sie beim freihändigen Diktieren einen dieser Sprachbefehle und machen Sie eine kurze Pause, um abzuschließen. Der Befehl wird nicht eingegeben.",
