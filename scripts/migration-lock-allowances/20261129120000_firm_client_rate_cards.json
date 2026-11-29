@@ -1,0 +1,7 @@
+{
+  "add-column": "One text column with a constant default on billing_codes and on rate_tables, so no row is rewritten; catalog-only under 1s lock_timeout and 5s statement_timeout.",
+  "alter-column": "DROP NOT NULL on workspace_id of billing_codes, rate_tables and rate_entries: catalog-only, no scan, under 1s lock_timeout and 5s statement_timeout.",
+  "add-constraint": "Owner CHECK constraints on billing_codes and rate_tables, added NOT VALID, so no row is scanned; catalog-only under 1s lock_timeout. The online phase validates them.",
+  "add-foreign-key": "rate_tables.client_id references contacts, added NOT VALID, so no row is scanned; brief SHARE ROW EXCLUSIVE under 1s lock_timeout. The online phase validates it.",
+  "create-policy": "Twelve additive organization policies on billing_codes, rate_tables and rate_entries; catalog-only under 1s lock_timeout, no existing policy changes."
+}

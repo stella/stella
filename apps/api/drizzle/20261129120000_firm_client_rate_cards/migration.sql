@@ -10,12 +10,18 @@ SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 -- existing row already passes them (scope 'matter', a matter set, and a
 -- client_id no release has ever written).
 ALTER TABLE "billing_codes" ADD COLUMN "scope" text DEFAULT 'matter' NOT NULL;--> statement-breakpoint
+-- Previous builds write and filter by workspace_id, so rows without one never reach them.
+-- squawk-ignore ban-drop-not-null
 ALTER TABLE "billing_codes" ALTER COLUMN "workspace_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "billing_codes" ADD CONSTRAINT "billing_codes_scope_owner_check" CHECK (("scope" = 'organization' AND "workspace_id" IS NULL) OR ("scope" = 'matter' AND "workspace_id" IS NOT NULL)) NOT VALID;--> statement-breakpoint
 ALTER TABLE "rate_tables" ADD COLUMN "scope" text DEFAULT 'matter' NOT NULL;--> statement-breakpoint
+-- Previous builds write and filter by workspace_id, so rows without one never reach them.
+-- squawk-ignore ban-drop-not-null
 ALTER TABLE "rate_tables" ALTER COLUMN "workspace_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "rate_tables" ADD CONSTRAINT "rate_tables_client_id_contacts_id_fk" FOREIGN KEY ("client_id") REFERENCES "contacts"("id") ON DELETE cascade NOT VALID;--> statement-breakpoint
 ALTER TABLE "rate_tables" ADD CONSTRAINT "rate_tables_scope_owner_check" CHECK (("scope" = 'organization' AND "workspace_id" IS NULL AND "client_id" IS NULL) OR ("scope" = 'client' AND "workspace_id" IS NULL AND "client_id" IS NOT NULL) OR ("scope" = 'matter' AND "workspace_id" IS NOT NULL AND "client_id" IS NULL)) NOT VALID;--> statement-breakpoint
+-- Previous builds write and filter by workspace_id, so rows without one never reach them.
+-- squawk-ignore ban-drop-not-null
 ALTER TABLE "rate_entries" ALTER COLUMN "workspace_id" DROP NOT NULL;--> statement-breakpoint
 
 -- Rows without a matter are organization data. These policies sit beside the
