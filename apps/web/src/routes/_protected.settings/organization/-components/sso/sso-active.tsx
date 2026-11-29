@@ -4,7 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+import { ORGANIZATION_SSO_SEAT_LIMIT_MAX } from "@stll/api-contract/sso";
 import type {
   OrganizationScimTokenSummary,
   OrganizationSsoPendingMemberSummary,
@@ -64,7 +64,11 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import { SsoDomains } from "./sso-domains";
-import { identifySsoBrand, scimBaseUrl } from "./sso-setup.logic";
+import {
+  identifySsoBrand,
+  parseSeatLimitInput,
+  scimBaseUrl,
+} from "./sso-setup.logic";
 import {
   CopyValueField,
   SSO_PROTOCOL_NAMES,
@@ -422,8 +426,6 @@ const isProvisioningMode = (
 ): value is OrganizationSsoProvisioningMode =>
   PROVISIONING_MODES.some((mode) => mode.value === value);
 
-const SEAT_LIMIT_PATTERN = /^[1-9]\d{0,6}$/u;
-
 type NewPeopleProps = {
   requirement: OrganizationSsoPolicyRequirement;
   provisioningMode: OrganizationSsoProvisioningMode;
@@ -443,6 +445,7 @@ const SsoNewPeople = ({
   seatLimit,
 }: NewPeopleProps) => {
   const t = useTranslations();
+  const format = useFormatter();
   const queryClient = useQueryClient();
   const [seatLimitInput, setSeatLimitInput] = useState(
     seatLimit === null ? "" : String(seatLimit),
@@ -455,9 +458,10 @@ const SsoNewPeople = ({
     value: mode.value,
     label: t(mode.label),
   }));
-  const trimmedSeatLimit = seatLimitInput.trim();
-  const seatLimitValid =
-    trimmedSeatLimit === "" || SEAT_LIMIT_PATTERN.test(trimmedSeatLimit);
+  const parsedSeatLimit = parseSeatLimitInput(
+    seatLimitInput,
+    ORGANIZATION_SSO_SEAT_LIMIT_MAX,
+  );
 
   const approveMutationFn = resourceMutation({
     mutation: "approveOrganizationSsoPendingMember",
@@ -557,15 +561,10 @@ const SsoNewPeople = ({
             className="flex flex-wrap items-end gap-2"
             onSubmit={(event) => {
               event.preventDefault();
-              if (seatLimitValid) {
+              if (parsedSeatLimit.valid) {
                 policyMutation.mutate({
                   requirement,
-                  seatLimit:
-                    trimmedSeatLimit === ""
-                      ? null
-                      : parseIntegerToken(trimmedSeatLimit, {
-                          sign: "unsigned",
-                        }).unwrapOr(null),
+                  seatLimit: parsedSeatLimit.seatLimit,
                 });
               }
             }}
@@ -585,11 +584,13 @@ const SsoNewPeople = ({
               />
             </Field>
             <Button
-              disabled={policyMutation.isPending || !seatLimitValid}
+              disabled={policyMutation.isPending || !parsedSeatLimit.valid}
               disabledReason={
                 policyMutation.isPending
                   ? t("common.saving")
-                  : t("errors.apiCodes.validationRequired")
+                  : t("settings.organization.sso.active.seatLimitInvalid", {
+                      max: format.number(ORGANIZATION_SSO_SEAT_LIMIT_MAX),
+                    })
               }
               type="submit"
               variant="outline"
@@ -671,9 +672,12 @@ const SsoScim = ({
   const format = useFormatter();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(tokens.length > 0);
-  const [createdBearerToken, setCreatedBearerToken] = useState<string | null>(
-    null,
-  );
+  /** The bearer value shown once, with the token it belongs to. */
+  const [createdToken, setCreatedToken] = useState<{
+    tokenId: string;
+    bearerToken: string;
+  } | null>(null);
+  const createdBearerToken = createdToken?.bearerToken ?? null;
   const baseUrl = scimBaseUrl(ssoAuthOrigin());
 
   const createTokenMutationFn = resourceMutation({
@@ -685,7 +689,10 @@ const SsoScim = ({
   const createTokenMutation = useMutation({
     mutationFn: createTokenMutationFn,
     onSuccess: async (created) => {
-      setCreatedBearerToken(created.bearerToken);
+      setCreatedToken({
+        tokenId: created.token.id,
+        bearerToken: created.bearerToken,
+      });
       stellaToast.add({
         title: t("settings.organization.sso.active.scimTokenCreated"),
         type: "success",
@@ -706,7 +713,10 @@ const SsoScim = ({
   });
   const revokeTokenMutation = useMutation({
     mutationFn: revokeTokenMutationFn,
-    onSuccess: async () => {
+    onSuccess: async (_revoked, tokenId) => {
+      setCreatedToken((current) =>
+        current?.tokenId === tokenId ? null : current,
+      );
       stellaToast.add({
         title: t("settings.organization.sso.active.scimTokenRevoked"),
         type: "success",

@@ -263,10 +263,13 @@ const AddDomain = ({
   });
   const createDomainMutation = useMutation({
     mutationFn: createDomainMutationFn,
-    onSuccess: async () => {
+    onSuccess: async (_created, submitted) => {
       await onChanged();
-      setNewDomain("");
-      setOpen(false);
+      // This render's draft: one typed after the submit stays as it is.
+      if (newDomain.trim() === submitted) {
+        setNewDomain("");
+        setOpen(false);
+      }
       stellaToast.add({
         title: t("settings.organization.sso.domains.added"),
         type: "success",

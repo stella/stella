@@ -27,6 +27,7 @@ import {
 } from "@/routes/_protected.settings/-organization.sso-search.logic";
 import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
+import { providerPickerView } from "./sso-setup.logic";
 import {
   SSO_NAMED_PROVIDERS,
   SSO_PROTOCOL_NAMES,
@@ -75,6 +76,15 @@ export const SsoProviderPicker = () => {
     fields: (provider) => [provider.name, t(provider.hint)],
     query,
   });
+  const genericView = providerPickerView({
+    namedMatches: named.length,
+    genericMatches: filterBySearchQuery({
+      items: GENERIC_PROVIDERS,
+      fields: (provider) => [t(provider.title), t(provider.hint)],
+      query,
+    }),
+    generic: GENERIC_PROVIDERS,
+  });
 
   return (
     <div className="flex flex-col gap-6">
@@ -106,7 +116,7 @@ export const SsoProviderPicker = () => {
           placeholder={t("settings.organization.sso.picker.searchLabel")}
           value={query}
         />
-        {named.length > 0 ? (
+        {named.length > 0 && (
           <ListGroup>
             <List>
               {named.map((provider) => (
@@ -136,7 +146,8 @@ export const SsoProviderPicker = () => {
               ))}
             </List>
           </ListGroup>
-        ) : (
+        )}
+        {genericView.noMatch && (
           <p className="text-muted-foreground text-sm">
             {t("settings.organization.sso.picker.noMatch")}
           </p>
@@ -144,7 +155,7 @@ export const SsoProviderPicker = () => {
       </div>
       <ListGroup>
         <List>
-          {GENERIC_PROVIDERS.map((provider) => (
+          {genericView.generic.map((provider) => (
             <ListItem
               key={provider.kind}
               render={

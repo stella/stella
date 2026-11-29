@@ -210,10 +210,7 @@ const CREATE_APP = {
     ],
   },
   saml: {
-    items: [
-      "settings.organization.sso.saml.createApp1",
-      "settings.organization.sso.saml.createApp2",
-    ],
+    items: ["settings.organization.sso.saml.createApp1"],
   },
   oidc: {
     items: [

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 
-import { Link, useNavigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate, useRouter } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type {
   OrganizationSsoProviderSummary,
   OrganizationSsoSettingsResponse,
@@ -28,7 +29,11 @@ import {
   SpValuesStep,
 } from "./sso-guide-content";
 import {
+  afterGuideSave,
   draftSamlProviderId,
+  guideConnectionId,
+  guideStepConfirmed,
+  resolveGuideConnection,
   resolveGuideStep,
   samlServiceProviderUrls,
   SSO_GUIDE_STEPS,
@@ -113,16 +118,19 @@ export const SsoSetupWizard = ({
 }: SsoSetupWizardProps) => {
   const t = useTranslations();
   const navigate = useNavigate();
+  const router = useRouter();
   const protocol = SSO_SETUP_PROTOCOL[kind];
   const [draftId] = useState(() =>
     draftSamlProviderId((buffer) => crypto.getRandomValues(buffer)),
   );
-  const providerId =
-    connectionId ?? (protocol === "saml" ? draftId : undefined);
+  const connection = resolveGuideConnection({
+    kind,
+    connectionId,
+    providers: settings.providers,
+  });
   const provider =
-    providerId === undefined
-      ? undefined
-      : settings.providers.find((entry) => entry.providerId === providerId);
+    connection.type === "saved" ? connection.provider : undefined;
+  const providerId = guideConnectionId(connection);
   const connected = provider !== undefined;
   const steps: readonly SsoGuideStep[] = SSO_GUIDE_STEPS[kind];
   const index = resolveGuideStep({ connected, kind, requested: requestedStep });
@@ -134,14 +142,14 @@ export const SsoSetupWizard = ({
   const named = namedProvider(kind);
   const name = named?.name ?? provider?.displayName ?? null;
 
-  const goTo = (target: number, connection = providerId) => {
+  const goTo = (target: number, id = providerId) => {
     detached(
       navigate({
         to: SSO_SETTINGS_PATH,
         search: {
           setup: kind,
           step: String(target + 1),
-          ...(connection === undefined ? {} : { connection }),
+          ...(id === undefined ? {} : { connection: id }),
         },
       }),
       "sso-setup.open-step",
@@ -166,10 +174,56 @@ export const SsoSetupWizard = ({
     </Button>
   );
 
-  const saveAndAdvance = async (connection: string | undefined) => {
+  const saveAndAdvance = async (savedId: string | undefined) => {
+    const savedAt = index;
     await onChanged();
-    goTo(index + 1, connection);
+    const { search } = router.state.location;
+    const outcome = afterGuideSave({
+      kind,
+      savedAt,
+      current: {
+        setup: search.setup,
+        step:
+          search.step === undefined
+            ? undefined
+            : parseIntegerToken(search.step, { sign: "unsigned" }).unwrapOr(
+                undefined,
+              ),
+      },
+    });
+    if (outcome === "advance") {
+      goTo(savedAt + 1, savedId);
+    } else if (outcome === "keepConnection" && savedId !== undefined) {
+      detached(
+        navigate({
+          to: SSO_SETTINGS_PATH,
+          search: (previous) => ({ ...previous, connection: savedId }),
+          replace: true,
+        }),
+        "sso-setup.keep-connection",
+      );
+    }
   };
+
+  if (connection.type === "needsDraft" || connection.type === "mismatch") {
+    // Before any step renders, the URL gets the id the guide's values are
+    // built from: a SAML guide's draft id, and no id for a link that named
+    // a provider of the other protocol. The current entry is replaced, so
+    // Back does not return to the URL without it.
+    return (
+      <Navigate
+        replace
+        search={{
+          setup: kind,
+          ...(requestedStep === undefined
+            ? {}
+            : { step: String(requestedStep) }),
+          ...(protocol === "saml" ? { connection: draftId } : {}),
+        }}
+        to={SSO_SETTINGS_PATH}
+      />
+    );
+  }
 
   return (
     <div className="flex flex-col gap-6">
@@ -206,7 +260,7 @@ export const SsoSetupWizard = ({
           <ol className="flex flex-col gap-0.5">
             {steps.map((entry, position) => {
               const current = position === index;
-              const done = position < index;
+              const done = guideStepConfirmed(kind, position, connected);
               const locked = !connected && stepNeedsConnection(kind, position);
               return (
                 <li key={entry}>
