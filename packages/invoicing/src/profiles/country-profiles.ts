@@ -36,7 +36,7 @@ export type InvoiceIssueCondition =
   "always" | "vat_invoice" | "reverse_charge" | "credit_note";
 
 /** One particular the profile's law requires before an invoice is issued. */
-export type InvoiceIssueRequirement = {
+type InvoiceIssueRequirement = {
   code: InvoiceParticularCode;
   rule: InvoiceIssueRule;
   when: readonly InvoiceIssueCondition[];

@@ -185,7 +185,7 @@ const kindArbitrary = fc.record({
 
 test("removing any one required particular reports exactly that blocker", () => {
   assertProperty(
-    "invoice issue: one missing particular, one blocker",
+    "removing any one required particular reports exactly that blocker",
     fc.property(kindArbitrary, (kind) => {
       const document = completeDocument(kind);
       const seller =
@@ -328,7 +328,7 @@ const issuable = (document: InvoiceIssueDocument) =>
 
 test("a document the evaluator issues passes UBL and ISDOC", () => {
   assertProperty(
-    "invoice issue: issuable documents export to UBL and ISDOC",
+    "a document the evaluator issues passes UBL and ISDOC",
     fc.property(
       fc.constantFrom(...INVOICE_COUNTRIES).chain((country) =>
         variedDocument({
@@ -353,7 +353,7 @@ test("a document the evaluator issues passes UBL and ISDOC", () => {
 
 test("a Slovak VAT payer's document the evaluator issues passes Peppol", () => {
   assertProperty(
-    "invoice issue: issuable Slovak documents export to Peppol SK",
+    "a Slovak VAT payer's document the evaluator issues passes Peppol",
     fc.property(
       variedDocument({
         country: "SK",
@@ -384,7 +384,7 @@ test("a Slovak VAT payer's document the evaluator issues passes Peppol", () => {
 
 test("a Polish document the evaluator issues passes KSeF FA(3)", () => {
   assertProperty(
-    "invoice issue: issuable Polish documents export to KSeF FA(3)",
+    "a Polish document the evaluator issues passes KSeF FA(3)",
     fc.property(
       variedDocument({
         country: "PL",

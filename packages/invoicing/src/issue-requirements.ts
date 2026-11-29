@@ -187,7 +187,7 @@ const PARTICULAR_BLOCKER = {
  * The particulars the seller's country profile requires that the document
  * does not carry, in the profile's order, one blocker per particular.
  */
-export const missingInvoiceParticulars = (
+const missingInvoiceParticulars = (
   document: IssuedDocument,
 ): InvoiceParticularBlocker[] => {
   const profile = INVOICE_COUNTRY_PROFILES[invoiceCountryOf(document.seller)];
