@@ -1996,22 +1996,29 @@ test("turning stop phrases on that the native side refuses says so", async () =>
 
 test("an edit made while stop phrases save stays in the field", async () => {
   let answer: (() => void) | undefined;
-  const view = await renderSetting(ENABLED_SNAPSHOT, (command) => {
+  const saved = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  // Async throughout, so it answers the reads itself.
+  const view = await renderSetting(ENABLED_SNAPSHOT, async (command) => {
+    if (command === "dictation_get_snapshot") {
+      return ENABLED_SNAPSHOT;
+    }
+    if (command === "dictation_learned_get") {
+      return { fixes: [] };
+    }
     if (command !== "dictation_set_stop_phrases") {
       return undefined;
     }
-    return new Promise((resolve) => {
-      answer = () => {
-        resolve({
-          ...ENABLED_SNAPSHOT,
-          stopPhrases: {
-            builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
-            mode: "own",
-            phrases: ["hotovo, odeslat"],
-          },
-        });
-      };
-    });
+    await saved;
+    return {
+      ...ENABLED_SNAPSHOT,
+      stopPhrases: {
+        builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+        mode: "own",
+        phrases: ["hotovo, odeslat"],
+      },
+    };
   });
   const field = view.getByRole("textbox", { name: stopPhrases.phrases });
   fireEvent.change(field, { target: { value: "hotovo, odeslat" } });
