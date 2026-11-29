@@ -373,7 +373,7 @@ const ImportSkillDialogBody = ({
               value={url}
             />
             <Button
-              className="min-h-11 sm:min-h-0"
+              className="min-h-11 w-full sm:min-h-0 sm:w-auto"
               disabled={url.trim().length === 0 || busy}
               disabledReason={busy ? t("common.loading") : t("common.enterUrl")}
               onClick={() => discover.mutate()}
@@ -396,7 +396,7 @@ const ImportSkillDialogBody = ({
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
             <Button
               aria-busy={uploadPack.isPending || undefined}
-              className="min-h-11 sm:min-h-0"
+              className="min-h-11 w-full sm:min-h-0 sm:w-auto"
               disabled={busy}
               disabledReason={t("common.loading")}
               onClick={() =>

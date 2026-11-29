@@ -274,6 +274,7 @@ export const MessageExportMenu = ({
             </Label>
           )}
           <Button
+            className="w-full"
             aria-live="polite"
             disabled={
               isExportPending ||

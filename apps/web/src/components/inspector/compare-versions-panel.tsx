@@ -758,6 +758,7 @@ const CompareResultView = ({
       <div className="mt-5 flex flex-col gap-2">
         {onSave !== undefined && (
           <Button
+            className="w-full"
             disabled={isSaving}
             disabledReason={t("fileDetail.savingComparison")}
             onClick={onSave}
@@ -771,6 +772,7 @@ const CompareResultView = ({
           </Button>
         )}
         <Button
+          className="w-full"
           disabled={isSaving}
           disabledReason={t("fileDetail.savingComparison")}
           onClick={onCompareAnother}

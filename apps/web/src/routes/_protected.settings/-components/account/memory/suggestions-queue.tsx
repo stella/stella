@@ -148,6 +148,7 @@ export const SuggestionsQueue = (props: SuggestionsQueueProps) => {
       </ul>
       {hasNextPage ? (
         <Button
+          className="self-start"
           disabled={isFetchingNextPage}
           disabledReason={commonT("loading")}
           onClick={() => {
