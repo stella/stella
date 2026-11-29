@@ -1540,10 +1540,13 @@ const WORD_MAX = 40;
 const WORD_LETTERS = 0.8;
 
 /** The longest word of a text, by its characters: a line breaks between
- *  words and behind a hyphen or a slash, never inside a word. */
+ *  words, behind a hyphen or a slash, and at a soft hyphen, never
+ *  elsewhere inside a word. */
 const longestWordOf = (text: string): number => {
   let longest = 0;
-  for (const part of text.split(/[\s\u00A0\-\u2010\u2011\u2013\u2014/]+/u)) {
+  for (const part of text.split(
+    /[\s\u00A0\u00AD\-\u2010\u2011\u2013\u2014/]+/u,
+  )) {
     const word = part.replaceAll(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, "");
     const letters = [...word].filter((character) =>
       /\p{L}/u.test(character),
