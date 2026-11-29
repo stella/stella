@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import type { ComponentProps, PropsWithChildren } from "react";
 
 import { panic } from "better-result";
+import { useNow } from "use-intl";
 import { createFormatter } from "use-intl/core";
 
 import type { Temporal } from "@stll/time";
@@ -114,5 +115,8 @@ export const useRelativeTime = (): RelativeTimeFormat => {
  */
 export const useElapsedTime = (): RelativeTimeFormat => {
   const locale = useFormattingLocale();
-  return (date) => formatElapsedIn(locale, date);
+  // A sentence that states an age goes stale while the page stays open; a
+  // minute is the finest unit it states.
+  const now = useNow({ updateInterval: 60_000 });
+  return (date) => formatElapsedIn({ date, locale, now });
 };

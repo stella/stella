@@ -189,20 +189,23 @@ const sentenceRelativeTimeFormatters = new BoundedLruCache<
  * forms of `formatRelativeTimeIn` ("4d ago", "-4 j") would break the
  * sentence. Always a number, never "yesterday": a sync 30 hours old is not
  * always yesterday's. Days do not roll into weeks, since freshness is judged
- * in days. An instant ahead of `now` reads as a minute ago.
+ * in days. An instant ahead of `now` reads as a minute ago. The caller
+ * supplies `now`, so a rendered sentence ages with the clock it was given.
  */
-export const formatElapsedIn = (
-  locale: string,
-  date: Date | string | Temporal.Instant,
-): string => {
+export const formatElapsedIn = ({
+  date,
+  locale,
+  now,
+}: {
+  date: Date | string | Temporal.Instant;
+  locale: string;
+  now: Date;
+}): string => {
   const then = toInstant(date)?.epochMilliseconds;
   if (then === undefined) {
     return "";
   }
-  const elapsed = Math.max(
-    0,
-    Math.round((Temporal.Now.instant().epochMilliseconds - then) / 1000),
-  );
+  const elapsed = Math.max(0, Math.round((now.getTime() - then) / 1000));
   let rtf = sentenceRelativeTimeFormatters.get(locale);
   if (rtf === undefined) {
     rtf = new Intl.RelativeTimeFormat(locale, {
