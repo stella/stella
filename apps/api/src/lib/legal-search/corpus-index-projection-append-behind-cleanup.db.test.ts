@@ -962,7 +962,8 @@ test("a delete not yet committed still counts against one: two of them hold the 
   // hold whole.
   await issueDelete(V10, 15, revision(91));
   expect(await statusOf(revision(91))).toBe("cleanup_committed");
-  expect(await statusOf(revision(92))).toBe("cleanup_pending");
+  // The same claim took the other one; its delete is not committed yet.
+  expect(await statusOf(revision(92))).toBe("cleanup_started");
   expect(await holdOf(V10, 15)).toBe("clear");
   const [lease] = await reserve(V10, 15, revision(93));
   expect(lease?.intentId).toBe(revision(93));
