@@ -1277,6 +1277,22 @@ const HOLD_KEY_SNAPSHOT = {
   holdKeys: ["fn", "rightOption", "combination"],
 };
 
+/** The hold key's Change button, named by the row it changes. */
+const HOLD_KEY_CHANGE = `${defaultMessages.shortcut.change} ${defaultMessages.dictation.holdKey.title}`;
+
+const openHoldKeyMenu = async (
+  view: Pick<Awaited<ReturnType<typeof renderSetting>>, "getByRole">,
+) => {
+  await act(async () => {
+    fireEvent.click(view.getByRole("button", { name: HOLD_KEY_CHANGE }));
+  });
+  return await waitFor(() => view.getByRole("menu"));
+};
+
+/** The keycaps beside the Change button: the key held now. */
+const shownHoldKey = (change: HTMLElement) =>
+  change.parentElement?.querySelector("kbd")?.textContent;
+
 test("the header names the key to hold", async () => {
   const { container } = await renderSetting(HOLD_KEY_SNAPSHOT);
 
@@ -1300,15 +1316,21 @@ test("the speaker picks another key from what this computer offers", async () =>
       name: defaultMessages.dictation.groups.shortcut,
     }),
   ).toBeTruthy();
-  const listbox = await openSelect(
-    view,
-    defaultMessages.dictation.holdKey.title,
-  );
-  const options = within(listbox).getAllByRole("option");
+  // The key reads as keycaps beside a Change button, like the clipboard
+  // shortcut.
+  expect(
+    shownHoldKey(view.getByRole("button", { name: HOLD_KEY_CHANGE })),
+  ).toBe("fn");
+  const menu = await openHoldKeyMenu(view);
+  const options = within(menu).getAllByRole("menuitemradio");
   expect(options).toHaveLength(3);
-  const right = within(listbox).getByRole("option", { name: /^Right /u });
+  expect(
+    within(menu)
+      .getByRole("menuitemradio", { name: "fn" })
+      .getAttribute("aria-checked"),
+  ).toBe("true");
+  const right = within(menu).getByRole("menuitemradio", { name: /^Right /u });
   await act(async () => {
-    fireEvent.pointerDown(right, { pointerType: "mouse" });
     fireEvent.click(right);
   });
 
@@ -1379,10 +1401,8 @@ test("a read that started before a new key was picked does not bring the old key
       <DictationSetting />
     </DesktopIntlProvider>,
   );
-  const trigger = await view.findByRole("combobox", {
-    name: defaultMessages.dictation.holdKey.title,
-  });
-  expect(trigger.textContent).not.toMatch(/^Right /u);
+  const change = await view.findByRole("button", { name: HOLD_KEY_CHANGE });
+  expect(shownHoldKey(change)).not.toMatch(/^Right /u);
 
   // A read starts with fn still chosen and answers only after the change.
   await act(async () => {
@@ -1391,17 +1411,13 @@ test("a read that started before a new key was picked does not bring the old key
   await waitFor(() => {
     expect(answerLateRead).toBeDefined();
   });
-  const listbox = await openSelect(
-    view,
-    defaultMessages.dictation.holdKey.title,
-  );
-  const right = within(listbox).getByRole("option", { name: /^Right /u });
+  const menu = await openHoldKeyMenu(view);
+  const right = within(menu).getByRole("menuitemradio", { name: /^Right /u });
   await act(async () => {
-    fireEvent.pointerDown(right, { pointerType: "mouse" });
     fireEvent.click(right);
   });
   await waitFor(() => {
-    expect(trigger.textContent).toMatch(/^Right /u);
+    expect(shownHoldKey(change)).toMatch(/^Right /u);
   });
 
   await act(async () => {
@@ -1409,7 +1425,7 @@ test("a read that started before a new key was picked does not bring the old key
     await Promise.resolve();
   });
 
-  expect(trigger.textContent).toMatch(/^Right /u);
+  expect(shownHoldKey(change)).toMatch(/^Right /u);
 });
 
 test("a computer that offers one key shows no choice", async () => {
