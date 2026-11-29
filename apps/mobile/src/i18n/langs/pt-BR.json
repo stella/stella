@@ -903,6 +903,8 @@
     "deleteAccountHint": "Abre sua conta na web, onde você pode excluí-la com tudo o que é seu.",
     "dictationBuiltInMicrophone": "Usar sempre o microfone do iPhone",
     "dictationBuiltInMicrophoneHint": "Grava com o microfone do iPhone mesmo com AirPods ou um carro conectados, para que continuem tocando com qualidade total em vez de mudar para o modo de chamada.",
+    "dictationCitations": "Formatar citações legais",
+    "dictationCitationsHint": "Citações ditadas em tcheco ou eslovaco são escritas como na legislação: “paragraf dva odstavec jedna písmeno a” vira “§ 2 odst. 1 písm. a)”.",
     "dictationCleanup": "Revisar com IA",
     "dictationCleanupHint": "Corrige erros de reconhecimento e a formatação ditada, como “nova linha”. Só o texto, não o áudio, passa pela stella até o provedor de IA da sua organização; a stella não o armazena.",
     "dictationLearnedDelete": "Apagar o que a stella aprendeu",

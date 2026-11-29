@@ -903,6 +903,8 @@
     "deleteAccountHint": "Otevře váš účet na webu, kde ho můžete smazat i se vším, co je vaše.",
     "dictationBuiltInMicrophone": "Vždy používat mikrofon iPhonu",
     "dictationBuiltInMicrophoneHint": "Nahrává mikrofonem iPhonu, i když jsou připojená sluchátka AirPods nebo auto, takže hrají dál v plné kvalitě a nepřepnou se do režimu hovoru.",
+    "dictationCitations": "Formátovat právní citace",
+    "dictationCitationsHint": "Citace nadiktované česky nebo slovensky se zapíšou jako v předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
     "dictationCleanup": "Upravit pomocí AI",
     "dictationCleanupHint": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“. Jen text, ne zvuk, jde přes stella k poskytovateli AI vaší organizace; stella ho neukládá.",
     "dictationLearnedDelete": "Smazat, co se stella naučila",
