@@ -129,7 +129,7 @@ image = { version = "0.25", default-features = false, features = [
 keyring-core = "1"
 minisign-verify = "0.3"
 opener = "0.9"
-notify = "8"
+notify = "9"
 ring = "0.17"
 reqwest = { version = "0.13", features = [
   "json",
