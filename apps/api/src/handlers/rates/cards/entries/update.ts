@@ -3,7 +3,7 @@ import { Result } from "better-result";
 import {
   loadRateCardOwner,
   rateCardEntryParamsSchema,
-} from "@/api/handlers/rate-cards/owner";
+} from "@/api/handlers/rates/cards/owner";
 import {
   updateRateEntryBodySchema,
   updateRateEntryForOwner,
@@ -19,7 +19,7 @@ const config = {
     "client rate card, naming the card currency its minor units use. New " +
     "dates are re-checked for overlap against the other lines for the same " +
     "selector; the selector itself cannot be changed here. A stale currency " +
-    "is refused; call rate-cards.list and retry.",
+    "is refused; call rates.cards.list and retry.",
   permissions: { rate: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },

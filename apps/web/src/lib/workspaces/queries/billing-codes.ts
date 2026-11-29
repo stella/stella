@@ -1,51 +1,92 @@
 import { queryOptions } from "@tanstack/react-query";
+import { panic } from "better-result";
+
+import { RESOURCE_TYPE } from "@stll/api-contract";
 
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { billingCodesQueryRoot } from "@/lib/resource-query-roots.logic";
+import { toSafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
+import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
+import type { BillingCodeOwner } from "@/lib/workspaces/queries/rate-owner";
 
 const BILLING_CODE_QUERY_MODE = {
   ACTIVE: "active",
   ALL: "all",
 } as const;
 
+type BillingCodeType = "task" | "activity";
+
 type BillingCodesListParams = {
-  workspaceId: string;
-  type: "task" | "activity" | undefined;
+  owner: BillingCodeOwner;
+  type: BillingCodeType | undefined;
   mode: (typeof BILLING_CODE_QUERY_MODE)[keyof typeof BILLING_CODE_QUERY_MODE];
 };
 
-const billingCodesKeys = {
-  all: billingCodesQueryRoot,
-  list: ({ workspaceId, type, mode }: BillingCodesListParams) =>
-    [...billingCodesKeys.all(workspaceId), type, mode] as const,
+const billingCodesKey = ({ owner, type, mode }: BillingCodesListParams) => {
+  switch (owner.scope) {
+    case RATE_OWNER_SCOPE.MATTER:
+      return [...billingCodesQueryRoot(owner.workspaceId), type, mode];
+    case RATE_OWNER_SCOPE.ORGANIZATION:
+      return ["team-billing-codes", owner.organizationId, type, mode];
+    default:
+      owner satisfies never;
+      return panic("Unknown billing code owner scope");
+  }
 };
 
-const codeListOptions = ({ workspaceId, type, mode }: BillingCodesListParams) =>
-  queryOptions({
-    queryKey: billingCodesKeys.list({ workspaceId, type, mode }),
-    queryFn: async ({ signal }) => {
-      const response = await api["billing-codes"]({
-        workspaceId,
-      }).get({
-        query: {
-          ...(type !== undefined && { type }),
-          ...(mode === BILLING_CODE_QUERY_MODE.ACTIVE && { active: true }),
-        },
-        fetch: { signal },
-      });
+const readBillingCodes = async (
+  { owner, type, mode }: BillingCodesListParams,
+  signal: AbortSignal,
+) => {
+  const query = {
+    ...(type !== undefined && { type }),
+    ...(mode === BILLING_CODE_QUERY_MODE.ACTIVE && { active: true }),
+  };
+  switch (owner.scope) {
+    case RATE_OWNER_SCOPE.MATTER:
+      return unwrapApiResponse(
+        await api["billing-codes"]({
+          workspaceId: toSafeId<"workspace">(owner.workspaceId),
+        }).get({ query, fetch: { signal } }),
+      ).items;
+    case RATE_OWNER_SCOPE.ORGANIZATION:
+      return unwrapApiResponse(
+        await api["firm-billing-codes"].get({ query, fetch: { signal } }),
+      ).items;
+    default:
+      owner satisfies never;
+      return panic("Unknown billing code owner scope");
+  }
+};
 
-      return unwrapApiResponse(response).items;
+const codeListOptions = (params: BillingCodesListParams) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: billingCodesKey(params),
+      queryFn: async ({ signal }) => await readBillingCodes(params, signal),
+    }),
+    {
+      resources: [RESOURCE_TYPE.BILLING_CODE],
+      // A matter lists its own codes and the team's, whose writes reach it
+      // through the organization event; the team lists only its own.
+      scope:
+        params.owner.scope === RATE_OWNER_SCOPE.MATTER
+          ? { type: "workspace", workspaceId: params.owner.workspaceId }
+          : {
+              type: "organization",
+              organizationId: params.owner.organizationId,
+            },
     },
-  });
+  );
 
 export const billingCodesOptions = (
-  workspaceId: string,
-  type?: "task" | "activity",
-) =>
-  codeListOptions({ workspaceId, type, mode: BILLING_CODE_QUERY_MODE.ACTIVE });
+  owner: BillingCodeOwner,
+  type?: BillingCodeType,
+) => codeListOptions({ owner, type, mode: BILLING_CODE_QUERY_MODE.ACTIVE });
 
 export const billingCodesManagementOptions = (
-  workspaceId: string,
-  type: "task" | "activity",
-) => codeListOptions({ workspaceId, type, mode: BILLING_CODE_QUERY_MODE.ALL });
+  owner: BillingCodeOwner,
+  type: BillingCodeType,
+) => codeListOptions({ owner, type, mode: BILLING_CODE_QUERY_MODE.ALL });

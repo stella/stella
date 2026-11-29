@@ -2,8 +2,6 @@ import { panic, Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
-import type { PermissionInput } from "@stll/permissions";
-
 import type { SafeDb } from "@/api/db/safe-db";
 import { contacts, rateTables } from "@/api/db/schema";
 import { rateTableOwnerOf } from "@/api/lib/billing/rate-table-owner";
@@ -11,12 +9,6 @@ import type { RateTableOwner } from "@/api/lib/billing/rate-table-owner";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-
-/** Reading a rate card shows money, like reading a matter's rates. */
-export const RATE_CARD_READ_PERMISSION = {
-  billing: ["read"],
-  rate: ["read"],
-} as const satisfies PermissionInput;
 
 const clientIdSchema = resourceIdSchema("contact", {
   description: "The client contact whose rate card this is",

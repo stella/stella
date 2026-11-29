@@ -91,7 +91,7 @@ import { playbooksRoute } from "@/api/handlers/playbooks/routes";
 import { playbookRunsRoute } from "@/api/handlers/playbooks/run-route";
 import { propertiesRoute } from "@/api/handlers/properties/routes";
 import { publicKnowledgeRoute } from "@/api/handlers/public-knowledge/routes";
-import { rateCardsRoute } from "@/api/handlers/rate-cards/routes";
+import { rateCardsRoute } from "@/api/handlers/rates/cards/routes";
 import { ratesRoute } from "@/api/handlers/rates/routes";
 import { recordingTranscriptionsRoute } from "@/api/handlers/recording-transcriptions/routes";
 import { reportsRoute } from "@/api/handlers/reports/routes";

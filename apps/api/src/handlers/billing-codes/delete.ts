@@ -3,6 +3,7 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { SafeDb } from "@/api/db/safe-db";
+import type { SafeDbError } from "@/api/db/safe-db-types";
 import { billingCodes, rateEntries } from "@/api/db/schema";
 import { billingCodeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
@@ -20,6 +21,11 @@ import { PG_ERROR } from "@/api/lib/pg-error";
 export const deleteBillingCodeBodySchema = v.object({
   id: resourceIdSchema("billingCode"),
 });
+
+type DeleteBillingCodeResult = Result<
+  { deleted: true },
+  HandlerError | SafeDbError
+>;
 
 type DeleteBillingCodeOptions = {
   safeDb: SafeDb;
@@ -42,7 +48,7 @@ export const deleteBillingCodeForOwner = async ({
   owner,
   body,
   recordAuditEvent,
-}: DeleteBillingCodeOptions) => {
+}: DeleteBillingCodeOptions): Promise<DeleteBillingCodeResult> => {
   const ownerCondition = billingCodeOwnerCondition(organizationId, owner);
   const deletion = await safeDb(async (tx) => {
     const existing = await lockBillingCode(tx, {
@@ -104,7 +110,7 @@ export const deleteBillingCodeForOwner = async ({
     case "referenced":
       return Result.err(new HandlerError(REFERENCED_CODE_ERROR));
     case "deleted":
-      return Result.ok({ deleted: true });
+      return Result.ok({ deleted: true as const });
     default:
       outcome satisfies never;
       return panic("Unknown billing code deletion outcome");

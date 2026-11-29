@@ -142,7 +142,7 @@ const createRateTable = createSafeHandler(
       "Create a rate table, a named set of hourly rates in a single " +
       "currency, in a matter. Rates apply only from the matter's default " +
       "table, which takes precedence over the client's and the firm's rate " +
-      "cards (rate-cards.create). Pass isDefault to make it the default, which clears the flag " +
+      "cards (rates.cards.create). Pass isDefault to make it the default, which clears the flag " +
       "on the previous default; a table created while the matter has no " +
       "default becomes the default. Matters have a fixed cap on how many " +
       "rate tables they may hold. Add the rates " +

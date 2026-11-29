@@ -3,7 +3,7 @@ import { Result } from "better-result";
 import {
   loadRateCardOwner,
   rateCardEntryParamsSchema,
-} from "@/api/handlers/rate-cards/owner";
+} from "@/api/handlers/rates/cards/owner";
 import {
   createRateEntryBodySchema,
   createRateEntryHandler,
@@ -24,7 +24,7 @@ const config = {
     "the card fallback; optionally activityCodeId, a firm activity code. " +
     "Refused when dates overlap a line for the same selector, when userId is " +
     "not an organization member, or when the card is at its line limit. A " +
-    "stale currency is refused; call rate-cards.list and retry.",
+    "stale currency is refused; call rates.cards.list and retry.",
   permissions: { rate: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },

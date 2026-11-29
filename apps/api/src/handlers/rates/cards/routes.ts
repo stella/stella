@@ -1,11 +1,11 @@
-import createRateCard from "@/api/handlers/rate-cards/create";
-import deleteRateCard from "@/api/handlers/rate-cards/delete";
-import createRateCardEntry from "@/api/handlers/rate-cards/entries/create";
-import deleteRateCardEntry from "@/api/handlers/rate-cards/entries/delete";
-import readRateCardEntries from "@/api/handlers/rate-cards/entries/list";
-import updateRateCardEntry from "@/api/handlers/rate-cards/entries/update";
-import readRateCards from "@/api/handlers/rate-cards/list";
-import updateRateCard from "@/api/handlers/rate-cards/update";
+import createRateCard from "@/api/handlers/rates/cards/create";
+import deleteRateCard from "@/api/handlers/rates/cards/delete";
+import createRateCardEntry from "@/api/handlers/rates/cards/entries/create";
+import deleteRateCardEntry from "@/api/handlers/rates/cards/entries/delete";
+import readRateCardEntries from "@/api/handlers/rates/cards/entries/list";
+import updateRateCardEntry from "@/api/handlers/rates/cards/entries/update";
+import readRateCards from "@/api/handlers/rates/cards/list";
+import updateRateCard from "@/api/handlers/rates/cards/update";
 import { routes } from "@/api/http/route";
 import { featureAccessGate } from "@/api/lib/auth/feature-access/route";
 

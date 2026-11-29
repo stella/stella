@@ -1220,14 +1220,6 @@
     "reason": "Existing ACTIVITY_SKELETON_WIDTHS domain; contract ownership pending migration."
   },
   {
-    "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/billing-codes-dialog.tsx::CreateCodeForm::maxLength:20::1",
-    "reason": "Existing CreateCodeForm UI validation or presentation bound; contract migration pending."
-  },
-  {
-    "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/billing/billing-codes-dialog.tsx::CreateCodeForm::maxLength:256::1",
-    "reason": "Existing CreateCodeForm UI validation or presentation bound; contract migration pending."
-  },
-  {
     "id": "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/calendar/calendar-utils.ts::INTERNAL_DATE_IDS::domain:[\"_created-at\",\"_updated-at\"]::1",
     "reason": "Existing INTERNAL_DATE_IDS domain; contract ownership pending migration."
   },

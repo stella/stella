@@ -2,9 +2,9 @@ import {
   readBillingCodesForOwners,
   readBillingCodesQuerySchema,
 } from "@/api/handlers/billing-codes/list";
-import { RATE_CARD_READ_PERMISSION } from "@/api/handlers/rate-cards/owner";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { RATE_CARD_READ_PERMISSION } from "@/api/lib/billing/rate-table-owner";
 
 const config = {
   contract: "patch",

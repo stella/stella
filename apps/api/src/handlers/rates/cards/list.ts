@@ -2,15 +2,15 @@ import { Result } from "better-result";
 
 import {
   authorizeRateCardOwner,
-  RATE_CARD_READ_PERMISSION,
   rateCardOwnerVariants,
-} from "@/api/handlers/rate-cards/owner";
+} from "@/api/handlers/rates/cards/owner";
 import {
   rateTablePageQueryEntries,
   readRateTablesForOwner,
 } from "@/api/handlers/rates/list";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { RATE_CARD_READ_PERMISSION } from "@/api/lib/billing/rate-table-owner";
 
 const config = {
   contract: "patch",

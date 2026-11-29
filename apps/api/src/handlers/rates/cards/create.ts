@@ -4,7 +4,7 @@ import * as v from "valibot";
 import {
   authorizeRateCardOwner,
   rateCardOwnerSchema,
-} from "@/api/handlers/rate-cards/owner";
+} from "@/api/handlers/rates/cards/owner";
 import {
   createRateTableBodyEntries,
   createRateTableHandler,
@@ -23,7 +23,7 @@ const config = {
     "client with clientId). Only an owner's default card prices time: a " +
     "matter's default table wins, then its client's default card, then the " +
     "firm's. Pass isDefault to make it the owner's default; the first card " +
-    "of an owner becomes the default. Add rates with rate-cards.entries.create.",
+    "of an owner becomes the default. Add rates with rates.cards.entries.create.",
   permissions: { rate: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },

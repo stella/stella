@@ -3,7 +3,7 @@ import { Result } from "better-result";
 import {
   loadRateCardOwner,
   rateCardEntryParamsSchema,
-} from "@/api/handlers/rate-cards/owner";
+} from "@/api/handlers/rates/cards/owner";
 import {
   deleteRateEntryBodySchema,
   deleteRateEntryForOwner,
@@ -17,7 +17,7 @@ const config = {
   description:
     "Delete one person, role, or fallback rate line from a firm or client " +
     "rate card, leaving the card and its other lines in place. Use " +
-    "rate-cards.delete to remove the whole card.",
+    "rates.cards.delete to remove the whole card.",
   permissions: { rate: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   featureAccess: { featureId: "time-billing", type: "required" },
