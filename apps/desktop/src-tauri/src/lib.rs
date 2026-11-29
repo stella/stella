@@ -73,6 +73,7 @@ mod dictation_media;
 mod dictation_microphone;
 mod dictation_models;
 mod dictation_notice;
+mod dictation_pacing;
 mod dictation_pauses;
 mod dictation_preview;
 mod dictation_retype;

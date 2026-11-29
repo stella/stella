@@ -39,6 +39,7 @@ use crate::{
   dictation_live::{Ended, Live, Transcribe, Transcription},
   dictation_media::{self, MediaGuard},
   dictation_microphone::{self, Choice, InputDevice},
+  dictation_pacing::Pacing,
   dictation_pauses::Segmenter,
   dictation_preview,
   dictation_retype::LastDictation,
@@ -784,8 +785,11 @@ fn type_into_focus(
     Insertion::FocusUnconfirmed => return Err(Failure::FocusUnconfirmed),
   }
   let class = AppClass::of(focus.and_then(|target| target.identifier.as_deref()));
-  dictation_input::send(&dictation_cleanup::strokes(text, cleaned, class))
-    .map_err(|_typing| Failure::Accessibility)
+  dictation_input::send(
+    &dictation_cleanup::strokes(text, cleaned, class),
+    Pacing::of(class),
+  )
+  .map_err(|_typing| Failure::Accessibility)
 }
 
 /// How one stretch becomes text: stella AI for this dictation, or the

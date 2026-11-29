@@ -16,7 +16,9 @@
 //! editors with an integrated terminal, every app not listed here, and any
 //! dictation whose app could not be read when the shortcut was pressed get
 //! plain text only: every break becomes a single space, nothing bolds, and
-//! neither Return nor Shift+Return is ever pressed.
+//! neither Return nor Shift+Return is ever pressed. Remote desktop and
+//! virtual machine clients get plain text too: they pass keys on to another
+//! computer, where a shortcut often arrives as its bare key.
 
 #![cfg_attr(
   not(dictation),
@@ -47,9 +49,107 @@ pub enum AppClass {
   /// Shells, terminal apps and code editors with an integrated terminal:
   /// Return runs a command, so breaks become spaces and nothing bolds.
   Terminal,
+  /// Remote desktop and virtual machine clients ([`REMOTE_CLIENTS`]): plain
+  /// text, typed slowly enough for the other computer to keep up.
+  Remote,
   /// Anything unknown, or an app that could not be read: plain text, breaks
   /// become spaces and nothing bolds, the same as a terminal.
   Other,
+}
+
+/// A remote desktop or virtual machine client, by the identifiers its apps
+/// have: bundle identifiers on macOS and executable names on Windows,
+/// lowercased, exactly or by prefix.
+pub struct RemoteClient {
+  pub exact: &'static [&'static str],
+  pub prefixes: &'static [&'static str],
+}
+
+/// The one list of remote desktop and virtual machine clients.
+pub const REMOTE_CLIENTS: &[RemoteClient] = &[
+  RemoteClient {
+    // Windows App, named Microsoft Remote Desktop before: the Mac app kept
+    // its identifier, and on Windows it runs sessions in msrdc.exe.
+    exact: &[
+      "com.microsoft.rdc.macos",
+      "com.microsoft.rdc.macos.beta",
+      "mstsc.exe",
+      "msrdc.exe",
+    ],
+    prefixes: &[],
+  },
+  RemoteClient {
+    // Screen Sharing.
+    exact: &["com.apple.screensharing"],
+    prefixes: &[],
+  },
+  RemoteClient {
+    // Citrix Workspace.
+    exact: &["wfica32.exe", "cdviewer.exe"],
+    prefixes: &["com.citrix."],
+  },
+  RemoteClient {
+    // Omnissa (formerly VMware) Horizon, VMware Fusion and Workstation.
+    exact: &["vmware-view.exe", "vmware.exe", "vmplayer.exe"],
+    prefixes: &["com.omnissa.", "com.vmware."],
+  },
+  RemoteClient {
+    // Parallels.
+    exact: &[],
+    prefixes: &["com.parallels."],
+  },
+  RemoteClient {
+    // VirtualBox.
+    exact: &["virtualbox.exe", "virtualboxvm.exe"],
+    prefixes: &["org.virtualbox."],
+  },
+  RemoteClient {
+    // UTM.
+    exact: &[],
+    prefixes: &["com.utmapp."],
+  },
+  RemoteClient {
+    // Hyper-V Virtual Machine Connection.
+    exact: &["vmconnect.exe"],
+    prefixes: &[],
+  },
+  RemoteClient {
+    // AnyDesk.
+    exact: &["com.philandro.anydesk", "anydesk.exe"],
+    prefixes: &[],
+  },
+  RemoteClient {
+    // TeamViewer.
+    exact: &["teamviewer.exe"],
+    prefixes: &["com.teamviewer."],
+  },
+  RemoteClient {
+    // Parsec.
+    exact: &["parsecd.exe"],
+    prefixes: &["tv.parsec."],
+  },
+  RemoteClient {
+    // Amazon WorkSpaces.
+    exact: &["com.amazon.workspaces", "workspaces.exe"],
+    prefixes: &[],
+  },
+  RemoteClient {
+    // VNC viewers: RealVNC, TigerVNC and UltraVNC share vncviewer.exe;
+    // TightVNC has its own; Jump Desktop on a Mac.
+    exact: &["vncviewer.exe", "tvnviewer.exe"],
+    prefixes: &["com.realvnc.", "com.p5sys.jump."],
+  },
+];
+
+impl RemoteClient {
+  /// Whether `identifier`, lowercased, is one of this client's apps.
+  fn names(&self, identifier: &str) -> bool {
+    self.exact.contains(&identifier)
+      || self
+        .prefixes
+        .iter()
+        .any(|prefix| identifier.starts_with(prefix))
+  }
 }
 
 /// Bundle identifiers on macOS and executable names on Windows, lowercased.
@@ -163,7 +263,12 @@ impl AppClass {
       return Self::Other;
     };
     let listed = |apps: &[&str]| apps.contains(&identifier.as_str());
-    if listed(TERMINAL_APPS)
+    if REMOTE_CLIENTS
+      .iter()
+      .any(|client| client.names(&identifier))
+    {
+      Self::Remote
+    } else if listed(TERMINAL_APPS)
       || TERMINAL_PREFIXES
         .iter()
         .any(|prefix| identifier.starts_with(prefix))
@@ -274,7 +379,7 @@ pub fn plan(segments: &[Segment], class: AppClass) -> Vec<Stroke> {
       Piece::Text { text, bold } if bold && class.bolds() => strokes.bold(&text),
       Piece::Text { text, .. } => strokes.text(&text),
       Piece::Break { paragraph } => match class {
-        AppClass::Terminal | AppClass::Other => strokes.space(),
+        AppClass::Terminal | AppClass::Remote | AppClass::Other => strokes.space(),
         AppClass::Rich if paragraph => strokes.push(Stroke::Key(Key::Return)),
         AppClass::Rich => strokes.push(Stroke::Shift(Key::Return)),
         AppClass::Chat | AppClass::Browser | AppClass::PlainBrowser => {
@@ -426,14 +531,90 @@ mod tests {
     ]
   }
 
-  const ALL_CLASSES: [AppClass; 6] = [
+  const ALL_CLASSES: [AppClass; 7] = [
     AppClass::Rich,
     AppClass::Chat,
     AppClass::Browser,
     AppClass::PlainBrowser,
     AppClass::Terminal,
+    AppClass::Remote,
     AppClass::Other,
   ];
+
+  #[test]
+  fn remote_desktop_and_virtual_machine_clients_are_remote() {
+    for identifier in [
+      "com.microsoft.rdc.macos",
+      "mstsc.exe",
+      "MSRDC.EXE",
+      "com.apple.ScreenSharing",
+      "com.citrix.receiver.icaviewer.mac",
+      "wfica32.exe",
+      "com.vmware.horizon",
+      "com.omnissa.horizon.client.mac",
+      "vmware-view.exe",
+      "com.vmware.fusion",
+      "vmware.exe",
+      "com.parallels.desktop.console",
+      "org.virtualbox.app.VirtualBoxVM",
+      "VirtualBoxVM.exe",
+      "com.utmapp.UTM",
+      "vmconnect.exe",
+      "com.philandro.anydesk",
+      "AnyDesk.exe",
+      "com.teamviewer.TeamViewer",
+      "tv.parsec.www",
+      "com.amazon.workspaces",
+      "com.realvnc.vncviewer",
+      "vncviewer.exe",
+    ] {
+      assert_eq!(
+        AppClass::of(Some(identifier)),
+        AppClass::Remote,
+        "{identifier}"
+      );
+    }
+  }
+
+  #[test]
+  fn every_remote_client_is_named_by_a_lowercase_identifier() {
+    for client in REMOTE_CLIENTS {
+      assert!(
+        !client.exact.is_empty() || !client.prefixes.is_empty(),
+        "{:?}",
+        client.exact
+      );
+      for identifier in client.exact.iter().chain(client.prefixes) {
+        assert_eq!(*identifier, identifier.to_lowercase(), "{identifier}");
+        let other_lists = [
+          RICH_APPS,
+          CHAT_APPS,
+          BROWSER_APPS,
+          PLAIN_BROWSER_APPS,
+          TERMINAL_APPS,
+        ];
+        assert!(
+          !other_lists.iter().any(|apps| apps.contains(identifier)),
+          "{identifier} is listed for another class too"
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn remote_clients_only_ever_get_text() {
+    let segments = [
+      text("Vážení,"),
+      Segment::LineBreak,
+      bold("24 dní"),
+      Segment::ParagraphBreak,
+      text("děkuji"),
+    ];
+    assert_eq!(
+      plan(&segments, AppClass::Remote),
+      vec![typed("Vážení, 24 dní děkuji ")]
+    );
+  }
 
   #[test]
   fn apps_are_classed_by_identifier_whatever_the_case() {
@@ -559,7 +740,7 @@ mod tests {
         "{class:?}"
       );
     }
-    for class in [AppClass::Terminal, AppClass::Other] {
+    for class in [AppClass::Terminal, AppClass::Remote, AppClass::Other] {
       assert_eq!(
         plan(&segments, class),
         vec![typed("Ano. Ne. ")],
@@ -584,7 +765,12 @@ mod tests {
         "{class:?}"
       );
     }
-    for class in [AppClass::PlainBrowser, AppClass::Terminal, AppClass::Other] {
+    for class in [
+      AppClass::PlainBrowser,
+      AppClass::Terminal,
+      AppClass::Remote,
+      AppClass::Other,
+    ] {
       assert_eq!(
         plan(&segments, class),
         vec![typed("Lhůta je 24 dní. ")],
