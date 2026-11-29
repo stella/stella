@@ -1213,11 +1213,8 @@ mod tests {
       Live::start(transcription, MODEL_SAMPLE_RATE, Arc::default()).unwrap();
     live.send(stretch(1));
     live.pause(Duration::from_secs(2));
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
-    while !live.stop_heard() {
-      assert!(std::time::Instant::now() < deadline, "never heard");
-      thread::sleep(Duration::from_millis(5));
-    }
+    // The answer counts the one stretch queued.
+    assert_eq!(live.heard.recv(), Ok(live.sent()));
     let (ended, _) = live.finish().unwrap();
     assert_eq!(ended, Ended::Text("Děkuji, konec diktatu".to_string()));
   }
