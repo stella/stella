@@ -1356,14 +1356,20 @@ fn hold_key_claimer(
 }
 
 /// The Mac listener sees modifier changes only: Escape and Space are
-/// shortcuts while claimed.
+/// shortcuts while claimed, and their presses are not keys typed on the
+/// hold key.
 #[cfg(target_os = "macos")]
 fn hold_key_claimer(
   app: &AppHandle,
   choice: HoldChoice,
-  _listener: &stella_desktop_macos::HoldKeyListener,
+  listener: &stella_desktop_macos::HoldKeyListener,
 ) -> Claimer {
-  Claimer::shortcuts(app.clone(), choice)
+  let presses = listener.claimed_presses();
+  Claimer::counted_shortcuts(
+    app.clone(),
+    choice,
+    std::sync::Arc::new(move || presses.count()),
+  )
 }
 
 /// No other platform offers a hold key.
