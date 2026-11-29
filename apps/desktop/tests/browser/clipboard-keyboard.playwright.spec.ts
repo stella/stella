@@ -885,6 +885,53 @@ for (const {
         .toEqual({ clipped: [], horizontal: false, vertical: false });
     });
 
+    test("delete-group choices sit side by side in a short window", async ({
+      page,
+    }) => {
+      const messages = language === "ar" ? arMessages : enMessages;
+      await openClipboard(page, { language });
+      await page
+        .locator(".clipboard-groups-rail")
+        .getByRole("button", { name: "Work", exact: true })
+        .click({ button: "right" });
+      await page
+        .getByRole("menuitem", { name: messages.clipboard.deleteGroup })
+        .click();
+      const dialog = page.getByRole("dialog", {
+        name: messages.clipboard.deleteGroup,
+      });
+      await expect(dialog).toBeVisible();
+      const choices = dialog.getByRole("radio");
+      await expect(choices).toHaveCount(2);
+      const [keep, remove] = await Promise.all(
+        [0, 1].map(async (index) => {
+          const box = await dialog
+            .locator('[data-slot="label"]')
+            .nth(index)
+            .boundingBox();
+          if (!box) {
+            throw new TypeError("Choice card has no box");
+          }
+          return box;
+        }),
+      );
+      if (!keep || !remove) {
+        throw new TypeError("Expected two choice cards");
+      }
+      expect(Math.abs(keep.y - remove.y)).toBeLessThan(1);
+      const viewport = dialog.locator('[data-slot="scroll-area-viewport"]');
+      expect(
+        await viewport.evaluate(
+          (element) => element.scrollHeight - element.clientHeight,
+        ),
+      ).toBeLessThanOrEqual(1);
+      for (const index of [0, 1]) {
+        await expect(
+          dialog.locator('[data-slot="label"]').nth(index),
+        ).toBeInViewport({ ratio: 1 });
+      }
+    });
+
     test("keeps card emphasis hidden while focus traverses the footer", async ({
       browserName,
       page,
