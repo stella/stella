@@ -10,18 +10,20 @@ import { HttpStatusResponse } from "@/api/http/status";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
+import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
   createTestHandlerContext,
+  NO_AUDIT,
   NO_DB,
 } from "@/api/tests/helpers/handler-context";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { enrolledTimeBillingSnapshot } from "@/api/tests/helpers/time-billing-enrolment";
 
 /** The firm's cards, one card's lines and the firm's codes: fixed at every size. */
-export const RATE_CARD_SCALING_PAGE = 5;
+const RATE_CARD_SCALING_PAGE = 5;
 
 type CardOptions = {
   organizationId: SafeId<"organization">;
@@ -45,7 +47,7 @@ const line = (rateTableId: SafeId<"rateTable">, index: number) => ({
   workspaceId: null,
   rateTableId,
   role: "member" as const,
-  hourlyRate: 15_000 + index,
+  hourlyRate: cents(15_000 + index),
   effectiveFrom: `2026-01-${String((index % 28) + 1).padStart(2, "0")}`,
 });
 
@@ -147,6 +149,7 @@ const ownerContext = (
   request: { query: unknown; params?: unknown },
 ) =>
   createTestHandlerContext({
+    audit: NO_AUDIT,
     safeDb: fixture.safeDb,
     scopedDb: NO_DB,
     user: { id: fixture.userId },
