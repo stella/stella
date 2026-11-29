@@ -48,7 +48,7 @@ const AWKWARD = [
 ] as const;
 
 describe("a list of words in a file", () => {
-  test("reads back as the same words in either format, however awkward", () => {
+  test("export then import yields the same words in the same order", () => {
     assertProperty(
       "export then import yields the same words in the same order",
       fc.property(
@@ -165,7 +165,7 @@ describe("planning an import", () => {
     });
   });
 
-  test("never stores more than the limit or a word twice", () => {
+  test("a planned list is within its limit and keyed once", () => {
     assertProperty(
       "a planned list is within its limit and keyed once",
       fc.property(
