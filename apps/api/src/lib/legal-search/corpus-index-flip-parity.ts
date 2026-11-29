@@ -1382,10 +1382,14 @@ export type CorpusIndexFlipCoverageWalk = {
  * Where the decision's insert-order read starts. Every serving state the walk
  * did not see was inserted after its first page was read, so it holds a
  * created value above `after`: `unindexed` while the insert-order index is
- * not ready, so nothing above it can be read in bounded time.
+ * not ready, so nothing above it can be read in bounded time; `not_taken` for
+ * a walk that cannot prove coverage (resumed, or no page budget), which has
+ * nothing behind its cursor to prove and so never waits for the fence.
  */
 export type CorpusIndexFlipInsertWatermark =
-  { type: "indexed"; after: number } | { type: "unindexed" };
+  | { type: "indexed"; after: number }
+  | { type: "unindexed" }
+  | { type: "not_taken" };
 
 /**
  * The insert watermark, in its own short transaction under the exclusive
@@ -1400,9 +1404,19 @@ export const readCorpusIndexFlipInsertWatermarkTx = async (
   Result<CorpusIndexFlipInsertWatermark, CorpusIndexFlipParityReadError>
 > => {
   await setSharedLockTimeout(tx, CORPUS_INDEX_FLIP_WATERMARK_LOCK_TIMEOUT_MS);
-  const fenced = await lockCorpusIndexProjectionFlipTx(tx);
+  // The fence helper refuses a lock timeout as its own error and panics on
+  // anything else; a statement timeout or cancel during the wait is still
+  // the database declining the read, so it comes back as this read's error
+  // with the database failure as its cause.
+  const fenced = await Result.tryPromise({
+    try: async () => await lockCorpusIndexProjectionFlipTx(tx),
+    catch: (cause) => cause,
+  });
   if (fenced.isErr()) {
     return Result.err(readError(pair, fenced.error));
+  }
+  if (fenced.value.isErr()) {
+    return Result.err(readError(pair, fenced.value.error));
   }
   const rows = await readRows(tx, corpusIndexFlipInsertWatermarkQuery(), pair);
   if (Result.isError(rows)) {
@@ -1468,10 +1482,14 @@ export const walkCorpusIndexFlipCoverage = async ({
   if (Result.isError(pair)) {
     return pair;
   }
-  const insertWatermark = await readInTransaction(
-    runInTransaction,
-    async (tx) => await readCorpusIndexFlipInsertWatermarkTx(tx, pair.value),
-  );
+  const insertWatermark =
+    coverage.resumeFrom === null && coverage.pageBudget > 0
+      ? await readInTransaction(
+          runInTransaction,
+          async (tx) =>
+            await readCorpusIndexFlipInsertWatermarkTx(tx, pair.value),
+        )
+      : Result.ok({ type: "not_taken" } as const);
   if (Result.isError(insertWatermark)) {
     return insertWatermark;
   }
@@ -1536,6 +1554,7 @@ const readTailTx = async (
 const readBehindCursorTx = async (
   tx: Transaction,
   walk: CorpusIndexFlipCoverageWalk,
+  insertedMax: number,
 ): Promise<
   Result<CorpusIndexFlipBehindCursor, CorpusIndexFlipParityReadError>
 > => {
@@ -1545,14 +1564,26 @@ const readBehindCursorTx = async (
   if (walk.uncovered.type === "too_many") {
     return Result.ok({ type: "unprovable", reason: "too_many_uncovered" });
   }
-  if (walk.insertWatermark.type === "unindexed") {
-    return Result.ok({ type: "unprovable", reason: "insert_order_unindexed" });
+  const { insertWatermark } = walk;
+  switch (insertWatermark.type) {
+    case "indexed":
+      break;
+    case "unindexed":
+      return Result.ok({
+        type: "unprovable",
+        reason: "insert_order_unindexed",
+      });
+    case "not_taken":
+      return panic("A complete coverage walk took no insert watermark");
+    default:
+      insertWatermark satisfies never;
+      return panic("Unhandled flip insert watermark");
   }
   const rows = await readRows(
     tx,
     corpusIndexFlipBehindCursorQuery(walk.pair, {
-      insertedAfter: walk.insertWatermark.after,
-      limit: CORPUS_INDEX_FLIP_INSERTED_MAX + 1,
+      insertedAfter: insertWatermark.after,
+      limit: insertedMax + 1,
       listed: walk.uncovered.entityIds,
     }),
     walk.pair,
@@ -1562,7 +1593,7 @@ const readBehindCursorTx = async (
   }
   const row = rows.value.at(0);
   const inserted = requiredCount(row, "inserted");
-  if (inserted > CORPUS_INDEX_FLIP_INSERTED_MAX) {
+  if (inserted > insertedMax) {
     return Result.ok({ type: "unprovable", reason: "too_many_inserted" });
   }
   if (requiredCount(row, "removed") > 0) {
@@ -1617,6 +1648,16 @@ const unprovenCoverage = (
   return behind.type === "unprovable" ? behind.reason : null;
 };
 
+type DecideOptions = {
+  exemptMinutes: number;
+  /**
+   * Serving states inserted since the walk's insert watermark the decision
+   * re-reads, at most; `CORPUS_INDEX_FLIP_INSERTED_MAX` unless a test bounds
+   * it lower.
+   */
+  insertedMax?: number;
+};
+
 /**
  * The second half: decide the verdict from a walk, in `tx`. A flip calls it
  * under the exclusive projection fence, so nothing it reads can change before
@@ -1629,9 +1670,15 @@ const unprovenCoverage = (
 export const decideCorpusIndexFlipParityTx = async (
   tx: Transaction,
   walk: CorpusIndexFlipCoverageWalk,
-  { exemptMinutes }: { exemptMinutes: number },
+  {
+    exemptMinutes,
+    insertedMax = CORPUS_INDEX_FLIP_INSERTED_MAX,
+  }: DecideOptions,
 ): Promise<Result<CorpusIndexFlipParity, CorpusIndexFlipParityError>> => {
   requireValidOptions(exemptMinutes, null);
+  if (!Number.isSafeInteger(insertedMax) || insertedMax < 0) {
+    panic(`Invalid flip inserted-state bound: ${insertedMax}`);
+  }
   const { family, candidate } = walk.pair;
   const again = await readComparablePairTx(tx, { family, candidate });
   if (Result.isError(again)) {
@@ -1656,7 +1703,7 @@ export const decideCorpusIndexFlipParityTx = async (
   if (Result.isError(tail)) {
     return tail;
   }
-  const behind = await readBehindCursorTx(tx, walk);
+  const behind = await readBehindCursorTx(tx, walk, insertedMax);
   if (Result.isError(behind)) {
     return behind;
   }
@@ -1696,23 +1743,26 @@ export const decideCorpusIndexFlipParityTx = async (
 
 /**
  * What a flip of `candidate` would lose against the family's serving
- * generation, read without a fence: the walk, then the decision in one more
- * transaction. `runInTransaction` should open read-only transactions.
+ * generation: the walk, then the decision in one more transaction, neither
+ * under the fence a flip's decision holds. A walk that can prove coverage
+ * still takes its insert watermark under the exclusive fence, for that one
+ * statement: without it nothing behind the walk's cursor can be proven, and
+ * the verdict could never be `no_regression`. `runInTransaction` should open
+ * read-only transactions.
  */
 export const readCorpusIndexFlipParity = async ({
   runInTransaction,
   family,
   candidate,
-  exemptMinutes,
   coverage,
-}: {
+  ...decide
+}: DecideOptions & {
   runInTransaction: ProjectionTransactionRunner;
   family: CorpusFamily;
   candidate: string;
-  exemptMinutes: number;
   coverage: CoverageWalkOptions;
 }): Promise<Result<CorpusIndexFlipParity, CorpusIndexFlipParityError>> => {
-  requireValidOptions(exemptMinutes, coverage);
+  requireValidOptions(decide.exemptMinutes, coverage);
   const walk = await walkCorpusIndexFlipCoverage({
     runInTransaction,
     family,
@@ -1724,7 +1774,6 @@ export const readCorpusIndexFlipParity = async ({
   }
   return await readInTransaction(
     runInTransaction,
-    async (tx) =>
-      await decideCorpusIndexFlipParityTx(tx, walk.value, { exemptMinutes }),
+    async (tx) => await decideCorpusIndexFlipParityTx(tx, walk.value, decide),
   );
 };

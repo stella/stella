@@ -41,7 +41,11 @@ import {
 import { toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
-  CORPUS_INDEX_FLIP_PHASES,
+  decideCorpusIndexFlipParityTx,
+  walkCorpusIndexFlipCoverage,
+} from "@/api/lib/legal-search/corpus-index-flip-parity";
+import {
+  CORPUS_INDEX_FLIP_LIMITS,
   type CorpusIndexFlipPlan,
   type CorpusIndexFlipRequest,
   prepareCorpusIndexGenerationFlip,
@@ -66,6 +70,7 @@ import {
 import { revokeCorpusIndexRouteProofTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { readCorpusIndexRouteSeedingsTx } from "@/api/lib/legal-search/corpus-index-route-seeding";
 import { isPgError } from "@/api/lib/pg-error";
+import { isRecord } from "@/api/lib/type-guards";
 import {
   createCorpusFlipFixture,
   FLIP_V7 as V7,
@@ -579,30 +584,36 @@ test("the database declining the flip its locks or its time is busy, never undec
     );
     await expectNothingWritten();
   }
-  const { statementTimeoutMs: prepareStatementMs, lockTimeoutMs } =
-    CORPUS_INDEX_FLIP_PHASES.prepare;
-  const prepareLimitLines = {
-    "55P03": `within ${String(lockTimeoutMs)} ms`,
-    "57014":
-      prepareStatementMs === null
-        ? "past the server's default statement timeout"
-        : `past ${String(prepareStatementMs)} ms`,
+  // Phase 1 is busy too, and names its phase and the limit of the statement
+  // that was refused: a walk page or a census fetch under the pool's
+  // statement timeout, a lock wait there under the server's lock timeout,
+  // and the insert watermark's wait for the fence under its own. A
+  // statement timeout during that wait is a typed refusal, not a failure.
+  const prepareLimits = CORPUS_INDEX_FLIP_LIMITS.prepare;
+  const prepareStatement = {
+    type: "statement_timeout",
+    ms: prepareLimits.statementTimeoutMs,
   } as const;
-  // The two phases' statement limits differ here, so a phase 1 message
-  // naming phase 2's limit cannot pass.
-  expect(prepareStatementMs).not.toBe(
-    CORPUS_INDEX_FLIP_PHASES.commit.statementTimeoutMs,
-  );
-  // Phase 1 is busy too, and names its own phase and the limits in force
-  // there, never phase 2's: a statement of the walk, of the applied census,
-  // or the insert watermark's fence.
-  for (const [marker, code, expected] of [
-    ["AS last_entity_id", "57014", "busy:statement_timeout"],
-    ["FETCH FORWARD", "57014", "busy:statement_timeout"],
+  for (const [marker, code, reason, limit] of [
+    ["AS last_entity_id", "57014", "statement_timeout", prepareStatement],
+    ["FETCH FORWARD", "57014", "statement_timeout", prepareStatement],
+    [
+      "AS last_entity_id",
+      "55P03",
+      "lock_unavailable",
+      { type: "lock_timeout", ms: prepareLimits.lockTimeoutMs },
+    ],
     [
       "lock_corpus_projection_mutations_exclusive",
       "55P03",
-      "busy:lock_unavailable",
+      "lock_unavailable",
+      { type: "lock_timeout", ms: prepareLimits.watermarkLockTimeoutMs },
+    ],
+    [
+      "lock_corpus_projection_mutations_exclusive",
+      "57014",
+      "statement_timeout",
+      prepareStatement,
     ],
   ] as const) {
     // db-await-in-loop: one injected failure per run, each on a fresh phase 1
@@ -614,18 +625,17 @@ test("the database declining the flip its locks or its time is busy, never undec
         }
       }),
     );
-    expect(`${marker} ${code}: ${refusalOf(prepared)}`).toBe(
-      `${marker} ${code}: ${expected}`,
-    );
-    const refusal = prepared.isErr() ? prepared.error : panic("not refused");
-    expect(refusal.refusal).toMatchObject({
-      class: "busy",
-      phase: CORPUS_INDEX_FLIP_PHASES.prepare,
+    const refusal = prepared.isErr()
+      ? prepared.error
+      : panic(`${marker} ${code}: not refused`);
+    expect({ marker, code, refusal: refusal.refusal }).toEqual({
+      marker,
+      code,
+      refusal: { class: "busy", reason, phase: { type: "prepare" }, limit },
     });
     expect(refusal.message).toContain("phase 1 (prepare)");
-    expect(refusal.message).toContain(prepareLimitLines[code]);
-    expect(refusal.message).not.toContain(
-      `past ${String(CORPUS_INDEX_FLIP_PHASES.commit.statementTimeoutMs)} ms`,
+    expect(refusal.message).toContain(
+      limit.ms === null ? "the server's default" : `${String(limit.ms)} ms`,
     );
   }
   // Phase 2 names its own.
@@ -638,13 +648,15 @@ test("the database declining the flip its locks or its time is busy, never undec
       }
     }),
   );
+  const commitStatementMs = CORPUS_INDEX_FLIP_LIMITS.commit.statementTimeoutMs;
   expect(fenced.isErr() && fenced.error.refusal).toEqual({
     class: "busy",
     reason: "statement_timeout",
-    phase: CORPUS_INDEX_FLIP_PHASES.commit,
+    phase: { type: "commit" },
+    limit: { type: "statement_timeout", ms: commitStatementMs },
   });
   expect(fenced.isErr() && fenced.error.message).toContain(
-    `phase 2 (under the fence) (a statement ran past ${String(CORPUS_INDEX_FLIP_PHASES.commit.statementTimeoutMs)} ms`,
+    `phase 2 (under the fence) (a statement ran past ${String(commitStatementMs)} ms`,
   );
 
   // The operator lane's budget runs out as the fenced work finishes, before
@@ -1214,4 +1226,95 @@ test("a pair seeded before states took an insert order flips, and a state insert
   expect(behind.isErr() && behind.error.details).toContain(
     `no state: ${entityId(0)}`,
   );
+});
+
+test("the fenced read takes every state inserted since the walk up to its bound, and one more leaves the verdict undecided", async () => {
+  await readyPair();
+  const plan = requirePlan(await prepare(request(V10, V7)));
+  const walk = plan.walk ?? panic("the pair has a serving generation");
+  // Three decisions both generations show, inserted after the walk began.
+  for (const n of [4, 5, 6]) {
+    // db-await-in-loop: fixture rows, in order
+    await seedShown(V7, n);
+    // db-await-in-loop: fixture rows, in order
+    await seedShown(V10, n);
+  }
+  const decideWith = async (insertedMax: number) =>
+    await runInTransaction(
+      async (tx) =>
+        await decideCorpusIndexFlipParityTx(tx, walk, {
+          exemptMinutes: 0,
+          insertedMax,
+        }),
+    );
+  const atBound = await decideWith(3);
+  expect(atBound.isOk() && atBound.value.behindCursor).toMatchObject({
+    type: "read",
+    inserted: 3,
+    missing: 0,
+  });
+  expect(atBound.isOk() && atBound.value.verdict).toEqual({
+    type: "no_regression",
+  });
+  const pastBound = await decideWith(2);
+  expect(pastBound.isOk() && pastBound.value.behindCursor).toEqual({
+    type: "unprovable",
+    reason: "too_many_inserted",
+  });
+  expect(pastBound.isOk() && pastBound.value.verdict).toMatchObject({
+    type: "undecided",
+    reason: "too_many_inserted",
+  });
+});
+
+test("while the insert-order index is not ready the flip is undecided, and a walk that cannot prove coverage takes no watermark", async () => {
+  await readyPair();
+  const index = "corpus_index_projection_states_created_seq_idx";
+  const definition = executedRows(
+    await db.execute(
+      sql`SELECT pg_catalog.pg_get_indexdef(${index}::regclass) AS definition`,
+    ),
+  ).at(0);
+  const recreate =
+    isRecord(definition) && typeof definition["definition"] === "string"
+      ? definition["definition"]
+      : panic("the insert-order index is missing");
+  await db.execute(sql.raw(`DROP INDEX ${index}`));
+  try {
+    const plan = requirePlan(await prepare(request(V10, V7)));
+    expect(plan.walk?.insertWatermark).toEqual({ type: "unindexed" });
+    const refused = await commit(plan, "dry_run");
+    expect(refusalOf(refused)).toBe("undecided:parity_undecided");
+    expect(refused.isErr() && refused.error.message).toContain(
+      "insert_order_unindexed",
+    );
+  } finally {
+    await db.execute(sql.raw(recreate));
+  }
+
+  // No page budget, or a resumed walk: nothing behind the cursor can be
+  // proven, so the walk never asks for the exclusive fence.
+  for (const coverage of [
+    { pageSize: 2, pageBudget: 0, resumeFrom: null },
+    { pageSize: 2, pageBudget: 10, resumeFrom: { after: entityId(1) } },
+  ]) {
+    const statements: string[] = [];
+    // db-await-in-loop: one walk per case
+    const walked = await walkCorpusIndexFlipCoverage({
+      runInTransaction: observedRunner(async (text) => {
+        statements.push(text);
+      }),
+      family: "case_law",
+      candidate: V10,
+      coverage,
+    });
+    expect(walked.isOk() && walked.value.insertWatermark).toEqual({
+      type: "not_taken",
+    });
+    expect(
+      statements.filter((text) =>
+        text.includes("lock_corpus_projection_mutations_exclusive"),
+      ),
+    ).toEqual([]);
+  }
 });

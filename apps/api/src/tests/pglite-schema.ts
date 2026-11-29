@@ -1288,6 +1288,7 @@ const CORPUS_PROJECTION_REVISION_STATEMENT_PREFIXES = [
   "REVOKE ALL ON FUNCTION",
   "GRANT EXECUTE ON FUNCTION",
   "CREATE TRIGGER",
+  'ALTER TABLE "corpus_index_projection_states" ENABLE ALWAYS TRIGGER',
 ] as const;
 
 /** Install the projection mutation fence omitted by declarative schema push. */

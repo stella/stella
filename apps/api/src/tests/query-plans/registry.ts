@@ -76,6 +76,7 @@ import {
   corpusIndexFlipCoveragePageQuery,
   corpusIndexFlipRegressionQuery,
 } from "@/api/lib/legal-search/corpus-index-flip-parity";
+import { corpusIndexFlipAppliedCensusCursorQuery } from "@/api/lib/legal-search/corpus-index-generation-flip";
 import { corpusProjectionErasureClaimQuery } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import {
   corpusProjectionUnservedCountQuery,
@@ -957,6 +958,27 @@ export const QUERY_PLAN_REGISTRY = [
         "Operator-only page: one candidate primary-key probe per serving copy the page walked, at most the page size, and heap visits are only for pages not yet all-visible.",
     },
     contract: planContracts["corpus-index.flip-coverage-page"],
+  },
+  {
+    // Phase 1 of a flip: the applied-document census cursor, walked in
+    // entity order so every fetch reads on from the last one.
+    id: "corpus-index.flip-applied-census",
+    class: "page",
+    role: "root",
+    build: () =>
+      corpusIndexFlipAppliedCensusCursorQuery({
+        family: "case_law",
+        generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+        indexId: `${QUERY_PLAN_SAMPLE.caseLaw.generation}_cze`,
+      }),
+    seed: "case-law",
+    heapFetchMitigation: {
+      type: "heapFetchBudget",
+      rows: 10_000,
+      reason:
+        "Operator-only census: one state heap visit and one revision primary-key probe per applied state a fetch reads, at most the fetch size per statement.",
+    },
+    contract: planContracts["corpus-index.flip-applied-census"],
   },
   {
     // Under the flip's fence: the serving states inserted since the walk's

@@ -31,7 +31,7 @@ CREATE FUNCTION "stamp_corpus_projection_state_created_seq"()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $$
 BEGIN
   IF TG_OP = 'INSERT' THEN
@@ -58,4 +58,11 @@ CREATE TRIGGER "corpus_projection_states_created_seq_stamp"
 CREATE TRIGGER "corpus_projection_states_created_seq_fixed"
   BEFORE UPDATE OF "created_seq" ON "corpus_index_projection_states"
   FOR EACH ROW
-  EXECUTE FUNCTION "stamp_corpus_projection_state_created_seq"();
+  EXECUTE FUNCTION "stamp_corpus_projection_state_created_seq"();--> statement-breakpoint
+
+-- Fire in every session, a replica-role one included, so no state is
+-- inserted without joining the fence and taking its value; only the table
+-- owner can still disable them outright.
+ALTER TABLE "corpus_index_projection_states" ENABLE ALWAYS TRIGGER "corpus_projection_states_mutation_fence";--> statement-breakpoint
+ALTER TABLE "corpus_index_projection_states" ENABLE ALWAYS TRIGGER "corpus_projection_states_created_seq_stamp";--> statement-breakpoint
+ALTER TABLE "corpus_index_projection_states" ENABLE ALWAYS TRIGGER "corpus_projection_states_created_seq_fixed";
