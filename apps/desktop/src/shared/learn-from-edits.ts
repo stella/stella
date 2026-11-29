@@ -2,7 +2,7 @@
  * Whether dictation learns from the speaker's own edits, as the native
  * snapshot reports it (`LearnFromEditsState` in `dictation_edits.rs`).
  */
-export const LEARN_FROM_EDITS_STATES = [
+const LEARN_FROM_EDITS_STATES = [
   "off",
   "on",
   /** The organization turned it off; the speaker's choice is kept. */
