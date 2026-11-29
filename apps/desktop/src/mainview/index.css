@@ -104,12 +104,12 @@ body:has(.dictation-preview-window) {
   );
 }
 
-.dictation-preview-dot[data-stage="listening"] {
+.dictation-preview-dot:is([data-stage="listening"], [data-stage="locked"]) {
   animation: dictation-preview-pulse 1.2s ease-in-out infinite;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .dictation-preview-dot[data-stage="listening"] {
+  .dictation-preview-dot:is([data-stage="listening"], [data-stage="locked"]) {
     animation: none;
   }
 }

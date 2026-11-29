@@ -6,8 +6,8 @@ import { Result } from "better-result";
 import { useMountEffect } from "@stll/ui/effects";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
-import { isHoldKey } from "../shared/hold-key";
-import type { HoldKey } from "../shared/hold-key";
+import { isHoldKey, isKeyMode } from "../shared/hold-key";
+import type { HoldKey, KeyMode } from "../shared/hold-key";
 import { isShortcutKeys } from "../shared/shortcut-keys";
 import type { ShortcutKeys } from "../shared/shortcut-keys";
 import { reportOnboardingFailure } from "./onboarding-telemetry";
@@ -63,6 +63,8 @@ export type DictationSnapshot = {
   failure: string | null;
   /** The key dictation listens for. */
   holdKey: HoldKey;
+  /** Whether a press of the key twice keeps a dictation going. */
+  keyMode: KeyMode;
   /** Control, Option (Alt) and Space: the `combination` choice. */
   keys: ShortcutKeys;
   model: DictationModel;
@@ -115,6 +117,7 @@ const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   typeof value["enabled"] === "boolean" &&
   (value["failure"] === null || typeof value["failure"] === "string") &&
   isHoldKey(value["holdKey"]) &&
+  isKeyMode(value["keyMode"]) &&
   isShortcutKeys(value["keys"]) &&
   isModel(value["model"]) &&
   typeof value["modelBytes"] === "number" &&

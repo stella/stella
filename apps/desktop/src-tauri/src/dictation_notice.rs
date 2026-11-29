@@ -6,6 +6,9 @@
 //! yet, otherwise its privacy page, or the sound input settings when sound
 //! arrived but no words. Where notifications are off, a small panel near the
 //! bottom of the screen says the same and offers that action itself.
+//!
+//! One notice is not a failure: a dictation that reached its length limit
+//! was transcribed up to there, and the speaker is told it stopped.
 
 #![cfg_attr(
   not(dictation),
@@ -74,6 +77,9 @@ pub enum NoticeKind {
   /// The chosen stella AI model is no longer offered and none of its
   /// provider, region and retention is: this computer transcribed instead.
   ModelWithdrawn,
+  /// The dictation reached its length limit: what was said up to there
+  /// was transcribed, and recording stopped.
+  LengthLimit,
 }
 
 impl NoticeKind {
@@ -99,6 +105,7 @@ impl NoticeKind {
       Self::NothingHeard => 1,
       Self::MicrophoneMissing => 2,
       Self::ModelWithdrawn => 3,
+      Self::LengthLimit => 4,
     }
   }
 }
@@ -107,7 +114,7 @@ impl NoticeKind {
 /// handed in by the caller, so the rule is tested without a clock.
 #[derive(Debug, Default)]
 pub struct NoticeGate {
-  last_shown: [Option<Duration>; 4],
+  last_shown: [Option<Duration>; 5],
 }
 
 impl NoticeGate {
@@ -251,6 +258,9 @@ pub const fn notice_text(
     (NoticeKind::ModelWithdrawn, _) => {
       ("dictation.notice.modelTitle", "dictation.notice.modelBody")
     }
+    (NoticeKind::LengthLimit, _) => {
+      ("dictation.notice.limitTitle", "dictation.notice.limitBody")
+    }
     (NoticeKind::Microphone, PermissionStatus::NotDetermined) => {
       ("dictation.notice.title", "dictation.notice.allowBody")
     }
@@ -291,10 +301,16 @@ pub fn listen_for_clicks(app: &AppHandle) {
         .state::<DictationNotice>()
         .shown()
         .map(|shown| shown.kind);
-      if kind == Some(NoticeKind::ModelWithdrawn) {
-        choose_model(&handle);
-      } else {
-        choose_microphone(&handle);
+      match kind {
+        Some(NoticeKind::ModelWithdrawn | NoticeKind::LengthLimit) => {
+          choose_model(&handle);
+        }
+        Some(
+          NoticeKind::Microphone
+          | NoticeKind::NothingHeard
+          | NoticeKind::MicrophoneMissing,
+        )
+        | None => choose_microphone(&handle),
       }
     }),
     "dictation notice clicks are not heard",
@@ -363,6 +379,19 @@ pub fn on_model_withdrawn(app: &AppHandle) {
     app,
     Shown {
       kind: NoticeKind::ModelWithdrawn,
+      input_device: None,
+      missing: None,
+    },
+  );
+}
+
+/// Called when a dictation reached its length limit and was transcribed up
+/// to there.
+pub fn on_length_limit(app: &AppHandle) {
+  tell(
+    app,
+    Shown {
+      kind: NoticeKind::LengthLimit,
       input_device: None,
       missing: None,
     },
@@ -498,6 +527,8 @@ pub async fn dictation_notice_respond(
       choose_model(&fix_app);
       Ok(())
     }
+    // Offers nothing to fix.
+    NoticeKind::LengthLimit => Ok(()),
   })
   .await
   .map_err(crate::logging::with_cause_logged(
@@ -677,6 +708,23 @@ mod tests {
   }
 
   #[test]
+  fn a_dictation_cut_at_its_length_limit_is_told_once_and_offers_no_fix() {
+    let mut gate = NoticeGate::default();
+    assert_eq!(
+      gate.admit_kind(NoticeKind::LengthLimit, at(100)),
+      Some(NoticeKind::LengthLimit)
+    );
+    assert_eq!(gate.admit_kind(NoticeKind::LengthLimit, at(110)), None);
+    for status in [PermissionStatus::Granted, PermissionStatus::Denied] {
+      assert_eq!(fix_for(NoticeKind::LengthLimit, status, true), None);
+    }
+    assert_eq!(
+      notice_text(NoticeKind::LengthLimit, PermissionStatus::Granted, true),
+      ("dictation.notice.limitTitle", "dictation.notice.limitBody")
+    );
+  }
+
+  #[test]
   fn every_notice_text_is_in_every_locale() {
     for key in [
       "dictation.notice.title",
@@ -689,6 +737,8 @@ mod tests {
       "dictation.notice.missingTitle",
       "dictation.notice.missingBody",
       "dictation.notice.chooseMicrophone",
+      "dictation.notice.limitTitle",
+      "dictation.notice.limitBody",
     ] {
       assert!(
         crate::i18n::locales_missing(key).is_empty(),

@@ -2,6 +2,11 @@
 //! them, shared by the macOS and Windows listeners. The Windows matcher is
 //! pure and lives here, so it is tested on every platform.
 
+use std::sync::{
+  Arc,
+  atomic::{AtomicBool, Ordering},
+};
+
 /// A key, or on Windows a pair, held on its own to dictate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum HoldKey {
@@ -27,6 +32,60 @@ pub enum HoldEdge {
   Up,
   /// Another key changed while the hold key was down: a shortcut on it.
   OtherKey,
+  /// Escape went down while the caller claimed it.
+  Escape,
+}
+
+/// Whether a listener takes Escape for dictation, as its caller says: while
+/// taken, Escape is reported and never reaches the app in front. Shared
+/// with the listener thread.
+#[derive(Debug, Clone, Default)]
+pub struct EscapeClaim(Arc<AtomicBool>);
+
+impl EscapeClaim {
+  pub fn set(&self, escape: Escape) {
+    self.0.store(escape == Escape::Take, Ordering::SeqCst);
+  }
+
+  pub(crate) fn get(&self) -> Escape {
+    if self.0.load(Ordering::SeqCst) {
+      Escape::Take
+    } else {
+      Escape::PassOn
+    }
+  }
+}
+
+/// What a listener does with Escape.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Escape {
+  PassOn,
+  Take,
+}
+
+/// What happens to a key event after the matcher read it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Event {
+  /// It goes on to the app in front.
+  Pass,
+  /// It was dictation's: no app sees it.
+  Swallow,
+}
+
+/// What one key event means, and where it goes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Fed {
+  pub edge: Option<HoldEdge>,
+  pub event: Event,
+}
+
+impl Fed {
+  const fn pass(edge: Option<HoldEdge>) -> Self {
+    Self {
+      edge,
+      event: Event::Pass,
+    }
+  }
 }
 
 /// Windows virtual-key codes the matcher reads (`VK_*`).
@@ -40,6 +99,7 @@ pub(crate) mod vk {
   pub const LWIN: u16 = 0x5B;
   pub const RWIN: u16 = 0x5C;
   pub const CONTROL: u16 = 0x11;
+  pub const ESCAPE: u16 = 0x1B;
 }
 
 /// The keys a Windows hold key is made of and the modifiers that make a
@@ -96,6 +156,9 @@ pub struct WindowsMatcher {
   key: HoldKey,
   down: Down,
   held: bool,
+  /// An Escape press taken for dictation is down: its repeats and its
+  /// release are taken too, even once Escape is no longer claimed.
+  escape_taken: bool,
 }
 
 impl WindowsMatcher {
@@ -105,6 +168,7 @@ impl WindowsMatcher {
       key,
       down: Down::default(),
       held: false,
+      escape_taken: false,
     })
   }
 
@@ -149,8 +213,29 @@ impl WindowsMatcher {
     }
   }
 
-  /// One key event: `code` went down (`down`) or up.
-  pub fn feed(&mut self, code: u16, down: bool) -> Option<HoldEdge> {
+  /// One key event: `code` went down (`down`) or up, with Escape claimed
+  /// as `escape` says.
+  pub fn feed(&mut self, code: u16, down: bool, escape: Escape) -> Fed {
+    if code == vk::ESCAPE {
+      if self.escape_taken {
+        self.escape_taken = down;
+        return Fed {
+          edge: None,
+          event: Event::Swallow,
+        };
+      }
+      if down && escape == Escape::Take {
+        self.escape_taken = true;
+        return Fed {
+          edge: Some(HoldEdge::Escape),
+          event: Event::Swallow,
+        };
+      }
+    }
+    Fed::pass(self.hold_edge(code, down))
+  }
+
+  fn hold_edge(&mut self, code: u16, down: bool) -> Option<HoldEdge> {
     self.down.set(code, down);
     if self.held {
       if !self.active() {
@@ -184,54 +269,61 @@ mod tests {
 
   const KEY_D: u16 = 0x44;
 
+  /// The matcher's hold edge for one event, Escape passed on.
+  fn edge(matcher: &mut WindowsMatcher, code: u16, down: bool) -> Option<HoldEdge> {
+    let fed = matcher.feed(code, down, Escape::PassOn);
+    assert_eq!(fed.event, Event::Pass);
+    fed.edge
+  }
+
   #[test]
   fn control_then_windows_is_a_press_and_either_up_a_release() {
     let mut pair = control_windows();
 
-    assert_eq!(pair.feed(vk::LCONTROL, true), None);
+    assert_eq!(edge(&mut pair, vk::LCONTROL, true), None);
     assert_eq!(
-      pair.feed(vk::LWIN, true),
+      edge(&mut pair, vk::LWIN, true),
       Some(HoldEdge::Down { others_held: false })
     );
     assert_eq!(
-      pair.feed(vk::LWIN, true),
+      edge(&mut pair, vk::LWIN, true),
       None,
       "a repeat is not another key"
     );
-    assert_eq!(pair.feed(vk::LCONTROL, false), Some(HoldEdge::Up));
-    assert_eq!(pair.feed(vk::LWIN, false), None);
+    assert_eq!(edge(&mut pair, vk::LCONTROL, false), Some(HoldEdge::Up));
+    assert_eq!(edge(&mut pair, vk::LWIN, false), None);
   }
 
   #[test]
   fn windows_then_control_is_a_press_too() {
     let mut pair = control_windows();
 
-    pair.feed(vk::RWIN, true);
+    edge(&mut pair, vk::RWIN, true);
     assert_eq!(
-      pair.feed(vk::RCONTROL, true),
+      edge(&mut pair, vk::RCONTROL, true),
       Some(HoldEdge::Down { others_held: false })
     );
-    assert_eq!(pair.feed(vk::RWIN, false), Some(HoldEdge::Up));
+    assert_eq!(edge(&mut pair, vk::RWIN, false), Some(HoldEdge::Up));
   }
 
   #[test]
   fn a_letter_while_held_is_a_shortcut() {
     let mut pair = control_windows();
 
-    pair.feed(vk::LCONTROL, true);
-    pair.feed(vk::LWIN, true);
-    assert_eq!(pair.feed(KEY_D, true), Some(HoldEdge::OtherKey));
-    assert_eq!(pair.feed(KEY_D, false), None);
+    edge(&mut pair, vk::LCONTROL, true);
+    edge(&mut pair, vk::LWIN, true);
+    assert_eq!(edge(&mut pair, KEY_D, true), Some(HoldEdge::OtherKey));
+    assert_eq!(edge(&mut pair, KEY_D, false), None);
   }
 
   #[test]
   fn a_press_with_shift_down_is_a_chord() {
     let mut pair = control_windows();
 
-    pair.feed(vk::LSHIFT, true);
-    pair.feed(vk::LCONTROL, true);
+    edge(&mut pair, vk::LSHIFT, true);
+    edge(&mut pair, vk::LCONTROL, true);
     assert_eq!(
-      pair.feed(vk::LWIN, true),
+      edge(&mut pair, vk::LWIN, true),
       Some(HoldEdge::Down { others_held: true })
     );
   }
@@ -240,24 +332,27 @@ mod tests {
   fn right_control_alone() {
     let mut control = right_control();
 
-    assert_eq!(control.feed(vk::LCONTROL, true), None);
-    control.feed(vk::LCONTROL, false);
+    assert_eq!(edge(&mut control, vk::LCONTROL, true), None);
+    edge(&mut control, vk::LCONTROL, false);
     assert_eq!(
-      control.feed(vk::RCONTROL, true),
+      edge(&mut control, vk::RCONTROL, true),
       Some(HoldEdge::Down { others_held: false })
     );
-    assert_eq!(control.feed(vk::RCONTROL, true), None, "a repeat");
-    assert_eq!(control.feed(vk::RSHIFT, true), Some(HoldEdge::OtherKey));
-    assert_eq!(control.feed(vk::RCONTROL, false), Some(HoldEdge::Up));
+    assert_eq!(edge(&mut control, vk::RCONTROL, true), None, "a repeat");
+    assert_eq!(
+      edge(&mut control, vk::RSHIFT, true),
+      Some(HoldEdge::OtherKey)
+    );
+    assert_eq!(edge(&mut control, vk::RCONTROL, false), Some(HoldEdge::Up));
   }
 
   #[test]
   fn right_control_after_the_windows_key_is_a_chord() {
     let mut control = right_control();
 
-    control.feed(vk::LWIN, true);
+    edge(&mut control, vk::LWIN, true);
     assert_eq!(
-      control.feed(vk::RCONTROL, true),
+      edge(&mut control, vk::RCONTROL, true),
       Some(HoldEdge::Down { others_held: true })
     );
   }
@@ -267,9 +362,9 @@ mod tests {
     let mut pair = control_windows();
 
     pair.sync(|code| code == vk::LSHIFT);
-    pair.feed(vk::LCONTROL, true);
+    edge(&mut pair, vk::LCONTROL, true);
     assert_eq!(
-      pair.feed(vk::LWIN, true),
+      edge(&mut pair, vk::LWIN, true),
       Some(HoldEdge::Down { others_held: true })
     );
   }
@@ -280,7 +375,7 @@ mod tests {
 
     control.sync(|_code| false);
     assert_eq!(
-      control.feed(vk::RCONTROL, true),
+      edge(&mut control, vk::RCONTROL, true),
       Some(HoldEdge::Down { others_held: false })
     );
   }
@@ -290,12 +385,72 @@ mod tests {
     let mut control = right_control();
 
     control.sync(|code| code == vk::RCONTROL);
-    assert_eq!(control.feed(vk::RCONTROL, true), None, "a repeat");
-    assert_eq!(control.feed(vk::RCONTROL, false), Some(HoldEdge::Up));
+    assert_eq!(edge(&mut control, vk::RCONTROL, true), None, "a repeat");
+    assert_eq!(edge(&mut control, vk::RCONTROL, false), Some(HoldEdge::Up));
     assert_eq!(
-      control.feed(vk::RCONTROL, true),
+      edge(&mut control, vk::RCONTROL, true),
       Some(HoldEdge::Down { others_held: false })
     );
+  }
+
+  #[test]
+  fn escape_is_another_key_unless_it_is_claimed() {
+    let mut control = right_control();
+
+    edge(&mut control, vk::RCONTROL, true);
+    assert_eq!(
+      edge(&mut control, vk::ESCAPE, true),
+      Some(HoldEdge::OtherKey)
+    );
+    edge(&mut control, vk::ESCAPE, false);
+    assert_eq!(edge(&mut control, vk::RCONTROL, false), Some(HoldEdge::Up));
+    assert_eq!(edge(&mut control, vk::ESCAPE, true), None);
+  }
+
+  #[test]
+  fn a_claimed_escape_is_reported_once_and_kept_from_apps_to_its_release() {
+    let mut control = right_control();
+    let taken = Fed {
+      edge: None,
+      event: Event::Swallow,
+    };
+
+    assert_eq!(
+      control.feed(vk::ESCAPE, true, Escape::Take),
+      Fed {
+        edge: Some(HoldEdge::Escape),
+        event: Event::Swallow,
+      }
+    );
+    // A repeat and the release, after the dictation let go of Escape.
+    assert_eq!(control.feed(vk::ESCAPE, true, Escape::PassOn), taken);
+    assert_eq!(control.feed(vk::ESCAPE, false, Escape::PassOn), taken);
+    assert_eq!(
+      control.feed(vk::ESCAPE, true, Escape::PassOn),
+      Fed::pass(None)
+    );
+  }
+
+  #[test]
+  fn a_claimed_escape_while_held_cancels_rather_than_being_another_key() {
+    let mut pair = control_windows();
+
+    edge(&mut pair, vk::LCONTROL, true);
+    edge(&mut pair, vk::LWIN, true);
+    assert_eq!(
+      pair.feed(vk::ESCAPE, true, Escape::Take).edge,
+      Some(HoldEdge::Escape)
+    );
+    assert_eq!(edge(&mut pair, vk::LWIN, false), Some(HoldEdge::Up));
+  }
+
+  #[test]
+  fn the_claim_is_shared_with_the_listener() {
+    let claim = EscapeClaim::default();
+    let listener_side = claim.clone();
+    assert_eq!(listener_side.get(), Escape::PassOn);
+    claim.set(Escape::Take);
+    assert_eq!(listener_side.get(), Escape::Take);
   }
 
   #[test]

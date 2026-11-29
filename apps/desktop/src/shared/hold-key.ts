@@ -90,3 +90,15 @@ export const formatHoldKey = (options: HoldKeyLabelOptions) =>
     : holdKeyCaps(options)
         .map((cap) => cap.label)
         .join("+");
+
+/** How the key starts and ends a dictation; mirrors `KeyMode` in
+ *  `dictation_hold_key.rs`. */
+const KEY_MODES = ["holdOrLock", "hold"] as const;
+
+export type KeyMode = (typeof KEY_MODES)[number];
+
+export const isKeyMode = (value: unknown): value is KeyMode =>
+  KEY_MODES.some((mode) => mode === value);
+
+/** How the chosen key locks a dictation; mirrors `LockGestures`. */
+export type LockGestures = "doubleTap" | "doubleTapOrSpace";
