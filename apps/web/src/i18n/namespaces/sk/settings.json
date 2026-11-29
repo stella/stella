@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "Záznam aktivít sa nepodarilo exportovať.",
       "auditLogsExportTooLarge": "Export obsahuje príliš veľa riadkov. Spresnite filtre a skúste to znova.",
       "auditLogsExporting": "Exportuje sa…",
-      "auditLogsFrom": "Dátum od",
       "auditLogsLoading": "Načítavanie záznamov…",
       "auditLogsMoreChanges": "+{count, plural, one {# ďalšia} few {# ďalšie} many {# ďalšej} other {# ďalších}}",
       "auditLogsNoChanges": "Neboli zaznamenané žiadne zmeny polí.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Vytvorená relácia pre {resource}.",
       "auditLogsSentenceUpdate": "Aktualizované: {resource}.",
       "auditLogsTime": "Čas",
-      "auditLogsTo": "Dátum do",
       "auditLogsUnavailableResource": "{kind} (nie je k dispozícii)",
       "auditLogsUnknownResource": "neznáma položka",
       "auditResourceKinds": {

@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "Das Aktivitätsprotokoll konnte nicht exportiert werden.",
       "auditLogsExportTooLarge": "Der Export enthält zu viele Zeilen. Grenzen Sie die Filter ein und versuchen Sie es erneut.",
       "auditLogsExporting": "Exportieren…",
-      "auditLogsFrom": "Von",
       "auditLogsLoading": "Protokolle werden geladen…",
       "auditLogsMoreChanges": "+{count, plural, one {# weitere} other {# weitere}}",
       "auditLogsNoChanges": "Keine Feldänderungen erfasst.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Sitzung für {resource} erstellt.",
       "auditLogsSentenceUpdate": "{resource} aktualisiert.",
       "auditLogsTime": "Zeit",
-      "auditLogsTo": "Bis",
       "auditLogsUnavailableResource": "{kind} (nicht verfügbar)",
       "auditLogsUnknownResource": "unbekanntes Element",
       "auditResourceKinds": {

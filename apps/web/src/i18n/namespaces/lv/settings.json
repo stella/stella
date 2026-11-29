@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "Neizdevās eksportēt darbību žurnālu.",
       "auditLogsExportTooLarge": "Eksportā ir pārāk daudz rindu. Sašauriniet filtrus un mēģiniet vēlreiz.",
       "auditLogsExporting": "Eksportē…",
-      "auditLogsFrom": "Datums no",
       "auditLogsLoading": "Ielādē žurnālus…",
       "auditLogsMoreChanges": "+{count, plural, zero {# citu} one {# cits} other {# citi}}",
       "auditLogsNoChanges": "Lauku izmaiņas nav reģistrētas.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Izveidota {resource} sesija.",
       "auditLogsSentenceUpdate": "{resource} atjaunināts.",
       "auditLogsTime": "Laiks",
-      "auditLogsTo": "Datums līdz",
       "auditLogsUnavailableResource": "{kind} (nav pieejams)",
       "auditLogsUnknownResource": "nezināms vienums",
       "auditResourceKinds": {

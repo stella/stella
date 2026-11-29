@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "Nie udało się wyeksportować rejestru aktywności.",
       "auditLogsExportTooLarge": "Eksport zawiera zbyt wiele wierszy. Zawęź filtry i spróbuj ponownie.",
       "auditLogsExporting": "Eksportowanie…",
-      "auditLogsFrom": "Data od",
       "auditLogsLoading": "Ładowanie dzienników…",
       "auditLogsMoreChanges": "+{count, plural, one {# kolejna} few {# kolejne} many {# kolejnych} other {# kolejnej}}",
       "auditLogsNoChanges": "Nie zarejestrowano zmian pól.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Utworzono sesję dla {resource}.",
       "auditLogsSentenceUpdate": "Zaktualizowano: {resource}.",
       "auditLogsTime": "Czas",
-      "auditLogsTo": "Data do",
       "auditLogsUnavailableResource": "{kind} (niedostępny)",
       "auditLogsUnknownResource": "nieznany element",
       "auditResourceKinds": {
