@@ -48,6 +48,14 @@ const isCitationLanguage = (tag: string): tag is CitationLanguage =>
 /** Between a unit and its number: the line never breaks there. */
 const NO_BREAK_SPACE = " ";
 
+/** A year of four digits, as the collections' bounds are written. */
+const YEAR_SCHEMA = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(1000),
+  v.maxValue(9999),
+);
+
 const unitSchema = v.strictObject({
   rank: v.number(),
   written: v.nullable(v.string()),
@@ -69,8 +77,8 @@ const languageSchema = v.strictObject({
     v.strictObject({
       written: v.string(),
       spoken: v.array(v.array(v.string())),
-      fromYear: v.nullable(v.number()),
-      untilYear: v.nullable(v.number()),
+      fromYear: v.nullable(YEAR_SCHEMA),
+      untilYear: v.nullable(YEAR_SCHEMA),
     }),
   ),
   numbers: v.strictObject({
@@ -772,7 +780,7 @@ const actAt = (text: string, at: number, rules: Rules): Match | undefined => {
   const collection =
     collectionStart === year.end
       ? undefined
-      : collectionAt(text, collectionStart, rules, Number(year.text));
+      : collectionAt(text, collectionStart, rules, year.text);
   if (collection === undefined && !act.acts.has(key(wordBefore(text, at)))) {
     return undefined;
   }
@@ -784,14 +792,14 @@ const actAt = (text: string, at: number, rules: Rules): Match | undefined => {
 
 /**
  * The collection an act was published in, at `at`: as written, or as
- * spoken, the longest phrase first, for an act of `year`. A spoken one
- * takes the full stop that ends a sentence after it.
+ * spoken, the longest phrase first, for an act of `year`, its four digits.
+ * A spoken one takes the full stop that ends a sentence after it.
  */
 const collectionAt = (
   text: string,
   at: number,
   rules: Rules,
-  year: number,
+  year: string,
 ): { readonly written: string; readonly end: number } | undefined => {
   let best: { written: string; end: number } | undefined;
   const offer = (written: string, end: number) => {
@@ -810,8 +818,9 @@ const collectionAt = (
       offer(collection.written, written);
     }
     if (
-      (collection.fromYear !== null && year < collection.fromYear) ||
-      (collection.untilYear !== null && year > collection.untilYear)
+      // Four digits each, so they compare as text.
+      (collection.fromYear !== null && year < String(collection.fromYear)) ||
+      (collection.untilYear !== null && year > String(collection.untilYear))
     ) {
       continue;
     }
