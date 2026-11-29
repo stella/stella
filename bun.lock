@@ -2172,7 +2172,7 @@
     "@mcp-ui/client": "7.1.1",
     "@oxlint/plugins": "1.90.0",
     "@shadcn/lint": "0.2.5",
-    "@silurus/ooxml": "0.89.11",
+    "@silurus/ooxml": "0.90.2",
     "@stll/aho-corasick": "2.0.3",
     "@stll/aho-corasick-wasm": "2.0.3",
     "@stll/anonymize": "4.0.0",
@@ -3548,7 +3548,7 @@
 
     "@shikijs/vscode-textmate": ["@shikijs/vscode-textmate@10.1.0", "", {}, "sha512-cVBuhDQjBZaNMTwBquYfPydrUP+E3hE6oYGasx8h6ZrODIM7/r+gxLDXdd66oszbrggZHEntdE6j+5gYIVyMWQ=="],
 
-    "@silurus/ooxml": ["@silurus/ooxml@0.89.11", "", {}, "sha512-F4J2DGYSl1BHaZXO+ALi4WzjS4nwUM/K+t8ZyrQA64BK/AHsNjiibic/CIfzqZ/MFjCsmn7Snx4Q7XU8aMVWEQ=="],
+    "@silurus/ooxml": ["@silurus/ooxml@0.90.2", "", {}, "sha512-rZL7ilRLRPemzVhKa3wbZN2LcU97/xzroY89EfZKVj0zUlEUPd6DOt6MvzS0Zp7437dii0QAfM8b8dr+VS6klA=="],
 
     "@sinclair/typebox": ["@sinclair/typebox@0.27.12", "", {}, "sha512-hhyNJ+nbR6ZR7pToHvllEFun9TL0sbL+tk/ON75lo+Xas054uez98qRbsuNt7MBCyZKK4+8Yli/OAGZhmfBZ/g=="],
 
