@@ -721,6 +721,24 @@ const bySample = (
 
 const isUnnumbered = ({ level }: StyleFacts): boolean => level === null;
 
+/**
+ * The style of unnumbered text under a provision. That text stands where
+ * its clause's text starts (its heading's, in a template without clauses):
+ * of the styles named for indented text, the one indented to exactly there
+ * is that text's, even where the sample uses a deeper one more.
+ */
+const continuationOf = (
+  outside: readonly StyleFacts[],
+  textLeft: number | null,
+): StyleFacts | undefined =>
+  (textLeft === null
+    ? undefined
+    : byName(
+        outside,
+        NAME.continuation,
+        (fact) => isUnnumbered(fact) && fact.style.indentLeft === textLeft,
+      )) ?? byName(outside, NAME.continuation, isUnnumbered);
+
 const inferRoles = (
   facts: readonly StyleFacts[],
   topLevel: readonly DocxBlock[],
@@ -790,7 +808,12 @@ const inferRoles = (
         : target(titleNamed, CONFIDENCE.name, "styleName");
   }
 
-  const continuationNamed = byName(outside, NAME.continuation, isUnnumbered);
+  const continuationNamed = continuationOf(
+    outside,
+    fromOutline.clause1?.numbering?.indent.left ??
+      articleHeading?.numbering?.indent.left ??
+      null,
+  );
   const bodyNamed = byName(outside, NAME.body, isUnnumbered);
   const defaultStyle = facts.find(({ style }) => style.isDefault);
   let body: ProfileRoleTarget | null = null;
