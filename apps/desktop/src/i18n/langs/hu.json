@@ -1022,7 +1022,8 @@
       "choices": {
         "lower": "Más hangok halkítása",
         "nothing": "Semmi",
-        "pause": "A Zene és a Spotify szüneteltetése"
+        "pause": "A Zene és a Spotify szüneteltetése",
+        "pauseMedia": "A lejátszás szüneteltetése"
       },
       "description": "Mi történjen a többi hanggal, amíg a stella rögzít, hogy ne kerüljön a szövegbe. A rögzítés végén minden visszaáll.",
       "speakersOnly": {

@@ -177,6 +177,11 @@ mod system_audio_windows;
 pub use system_audio_windows::SystemAudioReader;
 
 #[cfg(target_os = "windows")]
+mod windows_media_sessions;
+#[cfg(target_os = "windows")]
+pub use windows_media_sessions::{MediaPlayback, MediaSession, media_sessions};
+
+#[cfg(target_os = "windows")]
 mod windows_password_field;
 #[cfg(target_os = "windows")]
 pub use windows_password_field::focused_field_is_secure;

@@ -1022,7 +1022,8 @@
       "choices": {
         "lower": "Baisser les autres sons",
         "nothing": "Ne rien faire",
-        "pause": "Mettre Musique et Spotify en pause"
+        "pause": "Mettre Musique et Spotify en pause",
+        "pauseMedia": "Mettre en pause ce qui est lu"
       },
       "description": "Ce qui arrive aux autres sons pendant que stella enregistre, pour qu’ils ne finissent pas dans le texte. Tout revient à la fin de l’enregistrement.",
       "speakersOnly": {

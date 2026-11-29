@@ -898,6 +898,7 @@
   "dictation.whileDictating.choices.lower": "Lower other sound",
   "dictation.whileDictating.choices.nothing": "Do nothing",
   "dictation.whileDictating.choices.pause": "Pause Music and Spotify",
+  "dictation.whileDictating.choices.pauseMedia": "Pause what is playing",
   "dictation.whileDictating.description": "What happens to other sound while stella records, so it does not end up in the text. It comes back when recording stops.",
   "dictation.whileDictating.speakersOnly.description": "Leave headphones alone: what plays in them does not reach the recording.",
   "dictation.whileDictating.speakersOnly.title": "Only through speakers",
