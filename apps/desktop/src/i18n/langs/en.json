@@ -1022,7 +1022,8 @@
       "choices": {
         "lower": "Lower other sound",
         "nothing": "Do nothing",
-        "pause": "Pause Music and Spotify"
+        "pause": "Pause Music and Spotify",
+        "pauseMedia": "Pause what is playing"
       },
       "description": "What happens to other sound while stella records, so it does not end up in the text. It comes back when recording stops.",
       "speakersOnly": {

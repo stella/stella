@@ -1022,7 +1022,8 @@
       "choices": {
         "lower": "Andere Töne leiser stellen",
         "nothing": "Nichts tun",
-        "pause": "Musik und Spotify pausieren"
+        "pause": "Musik und Spotify pausieren",
+        "pauseMedia": "Wiedergabe pausieren"
       },
       "description": "Was mit anderen Tönen passiert, während stella aufnimmt, damit sie nicht im Text landen. Nach der Aufnahme ist alles wie vorher.",
       "speakersOnly": {

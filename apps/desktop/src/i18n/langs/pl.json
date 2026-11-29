@@ -1022,7 +1022,8 @@
       "choices": {
         "lower": "Ścisz inne dźwięki",
         "nothing": "Nic nie rób",
-        "pause": "Wstrzymaj Muzykę i Spotify"
+        "pause": "Wstrzymaj Muzykę i Spotify",
+        "pauseMedia": "Wstrzymaj odtwarzanie"
       },
       "description": "Co dzieje się z innymi dźwiękami, gdy stella nagrywa, aby nie trafiły do tekstu. Wracają po zakończeniu nagrywania.",
       "speakersOnly": {

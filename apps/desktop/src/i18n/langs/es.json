@@ -1022,7 +1022,8 @@
       "choices": {
         "lower": "Bajar el resto del sonido",
         "nothing": "No hacer nada",
-        "pause": "Pausar Música y Spotify"
+        "pause": "Pausar Música y Spotify",
+        "pauseMedia": "Pausar lo que se reproduce"
       },
       "description": "Qué pasa con el resto del sonido mientras stella graba, para que no acabe en el texto. Vuelve cuando termina la grabación.",
       "speakersOnly": {

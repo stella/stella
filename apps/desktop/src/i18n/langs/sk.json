@@ -1022,7 +1022,8 @@
       "choices": {
         "lower": "Stlmiť ostatný zvuk",
         "nothing": "Nič nerobiť",
-        "pause": "Pozastaviť Hudbu a Spotify"
+        "pause": "Pozastaviť Hudbu a Spotify",
+        "pauseMedia": "Pozastaviť, čo hrá"
       },
       "description": "Čo sa stane s ostatným zvukom, keď stella nahráva, aby sa nedostal do textu. Po skončení nahrávania sa vráti.",
       "speakersOnly": {

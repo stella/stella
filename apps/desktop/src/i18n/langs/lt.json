@@ -1022,7 +1022,8 @@
       "choices": {
         "lower": "Patildyti kitus garsus",
         "nothing": "Nieko nedaryti",
-        "pause": "Pristabdyti Muziką ir Spotify"
+        "pause": "Pristabdyti Muziką ir Spotify",
+        "pauseMedia": "Pristabdyti, kas groja"
       },
       "description": "Kas nutinka kitiems garsams, kol stella įrašo, kad jie nepatektų į tekstą. Baigus įrašyti viskas grįžta.",
       "speakersOnly": {

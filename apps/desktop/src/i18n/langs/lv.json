@@ -1022,7 +1022,8 @@
       "choices": {
         "lower": "Klusināt citas skaņas",
         "nothing": "Neko nedarīt",
-        "pause": "Pauzēt Mūziku un Spotify"
+        "pause": "Pauzēt Mūziku un Spotify",
+        "pauseMedia": "Pauzēt to, kas skan"
       },
       "description": "Kas notiek ar citām skaņām, kamēr stella ieraksta, lai tās nenonāktu tekstā. Pēc ieraksta viss atgriežas.",
       "speakersOnly": {
