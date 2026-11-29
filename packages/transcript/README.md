@@ -16,6 +16,11 @@ platform APIs. Invalid inputs return `better-result` errors.
 - `@stll/transcript/corrections`: fixes learned from how a person corrects
   dictated words: word diff of the dictated text against the text sent, two
   matching sightings to apply, never after a contradiction.
+- `@stll/transcript/citations`: legal citations dictated as words written in
+  citation form ("paragrafu dva odstavce jedna písmene a" reads
+  "§ 2 odst. 1 písm. a)"), in Czech or Slovak as the Czech and Slovak
+  governments' legislative rules write them, with a no-break space before
+  each number, from the rules in `citations.rules.json`.
 - `@stll/transcript/learned-fixes`: the dictation fixes learned from a person's
   corrections and the changes that update them, applied the same way on every
   device and on the server.
