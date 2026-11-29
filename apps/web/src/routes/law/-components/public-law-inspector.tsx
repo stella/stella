@@ -1,5 +1,5 @@
 import { lazy, Suspense } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -47,8 +47,10 @@ type PublicLawInspectorProps = {
   /**
    * Optional override for the lazy member session inspector body. Defaults to
    * `LazySessionInspector`, which pulls in the full chat and editor chunk.
+   * An element, not any node: `null` would read as "no override" and load
+   * the chunk anyway.
    */
-  sessionInspector?: ReactNode;
+  sessionInspector?: ReactElement;
 };
 
 export const PublicLawInspector = ({
