@@ -285,6 +285,28 @@ afterAll(async () => {
   await releaseRlsFixture();
 });
 
+/** Matter tables whose rows without a matter belong to the organization. */
+const MATTER_OR_ORGANIZATION_TABLES = [
+  "billing_codes",
+  "rate_tables",
+  "rate_entries",
+];
+
+const isWorkspacePolicyExpression = (expr: string) =>
+  expr.includes("workspace_id") &&
+  expr.includes(SETTING_WORKSPACE_IDS) &&
+  expr.includes(WORKSPACE_ACCESS_VIEW_NAME) &&
+  !expr.includes("stella_workspace_is_authorized");
+
+/** A row without a matter: the organization's, or (lines) its table's. */
+const isUnownedRowPolicyExpression = (table: string, expr: string) =>
+  expr.includes("workspace_id IS NULL") &&
+  !expr.includes(SETTING_WORKSPACE_IDS) &&
+  (table === "rate_entries"
+    ? expr.includes("rt.workspace_id IS NULL")
+    : expr.includes("organization_id") &&
+      expr.includes(SETTING_ORGANIZATION_ID));
+
 // ════════════════════════════════════════════════════════
 // Policy existence: every scoped table has policies
 // ════════════════════════════════════════════════════════
@@ -640,6 +662,11 @@ describe("policy coverage", () => {
     // never deletes one (no DELETE grant or policy); the dedicated assertion
     // below covers that boundary.
     "legal_holds",
+    // Firm and client rate cards and firm billing codes carry no matter: their
+    // rows pass organization policies beside the workspace policies, and a
+    // card's lines pass with their table. The dedicated assertion below
+    // checks both halves.
+    ...MATTER_OR_ORGANIZATION_TABLES,
   ]);
   const APPEND_ONLY = new Set([
     "audit_logs",
@@ -893,6 +920,38 @@ describe("policy coverage", () => {
         expect(expr).toContain(SETTING_WORKSPACE_IDS);
         expect(expr).toContain(WORKSPACE_ACCESS_VIEW_NAME);
         expect(expr).not.toContain("stella_workspace_is_authorized");
+      }
+    }
+  });
+
+  test("rate and billing code tables admit a row without a matter only through its organization", async () => {
+    const policies = await fetchStellaPolicies(testDb);
+    for (const table of MATTER_OR_ORGANIZATION_TABLES) {
+      const permissive = policies.filter(
+        (p) => p.table_name === table && p.permissive,
+      );
+      for (const pol of policies.filter(
+        (p) => p.table_name === table && !p.permissive,
+      )) {
+        expect(restrictivePolicyViolation(pol)).toBeUndefined();
+      }
+      for (const command of ["r", "a", "w", "d"]) {
+        const expressions = permissive
+          .filter((p) => p.command === command)
+          .map((p) => (command === "a" ? p.check_expr : p.using_expr) ?? "");
+        // Each command admits matter rows through the matter policies and
+        // unowned rows through the organization (or owning table) policy.
+        expect(expressions.some(isWorkspacePolicyExpression)).toBe(true);
+        expect(
+          expressions.some((expr) => isUnownedRowPolicyExpression(table, expr)),
+        ).toBe(true);
+        expect(
+          expressions.filter(
+            (expr) =>
+              !isWorkspacePolicyExpression(expr) &&
+              !isUnownedRowPolicyExpression(table, expr),
+          ),
+        ).toEqual([]);
       }
     }
   });

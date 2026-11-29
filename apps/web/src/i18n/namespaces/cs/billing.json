@@ -75,7 +75,10 @@
       "manageCodes": "Správa kódů",
       "noCodesYet": "Zatím žádné fakturační kódy",
       "task": "Úkol",
-      "taskCode": "Kód úkolu"
+      "taskCode": "Kód úkolu",
+      "teamCodeHint": "Kód týmu. Změníte ho v nastavení fakturace.",
+      "teamCodes": "Fakturační kódy týmu",
+      "teamCodesDescription": "Nabízejí se v každém spisu vedle jeho vlastních kódů."
     },
     "decimalHours": "({hours} h)",
     "deleteSelected": "Smazat vybrané",
@@ -371,6 +374,7 @@
     },
     "rates": {
       "addRate": "Přidat sazbu",
+      "createRateCard": "Vytvořit sazebník",
       "createRateTable": "Vytvořit tabulku sazeb",
       "defaultRate": "Výchozí sazba",
       "deleteRateTable": "Smazat tabulku sazeb",
@@ -378,16 +382,30 @@
       "effectiveFrom": "Platnost od",
       "effectiveRateRequired": "Pro tento spis, osobu a datum není nastavena platná sazba. Přidejte sazbu nebo zaznamenejte čas jako nefakturovatelný.",
       "effectiveTo": "Platnost do",
+      "fallback": {
+        "client": "Tento spis nemá vlastní tabulku sazeb. Čas se v něm oceňuje podle sazebníku klienta ({clientCard}).",
+        "clientAndTeam": "Tento spis nemá vlastní tabulku sazeb. Čas se v něm oceňuje podle sazebníku klienta ({clientCard}), poté podle sazebníku týmu ({teamCard}).",
+        "none": "Tento spis nemá tabulku sazeb a sazebník nemá ani jeho klient, ani tým. Pro ocenění času vytvořte tabulku sazeb.",
+        "team": "Tento spis nemá vlastní tabulku sazeb. Čas se v něm oceňuje podle sazebníku týmu ({teamCard})."
+      },
+      "firstCardIsDefault": "První sazebník je výchozí.",
       "firstTableIsDefault": "První tabulka sazeb ve spisu je výchozí.",
       "hourlyRate": "Hodinová sazba",
       "logNonBillable": "Zaznamenat jako nefakturovatelný",
+      "manageRateCards": "Spravovat sazebníky",
+      "noRateCards": "Zatím žádné sazebníky",
       "noRateEntries": "Zatím žádné sazby",
       "noRateFound": "Není nastavena žádná sazba",
       "noRateTables": "Zatím žádné tabulky sazeb",
       "ongoing": "Průběžně",
       "onlyDefaultApplies": "Sazby se uplatní jen z výchozí tabulky spisu.",
+      "onlyDefaultCardApplies": "Sazby se uplatní jen z výchozího sazebníku.",
       "override": "Přepsat",
       "perHour": "/h",
+      "rateCard": "Sazebník",
+      "rateCardNoLongerAvailable": "Tento sazebník už není k dispozici. Vraťte se zpět a vyberte jiný sazebník.",
+      "rateCardSectionDescription": "Sazby pro spisy bez vlastní tabulky sazeb a fakturační kódy, které může použít každý spis.",
+      "rateCards": "Sazebníky",
       "rateCount": "{count, plural, one {# sazba} few {# sazby} other {# sazeb} many {# sazby}}",
       "rateEntries": "Položky sazeb",
       "rateResolved": "Sazba určena",
@@ -395,6 +413,11 @@
       "rateTables": "Tabulky sazeb",
       "rates": "Sazby",
       "setAsDefault": "Nastavit jako výchozí",
+      "source": {
+        "client": "Ze sazebníku klienta",
+        "matter": "Z tabulky sazeb spisu",
+        "organization": "Ze sazebníku týmu"
+      },
       "tableNamePlaceholder": "např. Standard 2025"
     },
     "revertToDraft": "Vrátit do konceptu",

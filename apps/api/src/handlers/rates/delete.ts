@@ -1,11 +1,17 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, ne } from "drizzle-orm";
 import * as v from "valibot";
 
+import { resultTx } from "@/api/db/safe-db";
 import { rateTables } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { rateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import { rateTableOwnerCondition } from "@/api/lib/billing/rate-table-owner";
+import type { RateTableOwner } from "@/api/lib/billing/rate-table-owner";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
@@ -14,9 +20,106 @@ import {
   lockRateTableWorkspace,
 } from "./rate-table-lock";
 
-const deleteRateTableBodySchema = v.object({
+export const deleteRateTableBodySchema = v.object({
   id: resourceIdSchema("rateTable"),
 });
+
+type DeleteRateTableOptions = {
+  /** A transaction already holding the owner's lock. */
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  owner: RateTableOwner;
+  body: v.InferOutput<typeof deleteRateTableBodySchema>;
+  recordAuditEvent: AuditRecorder;
+};
+
+/** One table deletion for any owner; the matter and rate-card handlers share it. */
+export const deleteRateTableInTx = async ({
+  tx,
+  organizationId,
+  owner,
+  body,
+  recordAuditEvent,
+}: DeleteRateTableOptions) => {
+  const ownerCondition = rateTableOwnerCondition(organizationId, owner);
+  const outcome = await (async () => {
+    // The owner lock that creating and updating a table take, so the
+    // default decided here cannot change before this delete lands.
+    // Previous builds create and move entries under this lock alone.
+    await lockLegacyRateEntryTable(tx, body.id);
+    const [existing] = await tx
+      .select({
+        name: rateTables.name,
+        currency: rateTables.currency,
+        isDefault: rateTables.isDefault,
+      })
+      .from(rateTables)
+      .where(and(eq(rateTables.id, body.id), ownerCondition));
+
+    if (!existing) {
+      return { status: "not-found" as const };
+    }
+
+    // An owner with tables keeps exactly one default, so the default may
+    // go only when it is the last table.
+    if (existing.isDefault) {
+      const [otherTable] = await tx
+        .select({ id: rateTables.id })
+        .from(rateTables)
+        .where(and(ownerCondition, ne(rateTables.id, body.id)))
+        .limit(1);
+      if (otherTable) {
+        return { status: "default-with-others" as const };
+      }
+    }
+
+    await tx
+      .delete(rateTables)
+      .where(and(eq(rateTables.id, body.id), ownerCondition));
+
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.DELETE,
+      resourceType: AUDIT_RESOURCE_TYPE.RATE_TABLE,
+      resourceId: body.id,
+      changes: {
+        deleted: {
+          old: {
+            name: existing.name,
+            currency: existing.currency,
+          },
+          new: null,
+        },
+      },
+    });
+    return { status: "deleted" as const };
+  })();
+
+  switch (outcome.status) {
+    case "not-found":
+      return Result.err(
+        new HandlerError({
+          status: 404,
+          code: "rate_table_not_found",
+          message: "Rate table not found",
+        }),
+      );
+    case "default-with-others":
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "rate_table_default_in_use",
+          message:
+            "Cannot delete the default rate table while its owner has " +
+            "other tables. Set another table as default first.",
+        }),
+      );
+    case "deleted":
+      return Result.ok({ deleted: true });
+    default:
+      outcome satisfies never;
+      return panic("Unknown rate table deletion outcome");
+  }
+};
 
 const deleteRateTable = createSafeHandler(
   {
@@ -38,94 +141,20 @@ const deleteRateTable = createSafeHandler(
     },
     body: deleteRateTableBodySchema,
   },
-  async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
+  async function* ({ safeDb, session, workspaceId, body, recordAuditEvent }) {
     const outcome = yield* Result.await(
-      safeDb(async (tx) => {
-        // The matter lock that creating and updating a table take, so the
-        // default decided here cannot change before this delete commits.
+      resultTx(safeDb, async (tx) => {
         await lockRateTableWorkspace(tx, workspaceId);
-        // Previous builds create and move entries under this lock alone.
-        await lockLegacyRateEntryTable(tx, body.id);
-        const [existing] = await tx
-          .select({
-            name: rateTables.name,
-            currency: rateTables.currency,
-            isDefault: rateTables.isDefault,
-          })
-          .from(rateTables)
-          .where(
-            and(
-              eq(rateTables.id, body.id),
-              eq(rateTables.workspaceId, workspaceId),
-            ),
-          );
-
-        if (!existing) {
-          return { status: "not-found" as const };
-        }
-
-        // A matter with tables keeps exactly one default, so the default may
-        // go only when it is the last table.
-        if (existing.isDefault) {
-          const [otherTable] = await tx
-            .select({ id: rateTables.id })
-            .from(rateTables)
-            .where(
-              and(
-                eq(rateTables.workspaceId, workspaceId),
-                ne(rateTables.id, body.id),
-              ),
-            )
-            .limit(1);
-          if (otherTable) {
-            return { status: "default-with-others" as const };
-          }
-        }
-
-        await tx
-          .delete(rateTables)
-          .where(
-            and(
-              eq(rateTables.id, body.id),
-              eq(rateTables.workspaceId, workspaceId),
-            ),
-          );
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.DELETE,
-          resourceType: AUDIT_RESOURCE_TYPE.RATE_TABLE,
-          resourceId: body.id,
-          changes: {
-            deleted: {
-              old: {
-                name: existing.name,
-                currency: existing.currency,
-              },
-              new: null,
-            },
-          },
+        return await deleteRateTableInTx({
+          tx,
+          organizationId: session.activeOrganizationId,
+          owner: { scope: "matter", workspaceId },
+          body,
+          recordAuditEvent,
         });
-        return { status: "deleted" as const };
       }),
     );
-
-    if (outcome.status === "not-found") {
-      return Result.err(
-        new HandlerError({ status: 404, message: "Rate table not found" }),
-      );
-    }
-    if (outcome.status === "default-with-others") {
-      return Result.err(
-        new HandlerError({
-          status: 400,
-          message:
-            "Cannot delete the default rate table while the matter has " +
-            "other tables. Set another table as default first.",
-        }),
-      );
-    }
-
-    return Result.ok({ deleted: true });
+    return Result.ok(outcome);
   },
 );
 

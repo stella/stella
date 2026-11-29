@@ -6,6 +6,9 @@ import {
 } from "@stll/api-contract";
 
 import { contactsKeys } from "@/lib/contacts/queries";
+import { billingCodesOptions } from "@/lib/workspaces/queries/billing-codes";
+import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
+import { resolvedRateOptions } from "@/lib/workspaces/queries/rates";
 
 import { organizationEventQueryKeys } from "./realtime.logic";
 
@@ -36,6 +39,41 @@ describe("organizationEventQueryKeys", () => {
     expect(startsWith(contactsKeys.lists("organization-two"), refreshed)).toBe(
       false,
     );
+  });
+
+  test("a team or client rate card change refreshes every matter's rates and resolved rates", () => {
+    for (const resourceType of [
+      RESOURCE_TYPE.RATE_TABLE,
+      RESOURCE_TYPE.RATE_ENTRY,
+    ]) {
+      const refreshed = organizationEventQueryKeys(
+        resourceSetUpdatedRealtimeEvent(resourceType),
+        ORGANIZATION,
+      );
+      for (const workspaceId of ["matter-one", "matter-two"]) {
+        const resolved = resolvedRateOptions({
+          workspaceId,
+          userId: "user-one",
+          date: "2026-11-02",
+          activityCode: "",
+        }).queryKey;
+        expect(refreshed.some((key) => startsWith(resolved, key))).toBe(true);
+      }
+    }
+  });
+
+  test("a team billing code change refreshes every matter's code lists", () => {
+    const refreshed = organizationEventQueryKeys(
+      resourceSetUpdatedRealtimeEvent(RESOURCE_TYPE.BILLING_CODE),
+      ORGANIZATION,
+    );
+    for (const workspaceId of ["matter-one", "matter-two"]) {
+      const list = billingCodesOptions(
+        { scope: RATE_OWNER_SCOPE.MATTER, workspaceId },
+        "activity",
+      ).queryKey;
+      expect(refreshed.some((key) => startsWith(list, key))).toBe(true);
+    }
   });
 
   test("a resource type without an organization-wide view refreshes nothing", () => {

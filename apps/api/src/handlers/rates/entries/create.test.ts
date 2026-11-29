@@ -265,7 +265,9 @@ describe("effective-dated rate selectors", () => {
     const activityCodeId = toSafeId<"billingCode">(Bun.randomUUIDv7());
     expect(await create({ ...window, activityCodeId })).toMatchObject({
       code: 400,
-      response: { message: "Activity code not found in this matter" },
+      response: {
+        message: "Activity code not found in this matter or the firm",
+      },
     });
     expect(
       await testDb.$count(

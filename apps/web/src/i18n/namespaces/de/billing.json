@@ -75,7 +75,10 @@
       "manageCodes": "Codes verwalten",
       "noCodesYet": "Noch keine Abrechnungscodes",
       "task": "Aufgabe",
-      "taskCode": "Aufgabencode"
+      "taskCode": "Aufgabencode",
+      "teamCodeHint": "Ein Code des Teams. Ändern Sie ihn in den Abrechnungseinstellungen.",
+      "teamCodes": "Abrechnungscodes des Teams",
+      "teamCodesDescription": "In jeder Akte neben deren eigenen Codes verfügbar."
     },
     "decimalHours": "({hours} Std.)",
     "deleteSelected": "Auswahl löschen",
@@ -371,6 +374,7 @@
     },
     "rates": {
       "addRate": "Tarif hinzufügen",
+      "createRateCard": "Tarifliste erstellen",
       "createRateTable": "Tariftabelle erstellen",
       "defaultRate": "Standardtarif",
       "deleteRateTable": "Tariftabelle löschen",
@@ -378,16 +382,30 @@
       "effectiveFrom": "Gültig ab",
       "effectiveRateRequired": "Für diese Akte, diese Person und dieses Datum ist kein gültiger Stundensatz hinterlegt. Fügen Sie einen Stundensatz hinzu oder erfassen Sie die Zeit als nicht abrechenbar.",
       "effectiveTo": "Gültig bis",
+      "fallback": {
+        "client": "Diese Akte hat keine eigene Tariftabelle. Ihre Zeit wird nach der Tarifliste des Klienten ({clientCard}) bewertet.",
+        "clientAndTeam": "Diese Akte hat keine eigene Tariftabelle. Ihre Zeit wird nach der Tarifliste des Klienten ({clientCard}) bewertet, danach nach der Tarifliste des Teams ({teamCard}).",
+        "none": "Diese Akte hat keine Tariftabelle, und weder ihr Klient noch das Team hat eine Tarifliste. Erstellen Sie eine Tariftabelle, um ihre Zeit zu bewerten.",
+        "team": "Diese Akte hat keine eigene Tariftabelle. Ihre Zeit wird nach der Tarifliste des Teams ({teamCard}) bewertet."
+      },
+      "firstCardIsDefault": "Die erste Tarifliste ist die Standardliste.",
       "firstTableIsDefault": "Die erste Tariftabelle der Akte ist ihre Standardtabelle.",
       "hourlyRate": "Stundensatz",
       "logNonBillable": "Als nicht abrechenbar erfassen",
+      "manageRateCards": "Tariflisten verwalten",
+      "noRateCards": "Noch keine Tariflisten",
       "noRateEntries": "Noch keine Tarifeinträge",
       "noRateFound": "Kein Tarif konfiguriert",
       "noRateTables": "Noch keine Tariftabellen",
       "ongoing": "Laufend",
       "onlyDefaultApplies": "Tarife gelten nur aus der Standardtabelle der Akte.",
+      "onlyDefaultCardApplies": "Tarife gelten nur aus der Standard-Tarifliste.",
       "override": "Überschreiben",
       "perHour": "/Std.",
+      "rateCard": "Tarifliste",
+      "rateCardNoLongerAvailable": "Diese Tarifliste ist nicht mehr verfügbar. Gehen Sie zurück und wählen Sie eine andere Liste.",
+      "rateCardSectionDescription": "Tarife für Akten ohne eigene Tariftabelle und Abrechnungscodes, die jede Akte verwenden kann.",
+      "rateCards": "Tariflisten",
       "rateCount": "{count, plural, one {# Tarif} other {# Tarife}}",
       "rateEntries": "Tarifeinträge",
       "rateResolved": "Tarif ermittelt",
@@ -395,6 +413,11 @@
       "rateTables": "Tariftabellen",
       "rates": "Tarife",
       "setAsDefault": "Als Standard festlegen",
+      "source": {
+        "client": "Aus der Tarifliste des Klienten",
+        "matter": "Aus der Tariftabelle der Akte",
+        "organization": "Aus der Tarifliste des Teams"
+      },
       "tableNamePlaceholder": "z.B. Standard 2025"
     },
     "revertToDraft": "In Entwurf zurückversetzen",

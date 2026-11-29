@@ -75,7 +75,10 @@
       "manageCodes": "Halda koode",
       "noCodesYet": "Arvelduskoode pole veel",
       "task": "Ülesanne",
-      "taskCode": "Ülesandekood"
+      "taskCode": "Ülesandekood",
+      "teamCodeHint": "Meeskonna kood. Seda saab muuta arvelduse seadetes.",
+      "teamCodes": "Meeskonna arvelduskoodid",
+      "teamCodesDescription": "Pakutakse igas toimikus toimiku enda koodide kõrval."
     },
     "decimalHours": "({hours} h)",
     "deleteSelected": "Kustuta valitud",
@@ -371,6 +374,7 @@
     },
     "rates": {
       "addRate": "Lisa määr",
+      "createRateCard": "Loo hinnakiri",
       "createRateTable": "Loo määratabel",
       "defaultRate": "Vaikemäär",
       "deleteRateTable": "Kustuta määratabel",
@@ -378,16 +382,30 @@
       "effectiveFrom": "Kehtiv alates",
       "effectiveRateRequired": "Selle toimiku, isiku ja kuupäeva jaoks pole kehtivat tunnihinda määratud. Lisage tunnihind või registreerige aeg mittearveldatavana.",
       "effectiveTo": "Kehtiv kuni",
+      "fallback": {
+        "client": "Sellel toimikul pole oma määratabelit. Selle aega hinnatakse kliendi hinnakirja ({clientCard}) järgi.",
+        "clientAndTeam": "Sellel toimikul pole oma määratabelit. Selle aega hinnatakse kliendi hinnakirja ({clientCard}) ja seejärel meeskonna hinnakirja ({teamCard}) järgi.",
+        "none": "Sellel toimikul pole määratabelit ning hinnakirja pole ei selle kliendil ega meeskonnal. Aja hindamiseks looge määratabel.",
+        "team": "Sellel toimikul pole oma määratabelit. Selle aega hinnatakse meeskonna hinnakirja ({teamCard}) järgi."
+      },
+      "firstCardIsDefault": "Esimene hinnakiri on vaikehinnakiri.",
       "firstTableIsDefault": "Toimiku esimene määratabel on vaiketabel.",
       "hourlyRate": "Tunnimäär",
       "logNonBillable": "Registreeri mittearveldatavana",
+      "manageRateCards": "Halda hinnakirju",
+      "noRateCards": "Hinnakirju pole veel",
       "noRateEntries": "Määrakandeid pole veel",
       "noRateFound": "Määr seadistamata",
       "noRateTables": "Määratabeleid pole veel",
       "ongoing": "Kestev",
       "onlyDefaultApplies": "Kehtivad ainult toimiku vaiketabeli määrad.",
+      "onlyDefaultCardApplies": "Kehtivad ainult vaikehinnakirja määrad.",
       "override": "Ülekiri",
       "perHour": "/tunnis",
+      "rateCard": "Hinnakiri",
+      "rateCardNoLongerAvailable": "See hinnakiri ei ole enam saadaval. Minge tagasi ja valige teine hinnakiri.",
+      "rateCardSectionDescription": "Määrad toimikutele, millel pole oma määratabelit, ja arvelduskoodid, mida saab kasutada igas toimikus.",
+      "rateCards": "Hinnakirjad",
       "rateCount": "{count, plural, one {# määr} other {# määra}}",
       "rateEntries": "Määrakanded",
       "rateResolved": "Määr leitud",
@@ -395,6 +413,11 @@
       "rateTables": "Määratabelid",
       "rates": "Määrad",
       "setAsDefault": "Määra vaikimisi",
+      "source": {
+        "client": "Kliendi hinnakirjast",
+        "matter": "Toimiku määratabelist",
+        "organization": "Meeskonna hinnakirjast"
+      },
       "tableNamePlaceholder": "nt Standard 2025"
     },
     "revertToDraft": "Tagasta mustandiks",

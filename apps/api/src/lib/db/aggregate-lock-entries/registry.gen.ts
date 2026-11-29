@@ -46,22 +46,23 @@ import entry44 from "./outboundAction";
 import entry45 from "./personalCatalog";
 import entry46 from "./processingClaim";
 import entry47 from "./professionalUseAcceptance";
-import entry48 from "./rateTableWorkspace";
-import entry49 from "./readerAnnotation";
-import entry50 from "./readerAnswer";
-import entry51 from "./readerAnswerMessage";
-import entry52 from "./requestReceipt";
-import entry53 from "./run";
-import entry54 from "./sampleCase";
-import entry55 from "./savedSearch";
-import entry56 from "./schedulerClaim";
-import entry57 from "./scoutCensus";
-import entry58 from "./searchHistory";
-import entry59 from "./searchProjectionRepair";
-import entry60 from "./sharepointConnection";
-import entry61 from "./signal";
-import entry62 from "./signingSession";
-import entry63 from "./workspace";
+import entry48 from "./rateCardOrganization";
+import entry49 from "./rateTableWorkspace";
+import entry50 from "./readerAnnotation";
+import entry51 from "./readerAnswer";
+import entry52 from "./readerAnswerMessage";
+import entry53 from "./requestReceipt";
+import entry54 from "./run";
+import entry55 from "./sampleCase";
+import entry56 from "./savedSearch";
+import entry57 from "./schedulerClaim";
+import entry58 from "./scoutCensus";
+import entry59 from "./searchHistory";
+import entry60 from "./searchProjectionRepair";
+import entry61 from "./sharepointConnection";
+import entry62 from "./signal";
+import entry63 from "./signingSession";
+import entry64 from "./workspace";
 
 export default {
   "account": entry0,
@@ -112,20 +113,21 @@ export default {
   "personalCatalog": entry45,
   "processingClaim": entry46,
   "professionalUseAcceptance": entry47,
-  "rateTableWorkspace": entry48,
-  "readerAnnotation": entry49,
-  "readerAnswer": entry50,
-  "readerAnswerMessage": entry51,
-  "requestReceipt": entry52,
-  "run": entry53,
-  "sampleCase": entry54,
-  "savedSearch": entry55,
-  "schedulerClaim": entry56,
-  "scoutCensus": entry57,
-  "searchHistory": entry58,
-  "searchProjectionRepair": entry59,
-  "sharepointConnection": entry60,
-  "signal": entry61,
-  "signingSession": entry62,
-  "workspace": entry63,
+  "rateCardOrganization": entry48,
+  "rateTableWorkspace": entry49,
+  "readerAnnotation": entry50,
+  "readerAnswer": entry51,
+  "readerAnswerMessage": entry52,
+  "requestReceipt": entry53,
+  "run": entry54,
+  "sampleCase": entry55,
+  "savedSearch": entry56,
+  "schedulerClaim": entry57,
+  "scoutCensus": entry58,
+  "searchHistory": entry59,
+  "searchProjectionRepair": entry60,
+  "sharepointConnection": entry61,
+  "signal": entry62,
+  "signingSession": entry63,
+  "workspace": entry64,
 } as const;

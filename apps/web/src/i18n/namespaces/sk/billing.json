@@ -75,7 +75,10 @@
       "manageCodes": "Spravovať kódy",
       "noCodesYet": "Zatiaľ žiadne fakturačné kódy",
       "task": "Úloha",
-      "taskCode": "Kód úlohy"
+      "taskCode": "Kód úlohy",
+      "teamCodeHint": "Kód tímu. Zmeníte ho v nastaveniach fakturácie.",
+      "teamCodes": "Fakturačné kódy tímu",
+      "teamCodesDescription": "Ponúkajú sa v každom spise popri jeho vlastných kódoch."
     },
     "decimalHours": "({hours} hod.)",
     "deleteSelected": "Odstrániť vybrané",
@@ -371,6 +374,7 @@
     },
     "rates": {
       "addRate": "Pridať sadzbu",
+      "createRateCard": "Vytvoriť sadzobník",
       "createRateTable": "Vytvoriť tabuľku sadzieb",
       "defaultRate": "Predvolená sadzba",
       "deleteRateTable": "Odstrániť tabuľku sadzieb",
@@ -378,16 +382,30 @@
       "effectiveFrom": "Platná od",
       "effectiveRateRequired": "Pre tento spis, osobu a dátum nie je nastavená platná sadzba. Pridajte sadzbu alebo zaznamenajte čas ako nefakturovateľný.",
       "effectiveTo": "Platná do",
+      "fallback": {
+        "client": "Tento spis nemá vlastnú tabuľku sadzieb. Čas sa v ňom oceňuje podľa sadzobníka klienta ({clientCard}).",
+        "clientAndTeam": "Tento spis nemá vlastnú tabuľku sadzieb. Čas sa v ňom oceňuje podľa sadzobníka klienta ({clientCard}), potom podľa sadzobníka tímu ({teamCard}).",
+        "none": "Tento spis nemá tabuľku sadzieb a sadzobník nemá ani jeho klient, ani tím. Na ocenenie času vytvorte tabuľku sadzieb.",
+        "team": "Tento spis nemá vlastnú tabuľku sadzieb. Čas sa v ňom oceňuje podľa sadzobníka tímu ({teamCard})."
+      },
+      "firstCardIsDefault": "Prvý sadzobník je predvolený.",
       "firstTableIsDefault": "Prvá tabuľka sadzieb v spise je predvolená.",
       "hourlyRate": "Hodinová sadzba",
       "logNonBillable": "Zaznamenať ako nefakturovateľný",
+      "manageRateCards": "Spravovať sadzobníky",
+      "noRateCards": "Zatiaľ žiadne sadzobníky",
       "noRateEntries": "Zatiaľ žiadne sadzby",
       "noRateFound": "Sadzba nie je nakonfigurovaná",
       "noRateTables": "Zatiaľ žiadne tabuľky sadzieb",
       "ongoing": "Priebežná",
       "onlyDefaultApplies": "Sadzby sa uplatnia len z predvolenej tabuľky spisu.",
+      "onlyDefaultCardApplies": "Sadzby sa uplatnia len z predvoleného sadzobníka.",
       "override": "Prepísať",
       "perHour": "/hod",
+      "rateCard": "Sadzobník",
+      "rateCardNoLongerAvailable": "Tento sadzobník už nie je dostupný. Vráťte sa späť a vyberte iný sadzobník.",
+      "rateCardSectionDescription": "Sadzby pre spisy bez vlastnej tabuľky sadzieb a fakturačné kódy, ktoré môže použiť každý spis.",
+      "rateCards": "Sadzobníky",
       "rateCount": "{count, plural, one {# sadzba} few {# sadzby} other {# sadzieb} many {# sadzby}}",
       "rateEntries": "Záznamy sadzieb",
       "rateResolved": "Sadzba určená",
@@ -395,6 +413,11 @@
       "rateTables": "Tabuľky sadzieb",
       "rates": "Sadzby",
       "setAsDefault": "Nastaviť ako predvolenú",
+      "source": {
+        "client": "Zo sadzobníka klienta",
+        "matter": "Z tabuľky sadzieb spisu",
+        "organization": "Zo sadzobníka tímu"
+      },
       "tableNamePlaceholder": "napr. Štandard 2025"
     },
     "revertToDraft": "Vrátiť do konceptu",

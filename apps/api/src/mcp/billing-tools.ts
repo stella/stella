@@ -1352,6 +1352,7 @@ const handleResolveRateTool: McpToolHandler<
       projectionPayload(RESOLVE_RATE_PROJECTION, {
         hourlyRate: null,
         currency: null,
+        source: null,
       }),
   );
 };
@@ -1842,9 +1843,9 @@ const BILLING_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Resolve an effective hourly rate from the matter's default table for the date: " +
-      "user+activity > role+activity > activity > user > role > table default. " +
-      "Returns integer minor-unit rate and currency, or nulls if none applies.",
+      "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: " +
+      "user+activity > role+activity > activity > user > role > default. " +
+      "Returns minor-unit rate, currency, source, or nulls.",
     inputSchema: resolveRateArgsSchema,
     access: "read",
     permissions: { type: "all", permissions: BILLING_MATTER_READ_PERMISSION },

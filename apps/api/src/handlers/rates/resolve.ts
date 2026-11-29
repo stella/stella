@@ -32,9 +32,12 @@ const resolveRateHandler = createSafeHandler(
     contract: "patch",
     description:
       "Resolve the effective hourly rate for a user on a given date in a " +
-      "matter, using the default rate table: user plus activity, role plus activity, " +
+      "matter. Default tables are tried in order: the matter's, then its " +
+      "client's, then the firm's; the first with an applicable line prices it. " +
+      "Within a table: user plus activity, role plus activity, " +
       "activity, user, role, then table default. Effective dates apply throughout. Returns the hourly rate in integer " +
-      "minor currency units (e.g. cents) and the currency, or nulls when no " +
+      "minor currency units (e.g. cents), the currency, and source (matter, " +
+      "client or organization: whose table priced it), or nulls when no " +
       "rate applies.",
     permissions: BILLING_MATTER_READ_PERMISSION,
     accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -73,7 +76,9 @@ const resolveRateHandler = createSafeHandler(
       activityCode: query.activityCode,
     });
 
-    return Result.ok(result ?? { hourlyRate: null, currency: null });
+    return Result.ok(
+      result ?? { hourlyRate: null, currency: null, source: null },
+    );
   },
 );
 

@@ -326,6 +326,7 @@ if (!databaseUrl || !runPostgres) {
         const refusal = {
           code: 400,
           response: {
+            code: "rate_table_default_required",
             message: "Cannot unset default: no other default rate table exists",
           },
         };
@@ -376,8 +377,9 @@ if (!databaseUrl || !runPostgres) {
         expect(promoteDelete.second).toEqual({
           code: 400,
           response: {
+            code: "rate_table_default_in_use",
             message:
-              "Cannot delete the default rate table while the matter has " +
+              "Cannot delete the default rate table while its owner has " +
               "other tables. Set another table as default first.",
           },
         });
