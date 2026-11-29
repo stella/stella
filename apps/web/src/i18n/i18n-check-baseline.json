@@ -821,6 +821,57 @@
       "pt-BR",
       "sk"
     ],
+    "settings.organization.sso.active.providerDomains": [
+      "de"
+    ],
+    "settings.organization.sso.connect.domainsLabel": [
+      "de"
+    ],
+    "settings.organization.sso.connect.entityId": [
+      "ar",
+      "cs",
+      "de",
+      "es",
+      "et",
+      "fr",
+      "hu",
+      "lt",
+      "lv",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
+    "settings.organization.sso.domains.title": [
+      "de"
+    ],
+    "settings.organization.sso.picker.oktaHint": [
+      "ar",
+      "cs",
+      "de",
+      "es",
+      "et",
+      "fr",
+      "hu",
+      "lt",
+      "lv",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
+    "settings.organization.sso.saml.entityIdLabel": [
+      "ar",
+      "cs",
+      "de",
+      "es",
+      "et",
+      "fr",
+      "hu",
+      "lt",
+      "lv",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
     "styleSets.stellaStyle": [
       "ar",
       "cs",

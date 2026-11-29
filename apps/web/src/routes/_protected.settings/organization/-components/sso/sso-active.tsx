@@ -1,0 +1,836 @@
+import { useState } from "react";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
+
+import type {
+  OrganizationScimTokenSummary,
+  OrganizationSsoPendingMemberSummary,
+  OrganizationSsoPolicyRequirement,
+  OrganizationSsoProviderSummary,
+  OrganizationSsoProvisioningMode,
+  OrganizationSsoSettingsResponse,
+  UpdateOrganizationSsoPolicyBody,
+} from "@stll/api-contract/sso";
+import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
+import {
+  AlertDialog,
+  AlertDialogClose,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogPopup,
+  AlertDialogTitle,
+} from "@stll/ui/alert-dialog";
+import { BidiText } from "@stll/ui/bidi-text";
+import { Button } from "@stll/ui/button";
+import {
+  Collapsible,
+  CollapsiblePanel,
+  CollapsibleTrigger,
+} from "@stll/ui/collapsible";
+import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
+import { Field, FieldLabel } from "@stll/ui/field";
+import { Form } from "@stll/ui/form";
+import { ExternalLinkIcon } from "@stll/ui/icons";
+import { Input } from "@stll/ui/input";
+import { Label } from "@stll/ui/label";
+import { ListItemMedia, ListItemStatus } from "@stll/ui/list";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@stll/ui/select";
+import { SettingsPanel, SettingsRow, SettingsSection } from "@stll/ui/settings";
+import { stellaToast } from "@stll/ui/toast";
+
+import { CopyControl } from "@/components/copy-control";
+import {
+  approveOrgSsoPendingMember,
+  createOrganizationScimToken,
+  rejectOrgSsoPendingMember,
+  removeOrgSsoProvider,
+  revokeOrganizationScimToken,
+  saveOrgSsoPolicy,
+} from "@/features/sso/sso-api";
+import { useFormatter } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
+
+import { SsoDomains } from "./sso-domains";
+import { identifySsoBrand, scimBaseUrl } from "./sso-setup.logic";
+import {
+  CopyValueField,
+  SSO_PROTOCOL_NAMES,
+  ssoAuthOrigin,
+  SsoBrandMark,
+} from "./sso-shared";
+
+type Refresh = () => Promise<void>;
+
+/** Saves the organization's SSO policy; every section edits through it. */
+const usePolicyMutation = ({
+  onChanged,
+  successKey,
+}: {
+  onChanged: Refresh;
+  successKey: TranslationKey;
+}) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: resourceMutation({
+      mutation: "saveOrganizationSsoPolicy",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (body: UpdateOrganizationSsoPolicyBody) =>
+        await saveOrgSsoPolicy(body),
+    }),
+    onSuccess: async () => {
+      await onChanged();
+      stellaToast.add({ title: t(successKey), type: "success" });
+    },
+    onError: (error) => {
+      notifyUserError(error, t("errors.actionFailed"));
+    },
+  });
+};
+
+/** A connected provider's technical values, for its administrator. */
+const TechnicalDetails = ({
+  provider,
+}: {
+  provider: OrganizationSsoProviderSummary;
+}) => {
+  const t = useTranslations();
+  return (
+    <Collapsible>
+      <CollapsibleTrigger render={<Button size="sm" variant="muted" />}>
+        {t("settings.organization.sso.active.technicalDetails")}
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <div className="flex flex-col gap-4 pt-3">
+          {provider.spMetadataUrl !== null && (
+            <CopyValueField
+              label={t("settings.organization.sso.active.spEntityId")}
+              value={provider.spMetadataUrl}
+            />
+          )}
+          {provider.acsUrl !== null && (
+            <CopyValueField
+              label={t("settings.organization.sso.active.acsUrl")}
+              value={provider.acsUrl}
+            />
+          )}
+          {provider.protocol === "oidc" && (
+            <CopyValueField
+              label={t("settings.organization.sso.connect.redirectUriLabel")}
+              value={provider.callbackUrl}
+            />
+          )}
+          {provider.clientId !== null && (
+            <CopyValueField
+              label={t("settings.organization.sso.connect.clientIdLabel")}
+              value={provider.clientId}
+            />
+          )}
+          <CopyValueField
+            label={t("settings.organization.sso.active.idpIssuer")}
+            value={provider.issuer}
+          />
+        </div>
+      </CollapsiblePanel>
+    </Collapsible>
+  );
+};
+
+/** The connected providers, each with its sign-in link and test. */
+const SsoConnections = ({
+  onChanged,
+  providers,
+}: {
+  providers: readonly OrganizationSsoProviderSummary[];
+  onChanged: Refresh;
+}) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const [pendingDelete, setPendingDelete] =
+    useState<OrganizationSsoProviderSummary | null>(null);
+  const pendingDeleteLabel =
+    pendingDelete?.displayName ?? pendingDelete?.providerId ?? "";
+
+  const deleteProviderMutation = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "removeOrganizationSsoProvider",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (providerId: string) =>
+        await removeOrgSsoProvider(providerId),
+    }),
+    onSuccess: async () => {
+      setPendingDelete(null);
+      await onChanged();
+      stellaToast.add({
+        title: t("settings.organization.sso.active.providerDeleted"),
+        type: "success",
+      });
+    },
+    onError: (error) => {
+      notifyUserError(error, t("errors.actionFailed"));
+    },
+  });
+
+  return (
+    <SettingsSection
+      action={
+        <Button
+          render={
+            <Link
+              search={{ setup: SSO_SETUP_PICKER }}
+              to="/settings/organization/sso"
+            />
+          }
+          size="sm"
+          variant="outline"
+        >
+          {t("settings.organization.sso.active.addProvider")}
+        </Button>
+      }
+      title={t("settings.organization.sso.active.connectionsTitle")}
+    >
+      {providers.map((provider) => {
+        const brand = identifySsoBrand(provider.issuer);
+        return (
+          <SettingsRow
+            description={
+              <>
+                {t("settings.organization.sso.active.providerDomains")}:{" "}
+                <bdi dir="ltr">{provider.domains.join(", ")}</bdi>
+              </>
+            }
+            footer={
+              <div className="flex flex-col gap-4">
+                <CopyValueField
+                  label={t("settings.organization.sso.active.signInLink")}
+                  value={provider.launchUrl}
+                />
+                <TechnicalDetails provider={provider} />
+              </div>
+            }
+            key={provider.id}
+            media={
+              brand === null ? undefined : (
+                <ListItemMedia variant="icon">
+                  <SsoBrandMark brand={brand} />
+                </ListItemMedia>
+              )
+            }
+            title={`${provider.displayName ?? provider.providerId} · ${SSO_PROTOCOL_NAMES[provider.protocol]}`}
+          >
+            <Button
+              render={
+                <a
+                  href={sanitizeHref(provider.launchUrl)}
+                  rel="noreferrer"
+                  target="_blank"
+                />
+              }
+              size="sm"
+              variant="outline"
+            >
+              <ExternalLinkIcon />
+              {t("settings.organization.sso.wizard.testAction")}
+            </Button>
+            <Button
+              disabled={deleteProviderMutation.isPending}
+              disabledReason={t("common.deleting")}
+              onClick={() => setPendingDelete(provider)}
+              size="sm"
+              type="button"
+              variant="muted-destructive"
+            >
+              {t("common.delete")}
+            </Button>
+          </SettingsRow>
+        );
+      })}
+      <DestructiveConfirmDialog
+        cancelLabel={t("common.cancel")}
+        confirmation={pendingDeleteLabel}
+        confirmLabel={t("common.delete")}
+        description={pendingDeleteLabel}
+        inputLabel={t("admin.deleteTypeToConfirm", {
+          name: pendingDeleteLabel,
+        })}
+        loading={deleteProviderMutation.isPending}
+        onConfirm={async () => {
+          if (pendingDelete !== null) {
+            await deleteProviderMutation.mutateAsync(pendingDelete.providerId);
+          }
+        }}
+        onOpenChange={(open) => {
+          if (!open && !deleteProviderMutation.isPending) {
+            setPendingDelete(null);
+          }
+        }}
+        open={pendingDelete !== null}
+        title={t("common.confirmAction")}
+      />
+    </SettingsSection>
+  );
+};
+
+const REQUIREMENT_CHOICES = [
+  {
+    value: "optional",
+    title: "settings.organization.sso.active.optionalTitle",
+    description: "settings.organization.sso.active.optionalDescription",
+  },
+  {
+    value: "required",
+    title: "settings.organization.sso.active.requiredTitle",
+    description: "settings.organization.sso.active.requiredDescription",
+  },
+] as const satisfies readonly {
+  value: OrganizationSsoPolicyRequirement;
+  title: TranslationKey;
+  description: TranslationKey;
+}[];
+
+/** Optional or required SSO; requiring it asks first. */
+const SsoSignInMode = ({
+  onChanged,
+  requirement,
+}: {
+  requirement: OrganizationSsoPolicyRequirement;
+  onChanged: Refresh;
+}) => {
+  const t = useTranslations();
+  const [confirming, setConfirming] = useState(false);
+  const policyMutation = usePolicyMutation({
+    onChanged,
+    successKey: "settings.organization.sso.active.policyUpdated",
+  });
+
+  return (
+    <SettingsSection
+      description={t("settings.organization.sso.active.requirementDescription")}
+      title={t("settings.organization.sso.active.requirementTitle")}
+    >
+      <SettingsPanel>
+        <fieldset className="flex flex-col gap-2">
+          <legend className="sr-only">
+            {t("settings.organization.sso.active.requirementLegend")}
+          </legend>
+          {REQUIREMENT_CHOICES.map((choice) => (
+            <Label key={choice.value} variant="choice-card">
+              <input
+                checked={requirement === choice.value}
+                className="accent-primary mt-0.5 size-4 shrink-0"
+                disabled={policyMutation.isPending}
+                name="sso-requirement"
+                onChange={() => {
+                  if (choice.value === "required") {
+                    setConfirming(true);
+                  } else {
+                    policyMutation.mutate({ requirement: "optional" });
+                  }
+                }}
+                type="radio"
+                value={choice.value}
+              />
+              <span className="flex min-w-0 flex-col gap-0.5">
+                <span className="text-sm font-medium">{t(choice.title)}</span>
+                <span className="text-muted-foreground text-xs">
+                  {t(choice.description)}
+                </span>
+              </span>
+            </Label>
+          ))}
+        </fieldset>
+      </SettingsPanel>
+      <AlertDialog
+        onOpenChange={(open) => {
+          if (!open && !policyMutation.isPending) {
+            setConfirming(false);
+          }
+        }}
+        open={confirming}
+      >
+        <AlertDialogPopup>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {t("settings.organization.sso.active.requireConfirmTitle")}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {t("settings.organization.sso.active.requireConfirmBody")}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogClose render={<Button variant="ghost" />}>
+              {t("common.cancel")}
+            </AlertDialogClose>
+            <Button
+              disabled={policyMutation.isPending}
+              disabledReason={t("common.saving")}
+              loading={policyMutation.isPending}
+              onClick={() =>
+                policyMutation.mutate(
+                  { requirement: "required" },
+                  { onSettled: () => setConfirming(false) },
+                )
+              }
+            >
+              {t("settings.organization.sso.active.requireConfirm")}
+            </Button>
+          </AlertDialogFooter>
+        </AlertDialogPopup>
+      </AlertDialog>
+    </SettingsSection>
+  );
+};
+
+const PROVISIONING_MODES = [
+  {
+    value: "admin_approval",
+    label: "settings.organization.sso.active.modeAdminApproval",
+  },
+  {
+    value: "jit_active",
+    label: "settings.organization.sso.active.modeJitActive",
+  },
+  {
+    value: "invite_only",
+    label: "settings.organization.sso.active.modeInviteOnly",
+  },
+] as const satisfies readonly {
+  value: OrganizationSsoProvisioningMode;
+  label: TranslationKey;
+}[];
+
+const isProvisioningMode = (
+  value: unknown,
+): value is OrganizationSsoProvisioningMode =>
+  PROVISIONING_MODES.some((mode) => mode.value === value);
+
+const SEAT_LIMIT_PATTERN = /^[1-9]\d{0,6}$/u;
+
+type NewPeopleProps = {
+  requirement: OrganizationSsoPolicyRequirement;
+  provisioningMode: OrganizationSsoProvisioningMode;
+  seatLimit: number | null;
+  activeSeatCount: number;
+  pendingMembers: readonly OrganizationSsoPendingMemberSummary[];
+  onChanged: Refresh;
+};
+
+/** What a first SSO sign-in does, the seat limit and pending approvals. */
+const SsoNewPeople = ({
+  activeSeatCount,
+  onChanged,
+  pendingMembers,
+  provisioningMode,
+  requirement,
+  seatLimit,
+}: NewPeopleProps) => {
+  const t = useTranslations();
+  const queryClient = useQueryClient();
+  const [seatLimitInput, setSeatLimitInput] = useState(
+    seatLimit === null ? "" : String(seatLimit),
+  );
+  const policyMutation = usePolicyMutation({
+    onChanged,
+    successKey: "settings.organization.sso.active.provisioningUpdated",
+  });
+  const modes = PROVISIONING_MODES.map((mode) => ({
+    value: mode.value,
+    label: t(mode.label),
+  }));
+  const trimmedSeatLimit = seatLimitInput.trim();
+  const seatLimitValid =
+    trimmedSeatLimit === "" || SEAT_LIMIT_PATTERN.test(trimmedSeatLimit);
+
+  const approveMutation = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "approveOrganizationSsoPendingMember",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (pendingId: string) =>
+        await approveOrgSsoPendingMember(pendingId),
+    }),
+    onSuccess: async () => {
+      await onChanged();
+      stellaToast.add({
+        title: t("settings.organization.sso.active.pendingApproved"),
+        type: "success",
+      });
+    },
+    onError: (error) => {
+      notifyUserError(error, t("errors.actionFailed"));
+    },
+  });
+
+  const rejectMutation = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "rejectOrganizationSsoPendingMember",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (pendingId: string) =>
+        await rejectOrgSsoPendingMember(pendingId),
+    }),
+    onSuccess: async () => {
+      await onChanged();
+      stellaToast.add({
+        title: t("settings.organization.sso.active.pendingRejected"),
+        type: "success",
+      });
+    },
+    onError: (error) => {
+      notifyUserError(error, t("errors.actionFailed"));
+    },
+  });
+
+  const deciding = approveMutation.isPending || rejectMutation.isPending;
+
+  return (
+    <SettingsSection
+      action={
+        <span className="text-muted-foreground text-sm tabular-nums">
+          {seatLimit === null
+            ? t("settings.organization.sso.active.seatsActive", {
+                count: activeSeatCount,
+              })
+            : t("settings.organization.sso.active.seatsUsed", {
+                active: String(activeSeatCount),
+                limit: String(seatLimit),
+              })}
+        </span>
+      }
+      description={t(
+        "settings.organization.sso.active.provisioningDescription",
+      )}
+      title={t("settings.organization.sso.active.provisioningTitle")}
+    >
+      <SettingsPanel>
+        <div className="flex flex-col gap-4">
+          <Field className="max-w-sm">
+            <FieldLabel>
+              {t("settings.organization.sso.active.firstSignIn")}
+            </FieldLabel>
+            <Select
+              disabled={policyMutation.isPending}
+              items={modes}
+              onValueChange={(value) => {
+                if (isProvisioningMode(value) && value !== provisioningMode) {
+                  policyMutation.mutate({
+                    requirement,
+                    provisioningMode: value,
+                  });
+                }
+              }}
+              value={provisioningMode}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {modes.map((mode) => (
+                  <SelectItem key={mode.value} value={mode.value}>
+                    {mode.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </Field>
+          <Form
+            className="flex flex-wrap items-end gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (seatLimitValid) {
+                policyMutation.mutate({
+                  requirement,
+                  seatLimit:
+                    trimmedSeatLimit === "" ? null : Number(trimmedSeatLimit),
+                });
+              }
+            }}
+          >
+            <Field className="max-w-48">
+              <FieldLabel>
+                {t("settings.organization.sso.active.seatLimitLabel")}
+              </FieldLabel>
+              <Input
+                dir="ltr"
+                inputMode="numeric"
+                onChange={(event) => setSeatLimitInput(event.target.value)}
+                placeholder={t(
+                  "settings.organization.sso.active.seatLimitPlaceholder",
+                )}
+                value={seatLimitInput}
+              />
+            </Field>
+            <Button
+              disabled={policyMutation.isPending || !seatLimitValid}
+              disabledReason={
+                policyMutation.isPending
+                  ? t("common.saving")
+                  : t("errors.apiCodes.validationRequired")
+              }
+              type="submit"
+              variant="outline"
+            >
+              {t("common.save")}
+            </Button>
+          </Form>
+        </div>
+      </SettingsPanel>
+      {pendingMembers.length > 0 && (
+        <SettingsPanel inset="flush">
+          <h3 className="text-foreground px-4 pt-3 text-sm font-medium">
+            {t("settings.organization.sso.active.pendingTitle", {
+              count: String(pendingMembers.length),
+            })}
+          </h3>
+        </SettingsPanel>
+      )}
+      {pendingMembers.map((pending) => (
+        <SettingsRow
+          description={
+            <>
+              {pending.name !== null && (
+                <>
+                  <BidiText as="span">{pending.email}</BidiText>
+                  {" · "}
+                </>
+              )}
+              <ListItemStatus
+                tone={
+                  pending.reason === "seat_limit_reached"
+                    ? "warning"
+                    : "neutral"
+                }
+              >
+                {pending.reason === "seat_limit_reached"
+                  ? t("settings.organization.sso.active.pendingReasonSeatLimit")
+                  : t("settings.organization.sso.active.pendingReasonApproval")}
+              </ListItemStatus>
+            </>
+          }
+          key={pending.id}
+          title={<BidiText as="span">{pending.name ?? pending.email}</BidiText>}
+        >
+          <Button
+            disabled={deciding}
+            disabledReason={t("common.loading")}
+            onClick={() => approveMutation.mutate(pending.id)}
+            size="sm"
+            type="button"
+          >
+            {t("common.approve")}
+          </Button>
+          <Button
+            disabled={deciding}
+            disabledReason={t("common.loading")}
+            onClick={() => rejectMutation.mutate(pending.id)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("common.decline")}
+          </Button>
+        </SettingsRow>
+      ))}
+    </SettingsSection>
+  );
+};
+
+/** SCIM provisioning: the endpoint, tokens to create and revoke. */
+const SsoScim = ({
+  onChanged,
+  tokens,
+}: {
+  tokens: readonly OrganizationScimTokenSummary[];
+  onChanged: Refresh;
+}) => {
+  const t = useTranslations();
+  const format = useFormatter();
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(tokens.length > 0);
+  const [createdBearerToken, setCreatedBearerToken] = useState<string | null>(
+    null,
+  );
+  const baseUrl = scimBaseUrl(ssoAuthOrigin());
+
+  const createTokenMutation = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "createOrganizationScimToken",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async () => await createOrganizationScimToken({}),
+    }),
+    onSuccess: async (created) => {
+      setCreatedBearerToken(created.bearerToken);
+      stellaToast.add({
+        title: t("settings.organization.sso.active.scimTokenCreated"),
+        type: "success",
+      });
+      await onChanged();
+    },
+    onError: (error) => {
+      notifyUserError(error, t("errors.actionFailed"));
+    },
+  });
+
+  const revokeTokenMutation = useMutation({
+    mutationFn: resourceMutation({
+      mutation: "revokeOrganizationScimToken",
+      queryClient,
+      scope: { type: "organization" },
+      mutationFn: async (tokenId: string) =>
+        await revokeOrganizationScimToken(tokenId),
+    }),
+    onSuccess: async () => {
+      stellaToast.add({
+        title: t("settings.organization.sso.active.scimTokenRevoked"),
+        type: "success",
+      });
+      await onChanged();
+    },
+    onError: (error) => {
+      notifyUserError(error, t("errors.actionFailed"));
+    },
+  });
+
+  return (
+    <SettingsSection
+      action={
+        open ? (
+          <Button
+            disabled={createTokenMutation.isPending}
+            disabledReason={t("common.loading")}
+            loading={createTokenMutation.isPending}
+            onClick={() => createTokenMutation.mutate()}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("settings.organization.sso.active.scimGenerateToken")}
+          </Button>
+        ) : (
+          <Button
+            onClick={() => setOpen(true)}
+            size="sm"
+            type="button"
+            variant="outline"
+          >
+            {t("settings.organization.sso.active.scimSetUp")}
+          </Button>
+        )
+      }
+      description={t("settings.organization.sso.active.scimDescription")}
+      title={t("settings.organization.sso.active.scimTitle")}
+    >
+      {open && (
+        <SettingsPanel>
+          <div className="flex flex-col gap-4">
+            <CopyValueField
+              label={t("settings.organization.sso.active.scimBaseUrl")}
+              value={baseUrl}
+            />
+            {createdBearerToken !== null && (
+              <div className="flex flex-col gap-1.5">
+                <p className="text-foreground text-sm">
+                  {t("settings.organization.sso.active.scimTokenOnceNotice")}
+                </p>
+                <div className="border-border flex items-center gap-2 rounded-lg border py-1 ps-3 pe-1">
+                  <code
+                    className="text-foreground min-w-0 flex-1 font-mono text-xs break-all"
+                    dir="ltr"
+                  >
+                    {createdBearerToken}
+                  </code>
+                  <CopyControl
+                    size="xs"
+                    text={createdBearerToken}
+                    variant="ghost"
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+        </SettingsPanel>
+      )}
+      {open &&
+        tokens.map((token) => (
+          <SettingsRow
+            description={
+              token.status === "active"
+                ? t("settings.organization.sso.active.scimTokenExpires", {
+                    date: format.dateTime(new Date(token.expiresAt), {
+                      dateStyle: "medium",
+                    }),
+                  })
+                : t("settings.organization.sso.active.scimTokenRevokedAt")
+            }
+            key={token.id}
+            title={
+              <code className="font-mono text-xs" dir="ltr">
+                {token.id}
+              </code>
+            }
+          >
+            {token.status === "active" && (
+              <Button
+                disabled={revokeTokenMutation.isPending}
+                disabledReason={t("common.loading")}
+                onClick={() => revokeTokenMutation.mutate(token.id)}
+                size="sm"
+                type="button"
+                variant="muted-destructive"
+              >
+                {t("settings.organization.sso.active.scimRevokeToken")}
+              </Button>
+            )}
+          </SettingsRow>
+        ))}
+    </SettingsSection>
+  );
+};
+
+type SsoActiveProps = {
+  settings: OrganizationSsoSettingsResponse;
+  onChanged: Refresh;
+};
+
+/** The page once a provider is connected: connections and access rules. */
+export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
+  const t = useTranslations();
+  return (
+    <>
+      <SsoConnections onChanged={onChanged} providers={settings.providers} />
+      <SsoSignInMode onChanged={onChanged} requirement={settings.requirement} />
+      <SsoNewPeople
+        activeSeatCount={settings.activeSeatCount}
+        onChanged={onChanged}
+        pendingMembers={settings.pendingMembers}
+        provisioningMode={settings.provisioningMode}
+        requirement={settings.requirement}
+        seatLimit={settings.seatLimit}
+      />
+      <SsoScim onChanged={onChanged} tokens={settings.scimTokens} />
+      <SsoDomains
+        domains={settings.domains}
+        header={{
+          title: t("settings.organization.sso.domains.title"),
+          description: t("settings.organization.sso.domains.description"),
+        }}
+        onChanged={onChanged}
+      />
+    </>
+  );
+};
