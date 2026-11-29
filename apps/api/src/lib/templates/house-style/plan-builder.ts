@@ -3695,20 +3695,28 @@ const tableItem = (
 ): TemplatePlanSourceItem => {
   const { blockById } = context;
   const nested: TemplatePlanNestedParagraph[] = [];
-  // The cells that hold a provision placed in the template's styles.
+  const inside = insideOf(table, blockById);
+  // A provision placed in one of the template's styles.
+  const styledProvision = (id: string): boolean => {
+    const placement = placementById.get(id);
+    return (
+      placement !== undefined &&
+      PROVISION_ROLES.has(placement.role) &&
+      cellStyleOf(context, placement) !== null
+    );
+  };
+  // The cells, of the table and of the tables inside it, that hold one.
   const withProvision = new Set<string>();
-  for (const { blockIds } of table.cells ?? NO_CELLS) {
-    if (
-      blockIds.some((id) =>
-        PROVISION_ROLES.has(placementById.get(id)?.role ?? "body"),
-      )
-    ) {
-      for (const id of blockIds) {
-        withProvision.add(id);
+  for (const holder of [table, ...inside]) {
+    for (const { blockIds } of holder.cells ?? NO_CELLS) {
+      if (blockIds.some(styledProvision)) {
+        for (const id of blockIds) {
+          withProvision.add(id);
+        }
       }
     }
   }
-  for (const inner of insideOf(table, blockById)) {
+  for (const inner of inside) {
     const placement = placementById.get(inner.id);
     if (placement !== undefined) {
       const numbering = numberingOf(placement);
