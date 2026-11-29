@@ -406,7 +406,7 @@ describe("isPlausibleSlip", () => {
 
   test("a slip turned back is a slip", () => {
     const text = fc.string({
-      unit: fc.constantFrom(..."aeiouyvwsczhtrkpfnáéřšůü '-1"),
+      unit: fc.constantFrom(...Array.from("aeiouyvwsczhtrkpfnáéřšůü '-1")),
       maxLength: 14,
     });
     assertProperty(
