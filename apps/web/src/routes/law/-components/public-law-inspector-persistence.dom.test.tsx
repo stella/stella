@@ -151,7 +151,7 @@ const renderMemberInspector = (client: QueryClient) =>
             <AuthenticatedUserProvider user={MEMBER}>
               {/* Keep the lazy chat/editor chunk out of this persistence test
                   so an unawaited Suspense import cannot race with cleanup(). */}
-              <PublicLawInspector sessionInspector={null} />
+              <PublicLawInspector sessionInspector={<span hidden />} />
             </AuthenticatedUserProvider>
           </SidebarProvider>
         </RouterContextProvider>
