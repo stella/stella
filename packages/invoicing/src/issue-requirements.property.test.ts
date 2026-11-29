@@ -22,6 +22,7 @@ import {
   INVOICE_COUNTRIES,
   INVOICE_COUNTRY_PROFILES,
   type InvoiceCountry,
+  type InvoiceCountryProfile,
 } from "./profiles/country-profiles";
 import type { InvoiceDocumentType, InvoiceParty, VatTreatment } from "./types";
 
@@ -151,7 +152,8 @@ const requiredParticulars = (
   document: InvoiceIssueDocument & { seller: InvoiceIssueSeller },
   country: InvoiceCountry,
 ) => {
-  const profile = INVOICE_COUNTRY_PROFILES[country];
+  // Read through the profile contract, as the evaluator does.
+  const profile: InvoiceCountryProfile = INVOICE_COUNTRY_PROFILES[country];
   const holds = {
     always: true,
     vat_invoice: document.seller.vatPayer,
