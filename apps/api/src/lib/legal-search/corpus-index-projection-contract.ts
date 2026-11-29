@@ -120,15 +120,22 @@ export const CORPUS_INDEX_LAUNCH_BLOCKING_INTENT_STATUSES =
  *   readers are given, and a replacement is appended beside it; the
  *   replacement's proof sends it to cleanup, so it counts toward the
  *   revisions being deleted instead (`corpusIndexProjectionAppendGateIsClear`).
- * - `deleting`: an exact delete of that revision is queued, issued or
- *   awaiting settlement; at most `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS`
- *   of them at once. The delete names its revision
- *   (`corpusProjectionRevisionsQuery`), so it never reaches another one. A
- *   generation whose hits carry their revision
- *   (`corpusIndexRevisionRetrieval` is `stored`) shows readers only the copy
- *   PostgreSQL names as applied, so a new revision may be appended beside the
- *   one being deleted. A `query_only` generation cannot tell the copies apart
- *   and waits for the delete to settle.
+ * - `deleting`: an exact delete of that revision is queued or may be in
+ *   flight (`cleanup_pending`, `cleanup_started`), so the engine may not hold
+ *   it yet; at most `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS` of them,
+ *   with the named copy, at once.
+ * - `delete_committed`: the engine committed an exact delete of that
+ *   revision (`cleanup_committed`, its opstamp recorded) and it waits only
+ *   for the engine to apply it to every split, which can take the
+ *   generation's split maturation period and more. It counts toward
+ *   `CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES` only.
+ *
+ *   Every delete names its revision (`corpusProjectionRevisionsQuery`), so
+ *   it never reaches another one. A generation whose hits carry their
+ *   revision (`corpusIndexRevisionRetrieval` is `stored`) shows readers only
+ *   the copy PostgreSQL names as applied, so a new revision may be appended
+ *   beside the ones being deleted. A `query_only` generation cannot tell the
+ *   copies apart and waits for every delete to settle.
  * - `quiescent`: nothing of that revision remains to act on.
  *
  * Erasure never reads this: it applies only once every revision is
@@ -141,28 +148,73 @@ export const CORPUS_INDEX_INTENT_APPEND_GATE = {
   applied: "holds",
   cleanup_pending: "deleting",
   cleanup_started: "deleting",
-  cleanup_committed: "deleting",
+  cleanup_committed: "delete_committed",
   cleanup_stalled: "holds",
   settled: "quiescent",
   cancelled: "quiescent",
   withdrawn: "quiescent",
 } as const satisfies Record<
   CorpusIndexIntentStatus,
-  "holds" | "deleting" | "quiescent"
+  "holds" | "deleting" | "delete_committed" | "quiescent"
 >;
 
 /**
- * How many revisions being deleted a stored-revision append may run beside:
- * one, so the index never holds two older copies of an entity beside the one
- * readers are given. A second one waiting holds the append back as before.
+ * How many older copies a stored-revision append may run beside that the
+ * engine may still hold whole: the named copy and the revisions whose delete
+ * is not committed yet (`deleting`). One, so at most one older copy that a
+ * delete has not reached yet sits beside the one readers are given.
  */
 export const CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS = 1;
 
-/** Revisions whose exact delete a stored-revision append may run beside. */
+/**
+ * The most copies of one entity a stored-revision generation's index may
+ * hold once an append starts, the new revision's included: the older copies
+ * `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS` bounds plus the ones under a
+ * committed delete (`delete_committed`). A committed delete settles only once
+ * the engine has applied it to every split, which a merge can postpone past
+ * the maturation period, so it does not hold a new revision back on its own;
+ * this bounds what an entity whose appends keep failing can leave in the
+ * index. A copy is made only by an append, so an entity whose older copies
+ * reached this many waits for a delete to settle
+ * (`held_by_unsettled_deletes`).
+ */
+export const CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES = 4;
+
+/** Revisions whose exact delete is queued or may be in flight. */
 export const CORPUS_INDEX_DELETING_INTENT_STATUSES =
   CORPUS_INDEX_INTENT_STATUSES.filter(
     (status) => CORPUS_INDEX_INTENT_APPEND_GATE[status] === "deleting",
   );
+
+/** Revisions whose exact delete the engine has committed, not yet settled. */
+export const CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES =
+  CORPUS_INDEX_INTENT_STATUSES.filter(
+    (status) => CORPUS_INDEX_INTENT_APPEND_GATE[status] === "delete_committed",
+  );
+
+/**
+ * Why the append gate (`corpusIndexProjectionAppendGateIsClear`) holds a new
+ * revision of an entity back, read by the operator surfaces that name a hold
+ * (`corpusIndexProjectionAppendHold`):
+ *
+ * - `clear`: nothing holds it.
+ * - `held_by_revision`: another revision can still create or expose a copy,
+ *   or a stall waits for an operator; under `query_only` retrieval, any
+ *   outstanding revision.
+ * - `held_by_deleting_revisions`: more than
+ *   `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS` older copies a delete has
+ *   not been committed for.
+ * - `held_by_unsettled_deletes`: the older copies alone reach
+ *   `CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES`, those past the first under
+ *   committed deletes the engine has yet to apply.
+ */
+export const CORPUS_INDEX_APPEND_HOLDS = [
+  "clear",
+  "held_by_revision",
+  "held_by_deleting_revisions",
+  "held_by_unsettled_deletes",
+] as const;
+export type CorpusIndexAppendHold = (typeof CORPUS_INDEX_APPEND_HOLDS)[number];
 
 /**
  * Why a reserved revision was cancelled instead of starting its append. The

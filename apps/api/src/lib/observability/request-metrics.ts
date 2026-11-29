@@ -423,6 +423,9 @@ export const CASE_LAW_FRESHNESS_METRIC = {
   waitingReplacements: "CaseLawProjectionWaitingReplacements",
   waitingReplacementOldestSeconds:
     "CaseLawProjectionWaitingReplacementOldestSeconds",
+  unsettledDeleteHolds: "CaseLawProjectionAppendHeldByUnsettledDeletes",
+  unsettledDeleteHoldOldestSeconds:
+    "CaseLawProjectionAppendHeldByUnsettledDeletesOldestSeconds",
 } as const satisfies Record<string, string>;
 
 const buildCaseLawMetricRecord = ({
@@ -482,6 +485,31 @@ export const buildCaseLawWaitingReplacementOldestMetric = (
 ) => ({
   ...buildCaseLawMetricRecord({
     name: CASE_LAW_FRESHNESS_METRIC.waitingReplacementOldestSeconds,
+    value,
+  }),
+  generation,
+  index,
+});
+
+/** Entities of one index whose append waits for a committed delete to settle. */
+export const buildCaseLawUnsettledDeleteHoldsMetric = (
+  { generation, index }: CaseLawWaitingReplacementDimensions,
+  value: number,
+) => ({
+  ...buildCaseLawMetricRecord({
+    name: CASE_LAW_FRESHNESS_METRIC.unsettledDeleteHolds,
+    value,
+  }),
+  generation,
+  index,
+});
+
+export const buildCaseLawUnsettledDeleteHoldOldestMetric = (
+  { generation, index }: CaseLawWaitingReplacementDimensions,
+  value: number,
+) => ({
+  ...buildCaseLawMetricRecord({
+    name: CASE_LAW_FRESHNESS_METRIC.unsettledDeleteHoldOldestSeconds,
     value,
   }),
   generation,

@@ -10,12 +10,18 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
   CORPUS_INDEX_ACTIVE_GENERATION_STATUSES,
   type CorpusFamily,
 } from "@/api/lib/legal-search/corpus-generation-contract";
 import { readServedCorpusIndexGenerationsTx } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
+import {
+  corpusIndexRevisionRetrieval,
+  requireCorpusIndexManifest,
+} from "@/api/lib/legal-search/corpus-index-manifest";
+import type { CorpusIndexAppendHold } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   type CorpusIndexProjectionQueueStatus,
   readCorpusIndexProjectionQueueStatusTx,
@@ -28,6 +34,8 @@ import {
   buildCaseLawProjectionBacklogMetric,
   buildCaseLawProjectionConvergenceMetric,
   buildCaseLawSourceSyncAgeMetric,
+  buildCaseLawUnsettledDeleteHoldOldestMetric,
+  buildCaseLawUnsettledDeleteHoldsMetric,
   buildCaseLawWaitingReplacementOldestMetric,
   buildCaseLawWaitingReplacementsMetric,
   writeMetricLine,
@@ -76,6 +84,11 @@ type CaseLawFreshnessReport = {
    * generation is measured before a flip makes it serve.
    */
   waitingReplacements: readonly CaseLawWaitingReplacements[];
+  /**
+   * Every active stored-revision generation's entities whose append the gate
+   * holds until a committed delete settles (`held_by_unsettled_deletes`).
+   */
+  unsettledDeleteHolds: readonly CaseLawUnsettledDeleteHolds[];
 };
 const requiredNumber = (row: unknown, key: string): number => {
   if (!isRecord(row) || typeof row[key] !== "number") {
@@ -334,6 +347,119 @@ export const caseLawWaitingReplacementsQuery = (generation: string) => {
   `;
 };
 
+/** Committed deletes one index's unsettled-delete walk examines, at most. */
+export const CASE_LAW_UNSETTLED_DELETE_SCAN_CAP = 10_000;
+
+const HELD_BY_UNSETTLED_DELETES =
+  "held_by_unsettled_deletes" satisfies CorpusIndexAppendHold;
+
+/**
+ * Entities of one index whose next append waits until one of their committed
+ * deletes settles: they want an append, and their older copies, most under a
+ * committed delete, already fill `CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES`. A
+ * committed delete settles only once the engine has applied it to every
+ * split, which a merge can postpone without bound, so such an entity can wait
+ * long past the maturation period.
+ */
+type CaseLawUnsettledDeleteHolds = {
+  generation: string;
+  indexId: string;
+  /** `null` when the walk reached its bound, so the count is a lower bound. */
+  count: number | null;
+  /**
+   * Since the oldest committed delete of a held entity was issued. `null`
+   * when the walk reached its bound without finding one.
+   */
+  oldestSeconds: number | null;
+};
+
+/**
+ * One stored-revision generation's held entities per index. The distinct
+ * indexes come from a loose scan and each index's window from a bounded walk,
+ * oldest delete first, both on
+ * `corpus_index_projection_intents_settlement_next_idx`, the settlement
+ * queue's own index. Each distinct entity in the window costs one probe of
+ * the states' primary key and the gate's outstanding-revision probes.
+ */
+export const caseLawUnsettledDeleteHoldsQuery = (generation: string) => {
+  const hold = corpusProjectionAppendHold(
+    corpusIndexRevisionRetrieval(
+      requireCorpusIndexManifest("case_law", generation),
+    ),
+  );
+  // The status is a literal so the planner can match the partial index.
+  const committed = (alias: string) =>
+    sql`${sql.raw(alias)}.family = 'case_law'
+        AND ${sql.raw(alias)}.generation = ${generation}
+        AND ${sql.raw(alias)}.status = 'cleanup_committed'`;
+  return sql`
+    WITH RECURSIVE indexes(index_id) AS (
+      (
+        SELECT first.index_id
+        FROM ${corpusIndexProjectionIntents} first
+        WHERE ${committed("first")}
+        ORDER BY first.index_id
+        LIMIT 1
+      )
+      UNION ALL
+      SELECT (
+        SELECT following.index_id
+        FROM ${corpusIndexProjectionIntents} following
+        WHERE ${committed("following")}
+          AND following.index_id > indexes.index_id
+        ORDER BY following.index_id
+        LIMIT 1
+      )
+      FROM indexes
+      WHERE indexes.index_id IS NOT NULL
+    )
+    SELECT indexes.index_id AS index_id,
+      CASE
+        WHEN window_rows.examined <= ${CASE_LAW_UNSETTLED_DELETE_SCAN_CAP}
+        THEN window_rows.held::int
+      END AS count,
+      CASE
+        WHEN window_rows.oldest IS NOT NULL
+        THEN extract(epoch FROM clock_timestamp() - window_rows.oldest)::float8
+        WHEN window_rows.examined <= ${CASE_LAW_UNSETTLED_DELETE_SCAN_CAP}
+        THEN 0::float8
+      END AS age
+    FROM indexes
+    CROSS JOIN LATERAL (
+      SELECT coalesce(sum(entity.examined), 0) AS examined,
+        count(*) FILTER (WHERE entity.hold = ${HELD_BY_UNSETTLED_DELETES}) AS held,
+        min(entity.oldest) FILTER (WHERE entity.hold = ${HELD_BY_UNSETTLED_DELETES}) AS oldest
+      FROM (
+        SELECT per_entity.examined, per_entity.oldest,
+          (
+            SELECT ${hold}
+            FROM ${corpusIndexProjectionStates}
+            WHERE ${corpusIndexProjectionStates.family} = 'case_law'
+              AND ${corpusIndexProjectionStates.generation} = ${generation}
+              AND ${corpusIndexProjectionStates.entityId} = per_entity.entity_id
+              AND ${corpusIndexProjectionStates.desiredAction} = 'upsert'
+              AND ${corpusIndexProjectionNeedsWork(corpusIndexProjectionStates)}
+          ) AS hold
+        FROM (
+          SELECT scanned.entity_id, count(*) AS examined,
+            min(scanned.delete_task_created_at) AS oldest
+          FROM (
+            SELECT walked.entity_id, walked.delete_task_created_at
+            FROM ${corpusIndexProjectionIntents} walked
+            WHERE ${committed("walked")}
+              AND walked.index_id = indexes.index_id
+            ORDER BY walked.cleanup_started_at, walked.created_at
+            LIMIT ${CASE_LAW_UNSETTLED_DELETE_SCAN_CAP + 1}
+          ) AS scanned
+          GROUP BY scanned.entity_id
+        ) AS per_entity
+      ) AS entity
+    ) AS window_rows
+    WHERE indexes.index_id IS NOT NULL
+    ORDER BY indexes.index_id
+  `;
+};
+
 const requiredText = (row: unknown, key: string): string => {
   if (!isRecord(row) || typeof row[key] !== "string") {
     return panic(`Malformed case-law freshness query result: ${key}`);
@@ -387,6 +513,39 @@ const readCaseLawWaitingReplacementsTx = async (
     const rows = executedRows(
       // db-await-in-loop: one bounded read per measured generation, a handful at most
       await tx.execute(caseLawWaitingReplacementsQuery(generation)),
+    );
+    for (const row of rows) {
+      reports.push({
+        generation,
+        indexId: requiredText(row, "index_id"),
+        count: nullableNumber(row, "count"),
+        oldestSeconds: nullableNumber(row, "age"),
+      });
+    }
+  }
+  return reports;
+};
+
+/**
+ * Held entities of every measured generation whose hits carry their revision;
+ * a `query_only` generation waits for every delete to settle, so the hold
+ * never applies there.
+ */
+const readCaseLawUnsettledDeleteHoldsTx = async (
+  tx: Transaction,
+  generations: readonly string[],
+): Promise<CaseLawUnsettledDeleteHolds[]> => {
+  const reports: CaseLawUnsettledDeleteHolds[] = [];
+  for (const generation of generations) {
+    const retrieval = corpusIndexRevisionRetrieval(
+      requireCorpusIndexManifest("case_law", generation),
+    );
+    if (retrieval.type !== "stored") {
+      continue;
+    }
+    const rows = executedRows(
+      // db-await-in-loop: one bounded read per measured generation, a handful at most
+      await tx.execute(caseLawUnsettledDeleteHoldsQuery(generation)),
     );
     for (const row of rows) {
       reports.push({
@@ -455,6 +614,7 @@ export const readCaseLawFreshnessReportTx = async (
     served === null
       ? null
       : await readCorpusIndexProjectionQueueStatusTx(tx, served.serving);
+  const measured = [...new Set([...servedGenerations, ...active])];
   const lastCompletedIdentifierPass = completedIdentifierPassOf(
     executedRows(identifierRows).at(0),
   );
@@ -465,9 +625,8 @@ export const readCaseLawFreshnessReportTx = async (
     sourceAges: sourceRows,
     convergence,
     lastCompletedIdentifierPass,
-    waitingReplacements: await readCaseLawWaitingReplacementsTx(tx, [
-      ...new Set([...servedGenerations, ...active]),
-    ]),
+    waitingReplacements: await readCaseLawWaitingReplacementsTx(tx, measured),
+    unsettledDeleteHolds: await readCaseLawUnsettledDeleteHoldsTx(tx, measured),
   };
 };
 
@@ -534,6 +693,22 @@ export const emitCaseLawFreshnessReport = (
         buildCaseLawWaitingReplacementOldestMetric(
           dimensions,
           waiting.oldestSeconds,
+        ),
+      );
+    }
+  }
+  for (const held of report.unsettledDeleteHolds) {
+    const dimensions = { generation: held.generation, index: held.indexId };
+    if (held.count !== null) {
+      writeMetricLine(
+        buildCaseLawUnsettledDeleteHoldsMetric(dimensions, held.count),
+      );
+    }
+    if (held.oldestSeconds !== null) {
+      writeMetricLine(
+        buildCaseLawUnsettledDeleteHoldOldestMetric(
+          dimensions,
+          held.oldestSeconds,
         ),
       );
     }

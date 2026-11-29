@@ -106,6 +106,7 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
@@ -118,6 +119,11 @@ import {
   corpusIndexRevisionRetrieval,
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  CORPUS_INDEX_APPEND_HOLDS,
+  CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES,
+  type CorpusIndexAppendHold,
+} from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   CORPUS_INDEX_PROJECTION_SERVING,
   corpusIndexProjectionIsAbsent,
@@ -532,14 +538,48 @@ export const corpusIndexFlipRegressionQuery = (
           'route', sampled.route,
           'kind', sampled.kind,
           'serving_epoch', sampled.serving_epoch,
-          'candidate_epoch', sampled.candidate_epoch
+          'candidate_epoch', sampled.candidate_epoch,
+          'append_hold', hold.append_hold,
+          'unsettled_deletes', hold.unsettled_deletes,
+          'oldest_unsettled_delete_at', hold.oldest_unsettled_delete_at
         ) ORDER BY sampled.entity_id)
         FROM (
           SELECT * FROM regressions
           ORDER BY entity_id
           LIMIT ${CORPUS_INDEX_FLIP_SAMPLE_MAX}
         ) AS sampled
+        ${sampledAppendHold(pair)}
       ), '[]'::json) AS sample`;
+};
+
+/**
+ * Why the candidate holds back a sampled decision's append, read for the
+ * sample alone: the gate's own hold (`corpusProjectionAppendHold`) on the
+ * candidate state, and the revisions under a committed delete that have not
+ * settled, with the oldest delete task's creation instant. One state probe by
+ * primary key and a few outstanding-revision probes per sampled decision.
+ */
+const sampledAppendHold = ({ family, candidate }: CorpusIndexFlipPair): SQL => {
+  const retrieval = corpusIndexRevisionRetrieval(
+    requireCorpusIndexManifest(family, candidate),
+  );
+  const committed = sql`${generationOf(intents, family, candidate)}
+            AND ${intents.entityId} = ${states.entityId}
+            AND ${intents.status} IN (${sql.join(
+              CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES.map(
+                (status) => sql`${status}`,
+              ),
+              sql`, `,
+            )})`;
+  return sql`LEFT JOIN LATERAL (
+          SELECT ${corpusProjectionAppendHold(retrieval)} AS append_hold,
+            (SELECT count(*) FROM ${intents} WHERE ${committed})::int AS unsettled_deletes,
+            (SELECT min(${intents.deleteTaskCreatedAt}) FROM ${intents} WHERE ${committed}) AS oldest_unsettled_delete_at
+          FROM ${states}
+          WHERE ${generationOf(states, family, candidate)}
+            AND ${states.entityId} = sampled.entity_id::uuid
+          LIMIT 1
+        ) hold ON true`;
 };
 
 type CorpusIndexFlipRegression = {
@@ -550,6 +590,12 @@ type CorpusIndexFlipRegression = {
   servingEpoch: bigint;
   /** The candidate's applied epoch; null when it applied nothing. */
   candidateEpoch: bigint | null;
+  /** What holds the candidate's next append back, if anything. */
+  appendHold: CorpusIndexAppendHold;
+  /** The candidate's revisions under a committed delete not yet settled. */
+  unsettledDeletes: number;
+  /** When the oldest of those deletes was created; null when there is none. */
+  oldestUnsettledDeleteAt: string | null;
 };
 
 type CorpusIndexFlipRouteCount = {
@@ -630,6 +676,10 @@ const requiredArray = (row: unknown, key: string): unknown[] => {
 const regressionKind = (value: string): CorpusIndexFlipRegressionKind =>
   CORPUS_INDEX_FLIP_REGRESSION_KINDS.find((kind) => kind === value) ??
   panic(`Unknown flip regression kind: ${value}`);
+
+const appendHoldOf = (value: string): CorpusIndexAppendHold =>
+  CORPUS_INDEX_APPEND_HOLDS.find((hold) => hold === value) ??
+  panic(`Unknown append hold: ${value}`);
 
 const readError = (pair: CorpusIndexFlipPair, cause: unknown) =>
   new CorpusIndexFlipParityReadError({
@@ -817,6 +867,12 @@ const readRegressionsTx = async (
       kind: regressionKind(requiredText(entry, "kind")),
       servingEpoch: BigInt(requiredText(entry, "serving_epoch")),
       candidateEpoch: candidateEpoch === null ? null : BigInt(candidateEpoch),
+      appendHold: appendHoldOf(requiredText(entry, "append_hold")),
+      unsettledDeletes: requiredCount(entry, "unsettled_deletes"),
+      oldestUnsettledDeleteAt: nullableText(
+        entry,
+        "oldest_unsettled_delete_at",
+      ),
     };
   });
   const exempt = requiredCount(row, "exempt");

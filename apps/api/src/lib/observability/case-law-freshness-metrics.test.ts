@@ -22,6 +22,7 @@ const report = {
   convergence: "pending",
   lastCompletedIdentifierPass: { repairs: 2, ageSeconds: 120 },
   waitingReplacements: [],
+  unsettledDeleteHolds: [],
 } as const;
 
 test("an incomplete oldest age emits no age record", () => {
@@ -86,6 +87,43 @@ test("waiting replacements emit a count and an oldest age per index", () => {
       CaseLawProjectionWaitingReplacementOldestSeconds: 3600,
       generation: "case_law_v7",
       index: "case_law_v7_cs_sk",
+    },
+  ]);
+});
+
+test("entities held by unsettled deletes emit a count and an oldest age per index, and nothing the walk could not measure", () => {
+  const records: Record<string, unknown>[] = [];
+  setMetricLineSinkForTesting((line) => {
+    records.push(JSON.parse(line));
+  });
+  emitCaseLawFreshnessReport({
+    ...report,
+    unsettledDeleteHolds: [
+      {
+        generation: "case_law_v11",
+        indexId: "case_law_v11_cs_sk",
+        count: 3,
+        oldestSeconds: 7200,
+      },
+      {
+        generation: "case_law_v11",
+        indexId: "case_law_v11_pol",
+        count: null,
+        oldestSeconds: null,
+      },
+    ],
+  });
+
+  expect(records.slice(-2)).toEqual([
+    {
+      CaseLawProjectionAppendHeldByUnsettledDeletes: 3,
+      generation: "case_law_v11",
+      index: "case_law_v11_cs_sk",
+    },
+    {
+      CaseLawProjectionAppendHeldByUnsettledDeletesOldestSeconds: 7200,
+      generation: "case_law_v11",
+      index: "case_law_v11_cs_sk",
     },
   ]);
 });
