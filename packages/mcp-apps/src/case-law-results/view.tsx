@@ -314,7 +314,7 @@ const ResultTableRow = ({
           </Accordion>
         )}
       </TableCell>
-      <TableCell className="py-3 text-xs whitespace-nowrap tabular-nums max-[480px]:ps-4">
+      <TableCell className="py-3 text-xs leading-(--text-xs--line-height) whitespace-nowrap tabular-nums max-[480px]:ps-4">
         {row.decisionDate !== null && (
           <BidiText>
             {format.dateTime(new Date(row.decisionDate), {

@@ -340,7 +340,7 @@
     "clsx": "^2.1.1",
     "input-otp": "^1.5.0",
     "lucide-react": "catalog:",
-    "tailwind-merge": "^3.7.0",
+    "tailwind-merge": "^3.7.1",
     "temporal-polyfill": "catalog:"
   },
   "devDependencies": {

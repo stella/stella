@@ -2364,6 +2364,7 @@
       "search-child"
     ],
     "PopoverPopup.padding": ["default", "md", "none", "sm", "xs"],
+    "PopoverTitle.size": ["default", "sm"],
     "PopoverTrigger.appearance": ["caption", "default"],
     "PreviewPane.overflow": ["clip", "scroll"],
     "PreviewPane.size": ["default", "thumbnail"],

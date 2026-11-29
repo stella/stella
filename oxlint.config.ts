@@ -705,6 +705,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-ad-hoc-chat-link.fixture.tsx", [
     "no-ad-hoc-chat-link/no-ad-hoc-chat-link",
   ]),
+  fixtureRuleOverride("primitive-size-needs-leading.fixture.tsx", [
+    "primitive-size-needs-leading/primitive-size-needs-leading",
+  ]),
   fixtureRuleOverride("no-font-utility-in-reader.fixture.tsx", [
     "no-font-utility-in-reader/no-font-utility-in-reader",
   ]),
@@ -2467,6 +2470,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-disabled-tooltip-trigger.ts",
     "./.oxlint-plugins/disabled-control-needs-reason.ts",
     "./.oxlint-plugins/no-button-whitespace-normal.ts",
+    "./.oxlint-plugins/primitive-size-needs-leading.ts",
     "./.oxlint-plugins/no-dialog-trigger-menu-item.ts",
     "./.oxlint-plugins/no-decorated-search-input.ts",
     "./.oxlint-plugins/no-decorative-heading-accent.ts",
@@ -4606,6 +4610,19 @@ const config = defineConfig({
       ],
       rules: {
         "no-button-whitespace-normal/no-button-whitespace-normal": "error",
+      },
+    },
+    {
+      // Primitives that set a leading for their own type size keep it under a
+      // caller's size (tailwind-merge 3.7.1); a caller that sets a size says
+      // the line height with it.
+      files: [
+        "apps/*/src/**/*.tsx",
+        "packages/*/src/**/*.tsx",
+        ".oxlint-plugins/__fixtures__/primitive-size-needs-leading.fixture.tsx",
+      ],
+      rules: {
+        "primitive-size-needs-leading/primitive-size-needs-leading": "error",
       },
     },
     {
