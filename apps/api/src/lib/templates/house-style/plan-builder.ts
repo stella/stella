@@ -1540,12 +1540,12 @@ const SENTENCE_CLOSERS: ReadonlySet<string> = new Set([
 
 /** Whether a line ends as a sentence does, closing quotes aside. */
 const endsSentence = (text: string): boolean => {
-  const characters = [...text.trimEnd()];
-  let end = characters.length - 1;
-  while (end >= 0 && SENTENCE_CLOSERS.has(characters[end] ?? "")) {
+  const line = text.trimEnd();
+  let end = line.length - 1;
+  while (end >= 0 && SENTENCE_CLOSERS.has(line.charAt(end))) {
     end -= 1;
   }
-  return SENTENCE_STOPS.has(characters[end] ?? "");
+  return SENTENCE_STOPS.has(line.charAt(end));
 };
 
 /** A character a word does not end or begin with: a mark or a symbol. */
@@ -1554,16 +1554,15 @@ const isMark = (character: string): boolean =>
 
 /** A word without the marks around it. */
 const bareWord = (part: string): string => {
-  const characters = [...part];
   let start = 0;
-  let end = characters.length;
-  while (start < end && isMark(characters[start] ?? "")) {
+  let end = part.length;
+  while (start < end && isMark(part.charAt(start))) {
     start += 1;
   }
-  while (end > start && isMark(characters[end - 1] ?? "")) {
+  while (end > start && isMark(part.charAt(end - 1))) {
     end -= 1;
   }
-  return characters.slice(start, end).join("");
+  return part.slice(start, end);
 };
 
 /** A cell's space left and right of its text, as Word's default. */
@@ -1583,9 +1582,7 @@ const longestWordOf = (text: string): number => {
     /[\s\u00A0\u00AD\-\u2010\u2011\u2013\u2014/]+/u,
   )) {
     const word = bareWord(part);
-    const letters = [...word].filter((character) =>
-      /\p{L}/u.test(character),
-    ).length;
+    const letters = word.replaceAll(/\P{L}/gu, "").length;
     if (
       word.length <= WORD_MAX &&
       letters >= WORD_LETTERS * word.length &&
@@ -1645,8 +1642,7 @@ const narrowestWidthOf = (context: Context, table: DocxBlock): number => {
 /** Whether a block can end a section: a paragraph placed as the source's,
  *  in no contents and joined to no other. */
 const canEndSection = (context: Context, block: DocxBlock | undefined) =>
-  block !== undefined &&
-  block.kind === "paragraph" &&
+  block?.kind === "paragraph" &&
   !context.index.contentsBlockIds.has(block.id) &&
   (context.proposalById.get(block.id)?.mergedIntoBlockId ?? null) === null;
 
@@ -1670,8 +1666,10 @@ const leadStartOf = (
   let first = position;
   for (let lead = 0; lead < LEAD_LINES; lead += 1) {
     const line = topLevel[first - 1];
+    if (line === undefined) {
+      break;
+    }
     if (
-      line === undefined ||
       line.kind !== "paragraph" ||
       line.text.trim().length > LEAD_MAX ||
       endsSentence(line.text) ||
@@ -1717,9 +1715,7 @@ type TurnPlace = {
 };
 
 const isLandscape = (section: TemplatePlanSection | undefined): boolean =>
-  section !== undefined &&
-  section.page !== undefined &&
-  section.page.orientation === "landscape";
+  section?.page?.orientation === "landscape";
 
 /** Where a wide table stands; null where its pages cannot be turned. */
 const turnPlaceOf = (
@@ -1793,9 +1789,7 @@ const turnTable = (
       ends.set(before.id, section ?? {});
     }
     const rest: TemplatePlanSection =
-      section !== undefined && section.page !== undefined
-        ? { page: section.page }
-        : {};
+      section?.page !== undefined ? { page: section.page } : {};
     if (end !== null && !closes) {
       ends.set(end.id, rest);
     } else if (end === null && state.last !== undefined) {
