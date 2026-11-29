@@ -2,12 +2,18 @@ import type { Err } from "better-result";
 import { panic, Result } from "better-result";
 import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 
+import { RATE_TABLE_SCOPES } from "@stll/api-contract/billing";
 import type { RateTableScope } from "@stll/api-contract/billing";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 
 import { member } from "@/api/db/auth-schema";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { billingCodes, rateEntries } from "@/api/db/schema";
+import {
+  billingCodes,
+  rateEntries,
+  rateTables,
+  workspaces,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
@@ -52,56 +58,67 @@ type DefaultRateTable = {
 
 /**
  * Each matter's candidate default tables, most specific owner first: the
- * matter's own, then its client's, then the firm's.
+ * matter's own, then its client's, then the firm's. One statement reads the
+ * matters together with every default table that can price them.
  */
 const readCandidateTables = async (
   tx: Transaction,
   workspaceIds: readonly SafeId<"workspace">[],
 ) => {
-  const matters = await tx.query.workspaces.findMany({
-    where: { id: { in: [...workspaceIds] } },
-    columns: { id: true, organizationId: true, clientId: true },
-    limit: workspaceIds.length,
-  });
-  const organizationIds = [
-    ...new Set(matters.map((matter) => matter.organizationId)),
-  ];
-  const clientIds = [
-    ...new Set(
-      matters.flatMap((matter) =>
-        matter.clientId === null ? [] : [matter.clientId],
+  const rows = await tx
+    .select({
+      matterId: workspaces.id,
+      organizationId: workspaces.organizationId,
+      clientId: workspaces.clientId,
+      // Led by a column the join matches, so a matched table never reads
+      // back as null.
+      table: {
+        organizationId: rateTables.organizationId,
+        id: rateTables.id,
+        scope: rateTables.scope,
+        workspaceId: rateTables.workspaceId,
+        clientId: rateTables.clientId,
+        currency: rateTables.currency,
+      },
+    })
+    .from(workspaces)
+    .leftJoin(
+      rateTables,
+      and(
+        eq(rateTables.isDefault, true),
+        eq(rateTables.organizationId, workspaces.organizationId),
+        or(
+          and(
+            eq(rateTables.scope, "matter"),
+            eq(rateTables.workspaceId, workspaces.id),
+          ),
+          and(
+            eq(rateTables.scope, "client"),
+            isNull(rateTables.workspaceId),
+            eq(rateTables.clientId, workspaces.clientId),
+          ),
+          and(
+            eq(rateTables.scope, "organization"),
+            isNull(rateTables.workspaceId),
+            isNull(rateTables.clientId),
+          ),
+        ),
       ),
-    ),
-  ];
-  const defaults = await tx.query.rateTables.findMany({
-    where: {
-      isDefault: true,
-      OR: [
-        { scope: "matter", workspaceId: { in: [...workspaceIds] } },
-        {
-          scope: "organization",
-          workspaceId: { isNull: true },
-          clientId: { isNull: true },
-          organizationId: { in: organizationIds },
-        },
-        {
-          scope: "client",
-          workspaceId: { isNull: true },
-          clientId: { in: clientIds },
-          organizationId: { in: organizationIds },
-        },
-      ],
-    },
-    columns: {
-      id: true,
-      organizationId: true,
-      scope: true,
-      workspaceId: true,
-      clientId: true,
-      currency: true,
-    },
-    limit: workspaceIds.length + organizationIds.length + clientIds.length,
-  });
+    )
+    .where(inArray(workspaces.id, [...workspaceIds]))
+    // At most one default table per owner scope prices a matter.
+    .limit(workspaceIds.length * RATE_TABLE_SCOPES.length);
+  const matters = new Map(
+    rows.map((row) => [
+      row.matterId,
+      {
+        id: row.matterId,
+        organizationId: row.organizationId,
+        clientId: row.clientId,
+      },
+    ]),
+  );
+  const defaults = rows.flatMap(({ table }) => (table === null ? [] : [table]));
 
   const byMatter = new Map<SafeId<"workspace">, DefaultRateTable>();
   const byClient = new Map<SafeId<"contact">, DefaultRateTable>();
@@ -129,7 +146,7 @@ const readCandidateTables = async (
     SafeId<"workspace">,
     { organizationId: SafeId<"organization">; tables: DefaultRateTable[] }
   >();
-  for (const matter of matters) {
+  for (const matter of matters.values()) {
     const tables = [
       byMatter.get(matter.id),
       matter.clientId === null ? undefined : byClient.get(matter.clientId),

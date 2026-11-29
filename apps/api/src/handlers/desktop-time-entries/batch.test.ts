@@ -15,6 +15,7 @@ import {
   auditLogs,
   desktopTimeEntryBatches,
   timeEntries,
+  workspaces,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
 import { createHttpApp } from "@/api/http/app";
@@ -26,6 +27,7 @@ import { buildFeatureAccessSnapshot } from "@/api/lib/feature-access/snapshot";
 import { LIMITS } from "@/api/lib/limits";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { isRecord } from "@/api/lib/type-guards";
 import { aggregateExecutionRows } from "@/api/tests/fixtures/aggregate-lock-order";
 import {
   claimFixtureDeviceProof,
@@ -179,14 +181,18 @@ const createBatchHarness = (
           findFirst: async () => ({ leadUserId: null }),
         },
         organizationSettings: { findFirst: async () => DEFAULT_TIME_POLICY },
-        rateTables: {
-          findMany: async () => {
-            rateReads += 1;
-            return [];
-          },
-        },
       },
-      select: () => createSelectQueryMock(receipt ? [receipt] : []),
+      select: (selection: unknown) => {
+        // The rate read: the matters joined with their default rate tables.
+        if (
+          isRecord(selection) &&
+          selection["clientId"] === workspaces.clientId
+        ) {
+          rateReads += 1;
+          return createSelectQueryMock([]);
+        }
+        return createSelectQueryMock(receipt ? [receipt] : []);
+      },
       $count: async () => existingEntries,
       insert: (table: unknown) => ({
         values: (row: unknown) => {
