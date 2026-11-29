@@ -61,6 +61,8 @@ macro_rules! with_stella_commands {
       dictation::dictation_set_share_text_before_cursor => "dictation_set_share_text_before_cursor",
       dictation::dictation_set_language => "dictation_set_language",
       dictation::dictation_set_custom_words => "dictation_set_custom_words",
+      dictation_words_file::dictation_words_open_file => "dictation_words_open_file",
+      dictation_words_file::dictation_words_save_file => "dictation_words_save_file",
       dictation::dictation_set_destination => "dictation_set_destination",
       dictation::dictation_set_hold_key => "dictation_set_hold_key",
       dictation::dictation_set_key_mode => "dictation_set_key_mode",

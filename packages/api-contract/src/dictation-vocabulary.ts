@@ -185,3 +185,177 @@ const csvFirstCells = (text: string): string[] => {
   cells.push(cell);
   return cells;
 };
+
+/** How a list of words is kept in a file: one word per line, or a CSV
+ *  with a `term` column. */
+export const DICTATION_TERM_FILE_FORMATS = ["text", "csv"] as const;
+
+export type DictationTermFileFormat =
+  (typeof DICTATION_TERM_FILE_FORMATS)[number];
+
+/** The header of the one column an export writes and an import skips. */
+const CSV_TERM_HEADER = "term";
+const BYTE_ORDER_MARK = "﻿";
+/** A cell a spreadsheet would run as a formula, after any guard quotes an
+ *  export put in front of it. */
+const FORMULA_START = /^'*[=+\-@]/u;
+const CSV_NEEDS_QUOTES = /[",;\t\r\n']/u;
+
+/**
+ * A file's format: its extension when it names one, else its content. A
+ * file whose first line is the `term` header, or starts with a quote, is a
+ * CSV; anything else holds one word per line.
+ */
+export const dictationTermFileFormat = (
+  fileName: string,
+  text: string,
+): DictationTermFileFormat => {
+  const name = fileName.toLowerCase();
+  if (name.endsWith(".csv") || name.endsWith(".tsv")) {
+    return "csv";
+  }
+  if (name.endsWith(".txt")) {
+    return "text";
+  }
+  const first =
+    dictationImportLines(text, "lines")
+      .find((line) => line.trim() !== "")
+      ?.trim() ?? "";
+  return first.startsWith('"') || first.toLowerCase() === CSV_TERM_HEADER
+    ? "csv"
+    : "text";
+};
+
+/**
+ * The words a file holds, one per line as `readDictationTermImport` reads
+ * them: a CSV gives the first cell of each record without its `term`
+ * header, and a cell an export guarded against formulas loses its guard.
+ */
+export const dictationTermFileLines = (
+  text: string,
+  format: DictationTermFileFormat,
+): string[] => {
+  switch (format) {
+    case "text":
+      return dictationImportLines(text, "lines");
+    case "csv": {
+      const cells = dictationImportLines(text, "csv").map((cell) =>
+        cell.startsWith("'") && FORMULA_START.test(cell.slice(1))
+          ? cell.slice(1)
+          : cell,
+      );
+      const header = cells.findIndex((cell) => cell.trim() !== "");
+      return header !== -1 &&
+        cells[header]?.trim().toLowerCase() === CSV_TERM_HEADER
+        ? cells.slice(header + 1)
+        : cells;
+    }
+    default:
+      format satisfies never;
+      return panic("Unknown dictation word file format");
+  }
+};
+
+const csvCell = (term: string): string => {
+  // A spreadsheet opening the file must not run a word as a formula.
+  const guarded = FORMULA_START.test(term) ? `'${term}` : term;
+  return CSV_NEEDS_QUOTES.test(guarded)
+    ? `"${guarded.replaceAll('"', '""')}"`
+    : guarded;
+};
+
+/**
+ * A list of words as a file: one per line, or a CSV with a `term` header
+ * and a byte order mark, so a spreadsheet reads its UTF-8. Reading it back
+ * with `dictationTermFileLines` gives the same words.
+ */
+export const dictationTermFileText = (
+  terms: readonly string[],
+  format: DictationTermFileFormat,
+): string => {
+  switch (format) {
+    case "text":
+      return terms.map((term) => `${term}\n`).join("");
+    case "csv":
+      return `${BYTE_ORDER_MARK}${[CSV_TERM_HEADER, ...terms.map(csvCell)]
+        .map((row) => `${row}\r\n`)
+        .join("")}`;
+    default:
+      format satisfies never;
+      return panic("Unknown dictation word file format");
+  }
+};
+
+/** Whether imported words join the list or take its place. */
+export const DICTATION_TERM_IMPORT_MODES = ["merge", "replace"] as const;
+
+export type DictationTermImportMode =
+  (typeof DICTATION_TERM_IMPORT_MODES)[number];
+
+export type DictationTermImportPlan = {
+  /** The list as it will be stored, in order. */
+  terms: string[];
+  /** Words the list did not hold. */
+  added: number;
+  /** Words of the file the list already held: kept, not added again. */
+  listed: number;
+  /** Lines that repeat a word earlier in the file. */
+  repeated: number;
+  tooLong: number;
+  invalid: number;
+  /** New words past the list's limit, left out. */
+  overLimit: number;
+  /** Words of the list a replacement does not keep. */
+  removed: number;
+};
+
+type PlanDictationTermImportOptions = {
+  current: readonly string[];
+  imported: DictationTermImport;
+  mode: DictationTermImportMode;
+  /** How many words the list holds. */
+  limit: number;
+};
+
+/** What confirming an import stores, and what it leaves out and why. */
+export const planDictationTermImport = ({
+  current,
+  imported,
+  mode,
+  limit,
+}: PlanDictationTermImportOptions): DictationTermImportPlan => {
+  const currentKeys = new Set(current.map(dictationTermKey));
+  const kept = mode === "merge" ? [...current] : [];
+  const keys = new Set(kept.map(dictationTermKey));
+  let listed = 0;
+  let added = 0;
+  let overLimit = 0;
+  for (const { term, key } of imported.terms) {
+    const known = currentKeys.has(key);
+    if (known) {
+      listed += 1;
+    }
+    if (keys.has(key)) {
+      continue;
+    }
+    if (kept.length >= limit) {
+      overLimit += 1;
+      continue;
+    }
+    kept.push(term);
+    keys.add(key);
+    if (!known) {
+      added += 1;
+    }
+  }
+  return {
+    terms: kept,
+    added,
+    listed,
+    repeated: imported.repeated,
+    tooLong: imported.tooLong,
+    invalid: imported.invalid,
+    overLimit,
+    removed: current.filter((term) => !keys.has(dictationTermKey(term))).length,
+  };
+};

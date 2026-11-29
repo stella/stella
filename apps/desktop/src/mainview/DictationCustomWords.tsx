@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
@@ -32,16 +33,19 @@ const listed = (words: readonly string[], word: string): boolean => {
 /**
  * The speaker's custom words: names and terms stella should spell the way
  * they do. The native side keeps them on this computer for the dictation
- * account; stella AI transcription and AI cleanup get them, the speech
- * model on this computer does not. `onChange` resolves to whether the
- * native side stored the new list.
+ * account; stella AI transcription, AI cleanup and the speech model on
+ * this computer get them. `onChange` resolves to whether the native side
+ * stored the new list.
  */
 export const DictationCustomWords = ({
+  children,
   examples,
   onChange,
   showGroupTitle = true,
   words,
 }: {
+  /** More rows at the end of the group, such as importing the list. */
+  children?: ReactNode;
   /** Ideas for what to add, such as "Your firm's name": picking one asks
    *  for it in the field; nothing is added until the speaker adds it. */
   examples?: { label: string; options: readonly string[] } | undefined;
@@ -203,6 +207,7 @@ export const DictationCustomWords = ({
           </p>
         </li>
       )}
+      {children}
     </SettingsSection>
   );
 };
