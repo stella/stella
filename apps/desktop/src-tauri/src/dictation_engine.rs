@@ -484,12 +484,9 @@ fn begin(
     sharing,
   } = dictation::for_app(app, focus);
   let local_installed = model.is_some();
-  let mut cloud = CloudSession::new(
-    app.clone(),
-    cloud_model,
-    language.hint,
-    crate::dictation_words::words(app),
-  );
+  let words = crate::dictation_words::words(app);
+  let vocabulary = crate::dictation_words::local_vocabulary(&words);
+  let mut cloud = CloudSession::new(app.clone(), cloud_model, language.hint, words);
   if destination == Destination::Cloud {
     // Beside recording, so no request waits for the list after the release.
     cloud.look_up_models();
@@ -499,6 +496,7 @@ fn begin(
     worker: worker.take(),
     model,
     language: language.hint,
+    vocabulary,
     destination,
     preview: PreviewFeed {
       app: app.clone(),
@@ -834,6 +832,8 @@ struct Engines {
   worker: Option<Worker>,
   model: Option<PathBuf>,
   language: Option<&'static str>,
+  /// The custom words the speech model on this computer favours.
+  vocabulary: Vec<String>,
   /// Where the speaker chose to transcribe, for the local log.
   destination: Destination,
   preview: PreviewFeed,
@@ -860,7 +860,15 @@ impl Transcribe for Engines {
 
   fn local(&mut self, samples: &[f32]) -> Option<String> {
     let model = self.model.as_deref()?;
-    transcribe(&mut self.worker, model, samples, self.language)
+    transcribe(
+      &mut self.worker,
+      model,
+      samples,
+      dictation_worker::Run {
+        language: self.language,
+        vocabulary: &self.vocabulary,
+      },
+    )
   }
 
   fn preview(&mut self, text: &str) {
@@ -886,7 +894,7 @@ fn transcribe(
   worker: &mut Option<Worker>,
   model: &Path,
   samples: &[f32],
-  language: Option<&str>,
+  run: dictation_worker::Run<'_>,
 ) -> Option<String> {
   if worker.is_none() {
     *worker = match Worker::start() {
@@ -897,7 +905,7 @@ fn transcribe(
       }
     };
   }
-  match worker.as_mut()?.transcribe(model, samples, language) {
+  match worker.as_mut()?.transcribe(model, samples, run) {
     Ok(Response::Text(text)) => Some(text),
     Ok(Response::Failed) => None,
     Err(error) => {
@@ -944,9 +952,9 @@ impl Worker {
     &mut self,
     model: &Path,
     samples: &[f32],
-    language: Option<&str>,
+    run: dictation_worker::Run<'_>,
   ) -> io::Result<Response> {
-    dictation_worker::write_request(&mut self.stdin, model, samples, language)?;
+    dictation_worker::write_request(&mut self.stdin, model, samples, run)?;
     let reply = dictation_worker::read_response(&mut self.stdout)?;
     // Once per worker: which compute backend the model resolved to.
     if !self.backend_logged

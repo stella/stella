@@ -3,10 +3,10 @@
 //! speech. They stay on this computer, one list for each linked account, and
 //! go only where dictation already sends text: with each chunk stella AI
 //! transcribes, for a model that reads vocabulary, and to AI cleanup as the
-//! spellings to use. The speech model on this computer takes none; without
-//! cleanup, its text is spelled with them on this computer instead. Like the
-//! other dictation preferences they are the speaker's data: never logged, and
-//! never sent anywhere else.
+//! spellings to use. The speech model on this computer takes them too,
+//! within this computer, as terms to favour; without cleanup, its text is
+//! also spelled with them afterwards. Like the other dictation preferences
+//! they are the speaker's data: never logged, and never sent anywhere else.
 //!
 //! A new account's list starts with its organization's name and the
 //! member's own name, each once: a speaker who removes one never gets it
@@ -78,6 +78,27 @@ pub fn normalize(
     return Err(TOO_MANY);
   }
   Ok(kept)
+}
+
+/// The fewest letters a term needs before the speech model on this computer
+/// takes it. The model's boost rewards only a term's pieces after its first,
+/// so a short term gains little and risks rewriting a common short word.
+const MIN_LOCAL_TERM_LETTERS: usize = 4;
+/// More terms than a stored list holds; the worker refuses a request with
+/// more.
+pub const MAX_LOCAL_TERMS: usize = 128;
+
+/// The terms the speech model on this computer favours: the list in its
+/// order, each with enough letters, no more than the worker takes.
+pub fn local_vocabulary(words: &[String]) -> Vec<String> {
+  words
+    .iter()
+    .filter(|word| {
+      word.chars().filter(|c| c.is_alphabetic()).count() >= MIN_LOCAL_TERM_LETTERS
+    })
+    .take(MAX_LOCAL_TERMS)
+    .cloned()
+    .collect()
 }
 
 /// A stored list read back. Whatever no longer fits the limits, or a file
@@ -295,6 +316,61 @@ mod tests {
 
   fn list(values: &[&str]) -> Vec<String> {
     values.iter().map(ToString::to_string).collect()
+  }
+
+  #[test]
+  fn the_local_model_gets_terms_with_four_letters_or_more() {
+    assert_eq!(
+      local_vocabulary(&list(&[
+        "ČEZ",
+        "Kovářová",
+        "a.s.",
+        "KPMG",
+        "Ing.",
+        "22 Cdo",
+        "s.r.o.",
+        "Ďurišová & spol."
+      ])),
+      list(&["Kovářová", "KPMG", "Ďurišová & spol."])
+    );
+  }
+
+  // Over lists of every size around the cap, with short and long terms
+  // mixed: the result keeps the list's order, holds only terms with enough
+  // letters, stops at the cap, and drops no qualifying term before it.
+  #[test]
+  fn local_vocabulary_is_an_ordered_capped_selection() {
+    let cap = MAX_LOCAL_TERMS;
+    for size in [0, 1, 3, cap - 1, cap, cap + 1, 2 * cap + 7] {
+      for short_every in [1, 2, 3, 5, usize::MAX] {
+        let words: Vec<String> = (0..size)
+          .map(|index| {
+            if index % short_every == 0 {
+              format!("ab{}", index % 10)
+            } else {
+              format!("Term{index}")
+            }
+          })
+          .collect();
+        let local = local_vocabulary(&words);
+        let qualifying: Vec<&String> = words
+          .iter()
+          .filter(|word| word.chars().filter(|c| c.is_alphabetic()).count() >= 4)
+          .collect();
+        assert_eq!(
+          local.len(),
+          qualifying.len().min(cap),
+          "{size} {short_every}"
+        );
+        assert!(
+          local
+            .iter()
+            .zip(&qualifying)
+            .all(|(kept, wanted)| kept == *wanted),
+          "{size} {short_every}"
+        );
+      }
+    }
   }
 
   #[test]
