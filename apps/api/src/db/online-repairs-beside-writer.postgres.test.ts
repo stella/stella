@@ -1040,6 +1040,22 @@ const SEEDS = {
       },
     },
   ),
+  billing_codes_scope_owner_check: noRowSeed(
+    "billing_codes",
+    "billing_codes_scope_owner_check",
+    `INSERT INTO billing_codes (id, organization_id, workspace_id, type, code, label) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'task', 'T1', 'Task')`,
+  ),
+  rate_tables_scope_owner_check: noRowSeed(
+    "rate_tables",
+    "rate_tables_scope_owner_check",
+    `INSERT INTO rate_tables (id, organization_id, workspace_id, name, currency) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'Standard', 'CZK')`,
+  ),
+  rate_tables_client_id_contacts_id_fk: noRowSeed(
+    "rate_tables",
+    "rate_tables_client_id_contacts_id_fk",
+    `INSERT INTO rate_tables (id, organization_id, scope, client_id, name, currency) VALUES ('${ID}', 'org', 'client', '${CONTACT_ID}', 'Client card', 'CZK')`,
+    { parents: withClient },
+  ),
   billing_arrangements_mode_caps_check: billingArrangementSeed(
     "billing_arrangements_mode_caps_check",
     `INSERT INTO billing_arrangements (workspace_id, organization_id, mode, currency, flat_fee_amount) VALUES ('${WORKSPACE_ID}', 'org', 'flat_fee', 'EUR', 100)`,
