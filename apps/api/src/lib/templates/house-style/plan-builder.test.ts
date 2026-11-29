@@ -1542,6 +1542,10 @@ describe("buildTemplatePlan, tables too wide for the template's page", () => {
       }),
     ]);
     expect(plan).not.toHaveProperty("lastSection");
+    // The table fills the turned page's text across.
+    expect(items.find(({ blockId }) => blockId === "t900")).toMatchObject({
+      width: page.height - page.margins.left - page.margins.right,
+    });
   });
 
   test("turns the whole document where such a table holds most of its text", () => {

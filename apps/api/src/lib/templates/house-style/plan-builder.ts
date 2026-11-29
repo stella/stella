@@ -591,6 +591,9 @@ type Context = {
 type KeptSections = {
   ends: ReadonlyMap<string, TemplatePlanSection>;
   last: TemplatePlanSection | undefined;
+  /** The width each table set on a turned page is laid out at: the text
+   *  of that page across. */
+  tableWidths?: ReadonlyMap<string, number>;
 };
 
 const NO_KEPT_SECTIONS: KeptSections = { ends: new Map(), last: undefined };
@@ -1810,8 +1813,19 @@ const wideTableSections = (
   const inWide = topLevel
     .filter((_, position) => wide.includes(position))
     .reduce((total, block) => total + textLengthOf(context, block), 0);
+  // A turned table fills the text of its page across.
+  const turnedAcross = page.height - page.margins.left - page.margins.right;
   if (kept === NO_KEPT_SECTIONS && 2 * inWide >= all) {
-    return { ends: new Map(), last: landscape };
+    return {
+      ends: new Map(),
+      last: landscape,
+      tableWidths: new Map(
+        wide.flatMap((position) => {
+          const table = topLevel[position];
+          return table === undefined ? [] : [[table.id, turnedAcross]];
+        }),
+      ),
+    };
   }
   const state: TurnState = {
     ends: new Map(kept.ends),
@@ -1820,8 +1834,19 @@ const wideTableSections = (
   };
   const turned = wide.filter((position) =>
     turnTable(context, state, position, landscape),
-  ).length;
-  return turned === 0 ? kept : { ends: state.ends, last: state.last };
+  );
+  return turned.length === 0
+    ? kept
+    : {
+        ends: state.ends,
+        last: state.last,
+        tableWidths: new Map(
+          turned.flatMap((position) => {
+            const table = topLevel[position];
+            return table === undefined ? [] : [[table.id, turnedAcross]];
+          }),
+        ),
+      };
 };
 
 /** Notes the section that begins after `block` when its layout does not
@@ -4106,10 +4131,12 @@ const tableItem = (
       }
     }
   }
+  const width = context.keptSections.tableWidths?.get(table.id);
   return {
     kind: "source",
     blockId: table.id,
     hash: table.hash,
+    ...(width === undefined ? {} : { width }),
     ...(nested.length === 0 ? {} : { nested }),
   };
 };

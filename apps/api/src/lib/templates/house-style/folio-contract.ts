@@ -474,6 +474,10 @@ export type TemplatePlanSourceItem = {
   outlineLevel?: number;
   /** Table only: the paragraph style of its cells. */
   cellStyleId?: string;
+  /** Table only: the width the table is laid out at, in twentieths of a
+   *  point; its columns and cells are scaled to it. Left out by an engine
+   *  that does not know it. */
+  width?: number;
   /** Table only: placement of single paragraphs inside it. */
   nested?: TemplatePlanNestedParagraph[];
 };
