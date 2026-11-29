@@ -123,7 +123,7 @@ type SamlConnectStepProps = {
   providerId: string;
   verifiedDomains: readonly string[];
   onBack: () => void;
-  onSaved: () => Promise<void>;
+  onSaved: (providerId: string) => Promise<void>;
 };
 
 type SamlIdpDetails = { issuer: string; entryPoint: string; cert: string };
@@ -247,7 +247,7 @@ export const SamlConnectStep = ({
         title: t("settings.organization.sso.connect.providerAdded"),
         type: "success",
       });
-      await onSaved();
+      await onSaved(providerId);
     },
     onError: (error) => {
       notifyUserError(error, t("errors.actionFailed"));

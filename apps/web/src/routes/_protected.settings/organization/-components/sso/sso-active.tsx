@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type {
   OrganizationScimTokenSummary,
   OrganizationSsoPendingMemberSummary,
@@ -186,6 +187,12 @@ const SsoConnections = ({
     },
   });
 
+  const confirmDeleteProvider = async () => {
+    if (pendingDelete !== null) {
+      await deleteProviderMutation.mutateAsync(pendingDelete.providerId);
+    }
+  };
+
   return (
     <SettingsSection
       action={
@@ -269,11 +276,7 @@ const SsoConnections = ({
           name: pendingDeleteLabel,
         })}
         loading={deleteProviderMutation.isPending}
-        onConfirm={async () => {
-          if (pendingDelete !== null) {
-            await deleteProviderMutation.mutateAsync(pendingDelete.providerId);
-          }
-        }}
+        onConfirm={confirmDeleteProvider}
         onOpenChange={(open) => {
           if (!open && !deleteProviderMutation.isPending) {
             setPendingDelete(null);
@@ -558,7 +561,11 @@ const SsoNewPeople = ({
                 policyMutation.mutate({
                   requirement,
                   seatLimit:
-                    trimmedSeatLimit === "" ? null : Number(trimmedSeatLimit),
+                    trimmedSeatLimit === ""
+                      ? null
+                      : parseIntegerToken(trimmedSeatLimit, {
+                          sign: "unsigned",
+                        }).unwrapOr(null),
                 });
               }
             }}

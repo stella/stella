@@ -28,18 +28,13 @@ import {
   removeOrgSsoDomain,
   verifyOrgSsoDomain,
 } from "@/features/sso/sso-api";
-import { useFormatter } from "@/i18n/formatting-context";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { formatFullTimestamp } from "@/lib/relative-time";
 import { resourceMutation } from "@/lib/workspace-realtime";
 
 import { CopyValueField } from "./sso-shared";
 
 const DNS_RECORD_TYPE = "TXT";
-
-const LAST_CHECKED_FORMAT = {
-  dateStyle: "medium",
-  timeStyle: "short",
-} as const;
 
 type SsoDomainsProps = {
   domains: readonly OrganizationSsoDomainSummary[];
@@ -83,6 +78,12 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
   const pendingDomains = domains.filter(
     (domain) => domain.status === "pending",
   );
+
+  const confirmDeleteDomain = async () => {
+    if (pendingDelete !== null) {
+      await deleteDomainMutation.mutateAsync(pendingDelete.id);
+    }
+  };
 
   return (
     <div className="flex flex-col gap-4">
@@ -152,11 +153,7 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
           name: pendingDeleteDomain,
         })}
         loading={deleteDomainMutation.isPending}
-        onConfirm={async () => {
-          if (pendingDelete !== null) {
-            await deleteDomainMutation.mutateAsync(pendingDelete.id);
-          }
-        }}
+        onConfirm={confirmDeleteDomain}
         onOpenChange={(open) => {
           if (!open && !deleteDomainMutation.isPending) {
             setPendingDelete(null);
@@ -178,7 +175,6 @@ const DnsRecordInstructions = ({
   onChanged: () => Promise<void>;
 }) => {
   const t = useTranslations();
-  const format = useFormatter();
   const queryClient = useQueryClient();
 
   const verifyDomainMutationFn = resourceMutation({
@@ -237,10 +233,7 @@ const DnsRecordInstructions = ({
         {domain.lastCheckedAt !== null && (
           <span className="text-muted-foreground text-xs">
             {t("settings.organization.sso.domains.lastChecked", {
-              checkedAt: format.dateTime(
-                new Date(domain.lastCheckedAt),
-                LAST_CHECKED_FORMAT,
-              ),
+              checkedAt: formatFullTimestamp(domain.lastCheckedAt),
             })}
           </span>
         )}

@@ -1,6 +1,8 @@
 import { queryOptions, useQuery, useQueryClient } from "@tanstack/react-query";
 import { getRouteApi } from "@tanstack/react-router";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { fetchOrgSsoSettings } from "@/features/sso/sso-api";
 import { queryView } from "@/lib/query-view.logic";
@@ -60,7 +62,11 @@ export const OrganizationSsoPage = () => {
         kind={search.setup}
         onChanged={invalidate}
         requestedStep={
-          search.step === undefined ? undefined : Number(search.step)
+          search.step === undefined
+            ? undefined
+            : parseIntegerToken(search.step, { sign: "unsigned" }).unwrapOr(
+                undefined,
+              )
         }
         settings={settings}
       />

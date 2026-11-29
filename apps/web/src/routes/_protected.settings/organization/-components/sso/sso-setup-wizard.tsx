@@ -166,6 +166,11 @@ export const SsoSetupWizard = ({
     </Button>
   );
 
+  const saveAndAdvance = async (connection: string | undefined) => {
+    await onChanged();
+    goTo(index + 1, connection);
+  };
+
   return (
     <div className="flex flex-col gap-6">
       <div>
@@ -258,10 +263,7 @@ export const SsoSetupWizard = ({
             goNext={next}
             kind={kind}
             onChanged={onChanged}
-            onSavedAt={async (connection) => {
-              await onChanged();
-              goTo(index + 1, connection);
-            }}
+            onSavedAt={saveAndAdvance}
             provider={provider}
             providerId={providerId}
             providerName={name}
@@ -342,7 +344,7 @@ const WizardStepBody = ({
         return (
           <OidcConnectStep
             onBack={goBack}
-            onSaved={async (createdId) => await onSavedAt(createdId)}
+            onSaved={onSavedAt}
             verifiedDomains={verifiedDomains}
           />
         );
@@ -354,7 +356,7 @@ const WizardStepBody = ({
         <SamlConnectStep
           kind={kind}
           onBack={goBack}
-          onSaved={async () => await onSavedAt(providerId)}
+          onSaved={onSavedAt}
           providerId={providerId}
           verifiedDomains={verifiedDomains}
         />
