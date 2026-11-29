@@ -12,7 +12,7 @@ ADD --checksum=sha256:b6874fc0d7af15e16a15ef1b73177731f698c296c73d26aa4a90840c07
     https://github.com/Sparticuz/chromium/releases/download/v153.0.0/chromium-v153.0.0-pack.arm64.tar /chromium.tar
 RUN mkdir -p /chromium && tar -xf /chromium.tar -C /chromium
 
-FROM public.ecr.aws/lambda/nodejs:24.2026.11.10.01-arm64@sha256:fcb9085a7ddafb6c121a6d690cc11d16f9902e6ebda0e1b2ec721fd59093f0ba
+FROM public.ecr.aws/lambda/nodejs:24.2026.11.24.13-arm64@sha256:1c079852e99026ff550c258e3bf142474c655c3f4cae90a76511b1726a4c5896
 COPY --from=builder /chromium /opt/chromium
 COPY --from=builder /app/handler.mjs /var/task/handler.mjs
 COPY --from=builder /runtime/node_modules /var/task/node_modules
