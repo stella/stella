@@ -276,7 +276,7 @@ export const INVOICE_CREDITED_LINE_UNIQUE_INDEXES = [
     definitionBody:
       "ON public.invoice_lines USING btree (credited_line_id) WHERE (credited_line_id IS NOT NULL)",
     isUnique: true,
-    name: INVOICE_LINES_CREDITED_LINE_UIDX,
+    name: "invoice_lines_credited_line_uidx",
     tableName: "invoice_lines",
   },
 ] as const satisfies readonly (OnlineIndexDeclaration & {
