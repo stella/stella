@@ -763,7 +763,7 @@
       "group": "Mots personnalisés",
       "input": "Ajouter un mot ou un nom",
       "misheard": {
-        "chip": "{word}, {count, plural, =0 {aucune mauvaise transcription} one {# mauvaise transcription} other {# mauvaises transcriptions}}",
+        "chip": "{word}, {count, plural, one {# mauvaise transcription} other {# mauvaises transcriptions}}",
         "description": "Ce que la dictée écrit à la place de {word}, par exemple un mot qui se prononce de façon proche. stella les remplace par {word} après chaque dictée, même quand la correction par IA est activée. Elles restent sur cet ordinateur.",
         "duplicate": "Ce terme figure déjà dans la liste, comme mot ou comme mauvaise transcription.",
         "full": "Un mot accepte au plus {limit, number} mauvaises transcriptions. Retirez-en une pour en ajouter une autre.",

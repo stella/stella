@@ -763,7 +763,7 @@
       "group": "Omad sõnad",
       "input": "Lisa sõna või nimi",
       "misheard": {
-        "chip": "{word}, {count, plural, =0 {valesti kirjutatud kujusid pole} one {# valesti kirjutatud kuju} other {# valesti kirjutatud kuju}}",
+        "chip": "{word}, {count, plural, one {# valesti kirjutatud kuju} other {# valesti kirjutatud kuju}}",
         "description": "Mida dikteerimine kirjutab sõna {word} asemel, näiteks sarnaselt kõlav sõna. stella asendab need pärast iga dikteerimist sõnaga {word}, ka siis, kui tehisintellektiga parandamine on sisse lülitatud. Need jäävad sellesse arvutisse.",
         "duplicate": "See on loendis juba olemas, sõna või valesti kirjutatud kujuna.",
         "full": "Ühel sõnal võib olla kuni {limit, number} valesti kirjutatud kuju. Uue lisamiseks eemaldage mõni.",

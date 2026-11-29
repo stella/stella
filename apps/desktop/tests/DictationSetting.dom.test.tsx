@@ -1717,7 +1717,7 @@ test("a custom word's misheard forms are added and removed in place, and one alr
       return { ...ENABLED_SNAPSHOT, customWords: sentWords(payload) };
     },
   );
-  const chip = getByRole("button", { name: "Dvořák, no misheard forms" });
+  const chip = getByRole("button", { name: "Dvořák, 0 misheard forms" });
   expect(chip.getAttribute("aria-expanded")).toBe("false");
   expect(
     getByRole("button", { name: "Libeňská, 1 misheard form" }),
@@ -1794,7 +1794,7 @@ test("a custom word's misheard forms are added and removed in place, and one alr
     queryByRole("region", { name: misheard.title.replace("{word}", "Dvořák") }),
   ).toBeNull();
   expect(document.activeElement?.getAttribute("aria-label")).toBe(
-    "Dvořák, no misheard forms",
+    "Dvořák, 0 misheard forms",
   );
 });
 

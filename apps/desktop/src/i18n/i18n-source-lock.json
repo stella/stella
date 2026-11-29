@@ -694,7 +694,7 @@
   "dictation.customWords.full": "The list holds up to {limit, number} words. Remove one to add another.",
   "dictation.customWords.group": "Custom words",
   "dictation.customWords.input": "Add a word or name",
-  "dictation.customWords.misheard.chip": "{word}, {count, plural, =0 {no misheard forms} one {# misheard form} other {# misheard forms}}",
+  "dictation.customWords.misheard.chip": "{word}, {count, plural, one {# misheard form} other {# misheard forms}}",
   "dictation.customWords.misheard.description": "What dictation writes instead of {word}, such as a word that sounds alike. stella writes {word} in their place after each dictation, also with AI cleanup on. They stay on this computer.",
   "dictation.customWords.misheard.duplicate": "This is already in the list, as a word or a misheard form.",
   "dictation.customWords.misheard.full": "A word takes up to {limit, number} misheard forms. Remove one to add another.",

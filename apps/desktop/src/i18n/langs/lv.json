@@ -763,7 +763,7 @@
       "group": "Savi vārdi",
       "input": "Pievienot vārdu vai nosaukumu",
       "misheard": {
-        "chip": "{word}, {count, plural, =0 {nav kļūdainu pierakstu} zero {# kļūdainu pierakstu} one {# kļūdains pieraksts} other {# kļūdaini pieraksti}}",
+        "chip": "{word}, {count, plural, zero {# kļūdainu pierakstu} one {# kļūdains pieraksts} other {# kļūdaini pieraksti}}",
         "description": "Tas, ko diktāts raksta vārda {word} vietā, piemēram, līdzīgi skanošs vārds. Pēc katra diktāta stella tos aizstāj ar {word}, arī tad, ja labošana ar AI ir ieslēgta. Tie paliek šajā datorā.",
         "duplicate": "Tas jau ir sarakstā kā vārds vai kļūdains pieraksts.",
         "full": "Vienam vārdam var būt ne vairāk kā {limit, number} kļūdaini pieraksti. Lai pievienotu citu, noņemiet kādu.",
