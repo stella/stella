@@ -488,10 +488,10 @@
     {
       "name": "resolve_rate",
       "nameChars": 12,
-      "descriptionChars": 222,
+      "descriptionChars": 419,
       "inputSchemaChars": 495,
-      "totalChars": 729,
-      "estimatedTokens": 285
+      "totalChars": 926,
+      "estimatedTokens": 350
     },
     {
       "name": "run_playbook",
@@ -687,7 +687,7 @@
     }
   ],
   "totals": {
-    "characters": 147127,
-    "estimatedTokens": 58419
+    "characters": 147324,
+    "estimatedTokens": 58484
   }
 }
