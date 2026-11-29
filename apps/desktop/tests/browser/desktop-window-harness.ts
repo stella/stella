@@ -496,10 +496,11 @@ export const openSettingsWindow = async (
     const pane = page.locator("[data-slot=settings-page]");
     await expect(pane.getByRole("alert")).toBeVisible();
     // Sounds, only through speakers, typing the last dictation again,
-    // fixing it, cleanup and both of its context switches, all switchable.
+    // fixing it, citations, cleanup and both of its context switches, all
+    // switchable.
     await expect(
       pane.locator("[data-slot=settings-row] [role=switch]"),
-    ).toHaveCount(7);
+    ).toHaveCount(8);
     await expect(
       pane.locator("[data-slot=settings-row][data-disabled]"),
     ).toHaveCount(0);
