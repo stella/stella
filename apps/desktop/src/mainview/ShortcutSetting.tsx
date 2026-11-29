@@ -6,7 +6,6 @@ import { useLocale, useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 
-import { Keycaps } from "../shared/Keycaps";
 import {
   formatShortcut,
   isShortcutUpdate,
@@ -14,6 +13,7 @@ import {
   shortcutKeycaps,
 } from "../shared/shortcut-keys";
 import type { ShortcutKeys, ShortcutRejection } from "../shared/shortcut-keys";
+import { ShortcutKeysControl } from "../shared/ShortcutKeysControl";
 import { ShortcutRecorder } from "../shared/ShortcutRecorder";
 import { ShortcutRejectionText } from "../shared/ShortcutRejectionText";
 import {
@@ -93,15 +93,14 @@ export const ShortcutSetting = () => {
           </p>
         </div>
         {recording ? null : (
-          <div className="flex shrink-0 items-center gap-2">
-            <Keycaps
-              caps={shortcutKeycaps({
-                keys: snapshot.keys,
-                layout,
-                locale,
-                platform: DESKTOP_PLATFORM,
-              })}
-            />
+          <ShortcutKeysControl
+            caps={shortcutKeycaps({
+              keys: snapshot.keys,
+              layout,
+              locale,
+              platform: DESKTOP_PLATFORM,
+            })}
+          >
             <Button
               onClick={() => {
                 setNotice({ type: "none" });
@@ -111,7 +110,7 @@ export const ShortcutSetting = () => {
             >
               {t("change")}
             </Button>
-          </div>
+          </ShortcutKeysControl>
         )}
       </div>
       {recording ? (
