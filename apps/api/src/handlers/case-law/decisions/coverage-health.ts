@@ -103,54 +103,168 @@ export const caseLawSourceHealth = ({
 };
 
 /**
- * How loudly a state speaks for the country it belongs to.
+ * The share of a country's decisions that may sit in sources past `current`
+ * while the country still reads as current.
  *
- * `disabled` sits below `current` on purpose: a source switched off is a
- * decision someone took, not a fault, so it must not outrank a working
- * sibling. `snapshot` sits just below `current`: a fixed release is no fault,
- * so a country that also follows a live publisher reads as that publisher
- * does, and only a country holding nothing but releases reads `snapshot`.
- * `unknown` sits below both: a source that has never run says nothing about
- * the ones that have, so a country reads `unknown` only when none of its
- * running sources has synced. A country whose every source is switched off is
- * reported `disabled` by the rule below rather than by this ranking.
+ * A searcher relies on the corpus as a whole, so a small source that lags
+ * (a collection of older decisions, a regulator with a few hundred rulings)
+ * is disclosed beside the headline rather than allowed to become it. A tenth
+ * is the line past which a reader would plausibly miss something: below it
+ * a lagging source changes few result lists.
  */
-const HEALTH_SEVERITY = {
-  disabled: 0,
-  unknown: 1,
-  snapshot: 2,
-  current: 3,
-  delayed: 4,
-  stalled: 5,
-} as const satisfies Record<CaseLawCoverageHealth, number>;
+const COUNTRY_BEHIND_TOLERANCE = { numerator: 1, denominator: 10 } as const;
 
 /**
- * One country's health from its sources'.
- *
- * The worst of the sources that are meant to be running, so a single stalled
- * court is visible rather than averaged away. A country with no sources at
- * all, or none still running, reports `unknown` and `disabled` respectively:
- * neither is a corpus anyone should read as healthy.
+ * The share of a country's decisions that must sit in stalled sources for
+ * the country itself to read as stalled: more than half. Red means "do not
+ * rely on this being current", which is a claim about most of the corpus,
+ * never about one feed.
  */
-export const caseLawCountryHealth = (
-  sources: readonly CaseLawCoverageHealth[],
+const COUNTRY_STALLED_MAJORITY = { numerator: 1, denominator: 2 } as const;
+
+/** A health that is measured from a sync, so it carries one. */
+const TIMED_HEALTH = new Set<CaseLawCoverageHealth>([
+  CASE_LAW_COVERAGE_HEALTH.CURRENT,
+  CASE_LAW_COVERAGE_HEALTH.DELAYED,
+  CASE_LAW_COVERAGE_HEALTH.STALLED,
+]);
+
+type CountrySourceRead = {
+  health: CaseLawCoverageHealth;
+  /** The source's last sync, ISO 8601 UTC; set for every timed state. */
+  lastSyncAt: string | null;
+  /** Searchable decisions the source holds: its weight in the headline. */
+  publishedDecisions: number;
+};
+
+/** One country's headline: its state and the instant that state speaks for. */
+type CaseLawCountryFreshness = {
+  health: CaseLawCoverageHealth;
+  /**
+   * When the sources holding at least nine tenths of the country's decisions
+   * had all synced, ISO 8601; null when no source is judged by its sync.
+   * Chosen so the time and the state never disagree: the country is current
+   * exactly when this instant is within the current window, and stalled
+   * only when it is past the delayed one.
+   */
+  syncedAt: string | null;
+};
+
+const exceeds = (
+  part: number,
+  whole: number,
+  share: { numerator: number; denominator: number },
+) => part * share.denominator > whole * share.numerator;
+
+/**
+ * A country none of whose running sources has synced. A fixed release is no
+ * fault, so it outranks a source that has never run; a country whose every
+ * source is switched off is `disabled`, and one with no sources `unknown`.
+ */
+const unsyncedCountryHealth = (
+  sources: readonly CountrySourceRead[],
 ): CaseLawCoverageHealth => {
   if (sources.length === 0) {
     return CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
   }
-  const running = sources.filter(
-    (health) => health !== CASE_LAW_COVERAGE_HEALTH.DISABLED,
-  );
-  if (running.length === 0) {
+  if (
+    sources.every(({ health }) => health === CASE_LAW_COVERAGE_HEALTH.DISABLED)
+  ) {
     return CASE_LAW_COVERAGE_HEALTH.DISABLED;
   }
-  let worst = running[0] ?? CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
-  for (const health of running) {
-    if (HEALTH_SEVERITY[health] > HEALTH_SEVERITY[worst]) {
-      worst = health;
+  return sources.some(
+    ({ health }) => health === CASE_LAW_COVERAGE_HEALTH.SNAPSHOT,
+  )
+    ? CASE_LAW_COVERAGE_HEALTH.SNAPSHOT
+    : CASE_LAW_COVERAGE_HEALTH.UNKNOWN;
+};
+
+/**
+ * One country's headline from its sources', weighted by the decisions each
+ * holds.
+ *
+ * A worst-of rule let one minor feed turn a whole country red while every
+ * main court was current. The headline instead describes what a searcher
+ * mostly relies on:
+ *
+ * - stalled when sources holding more than half the decisions are stalled;
+ * - otherwise delayed when sources holding more than a tenth of them are
+ *   behind (delayed or stalled);
+ * - otherwise current. A lagging minor source stays visible source by source.
+ *
+ * Only sources judged by a sync take part. A source switched off, a fixed
+ * release and a source that has never run keep the meaning they had: the
+ * country reads `snapshot` or `unknown` only when no running source has
+ * synced, `disabled` only when every source is switched off, and `unknown`
+ * when it has no sources at all. When every judged source holds nothing yet
+ * (a corpus still being loaded), each counts once, so a country is never
+ * judged on an empty weight.
+ */
+export const caseLawCountryFreshness = (
+  sources: readonly CountrySourceRead[],
+): CaseLawCountryFreshness => {
+  const judged = sources.flatMap(
+    ({ health, lastSyncAt, publishedDecisions }) =>
+      TIMED_HEALTH.has(health)
+        ? [
+            {
+              health,
+              lastSyncAt:
+                lastSyncAt ?? panic("A source judged by its sync has no sync"),
+              publishedDecisions,
+            },
+          ]
+        : [],
+  );
+  if (judged.length === 0) {
+    return { health: unsyncedCountryHealth(sources), syncedAt: null };
+  }
+
+  const unweighted = judged.every(
+    ({ publishedDecisions }) => publishedDecisions === 0,
+  );
+  const weightOf = ({ publishedDecisions }: CountrySourceRead) =>
+    unweighted ? 1 : publishedDecisions;
+  let total = 0;
+  let behind = 0;
+  let stalled = 0;
+  for (const source of judged) {
+    const weight = weightOf(source);
+    total += weight;
+    if (source.health !== CASE_LAW_COVERAGE_HEALTH.CURRENT) {
+      behind += weight;
+    }
+    if (source.health === CASE_LAW_COVERAGE_HEALTH.STALLED) {
+      stalled += weight;
     }
   }
-  return worst;
+
+  // Newest first (ISO 8601 UTC instants compare correctly as strings): the
+  // source at which the running weight first covers all but the tolerated
+  // share is the instant the headline speaks for.
+  const newestFirst = judged.toSorted(
+    ({ lastSyncAt: left }, { lastSyncAt: right }) =>
+      Number(left < right) - Number(left > right),
+  );
+  let covered = 0;
+  const speaksFor =
+    newestFirst.find((source) => {
+      covered += weightOf(source);
+      return !exceeds(total - covered, total, COUNTRY_BEHIND_TOLERANCE);
+    }) ?? panic("The running weight always reaches the whole");
+
+  if (exceeds(stalled, total, COUNTRY_STALLED_MAJORITY)) {
+    return {
+      health: CASE_LAW_COVERAGE_HEALTH.STALLED,
+      syncedAt: speaksFor.lastSyncAt,
+    };
+  }
+  return {
+    health: exceeds(behind, total, COUNTRY_BEHIND_TOLERANCE)
+      ? CASE_LAW_COVERAGE_HEALTH.DELAYED
+      : CASE_LAW_COVERAGE_HEALTH.CURRENT,
+    syncedAt: speaksFor.lastSyncAt,
+  };
 };
 
 /** Who stated the publisher's total. */

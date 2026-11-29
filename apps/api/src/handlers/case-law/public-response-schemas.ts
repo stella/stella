@@ -230,6 +230,19 @@ export const corpusStatusResponseSchema = v.object({
   decisions: v.number(),
   updatedAt: date,
   health: v.enum(CASE_LAW_COVERAGE_HEALTH),
+  syncedAt: date,
+  sources: v.pipe(
+    v.array(
+      v.object({
+        adapterKey: boundedString(512),
+        name: boundedString(2048),
+        publicHomeUrl: boundedString(8192),
+        health: v.enum(CASE_LAW_COVERAGE_HEALTH),
+        lastSyncAt: date,
+      }),
+    ),
+    v.maxLength(CASE_LAW_SOURCE_ROWS_BOUND),
+  ),
 } satisfies Record<
   keyof Success<typeof readCaseLawCorpusStatusHandler>,
   v.GenericSchema
