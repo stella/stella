@@ -300,7 +300,7 @@
     "drizzle-kit": "1.0.0-rc.5",
     "drizzle-orm": "1.0.0-rc.5",
     "eslint": "10.15.0",
-    "fast-check": "^4.10.2",
+    "fast-check": "^4.11.0",
     "franc": "6.2.0",
     "lucide-react": "1.80.0",
     "lucide-react-native": "1.80.0",
