@@ -265,7 +265,7 @@
     "@standard-schema/spec": "^1.1.0",
     "@stll/playwright-tools": "workspace:*",
     "@stll/property-testing": "workspace:*",
-    "@stll/test-kit": "0.4.3",
+    "@stll/test-kit": "0.4.4",
     "@stll/test-state": "workspace:*",
     "@stll/typescript-config": "workspace:*",
     "@types/d3-scale": "catalog:",

@@ -216,7 +216,7 @@
         "@standard-schema/spec": "^1.1.0",
         "@stll/playwright-tools": "workspace:*",
         "@stll/property-testing": "workspace:*",
-        "@stll/test-kit": "0.4.3",
+        "@stll/test-kit": "0.4.4",
         "@stll/test-state": "workspace:*",
         "@stll/typescript-config": "workspace:*",
         "@types/d3-scale": "catalog:",
@@ -265,7 +265,7 @@
       "devDependencies": {
         "@hocuspocus/provider": "^4.8.0",
         "@stll/property-testing": "workspace:*",
-        "@stll/test-kit": "0.4.3",
+        "@stll/test-kit": "0.4.4",
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
       },
@@ -735,7 +735,7 @@
         "@stll/sanctions": "workspace:*",
         "@stll/scripts": "workspace:*",
         "@stll/ssr-testkit": "workspace:^",
-        "@stll/test-kit": "0.4.3",
+        "@stll/test-kit": "0.4.4",
         "@stll/typescript-config": "workspace:*",
         "@tailwindcss/vite": "catalog:",
         "@tanstack/devtools-vite": "^0.8.6",
@@ -779,7 +779,7 @@
       },
       "devDependencies": {
         "@stll/property-testing": "workspace:*",
-        "@stll/test-kit": "0.4.3",
+        "@stll/test-kit": "0.4.4",
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
@@ -1168,7 +1168,7 @@
       },
       "devDependencies": {
         "@stll/property-testing": "workspace:*",
-        "@stll/test-kit": "0.4.3",
+        "@stll/test-kit": "0.4.4",
         "@stll/typescript-config": "workspace:*",
         "bun-types": "catalog:",
         "fast-check": "catalog:",
@@ -1531,7 +1531,7 @@
         "@stll/portable-path": "workspace:*",
         "@stll/property-testing": "workspace:*",
         "@stll/scripts": "workspace:*",
-        "@stll/test-kit": "0.4.3",
+        "@stll/test-kit": "0.4.4",
         "@stll/typescript-config": "workspace:*",
         "@tailwindcss/postcss": "catalog:",
         "@testing-library/dom": "10.4.2",
@@ -3854,7 +3854,7 @@
 
     "@stll/template-packs": ["@stll/template-packs@workspace:packages/template-packs"],
 
-    "@stll/test-kit": ["@stll/test-kit@0.4.3", "", { "dependencies": { "@stll/time": "0.4.3", "better-result": "3.0.1" }, "peerDependencies": { "drizzle-orm": ">=1.0.0-rc.4 <2" }, "optionalPeers": ["drizzle-orm"] }, "sha512-FGJCGvmF6tp6GL5rMPhx82z09hSEKH9ZkZrl9S5yva8EmhFGCLS1qzERQyGvMucl2T5FeKkOJKX8pAr4UZpdVw=="],
+    "@stll/test-kit": ["@stll/test-kit@0.4.4", "", { "dependencies": { "@stll/time": "0.4.3", "better-result": "3.0.1" }, "peerDependencies": { "drizzle-orm": ">=1.0.0-rc.4 <2" }, "optionalPeers": ["drizzle-orm"] }, "sha512-XfwowfeLkQGBn810WHD2xrO4RuNB9uxZo7dYDtmxFZ/diY2bsX3zqTqXXBsLium/aO3j03xklOZHt7juTG+I8Q=="],
 
     "@stll/test-state": ["@stll/test-state@workspace:packages/test-state"],
 

@@ -43,7 +43,7 @@
   "devDependencies": {
     "@hocuspocus/provider": "^4.9.0",
     "@stll/property-testing": "workspace:*",
-    "@stll/test-kit": "0.4.3",
+    "@stll/test-kit": "0.4.4",
     "@stll/typescript-config": "workspace:*",
     "bun-types": "catalog:"
   },
