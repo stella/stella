@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import type { AdapterEdition } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { compareCodeUnit } from "@stll/collation";
 import { DAY_IN_MS } from "@stll/time";
 
 /**
@@ -244,7 +245,7 @@ export const caseLawCountryFreshness = (
   // share is the instant the headline speaks for.
   const newestFirst = judged.toSorted(
     ({ lastSyncAt: left }, { lastSyncAt: right }) =>
-      Number(left < right) - Number(left > right),
+      compareCodeUnit(right, left),
   );
   let covered = 0;
   const speaksFor =

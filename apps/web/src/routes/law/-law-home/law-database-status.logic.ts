@@ -1,5 +1,7 @@
 import { panic } from "better-result";
 
+import { compareCodeUnit } from "@stll/collation";
+
 import type { caseLawCorpusStatusOptions } from "@/features/case-law/queries/decisions";
 import type { TranslationKey } from "@/i18n/types";
 
@@ -87,10 +89,10 @@ export const caseLawSourcesBehind = (
     .filter(({ health }) => health !== "current")
     // ISO 8601 UTC instants compare correctly as strings.
     .toSorted(({ lastSyncAt: left }, { lastSyncAt: right }) => {
-      if (left === null || right === null) {
-        return Number(right === null) - Number(left === null);
+      if (left === null) {
+        return right === null ? 0 : -1;
       }
-      return Number(left > right) - Number(left < right);
+      return right === null ? 1 : compareCodeUnit(left, right);
     });
   return {
     tracked: tracked.length,
