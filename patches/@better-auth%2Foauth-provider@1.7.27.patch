@@ -1,5 +1,5 @@
 diff --git a/dist/authorize-DXnMh0ha.mjs b/dist/authorize-DXnMh0ha.mjs
-index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5dd8145a13 100644
+index 3de02d49fbdc30125311a398136cab368f33299c..af0e9d831823707153e08dc390a453e1de9bff07 100644
 --- a/dist/authorize-DXnMh0ha.mjs
 +++ b/dist/authorize-DXnMh0ha.mjs
 @@ -2,7 +2,7 @@ import { $ as getSupportedGrantTypes, A as parsePrompt, B as toResourceList, C a
@@ -396,7 +396,24 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  		error_description: "user not found",
  		error: "invalid_request"
  	});
-@@ -5275,6 +5332,14 @@ function resolveDynamicRegistrationDefaultApplicationType(opts, client) {
+@@ -5245,10 +5302,14 @@ const METADATA_DOCUMENT_CLIENT_FIELDS = [
+ /**
+ * The value a refresh stores for a document field the document omits. Some
+ * adapters store a list field in a non-nullable array column, so a list is
+-* cleared to an empty list instead of `null`.
++* cleared to an empty list instead of `null`. A field with a schema default
++* (`dpopBoundAccessTokens`) is cleared to that default, which is also what an
++* omitted metadata value means, so a non-nullable column keeps a value.
+ */
+ function clearedDocumentFieldValue(field) {
+-	return schema.oauthClient.fields[field].type === "string[]" ? [] : null;
++	const definition = schema.oauthClient.fields[field];
++	if ("defaultValue" in definition) return definition.defaultValue;
++	return definition.type === "string[]" ? [] : null;
+ }
+ function isCustomSchemeWithHost(redirectUri) {
+ 	const url = new URL(redirectUri);
+@@ -5275,6 +5336,14 @@ function resolveDynamicRegistrationDefaultApplicationType(opts, client) {
  	if (configured !== "infer") return configured;
  	return (client.redirect_uris ?? []).some((uri) => isNonHttpRedirectUri(uri) || isExactLoopbackHttpRedirectUri(uri)) ? "native" : "web";
  }
@@ -411,7 +428,7 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  function invalidRedirectUri(description) {
  	throw new APIError("BAD_REQUEST", {
  		error: "invalid_redirect_uri",
-@@ -5319,6 +5384,7 @@ async function resolveClientRegistrationResources(ctx, opts, requestedResources)
+@@ -5319,6 +5388,7 @@ async function resolveClientRegistrationResources(ctx, opts, requestedResources)
  	return resources;
  }
  function validateClientRedirectUri(redirectUri, applicationType, opts) {
@@ -419,7 +436,7 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  	let url;
  	try {
  		url = new URL(redirectUri);
-@@ -5344,7 +5410,7 @@ function validateClientRedirectUri(redirectUri, applicationType, opts) {
+@@ -5344,7 +5414,7 @@ function validateClientRedirectUri(redirectUri, applicationType, opts) {
  		if (!isLoopbackHost(url.host) && isInsecureRedirectUriAllowed(opts, url)) return;
  		invalidRedirectUri(`native clients may use http only on the exact loopback hosts localhost, 127.0.0.1, or [::1]: ${redirectUri}`);
  	}
@@ -428,7 +445,7 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  }
  async function registerEndpoint(ctx, opts) {
  	const body = ctx.body;
-@@ -7215,45 +7281,10 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+@@ -7215,45 +7285,10 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
  			value: await getStoredToken(opts.storeTokens, token, "refresh_token")
  		}]
  	});
@@ -478,7 +495,7 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  }
  /**
  * We don't know the access token format so we try to validate it
-@@ -7318,7 +7349,7 @@ async function revokeEndpoint(ctx, opts) {
+@@ -7318,7 +7353,7 @@ async function revokeEndpoint(ctx, opts) {
  	} catch (error) {
  		if (isAPIError(error)) {
  			if (error.body?.error === "unsupported_token_type") throw error;
@@ -487,7 +504,7 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  			throw error;
  		} else if (error instanceof Error) {
  			logger.error("Introspection error:", error.message, error.stack);
-@@ -7668,6 +7699,10 @@ const oauthProvider = (options) => {
+@@ -7668,6 +7703,10 @@ const oauthProvider = (options) => {
  			}],
  			after: [{
  				matcher(ctx) {
@@ -498,7 +515,7 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  					return parseSetCookieHeader(ctx.context.responseHeaders?.get("set-cookie") || "").has(ctx.context.authCookies.sessionToken.name);
  				},
  				handler: createAuthMiddleware(async (ctx) => {
-@@ -8600,8 +8635,8 @@ function getAcceptedIssuers(ctx, opts) {
+@@ -8600,8 +8639,8 @@ function getAcceptedIssuers(ctx, opts) {
  * Error page url if redirect_uri has not been verified yet
  * Generates Url for custom error page
  */
@@ -509,7 +526,7 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  }
  /**
  * Based on the loopback port matching approach in node-oidc-provider.
-@@ -8664,14 +8699,25 @@ function findRegisteredRedirectUri(registered, requested, isWebClient) {
+@@ -8664,14 +8703,25 @@ function findRegisteredRedirectUri(registered, requested, isWebClient) {
  	const hasFragment = requested.includes("#");
  	const hasUserinfo = requestedUrl.username.length > 0 || requestedUrl.password.length > 0;
  	if (hasFragment || hasUserinfo) return;
@@ -538,7 +555,7 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  * Keep URI syntax and credential checks outside the custom trust decision.
  * Callers apply the HTTPS policy first.
  */
-@@ -8726,7 +8772,7 @@ function authorizeRedirectOnError(opts) {
+@@ -8726,7 +8776,7 @@ function authorizeRedirectOnError(opts) {
  		const raw = ctx.query ?? {};
  		const trusted = await resolveTrustedRedirectUri(ctx, opts, typeof raw.client_id === "string" ? raw.client_id : void 0, typeof raw.redirect_uri === "string" ? raw.redirect_uri : void 0);
  		if (trusted) return handleRedirect(ctx, formatErrorURL(trusted, error, error_description, typeof raw.state === "string" ? raw.state : void 0, getIssuer(ctx, opts), deriveResponseMode(raw)));
@@ -547,7 +564,7 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  	};
  }
  async function authorizeEndpoint(ctx, opts, settings) {
-@@ -8795,17 +8841,17 @@ async function authorizeEndpoint(ctx, opts, settings) {
+@@ -8795,17 +8845,17 @@ async function authorizeEndpoint(ctx, opts, settings) {
  	});
  	const promptSet = ctx.query?.prompt ? parsePrompt(ctx.query?.prompt) : void 0;
  	const promptNone = promptSet?.has("none") ?? false;
@@ -571,7 +588,7 @@ index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5d
  		const defaultResult = Boolean(findRegisteredRedirectUri(registeredUris, query.redirect_uri, isWebClient));
  		if (opts.validateRedirectUri && isSafeCustomRedirectUri(query.redirect_uri)) try {
  			isValidRedirectUri = await opts.validateRedirectUri(query.redirect_uri, registeredUris, defaultResult);
-@@ -8814,7 +8860,7 @@ async function authorizeEndpoint(ctx, opts, settings) {
+@@ -8814,7 +8864,7 @@ async function authorizeEndpoint(ctx, opts, settings) {
  		}
  		else if (!opts.validateRedirectUri) isValidRedirectUri = defaultResult;
  	}
