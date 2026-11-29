@@ -91,6 +91,21 @@ describe("dictation notice", () => {
     }
   });
 
+  test("a spoken instruction left out offers nothing to fix", () => {
+    for (const platform of ["mac", "windows", "other"] as const) {
+      expect(
+        dictationNoticeCopy(
+          { fix: null, kind: "instructionNotApplied" },
+          platform,
+        ),
+      ).toEqual({
+        action: null,
+        body: "instructionBody",
+        title: "instructionTitle",
+      });
+    }
+  });
+
   test("only the native side's states are accepted", () => {
     const valid = {
       fix: "request",

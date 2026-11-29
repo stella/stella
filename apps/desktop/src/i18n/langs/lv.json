@@ -865,6 +865,11 @@
       "unavailable": "stella šajā datorā nevar sekot {shortcut}. Izvēlieties citu taustiņu.",
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."
     },
+    "instructionPhrases": {
+      "description": "Diktēšanas beigās sakiet vienu no šīm frāzēm un pēc tam, kā rakstīt tekstu, piemēram, “formālāk”. Labošana to ievēro tikai šajā diktēšanā. Norādījums nekad netiek ierakstīts, un, ja labošana ir izslēgta, tas tiek izlaists.",
+      "phrases": "Frāzes, ar kurām sākas norādījums",
+      "title": "Norādījums ar balsi"
+    },
     "keptInHistory": "Katrs diktāts tiek saglabāts arī šī datora starpliktuves vēsturē.",
     "keyMode": {
       "choices": {
@@ -921,6 +926,8 @@
       "chooseModel": "Izvēlēties modeli…",
       "dismiss": "Aizvērt",
       "inputDevice": "Ievade: {device}",
+      "instructionBody": "Teksts tika ierakstīts bez tā: labošana ar AI bija izslēgta, nebija pieejama vai to nepieņēma.",
+      "instructionTitle": "Jūsu izrunātais norādījums netika izmantots",
       "limitBody": "Viss, ko līdz tam teicāt, tika transkribēts. Lai turpinātu, sāciet jaunu diktēšanu.",
       "limitTitle": "Diktēšana sasniedza maksimālo garumu",
       "missingBody": "Diktēšana tā vietā izmanto {device}.",
@@ -986,9 +993,7 @@
     "speechModel": "Runas modelis",
     "stopPhrases": {
       "description": "Diktējot bez taustiņa turēšanas, sakiet vienu no šīm frāzēm un ieturiet pauzi, lai pabeigtu. Frāze netiek ierakstīta.",
-      "hint": "Viena frāze katrā rindā. Ja lauku atstāsiet tukšu, tiks izmantotas parādītās frāzes.",
       "phrases": "Frāzes, kas pabeidz diktēšanu",
-      "saveFailed": "Frāzes neizdevās saglabāt. Katrā frāzē jābūt vismaz 2 vārdiem un 6 burtiem un ne vairāk kā 60 rakstzīmēm, un sarakstā var būt līdz 8 frāzēm.",
       "title": "Pabeigt ar balsi"
     },
     "title": "Diktēšana",
@@ -1002,6 +1007,10 @@
       "description": "Uzraksta notīrīto tekstu šajā valodā neatkarīgi no tā, kādā valodā jūs runājat.",
       "off": "Runātā valoda",
       "title": "Rakstīt valodā"
+    },
+    "voicePhrases": {
+      "hint": "Viena frāze katrā rindā. Ja lauku atstāsiet tukšu, tiks izmantotas parādītās frāzes.",
+      "saveFailed": "Frāzes neizdevās saglabāt. Katrā frāzē jābūt vismaz 2 vārdiem un 6 burtiem un ne vairāk kā 60 rakstzīmēm, un sarakstā var būt līdz 8 frāzēm."
     },
     "whileDictating": {
       "choices": {
@@ -1158,6 +1167,7 @@
     "dictationSetup": {
       "app": {
         "body": "Labošana ar AI var rakstīt lietotnei, kurā diktējat: e-pasts izklausās pēc e-pasta, bet tērzēšanas ziņa pēc tērzēšanas ziņas.",
+        "instruction": "Lai mainītu, kā tiek uzrakstīta viena diktēšana, tās beigās sakiet “{phrase}” un pēc tam, kā, piemēram, “formālāk”.",
         "notStored": "stella neko no tā neglabā.",
         "off": "Bez labošanas teksts tiek ierakstīts tā, kā tas tika transkribēts, un nekas netiek nosūtīts labošanai ar AI.",
         "sentAppKind": "Tai tiek pateikts lietotnes veids, piemēram, e-pasts, tērzēšana vai dokuments, nevis lietotnes nosaukums.",

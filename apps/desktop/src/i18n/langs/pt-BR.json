@@ -865,6 +865,11 @@
       "unavailable": "stella não consegue detectar {shortcut} neste computador. Escolha outra tecla.",
       "waiting": "stella detecta {shortcut} assim que tiver acesso à Acessibilidade."
     },
+    "instructionPhrases": {
+      "description": "No fim de um ditado, diga uma destas frases e depois como escrever o texto, por exemplo “mais formal”. A revisão a segue só nesse ditado. Ela nunca é digitada e, com a revisão desativada, é deixada de fora.",
+      "phrases": "Frases que iniciam uma instrução",
+      "title": "Instrução por voz"
+    },
     "keptInHistory": "Cada ditado também fica guardado no histórico da área de transferência deste computador.",
     "keyMode": {
       "choices": {
@@ -921,6 +926,8 @@
       "chooseModel": "Escolher modelo…",
       "dismiss": "Fechar",
       "inputDevice": "Entrada: {device}",
+      "instructionBody": "O texto foi digitado sem ela: a revisão com IA estava desativada, indisponível ou não a aceitou.",
+      "instructionTitle": "Sua instrução falada não foi aplicada",
       "limitBody": "Tudo o que você disse até ali foi transcrito. Comece um novo ditado para continuar.",
       "limitTitle": "O ditado atingiu a duração máxima",
       "missingBody": "O ditado está usando {device} no lugar.",
@@ -986,9 +993,7 @@
     "speechModel": "Modelo de fala",
     "stopPhrases": {
       "description": "Em um ditado com mãos livres, diga uma destas frases e faça uma pausa para terminar. A frase não é digitada.",
-      "hint": "Uma frase por linha. Deixe o campo vazio para usar as frases mostradas.",
       "phrases": "Frases que terminam um ditado",
-      "saveFailed": "Não foi possível salvar as frases. Cada frase precisa de pelo menos 2 palavras e 6 letras e no máximo 60 caracteres, e a lista comporta até 8 frases.",
       "title": "Terminar por voz"
     },
     "title": "Ditado",
@@ -1002,6 +1007,10 @@
       "description": "Escreve o texto revisado neste idioma, seja qual for o idioma em que você fala.",
       "off": "Idioma em que você fala",
       "title": "Escrever em"
+    },
+    "voicePhrases": {
+      "hint": "Uma frase por linha. Deixe o campo vazio para usar as frases mostradas.",
+      "saveFailed": "Não foi possível salvar as frases. Cada frase precisa de pelo menos 2 palavras e 6 letras e no máximo 60 caracteres, e a lista comporta até 8 frases."
     },
     "whileDictating": {
       "choices": {
@@ -1158,6 +1167,7 @@
     "dictationSetup": {
       "app": {
         "body": "A revisão com IA pode escrever para o app em que você dita, para que um e-mail pareça um e-mail e uma mensagem de chat pareça uma mensagem de chat.",
+        "instruction": "Para mudar como um ditado é escrito, diga “{phrase}” no fim e depois como, por exemplo “mais formal”.",
         "notStored": "A stella não armazena nada disso.",
         "off": "Sem revisão, o texto é digitado como foi transcrito e nada vai para a revisão com IA.",
         "sentAppKind": "Ela fica sabendo o tipo de app, como e-mail, chat ou documento, não o nome do app.",

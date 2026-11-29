@@ -12,8 +12,8 @@ import { isHoldKey, isKeyMode } from "../shared/hold-key";
 import type { HoldKey, KeyMode } from "../shared/hold-key";
 import { isShortcutKeys } from "../shared/shortcut-keys";
 import type { ShortcutKeys } from "../shared/shortcut-keys";
-import { isStopPhrases } from "../shared/stop-phrases";
-import type { StopPhrases } from "../shared/stop-phrases";
+import { isVoicePhrases } from "../shared/voice-phrases";
+import type { VoicePhrases } from "../shared/voice-phrases";
 import { reportOnboardingFailure } from "./onboarding-telemetry";
 
 /** The parts of the native dictation snapshot (`dictation.rs`) setup shows. */
@@ -68,6 +68,9 @@ export type DictationSnapshot = {
   failure: string | null;
   /** The key dictation listens for. */
   holdKey: HoldKey;
+  /** The phrases after which the rest of a dictation is an instruction
+   *  for cleanup. */
+  instructionPhrases: VoicePhrases;
   /** Whether a press of the key twice keeps a dictation going. */
   keyMode: KeyMode;
   /** Control, Option (Alt) and Space: the `combination` choice. */
@@ -81,7 +84,7 @@ export type DictationSnapshot = {
   shareWindowTitle: boolean;
   shortcutTaken: boolean;
   /** The phrases that finish a hands-free dictation. */
-  stopPhrases: StopPhrases;
+  stopPhrases: VoicePhrases;
   /** Whether this computer can read the text before the cursor. */
   textBeforeCursorAvailable: boolean;
 };
@@ -124,6 +127,7 @@ const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   typeof value["enabled"] === "boolean" &&
   (value["failure"] === null || typeof value["failure"] === "string") &&
   isHoldKey(value["holdKey"]) &&
+  isVoicePhrases(value["instructionPhrases"]) &&
   isKeyMode(value["keyMode"]) &&
   isShortcutKeys(value["keys"]) &&
   isModel(value["model"]) &&
@@ -134,7 +138,7 @@ const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   typeof value["shareTextBeforeCursor"] === "boolean" &&
   typeof value["shareWindowTitle"] === "boolean" &&
   typeof value["shortcutTaken"] === "boolean" &&
-  isStopPhrases(value["stopPhrases"]) &&
+  isVoicePhrases(value["stopPhrases"]) &&
   typeof value["textBeforeCursorAvailable"] === "boolean";
 
 /** A model that is neither on disk nor on its way. */

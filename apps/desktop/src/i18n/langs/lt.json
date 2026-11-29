@@ -865,6 +865,11 @@
       "unavailable": "stella šiame kompiuteryje negali stebėti {shortcut}. Pasirinkite kitą klavišą.",
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
     },
+    "instructionPhrases": {
+      "description": "Diktavimo pabaigoje pasakykite vieną iš šių frazių, o tada – kaip parašyti tekstą, pavyzdžiui, „oficialiau“. Taisymas jo laikosi tik tame diktavime. Nurodymas niekada neįrašomas, o išjungus taisymą jis praleidžiamas.",
+      "phrases": "Frazės, kuriomis prasideda nurodymas",
+      "title": "Nurodymas balsu"
+    },
     "keptInHistory": "Kiekvienas diktavimas taip pat išsaugomas šio kompiuterio iškarpinės istorijoje.",
     "keyMode": {
       "choices": {
@@ -921,6 +926,8 @@
       "chooseModel": "Pasirinkti modelį…",
       "dismiss": "Uždaryti",
       "inputDevice": "Įvestis: {device}",
+      "instructionBody": "Tekstas įvestas be jo: taisymas su DI buvo išjungtas, nepasiekiamas arba jo nepriėmė.",
+      "instructionTitle": "Jūsų pasakytas nurodymas nepritaikytas",
       "limitBody": "Viskas, ką iki tol pasakėte, transkribuota. Norėdami tęsti, pradėkite naują diktavimą.",
       "limitTitle": "Diktavimas pasiekė didžiausią trukmę",
       "missingBody": "Diktuojant vietoje jo naudojama {device}.",
@@ -986,9 +993,7 @@
     "speechModel": "Kalbos modelis",
     "stopPhrases": {
       "description": "Diktuodami nelaikydami klavišo, norėdami baigti pasakykite vieną iš šių frazių ir padarykite pauzę. Frazė neįrašoma.",
-      "hint": "Viena frazė eilutėje. Palikus lauką tuščią, naudojamos rodomos frazės.",
       "phrases": "Diktavimą baigiančios frazės",
-      "saveFailed": "Frazių išsaugoti nepavyko. Kiekvienoje frazėje turi būti bent 2 žodžiai ir 6 raidės, ne daugiau kaip 60 simbolių, o sąraše gali būti iki 8 frazių.",
       "title": "Baigti balsu"
     },
     "title": "Diktavimas",
@@ -1002,6 +1007,10 @@
       "description": "Sutvarkytą tekstą parašo šia kalba, kad ir kokia kalba kalbėtumėte.",
       "off": "Kalba, kuria kalbate",
       "title": "Rašyti kalba"
+    },
+    "voicePhrases": {
+      "hint": "Viena frazė eilutėje. Palikus lauką tuščią, naudojamos rodomos frazės.",
+      "saveFailed": "Frazių išsaugoti nepavyko. Kiekvienoje frazėje turi būti bent 2 žodžiai ir 6 raidės, ne daugiau kaip 60 simbolių, o sąraše gali būti iki 8 frazių."
     },
     "whileDictating": {
       "choices": {
@@ -1158,6 +1167,7 @@
     "dictationSetup": {
       "app": {
         "body": "Taisymas su DI gali rašyti programai, kurioje diktuojate: el. laiškas skamba kaip el. laiškas, o pokalbio žinutė – kaip pokalbio žinutė.",
+        "instruction": "Norėdami pakeisti, kaip parašomas vienas diktavimas, jo pabaigoje pasakykite „{phrase}“, o tada – kaip, pavyzdžiui, „oficialiau“.",
         "notStored": "stella nieko iš to nesaugo.",
         "off": "Be taisymo tekstas įvedamas toks, koks buvo perrašytas, ir niekas nesiunčiama taisymui su DI.",
         "sentAppKind": "Jam nurodoma programos rūšis, pavyzdžiui, el. paštas, pokalbiai ar dokumentas, ne programos pavadinimas.",

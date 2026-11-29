@@ -865,6 +865,11 @@
       "unavailable": "stella ne peut pas détecter {shortcut} sur cet ordinateur. Choisissez une autre touche.",
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."
     },
+    "instructionPhrases": {
+      "description": "À la fin d’une dictée, dites l’une de ces phrases, puis comment rédiger le texte, par exemple « plus formel ». La correction la suit pour cette dictée seulement. Elle n’est jamais saisie et, si la correction est désactivée, elle est ignorée.",
+      "phrases": "Phrases qui introduisent une consigne",
+      "title": "Consigne à la voix"
+    },
     "keptInHistory": "Chaque dictée est aussi conservée dans l’historique du presse-papiers de cet ordinateur.",
     "keyMode": {
       "choices": {
@@ -921,6 +926,8 @@
       "chooseModel": "Choisir un modèle…",
       "dismiss": "Fermer",
       "inputDevice": "Entrée : {device}",
+      "instructionBody": "Le texte a été saisi sans elle : la correction par l’IA était désactivée, indisponible ou ne l’a pas prise en compte.",
+      "instructionTitle": "Votre consigne orale n’a pas été appliquée",
       "limitBody": "Tout ce que vous avez dit jusque-là a été transcrit. Lancez une nouvelle dictée pour continuer.",
       "limitTitle": "La dictée a atteint sa durée maximale",
       "missingBody": "La dictée utilise {device} à la place.",
@@ -986,9 +993,7 @@
     "speechModel": "Modèle vocal",
     "stopPhrases": {
       "description": "En dictée mains libres, dites l’une de ces phrases puis marquez une pause pour terminer. La phrase n’est pas saisie.",
-      "hint": "Une phrase par ligne. Laissez le champ vide pour utiliser les phrases affichées.",
       "phrases": "Phrases qui terminent une dictée",
-      "saveFailed": "Les phrases n’ont pas pu être enregistrées. Chaque phrase doit compter au moins 2 mots et 6 lettres et au plus 60 caractères, et la liste contient au plus 8 phrases.",
       "title": "Terminer à la voix"
     },
     "title": "Dictée",
@@ -1002,6 +1007,10 @@
       "description": "Écrit le texte nettoyé dans cette langue, quelle que soit la langue que vous parlez.",
       "off": "Langue parlée",
       "title": "Écrire en"
+    },
+    "voicePhrases": {
+      "hint": "Une phrase par ligne. Laissez le champ vide pour utiliser les phrases affichées.",
+      "saveFailed": "Les phrases n’ont pas pu être enregistrées. Chaque phrase doit compter au moins 2 mots et 6 lettres et au plus 60 caractères, et la liste contient au plus 8 phrases."
     },
     "whileDictating": {
       "choices": {
@@ -1158,6 +1167,7 @@
     "dictationSetup": {
       "app": {
         "body": "La correction par l’IA peut écrire pour l’application dans laquelle vous dictez : un e-mail ressemble à un e-mail, un message de messagerie à un message de messagerie.",
+        "instruction": "Pour changer la façon dont une dictée est rédigée, dites « {phrase} » à la fin, puis comment, par exemple « plus formel ».",
         "notStored": "stella n’en conserve rien.",
         "off": "Sans correction, le texte est saisi tel qu’il a été transcrit et rien n’est envoyé à la correction par l’IA.",
         "sentAppKind": "Elle connaît le type d’application, par exemple e-mail, messagerie ou document, pas son nom.",

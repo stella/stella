@@ -22,11 +22,11 @@ import { DictationMicrophoneChoice } from "../mainview/DictationMicrophone";
 import { PermissionsSection } from "../mainview/PermissionsSection";
 import { formatHoldKey } from "../shared/hold-key";
 import type { Permission } from "../shared/permissions";
-import { listenedStopPhrases } from "../shared/stop-phrases";
 import {
   DESKTOP_PLATFORM,
   useKeyboardLayout,
 } from "../shared/use-clipboard-shortcut";
+import { listenedPhrases } from "../shared/voice-phrases";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
 import { transcriptionChoices } from "./dictation-setup-steps";
 import type {
@@ -111,7 +111,7 @@ const MicrophoneScreen = ({
   const dictationT = useTranslations("dictation");
   const shortcut = useShortcut(snapshot);
   const failure = namedDictationFailure(snapshot.failure);
-  const stopPhrase = listenedStopPhrases(snapshot.stopPhrases).at(0);
+  const stopPhrase = listenedPhrases(snapshot.stopPhrases).at(0);
   return (
     <>
       <ScreenHeader
@@ -423,6 +423,10 @@ const CloudModel = ({
 const AppScreen = ({ controls, snapshot }: ScreenProps) => {
   const t = useTranslations("onboarding.dictationSetup.app");
   const dictationT = useTranslations("dictation");
+  const instructionPhrase = listenedPhrases(snapshot.instructionPhrases).at(0);
+  const facts = snapshot.cleanup
+    ? [t("sentAppKind"), t("notStored")]
+    : [t("off")];
   return (
     <>
       <ScreenHeader body={t("body")} title={t("title")} />
@@ -441,7 +445,9 @@ const AppScreen = ({ controls, snapshot }: ScreenProps) => {
         />
         <Facts
           facts={
-            snapshot.cleanup ? [t("sentAppKind"), t("notStored")] : [t("off")]
+            snapshot.cleanup && instructionPhrase !== undefined
+              ? [...facts, t("instruction", { phrase: instructionPhrase })]
+              : facts
           }
         />
       </ScreenContent>

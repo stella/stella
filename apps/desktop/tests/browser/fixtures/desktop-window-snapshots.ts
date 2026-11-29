@@ -52,6 +52,10 @@ export const DICTATION_READY = {
   enabled: true,
   failure: null,
   holdKey: "combination",
+  instructionPhrases: {
+    builtIn: ["pokyn k úpravě", "cleanup instruction"],
+    mode: "builtIn",
+  },
   keyMode: "holdOrLock",
   keys: { code: "Space", modifiers: ["control", "alt"] },
   model: { status: "ready" },
@@ -96,6 +100,11 @@ export const SETTINGS_DICTATION = {
   holdKey: "fn",
   holdKeys: ["fn", "rightOption", "rightCommand", "combination"],
   holdKeyWaiting: false,
+  instructionPhrases: {
+    builtIn: ["pokyn k úpravě", "cleanup instruction"],
+    mode: "own",
+    phrases: ["pokyn k úpravě", "uprav to takto"],
+  },
   keepsInHistory: true,
   keyMode: "holdOrLock",
   keyModes: ["holdOrLock", "hold"],

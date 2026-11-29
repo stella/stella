@@ -62,6 +62,10 @@ const ENABLED_SNAPSHOT = {
   holdKey: "combination",
   holdKeys: ["combination"],
   holdKeyWaiting: false,
+  instructionPhrases: {
+    builtIn: ["pokyn k úpravě", "cleanup instruction"],
+    mode: "builtIn",
+  },
   keyMode: "holdOrLock",
   keyModes: ["holdOrLock", "hold"],
   keys: { code: "Space", modifiers: ["control", "alt"] },
@@ -1877,7 +1881,8 @@ test("instructions and the model are offered only while cleanup runs", async () 
   expect(view.queryByRole("combobox", { name: cleanupModel.title })).toBeNull();
 });
 
-const { stopPhrases } = defaultMessages.dictation;
+const { instructionPhrases, stopPhrases, voicePhrases } =
+  defaultMessages.dictation;
 
 test("hands-free offers stop phrases: the built-in ones until the speaker lists their own", async () => {
   const saved: unknown[] = [];
@@ -1951,7 +1956,7 @@ test("stop phrases can be turned off, and a list the native side refuses is said
   await act(async () => {
     fireEvent.blur(field);
   });
-  expect(await view.findByText(stopPhrases.saveFailed)).toBeTruthy();
+  expect(await view.findByText(voicePhrases.saveFailed)).toBeTruthy();
 
   await act(async () => {
     view.getByRole("switch", { name: stopPhrases.title }).click();
@@ -1991,7 +1996,7 @@ test("turning stop phrases on that the native side refuses says so", async () =>
   await act(async () => {
     view.getByRole("switch", { name: stopPhrases.title }).click();
   });
-  expect(await view.findByText(stopPhrases.saveFailed)).toBeTruthy();
+  expect(await view.findByText(voicePhrases.saveFailed)).toBeTruthy();
 });
 
 test("an edit made while stop phrases save stays in the field", async () => {
@@ -2034,4 +2039,40 @@ test("an edit made while stop phrases save stays in the field", async () => {
   expect(value instanceof HTMLTextAreaElement && value.value).toBe(
     "hotovo, odeslat\nkonec teď",
   );
+});
+
+test("instruction phrases are offered with cleanup off too, and saved on their own command", async () => {
+  const saved: unknown[] = [];
+  const snapshot = { ...ENABLED_SNAPSHOT, cleanup: false };
+  const view = await renderSetting(snapshot, (command, payload) => {
+    if (command !== "dictation_set_instruction_phrases") {
+      return undefined;
+    }
+    saved.push(payload);
+    return {
+      ...snapshot,
+      instructionPhrases: {
+        builtIn: snapshot.instructionPhrases.builtIn,
+        mode: "own",
+        phrases: ["uprav to takto"],
+      },
+    };
+  });
+  const field = view.getByRole("textbox", { name: instructionPhrases.phrases });
+  expect(field.getAttribute("placeholder")).toBe(
+    "pokyn k úpravě\ncleanup instruction",
+  );
+
+  fireEvent.change(field, { target: { value: "uprav to takto" } });
+  await act(async () => {
+    fireEvent.blur(field);
+  });
+  await waitFor(() => {
+    expect(saved).toEqual([
+      { choice: { mode: "own", phrases: ["uprav to takto"] } },
+    ]);
+  });
+  // Each list has its own row: the stop phrases' field is untouched.
+  const stop = view.getByRole("textbox", { name: stopPhrases.phrases });
+  expect(stop instanceof HTMLTextAreaElement && stop.value).toBe("");
 });

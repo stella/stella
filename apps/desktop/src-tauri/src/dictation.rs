@@ -51,7 +51,7 @@ use crate::{
   dictation_media::{self, WhileDictating},
   dictation_model_download::{self, ModelSource},
   dictation_retype::{self, LastDictation, Request},
-  dictation_voice_commands::{Phrases, PhrasesSnapshot},
+  dictation_voice_commands::{Phrases, PhrasesSnapshot, VoiceCommand},
   dictation_words,
   feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
   http_client::{DesktopHttpClient, HttpClientOptions},
@@ -117,6 +117,9 @@ const KEY_MODE_PREFERENCE_FILE_NAME: &str = "dictation-key-mode";
 /// The phrases that finish a hands-free dictation; absent: the built-in
 /// ones for the speaker's languages.
 const STOP_PHRASES_PREFERENCE_FILE_NAME: &str = "dictation-stop-phrases";
+/// The phrases that turn the rest of a dictation into an instruction for
+/// AI cleanup; absent: the built-in ones for the speaker's languages.
+const INSTRUCTION_PHRASES_PREFERENCE_FILE_NAME: &str = "dictation-instruction-phrases";
 const MAX_MODEL_ID_BYTES: usize = 128;
 const ENABLED_VALUE: &str = "on";
 const DISABLED_VALUE: &str = "off";
@@ -269,6 +272,9 @@ pub struct DictationSnapshot {
   translate_to: Option<&'static str>,
   /// What the speaker wrote for cleanup to follow; `None` for nothing.
   cleanup_instructions: Option<String>,
+  /// The phrases after which the rest of a dictation is an instruction for
+  /// cleanup, with the built-in ones for the speaker's languages.
+  instruction_phrases: PhrasesSnapshot,
   /// How dictated legal citations are written.
   citation_form: CitationForm,
   /// The model the speaker chose for cleanup; `None` for automatic.
@@ -393,6 +399,7 @@ struct Inner {
   hold_key_waiting: bool,
   key_mode: KeyMode,
   stop_phrases: Phrases,
+  instruction_phrases: Phrases,
   listening: Listening,
   /// Where the key's listener and the engine report to the gesture.
   gesture: Option<GestureDriver>,
@@ -503,6 +510,11 @@ impl DictationState {
         .read()
         .as_deref(),
     );
+    let instruction_phrases = Phrases::parse(
+      DevicePreference::in_app_data(INSTRUCTION_PHRASES_PREFERENCE_FILE_NAME)
+        .read()
+        .as_deref(),
+    );
     Self(Mutex::new(Inner {
       enabled,
       cleanup,
@@ -534,6 +546,7 @@ impl DictationState {
       hold_key_waiting: false,
       key_mode,
       stop_phrases,
+      instruction_phrases,
       listening: Listening::None,
       gesture: None,
       retype_shortcut,
@@ -564,6 +577,9 @@ impl DictationState {
       cleanup_style: inner.cleanup_style,
       translate_to: inner.translate_to,
       cleanup_instructions: inner.cleanup_preferences.custom_instructions.clone(),
+      instruction_phrases: inner
+        .instruction_phrases
+        .snapshot(VoiceCommand::Instruction, &speaker),
       cleanup_model: inner.cleanup_preferences.model.clone(),
       citation_form: inner.citation_form,
       sounds: inner.sounds,
@@ -598,7 +614,7 @@ impl DictationState {
       key_mode: inner.key_mode,
       key_modes: KeyMode::OFFERED,
       lock_gestures: inner.hold_key.lock_gestures(),
-      stop_phrases: inner.stop_phrases.snapshot(&speaker),
+      stop_phrases: inner.stop_phrases.snapshot(VoiceCommand::Stop, &speaker),
       retype_shortcut: inner.retype_shortcut,
       retype_keys: ShortcutKeys::of(&dictation_retype::shortcut()),
       retype_shortcut_taken: inner.retype_listening == ShortcutListening::Taken,
@@ -2109,7 +2125,40 @@ pub fn dictation_set_stop_phrases(
 pub fn stop_phrases(app: &AppHandle, languages: &[&str]) -> Vec<String> {
   app
     .state::<DictationState>()
-    .update(|inner| inner.stop_phrases.listened(languages))
+    .update(|inner| inner.stop_phrases.listened(VoiceCommand::Stop, languages))
+}
+
+/// The phrases after which the rest of a dictation is an instruction for
+/// AI cleanup, never typed. Applies from the next dictation.
+#[tauri::command]
+pub fn dictation_set_instruction_phrases(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  choice: Phrases,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  let choice = choice
+    .checked()
+    .map_err(|problem| problem.message().to_string())?;
+  change_preference(
+    &app,
+    INSTRUCTION_PHRASES_PREFERENCE_FILE_NAME,
+    &choice.stored(),
+    |inner| inner.instruction_phrases = choice,
+  )?;
+  Ok(read_snapshot(&app, &state))
+}
+
+/// The phrases a dictation in `languages` (language tags) splits an
+/// instruction for AI cleanup off at.
+pub fn instruction_phrases(app: &AppHandle, languages: &[&str]) -> Vec<String> {
+  app.state::<DictationState>().update(|inner| {
+    inner
+      .instruction_phrases
+      .listened(VoiceCommand::Instruction, languages)
+  })
 }
 
 /// Replaces the key's listener and gesture after a change to either.
@@ -2447,6 +2496,7 @@ mod tests {
       hold_key_waiting: false,
       key_mode: KeyMode::parse(None),
       stop_phrases: Phrases::BuiltIn,
+      instruction_phrases: Phrases::BuiltIn,
       listening: Listening::None,
       gesture: None,
       retype_shortcut: true,

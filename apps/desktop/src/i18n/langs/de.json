@@ -865,6 +865,11 @@
       "unavailable": "stella kann {shortcut} auf diesem Computer nicht erkennen. Wählen Sie eine andere Taste.",
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."
     },
+    "instructionPhrases": {
+      "description": "Sagen Sie gegen Ende eines Diktats einen dieser Sprachbefehle und dann, wie der Text geschrieben werden soll, etwa „förmlicher“. Die Überarbeitung folgt dem nur bei diesem Diktat. Die Anweisung wird nie eingegeben und bei ausgeschalteter Überarbeitung weggelassen.",
+      "phrases": "Sprachbefehle, mit denen eine Anweisung beginnt",
+      "title": "Anweisung per Sprache"
+    },
     "keptInHistory": "Jedes Diktat wird außerdem im Zwischenablageverlauf auf diesem Computer gespeichert.",
     "keyMode": {
       "choices": {
@@ -921,6 +926,8 @@
       "chooseModel": "Modell wählen…",
       "dismiss": "Schließen",
       "inputDevice": "Eingang: {device}",
+      "instructionBody": "Der Text wurde ohne sie eingegeben: Die KI-Überarbeitung war aus, nicht verfügbar oder hat sie nicht übernommen.",
+      "instructionTitle": "Ihre gesprochene Anweisung wurde nicht angewendet",
       "limitBody": "Alles, was Sie bis dahin gesagt haben, wurde transkribiert. Starten Sie ein neues Diktat, um fortzufahren.",
       "limitTitle": "Das Diktat hat die Höchstlänge erreicht",
       "missingBody": "Das Diktieren verwendet stattdessen {device}.",
@@ -986,9 +993,7 @@
     "speechModel": "Sprachmodell",
     "stopPhrases": {
       "description": "Sagen Sie beim freihändigen Diktieren einen dieser Sprachbefehle und machen Sie eine kurze Pause, um abzuschließen. Der Befehl wird nicht eingegeben.",
-      "hint": "Ein Befehl pro Zeile. Bleibt das Feld leer, gelten die angezeigten Befehle.",
       "phrases": "Sprachbefehle zum Abschließen",
-      "saveFailed": "Die Befehle konnten nicht gespeichert werden. Jeder Befehl braucht mindestens 2 Wörter und 6 Buchstaben und höchstens 60 Zeichen; die Liste fasst bis zu 8 Befehle.",
       "title": "Per Sprache abschließen"
     },
     "title": "Diktieren",
@@ -1002,6 +1007,10 @@
       "description": "Schreibt den bereinigten Text in dieser Sprache, egal in welcher Sprache Sie sprechen.",
       "off": "Gesprochene Sprache",
       "title": "Schreiben auf"
+    },
+    "voicePhrases": {
+      "hint": "Ein Befehl pro Zeile. Bleibt das Feld leer, gelten die angezeigten Befehle.",
+      "saveFailed": "Die Befehle konnten nicht gespeichert werden. Jeder Befehl braucht mindestens 2 Wörter und 6 Buchstaben und höchstens 60 Zeichen; die Liste fasst bis zu 8 Befehle."
     },
     "whileDictating": {
       "choices": {
@@ -1158,6 +1167,7 @@
     "dictationSetup": {
       "app": {
         "body": "Die KI-Überarbeitung kann für die App schreiben, in die Sie diktieren: Eine E-Mail liest sich dann wie eine E-Mail und eine Chatnachricht wie eine Chatnachricht.",
+        "instruction": "Um zu ändern, wie ein Diktat geschrieben wird, sagen Sie am Ende „{phrase}“ und dann, wie, etwa „förmlicher“.",
         "notStored": "stella speichert nichts davon.",
         "off": "Ohne Überarbeitung wird der Text so eingetippt, wie er transkribiert wurde, und nichts geht an die KI-Überarbeitung.",
         "sentAppKind": "Sie erfährt die Art der App, etwa E-Mail, Chat oder Dokument, nicht den Namen der App.",

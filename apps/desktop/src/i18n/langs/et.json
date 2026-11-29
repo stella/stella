@@ -865,6 +865,11 @@
       "unavailable": "stella ei saa selles arvutis klahvi {shortcut} jälgida. Valige teine klahv.",
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."
     },
+    "instructionPhrases": {
+      "description": "Öelge dikteerimise lõpus üks neist fraasidest ja seejärel, kuidas tekst kirjutada, näiteks „ametlikumalt“. Parandus järgib seda ainult selle dikteerimise puhul. Juhist ei kirjutata kunagi ja kui parandus on välja lülitatud, jäetakse see välja.",
+      "phrases": "Fraasid, millega juhis algab",
+      "title": "Juhis häälega"
+    },
     "keptInHistory": "Iga dikteeritud tekst salvestatakse ka selle arvuti lõikelaua ajalukku.",
     "keyMode": {
       "choices": {
@@ -921,6 +926,8 @@
       "chooseModel": "Vali mudel…",
       "dismiss": "Sulge",
       "inputDevice": "Sisend: {device}",
+      "instructionBody": "Tekst sisestati ilma selleta: tehisintellekti parandus oli välja lülitatud, polnud saadaval või ei võtnud juhist vastu.",
+      "instructionTitle": "Teie suulist juhist ei rakendatud",
       "limitBody": "Kõik, mida seni ütlesite, transkribeeriti. Jätkamiseks alustage uut dikteerimist.",
       "limitTitle": "Dikteerimine jõudis maksimaalse pikkuseni",
       "missingBody": "Dikteerimine kasutab selle asemel seadet {device}.",
@@ -986,9 +993,7 @@
     "speechModel": "Kõnemudel",
     "stopPhrases": {
       "description": "Käed-vabad dikteerimisel öelge lõpetamiseks üks neist fraasidest ja tehke paus. Fraasi ei kirjutata.",
-      "hint": "Üks fraas rea kohta. Kui jätate välja tühjaks, kehtivad kuvatud fraasid.",
       "phrases": "Dikteerimise lõpetavad fraasid",
-      "saveFailed": "Fraase ei õnnestunud salvestada. Igas fraasis peab olema vähemalt 2 sõna ja 6 tähte ning kuni 60 märki ning loendis võib olla kuni 8 fraasi.",
       "title": "Lõpetamine häälega"
     },
     "title": "Dikteerimine",
@@ -1002,6 +1007,10 @@
       "description": "Kirjutab puhastatud teksti selles keeles, olenemata sellest, mis keelt te räägite.",
       "off": "Räägitav keel",
       "title": "Kirjuta keeles"
+    },
+    "voicePhrases": {
+      "hint": "Üks fraas rea kohta. Kui jätate välja tühjaks, kehtivad kuvatud fraasid.",
+      "saveFailed": "Fraase ei õnnestunud salvestada. Igas fraasis peab olema vähemalt 2 sõna ja 6 tähte ning kuni 60 märki ning loendis võib olla kuni 8 fraasi."
     },
     "whileDictating": {
       "choices": {
@@ -1158,6 +1167,7 @@
     "dictationSetup": {
       "app": {
         "body": "Tehisintellekti parandus oskab kirjutada rakenduse jaoks, kuhu dikteerite: e-kiri kõlab nagu e-kiri ja vestlussõnum nagu vestlussõnum.",
+        "instruction": "Et muuta, kuidas üks dikteerimine kirjutatakse, öelge selle lõpus „{phrase}“ ja seejärel kuidas, näiteks „ametlikumalt“.",
         "notStored": "stella ei salvesta sellest midagi.",
         "off": "Ilma paranduseta sisestatakse tekst nii, nagu see transkribeeriti, ja midagi ei lähe tehisintellekti parandusse.",
         "sentAppKind": "Talle öeldakse rakenduse liik, näiteks e-post, vestlus või dokument, mitte rakenduse nimi.",

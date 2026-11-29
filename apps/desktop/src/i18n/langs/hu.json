@@ -865,6 +865,11 @@
       "unavailable": "A stella ezen a számítógépen nem tudja figyelni ezt: {shortcut}. Válasszon másik billentyűt.",
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
     },
+    "instructionPhrases": {
+      "description": "A diktálás végén mondja ki az egyik kifejezést, majd azt, hogyan írja meg a szöveget, például „hivatalosabban”. A javítás csak ennél a diktálásnál követi. Az utasítás soha nem kerül a szövegbe, és kikapcsolt javításnál kimarad.",
+      "phrases": "Utasítást kezdő kifejezések",
+      "title": "Utasítás hanggal"
+    },
     "keptInHistory": "Minden diktátum ezen a számítógépen a vágólap előzményeibe is bekerül.",
     "keyMode": {
       "choices": {
@@ -921,6 +926,8 @@
       "chooseModel": "Modell választása…",
       "dismiss": "Bezárás",
       "inputDevice": "Bemenet: {device}",
+      "instructionBody": "A szöveg nélküle került begépelésre: az AI-javítás ki volt kapcsolva, nem volt elérhető, vagy nem fogadta el.",
+      "instructionTitle": "A kimondott utasítás nem érvényesült",
       "limitBody": "Minden, amit addig mondott, át lett írva. A folytatáshoz kezdjen új diktálást.",
       "limitTitle": "A diktálás elérte a maximális hosszt",
       "missingBody": "A diktálás helyette ezt használja: {device}.",
@@ -986,9 +993,7 @@
     "speechModel": "Beszédmodell",
     "stopPhrases": {
       "description": "Nyomva tartás nélküli diktáláskor mondja ki az egyik kifejezést, majd tartson szünetet a befejezéshez. A kifejezés nem kerül a szövegbe.",
-      "hint": "Soronként egy kifejezés. Ha üresen hagyja a mezőt, a megjelenített kifejezések érvényesek.",
       "phrases": "A diktálást befejező kifejezések",
-      "saveFailed": "A kifejezéseket nem sikerült menteni. Minden kifejezésnek legalább 2 szóból és 6 betűből kell állnia, legfeljebb 60 karakterrel, és a lista legfeljebb 8 kifejezést tartalmazhat.",
       "title": "Befejezés hanggal"
     },
     "title": "Diktálás",
@@ -1002,6 +1007,10 @@
       "description": "A megtisztított szöveget ezen a nyelven írja, bármilyen nyelven beszél is.",
       "off": "A beszélt nyelv",
       "title": "Írás nyelve"
+    },
+    "voicePhrases": {
+      "hint": "Soronként egy kifejezés. Ha üresen hagyja a mezőt, a megjelenített kifejezések érvényesek.",
+      "saveFailed": "A kifejezéseket nem sikerült menteni. Minden kifejezésnek legalább 2 szóból és 6 betűből kell állnia, legfeljebb 60 karakterrel, és a lista legfeljebb 8 kifejezést tartalmazhat."
     },
     "whileDictating": {
       "choices": {
@@ -1158,6 +1167,7 @@
     "dictationSetup": {
       "app": {
         "body": "Az AI-javítás annak az alkalmazásnak megfelelően tud írni, amelybe diktál: egy e-mail e-mailnek, egy csetüzenet csetüzenetnek hangzik.",
+        "instruction": "Ha egy diktálás megírásán változtatna, mondja a végén: „{phrase}”, majd azt, hogyan, például „hivatalosabban”.",
         "notStored": "A stella ebből semmit nem tárol.",
         "off": "Javítás nélkül a szöveg úgy kerül begépelésre, ahogy átírták, és semmi nem jut el az AI-javításhoz.",
         "sentAppKind": "Az alkalmazás fajtáját tudja meg, például e-mail, cset vagy dokumentum, a nevét nem.",
