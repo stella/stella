@@ -769,6 +769,7 @@
       "cloudDescription": "Audio leaves this computer: it is sent to stella and, through stella’s AI provider, to the provider of the selected model for transcription. stella does not store it.",
       "local": "This computer",
       "localDescription": "Speech is transcribed on this computer and is not stored.",
+      "managed": "Your organization keeps transcription on this computer. Audio never leaves it.",
       "model": "Transcription model",
       "modelWithdrawn": "The model you chose is no longer offered. Choose another; until then, dictation is transcribed on this computer.",
       "outsideRegion": "Outside your region",
@@ -863,6 +864,7 @@
       "working": "Saving the change…"
     },
     "lede": "Hold <key>{shortcut}</key> and speak. The text appears where you are typing.",
+    "managed": "Your organization has turned off dictation and recording transcription on this computer.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Check Microphone access",
@@ -1551,6 +1553,7 @@
     "dictation": "Dictation",
     "dictationFix": "Fix last dictation…",
     "dictationHint": "Hold {key} to dictate",
+    "dictationManaged": "Dictation: Turned off by your organization",
     "dictationRetype": "Type last dictation again",
     "dictationSettings": "Dictation settings…",
     "dictationTurnOn": "Turn on dictation…",

@@ -74,7 +74,7 @@ export const DictationSetupFlow = ({
   const [busy, setBusy] = useState(false);
   const { snapshot } = controls;
 
-  if (snapshot === null || !snapshot.available) {
+  if (snapshot?.access !== "available") {
     return (
       <>
         <h1 className="text-xl font-semibold">{label}</h1>

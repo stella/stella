@@ -315,7 +315,7 @@ const installNativeBoundary = async (
         }),
         get_state: () => settingsSnapshot,
         updater_state: () => ({ revision: 1, state: { status: "idle" } }),
-        dictation_get_snapshot: () => ({ available: false }),
+        dictation_get_snapshot: () => ({ access: "unavailable" }),
         shortcut_get_snapshot: () => ({
           defaultKeys: { code: "KeyV", modifiers: ["shift", "super"] },
           keys: { code: "KeyV", modifiers: ["shift", "super"] },

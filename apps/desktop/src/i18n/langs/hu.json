@@ -769,6 +769,7 @@
       "cloudDescription": "A hang elhagyja ezt a számítógépet: átírásra a stella alkalmazáshoz, majd a stella AI-szolgáltatóján keresztül a kiválasztott modell szolgáltatójához kerül. A stella nem tárolja.",
       "local": "Ez a számítógép",
       "localDescription": "A beszéd átírása ezen a számítógépen történik, és nem kerül tárolásra.",
+      "managed": "A szervezete csak ezen a számítógépen engedi a beszéd átírását. A hang soha nem hagyja el.",
       "model": "Átírási modell",
       "modelWithdrawn": "A választott modell már nem érhető el. Válasszon másikat; addig a diktálás ezen a számítógépen íródik le.",
       "outsideRegion": "A régióján kívül",
@@ -863,6 +864,7 @@
       "working": "A módosítás mentése…"
     },
     "lede": "Tartsa lenyomva a(z) <key>{shortcut}</key> billentyűt, és beszéljen. A szöveg ott jelenik meg, ahol éppen ír.",
+    "managed": "A szervezete kikapcsolta a diktálást és a felvételek átírását ezen a számítógépen.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Mikrofon-hozzáférés ellenőrzése",
@@ -1551,6 +1553,7 @@
     "dictation": "Diktálás",
     "dictationFix": "Utolsó diktálás javítása…",
     "dictationHint": "A diktáláshoz tartsa lenyomva a(z) {key} billentyűt",
+    "dictationManaged": "Diktálás: A szervezete kikapcsolta",
     "dictationRetype": "Utolsó diktálás újbóli beírása",
     "dictationSettings": "Diktálási beállítások…",
     "dictationTurnOn": "Diktálás bekapcsolása…",

@@ -12,7 +12,7 @@ use crate::activity::{
 };
 use crate::activity_capture::ActivityStopped;
 use crate::desktop_features::{Feature, in_feature_order};
-use crate::dictation::TrayDictation;
+use crate::dictation::DictationInTray;
 use crate::dictation_hold_key::KeyNames;
 use crate::dictation_language::{self, Choice};
 use crate::i18n::{active_locale, t, t_fmt, t_plural};
@@ -35,6 +35,7 @@ const OPEN_TRANSCRIBE_ACTION: &str = "open-transcribe";
 const SHOW_TRANSCRIPTION_ACTION: &str = "show-transcription";
 const OPEN_DICTATION_SETTINGS_ACTION: &str = "open-dictation-settings";
 const DICTATION_HINT_ITEM: &str = "dictation-hint";
+const DICTATION_STATUS_ITEM: &str = "dictation-status";
 /// Followed by the stored language choice (`auto` or a language code).
 const DICTATION_LANGUAGE_PREFIX: &str = "dictation-language:";
 const RETYPE_DICTATION_ACTION: &str = "dictation-retype";
@@ -180,6 +181,8 @@ fn activity_action(
 /// The tray's Dictation submenu, decided apart from the native menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum DictationMenu {
+  /// Turned off by the organization: a line saying so, then its settings.
+  Managed,
   /// Switched off: one item, opening the page where it is turned on.
   Off,
   /// On: a line naming the key to hold, typing the last dictation again
@@ -202,11 +205,14 @@ struct TrayLanguage {
 
 /// `None` wherever the Settings window shows no Dictation page.
 fn dictation_menu(
-  state: Option<TrayDictation>,
+  state: Option<DictationInTray>,
   names: KeyNames,
   locale: &str,
 ) -> Option<DictationMenu> {
-  let state = state?;
+  let state = match state? {
+    DictationInTray::Managed => return Some(DictationMenu::Managed),
+    DictationInTray::Offered(state) => state,
+  };
   if !state.enabled {
     return Some(DictationMenu::Off);
   }
@@ -684,7 +690,21 @@ fn build_dictation_menu(
   let transcribe =
     MenuItemBuilder::with_id(OPEN_TRANSCRIBE_ACTION, t("tray.transcribeRecording"))
       .build(app)?;
+  let settings = MenuItemBuilder::with_id(
+    OPEN_DICTATION_SETTINGS_ACTION,
+    t("tray.dictationSettings"),
+  )
+  .build(app)?;
   match dictation {
+    // Recording transcription is turned off with dictation.
+    DictationMenu::Managed => menu
+      .item(
+        &MenuItemBuilder::with_id(DICTATION_STATUS_ITEM, t("tray.dictationManaged"))
+          .enabled(false)
+          .build(app)?,
+      )
+      .separator()
+      .item(&settings),
     // Transcribing a recording does not need dictation switched on.
     DictationMenu::Off => menu
       .item(
@@ -718,13 +738,7 @@ fn build_dictation_menu(
       .item(&build_dictation_language_menu(app, languages)?)
       .separator()
       .item(&transcribe)
-      .item(
-        &MenuItemBuilder::with_id(
-          OPEN_DICTATION_SETTINGS_ACTION,
-          t("tray.dictationSettings"),
-        )
-        .build(app)?,
-      ),
+      .item(&settings),
   }
   .build()
 }
@@ -907,6 +921,7 @@ pub enum MenuAction {
 mod tests {
   use super::*;
 
+  use crate::dictation::TrayDictation;
   use crate::dictation_hold_key::HoldChoice;
   use crate::types::{
     DesktopEditFileType, DesktopNotificationPreferences, DesktopUpdateSnapshot,
@@ -1173,6 +1188,19 @@ mod tests {
   }
 
   #[test]
+  fn dictation_turned_off_by_the_organization_offers_only_its_settings() {
+    init_i18n();
+    assert_eq!(
+      dictation_menu(Some(DictationInTray::Managed), KeyNames::Mac, "en"),
+      Some(DictationMenu::Managed)
+    );
+    assert_eq!(
+      t("tray.dictationManaged"),
+      "Dictation: Turned off by your organization"
+    );
+  }
+
+  #[test]
   fn dictation_switched_off_offers_only_turning_it_on() {
     init_i18n();
     let off = TrayDictation {
@@ -1183,7 +1211,7 @@ mod tests {
       can_retype: true,
     };
     assert_eq!(
-      dictation_menu(Some(off), KeyNames::Mac, "en"),
+      dictation_menu(Some(DictationInTray::Offered(off)), KeyNames::Mac, "en"),
       Some(DictationMenu::Off)
     );
   }
@@ -1198,7 +1226,11 @@ mod tests {
       inferred: Vec::new(),
       can_retype: false,
     };
-    let hint = |state, names| match dictation_menu(Some(state), names, "en") {
+    let hint = |state, names| match dictation_menu(
+      Some(DictationInTray::Offered(state)),
+      names,
+      "en",
+    ) {
       Some(DictationMenu::On { hint, .. }) => hint,
       other => panic!("expected the on menu, got {other:?}"),
     };
@@ -1227,7 +1259,7 @@ mod tests {
       can_retype: false,
     };
     let Some(DictationMenu::On { languages, .. }) =
-      dictation_menu(Some(state), KeyNames::Mac, "en")
+      dictation_menu(Some(DictationInTray::Offered(state)), KeyNames::Mac, "en")
     else {
       panic!("expected the on menu");
     };
@@ -1269,7 +1301,7 @@ mod tests {
         inferred: Vec::new(),
         can_retype,
       };
-      match dictation_menu(Some(state), KeyNames::Mac, "en") {
+      match dictation_menu(Some(DictationInTray::Offered(state)), KeyNames::Mac, "en") {
         Some(DictationMenu::On { can_retype, .. }) => can_retype,
         other => panic!("expected the on menu, got {other:?}"),
       }

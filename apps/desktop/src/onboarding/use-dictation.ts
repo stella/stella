@@ -6,6 +6,8 @@ import { Result } from "better-result";
 import { useMountEffect } from "@stll/ui/effects";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { isDictationAccess } from "../shared/dictation-access";
+import type { DictationAccess } from "../shared/dictation-access";
 import { isHoldKey, isKeyMode } from "../shared/hold-key";
 import type { HoldKey, KeyMode } from "../shared/hold-key";
 import { isShortcutKeys } from "../shared/shortcut-keys";
@@ -43,13 +45,14 @@ export const namedDictationFailure = (
   DICTATION_FAILURES.find((named) => named === failure) ?? null;
 
 export type DictationSnapshot = {
-  available: boolean;
+  /** Setup goes on to dictation only while it is available. */
+  access: DictationAccess;
   /** Whether the transcribed text goes through stella to the organization's
    *  AI provider before it is typed; on by default. */
   cleanup: boolean;
-  /** Whether the account has stella AI transcription; without it the
-   *  choice of where speech is transcribed is not offered. */
-  cloudAvailable: boolean;
+  /** Whether stella AI transcription can be chosen; otherwise the choice
+   *  of where speech is transcribed is not offered. */
+  cloudAccess: DictationAccess;
   /** The stella AI model the user picked; null: the region's default. */
   cloudModel: string | null;
   /** A model was stored but cannot be read: none is shown as chosen, and
@@ -107,9 +110,9 @@ const isModel = (value: unknown): value is DictationModel => {
 
 const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   isRecord(value) &&
-  typeof value["available"] === "boolean" &&
+  isDictationAccess(value["access"]) &&
   typeof value["cleanup"] === "boolean" &&
-  typeof value["cloudAvailable"] === "boolean" &&
+  isDictationAccess(value["cloudAccess"]) &&
   (value["cloudModel"] === null || typeof value["cloudModel"] === "string") &&
   Array.isArray(value["customWords"]) &&
   value["customWords"].every((word) => typeof word === "string") &&

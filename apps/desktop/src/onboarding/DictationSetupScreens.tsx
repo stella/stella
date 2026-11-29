@@ -194,11 +194,16 @@ const MicrophoneCard = () => {
  *  account that has it. */
 const TranscriptionScreen = ({ controls, snapshot }: ScreenProps) => {
   const t = useTranslations("onboarding.dictationSetup.transcription");
+  const destinationT = useTranslations("dictation.destination");
   const offersCloud = transcriptionChoices(snapshot).includes("cloud");
+  const localBody =
+    snapshot.cloudAccess === "managed"
+      ? destinationT("managed")
+      : t("bodyLocal");
   return (
     <>
       <ScreenHeader
-        body={offersCloud ? t("body") : t("bodyLocal")}
+        body={offersCloud ? t("body") : localBody}
         title={offersCloud ? t("title") : t("titleLocal")}
       />
       <ScreenContent>

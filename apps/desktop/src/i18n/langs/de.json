@@ -769,6 +769,7 @@
       "cloudDescription": "Der Ton verlässt diesen Computer: Er wird zur Umwandlung an stella und über den KI-Anbieter von stella an den Anbieter des ausgewählten Modells gesendet. stella speichert ihn nicht.",
       "local": "Diesem Computer",
       "localDescription": "Die Sprache wird auf diesem Computer umgewandelt und nicht gespeichert.",
+      "managed": "Ihre Organisation lässt Sprache nur auf diesem Computer umwandeln. Die Audiodaten verlassen ihn nie.",
       "model": "Umwandlungsmodell",
       "modelWithdrawn": "Das gewählte Modell wird nicht mehr angeboten. Wählen Sie ein anderes; bis dahin wird auf diesem Computer transkribiert.",
       "outsideRegion": "Außerhalb Ihrer Region",
@@ -863,6 +864,7 @@
       "working": "Änderung wird gespeichert…"
     },
     "lede": "Halten Sie <key>{shortcut}</key> gedrückt und sprechen Sie. Der Text erscheint dort, wo Sie gerade schreiben.",
+    "managed": "Ihre Organisation hat das Diktieren und das Transkribieren von Aufnahmen auf diesem Computer deaktiviert.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Mikrofonzugriff prüfen",
@@ -1551,6 +1553,7 @@
     "dictation": "Diktieren",
     "dictationFix": "Letztes Diktat korrigieren…",
     "dictationHint": "Zum Diktieren {key} gedrückt halten",
+    "dictationManaged": "Diktieren: Von Ihrer Organisation deaktiviert",
     "dictationRetype": "Letztes Diktat erneut eingeben",
     "dictationSettings": "Diktiereinstellungen…",
     "dictationTurnOn": "Diktieren einschalten…",

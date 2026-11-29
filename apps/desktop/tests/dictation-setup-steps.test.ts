@@ -14,7 +14,7 @@ import { moveFrom, shownScreen } from "../src/onboarding/setup-screens";
 
 const DEFAULTS = {
   cleanup: true,
-  cloudAvailable: false,
+  cloudAccess: "unavailable",
   destination: "local",
 } as const satisfies DictationSetupState;
 
@@ -47,7 +47,7 @@ describe("the screens of the Dictation step", () => {
     expect(
       dictationSetupScreens({
         cleanup: false,
-        cloudAvailable: true,
+        cloudAccess: "available",
         destination: "cloud",
       }),
     ).toEqual(["microphone", "transcription", "app", "words"]);
@@ -57,7 +57,11 @@ describe("the screens of the Dictation step", () => {
     for (const cleanup of [true, false]) {
       for (const destination of ["local", "cloud"] as const) {
         expect(
-          dictationSetupScreens({ cleanup, cloudAvailable: true, destination }),
+          dictationSetupScreens({
+            cleanup,
+            cloudAccess: "available",
+            destination,
+          }),
         ).toEqual(
           expect.arrayContaining(["microphone", "transcription", "app"]),
         );
@@ -69,14 +73,17 @@ describe("the screens of the Dictation step", () => {
 describe("the transcription choice", () => {
   test("offers stella AI only to an account that has it", () => {
     expect(transcriptionChoices(DEFAULTS)).toEqual(["local"]);
-    expect(transcriptionChoices({ ...DEFAULTS, cloudAvailable: true })).toEqual(
-      ["local", "cloud"],
-    );
+    expect(
+      transcriptionChoices({ ...DEFAULTS, cloudAccess: "available" }),
+    ).toEqual(["local", "cloud"]);
   });
 
   test("still shows stella AI to a speaker already using it, to switch back", () => {
     expect(
-      transcriptionChoices({ cloudAvailable: false, destination: "cloud" }),
+      transcriptionChoices({
+        cloudAccess: "unavailable",
+        destination: "cloud",
+      }),
     ).toEqual(["local", "cloud"]);
   });
 });
@@ -150,7 +157,7 @@ describe("moving between the screens", () => {
   test("Continue skips a screen that does not apply", () => {
     const withoutCleanup = dictationSetupScreens({
       cleanup: false,
-      cloudAvailable: true,
+      cloudAccess: "available",
       destination: "cloud",
     });
     expect(move(withoutCleanup, "app", "continue")).toEqual({

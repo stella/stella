@@ -1,8 +1,8 @@
 //! Settings an organization's administrator fixes for every user of a
 //! machine: turning off in-app updates, keeping the activity timeline, its
-//! window details, its browser tab titles, its stella AI drafts or clipboard
-//! history off, and naming
-//! the self-hosted server the app trusts without asking. Every switch only
+//! window details, its browser tab titles, its stella AI drafts, clipboard
+//! history, dictation or its stella AI transcription off, and naming the
+//! self-hosted server the app trusts without asking. Every switch only
 //! turns something off: no key can turn a feature on or choose for a user.
 //!
 //! macOS reads the app's preference domain through a configuration profile
@@ -24,6 +24,8 @@ pub const DISABLE_ACTIVITY_DETAILS: &str = "DisableActivityDetails";
 pub const DISABLE_ACTIVITY_BROWSER_TITLES: &str = "DisableActivityBrowserTitles";
 pub const DISABLE_ACTIVITY_AI_DRAFTS: &str = "DisableActivityAiDrafts";
 pub const DISABLE_CLIPBOARD: &str = "DisableClipboard";
+pub const DISABLE_DICTATION: &str = "DisableDictation";
+pub const DISABLE_DICTATION_CLOUD: &str = "DisableDictationCloud";
 pub const SERVER_WEB_ORIGIN: &str = "ServerWebOrigin";
 pub const SERVER_API_URL: &str = "ServerApiURL";
 
@@ -48,7 +50,34 @@ pub struct ManagedPolicy {
   /// No clipboard history: nothing is recorded, and neither the shortcut,
   /// the tray nor a link opens its window.
   pub clipboard_disabled: bool,
+  pub dictation: DictationPolicy,
   pub server: Option<ManagedServer>,
+}
+
+/// How far the organization lets dictation go. Turning dictation off also
+/// keeps its audio on the computer, so the two keys make three states.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DictationPolicy {
+  /// Whatever the user and the server allow.
+  #[default]
+  Allowed,
+  /// Transcription on this computer only: no audio goes to stella AI,
+  /// neither by choice nor as a fallback.
+  LocalOnly,
+  /// No dictation and no recording transcription: nothing listens for the
+  /// hold key or the dictation shortcuts.
+  Off,
+}
+
+impl DictationPolicy {
+  const fn from_flags(disabled: bool, cloud_disabled: bool) -> Self {
+    match (disabled, cloud_disabled) {
+      (true, _) => Self::Off,
+      (false, true) => Self::LocalOnly,
+      (false, false) => Self::Allowed,
+    }
+  }
 }
 
 /// A self-hosted server trusted like the build's own: no approval prompt,
@@ -67,10 +96,13 @@ impl ManagedPolicy {
       .copied()
       .filter(|feature| match feature {
         DesktopFeature::ActivityTimeline => self.activity_disabled,
-        DesktopFeature::Dictation
-        | DesktopFeature::DictationCloud
-        | DesktopFeature::DictationRetainingModels
-        | DesktopFeature::LocalAgents => false,
+        DesktopFeature::Dictation => self.dictation == DictationPolicy::Off,
+        // Models whose provider keeps the audio are stella AI models: no
+        // separate key, they go with stella AI transcription.
+        DesktopFeature::DictationCloud | DesktopFeature::DictationRetainingModels => {
+          self.dictation != DictationPolicy::Allowed
+        }
+        DesktopFeature::LocalAgents => false,
       })
       .collect()
   }
@@ -83,6 +115,10 @@ impl ManagedPolicy {
       activity_browser_titles_disabled: source.flag(DISABLE_ACTIVITY_BROWSER_TITLES),
       activity_ai_drafts_disabled: source.flag(DISABLE_ACTIVITY_AI_DRAFTS),
       clipboard_disabled: source.flag(DISABLE_CLIPBOARD),
+      dictation: DictationPolicy::from_flags(
+        source.flag(DISABLE_DICTATION),
+        source.flag(DISABLE_DICTATION_CLOUD),
+      ),
       server: managed_server(source),
     }
   }
@@ -100,6 +136,7 @@ pub fn current() -> &'static ManagedPolicy {
         activity_browser_titles_disabled = policy.activity_browser_titles_disabled,
         activity_ai_drafts_disabled = policy.activity_ai_drafts_disabled,
         clipboard_disabled = policy.clipboard_disabled,
+        dictation = ?policy.dictation,
         server = policy
           .server
           .as_ref()
@@ -326,15 +363,80 @@ mod tests {
     assert!(policy.blocked_features().is_empty());
   }
 
+  #[test]
+  fn dictation_keys_close_dictation_or_its_stella_ai_transcription() {
+    let cloud = HashSet::from([
+      DesktopFeature::DictationCloud,
+      DesktopFeature::DictationRetainingModels,
+    ]);
+    let all = HashSet::from([
+      DesktopFeature::Dictation,
+      DesktopFeature::DictationCloud,
+      DesktopFeature::DictationRetainingModels,
+    ]);
+    for (disabled, cloud_disabled, policy, blocked) in [
+      (false, true, DictationPolicy::LocalOnly, cloud),
+      (true, false, DictationPolicy::Off, all.clone()),
+      (true, true, DictationPolicy::Off, all),
+    ] {
+      let managed = ManagedPolicy::from_source(&Fixture {
+        flags: HashMap::from([
+          (DISABLE_DICTATION, disabled),
+          (DISABLE_DICTATION_CLOUD, cloud_disabled),
+        ]),
+        ..Fixture::default()
+      });
+      assert_eq!(
+        managed,
+        ManagedPolicy {
+          dictation: policy,
+          ..ManagedPolicy::default()
+        },
+        "{disabled} {cloud_disabled}"
+      );
+      assert_eq!(managed.blocked_features(), blocked, "{policy:?}");
+    }
+  }
+
+  // A policy overrides the server: a feature it blocks stays off when the
+  // account's decision enables every feature.
+  #[test]
+  fn blocked_dictation_stays_off_when_the_server_enables_it() {
+    use crate::feature_gate::{FeatureAccess, FeatureGates, OffReason, answered};
+    for policy in [DictationPolicy::LocalOnly, DictationPolicy::Off] {
+      let managed = ManagedPolicy {
+        dictation: policy,
+        ..ManagedPolicy::default()
+      };
+      let gates = FeatureGates::blocking(managed.blocked_features());
+      gates
+        .install(
+          gates.generation().unwrap(),
+          answered("a", DesktopFeature::ALL.iter().copied().collect()),
+        )
+        .unwrap();
+      for feature in DesktopFeature::ALL {
+        let expected = if managed.blocked_features().contains(feature) {
+          FeatureAccess::Off(OffReason::BlockedByPolicy)
+        } else {
+          FeatureAccess::Enabled
+        };
+        assert_eq!(gates.access(*feature), expected, "{policy:?} {feature:?}");
+      }
+    }
+  }
+
   // A flag set to false is the same as no flag: there is nothing to force on.
   #[test]
-  fn activity_flags_set_to_false_change_nothing() {
+  fn flags_set_to_false_change_nothing() {
     let policy = ManagedPolicy::from_source(&Fixture {
       flags: HashMap::from([
         (DISABLE_ACTIVITY, false),
         (DISABLE_ACTIVITY_DETAILS, false),
         (DISABLE_ACTIVITY_BROWSER_TITLES, false),
         (DISABLE_ACTIVITY_AI_DRAFTS, false),
+        (DISABLE_DICTATION, false),
+        (DISABLE_DICTATION_CLOUD, false),
       ]),
       ..Fixture::default()
     });

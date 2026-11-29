@@ -116,7 +116,7 @@ const open = async (
           return {
             available: true,
             localReady: true,
-            cloudAvailable: true,
+            cloudAccess: "available",
             destination: "cloud",
             file: null,
             running: null,

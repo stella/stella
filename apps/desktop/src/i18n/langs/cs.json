@@ -769,6 +769,7 @@
       "cloudDescription": "Zvuk opustí tento počítač: k převodu se odešle do aplikace stella a přes poskytovatele AI aplikace stella k poskytovateli vybraného modelu. stella ho neukládá.",
       "local": "Tento počítač",
       "localDescription": "Řeč se převádí na tomto počítači a neukládá se.",
+      "managed": "Vaše organizace povoluje převod řeči jen na tomto počítači. Zvuk ho nikdy neopustí.",
       "model": "Model převodu",
       "modelWithdrawn": "Zvolený model už není k dispozici. Vyberte jiný; do té doby se diktát přepisuje v tomto počítači.",
       "outsideRegion": "Mimo váš region",
@@ -863,6 +864,7 @@
       "working": "Ukládá se změna…"
     },
     "lede": "Podržte <key>{shortcut}</key> a mluvte. Text se objeví tam, kde píšete.",
+    "managed": "Vaše organizace na tomto počítači vypnula diktování a přepis nahrávek.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Zkontrolovat přístup k mikrofonu",
@@ -1551,6 +1553,7 @@
     "dictation": "Diktování",
     "dictationFix": "Opravit poslední diktát…",
     "dictationHint": "Pro diktování podržte {key}",
+    "dictationManaged": "Diktování: Vypnuto vaší organizací",
     "dictationRetype": "Napsat poslední diktát znovu",
     "dictationSettings": "Nastavení diktování…",
     "dictationTurnOn": "Zapnout diktování…",

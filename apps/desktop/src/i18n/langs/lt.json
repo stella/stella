@@ -769,6 +769,7 @@
       "cloudDescription": "Garsas palieka šį kompiuterį: jis siunčiamas į stella, o per stella DI teikėją – pasirinkto modelio teikėjui, kad būtų paverstas tekstu. stella jo nesaugo.",
       "local": "Šį kompiuterį",
       "localDescription": "Kalba perrašoma šiame kompiuteryje ir nesaugoma.",
+      "managed": "Jūsų organizacija leidžia kalbą perrašyti tik šiame kompiuteryje. Garsas niekada jo nepalieka.",
       "model": "Pavertimo modelis",
       "modelWithdrawn": "Pasirinktas modelis nebesiūlomas. Pasirinkite kitą; iki tol diktuojamas tekstas perrašomas šiame kompiuteryje.",
       "outsideRegion": "Už jūsų regiono ribų",
@@ -863,6 +864,7 @@
       "working": "Saugomas pakeitimas…"
     },
     "lede": "Laikykite <key>{shortcut}</key> ir kalbėkite. Tekstas atsiras ten, kur rašote.",
+    "managed": "Jūsų organizacija šiame kompiuteryje išjungė diktavimą ir įrašų transkribavimą.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Patikrinti prieigą prie mikrofono",
@@ -1551,6 +1553,7 @@
     "dictation": "Diktavimas",
     "dictationFix": "Taisyti paskutinį diktavimą…",
     "dictationHint": "Norėdami diktuoti, laikykite {key}",
+    "dictationManaged": "Diktavimas: Išjungė jūsų organizacija",
     "dictationRetype": "Įvesti paskutinį diktavimą dar kartą",
     "dictationSettings": "Diktavimo nustatymai…",
     "dictationTurnOn": "Įjungti diktavimą…",

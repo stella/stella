@@ -117,7 +117,9 @@ pub struct TranscribeSnapshot {
   available: bool,
   /// The speech model is on this computer.
   local_ready: bool,
-  cloud_available: bool,
+  /// Whether stella AI can be chosen, and when not, whether the
+  /// organization keeps transcription on this computer.
+  cloud_access: dictation::DictationAccess,
   /// Where dictation transcribes; the window starts there.
   destination: Destination,
   file: Option<FileChoice>,
@@ -619,9 +621,13 @@ pub fn transcribe_get_snapshot(
 ) -> Result<TranscribeSnapshot, String> {
   require_window(&window)?;
   let available = available(&app);
-  let cloud_available = available && dictation::cloud_available(&app);
+  let cloud_access = dictation::cloud_access(&app);
   let destination = match dictation::destination(&app).0 {
-    dictation_cloud::Destination::Cloud if cloud_available => Destination::Cloud,
+    dictation_cloud::Destination::Cloud
+      if cloud_access == dictation::DictationAccess::Available =>
+    {
+      Destination::Cloud
+    }
     _ => Destination::Local,
   };
   let (file, running) = state.update(|inner| {
@@ -633,7 +639,7 @@ pub fn transcribe_get_snapshot(
   Ok(TranscribeSnapshot {
     available,
     local_ready: dictation::installed_model().is_some(),
-    cloud_available,
+    cloud_access,
     destination,
     file,
     running,
