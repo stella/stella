@@ -60,6 +60,7 @@ export const REPLAY_CAPABLE_ROUTES = [
   { method: "PUT", path: "/v1/entity-views" },
   { method: "PUT", path: "/v1/expenses/:workspaceId" },
   { method: "PUT", path: "/v1/firm-billing-codes" },
+  { method: "PUT", path: "/v1/invoices/:workspaceId" },
   { method: "PUT", path: "/v1/lists/:workspaceId" },
   { method: "PUT", path: "/v1/properties/:workspaceId/batch" },
   { method: "PUT", path: "/v1/rate-cards" },
