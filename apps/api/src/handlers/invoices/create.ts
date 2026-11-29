@@ -18,6 +18,7 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 const createInvoice = createSafeHandler(
   {
     contract: "patch",
+    idempotency: { type: "replay" },
     moneyResponse: createdInvoiceMoneyResponse,
     description:
       "Create a draft invoice from approved, not-yet-invoiced client time " +

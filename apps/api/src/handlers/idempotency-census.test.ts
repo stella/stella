@@ -1426,8 +1426,6 @@ const apiRoot = path.resolve(import.meta.dir, "../..");
 const IDEMPOTENCY_EXCEPTIONS = {
   "src/handlers/entities/create.ts":
     "Folder reservations, file uploads and file organization require lifecycle work beyond the create response.",
-  "src/handlers/invoices/create.ts":
-    "The create response is one step of create, finalize and read workflows; replaying it does not replay their completion.",
   "src/handlers/properties/create.ts":
     "Property creation participates in upload task chains whose completion is outside this create operation.",
   "src/handlers/views/create.ts":

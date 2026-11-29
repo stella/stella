@@ -135,13 +135,19 @@ const AdvanceInvoiceForm = ({
             currency: variables.currency,
             timeEntryIds: [],
           } satisfies CreateInvoiceBody,
-          send: async (payload) =>
+          send: async (payload, replay) =>
             await invokeCapability("invoices.create", async (request) =>
               api
                 .invoices({
                   workspaceId: toSafeId<"workspace">(variables.workspaceId),
                 })
-                .put(payload, request),
+                .put(payload, {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                }),
             ),
         }),
       );

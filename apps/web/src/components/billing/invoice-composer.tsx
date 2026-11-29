@@ -460,13 +460,20 @@ export const useComposerSubmit = ({
             await submit.run({
               operation: `invoices.${workspaceId}.create`,
               body,
-              send: async (payload) =>
+              send: async (payload, replayRequest) =>
                 await invokeCapability("invoices.create", async (request) =>
                   api
                     .invoices({
                       workspaceId: toSafeId<"workspace">(workspaceId),
                     })
-                    .put(payload, request),
+                    .put(payload, {
+                      ...request,
+                      headers: {
+                        "Idempotency-Key":
+                          replayRequest.headers["Idempotency-Key"],
+                        ...request.headers,
+                      },
+                    }),
                 ),
             }),
           );
