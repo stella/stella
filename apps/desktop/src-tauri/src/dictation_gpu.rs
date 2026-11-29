@@ -203,7 +203,8 @@ pub fn before_start() {
 
 /// The worker answered its first request on the graphics card.
 pub fn started() {
-  if let Err(error) = lock().marker.remove() {
+  let removed = lock().marker.remove();
+  if let Err(error) = removed {
     tracing::warn!(%error, "dictation GPU start marker could not be removed");
   }
 }
