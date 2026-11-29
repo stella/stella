@@ -64,8 +64,8 @@ mod dictation_engine;
 mod dictation_fix;
 mod dictation_focus;
 mod dictation_format;
-mod dictation_gpu;
 mod dictation_gesture;
+mod dictation_gpu;
 mod dictation_hold_key;
 #[cfg(dictation)]
 mod dictation_input;
