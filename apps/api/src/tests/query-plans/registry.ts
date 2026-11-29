@@ -104,6 +104,7 @@ import type {
 } from "@/api/tests/query-plans/plan-walker";
 import {
   QUERY_PLAN_PROVISION_SUBTREE_ROWS,
+  QUERY_PLAN_ROW_COUNT,
   QUERY_PLAN_SAMPLE,
 } from "@/api/tests/query-plans/seed";
 
@@ -849,10 +850,16 @@ export const QUERY_PLAN_REGISTRY = [
     class: "page",
     role: "root",
     build: () =>
-      caseLawFreshnessPendingStatesQuery({
-        family: "case_law",
-        generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
-      }),
+      caseLawFreshnessPendingStatesQuery(
+        {
+          family: "case_law",
+          generation: QUERY_PLAN_SAMPLE.caseLaw.generation,
+        },
+        // Every seeded state is pending, so a walk allowed past the seed's
+        // size costs as much as sorting it; a served generation's queue is a
+        // small part of it, which this bound stands for.
+        QUERY_PLAN_ROW_COUNT / 10,
+      ),
     seed: "case-law",
     contract: planContracts["case-law.freshness-pending-states"],
   },

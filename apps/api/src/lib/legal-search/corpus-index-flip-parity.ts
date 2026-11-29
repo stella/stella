@@ -1057,7 +1057,7 @@ const corpusIndexFlipInsertWatermarkQuery = (): SQL => sql`
     (
       SELECT CASE WHEN is_called THEN last_value ELSE last_value - 1 END
       FROM ${sql.identifier(CORPUS_INDEX_PROJECTION_STATES_CREATED_SEQ)}
-    )::text AS watermark,
+    )::float8 AS watermark,
     coalesce((
       SELECT index_state.indisvalid
       FROM pg_catalog.pg_index index_state
@@ -1423,12 +1423,14 @@ export const readCorpusIndexFlipInsertWatermarkTx = async (
     return rows;
   }
   const row = rows.value.at(0);
-  const after = Number(requiredText(row, "watermark"));
-  if (!Number.isSafeInteger(after) || after < 0) {
-    return panic("Malformed flip insert watermark");
-  }
   if (!isRecord(row) || typeof row["indexed"] !== "boolean") {
     return panic("Malformed flip insert-order index state");
+  }
+  // float8 holds every sequence value up to 2^53 exactly; a larger one is
+  // refused rather than rounded.
+  const after = row["watermark"];
+  if (typeof after !== "number" || !Number.isSafeInteger(after) || after < 0) {
+    return panic("Malformed flip insert watermark");
   }
   return Result.ok(
     row["indexed"] ? { type: "indexed", after } : { type: "unindexed" },
