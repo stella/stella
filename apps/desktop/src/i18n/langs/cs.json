@@ -702,6 +702,10 @@
     "webOrigin": "Původ webu"
   },
   "dictation": {
+    "citations": {
+      "description": "Citace nadiktované česky nebo slovensky se zapíšou jako v předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
+      "title": "Formátovat právní citace"
+    },
     "cleanup": {
       "description": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu. Přes aplikaci stella se poskytovateli AI vaší organizace odešle jen text, ne zvuk; stella ho neukládá.",
       "descriptionCloud": "stella AI navíc opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu.",

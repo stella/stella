@@ -17,6 +17,8 @@ const NO_BREAK_SPACE = " ";
 
 const LANGUAGES: readonly CitationLanguage[] = ["cs", "sk"];
 
+// The desktop's pass (dictation_citations.rs) reads the same cases, so both
+// write the same citations.
 describe("writeCitations", () => {
   test("the shared cases are there", () => {
     expect(cases.length).toBeGreaterThan(0);

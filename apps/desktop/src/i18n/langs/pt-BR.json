@@ -702,6 +702,10 @@
     "webOrigin": "Origem web"
   },
   "dictation": {
+    "citations": {
+      "description": "Citações ditadas em tcheco ou eslovaco são escritas como na legislação: “paragraf dva odstavec jedna písmeno a” vira “§ 2 odst. 1 písm. a)”.",
+      "title": "Formatar citações legais"
+    },
     "cleanup": {
       "description": "Corrige erros de reconhecimento e a formatação ditada, como “nova linha” ou “negrito”, e adapta o texto ao aplicativo, como e-mail. Só o texto, não o áudio, é enviado pela stella ao provedor de IA da sua organização; a stella não o armazena.",
       "descriptionCloud": "A stella IA também corrige erros de reconhecimento e a formatação ditada, como “nova linha” ou “negrito”, e adapta o texto ao aplicativo, como e-mail.",

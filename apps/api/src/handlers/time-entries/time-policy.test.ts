@@ -60,8 +60,9 @@ describe("time entry policy at API write paths", () => {
       query: {
         organizationSettings: { findFirst: async () => defaultPolicy },
         timeEntries: { findFirst: async () => entry },
-        rateTables: { findMany: async () => [] },
       },
+      // The matter has no default rate table.
+      select: () => createSelectQueryMock([]),
     });
     const create = await Result.gen(async function* () {
       return Result.ok(

@@ -81,6 +81,7 @@ export const SETTINGS_DICTATION = {
     "Use British spelling.\nNever use emoji.\nKeep defined terms such as “the Purchaser” capitalised.",
   cleanupModel: null,
   cleanupStyle: "polished",
+  citationForm: "written",
   cloudAccess: "available",
   cloudModel: "elevenlabs-direct/scribe-v3",
   customWords: ["Libeňská", "custom terms list", "22 Cdo 120/2026"],

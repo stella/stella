@@ -234,7 +234,18 @@ export type TemplateProfile = {
    *  (`levelSetApart`): `even`, the default, places it in a sibling's
    *  style; `asTemplate` keeps the style the template gives it. */
   levelLooks?: "even" | "asTemplate";
+  /** The page of the section the template's body stands in, in
+   *  twentieths of a point: what the output's text has across. Absent
+   *  where the template states no size or margins for it, and from a
+   *  profile made before this was read. */
+  page?: TemplatePage;
   confidence: number;
+};
+
+export type TemplatePage = {
+  width: number;
+  height: number;
+  margins: { top: number; right: number; bottom: number; left: number };
 };
 
 const VOLATILE_FIELD_KINDS: ReadonlySet<string> = new Set([
@@ -1563,6 +1574,31 @@ const inferHealth = (
   ).slice(0, HEALTH_FINDINGS_MAX);
 };
 
+/** The page of the body's section (the last, where none other is read),
+ *  where the template states its size and margins. */
+const pageOf = (
+  { sections }: TemplateInspection,
+  bodySection: number | undefined,
+): { page?: TemplatePage } => {
+  const section =
+    bodySection === undefined
+      ? sections?.at(-1)
+      : sections?.find(({ index }) => index === bodySection);
+  if (section === undefined) {
+    return {};
+  }
+  const { width, height } = section.size;
+  const { top, right, bottom, left } = section.margins;
+  return width === null ||
+    height === null ||
+    top === null ||
+    right === null ||
+    bottom === null ||
+    left === null
+    ? {}
+    : { page: { width, height, margins: { top, right, bottom, left } } };
+};
+
 /**
  * The section of the template its sample body stands in (that of its first
  * paragraph in a heading or clause style), where later sections follow it:
@@ -1839,6 +1875,7 @@ export const inferTemplateProfile = (
       )?.alignment ?? null,
     health: inferHealth(inspection, roles),
     ...(bodySections === null ? {} : { bodySection: bodySections.bodySection }),
+    ...pageOf(inspection, bodySections?.bodySection),
     // A template without sample text shows no role in use, and one whose
     // body runs in columns is not filled by column yet.
     confidence:
@@ -2138,6 +2175,15 @@ const twipsSchema = v.nullable(
   ),
 );
 
+/** A length of a page in twentieths of a point (22 in at most, as Word). */
+const PAGE_MAX = 31_680;
+const pageLengthSchema = v.pipe(
+  v.number(),
+  v.integer(),
+  v.minValue(-PAGE_MAX),
+  v.maxValue(PAGE_MAX),
+);
+
 const listLevelSchema = v.strictObject({
   numId: v.pipe(v.number(), v.integer(), v.minValue(1)),
   ilvl: v.pipe(
@@ -2331,6 +2377,18 @@ const profileSchema = v.strictObject({
   ),
   levelLooks: v.exactOptional(v.picklist(["even", "asTemplate"])),
   bodySection: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(0))),
+  page: v.exactOptional(
+    v.strictObject({
+      width: pageLengthSchema,
+      height: pageLengthSchema,
+      margins: v.strictObject({
+        top: pageLengthSchema,
+        right: pageLengthSchema,
+        bottom: pageLengthSchema,
+        left: pageLengthSchema,
+      }),
+    }),
+  ),
   confidence: confidenceSchema,
 });
 

@@ -28,7 +28,7 @@ use crate::{
   clipboard,
   dictation::{self, Command, Failed, Failure, Phase, SpeakerLanguage},
   dictation_audio::to_mono,
-  dictation_cleanup,
+  dictation_citations, dictation_cleanup,
   dictation_cloud::{self, CloudSession, Destination},
   dictation_context::{self, CleanupContext, Sharing},
   dictation_focus::{self, FocusTarget, Insertion},
@@ -627,6 +627,11 @@ fn finish(
   } else {
     text
   };
+  // Citations are written in the spoken language whether cleanup is on or
+  // off, and cleanup keeps them as written.
+  let cited =
+    dictation_citations::write(text, dictation::citation_form(app), &language.speaker);
+  let text = cited.as_str();
   let ((cleaned, cleanup), cleanup_took) = dictation_trace::timed(|| {
     if cleanup_enabled {
       let words = crate::dictation_words::words(app);

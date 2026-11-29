@@ -702,6 +702,10 @@
     "webOrigin": "Žiniatinklio kilmė"
   },
   "dictation": {
+    "citations": {
+      "description": "Čekiškai ar slovakiškai padiktuotos nuorodos rašomos kaip teisės aktuose: „paragraf dva odstavec jedna písmeno a“ tampa „§ 2 odst. 1 písm. a)“.",
+      "title": "Formatuoti teisės aktų nuorodas"
+    },
     "cleanup": {
       "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui. Per stella jūsų organizacijos DI teikėjui siunčiamas tik tekstas, ne garsas; stella jo nesaugo.",
       "descriptionCloud": "stella DI taip pat ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",

@@ -702,6 +702,10 @@
     "webOrigin": "Web-Origin"
   },
   "dictation": {
+    "citations": {
+      "description": "Auf Tschechisch oder Slowakisch diktierte Zitate werden wie in Rechtsvorschriften geschrieben: Aus „paragraf dva odstavec jedna písmeno a“ wird „§ 2 odst. 1 písm. a)“.",
+      "title": "Rechtszitate formatieren"
+    },
     "cleanup": {
       "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail. Nur der Text, nicht der Ton, wird über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert ihn nicht.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",

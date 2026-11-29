@@ -46,6 +46,7 @@ import type { Identity as OutboundActionIdentity } from "./outboundAction";
 import type { Identity as PersonalCatalogIdentity } from "./personalCatalog";
 import type { Identity as ProcessingClaimIdentity } from "./processingClaim";
 import type { Identity as ProfessionalUseAcceptanceIdentity } from "./professionalUseAcceptance";
+import type { Identity as RateCardOrganizationIdentity } from "./rateCardOrganization";
 import type { Identity as RateTableWorkspaceIdentity } from "./rateTableWorkspace";
 import type { Identity as ReaderAnnotationIdentity } from "./readerAnnotation";
 import type { Identity as ReaderAnswerIdentity } from "./readerAnswer";
@@ -112,6 +113,7 @@ export type AggregateIdentities = {
   "personalCatalog": PersonalCatalogIdentity;
   "processingClaim": ProcessingClaimIdentity;
   "professionalUseAcceptance": ProfessionalUseAcceptanceIdentity;
+  "rateCardOrganization": RateCardOrganizationIdentity;
   "rateTableWorkspace": RateTableWorkspaceIdentity;
   "readerAnnotation": ReaderAnnotationIdentity;
   "readerAnswer": ReaderAnswerIdentity;

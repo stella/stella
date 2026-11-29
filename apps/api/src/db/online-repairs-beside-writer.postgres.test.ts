@@ -338,6 +338,15 @@ const legislationLinkSeed = (constraint: string) =>
 const correspondenceSeed = (constraint: string, insert: string) =>
   noRowSeed("correspondence", constraint, insert, { scoped: true });
 
+/** A client card validated against its contact. */
+const clientCardSeed = (constraint: string) =>
+  noRowSeed(
+    "rate_tables",
+    constraint,
+    `INSERT INTO rate_tables (id, organization_id, scope, client_id, name, currency) VALUES ('${ID}', 'org', 'client', '${CONTACT_ID}', 'Client card', 'CZK')`,
+    { parents: withClient },
+  );
+
 const billingArrangementSeed = (constraint: string, insert: string) =>
   noRowSeed("billing_arrangements", constraint, insert, { scoped: true });
 
@@ -1039,6 +1048,22 @@ const SEEDS = {
         });
       },
     },
+  ),
+  billing_codes_scope_owner_check: noRowSeed(
+    "billing_codes",
+    "billing_codes_scope_owner_check",
+    `INSERT INTO billing_codes (id, organization_id, workspace_id, type, code, label) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'task', 'T1', 'Task')`,
+  ),
+  rate_tables_scope_owner_check: noRowSeed(
+    "rate_tables",
+    "rate_tables_scope_owner_check",
+    `INSERT INTO rate_tables (id, organization_id, workspace_id, name, currency) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'Standard', 'CZK')`,
+  ),
+  rate_tables_client_id_contacts_id_fk: clientCardSeed(
+    "rate_tables_client_id_contacts_id_fk",
+  ),
+  rate_tables_client_organization_fk: clientCardSeed(
+    "rate_tables_client_organization_fk",
   ),
   billing_arrangements_mode_caps_check: billingArrangementSeed(
     "billing_arrangements_mode_caps_check",

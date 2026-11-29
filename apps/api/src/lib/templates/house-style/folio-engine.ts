@@ -138,13 +138,35 @@ export const folioTemplatePlanEngine: TemplatePlanEngine = {
     if (inspected.isErr()) {
       return Result.err(refused(inspected.error));
     }
-    const { sha256, blocks, styles, numbering, fields } = inspected.value;
+    const { sha256, blocks, styles, numbering, fields, sections } =
+      inspected.value;
     return Result.ok({
       sha256,
       blocks: flattenBlocks(blocks),
       styles,
       numbering,
       fields,
+      // The page of each section; which header a section names is the
+      // engine's to carry.
+      sections: sections.map(
+        ({
+          index,
+          start,
+          orientation,
+          size,
+          margins,
+          columns,
+          ownHeaders,
+        }) => ({
+          index,
+          start,
+          orientation,
+          size,
+          margins,
+          columns,
+          ...(ownHeaders === true ? { ownHeaders } : {}),
+        }),
+      ),
     });
   },
   apply: async ({ source, template, plan, fillerStrings }) => {

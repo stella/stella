@@ -50,6 +50,7 @@ const ENABLED_SNAPSHOT = {
   speakersOnly: true,
   textBeforeCursorAvailable: true,
   cleanupStyle: "polished",
+  citationForm: "written",
   translateTo: null,
   cleanupInstructions: null,
   cleanupModel: null,
@@ -266,6 +267,35 @@ test("turning cleanup off asks the native side and shows its answer", async () =
     expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
   expect(calls).toEqual([{ enabled: false }]);
+});
+
+test("citations are written in citation form until the speaker turns it off, cleanup on or off", async () => {
+  const calls: unknown[] = [];
+  const { getByRole } = await renderSetting(
+    { ...ENABLED_SNAPSHOT, cleanup: false },
+    (command, payload) => {
+      if (command !== "dictation_set_citation_form") {
+        return undefined;
+      }
+      calls.push(payload);
+      return {
+        ...ENABLED_SNAPSHOT,
+        cleanup: false,
+        citationForm: "as-dictated",
+      };
+    },
+  );
+  const toggle = getByRole("switch", {
+    name: defaultMessages.dictation.citations.title,
+  });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+  fireEvent.click(toggle);
+
+  await waitFor(() => {
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+  expect(calls).toEqual([{ form: "as-dictated" }]);
 });
 
 test("the speaker picks a cleanup style, and its description follows", async () => {
