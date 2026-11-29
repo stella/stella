@@ -14,8 +14,8 @@
     "test": "bun test"
   },
   "dependencies": {
-    "@hocuspocus/extension-redis": "4.8.0",
-    "@hocuspocus/server": "^4.8.0",
+    "@hocuspocus/extension-redis": "4.9.0",
+    "@hocuspocus/server": "^4.9.0",
     "@stll/api-contract": "workspace:*",
     "@stll/errors": "workspace:*",
     "@stll/folio-core": "catalog:",
@@ -41,7 +41,7 @@
     "yjs": "catalog:"
   },
   "devDependencies": {
-    "@hocuspocus/provider": "^4.8.0",
+    "@hocuspocus/provider": "^4.9.0",
     "@stll/property-testing": "workspace:*",
     "@stll/test-kit": "0.4.3",
     "@stll/typescript-config": "workspace:*",

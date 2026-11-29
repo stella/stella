@@ -58,7 +58,7 @@
     "@atlaskit/pragmatic-drag-and-drop-live-region": "^2.1.0",
     "@base-ui/react": "catalog:",
     "@better-auth/oauth-provider": "catalog:",
-    "@hocuspocus/provider": "^4.8.0",
+    "@hocuspocus/provider": "^4.9.0",
     "@libpdf/core": "catalog:",
     "@mcp-ui/client": "catalog:",
     "@silurus/ooxml": "catalog:",
