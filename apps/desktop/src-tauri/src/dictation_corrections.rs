@@ -17,14 +17,10 @@
 )]
 
 use crate::{
-  dictation_learned::{Change, LearnedFix, key},
+  dictation_learned::{Change, LearnedFix, contract, key},
   dictation_spelling::{Piece, distance, fold, learned_key, pieces},
 };
 
-/// The longest side of a fix, in UTF-16 units, as the API measures it.
-const LEARNED_FIX_TEXT_LIMIT: usize = 48;
-/// The most words on either side of one fix.
-const MAX_FIX_WORDS: usize = 3;
 /// Larger comparisons are skipped: no learning beats a slow field.
 const MAX_DIFF_CELLS: usize = 250_000;
 /// Shorter words, in letters, are too likely to be other words.
@@ -163,8 +159,8 @@ pub fn edits_of(span: &DictatedSpan<'_>, final_text: &str) -> DictationEdits {
     .filter(|Hunk { old, next }| {
       old.start >= first
         && old.end <= end
-        && (1..=MAX_FIX_WORDS).contains(&old.len())
-        && (1..=MAX_FIX_WORDS).contains(&next.len())
+        && (1..=contract().max_words).contains(&old.len())
+        && (1..=contract().max_words).contains(&next.len())
     })
     .filter_map(|Hunk { old, next }| {
       let from = as_written(&before[old.start..old.end], span.text);
@@ -382,8 +378,8 @@ fn is_correction(from: &str, to: &str) -> bool {
   let (from_head, from_rest) = split_initial(from);
   let (to_head, to_rest) = split_initial(to);
   from != to
-    && from.encode_utf16().count() <= LEARNED_FIX_TEXT_LIMIT
-    && to.encode_utf16().count() <= LEARNED_FIX_TEXT_LIMIT
+    && from.encode_utf16().count() <= contract().max_text_length
+    && to.encode_utf16().count() <= contract().max_text_length
     && !(from_rest == to_rest && from_head.to_lowercase() == to_head.to_lowercase())
     && is_plausible_slip(from, to)
 }

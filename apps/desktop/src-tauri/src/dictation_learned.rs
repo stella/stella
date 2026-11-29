@@ -57,19 +57,19 @@ const SIGHTINGS_TO_APPLY: u32 = 2;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Contract {
+pub(crate) struct Contract {
   path: String,
   max_fixes: usize,
   /// In UTF-16 code units, the way the API measures them.
-  max_text_length: usize,
-  max_words: usize,
+  pub(crate) max_text_length: usize,
+  pub(crate) max_words: usize,
   max_changes_per_request: usize,
 }
 
 const CONTRACT: &str =
   include_str!("../../../../packages/api-contract/src/dictation-learned-fixes.json");
 
-fn contract() -> &'static Contract {
+pub(crate) fn contract() -> &'static Contract {
   static PARSED: OnceLock<Contract> = OnceLock::new();
   PARSED.get_or_init(|| {
     serde_json::from_str(CONTRACT)
