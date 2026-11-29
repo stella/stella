@@ -777,9 +777,10 @@ mod tests {
       gesture.handle(Input::Escape, long + CONFIRM_WINDOW * 4),
       [Action::KeepRecording, Action::AskCancel]
     );
+    // Released as that ask lapses: it lapses first.
     assert_eq!(
       gesture.handle(Input::Up, long + CONFIRM_WINDOW * 5),
-      [Action::Finish]
+      [Action::KeepRecording, Action::Finish]
     );
   }
 
