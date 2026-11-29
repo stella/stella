@@ -49,6 +49,8 @@ const ROLE = {
   twoDeleting: 9,
   namedLive: 10,
   namedBesideDeleting: 11,
+  twoCommitted: 12,
+  namedBesideCommitted: 13,
 } as const;
 type Role = keyof typeof ROLE;
 
@@ -345,7 +347,8 @@ const seed = async () => {
        '2026-08-01', ${FUTURE})`,
     [STORED, entity("converged", 1), indexOf(STORED), revision("converged", 1)],
   );
-  // Untouched: two revisions being deleted at once hold the append.
+  // Untouched: two revisions whose deletes are not committed yet hold the
+  // append.
   await insertState({
     generation: STORED,
     role: "twoDeleting",
@@ -356,7 +359,7 @@ const seed = async () => {
     generation: STORED,
     role: "twoDeleting",
     n: 1,
-    status: "cleanup_committed",
+    status: "cleanup_pending",
   });
   await insertRevision({
     generation: STORED,
@@ -384,8 +387,60 @@ const seed = async () => {
        '2026-08-01', ${FUTURE})`,
     [STORED, entity("namedLive", 1), indexOf(STORED), revision("namedLive", 1)],
   );
-  // Untouched: a named live copy beside a revision being deleted; the
-  // replacement's proof would leave two older copies, so it waits.
+  // Woken: two revisions under committed deletes no longer hold the append.
+  await insertState({
+    generation: STORED,
+    role: "twoCommitted",
+    n: 1,
+    queuedAt: FUTURE,
+  });
+  await insertRevision({
+    generation: STORED,
+    role: "twoCommitted",
+    n: 1,
+    status: "cleanup_committed",
+  });
+  await insertRevision({
+    generation: STORED,
+    role: "twoCommitted",
+    n: 1,
+    status: "cleanup_committed",
+    id: revision("twoCommitted", 2),
+  });
+  // Woken: a named live copy beside a revision under a committed delete.
+  await insertRevision({
+    generation: STORED,
+    role: "namedBesideCommitted",
+    n: 1,
+    status: "applied",
+  });
+  await insertRevision({
+    generation: STORED,
+    role: "namedBesideCommitted",
+    n: 1,
+    status: "cleanup_committed",
+    id: revision("namedBesideCommitted", 2),
+    epoch: 3,
+  });
+  await run(
+    `INSERT INTO corpus_index_projection_states
+       (family, generation, entity_id, desired_action, desired_epoch,
+        desired_fingerprint, desired_index_id, work_status, applied_action,
+        applied_epoch, applied_revision, applied_fingerprint, applied_index_id,
+        applied_at, created_at, updated_at)
+     VALUES ('case_law', $1, $2, 'upsert', 2, lpad('2', 64, '0'), $3,
+       'eligible', 'upsert', 1, $4, lpad('1', 64, '0'), $3, '2026-08-01',
+       '2026-08-01', ${FUTURE})`,
+    [
+      STORED,
+      entity("namedBesideCommitted", 1),
+      indexOf(STORED),
+      revision("namedBesideCommitted", 1),
+    ],
+  );
+  // Untouched: a named live copy beside a revision whose delete is not
+  // committed yet; the replacement's proof would leave two older copies the
+  // engine may still hold whole, so it waits.
   await insertRevision({
     generation: STORED,
     role: "namedBesideDeleting",
@@ -396,7 +451,7 @@ const seed = async () => {
     generation: STORED,
     role: "namedBesideDeleting",
     n: 1,
-    status: "cleanup_committed",
+    status: "cleanup_pending",
     id: revision("namedBesideDeleting", 2),
     epoch: 3,
   });
@@ -459,6 +514,8 @@ const WOKEN = new Set([
   entity("noRevision", 1),
   entity("deleting", 1),
   entity("namedLive", 1),
+  entity("twoCommitted", 1),
+  entity("namedBesideCommitted", 1),
 ]);
 
 const IDS_SHA256 = /ids sha256 (?<digest>[0-9a-f]{64})/u;

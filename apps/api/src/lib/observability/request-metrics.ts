@@ -424,6 +424,8 @@ export const CASE_LAW_FRESHNESS_METRIC = {
   waitingReplacementOldestSeconds:
     "CaseLawProjectionWaitingReplacementOldestSeconds",
   unsettledDeleteHolds: "CaseLawProjectionAppendHeldByUnsettledDeletes",
+  unsettledDeleteHoldsUnmeasured:
+    "CaseLawProjectionAppendHeldByUnsettledDeletesUnmeasured",
   unsettledDeleteHoldOldestSeconds:
     "CaseLawProjectionAppendHeldByUnsettledDeletesOldestSeconds",
 } as const satisfies Record<string, string>;
@@ -499,6 +501,19 @@ export const buildCaseLawUnsettledDeleteHoldsMetric = (
   ...buildCaseLawMetricRecord({
     name: CASE_LAW_FRESHNESS_METRIC.unsettledDeleteHolds,
     value,
+  }),
+  generation,
+  index,
+});
+
+/** Past the walk's bound: the index's held count is unknown, said as such. */
+export const buildCaseLawUnsettledDeleteHoldsUnmeasuredMetric = ({
+  generation,
+  index,
+}: CaseLawWaitingReplacementDimensions) => ({
+  ...buildCaseLawMetricRecord({
+    name: CASE_LAW_FRESHNESS_METRIC.unsettledDeleteHoldsUnmeasured,
+    value: 1,
   }),
   generation,
   index,

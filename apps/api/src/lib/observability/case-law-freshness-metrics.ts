@@ -27,6 +27,8 @@ import {
   readCorpusIndexProjectionQueueStatusTx,
 } from "@/api/lib/legal-search/corpus-index-projection-convergence";
 import { corpusIndexProjectionNeedsWork } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import { failureSink } from "@/api/lib/observability/failure";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
   buildCaseLawDecisionIdentifierPassAgeMetric,
   buildCaseLawDecisionIdentifierRepairMetric,
@@ -36,6 +38,7 @@ import {
   buildCaseLawSourceSyncAgeMetric,
   buildCaseLawUnsettledDeleteHoldOldestMetric,
   buildCaseLawUnsettledDeleteHoldsMetric,
+  buildCaseLawUnsettledDeleteHoldsUnmeasuredMetric,
   buildCaseLawWaitingReplacementOldestMetric,
   buildCaseLawWaitingReplacementsMetric,
   writeMetricLine,
@@ -84,11 +87,6 @@ type CaseLawFreshnessReport = {
    * generation is measured before a flip makes it serve.
    */
   waitingReplacements: readonly CaseLawWaitingReplacements[];
-  /**
-   * Every active stored-revision generation's entities whose append the gate
-   * holds until a committed delete settles (`held_by_unsettled_deletes`).
-   */
-  unsettledDeleteHolds: readonly CaseLawUnsettledDeleteHolds[];
 };
 const requiredNumber = (row: unknown, key: string): number => {
   if (!isRecord(row) || typeof row[key] !== "number") {
@@ -361,11 +359,14 @@ const HELD_BY_UNSETTLED_DELETES =
  * split, which a merge can postpone without bound, so such an entity can wait
  * long past the maturation period.
  */
-type CaseLawUnsettledDeleteHolds = {
+export type CaseLawUnsettledDeleteHolds = {
   generation: string;
   indexId: string;
-  /** `null` when the walk reached its bound, so the count is a lower bound. */
-  count: number | null;
+  /**
+   * `unmeasured`: the walk reached its bound, so the index holds more
+   * committed deletes than one report examines and the count is unknown.
+   */
+  held: { type: "measured"; count: number } | { type: "unmeasured" };
   /**
    * Since the oldest committed delete of a held entity was issued. `null`
    * when the walk reached its bound without finding one.
@@ -527,14 +528,25 @@ const readCaseLawWaitingReplacementsTx = async (
 };
 
 /**
- * Held entities of every measured generation whose hits carry their revision;
- * a `query_only` generation waits for every delete to settle, so the hold
- * never applies there.
+ * Held entities of every active or served generation whose hits carry their
+ * revision; a `query_only` generation waits for every delete to settle, so
+ * the hold never applies there. Telemetry read in a transaction of its own
+ * (`reportCaseLawFreshnessTask`), so its failure leaves the freshness report
+ * alone.
  */
-const readCaseLawUnsettledDeleteHoldsTx = async (
-  tx: Transaction,
-  generations: readonly string[],
-): Promise<CaseLawUnsettledDeleteHolds[]> => {
+export const readCaseLawUnsettledDeleteHoldsTx = async (tx: Transaction) => {
+  const [serving, active] = await Promise.all([
+    readServedCorpusIndexGenerationsTx(tx, "case_law"),
+    readActiveCaseLawGenerationsTx(tx),
+  ]);
+  if (Result.isError(serving)) {
+    return Result.err(serving.error);
+  }
+  const generations = new Set([
+    serving.value.serving.generation,
+    ...serving.value.flipped.map(([, generation]) => generation),
+    ...active,
+  ]);
   const reports: CaseLawUnsettledDeleteHolds[] = [];
   for (const generation of generations) {
     const retrieval = corpusIndexRevisionRetrieval(
@@ -551,13 +563,27 @@ const readCaseLawUnsettledDeleteHoldsTx = async (
       reports.push({
         generation,
         indexId: requiredText(row, "index_id"),
-        count: nullableNumber(row, "count"),
+        held: heldOf(nullableNumber(row, "count")),
         oldestSeconds: nullableNumber(row, "age"),
       });
     }
   }
-  return reports;
+  return Result.ok(reports);
 };
+
+const UNSETTLED_DELETE_HOLDS_SINK = failureSink({
+  event: "corpus_projection.unsettled_delete_holds_failed",
+  expected: [],
+});
+
+export const observeCaseLawUnsettledDeleteHoldsFailure = (
+  error: unknown,
+): void => {
+  observeFailure(error, { sink: UNSETTLED_DELETE_HOLDS_SINK });
+};
+
+const heldOf = (count: number | null): CaseLawUnsettledDeleteHolds["held"] =>
+  count === null ? { type: "unmeasured" } : { type: "measured", count };
 
 const oldestUnpublishedAgeOf = (
   backlog: { age: number; ageSource: PendingSinceSource | "none" },
@@ -626,7 +652,6 @@ export const readCaseLawFreshnessReportTx = async (
     convergence,
     lastCompletedIdentifierPass,
     waitingReplacements: await readCaseLawWaitingReplacementsTx(tx, measured),
-    unsettledDeleteHolds: await readCaseLawUnsettledDeleteHoldsTx(tx, measured),
   };
 };
 
@@ -697,19 +722,36 @@ export const emitCaseLawFreshnessReport = (
       );
     }
   }
-  for (const held of report.unsettledDeleteHolds) {
-    const dimensions = { generation: held.generation, index: held.indexId };
-    if (held.count !== null) {
-      writeMetricLine(
-        buildCaseLawUnsettledDeleteHoldsMetric(dimensions, held.count),
-      );
+};
+
+/**
+ * One record per index: the held count, or, past the walk's bound, an
+ * explicit unmeasured marker rather than a lower bound under the same
+ * metric; and the oldest age where the walk found a held entity.
+ */
+export const emitCaseLawUnsettledDeleteHolds = (
+  holds: readonly CaseLawUnsettledDeleteHolds[],
+): void => {
+  for (const { generation, indexId, held, oldestSeconds } of holds) {
+    const dimensions = { generation, index: indexId };
+    switch (held.type) {
+      case "measured":
+        writeMetricLine(
+          buildCaseLawUnsettledDeleteHoldsMetric(dimensions, held.count),
+        );
+        break;
+      case "unmeasured":
+        writeMetricLine(
+          buildCaseLawUnsettledDeleteHoldsUnmeasuredMetric(dimensions),
+        );
+        break;
+      default:
+        held satisfies never;
+        panic("Unhandled unsettled-delete hold measurement");
     }
-    if (held.oldestSeconds !== null) {
+    if (oldestSeconds !== null) {
       writeMetricLine(
-        buildCaseLawUnsettledDeleteHoldOldestMetric(
-          dimensions,
-          held.oldestSeconds,
-        ),
+        buildCaseLawUnsettledDeleteHoldOldestMetric(dimensions, oldestSeconds),
       );
     }
   }

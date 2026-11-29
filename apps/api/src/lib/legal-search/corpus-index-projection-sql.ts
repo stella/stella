@@ -418,9 +418,9 @@ const atMostOthers = (
 
 /**
  * The gate's terms in the order a hold is named, each the condition that
- * clears it. `corpusIndexProjectionAppendGateIsClear` is their conjunction
- * and `corpusIndexProjectionAppendHold` names the first one that fails, so
- * the two cannot disagree.
+ * clears it. `corpusIndexProjectionAppendGateIsClear` is their conjunction,
+ * evaluated in this order, and `corpusIndexProjectionAppendHold` names the
+ * first one that fails, so the two cannot disagree.
  */
 const appendGateTerms = ({
   others,
@@ -499,11 +499,19 @@ const appendGateTerms = ({
  */
 export const corpusIndexProjectionAppendGateIsClear = (
   options: CorpusProjectionAppendGateOptions,
-): SQL =>
-  sql`(${sql.join(
-    appendGateTerms(options).map(([, clears]) => clears),
-    sql` AND `,
-  )})`;
+): SQL => {
+  const terms = appendGateTerms(options).map(([, clears]) => clears);
+  const last = terms.at(-1) ?? panic("The append gate has no terms");
+  // A CASE, not AND: PostgreSQL may evaluate AND's operands in any order,
+  // and the counts must not run for an entity a revision in flight already
+  // holds, the prefix every reservation walks again.
+  return sql`(${sqlCaseFragment({
+    branches: terms
+      .slice(0, -1)
+      .map((clears) => sql`WHEN NOT ${clears} THEN false`),
+    fallback: last,
+  })})`;
+};
 
 const APPEND_GATE_CLEAR = "clear" satisfies CorpusIndexAppendHold;
 
