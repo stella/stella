@@ -338,6 +338,28 @@ const legislationLinkSeed = (constraint: string) =>
 const correspondenceSeed = (constraint: string, insert: string) =>
   noRowSeed("correspondence", constraint, insert, { scoped: true });
 
+/**
+ * A client card validated against its contact. contacts forces row security
+ * on its owner, and VALIDATE CONSTRAINT checks existing rows as the session
+ * user under that policy (only per-row checks escape it), so a session with
+ * no organization sees no contact. The scratch database therefore gives new
+ * sessions, the repair's among them, the fixture's organization.
+ */
+const clientCardSeed = (constraint: string) =>
+  noRowSeed(
+    "rate_tables",
+    constraint,
+    `INSERT INTO rate_tables (id, organization_id, scope, client_id, name, currency) VALUES ('${ID}', 'org', 'client', '${CONTACT_ID}', 'Client card', 'CZK')`,
+    {
+      parents: async (client) => {
+        await withClient(client);
+        await client.unsafe(
+          "DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET app.organization_id = %L', current_database(), 'org'); END $$",
+        );
+      },
+    },
+  );
+
 const billingArrangementSeed = (constraint: string, insert: string) =>
   noRowSeed("billing_arrangements", constraint, insert, { scoped: true });
 
@@ -1050,11 +1072,11 @@ const SEEDS = {
     "rate_tables_scope_owner_check",
     `INSERT INTO rate_tables (id, organization_id, workspace_id, name, currency) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'Standard', 'CZK')`,
   ),
-  rate_tables_client_id_contacts_id_fk: noRowSeed(
-    "rate_tables",
+  rate_tables_client_id_contacts_id_fk: clientCardSeed(
     "rate_tables_client_id_contacts_id_fk",
-    `INSERT INTO rate_tables (id, organization_id, scope, client_id, name, currency) VALUES ('${ID}', 'org', 'client', '${CONTACT_ID}', 'Client card', 'CZK')`,
-    { parents: withClient },
+  ),
+  rate_tables_client_organization_fk: clientCardSeed(
+    "rate_tables_client_organization_fk",
   ),
   billing_arrangements_mode_caps_check: billingArrangementSeed(
     "billing_arrangements_mode_caps_check",

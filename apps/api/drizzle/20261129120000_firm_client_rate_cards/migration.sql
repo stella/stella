@@ -19,6 +19,8 @@ ALTER TABLE "rate_tables" ADD COLUMN "scope" text DEFAULT 'matter' NOT NULL;--> 
 -- squawk-ignore ban-drop-not-null
 ALTER TABLE "rate_tables" ALTER COLUMN "workspace_id" DROP NOT NULL;--> statement-breakpoint
 ALTER TABLE "rate_tables" ADD CONSTRAINT "rate_tables_client_id_contacts_id_fk" FOREIGN KEY ("client_id") REFERENCES "contacts"("id") ON DELETE cascade NOT VALID;--> statement-breakpoint
+-- A client card names a contact of its own organization (as invoices do).
+ALTER TABLE "rate_tables" ADD CONSTRAINT "rate_tables_client_organization_fk" FOREIGN KEY ("organization_id","client_id") REFERENCES "contacts"("organization_id","id") ON DELETE cascade NOT VALID;--> statement-breakpoint
 ALTER TABLE "rate_tables" ADD CONSTRAINT "rate_tables_scope_owner_check" CHECK (("scope" = 'organization' AND "workspace_id" IS NULL AND "client_id" IS NULL) OR ("scope" = 'client' AND "workspace_id" IS NULL AND "client_id" IS NOT NULL) OR ("scope" = 'matter' AND "workspace_id" IS NOT NULL AND "client_id" IS NULL)) NOT VALID;--> statement-breakpoint
 -- Previous builds write and filter by workspace_id, so rows without one never reach them.
 -- squawk-ignore ban-drop-not-null

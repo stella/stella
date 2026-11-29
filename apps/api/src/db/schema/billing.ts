@@ -914,6 +914,14 @@ export const rateTables = p.pgTable(
     p
       .index("rate_tables_ws_default_idx")
       .on(table.workspaceId, table.isDefault),
+    // A client card names a contact of its own organization.
+    p
+      .foreignKey({
+        columns: [table.organizationId, table.clientId],
+        foreignColumns: [contacts.organizationId, contacts.id],
+        name: "rate_tables_client_organization_fk",
+      })
+      .onDelete("cascade"),
     p.index("rate_tables_ws_client_idx").on(table.workspaceId, table.clientId),
     p
       .index("rate_tables_org_client_default_idx")

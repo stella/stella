@@ -21,7 +21,11 @@ const MIGRATION_FILE = nodePath.resolve(
 const PRE_MIGRATION_SCHEMA = `
 CREATE ROLE stella;
 CREATE TABLE workspaces (id uuid PRIMARY KEY, organization_id text NOT NULL);
-CREATE TABLE contacts (id uuid PRIMARY KEY, organization_id text NOT NULL);
+CREATE TABLE contacts (
+  id uuid PRIMARY KEY,
+  organization_id text NOT NULL,
+  CONSTRAINT contacts_org_id_unique UNIQUE (organization_id, id)
+);
 CREATE TABLE billing_codes (
   id uuid PRIMARY KEY,
   organization_id text NOT NULL,
@@ -57,10 +61,11 @@ const ORG_B = "org-b";
 const MATTER_A = "00000000-0000-4000-8000-00000000000a";
 const MATTER_B = "00000000-0000-4000-8000-00000000000b";
 const CLIENT_A = "00000000-0000-4000-8000-0000000000c1";
+const CLIENT_B = "00000000-0000-4000-8000-0000000000c2";
 
 const PRE_MIGRATION_ROWS = `
 INSERT INTO workspaces VALUES ('${MATTER_A}', '${ORG_A}'), ('${MATTER_B}', '${ORG_B}');
-INSERT INTO contacts VALUES ('${CLIENT_A}', '${ORG_A}');
+INSERT INTO contacts VALUES ('${CLIENT_A}', '${ORG_A}'), ('${CLIENT_B}', '${ORG_B}');
 INSERT INTO billing_codes VALUES
   ('10000000-0000-4000-8000-000000000001', '${ORG_A}', '${MATTER_A}', 'activity', 'A101', 'Research'),
   ('10000000-0000-4000-8000-000000000002', '${ORG_B}', '${MATTER_B}', 'task', 'T1', 'Drafting');
@@ -138,6 +143,7 @@ test("existing rows satisfy the owner checks the online entry validates", async 
     ["billing_codes", "billing_codes_scope_owner_check"],
     ["rate_tables", "rate_tables_scope_owner_check"],
     ["rate_tables", "rate_tables_client_id_contacts_id_fk"],
+    ["rate_tables", "rate_tables_client_organization_fk"],
   ] as const) {
     await database.exec(
       `ALTER TABLE ${table} VALIDATE CONSTRAINT ${constraint}`,
@@ -146,10 +152,18 @@ test("existing rows satisfy the owner checks the online entry validates", async 
   const unvalidated = await database.query<{ name: string }>(
     `SELECT conname AS name FROM pg_constraint
       WHERE conname IN ('billing_codes_scope_owner_check',
-        'rate_tables_scope_owner_check', 'rate_tables_client_id_contacts_id_fk')
+        'rate_tables_scope_owner_check', 'rate_tables_client_id_contacts_id_fk',
+        'rate_tables_client_organization_fk')
         AND NOT convalidated`,
   );
   expect(unvalidated.rows).toEqual([]);
+});
+
+test("a client card naming another organization's contact is refused", async () => {
+  await rejects(
+    `INSERT INTO rate_tables (id, organization_id, scope, client_id, name, currency)
+     VALUES ('20000000-0000-4000-8000-0000000000e1', '${ORG_A}', 'client', '${CLIENT_B}', 'x', 'CZK')`,
+  );
 });
 
 test("owner checks refuse every shape that names the wrong owner", async () => {
