@@ -31,11 +31,7 @@ import {
   withTranscribed,
 } from "@/state/dictation-kept";
 import { readLearnedFixes } from "@/state/dictation-learned";
-import {
-  DEFAULT_DICTATION_PREFERENCES,
-  readDictationChoice,
-  readDictationPreferences,
-} from "@/state/dictation-preferences";
+import { readDictationChoice } from "@/state/dictation-preferences";
 import type { DictationPreferences } from "@/state/dictation-preferences";
 import { createKeptDictations } from "@/state/kept-dictations";
 import type {
@@ -197,11 +193,14 @@ const retryKept = async (
   }
   const session = source.session();
   // How citations are written is the person's choice now, as their learned
-  // fixes are; a choice the phone cannot read is the default.
-  const { citations } =
+  // fixes are; a choice the phone cannot read leaves them as dictated.
+  const citations =
     session === undefined
-      ? DEFAULT_DICTATION_PREFERENCES
-      : await readDictationPreferences(deviceAccountStore, session);
+      ? "as-dictated"
+      : (await readDictationChoice(deviceAccountStore, session)).match({
+          ok: (preferences) => preferences.citations,
+          err: () => "as-dictated" as const,
+        });
   const text = await finalText({
     fetch,
     source,
