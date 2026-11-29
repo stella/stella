@@ -120,13 +120,13 @@
     "@embedpdf/pdfium": "2.15.1",
     "@firecrawl/anydoc": "0.2.4",
     "@gdp-ts/core": "0.1.0",
-    "@google/genai": "^3.4.0",
+    "@google/genai": "^3.6.1",
     "@jitl/quickjs-wasmfile-release-asyncify": "0.32.0",
     "@libpdf/core": "catalog:",
     "@litko/yara-x": "^0.13.0",
     "@modelcontextprotocol/server": "2.4.0",
     "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
-    "@openrouter/sdk": "1.5.111",
+    "@openrouter/sdk": "1.5.139",
     "@silurus/ooxml": "catalog:",
     "@smithy/fetch-http-handler": "^5.8.1",
     "@stll/agent-engine": "workspace:*",
@@ -255,7 +255,7 @@
     "yjs": "catalog:"
   },
   "devDependencies": {
-    "@anthropic-ai/sdk": "1.10.0",
+    "@anthropic-ai/sdk": "1.14.0",
     "@aws-sdk/client-bedrock-runtime": "^3.1177.0",
     "@electric-sql/pglite": "^0.5.17",
     "@modelcontextprotocol/client": "2.4.0",
@@ -275,7 +275,7 @@
     "bun-types": "catalog:",
     "drizzle-kit": "catalog:",
     "fast-check": "catalog:",
-    "openai": "7.59.0",
+    "openai": "7.64.0",
     "pdfjs-dist": "^6.5.438",
     "samlify": "2.15.1",
     "tsrs": "catalog:"
