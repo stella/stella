@@ -6,6 +6,7 @@ import type {
   DocxBlockManifest,
   DocxSection,
   TemplatePlan,
+  TemplatePlanSection,
   TemplatePlanSourceItem,
 } from "@/api/lib/templates/house-style/folio-contract";
 import { buildLabelIndex } from "@/api/lib/templates/house-style/label-index";
@@ -1452,6 +1453,131 @@ describe("buildTemplatePlan, running text that opens with a typed label", () => 
       expect(item?.indent).toEqual({ left: left + step, hanging: step });
     }
     expect(itemOf(plan, manifest, "Prostý text")).not.toHaveProperty("indent");
+  });
+});
+
+describe("buildTemplatePlan, tables too wide for the template's page", () => {
+  const page = {
+    width: 11_906,
+    height: 16_838,
+    margins: { top: 1417, right: 1417, bottom: 1417, left: 1417 },
+  };
+  const turned: TemplatePlanSection = {
+    page: {
+      orientation: "landscape",
+      width: page.height,
+      height: page.width,
+      margins: page.margins,
+    },
+  };
+
+  /** Paragraphs, then a table of `cells` in `columns`, then paragraphs. */
+  const withTable = (
+    before: readonly string[],
+    cells: readonly string[],
+    columns: number,
+    after: readonly string[],
+  ): DocxBlockManifest => {
+    const manifest = manifestOf([...before, ...cells, ...after]);
+    const inside = manifest.blocks.slice(
+      before.length,
+      before.length + cells.length,
+    );
+    const first = manifest.blocks[0];
+    if (first === undefined) {
+      throw new Error("the manifest has blocks");
+    }
+    const table: DocxBlock = {
+      ...first,
+      id: "t900",
+      kind: "table",
+      text: "",
+      label: null,
+      numbering: null,
+      hash: "ht900",
+      cells: inside.map((block, position) => ({
+        row: Math.floor(position / columns),
+        col: position % columns,
+        blockIds: [block.id],
+      })),
+    };
+    return {
+      ...manifest,
+      blocks: [
+        ...manifest.blocks.slice(0, before.length),
+        table,
+        ...manifest.blocks.slice(before.length),
+      ],
+    };
+  };
+  const header = Array.from(
+    { length: 8 },
+    (_, column) => `Implementation${String(column)}`,
+  );
+  const body = "Running text that explains the schedule below at some length.";
+
+  test("sets a table whose words cannot fit across in a landscape section", () => {
+    const manifest = withTable(
+      [body, body, "Schedule of items"],
+      [...header, ...header.map(() => "x")],
+      8,
+      [body, body, body],
+    );
+    const { plan } = build(manifest, "keepSource", {
+      profile: { ...PROFILE, page },
+    });
+    const items = sourceItems(plan);
+    // The section before ends in front of the table's caption; the
+    // table's pages end behind it.
+    expect(
+      items.filter(({ endsSection }) => endsSection !== undefined),
+    ).toEqual([
+      expect.objectContaining({
+        blockId: manifest.blocks[1]?.id,
+        endsSection: {},
+      }),
+      expect.objectContaining({
+        blockId: manifest.blocks.at(-3)?.id,
+        endsSection: turned,
+      }),
+    ]);
+    expect(plan).not.toHaveProperty("lastSection");
+  });
+
+  test("turns the whole document where such a table holds most of its text", () => {
+    const manifest = withTable(["Schedule"], [...header, ...header], 8, [
+      "End.",
+    ]);
+    const { plan } = build(manifest, "keepSource", {
+      profile: { ...PROFILE, page },
+    });
+    expect(plan.lastSection).toEqual(turned);
+    expect(
+      sourceItems(plan).some(({ endsSection }) => endsSection !== undefined),
+    ).toBe(false);
+  });
+
+  test("leaves a table that fits, and one on a template without a page", () => {
+    const narrow = withTable([body], [...header.slice(0, 2)], 2, [body]);
+    const wide = withTable([body], [...header, ...header], 8, [
+      body,
+      body,
+      body,
+      body,
+      body,
+      body,
+      body,
+    ]);
+    for (const [manifest, profile] of [
+      [narrow, { ...PROFILE, page }],
+      [wide, PROFILE],
+    ] as const) {
+      const { plan } = build(manifest, "keepSource", { profile });
+      expect(plan).not.toHaveProperty("lastSection");
+      expect(
+        sourceItems(plan).some(({ endsSection }) => endsSection !== undefined),
+      ).toBe(false);
+    }
   });
 });
 

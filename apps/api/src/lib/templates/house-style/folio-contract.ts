@@ -293,6 +293,9 @@ export type TemplateInspection = {
    *  what its run properties belong to. Absent from an inspection read
    *  before they were reported. */
   invisibleEffects?: TemplateInvisibleEffect[];
+  /** The sections of the template's main story, as a manifest reports
+   *  them. Absent from an inspection read before they were passed on. */
+  sections?: DocxSection[];
 };
 
 /** A text effect that shows nothing. It can still change how the text is
