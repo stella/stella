@@ -89,12 +89,14 @@ import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-cont
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   corpusIndexProjectionAppendGateIsClear,
+  corpusIndexProjectionAppendHold,
   corpusIndexProjectionAppendIsReachableBesideNamedCopy,
   corpusIndexProjectionAppendIsUnblocked,
   corpusIndexProjectionAppendRequestCap,
   corpusIndexProjectionAppendRequestIsFull,
   corpusIndexProjectionCleanupIsDue,
   corpusIndexProjectionNeedsWork,
+  type CorpusProjectionAppendGateOptions,
 } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import { LIMITS } from "@/api/lib/limits";
 import { getPgErrorCode, PG_ERROR } from "@/api/lib/pg-error";
@@ -4463,6 +4465,21 @@ const appendIsReachableBesideNamedCopy =
     corpusIndexProjectionStates,
   );
 
+/** The gate's view of the state's entity, correlated to `corpus_index_projection_states`. */
+const stateAppendGate = (
+  retrieval: CorpusRevisionRetrieval,
+): CorpusProjectionAppendGateOptions => ({
+  retrieval,
+  namedRevision: corpusIndexProjectionStates.appliedRevision,
+  others: (condition) => sql`
+      SELECT 1
+      FROM ${corpusIndexProjectionIntents} outstanding
+      WHERE outstanding.family = ${corpusIndexProjectionStates.family}
+        AND outstanding.generation = ${corpusIndexProjectionStates.generation}
+        AND outstanding.entity_id = ${corpusIndexProjectionStates.entityId}
+        AND ${condition({ status: sql`outstanding.status`, id: sql`outstanding.id` })}`,
+});
+
 /**
  * No other revision of the state's entity holds its append back
  * (`corpusIndexProjectionAppendGateIsClear`), correlated to
@@ -4470,18 +4487,15 @@ const appendIsReachableBesideNamedCopy =
  */
 export const corpusProjectionAppendGateIsClear = (
   retrieval: CorpusRevisionRetrieval,
-): SQL =>
-  corpusIndexProjectionAppendGateIsClear({
-    retrieval,
-    namedRevision: corpusIndexProjectionStates.appliedRevision,
-    others: (condition) => sql`
-      SELECT 1
-      FROM ${corpusIndexProjectionIntents} outstanding
-      WHERE outstanding.family = ${corpusIndexProjectionStates.family}
-        AND outstanding.generation = ${corpusIndexProjectionStates.generation}
-        AND outstanding.entity_id = ${corpusIndexProjectionStates.entityId}
-        AND ${condition({ status: sql`outstanding.status`, id: sql`outstanding.id` })}`,
-  });
+): SQL => corpusIndexProjectionAppendGateIsClear(stateAppendGate(retrieval));
+
+/**
+ * Which hold the same gate puts on the state's entity
+ * (`corpusIndexProjectionAppendHold`), for the surfaces that name it.
+ */
+export const corpusProjectionAppendHold = (
+  retrieval: CorpusRevisionRetrieval,
+) => corpusIndexProjectionAppendHold(stateAppendGate(retrieval));
 
 /**
  * Which states the walk may reach at all. A `query_only` generation leaves

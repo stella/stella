@@ -126,6 +126,46 @@ describe("inferTemplateProfile", () => {
     ).not.toHaveProperty("page");
   });
 
+  test("unnumbered text takes the indent style set where its clause's text starts", () => {
+    const template = contractTemplate();
+    const clauseText = 2 * 567;
+    const indent = template.styles.find(({ styleId }) => styleId === "Indent");
+    if (indent === undefined) {
+      throw new Error("the template has an indent style");
+    }
+    // Two styles named for indented text; the deeper one comes first and
+    // the sample uses it.
+    template.styles = [
+      {
+        ...indent,
+        styleId: "IndentDeep",
+        name: "Body indent deep",
+        indentLeft: 2 * clauseText,
+      },
+      ...template.styles.map((style) =>
+        style === indent ? { ...style, indentLeft: clauseText } : style,
+      ),
+    ];
+    const deep = template.blocks.map((block) =>
+      block.styleId === "Indent"
+        ? { ...block, styleId: "IndentDeep", styleName: "Body indent deep" }
+        : block,
+    );
+    expect(
+      inferTemplateProfile({ ...template, blocks: deep }).roles.continuation,
+    ).toMatchObject({ styleId: "Indent", indentLeft: clauseText });
+
+    // Without a style at that place, the sample's style stays the one.
+    const without = {
+      ...template,
+      styles: template.styles.filter(({ styleId }) => styleId !== "Indent"),
+      blocks: deep,
+    };
+    expect(inferTemplateProfile(without).roles.continuation?.styleId).toBe(
+      "IndentDeep",
+    );
+  });
+
   test("entries of a filled table of contents do not make their style the annex heading's", () => {
     const template = contractTemplate();
     // More contents entries name annexes than the sample has annex headings.

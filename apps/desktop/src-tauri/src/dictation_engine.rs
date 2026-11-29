@@ -484,12 +484,9 @@ fn begin(
     sharing,
   } = dictation::for_app(app, focus);
   let local_installed = model.is_some();
-  let mut cloud = CloudSession::new(
-    app.clone(),
-    cloud_model,
-    language.hint,
-    crate::dictation_words::words(app),
-  );
+  let words = crate::dictation_words::words(app);
+  let vocabulary = crate::dictation_words::local_vocabulary(&words);
+  let mut cloud = CloudSession::new(app.clone(), cloud_model, language.hint, words);
   if destination == Destination::Cloud {
     // Beside recording, so no request waits for the list after the release.
     cloud.look_up_models();
@@ -499,6 +496,7 @@ fn begin(
     worker: worker.take(),
     model,
     language: language.hint,
+    vocabulary,
     destination,
     preview: PreviewFeed {
       app: app.clone(),
@@ -834,6 +832,8 @@ struct Engines {
   worker: Option<Worker>,
   model: Option<PathBuf>,
   language: Option<&'static str>,
+  /// The custom words the speech model on this computer favours.
+  vocabulary: Vec<String>,
   /// Where the speaker chose to transcribe, for the local log.
   destination: Destination,
   preview: PreviewFeed,
@@ -860,7 +860,15 @@ impl Transcribe for Engines {
 
   fn local(&mut self, samples: &[f32]) -> Option<String> {
     let model = self.model.as_deref()?;
-    transcribe(&mut self.worker, model, samples, self.language)
+    transcribe(
+      &mut self.worker,
+      model,
+      samples,
+      dictation_worker::Run {
+        language: self.language,
+        vocabulary: &self.vocabulary,
+      },
+    )
   }
 
   fn preview(&mut self, text: &str) {
@@ -886,7 +894,7 @@ fn transcribe(
   worker: &mut Option<Worker>,
   model: &Path,
   samples: &[f32],
-  language: Option<&str>,
+  run: dictation_worker::Run<'_>,
 ) -> Option<String> {
   if worker.is_none() {
     *worker = match Worker::start() {
@@ -897,7 +905,7 @@ fn transcribe(
       }
     };
   }
-  match worker.as_mut()?.transcribe(model, samples, language) {
+  match worker.as_mut()?.transcribe(model, samples, run) {
     Ok(Response::Text(text)) => Some(text),
     Ok(Response::Failed) => None,
     Err(error) => {
@@ -944,9 +952,9 @@ impl Worker {
     &mut self,
     model: &Path,
     samples: &[f32],
-    language: Option<&str>,
+    run: dictation_worker::Run<'_>,
   ) -> io::Result<Response> {
-    dictation_worker::write_request(&mut self.stdin, model, samples, language)?;
+    dictation_worker::write_request(&mut self.stdin, model, samples, run)?;
     let reply = dictation_worker::read_response(&mut self.stdout)?;
     // Once per worker: which compute backend the model resolved to.
     if !self.backend_logged
@@ -1216,10 +1224,48 @@ pub(crate) fn default_input() -> Option<InputDevice> {
   listed(&default_device(&cpal::default_host())?)
 }
 
+/// The system default input device as the endpoint it is now; see
+/// [`as_endpoint`].
+fn default_input_endpoint(host: &cpal::Host) -> Option<cpal::Device> {
+  host
+    .default_input_device()
+    .map(|device| as_endpoint(host, device))
+}
+
+/// The system default output device as the endpoint it is now; see
+/// [`as_endpoint`].
+pub(crate) fn default_output_endpoint(host: &cpal::Host) -> Option<cpal::Device> {
+  host
+    .default_output_device()
+    .map(|device| as_endpoint(host, device))
+}
+
+/// On Windows, the endpoint `default` stands for now, opened by its id. A
+/// stream built on the audio library's own default device follows later
+/// default changes through a notification client whose callbacks set up
+/// COM as single-threaded on the system's pool threads, after which other
+/// audio activation on those threads fails (`RPC_E_CHANGED_MODE`). Every
+/// stream here lives for one dictation or one sound, so the next one opens
+/// the new default anyway. Elsewhere the default stays as it is: macOS
+/// moves its stream to a new default with no such cost.
+#[cfg(target_os = "windows")]
+fn as_endpoint(host: &cpal::Host, default: cpal::Device) -> cpal::Device {
+  let endpoint = default.id().ok().and_then(|id| host.device_by_id(&id));
+  if endpoint.is_none() {
+    tracing::warn!("dictation could not open the default audio device by its id");
+  }
+  endpoint.unwrap_or(default)
+}
+
+#[cfg(not(target_os = "windows"))]
+const fn as_endpoint(_host: &cpal::Host, default: cpal::Device) -> cpal::Device {
+  default
+}
+
 /// The system default input device, or the built-in microphone in place of
 /// a Bluetooth default.
 fn default_device(host: &cpal::Host) -> Option<cpal::Device> {
-  let system_default = host.default_input_device()?;
+  let system_default = default_input_endpoint(host)?;
   let Some(listed_default) = listed(&system_default).filter(|device| device.bluetooth)
   else {
     return Some(system_default);
@@ -1466,6 +1512,30 @@ mod tests {
     tape.taken = 0;
     tape.lost = true;
     assert_eq!(capture_end(&tape, 10), Some(CaptureEnd::Lost));
+  }
+
+  /// Streams open the default devices only as endpoints: the audio
+  /// library's own default device is read in the two helpers here, and in
+  /// `dictation_media` only to ask what kind of output it is.
+  #[test]
+  fn default_devices_are_opened_as_endpoints() {
+    let input = concat!(".default_", "input_device()");
+    let output = concat!(".default_", "output_device()");
+    let count = |source: &str, needle: &str| source.matches(needle).count();
+    let engine = include_str!("dictation_engine.rs");
+    assert_eq!(count(engine, input), 1);
+    assert_eq!(count(engine, output), 1);
+    for source in [
+      include_str!("dictation_sounds.rs"),
+      include_str!("dictation_microphone.rs"),
+      include_str!("dictation_live.rs"),
+    ] {
+      assert_eq!(count(source, input) + count(source, output), 0);
+    }
+    let media = include_str!("dictation_media.rs");
+    assert_eq!(count(media, input), 0);
+    assert_eq!(count(media, output), 1);
+    assert!(media.contains(".and_then(|device| device.description().ok())"));
   }
 
   #[test]

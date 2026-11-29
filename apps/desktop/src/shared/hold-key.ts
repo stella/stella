@@ -5,6 +5,7 @@
  * Option (Alt) and Space together.
  */
 
+import type { Keycap } from "./Keycaps";
 import {
   formatShortcut,
   modifierLabel,
@@ -53,14 +54,14 @@ type HoldKeyLabelOptions = {
 };
 
 /** One keycap per key held, ids stable per row. */
-const holdKeyCaps = ({
+export const holdKeyCaps = ({
   holdKey,
   keys,
   layout,
   locale,
   platform,
   right,
-}: HoldKeyLabelOptions): { id: string; label: string }[] => {
+}: HoldKeyLabelOptions): Keycap[] => {
   if (holdKey === "combination") {
     return shortcutKeycaps({ keys, layout, locale, platform });
   }

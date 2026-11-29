@@ -49,8 +49,11 @@
  * the go), and that every revision's documents are in the engine one by one:
  * the count is a total, which superseded copies not yet cleaned up also add
  * to, so it catches a loss larger than those leftovers and no other. The
- * route proof's census (at most `maxProofAgeHours` old) is what reads each
- * revision.
+ * route proof's census is what reads each revision: at most the maximum age
+ * old, or, when the operator accepts older unrevoked proofs for this one flip
+ * (`proofAge`), at most the accepted age; phase 2 judges the proofs by the
+ * same rule under the fence, and the receipt records the rule and, per
+ * route, the proving pass's start and its age then.
  */
 import { panic, Result, TaggedError } from "better-result";
 import { eq, sql } from "drizzle-orm";
@@ -94,8 +97,14 @@ import {
   lockCorpusIndexProjectionFlipTx,
 } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import {
+  CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  type CorpusIndexRouteProofAgeAcceptance,
+  corpusIndexRouteProofAgeHours,
+} from "@/api/lib/legal-search/corpus-index-route-proof-contract";
+import {
   checkCorpusIndexRouteProofIncarnations,
   type CorpusIndexGenerationRouteProofs,
+  type CurrentCorpusIndexRouteProof,
   readCorpusIndexRouteProofsTx,
 } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { readCorpusIndexRouteSeedingsUnderFlipFenceTx } from "@/api/lib/legal-search/corpus-index-route-seeding";
@@ -240,20 +249,26 @@ export type CorpusIndexFlipRequest = {
   exemptMinutes: number;
   coverage: { pageSize: number; pageBudget: number };
   /** The oldest route proof (from its pass's start) the flip accepts. */
-  maxProofAgeHours: number;
+  proofAge: CorpusIndexFlipProofAge;
 };
+
+/**
+ * How old a route proof the flip takes as current: at most the maximum age
+ * (`maxAgeHours` may only tighten it), or, for this one flip, also an
+ * unrevoked proof up to the age an operator accepts.
+ */
+export type CorpusIndexFlipProofAge =
+  | { type: "maximum_age"; maxAgeHours: number }
+  | {
+      type: "operator_acceptance";
+      acceptance: CorpusIndexRouteProofAgeAcceptance;
+    };
 
 /** A registry row as the flip identifies it. */
 type RegistryIdentity = { generation: string; updatedAtUs: string };
 
 /** One route's proof, as phase 1 checked it against the engine. */
-type CheckedRouteProof = {
-  indexId: string;
-  incarnation: string;
-  provenPassStartedAtUs: string;
-  provenAtUs: string;
-  inspected: number;
-};
+type CheckedRouteProof = CurrentCorpusIndexRouteProof;
 
 /** One route's applied documents: PostgreSQL's sum, then the engine's count. */
 type RouteDocuments = {
@@ -394,7 +409,7 @@ const routeProofLines = (
           case "revoked":
             return `${indexId}: revoked (${status.reason})`;
           case "expired":
-            return `${indexId}: expired (proving pass started ${status.provenPassStartedAtUs} us)`;
+            return `${indexId}: expired (proving pass started ${status.provenPassStartedAtUs} us, ${corpusIndexRouteProofAgeHours(status.provenPassAgeUs)} h ago)`;
           case "unattested":
             return `${indexId}: group not attested (${status.reason})`;
           default:
@@ -408,6 +423,18 @@ const routeProofLines = (
   }
 };
 
+const proofAgeLine = (age: CorpusIndexFlipProofAge) => {
+  switch (age.type) {
+    case "maximum_age":
+      return `at most ${String(age.maxAgeHours)} h old`;
+    case "operator_acceptance":
+      return `at most ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)} h old, or unrevoked and at most ${String(age.acceptance.hours)} h old as the operator accepts`;
+    default:
+      age satisfies never;
+      return panic("Unhandled flip proof age");
+  }
+};
+
 const readCurrentProofsTx = async (
   tx: Transaction,
   request: CorpusIndexFlipRequest,
@@ -417,16 +444,21 @@ const readCurrentProofsTx = async (
     CorpusIndexGenerationFlipRefusedError
   >
 > => {
-  const proofs = await readCorpusIndexRouteProofsTx(
-    tx,
-    { family: request.family, generation: request.candidate },
-    { maxAgeHours: request.maxProofAgeHours },
-  );
+  const target = { family: request.family, generation: request.candidate };
+  const { proofAge } = request;
+  const proofs =
+    proofAge.type === "maximum_age"
+      ? await readCorpusIndexRouteProofsTx(tx, target, {
+          maxAgeHours: proofAge.maxAgeHours,
+        })
+      : await readCorpusIndexRouteProofsTx(tx, target, {
+          operatorAcceptance: proofAge.acceptance,
+        });
   return proofs.type === "all_current"
     ? Result.ok(proofs)
     : refuse(
         { class: "route_proofs", reason: "not_current" },
-        `Not every route of ${request.family}/${request.candidate} has a current proof (at most ${String(request.maxProofAgeHours)} h old)`,
+        `Not every route of ${request.family}/${request.candidate} has a current proof (${proofAgeLine(proofAge)})`,
         routeProofLines(proofs),
       );
 };
@@ -715,7 +747,19 @@ type CorpusIndexFlipEvidence = {
     walked: CorpusIndexFlipParity["regressions"]["walked"];
     exempt: number;
   } | null;
-  /** Read in phase 1 against the engine; under the fence every one was unchanged. */
+  /** The proof age rule both phases judged the proofs by. */
+  proofAge:
+    | { type: "maximum_age"; maxAgeHours: number }
+    | {
+        type: "operator_acceptance";
+        maximumAgeHours: number;
+        acceptedHours: number;
+      };
+  /**
+   * Checked against the engine in phase 1 and read again under the fence,
+   * unchanged; each pass's age and what it is current by are as read under
+   * the fence.
+   */
   routeProofs: readonly CheckedRouteProof[];
   /** Read in phase 1: PostgreSQL's sum, then the engine's total (a lower bound). */
   documents: readonly RouteDocuments[];
@@ -738,6 +782,24 @@ export type CorpusIndexFlipOutcome =
       evidenceDigest: string;
       receiptId: SafeId<"corpusIndexGenerationFlip">;
     };
+
+const recordedProofAge = (
+  age: CorpusIndexFlipProofAge,
+): CorpusIndexFlipEvidence["proofAge"] => {
+  switch (age.type) {
+    case "maximum_age":
+      return { type: "maximum_age", maxAgeHours: age.maxAgeHours };
+    case "operator_acceptance":
+      return {
+        type: "operator_acceptance",
+        maximumAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+        acceptedHours: age.acceptance.hours,
+      };
+    default:
+      age satisfies never;
+      return panic("Unhandled flip proof age");
+  }
+};
 
 const sameProof = (left: CheckedRouteProof, right: CheckedRouteProof) =>
   left.indexId === right.indexId &&
@@ -1021,7 +1083,8 @@ const commitCorpusIndexGenerationFlipTx = async (
             walked: decided.regressions.walked,
             exempt: decided.regressions.exempt,
           },
-    routeProofs: plan.proofs,
+    proofAge: recordedProofAge(plan.request.proofAge),
+    routeProofs: proofs.value.routes,
     documents: plan.documents,
     seedings: {
       candidate: candidateSeedings.value,

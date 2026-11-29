@@ -27,6 +27,13 @@ import {
 import { useMountEffect } from "@stll/ui/effects";
 import { Kbd } from "@stll/ui/kbd";
 import {
+  Menu,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "@stll/ui/menu";
+import {
   Select,
   SelectItem,
   SelectPopup,
@@ -42,10 +49,13 @@ import { Switch } from "@stll/ui/switch";
 import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
-import { formatHoldKey, isHoldKey } from "../shared/hold-key";
+import { formatHoldKey, holdKeyCaps, isHoldKey } from "../shared/hold-key";
 import type { HoldKey, KeyMode, LockGestures } from "../shared/hold-key";
+import { Keycaps } from "../shared/Keycaps";
+import type { Keycap } from "../shared/Keycaps";
 import { formatShortcut } from "../shared/shortcut-keys";
 import type { KeyboardLayout, ShortcutKeys } from "../shared/shortcut-keys";
+import { ShortcutKeysControl } from "../shared/ShortcutKeysControl";
 import {
   DESKTOP_PLATFORM,
   useKeyboardLayout,
@@ -319,16 +329,15 @@ const DictationPage = ({
     return null;
   }
 
-  const holdKeyLabel = (holdKey: HoldKey) =>
-    formatHoldKey({
-      holdKey,
-      keys: snapshot.keys,
-      layout,
-      locale,
-      platform: DESKTOP_PLATFORM,
-      right: (key) => t("holdKey.right", { key }),
-    });
-  const shortcut = holdKeyLabel(snapshot.holdKey);
+  const holdKeyOptions = (holdKey: HoldKey) => ({
+    holdKey,
+    keys: snapshot.keys,
+    layout,
+    locale,
+    platform: DESKTOP_PLATFORM,
+    right: (key: string) => t("holdKey.right", { key }),
+  });
+  const shortcut = formatHoldKey(holdKeyOptions(snapshot.holdKey));
 
   /** Asks the native side for a change and shows the snapshot it answers
    *  with, unless an answer to a later read or change is already shown.
@@ -433,7 +442,8 @@ const DictationPage = ({
               void change(command, args);
             }}
             focus={focus}
-            holdKeyLabel={holdKeyLabel}
+            holdKeyCapsOf={(holdKey) => holdKeyCaps(holdKeyOptions(holdKey))}
+            holdKeyLabel={shortcut}
             layout={layout}
             onFocusShown={onFocusShown}
             snapshot={snapshot}
@@ -481,8 +491,8 @@ const DictationPage = ({
             recentApps={snapshot.recentApps}
             settings={snapshot.appSettings}
           />
-          {/* stella AI and cleanup take the words; without either, the
-              text from the speech model here is spelled with them. */}
+          {/* stella AI, cleanup and the speech model here take the words;
+              without cleanup, the local text is also spelled with them. */}
           <DictationCustomWords
             onChange={setCustomWords}
             words={snapshot.customWords}
@@ -530,13 +540,16 @@ const DictationPage = ({
 const DictationShortcutSection = ({
   change,
   focus,
+  holdKeyCapsOf,
   holdKeyLabel,
   layout,
   onFocusShown,
   snapshot,
 }: Pick<DictationFocus, "focus" | "onFocusShown"> & {
   change: (command: string, args: InvokeArgs) => void;
-  holdKeyLabel: (holdKey: HoldKey) => string;
+  holdKeyCapsOf: (holdKey: HoldKey) => Keycap[];
+  /** The chosen hold key as text, for sentences that name it. */
+  holdKeyLabel: string;
   layout: KeyboardLayout | null;
   snapshot: DictationSnapshot;
 }) => {
@@ -548,7 +561,7 @@ const DictationShortcutSection = ({
         <DictationHoldKeyRow
           holdKey={snapshot.holdKey}
           holdKeys={snapshot.holdKeys}
-          label={holdKeyLabel}
+          caps={holdKeyCapsOf}
           onChange={(holdKey) => {
             change("dictation_set_hold_key", { holdKey });
           }}
@@ -561,7 +574,7 @@ const DictationShortcutSection = ({
         onChange={(keyMode) => {
           change("dictation_set_key_mode", { keyMode });
         }}
-        shortcut={holdKeyLabel(snapshot.holdKey)}
+        shortcut={holdKeyLabel}
       />
       <DictationMicrophoneRow
         focused={focus === "microphone"}
@@ -672,19 +685,23 @@ const DictationReadFailed = ({ onRetry }: { onRetry: () => void }) => {
   );
 };
 
-/** Which key dictation listens for, from what this computer offers. */
+/** Which key dictation listens for, from what this computer offers: shown
+ *  as keycaps with a Change button, like the clipboard shortcut, but chosen
+ *  from a list because only these keys can be held on their own. */
 const DictationHoldKeyRow = ({
+  caps,
   holdKey,
   holdKeys,
-  label,
   onChange,
 }: {
+  caps: (holdKey: HoldKey) => Keycap[];
   holdKey: HoldKey;
   holdKeys: readonly HoldKey[];
-  label: (holdKey: HoldKey) => string;
   onChange: (holdKey: HoldKey) => void;
 }) => {
   const t = useTranslations("dictation.holdKey");
+  // The same word as the clipboard shortcut's button.
+  const tShortcut = useTranslations("shortcut");
   const ids = settingsRowIds("dictation-hold-key");
   return (
     <SettingsRow
@@ -692,27 +709,37 @@ const DictationHoldKeyRow = ({
       id="dictation-hold-key"
       title={t("title")}
     >
-      <Select
-        onValueChange={(value) => {
-          if (isHoldKey(value)) {
-            onChange(value);
-          }
-        }}
-        value={holdKey}
-      >
-        <SelectTrigger aria-labelledby={ids.label} className="w-44">
-          <SelectValue>
-            {(value: unknown) => (isHoldKey(value) ? label(value) : null)}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectPopup>
-          {holdKeys.map((value) => (
-            <SelectItem key={value} value={value}>
-              {label(value)}
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
+      <ShortcutKeysControl caps={caps(holdKey)}>
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                aria-labelledby={`${ids.control} ${ids.label}`}
+                id={ids.control}
+                variant="outline"
+              />
+            }
+          >
+            {tShortcut("change")}
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuRadioGroup
+              onValueChange={(value) => {
+                if (isHoldKey(value)) {
+                  onChange(value);
+                }
+              }}
+              value={holdKey}
+            >
+              {holdKeys.map((value) => (
+                <MenuRadioItem closeOnClick key={value} value={value}>
+                  <Keycaps caps={caps(value)} />
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuPopup>
+        </Menu>
+      </ShortcutKeysControl>
     </SettingsRow>
   );
 };

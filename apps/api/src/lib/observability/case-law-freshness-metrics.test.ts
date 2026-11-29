@@ -2,7 +2,10 @@ import { Result } from "better-result";
 import { afterEach, expect, test } from "bun:test";
 
 import "@/api/tests/setup-env";
-import { emitCaseLawFreshnessReport } from "@/api/lib/observability/case-law-freshness-metrics";
+import {
+  emitCaseLawFreshnessReport,
+  emitCaseLawUnsettledDeleteHolds,
+} from "@/api/lib/observability/case-law-freshness-metrics";
 import {
   resetMetricLineSinkForTesting,
   setMetricLineSinkForTesting,
@@ -90,6 +93,45 @@ test("waiting replacements emit a count and an oldest age per index", () => {
   ]);
 });
 
+test("entities held by unsettled deletes emit a count and an oldest age per index, and an explicit marker where the walk could not measure", () => {
+  const records: Record<string, unknown>[] = [];
+  setMetricLineSinkForTesting((line) => {
+    records.push(JSON.parse(line));
+  });
+  emitCaseLawUnsettledDeleteHolds([
+    {
+      generation: "case_law_v11",
+      indexId: "case_law_v11_cs_sk",
+      held: { type: "measured", count: 3 },
+      oldestSeconds: 7200,
+    },
+    {
+      generation: "case_law_v11",
+      indexId: "case_law_v11_pol",
+      held: { type: "unmeasured" },
+      oldestSeconds: null,
+    },
+  ]);
+
+  expect(records).toEqual([
+    {
+      CaseLawProjectionAppendHeldByUnsettledDeletes: 3,
+      generation: "case_law_v11",
+      index: "case_law_v11_cs_sk",
+    },
+    {
+      CaseLawProjectionAppendHeldByUnsettledDeletesOldestSeconds: 7200,
+      generation: "case_law_v11",
+      index: "case_law_v11_cs_sk",
+    },
+    {
+      CaseLawProjectionAppendHeldByUnsettledDeletesUnmeasured: 1,
+      generation: "case_law_v11",
+      index: "case_law_v11_pol",
+    },
+  ]);
+});
+
 test("a never-completed identifier pass emits no completion metrics", () => {
   const records: Record<string, unknown>[] = [];
   setMetricLineSinkForTesting((line) => {
@@ -117,7 +159,7 @@ test("the scheduler task reads and emits one report per run", async () => {
   // The freshness read first, then the unserved gauge and the served
   // generations the split census counts; none are served here, so neither
   // emits a record and the census reads no corpus index.
-  const reads: unknown[] = [report, Result.ok([]), []];
+  const reads: unknown[] = [report, Result.ok([]), [], Result.ok([])];
   let transactions = 0;
   await reportCaseLawFreshnessTask(
     asTestRaw<SchedulerTaskContext>({
@@ -131,7 +173,7 @@ test("the scheduler task reads and emits one report per run", async () => {
       }),
     }),
   );
-  expect(transactions).toBe(3);
+  expect(transactions).toBe(4);
   expect(lines).toHaveLength(6);
 });
 
@@ -157,6 +199,6 @@ test("a failed split census read leaves the freshness task successful", async ()
   );
 
   expect(await run).toBeUndefined();
-  expect(transactions).toBe(3);
+  expect(transactions).toBe(4);
   expect(lines).toHaveLength(6);
 });
