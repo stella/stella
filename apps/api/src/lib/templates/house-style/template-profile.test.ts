@@ -96,6 +96,36 @@ describe("inferTemplateProfile", () => {
     expect(inferTemplateProfile(unnamed).annexRoles).toBeUndefined();
   });
 
+  test("reads the page of the section the body stands in", () => {
+    const section = {
+      index: 0,
+      start: "nextPage" as const,
+      orientation: "portrait" as const,
+      size: { width: 11_906, height: 16_838 },
+      margins: { top: 1417, right: 1134, bottom: 1417, left: 1701 },
+      columns: 1,
+    };
+    const profile = inferTemplateProfile({
+      ...contractTemplate(),
+      sections: [section],
+    });
+    expect(profile.page).toEqual({
+      width: 11_906,
+      height: 16_838,
+      margins: { top: 1417, right: 1134, bottom: 1417, left: 1701 },
+    });
+    expect(parseTemplateProfile(structuredClone(profile)).unwrap()).toEqual(
+      profile,
+    );
+    // A section that states no size gives no page.
+    expect(
+      inferTemplateProfile({
+        ...contractTemplate(),
+        sections: [{ ...section, size: { width: null, height: null } }],
+      }),
+    ).not.toHaveProperty("page");
+  });
+
   test("unnumbered text takes the indent style set where its clause's text starts", () => {
     const template = contractTemplate();
     const clauseText = 2 * 567;
