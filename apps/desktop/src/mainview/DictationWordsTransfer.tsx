@@ -1,0 +1,299 @@
+import { useState } from "react";
+
+import { invoke } from "@tauri-apps/api/core";
+import { panic, Result } from "better-result";
+import { useTranslations } from "use-intl";
+
+import {
+  DICTATION_TERM_IMPORT_MODES,
+  type DictationTermFileFormat,
+  dictationTermFileFormat,
+  dictationTermFileLines,
+  dictationTermFileText,
+  type DictationTermImport,
+  type DictationTermImportMode,
+  planDictationTermImport,
+  readDictationTermImport,
+} from "@stll/api-contract/dictation-vocabulary";
+import {
+  MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
+  MAX_TRANSCRIPTION_VOCABULARY_TERMS,
+} from "@stll/api-contract/transcription";
+import { Button } from "@stll/ui/button";
+import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
+import { ToggleGroup, ToggleGroupItem } from "@stll/ui/toggle-group";
+
+/** Why the native side could not read or write a file
+ *  (`dictation_words_file.rs`). */
+const FILE_FAILURES = [
+  "tooLarge",
+  "notText",
+  "unreadable",
+  "unwritable",
+  "unavailable",
+] as const;
+
+type FileFailure = (typeof FILE_FAILURES)[number];
+
+type Problem = FileFailure | "empty" | "applyFailed";
+
+type Review = {
+  name: string;
+  imported: DictationTermImport;
+  mode: DictationTermImportMode;
+};
+
+type Picked =
+  { status: "cancelled" } | { status: "picked"; name: string; text: string };
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const isPicked = (value: unknown): value is Picked =>
+  isRecord(value) &&
+  (value["status"] === "cancelled" ||
+    (value["status"] === "picked" &&
+      typeof value["name"] === "string" &&
+      typeof value["text"] === "string"));
+
+/** The reason a failed command names; anything else reads as unreadable,
+ *  never as an empty list. */
+const failureOf = (error: unknown): FileFailure => {
+  const reason = isRecord(error) ? error["reason"] : undefined;
+  return FILE_FAILURES.find((known) => known === reason) ?? "unreadable";
+};
+
+/**
+ * Importing the custom words from a text or CSV file, after a review of
+ * what is added, skipped and refused, and exporting the list to one.
+ * `onChange` resolves to whether the native side stored the new list.
+ */
+export const DictationWordsTransfer = ({
+  onChange,
+  words,
+}: {
+  onChange: (words: string[]) => Promise<boolean>;
+  words: readonly string[];
+}) => {
+  const t = useTranslations("dictation.customWords.transfer");
+  const tDialog = useTranslations("dialog");
+  const [review, setReview] = useState<Review | null>(null);
+  const [problem, setProblem] = useState<Problem | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const open = async () => {
+    setProblem(null);
+    setBusy(true);
+    const result = await Result.tryPromise(async () =>
+      invoke<unknown>("dictation_words_open_file"),
+    );
+    setBusy(false);
+    if (Result.isError(result)) {
+      setProblem(failureOf(result.error.cause));
+      return;
+    }
+    if (!isPicked(result.value)) {
+      setProblem("unreadable");
+      return;
+    }
+    if (result.value.status === "cancelled") {
+      return;
+    }
+    const { name, text } = result.value;
+    const imported = readDictationTermImport(
+      dictationTermFileLines(text, dictationTermFileFormat(name, text)),
+    );
+    if (
+      imported.terms.length === 0 &&
+      imported.tooLong === 0 &&
+      imported.invalid === 0
+    ) {
+      setProblem("empty");
+      return;
+    }
+    setReview({ name, imported, mode: "merge" });
+  };
+
+  const save = async (format: DictationTermFileFormat) => {
+    setProblem(null);
+    const result = await Result.tryPromise(async () =>
+      invoke<unknown>("dictation_words_save_file", {
+        request: {
+          format,
+          fileName: t("fileName"),
+          text: dictationTermFileText(words, format),
+        },
+      }),
+    );
+    if (Result.isError(result)) {
+      setProblem(failureOf(result.error.cause));
+    }
+  };
+
+  const plan =
+    review === null
+      ? null
+      : planDictationTermImport({
+          current: words,
+          imported: review.imported,
+          mode: review.mode,
+          limit: MAX_TRANSCRIPTION_VOCABULARY_TERMS,
+        });
+
+  const apply = async () => {
+    if (plan === null) {
+      return;
+    }
+    setBusy(true);
+    const stored = await onChange(plan.terms);
+    setBusy(false);
+    if (stored) {
+      setReview(null);
+    } else {
+      setProblem("applyFailed");
+    }
+  };
+
+  const problemText = (shown: Problem) => {
+    switch (shown) {
+      case "tooLarge":
+        return t("tooLarge");
+      case "notText":
+        return t("notText");
+      case "unreadable":
+        return t("unreadable");
+      case "unwritable":
+        return t("unwritable");
+      case "unavailable":
+        return t("unavailable");
+      case "empty":
+        return t("empty");
+      case "applyFailed":
+        return t("applyFailed");
+      default:
+        shown satisfies never;
+        return panic("Unhandled custom words file problem");
+    }
+  };
+
+  return (
+    <li className="flex flex-col gap-2 px-4 pb-3">
+      <div className="flex flex-wrap gap-1.5">
+        <Button
+          loading={busy}
+          onClick={() => {
+            void open();
+          }}
+          variant="outline"
+        >
+          {t("import")}
+        </Button>
+        <Menu>
+          <MenuTrigger
+            disabled={words.length === 0}
+            render={<Button variant="outline" />}
+          >
+            {t("export")}
+          </MenuTrigger>
+          <MenuPopup align="start">
+            <MenuItem
+              closeOnClick
+              onClick={() => {
+                void save("text");
+              }}
+            >
+              {t("exportText")}
+            </MenuItem>
+            <MenuItem
+              closeOnClick
+              onClick={() => {
+                void save("csv");
+              }}
+            >
+              {t("exportCsv")}
+            </MenuItem>
+          </MenuPopup>
+        </Menu>
+      </div>
+      {problem === null ? null : (
+        <p className="text-destructive-foreground text-xs" role="alert">
+          {problemText(problem)}
+        </p>
+      )}
+      {review === null || plan === null ? null : (
+        <section
+          aria-label={t("reviewTitle", { name: review.name })}
+          className="bg-muted/40 flex flex-col gap-2 rounded-lg border p-3"
+        >
+          <p className="text-sm font-medium">
+            {t("reviewTitle", { name: review.name })}
+          </p>
+          <ToggleGroup<DictationTermImportMode>
+            aria-label={t("mode")}
+            onValueChange={(value) => {
+              const mode = value.at(0);
+              if (mode !== undefined) {
+                setReview({ ...review, mode });
+              }
+            }}
+            size="sm"
+            value={[review.mode]}
+          >
+            {DICTATION_TERM_IMPORT_MODES.map((mode) => (
+              <ToggleGroupItem<DictationTermImportMode> key={mode} value={mode}>
+                {mode === "merge" ? t("merge") : t("replace")}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+          <ul className="text-muted-foreground flex flex-col gap-0.5 text-xs tabular-nums">
+            <li>{t("added", { count: plan.added })}</li>
+            {plan.listed > 0 && <li>{t("listed", { count: plan.listed })}</li>}
+            {plan.repeated > 0 && (
+              <li>{t("repeated", { count: plan.repeated })}</li>
+            )}
+            {plan.removed > 0 && (
+              <li>{t("removed", { count: plan.removed })}</li>
+            )}
+            {plan.tooLong > 0 && (
+              <li>
+                {t("tooLong", {
+                  count: plan.tooLong,
+                  limit: MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH,
+                })}
+              </li>
+            )}
+            {plan.invalid > 0 && (
+              <li>{t("invalid", { count: plan.invalid })}</li>
+            )}
+            {plan.overLimit > 0 && (
+              <li>
+                {t("overLimit", {
+                  count: plan.overLimit,
+                  limit: MAX_TRANSCRIPTION_VOCABULARY_TERMS,
+                })}
+              </li>
+            )}
+          </ul>
+          <div className="flex gap-1.5">
+            <Button
+              loading={busy}
+              onClick={() => {
+                void apply();
+              }}
+            >
+              {t("confirm")}
+            </Button>
+            <Button
+              onClick={() => {
+                setReview(null);
+              }}
+              variant="ghost"
+            >
+              {tDialog("cancel")}
+            </Button>
+          </div>
+        </section>
+      )}
+    </li>
+  );
+};

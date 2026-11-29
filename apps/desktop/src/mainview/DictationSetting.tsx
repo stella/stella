@@ -78,6 +78,7 @@ import { DictationLearnedFixes } from "./DictationLearnedFixes";
 import { DictationMicrophoneRow } from "./DictationMicrophone";
 import { DictationWhileDictatingRows } from "./DictationWhileDictating";
 import type { WhileDictating } from "./DictationWhileDictating";
+import { DictationWordsTransfer } from "./DictationWordsTransfer";
 import { SettingsPageHeader } from "./settings-layout";
 
 type DictationModel =
@@ -496,7 +497,12 @@ const DictationPage = ({
           <DictationCustomWords
             onChange={setCustomWords}
             words={snapshot.customWords}
-          />
+          >
+            <DictationWordsTransfer
+              onChange={setCustomWords}
+              words={snapshot.customWords}
+            />
+          </DictationCustomWords>
           <DictationLearnedFixes
             shortcut={formatShortcut({
               keys: snapshot.fixKeys,
