@@ -192,9 +192,27 @@
     "invoiceNarrativePlaceholder": "Description destinée au client (facultatif)",
     "invoices": {
       "addEntries": "Ajouter des entrées",
+      "advance": {
+        "create": "Créer la facture d'acompte",
+        "description": "Le brouillon facture une ligne au taux de TVA du dossier. Vérifiez-le avant de le finaliser.",
+        "fillIn": "Saisissez une description et un montant"
+      },
+      "allDocuments": "Tous les types de document",
       "confirmDelete": "Cette action supprimera définitivement ce brouillon de facture et dissociera toutes les entrées. Elle est irréversible.",
       "confirmVoid": "L'annulation de cette facture dissociera toutes les entrées de temps et dépenses, qui retrouveront leur statut antérieur.",
       "createInvoice": "Créer une facture",
+      "credit": {
+        "amount": "Montant partiel",
+        "amountTooHigh": "Au plus {amount}",
+        "chooseLine": "Choisissez au moins une ligne à créditer",
+        "create": "Créer l'avoir",
+        "description": "Une ligne créditée en totalité redevient facturable dès l'émission de l'avoir. Avec un montant partiel, le travail reste facturé.",
+        "full": "En totalité",
+        "none": "Non crédité"
+      },
+      "creditFor": "Avoir sur {invoiceNumber}",
+      "creditNotes": "Avoirs",
+      "creditedInFull": "Entièrement crédité",
       "dueDate": "Date d'échéance",
       "editInvoice": "Modifier la facture",
       "export": {
@@ -212,6 +230,7 @@
       "invoiceDate": "Date de la facture",
       "invoiceDetail": "Détail de la facture",
       "invoiceNumber": "Numéro de facture",
+      "issueCreditNote": "Émettre un avoir",
       "lineOverrides": {
         "editedRecorded": "Modifié · enregistré : {description}, {quantity} × {rate}",
         "quantity": "Quantité",
@@ -220,6 +239,7 @@
       "linkedExpenses": "Dépenses liées",
       "linkedTimeEntries": "Entrées de temps liées",
       "markSent": "Marquer comme envoyée",
+      "newAdvance": "Nouvelle facture d'acompte",
       "noEntries": "Aucune entrée liée à cette facture",
       "noInvoices": "Aucune facture",
       "paidAt": "Payée le",

@@ -192,9 +192,27 @@
     "invoiceNarrativePlaceholder": "Ügyféllel közölt leírás (nem kötelező)",
     "invoices": {
       "addEntries": "Tételek hozzáadása",
+      "advance": {
+        "create": "Előlegszámla létrehozása",
+        "description": "A piszkozat egy tételt számláz az ügy áfakulcsával. Véglegesítés előtt ellenőrizze.",
+        "fillIn": "Adjon meg leírást és összeget"
+      },
+      "allDocuments": "Minden bizonylattípus",
       "confirmDelete": "Ezzel véglegesen törlődik ez a számlatervezet, és az összes tétel kapcsolata megszűnik. Ez a művelet nem vonható vissza.",
       "confirmVoid": "A számla érvénytelenítésével az összes időbejegyzés és kiadás leválik, és visszakerül az előző státuszba.",
       "createInvoice": "Számla létrehozása",
+      "credit": {
+        "amount": "Részösszeg",
+        "amountTooHigh": "Legfeljebb {amount}",
+        "chooseLine": "Válasszon legalább egy jóváírandó tételt",
+        "create": "Jóváírás létrehozása",
+        "description": "A teljes összegben jóváírt tétel a jóváírás kiállítása után újra számlázható. Részösszeg esetén a munka számlázva marad.",
+        "full": "Teljes összegben",
+        "none": "Nincs jóváírás"
+      },
+      "creditFor": "Jóváírás a(z) {invoiceNumber} számlához",
+      "creditNotes": "Jóváírások",
+      "creditedInFull": "Teljes összegben jóváírva",
       "dueDate": "Fizetési határidő",
       "editInvoice": "Számla szerkesztése",
       "export": {
@@ -212,6 +230,7 @@
       "invoiceDate": "Számla kelte",
       "invoiceDetail": "Számla részletei",
       "invoiceNumber": "Számlaszám",
+      "issueCreditNote": "Jóváírás kiállítása",
       "lineOverrides": {
         "editedRecorded": "Módosítva · rögzítve: {description}, {quantity} × {rate}",
         "quantity": "Mennyiség",
@@ -220,6 +239,7 @@
       "linkedExpenses": "Kapcsolt kiadások",
       "linkedTimeEntries": "Kapcsolt időbejegyzések",
       "markSent": "Megjelölés elküldöttként",
+      "newAdvance": "Új előlegszámla",
       "noEntries": "Nincs ehhez a számlához kapcsolt tétel",
       "noInvoices": "Még nincsenek számlák",
       "paidAt": "Fizetve",

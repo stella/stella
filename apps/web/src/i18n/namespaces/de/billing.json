@@ -192,9 +192,27 @@
     "invoiceNarrativePlaceholder": "Beschreibung für den Mandanten (optional)",
     "invoices": {
       "addEntries": "Einträge hinzufügen",
+      "advance": {
+        "create": "Anzahlungsrechnung erstellen",
+        "description": "Der Entwurf enthält eine Position zum Umsatzsteuersatz der Akte. Prüfen Sie ihn vor dem Abschließen.",
+        "fillIn": "Geben Sie eine Beschreibung und einen Betrag ein"
+      },
+      "allDocuments": "Alle Belegarten",
       "confirmDelete": "Dieser Rechnungsentwurf wird endgültig gelöscht und alle verknüpften Einträge werden getrennt. Diese Aktion kann nicht rückgängig gemacht werden.",
       "confirmVoid": "Das Stornieren dieser Rechnung trennt alle Zeiteinträge und Ausgaben und setzt sie auf ihren vorherigen Status zurück.",
       "createInvoice": "Rechnung erstellen",
+      "credit": {
+        "amount": "Teilbetrag",
+        "amountTooHigh": "Höchstens {amount}",
+        "chooseLine": "Wählen Sie mindestens eine Position für die Gutschrift",
+        "create": "Gutschrift erstellen",
+        "description": "Eine vollständig gutgeschriebene Position ist nach Ausstellung der Gutschrift wieder abrechenbar. Bei einem Teilbetrag bleibt die Leistung abgerechnet.",
+        "full": "Vollständig",
+        "none": "Nicht gutschreiben"
+      },
+      "creditFor": "Gutschrift zu {invoiceNumber}",
+      "creditNotes": "Gutschriften",
+      "creditedInFull": "Vollständig gutgeschrieben",
       "dueDate": "Fälligkeitsdatum",
       "editInvoice": "Rechnung bearbeiten",
       "export": {
@@ -212,6 +230,7 @@
       "invoiceDate": "Rechnungsdatum",
       "invoiceDetail": "Rechnungsdetails",
       "invoiceNumber": "Rechnungsnummer",
+      "issueCreditNote": "Gutschrift ausstellen",
       "lineOverrides": {
         "editedRecorded": "Bearbeitet · erfasst: {description}, {quantity} × {rate}",
         "quantity": "Menge",
@@ -220,6 +239,7 @@
       "linkedExpenses": "Verknüpfte Ausgaben",
       "linkedTimeEntries": "Verknüpfte Zeiteinträge",
       "markSent": "Als gesendet markieren",
+      "newAdvance": "Neue Anzahlungsrechnung",
       "noEntries": "Keine Einträge mit dieser Rechnung verknüpft",
       "noInvoices": "Noch keine Rechnungen",
       "paidAt": "Bezahlt am",

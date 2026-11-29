@@ -192,9 +192,27 @@
     "invoiceNarrativePlaceholder": "Client-facing description (optional)",
     "invoices": {
       "addEntries": "Add entries",
+      "advance": {
+        "create": "Create advance invoice",
+        "description": "The draft bills one line at the matter's VAT rate. Review it before you finalize.",
+        "fillIn": "Enter a description and an amount"
+      },
+      "allDocuments": "All document types",
       "confirmDelete": "This will permanently delete this draft invoice and unlink all entries. This action cannot be undone.",
       "confirmVoid": "Voiding this invoice will unlink all time entries and expenses, reverting them to their previous status.",
       "createInvoice": "Create invoice",
+      "credit": {
+        "amount": "Partial amount",
+        "amountTooHigh": "At most {amount}",
+        "chooseLine": "Choose at least one line to credit",
+        "create": "Create credit note",
+        "description": "A line credited in full becomes billable again once the credit note is issued. A partial amount leaves its work billed.",
+        "full": "In full",
+        "none": "Not credited"
+      },
+      "creditFor": "Credit note for {invoiceNumber}",
+      "creditNotes": "Credit notes",
+      "creditedInFull": "Credited in full",
       "dueDate": "Due date",
       "editInvoice": "Edit invoice",
       "export": {
@@ -212,6 +230,7 @@
       "invoiceDate": "Invoice date",
       "invoiceDetail": "Invoice detail",
       "invoiceNumber": "Invoice number",
+      "issueCreditNote": "Issue credit note",
       "lineOverrides": {
         "editedRecorded": "Edited · recorded: {description}, {quantity} × {rate}",
         "quantity": "Quantity",
@@ -220,6 +239,7 @@
       "linkedExpenses": "Linked expenses",
       "linkedTimeEntries": "Linked time entries",
       "markSent": "Mark as sent",
+      "newAdvance": "New advance invoice",
       "noEntries": "No entries linked to this invoice",
       "noInvoices": "No invoices yet",
       "paidAt": "Paid at",

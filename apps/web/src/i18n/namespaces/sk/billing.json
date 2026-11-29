@@ -192,9 +192,27 @@
     "invoiceNarrativePlaceholder": "Popis pre klienta (nepovinné)",
     "invoices": {
       "addEntries": "Pridať záznamy",
+      "advance": {
+        "create": "Vytvoriť zálohovú faktúru",
+        "description": "Koncept obsahuje jednu položku so sadzbou DPH spisu. Pred finalizáciou ho skontrolujte.",
+        "fillIn": "Zadajte popis a sumu"
+      },
+      "allDocuments": "Všetky typy dokladov",
       "confirmDelete": "Týmto natrvalo odstránite tento koncept faktúry a odpojíte všetky záznamy. Túto akciu nie je možné vrátiť späť.",
       "confirmVoid": "Zrušením tejto faktúry sa odpoja všetky časové záznamy a výdavky a vrátia sa do predchádzajúceho stavu.",
       "createInvoice": "Vytvoriť faktúru",
+      "credit": {
+        "amount": "Čiastočná suma",
+        "amountTooHigh": "Najviac {amount}",
+        "chooseLine": "Vyberte aspoň jednu položku na dobropisovanie",
+        "create": "Vytvoriť dobropis",
+        "description": "Položku dobropisovanú v plnej výške bude po vystavení dobropisu možné znova vyfakturovať. Pri čiastočnej sume zostáva práca vyfakturovaná.",
+        "full": "V plnej výške",
+        "none": "Nedobropisovať"
+      },
+      "creditFor": "Dobropis k faktúre {invoiceNumber}",
+      "creditNotes": "Dobropisy",
+      "creditedInFull": "Dobropisované v plnej výške",
       "dueDate": "Dátum splatnosti",
       "editInvoice": "Upraviť faktúru",
       "export": {
@@ -212,6 +230,7 @@
       "invoiceDate": "Dátum faktúry",
       "invoiceDetail": "Detail faktúry",
       "invoiceNumber": "Číslo faktúry",
+      "issueCreditNote": "Vystaviť dobropis",
       "lineOverrides": {
         "editedRecorded": "Upravené · zaznamenané: {description}, {quantity} × {rate}",
         "quantity": "Množstvo",
@@ -220,6 +239,7 @@
       "linkedExpenses": "Prepojené výdavky",
       "linkedTimeEntries": "Prepojené časové záznamy",
       "markSent": "Označiť ako odoslanú",
+      "newAdvance": "Nová zálohová faktúra",
       "noEntries": "K tejto faktúre nie sú pripojené žiadne záznamy",
       "noInvoices": "Zatiaľ žiadne faktúry",
       "paidAt": "Uhradená",

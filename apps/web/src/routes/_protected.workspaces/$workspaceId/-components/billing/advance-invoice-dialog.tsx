@@ -1,0 +1,227 @@
+import { Suspense, useId, useState } from "react";
+
+import {
+  useMutation,
+  useQueryClient,
+  useSuspenseQuery,
+} from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
+
+import {
+  EMPTY_LOCALE_INPUT_TEXT,
+  localeInputText,
+  parseLocaleMinorUnits,
+} from "@stll/money";
+import { Button } from "@stll/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+} from "@stll/ui/dialog";
+import { Input } from "@stll/ui/input";
+import { Label } from "@stll/ui/label";
+import { Skeleton } from "@stll/ui/skeleton";
+
+import { useFormattingLocale } from "@/i18n/formatting-context";
+import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import { toSafeId } from "@/lib/safe-id";
+import {
+  invoicePrefillOptions,
+  invoicesKeys,
+} from "@/lib/workspaces/queries/invoices";
+
+type CreateInvoiceBody = Parameters<ReturnType<typeof api.invoices>["put"]>[0];
+
+type AdvanceInvoiceDialogProps = {
+  workspaceId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+/**
+ * Starts a draft advance invoice for the matter: one line for the agreed
+ * amount at the VAT the matter's next invoice would carry. The draft opens
+ * for review before it is issued.
+ */
+export const AdvanceInvoiceDialog = ({
+  workspaceId,
+  open,
+  onOpenChange,
+}: AdvanceInvoiceDialogProps) => (
+  <Dialog onOpenChange={onOpenChange} open={open}>
+    <DialogPopup className="max-w-md">
+      {open && (
+        <Suspense
+          fallback={
+            <div className="flex flex-col gap-3 p-4">
+              <Skeleton className="h-5 w-40" />
+              <Skeleton className="h-9 w-full" />
+              <Skeleton className="h-9 w-full" />
+            </div>
+          }
+        >
+          <AdvanceInvoiceForm
+            onClose={() => onOpenChange(false)}
+            workspaceId={workspaceId}
+          />
+        </Suspense>
+      )}
+    </DialogPopup>
+  </Dialog>
+);
+
+const AdvanceInvoiceForm = ({
+  workspaceId,
+  onClose,
+}: {
+  workspaceId: string;
+  onClose: () => void;
+}) => {
+  const t = useTranslations();
+  const locale = useFormattingLocale();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const submit = useIdempotentSubmit();
+  const { data: prefill } = useSuspenseQuery(
+    invoicePrefillOptions(workspaceId),
+  );
+  const descriptionId = useId();
+  const amountId = useId();
+  const [description, setDescription] = useState("");
+  const [amountInput, setAmountInput] = useState(EMPTY_LOCALE_INPUT_TEXT);
+  // A matter with nothing billed and no seller currency has none to offer.
+  const currency = prefill.currency;
+  const amount =
+    currency === null
+      ? null
+      : parseLocaleMinorUnits({ amount: amountInput, currency, locale });
+  const amountMinor =
+    amount !== null && amount.isOk() && amount.value > 0 ? amount.value : null;
+  const trimmed = description.trim();
+  const endpoint = api.invoices({
+    workspaceId: toSafeId<"workspace">(workspaceId),
+  });
+
+  const create = useMutation({
+    mutationFn: async () => {
+      if (amountMinor === null || trimmed === "" || currency === null) {
+        return null;
+      }
+      const created = unwrapApiResponse(
+        await submit.run({
+          operation: `invoices.${workspaceId}.advance`,
+          body: {
+            documentType: "advance",
+            invoiceDate: prefill.invoiceDate,
+            currency,
+            timeEntryIds: [],
+          } satisfies CreateInvoiceBody,
+          send: async (payload) =>
+            await invokeCapability("invoices.create", async (request) =>
+              endpoint.put(payload, request),
+            ),
+        }),
+      );
+      // A refused line still leaves the draft to finish on its own page.
+      const line = await invokeCapability(
+        "invoices.lines.create",
+        async (request) =>
+          endpoint({ invoiceId: created.id }).lines.post(
+            {
+              source: {
+                type: "manual",
+                description: trimmed,
+                quantity: "1",
+                unitPriceMinor: amountMinor,
+              },
+              vatRateBps: prefill.vat.vatRateBps,
+              vatTreatment: prefill.vat.vatTreatment,
+            },
+            request,
+          ),
+      );
+      if (line.error) {
+        notifyUserError(toAPIError(line.error), t("billing.failedToSave"));
+      }
+      return created;
+    },
+    onSuccess: async (created) => {
+      await queryClient.invalidateQueries({
+        queryKey: invoicesKeys.all(workspaceId),
+      });
+      if (created === null) {
+        return;
+      }
+      onClose();
+      await navigate({
+        to: "/workspaces/$workspaceId/invoices/$invoiceId",
+        params: { workspaceId, invoiceId: created.id },
+      });
+    },
+    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
+  });
+
+  return (
+    <>
+      <DialogHeader>
+        <DialogTitle>{t("billing.invoices.newAdvance")}</DialogTitle>
+        <DialogDescription>
+          {t("billing.invoices.advance.description")}
+        </DialogDescription>
+      </DialogHeader>
+      <div className="flex flex-col gap-1.5 px-6">
+        <Label htmlFor={descriptionId}>{t("common.description")}</Label>
+        <Input
+          id={descriptionId}
+          onChange={(event) => setDescription(event.currentTarget.value)}
+          value={description}
+        />
+      </div>
+      <div className="flex flex-col gap-1.5 px-6 pb-6">
+        <Label htmlFor={amountId}>
+          {t("billing.amount")} {currency === null ? null : `(${currency})`}
+        </Label>
+        <Input
+          aria-invalid={amountInput !== "" && amountMinor === null}
+          dir="ltr"
+          id={amountId}
+          inputMode="decimal"
+          onChange={(event) =>
+            setAmountInput(localeInputText(event.currentTarget))
+          }
+          value={amountInput}
+        />
+        {amountInput !== "" && amountMinor === null && (
+          <p className="text-destructive text-xs">
+            {t("billing.amountMustBePositive")}
+          </p>
+        )}
+      </div>
+      <DialogFooter>
+        <Button onClick={onClose} size="sm" variant="ghost">
+          {t("common.cancel")}
+        </Button>
+        <Button
+          disabled={amountMinor === null || trimmed === "" || create.isPending}
+          disabledReason={
+            create.isPending
+              ? t("common.loading")
+              : t("billing.invoices.advance.fillIn")
+          }
+          onClick={() => create.mutate()}
+          size="sm"
+        >
+          {t("billing.invoices.advance.create")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+};

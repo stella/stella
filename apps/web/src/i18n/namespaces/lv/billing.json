@@ -192,9 +192,27 @@
     "invoiceNarrativePlaceholder": "Klientam paredzēts apraksts (neobligāti)",
     "invoices": {
       "addEntries": "Pievienot ierakstus",
+      "advance": {
+        "create": "Izveidot avansa rēķinu",
+        "description": "Melnrakstā ir viena rinda ar lietas PVN likmi. Pārskatiet to pirms pabeigšanas.",
+        "fillIn": "Ievadiet aprakstu un summu"
+      },
+      "allDocuments": "Visi dokumentu veidi",
       "confirmDelete": "Tas neatgriezeniski dzēsīs šo rēķina melnrakstu un atsaistīs visus ierakstus. Šo darbību nevar atcelt.",
       "confirmVoid": "Anulējot šo rēķinu, tiks atsaistīti visi laika ieraksti un izdevumi, atgriežot tos iepriekšējā statusā.",
       "createInvoice": "Izveidot rēķinu",
+      "credit": {
+        "amount": "Daļēja summa",
+        "amountTooHigh": "Ne vairāk kā {amount}",
+        "chooseLine": "Izvēlieties vismaz vienu kreditējamo rindu",
+        "create": "Izveidot kredītrēķinu",
+        "description": "Pilnā apmērā kreditēta rinda pēc kredītrēķina izrakstīšanas atkal kļūst rēķināma. Daļējas summas gadījumā darbs paliek izrakstīts rēķinā.",
+        "full": "Pilnā apmērā",
+        "none": "Nekreditēt"
+      },
+      "creditFor": "Kredītrēķins rēķinam {invoiceNumber}",
+      "creditNotes": "Kredītrēķini",
+      "creditedInFull": "Kreditēts pilnā apmērā",
       "dueDate": "Apmaksas termiņš",
       "editInvoice": "Rediģēt rēķinu",
       "export": {
@@ -212,6 +230,7 @@
       "invoiceDate": "Rēķina datums",
       "invoiceDetail": "Rēķina detaļas",
       "invoiceNumber": "Rēķina numurs",
+      "issueCreditNote": "Izrakstīt kredītrēķinu",
       "lineOverrides": {
         "editedRecorded": "Rediģēts · reģistrēts: {description}, {quantity} × {rate}",
         "quantity": "Daudzums",
@@ -220,6 +239,7 @@
       "linkedExpenses": "Saistītie izdevumi",
       "linkedTimeEntries": "Saistītie laika ieraksti",
       "markSent": "Atzīmēt kā nosūtītu",
+      "newAdvance": "Jauns avansa rēķins",
       "noEntries": "Nav ierakstu, kas saistīti ar šo rēķinu",
       "noInvoices": "Rēķinu vēl nav",
       "paidAt": "Apmaksāts",
