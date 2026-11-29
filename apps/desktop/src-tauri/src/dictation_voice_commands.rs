@@ -304,10 +304,21 @@ pub fn split_instruction(text: &str, phrases: &[String]) -> Option<Instructed> {
     return None;
   }
   let text_end = spoken[start].start;
-  let instruction_start = after[0].start;
+  // Everything after the phrase but what only set it off, so a sign or a
+  // quotation mark the instruction starts with stays.
+  let phrase_end = spoken[end - 1].end;
   Some(Instructed {
     text: text[..text_end].trim_end_matches(joining).to_string(),
-    instruction: text[instruction_start..].trim().to_string(),
+    instruction: text[phrase_end..]
+      .trim_start_matches(|character: char| {
+        character.is_whitespace()
+          || matches!(
+            character,
+            ':' | ',' | ';' | '.' | '!' | '?' | '…' | '–' | '—'
+          )
+      })
+      .trim_end()
+      .to_string(),
   })
 }
 
@@ -348,6 +359,7 @@ pub fn strip_trailing(text: &str, phrases: &[String]) -> Option<String> {
 struct Word {
   key: String,
   start: usize,
+  end: usize,
 }
 
 fn words(text: &str) -> Vec<Word> {
@@ -362,6 +374,7 @@ fn words(text: &str) -> Vec<Word> {
       words.push(Word {
         key: fold(raw),
         start: offset,
+        end: offset + raw.len(),
       });
     }
     offset += raw.len();
@@ -777,6 +790,11 @@ mod tests {
           "Pokyn k úpravě smlouvy přišel včera.",
           "kratší věty.",
         )),
+      ),
+      // A sign the instruction starts with stays.
+      (
+        "Lhůta 10 dní. Cleanup instruction: -10 % u ceny",
+        Some(instructed("Lhůta 10 dní.", "-10 % u ceny")),
       ),
       // Nothing dictated before it, or nothing asked after it.
       ("Pokyn k úpravě: formálněji.", None),
