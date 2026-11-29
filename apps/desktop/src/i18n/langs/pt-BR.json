@@ -965,6 +965,7 @@
       "title": "Ajustes para um app"
     },
     "preview": {
+      "cancelAgain": "Pressione Esc novamente para descartar este ditado.",
       "finishing": "Finalizando…",
       "label": "O que você ditou até agora",
       "listening": "Ouvindo…",

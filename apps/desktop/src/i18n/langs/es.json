@@ -965,6 +965,7 @@
       "title": "Ajustes para una app"
     },
     "preview": {
+      "cancelAgain": "Pulse Esc de nuevo para descartar este dictado.",
       "finishing": "Terminando…",
       "label": "Lo que ha dictado hasta ahora",
       "listening": "Escuchando…",

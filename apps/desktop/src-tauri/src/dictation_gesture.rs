@@ -13,6 +13,7 @@
 
 use std::{
   sync::{
+    Arc,
     atomic::{AtomicU64, Ordering},
     mpsc::{self, Receiver, RecvTimeoutError, Sender},
   },
@@ -102,8 +103,14 @@ pub enum Claimer {
     app: AppHandle,
     choice: HoldChoice,
     registered: Vec<Shortcut>,
+    /// Told of each press the shortcuts take, for a listener that counts
+    /// key presses and must not read these as keys typed on the hold key.
+    count_press: Option<PressCounter>,
   },
 }
+
+/// Counts one press a claimed shortcut took.
+pub type PressCounter = Arc<dyn Fn() + Send + Sync>;
 
 impl Claimer {
   pub const fn shortcuts(app: AppHandle, choice: HoldChoice) -> Self {
@@ -111,6 +118,22 @@ impl Claimer {
       app,
       choice,
       registered: Vec::new(),
+      count_press: None,
+    }
+  }
+
+  /// Shortcuts that tell `count_press` of each press they take.
+  #[cfg(target_os = "macos")]
+  pub fn counted_shortcuts(
+    app: AppHandle,
+    choice: HoldChoice,
+    count_press: PressCounter,
+  ) -> Self {
+    Self::Shortcuts {
+      app,
+      choice,
+      registered: Vec::new(),
+      count_press: Some(count_press),
     }
   }
 
@@ -125,9 +148,10 @@ impl Claimer {
         app,
         choice,
         registered,
+        count_press,
       } => {
         let wanted = claimed_shortcuts(*choice, gesture);
-        reregister(app, registered, &wanted, inputs);
+        reregister(app, registered, &wanted, inputs, count_press.as_ref());
       }
     }
   }
@@ -138,7 +162,7 @@ impl Claimer {
       Self::Hook(escape) => escape.set(stella_desktop_macos::Escape::PassOn),
       Self::Shortcuts {
         app, registered, ..
-      } => reregister(app, registered, &[], inputs),
+      } => reregister(app, registered, &[], inputs, None),
     }
   }
 }
@@ -150,6 +174,7 @@ fn reregister(
   registered: &mut Vec<Shortcut>,
   wanted: &[(Shortcut, Input)],
   inputs: &GestureInputs,
+  count_press: Option<&PressCounter>,
 ) {
   registered.retain(|shortcut| {
     if wanted.iter().any(|(kept, _)| kept == shortcut) {
@@ -166,9 +191,13 @@ fn reregister(
     }
     let reported = inputs.clone();
     let input = *input;
+    let counted = count_press.cloned();
     let handler =
       move |_app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent| {
         if event.state == ShortcutState::Pressed {
+          if let Some(count) = &counted {
+            count();
+          }
           reported.key(input);
         }
       };

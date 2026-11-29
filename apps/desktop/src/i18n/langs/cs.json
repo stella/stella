@@ -965,6 +965,7 @@
       "title": "Nastavení pro aplikaci"
     },
     "preview": {
+      "cancelAgain": "Dalším stisknutím Esc tento diktát zahodíte.",
       "finishing": "Dokončuji…",
       "label": "Co jste zatím nadiktovali",
       "listening": "Poslouchám…",

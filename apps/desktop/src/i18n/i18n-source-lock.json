@@ -859,6 +859,7 @@
   "dictation.perApp.recentApps": "Recent apps",
   "dictation.perApp.remove": "Remove {name}",
   "dictation.perApp.title": "Settings for an app",
+  "dictation.preview.cancelAgain": "Press Esc again to discard this dictation.",
   "dictation.preview.finishing": "Finishing…",
   "dictation.preview.label": "What you have said so far",
   "dictation.preview.listening": "Listening…",

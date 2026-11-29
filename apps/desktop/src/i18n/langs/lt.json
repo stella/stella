@@ -965,6 +965,7 @@
       "title": "Programos nustatymai"
     },
     "preview": {
+      "cancelAgain": "Dar kartą paspauskite Esc, kad atmestumėte šį diktavimą.",
       "finishing": "Baigiama…",
       "label": "Iki šiol padiktuotas tekstas",
       "listening": "Klausomasi…",

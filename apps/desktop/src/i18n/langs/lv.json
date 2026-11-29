@@ -965,6 +965,7 @@
       "title": "Lietotnes iestatījumi"
     },
     "preview": {
+      "cancelAgain": "Vēlreiz nospiediet Esc, lai atmestu šo diktātu.",
       "finishing": "Tiek pabeigts…",
       "label": "Līdz šim diktētais teksts",
       "listening": "Klausās…",
