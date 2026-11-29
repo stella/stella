@@ -10,6 +10,7 @@ import { ExpoFormData } from "@/connection/test-support/expo-form-data";
 
 import {
   cleanUpDictation,
+  finalText,
   insertDictation,
   readDictationModels,
   readMatterVocabulary,
@@ -369,6 +370,58 @@ describe("cleaning up a dictation", () => {
 
     expect(result.isErr()).toBe(true);
     expect(sent).toHaveLength(1);
+  });
+
+  test("dictated citations are written before cleanup gets the text", async () => {
+    const { fetch, sent } = server(() =>
+      Response.json({
+        segments: [
+          { type: "text", text: "Podle §\u00A02 odst.\u00A01.", bold: false },
+        ],
+      }),
+    );
+
+    const text = await finalText({
+      fetch,
+      source: sourceFor(fetch),
+      cleanup: true,
+      style: "polished",
+      translateTo: null,
+      citations: "written",
+      spoken: ["cs"],
+      joined: "podle paragrafu dva odstavce jedna",
+      locale: "cs",
+    });
+
+    expect(text).toBe("Podle §\u00A02 odst.\u00A01.");
+    expect(JSON.parse(String(sent[0]?.body))).toMatchObject({
+      transcript: "podle §\u00A02 odst.\u00A01",
+    });
+  });
+
+  test("citations stay as dictated when the person chose so, and in a language without rules", async () => {
+    const { fetch, sent } = server(() => Response.json({ segments: [] }));
+    const asDictated = {
+      fetch,
+      source: sourceFor(fetch),
+      cleanup: false,
+      style: "polished",
+      translateTo: null,
+      joined: "podle paragrafu dva",
+      locale: "cs",
+    } as const;
+
+    expect(
+      await finalText({
+        ...asDictated,
+        citations: "as-dictated",
+        spoken: ["cs"],
+      }),
+    ).toBe("podle paragrafu dva");
+    expect(
+      await finalText({ ...asDictated, citations: "written", spoken: ["en"] }),
+    ).toBe("podle paragrafu dva");
+    expect(sent).toHaveLength(0);
   });
 
   test("a line break is one new line", () => {

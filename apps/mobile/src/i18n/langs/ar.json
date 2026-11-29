@@ -903,6 +903,8 @@
     "deleteAccountHint": "يفتح حسابك على الويب، حيث يمكنك حذفه مع كل ما يخصك.",
     "dictationBuiltInMicrophone": "استخدام ميكروفون iPhone دائمًا",
     "dictationBuiltInMicrophoneHint": "يسجّل بميكروفون iPhone حتى عند توصيل AirPods أو سيارة، فتستمر في التشغيل بجودة كاملة بدلًا من التحول إلى صوت المكالمة.",
+    "dictationCitations": "تنسيق الإحالات القانونية",
+    "dictationCitationsHint": "تُكتب الإحالات المُملاة بالتشيكية أو السلوفاكية كما في التشريعات: تصبح «paragraf dva odstavec jedna písmeno a» على الشكل «§ 2 odst. 1 písm. a)».",
     "dictationCleanup": "التنقيح بالذكاء الاصطناعي",
     "dictationCleanupHint": "يصحّح أخطاء التعرّف والتنسيق المنطوق مثل «سطر جديد». يمر النص فقط، لا الصوت، عبر stella إلى مزوّد الذكاء الاصطناعي لدى مؤسستك؛ ولا تخزّنه stella.",
     "dictationLearnedDelete": "حذف ما تعلّمته stella",

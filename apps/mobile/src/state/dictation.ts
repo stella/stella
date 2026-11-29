@@ -22,6 +22,8 @@ import {
 } from "@stll/api-contract/transcription";
 import type { TRANSCRIPTION_AUDIO_MEDIA_TYPES } from "@stll/api-contract/transcription";
 import { foldSearchMatchText } from "@stll/text-normalize";
+import { writeDictationCitations } from "@stll/transcript/citations";
+import type { DictationCitationForm } from "@stll/transcript/citations";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -276,6 +278,55 @@ export const cleanUpDictation = async ({
       ? await request({})
       : first;
   return cleaned.map(({ segments }) => segmentsText(segments).trim());
+};
+
+/**
+ * The joined text with its dictated legal citations written as the person
+ * chose, then tidied by stella AI when they turned that on; without
+ * cleanup, or when it fails, the words as heard. Citations are written
+ * before cleanup, as on the desktop, and cleanup keeps them as written.
+ */
+export const finalText = async ({
+  fetch,
+  source,
+  cleanup,
+  style,
+  translateTo,
+  citations,
+  spoken,
+  joined,
+  locale,
+}: {
+  readonly fetch: Fetch;
+  readonly source: AccessTokenSource;
+  readonly cleanup: boolean;
+  readonly style: DesktopDictationCleanupStyle;
+  /** The language to write the text in; null keeps the spoken one. */
+  readonly translateTo: DesktopDictationTranslationLanguage | null;
+  readonly citations: DictationCitationForm;
+  /** The languages spoken, as tags: the citations are written by theirs. */
+  readonly spoken: readonly string[];
+  readonly joined: string;
+  /** The app's language, which names the spoken commands to expect. */
+  readonly locale: string;
+}): Promise<string> => {
+  const written = writeDictationCitations({
+    text: joined,
+    form: citations,
+    tags: spoken,
+  });
+  if (!cleanup) {
+    return written;
+  }
+  const cleaned = await cleanUpDictation({
+    fetch,
+    source,
+    transcript: written,
+    locale,
+    style,
+    translateTo,
+  });
+  return cleaned.isOk() && cleaned.value !== "" ? cleaned.value : written;
 };
 
 /** Cleanup's typed segments as plain text: breaks as new lines, bold as text. */

@@ -75,6 +75,8 @@ describe("the prompt", () => {
 
   test("the system prompt names every phenomenon a recording holds", () => {
     for (const phrase of [
+      // citations in their written form
+      "keeps its signs, abbreviations and spaces",
       // hesitations and cut-off words
       "eh, ehm, hm",
       "díky za-",
