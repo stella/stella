@@ -19,7 +19,7 @@ const config = {
     "stay unique among the firm's codes of its type, and deactivating a code " +
     "stops it being offered without rewriting entries already recorded.",
   permissions: { billingCode: ["update"], organizationSettings: ["update"] },
-  accountAccess: ACCOUNT_ACCESS.sandbox,
+  accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
   realtime: firmBillingCodeRealtimeUpdates,
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },

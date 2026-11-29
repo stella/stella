@@ -6905,7 +6905,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Resolve billing rate is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "Resolve an effective hourly rate from the matter's default table for the date: user+activity > role+activity > activity > user > role > table default. Returns integer minor-unit rate and currency, or nulls if none applies.",
+    "description": "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: user+activity > role+activity > activity > user > role > default. Returns minor-unit rate, currency, source, or nulls.",
     "annotations": {
       "title": "Resolve billing rate",
       "destructiveHint": false,
@@ -14856,7 +14856,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Resolve billing rate is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "Resolve an effective hourly rate from the matter's default table for the date: user+activity > role+activity > activity > user > role > table default. Returns integer minor-unit rate and currency, or nulls if none applies.",
+    "description": "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: user+activity > role+activity > activity > user > role > default. Returns minor-unit rate, currency, source, or nulls.",
     "annotations": {
       "title": "Resolve billing rate",
       "destructiveHint": false,
@@ -18916,7 +18916,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Resolve billing rate is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "Resolve an effective hourly rate from the matter's default table for the date: user+activity > role+activity > activity > user > role > table default. Returns integer minor-unit rate and currency, or nulls if none applies.",
+    "description": "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: user+activity > role+activity > activity > user > role > default. Returns minor-unit rate, currency, source, or nulls.",
     "annotations": {
       "title": "Resolve billing rate",
       "destructiveHint": false,

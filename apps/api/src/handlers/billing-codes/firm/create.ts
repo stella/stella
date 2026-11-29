@@ -22,7 +22,7 @@ const config = {
     "its type; a duplicate is refused, and the firm has a fixed cap on how " +
     "many codes it may hold.",
   permissions: { billingCode: ["create"], organizationSettings: ["update"] },
-  accountAccess: ACCOUNT_ACCESS.sandbox,
+  accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
   realtime: firmBillingCodeRealtimeUpdates,
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },

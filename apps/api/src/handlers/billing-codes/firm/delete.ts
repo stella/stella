@@ -18,7 +18,7 @@ const config = {
     "recorded under it keep their stored code string. Refused while any " +
     "firm, client or matter rate line names it; remove those lines first.",
   permissions: { billingCode: ["delete"], organizationSettings: ["update"] },
-  accountAccess: ACCOUNT_ACCESS.sandbox,
+  accountAccess: ACCOUNT_ACCESS.standard,
   featureAccess: { featureId: "time-billing", type: "required" },
   realtime: firmBillingCodeRealtimeUpdates,
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
