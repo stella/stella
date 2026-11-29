@@ -695,6 +695,8 @@ const DestinationNote = ({
         {cloudAccess === "available"
           ? t("destination.localMissingCloud")
           : t("destination.localMissing")}
+        {/* Two sentences, each translated whole. */}
+        {cloudAccess === "managed" && ` ${dictationT("managed")}`}
       </p>
     );
   }
