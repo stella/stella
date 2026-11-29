@@ -452,6 +452,14 @@ const noteItemsOf = (
               count: item.pageNumbersTwice,
             },
           ]),
+      ...(item.pictureOverlaps === undefined || item.pictureOverlaps === 0
+        ? []
+        : [
+            {
+              kind: "source_header_picture_overlap" as const,
+              count: item.pictureOverlaps,
+            },
+          ]),
     ];
   }
   // The comments kept, and those that had no place.

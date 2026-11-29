@@ -124,6 +124,11 @@ export const REFORMAT_NOTE_ITEM_KINDS = [
    *  template's own and the document's, which came along with its header
    *  or footer. Delete the one that is not wanted. */
   "source_header_page_number_twice",
+  /** In `count` headers of the output a picture that came with the
+   *  document's own header lies over a picture of the template's (a logo
+   *  drawn on the firm's logo). Move or remove the one that is not
+   *  wanted. */
+  "source_header_picture_overlap",
   /** `count` comments of the document are in the output on the text they
    *  were made on. */
   "comments_kept",
