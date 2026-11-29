@@ -383,7 +383,6 @@ export const validateConstraint = async (
   reader: Pick<OnlineMigrationConnection, "query">,
   constraint: OnlineConstraintValidation,
 ): Promise<LockTakingStatement> => {
-  const validate = `ALTER TABLE public.${quoteIdentifier(constraint.tableName)} VALIDATE CONSTRAINT ${quoteIdentifier(constraint.constraintName)}`;
   const [forcedTable, ...otherForcedTables] = await readForcedRowSecurityTables(
     reader,
     constraint,
@@ -391,7 +390,7 @@ export const validateConstraint = async (
   if (forcedTable === undefined) {
     return lockTaking({
       tableName: constraint.tableName,
-      text: validate,
+      text: `ALTER TABLE public.${quoteIdentifier(constraint.tableName)} VALIDATE CONSTRAINT ${quoteIdentifier(constraint.constraintName)}`,
       lockQueue: "beside_writers",
     });
   }
@@ -400,11 +399,10 @@ export const validateConstraint = async (
       `Online validation of ${constraint.constraintName} would lift forced row security on two tables; the gate holds one`,
     );
   }
-  const forced = `ALTER TABLE public.${quoteIdentifier(forcedTable)}`;
   return accessExclusive(forcedTable, [
-    `${forced} NO FORCE ROW LEVEL SECURITY`,
-    validate,
-    `${forced} FORCE ROW LEVEL SECURITY`,
+    `ALTER TABLE public.${quoteIdentifier(forcedTable)} NO FORCE ROW LEVEL SECURITY`,
+    `ALTER TABLE public.${quoteIdentifier(constraint.tableName)} VALIDATE CONSTRAINT ${quoteIdentifier(constraint.constraintName)}`,
+    `ALTER TABLE public.${quoteIdentifier(forcedTable)} FORCE ROW LEVEL SECURITY`,
   ]);
 };
 
