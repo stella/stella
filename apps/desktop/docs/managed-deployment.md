@@ -12,6 +12,8 @@ starts.
 | `DisableActivityBrowserTitles` | Boolean | The activity timeline records browsers by app name only: no tab or window titles.        |
 | `DisableActivityAiDrafts`      | Boolean | No stella AI drafts from the activity timeline, whatever the user and the server allow.  |
 | `DisableClipboard`             | Boolean | No clipboard history: nothing is recorded, and no shortcut, tray item or link opens it.  |
+| `DisableDictation`             | Boolean | No dictation and no recording transcription: no key or shortcut listens for it.          |
+| `DisableDictationCloud`        | Boolean | Dictation and recording transcription run on this computer only: no audio leaves it.     |
 | `ServerWebOrigin`              | String  | With `ServerApiURL`: the self-hosted server trusted without the approval prompt.         |
 | `ServerApiURL`                 | String  | With `ServerWebOrigin`: that server's API. "Connect to stella web" links to this server. |
 
@@ -52,6 +54,21 @@ again once the key is removed.
 request leaves it, and consent cannot be granted. Settings say the
 organization turned drafts off; setup and Settings offer only withdrawing
 consent given before.
+
+`DisableDictation` keeps dictation off even when the server enables it for
+the account: the hold key, the retype and fix shortcuts are not registered,
+recordings cannot be transcribed, and first-run setup skips the dictation
+steps. The tray and Settings say the organization turned dictation off. The
+user's own choices are kept and apply again once the key is removed.
+
+`DisableDictationCloud` keeps every dictation and recording transcription on
+the computer: stella AI cannot be chosen, a stored choice of it gives way to
+this computer, and a failed transcription never falls back to stella AI.
+Settings, setup and the Transcribe window say the organization keeps
+transcription on this computer. This also rules out every model whose
+provider keeps the audio, which are stella AI models. AI cleanup sends only
+the transcribed text, never the audio, and stays the user's choice.
+`DisableDictation` implies `DisableDictationCloud`.
 
 `DisableClipboard` keeps clipboard history from starting: the clipboard is
 never read, the global shortcut is not registered, the tray has no Clipboard
@@ -97,6 +114,10 @@ General › Device Management; its values are forced in the same way.
   <true/>
   <key>DisableClipboard</key>
   <true/>
+  <key>DisableDictation</key>
+  <true/>
+  <key>DisableDictationCloud</key>
+  <true/>
   <key>ServerWebOrigin</key>
   <string>https://stella.firm.example</string>
   <key>ServerApiURL</key>
@@ -124,6 +145,8 @@ Windows Registry Editor Version 5.00
 "DisableActivityBrowserTitles"=dword:00000001
 "DisableActivityAiDrafts"=dword:00000001
 "DisableClipboard"=dword:00000001
+"DisableDictation"=dword:00000001
+"DisableDictationCloud"=dword:00000001
 "ServerWebOrigin"="https://stella.firm.example"
 "ServerApiURL"="https://api.stella.firm.example"
 ```

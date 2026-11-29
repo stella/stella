@@ -55,6 +55,7 @@ struct DiagnosticManagedPolicy {
   activity_browser_titles_disabled: bool,
   activity_ai_drafts_disabled: bool,
   clipboard_disabled: bool,
+  dictation: crate::managed_policy::DictationPolicy,
   server_configured: bool,
 }
 
@@ -131,6 +132,7 @@ pub(crate) fn render_diagnostics(input: DiagnosticsInput<'_>) -> String {
       activity_browser_titles_disabled: policy.activity_browser_titles_disabled,
       activity_ai_drafts_disabled: policy.activity_ai_drafts_disabled,
       clipboard_disabled: policy.clipboard_disabled,
+      dictation: policy.dictation,
       server_configured: policy.server.is_some(),
     },
     sessions: summarize_sessions(input.sessions),

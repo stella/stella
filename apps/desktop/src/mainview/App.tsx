@@ -876,6 +876,7 @@ const App = () => {
       case "dictation":
         return (
           dictationAvailability === "available" ||
+          dictationAvailability === "managed" ||
           (dictationAvailability === "loading" && activePage === "dictation")
         );
       // The signing driver is a macOS setting; elsewhere the native side

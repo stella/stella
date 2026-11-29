@@ -769,6 +769,7 @@
       "cloudDescription": "Audio pamet šo datoru: pārvēršanai tekstā tas tiek nosūtīts uz stella un caur stella AI pakalpojumu sniedzēju izvēlētā modeļa nodrošinātājam. stella to nesaglabā.",
       "local": "Šo datoru",
       "localDescription": "Runa tiek pārveidota šajā datorā un netiek saglabāta.",
+      "managed": "Jūsu organizācija atļauj runu pārveidot tikai šajā datorā. Audio to nekad neatstāj.",
       "model": "Pārvēršanas modelis",
       "modelWithdrawn": "Izvēlētais modelis vairs netiek piedāvāts. Izvēlieties citu; līdz tam diktāts tiek pārrakstīts šajā datorā.",
       "outsideRegion": "Ārpus jūsu reģiona",
@@ -863,6 +864,7 @@
       "working": "Saglabā izmaiņas…"
     },
     "lede": "Turiet <key>{shortcut}</key> un runājiet. Teksts parādās tur, kur rakstāt.",
+    "managed": "Jūsu organizācija šajā datorā ir izslēgusi diktēšanu un ierakstu transkribēšanu.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Pārbaudīt piekļuvi mikrofonam",
@@ -1551,6 +1553,7 @@
     "dictation": "Diktēšana",
     "dictationFix": "Labot pēdējo diktātu…",
     "dictationHint": "Lai diktētu, turiet {key}",
+    "dictationManaged": "Diktēšana: Izslēdza jūsu organizācija",
     "dictationRetype": "Ievadīt pēdējo diktātu vēlreiz",
     "dictationSettings": "Diktēšanas iestatījumi…",
     "dictationTurnOn": "Ieslēgt diktēšanu…",

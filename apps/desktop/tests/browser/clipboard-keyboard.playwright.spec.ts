@@ -253,7 +253,7 @@ const installNativeBoundary = async (
           sourceAppExclusions: [],
         }),
         dictation_get_snapshot: () => ({
-          available: dictationOffer === "available",
+          access: dictationOffer,
         }),
         get_desktop_appearance: () => "system",
         get_desktop_language: () => nativeLanguage,

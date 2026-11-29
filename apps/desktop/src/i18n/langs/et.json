@@ -769,6 +769,7 @@
       "cloudDescription": "Heli lahkub sellest arvutist: see saadetakse teisendamiseks rakendusele stella ja stella tehisintellekti teenusepakkuja kaudu valitud mudeli pakkujale. stella seda ei salvesta.",
       "local": "Seda arvutit",
       "localDescription": "Kõne muudetakse tekstiks selles arvutis ja seda ei salvestata.",
+      "managed": "Teie organisatsioon lubab kõnet tekstiks muuta ainult selles arvutis. Heli ei lahku sellest kunagi.",
       "model": "Teisendusmudel",
       "modelWithdrawn": "Valitud mudelit enam ei pakuta. Valige mõni muu; seni transkribeeritakse dikteering selles arvutis.",
       "outsideRegion": "Väljaspool teie piirkonda",
@@ -863,6 +864,7 @@
       "working": "Muudatuse salvestamine…"
     },
     "lede": "Hoidke all klahve <key>{shortcut}</key> ja rääkige. Tekst ilmub sinna, kuhu kirjutate.",
+    "managed": "Teie organisatsioon on selles arvutis dikteerimise ja salvestiste transkribeerimise välja lülitanud.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Kontrolli mikrofoni juurdepääsu",
@@ -1551,6 +1553,7 @@
     "dictation": "Dikteerimine",
     "dictationFix": "Paranda viimane dikteerimine…",
     "dictationHint": "Dikteerimiseks hoidke all {key}",
+    "dictationManaged": "Dikteerimine: Teie organisatsioon lülitas välja",
     "dictationRetype": "Sisesta viimane dikteering uuesti",
     "dictationSettings": "Dikteerimise seaded…",
     "dictationTurnOn": "Lülita dikteerimine sisse…",

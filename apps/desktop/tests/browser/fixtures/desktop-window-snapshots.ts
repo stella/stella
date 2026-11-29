@@ -43,9 +43,9 @@ export const SETUP_PERMISSIONS = {
 /** Dictation turned on with its speech model in place: the tallest state of
  *  its setup step, with both permission rows and the field to try it. */
 export const DICTATION_READY = {
-  available: true,
+  access: "available",
   cleanup: true,
-  cloudAvailable: true,
+  cloudAccess: "available",
   cloudModel: null,
   customWords: [],
   destination: "local",
@@ -75,13 +75,13 @@ export const SETTINGS_DICTATION = {
       target: { kind: "code", type: "kind" },
     },
   ],
-  available: true,
+  access: "available",
   cleanup: true,
   cleanupInstructions:
     "Use British spelling.\nNever use emoji.\nKeep defined terms such as “the Purchaser” capitalised.",
   cleanupModel: null,
   cleanupStyle: "polished",
-  cloudAvailable: true,
+  cloudAccess: "available",
   cloudModel: "elevenlabs-direct/scribe-v3",
   customWords: ["Libeňská", "custom terms list", "22 Cdo 120/2026"],
   destination: "cloud",

@@ -31,9 +31,9 @@ afterAll(async () => {
 
 const ENABLED_SNAPSHOT = {
   appSettings: [],
-  available: true,
+  access: "available",
   cleanup: true,
-  cloudAvailable: false,
+  cloudAccess: "unavailable",
   cloudModel: null,
   customWords: [],
   destination: "local",
@@ -106,9 +106,24 @@ const renderSetting = async (
 };
 
 test("shows nothing at all without the feature", async () => {
-  const { container } = await renderSetting({ available: false });
+  const { container } = await renderSetting({ access: "unavailable" });
 
   expect(container.innerHTML).toBe("");
+});
+
+test("turned off by the organization, the page says so and offers nothing", async () => {
+  const { getByRole, getByText, queryByRole } = await renderSetting({
+    ...ENABLED_SNAPSHOT,
+    access: "managed",
+    cloudAccess: "managed",
+  });
+
+  expect(
+    getByRole("heading", { name: defaultMessages.dictation.title }),
+  ).toBeTruthy();
+  expect(getByText(defaultMessages.dictation.managed)).toBeTruthy();
+  expect(queryByRole("switch")).toBeNull();
+  expect(queryByRole("button")).toBeNull();
 });
 
 test.each([
@@ -802,7 +817,7 @@ test("stella AI transcription names the region's model and says audio leaves the
   const { getByText, queryByRole } = await renderSetting(
     {
       ...ENABLED_SNAPSHOT,
-      cloudAvailable: true,
+      cloudAccess: "available",
       destination: "cloud",
       model: { status: "missing" },
     },
@@ -824,7 +839,7 @@ test("stella AI transcription names the region's model and says audio leaves the
 
 test("a region without a transcription model says so", async () => {
   const { getByRole } = await renderSetting(
-    { ...ENABLED_SNAPSHOT, cloudAvailable: true },
+    { ...ENABLED_SNAPSHOT, cloudAccess: "available" },
     (command) =>
       command === "dictation_get_cloud_models"
         ? { defaultModelId: null, models: [], unavailable: "region" }
@@ -839,7 +854,11 @@ test("a region without a transcription model says so", async () => {
 
 test("this computer keeps the local description and the model download", async () => {
   const view = await renderSetting(
-    { ...ENABLED_SNAPSHOT, cloudAvailable: true, model: { status: "missing" } },
+    {
+      ...ENABLED_SNAPSHOT,
+      cloudAccess: "available",
+      model: { status: "missing" },
+    },
     (command) =>
       command === "dictation_get_cloud_models" ? CLOUD_MODELS : undefined,
   );
@@ -872,7 +891,11 @@ test("this computer keeps the local description and the model download", async (
 test("choosing stella AI asks the native side to transcribe there", async () => {
   const calls: unknown[] = [];
   const view = await renderSetting(
-    { ...ENABLED_SNAPSHOT, cloudAvailable: true, model: { status: "missing" } },
+    {
+      ...ENABLED_SNAPSHOT,
+      cloudAccess: "available",
+      model: { status: "missing" },
+    },
     (command, payload) => {
       if (command === "dictation_get_cloud_models") {
         return CLOUD_MODELS;
@@ -881,7 +904,7 @@ test("choosing stella AI asks the native side to transcribe there", async () => 
         calls.push(payload);
         return {
           ...ENABLED_SNAPSHOT,
-          cloudAvailable: true,
+          cloudAccess: "available",
           destination: "cloud",
         };
       }
@@ -905,6 +928,23 @@ test("choosing stella AI asks the native side to transcribe there", async () => 
   await waitFor(() => {
     expect(cloud.getAttribute("aria-pressed")).toBe("true");
   });
+});
+
+test("with stella AI turned off by the organization, the destination row says so", async () => {
+  const commands: string[] = [];
+  const { getByText, queryByText } = await renderSetting(
+    { ...ENABLED_SNAPSHOT, cloudAccess: "managed" },
+    (command) => {
+      commands.push(command);
+      return undefined;
+    },
+  );
+
+  expect(getByText(defaultMessages.dictation.destination.managed)).toBeTruthy();
+  expect(
+    queryByText(defaultMessages.dictation.destination.localDescription),
+  ).toBeNull();
+  expect(commands).not.toContain("dictation_get_cloud_models");
 });
 
 test("without the stella AI decision only this computer is named and no models are asked for", async () => {
@@ -934,7 +974,7 @@ test("a stored model no longer offered stays the choice until another is picked"
   const stored: unknown[] = [];
   const snapshot = {
     ...ENABLED_SNAPSHOT,
-    cloudAvailable: true,
+    cloudAccess: "available",
     cloudModel: "retired/transcribe",
     destination: "cloud",
   };
@@ -988,7 +1028,7 @@ test("a stored model that cannot be read shows none chosen, never the default, u
   const stored: unknown[] = [];
   const snapshot = {
     ...ENABLED_SNAPSHOT,
-    cloudAvailable: true,
+    cloudAccess: "available",
     cloudModel: null,
     cloudModelUnreadable: true,
     destination: "cloud",
@@ -1041,7 +1081,7 @@ test("a model outside the organization's region is named with its provider and s
   const view = await renderSetting(
     {
       ...ENABLED_SNAPSHOT,
-      cloudAvailable: true,
+      cloudAccess: "available",
       cloudModel: "google/chirp-3",
       destination: "cloud",
     },
@@ -1084,7 +1124,7 @@ test("a model whose provider keeps the audio is labeled and warned about when ch
   const view = await renderSetting(
     {
       ...ENABLED_SNAPSHOT,
-      cloudAvailable: true,
+      cloudAccess: "available",
       cloudModel: "elevenlabs-direct/scribe-v3",
       destination: "cloud",
     },
@@ -1128,7 +1168,7 @@ test("a model whose provider keeps the audio is never shown as the fallback", as
   const view = await renderSetting(
     {
       ...ENABLED_SNAPSHOT,
-      cloudAvailable: true,
+      cloudAccess: "available",
       cloudModel: null,
       destination: "cloud",
     },
@@ -1158,7 +1198,7 @@ test("a model whose provider keeps the audio is never shown as the fallback", as
 
 test("a model in the region adds no note", async () => {
   const { getByText, queryByRole, queryByText } = await renderSetting(
-    { ...ENABLED_SNAPSHOT, cloudAvailable: true, destination: "cloud" },
+    { ...ENABLED_SNAPSHOT, cloudAccess: "available", destination: "cloud" },
     (command) =>
       command === "dictation_get_cloud_models" ? CLOUD_MODELS : undefined,
   );
@@ -1237,7 +1277,7 @@ test("the retention warning shows only while the chosen model keeps the audio", 
   };
   const snapshot = {
     ...ENABLED_SNAPSHOT,
-    cloudAvailable: true,
+    cloudAccess: "available",
     cloudModel: "elevenlabs-direct/scribe-v3",
     destination: "cloud",
   };

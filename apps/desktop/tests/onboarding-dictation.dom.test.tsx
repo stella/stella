@@ -148,7 +148,7 @@ test("the first screen picks the microphone and tests it with its level", async 
 test("without dictation on this computer the step offers only to skip it", async () => {
   // A whole snapshot, so only its `available` flag hides the setup.
   const { findByRole, queryByRole, queryByText } = await renderSetup(
-    nativeSide({ dictation: { ...DICTATION_OFF, available: false } }),
+    nativeSide({ dictation: { ...DICTATION_OFF, access: "unavailable" } }),
   );
 
   await findByRole("button", { name: onboarding.skip });
@@ -212,7 +212,7 @@ test("a model already in place is said so and not downloaded again", async () =>
 
 test("with stella AI the screen is a choice of two, and stella AI shows its model, labels and warning", async () => {
   const native = nativeSide({
-    dictation: { ...DICTATION_ON, cloudAvailable: true },
+    dictation: { ...DICTATION_ON, cloudAccess: "available" },
   });
   const view = await renderSetup(native);
   await continueTo(view, setup.transcription.title);
@@ -242,7 +242,7 @@ test("with stella AI the screen is a choice of two, and stella AI shows its mode
   // A model whose provider keeps the audio warns once it is chosen.
   native.dictation = {
     ...DICTATION_ON,
-    cloudAvailable: true,
+    cloudAccess: "available",
     cloudModel: "elevenlabs-direct/scribe-v3",
     destination: "cloud",
   };

@@ -12,9 +12,9 @@ import type { PermissionsSnapshot } from "../src/shared/permissions";
  */
 
 export const DICTATION_OFF = {
-  available: true,
+  access: "available",
   cleanup: true,
-  cloudAvailable: false,
+  cloudAccess: "unavailable",
   cloudModel: null,
   customWords: [],
   destination: "local",
@@ -93,7 +93,7 @@ const CLOUD_MODELS = {
 
 export type NativeSide = {
   /** The dictation snapshot, or what a native side without it answers. */
-  dictation: DictationSnapshot | { available: false };
+  dictation: DictationSnapshot | { access: "unavailable" };
   /** While set, reading the dictation snapshot fails. */
   dictationUnreadable: boolean;
   onboarding: OnboardingSnapshot;
@@ -138,7 +138,7 @@ const changed = (
       return { ...dictation, shareTextBeforeCursor: enabledArgument(args) };
     case "dictation_set_destination": {
       const destination = argument(args, "destination");
-      if (destination === "cloud" && !dictation.cloudAvailable) {
+      if (destination === "cloud" && dictation.cloudAccess !== "available") {
         return panic("stella AI transcription is not available");
       }
       return destination === "cloud" || destination === "local"

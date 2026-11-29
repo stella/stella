@@ -769,6 +769,7 @@
       "cloudDescription": "El audio sale de este ordenador: se envía a stella y, a través del proveedor de IA de stella, al proveedor del modelo seleccionado para transcribirlo. stella no lo guarda.",
       "local": "Este ordenador",
       "localDescription": "La voz se transcribe en este ordenador y no se guarda.",
+      "managed": "Tu organización solo permite transcribir en este ordenador. El audio nunca sale de él.",
       "model": "Modelo de transcripción",
       "modelWithdrawn": "El modelo elegido ya no se ofrece. Elija otro; mientras tanto, el dictado se transcribe en este ordenador.",
       "outsideRegion": "Fuera de tu región",
@@ -863,6 +864,7 @@
       "working": "Guardando el cambio…"
     },
     "lede": "Mantén pulsado <key>{shortcut}</key> y habla. El texto aparece donde estás escribiendo.",
+    "managed": "Tu organización ha desactivado el dictado y la transcripción de grabaciones en este ordenador.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Comprobar el acceso al micrófono",
@@ -1551,6 +1553,7 @@
     "dictation": "Dictado",
     "dictationFix": "Corregir el último dictado…",
     "dictationHint": "Mantenga pulsado {key} para dictar",
+    "dictationManaged": "Dictado: Desactivado por tu organización",
     "dictationRetype": "Volver a escribir el último dictado",
     "dictationSettings": "Ajustes de dictado…",
     "dictationTurnOn": "Activar el dictado…",

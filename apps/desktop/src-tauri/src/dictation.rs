@@ -51,7 +51,7 @@ use crate::{
   dictation_model_download::{self, ModelSource},
   dictation_retype::{self, LastDictation, Request},
   dictation_words,
-  feature_gate::{DesktopFeature, FeatureGates},
+  feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
   http_client::{DesktopHttpClient, HttpClientOptions},
 };
 
@@ -209,10 +209,50 @@ impl From<Failure> for Failed {
   }
 }
 
+/// Whether dictation, or stella AI transcription within it, can be used
+/// here and, when it cannot, whether the organization turned it off.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DictationAccess {
+  Available,
+  /// Managed policy turned it off: the windows say so, whatever the user
+  /// chose and the server allows.
+  Managed,
+  /// This build or account does not have it: the windows do not offer it.
+  Unavailable,
+}
+
+impl DictationAccess {
+  /// Dictation's access in a build that can or cannot run the model.
+  pub(crate) const fn of(supported: bool, gate: FeatureAccess) -> Self {
+    if !supported {
+      return Self::Unavailable;
+    }
+    match gate {
+      FeatureAccess::Enabled => Self::Available,
+      FeatureAccess::Off(OffReason::BlockedByPolicy) => Self::Managed,
+      FeatureAccess::Off(
+        OffReason::Undecided
+        | OffReason::SignedOut
+        | OffReason::ReconnectNeeded
+        | OffReason::NotAvailable,
+      ) => Self::Unavailable,
+    }
+  }
+
+  /// stella AI transcription goes no further than dictation itself.
+  pub(crate) const fn within(self, cloud: FeatureAccess) -> Self {
+    match self {
+      Self::Available => Self::of(true, cloud),
+      Self::Managed | Self::Unavailable => self,
+    }
+  }
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DictationSnapshot {
-  available: bool,
+  access: DictationAccess,
   enabled: bool,
   cleanup: bool,
   /// How cleanup writes the text.
@@ -248,9 +288,10 @@ pub struct DictationSnapshot {
   /// apps dictated into since stella started, offered for a new entry.
   app_settings: Vec<AppSetting>,
   recent_apps: Vec<RecentApp>,
-  /// Whether the server enables stella AI transcription for this account;
-  /// without it the window offers no choice of destination.
-  cloud_available: bool,
+  /// Whether stella AI transcription can be chosen; otherwise the window
+  /// offers no choice of destination and says when the organization keeps
+  /// transcription on this computer.
+  cloud_access: DictationAccess,
   /// The destination dictation uses: this computer whenever stella AI is
   /// not available, whatever the stored preference says.
   destination: Destination,
@@ -481,14 +522,15 @@ impl DictationState {
 
   fn snapshot(
     &self,
-    available: bool,
-    cloud_available: bool,
+    access: DictationAccess,
+    cloud_access: DictationAccess,
     inferred: Vec<&'static str>,
     keeps_in_history: bool,
   ) -> DictationSnapshot {
     let inner = self.0.lock().unwrap_or_else(|error| error.into_inner());
+    let cloud_available = cloud_access == DictationAccess::Available;
     DictationSnapshot {
-      available,
+      access,
       enabled: inner.enabled,
       cleanup: inner.cleanup,
       cleanup_style: inner.cleanup_style,
@@ -508,7 +550,7 @@ impl DictationState {
       custom_words: Vec::new(),
       app_settings: inner.app_settings.clone(),
       recent_apps: inner.recent_apps.clone(),
-      cloud_available,
+      cloud_access,
       destination: inner.destination.effective(cloud_available),
       cloud_model: inner.cloud_model.clone(),
       cloud_model_unreadable: inner.cloud_model_unreadable,
@@ -652,8 +694,16 @@ pub fn recording(app: &AppHandle) -> bool {
     .update(|inner| inner.phase == Phase::Recording)
 }
 
-/// What the tray offers for dictation: `None` wherever the Settings window
+/// What the tray shows for dictation: `None` wherever the Settings window
 /// shows no Dictation page.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DictationInTray {
+  /// Turned off by the organization: the tray says so and offers nothing.
+  Managed,
+  Offered(TrayDictation),
+}
+
+/// What the tray offers for dictation the organization has not turned off.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TrayDictation {
   pub enabled: bool,
@@ -666,25 +716,38 @@ pub struct TrayDictation {
   pub can_retype: bool,
 }
 
-pub fn tray_state(app: &AppHandle) -> Option<TrayDictation> {
-  available(app).then(|| {
-    let inferred = dictation_language::inferred(app);
-    app.state::<DictationState>().update(|inner| TrayDictation {
-      enabled: inner.enabled,
-      hold_key: inner.hold_key,
-      language: inner.language.clone(),
-      inferred,
-      can_retype: inner.last.is_some(),
-    })
-  })
+pub fn tray_state(app: &AppHandle) -> Option<DictationInTray> {
+  match access(app) {
+    DictationAccess::Unavailable => None,
+    DictationAccess::Managed => Some(DictationInTray::Managed),
+    DictationAccess::Available => {
+      let inferred = dictation_language::inferred(app);
+      Some(DictationInTray::Offered(
+        app.state::<DictationState>().update(|inner| TrayDictation {
+          enabled: inner.enabled,
+          hold_key: inner.hold_key,
+          language: inner.language.clone(),
+          inferred,
+          can_retype: inner.last.is_some(),
+        }),
+      ))
+    }
+  }
 }
 
-/// A build that can run the model, for an account the server enabled.
-pub(crate) fn available(app: &AppHandle) -> bool {
-  SUPPORTED
-    && app
+/// A build that can run the model, for an account the server enabled and
+/// an organization that did not turn dictation off.
+pub(crate) fn access(app: &AppHandle) -> DictationAccess {
+  DictationAccess::of(
+    SUPPORTED,
+    app
       .state::<FeatureGates>()
-      .is_enabled(DesktopFeature::Dictation)
+      .access(DesktopFeature::Dictation),
+  )
+}
+
+pub(crate) fn available(app: &AppHandle) -> bool {
+  access(app) == DictationAccess::Available
 }
 
 fn model_path() -> Option<PathBuf> {
@@ -756,9 +819,18 @@ fn valid_model_id(model_id: &str) -> bool {
     && !model_id.chars().any(char::is_control)
 }
 
-/// Whether the server enables stella AI transcription alongside dictation.
+/// Whether the server enables stella AI transcription alongside dictation
+/// and the organization lets audio leave this computer.
+pub(crate) fn cloud_access(app: &AppHandle) -> DictationAccess {
+  access(app).within(
+    app
+      .state::<FeatureGates>()
+      .access(DesktopFeature::DictationCloud),
+  )
+}
+
 pub(crate) fn cloud_available(app: &AppHandle) -> bool {
-  available(app) && dictation_cloud::enabled(app)
+  cloud_access(app) == DictationAccess::Available
 }
 
 /// Where a dictation is transcribed, and the stella AI model it uses there.
@@ -1442,15 +1514,16 @@ pub fn apply_feature_gate(app: &AppHandle, enabled: bool) {
 
 /// The snapshot a window reads, with the languages inferred right now.
 fn read_snapshot(app: &AppHandle, state: &DictationState) -> DictationSnapshot {
-  let available = available(app);
+  let access = access(app);
+  let available = access == DictationAccess::Available;
   let inferred = if available {
     dictation_language::inferred(app)
   } else {
     Vec::new()
   };
   let mut snapshot = state.snapshot(
-    available,
-    cloud_available(app),
+    access,
+    cloud_access(app),
     inferred,
     crate::clipboard::keeps_dictations(app),
   );
@@ -2156,6 +2229,103 @@ mod tests {
     }
   }
 
+  const GATES: [FeatureAccess; 6] = [
+    FeatureAccess::Enabled,
+    FeatureAccess::Off(OffReason::Undecided),
+    FeatureAccess::Off(OffReason::BlockedByPolicy),
+    FeatureAccess::Off(OffReason::SignedOut),
+    FeatureAccess::Off(OffReason::ReconnectNeeded),
+    FeatureAccess::Off(OffReason::NotAvailable),
+  ];
+
+  #[test]
+  fn stella_ai_transcription_goes_no_further_than_dictation() {
+    for supported in [true, false] {
+      for dictation in GATES {
+        for cloud in GATES {
+          let access = DictationAccess::of(supported, dictation);
+          let cloud_access = access.within(cloud);
+          let case = format!("{supported} {dictation:?} {cloud:?}");
+          assert_eq!(
+            access == DictationAccess::Managed,
+            supported && dictation == FeatureAccess::Off(OffReason::BlockedByPolicy),
+            "{case}"
+          );
+          assert_eq!(
+            cloud_access == DictationAccess::Available,
+            access == DictationAccess::Available && cloud == FeatureAccess::Enabled,
+            "{case}"
+          );
+          if access != DictationAccess::Available {
+            assert_eq!(cloud_access, access, "{case}");
+          }
+          // Neither the choice nor the fallback reaches stella AI unless it
+          // is available.
+          let destination =
+            Destination::Cloud.effective(cloud_access == DictationAccess::Available);
+          for installed in [true, false] {
+            assert_eq!(
+              dictation_cloud::attempts(destination, installed)
+                .contains(&dictation_cloud::Attempt::Cloud),
+              cloud_access == DictationAccess::Available,
+              "{case} {installed}"
+            );
+          }
+        }
+      }
+    }
+  }
+
+  // The windows read these names from the same list.
+  #[test]
+  fn access_names_follow_the_windows_contract() {
+    const fn every(access: DictationAccess) -> DictationAccess {
+      match access {
+        DictationAccess::Available
+        | DictationAccess::Managed
+        | DictationAccess::Unavailable => access,
+      }
+    }
+    let contract: Vec<String> =
+      serde_json::from_str(include_str!("../../fixtures/dictation-access.json"))
+        .unwrap();
+    let names: Vec<String> = [
+      DictationAccess::Available,
+      DictationAccess::Managed,
+      DictationAccess::Unavailable,
+    ]
+    .map(|access| serde_json::to_value(every(access)).unwrap())
+    .iter()
+    .map(|name| name.as_str().unwrap().to_string())
+    .collect();
+    assert_eq!(names, contract);
+  }
+
+  #[test]
+  fn the_snapshot_says_when_the_organization_turned_dictation_off() {
+    let state = state(true);
+    // A stored stella AI choice gives way to this computer.
+    state.update(|inner| inner.destination = Destination::Cloud);
+    let snapshot = serde_json::to_value(state.snapshot(
+      DictationAccess::Available,
+      DictationAccess::Managed,
+      Vec::new(),
+      true,
+    ))
+    .unwrap();
+    assert_eq!(snapshot["access"], "available");
+    assert_eq!(snapshot["cloudAccess"], "managed");
+    assert_eq!(snapshot["destination"], "local");
+    let snapshot = serde_json::to_value(state.snapshot(
+      DictationAccess::Managed,
+      DictationAccess::Managed,
+      Vec::new(),
+      true,
+    ))
+    .unwrap();
+    assert_eq!(snapshot["access"], "managed");
+  }
+
   fn state(cleanup: bool) -> DictationState {
     DictationState(Mutex::new(Inner {
       enabled: true,
@@ -2198,8 +2368,13 @@ mod tests {
   #[test]
   fn the_retype_shortcut_is_on_and_names_its_keys() {
     let state = state(true);
-    let snapshot =
-      serde_json::to_value(state.snapshot(true, false, Vec::new(), true)).unwrap();
+    let snapshot = serde_json::to_value(state.snapshot(
+      DictationAccess::Available,
+      DictationAccess::Unavailable,
+      Vec::new(),
+      true,
+    ))
+    .unwrap();
     assert_eq!(snapshot["retypeShortcut"], true);
     assert_eq!(snapshot["retypeShortcutTaken"], false);
     assert_eq!(
@@ -2207,16 +2382,26 @@ mod tests {
       serde_json::to_value(ShortcutKeys::of(&dictation_retype::shortcut())).unwrap()
     );
     state.update(|inner| inner.retype_listening = ShortcutListening::Taken);
-    let taken =
-      serde_json::to_value(state.snapshot(true, false, Vec::new(), true)).unwrap();
+    let taken = serde_json::to_value(state.snapshot(
+      DictationAccess::Available,
+      DictationAccess::Unavailable,
+      Vec::new(),
+      true,
+    ))
+    .unwrap();
     assert_eq!(taken["retypeShortcutTaken"], true);
   }
 
   #[test]
   fn the_fix_shortcut_is_on_and_names_its_keys() {
     let state = state(true);
-    let snapshot =
-      serde_json::to_value(state.snapshot(true, false, Vec::new(), true)).unwrap();
+    let snapshot = serde_json::to_value(state.snapshot(
+      DictationAccess::Available,
+      DictationAccess::Unavailable,
+      Vec::new(),
+      true,
+    ))
+    .unwrap();
     assert_eq!(snapshot["fixShortcut"], true);
     assert_eq!(snapshot["fixShortcutTaken"], false);
     assert_eq!(
@@ -2224,16 +2409,25 @@ mod tests {
       serde_json::to_value(ShortcutKeys::of(&dictation_fix::shortcut())).unwrap()
     );
     state.update(|inner| inner.fix_listening = ShortcutListening::Taken);
-    let taken =
-      serde_json::to_value(state.snapshot(true, false, Vec::new(), true)).unwrap();
+    let taken = serde_json::to_value(state.snapshot(
+      DictationAccess::Available,
+      DictationAccess::Unavailable,
+      Vec::new(),
+      true,
+    ))
+    .unwrap();
     assert_eq!(taken["fixShortcutTaken"], true);
   }
 
   #[test]
   fn the_snapshot_names_the_hold_key_and_what_is_offered() {
-    let snapshot =
-      serde_json::to_value(state(true).snapshot(true, false, Vec::new(), false))
-        .unwrap();
+    let snapshot = serde_json::to_value(state(true).snapshot(
+      DictationAccess::Available,
+      DictationAccess::Unavailable,
+      Vec::new(),
+      false,
+    ))
+    .unwrap();
 
     assert_eq!(
       snapshot["holdKey"],
@@ -2258,16 +2452,26 @@ mod tests {
   #[test]
   fn the_snapshot_names_the_cleanup_style_and_the_language_to_write_in() {
     let state = state(true);
-    let polished =
-      serde_json::to_value(state.snapshot(true, false, Vec::new(), false)).unwrap();
+    let polished = serde_json::to_value(state.snapshot(
+      DictationAccess::Available,
+      DictationAccess::Unavailable,
+      Vec::new(),
+      false,
+    ))
+    .unwrap();
     assert_eq!(polished["cleanupStyle"], serde_json::json!("polished"));
     assert_eq!(polished["translateTo"], serde_json::Value::Null);
     state.update(|inner| {
       inner.cleanup_style = CleanupStyle::Notes;
       inner.translate_to = Some("en");
     });
-    let notes =
-      serde_json::to_value(state.snapshot(true, false, Vec::new(), false)).unwrap();
+    let notes = serde_json::to_value(state.snapshot(
+      DictationAccess::Available,
+      DictationAccess::Unavailable,
+      Vec::new(),
+      false,
+    ))
+    .unwrap();
     assert_eq!(notes["cleanupStyle"], serde_json::json!("notes"));
     assert_eq!(notes["translateTo"], serde_json::json!("en"));
   }
@@ -2280,8 +2484,13 @@ mod tests {
       DevicePreference::at(dir.join(CLEANUP_INSTRUCTIONS_PREFERENCE_FILE_NAME));
     let model = DevicePreference::at(dir.join(CLEANUP_MODEL_PREFERENCE_FILE_NAME));
     let state = state(true);
-    let unset =
-      serde_json::to_value(state.snapshot(true, false, Vec::new(), false)).unwrap();
+    let unset = serde_json::to_value(state.snapshot(
+      DictationAccess::Available,
+      DictationAccess::Unavailable,
+      Vec::new(),
+      false,
+    ))
+    .unwrap();
     assert_eq!(unset["cleanupInstructions"], serde_json::Value::Null);
     assert_eq!(unset["cleanupModel"], serde_json::Value::Null);
 
@@ -2301,8 +2510,13 @@ mod tests {
         inner.cleanup_preferences.model = chosen.clone();
       })
       .unwrap();
-    let set =
-      serde_json::to_value(state.snapshot(true, false, Vec::new(), false)).unwrap();
+    let set = serde_json::to_value(state.snapshot(
+      DictationAccess::Available,
+      DictationAccess::Unavailable,
+      Vec::new(),
+      false,
+    ))
+    .unwrap();
     assert_eq!(
       set["cleanupInstructions"],
       "Use British spelling.\nNever use emoji."
@@ -2443,7 +2657,13 @@ mod tests {
   fn a_failure_says_whether_the_text_is_in_clipboard_history() {
     let state = state(true);
     let snapshot = |state: &DictationState| {
-      serde_json::to_value(state.snapshot(true, false, Vec::new(), true)).unwrap()
+      serde_json::to_value(state.snapshot(
+        DictationAccess::Available,
+        DictationAccess::Unavailable,
+        Vec::new(),
+        true,
+      ))
+      .unwrap()
     };
     assert_eq!(snapshot(&state)["failureKeptInHistory"], false);
     state.update(|inner| {
@@ -2465,8 +2685,13 @@ mod tests {
   #[test]
   fn context_sharing_starts_off_and_the_snapshot_reports_it() {
     let state = state(true);
-    let snapshot =
-      serde_json::to_value(state.snapshot(true, false, Vec::new(), true)).unwrap();
+    let snapshot = serde_json::to_value(state.snapshot(
+      DictationAccess::Available,
+      DictationAccess::Unavailable,
+      Vec::new(),
+      true,
+    ))
+    .unwrap();
     assert_eq!(snapshot["shareWindowTitle"], false);
     assert_eq!(snapshot["shareTextBeforeCursor"], false);
     assert_eq!(snapshot["sounds"], true);

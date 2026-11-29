@@ -49,6 +49,8 @@ import { Switch } from "@stll/ui/switch";
 import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
+import { isDictationAccess } from "../shared/dictation-access";
+import type { DictationAccess } from "../shared/dictation-access";
 import { formatHoldKey, holdKeyCaps, isHoldKey } from "../shared/hold-key";
 import type { HoldKey, KeyMode, LockGestures } from "../shared/hold-key";
 import { Keycaps } from "../shared/Keycaps";
@@ -112,7 +114,9 @@ export type DictationSnapshot = {
   /** Cleanup and the language for one app or kind of app, over the
    *  settings below. */
   appSettings: DictationAppSetting[];
-  available: boolean;
+  /** Turned off by the organization, the page says so and offers nothing;
+   *  otherwise unavailable, it is not shown. */
+  access: DictationAccess;
   /** Whether the transcribed text goes through stella to the organization's
    *  AI provider before it is typed. */
   cleanup: boolean;
@@ -125,9 +129,10 @@ export type DictationSnapshot = {
   /** The model the speaker chose for cleanup, as the list names it; null:
    *  automatic, the organization's fast model. */
   cleanupModel: string | null;
-  /** Whether the server enables transcription by stella AI; without it the
-   *  choice of destination is not offered. */
-  cloudAvailable: boolean;
+  /** Whether transcription by stella AI can be chosen; otherwise the choice
+   *  of destination is not offered, and the row says when the organization
+   *  keeps transcription on this computer. */
+  cloudAccess: DictationAccess;
   /** The stella AI model the user picked; null: the region's default. */
   cloudModel: string | null;
   /** A model was stored but cannot be read: none is shown as chosen, and
@@ -239,12 +244,13 @@ const isLatest = (order: SnapshotOrder, ticket: number): boolean => {
 const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   typeof value === "object" &&
   value !== null &&
-  "available" in value &&
-  typeof value.available === "boolean";
+  "access" in value &&
+  isDictationAccess(value.access);
 
 /** The Dictation page: the switch, where speech is transcribed, AI cleanup,
  *  the speech model and what went wrong. Renders nothing for an account
- *  without the feature. */
+ *  without the feature, and only a note when the organization turned it
+ *  off. */
 export const DictationSetting = ({
   focus = null,
   onFocusShown = ignoreFocusShown,
@@ -325,8 +331,12 @@ const DictationPage = ({
     return <DictationReadFailed onRetry={onRetry} />;
   }
 
-  if (snapshot === null || !snapshot.available) {
+  if (snapshot === null || snapshot.access === "unavailable") {
     return null;
+  }
+
+  if (snapshot.access === "managed") {
+    return <SettingsPageHeader description={t("managed")} title={t("title")} />;
   }
 
   const holdKeyOptions = (holdKey: HoldKey) => ({
@@ -449,7 +459,7 @@ const DictationPage = ({
             snapshot={snapshot}
           />
           <SettingsSection title={t("groups.transcription")}>
-            {snapshot.cloudAvailable ? (
+            {snapshot.cloudAccess === "available" ? (
               <DictationDestination
                 cloudModel={snapshot.cloudModel}
                 cloudModelUnreadable={snapshot.cloudModelUnreadable}
@@ -465,7 +475,11 @@ const DictationPage = ({
               // Without stella AI there is no choice, but where speech goes
               // is still said.
               <SettingsRow
-                description={t("destination.localDescription")}
+                description={
+                  snapshot.cloudAccess === "managed"
+                    ? t("destination.managed")
+                    : t("destination.localDescription")
+                }
                 id="dictation-destination"
                 title={t("destination.title")}
               >
