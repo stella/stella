@@ -92,6 +92,10 @@ type InvoiceTemplateData = {
     gross: string;
     grossMinor: number;
     breakdown: { label: string; net: string; vat: string }[];
+    /** Paid advances taken off the lines, before the breakdown that remains. */
+    deductions: { label: string; net: string; vat: string }[];
+    /** "Total", or the amount still due once advances are deducted. */
+    grossLabel: string;
     homeVat: {
       total: string;
       breakdown: { label: string; vat: string }[];
@@ -307,8 +311,49 @@ const invoicePaymentQr = (options: RenderInvoicePdfOptions) => {
   return Result.ok({ qr, qrWidthMm });
 };
 
+type TemplateTotalsOptions = Pick<
+  RenderInvoicePdfOptions,
+  "totals" | "advanceDeductions"
+> & {
+  homeVat: InvoiceTemplateData["totals"]["homeVat"];
+  labels: Labels;
+  treatment: (vatTreatment: VatTreatment) => string;
+  money: (amountMinor: number) => string;
+  vatRate: (vatRateBps: number) => string;
+};
+
+/** The totals block: each deducted advance, then what remains per rate and is due. */
+const templateTotals = ({
+  totals,
+  advanceDeductions,
+  homeVat,
+  labels,
+  treatment,
+  money,
+  vatRate,
+}: TemplateTotalsOptions): InvoiceTemplateData["totals"] => ({
+  net: money(totals.netAmountMinor),
+  vat: money(totals.vatAmountMinor),
+  gross: money(totals.grossAmountMinor),
+  grossMinor: totals.grossAmountMinor,
+  breakdown: totals.vatBreakdown.map((row) => ({
+    label: `${treatment(row.vatTreatment)} ${vatRate(row.vatRateBps)}`,
+    net: money(row.netAmountMinor),
+    vat: money(row.vatAmountMinor),
+  })),
+  grossLabel: advanceDeductions.length > 0 ? labels.amountDue : labels.total,
+  deductions: advanceDeductions.map((row) => ({
+    label: `${labels.advanceDeducted} ${row.advanceNumber} (${treatment(row.vatTreatment)} ${vatRate(row.vatRateBps)})`,
+    // `|| 0` keeps a zero deduction from printing as minus zero.
+    net: money(-row.netAmount || 0),
+    vat: money(-row.vatAmount || 0),
+  })),
+  homeVat,
+});
+
 export const buildInvoiceTemplateData = (options: RenderInvoicePdfOptions) => {
-  const { invoice, seller, totals, originalNumber } = options;
+  const { invoice, seller, totals, originalNumber, advanceDeductions } =
+    options;
   const lang = invoice.language;
   const l = INVOICE_PDF_LABELS[lang];
   const country = invoiceCountryOf(seller ?? { country: null, vatId: null });
@@ -484,18 +529,15 @@ export const buildInvoiceTemplateData = (options: RenderInvoicePdfOptions) => {
         };
       }),
     })),
-    totals: {
-      net: money(totals.netAmountMinor),
-      vat: money(totals.vatAmountMinor),
-      gross: money(totals.grossAmountMinor),
-      grossMinor: totals.grossAmountMinor,
-      breakdown: totals.vatBreakdown.map((row) => ({
-        label: `${treatments[row.vatTreatment]} ${vatRate(row.vatRateBps)}`,
-        net: money(row.netAmountMinor),
-        vat: money(row.vatAmountMinor),
-      })),
+    totals: templateTotals({
+      totals,
+      advanceDeductions,
       homeVat,
-    },
+      labels: l,
+      treatment: (vatTreatment) => treatments[vatTreatment],
+      money,
+      vatRate,
+    }),
     payment: paymentInstructions,
     legalNotes: legalNotesFor({
       profile,

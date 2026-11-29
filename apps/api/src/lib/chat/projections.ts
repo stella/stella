@@ -1442,6 +1442,24 @@ export const LIST_INVOICES_DETAIL_PROJECTION = v.strictObject({
         expenseId: v.nullable(passthroughId()),
       }),
     ),
+    // Paid advances a final invoice deducts; totals already subtract them.
+    advanceDeductions: v.array(
+      v.strictObject({
+        advanceInvoiceId: passthroughId(),
+        advanceNumber: v.string(),
+        advanceIssueDate: v.string(),
+        amount: moneySchema,
+        buckets: v.array(
+          v.strictObject({
+            vatRateBps: v.number(),
+            vatTreatment: v.string(),
+            netAmountMinor: moneySchema,
+            vatAmountMinor: moneySchema,
+            grossAmountMinor: moneySchema,
+          }),
+        ),
+      }),
+    ),
     totals: v.strictObject({
       netAmountMinor: moneySchema,
       vatAmountMinor: moneySchema,

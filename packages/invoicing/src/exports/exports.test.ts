@@ -442,3 +442,137 @@ describe("client invoice export attribution", () => {
     );
   });
 });
+
+describe("final invoices after paid advances", () => {
+  const FINAL = exportRecord({
+    number: "FV-2026-0031",
+    lines: [
+      {
+        description: "Právní služby za září 2026",
+        netAmountMinor: cents(10_000_000),
+        vatRateBps: 2100,
+      },
+    ],
+    advanceDeductions: [
+      {
+        advanceNumber: "ZF-2026-0007",
+        advanceIssueDate: "2026-08-31",
+        vatRateBps: 2100,
+        vatTreatment: "domestic_vat",
+        netAmountMinor: cents(4_000_000),
+        vatAmountMinor: cents(840_000),
+        grossAmountMinor: cents(4_840_000),
+      },
+    ],
+  });
+
+  test("ISDOC states the advance as already claimed in its band", () => {
+    const [file] = buildIsdocFiles([FINAL]).unwrap();
+    const xml = file?.content ?? "";
+    expect(between(xml, "TaxableAmount")).toEqual(["100000.00"]);
+    expect(between(xml, "AlreadyClaimedTaxableAmount")).toEqual(["40000.00"]);
+    expect(between(xml, "AlreadyClaimedTaxAmount")).toEqual(["8400.00"]);
+    expect(between(xml, "DifferenceTaxableAmount")).toEqual(["60000.00"]);
+    expect(between(xml, "DifferenceTaxAmount")).toEqual(["12600.00"]);
+    expect(between(xml, "TaxExclusiveAmount")).toEqual(["100000.00"]);
+    expect(between(xml, "AlreadyClaimedTaxExclusiveAmount")).toEqual([
+      "40000.00",
+    ]);
+    expect(between(xml, "DifferenceTaxInclusiveAmount")).toEqual([
+      "72600.00",
+      "72600.00",
+    ]);
+    expect(between(xml, "PaidDepositsAmount")).toEqual(["0.00"]);
+    expect(between(xml, "PayableAmount")).toEqual(["72600.00"]);
+    expect(between(xml, "PaidAmount")).toEqual(["72600.00"]);
+  });
+
+  test("ISDOC states an advance without VAT as a paid deposit", () => {
+    const record = exportRecord({
+      number: "FV-2026-0032",
+      seller: {
+        name: "JUDr. Hana Dvořáková, advokátka",
+        registrationNumber: "71234567",
+        addressLine1: "Údolní 15",
+        city: "Brno",
+        postalCode: "602 00",
+        country: "CZ",
+        accountNumber: "2401234567/2010",
+        homeCurrency: "CZK",
+      },
+      lines: [
+        {
+          description: "Právní služby",
+          netAmountMinor: cents(3_000_000),
+          vatRateBps: 0,
+          vatTreatment: "not_vat_payer",
+        },
+      ],
+      advanceDeductions: [
+        {
+          advanceNumber: "ZF-2026-0003",
+          advanceIssueDate: "2026-07-01",
+          vatRateBps: 0,
+          vatTreatment: "not_vat_payer",
+          netAmountMinor: cents(1_000_000),
+          vatAmountMinor: cents(0),
+          grossAmountMinor: cents(1_000_000),
+        },
+      ],
+    });
+    const [file] = buildIsdocFiles([record]).unwrap();
+    const xml = file?.content ?? "";
+    expect(between(xml, "AlreadyClaimedTaxableAmount")).toEqual(["0.00"]);
+    expect(between(xml, "PaidDepositsAmount")).toEqual(["10000.00"]);
+    expect(between(xml, "PayableAmount")).toEqual(["20000.00"]);
+  });
+
+  test("UBL deducts the advance as a document-level allowance", () => {
+    const [file] = buildUblFiles([FINAL]).unwrap();
+    const xml = file?.content ?? "";
+    expect(xml).toContain(
+      "<cbc:AllowanceChargeReason>Paid advance invoice ZF-2026-0007</cbc:AllowanceChargeReason>",
+    );
+    expect(between(xml, "cbc:Amount")).toEqual(["40000.00"]);
+    expect(between(xml, "cbc:TaxableAmount")).toEqual(["60000.00"]);
+    expect(between(xml, "cbc:TaxAmount")).toEqual(["12600.00", "12600.00"]);
+    expect(between(xml, "cbc:AllowanceTotalAmount")).toEqual(["40000.00"]);
+    expect(between(xml, "cbc:PayableAmount")).toEqual(["72600.00"]);
+    // The allowance sits after the payment means and before the tax total.
+    expect(xml.indexOf("<cac:AllowanceCharge>")).toBeGreaterThan(
+      xml.indexOf("<cac:PaymentMeans>"),
+    );
+    expect(xml.indexOf("<cac:AllowanceCharge>")).toBeLessThan(
+      xml.indexOf("<cac:TaxTotal>"),
+    );
+  });
+
+  test("formats that cannot state a deduction refuse it with a typed error", () => {
+    for (const [format, result] of [
+      ["pohoda", buildPohodaXml([FINAL], "export-1")],
+      ["money_s3", buildMoneyS3Xml([FINAL])],
+      ["flexibee", buildFlexibeeXml([FINAL])],
+      ["ledes", buildLedes1998b([FINAL])],
+    ] as const) {
+      expect(result.isErr()).toBe(true);
+      if (result.isErr()) {
+        expect(result.error._tag).toBe("InvoiceExportUnsupportedError");
+        if (result.error._tag === "InvoiceExportUnsupportedError") {
+          expect(result.error.format).toBe(format);
+          expect(result.error.reason).toBe("advance_deduction");
+          expect(result.error.invoiceNumber).toBe("FV-2026-0031");
+        }
+      }
+    }
+  });
+
+  test("the summary table reads the amount due after the deduction", () => {
+    const table = buildInvoiceSummaryTable([FINAL], "en");
+    const cells = table.rows.at(0) ?? [];
+    expect(cells).toContainEqual({
+      type: "amount",
+      amountMinor: 7_260_000,
+      currency: "CZK",
+    });
+  });
+});

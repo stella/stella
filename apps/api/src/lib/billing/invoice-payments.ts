@@ -17,6 +17,10 @@ import type { InvoiceStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import {
+  advanceDeductedError,
+  liveDeductedAmount,
+} from "@/api/lib/billing/invoice-advance-deductions";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockInvoiceInStatus,
@@ -669,6 +673,16 @@ export const voidInvoicePayment = async (
     );
   }
   const paidAfter = paidBefore - payment.amount;
+  if (
+    invoice.documentType === "advance" &&
+    (await liveDeductedAmount(tx, scope.invoiceId)) > paidAfter
+  ) {
+    return Result.err(
+      advanceDeductedError(
+        "Voiding this payment would leave the advance's live deductions unpaid",
+      ),
+    );
+  }
   await scope.recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.INVOICE,

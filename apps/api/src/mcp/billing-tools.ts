@@ -30,6 +30,7 @@ import { deleteTimeEntryHandler } from "@/api/handlers/time-entries/delete";
 import { updateTimeEntryHandler } from "@/api/handlers/time-entries/update";
 import { readOrgEntitlementHandler } from "@/api/handlers/usage/entitlement/get";
 import { TIME_ENTRY_VISIBILITY } from "@/api/lib/billing-constants";
+import { advanceDeductionViews } from "@/api/lib/billing/invoice-advance-deductions";
 import { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
 import {
@@ -1537,6 +1538,7 @@ const invoiceDetailView = (
       };
     }),
     lines: invoiceRow.lines.map(projectInvoiceLine),
+    advanceDeductions: advanceDeductionViews(invoiceRow.advanceDeductions),
     totals,
   };
 };

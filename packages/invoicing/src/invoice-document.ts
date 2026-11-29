@@ -4,6 +4,7 @@ import { cents, type CentsAmount } from "@stll/money";
 
 import { invalidInput, type InvoicingResult } from "./errors";
 import type {
+  AdvanceDeductionAmounts,
   InvoiceDocument,
   InvoiceDocumentInput,
   InvoiceDocumentType,
@@ -17,12 +18,22 @@ const BASIS_POINTS_DENOMINATOR = 10_000n;
 
 type CalculateDocumentTotalsInput = {
   documentType: InvoiceDocumentType;
-  lines: InvoiceLineInput[];
+  lines: readonly InvoiceLineInput[];
+  /** Paid advances taken off a final invoice; empty on every other document. */
+  advanceDeductions: readonly AdvanceDeductionAmounts[];
 };
 
+/**
+ * Line amounts and the document totals. A final invoice's totals are its
+ * lines minus the paid advances it deducts, per VAT treatment and rate (CZ
+ * § 37a odst. 1 zákona č. 235/2004 Sb.; PL art. 106f ust. 3 ustawy o VAT),
+ * so a deduction never exceeds the lines of its own bucket and nothing due
+ * goes negative.
+ */
 export const calculateDocumentTotals = ({
   documentType,
   lines,
+  advanceDeductions,
 }: CalculateDocumentTotalsInput): InvoicingResult<{
   lines: InvoiceLine[];
   totals: InvoiceTotals;
@@ -62,7 +73,7 @@ export const calculateDocumentTotals = ({
     vatAmountMinor = cents(vatAmountMinor + signedVat);
     grossAmountMinor = cents(grossAmountMinor + signedGross);
 
-    const key = `${line.vatTreatment}:${line.vatRateBps}`;
+    const key = vatBucketKey(line);
     const existing = breakdown.get(key);
     if (existing) {
       breakdown.set(key, {
@@ -82,6 +93,40 @@ export const calculateDocumentTotals = ({
     }
   }
 
+  if (advanceDeductions.length > 0 && documentType !== "invoice") {
+    return invalidInput("Only a final invoice can deduct paid advances");
+  }
+  for (const deduction of advanceDeductions) {
+    if (!isDeductionAmount(deduction)) {
+      return invalidInput(
+        "An advance deduction must be non-negative minor amounts whose net and VAT add up to its gross",
+      );
+    }
+    const key = vatBucketKey(deduction);
+    const bucket = breakdown.get(key);
+    if (
+      bucket === undefined ||
+      bucket.netAmountMinor < deduction.netAmountMinor ||
+      bucket.vatAmountMinor < deduction.vatAmountMinor ||
+      bucket.grossAmountMinor < deduction.grossAmountMinor
+    ) {
+      return invalidInput(
+        `The advance deduction at ${String(deduction.vatRateBps / 100)} % (${deduction.vatTreatment}) exceeds the invoice's lines at that rate`,
+      );
+    }
+    breakdown.set(key, {
+      ...bucket,
+      netAmountMinor: cents(bucket.netAmountMinor - deduction.netAmountMinor),
+      vatAmountMinor: cents(bucket.vatAmountMinor - deduction.vatAmountMinor),
+      grossAmountMinor: cents(
+        bucket.grossAmountMinor - deduction.grossAmountMinor,
+      ),
+    });
+    netAmountMinor = cents(netAmountMinor - deduction.netAmountMinor);
+    vatAmountMinor = cents(vatAmountMinor - deduction.vatAmountMinor);
+    grossAmountMinor = cents(grossAmountMinor - deduction.grossAmountMinor);
+  }
+
   return Result.ok({
     lines: calculatedLines,
     totals: {
@@ -93,6 +138,22 @@ export const calculateDocumentTotals = ({
   });
 };
 
+/** The VAT bucket a line, breakdown row or deduction belongs to. */
+export const vatBucketKey = ({
+  vatTreatment,
+  vatRateBps,
+}: Pick<VatBreakdownLine, "vatTreatment" | "vatRateBps">): string =>
+  `${vatTreatment}:${String(vatRateBps)}`;
+
+const isDeductionAmount = (deduction: AdvanceDeductionAmounts): boolean =>
+  [
+    deduction.netAmountMinor,
+    deduction.vatAmountMinor,
+    deduction.grossAmountMinor,
+  ].every((amount) => Number.isSafeInteger(amount) && amount >= 0) &&
+  deduction.netAmountMinor + deduction.vatAmountMinor ===
+    deduction.grossAmountMinor;
+
 export const createInvoiceDocument = (
   input: InvoiceDocumentInput,
 ): InvoicingResult<InvoiceDocument> => {
@@ -100,7 +161,11 @@ export const createInvoiceDocument = (
     return invalidInput("Invoice document requires at least one line");
   }
 
-  const calculated = calculateDocumentTotals(input);
+  const calculated = calculateDocumentTotals({
+    documentType: input.documentType,
+    lines: input.lines,
+    advanceDeductions: [],
+  });
   if (calculated.isErr()) {
     return Result.err(calculated.error);
   }

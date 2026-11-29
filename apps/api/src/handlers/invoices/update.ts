@@ -22,6 +22,11 @@ import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { FieldDiffs } from "@/api/lib/audit-log";
+import {
+  advanceDeductionsInputSchema,
+  applyAdvanceDeductionChange,
+  planAdvanceDeductionChange,
+} from "@/api/lib/billing/invoice-advance-deductions";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
 import {
   invoiceHasCreditedLines,
@@ -76,6 +81,7 @@ const updateInvoiceBodySchema = v.object({
   buyerCountry: v.exactOptional(
     v.nullable(v.pipe(v.string(), v.maxLength(128))),
   ),
+  advanceDeductions: v.exactOptional(advanceDeductionsInputSchema),
 });
 
 const BUYER_FIELDS = [
@@ -232,6 +238,49 @@ const invoiceHasEntries = async (
   return false;
 };
 
+/** The draft row's own fields; the caller holds its lock and audits the change. */
+const updateDraftRow = async (
+  tx: Transaction,
+  {
+    invoiceId,
+    workspaceId,
+    set,
+  }: {
+    invoiceId: SafeId<"invoice">;
+    workspaceId: SafeId<"workspace">;
+    set: Partial<typeof invoices.$inferInsert>;
+  },
+) =>
+  // audit: skip - the calling update records the changed fields
+  await tx
+    .update(invoices)
+    .set(set)
+    .where(
+      and(
+        eq(invoices.id, invoiceId),
+        invoiceInMatter(invoices, workspaceId),
+        eq(invoices.status, INVOICE_STATUS.DRAFT),
+      ),
+    )
+    .returning({ id: invoices.id });
+
+/** A credit note stores its lines negative; changing to or from one flips them. */
+const negateLineAmounts = async (
+  tx: Transaction,
+  invoiceId: SafeId<"invoice">,
+  now: Date,
+) =>
+  // audit: skip - the calling update records the document type change
+  await tx
+    .update(invoiceLines)
+    .set({
+      netAmount: sql`-${invoiceLines.netAmount}`,
+      vatAmount: sql`-${invoiceLines.vatAmount}`,
+      grossAmount: sql`-${invoiceLines.grossAmount}`,
+      updatedAt: now,
+    })
+    .where(and(eq(invoiceLines.invoiceId, invoiceId)));
+
 /** Lines that credit the original in full keep the credit note's type and original. */
 type CreditNoteDocument = {
   documentType: InvoiceDocumentType;
@@ -282,12 +331,21 @@ const updateInvoice = createSafeHandler(
     description:
       "Change a draft invoice's number, issue date (invoiceDate), taxable " +
       "supply date, due date, reference, notes, currency, issuing seller " +
-      "profile, or buyer details as they should read on the document. " +
+      "profile, buyer details as they should read on the document, or the " +
+      "advances it deducts. " +
       "Omitted fields stay unchanged; null clears an optional field. Only " +
       "draft invoices can be edited. Type and original invoice become immutable " +
       "after the first finalize, including after reverting to draft. Credit notes " +
       "require an eligible original in the same matter. Currency cannot change while " +
-      "the invoice has lines or attached entries.",
+      "the invoice has lines or attached entries. advanceDeductions replaces the " +
+      "paid advances a draft final invoice (documentType invoice) deducts: each " +
+      "{ advanceInvoiceId, amount } takes a gross amount in minor units, at most " +
+      "what the advance has paid and not yet deducted elsewhere, from an issued " +
+      "advance of the same seller, client, matter and currency; [] removes them. " +
+      "invoices.get lists the eligible ones as deductibleAdvances. The deduction is " +
+      "split across the advance's VAT rates and takes the VAT it stated, and the " +
+      "invoice's totals and amount due are its lines minus the deductions; refusals " +
+      "carry advance_deduction_refused.",
     permissions: { invoice: ["update"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
     featureAccess: { featureId: "time-billing", type: "required" },
@@ -427,37 +485,37 @@ const updateInvoice = createSafeHandler(
             return Result.ok({ status: "currency-has-entries" });
           }
 
+          const deductionChange = await planAdvanceDeductionChange(tx, {
+            invoiceId: params.invoiceId,
+            existing,
+            changes: { ...changedFields, documentType },
+            requested: body.advanceDeductions,
+          });
+          if (deductionChange.isErr()) {
+            return Result.err(deductionChange.error);
+          }
+
           const signChanged =
             (documentType === "credit_note") !==
             (existing.documentType === "credit_note");
           if (signChanged) {
-            await tx
-              .update(invoiceLines)
-              .set({
-                netAmount: sql`-${invoiceLines.netAmount}`,
-                vatAmount: sql`-${invoiceLines.vatAmount}`,
-                grossAmount: sql`-${invoiceLines.grossAmount}`,
-                updatedAt: set.updatedAt,
-              })
-              .where(and(eq(invoiceLines.invoiceId, params.invoiceId)));
+            await negateLineAmounts(tx, params.invoiceId, set.updatedAt);
           }
 
-          const updated = await tx
-            .update(invoices)
-            .set(set)
-            .where(
-              and(
-                eq(invoices.id, params.invoiceId),
-                invoiceInMatter(invoices, workspaceId),
-                eq(invoices.status, INVOICE_STATUS.DRAFT),
-              ),
-            )
-            .returning({ id: invoices.id });
-
-          if (signChanged) {
+          const scope = { invoiceId: params.invoiceId, workspaceId };
+          const updated = await updateDraftRow(tx, { ...scope, set });
+          const written = await applyAdvanceDeductionChange(
+            tx,
+            deductionChange.value,
+            { ...scope, now: set.updatedAt, recordAuditEvent },
+          );
+          if (written.isErr()) {
+            return Result.err(written.error);
+          }
+          if (signChanged || deductionChange.value.type === "replace") {
             const totals = await recalculateInvoiceTotals(
               tx,
-              { invoiceId: params.invoiceId, workspaceId },
+              scope,
               set.updatedAt,
               recordAuditEvent,
             );

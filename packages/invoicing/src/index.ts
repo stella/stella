@@ -1,4 +1,13 @@
-export { InvoicingInputError, type InvoicingResult } from "./errors";
+export { allocateAdvanceDeduction } from "./advance-deduction";
+export {
+  type InvoiceExportError,
+  type InvoiceExportFormat,
+  type InvoiceExportResult,
+  InvoiceExportUnsupportedError,
+  type InvoiceExportUnsupportedReason,
+  InvoicingInputError,
+  type InvoicingResult,
+} from "./errors";
 export { normalizeIban, parseIban } from "./iban";
 export { parseNip } from "./nip";
 export {
@@ -6,6 +15,7 @@ export {
   createInvoiceDocument,
   createSingleLineDocument,
   type CreateSingleLineDocumentInput,
+  vatBucketKey,
 } from "./invoice-document";
 export { calculateLineNetAmount, VAT_TREATMENTS } from "./line-amount";
 export {
@@ -27,6 +37,7 @@ export {
   type VatRatePresetCountry,
 } from "./vat-rate-presets";
 export type {
+  AdvanceDeductionAmounts,
   BankPaymentDetails,
   InvoiceDocument,
   InvoiceDocumentInput,
@@ -52,6 +63,7 @@ export {
   buildUblFiles,
   quantityText,
   variableSymbolOf,
+  type InvoiceExportAdvanceDeduction,
   type InvoiceExportLine,
   type InvoiceExportLineSource,
   type InvoiceExportRecord,

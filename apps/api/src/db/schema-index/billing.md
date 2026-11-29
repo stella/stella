@@ -365,40 +365,59 @@ invoice_payments.voided_at        timestamptz         null              billing.
 invoice_payments.voided_by        text                null              billing.ts:1575
 ```
 
-## vat_rates · `vatRates` · billing.ts:1610 · rls
+## invoice_advance_deductions · `invoiceAdvanceDeductions` · billing.ts:1629 · rls
+
+One VAT bucket of a paid advance that a final invoice deducts: the share of the advance's own net, VAT and gross in that treatment and rate, from `allocateAdva…
 
 ```text
-vat_rates.id               pUuid               pk,not null       billing.ts:1613
-vat_rates.organization_id  safeOrganizationId  fk,not null       billing.ts:1614
-vat_rates.code             varchar             not null          billing.ts:1617
-vat_rates.name             varchar             not null          billing.ts:1618
-vat_rates.rate_bps         integer             not null          billing.ts:1619
-vat_rates.valid_from       date                not null          billing.ts:1620
-vat_rates.valid_to         date                null              billing.ts:1621
-vat_rates.archived_at      timestamptz         null              billing.ts:1622
-vat_rates.created_at       timestamptz         default,not null  billing.ts:1623
-vat_rates.updated_at       timestamptz         default,not null  billing.ts:1624
+invoice_advance_deductions.id                  pUuid               pk,not null       billing.ts:1632
+invoice_advance_deductions.organization_id     safeOrganizationId  fk,not null       billing.ts:1633
+invoice_advance_deductions.invoice_id          safeUuid            fk,not null       billing.ts:1637  The final invoice; deleting its draft takes the deduction with it.
+invoice_advance_deductions.advance_invoice_id  safeUuid            fk,not null       billing.ts:1641  The deducted advance.
+invoice_advance_deductions.advance_number      varchar             not null          billing.ts:1646  The advance's issued number and date, copied so the final invoice reads whole through its own row security; the guard checks they match.
+invoice_advance_deductions.advance_issue_date  date                not null          billing.ts:1647
+invoice_advance_deductions.vat_rate_bps        integer             not null          billing.ts:1648
+invoice_advance_deductions.vat_treatment       text                not null          billing.ts:1649
+invoice_advance_deductions.net_amount          centsColumn         not null          billing.ts:1650
+invoice_advance_deductions.vat_amount          centsColumn         not null          billing.ts:1651
+invoice_advance_deductions.gross_amount        centsColumn         not null          billing.ts:1652
+invoice_advance_deductions.created_at          timestamptz         default,not null  billing.ts:1653
 ```
 
-## time_entry_timer_states · `timeEntryTimerStates` · billing.ts:1688 · rls
+## vat_rates · `vatRates` · billing.ts:1694 · rls
 
 ```text
-time_entry_timer_states.entry_id         safeUuid            pk,fk,not null  billing.ts:1691
-time_entry_timer_states.organization_id  safeOrganizationId  fk,not null     billing.ts:1694
-time_entry_timer_states.user_id          text                fk,not null     billing.ts:1697
-time_entry_timer_states.state            text                not null        billing.ts:1701
+vat_rates.id               pUuid               pk,not null       billing.ts:1697
+vat_rates.organization_id  safeOrganizationId  fk,not null       billing.ts:1698
+vat_rates.code             varchar             not null          billing.ts:1701
+vat_rates.name             varchar             not null          billing.ts:1702
+vat_rates.rate_bps         integer             not null          billing.ts:1703
+vat_rates.valid_from       date                not null          billing.ts:1704
+vat_rates.valid_to         date                null              billing.ts:1705
+vat_rates.archived_at      timestamptz         null              billing.ts:1706
+vat_rates.created_at       timestamptz         default,not null  billing.ts:1707
+vat_rates.updated_at       timestamptz         default,not null  billing.ts:1708
 ```
 
-## desktop_time_entry_batches · `desktopTimeEntryBatches` · billing.ts:1733 · rls
+## time_entry_timer_states · `timeEntryTimerStates` · billing.ts:1772 · rls
+
+```text
+time_entry_timer_states.entry_id         safeUuid            pk,fk,not null  billing.ts:1775
+time_entry_timer_states.organization_id  safeOrganizationId  fk,not null     billing.ts:1778
+time_entry_timer_states.user_id          text                fk,not null     billing.ts:1781
+time_entry_timer_states.state            text                not null        billing.ts:1785
+```
+
+## desktop_time_entry_batches · `desktopTimeEntryBatches` · billing.ts:1817 · rls
 
 Receipts survive edits or deletion of individual drafts so a network retry cannot recreate a reviewed batch.
 
 ```text
-desktop_time_entry_batches.organization_id      safeOrganizationId  fk,not null       billing.ts:1736
-desktop_time_entry_batches.user_id              text                fk,not null       billing.ts:1739
-desktop_time_entry_batches.idempotency_key      varchar             not null          billing.ts:1743
-desktop_time_entry_batches.request_fingerprint  varchar             null              billing.ts:1744
-desktop_time_entry_batches.status               text                default,not null  billing.ts:1745
-desktop_time_entry_batches.result               jsonb               null              billing.ts:1749
-desktop_time_entry_batches.created_at           timestamptz         default,not null  billing.ts:1750
+desktop_time_entry_batches.organization_id      safeOrganizationId  fk,not null       billing.ts:1820
+desktop_time_entry_batches.user_id              text                fk,not null       billing.ts:1823
+desktop_time_entry_batches.idempotency_key      varchar             not null          billing.ts:1827
+desktop_time_entry_batches.request_fingerprint  varchar             null              billing.ts:1828
+desktop_time_entry_batches.status               text                default,not null  billing.ts:1829
+desktop_time_entry_batches.result               jsonb               null              billing.ts:1833
+desktop_time_entry_batches.created_at           timestamptz         default,not null  billing.ts:1834
 ```

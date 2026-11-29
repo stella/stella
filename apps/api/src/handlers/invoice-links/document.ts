@@ -4,6 +4,7 @@ import type { Column } from "drizzle-orm";
 
 import {
   expenses,
+  invoiceAdvanceDeductions,
   invoiceLines,
   invoices,
   timeEntries,
@@ -12,6 +13,7 @@ import {
 import type { InvoiceStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
+  parseInvoiceLinkAdvanceDeductionsRow,
   parseInvoiceLinkExpensesRow,
   parseInvoiceLinkInvoiceRow,
   parseInvoiceLinkLinesRow,
@@ -66,6 +68,39 @@ const linkedBalance = (
     ledger: { paidAmount, creditedAmount },
   };
 };
+
+/** The paid advances the linked final invoice deducts, as its document states them. */
+const readLinkedAdvanceDeductions = async (
+  tx: Transaction,
+  tokenHash: string,
+) =>
+  (
+    await tx
+      .select({
+        id: functionColumn(invoiceAdvanceDeductions.id),
+        advanceInvoiceId: functionColumn(
+          invoiceAdvanceDeductions.advanceInvoiceId,
+        ),
+        advanceNumber: functionColumn(invoiceAdvanceDeductions.advanceNumber),
+        advanceIssueDate: functionColumn(
+          invoiceAdvanceDeductions.advanceIssueDate,
+        ),
+        vatRateBps: functionColumn(invoiceAdvanceDeductions.vatRateBps),
+        vatTreatment: functionColumn(invoiceAdvanceDeductions.vatTreatment),
+        netAmount: functionColumn(invoiceAdvanceDeductions.netAmount),
+        vatAmount: functionColumn(invoiceAdvanceDeductions.vatAmount),
+        grossAmount: functionColumn(invoiceAdvanceDeductions.grossAmount),
+      })
+      .from(
+        sql`public.invoice_link_advance_deductions(${tokenHash}) AS invoice_advance_deductions`,
+      )
+      .orderBy(
+        asc(functionColumn(invoiceAdvanceDeductions.advanceIssueDate)),
+        asc(functionColumn(invoiceAdvanceDeductions.advanceNumber)),
+        asc(functionColumn(invoiceAdvanceDeductions.id)),
+      )
+      .limit(LIMITS.invoiceLinesPerInvoice)
+  ).map(parseInvoiceLinkAdvanceDeductionsRow);
 
 /** Each projection function rechecks the live hash and reads only its invoice's document fields. */
 export const loadLinkedInvoiceData = async (
@@ -215,6 +250,7 @@ export const loadLinkedInvoiceData = async (
     matterMap.get(workspaceId) ?? panic("Linked invoice matter disappeared");
   const linkedInvoice = {
     ...invoice,
+    advanceDeductions: await readLinkedAdvanceDeductions(tx, caller.tokenHash),
     lines: lines.map((line) => ({
       ...line,
       workspace:

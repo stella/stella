@@ -48,6 +48,7 @@ test("legacy invoice totals and entry line drafts use the same no-charge disposi
   expect(
     readInvoiceTotals({
       documentType: "invoice",
+      advanceDeductions: [],
       netAmount: null,
       totalAmount: cents(20_000),
       lines: [],
@@ -119,6 +120,7 @@ const storedLine = {
 
 const invoice = {
   documentType: "invoice",
+  advanceDeductions: [],
   netAmount: cents(500_000),
   totalAmount: cents(605_000),
   lines: [storedLine],
@@ -298,6 +300,7 @@ describe("readInvoiceDocumentLines", () => {
       const document = readInvoiceDocumentLines({
         ...invoice,
         documentType: "credit_note",
+        advanceDeductions: [],
         lines: [
           {
             ...storedLine,
@@ -322,6 +325,7 @@ describe("readInvoiceDocumentLines", () => {
     const document = readInvoiceDocumentLines({
       ...invoice,
       documentType: "credit_note",
+      advanceDeductions: [],
       lines: [{ ...storedLine, unitPrice: cents(0), netAmount: cents(0) }],
     });
     expect(Object.is(document.lines.at(0)?.unitPrice, 0)).toBe(true);

@@ -54,6 +54,14 @@ export type VatBreakdownLine = {
   grossAmountMinor: CentsAmount;
 };
 
+/**
+ * One VAT bucket of a paid advance taken off a final invoice: its share of
+ * the advance's own net, VAT and gross in that treatment and rate. Amounts
+ * are non-negative; the final invoice subtracts them.
+ */
+export type AdvanceDeductionAmounts = VatBreakdownLine;
+
+/** Totals after any advance deductions: what the document taxes and asks for now. */
 export type InvoiceTotals = {
   netAmountMinor: CentsAmount;
   vatAmountMinor: CentsAmount;
