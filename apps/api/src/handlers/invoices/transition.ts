@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import * as v from "valibot";
 
-import { INVOICE_ISSUE_BLOCKER } from "@stll/api-contract/billing";
+import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
 import {
   INVOICE_COUNTRY_PROFILES,
   invoiceCountryOf,
@@ -42,7 +42,7 @@ import {
   invoiceHasCreditedLines,
 } from "@/api/lib/billing/invoice-document-type";
 import {
-  invoiceIssueBlockerError,
+  invoiceIssueRefusal,
   readInvoiceIssueBlockers,
 } from "@/api/lib/billing/invoice-issue-readiness";
 import {
@@ -116,98 +116,6 @@ const transitionInvoiceBodySchema = v.object({
 const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
 });
-
-const validateReverseChargeBuyer = async (
-  tx: Transaction,
-  invoiceId: SafeId<"invoice">,
-  workspaceId: SafeId<"workspace">,
-) => {
-  const rows = await tx
-    .select({ id: invoiceLines.id, buyerVatId: invoices.buyerVatId })
-    .from(invoiceLines)
-    .innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId))
-    .where(
-      and(
-        eq(invoiceLines.invoiceId, invoiceId),
-        // Scoped through the joined invoice: a client invoice spans matters,
-        // so its lines belong to the invoice's matters, not only this one.
-        invoiceInMatter(invoices, workspaceId),
-        eq(invoiceLines.vatTreatment, "reverse_charge"),
-      ),
-    )
-    .limit(1);
-  const reverseCharge = rows.at(0);
-  return reverseCharge !== undefined &&
-    (reverseCharge.buyerVatId ?? "").trim() === ""
-    ? new HandlerError({
-        status: 400,
-        message: "Reverse charge requires a buyer VAT ID",
-      })
-    : null;
-};
-
-type PolishExemptionBasisOptions = {
-  tx: Transaction;
-  invoiceId: SafeId<"invoice">;
-  workspaceId: SafeId<"workspace">;
-  sellerProfileId: SafeId<"sellerProfile"> | null;
-  organizationId: SafeId<"organization">;
-};
-
-const validatePolishExemptionBases = async ({
-  tx,
-  invoiceId,
-  workspaceId,
-  sellerProfileId,
-  organizationId,
-}: PolishExemptionBasisOptions) => {
-  if (sellerProfileId === null) {
-    return null;
-  }
-  const seller = await tx.query.sellerProfiles.findFirst({
-    where: {
-      id: { eq: sellerProfileId },
-      organizationId: { eq: organizationId },
-    },
-    columns: { country: true, vatId: true },
-  });
-  if (seller === undefined || invoiceCountryOf(seller) !== "PL") {
-    return null;
-  }
-  const missing = await tx
-    .select({ treatment: invoiceLines.vatTreatment })
-    .from(invoiceLines)
-    .innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId))
-    .where(
-      and(
-        eq(invoiceLines.invoiceId, invoiceId),
-        invoiceInMatter(invoices, workspaceId),
-        inArray(invoiceLines.vatTreatment, ["exempt", "not_vat_payer"]),
-        // The line schemas refuse blank bases (tExemptionReason).
-        isNull(invoiceLines.exemptionReason),
-      ),
-    )
-    .limit(1);
-  const line = missing.at(0);
-  return line === undefined
-    ? null
-    : new HandlerError({
-        status: 400,
-        message: `Polish ${line.treatment} invoice lines require an exemption basis`,
-        hint: "Add the statutory exemption reason to every exempt or non-VAT-payer line, then finalize again.",
-      });
-};
-
-type FinalizeTaxRequirementsOptions = PolishExemptionBasisOptions;
-
-const validateFinalizeTaxRequirements = async (
-  options: FinalizeTaxRequirementsOptions,
-) =>
-  (await validateReverseChargeBuyer(
-    options.tx,
-    options.invoiceId,
-    options.workspaceId,
-  )) ?? (await validatePolishExemptionBases(options));
 
 /** Every expense an invoice bills, or those a credit note credits in full. */
 type ReleasedExpenses =
@@ -427,33 +335,17 @@ const duplicateInvoiceNumberError = (
 
 type RefreshDraftInvoiceAmountsOptions = {
   scope: Parameters<typeof lockDraftInvoiceForLines>[1];
-  sellerProfileId: SafeId<"sellerProfile"> | null;
   now: Date;
   recordAuditEvent: AuditRecorder;
 };
 
 const refreshDraftInvoiceAmounts = async (
   tx: Transaction,
-  {
-    scope,
-    sellerProfileId,
-    now,
-    recordAuditEvent,
-  }: RefreshDraftInvoiceAmountsOptions,
+  { scope, now, recordAuditEvent }: RefreshDraftInvoiceAmountsOptions,
 ) => {
   const draft = await lockDraftInvoiceForLines(tx, scope, recordAuditEvent);
   if (draft.isErr()) {
     return Result.err(draft.error);
-  }
-  const taxRequirementsError = await validateFinalizeTaxRequirements({
-    tx,
-    invoiceId: scope.invoiceId,
-    workspaceId: scope.workspaceId,
-    organizationId: scope.organizationId,
-    sellerProfileId,
-  });
-  if (taxRequirementsError !== null) {
-    return Result.err(taxRequirementsError);
   }
   return await recalculateInvoiceTotals(tx, scope, now, recordAuditEvent);
 };
@@ -477,8 +369,14 @@ const allocateDefaultInvoiceNumber = async (
     sellerProfileId,
   );
   if (!series) {
+    // The series was archived after the issue check read it.
     return Result.err(
-      invoiceIssueBlockerError(INVOICE_ISSUE_BLOCKER.numberSeriesMissing),
+      invoiceIssueRefusal([
+        {
+          code: "invoice_number_series_missing",
+          ...INVOICE_ISSUE_BLOCKERS.invoice_number_series_missing,
+        },
+      ]),
     );
   }
   return await allocateNumber(
@@ -851,7 +749,6 @@ const prepareFirstIssue = async (
       organizationId: options.organizationId,
       matterLocks,
     },
-    sellerProfileId: existing.sellerProfileId,
     now: options.now,
     recordAuditEvent: options.recordAuditEvent,
   });
@@ -966,9 +863,16 @@ const applyTransition = async (
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
   if (options.action === "finalize") {
-    const blocker = (await readInvoiceIssueBlockers(tx, existing)).at(0);
+    const [blocker, ...blockers] = await readInvoiceIssueBlockers(
+      tx,
+      existing,
+      {
+        organizationId: options.organizationId,
+        workspaceId: options.workspaceId,
+      },
+    );
     if (blocker !== undefined) {
-      return Result.err(invoiceIssueBlockerError(blocker));
+      return Result.err(invoiceIssueRefusal([blocker, ...blockers]));
     }
     // Re-finalizing changes status, never the previously issued content.
     if (existing.finalizedAt === null) {
@@ -980,17 +884,6 @@ const applyTransition = async (
       });
       if (prepared.isErr()) {
         return Result.err(prepared.error);
-      }
-    } else {
-      const taxRequirementsError = await validateFinalizeTaxRequirements({
-        tx,
-        invoiceId: existing.id,
-        workspaceId: options.workspaceId,
-        organizationId: options.organizationId,
-        sellerProfileId: existing.sellerProfileId,
-      });
-      if (taxRequirementsError !== null) {
-        return Result.err(taxRequirementsError);
       }
     }
     // The same predicate as the preflight: any VAT-bearing line, so buckets
@@ -1139,10 +1032,14 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
       description:
         "Move an invoice through finalize, send, void, or revert_to_draft; " +
         "recording payments that reach its total marks it paid. " +
-        "Finalize requires a seller profile on the invoice and assigns an omitted number " +
-        "from the document type's default series, using the issue date; without either it " +
-        "is refused with invoice_seller_profile_missing or invoice_number_series_missing, " +
-        "which invoices.prefill reports in advance as issueBlockers. Manual numbers " +
+        "Finalize requires a seller profile on the invoice, the particulars the seller " +
+        "country's law requires of the seller, the buyer and the invoice (identifiers, " +
+        "addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, " +
+        "a credit note's original), and assigns an omitted number from the document " +
+        "type's default series, using the issue date. Otherwise it is refused with 409: " +
+        "code is the first blocker, issues[] lists every one by path (party.field) and " +
+        "code, and hint names the call that fixes it; invoices.prefill reports the same " +
+        "blockers in advance as issueBlockers. Manual numbers " +
         "and numbers kept after reverting to draft are preserved. A credit note must " +
         "reference an eligible original and cannot exceed its total. Issuing a credit note " +
         "makes the work its credited_line lines bill billable again (approved, unbilled); such " +

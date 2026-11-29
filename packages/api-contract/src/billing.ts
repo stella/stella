@@ -161,18 +161,101 @@ export const NUMBER_SERIES_DOCUMENT_TYPES = [
 ] as const;
 
 /**
- * Why an invoice cannot be issued yet. Each is the `code` of the 409 that
- * issuing answers with and an entry of the prefill's `issueBlockers`, so the
- * composer withholds "Issue invoice" for exactly the reasons issuing refuses.
- * Both are fixed in the organization's billing settings.
+ * Why an invoice cannot be issued yet, keyed by the refusal `code` issuing
+ * answers with. Each names the record that supplies what is missing and its
+ * field: `settings` is the organization's billing setup, `seller` the seller
+ * profile, `buyer` the client contact the buyer is copied from, `invoice` the
+ * invoice itself. The `@stll/invoicing` issue evaluator is the one producer:
+ * issuing refuses with its blockers and the prefill reports the same list, so
+ * the composer withholds "Issue invoice" for exactly the reasons issuing
+ * refuses.
  */
-export const INVOICE_ISSUE_BLOCKER = {
-  sellerProfileMissing: "invoice_seller_profile_missing",
-  numberSeriesMissing: "invoice_number_series_missing",
-} as const;
+export const INVOICE_ISSUE_BLOCKERS = {
+  invoice_seller_profile_missing: { party: "settings", field: "sellerProfile" },
+  invoice_number_series_missing: { party: "settings", field: "numberSeries" },
+  invoice_seller_name_missing: { party: "seller", field: "name" },
+  invoice_seller_address_missing: { party: "seller", field: "address" },
+  invoice_seller_registration_id_missing: {
+    party: "seller",
+    field: "registrationId",
+  },
+  invoice_seller_tax_id_missing: { party: "seller", field: "taxId" },
+  invoice_seller_vat_id_missing: { party: "seller", field: "vatId" },
+  invoice_seller_register_entry_missing: {
+    party: "seller",
+    field: "registerEntry",
+  },
+  invoice_buyer_name_missing: { party: "buyer", field: "name" },
+  invoice_buyer_address_missing: { party: "buyer", field: "address" },
+  invoice_buyer_vat_id_missing: { party: "buyer", field: "vatId" },
+  invoice_taxable_supply_date_missing: {
+    party: "invoice",
+    field: "taxableSupplyDate",
+  },
+  invoice_original_missing: { party: "invoice", field: "originalInvoice" },
+  invoice_exemption_reason_missing: {
+    party: "invoice",
+    field: "exemptionReason",
+  },
+} as const satisfies Record<
+  string,
+  { party: "settings" | "seller" | "buyer" | "invoice"; field: string }
+>;
 
+export type InvoiceIssueBlockerCode = keyof typeof INVOICE_ISSUE_BLOCKERS;
+
+/**
+ * The provisions that require an invoice particular. The citation each names
+ * lives beside the country profiles in `@stll/invoicing`.
+ */
+export const INVOICE_ISSUE_RULES = [
+  "cz_vat_act_s29",
+  "cz_vat_act_s45",
+  "cz_civil_code_s435",
+  "cz_accounting_act_s11",
+  "sk_vat_act_s71",
+  "sk_vat_act_s74",
+  "sk_commercial_code_s3a",
+  "pl_vat_act_art106e",
+  "pl_vat_act_art106j",
+  "eu_vat_directive_art219",
+  "eu_vat_directive_art226",
+] as const;
+
+export type InvoiceIssueRule = (typeof INVOICE_ISSUE_RULES)[number];
+
+type InvoiceIssueBlockerOf<TCode extends InvoiceIssueBlockerCode> =
+  TCode extends InvoiceIssueBlockerCode
+    ? (typeof INVOICE_ISSUE_BLOCKERS)[TCode] extends {
+        party: "settings";
+        field: infer TField;
+      }
+      ? { code: TCode; party: "settings"; field: TField }
+      : (typeof INVOICE_ISSUE_BLOCKERS)[TCode] extends {
+            party: infer TParty;
+            field: infer TField;
+          }
+        ? {
+            code: TCode;
+            party: TParty;
+            field: TField;
+            /** The provision that requires the particular. */
+            rule: InvoiceIssueRule;
+          }
+        : never
+    : never;
+
+/** One reason issuing would be refused, discriminated by `code`. */
 export type InvoiceIssueBlocker =
-  (typeof INVOICE_ISSUE_BLOCKER)[keyof typeof INVOICE_ISSUE_BLOCKER];
+  InvoiceIssueBlockerOf<InvoiceIssueBlockerCode>;
+
+/** A particular the law requires on the document that it does not carry. */
+export type InvoiceParticularBlocker = Exclude<
+  InvoiceIssueBlocker,
+  { party: "settings" }
+>;
+
+export type InvoiceParticularCode = InvoiceParticularBlocker["code"];
 
 export const INVOICE_STATUSES = [
   "draft",

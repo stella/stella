@@ -225,6 +225,7 @@
         "exporting": "Preparando la exportación…",
         "isdoc": "Factura electrónica ISDOC (ABRA Gen y otros)",
         "ksefFa3": "Factura electrónica KSeF FA(3) (XML)",
+        "peppolSk": "Peppol (Eslovaquia)",
         "spreadsheets": "Hojas de cálculo",
         "xlsx": "Facturas (XLSX)",
         "xlsxLines": "Líneas de factura (XLSX)"

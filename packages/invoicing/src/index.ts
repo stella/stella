@@ -7,6 +7,13 @@ export {
   createSingleLineDocument,
   type CreateSingleLineDocumentInput,
 } from "./invoice-document";
+export {
+  invoiceIssueBlockers,
+  type InvoiceIssueDocument,
+  type InvoiceIssueNumbering,
+  type InvoiceIssueParty,
+  type InvoiceIssueSeller,
+} from "./issue-requirements";
 export { calculateLineNetAmount, VAT_TREATMENTS } from "./line-amount";
 export {
   buildPolishQrPaymentPayload,
@@ -63,6 +70,7 @@ export {
 export {
   INVOICE_COUNTRIES,
   INVOICE_COUNTRY_PROFILES,
+  INVOICE_ISSUE_RULE_CITATIONS,
   INVOICE_LANGUAGES,
   invoiceCountryOf,
   invoiceCountryForVatPrefix,

@@ -225,6 +225,7 @@
         "exporting": "Preparing export…",
         "isdoc": "ISDOC e-invoice (ABRA Gen and others)",
         "ksefFa3": "KSeF e-invoice FA(3) (XML)",
+        "peppolSk": "Peppol (Slovakia)",
         "spreadsheets": "Spreadsheets",
         "xlsx": "Invoices (XLSX)",
         "xlsxLines": "Invoice lines (XLSX)"
