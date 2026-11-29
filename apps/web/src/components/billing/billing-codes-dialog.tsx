@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
-import { useSuspenseQuery } from "@tanstack/react-query";
+import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
@@ -29,6 +29,8 @@ import { useCapabilityMutation } from "@/lib/capabilities/use-capability-mutatio
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
+import type { IdempotentRequest } from "@/lib/idempotency/use-idempotent-submit";
 import type { NonEmptyPatch } from "@/lib/mutation-command";
 import { toSafeId } from "@/lib/safe-id";
 import {
@@ -36,7 +38,10 @@ import {
   schemaFormOptions,
   toFormErrors,
 } from "@/lib/schema";
-import { useResourceMutation } from "@/lib/workspace-realtime";
+import {
+  resourceMutation,
+  useResourceMutation,
+} from "@/lib/workspace-realtime";
 import { billingCodesManagementOptions } from "@/lib/workspaces/queries/billing-codes";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import type { BillingCodeOwner } from "@/lib/workspaces/queries/rate-owner";
@@ -197,6 +202,7 @@ const TeamBillingCodesDialog = ({
 }) => {
   const t = useTranslations();
   const analytics = useAnalytics();
+  const queryClient = useQueryClient();
   const endpoint = api["firm-billing-codes"];
   const captureError = (error: Error) => {
     analytics.captureError(error, {
@@ -205,15 +211,24 @@ const TeamBillingCodesDialog = ({
     });
   };
 
-  const createCode = useResourceMutation({
-    resource: {
+  const createCode = useIdempotentMutation({
+    mutationFn: resourceMutation({
       mutation: "createTeamBillingCode",
+      queryClient,
       scope: { type: "organization" },
-    },
-    mutationFn: async (body: CreateCodeVars) =>
-      await invokeCapability("billing-codes.firm.create", async (request) =>
-        unwrapApiResponse(await endpoint.put(body, request)),
-      ),
+      mutationFn: async (body: CreateCodeVars, replay: IdempotentRequest) =>
+        await invokeCapability("billing-codes.firm.create", async (request) =>
+          unwrapApiResponse(
+            await endpoint.put(body, {
+              ...request,
+              headers: {
+                "Idempotency-Key": replay.headers["Idempotency-Key"],
+                ...request.headers,
+              },
+            }),
+          ),
+        ),
+    }),
     onError: captureError,
   });
   const deleteCode = useResourceMutation({
