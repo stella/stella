@@ -865,6 +865,11 @@
       "unavailable": "stella nie może wykrywać {shortcut} na tym komputerze. Wybierz inny klawisz.",
       "waiting": "stella wykryje {shortcut}, gdy otrzyma dostęp do Dostępności."
     },
+    "instructionPhrases": {
+      "description": "Pod koniec dyktowania powiedz jedną z tych fraz, a potem, jak napisać tekst, na przykład „bardziej formalnie”. Poprawki uwzględnią ją tylko w tym dyktowaniu. Instrukcja nigdy nie zostanie wpisana, a przy wyłączonych poprawkach zostanie pominięta.",
+      "phrases": "Frazy rozpoczynające instrukcję",
+      "title": "Instrukcja głosem"
+    },
     "keptInHistory": "Każde dyktowanie jest też zapisywane w historii schowka na tym komputerze.",
     "keyMode": {
       "choices": {
@@ -921,6 +926,8 @@
       "chooseModel": "Wybierz model…",
       "dismiss": "Zamknij",
       "inputDevice": "Wejście: {device}",
+      "instructionBody": "Tekst wpisano bez niej: poprawki AI były wyłączone, niedostępne albo jej nie przyjęły.",
+      "instructionTitle": "Wypowiedziana instrukcja nie została zastosowana",
       "limitBody": "Dotychczasowa wypowiedź została przepisana. Zacznij nowe dyktowanie, aby kontynuować.",
       "limitTitle": "Dyktowanie osiągnęło maksymalną długość",
       "missingBody": "Dyktowanie używa zamiast tego {device}.",
@@ -987,9 +994,7 @@
     "speechModel": "Model mowy",
     "stopPhrases": {
       "description": "Podczas dyktowania bez trzymania klawisza powiedz jedną z tych fraz i zrób pauzę, aby zakończyć. Fraza nie zostanie wpisana.",
-      "hint": "Jedna fraza w wierszu. Jeśli pole zostanie puste, obowiązują wyświetlone frazy.",
       "phrases": "Frazy kończące dyktowanie",
-      "saveFailed": "Nie udało się zapisać fraz. Każda fraza musi mieć co najmniej 2 słowa i 6 liter oraz najwyżej 60 znaków, a lista mieści do 8 fraz.",
       "title": "Zakończenie głosem"
     },
     "title": "Dyktowanie",
@@ -1003,6 +1008,10 @@
       "description": "Zapisuje poprawiony tekst w tym języku, niezależnie od tego, w jakim języku mówisz.",
       "off": "Język, w którym mówisz",
       "title": "Pisz w języku"
+    },
+    "voicePhrases": {
+      "hint": "Jedna fraza w wierszu. Jeśli pole zostanie puste, obowiązują wyświetlone frazy.",
+      "saveFailed": "Nie udało się zapisać fraz. Każda fraza musi mieć co najmniej 2 słowa i 6 liter oraz najwyżej 60 znaków, a lista mieści do 8 fraz."
     },
     "whileDictating": {
       "choices": {
@@ -1159,6 +1168,7 @@
     "dictationSetup": {
       "app": {
         "body": "Poprawki AI mogą pisać pod aplikację, w której dyktujesz, więc e-mail brzmi jak e-mail, a wiadomość na czacie jak wiadomość na czacie.",
+        "instruction": "Aby zmienić sposób zapisania jednego dyktowania, powiedz na jego końcu „{phrase}”, a potem jak, na przykład „bardziej formalnie”.",
         "notStored": "stella niczego z tego nie przechowuje.",
         "off": "Bez poprawek tekst jest wpisywany tak, jak został transkrybowany, i nic nie trafia do poprawek AI.",
         "sentAppKind": "Znają rodzaj aplikacji, na przykład e-mail, czat lub dokument, nie jej nazwę.",

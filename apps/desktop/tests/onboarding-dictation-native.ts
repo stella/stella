@@ -21,6 +21,10 @@ export const DICTATION_OFF = {
   enabled: false,
   failure: null,
   holdKey: "combination",
+  instructionPhrases: {
+    builtIn: ["pokyn k úpravě", "cleanup instruction"],
+    mode: "builtIn",
+  },
   keyMode: "holdOrLock",
   keys: { code: "Space", modifiers: ["control", "alt"] },
   model: { status: "missing" },

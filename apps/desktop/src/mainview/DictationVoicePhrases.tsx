@@ -6,9 +6,16 @@ import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 import { Textarea } from "@stll/ui/textarea";
 
-import type { StopPhrases, StopPhrasesChoice } from "../shared/stop-phrases";
+import type {
+  VoiceCommand,
+  VoicePhrases,
+  VoicePhrasesChoice,
+} from "../shared/voice-phrases";
 
-const ROW_ID = "dictation-stop-phrases";
+const ROW_IDS = {
+  instruction: "dictation-instruction-phrases",
+  stop: "dictation-stop-phrases",
+} as const satisfies Record<VoiceCommand, string>;
 
 /** The phrases the field holds, one a line. */
 const linesOf = (text: string): string[] =>
@@ -18,31 +25,37 @@ const linesOf = (text: string): string[] =>
     .filter((line) => line !== "");
 
 /**
- * Whether saying a phrase and pausing finishes a hands-free dictation, and
- * which phrases: the speaker's own, one a line, or with the field empty the
- * built-in ones for their languages, which the empty field shows. Saved when
- * the field is left; the native side refuses a list it cannot listen for.
+ * Whether a dictation listens for the phrases of one voice command, and
+ * which: the speaker's own, one a line, or with the field empty the
+ * built-in ones for their languages, which the empty field shows. Saved
+ * when the field is left; the native side refuses a list it cannot listen
+ * for.
  *
  * The field shows what is stored until the speaker edits it, and again once
  * the edit is saved; an edit the native side refused stays for another try.
  */
-export const DictationStopPhrasesRow = ({
+export const DictationVoicePhrasesRow = ({
+  command,
+  copy,
   onChange,
-  stopPhrases,
+  phrases,
 }: {
-  onChange: (choice: StopPhrasesChoice) => Promise<boolean>;
-  stopPhrases: StopPhrases;
+  command: VoiceCommand;
+  /** The row's title and description, and the field's label. */
+  copy: { description: string; label: string; title: string };
+  onChange: (choice: VoicePhrasesChoice) => Promise<boolean>;
+  phrases: VoicePhrases;
 }) => {
-  const t = useTranslations("dictation.stopPhrases");
-  const ids = settingsRowIds(ROW_ID);
-  const stored =
-    stopPhrases.mode === "own" ? stopPhrases.phrases.join("\n") : "";
+  const t = useTranslations("dictation.voicePhrases");
+  const id = ROW_IDS[command];
+  const ids = settingsRowIds(id);
+  const stored = phrases.mode === "own" ? phrases.phrases.join("\n") : "";
   /** The speaker's edit not yet saved; null shows what is stored. */
   const [draft, setDraft] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   /** Saves `choice`; once saved, the field shows what is stored again,
    *  unless the speaker edited it meanwhile. */
-  const save = async (choice: StopPhrasesChoice, submitted: string | null) => {
+  const save = async (choice: VoicePhrasesChoice, submitted: string | null) => {
     const saved = await onChange(choice);
     setFailed(!saved);
     if (saved) {
@@ -53,28 +66,30 @@ export const DictationStopPhrasesRow = ({
     if (draft === null) {
       return;
     }
-    const phrases = linesOf(draft);
-    if (phrases.join("\n") === stored) {
+    const lines = linesOf(draft);
+    if (lines.join("\n") === stored) {
       setDraft(null);
       return;
     }
     await save(
-      phrases.length === 0 ? { mode: "builtIn" } : { mode: "own", phrases },
+      lines.length === 0
+        ? { mode: "builtIn" }
+        : { mode: "own", phrases: lines },
       draft,
     );
   };
-  const on = stopPhrases.mode !== "off";
+  const on = phrases.mode !== "off";
   return (
     <SettingsRow
       depth="nested"
-      description={t("description")}
+      description={copy.description}
       footer={
         <>
           {on && (
             <Textarea
               aria-describedby={ids.description}
               aria-invalid={failed || undefined}
-              aria-label={t("phrases")}
+              aria-label={copy.label}
               maxRows={8}
               onBlur={() => {
                 void saveDraft();
@@ -83,7 +98,7 @@ export const DictationStopPhrasesRow = ({
                 setDraft(event.currentTarget.value);
                 setFailed(false);
               }}
-              placeholder={stopPhrases.builtIn.join("\n")}
+              placeholder={phrases.builtIn.join("\n")}
               rows={2}
               spellCheck={false}
               value={draft ?? stored}
@@ -103,8 +118,8 @@ export const DictationStopPhrasesRow = ({
           )}
         </>
       }
-      id={ROW_ID}
-      title={t("title")}
+      id={id}
+      title={copy.title}
     >
       <Switch
         aria-describedby={ids.description}

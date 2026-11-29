@@ -865,6 +865,11 @@
       "unavailable": "stella na tomto počítači nemôže sledovať {shortcut}. Vyberte iný kláves.",
       "waiting": "stella zaznamená {shortcut}, keď bude mať prístup k Prístupnosti."
     },
+    "instructionPhrases": {
+      "description": "Na konci diktovania povedzte jednu z týchto fráz a potom, ako text napísať, napríklad „formálnejšie“. Úprava sa ním riadi len pri tomto diktovaní. Pokyn sa nikdy nenapíše, a keď je úprava vypnutá, vynechá sa.",
+      "phrases": "Frázy, ktorými sa začína pokyn",
+      "title": "Pokyn hlasom"
+    },
     "keptInHistory": "Každý diktát sa uloží aj do histórie schránky v tomto počítači.",
     "keyMode": {
       "choices": {
@@ -921,6 +926,8 @@
       "chooseModel": "Vybrať model…",
       "dismiss": "Zavrieť",
       "inputDevice": "Vstup: {device}",
+      "instructionBody": "Text sa napísal bez neho: úprava pomocou AI bola vypnutá, nedostupná alebo pokyn neprijala.",
+      "instructionTitle": "Pokyn vyslovený hlasom sa nepoužil",
       "limitBody": "Všetko, čo ste dovtedy povedali, sa prepísalo. Pokračujte novým diktovaním.",
       "limitTitle": "Diktovanie dosiahlo maximálnu dĺžku",
       "missingBody": "Diktovanie namiesto toho používa {device}.",
@@ -987,9 +994,7 @@
     "speechModel": "Model reči",
     "stopPhrases": {
       "description": "Pri diktovaní bez držania povedzte jednu z týchto fráz a odmlčte sa, diktovanie sa tým skončí. Fráza sa nenapíše.",
-      "hint": "Jedna fráza na riadok. Ak pole necháte prázdne, platia zobrazené frázy.",
       "phrases": "Frázy, ktoré ukončia diktovanie",
-      "saveFailed": "Frázy sa nepodarilo uložiť. Každá fráza musí mať aspoň 2 slová a 6 písmen a najviac 60 znakov a zoznam pojme najviac 8 fráz.",
       "title": "Ukončenie hlasom"
     },
     "title": "Diktovanie",
@@ -1003,6 +1008,10 @@
       "description": "Upravený text napíše v tomto jazyku, nech hovoríte akýmkoľvek jazykom.",
       "off": "Jazyk, ktorým hovoríte",
       "title": "Písať v jazyku"
+    },
+    "voicePhrases": {
+      "hint": "Jedna fráza na riadok. Ak pole necháte prázdne, platia zobrazené frázy.",
+      "saveFailed": "Frázy sa nepodarilo uložiť. Každá fráza musí mať aspoň 2 slová a 6 písmen a najviac 60 znakov a zoznam pojme najviac 8 fráz."
     },
     "whileDictating": {
       "choices": {
@@ -1159,6 +1168,7 @@
     "dictationSetup": {
       "app": {
         "body": "Úprava pomocou AI vie písať pre aplikáciu, do ktorej diktujete, takže e-mail znie ako e-mail a správa v chate ako správa v chate.",
+        "instruction": "Ak chcete zmeniť, ako sa jedno diktovanie napíše, povedzte na jeho konci „{phrase}“ a potom ako, napríklad „formálnejšie“.",
         "notStored": "stella nič z toho neukladá.",
         "off": "Bez úpravy sa text napíše tak, ako bol prepísaný, a nič nejde na úpravu pomocou AI.",
         "sentAppKind": "Dozvie sa druh aplikácie, napríklad e-mail, chat alebo dokument, nie jej názov.",

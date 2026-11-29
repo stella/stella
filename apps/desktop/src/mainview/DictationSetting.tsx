@@ -59,11 +59,11 @@ import type { Keycap } from "../shared/Keycaps";
 import { formatShortcut } from "../shared/shortcut-keys";
 import type { KeyboardLayout, ShortcutKeys } from "../shared/shortcut-keys";
 import { ShortcutKeysControl } from "../shared/ShortcutKeysControl";
-import type { StopPhrases } from "../shared/stop-phrases";
 import {
   DESKTOP_PLATFORM,
   useKeyboardLayout,
 } from "../shared/use-clipboard-shortcut";
+import type { VoicePhrases } from "../shared/voice-phrases";
 import { DictationAppSettings } from "./DictationAppSettings";
 import type {
   DictationAppSetting,
@@ -80,7 +80,7 @@ import { DictationInputFix } from "./DictationInputFix";
 import { DictationKeyModeRow } from "./DictationKeyMode";
 import { DictationLearnedFixes } from "./DictationLearnedFixes";
 import { DictationMicrophoneRow } from "./DictationMicrophone";
-import { DictationStopPhrasesRow } from "./DictationStopPhrases";
+import { DictationVoicePhrasesRow } from "./DictationVoicePhrases";
 import { DictationWhileDictatingRows } from "./DictationWhileDictating";
 import type { WhileDictating } from "./DictationWhileDictating";
 import { DictationWordsTransfer } from "./DictationWordsTransfer";
@@ -132,6 +132,9 @@ export type DictationSnapshot = {
   translateTo: DesktopDictationTranslationLanguage | null;
   /** What the speaker wrote for cleanup to follow; null: nothing. */
   cleanupInstructions: string | null;
+  /** The phrases after which the rest of a dictation is an instruction for
+   *  cleanup. */
+  instructionPhrases: VoicePhrases;
   /** The model the speaker chose for cleanup, as the list names it; null:
    *  automatic, the organization's fast model. */
   cleanupModel: string | null;
@@ -202,7 +205,7 @@ export type DictationSnapshot = {
   modelBytes: number;
   phase: "idle" | "recording" | "transcribing";
   /** The phrases that finish a hands-free dictation. */
-  stopPhrases: StopPhrases;
+  stopPhrases: VoicePhrases;
   /** Apps dictated into since stella started, offered for their own
    *  settings. */
   recentApps: DictationRecentApp[];
@@ -589,7 +592,7 @@ const DictationShortcutSection = ({
   holdKeyLabel: string;
   layout: KeyboardLayout | null;
   setStopPhrases: React.ComponentProps<
-    typeof DictationStopPhrasesRow
+    typeof DictationVoicePhrasesRow
   >["onChange"];
   snapshot: DictationSnapshot;
 }) => {
@@ -617,9 +620,15 @@ const DictationShortcutSection = ({
         shortcut={holdKeyLabel}
       />
       {snapshot.keyMode === "holdOrLock" && (
-        <DictationStopPhrasesRow
+        <DictationVoicePhrasesRow
+          command="stop"
+          copy={{
+            description: t("stopPhrases.description"),
+            label: t("stopPhrases.phrases"),
+            title: t("stopPhrases.title"),
+          }}
           onChange={setStopPhrases}
-          stopPhrases={snapshot.stopPhrases}
+          phrases={snapshot.stopPhrases}
         />
       )}
       <DictationMicrophoneRow
@@ -975,6 +984,20 @@ const DictationCleanupSection = ({
           />
         </>
       )}
+      {/* Listened for with cleanup off too: the instruction is then left
+          out, never typed. */}
+      <DictationVoicePhrasesRow
+        command="instruction"
+        copy={{
+          description: t("instructionPhrases.description"),
+          label: t("instructionPhrases.phrases"),
+          title: t("instructionPhrases.title"),
+        }}
+        onChange={async (choice) =>
+          await change("dictation_set_instruction_phrases", { choice })
+        }
+        phrases={snapshot.instructionPhrases}
+      />
       {/* What cleanup may also read; offered only while it runs. */}
       <DictationSwitchRow
         checked={snapshot.shareWindowTitle}

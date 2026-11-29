@@ -865,6 +865,11 @@
       "unavailable": "stella cannot watch {shortcut} on this computer. Choose another key.",
       "waiting": "stella notices {shortcut} once it has Accessibility access."
     },
+    "instructionPhrases": {
+      "description": "Near the end of a dictation, say one of these phrases, then how to write the text, such as “make it more formal”. Cleanup follows it for that dictation only. It is never typed, and with cleanup off it is left out.",
+      "phrases": "Phrases that start an instruction",
+      "title": "Instruction by voice"
+    },
     "keptInHistory": "Each dictation is also kept in clipboard history on this computer.",
     "keyMode": {
       "choices": {
@@ -921,6 +926,8 @@
       "chooseModel": "Choose model…",
       "dismiss": "Dismiss",
       "inputDevice": "Input: {device}",
+      "instructionBody": "The text was typed without it: AI cleanup was off, unavailable or did not take it.",
+      "instructionTitle": "Your spoken instruction was not applied",
       "limitBody": "Everything you said until then was transcribed. Start a new dictation to continue.",
       "limitTitle": "Dictation reached its length limit",
       "missingBody": "Dictation is using {device} instead.",
@@ -987,9 +994,7 @@
     "speechModel": "Speech model",
     "stopPhrases": {
       "description": "In a hands-free dictation, say one of these phrases and pause to finish. The phrase isn’t typed.",
-      "hint": "One phrase per line. Leave the field empty to use the phrases shown.",
       "phrases": "Phrases that finish a dictation",
-      "saveFailed": "These phrases couldn’t be saved. Each phrase needs at least 2 words and 6 letters and at most 60 characters, and the list holds up to 8 phrases.",
       "title": "Finish by voice"
     },
     "title": "Dictation",
@@ -1003,6 +1008,10 @@
       "description": "Writes the cleaned text in this language, whatever language you speak.",
       "off": "Language you speak",
       "title": "Write in"
+    },
+    "voicePhrases": {
+      "hint": "One phrase per line. Leave the field empty to use the phrases shown.",
+      "saveFailed": "These phrases couldn’t be saved. Each phrase needs at least 2 words and 6 letters and at most 60 characters, and the list holds up to 8 phrases."
     },
     "whileDictating": {
       "choices": {
@@ -1159,6 +1168,7 @@
     "dictationSetup": {
       "app": {
         "body": "AI cleanup can write for the app you dictate into, so an email reads like an email and a chat message like a chat message.",
+        "instruction": "To change how one dictation is written, say “{phrase}” at its end, then how, such as “make it more formal”.",
         "notStored": "stella stores none of it.",
         "off": "With cleanup off, the text is typed as it was transcribed and nothing goes to AI cleanup.",
         "sentAppKind": "It is told the kind of app, such as email, chat or document, not the app’s name.",

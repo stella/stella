@@ -48,7 +48,7 @@ use crate::{
   dictation_sounds::{self, Cue},
   dictation_spelling,
   dictation_trace::{self, Cleanup, GlobeKey, Line, Outcome, Trace},
-  dictation_voice_commands,
+  dictation_voice_commands::{self, Instructed},
   dictation_worker::{self, Response},
 };
 
@@ -752,6 +752,18 @@ fn finish(
     // A hold that heard nothing is told unless it was a tap.
     return heard_nothing(held).map(|()| Delivered::Empty);
   }
+  // A spoken instruction is split off next, before any pass reads it as
+  // text: what follows its phrase is for cleanup, never typed.
+  let instructed = dictation_voice_commands::split_instruction(
+    text,
+    &dictation::instruction_phrases(app, &language.speaker),
+  );
+  let (text, spoken) = match &instructed {
+    Some(Instructed { text, instruction }) => {
+      (text.as_str(), Some(instruction.as_str()))
+    }
+    None => (text, None),
+  };
   // The speaker's learned fixes go first, whether cleanup is on or off, so
   // cleanup and the custom words see the words as the speaker writes them.
   let learned = crate::dictation_learned::apply(app, text);
@@ -770,9 +782,24 @@ fn finish(
   let cited =
     dictation_citations::write(text, dictation::citation_form(app), &language.speaker);
   let text = cited.as_str();
+  let mut instruction_sent = false;
   let ((cleaned, cleanup), cleanup_took) = dictation_trace::timed(|| {
     if cleanup_enabled {
       let words = crate::dictation_words::words(app);
+      let preferences = dictation::cleanup_preferences(app);
+      let asked = match spoken
+        .map(|spoken| dictation_cleanup::with_spoken_instruction(&preferences, spoken))
+      {
+        Some(Ok(with_spoken)) => {
+          instruction_sent = true;
+          with_spoken
+        }
+        Some(Err(error)) => {
+          tracing::info!(error, "spoken cleanup instruction left out");
+          preferences
+        }
+        None => preferences,
+      };
       dictation_cleanup::clean_up(
         app,
         text,
@@ -780,7 +807,7 @@ fn finish(
         &words,
         context,
         dictation::cleanup_form(app),
-        &dictation::cleanup_preferences(app),
+        &asked,
       )
     } else {
       (None, Cleanup::Off)
@@ -800,7 +827,20 @@ fn finish(
     kept_in_history,
   }
   .log();
+  // Told after the text, which matters more.
+  if result.is_ok()
+    && spoken.is_some()
+    && !instruction_applied(instruction_sent, cleanup)
+  {
+    crate::dictation_notice::on_instruction_not_applied(app);
+  }
   result.map(|()| typed(lost, kept_in_history))
+}
+
+/// Whether a spoken instruction reached the typed text: sent with the
+/// dictation, and cleanup applied with it.
+const fn instruction_applied(sent: bool, cleanup: Cleanup) -> bool {
+  sent && matches!(cleanup, Cleanup::Applied)
 }
 
 /// What typing came to: a microphone that stopped midway is still told.
@@ -1533,6 +1573,21 @@ where
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_spoken_instruction_counts_as_applied_only_when_cleanup_took_it() {
+    assert!(instruction_applied(true, Cleanup::Applied));
+    for cleanup in [
+      Cleanup::Off,
+      Cleanup::AppliedWithoutInstructions,
+      Cleanup::Skipped,
+      Cleanup::TimedOut,
+      Cleanup::TooLong,
+    ] {
+      assert!(!instruction_applied(true, cleanup), "{cleanup:?}");
+    }
+    assert!(!instruction_applied(false, Cleanup::Applied));
+  }
 
   #[test]
   fn only_a_hands_free_dictation_quiet_after_a_stop_phrase_finishes() {
