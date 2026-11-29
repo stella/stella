@@ -302,6 +302,8 @@
   "settings": {
     "account": {
       "beta": "Beetafunktsioonid",
+      "betaActivity": "Tegevus",
+      "betaActivityDescription": "Salvesta rakenduse stella desktop abil rakendused ja dokumendid, millega töötad, ning tee päevast ajakannete mustandid",
       "betaAvt": "AVT dokumentide kontroll",
       "betaAvtDescription": "Kontrolli toimiku dokumente väide väite haaval loendi faktide vastu",
       "betaDescription": "Proovige funktsioone, mis on alles arendamisel",
@@ -309,7 +311,9 @@
       "betaInboxDescription": "Kuva postkast ja teavituste kell",
       "betaLocalAgents": "Agendid teie arvutis",
       "betaLocalAgentsDescription": "Käivita vestlused Codexi või Claude Code'iga oma arvutis rakenduse stella desktop kaudu",
+      "betaRequiresFeatures": "Lülita esmalt sisse {features}",
       "betaTimeBillingDescription": "Kuva ajajälgimine, arved ja kulud",
+      "betaTurnsOffFeatures": "Selle väljalülitamine lülitab välja ka {features}",
       "chatNotifications": "Vestluse teavitused",
       "chatNotificationsBlocked": "stella teavitused on selles brauseris blokeeritud. Lubage need brauseri saidiseadetes.",
       "chatNotificationsDescription": "Saate sellest brauserist teavituse, kui vestluse vastus valmib ajal, mil stella on taustal.",

@@ -154,6 +154,7 @@
     "./dictation-learned-fixes": "./src/dictation-learned-fixes.ts",
     "./dictation-vocabulary": "./src/dictation-vocabulary.ts",
     "./desktop-feature-access": "./src/desktop-feature-access.ts",
+    "./feature-enrolments": "./src/feature-enrolments.ts",
     "./desktop-handoff": "./src/desktop-handoff.ts",
     "./mobile-client": "./src/mobile-client.ts",
     "./outlook-client": "./src/outlook-client.ts",

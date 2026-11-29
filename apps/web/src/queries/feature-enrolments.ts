@@ -7,6 +7,8 @@ import {
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
+
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -14,8 +16,6 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
-
-type SelfServeFeatureId = "time-billing" | "local-agents";
 
 type FeatureEnrolmentsCaller = {
   userId: string;
@@ -58,13 +58,15 @@ export const useFeatureEnrolment = (featureId: SelfServeFeatureId) => {
     onMutate: async (enrolled) => {
       await queryClient.cancelQueries({ queryKey: options.queryKey });
       const previous = queryClient.getQueryData(options.queryKey);
+      // Turning a feature off also turns off every feature that requires it.
       queryClient.setQueryData(
         options.queryKey,
         (current) =>
           current && {
             ...current,
             features: current.features.map((feature) =>
-              feature.featureId === featureId
+              feature.featureId === featureId ||
+              (!enrolled && feature.requires.includes(featureId))
                 ? { ...feature, enrolled }
                 : feature,
             ),

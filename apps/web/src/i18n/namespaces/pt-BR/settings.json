@@ -302,6 +302,8 @@
   "settings": {
     "account": {
       "beta": "Recursos beta",
+      "betaActivity": "Atividade",
+      "betaActivityDescription": "Registrar os aplicativos e documentos com que você trabalha pelo stella desktop e transformar seu dia em rascunhos de lançamentos de horas",
       "betaAvt": "Verificação de documentos AVT",
       "betaAvtDescription": "Conferir os documentos de um caso, afirmação por afirmação, com os fatos de uma lista",
       "betaDescription": "Experimente recursos que ainda estão em desenvolvimento",
@@ -309,7 +311,9 @@
       "betaInboxDescription": "Mostrar a caixa de entrada e o sino de notificações",
       "betaLocalAgents": "Agentes no seu computador",
       "betaLocalAgentsDescription": "Executar chats com Codex ou Claude Code no seu computador pelo stella desktop",
+      "betaRequiresFeatures": "Ative primeiro {features}",
       "betaTimeBillingDescription": "Mostrar o controle de tempo, as faturas e as despesas",
+      "betaTurnsOffFeatures": "Desativar isto também desativa {features}",
       "chatNotifications": "Notificações do chat",
       "chatNotificationsBlocked": "As notificações da stella estão bloqueadas neste navegador. Permita-as nas configurações do site no navegador.",
       "chatNotificationsDescription": "Receba uma notificação deste navegador quando uma resposta do chat terminar enquanto a stella estiver em segundo plano.",

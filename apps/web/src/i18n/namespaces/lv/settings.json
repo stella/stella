@@ -302,6 +302,8 @@
   "settings": {
     "account": {
       "beta": "Beta funkcijas",
+      "betaActivity": "Darbība",
+      "betaActivityDescription": "Ierakstīt lietotnes un dokumentus, ar kuriem strādājat, izmantojot stella desktop, un pārvērst dienu laika ierakstu melnrakstos",
       "betaAvt": "AVT dokumentu pārbaude",
       "betaAvtDescription": "Pārbaudīt lietas dokumentus apgalvojumu pa apgalvojumam pret saraksta faktiem",
       "betaDescription": "Izmēģiniet funkcijas, kas vēl tiek izstrādātas",
@@ -309,7 +311,9 @@
       "betaInboxDescription": "Rādīt iesūtni un paziņojumu zvaniņu",
       "betaLocalAgents": "Aģenti jūsu datorā",
       "betaLocalAgentsDescription": "Palaist tērzēšanas ar Codex vai Claude Code jūsu datorā, izmantojot stella desktop",
+      "betaRequiresFeatures": "Vispirms ieslēdziet: {features}",
       "betaTimeBillingDescription": "Rādīt laika uzskaiti, rēķinus un izdevumus",
+      "betaTurnsOffFeatures": "To izslēdzot, tiek izslēgts arī: {features}",
       "chatNotifications": "Tērzēšanas paziņojumi",
       "chatNotificationsBlocked": "Lietotnes stella paziņojumi šajā pārlūkprogrammā ir bloķēti. Atļaujiet tos pārlūkprogrammas vietnes iestatījumos.",
       "chatNotificationsDescription": "Saņemiet paziņojumu no šīs pārlūkprogrammas, kad tērzēšanas atbilde ir pabeigta, kamēr stella darbojas fonā.",
