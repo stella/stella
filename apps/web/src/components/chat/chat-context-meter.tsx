@@ -218,7 +218,9 @@ const ContextPopover = ({
         side="top"
       >
         <div className="flex flex-col gap-3">
-          <PopoverTitle className="text-sm">{t("title")}</PopoverTitle>
+          <PopoverTitle className="text-sm leading-(--text-sm--line-height)">
+            {t("title")}
+          </PopoverTitle>
           <div className="flex items-baseline justify-between gap-2">
             <span className={cn("text-sm font-medium", TONE_TEXT_CLASS[tone])}>
               {t("full", { percent: format.number(percent) })}

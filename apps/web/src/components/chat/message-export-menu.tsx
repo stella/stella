@@ -208,7 +208,7 @@ export const MessageExportMenu = ({
         side="top"
       >
         <div className="flex flex-col gap-3">
-          <PopoverTitle className="text-sm font-medium">
+          <PopoverTitle className="text-sm leading-(--text-sm--line-height) font-medium">
             {t("common.export.title")}
           </PopoverTitle>
           <p className="text-muted-foreground text-xs">

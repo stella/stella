@@ -978,7 +978,9 @@ const DialogShell = ({
           }}
         >
           <DialogHeader className="p-5 pb-0">
-            <DialogTitle className="text-sm">{title}</DialogTitle>
+            <DialogTitle className="text-sm leading-(--text-sm--line-height)">
+              {title}
+            </DialogTitle>
           </DialogHeader>
           <DialogPanel className="p-5 pt-4">{children}</DialogPanel>
           <DialogFooter className="px-5 pb-5" variant="bare">
