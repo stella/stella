@@ -1782,6 +1782,67 @@ const hangOf = (
     : { left, hanging };
 };
 
+/** A label typed at the start of a paragraph's text, a tab behind it: a
+ *  number or letter (`1.`, `a)`, `(iv)`) or a mark (`•`, `-`). */
+const TYPED_LABEL =
+  /^(?:(?<count>\(?(?:\d{1,3}|[a-z]|[ivxlc]{1,6})[.)])|(?<mark>[\u2022\u00B7\u25AA\u25CF\u25E6\u2013\u2014\-*\uF0A7\uF0B7]))\t/u;
+
+/** A list's label of that shape: a short count or a mark, not a word. */
+const COUNT_OR_MARK =
+  /^(?:\(?(?:\d{1,3}|[a-z]|[ivxlc]{1,6})[.)]|[\u2022\u00B7\u25AA\u25CF\u25E6\u2013\u2014\-*\uF0A7\uF0B7])$/u;
+
+/** Roles of running text, whose styles hang nothing of their own. */
+const RUNNING_TEXT_ROLES: ReadonlySet<HouseStyleRole> = new Set([
+  "body",
+  "continuation",
+]);
+
+/**
+ * The indent of running text that opens with a label as text: one typed
+ * in front of it (`1.` and a tab, a bullet and a tab), or one the source's
+ * own list printed and no list of the template does. The style of running
+ * text hangs nothing, so a tab behind the label ends at the next default
+ * stop and the lines below it come back under the label. It hangs instead:
+ * the label stands where the style sets the text, the text one step in, as
+ * the template's own list steps its levels in (its bullets', for a mark).
+ * Null for any other paragraph, a label that is a word (`First`), a line
+ * set in a style of its own, and where the template states no step.
+ */
+const typedLabelHangOf = (
+  { profile }: Context,
+  { block, role, styleId }: Placement,
+): TemplatePlanIndent | null => {
+  // Only in the role's own style: a line set in another (a contents
+  // entry) keeps the indent that style gives it.
+  const style = profile.roles[role];
+  if (
+    !RUNNING_TEXT_ROLES.has(role) ||
+    style === null ||
+    style.styleId !== styleId
+  ) {
+    return null;
+  }
+  const typed = TYPED_LABEL.exec(block.text)?.groups;
+  const shown = shownLabelOf(block);
+  if (
+    typed === undefined &&
+    (shown === null ||
+      !(COUNT_OR_MARK.test(shown) || block.numbering?.bullet === true))
+  ) {
+    return null;
+  }
+  const mark =
+    typed?.["mark"] !== undefined || block.numbering?.bullet === true;
+  const step =
+    (mark ? profile.roles.bullet?.numbering?.indent.hanging : undefined) ??
+    profile.roles.clause1?.numbering?.indent.hanging ??
+    null;
+  if (step === null || step <= 0) {
+    return null;
+  }
+  return { left: (style.indentLeft ?? 0) + step, hanging: step };
+};
+
 /** Where the text of a placed paragraph starts, from the left margin. */
 const textStartOf = (context: Context, placement: Placement): number => {
   const { profile } = context;
@@ -3784,6 +3845,43 @@ type ParagraphItemOptions = {
 const showsSourceEmphasis = ({ role, block }: Placement): boolean =>
   role === "party" && block.bold !== undefined;
 
+/**
+ * The indent a paragraph states for itself. A number no list of the
+ * template prints (text in front of the paragraph, or the source's own
+ * list) hangs as the template's would; one a list prints left of the item
+ * it belongs to hangs in from that item. A paragraph under an item stands
+ * under its text; running text that opens with a label hangs it.
+ */
+const paragraphIndentOf = (
+  context: Context,
+  placement: Placement,
+  {
+    numbering,
+    nestedIndent,
+    itemIndent,
+    tabStops,
+  }: {
+    numbering: TemplatePlanSourceItem["numbering"];
+    nestedIndent: TemplatePlanIndent | undefined;
+    itemIndent: TemplatePlanIndent | undefined;
+    tabStops: readonly TemplatePlanTabStop[] | undefined;
+  },
+): TemplatePlanIndent | null => {
+  const hang =
+    numbering === null || placement.sourceList !== null
+      ? hangOf(context, placement)
+      : (nestedIndent ?? null);
+  if (hang !== null) {
+    return hang;
+  }
+  if (itemIndent !== undefined) {
+    return itemIndent;
+  }
+  return numbering === null && tabStops === undefined
+    ? typedLabelHangOf(context, placement)
+    : null;
+};
+
 /** A paragraph's item and, for a split heading, its title's bare item. */
 const paragraphItems = ({
   context,
@@ -3816,15 +3914,12 @@ const paragraphItems = ({
     mergeNext = allLabel ? "none" : "space";
   }
   const numbering = numberingOf(placement);
-  // A number no list of the template prints (text in front of the
-  // paragraph, or the source's own list) hangs as the template's would;
-  // one a list prints left of the item it belongs to hangs in from that
-  // item.
-  const hang =
-    numbering === null || placement.sourceList !== null
-      ? hangOf(context, placement)
-      : (nestedIndent ?? null);
-  const under = itemIndent ?? null;
+  const indent = paragraphIndentOf(context, placement, {
+    numbering,
+    nestedIndent,
+    itemIndent,
+    tabStops,
+  });
   const item: TemplatePlanSourceItem = {
     kind: "source",
     blockId: block.id,
@@ -3839,8 +3934,7 @@ const paragraphItems = ({
     ...(pageStart ? { pageBreakBefore: true } : {}),
     ...(endsSection === undefined ? {} : { endsSection }),
     ...(keepNext ? { keepNext: true } : {}),
-    ...(hang === null ? {} : { indent: hang }),
-    ...(hang === null && under !== null ? { indent: under } : {}),
+    ...(indent === null ? {} : { indent }),
     ...(tabStops === undefined ? {} : { tabStops: [...tabStops] }),
     ...(tabStops !== undefined && tabStopsOnly ? { tabStopsOnly: true } : {}),
     ...(alignment === undefined ? {} : { alignment }),
