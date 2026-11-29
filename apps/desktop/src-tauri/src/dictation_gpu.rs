@@ -159,19 +159,27 @@ fn read(marker: &DevicePreference) -> MarkerRead {
   }
 }
 
-#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+/// The speech engine needs Vulkan 1.2.
+const NEEDED_VULKAN: (u32, u32) = (1, 2);
+
 fn support() -> GpuSupport {
-  use stella_desktop_macos::VulkanVersion;
-  const NEEDED: VulkanVersion = VulkanVersion { major: 1, minor: 2 };
-  match stella_desktop_macos::vulkan_loader_version() {
-    Some(version) if version >= NEEDED => GpuSupport::Vulkan,
+  match vulkan_loader_version() {
+    Some(version) if version >= NEEDED_VULKAN => GpuSupport::Vulkan,
     Some(_) | None => GpuSupport::Missing,
   }
 }
 
+/// The loader's Vulkan version as (major, minor), where this build has the
+/// speech engine's Vulkan backend; `None` elsewhere.
+#[cfg(all(target_os = "windows", target_arch = "x86_64"))]
+fn vulkan_loader_version() -> Option<(u32, u32)> {
+  stella_desktop_macos::vulkan_loader_version()
+    .map(|version| (version.major, version.minor))
+}
+
 #[cfg(not(all(target_os = "windows", target_arch = "x86_64")))]
-const fn support() -> GpuSupport {
-  GpuSupport::Missing
+const fn vulkan_loader_version() -> Option<(u32, u32)> {
+  None
 }
 
 /// Where this launch runs the model; `None` where there is no choice (a
