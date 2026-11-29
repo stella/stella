@@ -17,6 +17,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { ISSUE_SELLER_COLUMNS } from "@/api/lib/billing/invoice-issue-readiness";
 import type { SafeId } from "@/api/lib/branded-types";
 import { readBounded } from "@/api/lib/db/read-bounded";
 
@@ -52,12 +53,9 @@ export const invoiceLanguageForSeller = (
   );
 
 const SELLER_COLUMNS = {
+  ...ISSUE_SELLER_COLUMNS,
   id: sellerProfiles.id,
-  legalName: sellerProfiles.legalName,
-  vatId: sellerProfiles.vatId,
-  vatPayer: sellerProfiles.vatPayer,
   defaultCurrency: sellerProfiles.defaultCurrency,
-  country: sellerProfiles.country,
 } as const;
 
 /**

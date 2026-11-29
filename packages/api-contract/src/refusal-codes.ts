@@ -10,7 +10,7 @@ import type {
   SKILL_SOURCE_UNREACHABLE_CODE,
 } from "./agent-skills";
 import type { AIFailureCode } from "./ai-errors";
-import type { InvoiceIssueBlocker } from "./billing";
+import type { InvoiceIssueBlockerCode } from "./billing";
 import type { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "./billing-money";
 import type { BrowserControlErrorCode } from "./browser-control";
 import type { BROWSER_DOWNLOAD_REFUSAL_CODE } from "./browser-downloads";
@@ -140,7 +140,7 @@ export type DomainApiRefusalCode =
   | ChatTurnFailureCode
   | DesktopRunnerFolderRestoreRefusal
   | DocumentTranslationRunErrorCode
-  | InvoiceIssueBlocker
+  | InvoiceIssueBlockerCode
   | MatterDocumentAnnotationRefusal
   | ModelRunCapCode
   | OAuthCallbackErrorCode

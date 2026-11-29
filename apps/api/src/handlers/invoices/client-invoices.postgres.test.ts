@@ -78,6 +78,10 @@ import {
   NO_DB,
   type TestHandlerContextOverrides,
 } from "@/api/tests/helpers/handler-context";
+import {
+  ISSUABLE_BUYER_PARTICULARS,
+  ISSUABLE_SELLER_PARTICULARS,
+} from "@/api/tests/helpers/issuing-seller";
 import { deleteMatterBillingRecords } from "@/api/tests/helpers/matter-billing-cleanup";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
@@ -513,6 +517,7 @@ if (!databaseUrl || !runPostgres) {
             id: sellerProfileId,
             organizationId: scenario.orgId,
             legalName: "Invoice seller",
+            ...ISSUABLE_SELLER_PARTICULARS,
             country: "PL",
             vatPayer: vatTreatment !== "not_vat_payer",
             vatId: "PL5260001246",
@@ -525,6 +530,8 @@ if (!databaseUrl || !runPostgres) {
             sellerProfileId,
             invoiceNumber: `PL-${scenario.invoiceId}`,
             currency: "PLN",
+            ...ISSUABLE_BUYER_PARTICULARS,
+            taxableSupplyDate: "2026-06-23",
           })
           .where(eq(invoices.id, scenario.invoiceId));
         const scope = scoped(scenario, scenario.actors.full);
@@ -576,9 +583,12 @@ if (!databaseUrl || !runPostgres) {
             matterIds.includes(id),
         });
         expect(await transitionInvoice.handler(context)).toMatchObject({
-          code: 400,
+          code: 409,
           response: {
-            message: `Polish ${vatTreatment} invoice lines require an exemption basis`,
+            code: "invoice_exemption_reason_missing",
+            issues: [
+              expect.objectContaining({ path: "invoice.exemptionReason" }),
+            ],
           },
         });
         expect(events).toEqual([]);

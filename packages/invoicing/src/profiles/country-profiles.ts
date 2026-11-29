@@ -1,5 +1,9 @@
 import { normalizeCountry } from "@stll/agent-input/country";
 import { INVOICE_LANGUAGES, type InvoiceLanguage } from "@stll/api-contract";
+import type {
+  InvoiceIssueRule,
+  InvoiceParticularCode,
+} from "@stll/api-contract/billing";
 
 import type { VatTreatment } from "../types";
 import { INVOICE_PDF_LABELS } from "./pdf-labels";
@@ -22,7 +26,48 @@ type LegalNote = {
   mandated: string;
   translations: Record<InvoiceLanguage, string>;
 };
+
+/**
+ * When a requirement applies: to every invoice, to a VAT payer's invoice (a
+ * tax document), to an invoice with a reverse-charge line, or to a credit
+ * note. A requirement listing several applies when all of them hold.
+ */
+export type InvoiceIssueCondition =
+  "always" | "vat_invoice" | "reverse_charge" | "credit_note";
+
+/** One particular the profile's law requires before an invoice is issued. */
+export type InvoiceIssueRequirement = {
+  code: InvoiceParticularCode;
+  rule: InvoiceIssueRule;
+  when: readonly InvoiceIssueCondition[];
+};
+
+/** The provision each rule names, as the API states it to the caller. */
+export const INVOICE_ISSUE_RULE_CITATIONS = {
+  cz_vat_act_s29: "§ 29 zákona č. 235/2004 Sb., o dani z přidané hodnoty",
+  cz_vat_act_s45: "§ 45 zákona č. 235/2004 Sb., o dani z přidané hodnoty",
+  cz_civil_code_s435: "§ 435 zákona č. 89/2012 Sb., občanský zákoník",
+  cz_accounting_act_s11: "§ 11 zákona č. 563/1991 Sb., o účetnictví",
+  sk_vat_act_s71:
+    "§ 71 ods. 2 zákona č. 222/2004 Z. z. o dani z pridanej hodnoty",
+  sk_vat_act_s74:
+    "§ 74 ods. 1 zákona č. 222/2004 Z. z. o dani z pridanej hodnoty",
+  sk_commercial_code_s3a:
+    "§ 3a ods. 1 zákona č. 513/1991 Zb., Obchodný zákonník",
+  pl_vat_act_art106e:
+    "art. 106e ust. 1 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług",
+  pl_vat_act_art106j:
+    "art. 106j ust. 2 ustawy z dnia 11 marca 2004 r. o podatku od towarów i usług",
+  eu_vat_directive_art219: "Article 219 of Council Directive 2006/112/EC",
+  eu_vat_directive_art226: "Article 226 of Council Directive 2006/112/EC",
+} as const satisfies Record<InvoiceIssueRule, string>;
+
 export type InvoiceCountryProfile = {
+  /**
+   * The particulars issuing requires, in the order they are reported. The
+   * first requirement whose conditions hold decides a particular's rule.
+   */
+  issueRequirements: readonly InvoiceIssueRequirement[];
   /**
    * The currency the law requires the VAT amount to be stated in, or null
    * when the profile prescribes none. Until invoices carry an exchange rate,
@@ -150,6 +195,72 @@ export const INVOICE_COUNTRY_PROFILES = {
   // Zákon č. 222/2004 Z. z. o dani z pridanej hodnoty, consolidation in force
   // from 2026-01-01 (slov-lex.sk), § 74 ods. 1.
   SK: {
+    issueRequirements: [
+      // Obchodný zákonník § 3a ods. 1: obchodné meno, sídlo alebo miesto
+      // podnikania, identifikačné číslo (IČO), ak je pridelené, and for a
+      // podnikateľ zapísaný v obchodnom registri alebo v inej evidencii the
+      // register and číslo zápisu, on every obchodný dokument.
+      {
+        code: "invoice_seller_name_missing",
+        rule: "sk_commercial_code_s3a",
+        when: ["always"],
+      },
+      {
+        code: "invoice_seller_address_missing",
+        rule: "sk_commercial_code_s3a",
+        when: ["always"],
+      },
+      {
+        code: "invoice_seller_registration_id_missing",
+        rule: "sk_commercial_code_s3a",
+        when: ["always"],
+      },
+      {
+        code: "invoice_seller_register_entry_missing",
+        rule: "sk_commercial_code_s3a",
+        when: ["always"],
+      },
+      // § 74 ods. 1 písm. a): the supplier's identifikačné číslo pre daň
+      // (IČ DPH). The DIČ is not a § 74 particular.
+      {
+        code: "invoice_seller_vat_id_missing",
+        rule: "sk_vat_act_s74",
+        when: ["vat_invoice"],
+      },
+      // § 74 ods. 1 písm. b): the recipient's name and address.
+      {
+        code: "invoice_buyer_name_missing",
+        rule: "sk_vat_act_s74",
+        when: ["vat_invoice"],
+      },
+      {
+        code: "invoice_buyer_address_missing",
+        rule: "sk_vat_act_s74",
+        when: ["vat_invoice"],
+      },
+      // § 74 ods. 1 písm. b) and k): the IČ DPH the recipient received the
+      // service under, when it pays the tax (prenesenie daňovej povinnosti).
+      {
+        code: "invoice_buyer_vat_id_missing",
+        rule: "sk_vat_act_s74",
+        when: ["reverse_charge"],
+      },
+      // § 74 ods. 1 písm. d): the date of supply, or of the payment an
+      // advance invoice is for, where it differs from the issue date; stella
+      // states it on every tax document rather than imply it by omission.
+      {
+        code: "invoice_taxable_supply_date_missing",
+        rule: "sk_vat_act_s74",
+        when: ["vat_invoice"],
+      },
+      // § 71 ods. 2: a document that changes the original invoice "osobitne
+      // a jednoznačne sa na ňu vzťahuje".
+      {
+        code: "invoice_original_missing",
+        rule: "sk_vat_act_s71",
+        when: ["credit_note"],
+      },
+    ],
     // § 74 ods. 1 písm. i): "výšku dane spolu v eurách".
     vatCurrency: "EUR",
     domesticTaxIdLabel: null,
@@ -191,6 +302,81 @@ export const INVOICE_COUNTRY_PROFILES = {
   // Zákon č. 235/2004 Sb. o dani z přidané hodnoty, version in force from
   // 2026-01-01 (e-Sbírka), § 29.
   CZ: {
+    issueRequirements: [
+      // Občanský zákoník § 435 odst. 1: every podnikatel states on a business
+      // document its jméno a sídlo, its entry in the obchodní rejstřík
+      // (oddíl a vložka), another public register or other evidence, and the
+      // identifying number (IČO) when one was assigned. An advokát's entry
+      // in the Bar's list counts as that other evidence.
+      {
+        code: "invoice_seller_name_missing",
+        rule: "cz_civil_code_s435",
+        when: ["always"],
+      },
+      {
+        code: "invoice_seller_address_missing",
+        rule: "cz_civil_code_s435",
+        when: ["always"],
+      },
+      {
+        code: "invoice_seller_registration_id_missing",
+        rule: "cz_civil_code_s435",
+        when: ["always"],
+      },
+      {
+        code: "invoice_seller_register_entry_missing",
+        rule: "cz_civil_code_s435",
+        when: ["always"],
+      },
+      // § 29 odst. 1 písm. b): the supplier's DIČ on a tax document.
+      {
+        code: "invoice_seller_vat_id_missing",
+        rule: "cz_vat_act_s29",
+        when: ["vat_invoice"],
+      },
+      // § 29 odst. 1 písm. c) and odst. 4: the customer's označení, its name
+      // and sídlo.
+      {
+        code: "invoice_buyer_name_missing",
+        rule: "cz_vat_act_s29",
+        when: ["vat_invoice"],
+      },
+      // Zákon o účetnictví § 11 odst. 1 písm. b): an accounting document
+      // names the účastníky of the transaction.
+      {
+        code: "invoice_buyer_name_missing",
+        rule: "cz_accounting_act_s11",
+        when: ["always"],
+      },
+      {
+        code: "invoice_buyer_address_missing",
+        rule: "cz_vat_act_s29",
+        when: ["vat_invoice"],
+      },
+      // § 29 odst. 1 písm. d) with odst. 2 písm. c): the customer's DIČ when
+      // "daň odvede zákazník"; odst. 3 písm. b) waives it only when none is
+      // assigned, and a customer liable for the tax has one.
+      {
+        code: "invoice_buyer_vat_id_missing",
+        rule: "cz_vat_act_s29",
+        when: ["reverse_charge"],
+      },
+      // § 29 odst. 1 písm. h): the day of the supply, or of the payment an
+      // advance invoice is for, where it differs from the issue date; stella
+      // states it on every tax document rather than imply it by omission.
+      {
+        code: "invoice_taxable_supply_date_missing",
+        rule: "cz_vat_act_s29",
+        when: ["vat_invoice"],
+      },
+      // § 45 odst. 1 písm. e): a corrective tax document carries the
+      // evidenční číslo of the original.
+      {
+        code: "invoice_original_missing",
+        rule: "cz_vat_act_s45",
+        when: ["vat_invoice", "credit_note"],
+      },
+    ],
     // § 29 odst. 1 písm. l): "výši daně; tato daň se uvádí v české měně".
     vatCurrency: "CZK",
     domesticTaxIdLabel: null,
@@ -232,6 +418,70 @@ export const INVOICE_COUNTRY_PROFILES = {
   // Ustawa z dnia 11 marca 2004 r. o podatku od towarów i usług,
   // consolidated text, art. 106e.
   PL: {
+    // Art. 106e ust. 1 binds every faktura, an exempt taxpayer's included;
+    // art. 106f ust. 1 pkt 1 applies pkt 1-6 to an advance invoice.
+    issueRequirements: [
+      // Art. 106e ust. 1 pkt 3: names and addresses of the podatnik and the
+      // nabywca.
+      {
+        code: "invoice_seller_name_missing",
+        rule: "pl_vat_act_art106e",
+        when: ["always"],
+      },
+      {
+        code: "invoice_seller_address_missing",
+        rule: "pl_vat_act_art106e",
+        when: ["always"],
+      },
+      // Art. 106e ust. 1 pkt 4: the number the podatnik is identified by for
+      // the tax, its NIP.
+      {
+        code: "invoice_seller_tax_id_missing",
+        rule: "pl_vat_act_art106e",
+        when: ["always"],
+      },
+      {
+        code: "invoice_buyer_name_missing",
+        rule: "pl_vat_act_art106e",
+        when: ["always"],
+      },
+      {
+        code: "invoice_buyer_address_missing",
+        rule: "pl_vat_act_art106e",
+        when: ["always"],
+      },
+      // Art. 106e ust. 1 pkt 5 with pkt 18: the number the nabywca received
+      // the service under when it accounts for the tax („odwrotne
+      // obciążenie”).
+      {
+        code: "invoice_buyer_vat_id_missing",
+        rule: "pl_vat_act_art106e",
+        when: ["reverse_charge"],
+      },
+      // Art. 106e ust. 1 pkt 6: the date of the supply or of the payment
+      // received, where determined and different from the issue date; stella
+      // states it on every invoice rather than imply it by omission.
+      {
+        code: "invoice_taxable_supply_date_missing",
+        rule: "pl_vat_act_art106e",
+        when: ["always"],
+      },
+      // Art. 106e ust. 1 pkt 19: an exempt supply names its legal basis; the
+      // treatments are this profile's exemptionReasonTreatments.
+      {
+        code: "invoice_exemption_reason_missing",
+        rule: "pl_vat_act_art106e",
+        when: ["always"],
+      },
+      // Art. 106j ust. 2 pkt 3 lit. a: a faktura korygująca repeats the
+      // corrected invoice's art. 106e ust. 1 pkt 1-5 data, its number and
+      // issue date among them.
+      {
+        code: "invoice_original_missing",
+        rule: "pl_vat_act_art106j",
+        when: ["credit_note"],
+      },
+    ],
     // Art. 106e ust. 11: kwoty podatku wykazuje się w złotych.
     vatCurrency: "PLN",
     domesticTaxIdLabel: "NIP",
@@ -272,7 +522,61 @@ export const INVOICE_COUNTRY_PROFILES = {
     },
     exemptionReasonTreatments: ["exempt", "not_vat_payer"],
   },
+  // Council Directive 2006/112/EC. Article 226 lists what a taxable person's
+  // VAT invoice carries; a seller outside the VAT system is left to national
+  // law, which this profile does not know.
   EU: {
+    issueRequirements: [
+      // Art. 226 point 5: the full names and addresses of supplier and
+      // customer.
+      {
+        code: "invoice_seller_name_missing",
+        rule: "eu_vat_directive_art226",
+        when: ["vat_invoice"],
+      },
+      {
+        code: "invoice_seller_address_missing",
+        rule: "eu_vat_directive_art226",
+        when: ["vat_invoice"],
+      },
+      // Art. 226 point 3: the supplier's VAT identification number.
+      {
+        code: "invoice_seller_vat_id_missing",
+        rule: "eu_vat_directive_art226",
+        when: ["vat_invoice"],
+      },
+      {
+        code: "invoice_buyer_name_missing",
+        rule: "eu_vat_directive_art226",
+        when: ["vat_invoice"],
+      },
+      {
+        code: "invoice_buyer_address_missing",
+        rule: "eu_vat_directive_art226",
+        when: ["vat_invoice"],
+      },
+      // Art. 226 point 4 with point 11a: the customer's VAT identification
+      // number where the customer is liable for the tax.
+      {
+        code: "invoice_buyer_vat_id_missing",
+        rule: "eu_vat_directive_art226",
+        when: ["reverse_charge"],
+      },
+      // Art. 226 point 7: the date of supply, or of a payment on account,
+      // where it differs from the issue date; stated on every VAT invoice.
+      {
+        code: "invoice_taxable_supply_date_missing",
+        rule: "eu_vat_directive_art226",
+        when: ["vat_invoice"],
+      },
+      // Art. 219: a document that amends the initial invoice refers
+      // specifically and unambiguously to it.
+      {
+        code: "invoice_original_missing",
+        rule: "eu_vat_directive_art219",
+        when: ["credit_note"],
+      },
+    ],
     vatCurrency: null,
     domesticTaxIdLabel: null,
     supplyDateLabel: supplyDateLabels(),
