@@ -22,9 +22,11 @@
 //!
 //! macOS disables a tap that is slow to answer or that user input disables.
 //! The listener re-enables it at once and checks it every second in case a
-//! disable went unseen. A hold the tap was off for may have missed a key or
-//! a release, so it is reported as interrupted, with the release if the key
-//! is up by then.
+//! disable went unseen. A tap that will not come back on is replaced by a
+//! new one, after 5, 10, 20 and 40 seconds and then every minute, and the
+//! old one is invalidated ([`TapHealth`]). A hold the tap was off for may
+//! have missed a key or a release, so it is reported as interrupted, with
+//! the release if the key is up by then.
 
 use std::{
   cell::Cell,
@@ -35,7 +37,7 @@ use std::{
     atomic::{AtomicBool, Ordering},
   },
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use objc2_core_foundation::{
@@ -55,6 +57,62 @@ const TICK_SECONDS: f64 = 1.0;
 /// How long a listener without Accessibility access waits before it tries
 /// to create the tap again.
 const RETRY: Duration = Duration::from_secs(1);
+/// How long a tap may stay off before a new one replaces it, by how many
+/// replacements came before; the last one repeats.
+const REBUILD_AFTER: [Duration; 5] = [
+  Duration::from_secs(5),
+  Duration::from_secs(10),
+  Duration::from_secs(20),
+  Duration::from_secs(40),
+  Duration::from_secs(60),
+];
+/// A tap that stays on this long starts the replacements over.
+const HEALTHY: Duration = Duration::from_secs(60);
+
+/// What to do with the tap after a check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Verdict {
+  Keep,
+  /// It stayed off past its wait: invalidate it and create a new one.
+  Rebuild,
+}
+
+/// Decides when a tap that will not come back on is replaced. Pure: `now`
+/// is any monotonic time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+struct TapHealth {
+  /// Replacements since the last tap that stayed healthy.
+  rebuilds: usize,
+  /// When the current tap was created.
+  since: Duration,
+  /// When the current tap was last seen on.
+  last_on: Duration,
+}
+
+impl TapHealth {
+  /// A new tap exists from `now`.
+  const fn created(&mut self, now: Duration) {
+    self.since = now;
+    self.last_on = now;
+  }
+
+  /// The tap was checked at `now` and found on or, re-enabling failed, off.
+  fn check(&mut self, on: bool, now: Duration) -> Verdict {
+    if on {
+      self.last_on = now;
+      if now.saturating_sub(self.since) >= HEALTHY {
+        self.rebuilds = 0;
+      }
+      return Verdict::Keep;
+    }
+    let wait = REBUILD_AFTER[self.rebuilds.min(REBUILD_AFTER.len() - 1)];
+    if now.saturating_sub(self.last_on) < wait {
+      return Verdict::Keep;
+    }
+    self.rebuilds += 1;
+    Verdict::Rebuild
+  }
+}
 
 /// The modifier keycodes that count as another key while the hold key is
 /// down: both sides of Command, Shift, Option and Control, and fn. Caps Lock
@@ -298,15 +356,22 @@ impl Context {
   }
 
   /// Turns the tap back on if macOS turned it off, then reports the hold it
-  /// interrupted, if any.
-  fn ensure_enabled(&self, tap: &CFMachPort) {
+  /// interrupted, if any. Whether the tap is on.
+  fn ensure_enabled(&self, tap: &CFMachPort) -> bool {
     if CGEvent::tap_is_enabled(tap) {
-      return;
+      return true;
     }
     CGEvent::tap_enable(tap, true);
     if !CGEvent::tap_is_enabled(tap) {
-      return;
+      return false;
     }
+    self.resync();
+    true
+  }
+
+  /// Reports the hold a tap that was off interrupted, from the key's state
+  /// now.
+  fn resync(&self) {
     let mut matcher = self.matcher.get();
     let key_down_now = u16::try_from(matcher.keycode).is_ok_and(|keycode| {
       CGEventSource::key_state(CGEventSourceStateID::CombinedSessionState, keycode)
@@ -330,8 +395,20 @@ fn key_downs() -> u32 {
   )
 }
 
+/// Why `serve` returned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Served {
+  /// The listener stopped, or the tap could not be added to the run loop.
+  Ended,
+  /// The tap stayed off: a new one replaces it.
+  Replace,
+}
+
 fn run(context: &Context, on_listening: &dyn Fn(bool)) {
+  let started = Instant::now();
+  let mut health = TapHealth::default();
   let mut listening = None;
+  let mut replacing = false;
   while !context.stopped() {
     let Some(tap) = create_tap(context) else {
       if listening != Some(false) {
@@ -341,12 +418,20 @@ fn run(context: &Context, on_listening: &dyn Fn(bool)) {
       thread::sleep(RETRY);
       continue;
     };
-    listening = Some(true);
-    on_listening(true);
-    serve(context, &tap);
+    health.created(started.elapsed());
+    if listening != Some(true) {
+      listening = Some(true);
+      on_listening(true);
+    }
+    if replacing {
+      // The old tap was off: a key or a release may have gone unseen.
+      context.resync();
+    }
+    let served = serve(context, &tap, &mut health, started);
+    replacing = served == Served::Replace;
     // Leaving with the key still down: the caller hears no release, but it
     // drops a stopped listener's edges anyway.
-    if !context.stopped() {
+    if !context.stopped() && !replacing {
       on_listening(false);
       listening = Some(false);
     }
@@ -375,14 +460,20 @@ fn create_tap(context: &Context) -> Option<CFRetained<CFMachPort>> {
   }
 }
 
-/// Runs the tap until the listener stops.
-fn serve(context: &Context, tap: &CFMachPort) {
+/// Runs the tap until the listener stops or the tap stays off too long,
+/// and invalidates it either way.
+fn serve(
+  context: &Context,
+  tap: &CFMachPort,
+  health: &mut TapHealth,
+  started: Instant,
+) -> Served {
   let (Some(source), Some(run_loop)) = (
     CFMachPort::new_run_loop_source(None, Some(tap), 0),
     CFRunLoop::current(),
   ) else {
     tap.invalidate();
-    return;
+    return Served::Ended;
   };
   // SAFETY: the run loop mode constants are immutable statics of
   // CoreFoundation, valid for the life of the process.
@@ -390,14 +481,20 @@ fn serve(context: &Context, tap: &CFMachPort) {
   context.tap.set(Some(NonNull::from(tap)));
   run_loop.add_source(Some(&source), common);
   CGEvent::tap_enable(tap, true);
+  let mut served = Served::Ended;
   while !context.stopped() {
     CFRunLoop::run_in_mode(default, TICK_SECONDS, false);
-    context.ensure_enabled(tap);
+    let on = context.ensure_enabled(tap);
+    if health.check(on, started.elapsed()) == Verdict::Rebuild {
+      served = Served::Replace;
+      break;
+    }
   }
   CGEvent::tap_enable(tap, false);
   run_loop.remove_source(Some(&source), common);
   tap.invalidate();
   context.tap.set(None);
+  served
 }
 
 /// Returns every event unchanged: the tap only listens.
@@ -416,6 +513,7 @@ unsafe extern "C-unwind" fn on_event(
   {
     if let Some(tap) = context.tap.get() {
       // SAFETY: the pointer is set only while `serve` holds the tap alive.
+      // One that stays off is replaced at the next check in `serve`.
       context.ensure_enabled(unsafe { tap.as_ref() });
     }
   } else if kind == CGEventType::FlagsChanged {
@@ -662,6 +760,55 @@ mod tests {
       fn_key.resync(CGEventFlags::MaskSecondaryFn, true, COUNT),
       []
     );
+  }
+
+  fn seconds(value: u64) -> Duration {
+    Duration::from_secs(value)
+  }
+
+  #[test]
+  fn a_tap_that_comes_back_on_is_kept() {
+    let mut health = TapHealth::default();
+    health.created(seconds(0));
+    for second in 1..200 {
+      assert_eq!(health.check(true, seconds(second)), Verdict::Keep);
+    }
+  }
+
+  #[test]
+  fn a_tap_that_stays_off_is_replaced_after_a_growing_wait() {
+    let mut health = TapHealth::default();
+    let mut now = 0;
+    health.created(seconds(now));
+    for wait in [5, 10, 20, 40, 60, 60, 60] {
+      assert_eq!(health.check(false, seconds(now + wait - 1)), Verdict::Keep);
+      assert_eq!(health.check(false, seconds(now + wait)), Verdict::Rebuild);
+      now += wait;
+      health.created(seconds(now));
+    }
+  }
+
+  #[test]
+  fn a_tap_off_for_a_moment_waits_from_when_it_was_last_on() {
+    let mut health = TapHealth::default();
+    health.created(seconds(0));
+    assert_eq!(health.check(true, seconds(30)), Verdict::Keep);
+    assert_eq!(health.check(false, seconds(34)), Verdict::Keep);
+    assert_eq!(health.check(false, seconds(35)), Verdict::Rebuild);
+  }
+
+  #[test]
+  fn a_replacement_that_stays_healthy_starts_the_waits_over() {
+    let mut health = TapHealth::default();
+    health.created(seconds(0));
+    assert_eq!(health.check(false, seconds(5)), Verdict::Rebuild);
+    health.created(seconds(5));
+    assert_eq!(health.check(false, seconds(15)), Verdict::Rebuild);
+    health.created(seconds(15));
+    // On for a minute: the next failure waits 5 s again.
+    assert_eq!(health.check(true, seconds(75)), Verdict::Keep);
+    assert_eq!(health.check(false, seconds(79)), Verdict::Keep);
+    assert_eq!(health.check(false, seconds(80)), Verdict::Rebuild);
   }
 
   #[test]
