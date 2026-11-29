@@ -1024,11 +1024,11 @@ test("an entity whose older copies reach the copy cap waits, named as held by un
   const holds = await runInTransaction(
     async (tx) => await readCaseLawUnsettledDeleteHoldsTx(tx),
   );
-  if (Result.isError(holds)) {
-    return panic("The unsettled-delete holds read failed", holds.error);
-  }
+  const heldRoutes = Result.isError(holds)
+    ? panic("The unsettled-delete holds read failed", holds.error)
+    : holds.value;
   expect(
-    holds.value.map(({ generation, indexId, held: measurement }) => ({
+    heldRoutes.map(({ generation, indexId, held: measurement }) => ({
       generation,
       indexId,
       held: measurement,
@@ -1048,10 +1048,9 @@ test("an entity whose older copies reach the copy cap waits, named as held by un
     exemptMinutes: 0,
     coverage: { pageSize: 8, pageBudget: 100, resumeFrom: null },
   });
-  if (Result.isError(sampled)) {
-    return panic("Flip parity read failed", sampled.error);
-  }
-  const regressions = sampled.value.regressions;
+  const { regressions } = Result.isError(sampled)
+    ? panic("Flip parity read failed", sampled.error)
+    : sampled.value;
   expect(
     regressions.sample
       .filter(({ entityId: id }) => id === entityId(17))

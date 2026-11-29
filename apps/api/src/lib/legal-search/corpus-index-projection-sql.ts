@@ -385,7 +385,7 @@ const corpusIndexProjectionIntentIsDeletingOrCommitted = (status: SQLWrapper) =>
   ])})`;
 
 /** Another revision of the entity, as the append gate reads it. */
-export type CorpusProjectionGateRevision = {
+type CorpusProjectionGateRevision = {
   status: SQLWrapper;
   id: SQLWrapper;
 };
