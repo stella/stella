@@ -988,7 +988,7 @@
       "description": "In a hands-free dictation, say one of these phrases and pause to finish. The phrase isn’t typed.",
       "hint": "One phrase per line. Leave the field empty to use the phrases shown.",
       "phrases": "Phrases that finish a dictation",
-      "saveFailed": "These phrases couldn’t be saved. Each needs at least two words.",
+      "saveFailed": "These phrases couldn’t be saved. Each phrase needs at least 2 words and 6 letters and at most 60 characters, and the list holds up to 8 phrases.",
       "title": "Finish by voice"
     },
     "title": "Dictation",

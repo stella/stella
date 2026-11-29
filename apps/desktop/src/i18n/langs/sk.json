@@ -988,7 +988,7 @@
       "description": "Pri diktovaní bez držania povedzte jednu z týchto fráz a odmlčte sa, diktovanie sa tým skončí. Fráza sa nenapíše.",
       "hint": "Jedna fráza na riadok. Ak pole necháte prázdne, platia zobrazené frázy.",
       "phrases": "Frázy, ktoré ukončia diktovanie",
-      "saveFailed": "Frázy sa nepodarilo uložiť. Každá musí mať aspoň dve slová.",
+      "saveFailed": "Frázy sa nepodarilo uložiť. Každá fráza musí mať aspoň 2 slová a 6 písmen a najviac 60 znakov a zoznam pojme najviac 8 fráz.",
       "title": "Ukončenie hlasom"
     },
     "title": "Diktovanie",

@@ -988,7 +988,7 @@
       "description": "Sagen Sie beim freihändigen Diktieren einen dieser Sprachbefehle und machen Sie eine kurze Pause, um abzuschließen. Der Befehl wird nicht eingegeben.",
       "hint": "Ein Befehl pro Zeile. Bleibt das Feld leer, gelten die angezeigten Befehle.",
       "phrases": "Sprachbefehle zum Abschließen",
-      "saveFailed": "Die Befehle konnten nicht gespeichert werden. Jeder braucht mindestens zwei Wörter.",
+      "saveFailed": "Die Befehle konnten nicht gespeichert werden. Jeder Befehl braucht mindestens 2 Wörter und 6 Buchstaben und höchstens 60 Zeichen; die Liste fasst bis zu 8 Befehle.",
       "title": "Per Sprache abschließen"
     },
     "title": "Diktieren",

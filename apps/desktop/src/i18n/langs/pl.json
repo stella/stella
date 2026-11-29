@@ -988,7 +988,7 @@
       "description": "Podczas dyktowania bez trzymania klawisza powiedz jedną z tych fraz i zrób pauzę, aby zakończyć. Fraza nie zostanie wpisana.",
       "hint": "Jedna fraza w wierszu. Jeśli pole zostanie puste, obowiązują wyświetlone frazy.",
       "phrases": "Frazy kończące dyktowanie",
-      "saveFailed": "Nie udało się zapisać fraz. Każda musi mieć co najmniej dwa słowa.",
+      "saveFailed": "Nie udało się zapisać fraz. Każda fraza musi mieć co najmniej 2 słowa i 6 liter oraz najwyżej 60 znaków, a lista mieści do 8 fraz.",
       "title": "Zakończenie głosem"
     },
     "title": "Dyktowanie",

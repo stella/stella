@@ -988,7 +988,7 @@
       "description": "En un dictado manos libres, diga una de estas frases y haga una pausa para terminar. La frase no se escribe.",
       "hint": "Una frase por línea. Si deja el campo vacío, se usan las frases que se muestran.",
       "phrases": "Frases que terminan un dictado",
-      "saveFailed": "No se pudieron guardar las frases. Cada una necesita al menos dos palabras.",
+      "saveFailed": "No se pudieron guardar las frases. Cada frase necesita al menos 2 palabras y 6 letras y como máximo 60 caracteres, y la lista admite hasta 8 frases.",
       "title": "Terminar con la voz"
     },
     "title": "Dictado",

@@ -40,11 +40,13 @@ export const DictationStopPhrasesRow = ({
   /** The speaker's edit not yet saved; null shows what is stored. */
   const [draft, setDraft] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
-  const save = async (choice: StopPhrasesChoice) => {
+  /** Saves `choice`; once saved, the field shows what is stored again,
+   *  unless the speaker edited it meanwhile. */
+  const save = async (choice: StopPhrasesChoice, submitted: string | null) => {
     const saved = await onChange(choice);
     setFailed(!saved);
     if (saved) {
-      setDraft(null);
+      setDraft((current) => (current === submitted ? null : current));
     }
   };
   const saveDraft = async () => {
@@ -58,6 +60,7 @@ export const DictationStopPhrasesRow = ({
     }
     await save(
       phrases.length === 0 ? { mode: "builtIn" } : { mode: "own", phrases },
+      draft,
     );
   };
   const on = stopPhrases.mode !== "off";
@@ -66,8 +69,8 @@ export const DictationStopPhrasesRow = ({
       depth="nested"
       description={t("description")}
       footer={
-        on ? (
-          <>
+        <>
+          {on && (
             <Textarea
               aria-describedby={ids.description}
               aria-invalid={failed || undefined}
@@ -85,17 +88,20 @@ export const DictationStopPhrasesRow = ({
               spellCheck={false}
               value={draft ?? stored}
             />
+          )}
+          {on && (
             <p className="text-muted-foreground mt-1 text-xs">{t("hint")}</p>
-            {failed && (
-              <p
-                className="text-destructive-foreground mt-1.5 text-xs"
-                role="alert"
-              >
-                {t("saveFailed")}
-              </p>
-            )}
-          </>
-        ) : null
+          )}
+          {/* Also when turning the phrases on failed. */}
+          {failed && (
+            <p
+              className="text-destructive-foreground mt-1.5 text-xs"
+              role="alert"
+            >
+              {t("saveFailed")}
+            </p>
+          )}
+        </>
       }
       id={ROW_ID}
       title={t("title")}
@@ -105,7 +111,7 @@ export const DictationStopPhrasesRow = ({
         aria-labelledby={ids.label}
         checked={on}
         onCheckedChange={(checked) => {
-          void save(checked ? { mode: "builtIn" } : { mode: "off" });
+          void save(checked ? { mode: "builtIn" } : { mode: "off" }, draft);
         }}
       />
     </SettingsRow>

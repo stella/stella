@@ -1971,3 +1971,60 @@ test("stop phrases are offered only with hands-free on", async () => {
 
   expect(view.queryByRole("switch", { name: stopPhrases.title })).toBeNull();
 });
+
+test("turning stop phrases on that the native side refuses says so", async () => {
+  const view = await renderSetting(
+    {
+      ...ENABLED_SNAPSHOT,
+      stopPhrases: {
+        builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+        mode: "off",
+      },
+    },
+    (command) => {
+      if (command === "dictation_set_stop_phrases") {
+        throw new TypeError("the preference could not be stored");
+      }
+      return undefined;
+    },
+  );
+  await act(async () => {
+    view.getByRole("switch", { name: stopPhrases.title }).click();
+  });
+  expect(await view.findByText(stopPhrases.saveFailed)).toBeTruthy();
+});
+
+test("an edit made while stop phrases save stays in the field", async () => {
+  let answer: (() => void) | undefined;
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command) => {
+    if (command !== "dictation_set_stop_phrases") {
+      return undefined;
+    }
+    return new Promise((resolve) => {
+      answer = () => {
+        resolve({
+          ...ENABLED_SNAPSHOT,
+          stopPhrases: {
+            builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+            mode: "own",
+            phrases: ["hotovo, odeslat"],
+          },
+        });
+      };
+    });
+  });
+  const field = view.getByRole("textbox", { name: stopPhrases.phrases });
+  fireEvent.change(field, { target: { value: "hotovo, odeslat" } });
+  await act(async () => {
+    fireEvent.blur(field);
+  });
+  fireEvent.change(field, { target: { value: "hotovo, odeslat\nkonec teď" } });
+  await act(async () => {
+    answer?.();
+    await nextMacrotask();
+  });
+  const value = view.getByRole("textbox", { name: stopPhrases.phrases });
+  expect(value instanceof HTMLTextAreaElement && value.value).toBe(
+    "hotovo, odeslat\nkonec teď",
+  );
+});

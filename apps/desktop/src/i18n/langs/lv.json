@@ -988,7 +988,7 @@
       "description": "Diktējot bez taustiņa turēšanas, sakiet vienu no šīm frāzēm un ieturiet pauzi, lai pabeigtu. Frāze netiek ierakstīta.",
       "hint": "Viena frāze katrā rindā. Ja lauku atstāsiet tukšu, tiks izmantotas parādītās frāzes.",
       "phrases": "Frāzes, kas pabeidz diktēšanu",
-      "saveFailed": "Frāzes neizdevās saglabāt. Katrā frāzē jābūt vismaz diviem vārdiem.",
+      "saveFailed": "Frāzes neizdevās saglabāt. Katrā frāzē jābūt vismaz 2 vārdiem un 6 burtiem un ne vairāk kā 60 rakstzīmēm, un sarakstā var būt līdz 8 frāzēm.",
       "title": "Pabeigt ar balsi"
     },
     "title": "Diktēšana",

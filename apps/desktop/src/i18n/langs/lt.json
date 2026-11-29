@@ -988,7 +988,7 @@
       "description": "Diktuodami nelaikydami klavišo, norėdami baigti pasakykite vieną iš šių frazių ir padarykite pauzę. Frazė neįrašoma.",
       "hint": "Viena frazė eilutėje. Palikus lauką tuščią, naudojamos rodomos frazės.",
       "phrases": "Diktavimą baigiančios frazės",
-      "saveFailed": "Frazių išsaugoti nepavyko. Kiekvienoje turi būti bent du žodžiai.",
+      "saveFailed": "Frazių išsaugoti nepavyko. Kiekvienoje frazėje turi būti bent 2 žodžiai ir 6 raidės, ne daugiau kaip 60 simbolių, o sąraše gali būti iki 8 frazių.",
       "title": "Baigti balsu"
     },
     "title": "Diktavimas",

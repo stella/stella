@@ -193,7 +193,15 @@ pub fn own_phrases(raw: Vec<String>) -> Result<Vec<String>, PhrasesProblem> {
     if letters < MIN_LETTERS {
       return Err(PhrasesProblem::TooFewLetters);
     }
-    if !keys.contains(&words) {
+    // A repeat is a phrase the matcher could not tell from one kept.
+    let repeat = keys.iter().any(|known| {
+      known.len() == words.len()
+        && known
+          .iter()
+          .zip(&words)
+          .all(|(left, right)| same_word(left, right))
+    });
+    if !repeat {
       keys.push(words);
       kept.push(phrase.to_string());
     }
@@ -237,11 +245,16 @@ pub fn ends_with_phrase(text: &str, phrases: &[String]) -> bool {
 
 /// `text` without the phrase its last words are, or `None` when they are
 /// none of `phrases`. What only joined the phrase to the text (spaces,
-/// commas, colons, semicolons, dashes) goes with it; a sentence's own full
-/// stop stays: "Děkuji. Konec diktátu." reads "Děkuji.".
+/// commas, colons, semicolons, dashes) goes with it, and so does a quotation
+/// mark or bracket that opened it; a sentence's own full stop stays:
+/// "Děkuji. Konec diktátu." reads "Děkuji.".
 pub fn strip_trailing(text: &str, phrases: &[String]) -> Option<String> {
   let start = trailing_start(text, phrases)?;
-  Some(text[..start].trim_end_matches(joining).to_string())
+  Some(
+    text[..start]
+      .trim_end_matches(|character| joining(character) || opening(character))
+      .to_string(),
+  )
 }
 
 /// A word of the text, folded for matching, and where it starts.
@@ -310,6 +323,15 @@ fn same_word(spoken: &str, wanted: &str) -> bool {
     && wanted.chars().count() - stem <= ENDING_LETTERS
 }
 
+/// A quotation mark or bracket that can open a phrase, in the dictation
+/// languages' styles.
+const fn opening(character: char) -> bool {
+  matches!(
+    character,
+    '"' | '“' | '„' | '‘' | '‚' | '«' | '‹' | '»' | '(' | '['
+  )
+}
+
 const fn joining(character: char) -> bool {
   character.is_whitespace() || matches!(character, ',' | ';' | ':' | '-' | '–' | '—')
 }
@@ -358,6 +380,17 @@ mod tests {
     ("Koncem diktátu", &["konec diktátu"], None),
     ("nekonec diktátu", &["konec diktátu"], None),
     ("Fin de la dictée.", &["fin de la dictée"], Some("")),
+    ("“End dictation.”", &["end dictation"], Some("")),
+    (
+      "Řekl „ahoj“. „Konec diktátu.“",
+      &["konec diktátu"],
+      Some("Řekl „ahoj“."),
+    ),
+    (
+      "Il a dit : « fin de la dictée »",
+      &["fin de la dictée"],
+      Some("Il a dit"),
+    ),
     ("Szia. Diktálás vége", &["diktálás vége"], Some("Szia.")),
     (
       "Text, end dictation, stop dictation",
@@ -537,6 +570,7 @@ mod tests {
         " konec diktátu ",
         "",
         "Konec diktatu",
+        "konec diktátem",
         "hotovo hotovo"
       ])),
       Ok(phrases(&["konec diktátu", "hotovo hotovo"]))
@@ -554,8 +588,12 @@ mod tests {
       own_phrases(vec!["slovo ".repeat(11)]),
       Err(PhrasesProblem::TooLong)
     );
-    let many = (0..=MAX_PHRASES)
-      .map(|index| format!("konec číslo{index}"))
+    // Words no ending tolerance folds together, one phrase past the limit.
+    let many = [
+      "jedna", "dva", "tři", "čtyři", "pět", "šest", "sedm", "osm", "devět",
+    ][..=MAX_PHRASES]
+      .iter()
+      .map(|word| format!("konec {word}"))
       .collect();
     assert_eq!(own_phrases(many), Err(PhrasesProblem::TooMany));
   }
@@ -586,5 +624,22 @@ mod tests {
         built_in: phrases(&["konec diktátu"])
       }
     );
+  }
+
+  #[test]
+  fn the_refusal_message_states_the_limits_this_module_checks() {
+    let english: serde_json::Value =
+      serde_json::from_str(include_str!("../../src/i18n/langs/en.json")).unwrap();
+    let message = english["dictation"]["stopPhrases"]["saveFailed"]
+      .as_str()
+      .unwrap();
+    for stated in [
+      format!("{MIN_WORDS} words"),
+      format!("{MIN_LETTERS} letters"),
+      format!("{MAX_PHRASE_CHARS} characters"),
+      format!("{MAX_PHRASES} phrases"),
+    ] {
+      assert!(message.contains(&stated), "{message} lacks {stated}");
+    }
   }
 }

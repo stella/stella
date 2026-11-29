@@ -988,7 +988,7 @@
       "description": "Käed-vabad dikteerimisel öelge lõpetamiseks üks neist fraasidest ja tehke paus. Fraasi ei kirjutata.",
       "hint": "Üks fraas rea kohta. Kui jätate välja tühjaks, kehtivad kuvatud fraasid.",
       "phrases": "Dikteerimise lõpetavad fraasid",
-      "saveFailed": "Fraase ei õnnestunud salvestada. Igas fraasis peab olema vähemalt kaks sõna.",
+      "saveFailed": "Fraase ei õnnestunud salvestada. Igas fraasis peab olema vähemalt 2 sõna ja 6 tähte ning kuni 60 märki ning loendis võib olla kuni 8 fraasi.",
       "title": "Lõpetamine häälega"
     },
     "title": "Dikteerimine",

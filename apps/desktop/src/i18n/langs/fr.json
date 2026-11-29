@@ -988,7 +988,7 @@
       "description": "En dictée mains libres, dites l’une de ces phrases puis marquez une pause pour terminer. La phrase n’est pas saisie.",
       "hint": "Une phrase par ligne. Laissez le champ vide pour utiliser les phrases affichées.",
       "phrases": "Phrases qui terminent une dictée",
-      "saveFailed": "Les phrases n’ont pas pu être enregistrées. Chacune doit compter au moins deux mots.",
+      "saveFailed": "Les phrases n’ont pas pu être enregistrées. Chaque phrase doit compter au moins 2 mots et 6 lettres et au plus 60 caractères, et la liste contient au plus 8 phrases.",
       "title": "Terminer à la voix"
     },
     "title": "Dictée",
