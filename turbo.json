@@ -2117,6 +2117,7 @@
         "$TURBO_ROOT$/packages/transcript/src/corrections.fixtures.json",
         "$TURBO_ROOT$/packages/transcript/src/citations.rules.json",
         "$TURBO_ROOT$/packages/transcript/src/citations.fixtures.json",
+        "$TURBO_ROOT$/packages/transcript/src/join.fixtures.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-feature-access.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-presence-policy.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-presence-request.fixture.json",

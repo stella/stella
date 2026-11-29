@@ -22,6 +22,10 @@ platform APIs. Invalid inputs return `better-result` errors.
   governments' legislative rules write them, with a no-break space before
   each number; the desktop applies the same rules from
   `citations.rules.json`.
+- `@stll/transcript/join`: dictated text joined to the text before it as if
+  typed there: spacing, a capital only where a sentence starts, no mark
+  written twice; the desktop joins back-to-back dictations by the same
+  `join.fixtures.json`.
 - `@stll/transcript/learned-fixes`: the dictation fixes learned from a person's
   corrections and the changes that update them, applied the same way on every
   device and on the server.

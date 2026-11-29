@@ -124,6 +124,11 @@ pub use system_permissions::{
 };
 
 #[cfg(target_os = "macos")]
+mod input_count;
+#[cfg(target_os = "macos")]
+pub use input_count::{InputCount, input_count};
+
+#[cfg(target_os = "macos")]
 mod text_input;
 #[cfg(target_os = "macos")]
 pub use text_input::{

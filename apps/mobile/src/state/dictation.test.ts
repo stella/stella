@@ -463,6 +463,8 @@ describe("putting dictated text where the cursor is", () => {
     ["Shrň", "Smlouvu o dílo.", "Shrň smlouvu o dílo."],
     ["Viz (", "Příloha 2", "Viz (příloha 2"],
     ["Odpověď", ", prosím.", "Odpověď, prosím."],
+    ["Odpověď ", ", prosím.", "Odpověď, prosím."],
+    ["Ano, ", ", souhlasím.", "Ano, souhlasím."],
   ])("%j then %j reads %j", (draft, dictated, expected) => {
     expect(insert(draft, dictated).text).toBe(expected);
   });
