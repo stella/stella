@@ -1828,7 +1828,7 @@ const assertForcedRowSecurityValidationsSeeded = async () => {
         [],
       );
     } finally {
-      session.release();
+      await session.release();
     }
   });
 };
