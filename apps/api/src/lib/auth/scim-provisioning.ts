@@ -1,4 +1,3 @@
-import { createAuthMiddleware } from "@better-auth/core/api";
 import { APIError } from "@better-auth/core/error";
 import type {
   SCIMIdentityResolution,
@@ -12,10 +11,7 @@ import type {
 import { scim } from "@better-auth/scim";
 import { panic } from "better-result";
 
-import { isEnterpriseSsoDeployed } from "@/api/lib/db/sso-access";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
-
-const SCIM_ENDPOINT_PREFIX = "/scim/v2/";
 
 export const SCIM_ALL_SCOPES: readonly SCIMScope[] = [
   "scim.users.read",
@@ -52,23 +48,30 @@ export type CreateScimProvisioningPluginOptions = {
   ) => Promise<number | null>;
 };
 
-const scimDeploymentGate = createAuthMiddleware(async () => {
-  if (!isEnterpriseSsoDeployed()) {
-    throw new APIError("NOT_FOUND", {
-      message: "SCIM directory provisioning is not enabled.",
-    });
-  }
-  await Promise.resolve();
-});
+type ScimPlugin = ReturnType<typeof scim>;
+type ScimSchema = NonNullable<ScimPlugin["schema"]>;
+type ManagedScimTable =
+  | "scimManagedConnection"
+  | "scimManagedCredential"
+  | "scimManagedConnectionEvent";
+
+/**
+ * The plugin with its managed-connection tables always present. Named so
+ * declaration emit never has to spell the package's unexported types.
+ */
+export type ScimProvisioningPlugin = Omit<ScimPlugin, "schema"> & {
+  schema: Omit<ScimSchema, ManagedScimTable> & {
+    [Table in ManagedScimTable]-?: NonNullable<ScimSchema[Table]>;
+  };
+};
 
 /**
  * Inbound SCIM 2.0 service provider backed by `@better-auth/scim`.
- * Mounted always and gated behind `FEATURE_ENTERPRISE_SSO`.
  */
 export const createScimProvisioningPlugin = ({
   secret,
   readOrganizationSeatLimit,
-}: CreateScimProvisioningPluginOptions) => {
+}: CreateScimProvisioningPluginOptions): ScimProvisioningPlugin => {
   const resolveUser = async (
     input: SCIMIdentityResolutionInput,
     context: SCIMIdentityResolutionContext,
@@ -201,10 +204,6 @@ export const createScimProvisioningPlugin = ({
     },
   });
 
-  plugin.hooks.before.unshift({
-    matcher: (ctx) => ctx.path?.startsWith(SCIM_ENDPOINT_PREFIX) ?? false,
-    handler: scimDeploymentGate,
-  });
   const {
     scimManagedConnection,
     scimManagedCredential,
