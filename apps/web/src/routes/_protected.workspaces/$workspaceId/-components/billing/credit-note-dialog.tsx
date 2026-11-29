@@ -11,6 +11,7 @@ import {
   Dialog,
   DialogDescription,
   DialogFooter,
+  DialogFormState,
   DialogHeader,
   DialogPopup,
   DialogTitle,
@@ -169,6 +170,10 @@ const CreditNoteForm = ({
 
   return (
     <>
+      <DialogFormState
+        dirty={choices.size > 0}
+        onDiscard={() => setChoices(new Map())}
+      />
       <DialogHeader>
         <DialogTitle>{t("billing.invoices.issueCreditNote")}</DialogTitle>
         <DialogDescription>

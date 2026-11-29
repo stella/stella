@@ -18,6 +18,7 @@ import {
   Dialog,
   DialogDescription,
   DialogFooter,
+  DialogFormState,
   DialogHeader,
   DialogPopup,
   DialogTitle,
@@ -39,6 +40,9 @@ import {
 } from "@/lib/workspaces/queries/invoices";
 
 type CreateInvoiceBody = Parameters<ReturnType<typeof api.invoices>["put"]>[0];
+type CreateLineBody = Parameters<
+  ReturnType<ReturnType<typeof api.invoices>>["lines"]["post"]
+>[0];
 
 type AdvanceInvoiceDialogProps = {
   workspaceId: string;
@@ -131,23 +135,33 @@ const AdvanceInvoiceForm = ({
         }),
       );
       // A refused line still leaves the draft to finish on its own page.
-      const line = await invokeCapability(
-        "invoices.lines.create",
-        async (request) =>
-          endpoint({ invoiceId: created.id }).lines.post(
-            {
-              source: {
-                type: "manual",
-                description: trimmed,
-                quantity: "1",
-                unitPriceMinor: amountMinor,
-              },
-              vatRateBps: prefill.vat.vatRateBps,
-              vatTreatment: prefill.vat.vatTreatment,
-            },
-            request,
+      const line = await submit.run({
+        operation: `invoices.${created.id}.advance-line`,
+        body: {
+          source: {
+            type: "manual",
+            description: trimmed,
+            quantity: "1",
+            unitPriceMinor: amountMinor,
+          },
+          vatRateBps: prefill.vat.vatRateBps,
+          vatTreatment: prefill.vat.vatTreatment,
+        } satisfies CreateLineBody,
+        send: async (payload, replay) =>
+          await invokeCapability("invoices.lines.create", async (request) =>
+            api
+              .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
+                invoiceId: created.id,
+              })
+              .lines.post(payload, {
+                ...request,
+                headers: {
+                  "Idempotency-Key": replay.headers["Idempotency-Key"],
+                  ...request.headers,
+                },
+              }),
           ),
-      );
+      });
       if (line.error) {
         notifyUserError(toAPIError(line.error), t("billing.failedToSave"));
       }
@@ -171,6 +185,13 @@ const AdvanceInvoiceForm = ({
 
   return (
     <>
+      <DialogFormState
+        dirty={description !== "" || amountInput !== EMPTY_LOCALE_INPUT_TEXT}
+        onDiscard={() => {
+          setDescription("");
+          setAmountInput(EMPTY_LOCALE_INPUT_TEXT);
+        }}
+      />
       <DialogHeader>
         <DialogTitle>{t("billing.invoices.newAdvance")}</DialogTitle>
         <DialogDescription>

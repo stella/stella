@@ -1371,9 +1371,7 @@ const listInvoicesArgsSchema = nullAsAbsent(
       document_type: v.optional(
         v.pipe(
           v.picklist(NUMBER_SERIES_DOCUMENT_TYPES),
-          v.description(
-            "List only invoice, advance, or credit_note documents; a credit note's original is originalInvoiceId",
-          ),
+          v.description("List only this document type"),
         ),
       ),
       limit: v.optional(

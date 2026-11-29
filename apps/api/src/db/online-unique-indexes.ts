@@ -34,6 +34,7 @@ const CORRESPONDENCE_WS_SOURCE_ENTITY_UIDX =
 const ENTITY_VERSIONS_ENTITY_NUMBER_UIDX = "entity_versions_entity_number_uidx";
 const ENTITY_VERSIONS_ID_ENTITY_WS_UIDX = "entity_versions_id_entity_ws_uidx";
 const EXPENSES_ORG_EXTERNAL_UIDX = "expenses_org_external_uidx";
+const INVOICE_LINES_CREDITED_LINE_UIDX = "invoice_lines_credited_line_uidx";
 const INVOICES_CLIENT_NUMBER_UIDX = "invoices_client_number_uidx";
 const INVOICES_ID_ORG_UNIQUE = "invoices_id_org_unique";
 const INVOICES_ID_WORKSPACE_UNIQUE = "invoices_id_workspace_unique";
@@ -102,6 +103,7 @@ export const ONLINE_UNIQUE_INDEX_NAMES = {
   ENTITY_VERSIONS_ENTITY_NUMBER_UIDX,
   ENTITY_VERSIONS_ID_ENTITY_WS_UIDX,
   EXPENSES_ORG_EXTERNAL_UIDX,
+  INVOICE_LINES_CREDITED_LINE_UIDX,
   INVOICES_CLIENT_NUMBER_UIDX,
   INVOICES_ID_ORG_UNIQUE,
   INVOICES_ID_WORKSPACE_UNIQUE,
@@ -260,6 +262,22 @@ export const CHAT_TURN_HANDED_OVER_UNIQUE_INDEXES = [
     isUnique: true,
     name: "chat_turns_active_thread_v2_uidx",
     tableName: "chat_turns",
+  },
+] as const satisfies readonly (OnlineIndexDeclaration & {
+  introducedBy: OnlineStepIntroduction;
+})[];
+
+/** Each original line is credited in full by at most one credit-note line. */
+export const INVOICE_CREDITED_LINE_UNIQUE_INDEXES = [
+  {
+    introducedBy: { type: "code", owner: "src/db/online-migrations.ts" },
+    createSql:
+      'CREATE UNIQUE INDEX CONCURRENTLY "invoice_lines_credited_line_uidx" ON public."invoice_lines" USING btree ("credited_line_id") WHERE "credited_line_id" IS NOT NULL',
+    definitionBody:
+      "ON public.invoice_lines USING btree (credited_line_id) WHERE (credited_line_id IS NOT NULL)",
+    isUnique: true,
+    name: INVOICE_LINES_CREDITED_LINE_UIDX,
+    tableName: "invoice_lines",
   },
 ] as const satisfies readonly (OnlineIndexDeclaration & {
   introducedBy: OnlineStepIntroduction;
@@ -522,6 +540,7 @@ export const ONLINE_UNIQUE_INDEX_VALIDATION_DEFINITIONS: readonly (Omit<
   ...IMPORT_PROVENANCE_UNIQUE_INDEXES,
   ...CHAT_TURN_ORDINAL_UNIQUE_INDEXES,
   ...CHAT_TURN_HANDED_OVER_UNIQUE_INDEXES,
+  ...INVOICE_CREDITED_LINE_UNIQUE_INDEXES,
   ...LEGISLATION_UNIQUE_INDEXES,
   ...FALLBACK_DECISION_UNIQUE_INDEXES,
   ...REWRITTEN_MIGRATION_INDEXES.filter(({ isUnique }) => isUnique),

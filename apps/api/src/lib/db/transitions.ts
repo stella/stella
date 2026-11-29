@@ -1967,7 +1967,7 @@ export const claimInvoiceExpenses = async (
  * bills (voiding it), or those a credit note for one original credits in full
  * (issuing it; the locks are the credit note's).
  */
-export type ReleasedTimeEntries =
+type ReleasedTimeEntries =
   | { type: "invoice" }
   | {
       type: "credited";

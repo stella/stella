@@ -10,7 +10,7 @@ import { type InvoiceTotals, quantityText } from "@stll/invoicing";
 import { withBillingRead } from "@stll/permissions";
 
 import { resultTx } from "@/api/db/safe-db";
-import { invoiceLines, type invoices } from "@/api/db/schema";
+import { type BILLING_ARRANGEMENT_MODES, invoiceLines } from "@/api/db/schema";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -80,7 +80,7 @@ const changesLineAmount = (changed: LineAmountPatch, line: StoredLineAmount) =>
     changed.unitPriceMinor !== line.unitPrice);
 
 type FixedLineChangeOptions = {
-  billingMode: (typeof invoices.$inferSelect)["billingMode"];
+  billingMode: (typeof BILLING_ARRANGEMENT_MODES)[number];
   line: { source: InvoiceLineSource; unit: string | null };
   changesAmount: boolean;
   changedUnit: string | null | undefined;

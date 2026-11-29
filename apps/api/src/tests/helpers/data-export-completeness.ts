@@ -104,6 +104,7 @@ const createState = (db: TestDatabase) => {
     createSafeId<"invoiceLine">(),
     createSafeId<"invoiceLine">(),
     createSafeId<"invoiceLine">(),
+    createSafeId<"invoiceLine">(),
   ];
   const invoicePaymentIds = [
     createSafeId<"invoicePayment">(),
@@ -582,6 +583,7 @@ const seedBilling = async (state: FixtureState): Promise<void> => {
     matterA,
     matterB,
     orgInvoiceId,
+    creditNoteId,
     matterInvoiceId,
     secondMatterInvoiceId,
     taskIds,
@@ -743,6 +745,25 @@ const seedBilling = async (state: FixtureState): Promise<void> => {
       grossAmount: cents(3400),
       source: INVOICE_LINE_SOURCE.EXPENSE,
       expenseId: expenseIds.at(1) ?? panic("Missing expense fixture ID"),
+    },
+    {
+      id: invoiceLineIds.at(3) ?? panic("Missing invoice line fixture ID"),
+      organizationId,
+      workspaceId: matterB,
+      invoiceId: creditNoteId,
+      position: 0,
+      description: "Cross-matter line",
+      quantity: "1",
+      unit: "item",
+      unitPrice: cents(1000),
+      vatRateBps: 0,
+      vatTreatment: "domestic_vat",
+      netAmount: cents(-1000),
+      vatAmount: cents(0),
+      grossAmount: cents(-1000),
+      source: INVOICE_LINE_SOURCE.CREDITED_LINE,
+      creditedLineId:
+        invoiceLineIds.at(0) ?? panic("Missing invoice line fixture ID"),
     },
   ]);
   await db.insert(invoicePayments).values([
