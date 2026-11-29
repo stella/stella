@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 8.8.0
+
+### Minor Changes
+
+- [#9729](https://github.com/stella/stella/pull/9729) [`e4d19f4`](https://github.com/stella/stella/commit/e4d19f481db569300361fbda32f82ed6f7b65a7c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella template reformat` takes `--ask-role-questions` to return the paragraphs whose role the formatter was unsure of, with the roles each may take, and `role_decisions` (via `--input`) to answer them on a second call.
+
 ## 8.7.0
 
 ### Minor Changes
