@@ -49,6 +49,8 @@ const ENABLED_SNAPSHOT = {
   sounds: true,
   speakersOnly: true,
   textBeforeCursorAvailable: true,
+  learnFromEdits: "off",
+  learnFromEditsSeconds: 30,
   cleanupStyle: "polished",
   citationForm: "written",
   translateTo: null,
@@ -556,6 +558,63 @@ test.each([
     expect(calls).toEqual([{ enabled: true }]);
   },
 );
+
+test("learning from edits starts off, says what it reads, and turns on through the native side", async () => {
+  const calls: unknown[] = [];
+  const { getByRole, getByText } = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (called, payload) => {
+      if (called !== "dictation_set_learn_from_edits") {
+        return undefined;
+      }
+      calls.push(payload);
+      return { ...ENABLED_SNAPSHOT, learnFromEdits: "on" };
+    },
+  );
+  const { learnFromEdits } = defaultMessages.dictation;
+  const toggle = getByRole("switch", { name: learnFromEdits.title });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(getByText(/stella reads that field again/u).textContent).toContain(
+    "30 seconds",
+  );
+
+  fireEvent.click(toggle);
+
+  await waitFor(() => {
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+  });
+  expect(calls).toEqual([{ choice: "on" }]);
+});
+
+test("learning from edits the organization turned off is shown off, disabled, with why", async () => {
+  const commands: string[] = [];
+  const { getByRole, getByText } = await renderSetting(
+    { ...ENABLED_SNAPSHOT, learnFromEdits: "turnedOffByOrganization" },
+    (command) => {
+      commands.push(command);
+      return undefined;
+    },
+  );
+  const { learnFromEdits } = defaultMessages.dictation;
+  const toggle = getByRole("switch", { name: learnFromEdits.title });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(toggle.dataset["disabled"] !== undefined).toBe(true);
+  fireEvent.click(toggle);
+  expect(getByText(learnFromEdits.managed)).toBeTruthy();
+  expect(commands).not.toContain("dictation_set_learn_from_edits");
+});
+
+test("learning from edits is not offered where this computer cannot read the field", async () => {
+  const { queryByRole } = await renderSetting({
+    ...ENABLED_SNAPSHOT,
+    learnFromEdits: "unsupported",
+  });
+  expect(
+    queryByRole("switch", {
+      name: defaultMessages.dictation.learnFromEdits.title,
+    }),
+  ).toBeNull();
+});
 
 test("turning the sounds off asks the native side and shows its answer", async () => {
   const calls: unknown[] = [];

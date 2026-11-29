@@ -7,6 +7,7 @@ import {
   learnedFixChangesOf,
 } from "./corrections";
 import type { DictatedSpan, DictationEdits, LearnedFix } from "./corrections";
+import { correctionCases } from "./corrections-fixtures.test-support";
 import { applyLearnedFixChanges } from "./learned-fixes";
 
 /** `fixes` after what the person did to one dictation, as every device learns it. */
@@ -27,104 +28,32 @@ const fix = (
   seen = 2,
 ): LearnedFix => ({ from, to, seen, status });
 
-describe("what the person fixed", () => {
-  test("a replaced word is a correction", () => {
-    expect(
-      editsOf(
-        span("", "Pošli to panu Novakovi zítra."),
-        "Pošli to panu Novákovi zítra.",
-      ).corrections,
-    ).toEqual([{ from: "Novakovi", to: "Novákovi" }]);
+describe("the cases shared with the desktop", () => {
+  test("what the person fixed", () => {
+    expect(correctionCases.edits.length).toBeGreaterThan(0);
+    for (const {
+      name,
+      before,
+      dictated,
+      after,
+      final,
+      ...expected
+    } of correctionCases.edits) {
+      expect([name, editsOf(span(before, dictated, after), final)]).toEqual([
+        name,
+        expected,
+      ]);
+    }
   });
 
-  test("a short phrase is a correction", () => {
-    expect(
-      editsOf(
-        span("", "Smlouvu připraví Baker Mc Kenzie do pátku."),
-        "Smlouvu připraví Baker McKenzie do pátku.",
-      ).corrections,
-    ).toEqual([{ from: "Mc Kenzie", to: "McKenzie" }]);
-  });
-
-  test("the capital of a sentence start is not part of the spelling", () => {
-    expect(
-      editsOf(span("Hotovo. ", "Kubernetis běží."), "Hotovo. Kubernetes běží.")
-        .corrections,
-    ).toEqual([{ from: "kubernetis", to: "kubernetes" }]);
-  });
-
-  test("text typed around the dictation teaches nothing", () => {
-    expect(
-      editsOf(
-        span("Ahoj, ", "pošlu smlouvu zítra.", " Díky"),
-        "Dobrý den, pošlu smlouvu zítra. Děkuji",
-      ),
-    ).toEqual({ corrections: [], kept: [] });
-  });
-
-  test("other words, a negation and digits are no spelling fixes", () => {
-    const changed = (dictated: string, final: string) =>
-      editsOf(span("", dictated), final).corrections;
-    expect(
-      changed("Klient souhlasí s návrhem.", "Klient nesouhlasí s návrhem."),
-    ).toEqual([]);
-    expect(
-      changed("Termín je v pondělí ráno.", "Termín je v úterý ráno."),
-    ).toEqual([]);
-    expect(
-      changed("Podle normy ISO 27001 platí.", "Podle normy ISO 27002 platí."),
-    ).toEqual([]);
-    expect(changed("Jde to a pak dál.", "Jde to o pak dál.")).toEqual([]);
-    expect(
-      changed(
-        "The hearing is on Tuesday morning.",
-        "The hearing is on Thursday morning.",
-      ),
-    ).toEqual([]);
-    expect(
-      changed(
-        "The employer signs the annex today.",
-        "The employee signs the annex today.",
-      ),
-    ).toEqual([]);
-    expect(
-      changed(
-        "Podpis smlouvy proběhne zítra.",
-        "Podpis smlouvě proběhne zítra.",
-      ),
-    ).toEqual([]);
-  });
-
-  test("a rewrite teaches nothing", () => {
-    expect(
-      editsOf(span("", "Pošli to zítra."), "Zavolám mu radši hned.")
-        .corrections,
-    ).toEqual([]);
-  });
-
-  test("words kept in an edited dictation are reported, in an untouched one not", () => {
-    expect(
-      editsOf(
-        span("", "Stela poslala smlouvu Novakovi."),
-        "Stela poslala smlouvu Novákovi.",
-      ).kept,
-    ).toEqual([["Stela", "poslala", "smlouvu"]]);
-    expect(
-      editsOf(span("", "Stela poslala smlouvu."), "Stela poslala smlouvu.")
-        .kept,
-    ).toEqual([]);
-  });
-
-  test("a capital inside a word is a fix, a capital at the start alone is not", () => {
-    expect(
-      editsOf(
-        span("", "Volal pan Mckenzie včera."),
-        "Volal pan McKenzie včera.",
-      ).corrections,
-    ).toEqual([{ from: "Mckenzie", to: "McKenzie" }]);
-    expect(
-      editsOf(span("", "Volala dana včera."), "Volala Dana včera.").corrections,
-    ).toEqual([]);
+  test("the changes a dictation teaches", () => {
+    expect(correctionCases.changesOf.length).toBeGreaterThan(0);
+    for (const { name, fixes, edits, changes } of correctionCases.changesOf) {
+      expect([name, learnedFixChangesOf(fixes, edits)]).toEqual([
+        name,
+        changes,
+      ]);
+    }
   });
 });
 

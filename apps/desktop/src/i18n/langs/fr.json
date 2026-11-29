@@ -887,6 +887,11 @@
       "noResults": "Aucune langue trouvée",
       "title": "Langue de dictée"
     },
+    "learnFromEdits": {
+      "description": "Désactivé tant que vous ne l’activez pas. Pendant {seconds, number} secondes au plus après une dictée, tant que son champ reste actif, stella relit ce champ pour voir comment vous corrigez les mots dictés. Jamais dans un champ de mot de passe ni dans une fenêtre de stella. Ce qui est lu reste sur cet ordinateur, puis est oublié ; seuls les mots corrigés sont conservés, avec vos autres corrections.",
+      "managed": "Votre organisation a désactivé l’apprentissage à partir de vos modifications.",
+      "title": "Apprendre de vos modifications"
+    },
     "learned": {
       "delete": "Supprimer ce que stella a appris",
       "description": "Quand vous corrigez un mot dicté deux fois de la même façon, ou avec {shortcut}, stella l’écrit ainsi dans les dictées suivantes. Synchronisé avec vos autres appareils ; vous seul les voyez.",
@@ -1178,6 +1183,10 @@
         "body": "Facultatif, et désactivé tant que vous ne l’activez pas. Lu uniquement au début d’une dictée, il ne va qu’à la correction par l’IA. stella n’en conserve rien.",
         "title": "Plus de contexte pour la correction"
       },
+      "learning": {
+        "body": "Quand vous corrigez deux fois un mot dicté de la même façon, stella peut ensuite l’écrire à votre manière. Cette fonction reste désactivée tant que vous ne l’activez pas ici, et vous pouvez la désactiver à tout moment dans les Réglages.",
+        "title": "Apprendre de votre façon de corriger"
+      },
       "microphone": {
         "body": "Maintenez {shortcut} et parlez : le texte apparaît là où vous écrivez. D’abord, autorisez le microphone pour que stella vous entende.",
         "bodyMac": "Maintenez {shortcut} et parlez : le texte apparaît là où vous écrivez. D’abord, autorisez le microphone pour que stella vous entende, et l’Accessibilité pour qu’elle puisse saisir le texte.",
@@ -1189,6 +1198,7 @@
       "screens": {
         "app": "Correction",
         "context": "Contexte",
+        "learning": "Modifications",
         "microphone": "Microphone",
         "transcription": "Transcription",
         "words": "Mots"

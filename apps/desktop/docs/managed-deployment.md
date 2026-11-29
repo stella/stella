@@ -4,18 +4,19 @@ Administrators can fix these settings for every user of a Mac or PC. The
 app reads them once at launch; a change applies the next time stella desktop
 starts.
 
-| Key                            | Type    | Effect                                                                                   |
-| ------------------------------ | ------- | ---------------------------------------------------------------------------------------- |
-| `DisableUpdates`               | Boolean | No update checks: background, tray and handoff. The tray says updates are managed.       |
-| `DisableActivity`              | Boolean | The activity timeline stays off even when the server enables it for the account.         |
-| `DisableActivityDetails`       | Boolean | The activity timeline records app names only: no window titles or documents.             |
-| `DisableActivityBrowserTitles` | Boolean | The activity timeline records browsers by app name only: no tab or window titles.        |
-| `DisableActivityAiDrafts`      | Boolean | No stella AI drafts from the activity timeline, whatever the user and the server allow.  |
-| `DisableClipboard`             | Boolean | No clipboard history: nothing is recorded, and no shortcut, tray item or link opens it.  |
-| `DisableDictation`             | Boolean | No dictation and no recording transcription: no key or shortcut listens for it.          |
-| `DisableDictationCloud`        | Boolean | Dictation and recording transcription run on this computer only: no audio leaves it.     |
-| `ServerWebOrigin`              | String  | With `ServerApiURL`: the self-hosted server trusted without the approval prompt.         |
-| `ServerApiURL`                 | String  | With `ServerWebOrigin`: that server's API. "Connect to stella web" links to this server. |
+| Key                              | Type    | Effect                                                                                   |
+| -------------------------------- | ------- | ---------------------------------------------------------------------------------------- |
+| `DisableUpdates`                 | Boolean | No update checks: background, tray and handoff. The tray says updates are managed.       |
+| `DisableActivity`                | Boolean | The activity timeline stays off even when the server enables it for the account.         |
+| `DisableActivityDetails`         | Boolean | The activity timeline records app names only: no window titles or documents.             |
+| `DisableActivityBrowserTitles`   | Boolean | The activity timeline records browsers by app name only: no tab or window titles.        |
+| `DisableActivityAiDrafts`        | Boolean | No stella AI drafts from the activity timeline, whatever the user and the server allow.  |
+| `DisableClipboard`               | Boolean | No clipboard history: nothing is recorded, and no shortcut, tray item or link opens it.  |
+| `DisableDictation`               | Boolean | No dictation and no recording transcription: no key or shortcut listens for it.          |
+| `DisableDictationCloud`          | Boolean | Dictation and recording transcription run on this computer only: no audio leaves it.     |
+| `DisableDictationLearnFromEdits` | Boolean | Dictation never reads the field it typed into to learn from the user's edits.            |
+| `ServerWebOrigin`                | String  | With `ServerApiURL`: the self-hosted server trusted without the approval prompt.         |
+| `ServerApiURL`                   | String  | With `ServerWebOrigin`: that server's API. "Connect to stella web" links to this server. |
 
 Every switch only turns something off. No key turns a feature on or makes a
 choice for the user: whether the activity timeline records at all, whether
@@ -70,6 +71,17 @@ provider keeps the audio, which are stella AI models. AI cleanup sends only
 the transcribed text, never the audio, and stays the user's choice.
 `DisableDictation` implies `DisableDictationCloud`.
 
+Learning from edits is off until the user turns it on in setup or Settings.
+While it is on, the field a dictation was just typed into is read again
+through Accessibility (macOS) or UI Automation (Windows) for at most 30
+seconds and only while it keeps focus: never a password field, a stella
+window or a field longer than 8,192 characters. The text read stays in
+memory until then and is never logged or sent; only the corrected words are
+kept, as learned fixes. `DisableDictationLearnFromEdits` keeps it off:
+Settings say the organization turned it off, setup does not offer it, and the
+user's choice applies again once the key is removed. `DisableDictation`
+implies it.
+
 `DisableClipboard` keeps clipboard history from starting: the clipboard is
 never read, the global shortcut is not registered, the tray has no Clipboard
 item, and first-run setup skips the shortcut practice step. Settings say the
@@ -118,6 +130,8 @@ General › Device Management; its values are forced in the same way.
   <true/>
   <key>DisableDictationCloud</key>
   <true/>
+  <key>DisableDictationLearnFromEdits</key>
+  <true/>
   <key>ServerWebOrigin</key>
   <string>https://stella.firm.example</string>
   <key>ServerApiURL</key>
@@ -147,6 +161,7 @@ Windows Registry Editor Version 5.00
 "DisableClipboard"=dword:00000001
 "DisableDictation"=dword:00000001
 "DisableDictationCloud"=dword:00000001
+"DisableDictationLearnFromEdits"=dword:00000001
 "ServerWebOrigin"="https://stella.firm.example"
 "ServerApiURL"="https://api.stella.firm.example"
 ```

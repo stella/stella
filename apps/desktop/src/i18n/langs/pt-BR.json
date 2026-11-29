@@ -887,6 +887,11 @@
       "noResults": "Nenhum idioma encontrado",
       "title": "Idioma do ditado"
     },
+    "learnFromEdits": {
+      "description": "Desligado até você ligar. Por até {seconds, number} segundos depois de um ditado, enquanto o campo dele continuar em foco, a stella lê esse campo de novo para ver como você corrige as palavras ditadas. Nunca em um campo de senha nem em uma janela da stella. O que ela lê fica neste computador e depois é esquecido; só as palavras corrigidas são guardadas, junto com suas outras correções.",
+      "managed": "Sua organização desativou o aprendizado com suas edições.",
+      "title": "Aprender com suas edições"
+    },
     "learned": {
       "delete": "Apagar o que a stella aprendeu",
       "description": "Quando você corrige uma palavra ditada duas vezes do mesmo jeito, ou a corrige com {shortcut}, a stella passa a escrevê-la assim nos próximos ditados. Sincronizado com seus outros dispositivos; só você as vê.",
@@ -1178,6 +1183,10 @@
         "body": "Opcional e desligado até você ligar. É lido apenas quando você começa um ditado e vai só para a revisão com IA. A stella não armazena nada disso.",
         "title": "Mais contexto para a revisão"
       },
+      "learning": {
+        "body": "Quando você corrige uma palavra ditada do mesmo jeito duas vezes, a stella pode passar a escrevê-la do seu jeito. Isso fica desligado até você ligar aqui, e você pode desligar a qualquer momento nas Configurações.",
+        "title": "Aprender com o seu jeito de corrigir"
+      },
       "microphone": {
         "body": "Segure {shortcut} e fale, e o texto aparece onde você está digitando. Primeiro, permita o microfone para que a stella possa ouvir você.",
         "bodyMac": "Segure {shortcut} e fale, e o texto aparece onde você está digitando. Primeiro, permita o microfone para que a stella possa ouvir você, e a Acessibilidade para que ela possa digitar o texto.",
@@ -1189,6 +1198,7 @@
       "screens": {
         "app": "Revisão",
         "context": "Contexto",
+        "learning": "Edições",
         "microphone": "Microfone",
         "transcription": "Transcrição",
         "words": "Palavras"

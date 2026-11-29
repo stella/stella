@@ -285,6 +285,7 @@ const openWindow = async (
               "enabled",
               "shareTextBeforeCursor",
             ],
+            ["dictation_set_learn_from_edits", "choice", "learnFromEdits"],
             ["dictation_set_destination", "destination", "destination"],
             ["dictation_set_cloud_model", "modelId", "cloudModel"],
             ["dictation_set_custom_words", "words", "customWords"],

@@ -887,6 +887,11 @@
       "noResults": "Valodas netika atrastas",
       "title": "Diktēšanas valoda"
     },
+    "learnFromEdits": {
+      "description": "Izslēgts, līdz to ieslēdzat. Līdz {seconds, number} sekundēm pēc diktēšanas, kamēr tās laukā ir fokuss, stella vēlreiz nolasa šo lauku, lai redzētu, kā labojat diktētos vārdus. Paroles lauki un stella logi netiek nolasīti nekad. Nolasītais paliek šajā datorā un pēc tam tiek aizmirsts; saglabāti tiek tikai izlabotie vārdi, kopā ar citiem jūsu labojumiem.",
+      "managed": "Jūsu organizācija ir izslēgusi mācīšanos no jūsu rediģējumiem.",
+      "title": "Mācīties no jūsu rediģējumiem"
+    },
     "learned": {
       "delete": "Dzēst stella apgūto",
       "description": "Ja diktētu vārdu divreiz izlabojat vienādi vai izlabojat to ar {shortcut}, stella turpmākajos diktātos to raksta tā. Tiek sinhronizēts ar citām jūsu ierīcēm; tos redzat tikai jūs.",
@@ -1178,6 +1183,10 @@
         "body": "Neobligāti un izslēgts, līdz to ieslēdzat. Tiek nolasīts tikai, sākot diktēšanu, un nonāk tikai labošanai ar AI. stella neko no tā neglabā.",
         "title": "Vairāk konteksta labošanai"
       },
+      "learning": {
+        "body": "Ja diktētu vārdu divreiz izlabojat vienādi, stella turpmāk var to rakstīt jūsu veidā. Šī funkcija paliek izslēgta, līdz to šeit ieslēdzat, un jebkurā laikā to varat izslēgt iestatījumos.",
+        "title": "Mācīšanās no tā, kā labojat"
+      },
       "microphone": {
         "body": "Turiet {shortcut} un runājiet, un teksts parādīsies tur, kur rakstāt. Vispirms atļaujiet mikrofonu, lai stella jūs dzirdētu.",
         "bodyMac": "Turiet {shortcut} un runājiet, un teksts parādīsies tur, kur rakstāt. Vispirms atļaujiet mikrofonu, lai stella jūs dzirdētu, un Pieejamību, lai tā varētu ierakstīt tekstu.",
@@ -1189,6 +1198,7 @@
       "screens": {
         "app": "Labošana",
         "context": "Konteksts",
+        "learning": "Rediģējumi",
         "microphone": "Mikrofons",
         "transcription": "Transkripcija",
         "words": "Vārdi"

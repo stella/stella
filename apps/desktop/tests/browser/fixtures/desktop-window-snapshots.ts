@@ -66,6 +66,8 @@ export const DICTATION_READY = {
   shortcutTaken: false,
   stopPhrases: { builtIn: ["konec diktátu", "end dictation", "stop dictation"], mode: "builtIn" },
   textBeforeCursorAvailable: true,
+  learnFromEdits: "off",
+  learnFromEditsSeconds: 30,
 } as const satisfies DictationSnapshot;
 
 /** Dictation in Settings at its tallest: stella AI with a model whose
@@ -133,6 +135,8 @@ export const SETTINGS_DICTATION = {
     phrases: ["konec diktátu", "hotovo, odeslat"],
   },
   textBeforeCursorAvailable: true,
+  learnFromEdits: "off",
+  learnFromEditsSeconds: 30,
   translateTo: null,
   whileDictating: "lower",
   whileDictatingOffered: ["nothing", "lower", "pause"],

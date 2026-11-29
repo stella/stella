@@ -887,6 +887,11 @@
       "noResults": "No languages found",
       "title": "Dictation language"
     },
+    "learnFromEdits": {
+      "description": "Off unless you turn it on. For up to {seconds, number} seconds after a dictation, while its field keeps focus, stella reads that field again to see how you correct the dictated words. Never a password field or a stella window. What it reads stays on this computer and is then forgotten; only the corrected words are kept, with your other fixes.",
+      "managed": "Your organization turned off learning from your edits.",
+      "title": "Learn from your edits"
+    },
     "learned": {
       "delete": "Delete what stella learned",
       "description": "When you correct a dictated word the same way twice, or fix it with {shortcut}, stella writes it that way in later dictations. Synced to your other devices; only you can see them.",
@@ -1178,6 +1183,10 @@
         "body": "Optional, and off until you turn it on. It is read only when you start a dictation and goes only to AI cleanup. stella stores none of it.",
         "title": "Give cleanup more context"
       },
+      "learning": {
+        "body": "When you correct a dictated word the same way twice, stella can write it your way from then on. It stays off unless you turn it on here, and you can turn it off at any time in Settings.",
+        "title": "Learn from how you correct"
+      },
       "microphone": {
         "body": "Hold {shortcut} and speak, and the text appears where you are typing. First, allow the microphone so stella can hear you.",
         "bodyMac": "Hold {shortcut} and speak, and the text appears where you are typing. First, allow the microphone so stella can hear you, and Accessibility so it can type the text.",
@@ -1189,6 +1198,7 @@
       "screens": {
         "app": "Cleanup",
         "context": "Context",
+        "learning": "Edits",
         "microphone": "Microphone",
         "transcription": "Transcription",
         "words": "Words"
