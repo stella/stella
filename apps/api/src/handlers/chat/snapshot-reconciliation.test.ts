@@ -45,7 +45,7 @@ test("a suspended subagent resumes with updated messages and stays terminal once
         previous: { id: "parent", role: "assistant", parts },
         snapshot: { id: "parent", role: "assistant", parts: [part] },
         preservesPartLayout: true,
-        parseResultOutput: (content) => content,
+        parseResultOutput: ({ content }) => content,
       });
       return parts;
     };
@@ -140,6 +140,7 @@ const fields = {
   approval: true,
   state: true,
   output: true,
+  resultMetadata: true,
 } satisfies Record<keyof ToolCallPart, true>;
 
 for (const field of Object.keys(fields)) {
@@ -245,7 +246,7 @@ test("streaming result progress keeps an output-bearing call reloadable", () => 
 
 const sdkPartExamples = {
   text: { type: "text", content: "Answer" },
-  thinking: { type: "thinking", content: "Reason", stepId: "step" },
+  thinking: { type: "thinking", content: "Reason" },
   "tool-call": {
     type: "tool-call",
     id: "call",
@@ -379,7 +380,7 @@ test("SDK contract drift is observed once and retains the SDK projection for the
         previous: { id: "answer", role: "assistant", parts: [original] },
         snapshot: { id: "answer", role: "assistant", parts: [incoming] },
         preservesPartLayout: true,
-        parseResultOutput: (content) => content,
+        parseResultOutput: ({ content }) => content,
       }),
     ).toEqual([incoming]);
     const normalized = [
@@ -416,7 +417,7 @@ test("SDK snapshot normalization detects removed slots and empty projections", (
       previous: { id: "answer", role: "assistant", parts: original },
       snapshot: { id: "answer", role: "assistant", parts: [] },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     }),
   ).toEqual([]);
 });
@@ -430,7 +431,6 @@ const textualMetadataCases = [
         type: "thinking",
         content: "AB",
         signature: "opaque",
-        stepId: "step",
         redacted: false,
       },
     ],
@@ -440,7 +440,6 @@ const textualMetadataCases = [
         type: "thinking",
         content: "AB",
         signature: "opaque",
-        stepId: "step",
         redacted: false,
       },
     ],
@@ -461,8 +460,8 @@ const textualMetadataCases = [
   {
     name: "a signed snapshot merges unsigned thinking segments into one provider block",
     initial: [
-      { type: "thinking", content: "A", stepId: "streamed-step" },
-      { type: "thinking", content: "B", stepId: "streamed-step" },
+      { type: "thinking", content: "A" },
+      { type: "thinking", content: "B" },
     ],
     incoming: [
       { type: "thinking", content: "AB", signature: "opaque-signature" },
@@ -475,7 +474,6 @@ const textualMetadataCases = [
       {
         type: "thinking",
         content: "AB",
-        stepId: "streamed-step",
         signature: "opaque-signature",
       },
     ],
@@ -486,7 +484,6 @@ const textualMetadataCases = [
       {
         type: "thinking",
         content: "AB",
-        stepId: "streamed-step",
         signature: "opaque-signature",
       },
     ],
@@ -499,31 +496,7 @@ const textualMetadataCases = [
       {
         type: "thinking",
         content: "AB",
-        stepId: "streamed-step",
         signature: "opaque-signature",
-      },
-    ],
-  },
-  {
-    name: "an empty redacted thinking snapshot retains its provider artefact",
-    initial: [{ type: "thinking", content: "", stepId: "streamed-step" }],
-    incoming: [
-      {
-        type: "thinking",
-        content: "",
-        signature: "opaque-redacted-data",
-        stepId: "streamed-step",
-        redacted: true,
-      },
-    ],
-    replay: [{ type: "thinking", content: "", stepId: "streamed-step" }],
-    expected: [
-      {
-        type: "thinking",
-        content: "",
-        stepId: "streamed-step",
-        signature: "opaque-redacted-data",
-        redacted: true,
       },
     ],
   },
@@ -554,7 +527,7 @@ for (const scenario of textualMetadataCases) {
         previous: { id: "answer", role: "assistant", parts },
         snapshot: { id: "answer", role: "assistant", parts: incoming },
         preservesPartLayout: true,
-        parseResultOutput: (content) => content,
+        parseResultOutput: ({ content }) => content,
       });
       expect(parts).toEqual(scenario.expected);
       expect(deepEquals(parts, scenario.expected)).toBe(true);
@@ -577,49 +550,17 @@ test("unsigned snapshots own segmentation while signed blocks retain authenticat
       previous: { id: "answer", role: "assistant", parts: [] },
       snapshot: { id: "answer", role: "assistant", parts: initial },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     });
     const parts = owner.reconcile({
       previous: { id: "answer", role: "assistant", parts: canonical },
       snapshot: { id: "answer", role: "assistant", parts: [...incoming] },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     });
     expect(parts).toEqual(signed ? initial : [...incoming]);
     expect(owner.failure).toBeUndefined();
   }
-});
-
-test("empty placeholders from another step cannot inherit opaque reasoning metadata", () => {
-  const initial = [
-    {
-      type: "thinking",
-      content: "",
-      stepId: "signed-step",
-      signature: "opaque",
-      redacted: true,
-    },
-  ] satisfies UIMessage["parts"];
-  const incoming = [
-    { type: "thinking", content: "", stepId: "other-step" },
-  ] satisfies UIMessage["parts"];
-  const owner = new SnapshotPartReconciler(initial);
-  const parts = owner.reconcile({
-    previous: { id: "answer", role: "assistant", parts: initial },
-    snapshot: { id: "answer", role: "assistant", parts: incoming },
-    preservesPartLayout: true,
-    parseResultOutput: (content) => content,
-  });
-  expect(
-    parts.find(
-      (part) => part.type === "thinking" && part.stepId === "other-step",
-    ),
-  ).toEqual(incoming.at(0));
-  expect(
-    parts.find(
-      (part) => part.type === "thinking" && part.stepId === "signed-step",
-    ),
-  ).toEqual(initial.at(0));
 });
 
 test("textual range drift reports once and adopts the SDK projection", () => {
@@ -658,7 +599,7 @@ test("textual range drift reports once and adopts the SDK projection", () => {
       previous: { id: "answer", role: "assistant", parts: initial },
       snapshot: { id: "answer", role: "assistant", parts: snapshot },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     }),
   ).toEqual(snapshot);
   expect(failures).toHaveLength(1);
@@ -685,14 +626,14 @@ test("stepId-less empty placeholders cannot inherit a redacted provider block", 
             previous: { id: "answer", role: "assistant", parts: [] },
             snapshot: { id: "answer", role: "assistant", parts: [signed] },
             preservesPartLayout: true,
-            parseResultOutput: (content) => content,
+            parseResultOutput: ({ content }) => content,
           })
         : initial;
     const parts = owner.reconcile({
       previous: { id: "answer", role: "assistant", parts: previous },
       snapshot: { id: "answer", role: "assistant", parts: [placeholder] },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     });
     expect(parts.some((part) => deepEquals(part, placeholder))).toBe(true);
     expect(

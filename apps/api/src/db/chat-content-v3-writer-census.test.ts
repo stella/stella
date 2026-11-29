@@ -208,6 +208,7 @@ const v2AllFields = {
     output: {},
     metadata: {},
     providerMetadata: { call: providerMetadata, result: providerMetadata },
+    resultMetadata: {},
   },
   "tool-result": {
     ...v2Baselines["tool-result"],
@@ -356,6 +357,8 @@ const v2FieldDispositions = {
     approval: "mapped",
     metadata: "implied",
     providerMetadata: "mapped",
+    // TanStack AI 1.7 added it after the v2 writer stopped writing.
+    resultMetadata: "refuse",
   },
   "tool-result": {
     type: "implied",
