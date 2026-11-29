@@ -752,6 +752,7 @@
   "billing.invoices.export.exporting": "Preparing export…",
   "billing.invoices.export.isdoc": "ISDOC e-invoice (ABRA Gen and others)",
   "billing.invoices.export.ksefFa3": "KSeF e-invoice FA(3) (XML)",
+  "billing.invoices.export.peppolSk": "Peppol (Slovakia)",
   "billing.invoices.export.spreadsheets": "Spreadsheets",
   "billing.invoices.export.xlsx": "Invoices (XLSX)",
   "billing.invoices.export.xlsxLines": "Invoice lines (XLSX)",

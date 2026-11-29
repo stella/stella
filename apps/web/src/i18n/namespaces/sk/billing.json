@@ -222,6 +222,7 @@
         "exporting": "Pripravuje sa export…",
         "isdoc": "E-faktúra ISDOC (ABRA Gen a ďalšie)",
         "ksefFa3": "E-faktúra KSeF FA(3) (XML)",
+        "peppolSk": "Peppol (Slovensko)",
         "spreadsheets": "Tabuľky",
         "xlsx": "Faktúry (XLSX)",
         "xlsxLines": "Položky faktúr (XLSX)"
@@ -421,7 +422,7 @@
       "invalidIban": "Zadajte platný IBAN.",
       "legalName": "Oficiálny názov",
       "registerEntry": "Zápis v registri",
-      "registrationId": "Registračné číslo",
+      "registrationId": "IČO",
       "replyEmail": "E-mail pre odpovede",
       "setDefault": "Nastaviť ako predvolený",
       "title": "Profily dodávateľov",
