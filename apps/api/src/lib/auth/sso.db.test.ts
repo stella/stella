@@ -195,41 +195,7 @@ const signedAccessTokenSchema = v.looseObject({
 });
 
 describe("organization SSO", () => {
-  test("is hidden while the deployment switch is off, and decides nothing", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", false);
-    const { owner, organization, provider } = await providerFixture("off");
-    await setSsoRequirement(testDb, organization.id, "required");
-
-    const started = await getAuth().handler(
-      new Request(getAuthEndpointUrl("sign-in/sso"), {
-        method: "POST",
-        headers: {
-          "content-type": "application/json",
-          origin: new URL(env.FRONTEND_URL).origin,
-        },
-        body: JSON.stringify({
-          providerId: provider.providerId,
-          callbackURL: "/",
-        }),
-      }),
-    );
-    expect(started.status).toBe(404);
-
-    const ownerSession = await sessionOf(owner.cookieHeader());
-    expect(ownerSession?.session.id).toBeString();
-    // The requirement exists, yet a password-less session still reaches the
-    // organization exactly as before.
-    expect(
-      await ssoAccessFor(
-        organization.id,
-        owner.userId,
-        browserSession(ownerSession?.session.id),
-      ),
-    ).toBe("not_required");
-  });
-
   test("signs a new identity in through the real callback, bound to its provider generation", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const { organization, domain } = await providerFixture("signin");
     // Several domains per provider: the second one admits the address.
@@ -300,7 +266,6 @@ describe("organization SSO", () => {
   // never asks for this app's second factor, even after the account enrolled
   // one; see the classification in session-path-classification.ts.
   test("creates an SSO session for an account with local two-factor without a local challenge", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const { provider, domain } = await providerFixture("totp");
     const subject = `totp-${unique()}`;
@@ -334,7 +299,6 @@ describe("organization SSO", () => {
   });
 
   test("never links an existing account by email alone", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const domain = `link-${unique()}.test`;
     const existingEmail = `existing-${unique()}@${domain}`;
@@ -377,7 +341,6 @@ describe("organization SSO", () => {
   ])(
     "refuses to create an account for $name",
     async ({ addressDomain, emailVerified, error }) => {
-      testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
       const idp = await createIdentityProvider();
       const { provider, domain } = await providerFixture("refuse");
 
@@ -427,7 +390,6 @@ describe("organization SSO", () => {
   ] satisfies { name: string; fault: TokenFault; error: string }[])(
     "refuses $name with a stable public error",
     async ({ fault, error }) => {
-      testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
       const idp = await createIdentityProvider();
       const { provider, domain } = await providerFixture("fault");
 
@@ -446,7 +408,6 @@ describe("organization SSO", () => {
   );
 
   test("refuses a callback whose state the sign-in did not issue", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const { provider, domain } = await providerFixture("state");
 
@@ -464,7 +425,6 @@ describe("organization SSO", () => {
   });
 
   test("refuses user info that names another subject than the ID token", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const owner = await signInHuman(`sso-userinfo-${unique()}@stella.dev`);
     const organization = await createOrganization(owner, "userinfo");
@@ -486,7 +446,6 @@ describe("organization SSO", () => {
   });
 
   test("admits an address the ID token verifies when user info leaves out email_verified", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const owner = await signInHuman(`sso-uiclaims-${unique()}@stella.dev`);
     const organization = await createOrganization(owner, "uiclaims");
@@ -512,7 +471,6 @@ describe("organization SSO", () => {
   });
 
   test("keeps an SSO session's provenance when local two-factor enrollment replaces it, and starts every new sign-in without it", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const { organization, provider, domain } = await providerFixture("enroll");
     const email = `enroll-${unique()}@${domain}`;
@@ -578,7 +536,6 @@ describe("organization SSO", () => {
   });
 
   test("creates a session outside any endpoint without SSO provenance", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const member = await signInHuman(`sso-server-${unique()}@stella.dev`);
     const { internalAdapter } = await getAuth().$context;
     // A server call runs the production database hooks with no endpoint
@@ -592,7 +549,6 @@ describe("organization SSO", () => {
   });
 
   test("a provider recreated under the same id does not inherit the earlier provider's identities or sessions", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const { organization, provider, domain } =
       await providerFixture("generation");
@@ -686,7 +642,6 @@ describe("organization SSO", () => {
   );
 
   test("refuses to use a stored configuration that overrides user profiles", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const { provider } = await providerFixture("override");
     // Written around the column's admission, as a direct database edit
     // would be.
@@ -722,7 +677,6 @@ describe("organization SSO", () => {
   });
 
   test("a required organization admits only its providers' sessions, and refuses the rest without signing them out", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const owner = await signInHuman(`sso-gate-owner-${unique()}@stella.dev`);
     const required = await createOrganization(owner, "required");
@@ -897,7 +851,6 @@ describe("organization SSO", () => {
   });
 
   test("decides each organization endpoint on the organization it acts on, and only for its members", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const owner = await signInHuman(`sso-scope-owner-${unique()}@stella.dev`);
     const required = await createOrganization(owner, "scope-required");
     const open = await createOrganization(owner, "scope-open");
@@ -950,7 +903,6 @@ describe("organization SSO", () => {
   });
 
   test("decides SSO before signing an access token that no stored row records", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const owner = await signInHuman(`sso-jwt-owner-${unique()}@stella.dev`);
     const organization = await createOrganization(owner, "jwt");
     await owner.setActiveOrganization(organization.id);

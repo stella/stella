@@ -1,4 +1,3 @@
-import { createAuthMiddleware } from "@better-auth/core/api";
 import { APIError } from "@better-auth/core/error";
 import type {
   SCIMIdentityResolution,
@@ -12,10 +11,7 @@ import type {
 import { scim } from "@better-auth/scim";
 import { panic } from "better-result";
 
-import { isEnterpriseSsoDeployed } from "@/api/lib/db/sso-access";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
-
-const SCIM_ENDPOINT_PREFIX = "/scim/v2/";
 
 export const SCIM_ALL_SCOPES: readonly SCIMScope[] = [
   "scim.users.read",
@@ -52,18 +48,8 @@ export type CreateScimProvisioningPluginOptions = {
   ) => Promise<number | null>;
 };
 
-const scimDeploymentGate = createAuthMiddleware(async () => {
-  if (!isEnterpriseSsoDeployed()) {
-    throw new APIError("NOT_FOUND", {
-      message: "SCIM directory provisioning is not enabled.",
-    });
-  }
-  await Promise.resolve();
-});
-
 /**
  * Inbound SCIM 2.0 service provider backed by `@better-auth/scim`.
- * Mounted always and gated behind `FEATURE_ENTERPRISE_SSO`.
  */
 export const createScimProvisioningPlugin = ({
   secret,
@@ -201,10 +187,6 @@ export const createScimProvisioningPlugin = ({
     },
   });
 
-  plugin.hooks.before.unshift({
-    matcher: (ctx) => ctx.path?.startsWith(SCIM_ENDPOINT_PREFIX) ?? false,
-    handler: scimDeploymentGate,
-  });
   const {
     scimManagedConnection,
     scimManagedCredential,
