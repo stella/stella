@@ -290,7 +290,7 @@ async fn respond(
         if stream.write_all(piece).await.is_err() || stream.flush().await.is_err() {
           return;
         }
-        tokio::time::sleep(pause).await;
+        tokio::time::sleep(pause).await; // kit-allow: paces a real socket; the client under test measures real stalls
       }
     }
     Reply::Honest(None) | Reply::IgnoresRange | Reply::WrongRange => {
@@ -481,7 +481,7 @@ async fn a_slow_link_that_keeps_sending_is_not_cut_off() {
   let pause = Duration::from_millis(500);
   let server = serve(Arc::clone(&body), vec![Reply::Slow { pieces: 6, pause }]).await;
   let dir = TempDir::new();
-  let started = tokio::time::Instant::now();
+  let started = tokio::time::Instant::now(); // kit-allow: proves the transfer outlasted the real stall timeout
 
   // The whole transfer takes longer than the stall timeout.
   let run = run(&server, &body, &dir, policy(Duration::from_secs(2), 1)).await;
