@@ -96,12 +96,22 @@ export const joinDictation = ({
 };
 
 /** How many spaces and tabs `text` ends with. */
-const trailingSpaces = (text: string): number =>
-  text.length - text.replace(/[ \t]+$/u, "").length;
+const trailingSpaces = (text: string): number => {
+  let end = text.length;
+  while (
+    end > 0 &&
+    (text.charAt(end - 1) === " " || text.charAt(end - 1) === "\t")
+  ) {
+    end -= 1;
+  }
+  return text.length - end;
+};
 
 /** Whether text typed after `before` starts a sentence: at the start, after a line break or a sentence's end. */
 const startsSentence = (before: string): boolean => {
-  if (/\n[^\S\n]*$/u.test(before)) {
+  // A line break with only spaces after it: a new line starts.
+  const lineStart = before.lastIndexOf("\n");
+  if (lineStart !== -1 && before.slice(lineStart + 1).trim() === "") {
     return true;
   }
   const characters = Array.from(before.trimEnd());
