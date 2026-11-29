@@ -142,10 +142,11 @@ struct Watched {
 }
 
 impl Watched {
-  const fn new(settled: Settled) -> Self {
+  /// The read that found the dictation is the first of two.
+  fn new(settled: Settled) -> Self {
     Self {
+      pending: Some(settled.text.clone()),
       settled,
-      pending: None,
       stable: None,
     }
   }
