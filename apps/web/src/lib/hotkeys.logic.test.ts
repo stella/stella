@@ -1,4 +1,4 @@
-import { formatForDisplay } from "@tanstack/react-hotkeys";
+import { formatForDisplay } from "@tanstack/hotkeys";
 import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { describe, expect, test } from "bun:test";
 
