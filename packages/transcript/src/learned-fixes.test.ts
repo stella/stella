@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
 
 import {
   applyLearnedFixChanges,
+  isPlausibleSlip,
   LEARNED_FIX_LIMIT,
   type LearnedFix,
   type LearnedFixChange,
@@ -216,5 +220,200 @@ describe("applyLearnedFixChanges", () => {
 describe("learnedFixKey", () => {
   test("compares case, apostrophes and spacing away", () => {
     expect(learnedFixKey(" O’Neill  Hall ")).toBe("o'neill hall");
+  });
+});
+
+describe("isPlausibleSlip", () => {
+  test("the same words misheard or misspelled are a slip, both ways", () => {
+    for (const [from, to] of [
+      ["Novak", "Nowak"],
+      ["Libenska", "Libeňská"],
+      ["Hrubeš", "Hrubesch"],
+      ["Lorenc", "Lorentz"],
+      ["Kubitsa", "Kubica"],
+      ["Philip", "Filip"],
+      ["Mueller", "Müller"],
+      ["Dvorzak", "Dvořák"],
+      ["Schmidt", "Schmitt"],
+      ["Catherine", "Katherine"],
+      ["kubernetis", "kubernetes"],
+      ["stela", "stella"],
+      ["Mckenzie", "McKenzie"],
+      ["Mc Kenzie", "McKenzie"],
+      ["O’Neill", "O'Neill"],
+    ] as const) {
+      expect([from, to, isPlausibleSlip(from, to)]).toEqual([from, to, true]);
+      expect([to, from, isPlausibleSlip(to, from)]).toEqual([to, from, true]);
+    }
+  });
+
+  test("other words the person chose are no slip", () => {
+    for (const [from, to] of [
+      ["Sunday", "Saturday"],
+      ["Tuesday", "Thursday"],
+      ["buy", "sell"],
+      ["include", "exclude"],
+      ["increase", "decrease"],
+      ["maximum", "minimum"],
+      ["licensor", "licensee"],
+      ["employer", "employee"],
+      ["transferor", "transferee"],
+      ["smlouvy", "smlouvě"],
+      ["souhlasí", "nesouhlasí"],
+      ["pondělí", "úterý"],
+      ["Jana", "Jano"],
+      ["cold", "bold"],
+      ["Ján", "Jan"],
+      ["ISO 27001", "ISO 27002"],
+    ] as const) {
+      expect([from, to, isPlausibleSlip(from, to)]).toEqual([from, to, false]);
+    }
+  });
+
+  test("a correction to other words teaches nothing, a taught fix always does", () => {
+    const twice = [
+      corrected("Sunday", "Saturday"),
+      corrected("Sunday", "Saturday"),
+    ];
+    expect(applyLearnedFixChanges([], twice)).toEqual([]);
+    expect(
+      applyLearnedFixChanges(
+        [fix("Novak", "Nowak", "learning", 1)],
+        [corrected("Novak", "Svoboda")],
+      ),
+    ).toEqual([fix("Novak", "Nowak", "learning", 1)]);
+    expect(
+      applyLearnedFixChanges(
+        [],
+        [{ type: "taught", from: "Sunday", to: "Saturday" }],
+      ),
+    ).toEqual([fix("Sunday", "Saturday", "on", 1)]);
+  });
+
+  /** Letters with no other spelling of their sound, nor part of one. */
+  const PLAIN = Array.from("abdgiklmnopru");
+  const noDoubles = (letters: readonly string[]) =>
+    letters.every((letter, index) => letter !== letters[index - 1]);
+  const plainWord = (minLength: number, maxLength: number) =>
+    fc
+      .array(fc.constantFrom(...PLAIN), { minLength, maxLength })
+      .filter(noDoubles);
+
+  /** Other ways to write a letter that sound the same: case, accents, a sound's other spelling. */
+  const ALIKE: Readonly<Record<string, readonly string[]>> = {
+    a: ["A", "á", "ä"],
+    d: ["D", "ď"],
+    f: ["F", "ph", "Ph"],
+    i: ["I", "í", "y", "ý"],
+    n: ["N", "ň"],
+    o: ["O", "ó", "ö"],
+    r: ["R", "ř"],
+    u: ["U", "ú", "ů", "ü"],
+    v: ["V", "w", "W"],
+  };
+  const alikeLetter = (letter: string) =>
+    fc
+      .tuple(fc.constantFrom(letter, ...(ALIKE[letter] ?? [])), fc.boolean())
+      .map(([written, doubled]) =>
+        doubled ? `${written}${written}` : written,
+      );
+
+  test("a word written another way that sounds the same is a slip", () => {
+    assertProperty(
+      "a word written another way that sounds the same is a slip",
+      fc.property(
+        fc
+          .array(fc.constantFrom(...PLAIN, "f", "v"), {
+            minLength: 4,
+            maxLength: 12,
+          })
+          .filter(noDoubles)
+          .chain((letters) =>
+            fc.tuple(
+              fc.constant(letters.join("")),
+              fc
+                .tuple(...letters.map(alikeLetter))
+                .map((written) => written.join("")),
+              fc.nat({ max: letters.length }),
+            ),
+          ),
+        ([word, written, space]) => {
+          const spaced = `${written.slice(0, space)} ${written.slice(space)}`;
+          expect(isPlausibleSlip(word, written)).toBe(true);
+          expect(isPlausibleSlip(spaced, word)).toBe(true);
+        },
+      ),
+    );
+  });
+
+  test("a word with two letters apart changed is no slip", () => {
+    assertProperty(
+      "a word with two letters apart changed is no slip",
+      fc.property(
+        plainWord(4, 13).chain((letters) =>
+          fc.tuple(
+            fc.constant(letters),
+            fc
+              .nat({ max: letters.length - 3 })
+              .chain((first) =>
+                fc.tuple(
+                  fc.constant(first),
+                  fc.integer({ min: first + 2, max: letters.length - 1 }),
+                ),
+              ),
+            fc.constantFrom(...PLAIN),
+            fc.constantFrom(...PLAIN),
+          ),
+        ),
+        ([letters, [first, second], one, other]) => {
+          const changed = letters.map((letter, index) => {
+            if (index === first) {
+              return one;
+            }
+            return index === second ? other : letter;
+          });
+          fc.pre(
+            changed[first] !== letters[first] &&
+              changed[second] !== letters[second] &&
+              noDoubles(changed),
+          );
+          expect(isPlausibleSlip(letters.join(""), changed.join(""))).toBe(
+            false,
+          );
+        },
+      ),
+    );
+  });
+
+  test("a short word with one letter changed is no slip", () => {
+    assertProperty(
+      "a short word with one letter changed is no slip",
+      fc.property(
+        plainWord(4, 6),
+        fc.nat(),
+        fc.constantFrom(...PLAIN),
+        (letters, at, letter) => {
+          const index = at % letters.length;
+          const changed = letters.with(index, letter);
+          fc.pre(letter !== letters[index] && noDoubles(changed));
+          expect(isPlausibleSlip(letters.join(""), changed.join(""))).toBe(
+            false,
+          );
+        },
+      ),
+    );
+  });
+
+  test("a slip turned back is a slip", () => {
+    const text = fc.string({
+      unit: fc.constantFrom(..."aeiouyvwsczhtrkpfnáéřšůü '-1"),
+      maxLength: 14,
+    });
+    assertProperty(
+      "a slip turned back is a slip",
+      fc.property(text, text, (from, to) => {
+        expect(isPlausibleSlip(from, to)).toBe(isPlausibleSlip(to, from));
+      }),
+    );
   });
 });

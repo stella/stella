@@ -75,6 +75,24 @@ describe("what the person fixed", () => {
       changed("Podle normy ISO 27001 platí.", "Podle normy ISO 27002 platí."),
     ).toEqual([]);
     expect(changed("Jde to a pak dál.", "Jde to o pak dál.")).toEqual([]);
+    expect(
+      changed(
+        "The hearing is on Tuesday morning.",
+        "The hearing is on Thursday morning.",
+      ),
+    ).toEqual([]);
+    expect(
+      changed(
+        "The employer signs the annex today.",
+        "The employee signs the annex today.",
+      ),
+    ).toEqual([]);
+    expect(
+      changed(
+        "Podpis smlouvy proběhne zítra.",
+        "Podpis smlouvě proběhne zítra.",
+      ),
+    ).toEqual([]);
   });
 
   test("a rewrite teaches nothing", () => {
@@ -127,7 +145,7 @@ describe("learning a fix", () => {
   test("a correction made another way is never applied", () => {
     const once = learnFrom([], corrected);
     const other = learnFrom(once, {
-      corrections: [{ from: "stela", to: "stela's" }],
+      corrections: [{ from: "stela", to: "Stella" }],
       kept: [],
     });
     expect(learnFrom(other, corrected).at(0)?.status).toBe("contradicted");
