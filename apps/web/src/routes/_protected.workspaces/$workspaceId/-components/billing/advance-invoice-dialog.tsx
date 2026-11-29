@@ -6,6 +6,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -23,6 +24,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Skeleton } from "@stll/ui/skeleton";
@@ -96,6 +98,7 @@ const AdvanceInvoiceForm = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const navigate = useNavigate();
+  const isMounted = useIsMounted();
   const queryClient = useQueryClient();
   const submit = useIdempotentSubmit();
   const { data: prefill } = useSuspenseQuery(
@@ -142,38 +145,47 @@ const AdvanceInvoiceForm = ({
             ),
         }),
       );
-      // A refused line still leaves the draft to finish on its own page.
-      const line = await submit.run({
-        operation: `invoices.${created.id}.advance-line`,
-        body: {
-          source: {
-            type: "manual",
-            description: variables.description,
-            quantity: "1",
-            unitPriceMinor: variables.amountMinor,
-          },
-          vatRateBps: prefill.vat.vatRateBps,
-          vatTreatment: prefill.vat.vatTreatment,
-        } satisfies CreateLineBody,
-        send: async (payload, replay) =>
-          await invokeCapability("invoices.lines.create", async (request) =>
-            api
-              .invoices({
-                workspaceId: toSafeId<"workspace">(variables.workspaceId),
-              })({
-                invoiceId: created.id,
-              })
-              .lines.post(payload, {
-                ...request,
-                headers: {
-                  "Idempotency-Key": replay.headers["Idempotency-Key"],
-                  ...request.headers,
-                },
-              }),
-          ),
-      });
-      if (line.error) {
-        notifyUserError(toAPIError(line.error), t("billing.failedToSave"));
+      // A refused or failed line still leaves the draft to finish on its own
+      // page; returning it navigates there instead of inviting a second draft.
+      const line = await Result.tryPromise(
+        async () =>
+          await submit.run({
+            operation: `invoices.${created.id}.advance-line`,
+            body: {
+              source: {
+                type: "manual",
+                description: variables.description,
+                quantity: "1",
+                unitPriceMinor: variables.amountMinor,
+              },
+              vatRateBps: prefill.vat.vatRateBps,
+              vatTreatment: prefill.vat.vatTreatment,
+            } satisfies CreateLineBody,
+            send: async (payload, replay) =>
+              await invokeCapability("invoices.lines.create", async (request) =>
+                api
+                  .invoices({
+                    workspaceId: toSafeId<"workspace">(variables.workspaceId),
+                  })({
+                    invoiceId: created.id,
+                  })
+                  .lines.post(payload, {
+                    ...request,
+                    headers: {
+                      "Idempotency-Key": replay.headers["Idempotency-Key"],
+                      ...request.headers,
+                    },
+                  }),
+              ),
+          }),
+      );
+      if (line.isErr()) {
+        notifyUserError(line.error, t("billing.failedToSave"));
+      } else if (line.value.error) {
+        notifyUserError(
+          toAPIError(line.value.error),
+          t("billing.failedToSave"),
+        );
       }
       return created;
     },
@@ -184,6 +196,10 @@ const AdvanceInvoiceForm = ({
       await queryClient.invalidateQueries({
         queryKey: invoicesKeys.all(workspaceId),
       });
+      // A dialog dismissed while the draft was created leaves the page as it is.
+      if (!isMounted()) {
+        return;
+      }
       onClose();
       await navigate({
         to: "/workspaces/$workspaceId/invoices/$invoiceId",

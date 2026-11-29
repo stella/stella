@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
@@ -16,6 +16,7 @@ import {
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
 import { Input } from "@stll/ui/input";
 import {
   Select,
@@ -113,6 +114,11 @@ const CreditNoteForm = ({
   const t = useTranslations();
   const locale = useFormattingLocale();
   const navigate = useNavigate();
+  const isMounted = useIsMounted();
+  // Each line's controls are named by their action and the line they act on.
+  const labelIds = useId();
+  const creditLabelId = `${labelIds}-credit`;
+  const amountLabelId = `${labelIds}-amount`;
   const queryClient = useQueryClient();
   const submit = useIdempotentSubmit();
   const [choices, setChoices] = useState<ReadonlyMap<string, LineCreditChoice>>(
@@ -168,6 +174,10 @@ const CreditNoteForm = ({
       await queryClient.invalidateQueries({
         queryKey: invoicesKeys.all(workspaceId),
       });
+      // A dialog dismissed while the draft was created leaves the page as it is.
+      if (!isMounted()) {
+        return;
+      }
       onClose();
       await navigate({
         to: "/workspaces/$workspaceId/invoices/$invoiceId",
@@ -189,8 +199,17 @@ const CreditNoteForm = ({
           {t("billing.invoices.credit.description")}
         </DialogDescription>
       </DialogHeader>
+      <span className="sr-only" id={creditLabelId}>
+        {t("billing.invoices.issueCreditNote")}
+      </span>
+      <span className="sr-only" id={amountLabelId}>
+        {t("billing.amount")} ({invoice.currency})
+      </span>
       <ul className="mx-6 mb-6 flex flex-col divide-y rounded-lg border">
         {lines.map((line) => {
+          const descriptionId = `${labelIds}-${line.id}`;
+          const creditLabelledBy = [creditLabelId, descriptionId].join(" ");
+          const amountLabelledBy = [amountLabelId, descriptionId].join(" ");
           const choice = choiceFor(choices, line.id);
           const problem =
             result.type === "invalid" && result.lineId === line.id
@@ -199,7 +218,11 @@ const CreditNoteForm = ({
           return (
             <li className="flex flex-col gap-2 px-3 py-2" key={line.id}>
               <div className="flex items-start justify-between gap-3">
-                <span className="min-w-0 text-sm wrap-break-word" dir="auto">
+                <span
+                  className="min-w-0 text-sm wrap-break-word"
+                  dir="auto"
+                  id={descriptionId}
+                >
                   {line.description}
                 </span>
                 <span className="text-muted-foreground shrink-0 text-sm tabular-nums">
@@ -224,10 +247,7 @@ const CreditNoteForm = ({
                   }}
                   value={choice.type}
                 >
-                  <SelectTrigger
-                    aria-label={t("billing.invoices.issueCreditNote")}
-                    size="sm"
-                  >
+                  <SelectTrigger aria-labelledby={creditLabelledBy} size="sm">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectPopup>
@@ -244,7 +264,7 @@ const CreditNoteForm = ({
                 {choice.type === "amount" && (
                   <Input
                     aria-invalid={problem !== null}
-                    aria-label={`${t("billing.amount")} (${invoice.currency})`}
+                    aria-labelledby={amountLabelledBy}
                     className="w-32"
                     dir="ltr"
                     inputMode="decimal"

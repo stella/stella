@@ -206,7 +206,7 @@
         "amountTooHigh": "Daugiausia {amount}",
         "chooseLine": "Pasirinkite bent vieną kredituojamą eilutę",
         "create": "Sukurti kreditinę sąskaitą",
-        "description": "Visa suma kredituota eilutė, išrašius kreditinę sąskaitą, vėl tampa apmokestinama. Kredituojant dalį sumos darbas lieka apmokestintas.",
+        "description": "Išrašius kreditinę sąskaitą, už visa suma kredituotos eilutės darbą vėl galima išrašyti sąskaitą. Kredituojant dalį sumos darbas lieka įtrauktas į sąskaitą.",
         "full": "Visa suma",
         "none": "Nekredituoti"
       },

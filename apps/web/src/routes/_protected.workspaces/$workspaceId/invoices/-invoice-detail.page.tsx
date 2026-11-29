@@ -75,6 +75,7 @@ import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import { ConfirmAction } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/confirm-action";
 import { CreditNoteDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog";
+import { isCreditableLine } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog.logic";
 import { InvoiceExportMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu";
 import { InvoiceLineEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-line-editor";
 import {
@@ -567,7 +568,12 @@ const IssueCreditNoteAction = ({
     invoice.status === "finalized" ||
     invoice.status === "sent" ||
     invoice.status === "paid";
-  if (!canCreateInvoice || !issued || invoice.documentType === "credit_note") {
+  if (
+    !canCreateInvoice ||
+    !issued ||
+    invoice.documentType === "credit_note" ||
+    !invoice.lines.some(isCreditableLine)
+  ) {
     return null;
   }
   return (

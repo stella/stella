@@ -206,7 +206,7 @@
         "amountTooHigh": "Kõige rohkem {amount}",
         "chooseLine": "Valige krediteerimiseks vähemalt üks rida",
         "create": "Loo kreeditarve",
-        "description": "Täies ulatuses krediteeritud rida muutub pärast kreeditarve koostamist uuesti arveldatavaks. Osalise summa korral jääb töö arveldatuks.",
+        "description": "Täies ulatuses krediteeritud rida muutub pärast kreeditarve väljastamist uuesti arveldatavaks. Osalise summa korral jääb töö arveldatuks.",
         "full": "Täies ulatuses",
         "none": "Ei krediteerita"
       },

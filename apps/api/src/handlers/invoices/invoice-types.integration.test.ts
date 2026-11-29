@@ -904,9 +904,31 @@ describe("credit notes that credit original lines", () => {
     ).toMatchObject({ code: 409 });
   });
 
+  test("a line a draft credits in full takes no further amount credit", async () => {
+    const original = await issueOriginal();
+    const expenseLine = lineOf(
+      original.lines,
+      (line) => line.expenseId === original.expenseId,
+    );
+    createdId(
+      await creditLines(original.invoiceId, [
+        { type: "full", lineId: expenseLine.id },
+      ]),
+    );
+    // Within the original's total, so only the line reservation refuses it.
+    expect(
+      await creditLines(original.invoiceId, [
+        { type: "amount", lineId: expenseLine.id, netAmountMinor: 100 },
+      ]),
+    ).toMatchObject({ code: 409 });
+  });
+
   test("a credit note that released work stays issued; its credited lines keep their amounts", async () => {
     const original = await issueOriginal();
-    const line = original.lines.at(0) ?? panic("Expected an original line");
+    const line = lineOf(
+      original.lines,
+      (candidate) => candidate.timeEntryId === original.timeEntryIds.at(0),
+    );
     const creditId = createdId(
       await creditLines(original.invoiceId, [
         { type: "full", lineId: line.id },

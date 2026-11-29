@@ -159,23 +159,19 @@ const resolveCreditLines = async (
       ),
     );
   const byId = new Map(originals.map((line) => [line.id, line]));
-  const fullIds = creditLines
-    .filter((credit) => credit.type === "full")
-    .map((credit) => credit.lineId);
-  const credited =
-    fullIds.length === 0
-      ? []
-      : await tx
-          .select({ id: invoiceLines.creditedLineId })
-          .from(invoiceLines)
-          .where(
-            and(
-              eq(invoiceLines.organizationId, organizationId),
-              isNotNull(invoiceLines.creditedLineId),
-              inArray(invoiceLines.creditedLineId, fullIds),
-            ),
-          )
-          .limit(1);
+  // A line a credit note credits in full, issued or still a draft, takes no
+  // further credit of any kind: an amount on top would over-credit the line.
+  const credited = await tx
+    .select({ id: invoiceLines.creditedLineId })
+    .from(invoiceLines)
+    .where(
+      and(
+        eq(invoiceLines.organizationId, organizationId),
+        isNotNull(invoiceLines.creditedLineId),
+        inArray(invoiceLines.creditedLineId, lineIds),
+      ),
+    )
+    .limit(1);
   if (credited.length > 0) {
     return Result.err(
       notCreditable(
