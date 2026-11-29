@@ -71,7 +71,8 @@ const LETTERS_PER_EDIT = 7;
 
 /**
  * Spellings of one sound across the dictation languages, each compared as
- * the letter it maps to.
+ * the letter it maps to. None starts another, so the order the pattern
+ * tries them in does not matter.
  */
 const SOUNDS_ALIKE = new Map([
   ["sch", "s"],
@@ -91,13 +92,7 @@ const SOUNDS_ALIKE = new Map([
   ["y", "i"],
 ]);
 
-/** The spellings, the longest first so "sch" is not read as "s" and "ch". */
-const SOUND_SPELLINGS = new RegExp(
-  [...SOUNDS_ALIKE.keys()]
-    .toSorted((left, right) => right.length - left.length)
-    .join("|"),
-  "gu",
-);
+const SOUND_SPELLINGS = new RegExp([...SOUNDS_ALIKE.keys()].join("|"), "gu");
 
 /** `folded` as it sounds: alike spellings made one, a doubled letter written once. */
 const soundKey = (folded: string): string =>
