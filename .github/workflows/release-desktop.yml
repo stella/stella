@@ -385,6 +385,8 @@ jobs:
         if: matrix.target == 'x86_64-pc-windows-msvc'
         timeout-minutes: 20
         uses: ./.github/actions/setup-vulkan-sdk
+        with:
+          cache: none
 
       - name: Build and sign Windows artifacts
         if: matrix.os == 'windows'

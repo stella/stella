@@ -2,8 +2,11 @@
 //! driver, for the Vulkan version it offers. The speech engine needs Vulkan
 //! 1.2; with an older loader, or none, it must never call into the DLL.
 
-use windows_sys::Win32::System::LibraryLoader::{
-  FreeLibrary, GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+use windows_sys::Win32::{
+  Foundation::FreeLibrary,
+  System::LibraryLoader::{
+    GetProcAddress, LOAD_LIBRARY_SEARCH_SYSTEM32, LoadLibraryExW,
+  },
 };
 
 /// A Vulkan version, as `vkEnumerateInstanceVersion` reports it.

@@ -6202,6 +6202,8 @@ jobs:
         if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true')
         timeout-minutes: 20
         uses: ./.github/actions/setup-vulkan-sdk
+        with:
+          cache: use
 
       - name: Exercise Windows desktop release build
         if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
@@ -6478,6 +6480,8 @@ jobs:
         if: matrix.target == 'x86_64-pc-windows-msvc'
         timeout-minutes: 20
         uses: ./.github/actions/setup-vulkan-sdk
+        with:
+          cache: use
 
       - name: Check
         shell: pwsh
