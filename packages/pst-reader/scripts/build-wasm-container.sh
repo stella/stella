@@ -13,7 +13,7 @@ set -euo pipefail
 # rust-toolchain.toml and the Bun tag bun-toolchain.json; both are checked
 # below. bun formats the generated glue as the last build step.
 readonly RUST_IMAGE="docker.io/library/rust:1.100.0-bookworm@sha256:ade39a710ef85f3506cffcfec3e8a24ba090badef1dff2fb798f71d878833fea"
-readonly BUN_IMAGE="docker.io/oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4"
+readonly BUN_IMAGE="docker.io/oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643"
 readonly PLATFORM="linux/amd64"
 
 if [[ $# -ne 0 ]]; then
