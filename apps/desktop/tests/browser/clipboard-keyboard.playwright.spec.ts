@@ -919,9 +919,9 @@ for (const {
         throw new TypeError("Expected two choice cards");
       }
       expect(Math.abs(keep.y - remove.y)).toBeLessThan(1);
-      const panel = dialog.locator('[data-slot="dialog-panel"]');
+      const viewport = dialog.locator('[data-slot="scroll-area-viewport"]');
       expect(
-        await panel.evaluate(
+        await viewport.evaluate(
           (element) => element.scrollHeight - element.clientHeight,
         ),
       ).toBeLessThanOrEqual(1);
