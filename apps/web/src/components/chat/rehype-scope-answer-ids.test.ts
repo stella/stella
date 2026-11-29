@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import type { Element, Root } from "hast";
+import { defaultRehypePlugins } from "streamdown";
 
 import { assertProperty } from "@stll/property-testing";
 
 import {
   ANSWER_ID_PREFIX,
+  answerBaseRehypePlugins,
   rehypeScopeAnswerIds,
 } from "@/components/chat/rehype-scope-answer-ids";
 
@@ -89,5 +91,43 @@ describe("answer id scoping", () => {
     ]);
     rehypeScopeAnswerIds()(tree);
     expect(tree).toEqual(scopedOnce);
+  });
+
+  test("sanitizer-prefixed ids keep their unprefixed links", () => {
+    // The sanitizer prefixes every id, footnote ids a second time, and leaves
+    // the links that point at them as written.
+    const tree: Root = {
+      type: "root",
+      children: [
+        element("h2", { id: `${ANSWER_ID_PREFIX}terms` }),
+        element("a", { href: "#terms", ariaLabelledBy: ["terms"] }),
+        element("li", { id: `${ANSWER_ID_PREFIX}${ANSWER_ID_PREFIX}fn-1` }),
+        element("a", { href: `#${ANSWER_ID_PREFIX}fn-1` }),
+        element("a", { href: "#stella-decision=abc" }),
+      ],
+    };
+    rehypeScopeAnswerIds()(tree);
+    expect(tree.children).toEqual([
+      element("h2", { id: `${ANSWER_ID_PREFIX}terms` }),
+      element("a", {
+        href: `#${ANSWER_ID_PREFIX}terms`,
+        ariaLabelledBy: [`${ANSWER_ID_PREFIX}terms`],
+      }),
+      element("li", { id: `${ANSWER_ID_PREFIX}fn-1` }),
+      element("a", { href: `#${ANSWER_ID_PREFIX}fn-1` }),
+      element("a", { href: "#stella-decision=abc" }),
+    ]);
+  });
+
+  test("the answer chain keeps Streamdown's plugins but its fragment rewrite", () => {
+    const plugins = answerBaseRehypePlugins();
+    const streamdownPlugins = Object.entries(defaultRehypePlugins);
+    expect(plugins).toEqual([
+      ...streamdownPlugins
+        .filter(([name]) => name !== "undoubleClobberPrefix")
+        .map(([, plugin]) => plugin),
+      rehypeScopeAnswerIds,
+    ]);
+    expect(plugins).toHaveLength(streamdownPlugins.length);
   });
 });

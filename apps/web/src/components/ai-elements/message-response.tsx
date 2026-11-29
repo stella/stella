@@ -5,7 +5,7 @@ import type { ComponentProps } from "react";
 
 import { cjk } from "@streamdown/cjk";
 import { math } from "@streamdown/math";
-import { defaultRehypePlugins, Streamdown } from "streamdown";
+import { Streamdown } from "streamdown";
 
 import { rehypeChatLinks } from "@stll/chat/link-markdown";
 import { cn } from "@stll/ui/utils";
@@ -21,7 +21,7 @@ import {
 import { rehypeCitationLeadIn } from "@/components/chat/rehype-citation-lead-in";
 import { rehypeMarkdownSourceOffsets } from "@/components/chat/rehype-markdown-source-offsets";
 import { rehypeNumberAnswerLinks } from "@/components/chat/rehype-number-answer-links";
-import { rehypeScopeAnswerIds } from "@/components/chat/rehype-scope-answer-ids";
+import { answerBaseRehypePlugins } from "@/components/chat/rehype-scope-answer-ids";
 
 export type MessageResponseProps = ComponentProps<typeof Streamdown> & {
   sourceOffsets?: boolean;
@@ -102,8 +102,7 @@ export const MessageResponseImpl = memo(
       // a caller's `rehypePlugins` only add to it. Replacing it would render
       // raw HTML as literal text and leave link hardening to the components.
       // Ids and names from raw HTML then move into the answer namespace.
-      ...Object.values(defaultRehypePlugins),
-      rehypeScopeAnswerIds,
+      ...answerBaseRehypePlugins(),
       ...(rehypePlugins ?? EMPTY_REHYPE_PLUGINS),
       ...(sourceOffsets ? [rehypeMarkdownSourceOffsets] : []),
       rehypeChatLinks,
