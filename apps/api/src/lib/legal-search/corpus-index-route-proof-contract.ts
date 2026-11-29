@@ -57,9 +57,14 @@ export const CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS = 72;
  */
 export const CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS = 7 * 24;
 
-/** A proving pass's age, read in microseconds, in hours to one decimal. */
-export const corpusIndexRouteProofAgeHours = (ageUs: string): string =>
-  (Number(ageUs) / 3_600_000_000).toFixed(1);
+/**
+ * A proving pass's age, read in whole microseconds, in hours to one decimal,
+ * rounded down: a proof shown as 72.0 h old may be minutes past the maximum.
+ */
+export const corpusIndexRouteProofAgeHours = (ageUs: string): string => {
+  const tenths = BigInt(ageUs) / 360_000_000n;
+  return `${String(tenths / 10n)}.${String(tenths % 10n)}`;
+};
 
 /** Module-private, so an acceptance is constructible only below. */
 const OPERATOR_ACCEPTED: unique symbol = Symbol(
