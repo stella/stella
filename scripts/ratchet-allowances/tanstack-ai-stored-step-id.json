@@ -1,5 +1,0 @@
-{
-  "metric": "lint-suppression-directives",
-  "delta": 1,
-  "reason": "TanStack AI 1.6 deprecated ThinkingPart.stepId and stopped setting it. A thinking part stored before that still carries it, and the older-rows fixture keeps such a row to prove it loads."
-}
