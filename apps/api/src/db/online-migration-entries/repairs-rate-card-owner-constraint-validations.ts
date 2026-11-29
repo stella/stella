@@ -3,7 +3,7 @@ import { RATE_CARD_OWNER_CONSTRAINT_VALIDATIONS } from "../rate-card-owner-const
 
 export default {
   id: "repairs-rate-card-owner-constraint-validations",
-  revision: 1611,
+  revision: 1614,
   lifecycle: "pending",
   type: "repairs",
   values: [...RATE_CARD_OWNER_CONSTRAINT_VALIDATIONS],

@@ -235,7 +235,7 @@ export const IMPORT_PROVENANCE_UNIQUE_INDEXES = [
 /** A firm-wide code literal exists once per type, like a matter's. */
 export const FIRM_BILLING_CODE_UNIQUE_INDEXES = [
   {
-    introducedBy: "20261129120000_firm_client_rate_cards",
+    introducedBy: "20261129130000_firm_client_rate_cards",
     createSql:
       'CREATE UNIQUE INDEX CONCURRENTLY "billing_codes_org_type_code_uidx" ON public."billing_codes" USING btree ("organization_id", "type", "code") WHERE "workspace_id" IS NULL',
     definitionBody:

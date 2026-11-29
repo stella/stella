@@ -15,7 +15,7 @@ import nodePath from "node:path";
 
 const MIGRATION_FILE = nodePath.resolve(
   import.meta.dir,
-  "../../drizzle/20261129120000_firm_client_rate_cards/migration.sql",
+  "../../drizzle/20261129130000_firm_client_rate_cards/migration.sql",
 );
 
 const PRE_MIGRATION_SCHEMA = `
