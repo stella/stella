@@ -13496,6 +13496,11 @@
           "format": "uuid",
           "description": "Invoice ID to read in detail"
         },
+        "document_type": {
+          "enum": ["invoice", "advance", "credit_note"],
+          "type": "string",
+          "description": "List only invoice, advance, or credit_note documents; a credit note's original is originalInvoiceId"
+        },
         "limit": {
           "type": "integer",
           "minimum": 1,

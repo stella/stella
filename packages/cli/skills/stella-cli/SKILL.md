@@ -306,7 +306,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--query` — Words to find in the guidance title or text (string)
   - optional: --authority, --jurisdiction, --kind (methodology|recommendation|opinion|faq|guideline|position|statement|inspection_report|annual_report|other), --date-from, --date-to
 - `stella invoice list`
-  - optional: --matter-id, --invoice-id
+  - optional: --matter-id, --invoice-id, --document-type (invoice|advance|credit_note)
 - `stella legislation boe-search`
   - optional: --query, --title, --department-code, --legal-range-code, --matter-code, --date-from, --date-to, --law-id, --block-id, --relation-type (modifies|modifiedBy|derogates|derogatedBy|all), --full-text
 - `stella legislation history`

@@ -217,9 +217,9 @@
       "name": "list_invoices",
       "nameChars": 13,
       "descriptionChars": 468,
-      "inputSchemaChars": 655,
-      "totalChars": 1136,
-      "estimatedTokens": 434
+      "inputSchemaChars": 848,
+      "totalChars": 1329,
+      "estimatedTokens": 514
     },
     {
       "name": "list_matters",
@@ -687,7 +687,7 @@
     }
   ],
   "totals": {
-    "characters": 147005,
-    "estimatedTokens": 58368
+    "characters": 147198,
+    "estimatedTokens": 58448
   }
 }
