@@ -9,7 +9,7 @@ import {
   CHAT_LOCAL_RUN_STEP_CONTENT_KINDS,
   CHAT_LOCAL_RUN_STEP_CONTENT_ROW_OUTCOMES,
 } from "@stll/api-contract/chat-local-run-step-content";
-import { DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH } from "@stll/api-contract/desktop-runner";
+import { DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH } from "@stll/api-contract/desktop-runner-stored";
 
 import {
   chatLocalRunStepContentPolicies,
