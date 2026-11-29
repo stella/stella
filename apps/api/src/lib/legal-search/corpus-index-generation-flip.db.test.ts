@@ -43,11 +43,22 @@ import {
   prepareCorpusIndexGenerationFlip,
   runCorpusIndexGenerationFlip,
 } from "@/api/lib/legal-search/corpus-index-generation-flip";
+import { registeredCorpusIndexGroups } from "@/api/lib/legal-search/corpus-index-group-contract";
+import {
+  bindCorpusIndexGroupEnrollmentTx,
+  withdrawCorpusIndexGroupEnrollmentTx,
+} from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
+import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCaseLawProjectionBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
+import {
+  acceptCorpusIndexRouteProofAge,
+  CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
+  CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+} from "@/api/lib/legal-search/corpus-index-route-proof-contract";
+import { revokeCorpusIndexRouteProofTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { readCorpusIndexRouteSeedingsTx } from "@/api/lib/legal-search/corpus-index-route-seeding";
 import { isPgError } from "@/api/lib/pg-error";
 import {
@@ -71,6 +82,7 @@ const runInTransaction = async <T>(
 
 const fixture = createCorpusFlipFixture(runInTransaction);
 const {
+  ageProofs,
   engineClient,
   incarnations,
   lost,
@@ -153,7 +165,10 @@ const request = (
   // A fixture's changes are all younger than any watermark: none is lag.
   exemptMinutes: 0,
   coverage: { pageSize: 2, pageBudget: 100 },
-  maxProofAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  proofAge: {
+    type: "maximum_age",
+    maxAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  },
   ...overrides,
 });
 
@@ -385,7 +400,13 @@ test("each missing or stale proof refuses with its own reason, and nothing moves
     })
     .where(eq(corpusIndexRouteProofs.indexId, routeOf(V10)));
   expect(
-    refusalOf(await prepare(request(V10, V7, { maxProofAgeHours: 1 }))),
+    refusalOf(
+      await prepare(
+        request(V10, V7, {
+          proofAge: { type: "maximum_age", maxAgeHours: 1 },
+        }),
+      ),
+    ),
   ).toBe("route_proofs:not_current");
   await db
     .delete(corpusIndexRouteProofs)
@@ -713,4 +734,230 @@ test("a family's first flip needs the candidate's proofs and seeding only", asyn
     toGeneration: V10,
   });
   expect((await prepare(request(V10, null))).isOk()).toBe(true);
+});
+
+const HOUR_US = 3_600_000_000;
+
+/** A flip request whose operator accepts unrevoked proofs up to `hours` old. */
+const accepting = (
+  candidate: Generation,
+  replacing: Generation | null,
+  hours: number,
+) =>
+  request(candidate, replacing, {
+    proofAge: {
+      type: "operator_acceptance",
+      acceptance:
+        acceptCorpusIndexRouteProofAge(hours) ??
+        panic(`Not an acceptable age: ${String(hours)}`),
+    },
+  });
+
+test("an operator's acceptance is wider than the maximum age and within the hard bound, or none", () => {
+  for (const hours of [
+    0,
+    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+    CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS + 1,
+    100.5,
+    Number.NaN,
+  ]) {
+    expect(acceptCorpusIndexRouteProofAge(hours)).toBeNull();
+  }
+  for (const hours of [
+    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS + 1,
+    CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
+  ]) {
+    expect(acceptCorpusIndexRouteProofAge(hours)?.hours).toBe(hours);
+  }
+});
+
+test("a proof past the maximum age refuses by default; the operator's acceptance takes it for that flip, judged again under the fence, and the receipt records it", async () => {
+  await readyPair();
+  await ageProofs(V10, CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS + 1);
+  const refused = await prepare(request(V10, V7));
+  expect(refusalOf(refused)).toBe("route_proofs:not_current");
+  expect(refused.isErr() && refused.error.details).toContain(
+    `${routeOf(V10)}: expired (proving pass started ${
+      (
+        await db
+          .select({
+            startedUs: sql<string>`(extract(epoch FROM ${corpusIndexRouteProofs.provenPassStartedAt}) * 1000000)::bigint::text`,
+          })
+          .from(corpusIndexRouteProofs)
+          .where(eq(corpusIndexRouteProofs.indexId, routeOf(V10)))
+      ).at(0)?.startedUs ?? panic("no proof row")
+    } us, 73.0 h ago)`,
+  );
+
+  // Judged under the fence by the plan's own acceptance: a proof that ages
+  // past it between the phases refuses there.
+  const outgrown = requirePlan(await prepare(accepting(V10, V7, 100)));
+  await ageProofs(V10, 101);
+  expect(refusalOf(await commit(outgrown, "dry_run"))).toBe(
+    "route_proofs:not_current",
+  );
+  await ageProofs(V10, CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS + 1);
+
+  const plan = requirePlan(await prepare(accepting(V10, V7, 100)));
+  expect(plan.proofs.length).toBeGreaterThan(0);
+  expect(new Set(plan.proofs.map(({ currentBy }) => currentBy))).toEqual(
+    new Set(["operator_acceptance"]),
+  );
+  const flipped = await commit(plan);
+  if (flipped.isErr() || flipped.value.type !== "flipped") {
+    panic(`Expected a flip: ${refusalOf(flipped)}`);
+  }
+  expect(flipped.value.evidence.proofAge).toEqual({
+    type: "operator_acceptance",
+    maximumAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+    acceptedHours: 100,
+  });
+  // As stored: the rule, and per route the proving pass's start and its age
+  // under the fence.
+  const stored = executedRows(
+    await db.execute(sql`
+      SELECT evidence -> 'proofAge' AS proof_age,
+        evidence -> 'routeProofs' AS route_proofs
+      FROM corpus_index_generation_flips
+    `),
+  );
+  expect(stored).toHaveLength(1);
+  expect(stored.at(0)).toMatchObject({
+    proof_age: flipped.value.evidence.proofAge,
+  });
+  const routeProofs = flipped.value.evidence.routeProofs;
+  expect(stored.at(0)).toMatchObject({
+    route_proofs: routeProofs,
+  });
+  expect(routeProofs.map(({ indexId }) => indexId)).toEqual(
+    plan.proofs.map(({ indexId }) => indexId),
+  );
+  for (const proof of routeProofs) {
+    const planned =
+      plan.proofs.find(({ indexId }) => indexId === proof.indexId) ??
+      panic(`No planned proof of ${proof.indexId}`);
+    expect(proof.provenPassStartedAtUs).toBe(planned.provenPassStartedAtUs);
+    expect(proof.currentBy).toBe("operator_acceptance");
+    expect(Number(proof.provenPassAgeUs)).toBeGreaterThanOrEqual(
+      Number(planned.provenPassAgeUs),
+    );
+    expect(Number(proof.provenPassAgeUs)).toBeGreaterThan(
+      CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS * HOUR_US,
+    );
+    expect(Number(proof.provenPassAgeUs)).toBeLessThan(74 * HOUR_US);
+  }
+});
+
+test("an operator's acceptance takes age only: revoked, never proven, unattested and replaced routes still refuse", async () => {
+  await readyPair();
+  const widest = CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS;
+  const aged = async () => {
+    await ageProofs(V10, 100);
+    expect((await prepare(accepting(V10, V7, widest))).isOk()).toBe(true);
+  };
+  await aged();
+  const route = {
+    family: "case_law",
+    generation: V10,
+    indexId: routeOf(V10),
+  } as const;
+
+  // Older than the acceptance: expired.
+  const tooOld = await prepare(accepting(V10, V7, 99));
+  expect(refusalOf(tooOld)).toBe("route_proofs:not_current");
+  expect(tooOld.isErr() && tooOld.error.details.join("\n")).toContain(
+    `${routeOf(V10)}: expired`,
+  );
+
+  // Revoked.
+  await runInTransaction(
+    async (tx) =>
+      await revokeCorpusIndexRouteProofTx(tx, route, "present_drift"),
+  );
+  const revoked = await prepare(accepting(V10, V7, widest));
+  expect(refusalOf(revoked)).toBe("route_proofs:not_current");
+  expect(revoked.isErr() && revoked.error.details).toContain(
+    `${routeOf(V10)}: revoked (present_drift)`,
+  );
+  await proveRoutes(V10);
+  await aged();
+
+  // Never proven.
+  await db
+    .delete(corpusIndexRouteProofs)
+    .where(eq(corpusIndexRouteProofs.indexId, routeOf(V10)));
+  const never = await prepare(accepting(V10, V7, widest));
+  expect(refusalOf(never)).toBe("route_proofs:not_current");
+  expect(never.isErr() && never.error.details).toContain(
+    `${routeOf(V10)}: never proven`,
+  );
+  await proveRoutes(V10);
+  await aged();
+
+  // Unattested: a group under a contract of its own, withdrawn.
+  const manifest = CORPUS_INDEX_MANIFESTS[V10];
+  const enrolled =
+    registeredCorpusIndexGroups(manifest).find(
+      ({ contractVersion }) => contractVersion !== "base",
+    ) ?? panic("v10 enrolls no group of its own");
+  await runInTransaction(
+    async (tx) =>
+      await withdrawCorpusIndexGroupEnrollmentTx(tx, {
+        manifest,
+        indexGroup: enrolled.indexGroup,
+        actor: "service:flip-test",
+        reason: "index rebuilt",
+      }),
+  );
+  const unattested = await prepare(accepting(V10, V7, widest));
+  expect(refusalOf(unattested)).toBe("route_proofs:not_current");
+  expect(
+    unattested.isErr() &&
+      unattested.error.details.some((line) =>
+        line.startsWith(`${enrolled.indexId}: group not attested`),
+      ),
+  ).toBe(true);
+  await runInTransaction(async (tx) => {
+    await bindCorpusIndexGroupEnrollmentTx(tx, {
+      manifest,
+      indexGroup: enrolled.indexGroup,
+    });
+  });
+  await attestGroups(V10);
+  await proveRoutes(V10);
+  await aged();
+
+  // Replaced: the engine holds another incarnation than the proof walked.
+  incarnations.set(routeOf(V10), `${routeOf(V10)}:01JSECOND`);
+  expect(refusalOf(await prepare(accepting(V10, V7, widest)))).toBe(
+    "engine:index_replaced",
+  );
+  incarnations.set(routeOf(V10), `${routeOf(V10)}:01JFIRST`);
+  await expectNothingWritten();
+  expect(
+    (
+      await commit(requirePlan(await prepare(accepting(V10, V7, widest))))
+    ).isOk(),
+  ).toBe(true);
+});
+
+test("the flip back, with the pair reversed, takes an older proof only by the operator's acceptance", async () => {
+  await readyPair();
+  expect((await flip(V10, V7)).isOk()).toBe(true);
+  await ageProofs(V7, 100);
+  expect(refusalOf(await prepare(request(V7, V10)))).toBe(
+    "route_proofs:not_current",
+  );
+  const back = await commit(
+    requirePlan(await prepare(accepting(V7, V10, 120))),
+  );
+  if (back.isErr() || back.value.type !== "flipped") {
+    panic(`Expected a flip back: ${refusalOf(back)}`);
+  }
+  expect(back.value.evidence).toMatchObject({
+    from: V10,
+    to: V7,
+    proofAge: { type: "operator_acceptance", acceptedHours: 120 },
+  });
+  expect(await statuses()).toEqual({ [V7]: "serving", [V10]: "building" });
 });

@@ -76,6 +76,7 @@ import {
   CORPUS_INDEX_ROUTE_PROOF_REVOKE_REASONS,
   type CorpusIndexRouteCensusExpectation,
   type CorpusIndexRoutePassRestartReason,
+  type CorpusIndexRouteProofAgeAcceptance,
   type CorpusIndexRouteProofRevokeReason,
 } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
 import { isRecord } from "@/api/lib/type-guards";
@@ -1026,25 +1027,38 @@ export const recordCorpusIndexRouteCensusPageTx = async (
  *
  * - `current`: a pass completed clean, started no earlier than the route's
  *   last revocation and its group's attestation, and started within the
- *   maximum age;
+ *   maximum age (`currentBy: "maximum_age"`) or, past it, within an
+ *   operator's acceptance (`currentBy: "operator_acceptance"`);
  * - `never_proven`: no row, or no pass has completed clean;
  * - `revoked`: a change voiding the proof landed after the proving pass began;
- * - `expired`: the proving pass started longer ago than the maximum age;
+ * - `expired`: the proving pass started longer ago than the maximum age, and
+ *   than the operator's acceptance when there is one;
  * - `unattested`: the route's group is not attested now, so whatever its row
  *   says, it cannot be served.
+ *
+ * `provenPassAgeUs` is the proving pass's age at the read, on the same clock.
  */
 type CorpusIndexRouteProofStatus =
   | {
       type: "current";
       provenAtUs: string;
       provenPassStartedAtUs: string;
+      provenPassAgeUs: string;
+      currentBy: CorpusIndexRouteProofCurrentBy;
       inspected: number;
       incarnation: string;
     }
   | { type: "never_proven" }
   | { type: "revoked"; reason: CorpusIndexRouteProofRevokeReason }
-  | { type: "expired"; provenPassStartedAtUs: string }
+  | {
+      type: "expired";
+      provenPassStartedAtUs: string;
+      provenPassAgeUs: string;
+    }
   | Extract<CorpusIndexRouteRefusal, { type: "unattested" }>;
+
+/** What a current proof is current by: its maximum age, or past it, an operator's acceptance. */
+type CorpusIndexRouteProofCurrentBy = "maximum_age" | "operator_acceptance";
 
 type CorpusIndexRouteProofReading = {
   indexId: string;
@@ -1054,11 +1068,14 @@ type CorpusIndexRouteProofReading = {
 };
 
 /** A declared route whose proof counts, with what the flip re-checks. */
-type CurrentCorpusIndexRouteProof = {
+export type CurrentCorpusIndexRouteProof = {
   indexId: string;
   /** The engine incarnation the proving pass walked. */
   incarnation: string;
   provenPassStartedAtUs: string;
+  /** The proving pass's age at the read, on the database clock. */
+  provenPassAgeUs: string;
+  currentBy: CorpusIndexRouteProofCurrentBy;
   provenAtUs: string;
   inspected: number;
 };
@@ -1090,15 +1107,25 @@ export type CorpusIndexGenerationRouteProofs =
 const ROUTE_PROOFS_READ_MAX = 256;
 
 /**
- * Read the generation's route proofs, each judged on the database clock.
- * `maxAgeHours` may only tighten the proof's maximum age.
+ * How old a proof the reader takes as current: `maxAgeHours` may only tighten
+ * the maximum age; `operatorAcceptance`, which only the flip passes, keeps the
+ * maximum age and also takes an unrevoked proof up to the accepted age.
  */
+type CorpusIndexRouteProofReadAge =
+  | { maxAgeHours?: number; operatorAcceptance?: never }
+  | {
+      operatorAcceptance: CorpusIndexRouteProofAgeAcceptance;
+      maxAgeHours?: never;
+    };
+
+/** Read the generation's route proofs, each judged on the database clock. */
 export const readCorpusIndexRouteProofsTx = async (
   tx: Transaction,
   target: Pick<CorpusIndexRoute, "family" | "generation">,
   {
     maxAgeHours = CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
-  }: { maxAgeHours?: number } = {},
+    operatorAcceptance,
+  }: CorpusIndexRouteProofReadAge = {},
 ): Promise<CorpusIndexGenerationRouteProofs> => {
   if (
     !Number.isFinite(maxAgeHours) ||
@@ -1131,6 +1158,16 @@ export const readCorpusIndexRouteProofsTx = async (
           AS revoked,
         ${startedWithinMaxAge(sql`${proofs.provenPassStartedAt}`, maxAgeHours)}
           AS fresh,
+        ${
+          operatorAcceptance === undefined
+            ? sql`false`
+            : startedWithinMaxAge(
+                sql`${proofs.provenPassStartedAt}`,
+                operatorAcceptance.hours,
+              )
+        } AS accepted,
+        (extract(epoch FROM clock_timestamp() - ${proofs.provenPassStartedAt})
+          * 1000000)::bigint::text AS proven_pass_age_us,
         -- A proving pass older than its group's attestation walked an index
         -- the attestation does not vouch for (never so while every new
         -- attestation revokes; kept so if a writer ever forgets).
@@ -1190,13 +1227,18 @@ export const readCorpusIndexRouteProofsTx = async (
         if (row["predates_attestation"] === true) {
           return { type: "revoked", reason: "group_attested" };
         }
-        if (row["fresh"] !== true) {
-          return { type: "expired", provenPassStartedAtUs };
+        const provenPassAgeUs = requiredText(row, "proven_pass_age_us");
+        if (row["fresh"] !== true && row["accepted"] !== true) {
+          return { type: "expired", provenPassStartedAtUs, provenPassAgeUs };
         }
+        const currentBy =
+          row["fresh"] === true ? "maximum_age" : "operator_acceptance";
         return {
           type: "current",
           provenAtUs: requiredText(row, "proven_at_us"),
           provenPassStartedAtUs,
+          provenPassAgeUs,
+          currentBy,
           inspected: requiredCount(row, "proven_inspected"),
           incarnation: requiredText(row, "proven_incarnation"),
         };
@@ -1215,6 +1257,8 @@ export const readCorpusIndexRouteProofsTx = async (
             indexId,
             incarnation: status.incarnation,
             provenPassStartedAtUs: status.provenPassStartedAtUs,
+            provenPassAgeUs: status.provenPassAgeUs,
+            currentBy: status.currentBy,
             provenAtUs: status.provenAtUs,
             inspected: status.inspected,
           },

@@ -5,7 +5,7 @@ import { panic, Result, TaggedError } from "better-result";
  *
  *   bun run src/scripts/corpus-generation.ts status
  *   bun run src/scripts/corpus-generation.ts register --family case_law --generation case_law_v7 [--apply]
- *   bun run src/scripts/corpus-generation.ts serve --family case_law --generation case_law_v10 [--replacing case_law_v7 --actor <id> --reason <text> --apply]
+ *   bun run src/scripts/corpus-generation.ts serve --family case_law --generation case_law_v10 [--accept-proof-age-hours 120] [--replacing case_law_v7 --actor <id> --reason <text> --apply]
  *   bun run src/scripts/corpus-generation.ts parity --family case_law --generation case_law_v10 [--exempt-minutes 20] [--coverage-pages 2000] [--coverage-from <entity|start>] [--list]
  *   bun run src/scripts/corpus-generation.ts seed --family case_law --generation case_law_v10 [--pages 1000]
  *   bun run src/scripts/corpus-generation.ts prove --family case_law --generation case_law_v10 [--hours 11] [--until-current] [--only-requested] [--concurrency 4]
@@ -23,6 +23,10 @@ import { panic, Result, TaggedError } from "better-result";
  * as its checks under the fence take (seconds), so run it as you would the
  * flip itself. `serve --apply` takes the decided watermark only: a
  * `--exempt-minutes` other than the default is for `parity` and dry runs.
+ * `--accept-proof-age-hours` accepts, for that one invocation, unrevoked
+ * route proofs older than the maximum age up to the hours named; it is never
+ * remembered, so the dry run and the apply each name it, and the receipt
+ * records it with each proving pass's start and age.
  *
  * `register` covers an environment with no generation registered; it reports
  * the planned transition and writes only under `--apply`, in one transaction
@@ -123,6 +127,7 @@ import {
   type CorpusIndexFlipEngine,
   type CorpusIndexFlipOutcome,
   type CorpusIndexFlipPlan,
+  type CorpusIndexFlipProofAge,
   type CorpusIndexFlipRefusal,
   type CorpusIndexGenerationFlipRefusedError,
   prepareCorpusIndexGenerationFlip,
@@ -158,14 +163,22 @@ import {
   readDeferredAppendStatesTx,
   wakeDeferredAppendStatesBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-deferred-wake";
-import { CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
+import {
+  acceptCorpusIndexRouteProofAge,
+  CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
+  CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  corpusIndexRouteProofAgeHours,
+} from "@/api/lib/legal-search/corpus-index-route-proof-contract";
 import {
   type CorpusIndexRouteProofRun,
   type CorpusIndexRouteProofSelection,
   createCorpusIndexRouteProofBrake,
   runCorpusIndexRouteProofs,
 } from "@/api/lib/legal-search/corpus-index-route-proof-runner";
-import type { CorpusIndexGenerationRouteProofs } from "@/api/lib/legal-search/corpus-index-route-proof-store";
+import type {
+  CorpusIndexGenerationRouteProofs,
+  CurrentCorpusIndexRouteProof,
+} from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import {
   advanceCorpusIndexGenerationSeedingTx,
   type CorpusIndexSeedingAdvance,
@@ -273,6 +286,13 @@ Options (serve):
   --max-proof-age-hours <n>
                          Oldest route proof accepted, from its pass's start
                          (default and most ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)}).
+  --accept-proof-age-hours <n>
+                         Accept, for this run only, unrevoked route proofs
+                         whose pass started up to n hours ago (above ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)}, at
+                         most ${String(CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS)}). Only age is accepted: a revoked, never
+                         proven, unattested or replaced route still refuses.
+                         Name it on the dry run and on --apply alike; the
+                         receipt records it. Contradicts --max-proof-age-hours.
 
 Options (serve, parity):
   --exempt-minutes <n>   Serving applies newer than this many minutes are the
@@ -438,7 +458,7 @@ type CorpusGenerationCommand =
       receipt: { actor: string; reason: string } | null;
       exemptMinutes: number;
       coveragePages: number;
-      maxProofAgeHours: number;
+      proofAge: CorpusIndexFlipProofAge;
     }
   | {
       type: "parity";
@@ -553,6 +573,7 @@ type CommandValues = {
   actor?: string | undefined;
   reason?: string | undefined;
   "max-proof-age-hours"?: string | undefined;
+  "accept-proof-age-hours"?: string | undefined;
   "defer-cleanup"?: boolean | undefined;
   hours?: string | undefined;
   "until-current"?: boolean | undefined;
@@ -598,10 +619,11 @@ const commandOptionRefusal = (
     values["coverage-from"] !== undefined || values.list === true;
   const receiptOptions =
     values.actor !== undefined || values.reason !== undefined;
+  const proofAgeOptions =
+    values["max-proof-age-hours"] !== undefined ||
+    values["accept-proof-age-hours"] !== undefined;
   const serveOptions =
-    receiptOptions ||
-    values.replacing !== undefined ||
-    values["max-proof-age-hours"] !== undefined;
+    receiptOptions || values.replacing !== undefined || proofAgeOptions;
   const proveRefusal = proveOptionRefusal(name, values);
   if (proveRefusal !== null) {
     return proveRefusal;
@@ -626,13 +648,12 @@ const commandOptionRefusal = (
     return "--coverage-from and --list belong to parity.";
   }
   if (name === "retire") {
-    return values.replacing === undefined &&
-      values["max-proof-age-hours"] === undefined
+    return values.replacing === undefined && !proofAgeOptions
       ? null
-      : "--replacing and --max-proof-age-hours belong to serve.";
+      : "--replacing, --max-proof-age-hours and --accept-proof-age-hours belong to serve.";
   }
   if (name !== "serve" && serveOptions) {
-    return "--replacing, --actor, --reason and --max-proof-age-hours belong to serve (--actor and --reason also to retire).";
+    return "--replacing, --actor, --reason, --max-proof-age-hours and --accept-proof-age-hours belong to serve (--actor and --reason also to retire).";
   }
   if (
     name === "parity" &&
@@ -707,6 +728,45 @@ const parseProveCommand = (
   });
 };
 
+/**
+ * `serve`'s proof age: the maximum age, tightened by `--max-proof-age-hours`,
+ * or the operator's acceptance of older unrevoked proofs for this one run.
+ */
+const parseServeProofAge = (
+  values: CommandValues,
+): Result<CorpusIndexFlipProofAge, CorpusGenerationUsageError> => {
+  const accepted = values["accept-proof-age-hours"];
+  if (accepted !== undefined) {
+    if (values["max-proof-age-hours"] !== undefined) {
+      return usageError(
+        "--accept-proof-age-hours and --max-proof-age-hours contradict each other; pass one.",
+      );
+    }
+    const hours = parseWholeNumber(
+      accepted,
+      0,
+      CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
+    );
+    const acceptance =
+      hours === null ? null : acceptCorpusIndexRouteProofAge(hours);
+    return acceptance === null
+      ? usageError(
+          `--accept-proof-age-hours must be a whole number of hours above ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)} (proofs that young are current without it) and at most ${String(CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS)}.`,
+        )
+      : Result.ok({ type: "operator_acceptance", acceptance });
+  }
+  const maxAgeHours = parseWholeNumber(
+    values["max-proof-age-hours"],
+    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  );
+  return maxAgeHours === null || maxAgeHours === 0
+    ? usageError(
+        `--max-proof-age-hours must be a whole number from 1 to ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)}.`,
+      )
+    : Result.ok({ type: "maximum_age", maxAgeHours });
+};
+
 const parseServeCommand = (
   target: DeclaredTarget,
   mode: Mode,
@@ -716,15 +776,9 @@ const parseServeCommand = (
     coveragePages,
   }: { exemptMinutes: number; coveragePages: number },
 ): Result<CorpusGenerationCommand, CorpusGenerationUsageError> => {
-  const maxProofAgeHours = parseWholeNumber(
-    values["max-proof-age-hours"],
-    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
-    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
-  );
-  if (maxProofAgeHours === null || maxProofAgeHours === 0) {
-    return usageError(
-      `--max-proof-age-hours must be a whole number from 1 to ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)}.`,
-    );
+  const proofAge = parseServeProofAge(values);
+  if (proofAge.isErr()) {
+    return Result.err(proofAge.error);
   }
   const replacing =
     values.replacing === undefined
@@ -762,7 +816,7 @@ const parseServeCommand = (
     receipt,
     exemptMinutes,
     coveragePages,
-    maxProofAgeHours,
+    proofAge: proofAge.value,
   });
 };
 
@@ -824,6 +878,7 @@ const parseCorpusGenerationCommand = (
           actor: { type: "string" },
           reason: { type: "string" },
           "max-proof-age-hours": { type: "string" },
+          "accept-proof-age-hours": { type: "string" },
           "defer-cleanup": { type: "boolean" },
           hours: { type: "string" },
           "until-current": { type: "boolean" },
@@ -1478,6 +1533,36 @@ const serveExitCode = ({ class: refusalClass }: CorpusIndexFlipRefusal) => {
   }
 };
 
+/** The proof age rule a run judges route proofs by, as one line. */
+const proofAgeRuleLine = (age: CorpusIndexFlipProofAge): string => {
+  switch (age.type) {
+    case "maximum_age":
+      return `proof age: a route proof is current while its pass started at most ${String(age.maxAgeHours)} h ago`;
+    case "operator_acceptance":
+      return `proof age: current by default while its pass started at most ${String(CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS)} h ago; the operator accepts unrevoked proofs up to ${String(age.acceptance.hours)} h for this run, recorded in the receipt`;
+    default:
+      age satisfies never;
+      return panic("Unhandled flip proof age");
+  }
+};
+
+const currentByLine = (
+  currentBy: CurrentCorpusIndexRouteProof["currentBy"],
+  age: CorpusIndexFlipProofAge,
+): string => {
+  switch (currentBy) {
+    case "maximum_age":
+      return "current by default";
+    case "operator_acceptance":
+      return age.type === "operator_acceptance"
+        ? `current only by the operator's acceptance of ${String(age.acceptance.hours)} h`
+        : panic("A proof current by an acceptance no run gave");
+    default:
+      currentBy satisfies never;
+      return panic("Unhandled proof currency");
+  }
+};
+
 /** What phase 1 found, line by line. */
 const describePlan = (
   plan: Extract<CorpusIndexFlipPlan, { type: "flip" }>,
@@ -1485,9 +1570,17 @@ const describePlan = (
   plan.serving === null
     ? `checked: no generation serves ${plan.request.family}; nothing to compare against`
     : `checked: ${plan.serving.generation} serves ${plan.request.family}; ${plan.request.candidate} is building`,
+  proofAgeRuleLine(plan.request.proofAge),
   ...plan.proofs.map(
-    ({ indexId, incarnation, provenPassStartedAtUs, inspected }) =>
-      `checked: ${indexId} proven by a pass started ${Temporal.Instant.fromEpochMilliseconds(Math.floor(Number(provenPassStartedAtUs) / 1000)).toString()} (${String(inspected)} revisions), engine incarnation ${incarnation} still held`,
+    ({
+      indexId,
+      incarnation,
+      provenPassStartedAtUs,
+      provenPassAgeUs,
+      currentBy,
+      inspected,
+    }) =>
+      `checked: ${indexId} proven by a pass started ${Temporal.Instant.fromEpochMilliseconds(Math.floor(Number(provenPassStartedAtUs) / 1000)).toString()}, ${corpusIndexRouteProofAgeHours(provenPassAgeUs)} h ago, ${currentByLine(currentBy, plan.request.proofAge)} (${String(inspected)} revisions), engine incarnation ${incarnation} still held`,
   ),
   ...plan.documents.map(
     ({ indexId, engine, expected, appliedRevisions }) =>
@@ -1516,6 +1609,22 @@ const behindCursorLine = (
   }
 };
 
+/** The routes current under the fence only by the operator's acceptance. */
+const acceptedProofsLine = ({
+  proofAge,
+  routeProofs,
+}: Extract<CorpusIndexFlipOutcome, { type: "checked" }>["evidence"]) => {
+  if (proofAge.type !== "operator_acceptance") {
+    return "";
+  }
+  const accepted = routeProofs.filter(
+    ({ currentBy }) => currentBy === "operator_acceptance",
+  );
+  return accepted.length === 0
+    ? `; none relies on the operator's acceptance of ${String(proofAge.acceptedHours)} h`
+    : `; ${String(accepted.length)} only by the operator's acceptance of ${String(proofAge.acceptedHours)} h (${accepted.map(({ indexId, provenPassAgeUs }) => `${indexId} ${corpusIndexRouteProofAgeHours(provenPassAgeUs)} h`).join(", ")})`;
+};
+
 /** What phase 2 decided under the fence, line by line. */
 const describeOutcome = (
   outcome: Exclude<CorpusIndexFlipOutcome, { type: "already_serving" }>,
@@ -1528,7 +1637,7 @@ const describeOutcome = (
           `checked under the fence: no regression against ${evidence.from ?? "(none)"}; tail ${evidence.parity.tail.type === "read" ? `${String(evidence.parity.tail.walked)} states read` : evidence.parity.tail.type}; walked ${String(evidence.parity.walked.pending)} pending, ${String(evidence.parity.walked.blocked)} blocked, ${String(evidence.parity.walked.absent)} proven gone, ${String(evidence.parity.walked.atRisk)} with a delete in flight; ${String(evidence.parity.exempt)} exempt as lag younger than ${evidence.parity.watermark} (${String(evidence.parity.exemptMinutes)} minutes)`,
           `checked under the fence: ${behindCursorLine(evidence.parity.behindCursor)}`,
         ]),
-    `checked under the fence: ${String(evidence.routeProofs.length)} route proofs current and unchanged since the engine was read`,
+    `checked under the fence: ${String(evidence.routeProofs.length)} route proofs current and unchanged since the engine was read${acceptedProofsLine(evidence)}`,
     `checked under the fence: every route of ${evidence.to} seeded (${evidence.seedings.candidate.map(({ indexId, passNumber }) => `${indexId} pass ${String(passNumber)}`).join(", ")})`,
     ...(evidence.seedings.serving === null
       ? []
@@ -1579,7 +1688,7 @@ const runServe = async (
       pageSize: PARITY_COVERAGE_PAGE,
       pageBudget: command.coveragePages,
     },
-    maxProofAgeHours: command.maxProofAgeHours,
+    proofAge: command.proofAge,
   };
   // Phase 1: no lock held, read-only transactions.
   const prepared = await withDatabase(
