@@ -33,6 +33,7 @@
     "allow-dictation-set-cleanup",
     "allow-dictation-set-share-window-title",
     "allow-dictation-set-share-text-before-cursor",
+    "allow-dictation-set-learn-from-edits",
     "allow-dictation-set-custom-words",
     "allow-dictation-set-destination",
     "allow-dictation-get-cloud-models",
