@@ -80,18 +80,17 @@ pub fn at_press() -> Option<Previous> {
       };
       (typed.at, typed.input, previous)
     })?;
-  unbroken(at, input, Instant::now(), input_count()).then_some(previous)
+  unbroken(at.elapsed(), input, input_count()).then_some(previous)
 }
 
-/// Whether a dictation pressed at `now`, with the input count at `input_now`,
-/// continues one typed at `at` with the count at `input`.
+/// Whether a dictation pressed `elapsed` after the typing before, with the
+/// input count then at `input` and now at `input_now`, continues it.
 fn unbroken<Count: PartialEq>(
-  at: Instant,
+  elapsed: Duration,
   input: Count,
-  now: Instant,
   input_now: Option<Count>,
 ) -> bool {
-  now.saturating_duration_since(at) <= CONTINUE_WITHIN && input_now == Some(input)
+  elapsed <= CONTINUE_WITHIN && input_now == Some(input)
 }
 
 /// `strokes` joined to `previous` when it went into the window `now` has
@@ -239,18 +238,16 @@ mod tests {
 
   #[test]
   fn a_dictation_continues_only_within_the_window_with_no_input_between() {
-    let at = Instant::now();
-    assert!(unbroken(at, 4, at + Duration::from_secs(5), Some(4)));
-    assert!(unbroken(at, 4, at + CONTINUE_WITHIN, Some(4)));
+    assert!(unbroken(Duration::from_secs(5), 4, Some(4)));
+    assert!(unbroken(CONTINUE_WITHIN, 4, Some(4)));
     assert!(!unbroken(
-      at,
+      CONTINUE_WITHIN + Duration::from_millis(1),
       4,
-      at + CONTINUE_WITHIN + Duration::from_millis(1),
       Some(4)
     ));
     // A key or a click between, or no count to read.
-    assert!(!unbroken(at, 4, at, Some(5)));
-    assert!(!unbroken(at, 4, at, None));
+    assert!(!unbroken(Duration::ZERO, 4, Some(5)));
+    assert!(!unbroken(Duration::ZERO, 4, None));
   }
 
   #[test]
