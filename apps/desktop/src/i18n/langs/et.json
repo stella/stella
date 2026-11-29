@@ -887,6 +887,11 @@
       "noResults": "Keeli ei leitud",
       "title": "Dikteerimise keel"
     },
+    "learnFromEdits": {
+      "description": "Välja lülitatud, kuni selle sisse lülitate. Kuni {seconds, number} sekundit pärast dikteerimist loeb stella dikteerimise välja uuesti, kui see on endiselt fookuses, et näha, kuidas te dikteeritud sõnu parandate. Paroolivälju ja stella aknaid ei loeta kunagi. Loetu jääb sellesse arvutisse ja unustatakse seejärel; alles jäävad ainult parandatud sõnad koos teie teiste parandustega.",
+      "managed": "Teie organisatsioon on teie muudatustest õppimise välja lülitanud.",
+      "title": "Õppimine teie muudatustest"
+    },
     "learned": {
       "delete": "Kustuta, mida stella õppis",
       "description": "Kui parandate dikteeritud sõna kaks korda ühtmoodi või parandate selle kiirklahviga {shortcut}, kirjutab stella selle järgmistes dikteerimistes nii. Sünkroonitakse teie teiste seadmetega; neid näete ainult teie.",
@@ -1178,6 +1183,10 @@
         "body": "Valikuline ja välja lülitatud, kuni selle sisse lülitate. Loetakse ainult dikteerimise alustamisel ja läheb ainult tehisintellekti parandusse. stella ei salvesta sellest midagi.",
         "title": "Rohkem konteksti parandusele"
       },
+      "learning": {
+        "body": "Kui parandate dikteeritud sõna kaks korda ühtmoodi, saab stella seda edaspidi kirjutada nii, nagu teie soovite. See jääb välja lülitatuks, kuni selle siin sisse lülitate, ja saate selle igal ajal seadetes välja lülitada.",
+        "title": "Õppimine sellest, kuidas parandate"
+      },
       "microphone": {
         "body": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks.",
         "bodyMac": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks, ja Juurdepääsetavus, et ta saaks teksti sisestada.",
@@ -1189,6 +1198,7 @@
       "screens": {
         "app": "Parandus",
         "context": "Kontekst",
+        "learning": "Muudatused",
         "microphone": "Mikrofon",
         "transcription": "Transkribeerimine",
         "words": "Sõnad"

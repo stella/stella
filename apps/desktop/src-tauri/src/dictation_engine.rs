@@ -870,12 +870,9 @@ fn deliver(
     return (Err(Failure::PasswordField.into()), None, false);
   }
   let identifier = focus.and_then(|target| target.identifier.as_deref());
+  let plain = dictation_cleanup::typed_text(text, cleaned);
   // Kept before typing, so a dictation that cannot be typed is not lost.
-  let kept = clipboard::keep_dictation(
-    app,
-    &dictation_cleanup::typed_text(text, cleaned),
-    identifier,
-  );
+  let kept = clipboard::keep_dictation(app, &plain, identifier);
   let kept_in_history = kept.is_some();
   if let Some(history_id) = kept {
     dictation::remember_last(
@@ -889,6 +886,11 @@ fn deliver(
   }
   let mut focus_read = None;
   let typed = type_into_focus(app, text, cleaned, focus, &mut focus_read, moved);
+  if typed.is_ok()
+    && let Some(target) = focus
+  {
+    crate::dictation_edits::after_typing(app, &plain, target.process_id());
+  }
   let result = typed.map_err(|failure| Failed {
     failure,
     kept_in_history,

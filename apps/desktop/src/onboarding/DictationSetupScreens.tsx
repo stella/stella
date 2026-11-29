@@ -81,6 +81,8 @@ export const DictationSetupScreenBody = ({
       return <ContextScreen controls={controls} snapshot={snapshot} />;
     case "words":
       return <WordsScreen controls={controls} />;
+    case "learning":
+      return <LearningScreen controls={controls} snapshot={snapshot} />;
     default:
       screen satisfies never;
       return panic("Unknown dictation setup screen.");
@@ -506,6 +508,30 @@ const WordsScreen = ({ controls }: Pick<ScreenProps, "controls">) => {
           onChange={controls.setCustomWords}
           showGroupTitle={false}
           words={controls.snapshot?.customWords ?? []}
+        />
+      </ScreenContent>
+    </>
+  );
+};
+
+/** 6. Learning from the speaker's edits: offered, off until they turn it
+ *  on, with what is read and what is kept. */
+const LearningScreen = ({ controls, snapshot }: ScreenProps) => {
+  const t = useTranslations("onboarding.dictationSetup.learning");
+  const dictationT = useTranslations("dictation.learnFromEdits");
+  return (
+    <>
+      <ScreenHeader body={t("body")} title={t("title")} />
+      <ScreenContent>
+        <SwitchCard
+          checked={snapshot.learnFromEdits === "on"}
+          description={dictationT("description", {
+            seconds: snapshot.learnFromEditsSeconds,
+          })}
+          onChange={(enabled) => {
+            void controls.setLearnFromEdits(enabled ? "on" : "off");
+          }}
+          title={dictationT("title")}
         />
       </ScreenContent>
     </>

@@ -38,6 +38,8 @@ export const DICTATION_OFF = {
     mode: "builtIn",
   },
   textBeforeCursorAvailable: true,
+  learnFromEdits: "off",
+  learnFromEditsSeconds: 30,
 } satisfies DictationSnapshot;
 
 export const DICTATION_STEP = {
@@ -144,6 +146,12 @@ const changed = (
       return { ...dictation, shareWindowTitle: enabledArgument(args) };
     case "dictation_set_share_text_before_cursor":
       return { ...dictation, shareTextBeforeCursor: enabledArgument(args) };
+    case "dictation_set_learn_from_edits": {
+      const choice = argument(args, "choice");
+      return choice === "on" || choice === "off"
+        ? { ...dictation, learnFromEdits: choice }
+        : panic("unknown learn-from-edits choice");
+    }
     case "dictation_set_destination": {
       const destination = argument(args, "destination");
       if (destination === "cloud" && dictation.cloudAccess !== "available") {

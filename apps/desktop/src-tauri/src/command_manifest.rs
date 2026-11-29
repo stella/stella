@@ -60,6 +60,7 @@ macro_rules! with_stella_commands {
       dictation::dictation_set_speakers_only => "dictation_set_speakers_only",
       dictation::dictation_set_share_window_title => "dictation_set_share_window_title",
       dictation::dictation_set_share_text_before_cursor => "dictation_set_share_text_before_cursor",
+      dictation::dictation_set_learn_from_edits => "dictation_set_learn_from_edits",
       dictation::dictation_set_language => "dictation_set_language",
       dictation::dictation_set_custom_words => "dictation_set_custom_words",
       dictation_words_file::dictation_words_open_file => "dictation_words_open_file",
