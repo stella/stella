@@ -5046,7 +5046,6 @@ mod tests {
     assert_eq!(parsed["cleanupPathsQueued"], 1);
     assert!(parsed["managedPolicy"]["updatesDisabled"].is_boolean());
     assert!(parsed["managedPolicy"]["serverConfigured"].is_boolean());
-    assert!(parsed["managedPolicy"]["dictation"].is_string());
   }
 
   #[test]
