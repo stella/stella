@@ -183,6 +183,22 @@ impl WindowsMatcher {
     self.held = self.active();
   }
 
+  /// Takes the keys down now, read by `is_down`, after the hook may have
+  /// missed events: a hold whose key is up now is released, an Escape taken
+  /// for dictation that is up now is let go, and a hold key found down is
+  /// treated as held without a press, so a dictation never starts halfway.
+  pub fn recover(&mut self, is_down: impl Fn(u16) -> bool) -> Option<HoldEdge> {
+    for code in Down::TRACKED {
+      self.down.set(code, is_down(code));
+    }
+    if self.escape_taken && !is_down(vk::ESCAPE) {
+      self.escape_taken = false;
+    }
+    let held_now = self.active();
+    let was_held = std::mem::replace(&mut self.held, held_now);
+    (was_held && !held_now).then_some(HoldEdge::Up)
+  }
+
   /// Whether `code` belongs to the hold key itself, so its repeats while held
   /// are not another key.
   fn part_of_key(&self, code: u16) -> bool {
@@ -451,6 +467,48 @@ mod tests {
     assert_eq!(listener_side.get(), Escape::PassOn);
     claim.set(Escape::Take);
     assert_eq!(listener_side.get(), Escape::Take);
+  }
+
+  #[test]
+  fn a_release_the_hook_missed_is_recovered_from_the_keys_down_now() {
+    let mut pair = control_windows();
+
+    edge(&mut pair, vk::LCONTROL, true);
+    edge(&mut pair, vk::LWIN, true);
+    // Still held: nothing to report.
+    assert_eq!(
+      pair.recover(|code| code == vk::LCONTROL || code == vk::LWIN),
+      None
+    );
+    // The release went unseen.
+    assert_eq!(pair.recover(|_code| false), Some(HoldEdge::Up));
+    assert_eq!(pair.recover(|_code| false), None);
+    assert_eq!(
+      edge(&mut pair, vk::LWIN, true),
+      None,
+      "Control is up, as recovered"
+    );
+  }
+
+  #[test]
+  fn a_hold_key_found_down_on_recovery_is_held_without_a_press() {
+    let mut control = right_control();
+
+    assert_eq!(control.recover(|code| code == vk::RCONTROL), None);
+    assert_eq!(edge(&mut control, vk::RCONTROL, true), None, "a repeat");
+    assert_eq!(edge(&mut control, vk::RCONTROL, false), Some(HoldEdge::Up));
+  }
+
+  #[test]
+  fn a_taken_escape_whose_release_was_missed_is_let_go() {
+    let mut control = right_control();
+
+    control.feed(vk::ESCAPE, true, Escape::Take);
+    control.recover(|_code| false);
+    assert_eq!(
+      control.feed(vk::ESCAPE, true, Escape::PassOn),
+      Fed::pass(None)
+    );
   }
 
   #[test]
