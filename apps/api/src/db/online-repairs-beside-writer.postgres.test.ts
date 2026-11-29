@@ -1053,8 +1053,9 @@ const SEEDS = {
   rate_tables_client_id_contacts_id_fk: noRowSeed(
     "rate_tables",
     "rate_tables_client_id_contacts_id_fk",
-    `INSERT INTO rate_tables (id, organization_id, scope, client_id, name, currency) VALUES ('${ID}', 'org', 'client', '${CONTACT_ID}', 'Client card', 'CZK')`,
-    { parents: withClient },
+    // The rows the validation meets in place: matter tables, which name no
+    // client.
+    `INSERT INTO rate_tables (id, organization_id, workspace_id, name, currency) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'Standard', 'CZK')`,
   ),
   billing_arrangements_mode_caps_check: billingArrangementSeed(
     "billing_arrangements_mode_caps_check",
