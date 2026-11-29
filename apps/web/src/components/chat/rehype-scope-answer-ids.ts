@@ -125,9 +125,7 @@ const STREAMDOWN_FRAGMENT_REWRITE_PLUGIN = "undoubleClobberPrefix";
  */
 export const answerBaseRehypePlugins = () => {
   if (!isOwnKey(defaultRehypePlugins, STREAMDOWN_FRAGMENT_REWRITE_PLUGIN)) {
-    return panic(
-      `Streamdown no longer names its fragment rewrite ${STREAMDOWN_FRAGMENT_REWRITE_PLUGIN}`,
-    );
+    return panic("Streamdown no longer names its fragment rewrite plugin");
   }
   return [
     ...Object.entries(defaultRehypePlugins)
