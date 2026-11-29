@@ -72,7 +72,7 @@ export const LawDatabaseStatus = ({ country }: { country: string }) => {
         side="bottom"
       >
         <div className="flex items-center justify-between gap-4">
-          <PopoverTitle className="text-sm leading-(--text-sm--line-height) font-medium">
+          <PopoverTitle className="font-medium" size="sm">
             {countryName}
           </PopoverTitle>
           <CaseLawHealthSignal className="text-xs" health={status.health} />
