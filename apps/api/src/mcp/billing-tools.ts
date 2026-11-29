@@ -1843,12 +1843,9 @@ const BILLING_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Resolve an effective hourly rate in a matter for the date. Default tables are " +
-      "tried in order: the matter's, then its client's, then the firm's; the first one " +
-      "with an applicable line prices it, and within a table " +
-      "user+activity > role+activity > activity > user > role > table default. " +
-      "Returns integer minor-unit rate, currency and source (matter, client or " +
-      "organization: whose table priced it), or nulls if none applies.",
+      "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: " +
+      "user+activity > role+activity > activity > user > role > default. " +
+      "Returns minor-unit rate, currency, source, or nulls.",
     inputSchema: resolveRateArgsSchema,
     access: "read",
     permissions: { type: "all", permissions: BILLING_MATTER_READ_PERMISSION },

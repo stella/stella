@@ -69,6 +69,30 @@ const ROOT_MUTATION_DISPOSITIONS = {
     type: "non-replay",
     reason: "current-state",
   },
+  "DELETE /v1/firm-billing-codes": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/rate-cards": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "DELETE /v1/rate-cards/:rateTableId/entries": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PATCH /v1/firm-billing-codes": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PATCH /v1/rate-cards": {
+    type: "non-replay",
+    reason: "current-state",
+  },
+  "PATCH /v1/rate-cards/:rateTableId/entries": {
+    type: "non-replay",
+    reason: "current-state",
+  },
   "PUT /v1/chat/threads/:threadId/limit-reminder": {
     type: "non-replay",
     reason: "current-state",
@@ -1265,6 +1289,9 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "PUT /v1/entity-views": {
     type: "replay",
   },
+  "PUT /v1/firm-billing-codes": {
+    type: "replay",
+  },
   "PUT /v1/flows/:flowId": {
     type: "non-replay",
     reason: "current-state",
@@ -1296,6 +1323,12 @@ const ROOT_MUTATION_DISPOSITIONS = {
   "PUT /v1/playbooks/:playbookId": {
     type: "non-replay",
     reason: "current-state",
+  },
+  "PUT /v1/rate-cards": {
+    type: "replay",
+  },
+  "PUT /v1/rate-cards/:rateTableId/entries": {
+    type: "replay",
   },
   "PUT /v1/sharepoint/capabilities": {
     type: "non-replay",
