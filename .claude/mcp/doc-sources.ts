@@ -764,7 +764,6 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     "prosemirror-dropcursor",
     "prosemirror-gapcursor",
     "prosemirror-history",
-    "prosemirror-inputrules",
     "prosemirror-keymap",
     "prosemirror-model",
     "prosemirror-state",
