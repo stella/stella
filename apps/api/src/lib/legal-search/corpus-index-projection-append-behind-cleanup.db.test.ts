@@ -76,7 +76,10 @@ import {
   startCorpusProjectionAppendTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { readCorpusIndexRouteProofsTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
-import { caseLawUnsettledDeleteHoldsQuery } from "@/api/lib/observability/case-law-freshness-metrics";
+import {
+  caseLawUnsettledDeleteHoldsQuery,
+  readCaseLawUnsettledDeleteHoldsTx,
+} from "@/api/lib/observability/case-law-freshness-metrics";
 import {
   createCorpusFlipFixture,
   FLIP_V7 as V7,
@@ -1016,6 +1019,27 @@ test("an entity whose older copies reach the copy cap waits, named as held by un
     { index_id: routeOf(V10), count: 1 },
   ]);
   expect(gauge.at(0)?.age).toBeGreaterThan(0);
+  // The freshness task's read: every active stored-revision generation in
+  // one statement, the v10 route held and nothing else.
+  const holds = await runInTransaction(
+    async (tx) => await readCaseLawUnsettledDeleteHoldsTx(tx),
+  );
+  if (Result.isError(holds)) {
+    return panic("The unsettled-delete holds read failed", holds.error);
+  }
+  expect(
+    holds.value.map(({ generation, indexId, held: measurement }) => ({
+      generation,
+      indexId,
+      held: measurement,
+    })),
+  ).toEqual([
+    {
+      generation: V10,
+      indexId: routeOf(V10),
+      held: { type: "measured", count: 1 },
+    },
+  ]);
   // The parity sample says why the decision is not shown.
   const sampled = await readCorpusIndexFlipParity({
     runInTransaction,

@@ -547,27 +547,34 @@ export const readCaseLawUnsettledDeleteHoldsTx = async (tx: Transaction) => {
     ...serving.value.flipped.map(([, generation]) => generation),
     ...active,
   ]);
-  const reports: CaseLawUnsettledDeleteHolds[] = [];
-  for (const generation of generations) {
-    const retrieval = corpusIndexRevisionRetrieval(
-      requireCorpusIndexManifest("case_law", generation),
-    );
-    if (retrieval.type !== "stored") {
-      continue;
-    }
-    const rows = executedRows(
-      // db-await-in-loop: one bounded read per measured generation, a handful at most
-      await tx.execute(caseLawUnsettledDeleteHoldsQuery(generation)),
-    );
-    for (const row of rows) {
-      reports.push({
-        generation,
-        indexId: requiredText(row, "index_id"),
-        held: heldOf(nullableNumber(row, "count")),
-        oldestSeconds: nullableNumber(row, "age"),
-      });
-    }
+  const stored = [...generations].filter(
+    (generation) =>
+      corpusIndexRevisionRetrieval(
+        requireCorpusIndexManifest("case_law", generation),
+      ).type === "stored",
+  );
+  if (stored.length === 0) {
+    return Result.ok([]);
   }
+  // One statement for every generation: each branch is that generation's
+  // bounded walk, tagged with its name.
+  const rows = executedRows(
+    await tx.execute(
+      sql.join(
+        stored.map(
+          (generation) =>
+            sql`(SELECT ${generation}::text AS generation, held.* FROM (${caseLawUnsettledDeleteHoldsQuery(generation)}) AS held)`,
+        ),
+        sql` UNION ALL `,
+      ),
+    ),
+  );
+  const reports = rows.map((row) => ({
+    generation: requiredText(row, "generation"),
+    indexId: requiredText(row, "index_id"),
+    held: heldOf(nullableNumber(row, "count")),
+    oldestSeconds: nullableNumber(row, "age"),
+  }));
   return Result.ok(reports);
 };
 
