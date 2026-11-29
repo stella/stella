@@ -164,14 +164,15 @@ const SsoConnections = ({
   const pendingDeleteLabel =
     pendingDelete?.displayName ?? pendingDelete?.providerId ?? "";
 
+  const deleteProviderMutationFn = resourceMutation({
+    mutation: "removeOrganizationSsoProvider",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (providerId: string) =>
+      await removeOrgSsoProvider(providerId),
+  });
   const deleteProviderMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "removeOrganizationSsoProvider",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (providerId: string) =>
-        await removeOrgSsoProvider(providerId),
-    }),
+    mutationFn: deleteProviderMutationFn,
     onSuccess: async () => {
       setPendingDelete(null);
       await onChanged();
@@ -455,14 +456,15 @@ const SsoNewPeople = ({
   const seatLimitValid =
     trimmedSeatLimit === "" || SEAT_LIMIT_PATTERN.test(trimmedSeatLimit);
 
+  const approveMutationFn = resourceMutation({
+    mutation: "approveOrganizationSsoPendingMember",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (pendingId: string) =>
+      await approveOrgSsoPendingMember(pendingId),
+  });
   const approveMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "approveOrganizationSsoPendingMember",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (pendingId: string) =>
-        await approveOrgSsoPendingMember(pendingId),
-    }),
+    mutationFn: approveMutationFn,
     onSuccess: async () => {
       await onChanged();
       stellaToast.add({
@@ -475,14 +477,15 @@ const SsoNewPeople = ({
     },
   });
 
+  const rejectMutationFn = resourceMutation({
+    mutation: "rejectOrganizationSsoPendingMember",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (pendingId: string) =>
+      await rejectOrgSsoPendingMember(pendingId),
+  });
   const rejectMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "rejectOrganizationSsoPendingMember",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (pendingId: string) =>
-        await rejectOrgSsoPendingMember(pendingId),
-    }),
+    mutationFn: rejectMutationFn,
     onSuccess: async () => {
       await onChanged();
       stellaToast.add({
@@ -666,13 +669,14 @@ const SsoScim = ({
   );
   const baseUrl = scimBaseUrl(ssoAuthOrigin());
 
+  const createTokenMutationFn = resourceMutation({
+    mutation: "createOrganizationScimToken",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () => await createOrganizationScimToken({}),
+  });
   const createTokenMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "createOrganizationScimToken",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async () => await createOrganizationScimToken({}),
-    }),
+    mutationFn: createTokenMutationFn,
     onSuccess: async (created) => {
       setCreatedBearerToken(created.bearerToken);
       stellaToast.add({
@@ -686,14 +690,15 @@ const SsoScim = ({
     },
   });
 
+  const revokeTokenMutationFn = resourceMutation({
+    mutation: "revokeOrganizationScimToken",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (tokenId: string) =>
+      await revokeOrganizationScimToken(tokenId),
+  });
   const revokeTokenMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "revokeOrganizationScimToken",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (tokenId: string) =>
-        await revokeOrganizationScimToken(tokenId),
-    }),
+    mutationFn: revokeTokenMutationFn,
     onSuccess: async () => {
       stellaToast.add({
         title: t("settings.organization.sso.active.scimTokenRevoked"),

@@ -59,14 +59,14 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
     useState<OrganizationSsoDomainSummary | null>(null);
   const pendingDeleteDomain = pendingDelete?.domain ?? "";
 
+  const deleteDomainMutationFn = resourceMutation({
+    mutation: "removeOrganizationSsoDomain",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (domainId: string) => await removeOrgSsoDomain(domainId),
+  });
   const deleteDomainMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "removeOrganizationSsoDomain",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (domainId: string) =>
-        await removeOrgSsoDomain(domainId),
-    }),
+    mutationFn: deleteDomainMutationFn,
     onSuccess: async () => {
       setPendingDelete(null);
       await onChanged();
@@ -181,13 +181,14 @@ const DnsRecordInstructions = ({
   const format = useFormatter();
   const queryClient = useQueryClient();
 
+  const verifyDomainMutationFn = resourceMutation({
+    mutation: "verifyOrganizationSsoDomain",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () => await verifyOrgSsoDomain(domain.id),
+  });
   const verifyDomainMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "verifyOrganizationSsoDomain",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async () => await verifyOrgSsoDomain(domain.id),
-    }),
+    mutationFn: verifyDomainMutationFn,
     onSuccess: async ({ verified }) => {
       await onChanged();
       stellaToast.add({
@@ -261,13 +262,14 @@ const AddDomain = ({
   const [open, setOpen] = useState(false);
   const [newDomain, setNewDomain] = useState("");
 
+  const createDomainMutationFn = resourceMutation({
+    mutation: "addOrganizationSsoDomain",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (domain: string) => await addOrgSsoDomain(domain),
+  });
   const createDomainMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "addOrganizationSsoDomain",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (domain: string) => await addOrgSsoDomain(domain),
-    }),
+    mutationFn: createDomainMutationFn,
     onSuccess: async () => {
       await onChanged();
       setNewDomain("");

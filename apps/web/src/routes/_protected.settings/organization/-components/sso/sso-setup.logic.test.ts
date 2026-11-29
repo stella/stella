@@ -40,7 +40,7 @@ describe("setup guides", () => {
 
   test("a guide opens inside its steps and never past the connect step before the connection exists", () => {
     assertProperty(
-      "sso setup guide step resolution stays inside the reachable steps",
+      "a guide opens inside its steps and never past the connect step before the connection exists",
       fc.property(
         fc.constantFrom(...KINDS),
         fc.option(fc.integer({ min: -3, max: LONGEST_GUIDE + 3 }), {
@@ -71,7 +71,7 @@ describe("setup guides", () => {
 describe("draft SAML provider ids", () => {
   test("every draft id is one the API accepts and the URL keeps", () => {
     assertProperty(
-      "sso draft saml provider id matches the api and url patterns",
+      "every draft id is one the API accepts and the URL keeps",
       fc.property(
         fc.uint8Array({ minLength: DRAFT_ID_BYTES, maxLength: DRAFT_ID_BYTES }),
         (bytes) => {

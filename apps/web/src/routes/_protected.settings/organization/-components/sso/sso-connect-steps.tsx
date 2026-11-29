@@ -200,14 +200,15 @@ export const SamlConnectStep = ({
   const domains = verifiedDomains.filter((domain) => selected.has(domain));
   const name = namedProvider(kind)?.name ?? displayName.trim();
 
+  const importMetadataMutationFn = resourceMutation({
+    mutation: "importSamlSsoMetadata",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async (input: ParseSamlMetadataBody) =>
+      await importSamlSsoMetadata(input),
+  });
   const importMetadataMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "importSamlSsoMetadata",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async (input: ParseSamlMetadataBody) =>
-        await importSamlSsoMetadata(input),
-    }),
+    mutationFn: importMetadataMutationFn,
     onSuccess: (parsed) => {
       setDetails({
         issuer: parsed.issuer,
@@ -225,21 +226,22 @@ export const SamlConnectStep = ({
     },
   });
 
+  const saveMutationFn = resourceMutation({
+    mutation: "registerSamlSsoProvider",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () =>
+      await registerSamlSsoProvider({
+        providerId,
+        displayName: name,
+        issuer: details.issuer.trim(),
+        entryPoint: details.entryPoint.trim(),
+        cert: details.cert.trim(),
+        domains,
+      }),
+  });
   const saveMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "registerSamlSsoProvider",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async () =>
-        await registerSamlSsoProvider({
-          providerId,
-          displayName: name,
-          issuer: details.issuer.trim(),
-          entryPoint: details.entryPoint.trim(),
-          cert: details.cert.trim(),
-          domains,
-        }),
-    }),
+    mutationFn: saveMutationFn,
     onSuccess: async () => {
       stellaToast.add({
         title: t("settings.organization.sso.connect.providerAdded"),
@@ -509,14 +511,15 @@ export const OidcConnectStep = ({
       ? {}
       : { discoveryEndpoint: discoveryEndpoint.trim() };
 
+  const testDiscoveryMutationFn = resourceMutation({
+    mutation: "probeOidcSsoProvider",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () =>
+      await probeOidcSsoProvider({ issuer: issuer.trim(), ...discovery }),
+  });
   const testDiscoveryMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "probeOidcSsoProvider",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async () =>
-        await probeOidcSsoProvider({ issuer: issuer.trim(), ...discovery }),
-    }),
+    mutationFn: testDiscoveryMutationFn,
     onSuccess: (result) => {
       setDiscoveryProbe(result);
       stellaToast.add({
@@ -533,21 +536,22 @@ export const OidcConnectStep = ({
     },
   });
 
+  const saveMutationFn = resourceMutation({
+    mutation: "registerOidcSsoProvider",
+    queryClient,
+    scope: { type: "organization" },
+    mutationFn: async () =>
+      await registerOidcSsoProvider({
+        displayName: displayName.trim(),
+        issuer: issuer.trim(),
+        clientId: clientId.trim(),
+        clientSecret,
+        ...discovery,
+        domains,
+      }),
+  });
   const saveMutation = useMutation({
-    mutationFn: resourceMutation({
-      mutation: "registerOidcSsoProvider",
-      queryClient,
-      scope: { type: "organization" },
-      mutationFn: async () =>
-        await registerOidcSsoProvider({
-          displayName: displayName.trim(),
-          issuer: issuer.trim(),
-          clientId: clientId.trim(),
-          clientSecret,
-          ...discovery,
-          domains,
-        }),
-    }),
+    mutationFn: saveMutationFn,
     onSuccess: async (created) => {
       stellaToast.add({
         title: t("settings.organization.sso.connect.providerAdded"),
