@@ -762,6 +762,15 @@
       "full": "The list holds up to {limit, number} words. Remove one to add another.",
       "group": "Custom words",
       "input": "Add a word or name",
+      "misheard": {
+        "chip": "{word}, {count, plural, =0 {no misheard forms} one {# misheard form} other {# misheard forms}}",
+        "description": "What dictation writes instead of {word}, such as a word that sounds alike. stella writes {word} in their place after each dictation, also with AI cleanup on. They stay on this computer.",
+        "duplicate": "This is already in the list, as a word or a misheard form.",
+        "full": "A word takes up to {limit, number} misheard forms. Remove one to add another.",
+        "input": "Add a misheard form of {word}",
+        "invalid": "A misheard form cannot hold | or be longer than {limit, number} characters.",
+        "title": "Misheard forms of {word}"
+      },
       "remove": "Remove {word}",
       "title": "Words and names stella should spell correctly",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "With characters a word cannot hold, left out: {count, number}",
         "listed": "Already in the list: {count, number}",
         "merge": "Add to the list",
+        "misheardLeftOut": "Misheard forms left out: {count, number}",
         "mode": "How to import",
         "notText": "The file is not a text or CSV file.",
         "overLimit": "Past the limit of {limit, number} words, left out: {count, number}",

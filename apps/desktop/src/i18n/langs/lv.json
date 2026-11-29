@@ -762,6 +762,15 @@
       "full": "Sarakstā var būt ne vairāk kā {limit, number} vārdi. Lai pievienotu citu, noņemiet kādu.",
       "group": "Savi vārdi",
       "input": "Pievienot vārdu vai nosaukumu",
+      "misheard": {
+        "chip": "{word}, {count, plural, =0 {nav kļūdainu pierakstu} zero {# kļūdainu pierakstu} one {# kļūdains pieraksts} other {# kļūdaini pieraksti}}",
+        "description": "Tas, ko diktāts raksta vārda {word} vietā, piemēram, līdzīgi skanošs vārds. Pēc katra diktāta stella tos aizstāj ar {word}, arī tad, ja labošana ar AI ir ieslēgta. Tie paliek šajā datorā.",
+        "duplicate": "Tas jau ir sarakstā kā vārds vai kļūdains pieraksts.",
+        "full": "Vienam vārdam var būt ne vairāk kā {limit, number} kļūdaini pieraksti. Lai pievienotu citu, noņemiet kādu.",
+        "input": "Pievienot vārda {word} kļūdainu pierakstu",
+        "invalid": "Kļūdains pieraksts nedrīkst saturēt zīmi | vai būt garāks par {limit, number} rakstzīmēm.",
+        "title": "Vārda {word} kļūdainie pieraksti"
+      },
       "remove": "Noņemt {word}",
       "title": "Vārdi un nosaukumi, kas stella jāraksta pareizi",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Ar rakstzīmēm, kas vārdā nevar būt, izlaisti: {count, number}",
         "listed": "Jau sarakstā: {count, number}",
         "merge": "Pievienot sarakstam",
+        "misheardLeftOut": "Izlaisti kļūdaini pieraksti: {count, number}",
         "mode": "Importēšanas veids",
         "notText": "Fails nav ne teksta, ne CSV fails.",
         "overLimit": "Pāri {limit, number} vārdu ierobežojumam, izlaisti: {count, number}",

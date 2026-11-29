@@ -762,6 +762,15 @@
       "full": "Loendisse mahub kuni {limit, number} sõna. Uue lisamiseks eemaldage mõni.",
       "group": "Omad sõnad",
       "input": "Lisa sõna või nimi",
+      "misheard": {
+        "chip": "{word}, {count, plural, =0 {valesti kirjutatud kujusid pole} one {# valesti kirjutatud kuju} other {# valesti kirjutatud kuju}}",
+        "description": "Mida dikteerimine kirjutab sõna {word} asemel, näiteks sarnaselt kõlav sõna. stella asendab need pärast iga dikteerimist sõnaga {word}, ka siis, kui tehisintellektiga parandamine on sisse lülitatud. Need jäävad sellesse arvutisse.",
+        "duplicate": "See on loendis juba olemas, sõna või valesti kirjutatud kujuna.",
+        "full": "Ühel sõnal võib olla kuni {limit, number} valesti kirjutatud kuju. Uue lisamiseks eemaldage mõni.",
+        "input": "Lisa sõna {word} valesti kirjutatud kuju",
+        "invalid": "Valesti kirjutatud kuju ei tohi sisaldada märki | ega olla pikem kui {limit, number} märki.",
+        "title": "Sõna {word} valesti kirjutatud kujud"
+      },
       "remove": "Eemalda {word}",
       "title": "Sõnad ja nimed, mida stella peab õigesti kirjutama",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Märkidega, mida sõnas olla ei saa, välja jäetud: {count, number}",
         "listed": "Juba loendis: {count, number}",
         "merge": "Lisa loendisse",
+        "misheardLeftOut": "Välja jäetud valesti kirjutatud kujud: {count, number}",
         "mode": "Importimise viis",
         "notText": "Fail ei ole tekstifail ega CSV-fail.",
         "overLimit": "Üle {limit, number} sõna piiri, välja jäetud: {count, number}",

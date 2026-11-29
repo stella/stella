@@ -256,5 +256,183 @@
     "text": "velká misa",
     "words": ["Mise"],
     "expected": "velká misa"
+  },
+  {
+    "name": "a misheard form is written as its word",
+    "text": "pan vorzak volal",
+    "words": [
+      {
+        "word": "Dvořák",
+        "misheard": ["vorzak"]
+      }
+    ],
+    "expected": "pan Dvořák volal"
+  },
+  {
+    "name": "a misheard form matches in any case and without its diacritics",
+    "text": "Vořzák volal, pak VORZAK",
+    "words": [
+      {
+        "word": "Dvořák",
+        "misheard": ["vorzák"]
+      }
+    ],
+    "expected": "Dvořák volal, pak Dvořák"
+  },
+  {
+    "name": "a longer misheard form may be a letter off",
+    "text": "pan vorsak volal",
+    "words": [
+      {
+        "word": "Dvořák",
+        "misheard": ["vorzak"]
+      }
+    ],
+    "expected": "pan Dvořák volal"
+  },
+  {
+    "name": "a case ending on a misheard form goes on its word",
+    "text": "s panem vorzakem a vorzakovi",
+    "words": [
+      {
+        "word": "Dvořák",
+        "misheard": ["vorzak"]
+      }
+    ],
+    "expected": "s panem Dvořákem a Dvořákovi"
+  },
+  {
+    "name": "a case ending goes on a word that drops its e",
+    "text": "u pana vorzacka",
+    "words": [
+      {
+        "word": "Dvořáček",
+        "misheard": ["vorzacek"]
+      }
+    ],
+    "expected": "u pana Dvořáčka"
+  },
+  {
+    "name": "an English possessive on a misheard form goes on its word",
+    "text": "witcom's office",
+    "words": [
+      {
+        "word": "Whitcombe",
+        "misheard": ["witcom"]
+      }
+    ],
+    "expected": "Whitcombe's office"
+  },
+  {
+    "name": "an ending of another declension is not carried",
+    "text": "s herdlicekem",
+    "words": [
+      {
+        "word": "Hrdlička",
+        "misheard": ["herdlicek"]
+      }
+    ],
+    "expected": "s herdlicekem"
+  },
+  {
+    "name": "a misheard form may be a phrase, and so may its word",
+    "text": "podle hajik bros včera, na cooper nettis",
+    "words": [
+      {
+        "word": "Hájek Brož",
+        "misheard": ["hajik bros"]
+      },
+      {
+        "word": "Kubernetes",
+        "misheard": ["cooper nettis"]
+      }
+    ],
+    "expected": "podle Hájek Brož včera, na Kubernetes"
+  },
+  {
+    "name": "a word ending in a full stop takes the text's own",
+    "text": "firma esero, a esero.",
+    "words": [
+      {
+        "word": "s. r. o.",
+        "misheard": ["esero"]
+      }
+    ],
+    "expected": "firma s. r. o., a s. r. o."
+  },
+  {
+    "name": "a misheard form at the start of a sentence gets a capital",
+    "text": "Imejlem posílám.",
+    "words": [
+      {
+        "word": "e-mailem",
+        "misheard": ["imejlem"]
+      }
+    ],
+    "expected": "E-mailem posílám."
+  },
+  {
+    "name": "a misheard form with digits matches only as written",
+    "text": "podle iso 27 001 a iso 27 002",
+    "words": [
+      {
+        "word": "ISO 27001",
+        "misheard": ["iso 27 001"]
+      }
+    ],
+    "expected": "podle ISO 27001 a iso 27 002"
+  },
+  {
+    "name": "a misheard form never matches inside a word",
+    "text": "nevorzakovsky a vorzakovsky",
+    "words": [
+      {
+        "word": "Dvořák",
+        "misheard": ["vorzak"]
+      }
+    ],
+    "expected": "nevorzakovsky a vorzakovsky"
+  },
+  {
+    "name": "a custom word as close as a misheard form of another keeps the text",
+    "text": "pan novacek",
+    "words": [
+      {
+        "word": "Novák",
+        "misheard": ["novacek"]
+      },
+      "Nováček"
+    ],
+    "expected": "pan Nováček"
+  },
+  {
+    "name": "one misheard form of two words keeps the text",
+    "text": "pan vorzak",
+    "words": [
+      {
+        "word": "Dvořák",
+        "misheard": ["vorzak"]
+      },
+      {
+        "word": "Dvořáček",
+        "misheard": ["vorzak"]
+      }
+    ],
+    "expected": "pan vorzak"
+  },
+  {
+    "name": "a rewritten form that completes a longer misheard phrase is read again",
+    "text": "vorzak volal",
+    "words": [
+      {
+        "word": "Dvořák",
+        "misheard": ["vorzak"]
+      },
+      {
+        "word": "Dvořák a syn",
+        "misheard": ["dvořák volal"]
+      }
+    ],
+    "expected": "Dvořák a syn"
   }
 ]

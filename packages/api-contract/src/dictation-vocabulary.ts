@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import customWordsContract from "./dictation-custom-words.json";
 import { MAX_TRANSCRIPTION_VOCABULARY_TERM_LENGTH } from "./transcription";
 
 /**
@@ -55,6 +56,37 @@ export const readDictationTerm = (raw: string): DictationTermReading => {
     return { type: "too-long" };
   }
   return { type: "term", term: spaced, key: dictationTermKey(spaced) };
+};
+
+/**
+ * A member's custom word on the desktop, with the forms it is misheard as:
+ * what a transcript may hold in its place, written as the word. The forms
+ * stay on that computer; an organization's words have none.
+ */
+export type DictationCustomWord = {
+  word: string;
+  misheard: string[];
+};
+
+/** How many forms one custom word may be misheard as; the desktop's native
+ *  side reads the same file. */
+export const MAX_DICTATION_MISHEARD_FORMS =
+  customWordsContract.maxMisheardForms;
+
+/** Separates a word's misheard forms in a CSV cell, so a form cannot hold
+ *  it. */
+const DICTATION_MISHEARD_SEPARATOR = "|";
+
+/** A misheard form as a custom word holds it: read as a word is, and never
+ *  holding the separator of the CSV cell its forms share. */
+export const readDictationMisheardForm = (
+  raw: string,
+): DictationTermReading => {
+  const reading = readDictationTerm(raw);
+  return reading.type === "term" &&
+    reading.term.includes(DICTATION_MISHEARD_SEPARATOR)
+    ? { type: "invalid" }
+    : reading;
 };
 
 /** A stored word as a request schema checks it. */
@@ -121,31 +153,38 @@ export const dictationImportLines = (
   format: "lines" | "csv",
 ): string[] => {
   const body = text.replace(/^\uFEFF/u, "");
-  return format === "csv" ? csvFirstCells(body) : body.split(/\r\n|\r|\n/u);
+  return format === "csv"
+    ? csvRecords(body).map((cells) => cells.at(0) ?? "")
+    : body.split(/\r\n|\r|\n/u);
 };
 
 const isCsvSeparator = (character: string): boolean =>
   character === "," || character === ";" || character === "\t";
 
 /**
- * The first cell of each CSV record. A quoted cell in any column may hold
- * separators and line breaks, so records are found across the whole text,
- * never by splitting it into lines first.
+ * The cells of each CSV record. A quoted cell may hold separators and line
+ * breaks, so records are found across the whole text, never by splitting
+ * it into lines first.
  */
-const csvFirstCells = (text: string): string[] => {
-  const cells: string[] = [];
+const csvRecords = (text: string): string[][] => {
+  const records: string[][] = [];
+  let record: string[] = [];
   let cell = "";
-  let column = 0;
   // `start`: nothing but spaces read in this cell yet; `quoted`: inside
   // quotes; `closed`: after a closing quote; `plain`: an unquoted cell.
   let state: "start" | "quoted" | "closed" | "plain" = "start";
+  const endCell = () => {
+    record.push(cell);
+    cell = "";
+    state = "start";
+  };
   for (let index = 0; index < text.length; index += 1) {
     const character = text.charAt(index);
     if (state === "quoted") {
       if (character !== '"') {
-        cell += column === 0 ? character : "";
+        cell += character;
       } else if (text.charAt(index + 1) === '"') {
-        cell += column === 0 ? '"' : "";
+        cell += '"';
         index += 1;
       } else {
         state = "closed";
@@ -156,21 +195,17 @@ const csvFirstCells = (text: string): string[] => {
       if (character === "\r" && text.charAt(index + 1) === "\n") {
         index += 1;
       }
-      cells.push(cell);
-      cell = "";
-      column = 0;
-      state = "start";
+      endCell();
+      records.push(record);
+      record = [];
       continue;
     }
     if (isCsvSeparator(character)) {
-      column += 1;
-      state = "start";
+      endCell();
       continue;
     }
     if (state === "start" && character === '"') {
-      if (column === 0) {
-        cell = "";
-      }
+      cell = "";
       state = "quoted";
       continue;
     }
@@ -180,21 +215,26 @@ const csvFirstCells = (text: string): string[] => {
     if (state === "start" && character.trim() !== "") {
       state = "plain";
     }
-    cell += column === 0 ? character : "";
+    cell += character;
   }
-  cells.push(cell);
-  return cells;
+  endCell();
+  records.push(record);
+  return records;
 };
 
-/** How a list of words is kept in a file: one word per line, or a CSV
- *  with a `term` column. */
+/** How a list of words is kept in a file: one word per line, its misheard
+ *  forms after it apart by tabs, or a CSV with a `term` column and a
+ *  `misheard` column of forms apart by `|`. */
 export const DICTATION_TERM_FILE_FORMATS = ["text", "csv"] as const;
 
 export type DictationTermFileFormat =
   (typeof DICTATION_TERM_FILE_FORMATS)[number];
 
-/** The header of the one column an export writes and an import skips. */
+/** The headers of the columns an export writes and an import skips. */
 const CSV_TERM_HEADER = "term";
+const CSV_MISHEARD_HEADER = "misheard";
+/** Separates a word from its misheard forms in a text file. */
+const TEXT_FORM_SEPARATOR = "\t";
 const BYTE_ORDER_MARK = "﻿";
 /** A cell a spreadsheet would run as a formula, after any guard quotes an
  *  export put in front of it. */
@@ -221,40 +261,75 @@ export const dictationTermFileFormat = (
     dictationImportLines(text, "lines")
       .find((line) => line.trim() !== "")
       ?.trim() ?? "";
-  return first.startsWith('"') || first.toLowerCase() === CSV_TERM_HEADER
+  const firstCell = first.split(/[,;]/u).at(0)?.trim().toLowerCase();
+  return first.startsWith('"') || firstCell === CSV_TERM_HEADER
     ? "csv"
     : "text";
 };
 
+/** A cell as written before an export guarded it against formulas. */
+const unguarded = (cell: string): string =>
+  cell.startsWith("'") && FORMULA_START.test(cell.slice(1))
+    ? cell.slice(1)
+    : cell;
+
 /**
- * The words a file holds, one per line as `readDictationTermImport` reads
- * them: a CSV gives the first cell of each record without its `term`
- * header, and a cell an export guarded against formulas loses its guard.
+ * The words a file holds with their misheard forms, as written: a line
+ * gives a word and the forms after it apart by tabs; a CSV gives the
+ * first cell of each record without its `term` header, and the forms in
+ * its `misheard` column when the header names one. A cell an export
+ * guarded against formulas loses its guard. Read each word with
+ * `readDictationTermImport`, each form with `readDictationMisheardForm`.
  */
-export const dictationTermFileLines = (
+export const dictationTermFileRows = (
   text: string,
   format: DictationTermFileFormat,
-): string[] => {
+): DictationCustomWord[] => {
   switch (format) {
     case "text":
-      return dictationImportLines(text, "lines");
+      return dictationImportLines(text, "lines").map((line) => {
+        const [word = "", ...misheard] = line.split(TEXT_FORM_SEPARATOR);
+        return { word, misheard };
+      });
     case "csv": {
-      const cells = dictationImportLines(text, "csv").map((cell) =>
-        cell.startsWith("'") && FORMULA_START.test(cell.slice(1))
-          ? cell.slice(1)
-          : cell,
+      const records = csvRecords(text.replace(/^﻿/u, "")).map((cells) =>
+        cells.map(unguarded),
       );
-      const header = cells.findIndex((cell) => cell.trim() !== "");
-      return header !== -1 &&
-        cells[header]?.trim().toLowerCase() === CSV_TERM_HEADER
-        ? cells.slice(header + 1)
-        : cells;
+      const headerAt = records.findIndex(
+        (cells) => (cells.at(0) ?? "").trim() !== "",
+      );
+      const header = records.at(headerAt);
+      const named =
+        header !== undefined &&
+        header.at(0)?.trim().toLowerCase() === CSV_TERM_HEADER;
+      const formsAt = named
+        ? header.findIndex(
+            (cell) => cell.trim().toLowerCase() === CSV_MISHEARD_HEADER,
+          )
+        : -1;
+      return (named ? records.slice(headerAt + 1) : records).map((cells) => {
+        const forms = formsAt > 0 ? (cells.at(formsAt) ?? "") : "";
+        return {
+          word: cells.at(0) ?? "",
+          misheard:
+            forms === "" ? [] : forms.split(DICTATION_MISHEARD_SEPARATOR),
+        };
+      });
     }
     default:
       format satisfies never;
       return panic("Unknown dictation word file format");
   }
 };
+
+/**
+ * The words a file holds, one per line as `readDictationTermImport` reads
+ * them, without their misheard forms: an organization's words have none.
+ */
+export const dictationTermFileLines = (
+  text: string,
+  format: DictationTermFileFormat,
+): string[] => dictationTermFileRows(text, format).map(({ word }) => word);
 
 const csvCell = (term: string): string => {
   // A spreadsheet opening the file must not run a word as a formula.
@@ -265,21 +340,43 @@ const csvCell = (term: string): string => {
 };
 
 /**
- * A list of words as a file: one per line, or a CSV with a `term` header
- * and a byte order mark, so a spreadsheet reads its UTF-8. Reading it back
- * with `dictationTermFileLines` gives the same words.
+ * A list of words as a file: one per line with its misheard forms after
+ * it apart by tabs, or a CSV with a `term` header and a byte order mark,
+ * so a spreadsheet reads its UTF-8, and a `misheard` column when a word
+ * has forms. Reading it back with `dictationTermFileRows` gives the same
+ * words and forms.
  */
 export const dictationTermFileText = (
-  terms: readonly string[],
+  words: readonly DictationCustomWord[],
   format: DictationTermFileFormat,
 ): string => {
   switch (format) {
     case "text":
-      return terms.map((term) => `${term}\n`).join("");
-    case "csv":
-      return `${BYTE_ORDER_MARK}${[CSV_TERM_HEADER, ...terms.map(csvCell)]
+      return words
+        .map(
+          ({ word, misheard }) =>
+            `${[word, ...misheard].join(TEXT_FORM_SEPARATOR)}\n`,
+        )
+        .join("");
+    case "csv": {
+      const withForms = words.some(({ misheard }) => misheard.length > 0);
+      const header = withForms
+        ? `${CSV_TERM_HEADER},${CSV_MISHEARD_HEADER}`
+        : CSV_TERM_HEADER;
+      const rows = words.map(({ word, misheard }) => {
+        if (!withForms) {
+          return csvCell(word);
+        }
+        const forms =
+          misheard.length === 0
+            ? ""
+            : csvCell(misheard.join(DICTATION_MISHEARD_SEPARATOR));
+        return `${csvCell(word)},${forms}`;
+      });
+      return `${BYTE_ORDER_MARK}${[header, ...rows]
         .map((row) => `${row}\r\n`)
         .join("")}`;
+    }
     default:
       format satisfies never;
       return panic("Unknown dictation word file format");
@@ -293,8 +390,8 @@ export type DictationTermImportMode =
   (typeof DICTATION_TERM_IMPORT_MODES)[number];
 
 export type DictationTermImportPlan = {
-  /** The list as it will be stored, in order. */
-  terms: string[];
+  /** The list as it will be stored, in order, with each word's forms. */
+  words: DictationCustomWord[];
   /** Words the list did not hold. */
   added: number;
   /** Words of the file the list already held: kept, not added again. */
@@ -307,26 +404,50 @@ export type DictationTermImportPlan = {
   overLimit: number;
   /** Words of the list a replacement does not keep. */
   removed: number;
+  /** Misheard forms of the file left out: refused, past a word's limit, or
+   *  another listed word. */
+  misheardLeftOut: number;
 };
 
 type PlanDictationTermImportOptions = {
-  current: readonly string[];
-  imported: DictationTermImport;
+  current: readonly DictationCustomWord[];
+  /** The file's words and forms, as `dictationTermFileRows` reads them. */
+  rows: readonly DictationCustomWord[];
   mode: DictationTermImportMode;
   /** How many words the list holds. */
   limit: number;
 };
 
-/** What confirming an import stores, and what it leaves out and why. */
+/**
+ * What confirming an import stores, and what it leaves out and why. A word
+ * the list keeps gains the file's forms after its own, up to its limit.
+ */
 export const planDictationTermImport = ({
   current,
-  imported,
+  rows,
   mode,
   limit,
 }: PlanDictationTermImportOptions): DictationTermImportPlan => {
-  const currentKeys = new Set(current.map(dictationTermKey));
-  const kept = mode === "merge" ? [...current] : [];
-  const keys = new Set(kept.map(dictationTermKey));
+  const imported = readDictationTermImport(rows.map(({ word }) => word));
+  const fileForms = new Map<string, string[]>();
+  for (const { word, misheard } of rows) {
+    const reading = readDictationTerm(word);
+    if (reading.type === "term") {
+      fileForms.set(reading.key, [
+        ...(fileForms.get(reading.key) ?? []),
+        ...misheard,
+      ]);
+    }
+  }
+  const currentKeys = new Set(
+    current.map(({ word }) => dictationTermKey(word)),
+  );
+  const kept = (mode === "merge" ? current : []).map(({ word, misheard }) => ({
+    word,
+    own: misheard,
+    incoming: fileForms.get(dictationTermKey(word)) ?? [],
+  }));
+  const keys = new Set(kept.map(({ word }) => dictationTermKey(word)));
   let listed = 0;
   let added = 0;
   let overLimit = 0;
@@ -342,20 +463,59 @@ export const planDictationTermImport = ({
       overLimit += 1;
       continue;
     }
-    kept.push(term);
+    kept.push({ word: term, own: [], incoming: fileForms.get(key) ?? [] });
     keys.add(key);
     if (!known) {
       added += 1;
     }
   }
+  let misheardLeftOut = 0;
+  const words = kept.map(({ word, own, incoming }) => {
+    const wordKey = dictationTermKey(word);
+    const forms: string[] = [];
+    const seen = new Set<string>();
+    // A repeat, or the word itself, is no form left out; only the file's
+    // forms are counted.
+    const take = (raw: string, counted: boolean) => {
+      const reading = readDictationMisheardForm(raw);
+      if (reading.type === "blank") {
+        return;
+      }
+      if (
+        reading.type === "term" &&
+        (seen.has(reading.key) || reading.key === wordKey)
+      ) {
+        return;
+      }
+      if (
+        reading.type !== "term" ||
+        keys.has(reading.key) ||
+        forms.length >= MAX_DICTATION_MISHEARD_FORMS
+      ) {
+        misheardLeftOut += counted ? 1 : 0;
+        return;
+      }
+      seen.add(reading.key);
+      forms.push(reading.term);
+    };
+    for (const form of own) {
+      take(form, false);
+    }
+    for (const form of incoming) {
+      take(form, true);
+    }
+    return { word, misheard: forms };
+  });
   return {
-    terms: kept,
+    words,
     added,
     listed,
     repeated: imported.repeated,
     tooLong: imported.tooLong,
     invalid: imported.invalid,
     overLimit,
-    removed: current.filter((term) => !keys.has(dictationTermKey(term))).length,
+    removed: current.filter(({ word }) => !keys.has(dictationTermKey(word)))
+      .length,
+    misheardLeftOut,
   };
 };

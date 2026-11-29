@@ -762,6 +762,15 @@
       "full": "Sąraše telpa daugiausia {limit, number} žodžių. Norėdami pridėti kitą, vieną pašalinkite.",
       "group": "Savi žodžiai",
       "input": "Pridėti žodį ar vardą",
+      "misheard": {
+        "chip": "{word}, {count, plural, =0 {klaidingų užrašymų nėra} one {# klaidingas užrašymas} few {# klaidingi užrašymai} many {# klaidingo užrašymo} other {# klaidingų užrašymų}}",
+        "description": "Tai, ką diktavimas parašo vietoje žodžio {word}, pavyzdžiui, panašiai skambantis žodis. Po kiekvieno diktavimo stella juos pakeičia žodžiu {word}, net kai taisymas su DI įjungtas. Jie lieka šiame kompiuteryje.",
+        "duplicate": "Tai jau yra sąraše kaip žodis arba klaidingas užrašymas.",
+        "full": "Vienam žodžiui galima nurodyti daugiausia {limit, number} klaidingus užrašymus. Norėdami pridėti kitą, vieną pašalinkite.",
+        "input": "Pridėti klaidingą žodžio {word} užrašymą",
+        "invalid": "Klaidingas užrašymas negali turėti ženklo | ar būti ilgesnis nei {limit, number} simbolių.",
+        "title": "Klaidingi žodžio {word} užrašymai"
+      },
       "remove": "Pašalinti {word}",
       "title": "Žodžiai ir vardai, kuriuos stella turi rašyti teisingai",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Su simboliais, kurių žodyje negali būti, praleisti: {count, number}",
         "listed": "Jau sąraše: {count, number}",
         "merge": "Pridėti prie sąrašo",
+        "misheardLeftOut": "Praleisti klaidingi užrašymai: {count, number}",
         "mode": "Importavimo būdas",
         "notText": "Failas nėra nei tekstinis, nei CSV failas.",
         "overLimit": "Viršija {limit, number} žodžių ribą, praleisti: {count, number}",

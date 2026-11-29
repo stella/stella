@@ -762,6 +762,15 @@
       "full": "Die Liste fasst höchstens {limit, number} Wörter. Entfernen Sie eines, um ein weiteres hinzuzufügen.",
       "group": "Eigene Wörter",
       "input": "Wort oder Namen hinzufügen",
+      "misheard": {
+        "chip": "{word}, {count, plural, =0 {keine falsch erkannten Schreibweisen} one {# falsch erkannte Schreibweise} other {# falsch erkannte Schreibweisen}}",
+        "description": "Was das Diktat statt {word} schreibt, etwa ein ähnlich klingendes Wort. stella ersetzt es nach jedem Diktat durch {word}, auch wenn die Überarbeitung mit KI an ist. Die Schreibweisen bleiben auf diesem Computer.",
+        "duplicate": "Das steht schon in der Liste, als Wort oder als falsch erkannte Schreibweise.",
+        "full": "Ein Wort fasst höchstens {limit, number} falsch erkannte Schreibweisen. Entfernen Sie eine, um eine weitere hinzuzufügen.",
+        "input": "Falsch erkannte Schreibweise von {word} hinzufügen",
+        "invalid": "Eine falsch erkannte Schreibweise darf kein | enthalten und höchstens {limit, number} Zeichen lang sein.",
+        "title": "Falsch erkannte Schreibweisen von {word}"
+      },
       "remove": "{word} entfernen",
       "title": "Wörter und Namen, die stella richtig schreiben soll",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Mit Zeichen, die ein Wort nicht enthalten kann, ausgelassen: {count, number}",
         "listed": "Bereits in der Liste: {count, number}",
         "merge": "Zur Liste hinzufügen",
+        "misheardLeftOut": "Ausgelassene falsch erkannte Schreibweisen: {count, number}",
         "mode": "Art des Imports",
         "notText": "Die Datei ist weder eine Text- noch eine CSV-Datei.",
         "overLimit": "Über der Grenze von {limit, number} Wörtern, ausgelassen: {count, number}",

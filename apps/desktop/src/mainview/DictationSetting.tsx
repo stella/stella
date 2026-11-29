@@ -14,6 +14,7 @@ import type {
   DesktopDictationCleanupStyle,
   DesktopDictationTranslationLanguage,
 } from "@stll/api-contract/desktop-dictation-cleanup";
+import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
 import { displayLanguageName } from "@stll/locales";
 import type { DictationCitationForm } from "@stll/transcript/citations";
 import { Button } from "@stll/ui/button";
@@ -148,9 +149,9 @@ export type DictationSnapshot = {
   /** A model was stored but cannot be read: none is shown as chosen, and
    *  nothing goes to stella AI until the speaker picks one. */
   cloudModelUnreadable?: boolean | undefined;
-  /** The speaker's custom words, kept on this computer for the dictation
-   *  account. */
-  customWords: string[];
+  /** The speaker's custom words with the forms each is misheard as, kept
+   *  on this computer for the dictation account. */
+  customWords: DictationCustomWord[];
   /** Where speech is transcribed: always this computer while stella AI is
    *  not available. */
   destination: DictationDestinationValue;
@@ -398,7 +399,7 @@ const DictationPage = ({
     await change("dictation_set_cloud_model", { modelId });
   };
 
-  const setCustomWords = async (words: string[]) =>
+  const setCustomWords = async (words: DictationCustomWord[]) =>
     await change("dictation_set_custom_words", { words });
 
   const setAppSettings = async (settings: DictationAppSetting[]) =>

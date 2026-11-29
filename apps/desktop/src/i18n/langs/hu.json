@@ -762,6 +762,15 @@
       "full": "A lista legfeljebb {limit, number} szót tartalmazhat. Újabb hozzáadásához távolítson el egyet.",
       "group": "Saját szavak",
       "input": "Szó vagy név hozzáadása",
+      "misheard": {
+        "chip": "{word}, {count, plural, =0 {nincs téves átirat} one {# téves átirat} other {# téves átirat}}",
+        "description": "Amit a diktálás a helyes {word} alak helyett ír, például egy hasonló hangzású szó. A stella minden diktálás után a helyes alakra cseréli őket, akkor is, ha az AI-jal végzett javítás be van kapcsolva. Ezen a számítógépen maradnak.",
+        "duplicate": "Ez már szerepel a listán, szóként vagy téves átiratként.",
+        "full": "Egy szóhoz legfeljebb {limit, number} téves átirat tartozhat. Újabb hozzáadásához távolítson el egyet.",
+        "input": "Téves átirat hozzáadása: {word}",
+        "invalid": "A téves átirat nem tartalmazhat | jelet, és legfeljebb {limit, number} karakter hosszú lehet.",
+        "title": "Téves átiratok: {word}"
+      },
       "remove": "{word} eltávolítása",
       "title": "Szavak és nevek, amelyeket a stella helyesen írjon",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Szóban nem szereplő karakterekkel, kihagyva: {count, number}",
         "listed": "Már a listán: {count, number}",
         "merge": "Hozzáadás a listához",
+        "misheardLeftOut": "Kihagyott téves átiratok: {count, number}",
         "mode": "Az importálás módja",
         "notText": "A fájl nem szöveg- és nem CSV-fájl.",
         "overLimit": "A(z) {limit, number} szavas korlát felett, kihagyva: {count, number}",

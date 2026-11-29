@@ -778,6 +778,12 @@ fn finish(
   // The speaker's learned fixes go first, whether cleanup is on or off, so
   // cleanup and the custom words see the words as the speaker writes them.
   let learned = crate::dictation_learned::apply(app, text);
+  // The forms the speaker says a custom word is misheard as are their own
+  // rewrite too, written as the word whether cleanup is on or off.
+  let learned = dictation_spelling::rewrite_misheard(
+    &learned,
+    &crate::dictation_words::custom_words(app),
+  );
   let text = learned.as_str();
   // Cleanup spells the custom words itself; without it, the words the speech
   // model here missed are spelled on this computer.
