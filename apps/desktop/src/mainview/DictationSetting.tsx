@@ -481,8 +481,8 @@ const DictationPage = ({
             recentApps={snapshot.recentApps}
             settings={snapshot.appSettings}
           />
-          {/* stella AI and cleanup take the words; without either, the
-              text from the speech model here is spelled with them. */}
+          {/* stella AI, cleanup and the speech model here take the words;
+              without cleanup, the local text is also spelled with them. */}
           <DictationCustomWords
             onChange={setCustomWords}
             words={snapshot.customWords}
