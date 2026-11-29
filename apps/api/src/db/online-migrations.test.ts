@@ -3004,6 +3004,10 @@ const createHarness = ({
           if (query.includes("transaction_isolation")) {
             return [{ isolation: "read committed" }];
           }
+          // No harness table forces row security.
+          if (query.includes('"forcedTables"')) {
+            return [{ forcedTables: "", public: true }];
+          }
           if (query.includes("pg_constraint")) {
             const constraintName = params.at(2);
             if (typeof constraintName !== "string") {

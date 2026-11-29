@@ -44,8 +44,14 @@ const INDEX = {
   isUnique: false,
 };
 
-/** Records each statement; the catalog reports `validated` constraints. */
-const recordingConnection = (validated: ReadonlySet<string> = new Set()) => {
+/**
+ * Records each statement; the catalog reports `validated` constraints, and
+ * `forced` names the tables whose forced row security each one reaches.
+ */
+const recordingConnection = (
+  validated: ReadonlySet<string> = new Set(),
+  forced: ReadonlyMap<string, string> = new Map(),
+) => {
   const statements: string[] = [];
   const connection: OnlineMigrationConnection = {
     execute: async (query) => {
@@ -53,6 +59,12 @@ const recordingConnection = (validated: ReadonlySet<string> = new Set()) => {
     },
     query: async (query, params = []) => {
       statements.push(query);
+      if (query.includes('"forcedTables"')) {
+        const constraintName = params.at(1);
+        return typeof constraintName === "string"
+          ? [{ forcedTables: forced.get(constraintName) ?? "", public: true }]
+          : [];
+      }
       const constraintName = params.at(2);
       return query.includes("pg_constraint") &&
         typeof constraintName === "string"
@@ -121,7 +133,7 @@ describe("online lock-taking statements", () => {
         'ALTER INDEX public."probe_idx_next" RENAME TO "probe_idx"',
       ],
       [
-        validateConstraint({
+        await validateConstraint(recordingConnection().connection, {
           tableName: "probe",
           constraintName: "probe_check",
         }),
@@ -232,6 +244,57 @@ describe("validateOnlineConstraints", () => {
       }),
     ).toEqual({ type: "deferred", step: "first_check", retryAfterMs: 5 });
     expect(requested).toEqual(["first_check"]);
+  });
+
+  test("a foreign key reaching forced row security lifts it for its own transaction, gated on that table", async () => {
+    const { connection, statements } = recordingConnection(
+      new Set(),
+      new Map([["probe_client_fk", "contacts"]]),
+    );
+    const targets: string[] = [];
+    const ungated = createUngatedTableGateForTests(connection);
+    expect(
+      await validateOnlineConstraints({
+        connection,
+        tables: {
+          run: async (request) => {
+            targets.push(request.target.tableName);
+            return await ungated.run(request);
+          },
+        },
+        constraints: [
+          { tableName: "probe", constraintName: "probe_client_fk" },
+          { tableName: "probe", constraintName: "first_check" },
+        ],
+      }),
+    ).toEqual({ type: "complete" });
+    expect(targets).toEqual(["contacts", "probe"]);
+    expect(
+      statements.filter(
+        (statement) =>
+          statement.startsWith("DO") || statement.startsWith("ALTER TABLE"),
+      ),
+    ).toEqual([
+      'DO $online_ddl$ BEGIN ALTER TABLE public."contacts" NO FORCE ROW LEVEL SECURITY; ALTER TABLE public."probe" VALIDATE CONSTRAINT "probe_client_fk"; ALTER TABLE public."contacts" FORCE ROW LEVEL SECURITY; END $online_ddl$',
+      'ALTER TABLE public."probe" VALIDATE CONSTRAINT "first_check"',
+    ]);
+  });
+
+  test("a foreign key between two forced tables cannot be gated on one", async () => {
+    const { connection } = recordingConnection(
+      new Set(),
+      new Map([["probe_client_fk", "contacts,probe"]]),
+    );
+    expect(
+      String(
+        await rejectionOf(
+          validateConstraint(connection, {
+            tableName: "probe",
+            constraintName: "probe_client_fk",
+          }),
+        ),
+      ),
+    ).toContain("would lift forced row security on two tables");
   });
 
   test("a constraint the schema migration never added is a broken deploy", async () => {
