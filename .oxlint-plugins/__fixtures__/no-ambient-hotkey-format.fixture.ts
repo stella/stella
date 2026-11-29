@@ -9,6 +9,8 @@ import {
   detectPlatform as rawPlatform,
   // oxlint-disable-next-line no-ambient-hotkey-format/no-ambient-hotkey-format -- fixture: aliased ambient formatting must be rejected
   formatForDisplay as raw,
+  // oxlint-disable-next-line no-ambient-hotkey-format/no-ambient-hotkey-format -- fixture: the provider-platform label hook must be rejected
+  useFormatForDisplay,
   // expect-clean: no-ambient-hotkey-format/no-ambient-hotkey-format
   useHotkey,
 } from "@tanstack/react-hotkeys";
@@ -18,5 +20,6 @@ export const __noAmbientHotkeyFormatFixture: readonly unknown[] = [
   rawHotkeys.detectPlatform,
   rawPlatform,
   raw,
+  useFormatForDisplay,
   useHotkey,
 ];

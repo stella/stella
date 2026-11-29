@@ -1,8 +1,9 @@
+import { formatForDisplay } from "@tanstack/react-hotkeys";
+import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { describe, expect, test } from "bun:test";
 
 import {
   availableShortcutGroups,
-  formatHotkeyForPlatform,
   formatShortcutBinding,
   HOTKEYS,
   resolveHydrationSafeHotkeyPlatform,
@@ -23,6 +24,13 @@ const HOTKEY_PLATFORM_BY_NAME = {
 } as const satisfies Record<HotkeyPlatform, HotkeyPlatform>;
 
 const HOTKEY_PLATFORMS = Object.values(HOTKEY_PLATFORM_BY_NAME);
+
+// Outside a component the formatter takes the platform explicitly, as
+// useFormatHotkey() passes the hydration-safe one.
+const formatHotkeyForPlatform = (
+  hotkey: HotkeyChord,
+  platform: HotkeyPlatform,
+): string => formatForDisplay(hotkey, { platform });
 
 const allShortcuts = SHORTCUT_GROUPS.flatMap((group) =>
   group.shortcuts.map((shortcut) => ({
@@ -67,7 +75,9 @@ describe("shortcut registry is the single source of truth", () => {
     for (const shortcut of allShortcuts) {
       for (const platform of HOTKEY_PLATFORMS) {
         expect(
-          formatShortcutBinding(shortcut.binding, platform).length,
+          formatShortcutBinding(shortcut.binding, (hotkey) =>
+            formatHotkeyForPlatform(hotkey, platform),
+          ).length,
         ).toBeGreaterThan(0);
       }
     }
