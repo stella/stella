@@ -170,6 +170,7 @@ test("a failed gauge read emits no gauge, not zero, and the task succeeds", asyn
       }),
     ),
     [],
+    Result.ok([]),
   ];
   let transactions = 0;
   await reportCaseLawFreshnessTask(
@@ -185,7 +186,7 @@ test("a failed gauge read emits no gauge, not zero, and the task succeeds", asyn
     }),
   );
 
-  expect(transactions).toBe(3);
+  expect(transactions).toBe(4);
   expect(
     records.filter(
       (record) => CORPUS_PROJECTION_UNSERVED_METRIC.entities in record,

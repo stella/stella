@@ -4,16 +4,20 @@ import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS,
+  CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES,
   CORPUS_INDEX_APPEND_PRODUCING_INTENT_STATUSES,
+  CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES,
   CORPUS_INDEX_DELETING_INTENT_STATUSES,
   CORPUS_INDEX_OUTSTANDING_INDEX_QUIESCENT_STATUSES,
   CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
   CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAPS,
   CORPUS_INDEX_PROJECTION_LEGACY_SINGLE_APPEND_REQUEST_CAP,
   CORPUS_INDEX_QUIESCENT_INTENT_STATUSES,
+  type CorpusIndexAppendHold,
   type CorpusIndexDesiredAction,
   corpusIndexIntentStatusesWithCopy,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 const sqlLiteralValues = (values: readonly string[]) =>
   sql.join(
@@ -345,10 +349,10 @@ export const corpusIndexProjectionIntentIsOutstanding = (status: SQLWrapper) =>
  * One source of truth for "this other revision holds back a new append of its
  * entity" (`CORPUS_INDEX_INTENT_APPEND_GATE`), read through
  * `corpusIndexProjectionAppendGateIsClear`. Under `query_only` retrieval it is the outstanding
- * predicate itself. Under `stored` retrieval a revision whose exact delete is
- * in flight is left out as well; the list it excludes still contains every
- * status the outstanding partial index leaves out, so the index keeps
- * answering the probe.
+ * predicate itself. Under `stored` retrieval a revision being deleted, its
+ * delete committed or not, is left out as well; the list it excludes still
+ * contains every status the outstanding partial index leaves out, so the
+ * index keeps answering the probe.
  */
 const corpusIndexProjectionIntentHoldsAppend = (
   status: SQLWrapper,
@@ -361,6 +365,7 @@ const corpusIndexProjectionIntentHoldsAppend = (
       return sql`${status} NOT IN (${sqlLiteralValues([
         ...CORPUS_INDEX_QUIESCENT_INTENT_STATUSES,
         ...CORPUS_INDEX_DELETING_INTENT_STATUSES,
+        ...CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES,
       ])})`;
     default:
       retrieval satisfies never;
@@ -368,12 +373,19 @@ const corpusIndexProjectionIntentHoldsAppend = (
   }
 };
 
-/** A revision whose exact delete is queued, issued or awaiting settlement. */
+/** A revision whose exact delete is queued or may be in flight. */
 const corpusIndexProjectionIntentIsDeleting = (status: SQLWrapper) =>
   sql`${status} IN (${sqlLiteralValues(CORPUS_INDEX_DELETING_INTENT_STATUSES)})`;
 
+/** A revision being deleted, its delete committed or not. */
+const corpusIndexProjectionIntentIsDeletingOrCommitted = (status: SQLWrapper) =>
+  sql`${status} IN (${sqlLiteralValues([
+    ...CORPUS_INDEX_DELETING_INTENT_STATUSES,
+    ...CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES,
+  ])})`;
+
 /** Another revision of the entity, as the append gate reads it. */
-export type CorpusProjectionGateRevision = {
+type CorpusProjectionGateRevision = {
   status: SQLWrapper;
   id: SQLWrapper;
 };
@@ -384,6 +396,86 @@ const corpusIndexProjectionIntentIsNamedApplied = (
   namedRevision: SQLWrapper,
 ) =>
   sql`(${status} = 'applied' AND ${id} IS NOT DISTINCT FROM ${namedRevision})`;
+
+export type CorpusProjectionAppendGateOptions = {
+  /**
+   * A subquery selecting the entity's other revisions that meet `condition`,
+   * correlated by the caller.
+   */
+  others: (condition: (revision: CorpusProjectionGateRevision) => SQL) => SQL;
+  /** The revision the entity's state names as applied. */
+  namedRevision: SQLWrapper;
+  retrieval: CorpusRevisionRetrieval;
+};
+
+/** At most `max` of the entity's other revisions meet `condition`. */
+const atMostOthers = (
+  others: CorpusProjectionAppendGateOptions["others"],
+  condition: (revision: CorpusProjectionGateRevision) => SQL,
+  max: number,
+) =>
+  sql`(SELECT count(*) FROM (${others(condition)} LIMIT ${sql.raw(String(max + 1))}) AS counted) <= ${sql.raw(String(max))}`;
+
+/**
+ * The gate's terms in the order a hold is named, each the condition that
+ * clears it. `corpusIndexProjectionAppendGateIsClear` is their conjunction,
+ * evaluated in this order, and `corpusIndexProjectionAppendHold` names the
+ * first one that fails, so the two cannot disagree.
+ */
+const appendGateTerms = ({
+  others,
+  namedRevision,
+  retrieval,
+}: CorpusProjectionAppendGateOptions): readonly (readonly [
+  Exclude<CorpusIndexAppendHold, "clear">,
+  SQL,
+])[] => {
+  switch (retrieval.type) {
+    case "query_only":
+      return [
+        [
+          "held_by_revision",
+          sql`NOT EXISTS (${others(({ status }) => corpusIndexProjectionIntentIsOutstanding(status))})`,
+        ],
+      ];
+    case "stored": {
+      const isNamed = (revision: CorpusProjectionGateRevision) =>
+        corpusIndexProjectionIntentIsNamedApplied(revision, namedRevision);
+      return [
+        [
+          "held_by_revision",
+          sql`NOT EXISTS (${others(
+            (
+              revision,
+            ) => sql`${corpusIndexProjectionIntentHoldsAppend(revision.status, retrieval)}
+            AND NOT ${isNamed(revision)}`,
+          )})`,
+        ],
+        [
+          "held_by_deleting_revisions",
+          atMostOthers(
+            others,
+            (revision) =>
+              sql`(${corpusIndexProjectionIntentIsDeleting(revision.status)} OR ${isNamed(revision)})`,
+            CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS,
+          ),
+        ],
+        [
+          "held_by_unsettled_deletes",
+          atMostOthers(
+            others,
+            (revision) =>
+              sql`(${corpusIndexProjectionIntentIsDeletingOrCommitted(revision.status)} OR ${isNamed(revision)})`,
+            CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES - 1,
+          ),
+        ],
+      ];
+    }
+    default:
+      retrieval satisfies never;
+      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
+};
 
 /**
  * One source of truth for "nothing holds back a new append of this entity",
@@ -399,46 +491,43 @@ const corpusIndexProjectionIntentIsNamedApplied = (
  *   appended beside it, and its proof retires the named copy in the same
  *   transaction that names the replacement. No other revision holds the
  *   append (`corpusIndexProjectionIntentHoldsAppend`; the named copy does
- *   not), and the revisions being deleted, counted with the named copy that
- *   proof will retire, are at most `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS`,
- *   so the index never holds more than one older copy beside the one readers
- *   are given.
+ *   not); the older copies no delete has been committed for, the named copy
+ *   that proof will retire counted with them, are at most
+ *   `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS`; and the older copies in
+ *   all, those under a committed delete included, leave room for the new one
+ *   within `CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES`.
  */
-export const corpusIndexProjectionAppendGateIsClear = ({
-  others,
-  namedRevision,
-  retrieval,
-}: {
-  others: (condition: (revision: CorpusProjectionGateRevision) => SQL) => SQL;
-  namedRevision: SQLWrapper;
-  retrieval: CorpusRevisionRetrieval;
-}): SQL => {
-  switch (retrieval.type) {
-    case "query_only":
-      return sql`NOT EXISTS (${others(({ status }) => corpusIndexProjectionIntentIsOutstanding(status))})`;
-    case "stored":
-      return sql`(
-        NOT EXISTS (${others(
-          (
-            revision,
-          ) => sql`${corpusIndexProjectionIntentHoldsAppend(revision.status, retrieval)}
-            AND NOT ${corpusIndexProjectionIntentIsNamedApplied(revision, namedRevision)}`,
-        )})
-        AND (
-          SELECT count(*)
-          FROM (${others(
-            (
-              revision,
-            ) => sql`(${corpusIndexProjectionIntentIsDeleting(revision.status)}
-              OR ${corpusIndexProjectionIntentIsNamedApplied(revision, namedRevision)})`,
-          )} LIMIT ${sql.raw(String(CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS + 1))}) AS deleting
-        ) <= ${sql.raw(String(CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS))}
-      )`;
-    default:
-      retrieval satisfies never;
-      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
-  }
+export const corpusIndexProjectionAppendGateIsClear = (
+  options: CorpusProjectionAppendGateOptions,
+): SQL => {
+  const terms = appendGateTerms(options).map(([, clears]) => clears);
+  const last = terms.at(-1) ?? panic("The append gate has no terms");
+  // A CASE, not AND: PostgreSQL may evaluate AND's operands in any order,
+  // and the counts must not run for an entity a revision in flight already
+  // holds, the prefix every reservation walks again.
+  return sql`(${sqlCaseFragment({
+    branches: terms
+      .slice(0, -1)
+      .map((clears) => sql`WHEN NOT ${clears} THEN false`),
+    fallback: last,
+  })})`;
 };
+
+const APPEND_GATE_CLEAR = "clear" satisfies CorpusIndexAppendHold;
+
+/**
+ * Which hold the append gate puts on the entity (`CORPUS_INDEX_APPEND_HOLDS`),
+ * for the operator surfaces that name it; the queue reads the gate itself.
+ */
+export const corpusIndexProjectionAppendHold = (
+  options: CorpusProjectionAppendGateOptions,
+): SQL<CorpusIndexAppendHold> =>
+  sql<CorpusIndexAppendHold>`(${sqlCaseFragment({
+    branches: appendGateTerms(options).map(
+      ([hold, clears]) => sql`WHEN NOT ${clears} THEN ${sql.raw(`'${hold}'`)}`,
+    ),
+    fallback: sql.raw(`'${APPEND_GATE_CLEAR}'`),
+  })})`;
 
 /** The outstanding-intent partial index's own predicate, as it was built. */
 export const corpusIndexProjectionOutstandingIndexPredicate = (

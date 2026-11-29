@@ -1851,8 +1851,17 @@ const describeParity = (
       ? [
           ...coverage.sample.map((entityId) => `  no state: ${entityId}`),
           ...regressions.sample.map(
-            ({ entityId, route, kind, servingEpoch, candidateEpoch }) =>
-              `  ${kind}: ${entityId} ${route ?? "(no route)"}, serving epoch ${String(servingEpoch)}, candidate epoch ${candidateEpoch === null ? "none" : String(candidateEpoch)}`,
+            ({
+              entityId,
+              route,
+              kind,
+              servingEpoch,
+              candidateEpoch,
+              appendHold,
+              unsettledDeletes,
+              oldestUnsettledDeleteAt,
+            }) =>
+              `  ${kind}: ${entityId} ${route ?? "(no route)"}, serving epoch ${String(servingEpoch)}, candidate epoch ${candidateEpoch === null ? "none" : String(candidateEpoch)}, append ${appendHold}, ${String(unsettledDeletes)} unsettled deletes${oldestUnsettledDeleteAt === null ? "" : ` (oldest ${oldestUnsettledDeleteAt})`}`,
           ),
         ]
       : []),

@@ -31,6 +31,7 @@ import {
   corpusIndexRouteProofs,
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
+import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock";
 import type {
   CorpusIndexDeleteSettlement,
   CorpusIndexSettlementSplit,
@@ -48,8 +49,10 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import {
   CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS,
+  CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES,
   CORPUS_INDEX_INTENT_APPEND_GATE,
   CORPUS_INDEX_INTENT_STATUSES,
+  type CorpusIndexAppendHold,
   type CorpusIndexIntentStatus,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
@@ -58,7 +61,11 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
-import { corpusIndexProjectionAppendGateIsClear } from "@/api/lib/legal-search/corpus-index-projection-sql";
+import {
+  corpusIndexProjectionAppendGateIsClear,
+  corpusIndexProjectionAppendHold,
+  type CorpusProjectionAppendGateOptions,
+} from "@/api/lib/legal-search/corpus-index-projection-sql";
 import {
   abandonCorpusProjectionAppendTx,
   CORPUS_PROJECTION_LEASE_MAX_MS,
@@ -69,6 +76,10 @@ import {
   startCorpusProjectionAppendTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { readCorpusIndexRouteProofsTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
+import {
+  caseLawUnsettledDeleteHoldsQuery,
+  readCaseLawUnsettledDeleteHoldsTx,
+} from "@/api/lib/observability/case-law-freshness-metrics";
 import {
   createCorpusFlipFixture,
   FLIP_V7 as V7,
@@ -685,12 +696,34 @@ test("an erasure during the overlap fences the new revision and waits for both",
   expect((await stateOf(V10, 6)).appliedAction).toBeNull();
 });
 
+/** The oracle's stored-revision hold, from the contract's counts alone. */
+const expectedHold = ({
+  holding,
+  uncommitted,
+  olderCopies,
+}: {
+  holding: number;
+  uncommitted: number;
+  olderCopies: number;
+}): CorpusIndexAppendHold => {
+  if (holding > 0) {
+    return "held_by_revision";
+  }
+  if (uncommitted > CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS) {
+    return "held_by_deleting_revisions";
+  }
+  if (olderCopies + 1 > CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES) {
+    return "held_by_unsettled_deletes";
+  }
+  return "clear";
+};
+
 test("the reservation gate holds back exactly what the contract says, for any mix of other revisions and the copy the state names", async () => {
   const NAMED = revision(900);
-  const gateHolds = async (
+  const probeGate = async (
     others: readonly { status: CorpusIndexIntentStatus; named: boolean }[],
     retrieval: CorpusRevisionRetrieval,
-  ): Promise<boolean> => {
+  ): Promise<{ held: boolean; hold: CorpusIndexAppendHold }> => {
     const values =
       others.length === 0
         ? sql`SELECT NULL::text AS status, NULL::uuid AS id WHERE false`
@@ -701,16 +734,22 @@ test("the reservation gate holds back exactly what the contract says, for any mi
             ),
             sql`, `,
           )}`;
-    const { rows } = await db.execute<{ clear: boolean }>(
-      sql`SELECT ${corpusIndexProjectionAppendGateIsClear({
-        retrieval,
-        namedRevision: sql`${NAMED}::uuid`,
-        others: (condition) => sql`
+    const gate = {
+      retrieval,
+      namedRevision: sql`${NAMED}::uuid`,
+      others: (condition) => sql`
           SELECT 1 FROM (${values}) AS other (status, id)
           WHERE ${condition({ status: sql`other.status`, id: sql`other.id` })}`,
-      })} AS clear`,
+    } satisfies CorpusProjectionAppendGateOptions;
+    const { rows } = await db.execute<{
+      clear: boolean;
+      hold: CorpusIndexAppendHold;
+    }>(
+      sql`SELECT ${corpusIndexProjectionAppendGateIsClear(gate)} AS clear,
+        ${corpusIndexProjectionAppendHold(gate)} AS hold`,
     );
-    return !(rows.at(0)?.clear ?? panic("The gate probe returned no row"));
+    const row = rows.at(0) ?? panic("The gate probe returned no row");
+    return { held: !row.clear, hold: row.hold };
   };
   const stored: CorpusRevisionRetrieval = {
     type: "stored",
@@ -724,7 +763,7 @@ test("the reservation gate holds back exactly what the contract says, for any mi
     "the reservation gate holds back exactly what the contract says, for any mix of other revisions and the copy the state names",
     fc.asyncProperty(
       fc.array(fc.constantFrom(...CORPUS_INDEX_INTENT_STATUSES), {
-        maxLength: 6,
+        maxLength: 7,
       }),
       fc.option(fc.constantFrom(...CORPUS_INDEX_INTENT_STATUSES), {
         nil: null,
@@ -745,26 +784,61 @@ test("the reservation gate holds back exactly what the contract says, for any mi
             CORPUS_INDEX_INTENT_APPEND_GATE[other.status] === "holds" &&
             !servesNamedCopy(other),
         );
-        const deleting = others.filter(
+        // Older copies the engine may still hold whole: no delete of them is
+        // committed yet.
+        const uncommitted = others.filter(
           (other) =>
             CORPUS_INDEX_INTENT_APPEND_GATE[other.status] === "deleting" ||
             servesNamedCopy(other),
         );
-        expect(await gateHolds(others, stored)).toBe(
+        // Every older copy, those under a committed delete included.
+        const olderCopies = [
+          ...uncommitted,
+          ...others.filter(
+            (other) =>
+              CORPUS_INDEX_INTENT_APPEND_GATE[other.status] ===
+              "delete_committed",
+          ),
+        ];
+        const expectedStoredHold = expectedHold({
+          holding: holding.length,
+          uncommitted: uncommitted.length,
+          olderCopies: olderCopies.length,
+        });
+        expect(await probeGate(others, stored)).toEqual({
+          held: expectedStoredHold !== "clear",
+          hold: expectedStoredHold,
+        });
+        // The rule before committed deletes were told apart: every copy being
+        // deleted, committed or not, counted against one. Anything it let
+        // through still passes, so a release of either rule running beside
+        // the other never takes an entity the other would refuse for a
+        // revision in flight.
+        const legacyHeld =
           holding.length > 0 ||
-            deleting.length > CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS,
-        );
+          others.filter(
+            (other) =>
+              CORPUS_INDEX_INTENT_APPEND_GATE[other.status] !== "holds" &&
+              CORPUS_INDEX_INTENT_APPEND_GATE[other.status] !== "quiescent",
+          ).length +
+            others.filter(servesNamedCopy).length >
+            1;
+        if (!legacyHeld) {
+          expect(expectedStoredHold).toBe("clear");
+        }
         // A generation that cannot tell copies apart waits for every one,
         // the named copy included.
-        expect(await gateHolds(others, queryOnly)).toBe(
-          others.some(
-            ({ status }) =>
-              CORPUS_INDEX_INTENT_APPEND_GATE[status] !== "quiescent",
-          ),
+        const queryOnlyHeld = others.some(
+          ({ status }) =>
+            CORPUS_INDEX_INTENT_APPEND_GATE[status] !== "quiescent",
         );
+        expect(await probeGate(others, queryOnly)).toEqual({
+          held: queryOnlyHeld,
+          hold: queryOnlyHeld ? "held_by_revision" : "clear",
+        });
       },
     ),
-    { numRuns: 200 },
+    { numRuns: 300 },
   );
 });
 
@@ -811,6 +885,196 @@ test("a second revision being deleted holds the append back until one of them se
   // One left being deleted: the append runs beside it.
   const [lease] = await reserve(V10, 8, revision(53));
   expect(lease?.intentId).toBe(revision(53));
+});
+
+const STORED: CorpusRevisionRetrieval = {
+  type: "stored",
+  field: "projection_revision",
+};
+
+/** The hold the append gate puts on the entity of a stored-revision generation. */
+const holdOf = async (generation: Generation, n: number) => {
+  const { rows } = await db.execute<{ hold: CorpusIndexAppendHold }>(
+    sql`SELECT ${corpusProjectionAppendHold(STORED)} AS hold
+      FROM ${corpusIndexProjectionStates}
+      WHERE ${corpusIndexProjectionStates.generation} = ${generation}
+        AND ${corpusIndexProjectionStates.entityId} = ${entityId(n)}`,
+  );
+  return rows.at(0)?.hold ?? panic(`No ${generation} state for decision ${n}`);
+};
+
+test("two lost revisions whose deletes the engine committed no longer hold the append, and settling them leaves the new copy whole", async () => {
+  await fixture.seedShown(V7, 14);
+  await desire(V10, 14);
+  // The second attempt runs beside the first one's committed delete, and is
+  // lost too: both deletes then wait on an immature split.
+  await loseAppend(V10, 14, revision(81));
+  await issueDelete(V10, 14, revision(81));
+  await loseAppend(V10, 14, revision(82), 5);
+  await issueDelete(V10, 14, revision(82));
+  expect(await settlementTurn(V10)).toEqual([
+    "immature_split",
+    "immature_split",
+  ]);
+  expect(await statusOf(revision(81))).toBe("cleanup_committed");
+  expect(await statusOf(revision(82))).toBe("cleanup_committed");
+  expect(await holdOf(V10, 14)).toBe("clear");
+  expect((await readParity()).type).toBe("regressions");
+
+  const [lease] = await reserve(V10, 14, revision(83));
+  if (lease === undefined) {
+    panic("Expected the third attempt to be reserved beside both deletes");
+  }
+  // The reserved attempt holds the entity under either rule: no second
+  // reservation joins it.
+  expect(await holdOf(V10, 14)).toBe("held_by_revision");
+  expect(await reserve(V10, 14, revision(84))).toEqual([]);
+  await appendAndApply(lease);
+  expect((await stateOf(V10, 14)).appliedRevision).toBe(revision(83));
+  // Readers are given the new copy alone while both old ones linger.
+  expect(await readersSee(V10, 14)).toEqual([revision(83)]);
+  expect(held.get(revision(81))).toBe(2);
+  expect(held.get(revision(82))).toBe(2);
+  expect(await readParity()).toEqual({ type: "no_regression" });
+  const served = await stateOf(V10, 14);
+
+  // Each delete names its own revision and nothing else.
+  expect(acceptedDeletes).toEqual([
+    `projection_revision:"${revision(81)}"`,
+    `projection_revision:"${revision(82)}"`,
+  ]);
+  matureSplits();
+  expect(held.has(revision(81))).toBe(false);
+  expect(held.has(revision(82))).toBe(false);
+  expect(held.get(revision(83))).toBe(1);
+  expect(await settlementTurn(V10)).toEqual(["settled", "settled"]);
+  expect(await statusOf(revision(83))).toBe("applied");
+  expect(appliedFields(await stateOf(V10, 14))).toEqual(appliedFields(served));
+  expect(await readParity()).toEqual({ type: "no_regression" });
+});
+
+test("a delete not yet committed still counts against one: two of them hold the append until one is committed", async () => {
+  await fixture.seedShown(V7, 15);
+  await desire(V10, 15);
+  await loseAppend(V10, 15, revision(91));
+  await loseAppend(V10, 15, revision(92), 5);
+  expect(await holdOf(V10, 15)).toBe("held_by_deleting_revisions");
+  expect(await reserve(V10, 15, revision(93))).toEqual([]);
+
+  // Committing one delete leaves a single older copy the engine may still
+  // hold whole.
+  await issueDelete(V10, 15, revision(91));
+  expect(await statusOf(revision(91))).toBe("cleanup_committed");
+  // The same claim took the other one; its delete is not committed yet.
+  expect(await statusOf(revision(92))).toBe("cleanup_started");
+  expect(await holdOf(V10, 15)).toBe("clear");
+  const [lease] = await reserve(V10, 15, revision(93));
+  expect(lease?.intentId).toBe(revision(93));
+});
+
+test("a served copy with a lost replacement under a committed delete takes the next replacement beside both", async () => {
+  const old = await standServed(V10, 16);
+  await desireEpoch(V10, 16, 2);
+  await loseAppend(V10, 16, revision(95));
+  // The served copy plus a delete not yet committed fill the budget.
+  expect(await holdOf(V10, 16)).toBe("held_by_deleting_revisions");
+  await issueDelete(V10, 16, revision(95));
+  expect(await holdOf(V10, 16)).toBe("clear");
+  const [lease] = await reserve(V10, 16, revision(96));
+  if (lease === undefined) {
+    panic("Expected the replacement to be reserved");
+  }
+  expect(await readersSee(V10, 16)).toEqual([old]);
+  await appendAndApply(lease);
+  expect(await readersSee(V10, 16)).toEqual([revision(96)]);
+  expect(await statusOf(old)).toBe("cleanup_pending");
+  expect(await statusOf(revision(95))).toBe("cleanup_committed");
+});
+
+test("an entity whose older copies reach the copy cap waits, named as held by unsettled deletes, until one settles", async () => {
+  await fixture.seedShown(V7, 17);
+  await desire(V10, 17);
+  for (
+    let attempt = 0;
+    attempt < CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES;
+    attempt += 1
+  ) {
+    // db-await-in-loop: each attempt runs beside the deletes before it
+    await loseAppend(V10, 17, revision(100 + attempt), 5 * attempt);
+    // db-await-in-loop: each attempt's delete is committed before the next
+    await issueDelete(V10, 17, revision(100 + attempt));
+  }
+  expect(await holdOf(V10, 17)).toBe("held_by_unsettled_deletes");
+  expect(await reserve(V10, 17, revision(110))).toEqual([]);
+  // The gauge names the hold on the entity's route, aged from its oldest
+  // committed delete.
+  const gauge = (
+    await db.execute<{
+      index_id: string;
+      count: number | null;
+      age: number | null;
+    }>(caseLawUnsettledDeleteHoldsQuery(V10))
+  ).rows;
+  expect(gauge.map(({ index_id, count }) => ({ index_id, count }))).toEqual([
+    { index_id: routeOf(V10), count: 1 },
+  ]);
+  expect(gauge.at(0)?.age).toBeGreaterThan(0);
+  // The freshness task's read: every active stored-revision generation in
+  // one statement, the v10 route held and nothing else.
+  const holds = await runInTransaction(
+    async (tx) => await readCaseLawUnsettledDeleteHoldsTx(tx),
+  );
+  const heldRoutes = Result.isError(holds)
+    ? panic("The unsettled-delete holds read failed", holds.error)
+    : holds.value;
+  expect(
+    heldRoutes.map(({ generation, indexId, held: measurement }) => ({
+      generation,
+      indexId,
+      held: measurement,
+    })),
+  ).toEqual([
+    {
+      generation: V10,
+      indexId: routeOf(V10),
+      held: { type: "measured", count: 1 },
+    },
+  ]);
+  // The parity sample says why the decision is not shown.
+  const sampled = await readCorpusIndexFlipParity({
+    runInTransaction,
+    family: "case_law",
+    candidate: V10,
+    exemptMinutes: 0,
+    coverage: { pageSize: 8, pageBudget: 100, resumeFrom: null },
+  });
+  const { regressions } = Result.isError(sampled)
+    ? panic("Flip parity read failed", sampled.error)
+    : sampled.value;
+  expect(
+    regressions.sample
+      .filter(({ entityId: id }) => id === entityId(17))
+      .map(({ appendHold, unsettledDeletes }) => ({
+        appendHold,
+        unsettledDeletes,
+      })),
+  ).toEqual([
+    {
+      appendHold: "held_by_unsettled_deletes",
+      unsettledDeletes: CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES,
+    },
+  ]);
+
+  matureSplits();
+  expect(await settlementTurn(V10)).toEqual(
+    Array.from(
+      { length: CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES },
+      () => "settled",
+    ),
+  );
+  expect(await holdOf(V10, 17)).toBe("clear");
+  const [lease] = await reserve(V10, 17, revision(110));
+  expect(lease?.intentId).toBe(revision(110));
 });
 
 /**
