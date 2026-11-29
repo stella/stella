@@ -2470,6 +2470,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-disabled-tooltip-trigger.ts",
     "./.oxlint-plugins/disabled-control-needs-reason.ts",
     "./.oxlint-plugins/no-button-whitespace-normal.ts",
+    "./.oxlint-plugins/no-stretched-button.ts",
     "./.oxlint-plugins/primitive-size-needs-leading.ts",
     "./.oxlint-plugins/no-dialog-trigger-menu-item.ts",
     "./.oxlint-plugins/no-decorated-search-input.ts",
@@ -4610,6 +4611,18 @@ const config = defineConfig({
       ],
       rules: {
         "no-button-whitespace-normal/no-button-whitespace-normal": "error",
+      },
+    },
+    {
+      // A flex column or grid stretches a button across the card; a button
+      // sizes to its label unless its author states the full width.
+      files: [
+        "apps/*/src/**/*.tsx",
+        "packages/*/src/**/*.tsx",
+        ".oxlint-plugins/__fixtures__/no-stretched-button.fixture.tsx",
+      ],
+      rules: {
+        "no-stretched-button/no-stretched-button": "error",
       },
     },
     {
