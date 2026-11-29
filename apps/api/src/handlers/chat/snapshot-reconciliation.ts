@@ -373,22 +373,12 @@ const textualMetadataIdentityMatches = ({
   if (canonical.type !== "thinking" || incoming.type !== "thinking") {
     return true;
   }
-  const sameStep =
-    canonical.stepId !== undefined && canonical.stepId === incoming.stepId;
   const sameRedactedIdentity =
     canonical.redacted === true &&
     incoming.redacted === true &&
     canonical.signature !== undefined &&
     canonical.signature === incoming.signature;
-  if (content === "" && !sameStep && !sameRedactedIdentity) {
-    return false;
-  }
-  if (
-    content !== "" &&
-    canonical.stepId !== undefined &&
-    incoming.stepId !== undefined &&
-    !sameStep
-  ) {
+  if (content === "" && !sameRedactedIdentity) {
     return false;
   }
   return (
@@ -477,6 +467,11 @@ type SnapshotOnlyTextOptions = Pick<
 /** One turn owns provenance; snapshots and synthetic resume events cannot claim deltas. */
 export class SnapshotPartReconciler {
   private readonly sources = new WeakMap<MessagePart, PartSource>();
+  // The reasoning message (AG-UI `messageId`) whose deltas wrote each
+  // thinking part. The SDK keeps its own step key internal and gives a
+  // stored, keyless thinking part to the next step it streams, so a
+  // continuation's reasoning is told apart from history by this key.
+  private readonly reasoningSteps = new WeakMap<MessagePart, string>();
   private readonly terminalCalls = new WeakMap<MessagePart, ToolCallPart>();
 
   private projection:
@@ -551,22 +546,29 @@ export class SnapshotPartReconciler {
     }
     const kind =
       chunk.type === EventType.TEXT_MESSAGE_CONTENT ? "text" : "thinking";
+    const step =
+      chunk.type === EventType.REASONING_MESSAGE_CONTENT
+        ? chunk.messageId
+        : undefined;
     const content = (parts: UIMessage["parts"]) =>
       parts
         .filter((part) => part.type === "text" || part.type === "thinking")
         .filter((part) => part.type === kind)
         .map((part) => part.content)
         .join("");
+    const updated = after.findLast(
+      (part) => part.type === kind && !before.includes(part),
+    );
     if (content(after) === content(before) + chunk.delta) {
+      if (step !== undefined && updated !== undefined) {
+        this.reasoningSteps.set(updated, step);
+      }
       return after;
     }
     // The SDK's transient segment buffer may have survived a different
     // part's update or been cleared by a snapshot. The source delta owns
     // exactly its new bytes; reconstruct placement from the retained parts.
     const parts = [...before];
-    const updated = after.findLast(
-      (part) => part.type === kind && !before.includes(part),
-    );
     if (
       updated === undefined ||
       (updated.type !== "text" && updated.type !== "thinking")
@@ -587,9 +589,7 @@ export class SnapshotPartReconciler {
     } else {
       existingIndex = before.findLastIndex(
         (part) =>
-          part.type === "thinking" &&
-          updated.type === "thinking" &&
-          part.stepId === updated.stepId,
+          part.type === "thinking" && this.reasoningSteps.get(part) === step,
       );
     }
     const existing = before.at(existingIndex);
@@ -611,6 +611,12 @@ export class SnapshotPartReconciler {
           content: chunk.delta,
         }),
       );
+    }
+    const written = parts.at(
+      existingIndex === -1 ? parts.length - 1 : existingIndex,
+    );
+    if (step !== undefined && written !== undefined) {
+      this.reasoningSteps.set(written, step);
     }
     return parts;
   }
@@ -1062,7 +1068,15 @@ export class SnapshotPartReconciler {
 
   inherit(part: MessagePart, previous: MessagePart) {
     this.record(part, this.sourceOf(previous));
+    this.carryReasoningStep(part, previous);
     return part;
+  }
+
+  private carryReasoningStep(part: MessagePart, previous: MessagePart) {
+    const step = this.reasoningSteps.get(previous);
+    if (step !== undefined) {
+      this.reasoningSteps.set(part, step);
+    }
   }
 
   observe(before: UIMessage["parts"], after: UIMessage["parts"]) {
@@ -1108,6 +1122,7 @@ export class SnapshotPartReconciler {
         return;
       }
       this.record(part, this.sourceOf(previous));
+      this.carryReasoningStep(part, previous);
     }
   }
 
