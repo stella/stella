@@ -15,7 +15,7 @@ use std::{
     mpsc::{self, Receiver, RecvTimeoutError, Sender},
   },
   thread::{self, JoinHandle},
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use cpal::{
@@ -55,9 +55,16 @@ const LISTEN: Duration = Duration::from_millis(100);
 const MAX_RECORDING_SECONDS: usize = 600;
 /// A shorter hold that heard nothing is a tap, not a dictation that failed.
 const MIN_NOTICED_HOLD: Duration = Duration::from_millis(500);
-/// Recording goes on this long after the key comes up: speakers often let go
-/// while still saying the last word.
-const RELEASE_TAIL: Duration = Duration::from_millis(200);
+/// Recording goes on after the key comes up, as speakers often let go while
+/// still saying the last word: at least this long, so every frame up to the
+/// release has arrived,
+const TAIL_SHORTEST: Duration = Duration::from_millis(40);
+/// until the end of the audio has been quiet this long,
+const TAIL_QUIET: Duration = Duration::from_millis(60);
+/// and at most this long, while speech goes on.
+const TAIL_LONGEST: Duration = Duration::from_millis(600);
+/// How often the tail looks at the audio.
+const TAIL_POLL: Duration = Duration::from_millis(20);
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The speaker waits on every request, so a busy machine must not starve it.
@@ -303,7 +310,7 @@ fn complete(
   ending: Ending,
 ) {
   let Active {
-    capture,
+    mut capture,
     focus,
     context,
     mut trace,
@@ -314,7 +321,16 @@ fn complete(
   dictation_preview::release(app);
   // Only a key lets go while the speaker may still say the last word.
   if ending == Ending::Key {
-    thread::sleep(release_tail(trace.held()));
+    let released = Instant::now();
+    record_tail(
+      trace.held(),
+      || {
+        capture.listen();
+        capture.segmenter.quiet_tail()
+      },
+      || released.elapsed(),
+      thread::sleep,
+    );
   }
   let device = capture.recorder.device.clone();
   let mut moved = None;
@@ -737,13 +753,31 @@ fn heard_nothing(held: Duration) -> Result<(), Failed> {
   }
 }
 
-/// How long recording goes on after a hold of `held`. A tap gets none: it
-/// is not a dictation, and its sound is better not heard.
-fn release_tail(held: Duration) -> Duration {
+/// Whether recording may stop `elapsed` after the release, with the end of
+/// the audio quiet for `quiet`.
+fn tail_over(elapsed: Duration, quiet: Duration) -> bool {
+  elapsed >= TAIL_LONGEST || (elapsed >= TAIL_SHORTEST && quiet >= TAIL_QUIET)
+}
+
+/// Records on after a hold of `held` until [`tail_over`]: `listen` takes the
+/// audio that arrived and says how long its end has been quiet, `elapsed`
+/// reads the time since the release and `pause` waits between looks. A tap
+/// gets no tail: it is not a dictation, and its sound is better not heard.
+fn record_tail(
+  held: Duration,
+  mut listen: impl FnMut() -> Duration,
+  elapsed: impl Fn() -> Duration,
+  mut pause: impl FnMut(Duration),
+) {
   if held < MIN_NOTICED_HOLD {
-    Duration::ZERO
-  } else {
-    RELEASE_TAIL
+    return;
+  }
+  loop {
+    let quiet = listen();
+    if tail_over(elapsed(), quiet) {
+      return;
+    }
+    pause(TAIL_POLL);
   }
 }
 
@@ -1325,15 +1359,66 @@ mod tests {
     );
   }
 
-  #[test]
-  fn recording_goes_on_after_a_hold_but_not_after_a_tap() {
-    assert_eq!(release_tail(Duration::from_millis(200)), Duration::ZERO);
-    assert_eq!(
-      release_tail(MIN_NOTICED_HOLD - Duration::from_millis(1)),
-      Duration::ZERO
+  /// How long the tail records after a hold of `held`, with the audio's
+  /// quiet end at each moment after the release given by `quiet_at`.
+  fn tail_length(held: Duration, quiet_at: impl Fn(Duration) -> Duration) -> Duration {
+    let now = std::cell::Cell::new(Duration::ZERO);
+    record_tail(
+      held,
+      || quiet_at(now.get()),
+      || now.get(),
+      |by| now.set(now.get() + by),
     );
-    assert_eq!(release_tail(MIN_NOTICED_HOLD), RELEASE_TAIL);
-    assert_eq!(release_tail(Duration::from_secs(90)), RELEASE_TAIL);
+    now.get()
+  }
+
+  fn millis(value: u64) -> Duration {
+    Duration::from_millis(value)
+  }
+
+  #[test]
+  fn a_tap_records_no_tail() {
+    let looked = std::cell::Cell::new(0);
+    record_tail(
+      MIN_NOTICED_HOLD - millis(1),
+      || {
+        looked.set(looked.get() + 1);
+        Duration::ZERO
+      },
+      || Duration::ZERO,
+      |_by| {},
+    );
+    assert_eq!(looked.get(), 0);
+  }
+
+  #[test]
+  fn a_release_after_the_speaker_went_quiet_stops_soon() {
+    let hold = Duration::from_secs(5);
+    assert_eq!(tail_length(hold, |after| millis(200) + after), millis(40));
+  }
+
+  #[test]
+  fn speech_going_on_after_the_release_is_recorded_until_it_pauses() {
+    let hold = Duration::from_secs(5);
+    // The last word ends 250 ms after the release.
+    let quiet_at = |after: Duration| after.saturating_sub(millis(250));
+    assert_eq!(tail_length(hold, quiet_at), millis(320));
+  }
+
+  #[test]
+  fn speech_that_never_pauses_is_cut_at_the_longest_tail() {
+    let hold = Duration::from_secs(5);
+    assert_eq!(tail_length(hold, |_after| Duration::ZERO), TAIL_LONGEST);
+  }
+
+  #[test]
+  fn the_tail_never_stops_before_the_release_audio_arrived_nor_past_the_longest() {
+    for quiet in [0, 20, 59, 60, 1_000] {
+      assert!(!tail_over(millis(39), millis(quiet)));
+      assert!(tail_over(TAIL_LONGEST, millis(quiet)));
+    }
+    assert!(!tail_over(millis(40), millis(59)));
+    assert!(tail_over(millis(40), millis(60)));
   }
 
   #[test]

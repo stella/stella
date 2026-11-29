@@ -135,6 +135,19 @@ impl Segmenter {
     }
   }
 
+  /// How long the audio judged so far has been quiet at its end: since its
+  /// last loud frame, or all of it when none was loud since the last cut.
+  pub fn quiet_tail(&self) -> std::time::Duration {
+    let quiet = if self.heard {
+      self
+        .quiet_since
+        .map_or(0, |since| self.judged.saturating_sub(since))
+    } else {
+      self.judged
+    };
+    std::time::Duration::from_secs_f64(quiet as f64 / f64::from(self.rate.max(1)))
+  }
+
   /// Audio held for the stretch still going on.
   #[cfg(test)]
   pub fn pending(&self) -> usize {
@@ -188,6 +201,34 @@ mod tests {
       stretches.extend(segmenter.push(piece));
     }
     (stretches, segmenter.finish())
+  }
+
+  fn quiet_tail_after(parts: &[(bool, usize)]) -> std::time::Duration {
+    let mut segmenter = Segmenter::new(RATE);
+    segmenter.push(&audio(parts));
+    segmenter.quiet_tail()
+  }
+
+  #[test]
+  fn the_quiet_tail_counts_from_the_last_loud_frame() {
+    use std::time::Duration;
+
+    assert_eq!(quiet_tail_after(&[(true, 800)]), Duration::ZERO);
+    assert_eq!(
+      quiet_tail_after(&[(true, 800), (false, 100)]),
+      Duration::from_millis(100)
+    );
+    // Speech again ends the quiet.
+    assert_eq!(
+      quiet_tail_after(&[(true, 800), (false, 100), (true, 40)]),
+      Duration::ZERO
+    );
+    // Nothing loud at all: all of it is quiet.
+    assert_eq!(
+      quiet_tail_after(&[(false, 240)]),
+      Duration::from_millis(240)
+    );
+    assert_eq!(quiet_tail_after(&[]), Duration::ZERO);
   }
 
   #[test]
