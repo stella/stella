@@ -22,17 +22,15 @@
 )]
 
 use std::{
-  path::{Path, PathBuf},
+  path::PathBuf,
   sync::{Mutex, mpsc::Sender},
 };
 
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use tauri::{AppHandle, Emitter, EventId, Listener, Manager, State};
 use tauri_plugin_global_shortcut::{
   Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent, ShortcutState,
 };
-use tokio::io::AsyncWriteExt;
 
 use crate::{
   clipboard_shortcut::ShortcutKeys,
@@ -49,6 +47,7 @@ use crate::{
   dictation_hold_key::{self, Action, Gesture, HoldChoice},
   dictation_language::{self, Choice, LanguageSnapshot},
   dictation_media::{self, WhileDictating},
+  dictation_model_download::{self, ModelSource},
   dictation_retype::{self, LastDictation, Request},
   dictation_words,
   feature_gate::{DesktopFeature, FeatureGates},
@@ -1965,98 +1964,57 @@ pub fn dictation_remove_model(
   Ok(read_snapshot(&app, &state))
 }
 
-fn hex(bytes: &[u8]) -> String {
-  bytes.iter().map(|byte| format!("{byte:02x}")).collect()
-}
-
-/// Streams beside the target and renames only a verified file into place, so
-/// the model path never holds a partial or altered download.
+/// Downloads beside the target, resuming a part an earlier attempt left,
+/// and renames only a verified file into place, so the model path never
+/// holds a partial or altered download.
 async fn download_model(app: &AppHandle) -> Result<(), String> {
   let target = model_path().ok_or("app data directory is unavailable")?;
   let parent = target.parent().ok_or("model path is invalid")?;
   crate::local_store::create_private_dir(parent)
     .map_err(|error| format!("model directory failed: {error}"))?;
-  let partial = target.with_extension("part");
-  // A download an earlier run did not finish leaves its partial file behind;
-  // the new one is created fresh beside the target.
-  match tokio::fs::remove_file(&partial).await {
-    Ok(()) => {}
-    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-    Err(error) => return Err(format!("stale partial model failed: {error}")),
-  }
-  match stream_model(app, &partial).await {
-    Ok(()) => crate::local_store::rename_private(&partial, &target)
-      .map_err(|error| format!("model rename failed: {error}")),
-    Err(error) => {
-      if let Err(remove) = tokio::fs::remove_file(&partial).await {
-        tracing::debug!(%remove, "partial speech model already gone");
-      }
-      Err(error)
-    }
-  }
-}
-
-async fn stream_model(app: &AppHandle, partial: &Path) -> Result<(), String> {
+  let source = ModelSource {
+    url: MODEL_URL,
+    bytes: MODEL_BYTES,
+    sha256: MODEL_SHA256,
+  };
+  let partial = dictation_model_download::part_path(&target, &source);
+  dictation_model_download::remove_other_parts(&partial);
+  // No total timeout: the transfer takes as long as the link needs, and a
+  // stall fails it instead.
   let client = DesktopHttpClient::new(HttpClientOptions {
     timeout: None,
     redirect: reqwest::redirect::Policy::limited(5),
   })
   .map_err(|error| format!("http client failed: {error}"))?;
-  let mut response = client
-    .get(MODEL_URL)
-    .send()
-    .await
-    .and_then(reqwest::Response::error_for_status)
-    .map_err(|error| format!("model request failed: {error}"))?;
-  let mut file = tokio::fs::File::from_std(
-    crate::local_store::open_private(crate::local_store::OpenMode::CreateNew, partial)
-      .map_err(|error| format!("model file failed: {error}"))?,
-  );
-  let mut digest = Sha256::new();
-  let mut received = 0_u64;
-  let mut reported = 0_u64;
-  while let Some(chunk) = response
-    .chunk()
-    .await
-    .map_err(|error| format!("model read failed: {error}"))?
-  {
-    received += chunk.len() as u64;
-    if received > MODEL_BYTES {
-      return Err("model is larger than expected".to_string());
-    }
-    digest.update(&chunk);
-    file
-      .write_all(&chunk)
-      .await
-      .map_err(|error| format!("model write failed: {error}"))?;
-    if received - reported >= PROGRESS_STEP_BYTES {
-      reported = received;
-      change(app, |inner| {
-        inner.model = ModelState::Downloading {
-          received,
-          total: MODEL_BYTES,
-        };
-      });
-    }
-  }
-  file
-    .flush()
-    .await
-    .map_err(|error| format!("model flush failed: {error}"))?;
-  if received != MODEL_BYTES || hex(&digest.finalize()) != MODEL_SHA256 {
-    return Err("model failed verification".to_string());
-  }
-  Ok(())
+  let mut reported: Option<u64> = None;
+  dictation_model_download::fetch(
+    &client,
+    &source,
+    &partial,
+    dictation_model_download::POLICY,
+    |received| {
+      let due = reported
+        .is_none_or(|last| received < last || received - last >= PROGRESS_STEP_BYTES);
+      if due {
+        reported = Some(received);
+        change(app, |inner| {
+          inner.model = ModelState::Downloading {
+            received,
+            total: MODEL_BYTES,
+          };
+        });
+      }
+    },
+  )
+  .await
+  .map_err(|error| error.to_string())?;
+  crate::local_store::rename_private(&partial, &target)
+    .map_err(|error| format!("model rename failed: {error}"))
 }
 
 #[cfg(test)]
 mod tests {
   use super::*;
-
-  #[test]
-  fn hex_is_lowercase_and_zero_padded() {
-    assert_eq!(hex(&[0x00, 0x0f, 0xab]), "000fab");
-  }
 
   #[test]
   fn the_pinned_model_is_a_full_digest_of_the_named_file() {

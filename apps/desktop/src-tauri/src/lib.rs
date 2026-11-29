@@ -70,6 +70,7 @@ mod dictation_learned;
 mod dictation_live;
 mod dictation_media;
 mod dictation_microphone;
+mod dictation_model_download;
 mod dictation_models;
 mod dictation_notice;
 mod dictation_pauses;
