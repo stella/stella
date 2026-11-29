@@ -126,6 +126,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   CORPUS_INDEX_PROJECTION_SERVING,
+  corpusIndexProjectionIntentIsOutstanding,
   corpusIndexProjectionIsAbsent,
   corpusIndexProjectionIsBlocked,
   corpusIndexProjectionNeedsWork,
@@ -563,19 +564,26 @@ const sampledAppendHold = ({ family, candidate }: CorpusIndexFlipPair): SQL => {
   const retrieval = corpusIndexRevisionRetrieval(
     requireCorpusIndexManifest(family, candidate),
   );
-  const committed = sql`${generationOf(intents, family, candidate)}
-            AND ${intents.entityId} = ${states.entityId}
-            AND ${intents.status} IN (${sql.join(
-              CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES.map(
-                (status) => sql`${status}`,
-              ),
-              sql`, `,
-            )})`;
+  const isCommitted = sql`${intents.status} IN (${sql.join(
+    CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES.map((status) =>
+      sql.raw(`'${status}'`),
+    ),
+    sql`, `,
+  )})`;
+  // One probe of the entity's outstanding revisions (the outstanding partial
+  // index), not a walk of the generation's committed deletes.
   return sql`LEFT JOIN LATERAL (
           SELECT ${corpusProjectionAppendHold(retrieval)} AS append_hold,
-            (SELECT count(*) FROM ${intents} WHERE ${committed})::int AS unsettled_deletes,
-            (SELECT min(${intents.deleteTaskCreatedAt}) FROM ${intents} WHERE ${committed}) AS oldest_unsettled_delete_at
+            committed.unsettled_deletes, committed.oldest_unsettled_delete_at
           FROM ${states}
+          CROSS JOIN LATERAL (
+            SELECT count(*) FILTER (WHERE ${isCommitted})::int AS unsettled_deletes,
+              min(${intents.deleteTaskCreatedAt}) FILTER (WHERE ${isCommitted}) AS oldest_unsettled_delete_at
+            FROM ${intents}
+            WHERE ${generationOf(intents, family, candidate)}
+              AND ${intents.entityId} = ${states.entityId}
+              AND ${corpusIndexProjectionIntentIsOutstanding(intents.status)}
+          ) committed
           WHERE ${generationOf(states, family, candidate)}
             AND ${states.entityId} = sampled.entity_id::uuid
           LIMIT 1
