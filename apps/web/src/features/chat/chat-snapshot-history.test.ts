@@ -10,6 +10,7 @@ import {
   keepPostedMessages,
   keepReasoningSteps,
 } from "@/features/chat/chat-snapshot-history";
+import { buildWireSnapshot } from "@/features/chat/chat-test-fixtures";
 
 const message = (id: string, role: "assistant" | "user") =>
   ({
@@ -169,7 +170,7 @@ describe("keepReasoningSteps", () => {
 
     const processor = new StreamProcessor();
     processor.processChunk({
-      type: EventType.MESSAGES_SNAPSHOT,
+      ...buildWireSnapshot(history),
       messages: keepReasoningSteps(snapshot),
     });
     // The run that continues the answer after the approval reasons again.
