@@ -30,10 +30,12 @@ test("reports buttons stretched by a flex column or grid parent", async () => {
         '<div className="flex flex-col"><Button className="md:w-auto">Export</Button></div>;',
         '<div className="flex flex-col"><Button className="w-auto">Export</Button></div>;',
         '<div className="flex flex-col"><Button size="touch">Export</Button></div>;',
+        '<div className="flex flex-col"><Button className="justify-self-start">Export</Button></div>;',
+        '<div className="grid"><Button className="self-start">Save</Button></div>;',
       ]),
       { sourcePath: "source.tsx" },
     ),
-  ).toEqual(Array.from({ length: 11 }, (_, index) => firstLine + index));
+  ).toEqual(Array.from({ length: 13 }, (_, index) => firstLine + index));
 });
 
 test("accepts buttons that size to their label or state their width", async () => {
@@ -50,6 +52,8 @@ test("accepts buttons that size to their label or state their width", async () =
         '<div className="flex flex-col"><Button className="w-full">Export</Button></div>;',
         '<div className="flex flex-col"><Button className={cn("self-start", className)}>Export</Button></div>;',
         '<div className="grid"><Button className="justify-self-end">Save</Button></div>;',
+        '<div className="grid"><Button className="place-self-start">Save</Button></div>;',
+        '<div className="flex flex-col"><Button className="place-self-start">Export</Button></div>;',
         '<div className="flex flex-col"><Button className="flex-1">Export</Button></div>;',
         '<div className="flex flex-col"><Button size="row">Open</Button></div>;',
         '<div className="flex flex-col"><Button size="inline">more</Button></div>;',
@@ -96,11 +100,20 @@ test("autofixes plain className strings with self-alignment", async () => {
   const nonMechanical = source([
     '<div className="flex flex-col"><Button className={cn("gap-1", className)}>Export</Button></div>;',
     '<div className="flex flex-col"><Button className={classes}>Export</Button></div>;',
+    '<div className="flex flex-col"><Button {...props}>Export</Button></div>;',
+    '<div className="flex flex-col"><Button className="gap-1" {...props}>Export</Button></div>;',
+    '<div className="grid"><Button {...props} className="gap-1">Save</Button></div>;',
   ]);
   expect(
     await runSingleRule(RULE, nonMechanical, {
       sourcePath: "source.tsx",
       fix: true,
     }),
-  ).toEqual({ lines: [firstLine, firstLine + 1], source: nonMechanical });
+  ).toEqual({
+    lines: [firstLine, firstLine + 1, firstLine + 2, firstLine + 3],
+    source: nonMechanical.replace(
+      '<Button {...props} className="gap-1">',
+      '<Button {...props} className="gap-1 justify-self-start">',
+    ),
+  });
 });

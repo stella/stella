@@ -83,10 +83,17 @@ const PARENT_ALIGNMENT = {
   grid: /^(?:justify-items|place-items)-/u,
 } as const satisfies Record<ContainerKind, RegExp>;
 
-// Widths and self-alignment the button states for itself. `w-auto` is the
-// stretched default, not a stated width.
-const BUTTON_SIZE_STATEMENT =
-  /^(?:w-(?!auto$)|size-|flex-1$|grow|self-|justify-self-|place-self-)/u;
+// Widths the button states for itself. `w-auto` is the stretched default,
+// not a stated width.
+const BUTTON_WIDTH_STATEMENT = /^(?:w-(?!auto$)|size-|flex-1$|grow)/u;
+
+// Self-alignment counts only on the axis the container stretches: `self-*`
+// overrides a flex column's `align-items`, `justify-self-*` a grid's
+// `justify-items`; each is inert in the other container.
+const BUTTON_SELF_ALIGNMENT = {
+  flexColumn: /^(?:self|place-self)-/u,
+  grid: /^(?:justify-self|place-self)-/u,
+} as const satisfies Record<ContainerKind, RegExp>;
 
 // The utility a token applies at the base breakpoint, or null when a variant
 // (`md:`, `hover:`) scopes it. `!` marks importance, not a different utility.
@@ -209,7 +216,10 @@ const layoutParent = (element: AstNode): AstNode | null => {
   return null;
 };
 
-const statesOwnSize = (openingElement: AstNode): boolean => {
+const statesOwnSize = (
+  openingElement: AstNode,
+  kind: ContainerKind,
+): boolean => {
   const size = getAttribute(openingElement, "size");
   const sizeValue =
     size === null ? null : staticStringValue(attributeExpression(size));
@@ -238,9 +248,32 @@ const statesOwnSize = (openingElement: AstNode): boolean => {
     className !== null &&
     possibleTokens(attributeExpression(className)).some((token) => {
       const utility = baseUtility(token);
-      return utility !== null && BUTTON_SIZE_STATEMENT.test(utility);
+      return (
+        utility !== null &&
+        (BUTTON_WIDTH_STATEMENT.test(utility) ||
+          BUTTON_SELF_ALIGNMENT[kind].test(utility))
+      );
     })
   );
+};
+
+// A spread after `className`, or any spread when the fix would add the
+// attribute, may supply the class list that renders, so an edit to the
+// written one proves nothing.
+const spreadCanOverrideClassName = (
+  openingElement: AstNode,
+  className: AstNode | null,
+): boolean => {
+  const attributes: unknown[] = Array.isArray(openingElement.attributes)
+    ? openingElement.attributes
+    : [];
+  const start = className === null ? -1 : attributes.indexOf(className);
+  return attributes
+    .slice(start + 1)
+    .some(
+      (attribute) =>
+        isAstNode(attribute) && attribute.type === "JSXSpreadAttribute",
+    );
 };
 
 export default eslintCompatPlugin({
@@ -253,7 +286,7 @@ export default eslintCompatPlugin({
         messages: {
           flexColumn:
             "This button stretches to its flex column's full width. Size it to its label (`items-start` on the parent or `self-start` on the button), or state `w-full` explicitly.",
-          grid: "This button stretches to its grid cell's full width. Size it to its label (`justify-items-start` on the parent or `justify-self-start` on the button), or state `w-full` explicitly.",
+          grid: "This button stretches to its grid cell's full width. Size it to its label (`justify-items-start` on the grid or `justify-self-start` on the button), or state `w-full` explicitly.",
         },
       },
       createOnce(context) {
@@ -307,7 +340,7 @@ export default eslintCompatPlugin({
                 const utility = baseUtility(token);
                 return utility !== null && PARENT_ALIGNMENT[kind].test(utility);
               }) ||
-              statesOwnSize(node)
+              statesOwnSize(node, kind)
             ) {
               return;
             }
@@ -317,6 +350,9 @@ export default eslintCompatPlugin({
               messageId: kind,
               fix: (fixer) => {
                 const className = getAttribute(node, "className");
+                if (spreadCanOverrideClassName(node, className)) {
+                  return null;
+                }
                 if (className === null) {
                   return fixer.insertTextAfter(
                     node.name,
