@@ -6977,6 +6977,15 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "format": "uuid",
           "description": "Invoice ID to read in detail"
         },
+        "document_type": {
+          "enum": [
+            "invoice",
+            "advance",
+            "credit_note"
+          ],
+          "type": "string",
+          "description": "List only this document type"
+        },
         "limit": {
           "type": "integer",
           "minimum": 1,
@@ -14919,6 +14928,15 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "format": "uuid",
           "description": "Invoice ID to read in detail"
         },
+        "document_type": {
+          "enum": [
+            "invoice",
+            "advance",
+            "credit_note"
+          ],
+          "type": "string",
+          "description": "List only this document type"
+        },
         "limit": {
           "type": "integer",
           "minimum": 1,
@@ -18969,6 +18987,15 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "format": "uuid",
           "description": "Invoice ID to read in detail"
+        },
+        "document_type": {
+          "enum": [
+            "invoice",
+            "advance",
+            "credit_note"
+          ],
+          "type": "string",
+          "description": "List only this document type"
         },
         "limit": {
           "type": "integer",

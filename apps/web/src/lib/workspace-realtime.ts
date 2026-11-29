@@ -324,6 +324,31 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  createCreditNote: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "PUT",
+        route: "/invoices/:workspaceId",
+      },
+    ],
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
+  createAdvanceInvoice: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "PUT",
+        route: "/invoices/:workspaceId",
+      },
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/invoices/:workspaceId/:invoiceId/lines",
+      },
+    ],
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   transitionInvoice: {
     writes: [
       {

@@ -49,6 +49,8 @@ const FIXTURE_INVOICE = `INSERT INTO invoices (id, organization_id, workspace_id
 const TIME_ENTRY_INSERT = `INSERT INTO time_entries (id, organization_id, workspace_id, date_worked, timezone_id, duration_minutes, billed_minutes, rate_at_entry, currency, narrative) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '2026-09-30', 'Europe/Prague', 60, 60, 100, 'EUR', 'Work')`;
 const EXPENSE_INSERT = `INSERT INTO expenses (id, organization_id, workspace_id, matter_id, date_incurred, amount, currency, category, description) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_2}', '2026-09-30', 100, 'EUR', 'other', 'Expense')`;
 const INVOICE_LINE_INSERT = `INSERT INTO invoice_lines (id, organization_id, workspace_id, invoice_id, position, description, quantity, unit_price, vat_rate_bps, vat_treatment, net_amount, vat_amount, gross_amount, source) VALUES ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID}', 0, 'Line', 1, 100, 0, 'exempt', 100, 0, 100, 'manual')`;
+/** A manual line and a line crediting it in full, on the same fixture invoice. */
+const CREDITED_INVOICE_LINES_INSERT = `INSERT INTO invoice_lines (id, organization_id, workspace_id, invoice_id, position, description, quantity, unit_price, vat_rate_bps, vat_treatment, net_amount, vat_amount, gross_amount, source, credited_line_id) VALUES ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID}', 0, 'Line', 1, 100, 0, 'exempt', 100, 0, 100, 'manual', NULL), ('${ID_3}', 'org', '${WORKSPACE_ID}', '${ID}', 1, 'Line', 1, 100, 0, 'exempt', -100, 0, -100, 'credited_line', '${ID_2}')`;
 /** Columns every delivered email row shares. */
 const EMAIL_COLUMNS = `id, organization_id, workspace_id, direction, channel, intake, authenticated_sender_address, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, spf, dkim, dmarc, entity_feature_gate`;
 const EMAIL_VALUES = `'${ID}', 'org', '${WORKSPACE_ID}', 'in', 'email', 'direct', 'sender@example.invalid', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'pass', 'pass', 'pass', 'open'`;
@@ -284,10 +286,15 @@ const withFixtureEntity = async (client: SQL) => {
 const invoiceFkSeed = (constraint: string) =>
   noRowSeed("invoices", constraint, FIXTURE_INVOICE, { parents: withMatter });
 
-const invoiceLineSeed = (constraint: string, insert = INVOICE_LINE_INSERT) =>
+const invoiceLineSeed = (
+  constraint: string,
+  insert = INVOICE_LINE_INSERT,
+  rows = 1,
+) =>
   noRowSeed("invoice_lines", constraint, insert, {
     parents: withInvoice,
     scoped: true,
+    rows,
   });
 
 const timeEntryFkSeed = (constraint: string) =>
@@ -906,6 +913,21 @@ const SEEDS = {
   ),
   invoice_lines_workspace_organization_fk: invoiceLineSeed(
     "invoice_lines_workspace_organization_fk",
+  ),
+  invoice_lines_credited_line_fk: invoiceLineSeed(
+    "invoice_lines_credited_line_fk",
+    CREDITED_INVOICE_LINES_INSERT,
+    2,
+  ),
+  invoice_lines_source_check: invoiceLineSeed(
+    "invoice_lines_source_check",
+    CREDITED_INVOICE_LINES_INSERT,
+    2,
+  ),
+  invoice_lines_source_reference_check: invoiceLineSeed(
+    "invoice_lines_source_reference_check",
+    CREDITED_INVOICE_LINES_INSERT,
+    2,
   ),
   invoices_scope_check: noRowSeed(
     "invoices",

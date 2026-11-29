@@ -1,0 +1,6 @@
+{
+  "metric": "no-db-await-in-loop-suppressions",
+  "file": "apps/api/src/lib/billing/invoice-create-operation.ts",
+  "delta": 1,
+  "reason": "A credit note inserts its credited lines once per matter of the original, because line insertion owns the per-matter invoice quota; the loop is bounded by the original invoice line limit and runs under the matter locks the caller holds."
+}

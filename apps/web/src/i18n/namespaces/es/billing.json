@@ -192,9 +192,27 @@
     "invoiceNarrativePlaceholder": "Descripción para el cliente (opcional)",
     "invoices": {
       "addEntries": "Añadir registros",
+      "advance": {
+        "create": "Crear factura de anticipo",
+        "description": "El borrador factura una línea al tipo de IVA del asunto. Revíselo antes de finalizarlo.",
+        "fillIn": "Introduzca una descripción y un importe"
+      },
+      "allDocuments": "Todos los tipos de documento",
       "confirmDelete": "Esta acción eliminará definitivamente este borrador de factura y desvinculará todos los registros. No se puede deshacer.",
       "confirmVoid": "Anular esta factura desvinculará todos los registros de tiempo y gastos, devolviendo a su estado anterior.",
       "createInvoice": "Crear factura",
+      "credit": {
+        "amount": "Importe parcial",
+        "amountTooHigh": "Como máximo {amount}",
+        "chooseLine": "Elija al menos una línea para abonar",
+        "create": "Crear nota de crédito",
+        "description": "Una línea abonada en su totalidad vuelve a ser facturable cuando se emite la nota de crédito. Con un importe parcial, el trabajo sigue facturado.",
+        "full": "En su totalidad",
+        "none": "Sin abonar"
+      },
+      "creditFor": "Nota de crédito de {invoiceNumber}",
+      "creditNotes": "Notas de crédito",
+      "creditedInFull": "Abonada en su totalidad",
       "dueDate": "Fecha de vencimiento",
       "editInvoice": "Editar factura",
       "export": {
@@ -212,6 +230,7 @@
       "invoiceDate": "Fecha de factura",
       "invoiceDetail": "Detalle de factura",
       "invoiceNumber": "Número de factura",
+      "issueCreditNote": "Emitir nota de crédito",
       "lineOverrides": {
         "editedRecorded": "Editado · registrado: {description}, {quantity} × {rate}",
         "quantity": "Cantidad",
@@ -220,6 +239,7 @@
       "linkedExpenses": "Gastos vinculados",
       "linkedTimeEntries": "Registros de tiempo vinculados",
       "markSent": "Marcar como enviada",
+      "newAdvance": "Nueva factura de anticipo",
       "noEntries": "No hay registros vinculados a esta factura",
       "noInvoices": "Aún no hay facturas",
       "paidAt": "Pagada el",

@@ -1,5 +1,6 @@
 import { Result } from "better-result";
-import { and, asc } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
 import { numberFromString } from "@stll/api-contract/http-input";
@@ -7,6 +8,7 @@ import { withBillingRead } from "@stll/permissions";
 
 import { invoices } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
+import { tInvoiceDocumentType } from "@/api/lib/billing/invoice-document-type";
 import {
   invoiceCreditedAmountSql,
   invoicePaidAmountSql,
@@ -39,6 +41,14 @@ const readInvoicesQuerySchema = v.object({
       v.description("Max invoices to return"),
     ),
   ),
+  documentType: v.optional(
+    v.pipe(
+      tInvoiceDocumentType,
+      v.description(
+        "Only invoices of this document type: invoice, advance, or credit_note",
+      ),
+    ),
+  ),
   cursor: v.optional(
     paginationCursorSchema({
       description:
@@ -46,6 +56,8 @@ const readInvoicesQuerySchema = v.object({
     }),
   ),
 });
+
+const originalInvoices = alias(invoices, "original_invoices");
 
 const invoiceCursor = createTimestampIdCursorCodec({
   column: invoices.createdAt,
@@ -58,7 +70,8 @@ const readInvoices = createSafeHandler(
     contract: "patch",
     description:
       "List a matter's invoices oldest first with cursor pagination, " +
-      "returning each invoice's number (null before numbering), document type, original invoice id, reference, status, dates, currency, language, " +
+      "optionally only one documentType, " +
+      "returning each invoice's number (null before numbering), document type, original invoice id and number, reference, status, dates, currency, language, " +
       "total, and paid and outstanding amounts, but not its line items. Use invoices.get to read the " +
       "attached time entries and expenses.",
     permissions: withBillingRead({ workspace: ["read"] }),
@@ -73,6 +86,9 @@ const readInvoices = createSafeHandler(
       query.limit ?? LIMITS.invoicesPageSizeDefault,
     );
     const conditions = [invoiceTouchesMatter(invoices, workspaceId)];
+    if (query.documentType !== undefined) {
+      conditions.push(eq(invoices.documentType, query.documentType));
+    }
 
     if (query.cursor) {
       const cursor = invoiceCursor.decode(query.cursor);
@@ -104,6 +120,7 @@ const readInvoices = createSafeHandler(
             invoiceNumber: invoices.invoiceNumber,
             documentType: invoices.documentType,
             originalInvoiceId: invoices.originalInvoiceId,
+            originalInvoiceNumber: originalInvoices.invoiceNumber,
             reference: invoices.reference,
             status: invoices.status,
             invoiceDate: invoices.invoiceDate,
@@ -120,6 +137,13 @@ const readInvoices = createSafeHandler(
             updatedAt: invoices.updatedAt,
           })
           .from(invoices)
+          .leftJoin(
+            originalInvoices,
+            and(
+              eq(originalInvoices.id, invoices.originalInvoiceId),
+              eq(originalInvoices.organizationId, invoices.organizationId),
+            ),
+          )
           .where(and(...conditions))
           .orderBy(asc(invoices.createdAt), asc(invoices.id))
           .limit(limit + 1),
@@ -142,6 +166,7 @@ const readInvoices = createSafeHandler(
         invoiceNumber: row.invoiceNumber,
         documentType: row.documentType,
         originalInvoiceId: row.originalInvoiceId,
+        originalInvoiceNumber: row.originalInvoiceNumber,
         reference: row.reference,
         status: row.status,
         invoiceDate: row.invoiceDate,

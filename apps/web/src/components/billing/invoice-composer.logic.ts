@@ -285,6 +285,7 @@ export const clientInvoiceDetails = <
     entryAdjustments?: unknown;
     documentType?: unknown;
     originalInvoiceId?: unknown;
+    creditLines?: unknown;
     invoiceNumber?: unknown;
   },
 >({
@@ -293,6 +294,7 @@ export const clientInvoiceDetails = <
   entryAdjustments: _entryAdjustments,
   documentType: _documentType,
   originalInvoiceId: _originalInvoiceId,
+  creditLines: _creditLines,
   invoiceNumber: _invoiceNumber,
   ...details
 }: TBody) => details;

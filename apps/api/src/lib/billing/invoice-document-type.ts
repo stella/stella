@@ -1,10 +1,10 @@
 import { panic, Result } from "better-result";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, isNotNull, ne, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { InvoiceDocumentType } from "@stll/invoicing";
 
-import { INVOICE_STATUS, invoices } from "@/api/db/schema";
+import { INVOICE_STATUS, invoiceLines, invoices } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -180,3 +180,25 @@ export const hasActiveInvoiceCredit = async (
     .limit(1);
   return credits.length > 0;
 };
+
+/**
+ * Whether a credit note credits any original line in full. Issuing it
+ * released the work those lines billed, so it stays issued: the work may be
+ * billed again already, and re-locking it would rewrite that invoice.
+ */
+export const invoiceHasCreditedLines = async (
+  tx: Transaction,
+  invoiceId: SafeId<"invoice">,
+) =>
+  (
+    await tx
+      .select({ id: invoiceLines.id })
+      .from(invoiceLines)
+      .where(
+        and(
+          eq(invoiceLines.invoiceId, invoiceId),
+          isNotNull(invoiceLines.creditedLineId),
+        ),
+      )
+      .limit(1)
+  ).length > 0;

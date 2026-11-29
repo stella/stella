@@ -3,7 +3,10 @@ import { and, asc, eq, gt, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
 import * as v from "valibot";
 
-import { TIME_ENTRY_STATUSES } from "@stll/api-contract";
+import {
+  NUMBER_SERIES_DOCUMENT_TYPES,
+  TIME_ENTRY_STATUSES,
+} from "@stll/api-contract";
 import { BILLING_CODE_MAX_LENGTH } from "@stll/api-contract/billing";
 import {
   billingCodeInputSchema,
@@ -1365,6 +1368,12 @@ const listInvoicesArgsSchema = nullAsAbsent(
         ),
       ),
       invoice_id: v.optional(uuidInputSchema("Invoice ID to read in detail")),
+      document_type: v.optional(
+        v.pipe(
+          v.picklist(NUMBER_SERIES_DOCUMENT_TYPES),
+          v.description("List only this document type"),
+        ),
+      ),
       limit: v.optional(
         v.pipe(
           positiveIntegerSchema(MAX_LIST_LIMIT),
@@ -1621,6 +1630,9 @@ const handleListInvoicesTool: TypedMcpToolHandler<
             invoices,
             context.accessibleWorkspaceIds,
           ),
+          input.document_type === undefined
+            ? undefined
+            : eq(invoices.documentType, input.document_type),
           cursor === null
             ? undefined
             : invoicePageCursor.keysetAfter({

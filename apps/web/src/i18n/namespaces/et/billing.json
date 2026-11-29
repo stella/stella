@@ -192,9 +192,27 @@
     "invoiceNarrativePlaceholder": "Kliendile nähtav kirjeldus (vabatahtlik)",
     "invoices": {
       "addEntries": "Lisa kirjed",
+      "advance": {
+        "create": "Loo ettemaksuarve",
+        "description": "Mustandil on üks rida toimiku käibemaksumääraga. Vaadake see enne lõpetamist üle.",
+        "fillIn": "Sisestage kirjeldus ja summa"
+      },
+      "allDocuments": "Kõik dokumendiliigid",
       "confirmDelete": "See kustutab selle arvemustandiga jäädavalt ja tühistab kõigi kirjete sidumise. Toimingut ei saa tagasi võtta.",
       "confirmVoid": "Arve tühistamine eemaldab kõik seotud ajakirjed ja kulud ning taastab nende eelmise oleku.",
       "createInvoice": "Loo arve",
+      "credit": {
+        "amount": "Osaline summa",
+        "amountTooHigh": "Kõige rohkem {amount}",
+        "chooseLine": "Valige krediteerimiseks vähemalt üks rida",
+        "create": "Loo kreeditarve",
+        "description": "Täies ulatuses krediteeritud rida muutub pärast kreeditarve väljastamist uuesti arveldatavaks. Osalise summa korral jääb töö arveldatuks.",
+        "full": "Täies ulatuses",
+        "none": "Ei krediteerita"
+      },
+      "creditFor": "Kreeditarve arvele {invoiceNumber}",
+      "creditNotes": "Kreeditarved",
+      "creditedInFull": "Täies ulatuses krediteeritud",
       "dueDate": "Tähtaeg",
       "editInvoice": "Muuda arvet",
       "export": {
@@ -212,6 +230,7 @@
       "invoiceDate": "Arve kuupäev",
       "invoiceDetail": "Arve detailid",
       "invoiceNumber": "Arve number",
+      "issueCreditNote": "Koosta kreeditarve",
       "lineOverrides": {
         "editedRecorded": "Muudetud · salvestatud: {description}, {quantity} × {rate}",
         "quantity": "Kogus",
@@ -220,6 +239,7 @@
       "linkedExpenses": "Seotud kulud",
       "linkedTimeEntries": "Seotud ajakirjed",
       "markSent": "Märgi saadetuks",
+      "newAdvance": "Uus ettemaksuarve",
       "noEntries": "Selle arvega pole kirjeid seotud",
       "noInvoices": "Arveid pole veel",
       "paidAt": "Tasutud",

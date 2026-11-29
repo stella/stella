@@ -192,9 +192,27 @@
     "invoiceNarrativePlaceholder": "Opis widoczny dla klienta (opcjonalnie)",
     "invoices": {
       "addEntries": "Dodaj wpisy",
+      "advance": {
+        "create": "Utwórz fakturę zaliczkową",
+        "description": "Wersja robocza zawiera jedną pozycję według stawki VAT sprawy. Sprawdź ją przed zatwierdzeniem.",
+        "fillIn": "Wpisz opis i kwotę"
+      },
+      "allDocuments": "Wszystkie rodzaje dokumentów",
       "confirmDelete": "Spowoduje to trwałe usunięcie wersji roboczej faktury i odłączenie wszystkich wpisów. Tej operacji nie można cofnąć.",
       "confirmVoid": "Unieważnienie faktury spowoduje odłączenie wszystkich wpisów czasu i wydatków oraz przywrócenie ich do poprzedniego statusu.",
       "createInvoice": "Utwórz fakturę",
+      "credit": {
+        "amount": "Kwota częściowa",
+        "amountTooHigh": "Najwyżej {amount}",
+        "chooseLine": "Wybierz co najmniej jedną pozycję do korekty",
+        "create": "Utwórz notę kredytową",
+        "description": "Pozycja skorygowana w całości po wystawieniu noty kredytowej znów może zostać zafakturowana. Przy kwocie częściowej praca pozostaje zafakturowana.",
+        "full": "W całości",
+        "none": "Bez korekty"
+      },
+      "creditFor": "Nota kredytowa do {invoiceNumber}",
+      "creditNotes": "Noty kredytowe",
+      "creditedInFull": "Skorygowano w całości",
       "dueDate": "Termin płatności",
       "editInvoice": "Edytuj fakturę",
       "export": {
@@ -212,6 +230,7 @@
       "invoiceDate": "Data wystawienia",
       "invoiceDetail": "Szczegóły faktury",
       "invoiceNumber": "Numer faktury",
+      "issueCreditNote": "Wystaw notę kredytową",
       "lineOverrides": {
         "editedRecorded": "Zmieniono · zapisano: {description}, {quantity} × {rate}",
         "quantity": "Ilość",
@@ -220,6 +239,7 @@
       "linkedExpenses": "Powiązane wydatki",
       "linkedTimeEntries": "Powiązane wpisy czasu",
       "markSent": "Oznacz jako wysłaną",
+      "newAdvance": "Nowa faktura zaliczkowa",
       "noEntries": "Brak wpisów powiązanych z tą fakturą",
       "noInvoices": "Brak faktur",
       "paidAt": "Zapłacono",

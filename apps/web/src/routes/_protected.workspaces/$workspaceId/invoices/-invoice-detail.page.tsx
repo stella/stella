@@ -7,6 +7,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -73,6 +74,8 @@ import {
 import type { InvoiceStatus } from "@/lib/workspaces/queries/invoices";
 import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import { ConfirmAction } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/confirm-action";
+import { CreditNoteDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog";
+import { isCreditableLine } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog.logic";
 import { InvoiceExportMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu";
 import { InvoiceLineEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-line-editor";
 import {
@@ -87,7 +90,10 @@ import {
   InvoiceSendsSection,
   SendInvoiceForm,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-sends";
-import { InvoiceStatusBadge } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import {
+  InvoiceDocumentTypeBadge,
+  InvoiceStatusBadge,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
 
 import {
   InfoCell,
@@ -283,7 +289,9 @@ const InvoiceDetail = ({
               settlement={invoice.settlement}
               status={invoiceStatus}
             />
+            <InvoiceDocumentTypeBadge documentType={invoice.documentType} />
           </div>
+          <InvoiceCreditLinks invoice={invoice} workspaceId={workspaceId} />
           {(invoiceTakesPayments(invoiceStatus) ||
             invoiceStatus === "paid") && (
             <p className="text-muted-foreground text-sm tabular-nums">
@@ -320,6 +328,7 @@ const InvoiceDetail = ({
               workspaceId={workspaceId}
             />
           )}
+          <IssueCreditNoteAction invoice={invoice} workspaceId={workspaceId} />
           <InvoiceActions
             invoiceStatus={invoiceStatus}
             onDelete={() => deleteMutation.mutate()}
@@ -496,18 +505,27 @@ const InvoiceMatterLines = ({
               <span className="text-end">{t("billing.amount")}</span>
             </div>
             {lines.map((line) => (
-              <InvoiceLineEditor
+              <div
                 key={`${line.id}:${line.description}:${line.quantity}:${line.unitPrice}`}
-                line={line}
-                workspaceId={line.workspaceId}
-                invoiceId={invoiceId}
-                currency={invoice.currency}
-                editable={
-                  invoice.status === "draft" &&
-                  invoice.finalizedAt === null &&
-                  canUpdateInvoice
-                }
-              />
+              >
+                <InvoiceLineEditor
+                  line={line}
+                  workspaceId={line.workspaceId}
+                  invoiceId={invoiceId}
+                  currency={invoice.currency}
+                  editable={
+                    invoice.status === "draft" &&
+                    invoice.finalizedAt === null &&
+                    line.source !== "credited_line" &&
+                    canUpdateInvoice
+                  }
+                />
+                {line.creditedById !== null && (
+                  <p className="text-muted-foreground px-4 pb-2 text-xs">
+                    {t("billing.invoices.creditedInFull")}
+                  </p>
+                )}
+              </div>
             ))}
             <div className="flex flex-col gap-2 px-4 py-3">
               <p className="text-muted-foreground text-end text-xs tabular-nums">
@@ -532,6 +550,107 @@ const InvoiceMatterLines = ({
         );
       })}
     </div>
+  );
+};
+
+/** An issued invoice or advance can be corrected by a credit note. */
+const IssueCreditNoteAction = ({
+  invoice,
+  workspaceId,
+}: {
+  invoice: InvoiceData;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
+  const [open, setOpen] = useState(false);
+  const canCreateInvoice = usePermissions({ invoice: ["create"] });
+  const issued =
+    invoice.status === "finalized" ||
+    invoice.status === "sent" ||
+    invoice.status === "paid";
+  if (
+    !canCreateInvoice ||
+    !issued ||
+    invoice.documentType === "credit_note" ||
+    !invoice.lines.some(isCreditableLine)
+  ) {
+    return null;
+  }
+  return (
+    <>
+      <Button onClick={() => setOpen(true)} size="sm" variant="outline">
+        <UndoIcon className="size-3.5" />
+        {t("billing.invoices.issueCreditNote")}
+      </Button>
+      <CreditNoteDialog
+        invoice={invoice}
+        onOpenChange={setOpen}
+        open={open}
+        workspaceId={workspaceId}
+      />
+    </>
+  );
+};
+
+/** The original a credit note corrects, or the credit notes that correct this invoice. */
+const InvoiceCreditLinks = ({
+  invoice,
+  workspaceId,
+}: {
+  invoice: InvoiceData;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
+  const original = invoice.originalInvoice;
+  if (original !== null) {
+    return (
+      <Link
+        className="text-muted-foreground text-sm underline-offset-4 hover:underline"
+        params={{ workspaceId, invoiceId: original.id }}
+        to="/workspaces/$workspaceId/invoices/$invoiceId"
+      >
+        {t("billing.invoices.creditFor", {
+          invoiceNumber:
+            original.invoiceNumber ?? t("billing.invoices.statuses.draft"),
+        })}
+      </Link>
+    );
+  }
+  const listing = invoice.creditNotes;
+  switch (listing.type) {
+    case "complete":
+      break;
+    // More credit notes than a detail lists: the invoice list filters them.
+    case "overflow":
+      return (
+        <Link
+          className="text-muted-foreground text-sm underline-offset-4 hover:underline"
+          params={{ workspaceId }}
+          search={{ documentType: "credit_note" }}
+          to="/workspaces/$workspaceId/invoices"
+        >
+          {t("billing.invoices.creditNotes")}
+        </Link>
+      );
+    default:
+      listing satisfies never;
+      return panic("Unknown credit note listing");
+  }
+  const credits = listing.rows;
+  return credits.length === 0 ? null : (
+    <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-sm">
+      <span>{t("billing.invoices.creditNotes")}</span>
+      {credits.map((credit) => (
+        <Link
+          className="underline-offset-4 hover:underline"
+          key={credit.id}
+          params={{ workspaceId, invoiceId: credit.id }}
+          to="/workspaces/$workspaceId/invoices/$invoiceId"
+        >
+          {credit.invoiceNumber ?? t("billing.invoices.statuses.draft")}
+        </Link>
+      ))}
+    </p>
   );
 };
 
