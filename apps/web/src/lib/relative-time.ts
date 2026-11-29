@@ -178,6 +178,48 @@ export const formatRelativeTimeIn = (
   return rtf.format(Math.trunc(diff / YEAR), "year");
 };
 
+const sentenceRelativeTimeFormatters = new BoundedLruCache<
+  string,
+  Intl.RelativeTimeFormat
+>(LOCALE_CACHE_LIMIT);
+
+/**
+ * How long ago an instant was, worded to sit inside a sentence ("updated
+ * 4 days ago", "aktualizována před 4 dny"): full words, where the compact
+ * forms of `formatRelativeTimeIn` ("4d ago", "-4 j") would break the
+ * sentence. Always a number, never "yesterday": a sync 30 hours old is not
+ * always yesterday's. Days do not roll into weeks, since freshness is judged
+ * in days. An instant ahead of `now` reads as a minute ago.
+ */
+export const formatElapsedIn = (
+  locale: string,
+  date: Date | string | Temporal.Instant,
+): string => {
+  const then = toInstant(date)?.epochMilliseconds;
+  if (then === undefined) {
+    return "";
+  }
+  const elapsed = Math.max(
+    0,
+    Math.round((Temporal.Now.instant().epochMilliseconds - then) / 1000),
+  );
+  let rtf = sentenceRelativeTimeFormatters.get(locale);
+  if (rtf === undefined) {
+    rtf = new Intl.RelativeTimeFormat(locale, {
+      numeric: "always",
+      style: "long",
+    });
+    sentenceRelativeTimeFormatters.set(locale, rtf);
+  }
+  if (elapsed < HOUR) {
+    return rtf.format(-Math.max(1, Math.trunc(elapsed / MINUTE)), "minute");
+  }
+  if (elapsed < DAY) {
+    return rtf.format(-Math.trunc(elapsed / HOUR), "hour");
+  }
+  return rtf.format(-Math.trunc(elapsed / DAY), "day");
+};
+
 export const formatFullTimestamp = (date: Date | string): string => {
   const resolvedDate = toInstant(date);
   if (resolvedDate === null) {

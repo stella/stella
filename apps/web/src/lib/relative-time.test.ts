@@ -13,6 +13,7 @@ import { getFormatter, useI18nStore } from "@/i18n/i18n-store";
 
 import {
   formatContextualTimestamp,
+  formatElapsedIn,
   formatFullTimestamp,
   formatRelativeTime,
   getRelativeTimeFormatter,
@@ -160,5 +161,25 @@ describe("contextual timestamps", () => {
         today: (time) => `Today, ${time}`,
       }),
     ).toBe("");
+  });
+});
+
+describe("formatElapsedIn", () => {
+  test("words the age in full so it reads inside a sentence", () => {
+    expect(formatElapsedIn("en", secondsAgo(4 * 86_400 + 600))).toBe(
+      "4 days ago",
+    );
+    expect(formatElapsedIn("cs", secondsAgo(4 * 86_400))).toBe("před 4 dny");
+    expect(formatElapsedIn("fr", secondsAgo(3 * 3600))).toBe("il y a 3 heures");
+  });
+
+  test("states a number of days, never yesterday or a week", () => {
+    expect(formatElapsedIn("en", secondsAgo(30 * 3600))).toBe("1 day ago");
+    expect(formatElapsedIn("en", secondsAgo(10 * 86_400))).toBe("10 days ago");
+  });
+
+  test("an instant at or ahead of now reads as a minute ago", () => {
+    expect(formatElapsedIn("en", secondsAgo(-120))).toBe("1 minute ago");
+    expect(formatElapsedIn("en", secondsAgo(0))).toBe("1 minute ago");
   });
 });
