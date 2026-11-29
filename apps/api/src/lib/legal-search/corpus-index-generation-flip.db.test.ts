@@ -805,7 +805,7 @@ test("a proof past the maximum age refuses by default; the operator's acceptance
   );
   const flipped = await commit(plan);
   if (flipped.isErr() || flipped.value.type !== "flipped") {
-    return panic(`Expected a flip: ${refusalOf(flipped)}`);
+    panic(`Expected a flip: ${refusalOf(flipped)}`);
   }
   expect(flipped.value.evidence.proofAge).toEqual({
     type: "operator_acceptance",
@@ -952,7 +952,7 @@ test("the flip back, with the pair reversed, takes an older proof only by the op
     requirePlan(await prepare(accepting(V7, V10, 120))),
   );
   if (back.isErr() || back.value.type !== "flipped") {
-    return panic(`Expected a flip back: ${refusalOf(back)}`);
+    panic(`Expected a flip back: ${refusalOf(back)}`);
   }
   expect(back.value.evidence).toMatchObject({
     from: V10,
