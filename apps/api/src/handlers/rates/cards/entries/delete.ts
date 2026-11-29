@@ -23,6 +23,10 @@ const config = {
   featureAccess: { featureId: "time-billing", type: "required" },
   realtime: rateCardRealtimeUpdates,
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
+  aggregateMutation: {
+    type: "aggregate",
+    aggregates: ["rateCardOrganization"],
+  },
   params: rateCardEntryParamsSchema,
   body: deleteRateEntryBodySchema,
 } satisfies HandlerConfig;

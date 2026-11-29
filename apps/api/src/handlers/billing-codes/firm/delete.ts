@@ -19,6 +19,11 @@ const config = {
   featureAccess: { featureId: "time-billing", type: "required" },
   realtime: firmBillingCodeRealtimeUpdates,
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Locks the one code row it deletes; the foreign key from rate lines refuses a referenced delete.",
+  },
   body: deleteBillingCodeBodySchema,
 } satisfies HandlerConfig;
 

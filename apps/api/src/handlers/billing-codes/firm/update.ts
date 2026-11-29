@@ -18,6 +18,11 @@ const config = {
   featureAccess: { featureId: "time-billing", type: "required" },
   realtime: firmBillingCodeRealtimeUpdates,
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Writes one code row by id; the unique firm code key, not an aggregate, keeps its literal unique.",
+  },
   body: updateBillingCodeBodySchema,
 } satisfies HandlerConfig;
 

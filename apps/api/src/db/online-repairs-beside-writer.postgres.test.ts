@@ -139,6 +139,8 @@ type NoRowSeed = {
   kind: "no-row-work";
   /** Rows the seed leaves in each table; one when absent. */
   rows?: number;
+  /** The organization the repair's session reads as, when its check reads a forced-RLS table. */
+  repairOrganization?: string;
   seed: (client: SQL) => Promise<void>;
   snapshot: (client: SQL) => Promise<Record<string, string[]>>;
   tables: readonly string[];
@@ -219,6 +221,8 @@ const withFixtureAuthor = async <T>(
 type NoRowOptions = {
   /** Parents the validated foreign key must find, written before its rows. */
   parents?: (client: SQL) => Promise<void>;
+  /** The organization the repair's session reads as. */
+  repairOrganization?: string;
   /** Rows the insert writes, when it writes more than one. */
   rows?: number;
   /** The table forces row security on its owner: use the application role. */
@@ -229,13 +233,14 @@ const noRowSeed = (
   table: string,
   constraint: string,
   insert: string,
-  { parents, rows, scoped = false }: NoRowOptions = {},
+  { parents, repairOrganization, rows, scoped = false }: NoRowOptions = {},
 ): NoRowSeed => {
   const inScope = async <T>(client: SQL, work: (reader: SQL) => Promise<T>) =>
     scoped ? await withFixtureAuthor(client, work) : await work(client);
   return {
     kind: "no-row-work",
     ...(rows === undefined ? {} : { rows }),
+    ...(repairOrganization === undefined ? {} : { repairOrganization }),
     tables: [table],
     snapshot: async (client) =>
       await inScope(client, async (reader) => snapshotRows(reader, [table])),
@@ -341,23 +346,15 @@ const correspondenceSeed = (constraint: string, insert: string) =>
 /**
  * A client card validated against its contact. contacts forces row security
  * on its owner, and VALIDATE CONSTRAINT checks existing rows as the session
- * user under that policy (only per-row checks escape it), so a session with
- * no organization sees no contact. The scratch database therefore gives new
- * sessions, the repair's among them, the fixture's organization.
+ * user under that policy (only per-row checks escape it), so the repair's
+ * session reads as the fixture's organization.
  */
 const clientCardSeed = (constraint: string) =>
   noRowSeed(
     "rate_tables",
     constraint,
     `INSERT INTO rate_tables (id, organization_id, scope, client_id, name, currency) VALUES ('${ID}', 'org', 'client', '${CONTACT_ID}', 'Client card', 'CZK')`,
-    {
-      parents: async (client) => {
-        await withClient(client);
-        await client.unsafe(
-          "DO $$ BEGIN EXECUTE format('ALTER DATABASE %I SET app.organization_id = %L', current_database(), 'org'); END $$",
-        );
-      },
-    },
+    { parents: withClient, repairOrganization: "org" },
   );
 
 const billingArrangementSeed = (constraint: string, insert: string) =>
@@ -1723,6 +1720,9 @@ const exercise = async (repair: (typeof ONLINE_MIGRATION_REPAIRS)[number]) => {
       const repairClient = openClient().sql;
       const repairSession = await repairClient.reserve();
       try {
+        if (seed.repairOrganization !== undefined) {
+          await repairSession`SELECT pg_catalog.set_config('app.organization_id', ${seed.repairOrganization}, false)`;
+        }
         const connection = adapter(repairSession);
         expect(
           (await repair.readCompletion(connection)).type,

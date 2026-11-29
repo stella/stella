@@ -60,6 +60,7 @@ describe("time entry policy at API write paths", () => {
       query: {
         organizationSettings: { findFirst: async () => defaultPolicy },
         timeEntries: { findFirst: async () => entry },
+        workspaces: { findMany: async () => [] },
         rateTables: { findMany: async () => [] },
       },
     });

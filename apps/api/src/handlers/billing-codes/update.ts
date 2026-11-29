@@ -42,7 +42,7 @@ export const updateBillingCodeForOwner = async function* ({
   recordAuditEvent,
 }: UpdateBillingCodeOptions) {
   const ownerCondition = billingCodeOwnerCondition(organizationId, owner);
-  const existing = yield* Result.await(
+  const existingRows = yield* Result.await(
     safeDb((tx) =>
       tx
         .select({
@@ -54,10 +54,10 @@ export const updateBillingCodeForOwner = async function* ({
         })
         .from(billingCodes)
         .where(and(eq(billingCodes.id, body.id), ownerCondition))
-        .limit(1)
-        .then((rows) => rows.at(0)),
+        .limit(1),
     ),
   );
+  const existing = existingRows.at(0);
 
   if (!existing) {
     return Result.err(

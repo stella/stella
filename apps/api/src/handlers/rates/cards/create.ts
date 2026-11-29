@@ -29,6 +29,10 @@ const config = {
   featureAccess: { featureId: "time-billing", type: "required" },
   realtime: rateCardRealtimeUpdates,
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
+  aggregateMutation: {
+    type: "aggregate",
+    aggregates: ["rateCardOrganization"],
+  },
   body: v.object({ owner: rateCardOwnerSchema, ...createRateTableBodyEntries }),
 } satisfies HandlerConfig;
 

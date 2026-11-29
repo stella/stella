@@ -1503,13 +1503,26 @@ const organizationKeyed = ({
   second: sql`hashtext(${id.organizationId})`,
   order: [aggregate, id.organizationId],
 });
-// Advisory first keys of the aggregates keyed by organization alone.
-const ORGANIZATION_KEYED_NAMESPACES = {
-  billingDraftSettings: BILLING_DRAFT_SETTINGS_LOCK_NAMESPACE,
-  fileComparisonCapacity: 0x0f_10_cc_b2,
-  rateCardOrganization: 0x0f_10_cc_b9,
-} as const;
-
+const organizationUserKeyed = ({
+  aggregate,
+  id,
+}: {
+  aggregate: AggregateName;
+  id: { organizationId: string; userId: string };
+}) => ({
+  second: sql`hashtext(${JSON.stringify([id.organizationId, id.userId])})`,
+  order: [aggregate, id.organizationId, id.userId],
+});
+const workspaceKeyed = ({
+  aggregate,
+  id,
+}: {
+  aggregate: AggregateName;
+  id: { workspaceId: string };
+}) => ({
+  second: sql`hashtext(${id.workspaceId})`,
+  order: [aggregate, id.workspaceId],
+});
 const advisoryResource = (options: AdvisoryIdentityOptions) => {
   switch (options.aggregate) {
     case "organizationObjectIntent":
@@ -1560,8 +1573,7 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
     case "sampleCase":
       return {
         first: sql`hashtext('lists.sample-case')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "professionalUseAcceptance":
       return {
@@ -1589,47 +1601,42 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
     case "chatToolGrants":
       return {
         first: sql`hashtext('chat.tool-grants')`,
-        second: sql`hashtext(${JSON.stringify([options.id.organizationId, options.id.userId])})`,
-        order: [
-          options.aggregate,
-          options.id.organizationId,
-          options.id.userId,
-        ],
+        ...organizationUserKeyed(options),
       };
     case "billingDraftSettings":
+      return {
+        first: sql`${BILLING_DRAFT_SETTINGS_LOCK_NAMESPACE}::integer`,
+        ...organizationKeyed(options),
+      };
     case "fileComparisonCapacity":
+      return {
+        first: sql`${0x0f_10_cc_b2}::integer`,
+        ...organizationKeyed(options),
+      };
     case "rateCardOrganization":
       return {
-        first: sql`${ORGANIZATION_KEYED_NAMESPACES[options.aggregate]}::integer`,
+        first: sql`${0x0f_10_cc_b9}::integer`,
         ...organizationKeyed(options),
       };
     case "desktopRunnerCapacity":
       return {
         first: sql`hashtext('desktop-runner-capacity')`,
-        second: sql`hashtext(${JSON.stringify([options.id.organizationId, options.id.userId])})`,
-        order: [
-          options.aggregate,
-          options.id.organizationId,
-          options.id.userId,
-        ],
+        ...organizationUserKeyed(options),
       };
     case "billingCodeCapacity":
       return {
         first: sql`hashtext('billing-code-capacity')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "expenseCapacity":
       return {
         first: sql`hashtext('expense-capacity')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "rateTableWorkspace":
       return {
         first: sql`hashtext('rate-table-workspace')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "mcpOAuthState":
       return {

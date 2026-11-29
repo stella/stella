@@ -7,12 +7,7 @@ import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 
 import { member } from "@/api/db/auth-schema";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import {
-  billingCodes,
-  rateEntries,
-  rateTables,
-  workspaces,
-} from "@/api/db/schema";
+import { billingCodes, rateEntries } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
@@ -63,15 +58,11 @@ const readCandidateTables = async (
   tx: Transaction,
   workspaceIds: readonly SafeId<"workspace">[],
 ) => {
-  const matters = await tx
-    .select({
-      id: workspaces.id,
-      organizationId: workspaces.organizationId,
-      clientId: workspaces.clientId,
-    })
-    .from(workspaces)
-    .where(inArray(workspaces.id, [...workspaceIds]))
-    .limit(workspaceIds.length);
+  const matters = await tx.query.workspaces.findMany({
+    where: { id: { in: [...workspaceIds] } },
+    columns: { id: true, organizationId: true, clientId: true },
+    limit: workspaceIds.length,
+  });
   const organizationIds = [
     ...new Set(matters.map((matter) => matter.organizationId)),
   ];
@@ -82,44 +73,35 @@ const readCandidateTables = async (
       ),
     ),
   ];
-  const ownerConditions = [
-    and(
-      eq(rateTables.scope, "matter"),
-      inArray(rateTables.workspaceId, [...workspaceIds]),
-    ),
-  ];
-  if (organizationIds.length > 0) {
-    ownerConditions.push(
-      and(
-        eq(rateTables.scope, "organization"),
-        isNull(rateTables.workspaceId),
-        isNull(rateTables.clientId),
-        inArray(rateTables.organizationId, organizationIds),
-      ),
-    );
-  }
-  if (clientIds.length > 0) {
-    ownerConditions.push(
-      and(
-        eq(rateTables.scope, "client"),
-        isNull(rateTables.workspaceId),
-        inArray(rateTables.clientId, clientIds),
-        inArray(rateTables.organizationId, organizationIds),
-      ),
-    );
-  }
-  const defaults = await tx
-    .select({
-      id: rateTables.id,
-      organizationId: rateTables.organizationId,
-      scope: rateTables.scope,
-      workspaceId: rateTables.workspaceId,
-      clientId: rateTables.clientId,
-      currency: rateTables.currency,
-    })
-    .from(rateTables)
-    .where(and(eq(rateTables.isDefault, true), or(...ownerConditions)))
-    .limit(workspaceIds.length + organizationIds.length + clientIds.length);
+  const defaults = await tx.query.rateTables.findMany({
+    where: {
+      isDefault: true,
+      OR: [
+        { scope: "matter", workspaceId: { in: [...workspaceIds] } },
+        {
+          scope: "organization",
+          workspaceId: { isNull: true },
+          clientId: { isNull: true },
+          organizationId: { in: organizationIds },
+        },
+        {
+          scope: "client",
+          workspaceId: { isNull: true },
+          clientId: { in: clientIds },
+          organizationId: { in: organizationIds },
+        },
+      ],
+    },
+    columns: {
+      id: true,
+      organizationId: true,
+      scope: true,
+      workspaceId: true,
+      clientId: true,
+      currency: true,
+    },
+    limit: workspaceIds.length + organizationIds.length + clientIds.length,
+  });
 
   const byMatter = new Map<SafeId<"workspace">, DefaultRateTable>();
   const byClient = new Map<SafeId<"contact">, DefaultRateTable>();
