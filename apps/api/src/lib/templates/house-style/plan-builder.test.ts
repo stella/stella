@@ -1521,14 +1521,14 @@ describe("buildTemplatePlan, tables too wide for the template's page", () => {
       [body, body, "Schedule of items"],
       [...header, ...header.map(() => "x")],
       8,
-      [body, body, body],
+      ["", body, body, body],
     );
     const { plan } = build(manifest, "keepSource", {
       profile: { ...PROFILE, page },
     });
     const items = sourceItems(plan);
     // The section before ends in front of the table's caption; the
-    // table's pages end behind it.
+    // table's pages end on the empty line behind it.
     expect(
       items.filter(({ endsSection }) => endsSection !== undefined),
     ).toEqual([
@@ -1537,7 +1537,7 @@ describe("buildTemplatePlan, tables too wide for the template's page", () => {
         endsSection: {},
       }),
       expect.objectContaining({
-        blockId: manifest.blocks.at(-3)?.id,
+        blockId: manifest.blocks.at(-4)?.id,
         endsSection: turned,
       }),
     ]);
@@ -1546,6 +1546,48 @@ describe("buildTemplatePlan, tables too wide for the template's page", () => {
     expect(items.find(({ blockId }) => blockId === "t900")).toMatchObject({
       width: page.height - page.margins.left - page.margins.right,
     });
+  });
+
+  test("leaves the table where text follows it right away", () => {
+    // A section's end stands on its pages: the text would turn with it.
+    const manifest = withTable(
+      [body, body, "Schedule of items"],
+      [...header, ...header.map(() => "x")],
+      8,
+      [body, body, body],
+    );
+    const { plan } = build(manifest, "keepSource", {
+      profile: { ...PROFILE, page },
+    });
+    expect(
+      sourceItems(plan).some(({ endsSection }) => endsSection !== undefined),
+    ).toBe(false);
+  });
+
+  test("turns a table of a source set on landscape pages throughout", () => {
+    // The output takes the template's portrait page, not the source's.
+    const manifest = withTable(
+      [body, body, "Schedule of items"],
+      [...header, ...header.map(() => "x")],
+      8,
+      ["", body, body, body],
+    );
+    const landscapeSource: DocxSection = {
+      index: 0,
+      start: "nextPage",
+      orientation: "landscape",
+      size: { width: page.height, height: page.width },
+      margins: { top: 1417, right: 1417, bottom: 1417, left: 1417 },
+      columns: 1,
+    };
+    const { plan } = build(
+      { ...manifest, sections: [landscapeSource] },
+      "keepSource",
+      { profile: { ...PROFILE, page } },
+    );
+    expect(
+      sourceItems(plan).filter(({ endsSection }) => endsSection !== undefined),
+    ).toHaveLength(2);
   });
 
   test("turns the whole document where such a table holds most of its text", () => {

@@ -1639,6 +1639,10 @@ const narrowestWidthOf = (context: Context, table: DocxBlock): number => {
   );
 };
 
+/** A paragraph without text: one that can close a turned table's pages. */
+const isEmptyLine = ({ kind, text }: DocxBlock): boolean =>
+  kind === "paragraph" && text.trim() === "";
+
 /** Whether a block can end a section: a paragraph placed as the source's,
  *  in no contents and joined to no other. */
 const canEndSection = (context: Context, block: DocxBlock | undefined) =>
@@ -1739,15 +1743,16 @@ const turnPlaceOf = (
   const section = end === null ? state.last : ends.get(end.id);
   // Where only empty lines stand between the table and the end of its
   // section, that end closes the table's pages.
+  // A section ends with the paragraph that carries its end: that paragraph
+  // stays on the table's pages, so only an empty one closes them.
   const closes =
     end !== null &&
-    topLevel
-      .slice(position + 1, topLevel.indexOf(end))
-      .every(({ kind, text }) => kind === "paragraph" && text.trim() === "");
+    topLevel.slice(position + 1, topLevel.indexOf(end) + 1).every(isEmptyLine);
   const behind =
     atEnd ||
     closes ||
     (after !== undefined &&
+      isEmptyLine(after) &&
       canEndSection(context, after) &&
       !ends.has(after.id));
   const inFront =
@@ -1820,8 +1825,9 @@ const turnTable = (
  * most of a document that keeps no sections of its own, the whole document
  * is set on landscape pages. Every section takes the template's headers
  * and footers; only the first shows a first page's. A table needs a
- * paragraph in front of it and one behind it (or the end of the document)
- * that end no section already.
+ * paragraph in front of it and an empty one behind it (or the end of the
+ * document) that end no section already: the paragraph that carries a
+ * section's end stands on that section's pages.
  */
 const wideTableSections = (
   context: Context,
@@ -1829,10 +1835,13 @@ const wideTableSections = (
 ): KeptSections => {
   const { profile, topLevel, sections } = context;
   const page = profile.page;
+  // Where the source keeps sections of its own, a document that begins on
+  // a landscape page keeps its pages; otherwise the output's page is the
+  // template's, whatever the source's was.
   if (
     page === undefined ||
     page.width >= page.height ||
-    sections.at(0)?.orientation === "landscape"
+    (kept !== NO_KEPT_SECTIONS && sections.at(0)?.orientation === "landscape")
   ) {
     return kept;
   }
