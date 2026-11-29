@@ -6,7 +6,7 @@ import {
   type ChatLocalRunStepKind,
 } from "./chat-local-run-step-output";
 import { chatLocalRunFileSchema } from "./chat-run-target";
-import { DESKTOP_RUNNER_LIMITS } from "./desktop-runner";
+import { DESKTOP_RUNNER_LIMITS } from "./desktop-runner-stored";
 
 /**
  * What a coding agent's step produced on the member's computer (a command's

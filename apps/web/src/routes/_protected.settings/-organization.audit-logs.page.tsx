@@ -588,7 +588,7 @@ function AuditLogRow({
     },
     time: {
       align: "start",
-      className: "text-xs whitespace-nowrap",
+      className: "text-xs leading-(--text-xs--line-height) whitespace-nowrap",
       numeric: true,
       tone: "muted",
       content: (
@@ -605,7 +605,7 @@ function AuditLogRow({
       ),
     },
     actor: {
-      className: "max-w-48 text-xs",
+      className: "max-w-48 text-xs leading-(--text-xs--line-height)",
       content: (
         <>
           <TruncatedText className="wrap-anywhere" lines={2}>
@@ -620,19 +620,19 @@ function AuditLogRow({
       ),
     },
     action: {
-      className: "text-xs font-medium",
+      className: "text-xs leading-(--text-xs--line-height) font-medium",
       content: (
         <AuditActionSentence action={log.action} resource={log.resource} />
       ),
     },
     resource: {
-      className: "text-xs",
+      className: "text-xs leading-(--text-xs--line-height)",
       content: (
         <AuditResourceLabel action={log.action} resource={log.resource} />
       ),
     },
     changes: {
-      className: "max-w-0 text-xs",
+      className: "max-w-0 text-xs leading-(--text-xs--line-height)",
       content: (
         <AuditChangeSummary
           changes={log.changes}
@@ -663,7 +663,7 @@ function AuditLogRow({
       {isExpanded ? (
         <TableRow id={detailsId}>
           <TableCell
-            className="bg-muted/30 text-xs whitespace-normal"
+            className="bg-muted/30 text-xs leading-(--text-xs--line-height) whitespace-normal"
             colSpan={AUDIT_LOG_COLUMN_COUNT}
           >
             <div className="flex flex-col gap-3 py-1 ps-10">

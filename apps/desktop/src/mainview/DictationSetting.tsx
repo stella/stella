@@ -59,6 +59,7 @@ import type { Keycap } from "../shared/Keycaps";
 import { formatShortcut } from "../shared/shortcut-keys";
 import type { KeyboardLayout, ShortcutKeys } from "../shared/shortcut-keys";
 import { ShortcutKeysControl } from "../shared/ShortcutKeysControl";
+import type { StopPhrases } from "../shared/stop-phrases";
 import {
   DESKTOP_PLATFORM,
   useKeyboardLayout,
@@ -79,6 +80,7 @@ import { DictationInputFix } from "./DictationInputFix";
 import { DictationKeyModeRow } from "./DictationKeyMode";
 import { DictationLearnedFixes } from "./DictationLearnedFixes";
 import { DictationMicrophoneRow } from "./DictationMicrophone";
+import { DictationStopPhrasesRow } from "./DictationStopPhrases";
 import { DictationWhileDictatingRows } from "./DictationWhileDictating";
 import type { WhileDictating } from "./DictationWhileDictating";
 import { DictationWordsTransfer } from "./DictationWordsTransfer";
@@ -199,6 +201,8 @@ export type DictationSnapshot = {
   model: DictationModel;
   modelBytes: number;
   phase: "idle" | "recording" | "transcribing";
+  /** The phrases that finish a hands-free dictation. */
+  stopPhrases: StopPhrases;
   /** Apps dictated into since stella started, offered for their own
    *  settings. */
   recentApps: DictationRecentApp[];
@@ -460,6 +464,9 @@ const DictationPage = ({
             holdKeyLabel={shortcut}
             layout={layout}
             onFocusShown={onFocusShown}
+            setStopPhrases={async (choice) =>
+              await change("dictation_set_stop_phrases", { choice })
+            }
             snapshot={snapshot}
           />
           <SettingsSection title={t("groups.transcription")}>
@@ -573,6 +580,7 @@ const DictationShortcutSection = ({
   holdKeyLabel,
   layout,
   onFocusShown,
+  setStopPhrases,
   snapshot,
 }: Pick<DictationFocus, "focus" | "onFocusShown"> & {
   change: (command: string, args: InvokeArgs) => void;
@@ -580,6 +588,9 @@ const DictationShortcutSection = ({
   /** The chosen hold key as text, for sentences that name it. */
   holdKeyLabel: string;
   layout: KeyboardLayout | null;
+  setStopPhrases: React.ComponentProps<
+    typeof DictationStopPhrasesRow
+  >["onChange"];
   snapshot: DictationSnapshot;
 }) => {
   const t = useTranslations("dictation");
@@ -605,6 +616,12 @@ const DictationShortcutSection = ({
         }}
         shortcut={holdKeyLabel}
       />
+      {snapshot.keyMode === "holdOrLock" && (
+        <DictationStopPhrasesRow
+          onChange={setStopPhrases}
+          stopPhrases={snapshot.stopPhrases}
+        />
+      )}
       <DictationMicrophoneRow
         focused={focus === "microphone"}
         onFocused={onFocusShown}

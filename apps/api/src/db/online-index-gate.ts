@@ -664,5 +664,10 @@ export const createOnlineIndexGate = ({
       }
     },
     retryAfterMs: config.retryMs,
+    /**
+     * The gate starts no work beside a transaction this old on its table, so
+     * work that blocks the table's writers holds it no longer.
+     */
+    writerHoldBudgetMs: config.longHolderMs,
   };
 };

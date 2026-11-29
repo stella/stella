@@ -172,9 +172,18 @@ const emptyPrefill = {
   seller: null,
   sellerSource: "none",
   issueBlockers: [
-    "invoice_seller_profile_missing",
-    "invoice_number_series_missing",
+    {
+      code: "invoice_seller_profile_missing",
+      party: "settings",
+      field: "sellerProfile",
+    },
+    {
+      code: "invoice_number_series_missing",
+      party: "settings",
+      field: "numberSeries",
+    },
   ],
+  clientId: null,
   buyer: { buyerName: null },
   buyerSource: "none",
   vat: {

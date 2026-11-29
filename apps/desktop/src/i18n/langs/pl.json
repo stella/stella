@@ -984,6 +984,13 @@
       "title": "Dźwięki"
     },
     "speechModel": "Model mowy",
+    "stopPhrases": {
+      "description": "Podczas dyktowania bez trzymania klawisza powiedz jedną z tych fraz i zrób pauzę, aby zakończyć. Fraza nie zostanie wpisana.",
+      "hint": "Jedna fraza w wierszu. Jeśli pole zostanie puste, obowiązują wyświetlone frazy.",
+      "phrases": "Frazy kończące dyktowanie",
+      "saveFailed": "Nie udało się zapisać fraz. Każda fraza musi mieć co najmniej 2 słowa i 6 liter oraz najwyżej 60 znaków, a lista mieści do 8 fraz.",
+      "title": "Zakończenie głosem"
+    },
     "title": "Dyktowanie",
     "transcribeRecording": {
       "description": "Zamienia na tekst plik z dyktafonu, notatkę głosową lub nagranie spotkania o długości do 4 godzin.",
@@ -1165,6 +1172,7 @@
         "bodyMac": "Przytrzymaj {shortcut} i mów, a tekst pojawi się tam, gdzie piszesz. Najpierw zezwól na mikrofon, żeby stella Cię słyszała, i na Dostępność, żeby mogła wpisać tekst.",
         "choose": "Mikrofon do dyktowania",
         "handsFree": "Przy długim dyktowaniu naciśnij szybko dwa razy {shortcut} i mów bez trzymania klawisza. Naciśnij go ponownie, aby zakończyć.",
+        "stopPhrase": "Możesz też powiedzieć „{phrase}” i zrobić pauzę.",
         "title": "Niech stella Cię słyszy"
       },
       "screens": {

@@ -4,7 +4,9 @@
 //! once the key says so, or recording reaches its length limit, it waits
 //! for the last stretch, cleans up the joined text once and types it. The
 //! key's gesture (`dictation_gesture`) decides what the key did; commands
-//! wait in a channel meanwhile, so two dictations never overlap.
+//! wait in a channel meanwhile, so two dictations never overlap. A
+//! hands-free dictation also ends on a stop phrase: once the speaker said
+//! one and stayed quiet, as if the key were pressed again.
 
 use std::{
   io::{self, BufReader},
@@ -46,6 +48,7 @@ use crate::{
   dictation_sounds::{self, Cue},
   dictation_spelling,
   dictation_trace::{self, Cleanup, GlobeKey, Line, Outcome, Trace},
+  dictation_voice_commands,
   dictation_worker::{self, Response},
 };
 
@@ -66,6 +69,9 @@ const TAIL_QUIET: Duration = Duration::from_millis(60);
 const TAIL_LONGEST: Duration = Duration::from_millis(600);
 /// How often the tail looks at the audio.
 const TAIL_POLL: Duration = Duration::from_millis(20);
+/// The quiet after a stop phrase that finishes a hands-free dictation: past
+/// the pause that cuts a stretch, so the phrase is never mid-sentence.
+const STOP_PAUSE: Duration = Duration::from_millis(800);
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The speaker waits on every request, so a busy machine must not starve it.
@@ -137,6 +143,62 @@ enum Ending {
   /// Recording cannot go on: it reached its length limit, or the
   /// microphone went away.
   Capture(CaptureEnd),
+  /// A hands-free dictation's last words were a stop phrase.
+  StopPhrase,
+}
+
+/// Whether the speaker holds the key or locked the dictation hands-free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keying {
+  Held,
+  Locked,
+}
+
+/// What a tick of a dictation listening for a stop phrase does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StopStep {
+  /// Nothing: held, nothing listened for, or not quiet long enough.
+  Wait,
+  /// Ask whether the text so far ends with a stop phrase.
+  Ask,
+  /// It did at the last answer, with nothing new recorded since.
+  Finish,
+}
+
+/// What a tick of a dictation knows about its stop phrases.
+#[derive(Debug, Clone, Copy)]
+struct StopSignals {
+  keying: Keying,
+  /// Whether any stop phrase is listened for.
+  listening: bool,
+  /// How long the audio has been quiet at its end.
+  quiet: Duration,
+  /// Whether the background thread answered that the text ends with one,
+  /// with no stretch queued since.
+  heard: bool,
+  /// Whether speech since the last cut is still held, without text.
+  speech_held: bool,
+}
+
+/// Only a hands-free dictation listens, so a held key never loses words
+/// the speaker chose to say before letting go; and only once the speaker
+/// stayed quiet, so a phrase that goes on is no stop.
+const fn stop_step(signals: StopSignals) -> StopStep {
+  let StopSignals {
+    keying,
+    listening,
+    quiet,
+    heard,
+    speech_held,
+  } = signals;
+  match keying {
+    Keying::Held => StopStep::Wait,
+    Keying::Locked if !listening || quiet.as_nanos() < STOP_PAUSE.as_nanos() => {
+      StopStep::Wait
+    }
+    Keying::Locked if heard && !speech_held => StopStep::Finish,
+    Keying::Locked => StopStep::Ask,
+  }
 }
 
 fn run(app: &AppHandle, commands: &Receiver<Command>) {
@@ -264,6 +326,7 @@ fn act(
     }
     Action::Lock => {
       active.reach_hold(app);
+      active.capture.keying = Keying::Locked;
       dictation_preview::lock(app, dictation::hold_key(app).named());
       Some(active)
     }
@@ -291,6 +354,11 @@ fn tick(
     // The key's gesture forgets it first, so the next press starts anew.
     dictation::ended_without_key(app, active.id);
     complete(app, active, worker, Ending::Capture(ended));
+    return None;
+  }
+  if active.capture.stop_phrase_heard() {
+    dictation::ended_without_key(app, active.id);
+    complete(app, active, worker, Ending::StopPhrase);
     return None;
   }
   // Between transcription results too: a password field that takes focus
@@ -338,10 +406,13 @@ fn complete(
   let outcome = match finish(
     app,
     capture,
-    focus.as_ref(),
-    &context,
+    Delivery {
+      focus: focus.as_ref(),
+      context: &context,
+      trace: &trace,
+      ending,
+    },
     worker,
-    &trace,
     &mut moved,
   ) {
     Ok(Delivered::Typed) => Outcome::Typed,
@@ -439,6 +510,9 @@ struct Capture {
   sounded: bool,
   /// What was done to other sound; dropping it puts that back.
   media: Option<MediaGuard>,
+  keying: Keying,
+  /// The phrases that finish the dictation once it is hands-free.
+  stop_phrases: Vec<String>,
 }
 
 impl Capture {
@@ -447,6 +521,32 @@ impl Capture {
     self.recorded += mono.len();
     for stretch in self.segmenter.push(&mono) {
       self.live.send(stretch);
+    }
+  }
+
+  /// Whether a hands-free dictation's last words were a stop phrase and
+  /// the speaker stayed quiet since; asks again at each tick of the pause
+  /// until the background thread answers.
+  fn stop_phrase_heard(&mut self) -> bool {
+    let step = stop_step(StopSignals {
+      keying: self.keying,
+      listening: !self.stop_phrases.is_empty(),
+      quiet: self.segmenter.quiet_for(),
+      heard: self.live.stop_heard(),
+      speech_held: self.segmenter.holds_speech(),
+    });
+    match step {
+      StopStep::Wait => false,
+      StopStep::Ask => {
+        if let Some(stretch) = self.segmenter.cut_at_pause() {
+          self.live.send(stretch);
+        }
+        self.live.pause(Duration::from_secs_f64(
+          self.recorded as f64 / f64::from(self.recorder.rate.max(1)),
+        ));
+        false
+      }
+      StopStep::Finish => true,
     }
   }
 
@@ -484,6 +584,7 @@ fn begin(
     sharing,
   } = dictation::for_app(app, focus);
   let local_installed = model.is_some();
+  let stop_phrases = dictation::stop_phrases(app, &language.speaker);
   let words = crate::dictation_words::words(app);
   let vocabulary = crate::dictation_words::local_vocabulary(&words);
   let mut cloud = CloudSession::new(app.clone(), cloud_model, language.hint, words);
@@ -503,7 +604,8 @@ fn begin(
       focus: focus.cloned(),
     },
   };
-  let transcription = Transcription::new(engines, destination, local_installed);
+  let transcription = Transcription::new(engines, destination, local_installed)
+    .listening_for(stop_phrases.clone());
   let live =
     Live::start(transcription, recorder.rate, Arc::default()).map_err(|error| {
       tracing::warn!(%error, "dictation transcription failed to start");
@@ -520,6 +622,8 @@ fn begin(
     held: false,
     sounded: false,
     media: None,
+    keying: Keying::Held,
+    stop_phrases,
   })
 }
 
@@ -533,15 +637,27 @@ const fn globe_key() -> GlobeKey {
   GlobeKey::Unset
 }
 
+/// Where a dictation goes and why recording stopped.
+struct Delivery<'a> {
+  focus: Option<&'a FocusTarget>,
+  context: &'a CleanupContext,
+  trace: &'a Trace,
+  ending: Ending,
+}
+
 fn finish(
   app: &AppHandle,
   capture: Capture,
-  focus: Option<&FocusTarget>,
-  context: &CleanupContext,
+  delivery: Delivery<'_>,
   worker: &mut Option<Worker>,
-  trace: &Trace,
   moved: &mut Option<dictation_focus::Moved>,
 ) -> Result<Delivered, Failed> {
+  let Delivery {
+    focus,
+    context,
+    trace,
+    ending,
+  } = delivery;
   let Capture {
     recorder,
     mut segmenter,
@@ -551,6 +667,7 @@ fn finish(
     recorded,
     sounded,
     media,
+    stop_phrases,
     ..
   } = capture;
   let channels = recorder.channels;
@@ -606,10 +723,23 @@ fn finish(
     Ended::Failed(failure) => return Err(failure.into()),
     Ended::Cancelled => return Ok(Delivered::Cancelled),
   };
-  let text = text.trim();
+  // The stop phrase goes first, so no later pass reads it as text.
+  let stopped;
+  let text = match ending {
+    Ending::StopPhrase => {
+      stopped = dictation_voice_commands::strip_trailing(&text, &stop_phrases);
+      stopped.as_deref().unwrap_or(text.as_str())
+    }
+    Ending::Key | Ending::Capture(_) => text.as_str(),
+  }
+  .trim();
   if text.is_empty() {
     if lost {
       return Err(Failure::Microphone.into());
+    }
+    // Only the stop phrase: the speaker heard what they said.
+    if ending == Ending::StopPhrase {
+      return Ok(Delivered::Empty);
     }
     // A hold that heard nothing is told unless it was a tap.
     return heard_nothing(held).map(|()| Delivered::Empty);
@@ -1395,6 +1525,44 @@ where
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn only_a_hands_free_dictation_quiet_after_a_stop_phrase_finishes() {
+    let heard = StopSignals {
+      keying: Keying::Locked,
+      listening: true,
+      quiet: STOP_PAUSE,
+      heard: true,
+      speech_held: false,
+    };
+    assert_eq!(stop_step(heard), StopStep::Finish);
+    let held = StopSignals {
+      keying: Keying::Held,
+      ..heard
+    };
+    assert_eq!(stop_step(held), StopStep::Wait);
+    let off = StopSignals {
+      listening: false,
+      ..heard
+    };
+    assert_eq!(stop_step(off), StopStep::Wait);
+    let talking = StopSignals {
+      quiet: STOP_PAUSE - Duration::from_millis(1),
+      ..heard
+    };
+    assert_eq!(stop_step(talking), StopStep::Wait);
+    let unanswered = StopSignals {
+      heard: false,
+      ..heard
+    };
+    assert_eq!(stop_step(unanswered), StopStep::Ask);
+    // Speech after the answered text is transcribed and asked about first.
+    let more = StopSignals {
+      speech_held: true,
+      ..heard
+    };
+    assert_eq!(stop_step(more), StopStep::Ask);
+  }
 
   #[test]
   fn a_hold_that_heard_nothing_is_reported_unless_it_was_a_tap() {

@@ -157,12 +157,26 @@ const PopoverClose = ({ ...props }: PopoverPrimitive.Close.Props) => (
   <PopoverPrimitive.Close data-slot="popover-close" {...props} />
 );
 
+type PopoverTitleSize = "default" | "sm";
+
+/** Each size states its own line height; `sm` heads a compact menu-like popover. */
+const POPOVER_TITLE_SIZE_CLASS = {
+  default: "text-lg leading-none",
+  sm: "text-sm leading-(--text-sm--line-height)",
+} as const satisfies Record<PopoverTitleSize, string>;
+
+type PopoverTitleProps = PopoverPrimitive.Title.Props & {
+  size?: PopoverTitleSize | undefined;
+};
+
 const PopoverTitle = ({
   className,
+  size = "default",
   ...props
-}: PopoverPrimitive.Title.Props) => (
+}: PopoverTitleProps) => (
   <PopoverPrimitive.Title
-    className={cn("text-lg leading-none font-semibold", className)}
+    className={cn(POPOVER_TITLE_SIZE_CLASS[size], "font-semibold", className)}
+    data-size={size}
     data-slot="popover-title"
     {...props}
   />

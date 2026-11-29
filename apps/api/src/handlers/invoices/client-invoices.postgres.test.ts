@@ -78,6 +78,10 @@ import {
   NO_DB,
   type TestHandlerContextOverrides,
 } from "@/api/tests/helpers/handler-context";
+import {
+  ISSUABLE_BUYER_PARTICULARS,
+  ISSUABLE_SELLER_PARTICULARS,
+} from "@/api/tests/helpers/issuing-seller";
 import { deleteMatterBillingRecords } from "@/api/tests/helpers/matter-billing-cleanup";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { insertOwnerContacts } from "@/api/tests/helpers/owner-contacts";
@@ -513,6 +517,7 @@ if (!databaseUrl || !runPostgres) {
             id: sellerProfileId,
             organizationId: scenario.orgId,
             legalName: "Invoice seller",
+            ...ISSUABLE_SELLER_PARTICULARS,
             country: "PL",
             vatPayer: vatTreatment !== "not_vat_payer",
             vatId: "PL5260001246",
@@ -525,6 +530,8 @@ if (!databaseUrl || !runPostgres) {
             sellerProfileId,
             invoiceNumber: `PL-${scenario.invoiceId}`,
             currency: "PLN",
+            ...ISSUABLE_BUYER_PARTICULARS,
+            taxableSupplyDate: "2026-06-23",
           })
           .where(eq(invoices.id, scenario.invoiceId));
         const scope = scoped(scenario, scenario.actors.full);
@@ -576,9 +583,12 @@ if (!databaseUrl || !runPostgres) {
             matterIds.includes(id),
         });
         expect(await transitionInvoice.handler(context)).toMatchObject({
-          code: 400,
+          code: 409,
           response: {
-            message: `Polish ${vatTreatment} invoice lines require an exemption basis`,
+            code: "invoice_exemption_reason_missing",
+            issues: [
+              expect.objectContaining({ path: "invoice.exemptionReason" }),
+            ],
           },
         });
         expect(events).toEqual([]);
@@ -614,6 +624,93 @@ if (!databaseUrl || !runPostgres) {
         });
       },
     );
+
+    test("a matter invoice create replays its first draft for a repeated key and refuses another body under it", async () => {
+      const scenario = await seedScenario();
+      const userId = scenario.actors.full;
+      const organizationId = scenario.orgId;
+      const workspaceId = scenario.firstMatterId;
+      const key = createSafeId<"requestIdempotencyReceipt">();
+      const body = {
+        invoiceDate: "2026-10-16",
+        currency: "EUR",
+        timeEntryIds: [],
+      } satisfies Parameters<typeof createInvoice.handler>[0]["body"];
+      const audited: unknown[] = [];
+      const invoke = async (
+        requestBody: Parameters<typeof createInvoice.handler>[0]["body"],
+      ) =>
+        await createInvoice.handler(
+          createTestHandlerContext<Parameters<typeof createInvoice.handler>[0]>(
+            {
+              audit: async (_tx, event) => {
+                audited.push(event);
+              },
+              scopedDb: scoped(scenario, userId),
+              safeDb: createMembershipSafeDb(markRlsDatabase(db), {
+                organizationId,
+                userId,
+                serverValidatedWorkspaceIds: [],
+              }),
+              session: { activeOrganizationId: organizationId },
+              user: { id: userId },
+              memberRole: sessionMemberRole("member", true),
+              featureAccessSnapshot: enrolledTimeBillingSnapshot({
+                organizationId,
+                userId,
+              }),
+              workspaceId,
+              params: { workspaceId },
+              body: requestBody,
+              query: {},
+              route: "/v1/invoices/:workspaceId",
+              set: { headers: {} },
+              request: new Request(
+                `https://example.test/v1/invoices/${workspaceId}`,
+                { method: "PUT", headers: { "Idempotency-Key": key } },
+              ),
+            },
+          ),
+        );
+      const matterDrafts = async () =>
+        await db.query.invoices.findMany({
+          where: {
+            organizationId: { eq: organizationId },
+            workspaceId: { eq: workspaceId },
+          },
+          columns: { id: true },
+        });
+
+      const first = await invoke(body);
+      if (first instanceof Response || !("id" in first)) {
+        panic("Expected the first create to return its draft", {
+          result: first,
+        });
+      }
+      const auditedByCreate = audited.length;
+      expect(auditedByCreate).toBeGreaterThan(0);
+      // The response was lost; the composer retries with the same key.
+      const replayed = await invoke(body);
+      if (!(replayed instanceof Response)) {
+        panic("Expected the retry to replay the first draft", {
+          result: replayed,
+        });
+      }
+      expect(replayed.headers.get("Idempotency-Replayed")).toBe("true");
+      expect(await replayed.json()).toMatchObject({ id: first.id });
+      expect(await matterDrafts()).toEqual([{ id: first.id }]);
+      expect(audited).toHaveLength(auditedByCreate);
+
+      const changed = await invoke({ ...body, invoiceDate: "2026-10-17" });
+      if (!(changed instanceof HttpStatusResponse)) {
+        panic("Expected a changed body under the same key to be refused", {
+          result: changed,
+        });
+      }
+      expect(changed.code).toBe(422);
+      expect(await matterDrafts()).toEqual([{ id: first.id }]);
+      expect(audited).toHaveLength(auditedByCreate);
+    });
 
     test("client prefill keeps its selected matters and query cost as other client matters grow", async () => {
       const scenario = await seedScenario();

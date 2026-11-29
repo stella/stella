@@ -77,7 +77,7 @@ struct Aligned {
 
 /// A piece of the text: a word, or what lies between two words.
 #[derive(Debug, PartialEq, Eq)]
-enum Piece<'a> {
+pub(crate) enum Piece<'a> {
   Word(&'a str),
   Between(&'a str),
 }
@@ -269,7 +269,7 @@ fn target(spelling: &str) -> Option<Target> {
 /// Splits `text` into words and what lies between them. A word is a run of
 /// letters and digits, with an apostrophe or a hyphen inside it and the
 /// combining accents that follow its letters.
-fn pieces(text: &str) -> Vec<Piece<'_>> {
+pub(crate) fn pieces(text: &str) -> Vec<Piece<'_>> {
   let mut pieces = Vec::new();
   let mut start = 0;
   let mut in_word = false;
@@ -732,7 +732,7 @@ pub(crate) fn cased_like(spelling: &str, original: &str) -> String {
 }
 
 /// Lower case, without diacritics and without apostrophes or hyphens.
-fn fold(word: &str) -> String {
+pub(crate) fn fold(word: &str) -> String {
   word
     .chars()
     .filter(|character| !joiner(*character) && !combining(*character))

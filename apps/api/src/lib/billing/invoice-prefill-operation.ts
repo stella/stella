@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { and, asc, eq, gte, inArray, isNull, lte, ne, sql } from "drizzle-orm";
 
 import { TIME_ENTRY_ACTIVITY_GROUP } from "@stll/api-contract";
+import { invoiceIssueBlockers } from "@stll/invoicing";
 import { todayFor } from "@stll/time";
 
 import {
@@ -14,7 +15,11 @@ import {
 import type { Transaction } from "@/api/db/types";
 import { arrayOrEmpty } from "@/api/lib/array";
 import { UNPRICED_TIME_ENTRY_CURRENCY } from "@/api/lib/billing-constants";
-import { readInvoiceIssueBlockers } from "@/api/lib/billing/invoice-issue-readiness";
+import {
+  issueBuyerOf,
+  issueSellerOf,
+  readIssueNumbering,
+} from "@/api/lib/billing/invoice-issue-readiness";
 import {
   readInvoicePrefillContext,
   resolveInvoicePrefillContext,
@@ -252,14 +257,10 @@ export const readMatterInvoicePrefills = async (
     arrangements.map((row) => [row.workspaceId, row]),
   );
   const invoiceDate = todayFor(timeZone).toString();
-  // The composer issues a new invoice for the prefilled seller (one for
-  // every matter): the preconditions finalizing checks, read by the same
-  // owner, so "Issue invoice" shows only when issuing can succeed.
-  const issueBlockers = await readInvoiceIssueBlockers(tx, {
+  const numbering = await readIssueNumbering(tx, {
     documentType: "invoice",
     sellerProfileId: context.seller?.id ?? null,
     invoiceNumber: null,
-    finalizedAt: null,
   });
   const prefills = workspaceIds.map((workspaceId: SafeId<"workspace">) => {
     const shownEntries = arrayOrEmpty(entriesByMatter.get(workspaceId)).map(
@@ -288,6 +289,21 @@ export const readMatterInvoicePrefills = async (
       }),
     };
     const { prefill, arrangement } = loaded;
+    // The composer issues a new invoice from this prefill: the evaluator
+    // issuing refuses with, so "Issue invoice" shows only when it can succeed.
+    const issueBlockers = invoiceIssueBlockers({
+      documentType: "invoice",
+      issuance: "first",
+      numbering,
+      seller: prefill.seller === null ? null : issueSellerOf(prefill.seller),
+      buyer: issueBuyerOf(prefill.buyer),
+      taxableSupplyDate: loaded.supplyDate,
+      original: null,
+      // A created line carries no exemption basis.
+      lines: [
+        { vatTreatment: prefill.vat.vatTreatment, exemptionReason: null },
+      ],
+    });
     const currency =
       arrangement?.currency ??
       mostCommon(loaded.shownEntries.map((entry) => entry.currency)) ??
@@ -315,6 +331,7 @@ export const readMatterInvoicePrefills = async (
               },
         sellerSource: prefill.sellerSource,
         issueBlockers,
+        clientId: prefill.clientId,
         buyer: prefill.buyer,
         buyerSource: prefill.buyerSource,
         vat: prefill.vat,

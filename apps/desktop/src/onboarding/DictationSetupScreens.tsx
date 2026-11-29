@@ -22,6 +22,7 @@ import { DictationMicrophoneChoice } from "../mainview/DictationMicrophone";
 import { PermissionsSection } from "../mainview/PermissionsSection";
 import { formatHoldKey } from "../shared/hold-key";
 import type { Permission } from "../shared/permissions";
+import { listenedStopPhrases } from "../shared/stop-phrases";
 import {
   DESKTOP_PLATFORM,
   useKeyboardLayout,
@@ -110,6 +111,7 @@ const MicrophoneScreen = ({
   const dictationT = useTranslations("dictation");
   const shortcut = useShortcut(snapshot);
   const failure = namedDictationFailure(snapshot.failure);
+  const stopPhrase = listenedStopPhrases(snapshot.stopPhrases).at(0);
   return (
     <>
       <ScreenHeader
@@ -124,6 +126,9 @@ const MicrophoneScreen = ({
         {snapshot.keyMode === "holdOrLock" ? (
           <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
             {t("dictationSetup.microphone.handsFree", { shortcut })}
+            {stopPhrase === undefined
+              ? null
+              : ` ${t("dictationSetup.microphone.stopPhrase", { phrase: stopPhrase })}`}
           </p>
         ) : null}
         <div className="bg-card overflow-hidden rounded-xl border empty:hidden">

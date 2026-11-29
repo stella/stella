@@ -4,7 +4,7 @@ import { apiDateTimeSchema } from "./api-date";
 import {
   DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS,
   type DesktopRunnerFolderRestoreRefusal,
-} from "./desktop-runner";
+} from "./desktop-runner-stored";
 
 /**
  * Undoing the file changes made on the member's computer since one of their

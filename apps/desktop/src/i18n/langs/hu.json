@@ -984,6 +984,13 @@
       "title": "Hangok"
     },
     "speechModel": "Beszédmodell",
+    "stopPhrases": {
+      "description": "Nyomva tartás nélküli diktáláskor mondja ki az egyik kifejezést, majd tartson szünetet a befejezéshez. A kifejezés nem kerül a szövegbe.",
+      "hint": "Soronként egy kifejezés. Ha üresen hagyja a mezőt, a megjelenített kifejezések érvényesek.",
+      "phrases": "A diktálást befejező kifejezések",
+      "saveFailed": "A kifejezéseket nem sikerült menteni. Minden kifejezésnek legalább 2 szóból és 6 betűből kell állnia, legfeljebb 60 karakterrel, és a lista legfeljebb 8 kifejezést tartalmazhat.",
+      "title": "Befejezés hanggal"
+    },
     "title": "Diktálás",
     "transcribeRecording": {
       "description": "Legfeljebb 4 órás diktafonfájlt, hangjegyzetet vagy értekezlet-felvételt alakít szöveggé.",
@@ -1165,6 +1172,7 @@
         "bodyMac": "Tartsa nyomva a(z) {shortcut} billentyűt, és beszéljen: a szöveg ott jelenik meg, ahol éppen ír. Először engedélyezze a mikrofont, hogy a stella hallja Önt, és a Kisegítő lehetőségeket, hogy be tudja gépelni a szöveget.",
         "choose": "Mikrofon a diktáláshoz",
         "handsFree": "Hosszabb diktáláshoz nyomja meg gyorsan kétszer a(z) {shortcut} billentyűt, és beszéljen nyomva tartás nélkül. A befejezéshez nyomja meg újra.",
+        "stopPhrase": "Vagy mondja ki: „{phrase}”, és tartson szünetet.",
         "title": "Hadd hallja Önt a stella"
       },
       "screens": {

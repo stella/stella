@@ -984,6 +984,13 @@
       "title": "Sons"
     },
     "speechModel": "Modèle vocal",
+    "stopPhrases": {
+      "description": "En dictée mains libres, dites l’une de ces phrases puis marquez une pause pour terminer. La phrase n’est pas saisie.",
+      "hint": "Une phrase par ligne. Laissez le champ vide pour utiliser les phrases affichées.",
+      "phrases": "Phrases qui terminent une dictée",
+      "saveFailed": "Les phrases n’ont pas pu être enregistrées. Chaque phrase doit compter au moins 2 mots et 6 lettres et au plus 60 caractères, et la liste contient au plus 8 phrases.",
+      "title": "Terminer à la voix"
+    },
     "title": "Dictée",
     "transcribeRecording": {
       "description": "Convertit en texte un fichier de dictaphone, un mémo vocal ou l’enregistrement d’une réunion jusqu’à 4 heures.",
@@ -1165,6 +1172,7 @@
         "bodyMac": "Maintenez {shortcut} et parlez : le texte apparaît là où vous écrivez. D’abord, autorisez le microphone pour que stella vous entende, et l’Accessibilité pour qu’elle puisse saisir le texte.",
         "choose": "Microphone pour dicter",
         "handsFree": "Pour une longue dictée, appuyez deux fois rapidement sur {shortcut} et parlez sans la maintenir. Appuyez de nouveau dessus pour terminer.",
+        "stopPhrase": "Ou dites « {phrase} » puis marquez une pause.",
         "title": "Laissez stella vous entendre"
       },
       "screens": {

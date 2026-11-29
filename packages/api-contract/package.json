@@ -266,6 +266,7 @@
     "./desktop-presence": "./src/desktop-presence.ts",
     "./desktop-release": "./src/desktop-release.ts",
     "./mcp-app-failure": "./src/mcp-app-failure.ts",
+    "./desktop-runner-stored": "./src/desktop-runner-stored.ts",
     "./desktop-runner": "./src/desktop-runner.ts",
     "./chat-local-files-undo": "./src/chat-local-files-undo.ts",
     "./chat-background-tasks": "./src/chat-background-tasks.ts",

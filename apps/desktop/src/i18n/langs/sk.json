@@ -984,6 +984,13 @@
       "title": "Zvuky"
     },
     "speechModel": "Model reči",
+    "stopPhrases": {
+      "description": "Pri diktovaní bez držania povedzte jednu z týchto fráz a odmlčte sa, diktovanie sa tým skončí. Fráza sa nenapíše.",
+      "hint": "Jedna fráza na riadok. Ak pole necháte prázdne, platia zobrazené frázy.",
+      "phrases": "Frázy, ktoré ukončia diktovanie",
+      "saveFailed": "Frázy sa nepodarilo uložiť. Každá fráza musí mať aspoň 2 slová a 6 písmen a najviac 60 znakov a zoznam pojme najviac 8 fráz.",
+      "title": "Ukončenie hlasom"
+    },
     "title": "Diktovanie",
     "transcribeRecording": {
       "description": "Súbor z diktafónu, hlasovú poznámku alebo záznam z rokovania do 4 hodín prevedie na text.",
@@ -1165,6 +1172,7 @@
         "bodyMac": "Podržte {shortcut} a hovorte, text sa objaví tam, kde píšete. Najprv povoľte mikrofón, aby vás stella počula, a Prístupnosť, aby mohla text napísať.",
         "choose": "Mikrofón na diktovanie",
         "handsFree": "Pri dlhom diktovaní stlačte rýchlo dvakrát {shortcut} a hovorte bez držania. Ďalším stlačením diktovanie dokončíte.",
+        "stopPhrase": "Alebo povedzte „{phrase}“ a odmlčte sa.",
         "title": "Nech vás stella počuje"
       },
       "screens": {

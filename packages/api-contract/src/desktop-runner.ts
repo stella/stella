@@ -20,6 +20,25 @@ import {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
   desktopRunnerQuestionAnswersSchema,
 } from "./desktop-runner-answers";
+import {
+  DESKTOP_RUNNER_APPROVAL_MODES,
+  DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+  DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES,
+  DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS,
+  DESKTOP_RUNNER_HARNESS_STATE,
+  DESKTOP_RUNNER_LIMITS,
+  DESKTOP_RUNNER_MAX_FRAME_BYTES,
+  DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH,
+  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
+  DESKTOP_RUNNER_REASONING_EFFORTS,
+} from "./desktop-runner-stored";
+import type {
+  DesktopRunnerApprovalMode,
+  DesktopRunnerFolderRestoreOutcome,
+  DesktopRunnerFolderRestoreRefusal,
+  DesktopRunnerLimits,
+  DesktopRunnerReasoningEffort,
+} from "./desktop-runner-stored";
 
 /**
  * Wire contract for the outbound WebSocket a desktop runner holds to the API.
@@ -55,60 +74,12 @@ export const DESKTOP_RUNNER_SITE_GRANTS_PROTOCOL = 3;
  */
 export const DESKTOP_RUNNER_CHECKPOINTS_KEPT = 20;
 
-/** Largest frame either side sends or accepts, in UTF-8 bytes. */
-export const DESKTOP_RUNNER_MAX_FRAME_BYTES = 4 * 1024 * 1024;
-
 /**
  * The desktop feature an account needs to hold runner sockets. The API refuses
  * the upgrade without it and closes open sockets once it is turned off.
  */
 export const DESKTOP_RUNNER_FEATURE_ID =
   "local-agents" as const satisfies DesktopFeatureId;
-
-/**
- * What one account may hold through runner sockets and what one run may
- * store. The API enforces each; a desktop speaks the protocol without them.
- */
-export type DesktopRunnerLimits = {
-  /** Installations (installation id and device key) per account and organization. */
-  readonly maxRunnersPerAccount: number;
-  /**
-   * How long a run written to its computer's socket may wait to be accepted,
-   * or for its computer to return, before the API ends it as lost.
-   */
-  readonly abandonedRunMs: number;
-  /**
-   * How long a run never written to a socket may wait before the API ends it
-   * as lost: its computer is not connected, and the turn says so rather than
-   * waiting on. A run once written keeps `abandonedRunMs`, since the desktop
-   * starts a run before its acceptance reaches the API.
-   */
-  readonly unacceptedRunMs: number;
-  /** Sequenced messages (events, approval requests, the final one) one run may store. */
-  readonly maxMessagesPerRun: number;
-  /** UTF-8 bytes of sequenced messages one run may store. */
-  readonly maxMessageBytesPerRun: number;
-  /** Commands one run may queue, its `run.start` included. */
-  readonly maxCommandsPerRun: number;
-  /** How long an ended run, with its messages and commands, is kept. */
-  readonly endedRunRetentionMs: number;
-  /** UTF-8 bytes of frames one socket may have waiting to be stored. */
-  readonly maxQueuedBytesPerSocket: number;
-  /** Runner sockets one account may hold open on one API task. */
-  readonly maxSocketsPerAccount: number;
-};
-
-export const DESKTOP_RUNNER_LIMITS = {
-  maxRunnersPerAccount: 10,
-  abandonedRunMs: 24 * 60 * 60_000,
-  unacceptedRunMs: 2 * 60_000,
-  maxMessagesPerRun: 20_000,
-  maxMessageBytesPerRun: 64 * 1024 * 1024,
-  maxCommandsPerRun: 2000,
-  endedRunRetentionMs: 30 * 24 * 60 * 60_000,
-  maxQueuedBytesPerSocket: 4 * DESKTOP_RUNNER_MAX_FRAME_BYTES,
-  maxSocketsPerAccount: 4,
-} as const satisfies DesktopRunnerLimits;
 
 /** Where a desktop opens its runner socket (`wss://<api>/v1/desktop/runner`). */
 export const DESKTOP_RUNNER_PATH =
@@ -268,38 +239,6 @@ export const DESKTOP_RUNNER_SERVER_MESSAGE = {
 } as const;
 
 /**
- * How a folder restore ended on the computer: done, no checkpoint for the
- * run, a run using the folder, or a failure that left the folder as it was
- * before the restore. A restore asked again after it was done, or of a
- * checkpoint an earlier one's restore undid, answers `restored` without
- * touching the folder. `not_newest` (a newer checkpoint not undone yet) comes
- * only from a desktop from before any kept checkpoint could be restored.
- */
-export const DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS = [
-  "no_checkpoint",
-  "not_newest",
-  "folder_busy",
-  "failed",
-] as const;
-export type DesktopRunnerFolderRestoreRefusal =
-  (typeof DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS)[number];
-export const DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES = [
-  "restored",
-  ...DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS,
-] as const;
-export type DesktopRunnerFolderRestoreOutcome =
-  (typeof DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES)[number];
-
-export const DESKTOP_RUNNER_HARNESS_STATE = {
-  ready: "ready",
-  needsLogin: "needs_login",
-  limitUntil: "limit_until",
-  notInstalled: "not_installed",
-  unsupported: "unsupported",
-  unavailable: "unavailable",
-} as const;
-
-/**
  * Why an installed harness could not be checked, so it is neither offered nor
  * called unsupported: the desktop only knows that it cannot run it right now.
  *
@@ -429,50 +368,23 @@ const DESKTOP_RUNNER_UNCOMPLETED_RUN_OUTCOMES =
 export const DESKTOP_RUNNER_NETWORK_POLICIES = ["open"] as const;
 export const DESKTOP_RUNNER_FS_POLICIES = ["workspace"] as const;
 
-/**
- * How much a local run asks before it acts, chosen per thread, listed from
- * the mode that does least on its own.
- * - `plan`: nothing that changes files runs without asking. The agent reads
- *   and researches, then proposes a plan and waits; once the member approves
- *   the plan the run continues as in `ask`, and a declined plan leaves it
- *   planning. Only a harness that can pause on a plan offers it.
- * - `ask`: edits inside the run workspace go ahead; commands and anything
- *   else are asked about.
- * - `auto`: the harness decides what is safe to do on its own and asks
- *   about the rest.
- * - `full_auto`: everything inside the harness's OS sandbox (writes confined
- *   to the run workspace and its caches) runs without asking; leaving the
- *   sandbox is always asked about. A desktop that cannot sandbox the
- *   harness does not offer it.
- */
-export const DESKTOP_RUNNER_APPROVAL_MODES = [
-  "plan",
-  "ask",
-  "auto",
-  "full_auto",
-] as const;
-export type DesktopRunnerApprovalMode =
-  (typeof DESKTOP_RUNNER_APPROVAL_MODES)[number];
-/** The mode every harness supports, and a thread's mode until one is chosen. */
-export const DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE =
-  "ask" satisfies DesktopRunnerApprovalMode;
-
-/**
- * The reasoning efforts a harness may report for a model and a run may ask
- * for, ordered weakest to strongest. Codex and Claude Code each list the ones
- * a model accepts; an effort outside this list is left out of the report.
- */
-export const DESKTOP_RUNNER_REASONING_EFFORTS = [
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const;
-export type DesktopRunnerReasoningEffort =
-  (typeof DESKTOP_RUNNER_REASONING_EFFORTS)[number];
+export {
+  DESKTOP_RUNNER_APPROVAL_MODES,
+  DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+  DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES,
+  DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS,
+  DESKTOP_RUNNER_HARNESS_STATE,
+  DESKTOP_RUNNER_LIMITS,
+  DESKTOP_RUNNER_MAX_FRAME_BYTES,
+  DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH,
+  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
+  DESKTOP_RUNNER_REASONING_EFFORTS,
+  type DesktopRunnerApprovalMode,
+  type DesktopRunnerFolderRestoreOutcome,
+  type DesktopRunnerFolderRestoreRefusal,
+  type DesktopRunnerLimits,
+  type DesktopRunnerReasoningEffort,
+};
 
 /**
  * The efforts of `reported` this contract carries, each once and in ladder
@@ -533,9 +445,6 @@ const harnessSchema = v.picklist(AGENT_HARNESSES);
 const harnessSessionIdSchema = v.nullable(
   v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
 );
-
-/** Longest harness boundary either side carries. */
-export const DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH = 256;
 
 /**
  * Where a completed turn ended in its harness session, as the harness names
@@ -778,9 +687,6 @@ export const desktopRunnerInputEventSchema = v.strictObject({
 export type DesktopRunnerInputEvent = v.InferOutput<
   typeof desktopRunnerInputEventSchema
 >;
-
-/** Longest message one `run.input` steers a running turn with. */
-export const DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH = 65_536;
 
 export const desktopRunnerOutputEventSchema = v.variant("status", [
   v.strictObject({

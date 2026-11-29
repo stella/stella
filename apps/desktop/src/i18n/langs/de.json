@@ -984,6 +984,13 @@
       "title": "Töne"
     },
     "speechModel": "Sprachmodell",
+    "stopPhrases": {
+      "description": "Sagen Sie beim freihändigen Diktieren einen dieser Sprachbefehle und machen Sie eine kurze Pause, um abzuschließen. Der Befehl wird nicht eingegeben.",
+      "hint": "Ein Befehl pro Zeile. Bleibt das Feld leer, gelten die angezeigten Befehle.",
+      "phrases": "Sprachbefehle zum Abschließen",
+      "saveFailed": "Die Befehle konnten nicht gespeichert werden. Jeder Befehl braucht mindestens 2 Wörter und 6 Buchstaben und höchstens 60 Zeichen; die Liste fasst bis zu 8 Befehle.",
+      "title": "Per Sprache abschließen"
+    },
     "title": "Diktieren",
     "transcribeRecording": {
       "description": "Wandelt eine Diktiergerätdatei, ein Sprachmemo oder eine Besprechungsaufnahme von bis zu 4 Stunden in Text um.",
@@ -1165,6 +1172,7 @@
         "bodyMac": "Halten Sie {shortcut} gedrückt und sprechen Sie, dann erscheint der Text dort, wo Sie schreiben. Erlauben Sie zuerst das Mikrofon, damit stella Sie hört, und die Bedienungshilfen, damit stella den Text eintippen kann.",
         "choose": "Mikrofon zum Diktieren",
         "handsFree": "Für ein langes Diktat drücken Sie {shortcut} zweimal kurz hintereinander und sprechen, ohne die Taste zu halten. Drücken Sie sie erneut, um abzuschließen.",
+        "stopPhrase": "Oder sagen Sie „{phrase}“ und machen Sie eine kurze Pause.",
         "title": "Damit stella Sie hört"
       },
       "screens": {
