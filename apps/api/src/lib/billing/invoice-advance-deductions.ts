@@ -161,7 +161,10 @@ const paidAmounts = async (
   const rows = await tx
     .select({
       invoiceId: invoicePayments.invoiceId,
-      amount: sql<string>`coalesce(sum(${invoicePayments.amount}), 0)`,
+      amount:
+        sql<number>`coalesce(sum(${invoicePayments.amount}), 0)::bigint`.mapWith(
+          Number,
+        ),
     })
     .from(invoicePayments)
     .where(
@@ -171,8 +174,21 @@ const paidAmounts = async (
       ),
     )
     .groupBy(invoicePayments.invoiceId);
-  return new Map(rows.map((row) => [row.invoiceId, Number(row.amount)]));
+  return new Map(rows.map((row) => [row.invoiceId, row.amount]));
 };
+
+/** One empty bucket list per requested advance, so a read never misses one. */
+const bucketsPerAdvance = (advanceIds: readonly SafeId<"invoice">[]) =>
+  new Map<SafeId<"invoice">, AdvanceDeductionAmounts[]>(
+    advanceIds.map((id) => [id, []]),
+  );
+
+const bucketsOf = (
+  byAdvance: ReadonlyMap<SafeId<"invoice">, AdvanceDeductionAmounts[]>,
+  advanceId: SafeId<"invoice">,
+) =>
+  byAdvance.get(advanceId) ??
+  panic("Advance buckets were read for an advance that was not requested");
 
 /** Buckets live invoices other than `exceptInvoiceId` deduct from each advance. */
 const deductedElsewhere = async (
@@ -205,17 +221,15 @@ const deductedElsewhere = async (
           : ne(invoiceAdvanceDeductions.invoiceId, exceptInvoiceId),
       ),
     );
-  const byAdvance = new Map<SafeId<"invoice">, AdvanceDeductionAmounts[]>();
+  const byAdvance = bucketsPerAdvance(advanceIds);
   for (const row of rows) {
-    const list = byAdvance.get(row.advanceInvoiceId) ?? [];
-    list.push(deductionAmountsOf(row));
-    byAdvance.set(row.advanceInvoiceId, list);
+    bucketsOf(byAdvance, row.advanceInvoiceId).push(deductionAmountsOf(row));
   }
   return byAdvance;
 };
 
-const grossOf = (rows: readonly AdvanceDeductionAmounts[] | undefined) =>
-  (rows ?? []).reduce((sum, row) => sum + row.grossAmountMinor, 0);
+const grossOf = (rows: readonly AdvanceDeductionAmounts[]) =>
+  rows.reduce((sum, row) => sum + row.grossAmountMinor, 0);
 
 /** Each advance's VAT breakdown, from its stored lines. */
 const advanceBreakdowns = async (
@@ -227,9 +241,14 @@ const advanceBreakdowns = async (
       invoiceId: invoiceLines.invoiceId,
       vatRateBps: invoiceLines.vatRateBps,
       vatTreatment: invoiceLines.vatTreatment,
-      netAmount: sql<string>`sum(${invoiceLines.netAmount})`,
-      vatAmount: sql<string>`sum(${invoiceLines.vatAmount})`,
-      grossAmount: sql<string>`sum(${invoiceLines.grossAmount})`,
+      netAmount: sql<number>`sum(${invoiceLines.netAmount})::bigint`.mapWith(
+        Number,
+      ),
+      vatAmount: sql<number>`sum(${invoiceLines.vatAmount})::bigint`.mapWith(
+        Number,
+      ),
+      grossAmount:
+        sql<number>`sum(${invoiceLines.grossAmount})::bigint`.mapWith(Number),
     })
     .from(invoiceLines)
     .where(inArray(invoiceLines.invoiceId, [...advanceIds]))
@@ -244,17 +263,15 @@ const advanceBreakdowns = async (
       asc(invoiceLines.vatRateBps),
     )
     .limit(advanceIds.length * LIMITS.invoiceLinesPerInvoice);
-  const byAdvance = new Map<SafeId<"invoice">, AdvanceDeductionAmounts[]>();
+  const byAdvance = bucketsPerAdvance(advanceIds);
   for (const row of rows) {
-    const list = byAdvance.get(row.invoiceId) ?? [];
-    list.push({
+    bucketsOf(byAdvance, row.invoiceId).push({
       vatRateBps: row.vatRateBps,
       vatTreatment: row.vatTreatment,
-      netAmountMinor: cents(Number(row.netAmount)),
-      vatAmountMinor: cents(Number(row.vatAmount)),
-      grossAmountMinor: cents(Number(row.grossAmount)),
+      netAmountMinor: cents(row.netAmount),
+      vatAmountMinor: cents(row.vatAmount),
+      grossAmountMinor: cents(row.grossAmount),
     });
-    byAdvance.set(row.invoiceId, list);
   }
   return byAdvance;
 };
@@ -449,7 +466,7 @@ const deductionRows = ({
     advance.invoiceNumber ?? panic("An issued advance has no number");
   const available =
     (ledgers.paid.get(advance.id) ?? 0) -
-    grossOf(ledgers.elsewhere.get(advance.id));
+    grossOf(bucketsOf(ledgers.elsewhere, advance.id));
   if (deduction.amount > available) {
     return Result.err(
       new HandlerError({
@@ -461,8 +478,8 @@ const deductionRows = ({
     );
   }
   const allocated = allocateAdvanceDeduction({
-    advance: ledgers.breakdowns.get(advance.id) ?? [],
-    alreadyDeducted: ledgers.elsewhere.get(advance.id) ?? [],
+    advance: bucketsOf(ledgers.breakdowns, advance.id),
+    alreadyDeducted: bucketsOf(ledgers.elsewhere, advance.id),
     amountMinor: cents(deduction.amount),
   });
   if (allocated.isErr()) {
@@ -583,7 +600,9 @@ type PlanAdvanceDeductionChangeOptions = {
   invoiceId: SafeId<"invoice">;
   existing: DeductionIdentity &
     Pick<typeof invoices.$inferSelect, "finalizedAt">;
-  next: DeductionIdentity;
+  /** The update's values; an omitted seller or currency stays as it is. */
+  changes: Pick<DeductionIdentity, "documentType"> &
+    Partial<Pick<DeductionIdentity, "sellerProfileId" | "currency">>;
   /** `advanceDeductions` from the update; undefined leaves them as they are. */
   requested: readonly AdvanceDeductionRequest[] | undefined;
 };
@@ -680,12 +699,13 @@ export const liveDeductedAmount = async (
   advanceInvoiceId: SafeId<"invoice">,
 ) =>
   grossOf(
-    (
+    bucketsOf(
       await deductedElsewhere(tx, {
         advanceIds: [advanceInvoiceId],
         exceptInvoiceId: null,
-      })
-    ).get(advanceInvoiceId),
+      }),
+      advanceInvoiceId,
+    ),
   );
 
 /** The refusal for a change a live deduction of this advance depends on. */
@@ -712,7 +732,10 @@ export const readAdvanceDeductionUses = async (
         invoiceId: invoiceAdvanceDeductions.invoiceId,
         invoiceNumber: invoices.invoiceNumber,
         status: invoices.status,
-        amount: sql<string>`sum(${invoiceAdvanceDeductions.grossAmount})`,
+        amount:
+          sql<number>`sum(${invoiceAdvanceDeductions.grossAmount})::bigint`.mapWith(
+            Number,
+          ),
       })
       .from(invoiceAdvanceDeductions)
       .innerJoin(invoices, eq(invoices.id, invoiceAdvanceDeductions.invoiceId))
@@ -738,7 +761,7 @@ export const readAdvanceDeductionUses = async (
       invoiceId: row.invoiceId,
       invoiceNumber: row.invoiceNumber,
       status: row.status,
-      amount: cents(Number(row.amount)),
+      amount: cents(row.amount),
     })),
   };
 };
@@ -760,8 +783,8 @@ export const readDeductibleAdvances = async (
   ) {
     return { type: "complete" as const, rows: [] as const };
   }
-  const paidSql = sql<string>`(SELECT coalesce(sum(p.amount), 0) FROM public.invoice_payments p WHERE p.invoice_id = ${invoices.id} AND p.voided_at IS NULL)`;
-  const deductedSql = sql<string>`(SELECT coalesce(sum(d.gross_amount), 0) FROM public.invoice_advance_deductions d JOIN public.invoices f ON f.id = d.invoice_id WHERE d.advance_invoice_id = ${invoices.id} AND f.status <> 'void' AND d.invoice_id <> ${final.id})`;
+  const paidSql = sql`(SELECT coalesce(sum(p.amount), 0) FROM public.invoice_payments p WHERE p.invoice_id = ${invoices.id} AND p.voided_at IS NULL)`;
+  const deductedSql = sql`(SELECT coalesce(sum(d.gross_amount), 0) FROM public.invoice_advance_deductions d JOIN public.invoices f ON f.id = d.invoice_id WHERE d.advance_invoice_id = ${invoices.id} AND f.status <> 'void' AND d.invoice_id <> ${final.id})`;
   const read = await readBounded(
     tx
       .select({
@@ -769,8 +792,8 @@ export const readDeductibleAdvances = async (
         invoiceNumber: invoices.invoiceNumber,
         invoiceDate: invoices.invoiceDate,
         totalAmount: invoices.totalAmount,
-        paidAmount: paidSql,
-        deductedAmount: deductedSql,
+        paidAmount: sql<number>`${paidSql}::bigint`.mapWith(Number),
+        deductedAmount: sql<number>`${deductedSql}::bigint`.mapWith(Number),
       })
       .from(invoices)
       .where(
@@ -799,8 +822,7 @@ export const readDeductibleAdvances = async (
   return {
     type: read.type,
     rows: read.rows.map((row) => {
-      const paidAmount = Number(row.paidAmount);
-      const deductedAmount = Number(row.deductedAmount);
+      const { paidAmount, deductedAmount } = row;
       return {
         id: row.id,
         invoiceNumber: row.invoiceNumber,

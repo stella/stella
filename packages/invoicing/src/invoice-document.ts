@@ -199,14 +199,16 @@ export const createSingleLineDocument = ({
     ],
   });
 
+/** A minor amount computed in bigint arithmetic; `cents` refuses one outside the safe range. */
+export const centsFromBigInt = (value: bigint): CentsAmount =>
+  cents(Number(value));
+
 const calculateVatAmount = (
   netAmountMinor: CentsAmount,
   vatRateBps: number,
 ): CentsAmount =>
-  cents(
-    Number(
-      (BigInt(netAmountMinor) * BigInt(vatRateBps) +
-        BASIS_POINTS_DENOMINATOR / 2n) /
-        BASIS_POINTS_DENOMINATOR,
-    ),
+  centsFromBigInt(
+    (BigInt(netAmountMinor) * BigInt(vatRateBps) +
+      BASIS_POINTS_DENOMINATOR / 2n) /
+      BASIS_POINTS_DENOMINATOR,
   );

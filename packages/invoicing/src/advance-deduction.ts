@@ -3,7 +3,7 @@ import { Result } from "better-result";
 import { cents, type CentsAmount } from "@stll/money";
 
 import { invalidInput, type InvoicingResult } from "./errors";
-import { vatBucketKey } from "./invoice-document";
+import { centsFromBigInt, vatBucketKey } from "./invoice-document";
 import type { AdvanceDeductionAmounts, VatBreakdownLine } from "./types";
 
 type AllocateAdvanceDeductionInput = {
@@ -145,9 +145,9 @@ export const allocateAdvanceDeduction = ({
     parts.push({
       vatRateBps: left.bucket.vatRateBps,
       vatTreatment: left.bucket.vatTreatment,
-      grossAmountMinor: cents(Number(share.gross)),
-      vatAmountMinor: cents(Number(vat)),
-      netAmountMinor: cents(Number(share.gross - vat)),
+      grossAmountMinor: centsFromBigInt(share.gross),
+      vatAmountMinor: centsFromBigInt(vat),
+      netAmountMinor: centsFromBigInt(share.gross - vat),
     });
   }
   return Result.ok(parts);
