@@ -585,7 +585,7 @@ test("writer-blocking work cancelled at its hold budget defers without a retry",
   expect(statements.slice(block - 2, block + 3)).toEqual([
     "SET statement_timeout = '50ms'",
     "SET lock_timeout = '10ms'",
-    statements.at(block),
+    expect.stringMatching(/^DO /u),
     "SET lock_timeout = '0'",
     "SET statement_timeout = '0'",
   ]);
