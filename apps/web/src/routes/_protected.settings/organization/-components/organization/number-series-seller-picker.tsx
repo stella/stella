@@ -149,6 +149,7 @@ export const NumberSeriesSellerPicker = ({
       )}
       {query.hasNextPage && (
         <Button
+          className="self-start"
           type="button"
           variant="outline"
           size="sm"

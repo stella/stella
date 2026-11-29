@@ -95,7 +95,12 @@ export const ClientFilterPopover = ({
       {value && value.length > 0 && (
         <>
           <Separator className="my-1" />
-          <Button onClick={() => onChange(undefined)} size="xs" variant="ghost">
+          <Button
+            className="w-full"
+            onClick={() => onChange(undefined)}
+            size="xs"
+            variant="ghost"
+          >
             <XIcon className="size-3.5" />
             {t("workspaces.filters.clear")}
           </Button>

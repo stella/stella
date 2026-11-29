@@ -623,7 +623,7 @@ export const TranslateDocumentDialog = (
           {run && (isRunning || run.status === "completed") ? (
             <div
               aria-busy={isRunning || undefined}
-              className="flex flex-col gap-3"
+              className="flex flex-col items-start gap-3"
               role="status"
             >
               <p className="text-sm font-medium">
