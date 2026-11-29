@@ -29,6 +29,10 @@ export const DICTATION_OFF = {
   shareTextBeforeCursor: false,
   shareWindowTitle: false,
   shortcutTaken: false,
+  stopPhrases: {
+    builtIn: ["konec diktátu", "end dictation", "stop dictation"],
+    mode: "builtIn",
+  },
   textBeforeCursorAvailable: true,
 } satisfies DictationSnapshot;
 

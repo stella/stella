@@ -17,6 +17,11 @@
 //! of its texts are used. Audio is held only until its stretch has its text,
 //! except the stretches stella AI answered while such a fallback is still
 //! possible. A cancelled dictation discards every text, finished or not.
+//!
+//! A hands-free dictation listening for a stop phrase tells the thread of
+//! each long pause; it then sends stella AI what waits, within a budget of
+//! requests by recording time, and answers whether the text so far ends
+//! with a stop phrase.
 
 #![cfg_attr(
   not(dictation),
@@ -29,7 +34,7 @@ use std::{
   sync::{
     Arc,
     atomic::{AtomicBool, Ordering},
-    mpsc::{self, Sender},
+    mpsc::{self, Receiver, Sender},
   },
   thread::{self, JoinHandle},
   time::Duration,
@@ -39,6 +44,7 @@ use crate::{
   dictation::Failure,
   dictation_audio::{MODEL_SAMPLE_RATE, holds_speech, resample, samples_in},
   dictation_cloud::{self, Attempt, Destination},
+  dictation_voice_commands,
 };
 
 /// The least audio one request to stella AI carries while recording goes on,
@@ -51,6 +57,10 @@ const UPLOAD_MILLIS: usize = 5_000;
 /// The least audio the first request carries: the text starts to show, and a
 /// short dictation has less left to send at the release.
 const FIRST_UPLOAD_MILLIS: usize = 3_000;
+/// A pause sends stella AI what waits only while the dictation has made
+/// fewer requests than one per this much recording, the first one aside,
+/// so pausing often never spends more than fifteen requests a minute.
+const PAUSE_UPLOAD_EVERY_MILLIS: u128 = 4_000;
 
 /// What turns one stretch of 16 kHz audio into text, or `None` when it
 /// cannot.
@@ -119,6 +129,8 @@ pub struct Transcription<T> {
   speech_samples: usize,
   /// The text the preview shows.
   previewed: String,
+  /// The stop phrases a pause looks for; none outside hands-free use.
+  stop_phrases: Vec<String>,
 }
 
 impl<T: Transcribe> Transcription<T> {
@@ -139,7 +151,33 @@ impl<T: Transcribe> Transcription<T> {
       tally: Tally::default(),
       speech_samples: 0,
       previewed: String::new(),
+      stop_phrases: Vec::new(),
     }
+  }
+
+  /// Listens for `phrases` at each pause it is told of.
+  pub fn listening_for(mut self, phrases: Vec<String>) -> Self {
+    self.stop_phrases = phrases;
+    self
+  }
+
+  /// The speaker paused after `recorded` of recording: sends stella AI
+  /// what waits while the request budget allows, then whether the text so
+  /// far, with nothing left waiting, ends with a stop phrase.
+  pub fn pause(&mut self, recorded: Duration) -> bool {
+    if self.stop_phrases.is_empty() || !self.wants_audio() {
+      return false;
+    }
+    let budget = 1 + recorded.as_millis() / PAUSE_UPLOAD_EVERY_MILLIS;
+    if self.waiting.is_some() && (self.tally.requests as u128) < budget {
+      self.upload();
+    }
+    self.waiting.is_none()
+      && self.wants_audio()
+      && dictation_voice_commands::ends_with_phrase(
+        &self.texts.joined(),
+        &self.stop_phrases,
+      )
   }
 
   /// Whether another stretch would still be transcribed.
@@ -307,11 +345,21 @@ pub enum Ended {
   Cancelled,
 }
 
+/// What the recording thread hands the background thread.
+enum Input {
+  Stretch(usize, Vec<f32>),
+  /// The speaker paused after this much recording.
+  Pause(Duration),
+}
+
 /// The background thread of one dictation.
 pub struct Live<T> {
-  stretches: Sender<(usize, Vec<f32>)>,
+  inputs: Sender<Input>,
   next: usize,
   cancelled: Arc<AtomicBool>,
+  /// How many stretches the text ended with a stop phrase after, answered
+  /// at a pause.
+  heard: Receiver<usize>,
   thread: JoinHandle<(Ended, T, Tally)>,
 }
 
@@ -323,23 +371,36 @@ impl<T: Transcribe + Send + 'static> Live<T> {
     rate: u32,
     cancelled: Arc<AtomicBool>,
   ) -> io::Result<Self> {
-    let (stretches, received) = mpsc::channel::<(usize, Vec<f32>)>();
+    let (inputs, received) = mpsc::channel::<Input>();
+    let (tell_heard, heard) = mpsc::channel::<usize>();
     let flag = Arc::clone(&cancelled);
     let thread = thread::Builder::new()
       .name("dictation-transcription".to_string())
       .spawn(move || {
         let discarded = || flag.load(Ordering::SeqCst);
+        let mut taken = 0;
         'recording: while let Ok(first) = received.recv() {
           // Every stretch cut while the last request was out is taken with
           // this one, so stella AI gets them in one request.
-          for (index, stretch) in iter::once(first).chain(received.try_iter()) {
+          for input in iter::once(first).chain(received.try_iter()) {
             if discarded() {
               break 'recording;
             }
-            if transcription.wants_audio() {
-              let samples = resample(&stretch, rate, MODEL_SAMPLE_RATE);
-              drop(stretch);
-              transcription.add(index, samples);
+            match input {
+              Input::Stretch(index, stretch) => {
+                taken = index + 1;
+                if transcription.wants_audio() {
+                  let samples = resample(&stretch, rate, MODEL_SAMPLE_RATE);
+                  drop(stretch);
+                  transcription.add(index, samples);
+                }
+              }
+              // Unanswered once the dictation ended meanwhile.
+              Input::Pause(recorded) => {
+                if transcription.pause(recorded) && tell_heard.send(taken).is_err() {
+                  tracing::debug!("dictation ended before its stop phrase was heard");
+                }
+              }
             }
           }
           if discarded() {
@@ -363,19 +424,41 @@ impl<T: Transcribe + Send + 'static> Live<T> {
         (ended, transcriber, tally)
       })?;
     Ok(Self {
-      stretches,
+      inputs,
       next: 0,
       cancelled,
+      heard,
       thread,
     })
   }
 
   /// Queues the next stretch; recording goes on at once.
   pub fn send(&mut self, stretch: Vec<f32>) {
-    if self.stretches.send((self.next, stretch)).is_err() {
+    if self
+      .inputs
+      .send(Input::Stretch(self.next, stretch))
+      .is_err()
+    {
       tracing::warn!("dictation transcription stopped early");
     }
     self.next += 1;
+  }
+
+  /// Tells the thread the speaker paused after `recorded` of recording.
+  pub fn pause(&self, recorded: Duration) {
+    if self.inputs.send(Input::Pause(recorded)).is_err() {
+      tracing::warn!("dictation transcription stopped early");
+    }
+  }
+
+  /// Whether the text ended with a stop phrase at the latest pause the
+  /// thread answered, with no stretch queued since.
+  pub fn stop_heard(&self) -> bool {
+    self
+      .heard
+      .try_iter()
+      .last()
+      .is_some_and(|taken| taken == self.next)
   }
 
   /// Waits for every queued stretch, then how the transcription ended and
@@ -388,7 +471,7 @@ impl<T: Transcribe + Send + 'static> Live<T> {
 
   /// [`Self::finish`], with what the transcription did.
   pub fn finish_tallied(self) -> Option<(Ended, T, Tally)> {
-    drop(self.stretches);
+    drop(self.inputs);
     self.thread.join().ok()
   }
 
@@ -459,9 +542,22 @@ mod tests {
     previews: Vec<String>,
     /// Signals each call, then waits for leave to answer.
     gate: Option<(Sender<usize>, Receiver<()>)>,
+    /// What the audio of these names says, in place of its name.
+    said: Vec<(usize, &'static str)>,
   }
 
   impl Fake {
+    fn text(&self, engine: &str, name: usize) -> String {
+      self
+        .said
+        .iter()
+        .find(|(said, _)| *said == name)
+        .map_or_else(
+          || format!("{engine}{name}"),
+          |(_, text)| (*text).to_string(),
+        )
+    }
+
     fn pass(&self, name: usize) {
       if let Some((started, leave)) = &self.gate {
         started.send(name).unwrap();
@@ -476,14 +572,14 @@ mod tests {
       self.cloud_calls.push(name);
       self.cloud_lengths.push(samples.len());
       self.pass(name);
-      (!self.cloud_fails.contains(&name)).then(|| format!("cloud{name}"))
+      (!self.cloud_fails.contains(&name)).then(|| self.text("cloud", name))
     }
 
     fn local(&mut self, samples: &[f32]) -> Option<String> {
       let name = name(samples);
       self.local_calls.push(name);
       self.pass(name);
-      (!self.local_fails.contains(&name)).then(|| format!("local{name}"))
+      (!self.local_fails.contains(&name)).then(|| self.text("local", name))
     }
 
     fn preview(&mut self, text: &str) {
@@ -1038,5 +1134,88 @@ mod tests {
     let (ended, lengths) = live.finish().unwrap();
     assert_eq!(ended, Ended::Text(String::new()));
     assert_eq!(lengths.0, vec![SECOND]);
+  }
+
+  fn listening(fake: Fake, destination: Destination) -> Transcription<Fake> {
+    Transcription::new(fake, destination, true)
+      .listening_for(vec!["konec diktátu".to_string()])
+  }
+
+  fn saying(said: Vec<(usize, &'static str)>) -> Fake {
+    Fake {
+      said,
+      ..Fake::default()
+    }
+  }
+
+  #[test]
+  fn a_pause_after_the_stop_phrase_hears_it_on_this_computer() {
+    let mut transcription = listening(
+      saying(vec![(1, "Děkuji."), (2, "Konec diktátu.")]),
+      Destination::Local,
+    );
+    transcription.add(0, stretch(1));
+    assert!(!transcription.pause(Duration::from_secs(2)));
+    transcription.add(1, stretch(2));
+    assert!(transcription.pause(Duration::from_secs(4)));
+  }
+
+  #[test]
+  fn a_pause_hears_nothing_without_stop_phrases() {
+    let mut transcription =
+      Transcription::new(saying(vec![(1, "konec diktátu")]), Destination::Local, true);
+    transcription.add(0, stretch(1));
+    assert!(!transcription.pause(Duration::from_secs(2)));
+  }
+
+  #[test]
+  fn a_pause_sends_stella_ai_what_waits_within_the_budget() {
+    let mut transcription =
+      listening(saying(vec![(2, "konec diktátu")]), Destination::Cloud);
+    transcription.add(0, stretch(1));
+    // The first request is always in the budget.
+    assert!(!transcription.pause(Duration::from_secs(1)));
+    transcription.add(1, stretch(2));
+    // One request in under four seconds of recording: what waits stays.
+    assert!(!transcription.pause(Duration::from_secs(3)));
+    assert_eq!(transcription.tally.requests, 1);
+    // The budget grows with the recording.
+    assert!(transcription.pause(Duration::from_secs(4)));
+    assert_eq!(transcription.tally.requests, 2);
+    let (result, fake) = transcription.finish();
+    assert_eq!(result, Ok("cloud1 konec diktátu".to_string()));
+    assert_eq!(fake.cloud_calls, vec![1, 2]);
+  }
+
+  #[test]
+  fn pausing_often_stays_within_fifteen_requests_a_minute() {
+    let mut transcription = listening(Fake::default(), Destination::Cloud);
+    // A one-second stretch, then a pause, every two seconds.
+    for index in 0..30 {
+      transcription.add(index, stretch(index + 1));
+      transcription.upload_due();
+      transcription.pause(Duration::from_secs(2 * (index as u64 + 1)));
+    }
+    assert!(
+      transcription.tally.requests <= 16,
+      "{}",
+      transcription.tally.requests
+    );
+  }
+
+  #[test]
+  fn the_background_thread_answers_a_pause_after_the_stop_phrase() {
+    let transcription = listening(
+      saying(vec![(1, "Děkuji, konec diktatu")]),
+      Destination::Local,
+    );
+    let mut live =
+      Live::start(transcription, MODEL_SAMPLE_RATE, Arc::default()).unwrap();
+    live.send(stretch(1));
+    live.pause(Duration::from_secs(2));
+    // The answer counts the one stretch queued.
+    assert_eq!(live.heard.recv(), Ok(live.sent()));
+    let (ended, _) = live.finish().unwrap();
+    assert_eq!(ended, Ended::Text("Děkuji, konec diktatu".to_string()));
   }
 }

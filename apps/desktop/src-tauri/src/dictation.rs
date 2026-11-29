@@ -51,6 +51,7 @@ use crate::{
   dictation_media::{self, WhileDictating},
   dictation_model_download::{self, ModelSource},
   dictation_retype::{self, LastDictation, Request},
+  dictation_voice_commands::{Phrases, PhrasesSnapshot},
   dictation_words,
   feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
   http_client::{DesktopHttpClient, HttpClientOptions},
@@ -113,6 +114,9 @@ const FIX_SHORTCUT_PREFERENCE_FILE_NAME: &str = "dictation-fix-shortcut";
 const HOLD_KEY_PREFERENCE_FILE_NAME: &str = "dictation-hold-key";
 /// How the key starts and ends a dictation; absent: hold, or lock.
 const KEY_MODE_PREFERENCE_FILE_NAME: &str = "dictation-key-mode";
+/// The phrases that finish a hands-free dictation; absent: the built-in
+/// ones for the speaker's languages.
+const STOP_PHRASES_PREFERENCE_FILE_NAME: &str = "dictation-stop-phrases";
 const MAX_MODEL_ID_BYTES: usize = 128;
 const ENABLED_VALUE: &str = "on";
 const DISABLED_VALUE: &str = "off";
@@ -325,6 +329,9 @@ pub struct DictationSnapshot {
   key_mode: KeyMode,
   key_modes: &'static [KeyMode],
   lock_gestures: LockGestures,
+  /// The phrases that finish a hands-free dictation, with the built-in ones
+  /// for the speaker's languages.
+  stop_phrases: PhrasesSnapshot,
   /// Whether a shortcut types the last dictation again, its keys, and
   /// whether another app holds them.
   retype_shortcut: bool,
@@ -385,6 +392,7 @@ struct Inner {
   hold_key: HoldChoice,
   hold_key_waiting: bool,
   key_mode: KeyMode,
+  stop_phrases: Phrases,
   listening: Listening,
   /// Where the key's listener and the engine report to the gesture.
   gesture: Option<GestureDriver>,
@@ -490,6 +498,11 @@ impl DictationState {
         .read()
         .as_deref(),
     );
+    let stop_phrases = Phrases::parse(
+      DevicePreference::in_app_data(STOP_PHRASES_PREFERENCE_FILE_NAME)
+        .read()
+        .as_deref(),
+    );
     Self(Mutex::new(Inner {
       enabled,
       cleanup,
@@ -520,6 +533,7 @@ impl DictationState {
       hold_key,
       hold_key_waiting: false,
       key_mode,
+      stop_phrases,
       listening: Listening::None,
       gesture: None,
       retype_shortcut,
@@ -542,6 +556,7 @@ impl DictationState {
   ) -> DictationSnapshot {
     let inner = self.0.lock().unwrap_or_else(|error| error.into_inner());
     let cloud_available = cloud_access == DictationAccess::Available;
+    let speaker = dictation_language::speaker_languages(&inner.language, &inferred);
     DictationSnapshot {
       access,
       enabled: inner.enabled,
@@ -583,6 +598,7 @@ impl DictationState {
       key_mode: inner.key_mode,
       key_modes: KeyMode::OFFERED,
       lock_gestures: inner.hold_key.lock_gestures(),
+      stop_phrases: inner.stop_phrases.snapshot(&speaker),
       retype_shortcut: inner.retype_shortcut,
       retype_keys: ShortcutKeys::of(&dictation_retype::shortcut()),
       retype_shortcut_taken: inner.retype_listening == ShortcutListening::Taken,
@@ -2064,6 +2080,38 @@ pub fn dictation_set_key_mode(
   Ok(read_snapshot(&app, &state))
 }
 
+/// The phrases that finish a hands-free dictation: the built-in ones for
+/// the speaker's languages, the speaker's own, or none. Applies from the
+/// next press.
+#[tauri::command]
+pub fn dictation_set_stop_phrases(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  choice: Phrases,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  let choice = choice
+    .checked()
+    .map_err(|problem| problem.message().to_string())?;
+  change_preference(
+    &app,
+    STOP_PHRASES_PREFERENCE_FILE_NAME,
+    &choice.stored(),
+    |inner| inner.stop_phrases = choice,
+  )?;
+  Ok(read_snapshot(&app, &state))
+}
+
+/// The phrases a dictation in `languages` (language tags) listens for once
+/// it is hands-free.
+pub fn stop_phrases(app: &AppHandle, languages: &[&str]) -> Vec<String> {
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.stop_phrases.listened(languages))
+}
+
 /// Replaces the key's listener and gesture after a change to either.
 fn relisten(app: &AppHandle, state: &DictationState) {
   if state.update(|inner| inner.commands.is_some()) {
@@ -2398,6 +2446,7 @@ mod tests {
       hold_key: HoldChoice::parse(None),
       hold_key_waiting: false,
       key_mode: KeyMode::parse(None),
+      stop_phrases: Phrases::BuiltIn,
       listening: Listening::None,
       gesture: None,
       retype_shortcut: true,

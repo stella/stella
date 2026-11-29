@@ -60,6 +60,7 @@ export const DICTATION_READY = {
   shareTextBeforeCursor: false,
   shareWindowTitle: false,
   shortcutTaken: false,
+  stopPhrases: { builtIn: ["konec diktátu", "end dictation", "stop dictation"], mode: "builtIn" },
   textBeforeCursorAvailable: true,
 } as const satisfies DictationSnapshot;
 
@@ -117,6 +118,11 @@ export const SETTINGS_DICTATION = {
   shortcutTaken: false,
   sounds: true,
   speakersOnly: true,
+  stopPhrases: {
+    builtIn: ["konec diktátu", "end dictation", "stop dictation"],
+    mode: "own",
+    phrases: ["konec diktátu", "hotovo, odeslat"],
+  },
   textBeforeCursorAvailable: true,
   translateTo: null,
   whileDictating: "lower",
