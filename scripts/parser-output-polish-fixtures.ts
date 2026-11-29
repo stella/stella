@@ -3,47 +3,51 @@ import { readdir } from "node:fs/promises";
 import nodePath from "node:path";
 
 import {
-  parsePlTkPage,
-  readPlTkCasePage,
-  readPlTkRuling,
-} from "@stll/case-law-parsers/pl-tk";
-
-import {
   buildPlDecision,
   normalizeSaosDumpItem,
-} from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-courts";
-import {
-  assemblePlKioDecision,
-  readPlKioListing,
-} from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-kio";
+} from "@stll/case-law-adapters/pl-courts";
 import {
   assemblePlKisDecision,
   plKisRawPartsOf,
   readPlKisListing,
-} from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-kis";
+} from "@stll/case-law-adapters/pl-kis";
 import {
   assemblePlNcourtDecision,
   readPlNcourtListing,
-} from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-ncourt";
-import { assemblePlNsaDecision } from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-nsa";
-import { PL_NSA_SNAPSHOT } from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-nsa-dataset";
+} from "@stll/case-law-adapters/pl-ncourt";
+import { assemblePlNsaDecision } from "@stll/case-law-adapters/pl-nsa";
+import { PL_NSA_SNAPSHOT } from "@stll/case-law-adapters/pl-nsa-dataset";
 import {
   assemblePlSnDecision,
   normalizePlSnListingItem,
   readPlSnEnvelope,
-} from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-sn";
+} from "@stll/case-law-adapters/pl-sn";
 import {
   assemblePlTkDecision,
   parsePlTkListingPage,
   plTkRawPartsOf,
-} from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-tk";
+} from "@stll/case-law-adapters/pl-tk";
 import {
   assemblePlUodoDecision,
   classifyPlUodoRow,
   normalizePlUodoRow,
   plUodoBodyFrom,
   plUodoRawPartsOf,
-} from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-uodo";
+} from "@stll/case-law-adapters/pl-uodo";
+import type {
+  DecisionSupplement,
+  IngestionResult,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  parsePlTkPage,
+  readPlTkCasePage,
+  readPlTkRuling,
+} from "@stll/case-law-parsers/pl-tk";
+
+import {
+  assemblePlKioDecision,
+  readPlKioListing,
+} from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-kio";
 import {
   assemblePlUokikDecision,
   assemblePlUokikRuling,
@@ -52,10 +56,6 @@ import {
   PL_UOKIK_LABEL,
   plUokikRawPartsOf,
 } from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-uokik";
-import type {
-  DecisionSupplement,
-  IngestionResult,
-} from "../apps/api/src/lib/legal-search/ingestion-types";
 import { isRecord } from "../apps/api/src/lib/type-guards";
 
 /** Replay recorded responses through the same pure builders as ingestion. */

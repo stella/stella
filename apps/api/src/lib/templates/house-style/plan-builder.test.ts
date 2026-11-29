@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
+import { roleItemId } from "@/api/lib/templates/house-style/ambiguity";
 import type {
   DocxBlock,
   DocxBlockManifest,
@@ -15,6 +16,7 @@ import {
   englishAgreement,
   germanContract,
   inColumns,
+  leveled,
   manifestOf,
   numbered,
 } from "@/api/lib/templates/house-style/manifest.test-helpers";
@@ -221,6 +223,113 @@ describe("buildTemplatePlan, keeping the source's numbering", () => {
         reason: "annexTyped",
       }),
     );
+  });
+});
+
+describe("buildTemplatePlan, roles nobody decided", () => {
+  const manifest = czechContract("Viz čl. II odst. 2 této smlouvy.");
+  const blockId = blockIdOf(manifest, "SMLOUVA O DODÁVCE");
+  const roleItems = [
+    {
+      id: roleItemId(blockId),
+      kind: "blockRole" as const,
+      blockId,
+      options: [
+        { role: "title" as const, confidence: 0.45 },
+        { role: "body" as const, confidence: 0.4 },
+      ],
+    },
+  ];
+  const uncertain = (items: readonly FormattingNoteItem[]) =>
+    items.filter(({ kind }) => kind === "roleUncertain");
+
+  test("a doubtful paragraph left undecided is noted with the style its other reading would get", () => {
+    const { note } = build(manifest, "keepSource", { roleItems });
+    expect(uncertain(note.items)).toEqual([
+      {
+        kind: "roleUncertain",
+        blockId,
+        lastBlockId: blockId,
+        blocks: 1,
+        role: "title",
+        styleId: "Title",
+        alternative: "body",
+        alternativeStyleId: expect.any(String),
+      },
+    ]);
+  });
+
+  test("paragraphs in a row with the same doubt are one item", () => {
+    const first = blockIdOf(manifest, "První ujednání, oddíl I.");
+    const second = blockIdOf(manifest, "Druhé ujednání, oddíl I:");
+    const doubt = (id: string) => ({
+      id: roleItemId(id),
+      kind: "blockRole" as const,
+      blockId: id,
+      options: [
+        { role: "clause1" as const, confidence: 0.45 },
+        { role: "body" as const, confidence: 0.1 },
+      ],
+    });
+    const { note } = build(manifest, "keepSource", {
+      roleItems: [doubt(first), doubt(second)],
+    });
+    expect(uncertain(note.items)).toMatchObject([
+      { blockId: first, lastBlockId: second, blocks: 2, alternative: "body" },
+    ]);
+    // A reading with even odds or better is asked about, not noted.
+    const likely = {
+      ...doubt(first),
+      options: [
+        { role: "clause1" as const, confidence: 0.6 },
+        { role: "body" as const, confidence: 0.1 },
+      ],
+    };
+    expect(
+      uncertain(
+        build(manifest, "keepSource", { roleItems: [likely] }).note.items,
+      ),
+    ).toEqual([]);
+  });
+
+  test("a reading that would set the paragraph in its own style is not noted", () => {
+    // Recitals are numbered here, so an unlabelled one is set as body text:
+    // both readings look the same.
+    const recital = PROFILE.roles.clause1;
+    if (recital === null) {
+      throw new Error("the template numbers clauses");
+    }
+    const profile = {
+      ...PROFILE,
+      roles: { ...PROFILE.roles, recital: { ...recital, styleId: "Recital" } },
+    };
+    // The word between the parties, read as body text.
+    const line = manifest.blocks.find(({ text }) => text === "a")?.id ?? "";
+    const doubt = {
+      id: roleItemId(line),
+      kind: "blockRole" as const,
+      blockId: line,
+      options: [
+        { role: "body" as const, confidence: 0.45 },
+        { role: "recital" as const, confidence: 0.1 },
+      ],
+    };
+    const { plan, note } = build(manifest, "keepSource", {
+      profile,
+      roleItems: [doubt],
+    });
+    expect(
+      sourceItems(plan).find((item) => item.blockId === line)?.styleId,
+    ).toBe(PROFILE.roles.body?.styleId);
+    expect(uncertain(note.items)).toEqual([]);
+  });
+
+  test("an answered one is not", () => {
+    const { note } = build(manifest, "keepSource", {
+      roleItems,
+      decisions: new Map([[roleItemId(blockId), "title"]]),
+    });
+    expect(uncertain(note.items)).toEqual([]);
   });
 });
 
@@ -642,6 +751,36 @@ describe("buildTemplatePlan, annexes a field numbers", () => {
     ).toEqual([]);
   });
 
+  test("a page reference of the source stays a page reference to the heading, whatever its bookmark holds", () => {
+    // A drafter's words shown by a picture: "clause " linked to the heading.
+    const { built, block, heading, start } = withField(
+      "clause ",
+      String.raw`PAGEREF annex1\# "'clause '"  \h`,
+      false,
+    );
+    expect(built.plan.references).toEqual([
+      {
+        blockId: block.id,
+        start,
+        end: start + "clause ".length,
+        targetBlockId: heading.id,
+        instruction: String.raw`\# "'clause '" \h`,
+        expectedText: "clause ",
+        field: "PAGEREF",
+      },
+    ]);
+    // A switch a page reference cannot carry leaves it text.
+    expect(
+      withField("clause ", String.raw`PAGEREF annex1 \x`).built.plan
+        .references ?? [],
+    ).toEqual([]);
+    // So does a result that holds a tab: no number to check the field by.
+    expect(
+      withField("clause\t5", String.raw`PAGEREF annex1 \h`, false).built.plan
+        .references ?? [],
+    ).toEqual([]);
+  });
+
   test("a field that shows a number, part of the heading or another text stays text", () => {
     for (const [result, instruction, whole] of [
       ["Příloha č. 1 Ceník", String.raw` REF annex1 \r \h `, true],
@@ -891,6 +1030,73 @@ describe("buildTemplatePlan, list instances", () => {
     });
   });
 
+  test("a line between two bullets of one list leaves the bullets behind it under the list's paragraph", () => {
+    const manifest = manifestOf([
+      "SMLOUVA",
+      "Článek I.\nPrvní",
+      numbered("1.", "Klient může smlouvu vypovědět, zejména při:", 1),
+      numbered("•", "porušení mlčenlivosti,", 5),
+      numbered("•", "opakovaně nízké kvalitě služeb, na kterou byl", 5),
+      "předem písemně upozorněn,",
+      numbered("•", "narušení důvěry.", 5),
+    ]);
+    const roles = proposeBlockRoles({
+      manifest,
+      index: buildLabelIndex(manifest),
+    }).map((proposal) =>
+      proposal.blockId === blockIdOf(manifest, "předem písemně")
+        ? { ...proposal, role: "body" as const }
+        : proposal,
+    );
+    const { plan } = build(manifest, "keepSource", { roles });
+    const levelOf = (start: string) =>
+      itemOf(plan, manifest, start)?.numbering?.ilvl;
+    // All three bullets hang from the clause: one level, one indent.
+    expect(levelOf("narušení důvěry")).toBe(levelOf("porušení mlčenlivosti"));
+  });
+
+  test("a recital's letter written as text hangs as a clause's number where the template numbers no recitals", () => {
+    const manifest = manifestOf([
+      "SMLOUVA",
+      "Preambule",
+      // The letters count in the list the provisions count in, so that
+      // list stays the template's and the letters go as text.
+      numbered("A.", "Investor zamýšlí po provedení stavby vybudovat park.", 1),
+      numbered("B.", "Smluvní strany budou na základě Smlouvy činit kroky.", 1),
+      "Článek I.\nPrvní",
+      numbered("1.", "Odstavec.", 1),
+      numbered("2.", "Odstavec druhý.", 1),
+      numbered("3.", "Odstavec třetí.", 1),
+    ]);
+    // No level of the template for recitals, and none spare.
+    const { plan } = build(manifest, "keepSource", {
+      profile: {
+        ...PROFILE,
+        roles: { ...PROFILE.roles, recital: null },
+        spareLevels: [],
+        markLevels: [],
+      },
+    });
+    const item = itemOf(plan, manifest, "Investor zamýšlí");
+    const clause = PROFILE.roles.clause1?.numbering?.indent;
+    expect(item?.labelAsText).toBe(true);
+    expect(item?.indent?.left).toBe(clause?.left ?? undefined);
+    expect(item?.indent?.hanging).toBe(clause?.hanging ?? undefined);
+  });
+
+  test("the plan names the template section its body stands in, where the template gives one", () => {
+    const manifest = manifestOf([
+      "SMLOUVA",
+      "Článek I.\nPrvní",
+      numbered("1.", "Odstavec.", 1),
+    ]);
+    expect(build(manifest).plan.bodySection).toBeUndefined();
+    const { plan } = build(manifest, "keepSource", {
+      profile: { ...PROFILE, bodySection: 0 },
+    });
+    expect(plan.bodySection).toBe(0);
+  });
+
   test("a bullet takes a level outside the outline list where the template has one", () => {
     const manifest = manifestOf([
       "SMLOUVA",
@@ -1019,7 +1225,7 @@ describe("buildTemplatePlan, automatic labels no list prints", () => {
   ]);
   const composite = blockIdOf(manifest, "Bod se složeným");
 
-  for (const mode of ["keepSource", "houseScheme"] as const) {
+  for (const mode of ["houseScheme"] as const) {
     test(`are written as text and reported (${mode})`, () => {
       const { plan, note, labelsNotKept } = build(manifest, mode);
       expect(itemOf(plan, manifest, "Bod se složeným")).toMatchObject({
@@ -1072,20 +1278,108 @@ describe("buildTemplatePlan, automatic labels no list prints", () => {
     }
   });
 
-  test("a numbered cell placed with its table keeps its number as text", () => {
+  test("a numbered cell placed with its table keeps its number as text under the house scheme", () => {
     const table = inColumns(2, [
       numbered("I. 1)", "Položka", 7),
       "12 ks",
       numbered("I. 2)", "Další položka", 7),
       "3 ks",
     ]);
-    const { plan, labelsNotKept } = build(table);
+    const { plan, labelsNotKept } = build(table, "houseScheme");
     const nested = sourceItems(plan).at(0)?.nested ?? [];
     expect(nested.filter(({ labelAsText }) => labelAsText === true)).toEqual([
       { blockId: "p0", numbering: null, labelAsText: true },
       { blockId: "p2", numbering: null, labelAsText: true },
     ]);
     expect(labelsNotKept).toEqual([]);
+  });
+
+  test("a list no level of the template prints keeps the source's own list", () => {
+    // Keeping the source's numbering, the cells' list is carried whole:
+    // its labels stay counted rather than typed.
+    const table = inColumns(2, [
+      numbered("I. 1)", "Položka", 7),
+      "12 ks",
+      numbered("I. 2)", "Další položka", 7),
+      "3 ks",
+    ]);
+    const { plan, note, labelsNotKept } = build(table);
+    const nested = sourceItems(plan).at(0)?.nested ?? [];
+    const kept = nested.filter(
+      ({ numbering }) => numbering !== null && numbering !== undefined,
+    );
+    expect(kept.map(({ blockId, numbering }) => [blockId, numbering])).toEqual([
+      ["p0", { numId: "new", ilvl: 0, sourceNumId: 7 }],
+      ["p2", { numId: "new", ilvl: 0, sourceNumId: 7 }],
+    ]);
+    expect(nested.some(({ labelAsText }) => labelAsText === true)).toBe(false);
+    expect(note.counts.labelsConvertedToText).toBe(0);
+    expect(labelsNotKept).toEqual([]);
+    // So are placed paragraphs whose whole list no level prints.
+    const lettered = manifestOf([
+      "SMLOUVA",
+      "Článek I.\nPrvní",
+      numbered("1.", "Odstavec.", 1),
+      numbered("I. 1)", "Bod se složeným označením.", 2),
+      numbered("I. 2)", "Další bod se složeným označením.", 2),
+    ]);
+    const placed = build(lettered);
+    expect(itemOf(placed.plan, lettered, "Bod se složeným")).toMatchObject({
+      numbering: { numId: "new", ilvl: 0, sourceNumId: 2 },
+    });
+    expect(placed.labelsNotKept).toEqual([]);
+  });
+
+  test("a citation of a row the source's own list numbers is a number field", () => {
+    const table = inColumns(2, [
+      numbered("1.", "", 7),
+      "Customer",
+      numbered("2.", "", 7),
+      "Supplier",
+    ]);
+    const citing = "The party identified at Item 2 of this Agreement.";
+    const block: DocxBlock = {
+      ...manifestOf([citing]).blocks[0]!,
+      id: "p9",
+      index: 9,
+    };
+    const start = citing.indexOf("2");
+    block.crossReferences = [
+      {
+        start,
+        end: start + 1,
+        instruction: String.raw` REF _Ref2 \w \h `,
+        bookmark: "_Ref2",
+        targetBlockId: "p2",
+        targetWhole: true,
+      },
+    ];
+    const withCitation = { ...table, blocks: [...table.blocks, block] };
+    const { plan } = build(withCitation);
+    expect(plan.references).toContainEqual({
+      blockId: "p9",
+      start,
+      end: start + 1,
+      targetBlockId: "p2",
+      instruction: String.raw`\n \h`,
+      expectedText: "2",
+    });
+  });
+
+  test("a list one paragraph of which a level of the template prints stays on the template's list", () => {
+    // Paragraph 1. and the composite items count in one definition: a copy
+    // of it would count without 1., so the composite labels stay text.
+    const shared = manifestOf([
+      "SMLOUVA",
+      "Článek I.\nPrvní",
+      numbered("1.", "Odstavec.", 3),
+      numbered("I. 1)", "Bod se složeným označením.", 3),
+    ]);
+    const { plan } = build(shared);
+    expect(itemOf(plan, shared, "Bod se složeným")).toMatchObject({
+      numbering: null,
+      labelAsText: true,
+    });
   });
 
   test("a bullet of a cell read as no role keeps its mark on a list", () => {
@@ -2417,6 +2711,86 @@ describe("buildTemplatePlan, tables and omissions", () => {
     });
   });
 
+  test("the follow-on text of a provision in a cell takes the template's body text", () => {
+    const base = manifestOf([
+      "SMLOUVA O DODÁVCE",
+      "Článek I.\nPředmět",
+      numbered("1.", "Dodavatel dodá zboží do skladu objednatele.", 10),
+      "Zboží bude dodáno v pracovní dny od 8 do 16 hodin.",
+      "Poznámka v jiné buňce.",
+      "Článek II.\nCena",
+      numbered("1.", "Cena činí 100 Kč.", 11),
+    ]);
+    const [title, heading, clause, followOn, other, ...rest] = base.blocks;
+    if (
+      title === undefined ||
+      heading === undefined ||
+      clause === undefined ||
+      followOn === undefined ||
+      other === undefined
+    ) {
+      throw new Error("fixture");
+    }
+    const table: DocxBlock = {
+      ...clause,
+      id: "t0",
+      kind: "table",
+      text: "",
+      label: null,
+      numbering: null,
+      hash: "ht0",
+      cells: [
+        { row: 0, col: 0, blockIds: [clause.id, followOn.id] },
+        { row: 0, col: 1, blockIds: [other.id] },
+      ],
+    };
+    const manifest: DocxBlockManifest = {
+      ...base,
+      blocks: [title, heading, table, clause, followOn, other, ...rest],
+    };
+    const { plan } = build(manifest);
+    const nested =
+      sourceItems(plan).find(({ blockId }) => blockId === "t0")?.nested ?? [];
+    const styleOf = (id: string) =>
+      nested.find(({ blockId }) => blockId === id)?.styleId;
+    expect(PROFILE.roles.body?.styleId).toBeDefined();
+    expect(PROFILE.roles.clause1?.styleId).toBeDefined();
+    expect(styleOf(clause.id)).toBe(PROFILE.roles.clause1?.styleId);
+    expect(styleOf(followOn.id)).toBe(PROFILE.roles.body?.styleId);
+    // Text of a cell without a provision keeps the template's table text.
+    expect(styleOf(other.id)).toBeUndefined();
+  });
+
+  test("a party's line with bold text shows the source's emphasis, one without keeps the template's", () => {
+    const base = manifestOf([
+      "SMLOUVA O DODÁVCE",
+      "Dodavatel: Horák Stavby s.r.o., se sídlem Dlouhá 1, Praha, IČO: 00000001",
+      "a",
+      "Objednatel: Tiskárna Vltavín a.s., se sídlem Krátká 2, Brno, IČO: 00000002",
+      "Článek I.\nPředmět",
+      numbered("1.", "Dodavatel dodá zboží.", 10),
+    ]);
+    const manifest: DocxBlockManifest = {
+      ...base,
+      blocks: base.blocks.map((block): DocxBlock => {
+        if (block.text.startsWith("Dodavatel:")) {
+          return { ...block, bold: "some" };
+        }
+        const heading =
+          block.text.startsWith("SMLOUVA") || block.text.startsWith("Článek");
+        return heading ? { ...block, bold: "all" } : block;
+      }),
+    };
+    const { plan } = build(manifest);
+    expect(itemOf(plan, manifest, "Dodavatel:")?.emphasis).toBe("source");
+    expect(itemOf(plan, manifest, "Objednatel:")).not.toHaveProperty(
+      "emphasis",
+    );
+    // A title or a heading in bold takes the template's look.
+    expect(itemOf(plan, manifest, "SMLOUVA")).not.toHaveProperty("emphasis");
+    expect(itemOf(plan, manifest, "Článek I.")).not.toHaveProperty("emphasis");
+  });
+
   test("the template's contents stand in front of the heading that opens the preamble, not under it", () => {
     const profile = inferTemplateProfile(
       contractTemplate({ contents: "empty" }),
@@ -2443,6 +2817,150 @@ describe("buildTemplatePlan, tables and omissions", () => {
     });
     // Once: the recital under the heading does not bring them again.
     expect(plan.body.filter(({ kind }) => kind === "template")).toHaveLength(1);
+  });
+
+  test("the template's contents stand where the source's stood, not inside the parties", () => {
+    const profile = inferTemplateProfile(
+      contractTemplate({ contents: "empty" }),
+    );
+    const manifest = manifestOf([
+      "SMLOUVA O DODÁVCE",
+      "Obsah",
+      { text: "Článek I. Předmět\t2", styleName: "toc 1" },
+      "Dodavatel: Horák Stavby s.r.o., se sídlem Dlouhá 1, Praha, IČO: 00000001",
+      "a",
+      "Objednatel: Tiskárna Vltavín a.s., se sídlem Krátká 2, Brno, IČO: 00000002",
+      "Článek I.\nPředmět",
+      numbered("1.", "Dodavatel dodá zboží.", 10),
+    ]);
+    const { plan } = build(manifest, "keepSource", { profile });
+    const supplier = plan.body.findIndex(
+      (item) =>
+        item.kind === "source" &&
+        item.blockId === blockIdOf(manifest, "Dodavatel:"),
+    );
+    // The source's caption in the template's caption paragraph, then the
+    // template's field.
+    expect(plan.body.slice(supplier - 2, supplier)).toEqual([
+      {
+        kind: "slot",
+        templateBlockId: "p4",
+        sourceBlockIds: [blockIdOf(manifest, "Obsah")],
+      },
+      { kind: "template", templateBlockIds: ["p5", "p6", "p7"] },
+    ]);
+    expect(plan.body.filter(({ kind }) => kind === "template")).toHaveLength(1);
+  });
+
+  test("the source's own contents caption heads the template's contents in its words", () => {
+    const profile = inferTemplateProfile(
+      contractTemplate({ contents: "empty" }),
+    );
+    expect(profile.contentsCaption?.blockId).toBe("p4");
+    const manifest = manifestOf([
+      "SUPPLY AGREEMENT",
+      "Table of Contents",
+      { text: "1. Subject\t2", styleName: "toc 1" },
+      "Supplier: Horák Stavby s.r.o., registered office Dlouhá 1, Praha, ID No. 00000001",
+      "and",
+      "Customer: Tiskárna Vltavín a.s., registered office Krátká 2, Brno, ID No. 00000002",
+      "Article I.\nSubject",
+      numbered("1.", "The supplier delivers the goods.", 10),
+    ]);
+    const { plan } = build(manifest, "keepSource", { profile });
+    const caption = blockIdOf(manifest, "Table of Contents");
+    const at = plan.body.findIndex(
+      (item) => item.kind === "slot" && item.templateBlockId === "p4",
+    );
+    expect(plan.body[at]).toEqual({
+      kind: "slot",
+      templateBlockId: "p4",
+      sourceBlockIds: [caption],
+    });
+    expect(plan.body[at + 1]).toEqual({
+      kind: "template",
+      templateBlockIds: ["p5", "p6", "p7"],
+    });
+    expect(plan.omit.map(({ blockId }) => blockId)).not.toContain(caption);
+    // A caption with the template's own word leaves its paragraph alone.
+    const same = manifestOf([
+      "SUPPLY AGREEMENT",
+      "CONTENTS",
+      { text: "1. Subject\t2", styleName: "toc 1" },
+      "Article I.\nSubject",
+      numbered("1.", "The supplier delivers the goods.", 10),
+    ]);
+    expect(
+      build(same, "keepSource", { profile }).plan.body.filter(
+        ({ kind }) => kind === "slot",
+      ),
+    ).toEqual([]);
+  });
+
+  test("a heading in front of the source's contents does not take the template's contents", () => {
+    const profile = inferTemplateProfile(
+      contractTemplate({ contents: "empty" }),
+    );
+    const manifest = manifestOf([
+      "SMLOUVA O DODÁVCE",
+      { text: "Shrnutí", styleName: "heading 1", outlineLevel: 0 },
+      "Smlouva upravuje dodávku zboží.",
+      "Obsah",
+      { text: "Článek I. Předmět\t2", styleName: "toc 1" },
+      "Článek I.\nPředmět",
+      numbered("1.", "Dodavatel dodá zboží.", 10),
+    ]);
+    const { plan } = build(manifest, "keepSource", { profile });
+    // In place of the source's contents, behind the summary: in front of
+    // the first article (p5), not in front of the summary's heading.
+    const article = plan.body.findIndex(
+      (item) => item.kind === "source" && item.blockId === "p5",
+    );
+    expect(plan.body[article - 1]).toEqual({
+      kind: "template",
+      templateBlockIds: ["p5", "p6", "p7"],
+    });
+    expect(plan.body.filter(({ kind }) => kind === "template")).toHaveLength(1);
+  });
+
+  test("a part's own contents stay, in the template's style for contents lines", () => {
+    const plain = manifestOf([
+      "SMLOUVA",
+      "Obsah",
+      { text: "Článek I. Předmět\t2", styleName: "toc 1" },
+      { text: "Článek II. Cena\t3", styleName: "toc 1" },
+      "Článek I.\nPředmět",
+      numbered("1.", "Dodavatel dodá zboží.", 10),
+      "Článek II.\nCena",
+      "Obsah",
+      { text: "1. Výše ceny\t3", styleName: "toc 2" },
+      numbered("1.", "Cena činí 100 Kč.", 11),
+    ]);
+    const manifest = {
+      ...plain,
+      blocks: plain.blocks.map((block) =>
+        block.text.startsWith("1. Výše")
+          ? { ...block, indent: { left: 709, firstLine: -425 } }
+          : block,
+      ),
+    };
+    const { plan } = build(manifest, "keepSource", {
+      profile: {
+        ...PROFILE,
+        contentsLineStyles: [{ level: 1, styleId: "TOC1" }],
+      },
+    });
+    // The document's caption heads the template's contents; its lines go.
+    expect(plan.omit.map(({ reason }) => reason)).toEqual([
+      "sourceToc",
+      "sourceToc",
+    ]);
+    // The part's caption and line stay; the line takes the template's
+    // first contents style and keeps its own indent.
+    expect(itemOf(plan, manifest, "1. Výše ceny")).toMatchObject({
+      styleId: "TOC1",
+      indent: { left: 709, hanging: 425 },
+    });
   });
 
   test("contents whose field would list none of the document's headings are left out, and the note says so", () => {
@@ -2474,6 +2992,47 @@ describe("buildTemplatePlan, tables and omissions", () => {
     expect(kept(["TOC1"]).contents).toBe(0);
     // A profile that does not say what the field collects keeps them.
     expect(kept(undefined)).toMatchObject({ contents: 1, notes: [] });
+  });
+
+  test("a heading the source's contents list deeper than the kept contents collect gets the outline level of its entry", () => {
+    const profile = {
+      ...inferTemplateProfile(contractTemplate({ contents: "empty" })),
+      contentsStyles: ["Article"],
+      contentsDepth: 3,
+    };
+    const longClause = `Dodavatel dodá zboží ${"v dohodnuté kvalitě a v dohodnutém množství ".repeat(4)}`;
+    const manifest = manifestOf([
+      "SMLOUVA O DODÁVCE",
+      "Dodavatel: Horák Stavby s.r.o., se sídlem Dlouhá 1, Praha, IČO: 00000001",
+      "a",
+      "Objednatel: Tiskárna Vltavín a.s., se sídlem Krátká 2, Brno, IČO: 00000002",
+      { text: "Článek I. Předmět\t2", styleName: "toc 1" },
+      { text: "1.1 Dodávka\t2", styleName: "toc 2" },
+      { text: `1.2 ${longClause.trim()}\t2`, styleName: "toc 2" },
+      "Článek I.\nPředmět",
+      numbered("1.1", "Dodávka", 10),
+      numbered("1.2", longClause.trim(), 10),
+      numbered("1.3", "Dodavatel zboží předá v sídle objednatele.", 10),
+    ]);
+    const { plan } = build(manifest, "keepSource", { profile });
+    const levels = plan.body.flatMap((item) =>
+      item.kind === "source" && item.outlineLevel !== undefined
+        ? [[item.blockId, item.outlineLevel]]
+        : [],
+    );
+    // The titled line the contents listed at their second level, and no
+    // clause's text.
+    expect(levels).toEqual([[blockIdOf(manifest, "Dodávka"), 1]]);
+    expect(plan.fields?.contentsOutlineLevels).toBe(true);
+    // A field that takes no outline levels: nothing to give.
+    const { contentsDepth: _depth, ...withoutDepth } = profile;
+    const flat = build(manifest, "keepSource", { profile: withoutDepth }).plan;
+    expect(
+      flat.body.some(
+        (item) => item.kind === "source" && item.outlineLevel !== undefined,
+      ),
+    ).toBe(false);
+    expect(flat.fields?.contentsOutlineLevels).toBeUndefined();
   });
 
   test("the page the source starts in front of its own contents starts in front of the kept ones", () => {
@@ -2850,6 +3409,197 @@ describe("buildTemplatePlan, a template in another language than the document", 
     expect(note.items.map(({ kind }) => kind)).not.toContain(
       "templateLanguageDiffers",
     );
+  });
+});
+
+describe("buildTemplatePlan, drawn marks fixed to the source's page", () => {
+  const marked = (
+    lines: readonly string[],
+    marks: Readonly<Record<number, Partial<DocxBlock>>>,
+  ): DocxBlockManifest => {
+    const manifest = manifestOf(lines);
+    return {
+      ...manifest,
+      blocks: manifest.blocks.map((block, position) => ({
+        ...block,
+        ...marks[position],
+      })),
+    };
+  };
+  const notesOf = (note: { items: readonly FormattingNoteItem[] }) =>
+    note.items.filter(
+      ({ kind }) => kind === "pageMarksDropped" || kind === "pageMarksKept",
+    );
+
+  test("a paragraph is written without them, one that holds nothing else goes with them, and the note names each place", () => {
+    const manifest = marked(
+      [
+        "SMLOUVA",
+        "",
+        "Článek I.\nPrvní",
+        "1.1\tZhotovitel provede dílo podle přílohy.",
+        "",
+        "1.2\tObjednatel dílo převezme.",
+      ],
+      {
+        // Dots and nothing else; a provision with two dots; a paragraph
+        // that holds a picture beside its one dot.
+        1: { inlineObjects: 3, pageShapes: 3 },
+        3: { inlineObjects: 2, pageShapes: 2 },
+        4: { inlineObjects: 2, pageShapes: 1 },
+      },
+    );
+    // A paragraph of dots that also starts a page stays for that, without
+    // its dots: by a break of its own, or because a blank paragraph in
+    // front of it breaks the page.
+    for (const facts of [
+      { 2: { inlineObjects: 2, pageShapes: 2, pageBreaks: 1 } },
+      { 1: { pageBreaks: 1 }, 2: { inlineObjects: 2, pageShapes: 2 } },
+    ]) {
+      const paged = marked(
+        ["SMLOUVA", "", "", "Článek I.\nPrvní", "1.1\tText."],
+        facts,
+      );
+      const breaking = build(paged).plan;
+      expect(breaking.omit.map(({ blockId }) => blockId)).not.toContain("p2");
+      expect(
+        sourceItems(breaking).find(({ blockId }) => blockId === "p2"),
+      ).toMatchObject({ dropPageShapes: true });
+      // Its note names the place and does not say the paragraph went.
+      expect(notesOf(build(paged).note)).toContainEqual({
+        kind: "pageMarksDropped",
+        blockId: "p2",
+        marks: 2,
+        nearBlockId: "p3",
+      });
+    }
+    const { plan, note } = build(manifest);
+    expect(plan.omit).toContainEqual({ blockId: "p1", reason: "pageArtifact" });
+    expect(itemOf(plan, manifest, "1.1\t")).toMatchObject({
+      dropPageShapes: true,
+    });
+    // The picture keeps its paragraph, which loses only the dot.
+    expect(
+      sourceItems(plan).find(({ blockId }) => blockId === "p4"),
+    ).toMatchObject({ dropPageShapes: true });
+    expect(itemOf(plan, manifest, "1.2\t")).not.toHaveProperty(
+      "dropPageShapes",
+    );
+    expect(notesOf(note)).toEqual([
+      {
+        kind: "pageMarksDropped",
+        blockId: "p1",
+        marks: 3,
+        nearBlockId: "p2",
+        paragraphOmitted: true,
+      },
+      { kind: "pageMarksDropped", blockId: "p3", marks: 2 },
+      // The paragraph with the picture has no words to name it by.
+      { kind: "pageMarksDropped", blockId: "p4", marks: 1, nearBlockId: "p5" },
+    ]);
+  });
+
+  test("a paragraph with a counted number or between two tables stays without its marks", () => {
+    // A number a field counts is content of the paragraph's own.
+    const counted = marked(["SMLOUVA", "", "Článek I.\nPrvní", "1.1\tText."], {
+      1: { inlineObjects: 1, pageShapes: 1, selfNumbers: [0] },
+    });
+    expect(
+      build(counted).plan.omit.map(({ blockId }) => blockId),
+    ).not.toContain("p1");
+    // Two tables with nothing between them are one table.
+    const first = inColumns(2, ["Položka", "Cena"]);
+    const second = inColumns(2, ["Termín", "Místo"]);
+    const between = manifestOf([""]).blocks.map((block) => ({
+      ...block,
+      id: "between",
+      inlineObjects: 1,
+      pageShapes: 1,
+    }));
+    const { plan } = build({
+      ...first,
+      blocks: [
+        ...manifestOf(["SMLOUVA"]).blocks.map((block) => ({
+          ...block,
+          id: "title",
+        })),
+        ...first.blocks,
+        ...between,
+        ...second.blocks.map((block) => ({
+          ...block,
+          id: `second-${block.id}`,
+          ...(block.cells === undefined
+            ? {}
+            : {
+                cells: block.cells.map((cell) => ({
+                  ...cell,
+                  blockIds: cell.blockIds.map((id) => `second-${id}`),
+                })),
+              }),
+        })),
+      ],
+    });
+    expect(plan.omit.map(({ blockId }) => blockId)).not.toContain("between");
+    expect(
+      sourceItems(plan).find(({ blockId }) => blockId === "between"),
+    ).toMatchObject({ dropPageShapes: true });
+  });
+
+  test("a mark next to the words of a signature stays, and the note says so", () => {
+    const manifest = marked(
+      [
+        "SMLOUVA",
+        "Článek I.\nPrvní",
+        "1.1\tZhotovitel provede dílo.",
+        "1.2\tObjednatel dílo převezme.",
+        "V Praze dne 1. 2. 2026",
+        "",
+        "Podpis: ____________________",
+      ],
+      {
+        // A dot in the text, and a drawn line above the signature words.
+        2: { inlineObjects: 1, pageShapes: 1 },
+        5: { inlineObjects: 1, pageShapes: 1 },
+      },
+    );
+    const { plan, note } = build(manifest);
+    expect(plan.omit.map(({ blockId }) => blockId)).not.toContain("p5");
+    expect(
+      sourceItems(plan).find(({ blockId }) => blockId === "p5"),
+    ).not.toHaveProperty("dropPageShapes");
+    expect(notesOf(note)).toEqual([
+      { kind: "pageMarksDropped", blockId: "p2", marks: 1 },
+      { kind: "pageMarksKept", blockId: "p5", marks: 1 },
+    ]);
+  });
+
+  test("a cell paragraph loses its marks with its table's placement", () => {
+    const table = inColumns(2, ["Položka", "Cena"]);
+    const cells = table.blocks.map((block) =>
+      block.text === "Cena"
+        ? { ...block, inlineObjects: 1, pageShapes: 1 }
+        : block,
+    );
+    const { plan } = build({
+      ...table,
+      blocks: [
+        ...manifestOf(["SMLOUVA"]).blocks.map((block) => ({
+          ...block,
+          id: "title",
+        })),
+        ...cells,
+        ...manifestOf(["Článek I.\nPrvní", "1.1\tOdstavec."]).blocks.map(
+          (block, position) => ({ ...block, id: `after${String(position)}` }),
+        ),
+      ],
+    });
+    const nested = sourceItems(plan).flatMap((item) => item.nested ?? []);
+    expect(
+      nested.find(
+        ({ blockId }) =>
+          blockId === cells.find(({ text }) => text === "Cena")?.id,
+      ),
+    ).toMatchObject({ dropPageShapes: true });
   });
 });
 
@@ -3246,6 +3996,98 @@ describe("buildTemplatePlan, a memo on a template with a header of fields", () =
   });
 });
 
+test("a hung line of a label and a value wraps under the stop its value starts at", () => {
+  const plain = manifestOf([
+    "SMLOUVA",
+    "Článek I.\nPředmět",
+    numbered("1.", "Nedílnou součástí smlouvy jsou tyto přílohy:", 10),
+    "Příloha č. 1:\tZákres pozemků do katastrální mapy se všemi dotčenými parcelami a jejich výměrou",
+    "Příloha č. 2:\tStudie záměru",
+  ]);
+  const manifest = {
+    ...plain,
+    blocks: plain.blocks.map((block) => {
+      if (block.text.startsWith("Nedílnou")) {
+        return { ...block, indent: { left: 1134, firstLine: -567 } };
+      }
+      if (block.text.startsWith("Příloha č. 1")) {
+        return { ...block, indent: { left: 2832, firstLine: -1698 } };
+      }
+      return block.text.startsWith("Příloha č. 2")
+        ? { ...block, indent: { left: 1134, firstLine: 0 } }
+        : block;
+    }),
+  };
+  const body = PROFILE.roles.body;
+  if (body === null) {
+    throw new Error("fixture");
+  }
+  const { plan } = build(manifest, "keepSource", {
+    profile: {
+      ...PROFILE,
+      roles: { ...PROFILE.roles, body: { ...body, indentLeft: 0 } },
+    },
+  });
+  const first = itemOf(plan, manifest, "Příloha č. 1");
+  const stop = first?.tabStops?.at(-1);
+  expect(stop).toBeDefined();
+  expect(first?.indent).toMatchObject({ left: stop });
+  expect(itemOf(plan, manifest, "Příloha č. 2")?.tabStops?.at(-1)).toBe(stop);
+});
+
+test("the lines of the signatures keep the source's indents, which their tabs count from", () => {
+  const plain = czechContract("Text.");
+  const manifest = {
+    ...plain,
+    blocks: plain.blocks.map((block) => {
+      if (block.text.startsWith("V Praze dne")) {
+        return { ...block, indent: { left: 708, firstLine: 708 } };
+      }
+      return block.text.startsWith("Za dodavatele")
+        ? { ...block, indent: { left: 4953, firstLine: 0 } }
+        : block;
+    }),
+  };
+  const { plan } = build(manifest);
+  expect(itemOf(plan, manifest, "V Praze dne")).toMatchObject({
+    indent: { left: 708, firstLine: 708 },
+  });
+  expect(itemOf(plan, manifest, "Za dodavatele")).toMatchObject({
+    indent: { left: 4953 },
+  });
+});
+
+test("the lines of the signatures keep the source's tab stops, and only those", () => {
+  const plain = czechContract("Text.");
+  const manifest = {
+    ...plain,
+    blocks: plain.blocks.map((block) =>
+      block.text.startsWith("V Praze dne")
+        ? {
+            ...block,
+            text: "V Praze dne ……………\tV Brně dne ……………",
+            tabStops: [
+              { position: 4536, alignment: "center" as const },
+              {
+                position: 9072,
+                alignment: "right" as const,
+                leader: "dot" as const,
+              },
+            ],
+          }
+        : block,
+    ),
+  };
+  const { plan } = build(manifest);
+  expect(itemOf(plan, manifest, "V Praze dne")).toMatchObject({
+    tabStops: [
+      { position: 4536, alignment: "center" },
+      { position: 9072, alignment: "right", leader: "dot" },
+    ],
+    tabStopsOnly: true,
+  });
+});
+
 describe("buildTemplatePlan, the lines of the parties", () => {
   const manifest = manifestOf([
     "SMLOUVA",
@@ -3300,6 +4142,47 @@ describe("buildTemplatePlan, the lines of the parties", () => {
     expect(itemOf(plan, manifest, "(dále jen")).not.toHaveProperty("tabStops");
     expect(itemOf(plan, manifest, "Univerzita")).not.toHaveProperty("tabStops");
     expect(note.items).toContainEqual({ kind: "partyLinesAligned", blocks: 3 });
+  });
+
+  test("a block whose lines share the source's tab stops keeps them, and only those", () => {
+    const LINES = ["se sídlem", "IČO", "bankovní"];
+    const withStops = (stopsOf: (start: string) => number) => ({
+      ...manifest,
+      blocks: manifest.blocks.map((block) => {
+        const start = LINES.find((line) => block.text.startsWith(line));
+        return start === undefined
+          ? block
+          : {
+              ...block,
+              tabStops: [
+                { position: stopsOf(start), alignment: "left" as const },
+              ],
+            };
+      }),
+    });
+    const shared = withStops(() => 4000);
+    const kept = build(shared, "keepSource", { profile: measured }).plan;
+    for (const start of LINES) {
+      expect(itemOf(kept, shared, start)).toMatchObject({
+        tabStops: [4000],
+        tabStopsOnly: true,
+      });
+    }
+    // Lines whose stops differ get the one stop behind the widest label.
+    const mixed = withStops((start) => (start === "IČO" ? 4200 : 4000));
+    const aligned = build(mixed, "keepSource", { profile: measured }).plan;
+    expect(itemOf(aligned, mixed, "se sídlem")?.tabStops).toEqual([
+      851 + 2057 + 170,
+    ]);
+    expect(itemOf(aligned, mixed, "se sídlem")).not.toHaveProperty(
+      "tabStopsOnly",
+    );
+    // Stops the values would not reach past the widest label are not kept.
+    const short = withStops(() => 1000);
+    const reset = build(short, "keepSource", { profile: measured }).plan;
+    expect(itemOf(reset, short, "se sídlem")?.tabStops).toEqual([
+      851 + 2057 + 170,
+    ]);
   });
 
   test("lines with a colon label align outside the parties' block too, block by block", () => {
@@ -3446,6 +4329,68 @@ describe("buildTemplatePlan, the lines of the parties", () => {
     expect(note.items).toContainEqual({ kind: "cellSpacingKept", blocks: 2 });
   });
 
+  test("a cell paragraph in no style of the template keeps its source's tight space, left edge and indent", () => {
+    const table = inColumns(2, [
+      "Na základě:",
+      "Gemäß der:",
+      "Nařízení",
+      "Verordnung",
+    ]);
+    const cells = table.blocks.filter(({ kind }) => kind === "paragraph");
+    const looks: readonly (Partial<DocxBlock> | undefined)[] = [
+      // Tight by its style on both sides, at the left, moved in.
+      {
+        spacingInEffect: { before: 0, after: 0, line: 276, lineRule: "auto" },
+        indent: { left: 727, firstLine: 0 },
+      },
+      // Tight in front only; a hanging first line.
+      {
+        spacingInEffect: { before: 0, after: 240 },
+        indent: { left: 727, firstLine: -360 },
+      },
+      // Justified by the source itself, at the margin.
+      { spacingInEffect: { before: 120, after: 120 }, alignment: "both" },
+      undefined,
+    ];
+    for (const [position, look] of looks.entries()) {
+      const cell = cells[position];
+      if (cell !== undefined && look !== undefined) {
+        Object.assign(cell, look);
+      }
+    }
+    const justifying = { ...PROFILE, defaultAlignment: "both" as const };
+    const nestedOf = (profile: typeof PROFILE) =>
+      sourceItems(build(table, "keepSource", { profile }).plan).flatMap(
+        (item) => item.nested ?? [],
+      );
+    const lookOf = (nested: ReturnType<typeof nestedOf>, position: number) =>
+      nested.find(({ blockId }) => blockId === cells[position]?.id);
+    const placed = nestedOf(justifying);
+    // Its lines stand as close as the source sets them.
+    expect(lookOf(placed, 0)).toMatchObject({
+      alignment: "left",
+      spacing: { before: 0, after: 0, line: 276, lineRule: "auto" },
+      indent: { left: 727, firstLine: 0 },
+    });
+    expect(lookOf(placed, 1)).toMatchObject({
+      spacing: { before: 0 },
+      indent: { left: 727, hanging: 360 },
+    });
+    expect(lookOf(placed, 2)).toBeUndefined();
+    expect(lookOf(placed, 3)?.indent).toBeUndefined();
+    // A template that does not justify its text leaves the edge alone.
+    expect(lookOf(nestedOf(PROFILE), 0)?.alignment).toBeUndefined();
+    // With a table style of the template, that style decides.
+    const styled = nestedOf({
+      ...justifying,
+      tableText: { styleId: "TableText" },
+    });
+    expect(lookOf(styled, 0)).toEqual({
+      blockId: cells[0]?.id ?? "",
+      styleId: "TableText",
+    });
+  });
+
   test("a template whose style indent is not known leaves the lines as they are", () => {
     const { plan, note } = build(manifest);
     expect(
@@ -3555,6 +4500,27 @@ describe("buildTemplatePlan, lines that continue a numbered item", () => {
     expect(note.items.map(({ kind }) => kind)).not.toContain("textLabelsHung");
   });
 
+  test("a line that reaches the item's text by a tab stands under it, its tab on a hanging indent", () => {
+    const indented = withIndents({
+      2: { left: 567, firstLine: -567 },
+      3: { left: 1506, firstLine: -360 },
+      // Set further out than the item's text; its tab takes it there.
+      4: { left: 1146, firstLine: 0 },
+    });
+    const manifest = {
+      ...indented,
+      blocks: indented.blocks.map((block, position) =>
+        position === 4 ? { ...block, text: `\t${block.text}` } : block,
+      ),
+    };
+    const { plan } = build(manifest, "keepSource", { roles });
+    const under = PROFILE.roles.roman?.numbering?.indent.left ?? 0;
+    expect(itemOf(plan, manifest, "\tk.ú.")?.indent).toEqual({
+      left: under,
+      hanging: Math.min(under, 708),
+    });
+  });
+
   test("without the source's indents nothing is moved", () => {
     const manifest = withIndents({});
     const { plan, note } = build(manifest, "keepSource", { roles });
@@ -3562,6 +4528,77 @@ describe("buildTemplatePlan, lines that continue a numbered item", () => {
     expect(note.items.map(({ kind }) => kind)).not.toContain(
       "continuationsIndented",
     );
+  });
+});
+
+describe("buildTemplatePlan, labelled lines under an item with indents of their own", () => {
+  test("their values meet at a hanging indent that lies beyond every label", () => {
+    const base = manifestOf([
+      "SMLOUVA",
+      "Článek I.\nPrvní",
+      "Součástí Smlouvy jsou tyto přílohy:",
+      "Příloha č. 1:\tMapový zákres záměru",
+      "Příloha č. 2:\tStudie záměru",
+      "Příloha č. 3:\tVyčíslení plnění",
+      "Další přílohy:\tPodle obsahu Smlouvy",
+    ]);
+    const indents: Record<number, { left: number; firstLine: number }> = {
+      2: { left: 567, firstLine: -567 },
+      // Two lines hang their values at a far indent, one tabs to it.
+      3: { left: 2265, firstLine: -1698 },
+      4: { left: 567, firstLine: 0 },
+      5: { left: 2268, firstLine: -1701 },
+    };
+    const manifest = {
+      ...base,
+      blocks: base.blocks.map((block, position) => ({
+        ...block,
+        ...(position === 2 ? { label: "1.", hash: "c" } : {}),
+        ...(indents[position] === undefined
+          ? {}
+          : { indent: indents[position] }),
+      })),
+    };
+    const reading = (
+      blockId: string,
+      role: "title" | "articleHeading" | "clause1" | "continuation" | "body",
+    ) => ({
+      blockId,
+      role,
+      confidence: 0.9,
+      alternatives: [],
+      mergedIntoBlockId: null,
+    });
+    const { body } = PROFILE.roles;
+    if (body === null) {
+      throw new Error("The contract template has a body style.");
+    }
+    const { plan } = build(manifest, "keepSource", {
+      profile: {
+        ...PROFILE,
+        roles: { ...PROFILE.roles, body: { ...body, indentLeft: 0 } },
+      },
+      roles: [
+        reading("p0", "title"),
+        reading("p1", "articleHeading"),
+        reading("p2", "clause1"),
+        reading("p3", "continuation"),
+        reading("p4", "continuation"),
+        reading("p5", "continuation"),
+        // Read as text of its own: another style, the same block.
+        reading("p6", "body"),
+      ],
+    });
+    const first = itemOf(plan, manifest, "Příloha č. 1");
+    const second = itemOf(plan, manifest, "Příloha č. 2");
+    const third = itemOf(plan, manifest, "Příloha č. 3");
+    expect(first?.indent?.hanging).toBeGreaterThan(0);
+    // The flush line's stop is where the hanging lines' values start: the
+    // nearer of two hanging indents a point apart, which each hanging
+    // line's own stop does not stand in front of.
+    const shared = Math.min(first?.indent?.left ?? 0, third?.indent?.left ?? 0);
+    expect(second?.tabStops).toEqual([shared]);
+    expect(itemOf(plan, manifest, "Další přílohy")?.tabStops).toEqual([shared]);
   });
 });
 
@@ -3942,5 +4979,345 @@ describe("buildTemplatePlan, lines the source brings back to the margin", () => 
     expect(styleOf(flat, "Tolik k předmětu")).toBe("Indent");
     // And one that states no indents says nothing about its lines.
     expect(styleOf(contract({}), "Tolik k předmětu")).toBe("Indent");
+  });
+});
+
+describe("buildTemplatePlan, list items in a table cell", () => {
+  test("a lettered item of a cell keeps the source's indent and spacing on the template's list", () => {
+    const table = inColumns(2, [
+      "“Buyer System”",
+      numbered(
+        "(a)",
+        "is used by the Buyer in connection with this Contract;",
+        3,
+      ),
+      "“Certifications”",
+      numbered("(b)", "interfaces with the Supplier System; and", 3),
+    ]);
+    const items = table.blocks.filter(({ label }) => label !== null);
+    for (const item of items) {
+      Object.assign(item, {
+        indent: { left: 720, firstLine: -720 },
+        spacingInEffect: {
+          before: 120,
+          after: 120,
+          line: 240,
+          lineRule: "auto",
+        },
+      });
+    }
+    const nested = sourceItems(build(table).plan).flatMap(
+      ({ nested: inner }) => inner ?? [],
+    );
+    for (const item of items) {
+      const planned = nested.find(({ blockId }) => blockId === item.id);
+      if (planned?.numbering === null || planned?.numbering === undefined) {
+        // Read as no list item: nothing of a list's look to keep.
+        continue;
+      }
+      expect(planned).toMatchObject({
+        indent: { left: 720, hanging: 720 },
+        spacing: { before: 120, after: 120, line: 240, lineRule: "auto" },
+      });
+    }
+    expect(
+      nested.some(
+        ({ blockId, numbering }) =>
+          numbering !== null &&
+          numbering !== undefined &&
+          items.some(({ id }) => id === blockId),
+      ),
+    ).toBe(true);
+  });
+});
+
+describe("buildTemplatePlan, labels printed by the source's level text", () => {
+  const article = (label: string, title: string) =>
+    leveled(label, title, { ilvl: 0, lvlText: "%1.", numFmt: "upperRoman" });
+
+  test("a clause in legal numbering under a roman article keeps its number on a legal level", () => {
+    const clause = (label: string, text: string) =>
+      leveled(label, text, {
+        ilvl: 1,
+        lvlText: "%1.%2",
+        numFmt: "decimal",
+        legal: true,
+      });
+    const manifest = manifestOf([
+      "SMLOUVA",
+      article("I.", "Úvodní ustanovení"),
+      clause("1.1", "Strany se dohodly na tomto znění smlouvy o dílo."),
+      clause("1.2", "Smlouva se řídí právním řádem České republiky a zákony."),
+      article("II.", "Předmět smlouvy"),
+      clause("2.1", "Zhotovitel se zavazuje provést dílo podle této smlouvy."),
+    ]);
+    const { plan, note, labelsNotKept } = build(manifest);
+    for (const start of ["Strany", "Smlouva se", "Zhotovitel"]) {
+      expect(itemOf(plan, manifest, start)?.numbering).not.toBeNull();
+    }
+    expect(plan.numberingPatches).toContainEqual(
+      expect.objectContaining({ lvlText: "%1.%2", isLgl: true }),
+    );
+    expect(note.counts.labelsConvertedToText).toBe(0);
+    expect(labelsNotKept).toEqual([]);
+  });
+
+  test("a label that prints the counters above its own is read through its level text", () => {
+    const clause = (label: string, text: string) =>
+      leveled(label, text, { ilvl: 1, lvlText: "%1. %2)", numFmt: "decimal" });
+    const letter = (label: string, text: string) =>
+      leveled(label, text, {
+        ilvl: 3,
+        lvlText: "%1. %2) %4)",
+        numFmt: "lowerLetter",
+      });
+    const manifest = manifestOf([
+      "SMLOUVA",
+      article("I.", "Definice"),
+      clause("I. 1)", "Pro účely této smlouvy mají pojmy tento význam:"),
+      letter(
+        "I. 1) a)",
+        "dílem se rozumí stavba podle projektové dokumentace;",
+      ),
+      letter("I. 1) b)", "stavbou se rozumí budova a všechny její součásti."),
+      article("II.", "Předmět smlouvy"),
+      clause(
+        "II. 1)",
+        "Příkazník se zavazuje vykonávat technický dozor stavby.",
+      ),
+    ]);
+    const { plan, note, labelsNotKept } = build(manifest);
+    for (const start of ["Pro účely", "dílem", "stavbou", "Příkazník"]) {
+      expect(itemOf(plan, manifest, start)).not.toHaveProperty("labelAsText");
+      expect(itemOf(plan, manifest, start)?.numbering).not.toBeNull();
+    }
+    const patched = (plan.numberingPatches ?? []).map(({ lvlText }) => lvlText);
+    expect(patched).toContain("%1. %2)");
+    expect(patched.some((text) => /^%1\. %\d\) %\d\)$/u.test(text ?? ""))).toBe(
+      true,
+    );
+    expect(note.counts.labelsConvertedToText).toBe(0);
+    expect(labelsNotKept).toEqual([]);
+  });
+
+  test("a number field of the source that shows another number than its target's is noted", () => {
+    const manifest = manifestOf([
+      "SMLOUVA",
+      article("I.", "Úvodní ustanovení"),
+      leveled("1.", "Strany se dohodly na tomto znění smlouvy o dílo.", {
+        ilvl: 1,
+        lvlText: "%2.",
+        numFmt: "decimal",
+      }),
+      leveled("2.", "Smlouva se řídí právním řádem České republiky.", {
+        ilvl: 1,
+        lvlText: "%2.",
+        numFmt: "decimal",
+      }),
+      "Podle odstavce 3 a odstavce 2 platí totéž.",
+    ]);
+    const citing = manifest.blocks.at(-1);
+    if (citing === undefined) {
+      throw new Error("fixture");
+    }
+    const at = (shown: string) => citing.text.indexOf(shown);
+    citing.crossReferences = [
+      {
+        start: at("3"),
+        end: at("3") + 1,
+        instruction: String.raw` REF _Ref2 \n \h `,
+        bookmark: "_Ref2",
+        targetBlockId: "p3",
+        targetWhole: true,
+      },
+      {
+        start: at("2 platí"),
+        end: at("2 platí") + 1,
+        instruction: String.raw` REF _Ref2 \n \h `,
+        bookmark: "_Ref2",
+        targetBlockId: "p3",
+        targetWhole: true,
+      },
+    ];
+    const { note } = build(manifest);
+    expect(note.items.filter(({ kind }) => kind === "referenceStale")).toEqual([
+      {
+        kind: "referenceStale",
+        blockId: citing.id,
+        start: at("3"),
+        end: at("3") + 1,
+        targetBlockId: "p3",
+        shown: "3",
+        current: "2",
+      },
+    ]);
+  });
+});
+
+describe("buildTemplatePlan, levels the source's headings and their clauses share", () => {
+  test("a part whose clauses print its counter keeps the article level over more numerous headings", () => {
+    const part = (label: string, title: string) =>
+      leveled(label, title, { ilvl: 0, lvlText: "%1.", numFmt: "upperRoman" });
+    const clause = (label: string, text: string) =>
+      leveled(label, text, { ilvl: 1, lvlText: "%1.%2.", numFmt: "decimal" });
+    const annexArticle = (label: string, title: string) =>
+      leveled(
+        label,
+        title,
+        { ilvl: 0, lvlText: "Článek %1", numFmt: "decimal" },
+        2,
+      );
+    const manifest = manifestOf([
+      "RÁMCOVÁ SMLOUVA",
+      part("I.", "Zvláštní podmínky"),
+      clause("I.1.", "Smlouva se uzavírá na dobu čtyř let od jejího podpisu."),
+      clause("I.2.", "Dodavatel poskytuje služby podle zadávací dokumentace."),
+      part("II.", "Obecné podmínky"),
+      clause("II.1.", "Strany si poskytnou veškerou potřebnou součinnost."),
+      clause("II.2.", "Změny smlouvy jsou možné jen písemným dodatkem."),
+      annexArticle("Článek 1", "Předmět"),
+      annexArticle("Článek 2", "Cena"),
+      annexArticle("Článek 3", "Platnost"),
+    ]);
+    const { plan, note } = build(manifest);
+    for (const start of ["Smlouva se", "Dodavatel", "Strany si", "Změny"]) {
+      expect(itemOf(plan, manifest, start)?.numbering).not.toBeNull();
+    }
+    expect(note.items).not.toContainEqual(
+      expect.objectContaining({
+        kind: "labelConvertedToText",
+        blockId: blockIdOf(manifest, "Smlouva se"),
+      }),
+    );
+  });
+
+  test("a list most of whose labels no level prints moves whole, its numbered paragraph too", () => {
+    const manifest = manifestOf([
+      "SMLOUVA",
+      "Článek I.\nPrvní",
+      numbered("1.", "Odstavec s číslem.", 3),
+      numbered("I. 1)", "Bod se složeným označením.", 3),
+      numbered("I. 2)", "Další bod se složeným označením.", 3),
+      numbered("I. 3)", "Třetí bod se složeným označením.", 3),
+    ]);
+    const { plan, labelsNotKept } = build(manifest);
+    for (const start of [
+      "Odstavec s číslem",
+      "Bod se",
+      "Další bod",
+      "Třetí bod",
+    ]) {
+      expect(itemOf(plan, manifest, start)?.numbering).toMatchObject({
+        numId: "new",
+        sourceNumId: 3,
+      });
+    }
+    expect(labelsNotKept).toEqual([]);
+  });
+});
+
+describe("buildTemplatePlan, automatic labels the index does not read", () => {
+  test("count with the paragraphs at their level of their list", () => {
+    const note = (label: string, text: string) =>
+      leveled(label, text, { ilvl: 0, lvlText: "%1.", numFmt: "decimal" });
+    const point = (label: string, text: string) =>
+      leveled(label, text, { ilvl: 1, lvlText: "%1.%2", numFmt: "decimal" });
+    const manifest = manifestOf([
+      "NOTES ON THE REPORT",
+      note("1.", "This form of Report is primarily intended to be used where:"),
+      point("1.1", "the transaction involves a number of properties, "),
+      point("1.2", "there is limited time available, "),
+      "The parties may, of course, agree to use it in other cases.",
+      note("2.", "The addressees of this Report should consider the notes."),
+      note(
+        "3.",
+        "The Report has been drafted on the basis of the law in force.",
+      ),
+    ]);
+    const unread = blockIdOf(manifest, "The addressees");
+    // The index leaves the paragraph out, as it does a second run of
+    // numbers in notes behind a report's text.
+    const read = buildLabelIndex(manifest);
+    const index = {
+      ...read,
+      entryByBlockId: new Map(
+        [...read.entryByBlockId].filter(([blockId]) => blockId !== unread),
+      ),
+    };
+    const { plan, note: formattingNote } = build(manifest, "keepSource", {
+      index,
+    });
+    expect(itemOf(plan, manifest, "The addressees")).not.toHaveProperty(
+      "labelAsText",
+    );
+    expect(formattingNote.items).not.toContainEqual(
+      expect.objectContaining({
+        kind: "labelConvertedToText",
+        blockId: unread,
+      }),
+    );
+  });
+});
+
+describe("buildTemplatePlan, clauses deeper than the template's levels", () => {
+  test("count on a spare level under parents a first build moved", () => {
+    const at = (ilvl: number) => (label: string, text: string) =>
+      leveled(label, text, {
+        ilvl,
+        lvlText: Array.from(
+          { length: ilvl + 1 },
+          (_unused, n) => `%${String(n + 1)}`,
+        ).join("."),
+        numFmt: "decimal",
+      });
+    const manifest = manifestOf([
+      "CONSORTIUM AGREEMENT",
+      at(0)("9", "Access Rights"),
+      at(1)("9.7", "Access rights for parties leaving the consortium"),
+      at(2)("9.7.2", "Access rights granted to and by a leaving party"),
+      at(3)("9.7.2.1", "Access rights granted to a leaving party"),
+      at(4)(
+        "9.7.2.1.1",
+        "Access rights granted to a defaulting party end with its membership.",
+      ),
+      at(4)(
+        "9.7.2.1.2",
+        "Access rights granted to a non-defaulting party continue for its results.",
+      ),
+      at(3)("9.7.2.2", "Access rights granted by a leaving party"),
+      at(4)(
+        "9.7.2.2.1",
+        "A leaving party grants the access rights it agreed to grant.",
+      ),
+    ]);
+    const { plan, note, labelsNotKept } = build(manifest);
+    for (const start of [
+      "Access rights granted to a defaulting",
+      "A leaving party grants",
+    ]) {
+      expect(itemOf(plan, manifest, start)).not.toHaveProperty("labelAsText");
+    }
+    expect(note.counts.labelsConvertedToText).toBe(0);
+    expect(labelsNotKept).toEqual([]);
+  });
+});
+
+describe("buildTemplatePlan, a paragraph that cites itself", () => {
+  test("cites its own number through a field that shows the number", () => {
+    const citing = "Nothing in this Clause 4.2 limits liability.";
+    const manifest = englishAgreement(citing);
+    const own = blockIdOf(manifest, citing);
+    const { plan } = build(manifest);
+    expect(
+      (plan.references ?? []).filter(
+        ({ blockId, targetBlockId }) =>
+          blockId === own && targetBlockId === own,
+      ),
+    ).toEqual([
+      expect.objectContaining({
+        instruction: String.raw`\n \h`,
+        expectedText: "4.2",
+      }),
+    ]);
   });
 });

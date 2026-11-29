@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import type { DocxBlockManifest } from "@/api/lib/templates/house-style/folio-contract";
-import { buildLabelIndex } from "@/api/lib/templates/house-style/label-index";
+import {
+  buildLabelIndex,
+  isRunningText,
+  ownLabelPartOf,
+} from "@/api/lib/templates/house-style/label-index";
 import {
   blockIdOf,
   czechContract,
@@ -9,6 +13,7 @@ import {
   germanContract,
   heading,
   inColumns,
+  leveled,
   manifestOf,
   numbered,
   partsContract,
@@ -587,6 +592,110 @@ describe("buildLabelIndex", () => {
     expect([...contentsBlockIds]).toEqual(["p3", "p1", "p4"]);
   });
 
+  test("the column heads over the source's contents go with its caption and lines", () => {
+    const manifest = manifestOf([
+      "AGREEMENT",
+      "Contents",
+      "Clause\tPage",
+      { text: "1. Scope\t2", styleName: "toc 1" },
+      { text: "2. Price\t3", styleName: "toc 1" },
+      "Clause\tPage",
+      { ...heading("Scope"), label: "1." },
+    ]);
+    const { contentsBlockIds } = buildLabelIndex(manifest);
+    // Column heads with no lines under them head nothing.
+    expect([...contentsBlockIds].toSorted()).toEqual(["p1", "p2", "p3", "p4"]);
+  });
+
+  test("a rule or a lone column head between a caption and its lines goes with them", () => {
+    const manifest = manifestOf([
+      "AGREEMENT",
+      "CONTENTS",
+      "______________________________",
+      "CLAUSE",
+      { text: "1. Scope\t2", styleName: "toc 1" },
+      { text: "2. Price\t3", styleName: "toc 1" },
+      { ...heading("Scope"), label: "1." },
+    ]);
+    const { contentsBlockIds } = buildLabelIndex(manifest);
+    expect([...contentsBlockIds].toSorted()).toEqual([
+      "p1",
+      "p2",
+      "p3",
+      "p4",
+      "p5",
+    ]);
+  });
+
+  test("a rule or a lone column head with no caption over it heads nothing", () => {
+    const manifest = manifestOf([
+      "The parties agree as follows.",
+      "______________________________",
+      "Section",
+      { text: "1. Scope\t2", styleName: "toc 1" },
+      { ...heading("Scope"), label: "1." },
+    ]);
+    const { contentsBlockIds } = buildLabelIndex(manifest);
+    expect([...contentsBlockIds]).toEqual(["p3"]);
+  });
+
+  test("a drafting note between a caption and its lines stays, the caption goes with the lines", () => {
+    const manifest = manifestOf([
+      "FRAMEWORK CONTRACT",
+      { text: "Table of Content", styleName: "heading 1" },
+      "NB: After filling in the options, update this table.",
+      "",
+      { text: "I. Special Conditions\t6", styleName: "toc 1" },
+      { text: "II. General Conditions\t9", styleName: "toc 1" },
+      { ...heading("Special Conditions"), label: "I." },
+    ]);
+    const { contentsBlockIds } = buildLabelIndex(manifest);
+    expect([...contentsBlockIds].toSorted()).toEqual(["p1", "p4", "p5"]);
+  });
+
+  test("a sentence or two notes between a caption and its lines part them", () => {
+    for (const between of [
+      ["The contents are listed below."],
+      ["[Supplier] shall deliver the goods."],
+      ["NB: update this table.", "[Note: delete before signing.]"],
+    ]) {
+      const manifest = manifestOf([
+        "Contents",
+        ...between,
+        { text: "1. Scope\t2", styleName: "toc 1" },
+        { ...heading("Scope"), label: "1." },
+      ]);
+      const { contentsBlockIds } = buildLabelIndex(manifest);
+      expect([...contentsBlockIds]).toEqual([`p${between.length + 1}`]);
+    }
+  });
+
+  test("a group caption between lines of the source's contents goes with them", () => {
+    const manifest = manifestOf([
+      "Contents",
+      { text: "1. Scope\t2", styleName: "toc 1" },
+      "Schedule",
+      { text: "1. Warranties\t12", styleName: "toc 4" },
+      "Section II",
+      "Contents",
+      { text: "A. General\t6", styleName: "toc 2" },
+      { text: "Part B", styleName: "heading 1" },
+      { text: "B. Price\t7", styleName: "toc 2" },
+    ]);
+    const { contentsBlockIds } = buildLabelIndex(manifest);
+    // Two lines between runs are a part of the document and the caption of
+    // the next contents, not a group of the first; nor is a heading.
+    expect([...contentsBlockIds].toSorted()).toEqual([
+      "p0",
+      "p1",
+      "p2",
+      "p3",
+      "p5",
+      "p6",
+      "p8",
+    ]);
+  });
+
   test("an annex named in front of the first article is not the annex", () => {
     const manifest = manifestOf([
       "GUIDANCE",
@@ -765,4 +874,98 @@ describe("buildLabelIndex", () => {
       "clause II/2",
     ]);
   });
+});
+
+test("a line set to the right in front of the first article that names an annex marks the document", () => {
+  const right = (text: string) => ({
+    ...manifestOf([text]).blocks[0]!,
+    alignment: "right" as const,
+  });
+  const manifest = manifestOf([
+    "Příloha č. 7",
+    "K Metodickému pokynu č. 1/2015",
+    "ROZHODNUTÍ",
+    "Článek I.\nPředmět",
+    "Text článku.",
+    "Příloha č. 1",
+    "Ceník",
+  ]);
+  const blocks = manifest.blocks.map((block, position) =>
+    position === 0 || position === 5
+      ? { ...right(block.text), id: block.id, index: block.index }
+      : block,
+  );
+  const index = buildLabelIndex({ ...manifest, blocks });
+  expect(index.entryByBlockId.has("p0")).toBe(false);
+  // Behind an article the same line heads an annex.
+  expect(index.entryByBlockId.get("p5")?.level).toBe("annex");
+});
+
+test("an annex line set to the right after the first clause, or in a list of the annexes, is still an annex", () => {
+  const right = (
+    manifest: ReturnType<typeof manifestOf>,
+    at: readonly number[],
+  ) => ({
+    ...manifest,
+    blocks: manifest.blocks.map((block, position) =>
+      at.includes(position) ? { ...block, alignment: "right" as const } : block,
+    ),
+  });
+  const clauses = manifestOf([
+    "SMLOUVA",
+    numbered("1.", "Zhotovitel provede dílo.", 3),
+    numbered("2.", "Objednatel zaplatí cenu.", 3),
+    "Příloha č. 1",
+    "Ceník",
+  ]);
+  expect(
+    buildLabelIndex(right(clauses, [3])).entryByBlockId.get("p3")?.level,
+  ).toBe("annex");
+  const listed = manifestOf([
+    "SMLOUVA",
+    "Přílohy:",
+    "Příloha č. 1 – Ceník",
+    "Příloha č. 2 – Harmonogram",
+    "Článek I.\nPředmět",
+    "Text článku.",
+  ]);
+  const index = buildLabelIndex(right(listed, [2, 3]));
+  expect(index.entryByBlockId.get("p2")?.listed).toBe(true);
+});
+
+describe("labels that print the counters above their own", () => {
+  const block = (lvlText: string, ilvl: number) =>
+    manifestOf([leveled("x", "text", { ilvl, lvlText })]).blocks[0]!;
+
+  test("read by the part their own level prints", () => {
+    expect(ownLabelPartOf(block("%1. %2) %4)", 3), "I. 1) a)")).toBe("a)");
+    expect(ownLabelPartOf(block("%1. %2)", 1), "IV. 12)")).toBe("12)");
+    expect(ownLabelPartOf(block("%1.(%2)", 1), "3.(b)")).toBe("(b)");
+    // A level that prints no other counter, or a label that does not end
+    // as its text does, is not split.
+    expect(ownLabelPartOf(block("%2)", 1), "1)")).toBeNull();
+    expect(ownLabelPartOf(block("%1. %2)", 1), "I. 1.")).toBeNull();
+  });
+
+  test("index the paragraph by that part", () => {
+    const manifest = manifestOf([
+      leveled("I.", "Definice", { ilvl: 0, lvlText: "%1." }),
+      leveled("I. 1)", "Pro účely této smlouvy mají pojmy tento význam:", {
+        ilvl: 1,
+        lvlText: "%1. %2)",
+      }),
+    ]);
+    const entry = buildLabelIndex(manifest).entryByBlockId.get("p1");
+    expect(entry?.origin).toBe("auto");
+    expect(entry?.core).toBe("1");
+  });
+});
+
+test("a sentence followed by bracketed choices runs on", () => {
+  expect(
+    isRunningText(
+      "[The Company occupies the [whole of the Property][part of the Property shown on the plan.] [and/or]",
+    ),
+  ).toBe(true);
+  expect(isRunningText("Definitions and interpretation")).toBe(false);
 });

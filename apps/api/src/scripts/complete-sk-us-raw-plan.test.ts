@@ -2,21 +2,29 @@ import { panic, Result } from "better-result";
 import { expect, test } from "bun:test";
 import fc from "fast-check";
 
+import {
+  readBodyText,
+  type readPublisherText,
+} from "@stll/case-law-adapters/publisher-read";
+import type { PublisherFetchInit } from "@stll/case-law-adapters/retry";
+import {
+  decodeSourceRawEnvelope,
+  decodeSourceRawEnvelopeObjects,
+  encodeSourceRawEnvelope,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  StoredRawReadError,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import type { StoredRawReparseInput } from "@stll/case-law-ingestion-core/ingestion-types";
 import { assertProperty } from "@stll/property-testing";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import {
-  readBodyText,
-  type readPublisherText,
-} from "@/api/handlers/case-law/ingestion/adapters/publisher-read";
-import type { PublisherFetchInit } from "@/api/handlers/case-law/ingestion/adapters/retry";
-import {
   fetchSkUsListing,
   skUsAdapter,
 } from "@/api/handlers/case-law/ingestion/adapters/sk-us";
-import { INGESTION_USER_AGENT } from "@/api/handlers/case-law/ingestion/adapters/utils";
 import { readStoredRawFromS3 } from "@/api/handlers/case-law/ingestion/pipeline/stored-raw";
 import { createSafeId } from "@/api/lib/branded-types";
+import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import {
   readAbsent,
   type ReadOutcome,
@@ -25,14 +33,6 @@ import {
   readUnavailable,
 } from "@/api/lib/errors/read-outcome";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
-import {
-  decodeSourceRawEnvelope,
-  decodeSourceRawEnvelopeObjects,
-  encodeSourceRawEnvelope,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  StoredRawReadError,
-} from "@/api/lib/legal-search/ingestion-types";
-import type { StoredRawReparseInput } from "@/api/lib/legal-search/ingestion-types";
 import {
   openRawSourceWriteWindow,
   RAW_SOURCE_FAMILY,

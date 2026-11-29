@@ -61,7 +61,10 @@ const ENABLED_SNAPSHOT = {
   holdKey: "combination",
   holdKeys: ["combination"],
   holdKeyWaiting: false,
+  keyMode: "holdOrLock",
+  keyModes: ["holdOrLock", "hold"],
   keys: { code: "Space", modifiers: ["control", "alt"] },
+  lockGestures: "doubleTap",
   model: { status: "ready" },
   modelBytes: 740_363_168,
   phase: "idle",
@@ -1311,6 +1314,42 @@ test("the speaker picks another key from what this computer offers", async () =>
 
   await waitFor(() => {
     expect(picked).toEqual([{ holdKey: "rightOption" }]);
+  });
+});
+
+test("hands-free is explained for the chosen key and can be turned off", async () => {
+  const picked: unknown[] = [];
+  const snapshot = { ...HOLD_KEY_SNAPSHOT, lockGestures: "doubleTapOrSpace" };
+  const view = await renderSetting(snapshot, (command, payload) => {
+    if (command === "dictation_set_key_mode") {
+      picked.push(payload);
+      return { ...snapshot, keyMode: "hold" };
+    }
+    return undefined;
+  });
+
+  expect(
+    view.getByText(
+      defaultMessages.dictation.keyMode.descriptionSpace.replaceAll(
+        "{shortcut}",
+        "fn",
+      ),
+    ),
+  ).toBeTruthy();
+  const listbox = await openSelect(
+    view,
+    defaultMessages.dictation.keyMode.title,
+  );
+  const off = within(listbox).getByRole("option", {
+    name: defaultMessages.dictation.keyMode.choices.hold,
+  });
+  await act(async () => {
+    fireEvent.pointerDown(off, { pointerType: "mouse" });
+    fireEvent.click(off);
+  });
+
+  await waitFor(() => {
+    expect(picked).toEqual([{ keyMode: "hold" }]);
   });
 });
 

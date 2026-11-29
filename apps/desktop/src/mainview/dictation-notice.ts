@@ -8,10 +8,15 @@ import type { DesktopPlatform } from "../shared/shortcut-keys";
 /**
  * `microphone`: nothing could be heard; `nothingHeard`: sound, no words;
  * `modelWithdrawn`: the chosen stella AI model is no longer offered, so this
- * computer transcribed.
+ * computer transcribed; `lengthLimit`: the dictation reached its length
+ * limit and was transcribed up to there.
  */
 type DictationNoticeKind =
-  "microphone" | "microphoneMissing" | "modelWithdrawn" | "nothingHeard";
+  | "lengthLimit"
+  | "microphone"
+  | "microphoneMissing"
+  | "modelWithdrawn"
+  | "nothingHeard";
 
 /**
  * `request` asks the OS for the microphone, `openSettings` opens its privacy
@@ -32,6 +37,7 @@ export type DictationNoticeSnapshot = {
 export type DictationNoticeAction = "chooseMicrophone" | "dismiss" | "fix";
 
 const KINDS: readonly unknown[] = [
+  "lengthLimit",
   "microphone",
   "microphoneMissing",
   "modelWithdrawn",
@@ -69,11 +75,13 @@ export const isDictationNoticeSnapshot = (
 
 /** Message keys under `dictation.notice`. */
 type DictationNoticeCopy = {
-  title: "missingTitle" | "modelTitle" | "nothingTitle" | "title";
+  title:
+    "limitTitle" | "missingTitle" | "modelTitle" | "nothingTitle" | "title";
   body:
     | "allowBody"
     | "checkBodyMac"
     | "checkBodyPc"
+    | "limitBody"
     | "missingBody"
     | "modelBody"
     | "nothingBody";
@@ -94,6 +102,9 @@ export const dictationNoticeCopy = (
   platform: DesktopPlatform,
 ): DictationNoticeCopy => {
   const mac = platform === "mac";
+  if (kind === "lengthLimit") {
+    return { action: null, body: "limitBody", title: "limitTitle" };
+  }
   if (kind === "microphoneMissing") {
     return {
       action: "chooseMicrophone",

@@ -835,6 +835,15 @@
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."
     },
     "keptInHistory": "Jedes Diktat wird außerdem im Zwischenablageverlauf auf diesem Computer gespeichert.",
+    "keyMode": {
+      "choices": {
+        "hold": "Aus",
+        "holdOrLock": "Zweimal drücken"
+      },
+      "description": "Drücken Sie {shortcut} zweimal kurz hintereinander, um zu diktieren, ohne die Taste zu halten. Drücken Sie {shortcut} erneut, um abzuschließen, oder Esc, um abzubrechen.",
+      "descriptionSpace": "Drücken Sie {shortcut} zweimal kurz hintereinander, oder halten Sie die Taste und drücken Sie die Leertaste, um zu diktieren, ohne sie zu halten. Drücken Sie {shortcut} erneut, um abzuschließen, oder Esc, um abzubrechen.",
+      "title": "Freihändig"
+    },
     "language": {
       "automatic": "Automatisch",
       "automaticWith": "Automatisch ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Modell wählen…",
       "dismiss": "Schließen",
       "inputDevice": "Eingang: {device}",
+      "limitBody": "Alles, was Sie bis dahin gesagt haben, wurde transkribiert. Starten Sie ein neues Diktat, um fortzufahren.",
+      "limitTitle": "Das Diktat hat die Höchstlänge erreicht",
       "missingBody": "Das Diktieren verwendet stattdessen {device}.",
       "missingTitle": "{missing} ist nicht verbunden",
       "modelBody": "Wählen Sie eines unter Einstellungen → Diktieren. Dieses Diktat wurde auf diesem Computer transkribiert.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Wird abgeschlossen…",
       "label": "Bisher Diktiertes",
-      "listening": "Hört zu…"
+      "listening": "Hört zu…",
+      "locked": "Hört freihändig zu…",
+      "lockedHint": "Drücken Sie {key} zum Abschließen oder Esc zum Abbrechen."
     },
     "removeFailed": "Das Sprachmodell konnte nicht entfernt werden. Versuchen Sie es erneut.",
     "removeModel": "Entfernen",
@@ -1119,6 +1132,7 @@
         "body": "Halten Sie {shortcut} gedrückt und sprechen Sie, dann erscheint der Text dort, wo Sie schreiben. Erlauben Sie zuerst das Mikrofon, damit stella Sie hört.",
         "bodyMac": "Halten Sie {shortcut} gedrückt und sprechen Sie, dann erscheint der Text dort, wo Sie schreiben. Erlauben Sie zuerst das Mikrofon, damit stella Sie hört, und die Bedienungshilfen, damit stella den Text eintippen kann.",
         "choose": "Mikrofon zum Diktieren",
+        "handsFree": "Für ein langes Diktat drücken Sie {shortcut} zweimal kurz hintereinander und sprechen, ohne die Taste zu halten. Drücken Sie sie erneut, um abzuschließen.",
         "title": "Damit stella Sie hört"
       },
       "screens": {

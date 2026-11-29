@@ -275,6 +275,7 @@ const openWindow = async (
             ["dictation_set_sounds", "enabled", "sounds"],
             ["dictation_set_retype_shortcut", "enabled", "retypeShortcut"],
             ["dictation_set_while_dictating", "choice", "whileDictating"],
+            ["dictation_set_key_mode", "keyMode", "keyMode"],
             ["dictation_set_speakers_only", "enabled", "speakersOnly"],
             ["dictation_set_fix_shortcut", "enabled", "fixShortcut"],
             ["dictation_set_share_window_title", "enabled", "shareWindowTitle"],

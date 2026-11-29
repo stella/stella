@@ -835,6 +835,15 @@
       "waiting": "stella detecta {shortcut} en cuanto tiene acceso a Accesibilidad."
     },
     "keptInHistory": "Cada dictado también se guarda en el historial del portapapeles de este ordenador.",
+    "keyMode": {
+      "choices": {
+        "hold": "Desactivado",
+        "holdOrLock": "Pulsar dos veces"
+      },
+      "description": "Pulse {shortcut} dos veces seguidas para dictar sin mantenerla pulsada. Pulse {shortcut} otra vez para terminar, o Esc para cancelar.",
+      "descriptionSpace": "Pulse {shortcut} dos veces seguidas, o manténgala pulsada y pulse Espacio, para dictar sin mantenerla pulsada. Pulse {shortcut} otra vez para terminar, o Esc para cancelar.",
+      "title": "Manos libres"
+    },
     "language": {
       "automatic": "Automático",
       "automaticWith": "Automático ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Elegir modelo…",
       "dismiss": "Cerrar",
       "inputDevice": "Entrada: {device}",
+      "limitBody": "Se transcribió todo lo que dijo hasta entonces. Empiece un dictado nuevo para continuar.",
+      "limitTitle": "El dictado alcanzó la duración máxima",
       "missingBody": "El dictado usa {device} en su lugar.",
       "missingTitle": "{missing} no está conectado",
       "modelBody": "Elija uno en Configuración → Dictado. Este dictado se transcribió en este ordenador.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Terminando…",
       "label": "Lo que ha dictado hasta ahora",
-      "listening": "Escuchando…"
+      "listening": "Escuchando…",
+      "locked": "Escuchando con manos libres…",
+      "lockedHint": "Pulse {key} para terminar o Esc para cancelar."
     },
     "removeFailed": "No se pudo eliminar el modelo de voz. Inténtalo de nuevo.",
     "removeModel": "Eliminar",
@@ -1119,6 +1132,7 @@
         "body": "Mantenga {shortcut} y hable, y el texto aparece donde está escribiendo. Primero, permita el micrófono para que stella pueda oírle.",
         "bodyMac": "Mantenga {shortcut} y hable, y el texto aparece donde está escribiendo. Primero, permita el micrófono para que stella pueda oírle, y Accesibilidad para que pueda escribir el texto.",
         "choose": "Micrófono para dictar",
+        "handsFree": "Para un dictado largo, pulse {shortcut} dos veces seguidas y hable sin mantenerla pulsada. Púlsela otra vez para terminar.",
         "title": "Que stella le oiga"
       },
       "screens": {

@@ -835,6 +835,15 @@
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."
     },
     "keptInHistory": "Iga dikteeritud tekst salvestatakse ka selle arvuti lõikelaua ajalukku.",
+    "keyMode": {
+      "choices": {
+        "hold": "Väljas",
+        "holdOrLock": "Kaks korda vajutades"
+      },
+      "description": "Vajutage kiiresti kaks korda {shortcut}, et dikteerida ilma klahvi all hoidmata. Lõpetamiseks vajutage uuesti {shortcut}, tühistamiseks Esc.",
+      "descriptionSpace": "Vajutage kiiresti kaks korda {shortcut} või hoidke seda all ja vajutage tühikut, et dikteerida ilma klahvi all hoidmata. Lõpetamiseks vajutage uuesti {shortcut}, tühistamiseks Esc.",
+      "title": "Käed vabad"
+    },
     "language": {
       "automatic": "Automaatne",
       "automaticWith": "Automaatne ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Vali mudel…",
       "dismiss": "Sulge",
       "inputDevice": "Sisend: {device}",
+      "limitBody": "Kõik, mida seni ütlesite, transkribeeriti. Jätkamiseks alustage uut dikteerimist.",
+      "limitTitle": "Dikteerimine jõudis maksimaalse pikkuseni",
       "missingBody": "Dikteerimine kasutab selle asemel seadet {device}.",
       "missingTitle": "{missing} pole ühendatud",
       "modelBody": "Valige üks jaotises Seaded → Dikteerimine. See dikteering transkribeeriti selles arvutis.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Lõpetan…",
       "label": "Seni dikteeritud tekst",
-      "listening": "Kuulan…"
+      "listening": "Kuulan…",
+      "locked": "Kuulan, käed vabad…",
+      "lockedHint": "Lõpetamiseks vajutage {key}, tühistamiseks Esc."
     },
     "removeFailed": "Kõnemudelit ei õnnestunud eemaldada. Proovige uuesti.",
     "removeModel": "Eemalda",
@@ -1119,6 +1132,7 @@
         "body": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks.",
         "bodyMac": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks, ja Juurdepääsetavus, et ta saaks teksti sisestada.",
         "choose": "Dikteerimise mikrofon",
+        "handsFree": "Pika dikteerimise jaoks vajutage kiiresti kaks korda {shortcut} ja rääkige ilma klahvi all hoidmata. Lõpetamiseks vajutage seda uuesti.",
         "title": "Laske rakendusel stella end kuulda"
       },
       "screens": {

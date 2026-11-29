@@ -53,5 +53,10 @@
     "file": "apps/desktop/src-tauri/tests/tray_api_guard.rs",
     "line": "let output = Command::new(\"cargo\")",
     "reason": "queries offline cargo metadata for the lockfile-pinned tauri crate source path; the cargo metadata boundary is the subject of the API census guard"
+  },
+  {
+    "file": "apps/desktop/src-tauri/src/updater/relaunch.rs",
+    "line": "Command::new(program) // kit-allow: the relaunch helper and its stand-ins are real processes",
+    "reason": "the post-update relaunch helper is a /bin/sh script run as its own process; its tests run it against stand-in open, osascript, logger and app processes, so the process boundary is the subject of the test"
   }
 ]

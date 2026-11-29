@@ -18,28 +18,46 @@ import {
 /** Mirrors `CHANGED_EVENT` in `dictation_preview.rs`; payload-free. */
 const PREVIEW_CHANGED_EVENT = "dictation-preview-changed";
 
-type PreviewStage = "hidden" | "listening" | "finishing";
+/** Mirrors `Stage` in `dictation_preview.rs`, each shown stage with the
+ *  line that names it. */
+const STAGE_LABELS = {
+  finishing: "finishing",
+  listening: "listening",
+  locked: "locked",
+} as const;
+
+type PreviewStage = "hidden" | keyof typeof STAGE_LABELS;
 type PreviewAnchor = "top" | "bottom";
 
 type PreviewSnapshot = {
   stage: PreviewStage;
   text: string;
   anchor: PreviewAnchor;
+  /** The key whose next press finishes a locked dictation. */
+  finishKey: string | null;
 };
 
-const HIDDEN: PreviewSnapshot = { stage: "hidden", text: "", anchor: "top" };
+const HIDDEN: PreviewSnapshot = {
+  stage: "hidden",
+  text: "",
+  anchor: "top",
+  finishKey: null,
+};
+
+const isPreviewStage = (value: unknown): value is PreviewStage =>
+  value === "hidden" || Object.keys(STAGE_LABELS).includes(String(value));
 
 const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   typeof value === "object" &&
   value !== null &&
   "stage" in value &&
-  (value.stage === "hidden" ||
-    value.stage === "listening" ||
-    value.stage === "finishing") &&
+  isPreviewStage(value.stage) &&
   "text" in value &&
   typeof value.text === "string" &&
   "anchor" in value &&
-  (value.anchor === "top" || value.anchor === "bottom");
+  (value.anchor === "top" || value.anchor === "bottom") &&
+  "finishKey" in value &&
+  (value.finishKey === null || typeof value.finishKey === "string");
 
 /** Fixed codes only: the panel never reports what it shows. */
 const reportPreviewFailure = (code: "invokeFailed" | "invalidResponse") => {
@@ -52,8 +70,9 @@ const reportPreviewFailure = (code: "invokeFailed" | "invalidResponse") => {
 
 /**
  * The running transcript under the status icon while the speaker holds the
- * dictation key. It only shows: the native side keeps the window from taking
- * focus or clicks, places it, and hides it once the dictation ends.
+ * dictation key, or while a hands-free dictation runs, with how to finish
+ * it. It only shows: the native side keeps the window from taking focus or
+ * clicks, places it, and hides it once the dictation ends.
  */
 const DictationPreviewApp = () => {
   const t = useTranslations("dictation.preview");
@@ -109,7 +128,10 @@ const DictationPreviewApp = () => {
     false,
   );
 
-  const visible = snapshot.stage !== "hidden" && snapshot.text !== "";
+  const { finishKey, stage } = snapshot;
+  // A locked dictation shows how to finish before any text arrives.
+  const visible =
+    stage !== "hidden" && (stage === "locked" || snapshot.text !== "");
   return (
     <main
       className="dictation-preview-window flex h-dvh justify-center p-2"
@@ -125,10 +147,15 @@ const DictationPreviewApp = () => {
             <span
               aria-hidden="true"
               className="dictation-preview-dot bg-destructive size-1.5 shrink-0 rounded-full"
-              data-stage={snapshot.stage}
+              data-stage={stage}
             />
-            {snapshot.stage === "finishing" ? t("finishing") : t("listening")}
+            {t(STAGE_LABELS[stage])}
           </p>
+          {stage === "locked" && finishKey !== null ? (
+            <p className="text-muted-foreground mt-0.5 text-xs">
+              {t("lockedHint", { key: finishKey })}
+            </p>
+          ) : null}
           <div
             className="dictation-preview-text mt-1 text-sm leading-snug"
             data-overflowing={overflowing}

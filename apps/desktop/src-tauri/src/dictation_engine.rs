@@ -1,8 +1,10 @@
-//! One thread owns a dictation from key press to inserted text. While the
-//! key is down it hands every stretch of speech to a background thread that
-//! transcribes it at once; on release it waits for the last stretch, cleans
-//! up the joined text once and types it. Commands wait in a channel
-//! meanwhile, so two dictations never overlap.
+//! One thread owns a dictation from key press to inserted text. While it
+//! records (the key held, or a dictation locked hands-free) it hands every
+//! stretch of speech to a background thread that transcribes it at once;
+//! once the key says so, or recording reaches its length limit, it waits
+//! for the last stretch, cleans up the joined text once and types it. The
+//! key's gesture (`dictation_gesture`) decides what the key did; commands
+//! wait in a channel meanwhile, so two dictations never overlap.
 
 use std::{
   io::{self, BufReader},
@@ -31,7 +33,8 @@ use crate::{
   dictation_context::{self, CleanupContext, Sharing},
   dictation_focus::{self, FocusTarget, Insertion},
   dictation_format::{AppClass, Segment},
-  dictation_hold_key::{HoldChoice, MINIMUM_HOLD},
+  dictation_gesture::DictationId,
+  dictation_hold_key::{Action, HoldChoice},
   dictation_input,
   dictation_live::{Ended, Live, Transcribe, Transcription},
   dictation_media::{self, MediaGuard},
@@ -75,8 +78,9 @@ pub fn spawn(app: AppHandle) -> Option<Sender<Command>> {
   }
 }
 
-/// A dictation while its key is down.
+/// A dictation while it records.
 struct Active {
+  id: DictationId,
   capture: Capture,
   focus: Option<FocusTarget>,
   context: CleanupContext,
@@ -86,11 +90,11 @@ struct Active {
 }
 
 impl Active {
-  /// Once the hold is long enough to be a dictation, not a tap: the start
-  /// sound when the speaker wants sounds, then whatever the speaker chose
-  /// for other sound, after the start sound so it is heard in full.
+  /// Once the press is a dictation, not a tap: the start sound when the
+  /// speaker wants sounds, then whatever the speaker chose for other sound,
+  /// after the start sound so it is heard in full.
   fn reach_hold(&mut self, app: &AppHandle) {
-    if self.capture.held || self.trace.since_press() < MINIMUM_HOLD {
+    if self.capture.held {
       return;
     }
     self.capture.held = true;
@@ -117,6 +121,16 @@ enum Delivered {
   Cancelled,
 }
 
+/// Why recording stopped and the dictation is transcribed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Ending {
+  /// The key said so: released after a hold, or pressed while locked.
+  Key,
+  /// Recording cannot go on: it reached its length limit, or the
+  /// microphone went away.
+  Capture(CaptureEnd),
+}
+
 fn run(app: &AppHandle, commands: &Receiver<Command>) {
   let mut worker = None;
   let mut active: Option<Active> = None;
@@ -127,54 +141,20 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
       WORKER_IDLE
     };
     match commands.recv_timeout(wait) {
-      Ok(Command::Press) if active.is_none() => {
-        let trace = Trace::pressed();
-        dictation::clear_failure(app);
-        // The microphone belongs to the dictation, not to a test of it.
-        dictation_microphone::stop_test(app);
-        // Read before capture starts: the microphone never opens for a
-        // password field that already has focus.
-        let focus = dictation_focus::current(app);
-        if dictation_focus::in_password_field(focus.as_ref()) {
-          dictation::report_failure(app, Failure::PasswordField);
-          end(
-            app,
-            &trace,
-            Outcome::Failed(Failure::PasswordField.into()),
-            None,
-          );
-        } else {
-          let model = dictation::start_recording(app);
-          dictation_preview::start(app);
-          match begin(app, model, focus.as_ref(), &mut worker) {
-            Ok(capture) => {
-              // Read once recording runs, so it never delays capture; the
-              // context is where the speaker pressed the shortcut.
-              let context = dictation_context::read(focus.as_ref(), capture.sharing);
-              active = Some(Active {
-                capture,
-                focus,
-                context,
-                trace,
-                password_watch: dictation_preview::PasswordWatch::default(),
-              });
-            }
-            Err(failure) => {
-              let device = (failure == Failure::Microphone)
-                .then(|| default_input().map(|device| device.name))
-                .flatten();
-              dictation::report_input_failure(app, failure, device);
-              dictation::set_phase(app, Phase::Idle);
-              end(app, &trace, Outcome::Failed(failure.into()), None);
-            }
+      Ok(Command::Key(id, action)) => {
+        active = match active.take() {
+          Some(current) if current.id == id => act(app, current, action, &mut worker),
+          None if action == Action::Start => press(app, id, &mut worker),
+          Some(current) if action == Action::Start => {
+            // The key's gesture is the one source of what the key did: a
+            // dictation it no longer knows goes.
+            tracing::warn!("dictation started while another was recording");
+            cancel(app, current, &mut worker);
+            press(app, id, &mut worker)
           }
-        }
-      }
-      Ok(Command::Press) => {
-        if let Some(active) = active.as_mut() {
-          active.capture.listen();
-          active.reach_hold(app);
-        }
+          // An action for a dictation that already ended.
+          other => other,
+        };
       }
       Ok(Command::Retype(focus)) => {
         // A dictation recording now has the keyboard to itself.
@@ -182,66 +162,21 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
           retype(app, focus.as_ref());
         }
       }
-      Ok(Command::Cancel) => {
-        // A tap or a shortcut on the hold key: nothing is transcribed.
+      Ok(Command::Discard) => {
+        // The key's listener was replaced: nothing is transcribed.
         if let Some(active) = active.take() {
           cancel(app, active, &mut worker);
         }
       }
-      Ok(Command::Release) => {
-        if let Some(Active {
-          capture,
-          focus,
-          context,
-          mut trace,
-          ..
-        }) = active.take()
-        {
-          dictation::set_phase(app, Phase::Transcribing);
-          trace.release();
-          dictation_preview::release(app);
-          thread::sleep(release_tail(trace.held()));
-          let device = capture.recorder.device.clone();
-          let mut moved = None;
-          let outcome = match finish(
-            app,
-            capture,
-            focus.as_ref(),
-            &context,
-            &mut worker,
-            &trace,
-            &mut moved,
-          ) {
-            Ok(Delivered::Typed) => Outcome::Typed,
-            Ok(Delivered::CutShort(failed)) => {
-              dictation::report_input_failure(app, failed, device);
-              Outcome::Typed
-            }
-            Ok(Delivered::Empty) => Outcome::Empty,
-            Ok(Delivered::Cancelled) => Outcome::Cancelled,
-            Err(failed) => {
-              dictation::report_input_failure(app, failed, device);
-              Outcome::Failed(failed)
-            }
-          };
-          dictation::set_phase(app, Phase::Idle);
-          end(app, &trace, outcome, moved);
-        }
-      }
-      Err(RecvTimeoutError::Timeout) => match active.as_mut() {
-        Some(active) => {
-          active.capture.listen();
-          active.reach_hold(app);
-          // Between transcription results too: a password field that takes
-          // focus while the panel shows hides it at once.
-          if active.password_watch.due(dictation_preview::showing(app))
-            && focused_on_password(app, active.focus.as_ref())
-          {
-            dictation_preview::block(app);
+      Err(RecvTimeoutError::Timeout) => {
+        active = match active.take() {
+          Some(current) => tick(app, current, &mut worker),
+          None => {
+            worker = None;
+            None
           }
-        }
-        None => worker = None,
-      },
+        };
+      }
       Err(RecvTimeoutError::Disconnected) => break,
     }
   }
@@ -249,6 +184,168 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
   if let Some(active) = active {
     cancel(app, active, &mut worker);
   }
+}
+
+/// Starts dictation `id`; `None` when it cannot record, and then the key's
+/// gesture is told it ended.
+fn press(
+  app: &AppHandle,
+  id: DictationId,
+  worker: &mut Option<Worker>,
+) -> Option<Active> {
+  let trace = Trace::pressed();
+  dictation::clear_failure(app);
+  // The microphone belongs to the dictation, not to a test of it.
+  dictation_microphone::stop_test(app);
+  // Read before capture starts: the microphone never opens for a password
+  // field that already has focus.
+  let focus = dictation_focus::current(app);
+  if dictation_focus::in_password_field(focus.as_ref()) {
+    dictation::report_failure(app, Failure::PasswordField);
+    dictation::ended_without_key(app, id);
+    end(
+      app,
+      &trace,
+      Outcome::Failed(Failure::PasswordField.into()),
+      None,
+    );
+    return None;
+  }
+  let model = dictation::start_recording(app);
+  dictation_preview::start(app);
+  match begin(app, model, focus.as_ref(), worker) {
+    Ok(capture) => {
+      // Read once recording runs, so it never delays capture; the context
+      // is where the speaker pressed the shortcut.
+      let context = dictation_context::read(focus.as_ref(), capture.sharing);
+      Some(Active {
+        id,
+        capture,
+        focus,
+        context,
+        trace,
+        password_watch: dictation_preview::PasswordWatch::default(),
+      })
+    }
+    Err(failure) => {
+      let device = (failure == Failure::Microphone)
+        .then(|| default_input().map(|device| device.name))
+        .flatten();
+      dictation::report_input_failure(app, failure, device);
+      dictation::set_phase(app, Phase::Idle);
+      dictation::ended_without_key(app, id);
+      end(app, &trace, Outcome::Failed(failure.into()), None);
+      None
+    }
+  }
+}
+
+/// What the key did to the dictation recording now; `None` once it ended.
+fn act(
+  app: &AppHandle,
+  mut active: Active,
+  action: Action,
+  worker: &mut Option<Worker>,
+) -> Option<Active> {
+  match action {
+    // A repeated start of this dictation.
+    Action::Start => Some(active),
+    Action::Confirm => {
+      active.reach_hold(app);
+      Some(active)
+    }
+    Action::Lock => {
+      active.reach_hold(app);
+      dictation_preview::lock(app, dictation::hold_key(app).named());
+      Some(active)
+    }
+    Action::Finish => {
+      complete(app, active, worker, Ending::Key);
+      None
+    }
+    // Escape, a tap or a shortcut on the key: nothing is transcribed.
+    Action::Cancel | Action::Discard => {
+      cancel(app, active, worker);
+      None
+    }
+  }
+}
+
+/// A tick while recording: the audio so far goes on to transcription, and a
+/// recording that cannot go on is transcribed now.
+fn tick(
+  app: &AppHandle,
+  mut active: Active,
+  worker: &mut Option<Worker>,
+) -> Option<Active> {
+  active.capture.listen();
+  if let Some(ended) = active.capture.recorder.ended() {
+    // The key's gesture forgets it first, so the next press starts anew.
+    dictation::ended_without_key(app, active.id);
+    complete(app, active, worker, Ending::Capture(ended));
+    return None;
+  }
+  // Between transcription results too: a password field that takes focus
+  // while the panel shows hides it at once.
+  if active.password_watch.due(dictation_preview::showing(app))
+    && focused_on_password(app, active.focus.as_ref())
+  {
+    dictation_preview::block(app);
+  }
+  Some(active)
+}
+
+/// Stops recording, transcribes and types the dictation.
+fn complete(
+  app: &AppHandle,
+  active: Active,
+  worker: &mut Option<Worker>,
+  ending: Ending,
+) {
+  let Active {
+    capture,
+    focus,
+    context,
+    mut trace,
+    ..
+  } = active;
+  dictation::set_phase(app, Phase::Transcribing);
+  trace.release();
+  dictation_preview::release(app);
+  // Only a key lets go while the speaker may still say the last word.
+  if ending == Ending::Key {
+    thread::sleep(release_tail(trace.held()));
+  }
+  let device = capture.recorder.device.clone();
+  let mut moved = None;
+  let outcome = match finish(
+    app,
+    capture,
+    focus.as_ref(),
+    &context,
+    worker,
+    &trace,
+    &mut moved,
+  ) {
+    Ok(Delivered::Typed) => Outcome::Typed,
+    Ok(Delivered::CutShort(failed)) => {
+      dictation::report_input_failure(app, failed, device);
+      Outcome::Typed
+    }
+    Ok(Delivered::Empty) => Outcome::Empty,
+    Ok(Delivered::Cancelled) => Outcome::Cancelled,
+    Err(failed) => {
+      dictation::report_input_failure(app, failed, device);
+      Outcome::Failed(failed)
+    }
+  };
+  // Told after the text, which matters more; a lost microphone is told by
+  // its own failure.
+  if ending == Ending::Capture(CaptureEnd::Full) {
+    crate::dictation_notice::on_length_limit(app);
+  }
+  dictation::set_phase(app, Phase::Idle);
+  end(app, &trace, outcome, moved);
 }
 
 /// Logs the hold: how long, how much audio, how many stretches were cut
@@ -852,6 +949,26 @@ struct Tape {
 
 type Shared = Arc<Mutex<Tape>>;
 
+/// Why a recording stopped before the key said so.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CaptureEnd {
+  /// It reached [`MAX_RECORDING_SECONDS`]: the stream takes no more.
+  Full,
+  /// The microphone went away.
+  Lost,
+}
+
+/// Whether `tape`, recording at most `limit` samples, can take no more.
+fn capture_end(tape: &Tape, limit: usize) -> Option<CaptureEnd> {
+  if tape.lost {
+    Some(CaptureEnd::Lost)
+  } else if tape.taken + tape.samples.len() >= limit {
+    Some(CaptureEnd::Full)
+  } else {
+    None
+  }
+}
+
 fn lock(tape: &Shared) -> MutexGuard<'_, Tape> {
   tape.lock().unwrap_or_else(|error| error.into_inner())
 }
@@ -873,6 +990,8 @@ pub(crate) struct Recorder {
   tape: Shared,
   pub(crate) channels: usize,
   rate: u32,
+  /// The samples the stream records at most, all channels counted.
+  limit: usize,
   /// The input device's name, as the OS shows it.
   pub(crate) device: Option<String>,
   /// The chosen microphone's name when it was not connected and the system
@@ -894,6 +1013,7 @@ impl Recorder {
       tape,
       channels,
       rate,
+      limit,
       device,
       missing,
     } = started.recv().ok().flatten()?;
@@ -903,9 +1023,15 @@ impl Recorder {
       tape,
       channels,
       rate,
+      limit,
       device,
       missing,
     })
+  }
+
+  /// Why recording cannot go on, once it cannot.
+  fn ended(&self) -> Option<CaptureEnd> {
+    capture_end(&lock(&self.tape), self.limit)
   }
 
   /// The audio captured since the last take, in whole frames.
@@ -954,6 +1080,7 @@ struct Opened {
   tape: Shared,
   channels: usize,
   rate: u32,
+  limit: usize,
   device: Option<String>,
   missing: Option<String>,
 }
@@ -968,6 +1095,7 @@ fn capture(
     tape: Arc::clone(&opened.tape),
     channels: opened.channels,
     rate: opened.rate,
+    limit: opened.limit,
     device: opened.device.clone(),
     missing: opened.missing.clone(),
   });
@@ -1120,6 +1248,7 @@ fn open_stream(choice: Option<&Choice>) -> Option<(cpal::Stream, Opened)> {
       tape,
       channels,
       rate,
+      limit,
       device: name,
       missing,
     },
@@ -1233,6 +1362,21 @@ mod tests {
         kept_in_history: true,
       })
     ));
+  }
+
+  #[test]
+  fn a_full_or_lost_recording_ends_and_taken_audio_counts() {
+    let mut tape = Tape {
+      samples: vec![0.0; 4],
+      taken: 0,
+      lost: false,
+    };
+    assert_eq!(capture_end(&tape, 10), None);
+    tape.taken = 6;
+    assert_eq!(capture_end(&tape, 10), Some(CaptureEnd::Full));
+    tape.taken = 0;
+    tape.lost = true;
+    assert_eq!(capture_end(&tape, 10), Some(CaptureEnd::Lost));
   }
 
   #[test]

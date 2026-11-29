@@ -12,6 +12,21 @@ import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { DECISION_DOCUMENT_ROLE } from "@stll/api-contract/decision-document-role";
+import {
+  buildPlItem,
+  normalizeSaosDumpItem,
+  PL_COURTS_PRE_SUPPLEMENT_REASONS_DECISION_TYPE,
+  PL_COURTS_STANDALONE_REASONS_DECISION_TYPE,
+  plCourtsAdapter,
+} from "@stll/case-law-adapters/pl-courts";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { PUBLISHER_REQUEST } from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  DecisionSupplement,
+  IngestionResult,
+  StoredRawResultReader,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { authRelationsPart } from "@/api/db/auth-schema";
@@ -29,13 +44,6 @@ import {
 } from "@/api/db/schema";
 import { envBase } from "@/api/env-base";
 import { redactCaseLawDecision } from "@/api/handlers/case-law/erasure";
-import {
-  buildPlItem,
-  normalizeSaosDumpItem,
-  PL_COURTS_PRE_SUPPLEMENT_REASONS_DECISION_TYPE,
-  PL_COURTS_STANDALONE_REASONS_DECISION_TYPE,
-  plCourtsAdapter,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-courts";
 import { runIngestionPipeline } from "@/api/handlers/case-law/ingestion/pipeline";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
@@ -58,14 +66,6 @@ import {
 } from "@/api/lib/errors/tagged-errors";
 import { sweepCaseLawRawDecision } from "@/api/lib/legal-search/case-law-raw-sweeps";
 import { acquireCaseLawSourceIngestionLease } from "@/api/lib/legal-search/case-law-source-ingestion-lease";
-import { ADAPTER_KEYS } from "@/api/lib/legal-search/ingestion-constants";
-import { PUBLISHER_REQUEST } from "@/api/lib/legal-search/ingestion-types";
-import type {
-  DecisionSupplement,
-  IngestionResult,
-  StoredRawResultReader,
-} from "@/api/lib/legal-search/ingestion-types";
-import { plainTextIngestionResult } from "@/api/lib/legal-search/plain-text-assembly";
 import {
   RAW_SOURCE_FAMILY,
   rawDocumentPrefix,

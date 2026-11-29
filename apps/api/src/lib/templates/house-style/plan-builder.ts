@@ -12,17 +12,22 @@
 
 import { panic } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+
 import {
   roleItemId,
   scopeItemId,
   targetItemId,
 } from "@/api/lib/templates/house-style/ambiguity";
+import type { AmbiguityItem } from "@/api/lib/templates/house-style/ambiguity";
 import { closeNumberParts } from "@/api/lib/templates/house-style/designators";
 import { isStrippableLabel } from "@/api/lib/templates/house-style/folio-contract";
 import type {
   DocxBlock,
   DocxBlockManifest,
   DocxSection,
+  DocxTabStop,
+  SourceCommentsReport,
   SourceHeadersReport,
   TemplatePlan,
   TemplatePlanAlignment,
@@ -35,6 +40,7 @@ import type {
   TemplatePlanSection,
   TemplatePlanSourceItem,
   TemplatePlanSpacing,
+  TemplatePlanTabStop,
   TrackedChanges,
   TrackedChangesView,
 } from "@/api/lib/templates/house-style/folio-contract";
@@ -42,6 +48,7 @@ import { readHeadLines } from "@/api/lib/templates/house-style/head-fields";
 import type { HeadField } from "@/api/lib/templates/house-style/head-fields";
 import {
   buildLabelIndex,
+  CONTENTS_CAPTION,
   isRunningText,
   printedLabel,
 } from "@/api/lib/templates/house-style/label-index";
@@ -51,14 +58,18 @@ import type {
 } from "@/api/lib/templates/house-style/label-index";
 import { readLetterHead } from "@/api/lib/templates/house-style/letter-head";
 import {
+  labelOrdinalOf,
+  levelOfPlaceholder,
   levelsInLanguage,
   numberPlacements,
   ordinalOf,
+  OWN_COUNTER,
   patternOf,
   plannedLabelOf,
 } from "@/api/lib/templates/house-style/plan-numbering";
 import type {
   LabelKeptReason,
+  LabelPattern,
   ListLevelFormat,
   NumberingMode,
   OutlineLevels,
@@ -77,6 +88,7 @@ import {
   isBlankParagraph,
   isBulleted,
   isSetAsTitle,
+  isSignatureLine,
 } from "@/api/lib/templates/house-style/role-proposer";
 import type {
   HouseStyleRole,
@@ -173,6 +185,18 @@ export type FormattingNoteItem =
       suggestedBlockId: string;
       confidence: number;
     }
+  /** A number field of the source shows another number than the
+   *  paragraph it points at has: its text was written before that paragraph
+   *  was renumbered and the field was not updated. */
+  | {
+      kind: "referenceStale";
+      blockId: string;
+      start: number;
+      end: number;
+      targetBlockId: string;
+      shown: string;
+      current: string;
+    }
   /** A typed label stays text; the paragraph joins no list. */
   | { kind: "labelKeptAsText"; blockId: string; reason: LabelKeptReason }
   /** Automatic numbering converted to text: no list of the template prints
@@ -180,6 +204,20 @@ export type FormattingNoteItem =
    *  list. */
   | { kind: "labelConvertedToText"; blockId: string; reason: LabelKeptReason }
   | { kind: "roleWithoutStyle"; role: HouseStyleRole; blocks: number }
+  /** The rules were unsure what these paragraphs are and nobody decided:
+   *  `blocks` paragraphs in a row from `blockId` to `lastBlockId` were
+   *  placed as `role` in `styleId`, and their next likeliest reading,
+   *  `alternative`, would have set them in `alternativeStyleId`. */
+  | {
+      kind: "roleUncertain";
+      blockId: string;
+      lastBlockId: string;
+      blocks: number;
+      role: HouseStyleRole;
+      styleId: string | null;
+      alternative: HouseStyleRole;
+      alternativeStyleId: string;
+    }
   /** The source tracked changes and was formatted in one view of them: the
    *  output carries no revision. `stated` is false when nobody chose and
    *  every change was accepted. */
@@ -247,6 +285,9 @@ export type FormattingNoteItem =
    *  picture; the output is written without them, so numbers and text are
    *  text. The template's own findings are in its profile. */
   | { kind: "invisibleEffectsRemoved"; levels: number; styles: number }
+  /** How many of the source's comments the output carries, and how many
+   *  were anchored where it has no place. */
+  | ({ kind: "sourceComments" } & SourceCommentsReport)
   /** Fields of the source the output shows as their text, by kind: a
    *  form field's box or list, a citation's link, an entry of the source's
    *  contents no longer update. */
@@ -310,6 +351,24 @@ export type FormattingNoteItem =
       filled: ("addressee" | "date" | "reference")[];
       left: ("addressee" | "date" | "reference")[];
     }
+  /** Drawn marks of the page the source was laid out on (dots, rules and
+   *  lines placed at coordinates of that page) were left out: `marks` of
+   *  them, anchored in the paragraph `blockId`. Set anew, the text stands
+   *  elsewhere and they would stand over it. A paragraph that held nothing
+   *  else is left out with them, and `paragraphOmitted` says so. For a
+   *  paragraph without words `nearBlockId` is the next paragraph with
+   *  text, to find the place by. */
+  | {
+      kind: "pageMarksDropped";
+      blockId: string;
+      marks: number;
+      nearBlockId?: string;
+      paragraphOmitted?: true;
+    }
+  /** Such marks next to the words of a signature were kept, `marks` of
+   *  them in the paragraph `blockId`: one of them may be the line to sign
+   *  on. They may stand in the wrong place. */
+  | { kind: "pageMarksKept"; blockId: string; marks: number }
   /** The fields of the header the template keeps (a memo's `To:`,
    *  `From:`): each of `filled` took the value of the document's own line
    *  for that field, which lost its own name of the field (`from`, as
@@ -396,6 +455,14 @@ const NO_SECTIONS: readonly DocxSection[] = [];
 const NO_HEALTH: readonly TemplateHealthFinding[] = [];
 
 const CLAUSE_ROLES = ["clause1", "clause2", "clause3"] as const;
+/** A table the engine reports no cells for. */
+const NO_CELLS: Readonly<NonNullable<DocxBlock["cells"]>> = [];
+/** Numbered provisions below an article: clauses and their items. */
+const PROVISION_ROLES: ReadonlySet<HouseStyleRole> = new Set([
+  ...CLAUSE_ROLES,
+  "letter",
+  "roman",
+]);
 
 /** Where a role without a style of its own lands, nearest first. */
 const STYLE_FALLBACK = {
@@ -436,6 +503,9 @@ type BuildOptions = {
   index?: LabelIndex;
   /** Accepted answers to the open decisions, by item id. */
   decisions?: ReadonlyMap<string, string>;
+  /** The role questions that were asked; one left without an answer is
+   *  noted where its answer would change the paragraph's style. */
+  roleItems?: readonly Extract<AmbiguityItem, { kind: "blockRole" }>[];
   suspicions?: readonly ReferenceSuspicion[];
   exclusions?: PlanExclusions;
   /** The highlight colours the source's own text carries. */
@@ -470,6 +540,8 @@ type BuiltPlan = {
 
 /** What every step of one build reads. */
 type Context = {
+  /** The paragraphs written without their marks of the source's page. */
+  pageMarks: ReadonlySet<string>;
   blocks: readonly DocxBlock[];
   blockById: ReadonlyMap<string, DocxBlock>;
   /** For a manifest that keeps its tracked changes: the number each
@@ -478,6 +550,19 @@ type Context = {
   rejectedNumbers: ReadonlyMap<string, string> | null;
   /** The table a cell paragraph sits in. */
   tableOf: ReadonlyMap<string, string>;
+  /** The source's list definitions the output keeps as the source's own
+   *  lists, once the paragraphs are numbered. */
+  sourceLists: ReadonlySet<number>;
+  /** By source list definition and level: the template level the paragraph
+   *  placed last at that level is numbered on, as placed. */
+  sourceLevels: Map<number, Map<number, ProfileListLevel | null>>;
+  /** The levels the paragraphs of each source level ended up on in an
+   *  earlier build, spare levels included, and the paragraphs that read
+   *  them in place of `sourceLevels`. */
+  levelHints: {
+    levels: ReadonlyMap<number, ReadonlyMap<number, ProfileListLevel>>;
+    blockIds: ReadonlySet<string>;
+  } | null;
   topLevel: readonly DocxBlock[];
   /** The source's sections; empty when the manifest does not report them. */
   sections: readonly DocxSection[];
@@ -640,6 +725,84 @@ const styleTarget = (
 };
 
 /**
+ * Notes each paragraph placed outside a table whose role the rules were
+ * unsure of and no answer decided, when its next likeliest reading would
+ * set it in another style: what a person should look at. Two readings that
+ * share a style look the same and are not noted.
+ */
+/** A reading the rules give less than even odds is noted when nobody
+ *  answers it; likelier ones are asked about but not noted. */
+const ROLE_NOTE_BELOW = 0.5;
+
+type RoleUncertainItem = Extract<FormattingNoteItem, { kind: "roleUncertain" }>;
+
+/** Whether a paragraph carries the same doubt as the item before it. */
+const continuesRun = (
+  run: RoleUncertainItem | null,
+  next: Pick<
+    RoleUncertainItem,
+    "role" | "alternative" | "styleId" | "alternativeStyleId"
+  >,
+): run is RoleUncertainItem =>
+  run !== null &&
+  run.role === next.role &&
+  run.alternative === next.alternative &&
+  run.styleId === next.styleId &&
+  run.alternativeStyleId === next.alternativeStyleId;
+
+const noteUncertainRoles = (
+  context: Context,
+  placements: readonly Placement[],
+  roleItems: readonly Extract<AmbiguityItem, { kind: "blockRole" }>[] = [],
+): void => {
+  const open = new Map(
+    roleItems
+      .filter(
+        ({ id, options }) =>
+          !context.decisions.has(id) &&
+          (options[0]?.confidence ?? 0) < ROLE_NOTE_BELOW,
+      )
+      .map((item) => [item.blockId, item]),
+  );
+  // Paragraphs in a row with the same doubt are one item.
+  let run: RoleUncertainItem | null = null;
+  for (const { block, role, styleId } of placements) {
+    const item = open.get(block.id);
+    const alternative = item?.options.find(
+      (option) => option.role !== role,
+    )?.role;
+    const alternativeStyleId =
+      alternative === undefined || context.tableOf.has(block.id)
+        ? null
+        : styleIdAs(context, block, alternative);
+    if (
+      alternative === undefined ||
+      alternativeStyleId === null ||
+      alternativeStyleId === styleId
+    ) {
+      run = null;
+      continue;
+    }
+    if (continuesRun(run, { role, alternative, styleId, alternativeStyleId })) {
+      run.lastBlockId = block.id;
+      run.blocks += 1;
+      continue;
+    }
+    run = {
+      kind: "roleUncertain",
+      blockId: block.id,
+      lastBlockId: block.id,
+      blocks: 1,
+      role,
+      styleId,
+      alternative,
+      alternativeStyleId,
+    };
+    context.items.push(run);
+  }
+};
+
+/**
  * The level a role without one of its own stands beside: the level of the
  * role whose style it borrows. A bullet borrows the style of unnumbered
  * text, which has no level; it hangs where the template's lettered items
@@ -707,7 +870,186 @@ const targetsOf = (
   };
 };
 
+/**
+ * A clause's pattern that prints its article's counter in arabic numerals
+ * where the source's level does so (legal numbering: `1.1` under article
+ * `I.`): the level the clause is counted on does the same.
+ */
+const legalOf = (
+  pattern: LabelPattern | null,
+  entry: LabelEntry,
+  block: DocxBlock,
+  { blockById }: Context,
+): LabelPattern | null => {
+  // Only where it shows: under an article that prints a numeral of its own
+  // (`I.`); under `1.` the level reads the same either way.
+  const article =
+    entry.articleBlockId === null
+      ? undefined
+      : blockById.get(entry.articleBlockId);
+  const romanArticle = !/\d/u.test(article?.label ?? "1");
+  return pattern !== null &&
+    entry.origin === "auto" &&
+    block.numbering?.legal === true &&
+    pattern.numFmt === "decimal" &&
+    romanArticle
+    ? { ...pattern, legal: true }
+    : pattern;
+};
+
+/**
+ * The pattern of an automatic label whose level's text prints the counters
+ * of the levels above its own (`%1. %2) %4)` printing `I. 1) a)`): each of
+ * those counters is the one of the template level the paragraph above at
+ * that source level is placed on, and its own counter is the level it is
+ * counted on. Null when one of them is placed on no level or on another
+ * list than the paragraph's own level.
+ */
+const levelTextPatternOf = (
+  { sourceLevels, levelHints }: Context,
+  block: DocxBlock,
+  ownLevel: ProfileListLevel | null,
+): LabelPattern | null => {
+  const numbering = block.numbering;
+  const lvlText = numbering?.lvlText;
+  const numFmt = numbering?.numFmt;
+  if (
+    numbering === null ||
+    lvlText === undefined ||
+    numFmt === undefined ||
+    (ownLevel === null && levelHints?.blockIds.has(block.id) !== true) ||
+    lvlText.includes(OWN_COUNTER)
+  ) {
+    return null;
+  }
+  const hints = levelHints?.blockIds.has(block.id) === true ? levelHints : null;
+  const above =
+    hints === null
+      ? sourceLevels.get(numbering.abstractNumId)
+      : hints.levels.get(numbering.abstractNumId);
+  // With the settled levels of an earlier build, a paragraph without a
+  // level of its own counts on a spare level of its parents' list.
+  let list = ownLevel?.abstractNumId ?? null;
+  let text = "";
+  let copied = 0;
+  for (const match of lvlText.matchAll(/%(\d)/gu)) {
+    text += lvlText.slice(copied, match.index);
+    copied = match.index + match[0].length;
+    const sourceIlvl = levelOfPlaceholder(match[1]);
+    if (sourceIlvl === numbering.ilvl) {
+      text += OWN_COUNTER;
+      continue;
+    }
+    const level = above?.get(sourceIlvl) ?? null;
+    list ??= level?.abstractNumId ?? null;
+    if (level === null || level.abstractNumId !== list) {
+      return null;
+    }
+    text += `%${String(level.ilvl + 1)}`;
+  }
+  text += lvlText.slice(copied);
+  if (!text.includes(OWN_COUNTER)) {
+    return null;
+  }
+  return {
+    numFmt,
+    lvlText: text,
+    ...(numbering.legal === true ? { legal: true } : {}),
+  };
+};
+
+/** A level text with its counters left out: the words and marks it prints. */
+const wordsOf = ({ lvlText }: LabelPattern): string =>
+  lvlText.replaceAll(/%\d/gu, "").replaceAll(OWN_COUNTER, "");
+
+/**
+ * The pattern read off the label, unless the level's text says the same
+ * words over the counters of other levels than the reader assumed (a
+ * clause `I.1.` whose `I.` heads a part on a level of its own): the paragraph
+ * above names the level it is placed on.
+ */
+const chosenPattern = (
+  read: LabelPattern | null,
+  stated: LabelPattern | null,
+): LabelPattern | null => {
+  if (read === null || stated === null) {
+    return read ?? stated;
+  }
+  return read.numFmt === stated.numFmt &&
+    read.lvlText !== stated.lvlText &&
+    wordsOf(read) === wordsOf(stated)
+    ? stated
+    : read;
+};
+
+/**
+ * Numbers an automatic label the index does not read (a second run of
+ * `1.`, `2.` in notes behind the text) where the paragraphs at its level of
+ * its list sit on a level of the template: on that level, through its
+ * level's text.
+ */
+const countWithSiblings = (
+  context: Context,
+  placement: Placement,
+  mark: string,
+): void => {
+  const { numbering } = placement.block;
+  const level =
+    numbering === null
+      ? null
+      : (context.sourceLevels
+          .get(numbering.abstractNumId)
+          ?.get(numbering.ilvl) ?? null);
+  const pattern = levelTextPatternOf(context, placement.block, level);
+  const ordinal =
+    pattern === null ? null : labelOrdinalOf(mark, pattern.numFmt);
+  if (level === null || pattern === null || ordinal === null || mark === "") {
+    return;
+  }
+  placement.level = level;
+  placement.pattern = pattern;
+  placement.ordinal = ordinal;
+  placement.sourceLabel = mark;
+  placement.numbered = true;
+};
+
 const placementOf = (
+  context: Context,
+  block: DocxBlock,
+  role: HouseStyleRole,
+): Placement => {
+  const placement = placementAt(context, block, role);
+  const numbering = block.numbering;
+  if (numbering !== null && (block.label ?? "").trim() !== "") {
+    const levels =
+      context.sourceLevels.get(numbering.abstractNumId) ??
+      new Map<number, ProfileListLevel | null>();
+    levels.set(numbering.ilvl, placement.numbered ? placement.level : null);
+    context.sourceLevels.set(numbering.abstractNumId, levels);
+  }
+  return placement;
+};
+
+/**
+ * The style `block` would get as `role`, set as a placement sets it. A
+ * reading not taken leaves the count of roles without a style alone.
+ */
+const styleIdAs = (
+  context: Context,
+  block: DocxBlock,
+  role: HouseStyleRole,
+): string | null => {
+  const entry = context.index.entryByBlockId.get(block.id) ?? null;
+  const { profile } = settingOf(context, block, entry);
+  const { target } = targetsOf(
+    { ...context, stylelessRoles: new Map() },
+    profile,
+    { block, role, entry },
+  );
+  return target?.styleId ?? null;
+};
+
+const placementAt = (
   context: Context,
   block: DocxBlock,
   role: HouseStyleRole,
@@ -738,6 +1080,7 @@ const placementOf = (
     group: null,
     counters: [],
     keptReason: null,
+    sourceList: null,
   };
   if (exclusions.numbering.has(block.id)) {
     placement.keptReason =
@@ -751,6 +1094,8 @@ const placementOf = (
       placement.sourceLabel = mark;
       placement.pattern = bulletPatternOf(block, mark);
       placement.numbered = true;
+    } else {
+      countWithSiblings(context, placement, mark);
     }
     return placement;
   }
@@ -773,7 +1118,27 @@ const placementOf = (
     placement.keptReason = typedKept;
     return placement;
   }
-  placement.pattern = patternOf(entry, sourceLabel, outline);
+  // An automatic label the reader cannot restate (`I. 1) a)`) is printed
+  // by its level's text: read through it, the counters above its own are
+  // those of the levels the paragraphs above it are placed on.
+  placement.pattern = chosenPattern(
+    legalOf(patternOf(entry, sourceLabel, outline), entry, block, context),
+    entry.origin === "auto"
+      ? levelTextPatternOf(context, block, ownLevel)
+      : null,
+  );
+  // A pattern that names the paragraph's own level as one above it (a
+  // clause deeper than the template's levels, under a parent on that
+  // level) needs a level of its own: a spare one, at its role's indent.
+  if (
+    placement.level !== null &&
+    placement.pattern?.lvlText.includes(
+      `%${String(placement.level.ilvl + 1)}`,
+    ) === true
+  ) {
+    placement.borrowedLevel = placement.level;
+    placement.level = null;
+  }
   placement.ordinal =
     placement.pattern === null
       ? null
@@ -801,7 +1166,7 @@ type Placed = {
   titleOf: Map<string, DocxBlock>;
   /** The heading a joined title paragraph ends up in. */
   mergedInto: Map<string, string>;
-  omitted: Map<string, "empty" | "sourceToc">;
+  omitted: Map<string, "empty" | "sourceToc" | "pageArtifact">;
   /** Placed paragraphs that start a page. */
   pageStarts: Set<string>;
   /** Placed paragraphs that stay on the page of the one after them. */
@@ -809,7 +1174,10 @@ type Placed = {
   /** The paragraphs of a letter's closing that stay with the next one. */
   closingLines: Set<string>;
   /** The tab stops placed paragraphs get of their own. */
-  tabStops: Map<string, number[]>;
+  tabStops: Map<string, TemplatePlanTabStop[]>;
+  /** Paragraphs whose tab stops are theirs only: their style's others are
+   *  cleared. */
+  tabStopsOnly: Set<string>;
   /** The indent of a paragraph set under an item: where its lines start,
    *  and how far a mark of its own hangs in front of them. */
   itemIndents: Map<string, TemplatePlanIndent>;
@@ -818,6 +1186,9 @@ type Placed = {
   /** The indent of a numbered item the template's levels would set left
    *  of the item it belongs to. */
   nestedIndents: Map<string, TemplatePlanIndent>;
+  /** The outline level (0 for level 1) of a paragraph the source's own
+   *  contents list and the template's contents would not. */
+  outlineLevels: Map<string, number>;
 };
 
 const roleOf = (
@@ -833,7 +1204,8 @@ const roleOf = (
 
 /**
  * The blank paragraphs that stay: the first one after a table that only
- * blank paragraphs part from the next table or from the document's end.
+ * blank paragraphs (or ones holding only marks of the source's page) part
+ * from the next table or from the document's end.
  * Two tables with nothing between them are one table to a word processor,
  * and a document's last block has to be a paragraph.
  */
@@ -865,7 +1237,12 @@ const tableSeparators = (
     if (!afterTable || index.contentsBlockIds.has(block.id)) {
       continue;
     }
-    if (roleOf(context, block) === null && isBlankParagraph(block)) {
+    // A paragraph that holds only marks of the source's page parts two
+    // tables as a blank one does; it stays, without its marks.
+    if (
+      (roleOf(context, block) === null && isBlankParagraph(block)) ||
+      holdsOnlyPageMarks(block)
+    ) {
       firstBlank ??= block.id;
       held ||= pageHolders.has(block.id);
       continue;
@@ -1063,11 +1440,43 @@ const plannedSection = (
  * those cannot carry it (it is a line of the source's contents, or joins
  * its heading), no section is kept and the note lists what was lost.
  */
+/** Roles that open the body of a document, behind its front matter. */
+const BODY_OPENING_ROLES: ReadonlySet<string> = new Set([
+  "articleHeading",
+  "recital",
+  "heading",
+  ...CLAUSE_ROLES,
+]);
+
 const sectionsToKeep = (context: Context): KeptSections => {
   const { sections, topLevel, index, proposalById } = context;
   const base = sections.at(0);
   const differs = sections.map((section) => pageDiffersFrom(base, section));
-  if (!differs.includes(true)) {
+  // A section that begins on a new page with a header or footer of its own
+  // (an annex's header, a signature page's footer) stays one too: that
+  // content has a place only in a section. The section before it ends.
+  // Not in the front matter: the template's own contents and cover come
+  // in front of the first article, and a section ended there would leave
+  // them where the source's section began.
+  const bodyOpens = topLevel.findIndex((block) =>
+    BODY_OPENING_ROLES.has(proposalById.get(block.id)?.role ?? "other"),
+  );
+  const ownHeaders = sections.map((section, position) => {
+    const ending = topLevel.findIndex(
+      (block) =>
+        block.kind === "paragraph" &&
+        block.endsSection === true &&
+        block.sectionIndex === position - 1,
+    );
+    return (
+      position > 0 &&
+      section.ownHeaders === true &&
+      NEW_PAGE_STARTS.has(section.start) &&
+      bodyOpens !== -1 &&
+      ending > bodyOpens
+    );
+  });
+  if (!differs.includes(true) && !ownHeaders.includes(true)) {
     return NO_KEPT_SECTIONS;
   }
   const ends = new Map<string, TemplatePlanSection>();
@@ -1082,7 +1491,11 @@ const sectionsToKeep = (context: Context): KeptSections => {
       const last = plannedSection(page, opened?.start);
       return { ends, last: Object.keys(last).length === 0 ? undefined : last };
     }
-    if (!(differs[position] === true || differs[position + 1] === true)) {
+    if (!(
+      differs[position] === true ||
+      differs[position + 1] === true ||
+      ownHeaders[position + 1] === true
+    )) {
       continue;
     }
     const carrier = topLevel.find(
@@ -1354,10 +1767,13 @@ const hangOf = (
   if (!labelled || !provision) {
     return null;
   }
+  // A role the template numbers by no level of its own (a recital under a
+  // template without recitals) hangs its number as a clause's would too.
   const beside =
     level ??
     borrowedLevel ??
-    (partyHead ? profile.roles.clause1 : profile.roles[role])?.numbering ??
+    (partyHead ? null : profile.roles[role]?.numbering) ??
+    profile.roles.clause1?.numbering ??
     null;
   const left = beside?.indent.left ?? null;
   const hanging = beside?.indent.hanging ?? null;
@@ -1371,11 +1787,16 @@ const textStartOf = (context: Context, placement: Placement): number => {
   const { profile } = context;
   const { entry, level, borrowedLevel, role, pattern } = placement;
   const numberedAt = level ?? borrowedLevel;
-  // A bullet has no entry of its own: its text starts where its level's.
-  if ((entry !== null || pattern?.numFmt === "bullet") && numberedAt !== null) {
+  // A bullet has no entry of its own: its text starts where its level's;
+  // so does a label counted with its siblings.
+  if (
+    (entry !== null || pattern?.numFmt === "bullet" || placement.numbered) &&
+    numberedAt !== null
+  ) {
     return numberedAt.indent.left ?? 0;
   }
-  // A number written as text hangs as a list's would.
+  // A number written as text, or counted by the source's own list,
+  // hangs as a list of the template would.
   const hang = hangOf(context, placement);
   if (hang?.left !== undefined) {
     return hang.left;
@@ -1432,6 +1853,26 @@ const hangBullet = (
     },
   };
 };
+
+/**
+ * Whether an unnumbered line stands inside a list of bullets: right behind
+ * a bullet and right in front of another of the same list (a bullet's
+ * text broken over two paragraphs). The bullets behind it belong to the
+ * paragraph the list began under, not to this line.
+ */
+const continuesBulletList = (
+  line: Placement,
+  before: Placement | undefined,
+  next: DocxBlock | undefined,
+): boolean =>
+  before?.pattern?.numFmt === "bullet" &&
+  shownLabelOf(line.block) === null &&
+  // A provision with a label of its own, typed or numbered, ends the run.
+  line.entry === null &&
+  !line.numbered &&
+  next?.kind === "paragraph" &&
+  isBulleted(next) &&
+  next.numbering?.numId === before.block.numbering?.numId;
 
 const HEADING_TEXT_MAX = 160;
 /** How far, in twentieths of a point, a bullet's mark may stand from the
@@ -1523,7 +1964,15 @@ const TAB_STEP = 20;
  *  tabbed its values into place over default stops types that many. */
 const TAB_STOPS_MAX = 8;
 
-type LabelledLine = { blockId: string; labelEnd: number; tabs: number };
+type LabelledLine = {
+  blockId: string;
+  labelEnd: number;
+  tabs: number;
+  /** Where a line that hangs its first line ends its hanging indent: a
+   *  tab of the first line stops there too. Null for a line that hangs
+   *  nothing. */
+  hangingLeft: number | null;
+};
 
 /** Where a party line's label ends, from the left margin, and how many
  *  tabs follow it; null for a line without the shape or a style whose
@@ -1531,6 +1980,7 @@ type LabelledLine = { blockId: string; labelEnd: number; tabs: number };
 const labelledLine = (
   { profile }: Context,
   { block, styleId, role, numbered }: Placement,
+  own: TemplatePlanIndent | undefined,
 ): LabelledLine | null => {
   const read = LABELLED_LINE.exec(block.text)?.groups;
   const parts =
@@ -1543,7 +1993,12 @@ const labelledLine = (
   const style = Object.values(profile.roles).find(
     (target) => target?.styleId === styleId,
   );
-  const indentLeft = style?.indentLeft;
+  // The line's own indent, where the plan gives it one, sets where its
+  // first line starts; else its style's.
+  const hanging = own?.hanging ?? 0;
+  const ownLeft = own?.left;
+  const indentLeft =
+    ownLeft === undefined ? style?.indentLeft : ownLeft - hanging;
   if (parts === undefined || indentLeft === undefined) {
     return null;
   }
@@ -1556,6 +2011,7 @@ const labelledLine = (
     blockId: block.id,
     labelEnd: (indentLeft ?? 0) + Math.ceil(width),
     tabs: (parts["tabs"] ?? "").length,
+    hangingLeft: ownLeft !== undefined && hanging > 0 ? ownLeft : null,
   };
 };
 
@@ -1566,15 +2022,55 @@ const labelledLine = (
  * a tab ends at the next default stop and every value starts where its
  * label happens to end. A block is the paragraphs in one style that follow
  * each other; a table, a paragraph a list numbers and another style end
- * it. The text stays as it is.
+ * it, but for a line of a label and a value right behind it. The text
+ * stays as it is.
  */
+/** Hanging indents this close, in twentieths of a point, stand at one place. */
+const HANGING_SAME = 20;
+
 const alignPartyLines = (context: Context, placed: Placed): void => {
   let run: LabelledLine[] = [];
   let style: string | null = null;
   const close = (): void => {
     if (run.length >= 2) {
+      const widest = Math.max(...run.map(({ labelEnd }) => labelEnd));
+      // Lines that hang their first line stop a tab at their hanging
+      // indent: where every such indent lies beyond the labels, the shared
+      // stop is there, so the other lines' values meet theirs.
+      const hangs = run.flatMap(({ hangingLeft }) =>
+        hangingLeft === null ? [] : [hangingLeft],
+      );
+      // A paragraph's hanging indent is a stop of its own, so the shared
+      // stop is a hanging one only where every such line hangs at one place
+      // (within a point), the nearest of them, and only where each line's
+      // stops all stand beyond its label.
+      const hanging =
+        hangs.length > 0 &&
+        Math.max(...hangs) - Math.min(...hangs) <= HANGING_SAME &&
+        Math.min(...hangs) >= widest
+          ? Math.min(...hangs)
+          : undefined;
+      const clearsLabels = (stop: number): boolean =>
+        run.every(
+          ({ labelEnd, tabs }) =>
+            stop - (Math.min(Math.max(tabs, 1), TAB_STOPS_MAX) - 1) * TAB_STEP >
+            labelEnd,
+        );
+      // The source's own stops, where every line has the same and its
+      // values start behind the widest label: they are kept as they are.
+      const own = sharedSourceStops(context, run, widest + LABEL_GAP);
+      if (own !== null) {
+        for (const { blockId } of run) {
+          placed.tabStops.set(blockId, own);
+          placed.tabStopsOnly.add(blockId);
+        }
+        run = [];
+        return;
+      }
       const first =
-        Math.max(...run.map(({ labelEnd }) => labelEnd)) + LABEL_GAP;
+        hanging !== undefined && clearsLabels(hanging)
+          ? hanging
+          : widest + LABEL_GAP;
       for (const { blockId, tabs } of run) {
         // As many stops as the line has tabs, the last one the shared one.
         const count = Math.min(Math.max(tabs, 1), TAB_STOPS_MAX);
@@ -1599,15 +2095,23 @@ const alignPartyLines = (context: Context, placed: Placed): void => {
       }
       continue;
     }
+    const line = labelledLine(
+      context,
+      placement,
+      placed.itemIndents.get(block.id),
+    );
+    // A labelled line right behind others of a block stays in it in
+    // another style too (a note line of a list of annexes read as text of
+    // its own).
+    const continues = line !== null && run.length > 0;
     if (
-      placement.styleId !== style ||
+      (placement.styleId !== style && !continues) ||
       placement.numbered ||
       block.label !== null
     ) {
       close();
-      style = placement.styleId;
     }
-    const line = labelledLine(context, placement);
+    style = placement.styleId;
     if (line !== null) {
       run.push(line);
     }
@@ -1638,8 +2142,19 @@ const showsLabel = ({ entry, block, numbered }: Placement): boolean =>
   (entry !== null && numbered) || shownLabelOf(block) !== null;
 
 /** Whether a line can have others set under its text. */
-const leadsLines = ({ role, pattern }: Placement): boolean =>
-  ITEM_ROLES.has(role) || pattern?.numFmt === "bullet";
+const leadsLines = ({
+  role,
+  pattern,
+  block,
+  entry,
+  numbered,
+}: Placement): boolean =>
+  ITEM_ROLES.has(role) ||
+  pattern?.numFmt === "bullet" ||
+  // A label the index does not read, counted with its siblings.
+  (entry === null && numbered) ||
+  // Running text numbered like an article reads as the clause it is.
+  (role === "articleHeading" && runsOn(block, entry));
 
 /**
  * Whether the source sets an unnumbered line under the text of the item in
@@ -1649,15 +2164,19 @@ const leadsLines = ({ role, pattern }: Placement): boolean =>
 const standsUnder = (line: Placement, item: Placement): boolean => {
   const own = line.block.indent;
   const above = item.block.indent;
-  return (
-    own !== undefined &&
-    above !== undefined &&
-    above.left > 0 &&
-    // A line that hangs a mark of its own in front (a box, a dash) starts
-    // at that mark.
-    own.left + own.firstLine >= above.left - UNDER_ITEM_TOLERANCE
-  );
+  if (own === undefined || above === undefined || above.left <= 0) {
+    return false;
+  }
+  // A line that hangs a mark of its own in front (a box, a dash) starts
+  // at that mark; one that opens with a tab starts at the next stop, at
+  // most a default tab further in.
+  const start = own.left + own.firstLine;
+  const reach = line.block.text.startsWith("\t") ? DEFAULT_TAB : 0;
+  return start + reach >= above.left - UNDER_ITEM_TOLERANCE;
 };
+
+/** Word's default tab stop, in twentieths of a point. */
+const DEFAULT_TAB = 708;
 
 /** Where the text of a numbered item starts in the output: at its role's
  *  level, which a spare level standing in for it takes the indent of. */
@@ -1742,7 +2261,14 @@ const underItemIndent = (
   { block }: Placement,
 ): TemplatePlanIndent => {
   const hanging = -(block.indent?.firstLine ?? 0);
-  return hanging > 0 ? { left: start + hanging, hanging } : { left: start };
+  if (hanging > 0) {
+    return { left: start + hanging, hanging };
+  }
+  // A line that opens with a tab: the tab reaches the item's text from a
+  // hanging indent, as it reached it in the source.
+  return block.text.startsWith("\t") && start > 0
+    ? { left: start, hanging: Math.min(start, DEFAULT_TAB) }
+    : { left: start };
 };
 
 /**
@@ -1753,7 +2279,11 @@ const underItemIndent = (
  * the text it belongs to. A table, a heading and a paragraph the source
  * sets further out end the item.
  */
-const indentContinuations = (context: Context, placed: Placed): void => {
+const indentContinuations = (
+  context: Context,
+  placed: Placed,
+  { settled = false }: { settled?: boolean } = {},
+): void => {
   let item: Placement | null = null;
   for (const block of context.topLevel) {
     const placement =
@@ -1771,10 +2301,23 @@ const indentContinuations = (context: Context, placed: Placed): void => {
       UNNUMBERED_ROLES.has(placement.role) &&
       standsUnder(placement, item)
     ) {
-      placed.itemIndents.set(
-        block.id,
-        underItemIndent(textStartOf(context, item), placement),
-      );
+      // Once the lists are settled, only the lines still set under an item
+      // the source's own list numbers move: that list sets its text where
+      // the source does. An item hung in from its parent has its text where
+      // it hangs.
+      if (
+        !settled ||
+        (item.sourceList !== null && placed.itemIndents.has(block.id))
+      ) {
+        placed.itemIndents.set(
+          block.id,
+          underItemIndent(
+            placed.nestedIndents.get(item.block.id)?.left ??
+              textStartOf(context, item),
+            placement,
+          ),
+        );
+      }
     } else {
       item = null;
     }
@@ -2084,6 +2627,30 @@ const settledContentsHolder = (
   return null;
 };
 
+/** Why a paragraph of the source is left out with what it carries, if it
+ *  is. `held` says the source starts a page in front of it or it is kept
+ *  for a section or a table. */
+const leftOutOfSource = (
+  context: Context,
+  block: DocxBlock,
+  held: boolean,
+): "sourceToc" | "pageArtifact" | null => {
+  // The source's own contents give way to the template's; a template
+  // without contents keeps the source's, so no entry goes missing. A
+  // part's own contents behind the first stay: the template's list the
+  // whole document, not that part.
+  if (
+    context.index.contentsBlockIds.has(block.id) &&
+    !context.index.localContentsBlockIds.has(block.id) &&
+    context.profile.regions.contents.length > 0
+  ) {
+    return "sourceToc";
+  }
+  // A paragraph that holds nothing but marks of the source's page goes
+  // with them, unless it is held: then it stays, without its marks.
+  return goesWithPageMarks(context, block, held) ? "pageArtifact" : null;
+};
+
 /** An automatic bullet: a mark of a font, which no engine writes as text. */
 const isListBullet = (block: DocxBlock): boolean =>
   isBulleted(block) && shownLabelOf(block) !== null;
@@ -2134,7 +2701,7 @@ const joinsItsHeading = (
 
 /** A placement for every paragraph that gets one, in document order. */
 const placeParagraphs = (context: Context): Placed => {
-  const { topLevel, index, proposalById } = context;
+  const { topLevel, proposalById } = context;
   const pageHolders = pageHoldersBeforeTables(context);
   const contentsHolder = pageHolderBeforeContents(context);
   // A blank paragraph that ends a section which stays one carries it.
@@ -2155,28 +2722,30 @@ const placeParagraphs = (context: Context): Placed => {
     keptWithNext: new Set(),
     closingLines: new Set(),
     tabStops: new Map(),
+    tabStopsOnly: new Set(),
     itemIndents: new Map(),
     alignments: new Map(),
     nestedIndents: new Map(),
+    outlineLevels: new Map(),
   };
   /** The paragraph placed last at the top level; a table ends the run. */
   let lastPlaced: string | null = null;
   /** The paragraph in front of a list of bullets. */
   let lead: Placement | null = null;
-  for (const block of topLevel) {
+  for (const [position, block] of topLevel.entries()) {
     if (block.kind === "table") {
       lastPlaced = null;
       lead = null;
       placed.placements.push(...cellPlacementsOf(context, block));
       continue;
     }
-    // The source's own contents give way to the template's; a template
-    // without contents keeps the source's, so no entry goes missing.
-    if (
-      index.contentsBlockIds.has(block.id) &&
-      context.profile.regions.contents.length > 0
-    ) {
-      placed.omitted.set(block.id, "sourceToc");
+    const leftOut = leftOutOfSource(
+      context,
+      block,
+      startsPage.has(block.id) || kept.has(block.id),
+    );
+    if (leftOut !== null) {
+      placed.omitted.set(block.id, leftOut);
       continue;
     }
     const role = roleOf(context, block);
@@ -2204,7 +2773,13 @@ const placeParagraphs = (context: Context): Placed => {
     }
     if (placement.pattern?.numFmt === "bullet") {
       hangBullet(context, placement, lead);
-    } else {
+    } else if (
+      !continuesBulletList(
+        placement,
+        placed.placements.at(-1),
+        topLevel[position + 1],
+      )
+    ) {
       lead = placement;
     }
     placed.placements.push(placement);
@@ -2229,12 +2804,280 @@ const placeParagraphs = (context: Context): Placed => {
   );
   keepLinesWithBody(context, placed);
   keepClosingTogether(context, placed);
-  alignPartyLines(context, placed);
   nestDeeperItems(context, placed);
   indentContinuations(context, placed);
   setMarginLines(context, placed);
+  // Behind the lines' own indents: a stop is placed from where each line
+  // starts.
+  alignPartyLines(context, placed);
   alignFrontLines(context, placed);
+  listSourceContentsEntries(context, placed);
+  setKeptContentsLines(context, placed);
+  hangValuesAtTheirStop(context, placed);
+  keepSignatureIndents(placed);
+  keepSignatureTabStops(placed);
   return placed;
+};
+
+/** The most tab stops a plan gives one paragraph. */
+const OWN_TAB_STOPS_MAX = 16;
+
+/** A source's tab stops as a plan item states them; null when the plan
+ *  cannot state one of them (a list's own stop) or there are too many. */
+const planTabStopsOf = (
+  stops: readonly DocxTabStop[] | undefined,
+): TemplatePlanTabStop[] | null => {
+  if (
+    stops === undefined ||
+    stops.length === 0 ||
+    stops.length > OWN_TAB_STOPS_MAX ||
+    stops.some(
+      ({ alignment, position }) => alignment === "num" || position <= 0,
+    )
+  ) {
+    return null;
+  }
+  return stops.map(({ position, alignment, leader }) =>
+    alignment === "left" && leader === undefined
+      ? position
+      : {
+          position,
+          ...(alignment === "left" || alignment === "num" ? {} : { alignment }),
+          ...(leader === undefined ? {} : { leader }),
+        },
+  );
+};
+
+/**
+ * The stops every line of a block of labels and values has in the source,
+ * where they are the same for all and the values start behind the widest
+ * label (`first`); null otherwise.
+ */
+const sharedSourceStops = (
+  { blockById }: Context,
+  run: readonly LabelledLine[],
+  first: number,
+): TemplatePlanTabStop[] | null => {
+  const keys = new Set(
+    run.map(({ blockId }) => {
+      const own = blockById.get(blockId)?.tabStops;
+      // A line without stops of its own keys alike, listed empty or not.
+      return own === undefined || own.length === 0 ? "" : JSON.stringify(own);
+    }),
+  );
+  const [line] = run;
+  const stops =
+    keys.size === 1 && line !== undefined
+      ? planTabStopsOf(blockById.get(line.blockId)?.tabStops)
+      : null;
+  const last = stops?.at(-1);
+  const at = typeof last === "object" ? last.position : last;
+  return at !== undefined && at >= first - LABEL_GAP ? stops : null;
+};
+
+/**
+ * The lines of the signatures that lay out their columns by tabs keep the
+ * source's tab stops, and only those: the template's style may set others.
+ */
+const keepSignatureTabStops = (placed: Placed): void => {
+  for (const { role, block } of placed.placements) {
+    const stops =
+      role === "signature" &&
+      block.numbering === null &&
+      block.text.includes("\t")
+        ? planTabStopsOf(block.tabStops)
+        : null;
+    if (stops !== null) {
+      placed.tabStops.set(block.id, stops);
+      placed.tabStopsOnly.add(block.id);
+    }
+  }
+};
+
+/**
+ * The lines of the signatures keep the source's indents: their columns
+ * (`Příkazce:⇥⇥⇥Příkazník:`, a date line set right under the second party)
+ * are laid out by tabs from where each line starts.
+ */
+const keepSignatureIndents = (placed: Placed): void => {
+  for (const { role, block } of placed.placements) {
+    const indent = block.indent;
+    // A list's item hangs from its list, not from the source's indent.
+    if (
+      role !== "signature" ||
+      indent === undefined ||
+      block.numbering !== null
+    ) {
+      continue;
+    }
+    const { left, firstLine } = indent;
+    if (left === 0 && firstLine === 0) {
+      continue;
+    }
+    placed.itemIndents.set(
+      block.id,
+      firstLine < 0
+        ? { left, hanging: -firstLine }
+        : { left, ...(firstLine === 0 ? {} : { firstLine }) },
+    );
+  }
+};
+
+/**
+ * A line of a label, a tab and a value that the source hangs (its value
+ * wraps under the value, `Příloha č. 1:⇥Mapový zákres …`) wraps under the
+ * shared stop its value starts at, not under the indent the source had.
+ */
+const hangValuesAtTheirStop = (context: Context, placed: Placed): void => {
+  for (const [blockId, stops] of placed.tabStops) {
+    const last = stops.at(-1);
+    const stop = typeof last === "object" ? last.position : last;
+    const indent = placed.itemIndents.get(blockId);
+    const hanging = indent?.hanging ?? 0;
+    const sourceHangs =
+      (context.blockById.get(blockId)?.indent?.firstLine ?? 0) < 0;
+    if (stop === undefined || indent === undefined || !sourceHangs) {
+      continue;
+    }
+    const start = (indent.left ?? 0) - hanging;
+    if (hanging > 0 && stop > start) {
+      placed.itemIndents.set(blockId, { left: stop, hanging: stop - start });
+    }
+  }
+};
+
+/**
+ * Sets the lines of a source's contents that stay (the template has no
+ * contents, or they are a part's own) in the template's style for their
+ * level, so their page numbers stand at its leader tab. A level the
+ * template has no style for takes its first level's style and the line's
+ * own indent. Without such styles a line keeps its own indent. No rule for
+ * running text applies to them.
+ */
+const setKeptContentsLines = (context: Context, placed: Placed): void => {
+  const { index, profile } = context;
+  const styles = profile.contentsLineStyles;
+  for (const placement of placed.placements) {
+    const { block } = placement;
+    const name = block.styleName ?? "";
+    const level = CONTENTS_LINE_STYLE.test(name)
+      ? CONTENTS_LEVEL.exec(name)?.groups?.["level"]
+      : undefined;
+    if (!index.contentsBlockIds.has(block.id) || level === undefined) {
+      continue;
+    }
+    const number = parseIntegerToken(level, { sign: "unsigned" }).unwrapOr(
+      null,
+    );
+    const own = styles?.find((style) => style.level === number);
+    const style = own ?? styles?.at(0);
+    if (style !== undefined) {
+      placement.styleId = style.styleId;
+    }
+    placed.tabStops.delete(block.id);
+    placed.alignments.delete(block.id);
+    const left = block.indent?.left ?? 0;
+    if (own === undefined && left > 0) {
+      const hanging = -(block.indent?.firstLine ?? 0);
+      placed.itemIndents.set(
+        block.id,
+        hanging > 0 ? { left, hanging } : { left },
+      );
+    } else {
+      placed.itemIndents.delete(block.id);
+    }
+  }
+};
+
+/** The longest paragraph a source contents entry may point to and still be
+ *  listed: a heading's title, never a clause's text. */
+const CONTENTS_ENTRY_MAX = 120;
+/** A style for the lines of a table of contents (`toc 2`, `Obsah 3`). */
+const CONTENTS_LINE_STYLE =
+  /^(?:toc|obsah|verzeichnis|inhaltsverzeichnis|table of contents)[ \u00A0]?\d$/iu;
+/** The level a contents line's style names (`toc 2`, `Obsah 3`). */
+const CONTENTS_LEVEL = /(?<level>[1-9])\s*$/u;
+/** The page number behind a contents line's leader tab. */
+const CONTENTS_PAGE = /\t[ \u00A0]*[0-9ivxlcIVXLC]{1,6}[ \u00A0]*$/u;
+const BLANKS = /[\s\u00A0]+/gu;
+/** The text without the full stops and colons it ends in. */
+const withoutTrailingStops = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && (text[end - 1] === "." || text[end - 1] === ":")) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};
+
+/** A line's text as a contents entry and its heading compare: blanks one
+ *  space, no page number, case and closing stops ignored. */
+const contentsKey = (text: string): string =>
+  withoutTrailingStops(
+    text.replace(CONTENTS_PAGE, "").replace(BLANKS, " ").trim(),
+  ).toLowerCase();
+
+/**
+ * Keeps the depth of the source's own contents. The template's contents
+ * collect the styles their field names (articles, in a law firm's
+ * template); a heading the source's contents list deeper (`I.1 Subject
+ * matter`) is placed in a clause or body style the field does not take
+ * and would drop out. Such a paragraph gets the outline level its entry
+ * had, at most the deepest the field takes, and the field then takes
+ * paragraphs' own levels too. Only a paragraph an entry names, short
+ * enough to be a title and placed at the top level, gets one: no clause's
+ * text enters the contents.
+ */
+const listSourceContentsEntries = (context: Context, placed: Placed): void => {
+  const { profile, index, blockById, tableOf } = context;
+  const depth = profile.contentsDepth;
+  const collected = profile.contentsStyles;
+  if (
+    depth === undefined ||
+    collected === undefined ||
+    !keepsContents(context, placed)
+  ) {
+    return;
+  }
+  const entries = new Map<string, number>();
+  for (const id of index.contentsBlockIds) {
+    const block = blockById.get(id);
+    const level = parseIntegerToken(
+      CONTENTS_LEVEL.exec(block?.styleName ?? "")?.groups?.["level"] ?? "0",
+      { sign: "unsigned" },
+    ).unwrapOr(0);
+    const key = block === undefined ? "" : contentsKey(block.text);
+    if (level > 0 && key !== "" && !entries.has(key)) {
+      entries.set(key, level);
+    }
+  }
+  if (entries.size === 0) {
+    return;
+  }
+  for (const { block, styleId, entry } of placed.placements) {
+    const text = block.text.trim();
+    if (
+      index.contentsBlockIds.has(block.id) ||
+      tableOf.has(block.id) ||
+      (styleId !== null && collected.includes(styleId)) ||
+      text === "" ||
+      text.length > CONTENTS_ENTRY_MAX
+    ) {
+      continue;
+    }
+    const label = shownLabelOf(block);
+    const keys = [
+      contentsKey(text),
+      ...(label === null ? [] : [contentsKey(`${label} ${text}`)]),
+      ...(entry === null ? [] : [contentsKey(text.slice(entry.manualLength))]),
+    ];
+    const key = keys.find((candidate) => entries.has(candidate));
+    const level = key === undefined ? undefined : entries.get(key);
+    if (key === undefined || level === undefined) {
+      continue;
+    }
+    entries.delete(key);
+    placed.outlineLevels.set(block.id, Math.min(level, depth) - 1);
+  }
 };
 
 const numberingOf = ({
@@ -2242,8 +3085,16 @@ const numberingOf = ({
   level,
   restartFrom,
   group,
-}: Placement): TemplatePlanNumbering | null =>
-  numbered && level !== null
+  sourceList,
+}: Placement): TemplatePlanNumbering | null => {
+  if (numbered && sourceList !== null) {
+    return {
+      numId: "new",
+      ilvl: sourceList.ilvl,
+      sourceNumId: sourceList.numId,
+    };
+  }
+  return numbered && level !== null
     ? {
         numId: level.numId,
         ilvl: level.ilvl,
@@ -2251,6 +3102,7 @@ const numberingOf = ({
         ...(group === null ? {} : { group }),
       }
     : null;
+};
 
 /** The automatic label a block shows, or null when it shows none. */
 const shownLabelOf = ({ label }: DocxBlock): string | null => {
@@ -2267,6 +3119,102 @@ const asTextOf = (
   numbering === null && shownLabelOf(block) !== null
     ? { labelAsText: true }
     : {};
+
+const NO_PAGE_MARKS: ReadonlySet<string> = new Set();
+/** How many paragraphs with text on either side of one are looked at for
+ *  the words of a signature: the one right above and the one right below. */
+const SIGNATURE_REACH = 1;
+
+/**
+ * Whether a paragraph holds nothing but drawn marks fixed to the page. One
+ * that starts a page or ends a section holds that too: it stays, without
+ * its marks, so the page still starts where the source starts it.
+ */
+const holdsOnlyPageMarks = (block: DocxBlock): boolean =>
+  block.kind === "paragraph" &&
+  block.text.trim() === "" &&
+  printedLabel(block) === null &&
+  block.pageShapes !== undefined &&
+  block.inlineObjects === block.pageShapes &&
+  // A number a field counts is in no text and is content of its own.
+  (block.selfNumbers === undefined || block.selfNumbers.length === 0) &&
+  (block.pageBreaks ?? 0) === 0 &&
+  block.pageBreakBefore !== true &&
+  block.endsSection !== true;
+
+/**
+ * The paragraphs that are written without their drawn marks fixed to the
+ * page, and the note of each. Such a mark (a dot, a rule, a line a
+ * conversion from a fixed layout left behind) was placed by the source's
+ * page; set anew, the text stands elsewhere and the mark over it. A mark in
+ * or next to the words of a signature stays: it may be the line to sign on,
+ * and one mark out of place is the lesser harm.
+ */
+const pageMarksToDrop = ({ blocks, items }: Context): Set<string> => {
+  const dropped = new Set<string>();
+  const hasText = (block: DocxBlock | undefined): block is DocxBlock =>
+    block?.kind === "paragraph" && block.text.trim() !== "";
+  /** The paragraphs with text nearest to a place, going one way. */
+  const nearest = (from: number, step: 1 | -1): DocxBlock[] => {
+    const found: DocxBlock[] = [];
+    for (
+      let at = from;
+      at >= 0 && at < blocks.length && found.length < SIGNATURE_REACH;
+      at += step
+    ) {
+      const block = blocks[at];
+      if (hasText(block)) {
+        found.push(block);
+      }
+    }
+    return found;
+  };
+  for (const [position, block] of blocks.entries()) {
+    const marks = block.pageShapes;
+    if (block.kind !== "paragraph" || marks === undefined) {
+      continue;
+    }
+    const around = [
+      block,
+      ...nearest(position - 1, -1),
+      ...nearest(position + 1, 1),
+    ];
+    if (around.some(({ text }) => isSignatureLine(text))) {
+      items.push({ kind: "pageMarksKept", blockId: block.id, marks });
+      continue;
+    }
+    dropped.add(block.id);
+    const [near] = hasText(block) ? [] : nearest(position + 1, 1);
+    items.push({
+      kind: "pageMarksDropped",
+      blockId: block.id,
+      marks,
+      ...(near === undefined ? {} : { nearBlockId: near.id }),
+    });
+  }
+  return dropped;
+};
+
+/**
+ * Whether a paragraph goes with the page marks it holds: it holds nothing
+ * else and nothing `holds` it in place (a page the source starts in front
+ * of it, a section or a table it is kept for). Its note then says so.
+ */
+const goesWithPageMarks = (
+  context: Context,
+  block: DocxBlock,
+  holds: boolean,
+): boolean => {
+  if (holds || !context.pageMarks.has(block.id) || !holdsOnlyPageMarks(block)) {
+    return false;
+  }
+  for (const item of context.items) {
+    if (item.kind === "pageMarksDropped" && item.blockId === block.id) {
+      item.paragraphOmitted = true;
+    }
+  }
+  return true;
+};
 
 /**
  * What a plan does with its source's tracked changes: a manifest read in one
@@ -2536,6 +3484,52 @@ const setTightOf = ({
   return Object.keys(tight).length === 0 ? undefined : tight;
 };
 
+/**
+ * The spacing a cell paragraph has through its style or the document's
+ * defaults, where the template would give it its body text's instead: the
+ * sides it sets tight, and how close its lines stand. Such a paragraph,
+ * placed with its table in no style of the template, keeps them.
+ */
+const looseSpacingOf = (
+  { spacingInEffect = {} }: DocxBlock,
+  byHand: TemplatePlanSpacing | undefined,
+): TemplatePlanSpacing | undefined => {
+  const { before, after, line, lineRule = "auto" } = spacingInEffect;
+  const spacing: TemplatePlanSpacing = {
+    ...(before === 0 ? { before: 0 } : {}),
+    ...(after === 0 ? { after: 0 } : {}),
+    ...byHand,
+    ...(line === undefined ? {} : { line, lineRule }),
+  };
+  return Object.keys(spacing).length === 0 ? undefined : spacing;
+};
+
+/**
+ * A cell paragraph the source sets at the left, placed in the template's
+ * body text where that justifies every line: it stays at the left, as a
+ * table's text is set. Undefined where the template does not justify, or
+ * the source does.
+ */
+const leftOf = (
+  { profile }: Context,
+  { alignment }: DocxBlock,
+): TemplatePlanAlignment | undefined =>
+  JUSTIFIED.has(profile.defaultAlignment ?? "") &&
+  !JUSTIFIED.has(alignment ?? "")
+    ? "left"
+    : undefined;
+
+/** The indent a cell paragraph sets its text in by, where it sets one. */
+const cellIndentOf = ({ indent }: DocxBlock): TemplatePlanIndent | undefined =>
+  indent === undefined || (indent.left <= 0 && indent.firstLine === 0)
+    ? undefined
+    : {
+        left: indent.left,
+        ...(indent.firstLine < 0
+          ? { hanging: -indent.firstLine }
+          : { firstLine: indent.firstLine }),
+      };
+
 /** The roles of cell paragraphs that are lines of text laid out by their
  *  table: where the source centres one or sets it at the right, it stays. */
 const CELL_TEXT_ROLES: ReadonlySet<HouseStyleRole> = new Set([
@@ -2545,6 +3539,156 @@ const CELL_TEXT_ROLES: ReadonlySet<HouseStyleRole> = new Set([
   "signature",
 ]);
 
+/**
+ * A cell paragraph placed with its table, not read as any role: it takes the
+ * style the template writes its tables in. It joins no list of the
+ * template; a number it shows goes with it as text. Undefined when it needs
+ * nothing of its own.
+ */
+/** The cell paragraphs placed with their tables only, read as no role. */
+const looseCellsOf = (
+  context: Context,
+  { placementById }: Placed,
+): DocxBlock[] =>
+  context.topLevel
+    .filter(({ kind }) => kind === "table")
+    .flatMap((table) => insideOf(table, context.blockById))
+    .filter(
+      (inner) => inner.kind === "paragraph" && !placementById.has(inner.id),
+    );
+
+/** The numbering of a cell paragraph read as no role whose list the output
+ *  keeps as the source's own; null for any other. */
+const looseNumberingOf = (
+  { sourceLists }: Context,
+  { numbering }: DocxBlock,
+): TemplatePlanNumbering | null =>
+  numbering !== null && sourceLists.has(numbering.abstractNumId)
+    ? { numId: "new", ilvl: numbering.ilvl, sourceNumId: numbering.numId }
+    : null;
+
+const looseCellOf = (
+  context: Context,
+  inner: DocxBlock,
+  /** Whether the paragraph's cell holds a provision placed in the
+   *  template's styles: the paragraph is its follow-on text. */
+  followsProvision: boolean,
+): TemplatePlanNestedParagraph | undefined => {
+  const styleId = context.profile.tableText?.styleId;
+  // Without a table style, the follow-on text of a provision set in a cell
+  // takes the template's body text, as the provision above it takes its
+  // style: one size of text in the cell, not the template's bare default.
+  const textStyle =
+    styleId ??
+    (followsProvision && inner.text.trim() !== ""
+      ? context.profile.roles.body?.styleId
+      : undefined);
+  const kept = looseNumberingOf(context, inner);
+  const labelled = kept === null && shownLabelOf(inner) !== null;
+  // Where its text stands in the cell is the table's own layout: a centred
+  // row that heads a group, an amount at the right.
+  const alignment =
+    inner.text.trim() === ""
+      ? undefined
+      : (setApartOf(inner) ??
+        (styleId === undefined ? leftOf(context, inner) : undefined));
+  // Without a table style of the template the paragraph takes the
+  // template's body text, whose indent knows nothing of the cell: where the
+  // source moves the text in (an item whose mark was drawn by hand), it
+  // stays.
+  const indent =
+    styleId === undefined && !labelled ? cellIndentOf(inner) : undefined;
+  // So is how close its rows stand: a row set tight by hand (a swatch of a
+  // legend, a line of a dense table) would grow by the spacing of the
+  // template's text style.
+  const spacing =
+    styleId === undefined
+      ? looseSpacingOf(inner, setTightOf(inner))
+      : setTightOf(inner);
+  // Marks of the source's page it holds are written without it.
+  const marked = context.pageMarks.has(inner.id);
+  if (
+    textStyle === undefined &&
+    !labelled &&
+    kept === null &&
+    alignment === undefined &&
+    spacing === undefined &&
+    indent === undefined &&
+    !marked
+  ) {
+    return undefined;
+  }
+  return {
+    blockId: inner.id,
+    ...(textStyle === undefined ? {} : { styleId: textStyle }),
+    ...(labelled ? { numbering: null, labelAsText: true } : {}),
+    ...(kept === null ? {} : { numbering: kept }),
+    ...(alignment === undefined ? {} : { alignment }),
+    ...(indent === undefined ? {} : { indent }),
+    ...(spacing === undefined ? {} : { spacing }),
+    ...(marked ? { dropPageShapes: true } : {}),
+  };
+};
+
+/**
+ * Where a placed cell paragraph stands in its cell. A line of text keeps its
+ * place whether it was read as a party's line or not, and the rows the
+ * source sets tight stay tight. An item a list of the template numbers (a
+ * letter of a definition, a bullet) keeps the indent and spacing the source
+ * gives it in the cell: the template's levels are set for the page's width
+ * and its body's rhythm, not for a column. Not in a document whose body
+ * runs in parallel columns.
+ */
+const placedCellLookOf = (
+  placement: Placement,
+  inner: DocxBlock,
+  numbering: TemplatePlanNumbering | null | undefined,
+  { parallel }: { parallel: boolean },
+): Pick<TemplatePlanNestedParagraph, "alignment" | "spacing" | "indent"> => {
+  // In a document set in parallel columns (two languages side by side) the
+  // columns are its body, and the body takes the template's look.
+  const listed =
+    !parallel &&
+    numbering !== null &&
+    numbering !== undefined &&
+    (!CELL_TEXT_ROLES.has(placement.role) ||
+      placement.pattern?.numFmt === "bullet");
+  if (CELL_TEXT_ROLES.has(placement.role) && !listed) {
+    const alignment = inner.text.trim() === "" ? undefined : setApartOf(inner);
+    const spacing = setTightOf(inner);
+    return {
+      ...(alignment === undefined ? {} : { alignment }),
+      ...(spacing === undefined ? {} : { spacing }),
+    };
+  }
+  if (!listed) {
+    return {};
+  }
+  const indent = cellIndentOf(inner);
+  const spacing = spacingInEffectOf(inner);
+  return {
+    ...(indent === undefined ? {} : { indent }),
+    ...(spacing === undefined ? {} : { spacing }),
+  };
+};
+
+/** The spacing the source gives a paragraph through its own setting, its
+ *  style or the defaults: every side it measures, and its line spacing. */
+const spacingInEffectOf = ({
+  spacingInEffect,
+}: DocxBlock): TemplatePlanSpacing | undefined => {
+  if (spacingInEffect === undefined) {
+    return undefined;
+  }
+  const { before, after, line, lineRule = "auto" } = spacingInEffect;
+  const spacing: TemplatePlanSpacing = {
+    ...(before === undefined ? {} : { before }),
+    ...(after === undefined ? {} : { after }),
+    ...(line === undefined ? {} : { line, lineRule }),
+  };
+  return Object.keys(spacing).length === 0 ? undefined : spacing;
+};
+
 const tableItem = (
   context: Context,
   { placementById }: Placed,
@@ -2552,56 +3696,49 @@ const tableItem = (
 ): TemplatePlanSourceItem => {
   const { blockById } = context;
   const nested: TemplatePlanNestedParagraph[] = [];
-  for (const inner of insideOf(table, blockById)) {
+  const inside = insideOf(table, blockById);
+  // A provision placed in one of the template's styles.
+  const styledProvision = (id: string): boolean => {
+    const placement = placementById.get(id);
+    return (
+      placement !== undefined &&
+      PROVISION_ROLES.has(placement.role) &&
+      cellStyleOf(context, placement) !== null
+    );
+  };
+  // The cells, of the table and of the tables inside it, that hold one.
+  const withProvision = new Set<string>();
+  for (const holder of [table, ...inside]) {
+    for (const { blockIds } of holder.cells ?? NO_CELLS) {
+      if (blockIds.some(styledProvision)) {
+        for (const id of blockIds) {
+          withProvision.add(id);
+        }
+      }
+    }
+  }
+  for (const inner of inside) {
     const placement = placementById.get(inner.id);
     if (placement !== undefined) {
       const numbering = numberingOf(placement);
       const styleId = cellStyleOf(context, placement);
-      // A line of text keeps its place in the cell whether it was read as
-      // a party's line or not; a provision takes its style's.
-      const alignment =
-        CELL_TEXT_ROLES.has(placement.role) && inner.text.trim() !== ""
-          ? setApartOf(inner)
-          : undefined;
-      const spacing = CELL_TEXT_ROLES.has(placement.role)
-        ? setTightOf(inner)
-        : undefined;
       nested.push({
         blockId: inner.id,
         ...(styleId === null ? {} : { styleId }),
         numbering,
         ...stripOf(placement),
         ...asTextOf(inner, numbering),
-        ...(alignment === undefined ? {} : { alignment }),
-        ...(spacing === undefined ? {} : { spacing }),
+        ...placedCellLookOf(placement, inner, numbering, {
+          parallel:
+            (context.index.entryByBlockId.get(inner.id)?.column ?? null) !==
+            null,
+        }),
+        ...(context.pageMarks.has(inner.id) ? { dropPageShapes: true } : {}),
       });
     } else if (inner.kind === "paragraph") {
-      // A cell paragraph placed with its table takes the style the
-      // template writes its tables in. It joins no list of the template;
-      // a number it shows goes with it as text.
-      // Where its text stands in the cell is the table's own layout: a
-      // centred row that heads a group, an amount at the right.
-      const styleId = context.profile.tableText?.styleId;
-      const labelled = shownLabelOf(inner) !== null;
-      const alignment =
-        inner.text.trim() === "" ? undefined : setApartOf(inner);
-      // So is how close its rows stand: a row set tight by hand (a swatch
-      // of a legend, a line of a dense table) would grow by the spacing of
-      // the template's text style.
-      const spacing = setTightOf(inner);
-      if (
-        styleId !== undefined ||
-        labelled ||
-        alignment !== undefined ||
-        spacing !== undefined
-      ) {
-        nested.push({
-          blockId: inner.id,
-          ...(styleId === undefined ? {} : { styleId }),
-          ...(labelled ? { numbering: null, labelAsText: true } : {}),
-          ...(alignment === undefined ? {} : { alignment }),
-          ...(spacing === undefined ? {} : { spacing }),
-        });
+      const loose = looseCellOf(context, inner, withProvision.has(inner.id));
+      if (loose !== undefined) {
+        nested.push(loose);
       }
     }
   }
@@ -2623,16 +3760,29 @@ type ParagraphItemOptions = {
   /** Whether the paragraph stays on the page of the one after it. */
   keepNext: boolean;
   /** The tab stops the paragraph gets of its own. */
-  tabStops: readonly number[] | undefined;
+  tabStops: readonly TemplatePlanTabStop[] | undefined;
+  /** Whether they are its only ones. */
+  tabStopsOnly: boolean;
   /** The indent of the paragraph under the item it continues. */
   itemIndent: TemplatePlanIndent | undefined;
   /** The alignment the paragraph keeps from the source. */
   alignment: TemplatePlanAlignment | undefined;
   /** The indent that keeps a numbered item deeper than its parent. */
   nestedIndent: TemplatePlanIndent | undefined;
+  /** The outline level that lists the paragraph in the contents. */
+  outlineLevel: number | undefined;
   /** The section the paragraph is the last of, when it stays a section. */
   endsSection: TemplatePlanSection | undefined;
 };
+
+/**
+ * Whether a paragraph's runs show the source's emphasis over the style it
+ * takes: a party's line with bold text. The source sets a party's name
+ * apart in bold from its address and number, or the whole line; the
+ * template's party style would make all of it bold or none of it.
+ */
+const showsSourceEmphasis = ({ role, block }: Placement): boolean =>
+  role === "party" && block.bold !== undefined;
 
 /** A paragraph's item and, for a split heading, its title's bare item. */
 const paragraphItems = ({
@@ -2643,10 +3793,12 @@ const paragraphItems = ({
   pageStart,
   keepNext,
   tabStops,
+  tabStopsOnly,
   itemIndent,
   alignment,
   endsSection,
   nestedIndent,
+  outlineLevel,
 }: ParagraphItemOptions): TemplatePlanSourceItem[] => {
   const { profile } = context;
   const { block } = placement;
@@ -2664,10 +3816,14 @@ const paragraphItems = ({
     mergeNext = allLabel ? "none" : "space";
   }
   const numbering = numberingOf(placement);
-  // A number no list prints is text in front of the paragraph; one a list
-  // prints left of the item it belongs to hangs in from that item.
+  // A number no list of the template prints (text in front of the
+  // paragraph, or the source's own list) hangs as the template's would;
+  // one a list prints left of the item it belongs to hangs in from that
+  // item.
   const hang =
-    numbering === null ? hangOf(context, placement) : (nestedIndent ?? null);
+    numbering === null || placement.sourceList !== null
+      ? hangOf(context, placement)
+      : (nestedIndent ?? null);
   const under = itemIndent ?? null;
   const item: TemplatePlanSourceItem = {
     kind: "source",
@@ -2678,6 +3834,7 @@ const paragraphItems = ({
     ...stripped,
     ...(dropsLabelBreak(profile, placement) ? { stripLabelBreak: true } : {}),
     ...asTextOf(block, numbering),
+    ...(context.pageMarks.has(block.id) ? { dropPageShapes: true } : {}),
     ...(title === undefined ? {} : { mergeNext }),
     ...(pageStart ? { pageBreakBefore: true } : {}),
     ...(endsSection === undefined ? {} : { endsSection }),
@@ -2685,7 +3842,10 @@ const paragraphItems = ({
     ...(hang === null ? {} : { indent: hang }),
     ...(hang === null && under !== null ? { indent: under } : {}),
     ...(tabStops === undefined ? {} : { tabStops: [...tabStops] }),
+    ...(tabStops !== undefined && tabStopsOnly ? { tabStopsOnly: true } : {}),
     ...(alignment === undefined ? {} : { alignment }),
+    ...(outlineLevel === undefined ? {} : { outlineLevel }),
+    ...(showsSourceEmphasis(placement) ? { emphasis: "source" } : {}),
   };
   return title === undefined
     ? [item]
@@ -2696,6 +3856,7 @@ const paragraphItems = ({
           blockId: title.id,
           hash: title.hash,
           ...asTextOf(title, null),
+          ...(context.pageMarks.has(title.id) ? { dropPageShapes: true } : {}),
         },
       ];
 };
@@ -2777,16 +3938,67 @@ const buildBody = (context: Context, placed: Placed, breaks: boolean): Body => {
     role === "recital" ||
     role === "heading" ||
     CLAUSE_ROLES.some((clause) => clause === role);
-  // The table of contents stands where the template has it: after the
-  // front matter, in front of the first recital or article.
+  // The table of contents stands where the source's stood; a source
+  // without one has it where the template has it: after the front matter,
+  // in front of the first recital or article.
   const wanted = wantsContents(context, placed);
   let contentsPending = wanted && contentsCollect(profile, placed);
   if (wanted && !contentsPending) {
     items.push({ kind: "contentsNotKept", reason: "noHeadingCollected" });
   }
   let contentsKept = false;
+  // Where the source has contents the plan leaves out, the template's
+  // stand there and nowhere else.
+  const standsAtSourceContents = topLevel.some(
+    ({ id }) => omitted.get(id) === "sourceToc",
+  );
+  // The source's own caption over its contents, which give way to the
+  // template's: where its words are others than the template's, they head
+  // the template's contents (a document in English keeps "Contents", not
+  // "Obsah"). The same word keeps the template's paragraph as it is.
+  const caption = profile.contentsCaption;
+  const sourceCaption = topLevel.find(
+    ({ id, text }) =>
+      omitted.get(id) === "sourceToc" &&
+      CONTENTS_CAPTION.test(text.trim()) &&
+      caption !== undefined &&
+      text.trim().toLocaleLowerCase() !== caption.text.toLocaleLowerCase(),
+  );
+  const captionAt =
+    caption === undefined ? -1 : contents.indexOf(caption.blockId);
+  const keepContents = (): void => {
+    contentsPending = false;
+    contentsKept = true;
+    if (sourceCaption !== undefined && captionAt !== -1) {
+      omitted.delete(sourceCaption.id);
+      const before = contents.slice(0, captionAt);
+      const after = contents.slice(captionAt + 1);
+      if (before.length > 0) {
+        body.push({ kind: "template", templateBlockIds: before });
+      }
+      body.push({
+        kind: "slot",
+        templateBlockId: contents[captionAt] ?? "",
+        sourceBlockIds: [sourceCaption.id],
+      });
+      if (after.length > 0) {
+        body.push({ kind: "template", templateBlockIds: after });
+      }
+    } else {
+      body.push({ kind: "template", templateBlockIds: contents });
+    }
+    items.push({
+      kind: "templateBlocksKept",
+      region: "contents",
+      blockIds: contents,
+    });
+  };
   let placedCount = 0;
   for (const block of topLevel) {
+    // The template's contents stand where the source's stood.
+    if (contentsPending && omitted.get(block.id) === "sourceToc") {
+      keepContents();
+    }
     if (mergedInto.has(block.id) || omitted.has(block.id)) {
       continue;
     }
@@ -2802,15 +4014,12 @@ const buildBody = (context: Context, placed: Placed, breaks: boolean): Body => {
     if (placement === undefined) {
       continue;
     }
-    if (contentsPending && opensBody(placement.role)) {
-      contentsPending = false;
-      contentsKept = true;
-      body.push({ kind: "template", templateBlockIds: contents });
-      items.push({
-        kind: "templateBlocksKept",
-        region: "contents",
-        blockIds: contents,
-      });
+    if (
+      contentsPending &&
+      !standsAtSourceContents &&
+      opensBody(placement.role)
+    ) {
+      keepContents();
     }
     const paragraph = paragraphItems({
       context,
@@ -2821,10 +4030,12 @@ const buildBody = (context: Context, placed: Placed, breaks: boolean): Body => {
       keepNext:
         placed.keptWithNext.has(block.id) || placed.closingLines.has(block.id),
       tabStops: placed.tabStops.get(block.id),
+      tabStopsOnly: placed.tabStopsOnly.has(block.id),
       itemIndent: placed.itemIndents.get(block.id),
       alignment: placed.alignments.get(block.id),
       endsSection: context.keptSections.ends.get(block.id),
       nestedIndent: placed.nestedIndents.get(block.id),
+      outlineLevel: placed.outlineLevels.get(block.id),
     });
     placedCount += paragraph.length;
     body.push(...paragraph);
@@ -3179,6 +4390,60 @@ const labelFieldOf = (
     : "punctuatedLevelWords";
 };
 
+/** `text` without the periods it ends in. */
+const withoutTrailingDots = (text: string): string => {
+  let end = text.length;
+  while (end > 0 && text.charAt(end - 1) === ".") {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};
+
+/**
+ * The label a target counted by the source's own list prints (a placed
+ * paragraph on a kept list, or a cell paragraph placed with its table whose
+ * list is kept); null for any other target.
+ */
+const keptListLabelOf = (
+  { sourceLists, tableOf, blockById }: Context,
+  target: Placement | undefined,
+  targetBlockId: string,
+): string | null => {
+  if (target !== undefined) {
+    return target.numbered && target.sourceList !== null
+      ? (target.block.label?.trim() ?? null)
+      : null;
+  }
+  const block = blockById.get(targetBlockId);
+  const numbering = block?.numbering ?? null;
+  return tableOf.has(targetBlockId) &&
+    numbering !== null &&
+    sourceLists.has(numbering.abstractNumId)
+    ? (block?.label?.trim() ?? null)
+    : null;
+};
+
+/**
+ * The field for a citation of a target on a kept source list: the list
+ * prints what the source prints, so `\n` shows the label without its
+ * trailing periods, where that is what the sentence cites.
+ */
+const keptListFieldOf = (
+  { text, start, end }: Citation,
+  label: string | null,
+): Field | UnlinkedReason => {
+  const number = withoutTrailingDots(label ?? "");
+  if (number === "") {
+    return "targetNotNumbered";
+  }
+  return text.slice(start, end) === number
+    ? { instruction: "\\n \\h", expectedText: number }
+    : "designatorMismatch";
+};
+
+/** A `REF` switch that shows the target paragraph's number, not its text. */
+const SHOWS_NUMBER = /\\[nrw]\b/u;
+
 /** What the general format switch may name for a carried field: that an
  *  update keeps the look of the result before it. */
 const KEPT_LOOK = /^(?:mergeformat|charformat)$/iu;
@@ -3189,6 +4454,38 @@ const KEPT_LOOK = /^(?:mergeformat|charformat)$/iu;
  * number the plan may change and a position switch shows words, so a
  * field with either, or with any other format, stays its text.
  */
+/** The switches a page reference keeps: `\h`, `\p`, a numeric picture
+ *  (a drafter's words in quotes, or digits) and a format that keeps the
+ *  result's look. */
+const PAGE_SWITCH =
+  /\\[hp](?![A-Za-z])|\\#\s*(?:"[^"\\]*"|[^\s"\\]+)|\\\*\s*(?:mergeformat|charformat)\b/giu;
+/** Whether a cached field result holds a character it cannot be checked
+ *  as text with: a tab, a break, another control character. */
+const holdsControlCharacter = (text: string): boolean => {
+  for (let at = 0; at < text.length; at += 1) {
+    const code = text.codePointAt(at) ?? 0;
+    if (code < 0x20 || code === 0x7f) {
+      return true;
+    }
+  }
+  return false;
+};
+const PAGE_FIELD_HEAD = /^\s*PAGEREF\s+(?:"[^"]*"|[^\s"\\]+)/iu;
+
+/** The switches a PAGEREF of the source keeps, or null when it is none or
+ *  holds a switch a carried one cannot. */
+const pageSwitchesOf = (instruction: string): string | null => {
+  const head = PAGE_FIELD_HEAD.exec(instruction);
+  if (head === null) {
+    return null;
+  }
+  const rest = instruction.slice(head[0].length);
+  if (rest.replace(PAGE_SWITCH, "").trim() !== "") {
+    return null;
+  }
+  return rest.match(PAGE_SWITCH)?.join(" ") ?? "";
+};
+
 const carriedSwitchesOf = (instruction: string): string | null => {
   const head = /^\s*REF\s+\S+/iu.exec(instruction);
   if (head === null) {
@@ -3359,6 +4656,52 @@ const carryCrossReferences = ({
   );
   const references: TemplatePlanReference[] = [];
   const spans = new Map<string, { start: number; end: number }[]>();
+  /**
+   * A page reference points at where its target stands, not at its text:
+   * it is kept wherever the target is placed, whatever the target reads
+   * as, and Word fills its page when the output opens. One whose picture
+   * shows the drafter's words (`clause ` in front of the clause's number)
+   * keeps showing them, now linked to the output's target.
+   */
+  const carryPage = (
+    block: DocxBlock,
+    { start, end, instruction, targetBlockId }: CrossReference,
+  ): void => {
+    const switches = pageSwitchesOf(instruction);
+    const expectedText = block.text.slice(start, end);
+    if (
+      targetBlockId === null ||
+      switches === null ||
+      !(
+        placementById.has(targetBlockId) ||
+        mergedInto.has(targetBlockId) ||
+        tableOf.has(targetBlockId)
+      ) ||
+      exclusions.targets.has(targetBlockId) ||
+      paragraphOf(block.id) === paragraphOf(targetBlockId) ||
+      expectedText.trim() === "" ||
+      // A result that holds a tab or a break is no number the engine can
+      // check its field against (a contents line's whole entry).
+      holdsControlCharacter(expectedText) ||
+      !claim(block.id, start, end)
+    ) {
+      return;
+    }
+    const claimed = spans.get(block.id);
+    spans.set(
+      block.id,
+      claimed === undefined ? [{ start, end }] : [...claimed, { start, end }],
+    );
+    references.push({
+      blockId: block.id,
+      start,
+      end,
+      targetBlockId,
+      instruction: switches,
+      expectedText,
+      field: "PAGEREF",
+    });
+  };
   const carry = (
     block: DocxBlock,
     { start, end, instruction, targetBlockId, targetWhole }: CrossReference,
@@ -3403,10 +4746,116 @@ const carryCrossReferences = ({
   };
   for (const block of blocks) {
     for (const crossReference of block.crossReferences ?? NO_CROSS_REFERENCES) {
-      carry(block, crossReference);
+      if (PAGE_FIELD_HEAD.test(crossReference.instruction)) {
+        carryPage(block, crossReference);
+      } else {
+        carry(block, crossReference);
+      }
     }
   }
   return { references, spans };
+};
+
+/** A number as a field shows it: without its trailing periods. */
+const fieldNumberOf = (label: string): string =>
+  withoutTrailingDots(label.trim());
+
+/**
+ * Notes the number fields of the source whose text is not the number of
+ * the paragraph they point at, as `\n` (the paragraph's own number) or `\w`
+ * (in full context: the numbers of the levels above that its own does not
+ * print, in front) would show it. Only plain numbers are judged: a label
+ * with words in it (`Článek 3`) or a field's text with blanks is left alone.
+ */
+const noteStaleReferences = ({ blocks, blockById, items }: Context): void => {
+  const context = fullContextsOf(blocks);
+  for (const block of blocks) {
+    for (const reference of block.crossReferences ?? NO_CROSS_REFERENCES) {
+      const stale = staleReferenceOf(block, reference, blockById, context);
+      if (stale !== null) {
+        items.push(stale);
+      }
+    }
+  }
+};
+
+/** The number in full context of each numbered paragraph, by block id. */
+const fullContextsOf = (blocks: readonly DocxBlock[]): Map<string, string> => {
+  const context = new Map<string, string>();
+  const last = new Map<string, DocxBlock>();
+  for (const block of blocks) {
+    const { numbering } = block;
+    const label = (block.label ?? "").trim();
+    if (numbering === null || label === "" || numbering.bullet === true) {
+      continue;
+    }
+    const parent =
+      numbering.ilvl > 0
+        ? last.get(
+            `${String(numbering.abstractNumId)}:${String(numbering.ilvl - 1)}`,
+          )
+        : undefined;
+    const printsParent =
+      numbering.lvlText?.includes(`%${String(numbering.ilvl)}`) === true;
+    const above =
+      parent === undefined || printsParent
+        ? ""
+        : (context.get(parent.id) ?? "");
+    context.set(block.id, `${above}${fieldNumberOf(label)}`);
+    last.set(
+      `${String(numbering.abstractNumId)}:${String(numbering.ilvl)}`,
+      block,
+    );
+  }
+  return context;
+};
+
+/** The note for one field of the source whose number is stale, or null. */
+const staleReferenceOf = (
+  block: DocxBlock,
+  { start, end, instruction, targetBlockId }: CrossReference,
+  blockById: ReadonlyMap<string, DocxBlock>,
+  context: ReadonlyMap<string, string>,
+): Extract<FormattingNoteItem, { kind: "referenceStale" }> | null => {
+  const target =
+    targetBlockId === null ? undefined : blockById.get(targetBlockId);
+  const label = (target?.label ?? "").trim();
+  // Direction marks and the like show nothing.
+  const shown = block.text
+    .slice(start, end)
+    .replaceAll(/\p{Cf}/gu, "")
+    .trim();
+  if (
+    target === undefined ||
+    targetBlockId === null ||
+    !/\\[nw]\b/u.test(instruction) ||
+    label === "" ||
+    /\s/u.test(label) ||
+    shown === "" ||
+    /\s/u.test(shown)
+  ) {
+    return null;
+  }
+  const own = fieldNumberOf(label);
+  const full = context.get(target.id) ?? own;
+  // A field that shows the paragraph's own number behind others may show a
+  // context this reading does not know (a list that counts across parts):
+  // only another own number is judged.
+  const endsWithOwn =
+    shown.endsWith(own) &&
+    (!/^[\p{L}\p{N}]/u.test(own) ||
+      !/[\p{L}\p{N}]/u.test(shown.at(-own.length - 1) ?? ""));
+  return shown === own || shown === full || endsWithOwn
+    ? null
+    : {
+        kind: "referenceStale",
+        blockId: block.id,
+        start,
+        end,
+        targetBlockId,
+        shown,
+        current: /\\w\b/u.test(instruction) ? full : own,
+      };
 };
 
 /** References as fields where a field shows what the source prints, and
@@ -3529,25 +4978,34 @@ const markReferences = ({
   ): UnlinkedReason | TemplatePlanReference => {
     const { start, end } = designator;
     const target = placementById.get(targetBlockId);
+    const keptList = keptListLabelOf(context, target, targetBlockId);
     if (
-      target === undefined ||
-      !target.numbered ||
+      (keptList === null && (target === undefined || !target.numbered)) ||
       exclusions.targets.has(targetBlockId)
     ) {
       return typedAnnex(target) ? "annexTyped" : "targetNotNumbered";
-    }
-    if (paragraphOf(reference.blockId) === paragraphOf(targetBlockId)) {
-      return "sameParagraph";
     }
     const text = blockById.get(reference.blockId)?.text;
     if (text === undefined) {
       return "notPlaceable";
     }
-    const field = fieldOf(context, levelsByList, { text, start, end }, target);
+    const field =
+      keptList !== null || target === undefined
+        ? keptListFieldOf({ text, start, end }, keptList)
+        : fieldOf(context, levelsByList, { text, start, end }, target);
     if (typeof field === "string") {
       return field;
     }
     const { instruction, expectedText } = field;
+    // A paragraph cites its own number (`this Section 3.2(f)`, `22.11` of
+    // `22.11(b)` inside 22.11) through a field that shows the number; one
+    // that would show its text would show itself.
+    if (
+      paragraphOf(reference.blockId) === paragraphOf(targetBlockId) &&
+      !SHOWS_NUMBER.test(instruction)
+    ) {
+      return "sameParagraph";
+    }
     const from = field.start ?? start;
     if (touchesChange(blockById.get(reference.blockId), from, end)) {
       return "trackedChange";
@@ -3751,10 +5209,15 @@ const checkLabels = ({
       continue;
     }
     const placement = placed.placementById.get(blockId);
-    const planned =
-      request.numbered && placement !== undefined
-        ? plannedLabelOf(placement, levelsByList)
-        : null;
+    // A cell paragraph without a placement is numbered only by the
+    // source's own list, which prints what the source shows.
+    let planned: string | null = null;
+    if (request.numbered) {
+      planned =
+        placement === undefined
+          ? shown
+          : plannedLabelOf(placement, levelsByList);
+    }
     if (!request.numbered) {
       if (shown === null || !request.labelAsText) {
         issues.push({ blockId, kind: "lost" });
@@ -3899,21 +5362,91 @@ const noteParagraphOptions = (
   }
 };
 
-export const buildTemplatePlan = ({
-  manifest,
-  profile,
-  references,
-  roles,
-  mode,
-  index = buildLabelIndex(manifest),
-  decisions = new Map<string, string>(),
-  suspicions = [],
-  exclusions = NO_EXCLUSIONS,
-  sourceHighlightColors,
-  trackedChangesStated = false,
-  rejectedView,
-  languages,
-}: BuildOptions): BuiltPlan => {
+/**
+ * Builds the plan; where a label stays text whose level's text names
+ * levels that end up elsewhere than they were placed (a clause deeper than
+ * the template's levels under a parent moved to a spare level), builds it
+ * once more with the levels the first build settled on, and keeps that
+ * build where it writes fewer labels as text.
+ */
+export const buildTemplatePlan = (options: BuildOptions): BuiltPlan => {
+  const first = buildOnce(options, null);
+  if (options.mode !== "keepSource") {
+    return first.built;
+  }
+  const unsettled = new Set(
+    first.placements
+      .filter(
+        ({ numbered, keptReason, block }) =>
+          !numbered &&
+          keptReason !== null &&
+          SETTLED_RETRY_REASONS.has(keptReason) &&
+          block.numbering?.lvlText !== undefined,
+      )
+      .map(({ block }) => block.id),
+  );
+  if (unsettled.size === 0) {
+    return first.built;
+  }
+  // One more build in which the labels the first left as text read their
+  // level's text through the levels their parents ended up on (a spare
+  // level a parent was moved to); every other paragraph reads as before.
+  const second = buildOnce(options, {
+    levels: settledLevelsOf(first.placements),
+    blockIds: unsettled,
+  });
+  return second.built.labelsNotKept.length === 0 &&
+    second.built.note.counts.labelsConvertedToText <=
+      first.built.note.counts.labelsConvertedToText
+    ? second.built
+    : first.built;
+};
+
+/** Labels kept as text that the levels a build settled on may answer. */
+const SETTLED_RETRY_REASONS: ReadonlySet<LabelKeptReason> = new Set([
+  "unreadable",
+  "formatConflict",
+]);
+
+/** By source list definition and level: the level its numbered paragraphs
+ *  ended up on, the last one's. */
+const settledLevelsOf = (
+  placements: readonly Placement[],
+): Map<number, Map<number, ProfileListLevel>> => {
+  const settled = new Map<number, Map<number, ProfileListLevel>>();
+  for (const { block, numbered, level } of placements) {
+    const { numbering } = block;
+    if (numbering === null || !numbered || level === null) {
+      continue;
+    }
+    const levels =
+      settled.get(numbering.abstractNumId) ??
+      new Map<number, ProfileListLevel>();
+    levels.set(numbering.ilvl, level);
+    settled.set(numbering.abstractNumId, levels);
+  }
+  return settled;
+};
+
+const buildOnce = (
+  {
+    manifest,
+    profile,
+    references,
+    roles,
+    mode,
+    index = buildLabelIndex(manifest),
+    decisions = new Map<string, string>(),
+    roleItems,
+    suspicions = [],
+    exclusions = NO_EXCLUSIONS,
+    sourceHighlightColors,
+    trackedChangesStated = false,
+    rejectedView,
+    languages,
+  }: BuildOptions,
+  levelHints: Context["levelHints"],
+): { built: BuiltPlan; placements: readonly Placement[] } => {
   const { blocks } = manifest;
   const tableOf = new Map<string, string>();
   for (const block of blocks) {
@@ -3924,6 +5457,7 @@ export const buildTemplatePlan = ({
     }
   }
   const context: Context = {
+    pageMarks: NO_PAGE_MARKS,
     blocks,
     blockById: new Map(blocks.map((block) => [block.id, block])),
     tableOf,
@@ -3942,17 +5476,27 @@ export const buildTemplatePlan = ({
     items: [],
     headerFill: null,
     rejectedNumbers: rejectedNumbersOf(manifest, rejectedView),
+    sourceLists: new Set(),
+    sourceLevels: new Map(),
+    levelHints,
   };
   takeHeaderLines(context);
 
   context.keptSections = sectionsToKeep(context);
+  context.pageMarks = pageMarksToDrop(context);
   const placed = placeParagraphs(context);
-  const { patches, levelsByList } = numberPlacements({
+  const { patches, levelsByList, sourceLists } = numberPlacements({
     placements: placed.placements,
     mode,
     spareLevels: profile.spareLevels,
     markLevels: profile.markLevels,
+    loose: looseCellsOf(context, placed),
+    excluded: exclusions.numbering,
   });
+  context.sourceLists = sourceLists;
+  if (sourceLists.size > 0) {
+    indentContinuations(context, placed, { settled: true });
+  }
   noteLanguages(context, languages, { patches, levelsByList });
   const breaks = breaksHeadings(profile, placed);
   settleBrokenHeadings(context, placed, patches, breaks);
@@ -3979,6 +5523,8 @@ export const buildTemplatePlan = ({
     labelRequests(context, body),
   );
   noteReadings(context, placed, references, suspicions);
+  noteUncertainRoles(context, placed.placements, roleItems);
+  noteStaleReferences(context);
   noteTrackedChanges(context, placed, manifest, trackedChangesStated);
 
   const health = profile.health ?? NO_HEALTH;
@@ -4030,16 +5576,32 @@ export const buildTemplatePlan = ({
       // Word fills a field's result when it opens the file; without that a
       // kept table of contents would show the template's sample entries.
       updateOnOpen: marks.references.length > 0 || contentsKept,
+      // Headings the source's contents list deeper than the template's
+      // field collects are listed by the outline level they were given.
+      ...(contentsKept && placed.outlineLevels.size > 0
+        ? { contentsOutlineLevels: true }
+        : {}),
     },
     ...(lineBreakSpacing ? { compat: { doNotExpandShiftReturn: true } } : {}),
     ...(context.keptSections.last === undefined
       ? {}
       : { lastSection: context.keptSections.last }),
+    // A template whose last section is not its body's (an annex, a
+    // signature page) gives the output the body's page and headers.
+    ...(context.profile.bodySection === undefined
+      ? {}
+      : { bodySection: context.profile.bodySection }),
     // The template's headers and footers stay; the source's (a notice, a
     // draft line, a logo, a page number) are added to them.
     sourceHeaders: "keep",
+    // Comments stay on the text they were made on.
+    comments: "keep",
+    // A link to a heading of the document (a contents line) still jumps.
+    internalLinks: "keep",
+    // A red note or a grey placeholder keeps its colour.
+    textColors: "keep",
   };
-  return {
+  const built: BuiltPlan = {
     plan,
     note: {
       mode,
@@ -4063,4 +5625,5 @@ export const buildTemplatePlan = ({
     },
     labelsNotKept: checkLabels({ context, placed, levelsByList, body }),
   };
+  return { built, placements: placed.placements };
 };

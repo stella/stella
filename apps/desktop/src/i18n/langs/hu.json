@@ -835,6 +835,15 @@
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
     },
     "keptInHistory": "Minden diktátum ezen a számítógépen a vágólap előzményeibe is bekerül.",
+    "keyMode": {
+      "choices": {
+        "hold": "Ki",
+        "holdOrLock": "Kétszeri lenyomással"
+      },
+      "description": "Nyomja meg gyorsan kétszer a(z) {shortcut} billentyűt, és diktáljon nyomva tartás nélkül. A befejezéshez nyomja meg újra a(z) {shortcut} billentyűt, a megszakításhoz az Esc billentyűt.",
+      "descriptionSpace": "Nyomja meg gyorsan kétszer a(z) {shortcut} billentyűt, vagy tartsa nyomva, és nyomja meg a szóközt, majd diktáljon nyomva tartás nélkül. A befejezéshez nyomja meg újra a(z) {shortcut} billentyűt, a megszakításhoz az Esc billentyűt.",
+      "title": "Nyomva tartás nélkül"
+    },
     "language": {
       "automatic": "Automatikus",
       "automaticWith": "Automatikus ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Modell választása…",
       "dismiss": "Bezárás",
       "inputDevice": "Bemenet: {device}",
+      "limitBody": "Minden, amit addig mondott, át lett írva. A folytatáshoz kezdjen új diktálást.",
+      "limitTitle": "A diktálás elérte a maximális hosszt",
       "missingBody": "A diktálás helyette ezt használja: {device}.",
       "missingTitle": "{missing} nincs csatlakoztatva",
       "modelBody": "Válasszon egyet a Beállítások → Diktálás alatt. Ezt a diktálást ezen a számítógépen írtuk le.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Befejezés…",
       "label": "Az eddig diktált szöveg",
-      "listening": "Figyelés…"
+      "listening": "Figyelés…",
+      "locked": "Figyelés nyomva tartás nélkül…",
+      "lockedHint": "A befejezéshez nyomja meg a(z) {key} billentyűt, a megszakításhoz az Esc billentyűt."
     },
     "removeFailed": "A beszédmodellt nem sikerült eltávolítani. Próbálja újra.",
     "removeModel": "Eltávolítás",
@@ -1119,6 +1132,7 @@
         "body": "Tartsa nyomva a(z) {shortcut} billentyűt, és beszéljen: a szöveg ott jelenik meg, ahol éppen ír. Először engedélyezze a mikrofont, hogy a stella hallja Önt.",
         "bodyMac": "Tartsa nyomva a(z) {shortcut} billentyűt, és beszéljen: a szöveg ott jelenik meg, ahol éppen ír. Először engedélyezze a mikrofont, hogy a stella hallja Önt, és a Kisegítő lehetőségeket, hogy be tudja gépelni a szöveget.",
         "choose": "Mikrofon a diktáláshoz",
+        "handsFree": "Hosszabb diktáláshoz nyomja meg gyorsan kétszer a(z) {shortcut} billentyűt, és beszéljen nyomva tartás nélkül. A befejezéshez nyomja meg újra.",
         "title": "Hadd hallja Önt a stella"
       },
       "screens": {

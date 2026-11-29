@@ -148,6 +148,7 @@ export const TAGGED_FAILURE_REASON = {
   CorpusGenerationRetiringError: "tagged_failure",
   CorpusGenerationSearchEndpointMissingError: "tagged_failure",
   CorpusGenerationUndeclaredError: "tagged_failure",
+  CorpusGenerationUnknownRouteError: "tagged_failure",
   CorpusGenerationUsageError: "tagged_failure",
   CorpusIndexError: "tagged_failure",
   CorpusIndexFlipPairRefusedError: "tagged_failure",

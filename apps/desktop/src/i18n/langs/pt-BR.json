@@ -835,6 +835,15 @@
       "waiting": "stella detecta {shortcut} assim que tiver acesso à Acessibilidade."
     },
     "keptInHistory": "Cada ditado também fica guardado no histórico da área de transferência deste computador.",
+    "keyMode": {
+      "choices": {
+        "hold": "Desativado",
+        "holdOrLock": "Pressionar duas vezes"
+      },
+      "description": "Pressione {shortcut} duas vezes rapidamente para ditar sem segurar a tecla. Pressione {shortcut} de novo para terminar ou Esc para cancelar.",
+      "descriptionSpace": "Pressione {shortcut} duas vezes rapidamente, ou segure a tecla e pressione Espaço, para ditar sem segurá-la. Pressione {shortcut} de novo para terminar ou Esc para cancelar.",
+      "title": "Mãos livres"
+    },
     "language": {
       "automatic": "Automático",
       "automaticWith": "Automático ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Escolher modelo…",
       "dismiss": "Fechar",
       "inputDevice": "Entrada: {device}",
+      "limitBody": "Tudo o que você disse até ali foi transcrito. Comece um novo ditado para continuar.",
+      "limitTitle": "O ditado atingiu a duração máxima",
       "missingBody": "O ditado está usando {device} no lugar.",
       "missingTitle": "{missing} não está conectado",
       "modelBody": "Escolha um em Configurações → Ditado. Este ditado foi transcrito neste computador.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Finalizando…",
       "label": "O que você ditou até agora",
-      "listening": "Ouvindo…"
+      "listening": "Ouvindo…",
+      "locked": "Ouvindo com mãos livres…",
+      "lockedHint": "Pressione {key} para terminar ou Esc para cancelar."
     },
     "removeFailed": "Não foi possível remover o modelo de fala. Tente novamente.",
     "removeModel": "Remover",
@@ -1119,6 +1132,7 @@
         "body": "Segure {shortcut} e fale, e o texto aparece onde você está digitando. Primeiro, permita o microfone para que a stella possa ouvir você.",
         "bodyMac": "Segure {shortcut} e fale, e o texto aparece onde você está digitando. Primeiro, permita o microfone para que a stella possa ouvir você, e a Acessibilidade para que ela possa digitar o texto.",
         "choose": "Microfone para ditar",
+        "handsFree": "Para um ditado longo, pressione {shortcut} duas vezes rapidamente e fale sem segurar a tecla. Pressione-a de novo para terminar.",
         "title": "Deixe a stella ouvir você"
       },
       "screens": {

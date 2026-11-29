@@ -93,44 +93,46 @@ export const ClipboardGroupDialogBody = ({
           <legend className="text-muted-foreground text-sm leading-relaxed text-pretty">
             {t("deleteGroupConfirmation", { groupName: dialog.groupName })}
           </legend>
-          <div className="mt-4 grid gap-2">
-            {(
-              [
-                {
-                  description: t("deleteGroupKeepClipsDescription"),
-                  label: t("deleteGroupKeepClips"),
-                  mode: "keepClips",
-                },
-                {
-                  description: t("deleteGroupDeleteClipsDescription"),
-                  label: t("deleteGroupDeleteClips"),
-                  mode: "deleteClips",
-                },
-              ] as const
-            ).map((option) => (
-              <Label
-                aria-label={option.label}
-                key={option.mode}
-                variant="choice-card"
-              >
-                <input
-                  checked={dialog.mode === option.mode}
-                  className="accent-destructive mt-0.5 size-4 shrink-0"
-                  name="delete-group-mode"
-                  onChange={() => onChange({ ...dialog, mode: option.mode })}
-                  type="radio"
-                  value={option.mode}
-                />
-                <span className="min-w-0">
-                  <span className="text-foreground block text-sm font-medium">
-                    {option.label}
+          <div className="@container mt-4">
+            <div className="grid gap-2 @md:grid-cols-2">
+              {(
+                [
+                  {
+                    description: t("deleteGroupKeepClipsDescription"),
+                    label: t("deleteGroupKeepClips"),
+                    mode: "keepClips",
+                  },
+                  {
+                    description: t("deleteGroupDeleteClipsDescription"),
+                    label: t("deleteGroupDeleteClips"),
+                    mode: "deleteClips",
+                  },
+                ] as const
+              ).map((option) => (
+                <Label
+                  aria-label={option.label}
+                  key={option.mode}
+                  variant="choice-card"
+                >
+                  <input
+                    checked={dialog.mode === option.mode}
+                    className="accent-destructive mt-0.5 size-4 shrink-0"
+                    name="delete-group-mode"
+                    onChange={() => onChange({ ...dialog, mode: option.mode })}
+                    type="radio"
+                    value={option.mode}
+                  />
+                  <span className="min-w-0">
+                    <span className="text-foreground block text-sm font-medium">
+                      {option.label}
+                    </span>
+                    <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed text-pretty">
+                      {option.description}
+                    </span>
                   </span>
-                  <span className="text-muted-foreground mt-0.5 block text-xs leading-relaxed text-pretty">
-                    {option.description}
-                  </span>
-                </span>
-              </Label>
-            ))}
+                </Label>
+              ))}
+            </div>
           </div>
         </fieldset>
       );

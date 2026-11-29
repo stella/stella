@@ -964,7 +964,9 @@ const DialogShell = ({
       <DialogPopup
         backdropClassName="bg-background/50 backdrop-blur-xl"
         mobileLayout={DIALOG_MOBILE_LAYOUT.centered}
-        className="bg-popover/92 max-w-sm rounded-[26px] border-0 shadow-2xl backdrop-blur-3xl"
+        // The Clips window is often a short, wide strip: there the dialog
+        // takes width instead of scrolling its content.
+        className="bg-popover/92 max-w-sm rounded-[26px] border-0 shadow-2xl backdrop-blur-3xl [@media(max-height:30rem)]:max-w-xl"
         showCloseButton={false}
         viewportClassName="grid-rows-[1fr_auto_1fr] px-5 py-3"
       >

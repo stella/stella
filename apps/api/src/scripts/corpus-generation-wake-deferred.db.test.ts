@@ -48,6 +48,7 @@ const ROLE = {
   queryOnly: 8,
   twoDeleting: 9,
   namedLive: 10,
+  namedBesideDeleting: 11,
 } as const;
 type Role = keyof typeof ROLE;
 
@@ -364,7 +365,8 @@ const seed = async () => {
     status: "cleanup_pending",
     id: revision("twoDeleting", 2),
   });
-  // Untouched: a state that still names a live copy waits for it.
+  // Woken: a state that still names a live copy; its replacement is
+  // appended beside it, and the replacement's proof retires it.
   await insertRevision({
     generation: STORED,
     role: "namedLive",
@@ -381,6 +383,38 @@ const seed = async () => {
        'eligible', 'upsert', 1, $4, lpad('1', 64, '0'), $3, '2026-08-01',
        '2026-08-01', ${FUTURE})`,
     [STORED, entity("namedLive", 1), indexOf(STORED), revision("namedLive", 1)],
+  );
+  // Untouched: a named live copy beside a revision being deleted; the
+  // replacement's proof would leave two older copies, so it waits.
+  await insertRevision({
+    generation: STORED,
+    role: "namedBesideDeleting",
+    n: 1,
+    status: "applied",
+  });
+  await insertRevision({
+    generation: STORED,
+    role: "namedBesideDeleting",
+    n: 1,
+    status: "cleanup_committed",
+    id: revision("namedBesideDeleting", 2),
+    epoch: 3,
+  });
+  await run(
+    `INSERT INTO corpus_index_projection_states
+       (family, generation, entity_id, desired_action, desired_epoch,
+        desired_fingerprint, desired_index_id, work_status, applied_action,
+        applied_epoch, applied_revision, applied_fingerprint, applied_index_id,
+        applied_at, created_at, updated_at)
+     VALUES ('case_law', $1, $2, 'upsert', 2, lpad('2', 64, '0'), $3,
+       'eligible', 'upsert', 1, $4, lpad('1', 64, '0'), $3, '2026-08-01',
+       '2026-08-01', ${FUTURE})`,
+    [
+      STORED,
+      entity("namedBesideDeleting", 1),
+      indexOf(STORED),
+      revision("namedBesideDeleting", 1),
+    ],
   );
   // Untouched: a query-only generation still waits for the delete.
   await insertState({
@@ -424,6 +458,7 @@ const WOKEN = new Set([
   ),
   entity("noRevision", 1),
   entity("deleting", 1),
+  entity("namedLive", 1),
 ]);
 
 const IDS_SHA256 = /ids sha256 (?<digest>[0-9a-f]{64})/u;

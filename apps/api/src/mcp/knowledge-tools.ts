@@ -4,6 +4,15 @@ import * as v from "valibot";
 
 import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
 import { displayNameSchema } from "@stll/api-contract/display-name";
+import {
+  clauseLanguageTagSchema,
+  clauseTitleSchema,
+  documentTypeKeySchema,
+  knowledgeLongTextSchema,
+  nonEmptyArraySchema,
+  nonEmptyStringSchema,
+  positiveIntegerSchema,
+} from "@stll/api-contract/domain-schemas";
 import { BLOCK_DIRECTIVE_KINDS } from "@stll/template-conditions";
 
 import { listCategoriesHandler } from "@/api/handlers/clauses/categories";
@@ -159,8 +168,7 @@ const listClausesArgsSchema = nullAsAbsent(
       ),
       query: v.optional(
         v.pipe(
-          v.string(),
-          v.minLength(1),
+          nonEmptyStringSchema,
           v.description(
             "Filter clauses by a text query over title and body (list mode)",
           ),
@@ -176,10 +184,7 @@ const listClausesArgsSchema = nullAsAbsent(
       ),
       limit: v.optional(
         v.pipe(
-          v.number(),
-          v.integer(),
-          v.minValue(1),
-          v.maxValue(LIMITS.mcpListPageSizeMax),
+          positiveIntegerSchema(LIMITS.mcpListPageSizeMax),
           v.description("Max clauses to return"),
         ),
       ),
@@ -579,8 +584,7 @@ const toClauseParagraph = (
 });
 
 const clauseBodyArgSchema = v.pipe(
-  v.array(clauseParagraphArgSchema),
-  v.minLength(1),
+  nonEmptyArraySchema(clauseParagraphArgSchema),
   v.description(
     "Ordered clause body paragraphs; required when creating. Each paragraph " +
       "carries text and optional formatting.",
@@ -595,28 +599,23 @@ const saveClauseArgsSchema = nullAsAbsent(
       ),
       title: v.optional(
         v.pipe(
-          v.string(),
-          v.minLength(1),
-          v.maxLength(256),
+          clauseTitleSchema,
           v.description("Clause title; required when creating"),
         ),
       ),
       body: v.optional(clauseBodyArgSchema),
       expected_body: v.optional(
         v.pipe(
-          v.pipe(
-            v.array(
-              v.objectWithRest(
-                {
-                  text: v.pipe(
-                    v.string(),
-                    v.description("Paragraph text from the read body"),
-                  ),
-                },
-                v.unknown(),
-              ),
+          nonEmptyArraySchema(
+            v.objectWithRest(
+              {
+                text: v.pipe(
+                  v.string(),
+                  v.description("Paragraph text from the read body"),
+                ),
+              },
+              v.unknown(),
             ),
-            v.minLength(1),
           ),
           v.description(
             "Body from your last read; update only if the current body still matches. On conflict, read the clause again before saving.",
@@ -633,7 +632,7 @@ const saveClauseArgsSchema = nullAsAbsent(
       ),
       language: v.optional(
         v.pipe(
-          v.nullable(v.pipe(v.string(), v.minLength(1), v.maxLength(10))),
+          v.nullable(clauseLanguageTagSchema),
           v.description(
             "BCP-47 language tag for the clause; pass null to clear",
           ),
@@ -641,13 +640,13 @@ const saveClauseArgsSchema = nullAsAbsent(
       ),
       description: v.optional(
         v.pipe(
-          v.nullable(v.pipe(v.string(), v.maxLength(2000))),
+          v.nullable(knowledgeLongTextSchema),
           v.description("Short clause description; pass null to clear"),
         ),
       ),
       usage_notes: v.optional(
         v.pipe(
-          v.nullable(v.pipe(v.string(), v.maxLength(2000))),
+          v.nullable(knowledgeLongTextSchema),
           v.description(
             "Guidance on when to use the clause; pass null to clear",
           ),
@@ -927,10 +926,7 @@ const listPlaybooksArgsSchema = nullAsAbsent(
       ),
       limit: v.optional(
         v.pipe(
-          v.number(),
-          v.integer(),
-          v.minValue(1),
-          v.maxValue(LIMITS.playbookDefinitionsPageSizeMax),
+          positiveIntegerSchema(LIMITS.playbookDefinitionsPageSizeMax),
           v.description("Max playbooks to return"),
         ),
       ),
@@ -1092,8 +1088,7 @@ const savePlaybookArgsSchema = nullAsAbsent(
       ),
       description: v.optional(
         v.pipe(
-          v.string(),
-          v.maxLength(2000),
+          knowledgeLongTextSchema,
           v.description("What the playbook reviews and for whom"),
         ),
       ),
@@ -1102,9 +1097,7 @@ const savePlaybookArgsSchema = nullAsAbsent(
           v.strictObject({
             document_type_key: v.optional(
               v.pipe(
-                v.string(),
-                v.minLength(1),
-                v.maxLength(128),
+                documentTypeKeySchema,
                 v.description(
                   "Key read from the document-types.list capability; omit it " +
                     "otherwise, a guessed key is refused",

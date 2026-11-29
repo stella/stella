@@ -8,6 +8,8 @@
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
+
 import type {
   DocxBlock,
   TemplateInspection,
@@ -90,6 +92,12 @@ export type TemplateHealthFinding =
    *  and its headers and footers from the template's last section. Ending
    *  the template with the body's section mends it. */
   | { kind: "lastSectionNotBody"; bodySection: number; lastSection: number }
+  /** `headingStartsPage`: the style the template sets `role` in (an
+   *  article heading, a clause, a party's line) starts every paragraph on
+   *  a new page, so every such paragraph of a document starts one. The
+   *  output does as the template says; a style without the page break
+   *  mends it where that is not meant. */
+  | { kind: "headingStartsPage"; role: PageRole; styleId: string }
   | { kind: "textDrawnAsPicture"; styleId: string | null }
   | {
       kind: "levelSetApart";
@@ -165,6 +173,22 @@ export type TemplateProfile = {
    *  fill empty. Absent when the template keeps no contents or its field's
    *  code is not known, and from a profile made before this was read. */
   contentsStyles?: string[];
+  /** The deepest level the kept contents field takes by outline level
+   *  (`\o "1-3"` gives 3): a paragraph given an outline level up to it is
+   *  listed once the field also takes paragraphs' own levels. Absent when
+   *  the field takes no levels, and from a profile made before this was
+   *  read. */
+  contentsDepth?: number;
+  /** The kept contents' caption (`Obsah`), when it is a line of its own
+   *  that names the contents and says nothing else: a document with a
+   *  caption of its own shows its words there. Absent when there is none,
+   *  and from a profile made before this was read. */
+  contentsCaption?: { blockId: string; text: string };
+  /** The template's styles for the lines of a table of contents, by the
+   *  level their name gives (`toc 1` → 1): a source's contents that stay
+   *  as lines of text are set in them. Absent when the template defines
+   *  none, and from a profile made before this was read. */
+  contentsLineStyles?: { level: number; styleId: string }[];
   /** The style the template writes the text of its tables in. Absent when
    *  it names none for that or its sample uses none, and from a profile
    *  made before this was read. */
@@ -201,6 +225,11 @@ export type TemplateProfile = {
   /** What the template could have mended at its source. Absent from a
    *  profile inferred before the template was read for it. */
   health?: TemplateHealthFinding[];
+  /** The section of the template, counted from 0, its sample body stands
+   *  in, where later sections (an annex, a signature page) follow it: the
+   *  output's pages are built from it. Absent where the body's section is
+   *  the last. */
+  bodySection?: number;
   /** What becomes of a level the template sets apart from its siblings
    *  (`levelSetApart`): `even`, the default, places it in a sibling's
    *  style; `asTemplate` keeps the style the template gives it. */
@@ -253,6 +282,8 @@ const GENERIC_FILLER = [
 ] as const;
 /** Literal text of a level beyond counters and their delimiters. */
 const LEVEL_WORDS = /[^\s\d.()[\]\-–—/:,;%]/u;
+/** The longest caption a profile records. */
+const CAPTION_MAX = 80;
 /** A line that heads a table of contents and says nothing else. */
 const CONTENTS_CAPTION =
   /^(?:obsah|contents|table of contents|inhalt|inhaltsverzeichnis)[ \u00A0]*:?$/iu;
@@ -1081,17 +1112,48 @@ const collectedStyles = (
     .map(({ styleId }) => styleId);
 };
 
+/** Roles whose style the paragraph after a table of contents is in when
+ *  it heads the sample body. */
+const HEADING_ROLES = [
+  ...BODY_START_ROLES,
+  "title",
+  "annexHeading",
+] as const satisfies readonly HouseStyleRole[];
+
+/**
+ * Whether the block a table of contents ends in is the next heading's
+ * paragraph (the field's end was left in front of it): a paragraph with
+ * text in a heading style of the template, not a style of the contents.
+ * It is sample text, not part of the contents, and the contents are kept
+ * without it.
+ */
+const endsInNextHeading = (
+  end: DocxBlock | undefined,
+  roles: TemplateProfile["roles"],
+): boolean =>
+  end?.kind === "paragraph" &&
+  end.text.trim() !== "" &&
+  !NAME.contents.test(end.styleName ?? end.styleId ?? "") &&
+  HEADING_ROLES.some((role) => roles[role]?.styleId === end.styleId);
+
 const inferRegions = ({
   inspection: { fields, styles },
   structure: { topLevel, nestedOf },
   roles,
 }: RegionOptions): Pick<
   TemplateProfile,
-  "regions" | "slots" | "contentsStyles"
+  | "regions"
+  | "slots"
+  | "contentsStyles"
+  | "contentsDepth"
+  | "contentsCaption"
+  | "contentsLineStyles"
 > => {
   const order = topLevel.map(({ id }) => id);
   const contents: string[] = [];
   let contentsStyles: string[] | undefined;
+  let contentsDepth: number | undefined;
+  let contentsCaption: TemplateProfile["contentsCaption"];
   const contentsField = fields.find(
     ({ kind, blockId }) => kind === CONTENTS_FIELD && blockId !== undefined,
   );
@@ -1119,9 +1181,17 @@ const inferRegions = ({
         CONTENTS_CAPTION.test(caption.text.trim())
       ) {
         contents.push(caption.id);
+        contentsCaption = { blockId: caption.id, text: caption.text.trim() };
       }
-      contents.push(...order.slice(from, to + 1));
+      const endsInHeading = to > from && endsInNextHeading(topLevel[to], roles);
+      contents.push(...order.slice(from, endsInHeading ? to : to + 1));
       contentsStyles = collectedStyles(contentsField.instruction, styles);
+      const headings = CONTENTS_HEADINGS.exec(contentsField.instruction ?? "");
+      if (headings !== null) {
+        contentsDepth = parseIntegerToken(headings.groups?.["high"] ?? "9", {
+          sign: "unsigned",
+        }).unwrapOr(9);
+      }
     }
   }
   const inContents = new Set(contents);
@@ -1239,7 +1309,44 @@ const inferRegions = ({
         signatureBlocks.length === 0 ? null : { blockIds: signatureBlocks },
     },
     ...(contentsStyles === undefined ? {} : { contentsStyles }),
+    ...(contentsDepth === undefined ? {} : { contentsDepth }),
+    ...(contentsCaption === undefined ? {} : { contentsCaption }),
+    ...contentsLineStylesOf(styles),
   };
+};
+
+/** A style named for a level of a table of contents: `toc 1`, `TOC 2`. */
+const CONTENTS_LINE_STYLE = /^toc (?<level>[1-9])$/iu;
+
+const contentsLineStylesOf = (
+  styles: readonly TemplateStyle[],
+): Pick<TemplateProfile, "contentsLineStyles"> => {
+  const found = styles.flatMap(({ styleId, name, type }) => {
+    const level = CONTENTS_LINE_STYLE.exec(name?.trim() ?? "")?.groups?.[
+      "level"
+    ];
+    const number =
+      level === undefined
+        ? null
+        : parseIntegerToken(level, { sign: "unsigned" }).unwrapOr(null);
+    return type === "paragraph" && number !== null
+      ? [{ level: number, styleId }]
+      : [];
+  });
+  // One style a level: the first that names it.
+  const byLevel = new Map<number, string>();
+  for (const { level, styleId } of found) {
+    if (!byLevel.has(level)) {
+      byLevel.set(level, styleId);
+    }
+  }
+  return byLevel.size === 0
+    ? {}
+    : {
+        contentsLineStyles: [...byLevel]
+          .map(([level, styleId]) => ({ level, styleId }))
+          .toSorted((a, b) => a.level - b.level),
+      };
 };
 
 const inferFillerStrings = (blocks: readonly DocxBlock[]): string[] => {
@@ -1269,6 +1376,16 @@ const STRUCTURAL_ROLES = [
 ] as const satisfies readonly HouseStyleRole[];
 
 type StructuralRole = (typeof STRUCTURAL_ROLES)[number];
+
+/** Roles whose style starting a page would start one for every
+ *  paragraph of the role. */
+const PAGE_ROLES = [
+  "articleHeading",
+  "clause1",
+  "party",
+] as const satisfies readonly HouseStyleRole[];
+
+type PageRole = (typeof PAGE_ROLES)[number];
 
 /** A list has nine levels; a template has some lists and some styles. A
  *  template with more findings than this is reported up to here: the
@@ -1396,28 +1513,23 @@ const inferHealth = (
       findings.set(`apart ${finding.role}`, finding);
     }
   }
+  for (const role of PAGE_ROLES) {
+    const styleId = roles[role]?.styleId;
+    const style = inspection.styles.find(
+      (candidate) => candidate.styleId === styleId,
+    );
+    if (styleId !== undefined && style?.pageBreakBefore === true) {
+      findings.set(`page ${role}`, {
+        kind: "headingStartsPage",
+        role,
+        styleId,
+      });
+    }
+  }
   const unread = STRUCTURAL_ROLES.filter((role) => roles[role] === null);
-  // The body's section: that of the first paragraph in a heading or
-  // clause style of the template.
-  const bodyStyles = new Set(
-    BODY_START_ROLES.flatMap((role) => {
-      const styleId = roles[role]?.styleId;
-      return styleId === undefined ? [] : [styleId];
-    }),
-  );
-  const bodySection = inspection.blocks.find(({ styleId }) =>
-    bodyStyles.has(styleId ?? ""),
-  )?.sectionIndex;
-  const lastSection = Math.max(
-    0,
-    ...inspection.blocks.map(({ sectionIndex }) => sectionIndex),
-  );
-  if (bodySection !== undefined && bodySection < lastSection) {
-    findings.set("sections", {
-      kind: "lastSectionNotBody",
-      bodySection,
-      lastSection,
-    });
+  const sections = bodySectionOf(inspection, roles);
+  if (sections !== null) {
+    findings.set("sections", { kind: "lastSectionNotBody", ...sections });
   }
   const health = [...findings.values()];
   // First, so the cap never drops it: it says more than any other.
@@ -1426,6 +1538,33 @@ const inferHealth = (
       ? [{ kind: "rolesNotRead" as const, roles: unread }, ...health]
       : health
   ).slice(0, HEALTH_FINDINGS_MAX);
+};
+
+/**
+ * The section of the template its sample body stands in (that of its first
+ * paragraph in a heading or clause style), where later sections follow it:
+ * null where the body's section is the last, or none is read.
+ */
+const bodySectionOf = (
+  { blocks }: TemplateInspection,
+  roles: TemplateProfile["roles"],
+): { bodySection: number; lastSection: number } | null => {
+  const bodyStyles = new Set(
+    BODY_START_ROLES.flatMap((role) => {
+      const styleId = roles[role]?.styleId;
+      return styleId === undefined ? [] : [styleId];
+    }),
+  );
+  const bodySection = blocks.find(({ styleId }) =>
+    bodyStyles.has(styleId ?? ""),
+  )?.sectionIndex;
+  const lastSection = Math.max(
+    0,
+    ...blocks.map(({ sectionIndex }) => sectionIndex),
+  );
+  return bodySection !== undefined && bodySection < lastSection
+    ? { bodySection, lastSection }
+    : null;
 };
 
 /**
@@ -1635,6 +1774,7 @@ export const inferTemplateProfile = (
     roles.articleHeading,
   );
   const kinds = [...new Set(inspection.fields.map(({ kind }) => kind))];
+  const bodySections = bodySectionOf(inspection, roles);
   const structural = STRUCTURAL_ROLES.map(
     (role) => roles[role]?.confidence ?? 0,
   );
@@ -1675,6 +1815,7 @@ export const inferTemplateProfile = (
         ({ type, isDefault }) => type === "paragraph" && isDefault,
       )?.alignment ?? null,
     health: inferHealth(inspection, roles),
+    ...(bodySections === null ? {} : { bodySection: bodySections.bodySection }),
     // A template without sample text shows no role in use, and one whose
     // body runs in columns is not filled by column yet.
     confidence:
@@ -1793,19 +1934,32 @@ const headerFieldIssues = (
 /**
  * An issue for every field over several blocks that the regions keep in
  * part: a field is kept whole, in one run and in its order, or not at all.
+ * A table of contents that ends in the next heading's paragraph is kept
+ * without it.
  */
 const fieldsKeptInPart = (
+  profile: TemplateProfile,
   inspection: TemplateInspection,
   { order, emitted }: { order: readonly string[]; emitted: readonly string[] },
 ): TemplateProfileIssue[] => {
   const issues: TemplateProfileIssue[] = [];
-  for (const { blockId, endBlockId } of inspection.fields) {
+  for (const { kind, blockId, endBlockId } of inspection.fields) {
     if (blockId === undefined || endBlockId === undefined) {
       continue;
     }
+    // A table of contents that ends in the next heading's paragraph is
+    // kept without it.
+    const tail =
+      kind === CONTENTS_FIELD &&
+      endBlockId !== blockId &&
+      endsInNextHeading(
+        inspection.blocks.find(({ id }) => id === endBlockId),
+        profile.roles,
+      ) &&
+      !emitted.includes(endBlockId);
     const span = order.slice(
       order.indexOf(blockId),
-      order.indexOf(endBlockId) + 1,
+      order.indexOf(endBlockId) + (tail ? 0 : 1),
     );
     const first = emitted.findIndex((id) => span.includes(id));
     const whole =
@@ -1929,7 +2083,7 @@ export const validateTemplateProfile = (
   // Every region that keeps template blocks, in the order they are placed:
   // the front blocks, then the contents.
   issues.push(
-    ...fieldsKeptInPart(inspection, {
+    ...fieldsKeptInPart(profile, inspection, {
       order,
       emitted: [...keepBefore, ...contents],
     }),
@@ -2049,6 +2203,26 @@ const profileSchema = v.strictObject({
   contentsStyles: v.exactOptional(
     v.pipe(v.array(idSchema), v.maxLength(BLOCKS_MAX)),
   ),
+  contentsDepth: v.exactOptional(
+    v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(9)),
+  ),
+  contentsCaption: v.exactOptional(
+    v.strictObject({
+      blockId: idSchema,
+      text: v.pipe(v.string(), v.maxLength(CAPTION_MAX)),
+    }),
+  ),
+  contentsLineStyles: v.exactOptional(
+    v.pipe(
+      v.array(
+        v.strictObject({
+          level: v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(9)),
+          styleId: idSchema,
+        }),
+      ),
+      v.maxLength(9),
+    ),
+  ),
   tableText: v.exactOptional(v.strictObject({ styleId: idSchema })),
   header: v.exactOptional(
     v.strictObject({
@@ -2103,6 +2277,11 @@ const profileSchema = v.strictObject({
             styleId: v.nullable(textSchema),
           }),
           v.strictObject({
+            kind: v.literal("headingStartsPage"),
+            role: v.picklist(PAGE_ROLES),
+            styleId: textSchema,
+          }),
+          v.strictObject({
             kind: v.literal("lastSectionNotBody"),
             bodySection: v.pipe(v.number(), v.integer(), v.minValue(0)),
             lastSection: v.pipe(v.number(), v.integer(), v.minValue(1)),
@@ -2128,6 +2307,7 @@ const profileSchema = v.strictObject({
     ),
   ),
   levelLooks: v.exactOptional(v.picklist(["even", "asTemplate"])),
+  bodySection: v.exactOptional(v.pipe(v.number(), v.integer(), v.minValue(0))),
   confidence: confidenceSchema,
 });
 
