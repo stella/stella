@@ -101,7 +101,8 @@ BEGIN
     advance_id := NEW.invoice_id;
   ELSE
     -- An advance with live deductions keeps its issued state and identity.
-    IF EXISTS (SELECT 1 FROM public.invoice_advance_deductions d JOIN public.invoices f ON f.id = d.invoice_id
+    -- A new row has no deductions yet, and OLD exists only on an update.
+    IF TG_OP = 'UPDATE' AND EXISTS (SELECT 1 FROM public.invoice_advance_deductions d JOIN public.invoices f ON f.id = d.invoice_id
       WHERE d.advance_invoice_id = NEW.id AND f.status <> 'void')
       AND (NEW.status NOT IN ('finalized', 'sent', 'paid') OR NEW.document_type <> 'advance'
         OR NEW.organization_id <> OLD.organization_id
