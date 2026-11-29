@@ -835,6 +835,15 @@
       "waiting": "stella notices {shortcut} once it has Accessibility access."
     },
     "keptInHistory": "Each dictation is also kept in clipboard history on this computer.",
+    "keyMode": {
+      "choices": {
+        "hold": "Off",
+        "holdOrLock": "Press twice"
+      },
+      "description": "Press {shortcut} twice quickly to dictate without holding it. Press {shortcut} again to finish, or Esc to cancel.",
+      "descriptionSpace": "Press {shortcut} twice quickly, or hold it and press Space, to dictate without holding it. Press {shortcut} again to finish, or Esc to cancel.",
+      "title": "Hands-free"
+    },
     "language": {
       "automatic": "Automatic",
       "automaticWith": "Automatic ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Choose model…",
       "dismiss": "Dismiss",
       "inputDevice": "Input: {device}",
+      "limitBody": "Everything you said until then was transcribed. Start a new dictation to continue.",
+      "limitTitle": "Dictation reached its length limit",
       "missingBody": "Dictation is using {device} instead.",
       "missingTitle": "{missing} is not connected",
       "modelBody": "Pick one in Settings → Dictation. This dictation was transcribed on this computer.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Finishing…",
       "label": "What you have said so far",
-      "listening": "Listening…"
+      "listening": "Listening…",
+      "locked": "Listening hands-free…",
+      "lockedHint": "Press {key} to finish, Esc to cancel."
     },
     "removeFailed": "The speech model could not be removed. Try again.",
     "removeModel": "Remove",
@@ -1119,6 +1132,7 @@
         "body": "Hold {shortcut} and speak, and the text appears where you are typing. First, allow the microphone so stella can hear you.",
         "bodyMac": "Hold {shortcut} and speak, and the text appears where you are typing. First, allow the microphone so stella can hear you, and Accessibility so it can type the text.",
         "choose": "Microphone to dictate with",
+        "handsFree": "For a long dictation, press {shortcut} twice quickly and speak without holding it. Press it again to finish.",
         "title": "Let stella hear you"
       },
       "screens": {

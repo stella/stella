@@ -43,7 +43,7 @@ import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { formatHoldKey, isHoldKey } from "../shared/hold-key";
-import type { HoldKey } from "../shared/hold-key";
+import type { HoldKey, KeyMode, LockGestures } from "../shared/hold-key";
 import { formatShortcut } from "../shared/shortcut-keys";
 import type { KeyboardLayout, ShortcutKeys } from "../shared/shortcut-keys";
 import {
@@ -63,6 +63,7 @@ import { DictationCustomWords } from "./DictationCustomWords";
 import { DictationDestination } from "./DictationDestination";
 import type { DictationDestinationValue } from "./DictationDestination";
 import { DictationInputFix } from "./DictationInputFix";
+import { DictationKeyModeRow } from "./DictationKeyMode";
 import { DictationLearnedFixes } from "./DictationLearnedFixes";
 import { DictationMicrophoneRow } from "./DictationMicrophone";
 import { DictationWhileDictatingRows } from "./DictationWhileDictating";
@@ -169,8 +170,13 @@ export type DictationSnapshot = {
   /** The hold key cannot be heard yet: on a Mac, until stella has
    *  Accessibility access. */
   holdKeyWaiting: boolean;
+  /** How the key starts and ends a dictation, what is offered, and how
+   *  the chosen key locks one. */
+  keyMode: KeyMode;
+  keyModes: KeyMode[];
   /** Control, Option (Alt) and Space: the `combination` choice. */
   keys: ShortcutKeys;
+  lockGestures: LockGestures;
   model: DictationModel;
   modelBytes: number;
   phase: "idle" | "recording" | "transcribing";
@@ -548,6 +554,15 @@ const DictationShortcutSection = ({
           }}
         />
       )}
+      <DictationKeyModeRow
+        keyMode={snapshot.keyMode}
+        keyModes={snapshot.keyModes}
+        lockGestures={snapshot.lockGestures}
+        onChange={(keyMode) => {
+          change("dictation_set_key_mode", { keyMode });
+        }}
+        shortcut={holdKeyLabel(snapshot.holdKey)}
+      />
       <DictationMicrophoneRow
         focused={focus === "microphone"}
         onFocused={onFocusShown}

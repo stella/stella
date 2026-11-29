@@ -46,7 +46,8 @@ use crate::{
   dictation_context::{self, Sharing},
   dictation_fix,
   dictation_focus::{self, FocusTarget},
-  dictation_hold_key::{self, Action, Gesture, HoldChoice},
+  dictation_gesture::{self, Claimer, DictationId, GestureDriver, GestureInputs},
+  dictation_hold_key::{self, Action, Gesture, HoldChoice, KeyMode, LockGestures},
   dictation_language::{self, Choice, LanguageSnapshot},
   dictation_media::{self, WhileDictating},
   dictation_retype::{self, LastDictation, Request},
@@ -107,6 +108,8 @@ const RETYPE_SHORTCUT_PREFERENCE_FILE_NAME: &str = "dictation-retype-shortcut";
 const FIX_SHORTCUT_PREFERENCE_FILE_NAME: &str = "dictation-fix-shortcut";
 /// The key dictation listens for; absent: this computer's default.
 const HOLD_KEY_PREFERENCE_FILE_NAME: &str = "dictation-hold-key";
+/// How the key starts and ends a dictation; absent: hold, or lock.
+const KEY_MODE_PREFERENCE_FILE_NAME: &str = "dictation-key-mode";
 const MAX_MODEL_ID_BYTES: usize = 128;
 const ENABLED_VALUE: &str = "on";
 const DISABLED_VALUE: &str = "off";
@@ -139,10 +142,10 @@ pub(crate) fn shortcut() -> Shortcut {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-  Press,
-  Release,
-  /// Stop recording and discard it: a tap or a shortcut on the hold key.
-  Cancel,
+  /// What the key did to dictation `id`.
+  Key(DictationId, Action),
+  /// Stop any recording and discard it: the key's listener was replaced.
+  Discard,
   /// Type the last dictation again into the app focused when it was asked
   /// for; ignored while one is recording.
   Retype(Option<FocusTarget>),
@@ -271,6 +274,11 @@ pub struct DictationSnapshot {
   /// The hold key cannot be heard yet: on a Mac, until stella has
   /// Accessibility access.
   hold_key_waiting: bool,
+  /// How the key starts and ends a dictation, what is offered, and how the
+  /// chosen key locks a dictation.
+  key_mode: KeyMode,
+  key_modes: &'static [KeyMode],
+  lock_gestures: LockGestures,
   /// Whether a shortcut types the last dictation again, its keys, and
   /// whether another app holds them.
   retype_shortcut: bool,
@@ -329,7 +337,10 @@ struct Inner {
   shortcut_taken: bool,
   hold_key: HoldChoice,
   hold_key_waiting: bool,
+  key_mode: KeyMode,
   listening: Listening,
+  /// Where the key's listener and the engine report to the gesture.
+  gesture: Option<GestureDriver>,
   retype_shortcut: bool,
   retype_listening: ShortcutListening,
   fix_shortcut: bool,
@@ -422,6 +433,11 @@ impl DictationState {
         .read()
         .as_deref(),
     );
+    let key_mode = KeyMode::parse(
+      DevicePreference::in_app_data(KEY_MODE_PREFERENCE_FILE_NAME)
+        .read()
+        .as_deref(),
+    );
     Self(Mutex::new(Inner {
       enabled,
       cleanup,
@@ -450,7 +466,9 @@ impl DictationState {
       shortcut_taken: false,
       hold_key,
       hold_key_waiting: false,
+      key_mode,
       listening: Listening::None,
+      gesture: None,
       retype_shortcut,
       retype_listening: ShortcutListening::None,
       fix_shortcut,
@@ -507,6 +525,9 @@ impl DictationState {
       hold_key: inner.hold_key,
       hold_keys: HoldChoice::OFFERED,
       hold_key_waiting: inner.hold_key_waiting,
+      key_mode: inner.key_mode,
+      key_modes: KeyMode::OFFERED,
+      lock_gestures: inner.hold_key.lock_gestures(),
       retype_shortcut: inner.retype_shortcut,
       retype_keys: ShortcutKeys::of(&dictation_retype::shortcut()),
       retype_shortcut_taken: inner.retype_listening == ShortcutListening::Taken,
@@ -1088,13 +1109,51 @@ impl DictationState {
 }
 
 fn on_shortcut(app: &AppHandle, _shortcut: &Shortcut, event: ShortcutEvent) {
-  send_command(
-    app,
-    match event.state {
-      ShortcutState::Pressed => Command::Press,
-      ShortcutState::Released => Command::Release,
-    },
-  );
+  let input = match event.state {
+    ShortcutState::Pressed => dictation_hold_key::Input::Down { others_held: false },
+    ShortcutState::Released => dictation_hold_key::Input::Up,
+  };
+  if let Some(inputs) = gesture_inputs(app) {
+    inputs.key(input);
+  }
+}
+
+/// Where the running listener's gesture takes reports.
+fn gesture_inputs(app: &AppHandle) -> Option<GestureInputs> {
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.gesture.as_ref().map(GestureDriver::inputs))
+}
+
+/// The engine ended dictation `id` without the key: its gesture forgets it,
+/// so the next press starts a new one.
+pub fn ended_without_key(app: &AppHandle, id: DictationId) {
+  if let Some(inputs) = gesture_inputs(app) {
+    inputs.ended(id);
+  }
+}
+
+/// Starts the gesture for the chosen key and mode, reporting to the engine
+/// as listener `generation`.
+fn start_gesture(
+  app: &AppHandle,
+  pending: dictation_gesture::PendingGesture,
+  generation: u64,
+  claimer: Claimer,
+) {
+  let (choice, mode) = app
+    .state::<DictationState>()
+    .update(|inner| (inner.hold_key, inner.key_mode));
+  let commands_app = app.clone();
+  let send = move |id, action| {
+    commands_app
+      .state::<DictationState>()
+      .send_from_listener(generation, Command::Key(id, action));
+  };
+  let driver = pending.start(Gesture::new(mode, choice), send, claimer);
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.gesture = driver);
 }
 
 /// Starts listening for the chosen key. A listener that cannot start leaves
@@ -1104,6 +1163,12 @@ fn listen(app: &AppHandle) {
     inner.listener_generation += 1;
     (inner.hold_key, inner.listener_generation)
   });
+  // The shortcut's handler reports to this gesture; a hold key's listener
+  // starts its own.
+  if choice == HoldChoice::Combination {
+    let claimer = Claimer::shortcuts(app.clone(), choice);
+    start_gesture(app, dictation_gesture::prepare(), generation, claimer);
+  }
   let listening = match choice {
     HoldChoice::Combination => {
       match app.global_shortcut().on_shortcut(shortcut(), on_shortcut) {
@@ -1126,8 +1191,6 @@ fn listen_for_hold_key(
   choice: HoldChoice,
   generation: u64,
 ) -> Listening {
-  use std::cell::Cell;
-
   use stella_desktop_macos::{HoldEdge, HoldKey};
 
   let key = match choice {
@@ -1137,28 +1200,16 @@ fn listen_for_hold_key(
     HoldChoice::RightControl => HoldKey::RightControl,
     HoldChoice::ControlWindows | HoldChoice::Combination => HoldKey::ControlWindows,
   };
-  let edges_app = app.clone();
-  let gesture = Cell::new(Gesture::default());
-  let started = std::time::Instant::now();
+  // Edges reported before the gesture starts wait for it.
+  let pending = dictation_gesture::prepare();
+  let inputs = pending.inputs();
   let on_edge = move |edge: HoldEdge| {
-    let input = match edge {
+    inputs.key(match edge {
       HoldEdge::Down { others_held } => dictation_hold_key::Input::Down { others_held },
       HoldEdge::Up => dictation_hold_key::Input::Up,
       HoldEdge::OtherKey => dictation_hold_key::Input::OtherKey,
-    };
-    let mut current = gesture.get();
-    let action = current.handle(input, started.elapsed());
-    gesture.set(current);
-    if let Some(action) = action {
-      edges_app.state::<DictationState>().send_from_listener(
-        generation,
-        match action {
-          Action::Start => Command::Press,
-          Action::Transcribe => Command::Release,
-          Action::Cancel => Command::Cancel,
-        },
-      );
-    }
+      HoldEdge::Escape => dictation_hold_key::Input::Escape,
+    });
   };
   let state_app = app.clone();
   let on_listening = move |listening: bool| {
@@ -1169,13 +1220,42 @@ fn listen_for_hold_key(
     });
   };
   match stella_desktop_macos::listen_for_hold_key(key, on_edge, on_listening) {
-    Ok(listener) => Listening::Hold(listener),
+    Ok(listener) => {
+      start_gesture(
+        app,
+        pending,
+        generation,
+        hold_key_claimer(app, choice, &listener),
+      );
+      Listening::Hold(listener)
+    }
     Err(_unsupported) => {
       tracing::warn!("dictation hold key could not be watched");
       change(app, |inner| inner.hold_key_waiting = true);
       Listening::None
     }
   }
+}
+
+/// The Windows hook sees Escape itself.
+#[cfg(target_os = "windows")]
+fn hold_key_claimer(
+  _app: &AppHandle,
+  _choice: HoldChoice,
+  listener: &stella_desktop_macos::HoldKeyListener,
+) -> Claimer {
+  Claimer::Hook(listener.escape_claim())
+}
+
+/// The Mac listener sees modifier changes only: Escape and Space are
+/// shortcuts while claimed.
+#[cfg(target_os = "macos")]
+fn hold_key_claimer(
+  app: &AppHandle,
+  choice: HoldChoice,
+  _listener: &stella_desktop_macos::HoldKeyListener,
+) -> Claimer {
+  Claimer::shortcuts(app.clone(), choice)
 }
 
 /// No other platform offers a hold key.
@@ -1289,19 +1369,24 @@ fn unlisten_retype(app: &AppHandle) {
 /// Stops listening; a recording in progress is left to its release or to
 /// the engine stopping.
 fn unlisten(app: &AppHandle) {
-  let listening = change(app, |inner| {
+  let (listening, gesture) = change(app, |inner| {
     inner.listener_generation += 1;
     inner.shortcut_taken = false;
     inner.hold_key_waiting = false;
-    std::mem::replace(&mut inner.listening, Listening::None)
+    (
+      std::mem::replace(&mut inner.listening, Listening::None),
+      inner.gesture.take(),
+    )
   });
   if matches!(listening, Listening::Combination)
     && let Err(error) = app.global_shortcut().unregister(shortcut())
   {
     tracing::warn!(%error, "dictation shortcut could not be released");
   }
-  // Dropping a hold key listener stops it.
+  // Dropping a hold key listener stops it; dropping the gesture then gives
+  // up the keys it claimed.
   drop(listening);
+  drop(gesture);
 }
 
 fn start(app: &AppHandle) {
@@ -1828,17 +1913,49 @@ pub fn dictation_set_hold_key(
         inner.hold_key = choice;
       },
     )?;
-    if state.update(|inner| inner.commands.is_some()) {
-      unlisten(&app);
-      // The old key's release will never be heard: a recording it started
-      // is discarded.
-      send_command(&app, Command::Cancel);
-      listen(&app);
-    }
+    relisten(&app, &state);
     // The tray names the key to hold.
     crate::activity::refresh_tray(&app);
   }
   Ok(read_snapshot(&app, &state))
+}
+
+/// How the key starts and ends a dictation. Applies from the next press.
+#[tauri::command]
+pub fn dictation_set_key_mode(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  key_mode: String,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  let Some(mode) = KeyMode::offered(&key_mode) else {
+    return Err("this key mode is not offered for dictation".to_string());
+  };
+  if state.update(|inner| inner.key_mode) != mode {
+    change_preference(
+      &app,
+      KEY_MODE_PREFERENCE_FILE_NAME,
+      mode.stored(),
+      |inner| {
+        inner.key_mode = mode;
+      },
+    )?;
+    relisten(&app, &state);
+  }
+  Ok(read_snapshot(&app, &state))
+}
+
+/// Replaces the key's listener and gesture after a change to either.
+fn relisten(app: &AppHandle, state: &DictationState) {
+  if state.update(|inner| inner.commands.is_some()) {
+    unlisten(app);
+    // The old listener's release will never be heard: a recording it
+    // started is discarded.
+    send_command(app, Command::Discard);
+    listen(app);
+  }
 }
 
 #[tauri::command]
@@ -2106,7 +2223,9 @@ mod tests {
       shortcut_taken: false,
       hold_key: HoldChoice::parse(None),
       hold_key_waiting: false,
+      key_mode: KeyMode::parse(None),
       listening: Listening::None,
+      gesture: None,
       retype_shortcut: true,
       retype_listening: ShortcutListening::None,
       fix_shortcut: true,
@@ -2167,6 +2286,15 @@ mod tests {
       Some(HoldChoice::OFFERED.len())
     );
     assert_eq!(snapshot["holdKeyWaiting"], serde_json::json!(false));
+    assert_eq!(snapshot["keyMode"], serde_json::json!("holdOrLock"));
+    assert_eq!(
+      snapshot["keyModes"],
+      serde_json::json!(["holdOrLock", "hold"])
+    );
+    assert_eq!(
+      snapshot["lockGestures"],
+      serde_json::to_value(HoldChoice::OFFERED[0].lock_gestures()).unwrap()
+    );
   }
 
   #[test]
@@ -2262,10 +2390,12 @@ mod tests {
       inner.listener_generation = 2;
     });
 
-    state.send_from_listener(1, Command::Press);
-    state.send_from_listener(2, Command::Release);
+    let stale = Command::Key(DictationId::for_tests(1), Action::Start);
+    let current = Command::Key(DictationId::for_tests(2), Action::Finish);
+    state.send_from_listener(1, stale);
+    state.send_from_listener(2, current.clone());
 
-    assert_eq!(receiver.try_iter().collect::<Vec<_>>(), [Command::Release]);
+    assert_eq!(receiver.try_iter().collect::<Vec<_>>(), [current]);
   }
 
   fn temp_preference() -> (DevicePreference, PathBuf) {

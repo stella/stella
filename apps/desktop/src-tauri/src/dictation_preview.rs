@@ -45,6 +45,9 @@ pub enum Stage {
   Hidden,
   /// The key is down; the text grows as stretches are answered.
   Listening,
+  /// Hands-free: the key is up, and its next press finishes. Shown before
+  /// any text, so the speaker sees how to finish.
+  Locked,
   /// The key is up; the last stretch and cleanup are on their way.
   Finishing,
 }
@@ -65,6 +68,9 @@ pub struct PreviewSnapshot {
   pub stage: Stage,
   pub text: String,
   pub anchor: Anchor,
+  /// The key whose next press finishes a locked dictation, as the windows
+  /// name it.
+  pub finish_key: Option<String>,
 }
 
 /// What the panel shows for the dictation in progress. Pure: the engine and
@@ -81,7 +87,18 @@ impl Preview {
   /// A dictation started: nothing to show until its first text.
   pub fn start(&mut self) -> bool {
     self.blocked = false;
+    self.snapshot.finish_key = None;
     self.set(Stage::Listening, String::new())
+  }
+
+  /// The dictation goes on hands-free until `key` is pressed again.
+  pub fn lock(&mut self, key: String) -> bool {
+    if self.blocked || self.snapshot.stage != Stage::Listening {
+      return false;
+    }
+    self.snapshot.finish_key = Some(key);
+    let text = self.snapshot.text.clone();
+    self.set(Stage::Locked, text)
   }
 
   /// The text so far, in recording order. Empty when a fallback or a
@@ -99,6 +116,7 @@ impl Preview {
       return false;
     }
     let text = self.snapshot.text.clone();
+    self.snapshot.finish_key = None;
     self.set(Stage::Finishing, text)
   }
 
@@ -112,12 +130,18 @@ impl Preview {
   /// The dictation ended: typed, failed or cancelled.
   pub fn end(&mut self) -> bool {
     self.blocked = false;
+    self.snapshot.finish_key = None;
     self.set(Stage::Hidden, String::new())
   }
 
-  /// Whether the panel is on screen: during a dictation, once it has text.
+  /// Whether the panel is on screen: during a dictation, once it has text
+  /// or is locked.
   pub fn visible(&self) -> bool {
-    self.snapshot.stage != Stage::Hidden && !self.snapshot.text.is_empty()
+    match self.snapshot.stage {
+      Stage::Hidden => false,
+      Stage::Locked => true,
+      Stage::Listening | Stage::Finishing => !self.snapshot.text.is_empty(),
+    }
   }
 
   pub fn snapshot(&self) -> PreviewSnapshot {
@@ -183,6 +207,10 @@ pub fn text(app: &AppHandle, text: &str) {
 
 pub fn release(app: &AppHandle) {
   apply(app, Preview::release);
+}
+
+pub fn lock(app: &AppHandle, key: String) {
+  apply(app, |preview| preview.lock(key));
 }
 
 pub fn block(app: &AppHandle) {
@@ -390,6 +418,7 @@ mod tests {
         stage: Stage::Listening,
         text: "Dear Ms Novak, thank you".to_string(),
         anchor: Anchor::Top,
+        finish_key: None,
       }
     );
   }
@@ -475,6 +504,33 @@ mod tests {
     assert!(!watch.due(true));
     assert!(!watch.due(true));
     assert!(watch.due(true));
+  }
+
+  #[test]
+  fn a_locked_dictation_shows_how_to_finish_before_any_text() {
+    let mut preview = Preview::default();
+    preview.start();
+    assert!(preview.lock("fn".to_string()));
+    assert!(preview.visible());
+    assert_eq!(preview.snapshot().stage, Stage::Locked);
+    assert_eq!(preview.snapshot().finish_key.as_deref(), Some("fn"));
+    assert!(preview.text("a long memo"));
+    assert_eq!(preview.snapshot().stage, Stage::Locked);
+    assert!(preview.release());
+    assert_eq!(preview.snapshot().stage, Stage::Finishing);
+    assert_eq!(preview.snapshot().finish_key, None);
+    preview.end();
+    assert!(!preview.lock("fn".to_string()), "no dictation to lock");
+    assert!(!preview.visible());
+  }
+
+  #[test]
+  fn a_password_field_hides_a_locked_dictation_too() {
+    let mut preview = Preview::default();
+    preview.start();
+    preview.block();
+    assert!(!preview.lock("fn".to_string()));
+    assert!(!preview.visible());
   }
 
   #[test]

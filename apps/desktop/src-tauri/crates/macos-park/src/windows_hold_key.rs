@@ -1,9 +1,11 @@
 //! Watches a key held on its own on Windows, for hold-to-talk dictation.
 //!
 //! A low-level keyboard hook on a thread of its own receives key changes and
-//! passes every one on unchanged. Only virtual-key codes are read, never
+//! passes them on unchanged. Only virtual-key codes are read, never
 //! characters, and only to tell the hold key from a shortcut on it; nothing
-//! is kept. Events injected by an app, stella's own typing included, are
+//! is kept. The one exception: while the caller claims Escape (a dictation
+//! Escape cancels), an Escape press is reported and kept from the app in
+//! front. Events injected by an app, stella's own typing included, are
 //! ignored.
 //!
 //! Windows opens the Start menu when the Windows key is released with no
@@ -38,7 +40,7 @@ use windows_sys::Win32::{
   },
 };
 
-use crate::hold_key_edges::{HoldEdge, HoldKey, WindowsMatcher};
+use crate::hold_key_edges::{EscapeClaim, Event, HoldEdge, HoldKey, WindowsMatcher};
 
 /// Unassigned by Windows; pressing it keeps the Start menu shut.
 const MASK_KEY: u16 = 0xE8;
@@ -53,6 +55,14 @@ pub struct HoldKeyUnsupported;
 pub struct HoldKeyListener {
   stop: Arc<AtomicBool>,
   thread_id: Arc<AtomicU32>,
+  escape: EscapeClaim,
+}
+
+impl HoldKeyListener {
+  /// Where the caller says whether Escape is dictation's now.
+  pub fn escape_claim(&self) -> EscapeClaim {
+    self.escape.clone()
+  }
 }
 
 impl Drop for HoldKeyListener {
@@ -68,6 +78,7 @@ impl Drop for HoldKeyListener {
 
 struct Context {
   matcher: WindowsMatcher,
+  escape: EscapeClaim,
   masks_start_menu: bool,
   stop: Arc<AtomicBool>,
   thread_id: u32,
@@ -91,7 +102,9 @@ pub fn listen_for_hold_key(
   let matcher = WindowsMatcher::new(key).ok_or(HoldKeyUnsupported)?;
   let stop = Arc::new(AtomicBool::new(false));
   let thread_id = Arc::new(AtomicU32::new(0));
+  let escape = EscapeClaim::default();
   let (thread_stop, thread_id_out) = (Arc::clone(&stop), Arc::clone(&thread_id));
+  let thread_escape = escape.clone();
   thread::Builder::new()
     .name("dictation-hold-key".to_string())
     .spawn(move || {
@@ -109,6 +122,7 @@ pub fn listen_for_hold_key(
       CONTEXT.with_borrow_mut(|context| {
         *context = Some(Context {
           matcher,
+          escape: thread_escape,
           masks_start_menu: key == HoldKey::ControlWindows,
           stop: thread_stop,
           thread_id: id,
@@ -118,7 +132,11 @@ pub fn listen_for_hold_key(
       serve(&on_listening);
     })
     .map_err(|_spawn_failed| HoldKeyUnsupported)?;
-  Ok(HoldKeyListener { stop, thread_id })
+  Ok(HoldKeyListener {
+    stop,
+    thread_id,
+    escape,
+  })
 }
 
 fn serve(on_listening: &dyn Fn(bool)) {
@@ -188,7 +206,8 @@ fn press_mask_key() {
   }
 }
 
-/// Reads the key change, then passes it on unchanged.
+/// Reads the key change, then passes it on unchanged unless it was a claimed
+/// Escape.
 unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
   if code == HC_ACTION as i32 {
     // SAFETY: for HC_ACTION, `lparam` points to the event's KBDLLHOOKSTRUCT.
@@ -201,33 +220,37 @@ unsafe extern "system" fn on_key(code: i32, wparam: WPARAM, lparam: LPARAM) -> L
     if let Some(down) = down
       && event.flags & LLKHF_INJECTED == 0
       && let Ok(vk_code) = u16::try_from(event.vkCode)
+      && feed(vk_code, down) == Event::Swallow
     {
-      feed(vk_code, down);
+      // A nonzero result keeps the event from every app.
+      return 1;
     }
   }
   // SAFETY: passes the event to the next hook, as every hook must.
   unsafe { CallNextHookEx(ptr::null_mut(), code, wparam, lparam) }
 }
 
-fn feed(vk_code: u16, down: bool) {
+fn feed(vk_code: u16, down: bool) -> Event {
   CONTEXT.with(|cell| {
     // A hook called again while the state is borrowed skips the event.
     let Ok(mut borrowed) = cell.try_borrow_mut() else {
-      return;
+      return Event::Pass;
     };
     let Some(context) = borrowed.as_mut() else {
-      return;
+      return Event::Pass;
     };
-    let Some(edge) = context.matcher.feed(vk_code, down) else {
-      return;
+    let fed = context.matcher.feed(vk_code, down, context.escape.get());
+    let Some(edge) = fed.edge else {
+      return fed.event;
     };
     if context.stop.load(Ordering::SeqCst) {
-      return;
+      return Event::Pass;
     }
     if context.masks_start_menu && matches!(edge, HoldEdge::Down { .. }) {
       // SAFETY: posting to this thread's own queue.
       unsafe { PostThreadMessageW(context.thread_id, MASK_MESSAGE, 0, 0) };
     }
     (context.on_edge)(edge);
-  });
+    fed.event
+  })
 }

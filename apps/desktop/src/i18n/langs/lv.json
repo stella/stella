@@ -835,6 +835,15 @@
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."
     },
     "keptInHistory": "Katrs diktāts tiek saglabāts arī šī datora starpliktuves vēsturē.",
+    "keyMode": {
+      "choices": {
+        "hold": "Izslēgts",
+        "holdOrLock": "Nospiežot divreiz"
+      },
+      "description": "Ātri divreiz nospiediet {shortcut}, lai diktētu, to neturot. Lai pabeigtu, vēlreiz nospiediet {shortcut}; lai atceltu, nospiediet Esc.",
+      "descriptionSpace": "Ātri divreiz nospiediet {shortcut} vai turiet to un nospiediet atstarpes taustiņu, lai diktētu, to neturot. Lai pabeigtu, vēlreiz nospiediet {shortcut}; lai atceltu, nospiediet Esc.",
+      "title": "Bez turēšanas"
+    },
     "language": {
       "automatic": "Automātiski",
       "automaticWith": "Automātiski ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Izvēlēties modeli…",
       "dismiss": "Aizvērt",
       "inputDevice": "Ievade: {device}",
+      "limitBody": "Viss, ko līdz tam teicāt, tika transkribēts. Lai turpinātu, sāciet jaunu diktēšanu.",
+      "limitTitle": "Diktēšana sasniedza maksimālo garumu",
       "missingBody": "Diktēšana tā vietā izmanto {device}.",
       "missingTitle": "{missing} nav pievienota",
       "modelBody": "Izvēlieties citu sadaļā Iestatījumi → Diktēšana. Šis diktāts tika pārrakstīts šajā datorā.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Tiek pabeigts…",
       "label": "Līdz šim diktētais teksts",
-      "listening": "Klausās…"
+      "listening": "Klausās…",
+      "locked": "Klausās bez turēšanas…",
+      "lockedHint": "Nospiediet {key}, lai pabeigtu, vai Esc, lai atceltu."
     },
     "removeFailed": "Runas modeli neizdevās noņemt. Mēģiniet vēlreiz.",
     "removeModel": "Noņemt",
@@ -1119,6 +1132,7 @@
         "body": "Turiet {shortcut} un runājiet, un teksts parādīsies tur, kur rakstāt. Vispirms atļaujiet mikrofonu, lai stella jūs dzirdētu.",
         "bodyMac": "Turiet {shortcut} un runājiet, un teksts parādīsies tur, kur rakstāt. Vispirms atļaujiet mikrofonu, lai stella jūs dzirdētu, un Pieejamību, lai tā varētu ierakstīt tekstu.",
         "choose": "Mikrofons diktēšanai",
+        "handsFree": "Garai diktēšanai ātri divreiz nospiediet {shortcut} un runājiet, to neturot. Lai pabeigtu, nospiediet to vēlreiz.",
         "title": "Ļaujiet stella jūs dzirdēt"
       },
       "screens": {

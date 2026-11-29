@@ -835,6 +835,15 @@
       "waiting": "stella zaznamená {shortcut}, jakmile bude mít přístup ke Zpřístupnění."
     },
     "keptInHistory": "Každý diktát se také uloží do historie schránky na tomto počítači.",
+    "keyMode": {
+      "choices": {
+        "hold": "Vypnuto",
+        "holdOrLock": "Dvojím stisknutím"
+      },
+      "description": "Stiskněte rychle dvakrát {shortcut} a diktujte bez držení. Dalším stisknutím {shortcut} diktování dokončíte, klávesou Esc ho zrušíte.",
+      "descriptionSpace": "Stiskněte rychle dvakrát {shortcut}, nebo ji podržte a stiskněte mezerník, a diktujte bez držení. Dalším stisknutím {shortcut} diktování dokončíte, klávesou Esc ho zrušíte.",
+      "title": "Bez držení"
+    },
     "language": {
       "automatic": "Automaticky",
       "automaticWith": "Automaticky ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Vybrat model…",
       "dismiss": "Zavřít",
       "inputDevice": "Vstup: {device}",
+      "limitBody": "Vše, co jste do té doby řekli, se přepsalo. Pokračujte novým diktováním.",
+      "limitTitle": "Diktování dosáhlo maximální délky",
       "missingBody": "Diktování místo toho používá {device}.",
       "missingTitle": "{missing} není připojeno",
       "modelBody": "Vyberte jiný v Nastavení → Diktování. Tento diktát byl přepsán v tomto počítači.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Dokončuji…",
       "label": "Co jste zatím nadiktovali",
-      "listening": "Poslouchám…"
+      "listening": "Poslouchám…",
+      "locked": "Poslouchám bez držení…",
+      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte."
     },
     "removeFailed": "Model řeči se nepodařilo odstranit. Zkuste to znovu.",
     "removeModel": "Odebrat",
@@ -1119,6 +1132,7 @@
         "body": "Podržte {shortcut} a mluvte, text se objeví tam, kde píšete. Nejdřív povolte mikrofon, aby vás stella slyšela.",
         "bodyMac": "Podržte {shortcut} a mluvte, text se objeví tam, kde píšete. Nejdřív povolte mikrofon, aby vás stella slyšela, a Zpřístupnění, aby mohla text napsat.",
         "choose": "Mikrofon pro diktování",
+        "handsFree": "U dlouhého diktování stiskněte rychle dvakrát {shortcut} a mluvte bez držení. Dalším stisknutím diktování dokončíte.",
         "title": "Ať vás stella slyší"
       },
       "screens": {

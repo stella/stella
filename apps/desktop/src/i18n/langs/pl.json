@@ -835,6 +835,15 @@
       "waiting": "stella wykryje {shortcut}, gdy otrzyma dostęp do Dostępności."
     },
     "keptInHistory": "Każde dyktowanie jest też zapisywane w historii schowka na tym komputerze.",
+    "keyMode": {
+      "choices": {
+        "hold": "Wyłączone",
+        "holdOrLock": "Naciśnij dwa razy"
+      },
+      "description": "Naciśnij szybko dwa razy {shortcut}, aby dyktować bez trzymania klawisza. Naciśnij {shortcut} ponownie, aby zakończyć, lub Esc, aby anulować.",
+      "descriptionSpace": "Naciśnij szybko dwa razy {shortcut} albo przytrzymaj go i naciśnij spację, aby dyktować bez trzymania klawisza. Naciśnij {shortcut} ponownie, aby zakończyć, lub Esc, aby anulować.",
+      "title": "Bez trzymania"
+    },
     "language": {
       "automatic": "Automatycznie",
       "automaticWith": "Automatycznie ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Wybierz model…",
       "dismiss": "Zamknij",
       "inputDevice": "Wejście: {device}",
+      "limitBody": "Dotychczasowa wypowiedź została przepisana. Zacznij nowe dyktowanie, aby kontynuować.",
+      "limitTitle": "Dyktowanie osiągnęło maksymalną długość",
       "missingBody": "Dyktowanie używa zamiast tego {device}.",
       "missingTitle": "{missing} nie jest podłączone",
       "modelBody": "Wybierz inny w Ustawieniach → Dyktowanie. To dyktowanie przepisano na tym komputerze.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Kończenie…",
       "label": "Dotychczas podyktowany tekst",
-      "listening": "Słucham…"
+      "listening": "Słucham…",
+      "locked": "Słucham bez trzymania…",
+      "lockedHint": "Naciśnij {key}, aby zakończyć, lub Esc, aby anulować."
     },
     "removeFailed": "Nie udało się usunąć modelu mowy. Spróbuj ponownie.",
     "removeModel": "Usuń",
@@ -1119,6 +1132,7 @@
         "body": "Przytrzymaj {shortcut} i mów, a tekst pojawi się tam, gdzie piszesz. Najpierw zezwól na mikrofon, żeby stella Cię słyszała.",
         "bodyMac": "Przytrzymaj {shortcut} i mów, a tekst pojawi się tam, gdzie piszesz. Najpierw zezwól na mikrofon, żeby stella Cię słyszała, i na Dostępność, żeby mogła wpisać tekst.",
         "choose": "Mikrofon do dyktowania",
+        "handsFree": "Przy długim dyktowaniu naciśnij szybko dwa razy {shortcut} i mów bez trzymania klawisza. Naciśnij go ponownie, aby zakończyć.",
         "title": "Niech stella Cię słyszy"
       },
       "screens": {

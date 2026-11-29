@@ -21,6 +21,7 @@ export const DICTATION_OFF = {
   enabled: false,
   failure: null,
   holdKey: "combination",
+  keyMode: "holdOrLock",
   keys: { code: "Space", modifiers: ["control", "alt"] },
   model: { status: "missing" },
   modelBytes: 740_363_168,

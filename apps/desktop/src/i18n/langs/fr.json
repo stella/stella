@@ -835,6 +835,15 @@
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."
     },
     "keptInHistory": "Chaque dictée est aussi conservée dans l’historique du presse-papiers de cet ordinateur.",
+    "keyMode": {
+      "choices": {
+        "hold": "Désactivé",
+        "holdOrLock": "Appuyer deux fois"
+      },
+      "description": "Appuyez deux fois rapidement sur {shortcut} pour dicter sans la maintenir. Appuyez de nouveau sur {shortcut} pour terminer, ou sur Échap pour annuler.",
+      "descriptionSpace": "Appuyez deux fois rapidement sur {shortcut}, ou maintenez-la et appuyez sur Espace, pour dicter sans la maintenir. Appuyez de nouveau sur {shortcut} pour terminer, ou sur Échap pour annuler.",
+      "title": "Mains libres"
+    },
     "language": {
       "automatic": "Automatique",
       "automaticWith": "Automatique ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Choisir un modèle…",
       "dismiss": "Fermer",
       "inputDevice": "Entrée : {device}",
+      "limitBody": "Tout ce que vous avez dit jusque-là a été transcrit. Lancez une nouvelle dictée pour continuer.",
+      "limitTitle": "La dictée a atteint sa durée maximale",
       "missingBody": "La dictée utilise {device} à la place.",
       "missingTitle": "{missing} n'est pas connecté",
       "modelBody": "Choisissez-en un dans Paramètres → Dictée. Cette dictée a été transcrite sur cet ordinateur.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Finalisation…",
       "label": "Ce que vous avez dicté jusqu’ici",
-      "listening": "Écoute…"
+      "listening": "Écoute…",
+      "locked": "Écoute mains libres…",
+      "lockedHint": "Appuyez sur {key} pour terminer, sur Échap pour annuler."
     },
     "removeFailed": "Le modèle vocal n’a pas pu être supprimé. Réessayez.",
     "removeModel": "Supprimer",
@@ -1119,6 +1132,7 @@
         "body": "Maintenez {shortcut} et parlez : le texte apparaît là où vous écrivez. D’abord, autorisez le microphone pour que stella vous entende.",
         "bodyMac": "Maintenez {shortcut} et parlez : le texte apparaît là où vous écrivez. D’abord, autorisez le microphone pour que stella vous entende, et l’Accessibilité pour qu’elle puisse saisir le texte.",
         "choose": "Microphone pour dicter",
+        "handsFree": "Pour une longue dictée, appuyez deux fois rapidement sur {shortcut} et parlez sans la maintenir. Appuyez de nouveau dessus pour terminer.",
         "title": "Laissez stella vous entendre"
       },
       "screens": {

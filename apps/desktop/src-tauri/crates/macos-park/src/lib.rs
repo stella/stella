@@ -39,6 +39,8 @@ pub use hold_key::{
 #[cfg(target_os = "windows")]
 mod windows_hold_key;
 #[cfg(target_os = "windows")]
+pub use hold_key_edges::{Escape, EscapeClaim};
+#[cfg(target_os = "windows")]
 pub use windows_hold_key::{HoldKeyListener, HoldKeyUnsupported, listen_for_hold_key};
 
 #[cfg(target_os = "macos")]

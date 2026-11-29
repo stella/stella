@@ -121,6 +121,11 @@ const MicrophoneScreen = ({
         title={t("dictationSetup.microphone.title")}
       />
       <ScreenContent>
+        {snapshot.keyMode === "holdOrLock" ? (
+          <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
+            {t("dictationSetup.microphone.handsFree", { shortcut })}
+          </p>
+        ) : null}
         <div className="bg-card overflow-hidden rounded-xl border empty:hidden">
           <PermissionsSection
             descriptions={{

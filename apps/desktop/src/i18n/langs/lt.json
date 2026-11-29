@@ -835,6 +835,15 @@
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
     },
     "keptInHistory": "Kiekvienas diktavimas taip pat išsaugomas šio kompiuterio iškarpinės istorijoje.",
+    "keyMode": {
+      "choices": {
+        "hold": "Išjungta",
+        "holdOrLock": "Paspaudus du kartus"
+      },
+      "description": "Greitai du kartus paspauskite {shortcut} ir diktuokite nelaikydami klavišo. Norėdami baigti, dar kartą paspauskite {shortcut}; norėdami atšaukti, paspauskite Esc.",
+      "descriptionSpace": "Greitai du kartus paspauskite {shortcut} arba jį laikydami paspauskite tarpo klavišą ir diktuokite nelaikydami klavišo. Norėdami baigti, dar kartą paspauskite {shortcut}; norėdami atšaukti, paspauskite Esc.",
+      "title": "Nelaikant klavišo"
+    },
     "language": {
       "automatic": "Automatiškai",
       "automaticWith": "Automatiškai ({languages})",
@@ -880,6 +889,8 @@
       "chooseModel": "Pasirinkti modelį…",
       "dismiss": "Uždaryti",
       "inputDevice": "Įvestis: {device}",
+      "limitBody": "Viskas, ką iki tol pasakėte, transkribuota. Norėdami tęsti, pradėkite naują diktavimą.",
+      "limitTitle": "Diktavimas pasiekė didžiausią trukmę",
       "missingBody": "Diktuojant vietoje jo naudojama {device}.",
       "missingTitle": "{missing} neprijungta",
       "modelBody": "Pasirinkite kitą skiltyje Nustatymai → Diktavimas. Šis įrašas perrašytas šiame kompiuteryje.",
@@ -924,7 +935,9 @@
     "preview": {
       "finishing": "Baigiama…",
       "label": "Iki šiol padiktuotas tekstas",
-      "listening": "Klausomasi…"
+      "listening": "Klausomasi…",
+      "locked": "Klausomasi nelaikant klavišo…",
+      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte."
     },
     "removeFailed": "Kalbos modelio pašalinti nepavyko. Bandykite dar kartą.",
     "removeModel": "Pašalinti",
@@ -1119,6 +1132,7 @@
         "body": "Laikykite {shortcut} ir kalbėkite, o tekstas atsiras ten, kur rašote. Pirmiausia leiskite naudoti mikrofoną, kad stella jus girdėtų.",
         "bodyMac": "Laikykite {shortcut} ir kalbėkite, o tekstas atsiras ten, kur rašote. Pirmiausia leiskite naudoti mikrofoną, kad stella jus girdėtų, ir Pritaikymą neįgaliesiems, kad ji galėtų įvesti tekstą.",
         "choose": "Mikrofonas diktavimui",
+        "handsFree": "Ilgam diktavimui greitai du kartus paspauskite {shortcut} ir kalbėkite nelaikydami klavišo. Norėdami baigti, paspauskite jį dar kartą.",
         "title": "Leiskite stella jus girdėti"
       },
       "screens": {
