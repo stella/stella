@@ -661,59 +661,65 @@ impl OpenFileProbe for NativeOpenFileProbe {
     &'a self,
     path: &'a Path,
   ) -> futures_util::future::BoxFuture<'a, EditorState> {
-    Box::pin(observe_open_handles(path))
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
+    {
+      Box::pin(observe_open_handles(path))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+      Box::pin(std::future::ready(observe_open_handles(path)))
+    }
   }
 }
 
-#[cfg(not(test))]
+#[cfg(all(not(test), any(target_os = "macos", target_os = "linux")))]
 async fn observe_open_handles(path: &Path) -> EditorState {
-  #[cfg(any(target_os = "macos", target_os = "linux"))]
+  const EDITOR_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+  match tokio::time::timeout(
+    EDITOR_PROBE_TIMEOUT,
+    tokio::process::Command::new("lsof")
+      .kill_on_drop(true)
+      .arg("-t")
+      .arg("-w")
+      .arg("--")
+      .arg(path)
+      .output(),
+  )
+  .await
   {
-    const EDITOR_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
-    match tokio::time::timeout(
-      EDITOR_PROBE_TIMEOUT,
-      tokio::process::Command::new("lsof")
-        .kill_on_drop(true)
-        .arg("-t")
-        .arg("-w")
-        .arg("--")
-        .arg(path)
-        .output(),
-    )
-    .await
+    Ok(Ok(output)) if !output.stdout.is_empty() => EditorState::Attached,
+    Ok(Ok(output)) if output.status.code() == Some(1) && output.stderr.is_empty() => {
+      EditorState::Closed
+    }
+    _ => EditorState::Unknown,
+  }
+}
+
+#[cfg(all(not(test), windows))]
+fn observe_open_handles(path: &Path) -> EditorState {
+  match crate::local_store::open_private(
+    crate::local_store::OpenMode::ExclusiveRead,
+    path,
+  ) {
+    Ok(_) => EditorState::Closed,
+    Err(error)
+      if matches!(
+        error.kind(),
+        ErrorKind::PermissionDenied | ErrorKind::WouldBlock
+      ) =>
     {
-      Ok(Ok(output)) if !output.stdout.is_empty() => EditorState::Attached,
-      Ok(Ok(output)) if output.status.code() == Some(1) && output.stderr.is_empty() => {
-        EditorState::Closed
-      }
-      _ => EditorState::Unknown,
+      EditorState::Attached
+    }
+    Err(error) => {
+      tracing::warn!(error = %error, "document editor observation is unavailable");
+      EditorState::Unknown
     }
   }
-  #[cfg(windows)]
-  {
-    match crate::local_store::open_private(
-      crate::local_store::OpenMode::ExclusiveRead,
-      path,
-    ) {
-      Ok(_) => EditorState::Closed,
-      Err(error)
-        if matches!(
-          error.kind(),
-          ErrorKind::PermissionDenied | ErrorKind::WouldBlock
-        ) =>
-      {
-        EditorState::Attached
-      }
-      Err(error) => {
-        tracing::warn!(error = %error, "document editor observation is unavailable");
-        EditorState::Unknown
-      }
-    }
-  }
-  #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-  {
-    EditorState::Unknown
-  }
+}
+
+#[cfg(all(not(test), not(any(target_os = "macos", target_os = "linux", windows))))]
+const fn observe_open_handles(_path: &Path) -> EditorState {
+  EditorState::Unknown
 }
 
 impl SessionManager {
