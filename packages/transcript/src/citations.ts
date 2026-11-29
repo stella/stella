@@ -295,7 +295,8 @@ const sharedRules = (
     ),
     act,
     collections,
-    morphemes: morphemes.toSorted(
+    // A fresh array, sorted in place: Hermes has no `toSorted`.
+    morphemes: morphemes.sort(
       ([left], [right]) => Array.from(right).length - Array.from(left).length,
     ),
   };

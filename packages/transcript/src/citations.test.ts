@@ -62,7 +62,7 @@ describe("writeDictationCitations", () => {
     ).toBe(`§${NO_BREAK_SPACE}2`);
   });
 
-  test("the forms are the ones the desktop stores", () => {
+  test("the forms are the ones the rules file lists", () => {
     expect(RULES.forms).toEqual([...DICTATION_CITATION_FORMS]);
     expect(RULES.defaultForm).toBe("written");
   });
@@ -149,7 +149,7 @@ const keptTokens = (text: string): Map<string, number> => {
 describe("properties", () => {
   test("writing citations twice changes nothing more", () => {
     assertProperty(
-      "transcript.citations.idempotent",
+      "writing citations twice changes nothing more",
       fc.property(dictated, languages, (text, chosen) => {
         const once = writeCitations(text, chosen);
         expect(writeCitations(once, chosen)).toBe(once);
@@ -171,7 +171,7 @@ describe("properties", () => {
       )
       .map((pieces) => pieces.map(([word, gap]) => `${word}${gap}`).join(""));
     assertProperty(
-      "transcript.citations.no-citation-word-unchanged",
+      "text without a citation word stays as it is",
       fc.property(plain, languages, (text, chosen) => {
         expect(writeCitations(text, chosen)).toBe(text);
       }),
@@ -180,7 +180,7 @@ describe("properties", () => {
 
   test("no digit or letter of the dictation is lost", () => {
     assertProperty(
-      "transcript.citations.keeps-digits-and-letters",
+      "no digit or letter of the dictation is lost",
       fc.property(dictated, languages, (text, chosen) => {
         const written = keptTokens(writeCitations(text, chosen));
         for (const [word, count] of keptTokens(text)) {
@@ -207,7 +207,7 @@ describe("properties", () => {
       return unit === 0 ? ten : `${ten} ${named(units, unit)}`;
     };
     assertProperty(
-      "transcript.citations.spoken-chain-reads-written",
+      "a section, subsection and letter spoken in words read as written",
       fc.property(
         fc.constantFrom(...LANGUAGES),
         fc.integer({ min: 1, max: 99 }),
