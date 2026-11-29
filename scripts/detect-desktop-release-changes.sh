@@ -152,6 +152,7 @@ rebuild_paths=(
   "packages/api-contract/src/chat-tool-policy.ts"
   "packages/api-contract/src/desktop-presence.ts"
   "packages/api-contract/src/desktop-runner-answers.ts"
+  "packages/api-contract/src/desktop-runner-stored.ts"
   "packages/api-contract/src/desktop-runner.ts"
   "packages/api-contract/src/display-name.ts"
   "packages/api-contract/src/document-version-upload.ts"
