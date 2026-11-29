@@ -8,7 +8,7 @@ import {
   runEval,
   summarizeEvalRuns,
 } from "./harness";
-import type { EvalDefinition } from "./harness";
+import type { EvalColumn, EvalDefinition } from "./harness";
 
 type Detail = { words: number };
 
@@ -108,6 +108,13 @@ describe("runEval", () => {
       "known: passes, fails, throws",
     );
   });
+});
+
+test("a run detail that JSON cannot hold is a type error", () => {
+  // @ts-expect-error A function in the detail would be dropped from the saved record.
+  const columns: EvalColumn<{ score: () => number }>[] = [];
+
+  expect(columns).toEqual([]);
 });
 
 describe("summarizeEvalRuns", () => {

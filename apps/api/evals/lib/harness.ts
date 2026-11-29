@@ -8,6 +8,8 @@ import type { TokenUsage } from "@tanstack/ai";
 import { Result, TaggedError } from "better-result";
 import { parseArgs } from "node:util";
 
+import type { JsonValue } from "@/api/lib/json-value";
+
 export const EVAL_OUTCOME = {
   pass: "pass",
   fail: "fail",
@@ -21,7 +23,7 @@ export type EvalModelTarget<TModel> =
   | { type: "resolved"; id: string; model: TModel }
   | { type: "resolution-error"; id: string; message: string };
 
-export type EvalRunResult<TDetail> = {
+export type EvalRunResult<TDetail extends JsonValue> = {
   outcome: EvalOutcome;
   /** Why a run did not pass, one short entry per reason. */
   issues: readonly string[];
@@ -31,13 +33,13 @@ export type EvalRunResult<TDetail> = {
   detail: TDetail;
 };
 
-export type EvalColumn<TDetail> = {
+export type EvalColumn<TDetail extends JsonValue> = {
   header: string;
   align: "left" | "right";
   cell: (detail: TDetail) => string;
 };
 
-type EvalReportShape<TDetail> = {
+type EvalReportShape<TDetail extends JsonValue> = {
   /** Eval-specific table columns, between `outcome` and `issues`. */
   columns: readonly EvalColumn<TDetail>[];
   /** Extra text for a model's summary line, after the pass count. */
@@ -47,7 +49,7 @@ type EvalReportShape<TDetail> = {
 export type EvalDefinition<
   TModel,
   TScenario extends { id: string },
-  TDetail,
+  TDetail extends JsonValue,
 > = EvalReportShape<TDetail> & {
   id: string;
   defaultModels: readonly string[];
@@ -63,7 +65,7 @@ export type EvalDefinition<
   }) => Promise<EvalRunResult<TDetail>>;
 };
 
-export type EvalRunRecord<TDetail> = {
+export type EvalRunRecord<TDetail extends JsonValue> = {
   evalId: string;
   modelId: string;
   scenarioId: string;
@@ -86,7 +88,11 @@ export class EvalUsageError extends TaggedError("EvalUsageError")<{
   message: string;
 }> {}
 
-type RunEvalArgs<TModel, TScenario extends { id: string }, TDetail> = {
+type RunEvalArgs<
+  TModel,
+  TScenario extends { id: string },
+  TDetail extends JsonValue,
+> = {
   definition: EvalDefinition<TModel, TScenario, TDetail>;
   options: EvalRunOptions;
   log: (line: string) => void;
@@ -95,7 +101,7 @@ type RunEvalArgs<TModel, TScenario extends { id: string }, TDetail> = {
 export const runEval = async <
   TModel,
   TScenario extends { id: string },
-  TDetail,
+  TDetail extends JsonValue,
 >({
   definition,
   options,
@@ -183,7 +189,7 @@ export type EvalModelSummary = {
 };
 
 export const summarizeEvalRuns = (
-  records: readonly EvalRunRecord<unknown>[],
+  records: readonly EvalRunRecord<JsonValue>[],
 ): EvalModelSummary[] =>
   [...new Set(records.map((record) => record.modelId))].map((modelId) => {
     const modelRecords = records.filter((record) => record.modelId === modelId);
@@ -212,7 +218,7 @@ export const summarizeEvalRuns = (
 const tableCell = (text: string): string =>
   text.replaceAll("|", "\\|").replaceAll("\n", " ");
 
-export const renderEvalReport = <TDetail>(
+export const renderEvalReport = <TDetail extends JsonValue>(
   { columns, summarize }: EvalReportShape<TDetail>,
   records: readonly EvalRunRecord<TDetail>[],
 ): string => {
@@ -328,7 +334,7 @@ export const parseEvalCliArgs = (
 export const runEvalCli = async <
   TModel,
   TScenario extends { id: string },
-  TDetail,
+  TDetail extends JsonValue,
 >(
   definition: EvalDefinition<TModel, TScenario, TDetail>,
 ): Promise<void> => {

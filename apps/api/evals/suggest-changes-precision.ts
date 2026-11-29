@@ -51,6 +51,8 @@ import type { FolioAIEditSnapshot } from "@stll/folio-core/server";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { projectChatToolSchemasForProvider } from "@/api/lib/chat/provider-tool-projection";
 import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
+import { toJsonValue } from "@/api/lib/json-value";
+import type { JsonValue } from "@/api/lib/json-value";
 import {
   mergeGenerationOptions,
   systemPromptsPatch,
@@ -292,8 +294,8 @@ const TASKS: readonly EvalTask[] = [
 
 type ToolTrace = {
   name: string;
-  input: unknown;
-  output: unknown;
+  input: JsonValue;
+  output: JsonValue;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -319,7 +321,11 @@ const createEvalTools = ({ trace, bridge }: ToolContext): AnyServerTool[] =>
           bridge,
           TOOL_OPTIONS,
         );
-        trace.push({ name: definition.name, input, output });
+        trace.push({
+          name: definition.name,
+          input: toJsonValue(input),
+          output: toJsonValue(output),
+        });
         return output;
       }),
     );
