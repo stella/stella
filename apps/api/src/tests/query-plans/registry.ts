@@ -74,7 +74,6 @@ import { sourceArrivalsRefreshQuery } from "@/api/lib/case-law/source-arrivals-r
 import {
   corpusIndexFlipBehindCursorQuery,
   corpusIndexFlipCoveragePageQuery,
-  corpusIndexFlipPageRecountQuery,
   corpusIndexFlipRegressionQuery,
 } from "@/api/lib/legal-search/corpus-index-flip-parity";
 import { corpusProjectionErasureClaimQuery } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
@@ -123,20 +122,6 @@ type QueryPlanEntry = {
 
 /** A generation a flip could move the seeded one's readers to. */
 const FLIP_CANDIDATE_GENERATION = "case_law_v10";
-
-/** Two walked pages' bounds, as a flip's coverage walk keeps them. */
-const FLIP_WALKED_PAGES = [
-  {
-    after: null,
-    last: "0198e331-e578-7000-8000-000000000400",
-    walked: 1000,
-  },
-  {
-    after: "0198e331-e578-7000-8000-000000000400",
-    last: "0198e331-e578-7000-8000-000000000800",
-    walked: 1000,
-  },
-] as const;
 
 /**
  * A read that resolves a decision's language versions probes that one group,
@@ -974,31 +959,8 @@ export const QUERY_PLAN_REGISTRY = [
     contract: planContracts["corpus-index.flip-coverage-page"],
   },
   {
-    // Under the flip's fence: every walked page counted again, one
-    // index-only primary-key range count per page.
-    id: "corpus-index.flip-page-recount",
-    class: "aggregate",
-    role: "root",
-    build: () =>
-      corpusIndexFlipPageRecountQuery(
-        {
-          family: "case_law",
-          serving: QUERY_PLAN_SAMPLE.caseLaw.generation,
-          candidate: FLIP_CANDIDATE_GENERATION,
-        },
-        FLIP_WALKED_PAGES,
-      ),
-    seed: "case-law",
-    heapFetchMitigation: {
-      type: "heapFetchBudget",
-      rows: 5000,
-      reason:
-        "Operator-only, under the flip's fence: one primary-key range count per walked page, at most the coverage page size, and heap visits are only for pages not yet all-visible (measured 0.1 to 0.3 s per 2 M states).",
-    },
-    contract: planContracts["corpus-index.flip-page-recount"],
-  },
-  {
-    // Under the flip's fence: the moved pages' states and the listed ones,
+    // Under the flip's fence: the serving states inserted since the walk's
+    // insert watermark, through the insert-order index, and the listed ones,
     // each probed by primary key in both generations.
     id: "corpus-index.flip-behind-cursor",
     class: "page",
@@ -1011,7 +973,10 @@ export const QUERY_PLAN_REGISTRY = [
           candidate: FLIP_CANDIDATE_GENERATION,
         },
         {
-          pages: FLIP_WALKED_PAGES,
+          // Far above the seed's values, as a watermark is above all but the
+          // few states inserted since the walk began.
+          insertedAfter: Number.MAX_SAFE_INTEGER - 1,
+          limit: 50_001,
           listed: ["0198e331-e578-7000-8000-000000000900"],
         },
       ),
@@ -1020,7 +985,7 @@ export const QUERY_PLAN_REGISTRY = [
       type: "heapFetchBudget",
       rows: 50_000,
       reason:
-        "Operator-only, under the flip's fence: one serving and one candidate primary-key probe per state of a page whose count moved or of the listed ones, at most the recheck bound, and heap visits are only for pages not yet all-visible.",
+        "Operator-only, under the flip's fence: one serving and one candidate primary-key probe per state inserted since the walk began or listed by it, at most the read's cap, and heap visits are only for pages not yet all-visible.",
     },
     contract: planContracts["corpus-index.flip-behind-cursor"],
   },

@@ -1,0 +1,4 @@
+{
+  "add-column": "One nullable bigint column with no default on corpus_index_projection_states, so no row is rewritten; catalog-only under 1s lock_timeout and 5s statement_timeout.",
+  "create-trigger": "Two row triggers on corpus_index_projection_states, one stamping the new column on insert and one refusing an update of it; catalog-only under 1s lock_timeout and 5s statement_timeout, scanning no row."
+}

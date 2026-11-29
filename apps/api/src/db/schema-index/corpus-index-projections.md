@@ -57,42 +57,43 @@ corpus_index_projection_delete_tasks.lease_expires_at    timestamptz  null      
 corpus_index_projection_delete_tasks.created_at          timestamptz  default,not null  corpus-index-projections.ts:516
 ```
 
-## corpus_index_projection_states · `corpusIndexProjectionStates` · corpus-index-projections.ts:611 · rls
+## corpus_index_projection_states · `corpusIndexProjectionStates` · corpus-index-projections.ts:623 · rls
 
 ```text
-corpus_index_projection_states.family                    text         fk,not null       corpus-index-projections.ts:614
-corpus_index_projection_states.generation                varchar      fk,not null       corpus-index-projections.ts:615
-corpus_index_projection_states.entity_id                 uuid         fk,not null       corpus-index-projections.ts:618
-corpus_index_projection_states.desired_action            text         not null          corpus-index-projections.ts:619
-corpus_index_projection_states.desired_epoch             bigint       not null          corpus-index-projections.ts:622
-corpus_index_projection_states.desired_at                timestamptz  default,null      corpus-index-projections.ts:628  When the current desired projection state was established; once the named copy trails it by two changes with other content, when that happened (`corpusIndexPro…
-corpus_index_projection_states.desired_fingerprint       varchar      null              corpus-index-projections.ts:629
-corpus_index_projection_states.desired_index_id          varchar      null              corpus-index-projections.ts:630
-corpus_index_projection_states.work_status               text         default,not null  corpus-index-projections.ts:631
-corpus_index_projection_states.append_mode               text         default,not null  corpus-index-projections.ts:641  Retired: whether a failed shared append isolated the entity into single requests.
-corpus_index_projection_states.append_request_cap        integer      default,not null  corpus-index-projections.ts:651  The most revisions the entity's next append may share a request with, itself included; a power of two, halved by every shared append that failed without saying…
-corpus_index_projection_states.retry_not_before          timestamptz  null              corpus-index-projections.ts:655
-corpus_index_projection_states.failure_attempts          integer      default,not null  corpus-index-projections.ts:656
-corpus_index_projection_states.last_failure_kind         text         null              corpus-index-projections.ts:657
-corpus_index_projection_states.last_failure_message      varchar      null              corpus-index-projections.ts:660
-corpus_index_projection_states.applied_action            text         null              corpus-index-projections.ts:661
-corpus_index_projection_states.applied_epoch             bigint       fk,null           corpus-index-projections.ts:664
-corpus_index_projection_states.applied_revision          uuid         fk,null           corpus-index-projections.ts:667  Exact successfully applied revision.
-corpus_index_projection_states.applied_revision_settled  boolean      default,not null  corpus-index-projections.ts:675  Whether the applied revision has settled, so the index no longer holds it and a replacement may be appended.
-corpus_index_projection_states.applied_fingerprint       varchar      fk,null           corpus-index-projections.ts:679
-corpus_index_projection_states.applied_index_id          varchar      fk,null           corpus-index-projections.ts:680
-corpus_index_projection_states.applied_at                timestamptz  null              corpus-index-projections.ts:681
-corpus_index_projection_states.created_at                timestamptz  default,not null  corpus-index-projections.ts:682
-corpus_index_projection_states.updated_at                timestamptz  default,not null  corpus-index-projections.ts:683
+corpus_index_projection_states.family                    text         fk,not null       corpus-index-projections.ts:626
+corpus_index_projection_states.generation                varchar      fk,not null       corpus-index-projections.ts:627
+corpus_index_projection_states.entity_id                 uuid         fk,not null       corpus-index-projections.ts:630
+corpus_index_projection_states.desired_action            text         not null          corpus-index-projections.ts:631
+corpus_index_projection_states.desired_epoch             bigint       not null          corpus-index-projections.ts:634
+corpus_index_projection_states.desired_at                timestamptz  default,null      corpus-index-projections.ts:640  When the current desired projection state was established; once the named copy trails it by two changes with other content, when that happened (`corpusIndexPro…
+corpus_index_projection_states.desired_fingerprint       varchar      null              corpus-index-projections.ts:641
+corpus_index_projection_states.desired_index_id          varchar      null              corpus-index-projections.ts:642
+corpus_index_projection_states.work_status               text         default,not null  corpus-index-projections.ts:643
+corpus_index_projection_states.append_mode               text         default,not null  corpus-index-projections.ts:653  Retired: whether a failed shared append isolated the entity into single requests.
+corpus_index_projection_states.append_request_cap        integer      default,not null  corpus-index-projections.ts:663  The most revisions the entity's next append may share a request with, itself included; a power of two, halved by every shared append that failed without saying…
+corpus_index_projection_states.retry_not_before          timestamptz  null              corpus-index-projections.ts:667
+corpus_index_projection_states.failure_attempts          integer      default,not null  corpus-index-projections.ts:668
+corpus_index_projection_states.last_failure_kind         text         null              corpus-index-projections.ts:669
+corpus_index_projection_states.last_failure_message      varchar      null              corpus-index-projections.ts:672
+corpus_index_projection_states.applied_action            text         null              corpus-index-projections.ts:673
+corpus_index_projection_states.applied_epoch             bigint       fk,null           corpus-index-projections.ts:676
+corpus_index_projection_states.applied_revision          uuid         fk,null           corpus-index-projections.ts:679  Exact successfully applied revision.
+corpus_index_projection_states.applied_revision_settled  boolean      default,not null  corpus-index-projections.ts:687  Whether the applied revision has settled, so the index no longer holds it and a replacement may be appended.
+corpus_index_projection_states.applied_fingerprint       varchar      fk,null           corpus-index-projections.ts:691
+corpus_index_projection_states.applied_index_id          varchar      fk,null           corpus-index-projections.ts:692
+corpus_index_projection_states.applied_at                timestamptz  null              corpus-index-projections.ts:693
+corpus_index_projection_states.created_at                timestamptz  default,not null  corpus-index-projections.ts:694
+corpus_index_projection_states.created_seq               bigint       null              corpus-index-projections.ts:701  Insert order: a value of `corpus_index_projection_states_created_seq` a row trigger takes for every inserted state, while the inserting statement holds the pro…
+corpus_index_projection_states.updated_at                timestamptz  default,not null  corpus-index-projections.ts:702
 ```
 
-## case_law_ranking_signal_changes · `caseLawRankingSignalChanges` · corpus-index-projections.ts:906 · rls
+## case_law_ranking_signal_changes · `caseLawRankingSignalChanges` · corpus-index-projections.ts:931 · rls
 
 Case-law decisions whose ranking signals may have moved since their projection was derived: an authority write that moved the decision's bucket, or a publicati…
 
 ```text
-case_law_ranking_signal_changes.decision_id    uuid         pk,not null       corpus-index-projections.ts:909
-case_law_ranking_signal_changes.change_count   bigint       default,not null  corpus-index-projections.ts:910
-case_law_ranking_signal_changes.enqueued_at    timestamptz  default,not null  corpus-index-projections.ts:914
-case_law_ranking_signal_changes.claimed_until  timestamptz  null              corpus-index-projections.ts:916  A drain's lease on the row; null while no drain holds it.
+case_law_ranking_signal_changes.decision_id    uuid         pk,not null       corpus-index-projections.ts:934
+case_law_ranking_signal_changes.change_count   bigint       default,not null  corpus-index-projections.ts:935
+case_law_ranking_signal_changes.enqueued_at    timestamptz  default,not null  corpus-index-projections.ts:939
+case_law_ranking_signal_changes.claimed_until  timestamptz  null              corpus-index-projections.ts:941  A drain's lease on the row; null while no drain holds it.
 ```

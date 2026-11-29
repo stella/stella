@@ -1589,7 +1589,7 @@ const describePlan = (
   ...(plan.walk === null
     ? []
     : [
-        `checked: coverage walk read every state of ${plan.walk.pair.serving} (${String(plan.walk.coverage.walked)} in ${String(plan.walk.pages.length)} pages); none that wants an upsert without a state in ${plan.request.candidate}`,
+        `checked: coverage walk read every state of ${plan.walk.pair.serving} (${String(plan.walk.coverage.walked)} in ${String(plan.walk.pages)} pages); none that wants an upsert without a state in ${plan.request.candidate}`,
       ]),
 ];
 
@@ -1598,7 +1598,7 @@ const behindCursorLine = (
 ): string => {
   switch (behind.type) {
     case "read":
-      return `behind the walk's cursor: ${String(behind.pages)} pages counted again, ${String(behind.changedPages)} moved; ${String(behind.reread)} states probed again, ${String(behind.missing)} without a candidate state`;
+      return `behind the walk's cursor: ${String(behind.inserted)} states inserted since the walk began; ${String(behind.reread)} states probed again, ${String(behind.missing)} without a candidate state`;
     case "not_read":
       return "behind the walk's cursor: not read (the walk did not reach its end)";
     case "unprovable":

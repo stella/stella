@@ -196,6 +196,11 @@ const CORPUS_PROJECTION_REVISION_MIGRATION_PATHS = [
     "20261107183000_corpus_projection_revision_settled",
     "migration.sql",
   ),
+  nodePath.join(
+    DRIZZLE_DIR,
+    "20261129150000_corpus_projection_state_insert_order",
+    "migration.sql",
+  ),
 ] as const;
 
 type PgliteSchemaDb = {

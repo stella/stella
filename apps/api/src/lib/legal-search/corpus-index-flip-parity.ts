@@ -77,18 +77,22 @@
  *   Decision ids are time ordered, so this is where new decisions land;
  * - behind the cursor: every serving state created after its page was read,
  *   and every serving state the walk saw with no candidate state that has
- *   come to want an upsert since. The walk keeps each page's bounds and count
- *   and lists the serving states it found with no candidate state that wanted
- *   no upsert; the decision counts every page again (one index-only range
- *   count per page) and re-reads the pages whose count moved and the listed
- *   states, by primary key. Nothing deletes a state of an active generation
- *   (a database trigger allows it only once the generation is retired), so a
- *   page whose count did not move holds exactly the states the walk read, and
- *   a page whose count fell refuses as undecided. No writer contract is
- *   trusted for this: a writer that gives the serving generation a state and
- *   the candidate none is caught however it came to do so. Measured on 2 M
- *   serving states, the recount takes 0.1 to 0.3 s (all-visible or not), so
- *   about 1 to 1.5 s at 10 M, under the fence.
+ *   come to want an upsert since. Before its first page the walk takes an
+ *   insert watermark under the exclusive fence: the last value of the
+ *   sequence every state insert takes while it holds the shared side of the
+ *   fence (a row trigger behind the statement trigger that joins it, so no
+ *   inserting path can skip either). Every state with a value up to the
+ *   watermark, or none, had committed before the first page, so a state the
+ *   walk did not see holds a larger value. The decision reads the serving
+ *   states above the watermark through the insert-order index (at most
+ *   `CORPUS_INDEX_FLIP_INSERTED_MAX`), and the states the walk listed with no
+ *   candidate state that wanted no upsert, and probes each by primary key.
+ *   Nothing deletes a state of an active generation (a database trigger allows
+ *   it only once the generation is retired), and a listed state found gone
+ *   refuses as undecided. No writer contract is trusted for this: a writer
+ *   that gives the serving generation a state and the candidate none is
+ *   caught however it came to do so. The work is bounded by the caps, not by
+ *   the generation's size.
  *
  * The other order, holding writers back for the whole walk, would pause every
  * projection writer for tens of minutes at 10 M states.
@@ -101,10 +105,12 @@ import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
 import {
+  CORPUS_INDEX_PROJECTION_STATES_CREATED_SEQ,
   corpusIndexGenerations,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
+import { setSharedLockTimeout } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import { corpusProjectionAppendHold } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -124,6 +130,7 @@ import {
   CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES,
   type CorpusIndexAppendHold,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import { lockCorpusIndexProjectionFlipTx } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import {
   CORPUS_INDEX_PROJECTION_SERVING,
   corpusIndexProjectionIntentIsOutstanding,
@@ -188,14 +195,17 @@ const CORPUS_INDEX_FLIP_TAIL_MAX = 5000;
 const CORPUS_INDEX_FLIP_UNCOVERED_MAX = 50_000;
 
 /**
- * Serving states the decision re-reads in pages whose count moved behind the
- * walk's cursor, at most; past it the verdict is undecided and walking again
- * (when the inflow behind the cursor is quieter) settles it.
+ * Serving states inserted since the walk's insert watermark that the decision
+ * re-reads, at most; past it the verdict is undecided and walking again (when
+ * the inflow is quieter) settles it. The read takes at most one more, so the
+ * work under the fence is bounded by this, not by the generation's size.
  */
-const CORPUS_INDEX_FLIP_RECHECK_MAX = 50_000;
+const CORPUS_INDEX_FLIP_INSERTED_MAX = 50_000;
 
-/** The smallest uuid: the first page's lower bound, inclusive. */
-const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+/** How long the walk's insert watermark waits for the exclusive fence. */
+export const CORPUS_INDEX_FLIP_WATERMARK_LOCK_TIMEOUT_MS = 2000;
+
+const CREATED_SEQ_INDEX = "corpus_index_projection_states_created_seq_idx";
 
 export class CorpusIndexFlipPairRefusedError extends TaggedError(
   "CorpusIndexFlipPairRefusedError",
@@ -962,84 +972,34 @@ export const corpusIndexFlipCoveragePageQuery = (
       ), '[]'::json) AS uncovered`;
 };
 
-/** One walked page as the decision counts it again: its bounds and count. */
-type CorpusIndexFlipCoveragePageBound = {
-  /** Exclusive lower bound; null for the first page (from the start). */
-  after: string | null;
-  /** Inclusive upper bound: the last state the page read. */
-  last: string;
-  walked: number;
-};
-
-/** The serving states of `pages`, as a range join over their bounds. */
-const pageRanges = (
-  pages: readonly { after: string | null; last: string }[],
-): SQL =>
-  sql`jsonb_to_recordset(${JSON.stringify(
-    pages.map(({ after, last }) => ({ after_id: after, last_id: last })),
-  )}::text::jsonb) AS page(after_id uuid, last_id uuid)`;
-
-/** The serving states one page's bounds hold, read through the primary key. */
-const inPage = (family: CorpusFamily, serving: string): SQL => sql`
-          ${generationOf(states, family, serving)}
-          AND ${states.entityId} >= coalesce(page.after_id, ${NIL_UUID}::uuid)
-          AND ${states.entityId} <= page.last_id
-          AND (page.after_id IS NULL OR ${states.entityId} <> page.after_id)`;
-
 /**
- * Every walked page counted again: one index-only range count per page, and
- * only the pages whose count moved come back. Under the fence, a page whose
- * count did not move holds exactly the states the walk read there.
- */
-export const corpusIndexFlipPageRecountQuery = (
-  pair: CorpusIndexFlipPair,
-  pages: readonly CorpusIndexFlipCoveragePageBound[],
-): SQL => {
-  const { family, serving } = pair;
-  return sql`
-    SELECT page.after_id::text AS after_id, page.last_id::text AS last_id,
-      page.walked, counted.states
-    FROM jsonb_to_recordset(${JSON.stringify(
-      pages.map(({ after, last, walked }) => ({
-        after_id: after,
-        last_id: last,
-        walked,
-      })),
-    )}::text::jsonb) AS page(after_id uuid, last_id uuid, walked int)
-    CROSS JOIN LATERAL (
-      SELECT count(*)::int AS states
-      FROM ${states}
-      WHERE ${inPage(family, serving)}
-    ) counted
-    WHERE counted.states <> page.walked`;
-};
-
-/**
- * The serving states of the pages whose count moved, and the listed states
- * the walk found with no candidate state, read again: each probed by primary
- * key in both generations. A state that wants an upsert with no candidate
- * state is missing; a listed state with no serving state left was removed.
+ * The serving states inserted after the walk's insert watermark, read through
+ * the insert-order index in insert order (at most `limit`), and the listed
+ * states the walk found with no candidate state, read again: each probed by
+ * primary key in both generations. A state that wants an upsert with no
+ * candidate state is missing; a listed state with no serving state left was
+ * removed.
  */
 export const corpusIndexFlipBehindCursorQuery = (
   pair: CorpusIndexFlipPair,
   {
-    pages,
+    insertedAfter,
+    limit,
     listed,
-  }: {
-    pages: readonly { after: string | null; last: string }[];
-    listed: readonly string[];
-  },
+  }: { insertedAfter: number; limit: number; listed: readonly string[] },
 ): SQL => {
   const { family, serving, candidate } = pair;
   return sql`
-    WITH reread AS MATERIALIZED (
-      SELECT in_page.entity_id
-      FROM ${pageRanges(pages)}
-      CROSS JOIN LATERAL (
-        SELECT ${states.entityId} AS entity_id
-        FROM ${states}
-        WHERE ${inPage(family, serving)}
-      ) in_page
+    WITH inserted AS MATERIALIZED (
+      SELECT ${states.entityId} AS entity_id
+      FROM ${states}
+      WHERE ${generationOf(states, family, serving)}
+        AND ${states.createdSeq} > ${insertedAfter}
+      ORDER BY ${states.createdSeq}
+      LIMIT ${limit}
+    ),
+    reread AS MATERIALIZED (
+      SELECT inserted.entity_id FROM inserted
       UNION
       SELECT listed.entity_id::uuid
       FROM jsonb_array_elements_text(${JSON.stringify(listed)}::text::jsonb) AS listed(entity_id)
@@ -1065,6 +1025,7 @@ export const corpusIndexFlipBehindCursorQuery = (
       ) candidate_presence ON true
     )
     SELECT
+      (SELECT count(*) FROM inserted)::int AS inserted,
       (SELECT count(*) FROM probed)::int AS reread,
       (SELECT count(*) FROM probed WHERE probed.desired_action IS NULL)::int AS removed,
       (
@@ -1081,6 +1042,27 @@ export const corpusIndexFlipBehindCursorQuery = (
         ) AS sampled
       ), '[]'::json) AS sample`;
 };
+
+/**
+ * The insert watermark of a walk, read under the exclusive projection fence:
+ * the last value the state insert-order sequence had given (0 before any)
+ * and whether the insert-order index is ready to read by. Every state
+ * insert holds the shared side of the fence from before its value is taken
+ * until its transaction ends, so under the exclusive side every state with a
+ * value up to the watermark, or none (inserted before the column existed), has
+ * committed or rolled back, and every state inserted later takes a larger one.
+ */
+const corpusIndexFlipInsertWatermarkQuery = (): SQL => sql`
+  SELECT
+    (
+      SELECT CASE WHEN is_called THEN last_value ELSE last_value - 1 END
+      FROM ${sql.identifier(CORPUS_INDEX_PROJECTION_STATES_CREATED_SEQ)}
+    )::text AS watermark,
+    coalesce((
+      SELECT index_state.indisvalid
+      FROM pg_catalog.pg_index index_state
+      WHERE index_state.indexrelid = to_regclass(${`public.${CREATED_SEQ_INDEX}`})
+    ), false) AS indexed`;
 
 /** Where a coverage walk stands: the last serving state it read. */
 export type CorpusIndexFlipCoverageCursor = { after: string | null };
@@ -1114,19 +1096,24 @@ type CorpusIndexFlipUncovered =
   | { type: "listed"; entityIds: readonly string[] }
   | { type: "too_many"; count: number };
 
-/** Why the decision cannot prove what changed behind the walk's cursor. */
+/**
+ * Why the decision cannot prove what changed behind the walk's cursor:
+ * `insert_order_unindexed` while the insert-order index is still being built
+ * after a rollout (the read would not be bounded without it).
+ */
 type CorpusIndexFlipBehindCursorUnprovable =
-  "states_removed" | "too_many_changed" | "too_many_uncovered";
+  | "states_removed"
+  | "too_many_inserted"
+  | "too_many_uncovered"
+  | "insert_order_unindexed";
 
 /** What the decision read behind the walk's cursor. */
 type CorpusIndexFlipBehindCursor =
   | {
       type: "read";
-      /** Pages counted again. */
-      pages: number;
-      /** Pages whose count moved since the walk read them. */
-      changedPages: number;
-      /** Serving states probed again: the moved pages' and the listed ones. */
+      /** Serving states inserted since the walk's insert watermark. */
+      inserted: number;
+      /** Serving states probed again: the inserted and the listed ones. */
       reread: number;
       /** Of those, the ones that want an upsert with no candidate state. */
       missing: number;
@@ -1266,14 +1253,15 @@ const readCoveragePage = async (
 type WalkedCoverage = {
   coverage: CorpusIndexFlipCoverage;
   last: string | null;
-  pages: readonly CorpusIndexFlipCoveragePageBound[];
+  /** Pages the walk read a state in. */
+  pages: number;
   uncovered: CorpusIndexFlipUncovered;
 };
 
 /**
  * Walk the serving generation's states, one short read-only transaction per
- * page, within the page budget, keeping each page's bounds and count and the
- * states it found with no candidate state that wanted no upsert.
+ * page, within the page budget, keeping the states it found with no
+ * candidate state that wanted no upsert.
  */
 const walkCoverage = async (
   runInTransaction: ProjectionTransactionRunner,
@@ -1281,9 +1269,8 @@ const walkCoverage = async (
   { pageSize, pageBudget, resumeFrom }: CoverageWalkOptions,
 ): Promise<Result<WalkedCoverage, CorpusIndexFlipParityReadError>> => {
   const sample: string[] = [];
-  const pages: CorpusIndexFlipCoveragePageBound[] = [];
   const uncovered: string[] = [];
-  const tally = { walked: 0, missing: 0, uncovered: 0, pages: 0 };
+  const tally = { walked: 0, missing: 0, uncovered: 0, pages: 0, read: 0 };
   const listedUncovered = (): CorpusIndexFlipUncovered =>
     tally.uncovered > CORPUS_INDEX_FLIP_UNCOVERED_MAX
       ? { type: "too_many", count: tally.uncovered }
@@ -1301,7 +1288,7 @@ const walkCoverage = async (
           next: { after },
         },
         last,
-        pages,
+        pages: tally.read,
         uncovered: listedUncovered(),
       });
     }
@@ -1315,7 +1302,7 @@ const walkCoverage = async (
     }
     tally.pages += 1;
     if (page.value.last !== null) {
-      pages.push({ after, last: page.value.last, walked: page.value.walked });
+      tally.read += 1;
     }
     last = page.value.last ?? last;
     tally.walked += page.value.walked;
@@ -1352,7 +1339,7 @@ const walkCoverage = async (
             next: null,
           },
     last,
-    pages,
+    pages: tally.read,
     uncovered: listedUncovered(),
   });
 };
@@ -1384,9 +1371,54 @@ export type CorpusIndexFlipCoverageWalk = {
   coverage: CorpusIndexFlipCoverage;
   /** The last serving state the walk read; the decision's tail starts after it. */
   last: string | null;
-  /** Every page the walk read a state in, with its bounds and count. */
-  pages: readonly CorpusIndexFlipCoveragePageBound[];
+  /** Pages the walk read a state in. */
+  pages: number;
   uncovered: CorpusIndexFlipUncovered;
+  /** Taken before the walk's first page; the decision re-reads what is above it. */
+  insertWatermark: CorpusIndexFlipInsertWatermark;
+};
+
+/**
+ * Where the decision's insert-order read starts. Every serving state the walk
+ * did not see was inserted after its first page was read, so it holds a
+ * created value above `after`: `unindexed` while the insert-order index is
+ * not ready, so nothing above it can be read in bounded time.
+ */
+export type CorpusIndexFlipInsertWatermark =
+  { type: "indexed"; after: number } | { type: "unindexed" };
+
+/**
+ * The insert watermark, in its own short transaction under the exclusive
+ * projection fence (`corpusIndexFlipInsertWatermarkQuery` says why that makes
+ * it a bound), refused as busy when writers do not finish within the lock
+ * timeout. It writes nothing and holds the fence for one statement.
+ */
+export const readCorpusIndexFlipInsertWatermarkTx = async (
+  tx: Transaction,
+  pair: CorpusIndexFlipPair,
+): Promise<
+  Result<CorpusIndexFlipInsertWatermark, CorpusIndexFlipParityReadError>
+> => {
+  await setSharedLockTimeout(tx, CORPUS_INDEX_FLIP_WATERMARK_LOCK_TIMEOUT_MS);
+  const fenced = await lockCorpusIndexProjectionFlipTx(tx);
+  if (fenced.isErr()) {
+    return Result.err(readError(pair, fenced.error));
+  }
+  const rows = await readRows(tx, corpusIndexFlipInsertWatermarkQuery(), pair);
+  if (Result.isError(rows)) {
+    return rows;
+  }
+  const row = rows.value.at(0);
+  const after = Number(requiredText(row, "watermark"));
+  if (!Number.isSafeInteger(after) || after < 0) {
+    return panic("Malformed flip insert watermark");
+  }
+  if (!isRecord(row) || typeof row["indexed"] !== "boolean") {
+    return panic("Malformed flip insert-order index state");
+  }
+  return Result.ok(
+    row["indexed"] ? { type: "indexed", after } : { type: "unindexed" },
+  );
 };
 
 const requireValidOptions = (
@@ -1409,10 +1441,11 @@ const requireValidOptions = (
 };
 
 /**
- * The first half of a parity read: the pair, then the coverage walk over the
- * serving generation's states, one short transaction per page (read-only
- * ones will do). No fence is held; `decideCorpusIndexFlipParityTx` makes the
- * result valid in the transaction that decides.
+ * The first half of a parity read: the pair, the insert watermark, then the
+ * coverage walk over the serving generation's states, one short transaction
+ * per page (read-only ones will do). The fence is held only for the
+ * watermark's one statement; `decideCorpusIndexFlipParityTx` makes the result
+ * valid in the transaction that decides.
  */
 export const walkCorpusIndexFlipCoverage = async ({
   runInTransaction,
@@ -1435,6 +1468,13 @@ export const walkCorpusIndexFlipCoverage = async ({
   if (Result.isError(pair)) {
     return pair;
   }
+  const insertWatermark = await readInTransaction(
+    runInTransaction,
+    async (tx) => await readCorpusIndexFlipInsertWatermarkTx(tx, pair.value),
+  );
+  if (Result.isError(insertWatermark)) {
+    return insertWatermark;
+  }
   const walked = await walkCoverage(runInTransaction, pair.value, coverage);
   if (Result.isError(walked)) {
     return walked;
@@ -1443,6 +1483,7 @@ export const walkCorpusIndexFlipCoverage = async ({
     [COVERAGE_WALK]: true,
     pair: pair.value,
     ...walked.value,
+    insertWatermark: insertWatermark.value,
   });
 };
 
@@ -1486,10 +1527,11 @@ const readTailTx = async (
 };
 
 /**
- * Behind the walk's cursor, under the decision's fence: every page counted
- * again, the pages whose count moved and the listed uncovered states probed
- * again. Refuses to prove anything when a count fell (a state removed, which
- * only a retired generation allows) or when more moved than it re-reads.
+ * Behind the walk's cursor, under the decision's fence: the serving states
+ * inserted since the walk's insert watermark and the listed uncovered states,
+ * probed again. Refuses to prove anything when a listed state is gone (only a
+ * retired generation allows a delete), when more were inserted than it
+ * re-reads, or while the insert-order index is not ready.
  */
 const readBehindCursorTx = async (
   tx: Transaction,
@@ -1503,60 +1545,32 @@ const readBehindCursorTx = async (
   if (walk.uncovered.type === "too_many") {
     return Result.ok({ type: "unprovable", reason: "too_many_uncovered" });
   }
-  const recounted =
-    walk.pages.length === 0
-      ? Result.ok([])
-      : await readRows(
-          tx,
-          corpusIndexFlipPageRecountQuery(walk.pair, walk.pages),
-          walk.pair,
-        );
-  if (Result.isError(recounted)) {
-    return recounted;
-  }
-  const moved = recounted.value.map((row) => ({
-    after: nullableText(row, "after_id"),
-    last: requiredText(row, "last_id"),
-    walked: requiredCount(row, "walked"),
-    states: requiredCount(row, "states"),
-  }));
-  if (moved.some(({ walked, states: counted }) => counted < walked)) {
-    return Result.ok({ type: "unprovable", reason: "states_removed" });
-  }
-  const movedStates = moved.reduce(
-    (total, { states: counted }) => total + counted,
-    0,
-  );
-  if (movedStates > CORPUS_INDEX_FLIP_RECHECK_MAX) {
-    return Result.ok({ type: "unprovable", reason: "too_many_changed" });
-  }
-  const listed = walk.uncovered.entityIds;
-  if (moved.length === 0 && listed.length === 0) {
-    return Result.ok({
-      type: "read",
-      pages: walk.pages.length,
-      changedPages: 0,
-      reread: 0,
-      missing: 0,
-      sample: [],
-    });
+  if (walk.insertWatermark.type === "unindexed") {
+    return Result.ok({ type: "unprovable", reason: "insert_order_unindexed" });
   }
   const rows = await readRows(
     tx,
-    corpusIndexFlipBehindCursorQuery(walk.pair, { pages: moved, listed }),
+    corpusIndexFlipBehindCursorQuery(walk.pair, {
+      insertedAfter: walk.insertWatermark.after,
+      limit: CORPUS_INDEX_FLIP_INSERTED_MAX + 1,
+      listed: walk.uncovered.entityIds,
+    }),
     walk.pair,
   );
   if (Result.isError(rows)) {
     return rows;
   }
   const row = rows.value.at(0);
+  const inserted = requiredCount(row, "inserted");
+  if (inserted > CORPUS_INDEX_FLIP_INSERTED_MAX) {
+    return Result.ok({ type: "unprovable", reason: "too_many_inserted" });
+  }
   if (requiredCount(row, "removed") > 0) {
     return Result.ok({ type: "unprovable", reason: "states_removed" });
   }
   return Result.ok({
     type: "read",
-    pages: walk.pages.length,
-    changedPages: moved.length,
+    inserted,
     reread: requiredCount(row, "reread"),
     missing: requiredCount(row, "missing"),
     sample: entityIdsOf(row, "sample"),
