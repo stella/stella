@@ -48,13 +48,30 @@ export type CreateScimProvisioningPluginOptions = {
   ) => Promise<number | null>;
 };
 
+type ScimPlugin = ReturnType<typeof scim>;
+type ScimSchema = NonNullable<ScimPlugin["schema"]>;
+type ManagedScimTable =
+  | "scimManagedConnection"
+  | "scimManagedCredential"
+  | "scimManagedConnectionEvent";
+
+/**
+ * The plugin with its managed-connection tables always present. Named so
+ * declaration emit never has to spell the package's unexported types.
+ */
+export type ScimProvisioningPlugin = Omit<ScimPlugin, "schema"> & {
+  schema: Omit<ScimSchema, ManagedScimTable> & {
+    [Table in ManagedScimTable]-?: NonNullable<ScimSchema[Table]>;
+  };
+};
+
 /**
  * Inbound SCIM 2.0 service provider backed by `@better-auth/scim`.
  */
 export const createScimProvisioningPlugin = ({
   secret,
   readOrganizationSeatLimit,
-}: CreateScimProvisioningPluginOptions): ReturnType<typeof scim> => {
+}: CreateScimProvisioningPluginOptions): ScimProvisioningPlugin => {
   const resolveUser = async (
     input: SCIMIdentityResolutionInput,
     context: SCIMIdentityResolutionContext,
