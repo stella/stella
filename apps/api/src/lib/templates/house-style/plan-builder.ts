@@ -1529,7 +1529,42 @@ const sectionsToKeep = (context: Context): KeptSections => {
  *  caption, a heading; not a sentence of the text above. */
 const LEAD_LINES = 3;
 const LEAD_MAX = 100;
-const SENTENCE_END = /[.;!?]["\u201D\u2019)]*\s*$/u;
+/** What ends a sentence, and what may close one behind it. */
+const SENTENCE_STOPS: ReadonlySet<string> = new Set([".", ";", "!", "?"]);
+const SENTENCE_CLOSERS: ReadonlySet<string> = new Set([
+  '"',
+  "\u201D",
+  "\u2019",
+  ")",
+]);
+
+/** Whether a line ends as a sentence does, closing quotes aside. */
+const endsSentence = (text: string): boolean => {
+  const characters = [...text.trimEnd()];
+  let end = characters.length - 1;
+  while (end >= 0 && SENTENCE_CLOSERS.has(characters[end] ?? "")) {
+    end -= 1;
+  }
+  return SENTENCE_STOPS.has(characters[end] ?? "");
+};
+
+/** A character a word does not end or begin with: a mark or a symbol. */
+const isMark = (character: string): boolean =>
+  /^[\p{P}\p{S}]$/u.test(character);
+
+/** A word without the marks around it. */
+const bareWord = (part: string): string => {
+  const characters = [...part];
+  let start = 0;
+  let end = characters.length;
+  while (start < end && isMark(characters[start] ?? "")) {
+    start += 1;
+  }
+  while (end > start && isMark(characters[end - 1] ?? "")) {
+    end -= 1;
+  }
+  return characters.slice(start, end).join("");
+};
 
 /** A cell's space left and right of its text, as Word's default. */
 const CELL_MARGINS = 2 * 108;
@@ -1547,7 +1582,7 @@ const longestWordOf = (text: string): number => {
   for (const part of text.split(
     /[\s\u00A0\u00AD\-\u2010\u2011\u2013\u2014/]+/u,
   )) {
-    const word = part.replaceAll(/^[\p{P}\p{S}]+|[\p{P}\p{S}]+$/gu, "");
+    const word = bareWord(part);
     const letters = [...word].filter((character) =>
       /\p{L}/u.test(character),
     ).length;
@@ -1569,13 +1604,21 @@ const longestWordOf = (text: string): number => {
  * its words.
  */
 const narrowestWidthOf = (context: Context, table: DocxBlock): number => {
-  const cells = table.cells ?? [];
+  const cells = table.cells;
+  if (cells === undefined) {
+    return 0;
+  }
   const columns = Math.max(0, ...cells.map(({ col }) => col + 1));
   const size = context.profile.roles.body?.size ?? TEXT_SIZE;
   const longest = Array.from({ length: columns }, () => 0);
-  const rows = new Map<number, typeof cells>();
+  const rows = new Map<number, NonNullable<DocxBlock["cells"]>>();
   for (const cell of cells) {
-    rows.set(cell.row, [...(rows.get(cell.row) ?? []), cell]);
+    const row = rows.get(cell.row);
+    if (row === undefined) {
+      rows.set(cell.row, [cell]);
+    } else {
+      row.push(cell);
+    }
   }
   for (const row of rows.values()) {
     const ordered = row.toSorted((left, right) => left.col - right.col);
@@ -1631,7 +1674,7 @@ const leadStartOf = (
       line === undefined ||
       line.kind !== "paragraph" ||
       line.text.trim().length > LEAD_MAX ||
-      SENTENCE_END.test(line.text) ||
+      endsSentence(line.text) ||
       ends.has(line.id)
     ) {
       break;
