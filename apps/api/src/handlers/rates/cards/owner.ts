@@ -2,8 +2,8 @@ import { panic, Result } from "better-result";
 import { and, eq, isNull } from "drizzle-orm";
 import * as v from "valibot";
 
-import type { SafeDb } from "@/api/db/safe-db";
 import { contacts, rateTables } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { rateTableOwnerOf } from "@/api/lib/billing/rate-table-owner";
 import type { RateTableOwner } from "@/api/lib/billing/rate-table-owner";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -45,33 +45,29 @@ type RateCardOwnerInput =
  * the caller's organization holds.
  */
 export const authorizeRateCardOwner = async ({
-  safeDb,
+  tx,
   organizationId,
   owner,
 }: {
-  safeDb: SafeDb;
+  tx: Transaction;
   organizationId: SafeId<"organization">;
   owner: RateCardOwnerInput;
 }) =>
-  await Result.gen(async function* () {
+  await (async () => {
     switch (owner.scope) {
       case "organization":
         return Result.ok<RateCardOwner>({ scope: owner.scope });
       case "client": {
-        const clients = yield* Result.await(
-          safeDb((tx) =>
-            tx
-              .select({ id: contacts.id })
-              .from(contacts)
-              .where(
-                and(
-                  eq(contacts.id, owner.clientId),
-                  eq(contacts.organizationId, organizationId),
-                ),
-              )
-              .limit(1),
-          ),
-        );
+        const clients = await tx
+          .select({ id: contacts.id })
+          .from(contacts)
+          .where(
+            and(
+              eq(contacts.id, owner.clientId),
+              eq(contacts.organizationId, organizationId),
+            ),
+          )
+          .limit(1);
         if (clients.length === 0) {
           return Result.err(
             new HandlerError({
@@ -90,38 +86,34 @@ export const authorizeRateCardOwner = async ({
         owner satisfies never;
         return panic("Unknown rate card scope");
     }
-  });
+  })();
 
 /** The owner of a firm or client table; matter tables are not rate cards. */
 export const loadRateCardOwner = async ({
-  safeDb,
+  tx,
   organizationId,
   rateTableId,
 }: {
-  safeDb: SafeDb;
+  tx: Transaction;
   organizationId: SafeId<"organization">;
   rateTableId: SafeId<"rateTable">;
 }) =>
-  await Result.gen(async function* () {
-    const rows = yield* Result.await(
-      safeDb((tx) =>
-        tx
-          .select({
-            scope: rateTables.scope,
-            workspaceId: rateTables.workspaceId,
-            clientId: rateTables.clientId,
-          })
-          .from(rateTables)
-          .where(
-            and(
-              eq(rateTables.id, rateTableId),
-              eq(rateTables.organizationId, organizationId),
-              isNull(rateTables.workspaceId),
-            ),
-          )
-          .limit(1),
-      ),
-    );
+  await (async () => {
+    const rows = await tx
+      .select({
+        scope: rateTables.scope,
+        workspaceId: rateTables.workspaceId,
+        clientId: rateTables.clientId,
+      })
+      .from(rateTables)
+      .where(
+        and(
+          eq(rateTables.id, rateTableId),
+          eq(rateTables.organizationId, organizationId),
+          isNull(rateTables.workspaceId),
+        ),
+      )
+      .limit(1);
     const row = rows.at(0);
     if (row === undefined) {
       return Result.err(
@@ -143,7 +135,7 @@ export const loadRateCardOwner = async ({
         owner satisfies never;
         return panic("Unknown rate table scope");
     }
-  });
+  })();
 
 export const rateCardEntryParamsSchema = v.object({
   rateTableId: resourceIdSchema("rateTable"),

@@ -3707,25 +3707,6 @@ export const lockRateTableWorkspace = async (
 };
 
 /**
- * Serialize an organization's firm and client rate tables, their lines, and
- * its firm-wide billing codes, so defaults, capacity and overlap checks read
- * under it stay current until the write lands.
- */
-export const lockRateCardOrganization = async (
-  tx: ExecuteTransaction,
-  organizationId: SafeId<"organization">,
-): Promise<void> => {
-  const result = await withAggregateLock({
-    aggregate: "rateCardOrganization",
-    id: { organizationId },
-    tx,
-  });
-  if (result.status !== "locked") {
-    panic("Blocking rate-card lock was not acquired");
-  }
-};
-
-/**
  * Builds before the matter rate-table lock serialize rate-entry windows on
  * this one-key lock alone, so every rate-entry writer takes it after the
  * matter lock and overlap checks from either build exclude each other during

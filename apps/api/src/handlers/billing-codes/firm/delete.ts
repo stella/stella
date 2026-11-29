@@ -1,12 +1,15 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
+import { resultTx } from "@/api/db/safe-db";
 import {
+  billingCodeDeleteFailure,
   deleteBillingCodeBodySchema,
-  deleteBillingCodeForOwner,
+  deleteBillingCodeInTx,
 } from "@/api/handlers/billing-codes/delete";
 import { firmBillingCodeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 
 const config = {
   contract: "patch",
@@ -20,9 +23,8 @@ const config = {
   realtime: firmBillingCodeRealtimeUpdates,
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   aggregateMutation: {
-    type: "independent",
-    reason:
-      "Locks the one code row it deletes; the foreign key from rate lines refuses a referenced delete.",
+    type: "aggregate",
+    aggregates: ["rateCardOrganization"],
   },
   body: deleteBillingCodeBodySchema,
 } satisfies HandlerConfig;
@@ -30,15 +32,26 @@ const config = {
 export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, body, recordAuditEvent }) {
-    const deleted = yield* Result.await(
-      deleteBillingCodeForOwner({
-        safeDb,
-        organizationId: session.activeOrganizationId,
-        owner: { scope: "organization" },
-        body,
-        recordAuditEvent,
+    const organizationId = session.activeOrganizationId;
+    const outcome = yield* billingCodeDeleteFailure(
+      await resultTx(safeDb, async (tx) => {
+        const held = await withAggregateLock({
+          aggregate: "rateCardOrganization",
+          id: { organizationId },
+          tx,
+        });
+        if (held.status !== "locked") {
+          return panic("Blocking rate-card lock was not acquired");
+        }
+        return await deleteBillingCodeInTx({
+          tx,
+          organizationId,
+          owner: { scope: "organization" },
+          body,
+          recordAuditEvent,
+        });
       }),
     );
-    return Result.ok(deleted);
+    return Result.ok(outcome);
   },
 );

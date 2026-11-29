@@ -1,16 +1,18 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
+import { resultTx } from "@/api/db/safe-db";
 import {
   loadRateCardOwner,
   rateCardEntryParamsSchema,
 } from "@/api/handlers/rates/cards/owner";
 import {
   createRateEntryBodySchema,
-  createRateEntryHandler,
+  createRateEntryInTx,
 } from "@/api/handlers/rates/entries/create";
 import { rateCardRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 
 const config = {
@@ -42,21 +44,35 @@ export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, params, body, recordAuditEvent }) {
     const organizationId = session.activeOrganizationId;
-    const owner = yield* Result.await(
-      loadRateCardOwner({
-        safeDb,
-        organizationId,
-        rateTableId: params.rateTableId,
+    const outcome = yield* Result.await(
+      resultTx(safeDb, async (tx) => {
+        const held = await withAggregateLock({
+          aggregate: "rateCardOrganization",
+          id: { organizationId },
+          tx,
+        });
+        if (held.status !== "locked") {
+          return panic("Blocking rate-card lock was not acquired");
+        }
+        const owner = await loadRateCardOwner({
+          tx,
+          organizationId,
+          rateTableId: params.rateTableId,
+        });
+        if (owner.isErr()) {
+          return owner;
+        }
+        return await createRateEntryInTx({
+          tx,
+          organizationId,
+          owner: owner.value,
+          params,
+          body,
+          recordAuditEvent,
+        });
       }),
     );
-    return yield* createRateEntryHandler({
-      safeDb,
-      organizationId,
-      owner,
-      params,
-      body,
-      recordAuditEvent,
-    });
+    return Result.ok(outcome);
   },
   { authorize: authorizeOrganizationReplay },
 );

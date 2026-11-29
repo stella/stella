@@ -5,16 +5,14 @@ import * as v from "valibot";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 
-import type { SafeDb } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { rateEntries, rateTables } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { rateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
-import {
-  lockRateTableOwner,
-  rateTableOwnerCondition,
-} from "@/api/lib/billing/rate-table-owner";
+import { rateTableOwnerCondition } from "@/api/lib/billing/rate-table-owner";
 import type { RateTableOwner } from "@/api/lib/billing/rate-table-owner";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
@@ -26,7 +24,10 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { cents } from "@/api/lib/money";
 import { pickDefined } from "@/api/lib/pick-defined";
 
-import { lockLegacyRateEntryTable } from "../rate-table-lock";
+import {
+  lockLegacyRateEntryTable,
+  lockRateTableWorkspace,
+} from "../rate-table-lock";
 
 export const updateRateEntryBodySchema = v.object({
   id: resourceIdSchema("rateEntry"),
@@ -41,7 +42,8 @@ const rateEntryParamsSchema = workspaceParams({
 });
 
 type UpdateRateEntryOptions = {
-  safeDb: SafeDb;
+  /** A transaction already holding the owner's lock. */
+  tx: Transaction;
   organizationId: SafeId<"organization">;
   owner: RateTableOwner;
   params: { rateTableId: SafeId<"rateTable"> };
@@ -50,14 +52,14 @@ type UpdateRateEntryOptions = {
 };
 
 /** One line update for any owner; the matter and rate-card handlers share it. */
-export const updateRateEntryForOwner = async function* ({
-  safeDb,
+export const updateRateEntryInTx = async ({
+  tx,
   organizationId,
   owner,
   params,
   body,
   recordAuditEvent,
-}: UpdateRateEntryOptions) {
+}: UpdateRateEntryOptions) => {
   const updates = {
     ...pickDefined(body, ["effectiveFrom", "effectiveTo"]),
     ...(body.hourlyRate !== undefined
@@ -68,139 +70,134 @@ export const updateRateEntryForOwner = async function* ({
   const datesChanged =
     body.effectiveFrom !== undefined || body.effectiveTo !== undefined;
 
-  const outcome = yield* Result.await(
-    safeDb(async (tx) => {
-      await lockRateTableOwner(tx, organizationId, owner);
-      // Previous builds create entries under this lock alone.
-      await lockLegacyRateEntryTable(tx, params.rateTableId);
-      const [table] = await tx
-        .select({ currency: rateTables.currency })
-        .from(rateTables)
-        .where(
-          and(
-            eq(rateTables.id, params.rateTableId),
-            rateTableOwnerCondition(organizationId, owner),
-          ),
-        )
-        .limit(1);
-      if (!table) {
-        return { status: "table-not-found" as const };
-      }
-      if (table.currency !== body.currency) {
-        return { status: "currency-changed" as const };
-      }
+  const outcome = await (async () => {
+    // Previous builds create entries under this lock alone.
+    await lockLegacyRateEntryTable(tx, params.rateTableId);
+    const [table] = await tx
+      .select({ currency: rateTables.currency })
+      .from(rateTables)
+      .where(
+        and(
+          eq(rateTables.id, params.rateTableId),
+          rateTableOwnerCondition(organizationId, owner),
+        ),
+      )
+      .limit(1);
+    if (!table) {
+      return { status: "table-not-found" as const };
+    }
+    if (table.currency !== body.currency) {
+      return { status: "currency-changed" as const };
+    }
 
-      const lockedRows = await tx
-        .select({
-          userId: rateEntries.userId,
-          role: rateEntries.role,
-          activityCodeId: rateEntries.activityCodeId,
-          hourlyRate: rateEntries.hourlyRate,
-          effectiveFrom: rateEntries.effectiveFrom,
-          effectiveTo: rateEntries.effectiveTo,
-        })
-        .from(rateEntries)
-        .where(
-          and(
-            eq(rateEntries.id, body.id),
-            eq(rateEntries.rateTableId, params.rateTableId),
-          ),
-        );
-      const locked = lockedRows.at(0);
-      if (!locked) {
-        return { status: "entry-not-found" as const };
-      }
-
-      if (Object.keys(updates).length === 0) {
-        return { status: "updated" as const };
-      }
-
-      if (datesChanged) {
-        const resolvedFrom = body.effectiveFrom ?? locked.effectiveFrom;
-        const resolvedTo =
-          body.effectiveTo !== undefined
-            ? body.effectiveTo
-            : locked.effectiveTo;
-
-        if (resolvedTo && resolvedTo < resolvedFrom) {
-          return { status: "invalid-range" as const };
-        }
-
-        const userCondition = locked.userId
-          ? eq(rateEntries.userId, locked.userId)
-          : isNull(rateEntries.userId);
-
-        const overlapFromCondition = resolvedTo
-          ? lte(rateEntries.effectiveFrom, resolvedTo)
-          : undefined;
-
-        const overlapToCondition = or(
-          isNull(rateEntries.effectiveTo),
-          gte(rateEntries.effectiveTo, resolvedFrom),
-        );
-
-        const overlapConditions = [
+    const lockedRows = await tx
+      .select({
+        userId: rateEntries.userId,
+        role: rateEntries.role,
+        activityCodeId: rateEntries.activityCodeId,
+        hourlyRate: rateEntries.hourlyRate,
+        effectiveFrom: rateEntries.effectiveFrom,
+        effectiveTo: rateEntries.effectiveTo,
+      })
+      .from(rateEntries)
+      .where(
+        and(
+          eq(rateEntries.id, body.id),
           eq(rateEntries.rateTableId, params.rateTableId),
-          userCondition,
-          locked.role === null
-            ? isNull(rateEntries.role)
-            : eq(rateEntries.role, locked.role),
-          locked.activityCodeId === null
-            ? isNull(rateEntries.activityCodeId)
-            : eq(rateEntries.activityCodeId, locked.activityCodeId),
-          ne(rateEntries.id, body.id),
-          overlapToCondition,
-        ];
-        if (overlapFromCondition) {
-          overlapConditions.push(overlapFromCondition);
-        }
+        ),
+      );
+    const locked = lockedRows.at(0);
+    if (!locked) {
+      return { status: "entry-not-found" as const };
+    }
 
-        const overlapRows = await tx
-          .select({ id: rateEntries.id })
-          .from(rateEntries)
-          .where(and(...overlapConditions))
-          .limit(1);
-        const overlap = overlapRows.at(0);
-
-        if (overlap) {
-          return { status: "overlap" as const };
-        }
-      }
-
-      await tx
-        .update(rateEntries)
-        .set(updates)
-        .where(
-          and(
-            eq(rateEntries.id, body.id),
-            eq(rateEntries.rateTableId, params.rateTableId),
-          ),
-        );
-
-      const changeEntries = new Map<string, { old: unknown; new: unknown }>();
-      for (const field of [
-        "effectiveFrom",
-        "effectiveTo",
-        "hourlyRate",
-      ] as const) {
-        const next = updates[field];
-        if (next !== undefined) {
-          changeEntries.set(field, { old: locked[field] ?? null, new: next });
-        }
-      }
-      const changes: Record<string, { old: unknown; new: unknown }> =
-        Object.fromEntries(changeEntries);
-
-      await recordAuditEvent(tx, {
-        action: AUDIT_ACTION.UPDATE,
-        resourceType: AUDIT_RESOURCE_TYPE.RATE_ENTRY,
-        resourceId: body.id,
-        changes,
-      });
-
+    if (Object.keys(updates).length === 0) {
       return { status: "updated" as const };
-    }),
-  );
+    }
+
+    if (datesChanged) {
+      const resolvedFrom = body.effectiveFrom ?? locked.effectiveFrom;
+      const resolvedTo =
+        body.effectiveTo !== undefined ? body.effectiveTo : locked.effectiveTo;
+
+      if (resolvedTo && resolvedTo < resolvedFrom) {
+        return { status: "invalid-range" as const };
+      }
+
+      const userCondition = locked.userId
+        ? eq(rateEntries.userId, locked.userId)
+        : isNull(rateEntries.userId);
+
+      const overlapFromCondition = resolvedTo
+        ? lte(rateEntries.effectiveFrom, resolvedTo)
+        : undefined;
+
+      const overlapToCondition = or(
+        isNull(rateEntries.effectiveTo),
+        gte(rateEntries.effectiveTo, resolvedFrom),
+      );
+
+      const overlapConditions = [
+        eq(rateEntries.rateTableId, params.rateTableId),
+        userCondition,
+        locked.role === null
+          ? isNull(rateEntries.role)
+          : eq(rateEntries.role, locked.role),
+        locked.activityCodeId === null
+          ? isNull(rateEntries.activityCodeId)
+          : eq(rateEntries.activityCodeId, locked.activityCodeId),
+        ne(rateEntries.id, body.id),
+        overlapToCondition,
+      ];
+      if (overlapFromCondition) {
+        overlapConditions.push(overlapFromCondition);
+      }
+
+      const overlapRows = await tx
+        .select({ id: rateEntries.id })
+        .from(rateEntries)
+        .where(and(...overlapConditions))
+        .limit(1);
+      const overlap = overlapRows.at(0);
+
+      if (overlap) {
+        return { status: "overlap" as const };
+      }
+    }
+
+    await tx
+      .update(rateEntries)
+      .set(updates)
+      .where(
+        and(
+          eq(rateEntries.id, body.id),
+          eq(rateEntries.rateTableId, params.rateTableId),
+        ),
+      );
+
+    const changeEntries = new Map<string, { old: unknown; new: unknown }>();
+    for (const field of [
+      "effectiveFrom",
+      "effectiveTo",
+      "hourlyRate",
+    ] as const) {
+      const next = updates[field];
+      if (next !== undefined) {
+        changeEntries.set(field, { old: locked[field] ?? null, new: next });
+      }
+    }
+    const changes: Record<string, { old: unknown; new: unknown }> =
+      Object.fromEntries(changeEntries);
+
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.UPDATE,
+      resourceType: AUDIT_RESOURCE_TYPE.RATE_ENTRY,
+      resourceId: body.id,
+      changes,
+    });
+
+    return { status: "updated" as const };
+  })();
 
   switch (outcome.status) {
     case "table-not-found":
@@ -282,14 +279,20 @@ const updateRateEntry = createSafeHandler(
     body,
     recordAuditEvent,
   }) {
-    return yield* updateRateEntryForOwner({
-      safeDb,
-      organizationId: session.activeOrganizationId,
-      owner: { scope: "matter", workspaceId },
-      params,
-      body,
-      recordAuditEvent,
-    });
+    const outcome = yield* Result.await(
+      resultTx(safeDb, async (tx) => {
+        await lockRateTableWorkspace(tx, workspaceId);
+        return await updateRateEntryInTx({
+          tx,
+          organizationId: session.activeOrganizationId,
+          owner: { scope: "matter", workspaceId },
+          params,
+          body,
+          recordAuditEvent,
+        });
+      }),
+    );
+    return Result.ok(outcome);
   },
 );
 

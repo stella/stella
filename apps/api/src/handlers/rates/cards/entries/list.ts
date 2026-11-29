@@ -40,13 +40,17 @@ export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, params, query }) {
     const organizationId = session.activeOrganizationId;
-    const owner = yield* Result.await(
-      loadRateCardOwner({
-        safeDb,
-        organizationId,
-        rateTableId: params.rateTableId,
-      }),
+    const loaded = yield* Result.await(
+      safeDb(
+        async (tx) =>
+          await loadRateCardOwner({
+            tx,
+            organizationId,
+            rateTableId: params.rateTableId,
+          }),
+      ),
     );
+    const owner = yield* loaded;
     return yield* readRateEntriesForOwner({
       safeDb,
       organizationId,

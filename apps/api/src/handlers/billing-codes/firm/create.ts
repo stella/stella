@@ -1,10 +1,15 @@
+import { panic, Result } from "better-result";
+
+import { resultTx } from "@/api/db/safe-db";
 import {
+  billingCodeWriteFailure,
   createBillingCodeBodySchema,
-  createBillingCodeForOwner,
+  createBillingCodeInTx,
 } from "@/api/handlers/billing-codes/create";
 import { firmBillingCodeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import { authorizeOrganizationReplay } from "@/api/lib/idempotency/organization-replay-authorization";
 
 const config = {
@@ -31,13 +36,27 @@ const config = {
 export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, body, recordAuditEvent }) {
-    return yield* createBillingCodeForOwner({
-      safeDb,
-      organizationId: session.activeOrganizationId,
-      owner: { scope: "organization" },
-      body,
-      recordAuditEvent,
-    });
+    const organizationId = session.activeOrganizationId;
+    const outcome = yield* billingCodeWriteFailure(
+      await resultTx(safeDb, async (tx) => {
+        const held = await withAggregateLock({
+          aggregate: "rateCardOrganization",
+          id: { organizationId },
+          tx,
+        });
+        if (held.status !== "locked") {
+          return panic("Blocking rate-card lock was not acquired");
+        }
+        return await createBillingCodeInTx({
+          tx,
+          organizationId,
+          owner: { scope: "organization" },
+          body,
+          recordAuditEvent,
+        });
+      }),
+    );
+    return Result.ok(outcome);
   },
   { authorize: authorizeOrganizationReplay },
 );

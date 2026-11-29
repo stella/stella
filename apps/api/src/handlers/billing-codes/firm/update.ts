@@ -1,10 +1,15 @@
+import { panic, Result } from "better-result";
+
+import { resultTx } from "@/api/db/safe-db";
+import { billingCodeWriteFailure } from "@/api/handlers/billing-codes/create";
 import {
   updateBillingCodeBodySchema,
-  updateBillingCodeForOwner,
+  updateBillingCodeInTx,
 } from "@/api/handlers/billing-codes/update";
 import { firmBillingCodeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 
 const config = {
   contract: "patch",
@@ -19,9 +24,8 @@ const config = {
   realtime: firmBillingCodeRealtimeUpdates,
   mcp: { type: "capability", reason: "billing_admin", consumesServices: false },
   aggregateMutation: {
-    type: "independent",
-    reason:
-      "Writes one code row by id; the unique firm code key, not an aggregate, keeps its literal unique.",
+    type: "aggregate",
+    aggregates: ["rateCardOrganization"],
   },
   body: updateBillingCodeBodySchema,
 } satisfies HandlerConfig;
@@ -29,12 +33,26 @@ const config = {
 export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, body, recordAuditEvent }) {
-    return yield* updateBillingCodeForOwner({
-      safeDb,
-      organizationId: session.activeOrganizationId,
-      owner: { scope: "organization" },
-      body,
-      recordAuditEvent,
-    });
+    const organizationId = session.activeOrganizationId;
+    const outcome = yield* billingCodeWriteFailure(
+      await resultTx(safeDb, async (tx) => {
+        const held = await withAggregateLock({
+          aggregate: "rateCardOrganization",
+          id: { organizationId },
+          tx,
+        });
+        if (held.status !== "locked") {
+          return panic("Blocking rate-card lock was not acquired");
+        }
+        return await updateBillingCodeInTx({
+          tx,
+          organizationId,
+          owner: { scope: "organization" },
+          body,
+          recordAuditEvent,
+        });
+      }),
+    );
+    return Result.ok(outcome);
   },
 );

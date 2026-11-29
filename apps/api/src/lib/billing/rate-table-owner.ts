@@ -6,12 +6,7 @@ import type { RateTableScope } from "@stll/api-contract/billing";
 import type { PermissionInput } from "@stll/permissions";
 
 import { billingCodes, rateTables } from "@/api/db/schema";
-import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import {
-  lockRateCardOrganization,
-  lockRateTableWorkspace,
-} from "@/api/lib/db/aggregate-lock";
 
 /** Reading a rate card shows money, like reading a matter's rates. */
 export const RATE_CARD_READ_PERMISSION = {
@@ -124,30 +119,6 @@ export const rateTableOwnerCondition = (
     default:
       owner satisfies never;
       return panic("Unknown rate table scope");
-  }
-};
-
-/**
- * Serializes every table write of one owner. Matter tables keep the matter
- * lock older builds take; firm and client tables share the organization's
- * rate-card lock.
- */
-export const lockRateTableOwner = async (
-  tx: Transaction,
-  organizationId: SafeId<"organization">,
-  owner: RateTableOwner,
-) => {
-  switch (owner.scope) {
-    case "organization":
-    case "client":
-      await lockRateCardOrganization(tx, organizationId);
-      return;
-    case "matter":
-      await lockRateTableWorkspace(tx, owner.workspaceId);
-      return;
-    default:
-      owner satisfies never;
-      panic("Unknown rate table scope");
   }
 };
 

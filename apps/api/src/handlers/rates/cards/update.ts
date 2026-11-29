@@ -1,13 +1,15 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 
+import { resultTx } from "@/api/db/safe-db";
 import { loadRateCardOwner } from "@/api/handlers/rates/cards/owner";
 import {
   updateRateTableBodySchema,
-  updateRateTableForOwner,
+  updateRateTableInTx,
 } from "@/api/handlers/rates/update";
 import { rateCardRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 
 const config = {
   contract: "patch",
@@ -33,15 +35,33 @@ export default createSafeRootHandler(
   config,
   async function* ({ safeDb, session, body, recordAuditEvent }) {
     const organizationId = session.activeOrganizationId;
-    const owner = yield* Result.await(
-      loadRateCardOwner({ safeDb, organizationId, rateTableId: body.id }),
+    const outcome = yield* Result.await(
+      resultTx(safeDb, async (tx) => {
+        const held = await withAggregateLock({
+          aggregate: "rateCardOrganization",
+          id: { organizationId },
+          tx,
+        });
+        if (held.status !== "locked") {
+          return panic("Blocking rate-card lock was not acquired");
+        }
+        const owner = await loadRateCardOwner({
+          tx,
+          organizationId,
+          rateTableId: body.id,
+        });
+        if (owner.isErr()) {
+          return owner;
+        }
+        return await updateRateTableInTx({
+          tx,
+          organizationId,
+          owner: owner.value,
+          body,
+          recordAuditEvent,
+        });
+      }),
     );
-    return yield* updateRateTableForOwner({
-      safeDb,
-      organizationId,
-      owner,
-      body,
-      recordAuditEvent,
-    });
+    return Result.ok(outcome);
   },
 );

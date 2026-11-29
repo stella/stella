@@ -2,29 +2,31 @@ import { panic, Result } from "better-result";
 import { and, eq, ne } from "drizzle-orm";
 import * as v from "valibot";
 
-import type { SafeDb } from "@/api/db/safe-db";
+import { resultTx } from "@/api/db/safe-db";
 import { rateTables } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { rateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
-import {
-  lockRateTableOwner,
-  rateTableOwnerCondition,
-} from "@/api/lib/billing/rate-table-owner";
+import { rateTableOwnerCondition } from "@/api/lib/billing/rate-table-owner";
 import type { RateTableOwner } from "@/api/lib/billing/rate-table-owner";
 import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
-import { lockLegacyRateEntryTable } from "./rate-table-lock";
+import {
+  lockLegacyRateEntryTable,
+  lockRateTableWorkspace,
+} from "./rate-table-lock";
 
 export const deleteRateTableBodySchema = v.object({
   id: resourceIdSchema("rateTable"),
 });
 
 type DeleteRateTableOptions = {
-  safeDb: SafeDb;
+  /** A transaction already holding the owner's lock. */
+  tx: Transaction;
   organizationId: SafeId<"organization">;
   owner: RateTableOwner;
   body: v.InferOutput<typeof deleteRateTableBodySchema>;
@@ -32,68 +34,65 @@ type DeleteRateTableOptions = {
 };
 
 /** One table deletion for any owner; the matter and rate-card handlers share it. */
-export const deleteRateTableForOwner = async function* ({
-  safeDb,
+export const deleteRateTableInTx = async ({
+  tx,
   organizationId,
   owner,
   body,
   recordAuditEvent,
-}: DeleteRateTableOptions) {
+}: DeleteRateTableOptions) => {
   const ownerCondition = rateTableOwnerCondition(organizationId, owner);
-  const outcome = yield* Result.await(
-    safeDb(async (tx) => {
-      // The owner lock that creating and updating a table take, so the
-      // default decided here cannot change before this delete lands.
-      await lockRateTableOwner(tx, organizationId, owner);
-      // Previous builds create and move entries under this lock alone.
-      await lockLegacyRateEntryTable(tx, body.id);
-      const [existing] = await tx
-        .select({
-          name: rateTables.name,
-          currency: rateTables.currency,
-          isDefault: rateTables.isDefault,
-        })
+  const outcome = await (async () => {
+    // The owner lock that creating and updating a table take, so the
+    // default decided here cannot change before this delete lands.
+    // Previous builds create and move entries under this lock alone.
+    await lockLegacyRateEntryTable(tx, body.id);
+    const [existing] = await tx
+      .select({
+        name: rateTables.name,
+        currency: rateTables.currency,
+        isDefault: rateTables.isDefault,
+      })
+      .from(rateTables)
+      .where(and(eq(rateTables.id, body.id), ownerCondition));
+
+    if (!existing) {
+      return { status: "not-found" as const };
+    }
+
+    // An owner with tables keeps exactly one default, so the default may
+    // go only when it is the last table.
+    if (existing.isDefault) {
+      const [otherTable] = await tx
+        .select({ id: rateTables.id })
         .from(rateTables)
-        .where(and(eq(rateTables.id, body.id), ownerCondition));
-
-      if (!existing) {
-        return { status: "not-found" as const };
+        .where(and(ownerCondition, ne(rateTables.id, body.id)))
+        .limit(1);
+      if (otherTable) {
+        return { status: "default-with-others" as const };
       }
+    }
 
-      // An owner with tables keeps exactly one default, so the default may
-      // go only when it is the last table.
-      if (existing.isDefault) {
-        const [otherTable] = await tx
-          .select({ id: rateTables.id })
-          .from(rateTables)
-          .where(and(ownerCondition, ne(rateTables.id, body.id)))
-          .limit(1);
-        if (otherTable) {
-          return { status: "default-with-others" as const };
-        }
-      }
+    await tx
+      .delete(rateTables)
+      .where(and(eq(rateTables.id, body.id), ownerCondition));
 
-      await tx
-        .delete(rateTables)
-        .where(and(eq(rateTables.id, body.id), ownerCondition));
-
-      await recordAuditEvent(tx, {
-        action: AUDIT_ACTION.DELETE,
-        resourceType: AUDIT_RESOURCE_TYPE.RATE_TABLE,
-        resourceId: body.id,
-        changes: {
-          deleted: {
-            old: {
-              name: existing.name,
-              currency: existing.currency,
-            },
-            new: null,
+    await recordAuditEvent(tx, {
+      action: AUDIT_ACTION.DELETE,
+      resourceType: AUDIT_RESOURCE_TYPE.RATE_TABLE,
+      resourceId: body.id,
+      changes: {
+        deleted: {
+          old: {
+            name: existing.name,
+            currency: existing.currency,
           },
+          new: null,
         },
-      });
-      return { status: "deleted" as const };
-    }),
-  );
+      },
+    });
+    return { status: "deleted" as const };
+  })();
 
   switch (outcome.status) {
     case "not-found":
@@ -143,13 +142,19 @@ const deleteRateTable = createSafeHandler(
     body: deleteRateTableBodySchema,
   },
   async function* ({ safeDb, session, workspaceId, body, recordAuditEvent }) {
-    return yield* deleteRateTableForOwner({
-      safeDb,
-      organizationId: session.activeOrganizationId,
-      owner: { scope: "matter", workspaceId },
-      body,
-      recordAuditEvent,
-    });
+    const outcome = yield* Result.await(
+      resultTx(safeDb, async (tx) => {
+        await lockRateTableWorkspace(tx, workspaceId);
+        return await deleteRateTableInTx({
+          tx,
+          organizationId: session.activeOrganizationId,
+          owner: { scope: "matter", workspaceId },
+          body,
+          recordAuditEvent,
+        });
+      }),
+    );
+    return Result.ok(outcome);
   },
 );
 
