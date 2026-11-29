@@ -13719,6 +13719,13 @@
                 "additionalProperties": true
               }
             },
+            "advanceDeductions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
             "totals": {
               "type": "object",
               "properties": {
@@ -13780,6 +13787,7 @@
             "timeEntries",
             "expenses",
             "lines",
+            "advanceDeductions",
             "totals"
           ]
         }
