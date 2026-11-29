@@ -65,20 +65,23 @@ export const createBillingCodeForOwner = async function* ({
         return { status: "limit" as const };
       }
       // The firm code key is built online, so until it exists the owner lock
-      // above and this read keep a firm literal unique per type.
-      const duplicate = await tx
-        .select({ id: billingCodes.id })
-        .from(billingCodes)
-        .where(
-          and(
-            billingCodeOwnerCondition(organizationId, owner),
-            eq(billingCodes.type, body.type),
-            eq(billingCodes.code, body.code),
-          ),
-        )
-        .limit(1);
-      if (duplicate.length > 0) {
-        return { status: "duplicate" as const };
+      // above and this read keep a firm literal unique per type. A matter's
+      // key has always existed.
+      if (owner.scope === "organization") {
+        const duplicate = await tx
+          .select({ id: billingCodes.id })
+          .from(billingCodes)
+          .where(
+            and(
+              billingCodeOwnerCondition(organizationId, owner),
+              eq(billingCodes.type, body.type),
+              eq(billingCodes.code, body.code),
+            ),
+          )
+          .limit(1);
+        if (duplicate.length > 0) {
+          return { status: "duplicate" as const };
+        }
       }
 
       const inserted = await tx
