@@ -634,6 +634,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "packages/transactional/map/*",
     "packages/transactional/render/*",
     "packages/transcript/src/learned-fixes.ts",
+    "packages/transcript/src/spelling.ts",
     "packages/user-agent/src/device-kind.ts",
     "packages/user-agent/src/index.ts",
     "packages/user-agent/src/parse-user-agent.ts",
