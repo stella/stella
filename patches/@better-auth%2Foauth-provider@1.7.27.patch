@@ -1,9 +1,9 @@
-diff --git a/dist/authorize-BJStuGWz.mjs b/dist/authorize-BJStuGWz.mjs
-index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db34058cc9d1f 100644
---- a/dist/authorize-BJStuGWz.mjs
-+++ b/dist/authorize-BJStuGWz.mjs
-@@ -2,7 +2,7 @@ import { A as removePromptFromQuery, B as verifyOAuthQueryParams, C as mergeDisc
- import { a as postLoginClearedParam, i as getSignedQueryIssuedAt, o as setSignedOAuthQueryParameterNames, r as canonicalizeOAuthQueryParams, s as signedQueryIssuedAtParam, t as PACKAGE_VERSION } from "./version-DCtKaHCE.mjs";
+diff --git a/dist/authorize-DXnMh0ha.mjs b/dist/authorize-DXnMh0ha.mjs
+index 3de02d49fbdc30125311a398136cab368f33299c..2749540350f9b11edc437c6888a38f5dd8145a13 100644
+--- a/dist/authorize-DXnMh0ha.mjs
++++ b/dist/authorize-DXnMh0ha.mjs
+@@ -2,7 +2,7 @@ import { $ as getSupportedGrantTypes, A as parsePrompt, B as toResourceList, C a
+ import { a as postLoginClearedParam, i as getSignedQueryIssuedAt, o as setSignedOAuthQueryParameterNames, r as canonicalizeOAuthQueryParams, s as signedQueryIssuedAtParam, t as PACKAGE_VERSION } from "./version-DE6Gj6U9.mjs";
  import { isBrowserFetchRequest } from "@better-auth/core/utils/fetch-metadata";
  import { isLoopbackHost, isLoopbackIP, isPublicRoutableHost } from "@better-auth/core/utils/host";
 -import { INSECURE_REDIRECT_URI_MESSAGE, RedirectUriSyntaxSchema, SafeUrlSchema, isNativePrivateUseRedirectUri } from "@better-auth/core/utils/redirect-uri";
@@ -11,7 +11,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  import { appendQueryParams } from "@better-auth/core/utils/url";
  import { APIError, NO_STORE_HEADERS, addOAuthServerContext, createAuthEndpoint, createAuthMiddleware, dispatchAuthEndpoint, getOAuthState, getSessionFromCtx, isAPIError, sessionMiddleware } from "better-auth/api";
  import { generateRandomString, makeSignature, symmetricDecrypt, symmetricEncrypt } from "better-auth/crypto";
-@@ -226,7 +226,7 @@ async function consentEndpoint(ctx, opts, authorize) {
+@@ -235,7 +235,7 @@ async function consentEndpoint(ctx, opts, authorize) {
  		const redirectUri = await resolveTrustedRedirectUri(ctx, opts, clientId, query.get("redirect_uri") ?? void 0);
  		return {
  			redirect: true,
@@ -20,7 +20,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		};
  	}
  	const session = await getSessionFromCtx(ctx);
-@@ -299,24 +299,35 @@ async function continueEndpoint(ctx, authorize) {
+@@ -308,24 +308,35 @@ async function continueEndpoint(ctx, authorize) {
  		error: "invalid_request"
  	});
  }
@@ -60,7 +60,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  	ctx.headers?.set("accept", "application/json");
  	ctx.query = searchParamsToQuery(removePromptFromQuery(query, "create"));
  	return await authorize(ctx);
-@@ -328,7 +339,7 @@ async function postLogin(ctx, authorize) {
+@@ -337,7 +348,7 @@ async function postLogin(ctx, authorize) {
  		error_description: "missing oauth query",
  		error: "invalid_request"
  	});
@@ -69,7 +69,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  	ctx.headers?.set("accept", "application/json");
  	ctx.query = searchParamsToQuery(query);
  	const session = await getSessionFromCtx(ctx);
-@@ -571,7 +582,15 @@ const clientRegistrationRequestSchema = z.object({
+@@ -580,7 +591,15 @@ const clientRegistrationRequestSchema = z.object({
  	client_name: z.string().refine((value) => value.trim().length > 0, "client_name cannot be empty").optional(),
  	client_uri: z.string().optional(),
  	logo_uri: z.string().optional(),
@@ -86,15 +86,15 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  	tos_uri: z.string().optional(),
  	policy_uri: z.string().optional(),
  	software_id: z.string().optional(),
-@@ -1159,6 +1178,7 @@ async function seedResources(ctx, opts, isComplete) {
+@@ -1179,6 +1198,7 @@ async function seedResources(ctx, opts, isComplete, onSeeded) {
  	const inputs = collectResourceInputs(opts);
  	if (inputs.length === 0) return;
  	const mode = opts.resourceSeedMode ?? "insertOnly";
 +	if (mode === "none") return;
  	const modelName = opts.schema?.oauthResource?.modelName ?? "oauthResource";
  	for (const rawInput of inputs) {
- 		const check = await checkIdentifier(opts, rawInput.identifier);
-@@ -1472,7 +1492,17 @@ const JWT_ACCESS_TOKEN_TYPE = "at+jwt";
+ 		if (isComplete?.(rawInput)) continue;
+@@ -1509,7 +1529,17 @@ const JWT_ACCESS_TOKEN_TYPE = "at+jwt";
  * Handles the /oauth2/token endpoint by delegating
  * the grant types
  */
@@ -112,7 +112,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  	const grantType = ctx.body.grant_type;
  	if (!getSupportedGrantTypes(opts).includes(grantType)) throw new APIError("BAD_REQUEST", {
  		error_description: `unsupported grant_type ${grantType}`,
-@@ -1799,7 +1829,7 @@ async function createRefreshToken(ctx, opts, user, referenceId, authorizationCod
+@@ -1857,7 +1887,7 @@ async function createRefreshToken(ctx, opts, user, referenceId, authorizationCod
  		authTime,
  		confirmation,
  		requestedUserInfoClaims: requestedUserInfoClaims?.length ? requestedUserInfoClaims : void 0,
@@ -121,7 +121,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		resources,
  		createdAt: /* @__PURE__ */ new Date(iat * 1e3),
  		expiresAt: /* @__PURE__ */ new Date(exp * 1e3)
-@@ -1830,7 +1860,7 @@ async function createRefreshToken(ctx, opts, user, referenceId, authorizationCod
+@@ -1888,7 +1918,7 @@ async function createRefreshToken(ctx, opts, user, referenceId, authorizationCod
  		}],
  		increment: {},
  		set: rotationUpdate
@@ -130,7 +130,16 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		error_description: "invalid refresh token",
  		error: "invalid_grant"
  	});
-@@ -2173,7 +2203,7 @@ async function createUserTokens(ctx, opts, params) {
+@@ -2133,7 +2163,7 @@ async function createUserTokens(ctx, opts, params) {
+ 	const exp = grantIssuance.accessTokenExpiresAtSeconds;
+ 	const refreshTokenExp = grantIssuance.refreshTokenExpiresAtSeconds;
+ 	const isRefreshToken = user && clientAllowsGrant(client, "refresh_token") && (existingRefreshToken?.scopes?.includes("offline_access") || scopes.includes("offline_access"));
+-	if (isRefreshToken && existingRefreshToken && !sessionId && isSessionBoundRefreshToken(existingRefreshToken, effectiveScopes)) throw new APIError("BAD_REQUEST", {
++	if (isRefreshToken && existingRefreshToken && !sessionId && isSessionBoundRefreshToken(existingRefreshToken, effectiveScopes)) throw oauthTokenError(ctx, "session_unavailable", "BAD_REQUEST", {
+ 		error_description: "invalid refresh token",
+ 		error: "invalid_grant"
+ 	});
+@@ -2235,7 +2265,7 @@ async function createUserTokens(ctx, opts, params) {
  */
  async function rejectAuthorizationCode(ctx, authorizationCodeId) {
  	await revokeTokensIssuedForAuthorizationCode(ctx, authorizationCodeId);
@@ -139,7 +148,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		error_description: "invalid code",
  		error: "invalid_grant"
  	});
-@@ -2185,38 +2215,39 @@ async function rejectAuthorizationCode(ctx, authorizationCodeId) {
+@@ -2249,38 +2279,39 @@ async function rejectAuthorizationCode(ctx, authorizationCodeId) {
  */
  async function checkVerificationValue(ctx, opts, code, client_id, redirect_uri, resource) {
  	const authorizationCodeId = await storeToken(opts.storeTokens, code, "authorization_code");
@@ -185,7 +194,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		error_description: "redirect_uri mismatch",
  		error: "invalid_grant"
  	});
-@@ -2225,7 +2256,7 @@ async function checkVerificationValue(ctx, opts, code, client_id, redirect_uri,
+@@ -2289,7 +2320,7 @@ async function checkVerificationValue(ctx, opts, code, client_id, redirect_uri,
  	if (resource && storedResources) {
  		const requestedSet = new Set(resource);
  		const authorizedSet = new Set(storedResources);
@@ -194,7 +203,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  			error_description: "requested resource not authorized",
  			error: "invalid_target"
  		});
-@@ -2244,19 +2275,20 @@ async function checkVerificationValue(ctx, opts, code, client_id, redirect_uri,
+@@ -2308,19 +2339,20 @@ async function checkVerificationValue(ctx, opts, code, client_id, redirect_uri,
  async function handleAuthorizationCodeGrant(ctx, opts) {
  	const credentials = await extractClientCredentials(ctx, opts, getAuthEndpointUrl(ctx, "/oauth2/token"));
  	const { clientId: client_id, clientSecret: client_secret, preVerified, authMethod } = destructureCredentials(credentials);
@@ -218,7 +227,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		error_description: "Either code_verifier or client_secret is required",
  		error: "invalid_request"
  	});
-@@ -2267,7 +2299,7 @@ async function handleAuthorizationCodeGrant(ctx, opts) {
+@@ -2331,7 +2363,7 @@ async function handleAuthorizationCodeGrant(ctx, opts) {
  	/** Get and check Verification Value */
  	const { verificationValue, verificationId, effectiveResources, authorizedResources, authorizationCodeId } = await checkVerificationValue(ctx, opts, code, client_id, redirect_uri, resources);
  	const scopes = verificationValue.query.scope?.split(" ");
@@ -227,7 +236,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		error_description: "verification scope unset",
  		error: "invalid_scope"
  	});
-@@ -2277,11 +2309,11 @@ async function handleAuthorizationCodeGrant(ctx, opts) {
+@@ -2341,11 +2373,11 @@ async function handleAuthorizationCodeGrant(ctx, opts) {
  		scopes: requestedScopes,
  		nonce: verificationValue.query?.nonce
  	})) {
@@ -241,7 +250,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		error_description: "Either PKCE (code_verifier) or client authentication (client_secret or client_assertion) is required",
  		error: "invalid_request"
  	});
-@@ -2289,26 +2321,26 @@ async function handleAuthorizationCodeGrant(ctx, opts) {
+@@ -2353,26 +2385,26 @@ async function handleAuthorizationCodeGrant(ctx, opts) {
  	const pkceUsedInAuth = !!verificationValue.query?.code_challenge;
  	const pkceUsedInToken = !!code_verifier;
  	if (pkceUsedInAuth || pkceUsedInToken) {
@@ -273,7 +282,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		error_description: "missing user, user may have been deleted",
  		error: "invalid_user"
  	});
-@@ -2319,7 +2351,7 @@ async function handleAuthorizationCodeGrant(ctx, opts) {
+@@ -2383,7 +2415,7 @@ async function handleAuthorizationCodeGrant(ctx, opts) {
  			value: verificationValue.sessionId
  		}]
  	});
@@ -282,7 +291,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		error_description: "session no longer exists",
  		error: "invalid_request"
  	});
-@@ -2404,13 +2436,14 @@ async function handleClientCredentialsGrant(ctx, opts) {
+@@ -2468,13 +2500,14 @@ async function handleClientCredentialsGrant(ctx, opts) {
  async function handleRefreshTokenGrant(ctx, opts) {
  	const credentials = await extractClientCredentials(ctx, opts, getAuthEndpointUrl(ctx, "/oauth2/token"));
  	const { clientId: client_id, clientSecret: client_secret, preVerified, authMethod } = destructureCredentials(credentials);
@@ -299,7 +308,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		error_description: "Missing a required refresh_token for refresh_token grant",
  		error: "invalid_request"
  	});
-@@ -2426,27 +2459,51 @@ async function handleRefreshTokenGrant(ctx, opts) {
+@@ -2490,34 +2523,58 @@ async function handleRefreshTokenGrant(ctx, opts) {
  			value: await getStoredToken(opts.storeTokens, decodedRefresh.token, "refresh_token")
  		}]
  	});
@@ -356,7 +365,15 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  			error_description: `unable to issue scope ${requestedScope}`,
  			error: "invalid_scope"
  		});
-@@ -2461,19 +2518,19 @@ async function handleRefreshTokenGrant(ctx, opts) {
+ 	}
+ 	validateClientScopes(client, requestedScopes ?? scopes);
+ 	const session = await resolveRefreshTokenSession(ctx, refreshToken);
+-	if (session.ended) throw new APIError("BAD_REQUEST", {
++	if (session.ended) throw oauthTokenError(ctx, "session_unavailable", "BAD_REQUEST", {
+ 		error_description: "invalid refresh token",
+ 		error: "invalid_grant"
+ 	});
+@@ -2530,19 +2587,19 @@ async function handleRefreshTokenGrant(ctx, opts) {
  				resources: resources ?? refreshToken.resources
  			}));
  			if (replay) return replayRefreshTokenRotationResponse(ctx, replay);
@@ -379,7 +396,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		error_description: "user not found",
  		error: "invalid_request"
  	});
-@@ -4403,6 +4460,14 @@ function resolveDynamicRegistrationDefaultApplicationType(opts, client) {
+@@ -5275,6 +5332,14 @@ function resolveDynamicRegistrationDefaultApplicationType(opts, client) {
  	if (configured !== "infer") return configured;
  	return (client.redirect_uris ?? []).some((uri) => isNonHttpRedirectUri(uri) || isExactLoopbackHttpRedirectUri(uri)) ? "native" : "web";
  }
@@ -394,7 +411,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  function invalidRedirectUri(description) {
  	throw new APIError("BAD_REQUEST", {
  		error: "invalid_redirect_uri",
-@@ -4447,6 +4512,7 @@ async function resolveClientRegistrationResources(ctx, opts, requestedResources)
+@@ -5319,6 +5384,7 @@ async function resolveClientRegistrationResources(ctx, opts, requestedResources)
  	return resources;
  }
  function validateClientRedirectUri(redirectUri, applicationType, opts) {
@@ -402,7 +419,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  	let url;
  	try {
  		url = new URL(redirectUri);
-@@ -4472,7 +4538,7 @@ function validateClientRedirectUri(redirectUri, applicationType, opts) {
+@@ -5344,7 +5410,7 @@ function validateClientRedirectUri(redirectUri, applicationType, opts) {
  		if (!isLoopbackHost(url.host) && isInsecureRedirectUriAllowed(opts, url)) return;
  		invalidRedirectUri(`native clients may use http only on the exact loopback hosts localhost, 127.0.0.1, or [::1]: ${redirectUri}`);
  	}
@@ -411,7 +428,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  }
  async function registerEndpoint(ctx, opts) {
  	const body = ctx.body;
-@@ -6321,45 +6387,10 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
+@@ -7215,45 +7281,10 @@ async function revokeRefreshToken(ctx, opts, token, clientId) {
  			value: await getStoredToken(opts.storeTokens, token, "refresh_token")
  		}]
  	});
@@ -420,7 +437,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
 -		error: "invalid_request"
 -	});
 -	if (refreshToken.revoked) {
--		await invalidateRefreshFamily(ctx, clientId, refreshToken.userId);
+-		if (refreshToken.clientId === clientId) await invalidateRefreshFamily(ctx, clientId, refreshToken.userId);
 -		throw new APIError$1("BAD_REQUEST", {
 -			error_description: "refresh token revoked",
 -			error: "invalid_request"
@@ -461,7 +478,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  }
  /**
  * We don't know the access token format so we try to validate it
-@@ -6424,7 +6455,7 @@ async function revokeEndpoint(ctx, opts) {
+@@ -7318,7 +7349,7 @@ async function revokeEndpoint(ctx, opts) {
  	} catch (error) {
  		if (isAPIError(error)) {
  			if (error.body?.error === "unsupported_token_type") throw error;
@@ -470,7 +487,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  			throw error;
  		} else if (error instanceof Error) {
  			logger.error("Introspection error:", error.message, error.stack);
-@@ -7292,6 +7323,10 @@ const oauthProvider = (options) => {
+@@ -7668,6 +7699,10 @@ const oauthProvider = (options) => {
  			}],
  			after: [{
  				matcher(ctx) {
@@ -481,7 +498,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  					return parseSetCookieHeader(ctx.context.responseHeaders?.get("set-cookie") || "").has(ctx.context.authCookies.sessionToken.name);
  				},
  				handler: createAuthMiddleware(async (ctx) => {
-@@ -8213,8 +8248,8 @@ function getIssuer(ctx, opts) {
+@@ -8600,8 +8635,8 @@ function getAcceptedIssuers(ctx, opts) {
  * Error page url if redirect_uri has not been verified yet
  * Generates Url for custom error page
  */
@@ -492,7 +509,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  }
  /**
  * Based on the loopback port matching approach in node-oidc-provider.
-@@ -8277,14 +8312,25 @@ function findRegisteredRedirectUri(registered, requested, isWebClient) {
+@@ -8664,14 +8699,25 @@ function findRegisteredRedirectUri(registered, requested, isWebClient) {
  	const hasFragment = requested.includes("#");
  	const hasUserinfo = requestedUrl.username.length > 0 || requestedUrl.password.length > 0;
  	if (hasFragment || hasUserinfo) return;
@@ -521,7 +538,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  * Keep URI syntax and credential checks outside the custom trust decision.
  * Callers apply the HTTPS policy first.
  */
-@@ -8339,7 +8385,7 @@ function authorizeRedirectOnError(opts) {
+@@ -8726,7 +8772,7 @@ function authorizeRedirectOnError(opts) {
  		const raw = ctx.query ?? {};
  		const trusted = await resolveTrustedRedirectUri(ctx, opts, typeof raw.client_id === "string" ? raw.client_id : void 0, typeof raw.redirect_uri === "string" ? raw.redirect_uri : void 0);
  		if (trusted) return handleRedirect(ctx, formatErrorURL(trusted, error, error_description, typeof raw.state === "string" ? raw.state : void 0, getIssuer(ctx, opts), deriveResponseMode(raw)));
@@ -530,7 +547,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  	};
  }
  async function authorizeEndpoint(ctx, opts, settings) {
-@@ -8408,17 +8454,17 @@ async function authorizeEndpoint(ctx, opts, settings) {
+@@ -8795,17 +8841,17 @@ async function authorizeEndpoint(ctx, opts, settings) {
  	});
  	const promptSet = ctx.query?.prompt ? parsePrompt(ctx.query?.prompt) : void 0;
  	const promptNone = promptSet?.has("none") ?? false;
@@ -554,7 +571,7 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  		const defaultResult = Boolean(findRegisteredRedirectUri(registeredUris, query.redirect_uri, isWebClient));
  		if (opts.validateRedirectUri && isSafeCustomRedirectUri(query.redirect_uri)) try {
  			isValidRedirectUri = await opts.validateRedirectUri(query.redirect_uri, registeredUris, defaultResult);
-@@ -8427,7 +8473,7 @@ async function authorizeEndpoint(ctx, opts, settings) {
+@@ -8814,7 +8860,7 @@ async function authorizeEndpoint(ctx, opts, settings) {
  		}
  		else if (!opts.validateRedirectUri) isValidRedirectUri = defaultResult;
  	}
@@ -563,11 +580,11 @@ index 485ef4afdaa7dc511d1f35dbe6bfc0cd66c35011..513ab2299421235a72d0d1a32a7db340
  	let requestedScopes = query.scope?.split(" ").filter((s) => s);
  	if (requestedScopes) {
  		const validScopes = new Set(client.scopes ?? opts.scopes);
-diff --git a/dist/oauth-kpy9mh0t.d.mts b/dist/oauth-kpy9mh0t.d.mts
-index 799f7022d3e713501351a1f762e293bf6d6c48c3..d5cb70dfab21d570a0870513facf50fc3fb2bed2 100644
---- a/dist/oauth-kpy9mh0t.d.mts
-+++ b/dist/oauth-kpy9mh0t.d.mts
-@@ -1196,6 +1196,8 @@ interface OAuthOptions<Scopes extends readonly Scope[] = InternallySupportedScop
+diff --git a/dist/oauth-DVZXNLyX.d.mts b/dist/oauth-DVZXNLyX.d.mts
+index b4b734e7d602a2953216b9fef42b6b52a97feffa..baefa164473cc8844ac300f4edf2383162084150 100644
+--- a/dist/oauth-DVZXNLyX.d.mts
++++ b/dist/oauth-DVZXNLyX.d.mts
+@@ -1242,6 +1242,8 @@ interface OAuthOptions<Scopes extends readonly Scope[] = InternallySupportedScop
    /**
     * Controls whether boot-time `resources` config overwrites DB-edited rows.
     *
@@ -576,16 +593,16 @@ index 799f7022d3e713501351a1f762e293bf6d6c48c3..d5cb70dfab21d570a0870513facf50fc
     * - `"insertOnly"` (default, safe): only inserts rows whose `identifier` is
     *   not already present. Existing rows are untouched — admin edits via CRUD
     *   are never reverted on restart.
-@@ -1209,7 +1211,7 @@ interface OAuthOptions<Scopes extends readonly Scope[] = InternallySupportedScop
+@@ -1255,7 +1257,7 @@ interface OAuthOptions<Scopes extends readonly Scope[] = InternallySupportedScop
     *
     * @default "insertOnly"
     */
 -  resourceSeedMode?: "insertOnly" | "merge" | "overwrite";
 +  resourceSeedMode?: "none" | "insertOnly" | "merge" | "overwrite";
    /**
-    * Opt-in cache membership for resources by `identifier`. Mirrors the
-    * {@link OAuthOptions.cachedTrustedClients} pattern.
-@@ -1378,6 +1380,14 @@ interface OAuthOptions<Scopes extends readonly Scope[] = InternallySupportedScop
+    * How long a finished `resources` seed is remembered, so later requests
+    * skip its database read.
+@@ -1460,6 +1462,14 @@ interface OAuthOptions<Scopes extends readonly Scope[] = InternallySupportedScop
     * @default false
     */
    allowUnauthenticatedClientRegistration?: boolean;
