@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "تعذّر تصدير سجل النشاط.",
       "auditLogsExportTooLarge": "يحتوي هذا التصدير على عدد كبير جدًا من الصفوف. قلّص عوامل التصفية وحاول مرة أخرى.",
       "auditLogsExporting": "جاري التصدير…",
-      "auditLogsFrom": "من تاريخ",
       "auditLogsLoading": "جاري تحميل السجلات…",
       "auditLogsMoreChanges": "+{count, plural, zero {# أخرى} one {# أخرى} two {# أخريان} few {# أخرى} many {# أخرى} other {# أخرى}}",
       "auditLogsNoChanges": "لم تُسجَّل أي تغييرات في الحقول.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "تم إنشاء جلسة لـ {resource}.",
       "auditLogsSentenceUpdate": "تم تحديث {resource}.",
       "auditLogsTime": "الوقت",
-      "auditLogsTo": "إلى تاريخ",
       "auditLogsUnavailableResource": "{kind} (غير متاح)",
       "auditLogsUnknownResource": "عنصر غير معروف",
       "auditResourceKinds": {

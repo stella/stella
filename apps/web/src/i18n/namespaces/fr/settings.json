@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "Impossible d'exporter le journal d'activité.",
       "auditLogsExportTooLarge": "L’export contient trop de lignes. Affinez les filtres et réessayez.",
       "auditLogsExporting": "Exportation…",
-      "auditLogsFrom": "Date de début",
       "auditLogsLoading": "Chargement des journaux…",
       "auditLogsMoreChanges": "+{count, plural, one {# autre} other {# autres} many {# autres}}",
       "auditLogsNoChanges": "Aucune modification de champ enregistrée.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Session créée pour {resource}.",
       "auditLogsSentenceUpdate": "{resource} mis à jour.",
       "auditLogsTime": "Heure",
-      "auditLogsTo": "Date de fin",
       "auditLogsUnavailableResource": "{kind} (indisponible)",
       "auditLogsUnknownResource": "élément inconnu",
       "auditResourceKinds": {
