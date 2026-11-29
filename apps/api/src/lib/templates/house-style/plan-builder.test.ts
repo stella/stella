@@ -1429,6 +1429,32 @@ describe("buildTemplatePlan, automatic labels no list prints", () => {
   });
 });
 
+describe("buildTemplatePlan, running text that opens with a typed label", () => {
+  const step = PROFILE.roles.clause1?.numbering?.indent.hanging ?? 0;
+
+  test("hangs the label where the text's style sets text and the text one step in", () => {
+    const manifest = manifestOf([
+      "SMLOUVA",
+      "Článek I.\nPrvní",
+      numbered("1.", "Odstavec s výčtem:", 1),
+      "-\tprvní položka, jejíž text se zalomí na další řádek",
+      "\u2022\tdruhá položka, jejíž text se zalomí na další řádek",
+      "Prostý text bez označení.",
+    ]);
+    const { plan } = build(manifest);
+    for (const start of ["-\tprvní", "\u2022\tdruhá"]) {
+      const item = itemOf(plan, manifest, start);
+      expect(item).toMatchObject({ numbering: null });
+      const left =
+        Object.values(PROFILE.roles).find(
+          (target) => target?.styleId === item?.styleId,
+        )?.indentLeft ?? 0;
+      expect(item?.indent).toEqual({ left: left + step, hanging: step });
+    }
+    expect(itemOf(plan, manifest, "Prostý text")).not.toHaveProperty("indent");
+  });
+});
+
 describe("buildTemplatePlan, pages the source starts", () => {
   /** A manifest of paragraphs with the break facts given by position. */
   const withFacts = (
