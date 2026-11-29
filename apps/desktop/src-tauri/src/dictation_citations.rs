@@ -438,20 +438,31 @@ fn word_before(text: &str, at: usize) -> &str {
   &text[start..end]
 }
 
-/// Whether `written` stands at `at`, in any case, as a whole: a word
-/// character never runs on from its last letter.
-fn written_at(text: &str, at: usize, written: &str) -> bool {
-  let end = at + written.len();
-  let Some(found) = text.get(at..end) else {
-    return false;
-  };
-  if key(found) != key(written) {
-    return false;
+/// Where `written` ends when it stands at `at`, in any case and with its
+/// accents composed or not, as a whole: a word character never runs on
+/// from its last letter.
+fn written_at(text: &str, at: usize, written: &str) -> Option<usize> {
+  // As many letters as the written form has, each with the accents after it.
+  let mut letters = written.chars().count();
+  let mut end = at;
+  for character in text[at..].chars() {
+    let mark = combining(character);
+    if letters == 0 && !mark {
+      break;
+    }
+    if !mark {
+      letters -= 1;
+    }
+    end += character.len_utf8();
+  }
+  if letters > 0 || key(&text[at..end]) != key(written) {
+    return None;
   }
   let starts_word = written.chars().next().is_some_and(word_character);
   let ends_word = written.chars().next_back().is_some_and(word_character);
-  (!starts_word || !character_before(text, at).is_some_and(word_character))
-    && (!ends_word || !text[end..].chars().next().is_some_and(word_character))
+  ((!starts_word || !character_before(text, at).is_some_and(word_character))
+    && (!ends_word || !text[end..].chars().next().is_some_and(word_character)))
+  .then_some(end)
 }
 
 struct UnitMatch<'r, 't> {
@@ -470,10 +481,11 @@ fn unit_at<'r, 't>(
 ) -> Option<UnitMatch<'r, 't>> {
   let word = word_at(text, at);
   for SharedUnit { unit, heard } in &rules.units {
-    if let Some(written) = unit.written.as_deref()
-      && written_at(text, at, written)
+    if let Some(end) = unit
+      .written
+      .as_deref()
+      .and_then(|written| written_at(text, at, written))
     {
-      let end = at + written.len();
       return Some(UnitMatch {
         unit,
         original: &text[at..end],
@@ -574,6 +586,11 @@ enum Place {
   Units,
 }
 
+/// More letters than the longest number word one compound spells
+/// ("tisícdeväťstodeväťdesiatdeväť" has 29): a longer word is none, and is
+/// never split, so a long run of letters costs no deep search.
+const MAX_NUMBER_WORD_LETTERS: usize = 48;
+
 /// How far a number spoken as words has been read.
 #[derive(Clone, Copy)]
 struct Reading {
@@ -642,6 +659,9 @@ fn morphemes_in(
   word: &str,
   morphemes: &[(String, Morpheme)],
 ) -> Option<Vec<(MorphemeKind, u32)>> {
+  if word.chars().count() > MAX_NUMBER_WORD_LETTERS {
+    return None;
+  }
   let inverter = morphemes
     .iter()
     .find(|(_, morpheme)| *morpheme == Morpheme::Inverter);
@@ -715,9 +735,9 @@ struct Item<'r, 't> {
 fn chain_at(text: &str, at: usize, rules: &Rules) -> Option<(String, usize)> {
   let head =
     unit_at(text, at, rules).filter(|head| head.unit.leading != Leading::Never)?;
-  // Written out leading a citation, a unit alone stays as spoken: "nový
+  // Spoken leading a citation, a unit alone stays as spoken: "nový
   // odstavec" may be a command, "v odstavci jedna věc" prose.
-  let alone = head.unit.leading == Leading::Spoken;
+  let alone = head.unit.leading == Leading::Spoken && !head.written;
   let mut rank = head.unit.rank;
   let first = item_after(text, head, rules)?;
   let mut end = first.end;
@@ -824,9 +844,10 @@ fn item_after<'r, 't>(
 /// before its collection.
 fn act_at(text: &str, at: usize, rules: &Rules) -> Option<(String, usize)> {
   let act = rules.act.as_ref()?;
-  let written = written_at(text, at, &act.written);
-  let original = if written {
-    &text[at..at + act.written.len()]
+  let written_end = written_at(text, at, &act.written);
+  let written = written_end.is_some();
+  let original = if let Some(end) = written_end {
+    &text[at..end]
   } else {
     word_at(text, at)
       .filter(|(word, _)| act.spoken.contains(&key(word)))?
@@ -933,10 +954,7 @@ fn written_phrase_at(text: &str, at: usize, parts: &[&str]) -> Option<usize> {
   let mut end = at;
   for (index, part) in parts.iter().enumerate() {
     let start = if index == 0 { end } else { gap_end(text, end) };
-    if !written_at(text, start, part) {
-      return None;
-    }
-    end = start + part.len();
+    end = written_at(text, start, part)?;
   }
   Some(end)
 }

@@ -344,6 +344,7 @@ const key = (word: string): string =>
   normalizeUnicode(word, "NFC").toLowerCase();
 
 const WORD_CHARACTER = /[\p{L}\p{M}\p{N}]/u;
+const COMBINING = /^\p{M}$/u;
 const WORD = /[\p{L}\p{M}\p{N}]+/uy;
 const GAP = /[ \t  ]+/uy;
 const DIGITS = /^[0-9]+$/u;
@@ -393,22 +394,40 @@ const wordBefore = (text: string, at: number): string => {
 };
 
 /**
- * Whether `written` stands at `at`, in any case, as a whole: a word
- * character never runs on from its last letter.
+ * Where `written` ends when it stands at `at`, in any case and with its
+ * accents composed or not, as a whole: a word character never runs on
+ * from its last letter.
  */
-const writtenAt = (text: string, at: number, written: string): boolean => {
-  const end = at + written.length;
-  if (key(text.slice(at, end)) !== key(written)) {
-    return false;
+const writtenAt = (
+  text: string,
+  at: number,
+  written: string,
+): number | undefined => {
+  // As many letters as the written form has, each with the accents after it.
+  let letters = Array.from(written).length;
+  let end = at;
+  while (end < text.length) {
+    const character = String.fromCodePoint(text.codePointAt(end) ?? 0);
+    const mark = COMBINING.test(character);
+    if (letters === 0 && !mark) {
+      break;
+    }
+    if (!mark) {
+      letters -= 1;
+    }
+    end += character.length;
+  }
+  if (letters > 0 || key(text.slice(at, end)) !== key(written)) {
+    return undefined;
   }
   const startsWord = WORD_CHARACTER.test(written.charAt(0));
   const endsWord = WORD_CHARACTER.test(written.at(-1) ?? "");
-  return (
-    (!startsWord ||
-      at === 0 ||
-      !WORD_CHARACTER.test(characterBefore(text, at))) &&
+  return (!startsWord ||
+    at === 0 ||
+    !WORD_CHARACTER.test(characterBefore(text, at))) &&
     (!endsWord || !WORD_CHARACTER.test(text.charAt(end)))
-  );
+    ? end
+    : undefined;
 };
 
 type UnitMatch = {
@@ -426,8 +445,9 @@ const unitAt = (
 ): UnitMatch | undefined => {
   const word = wordAt(text, at);
   for (const unit of rules.units) {
-    if (unit.written !== null && writtenAt(text, at, unit.written)) {
-      const end = at + unit.written.length;
+    const end =
+      unit.written === null ? undefined : writtenAt(text, at, unit.written);
+    if (end !== undefined) {
       return { unit, original: text.slice(at, end), end, written: true };
     }
     if (word !== undefined && unit.heard.has(key(word.word))) {
@@ -495,6 +515,13 @@ const letterAt = (text: string, at: number): Designator | undefined => {
     end: text.charAt(word.end) === ")" ? word.end + 1 : word.end,
   };
 };
+
+/**
+ * More letters than the longest number word one compound spells
+ * ("tisícdeväťstodeväťdesiatdeväť" has 29): a longer word is none, and is
+ * never split, so a long run of letters costs no deep search.
+ */
+const MAX_NUMBER_WORD_LETTERS = 48;
 
 /** How far a number spoken as words has been read. */
 type NumberReading = {
@@ -572,6 +599,9 @@ const morphemesIn = (
   word: string,
   morphemes: Rules["morphemes"],
 ): Exclude<Morpheme, { kind: "inverter" }>[] | undefined => {
+  if (Array.from(word).length > MAX_NUMBER_WORD_LETTERS) {
+    return undefined;
+  }
   const inverter = morphemes.find(([, { kind }]) => kind === "inverter");
   const split = (rest: string): Morpheme[] | undefined => {
     if (rest === "") {
@@ -646,9 +676,9 @@ const chainAt = (text: string, at: number, rules: Rules): Match | undefined => {
   const items = [first];
   let { end } = first;
   let { rank } = head.unit;
-  // Written out leading a citation, a unit alone stays as spoken: "nový
+  // Spoken leading a citation, a unit alone stays as spoken: "nový
   // odstavec" may be a command, "v odstavci jedna věc" prose.
-  const alone = head.unit.leading === "spoken";
+  const alone = head.unit.leading === "spoken" && !head.written;
   for (;;) {
     const gap = gapEnd(text, end);
     const next = gap === end ? undefined : unitAt(text, gap, rules);
@@ -743,13 +773,12 @@ const actAt = (text: string, at: number, rules: Rules): Match | undefined => {
     return undefined;
   }
   const word = wordAt(text, at);
-  const written = writtenAt(text, at, act.written);
+  const writtenEnd = writtenAt(text, at, act.written);
+  const written = writtenEnd !== undefined;
   if (!written && (word === undefined || !act.spoken.has(key(word.word)))) {
     return undefined;
   }
-  const original = written
-    ? text.slice(at, at + act.written.length)
-    : (word?.word ?? "");
+  const original = written ? text.slice(at, writtenEnd) : (word?.word ?? "");
   const afterLabel = at + original.length;
   const numberStart = gapEnd(text, afterLabel);
   if (numberStart === afterLabel && !written) {
@@ -860,10 +889,11 @@ const phraseAt = (
       }
       ({ end } = word);
     } else {
-      if (!writtenAt(text, start, part)) {
+      const partEnd = writtenAt(text, start, part);
+      if (partEnd === undefined) {
         return undefined;
       }
-      end = start + part.length;
+      end = partEnd;
     }
   }
   return end;
