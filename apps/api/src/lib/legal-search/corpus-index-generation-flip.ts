@@ -234,7 +234,7 @@ export const corpusIndexFlipBusyReasonOf = (
 };
 
 /** The phase of the flip the database or the lane declined. */
-export type CorpusIndexFlipPhase = { type: "prepare" } | { type: "commit" };
+type CorpusIndexFlipPhase = { type: "prepare" } | { type: "commit" };
 
 const PHASES = {
   prepare: { type: "prepare" },
@@ -252,7 +252,7 @@ const PHASES = {
  * default applies; `none` for a refusal no timeout made (a deadlock victim,
  * the lane's budget).
  */
-export type CorpusIndexFlipBusyLimit =
+type CorpusIndexFlipBusyLimit =
   | { type: "lock_timeout"; ms: number | null }
   | { type: "statement_timeout"; ms: number | null }
   | { type: "none" };
