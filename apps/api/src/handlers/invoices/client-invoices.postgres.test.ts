@@ -651,6 +651,7 @@ if (!databaseUrl || !runPostgres) {
               body: requestBody,
               query: {},
               route: "/v1/invoices/:workspaceId",
+              set: { headers: {} },
               request: new Request(
                 `https://example.test/v1/invoices/${workspaceId}`,
                 { method: "PUT", headers: { "Idempotency-Key": key } },
