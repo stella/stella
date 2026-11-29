@@ -120,7 +120,7 @@ const oracle = (
 describe("rate table precedence across owners", () => {
   test("the resolved line equals a brute-force oracle over all candidate lines", () => {
     assertProperty(
-      "billing.rate-precedence.oracle",
+      "the resolved line equals a brute-force oracle over all candidate lines",
       fc.property(
         fc.array(entryArb(OWNER_TABLES), { maxLength: 40 }),
         fc.subarray([...OWNER_TABLES]),
@@ -139,7 +139,7 @@ describe("rate table precedence across owners", () => {
 
   test("adding a less specific table never changes a lookup a more specific table prices", () => {
     assertProperty(
-      "billing.rate-precedence.less-specific-table-monotone",
+      "adding a less specific table never changes a lookup a more specific table prices",
       fc.property(
         fc.array(entryArb(["matter", "client"]), { maxLength: 30 }),
         fc.array(entryArb(["firm"]), { maxLength: 15 }),
