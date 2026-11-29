@@ -15,6 +15,7 @@ import type {
   DesktopDictationTranslationLanguage,
 } from "@stll/api-contract/desktop-dictation-cleanup";
 import { displayLanguageName } from "@stll/locales";
+import type { DictationCitationForm } from "@stll/transcript/citations";
 import { Button } from "@stll/ui/button";
 import {
   Combobox,
@@ -123,6 +124,8 @@ export type DictationSnapshot = {
   cleanup: boolean;
   /** How cleanup writes the text. */
   cleanupStyle: DesktopDictationCleanupStyle;
+  /** How dictated legal citations are written, with cleanup on or off. */
+  citationForm: DictationCitationForm;
   /** The language cleanup writes the text in; null: the spoken one. */
   translateTo: DesktopDictationTranslationLanguage | null;
   /** What the speaker wrote for cleanup to follow; null: nothing. */
@@ -498,6 +501,12 @@ const DictationPage = ({
                 }}
               />
             )}
+            <DictationCitationsRow
+              form={snapshot.citationForm}
+              onChange={(form) => {
+                void change("dictation_set_citation_form", { form });
+              }}
+            />
           </SettingsSection>
           <DictationCleanupSection change={change} snapshot={snapshot} />
           <DictationAppSettings
@@ -1073,6 +1082,34 @@ const DictationTranslateToRow = ({
           ))}
         </SelectPopup>
       </Select>
+    </SettingsRow>
+  );
+};
+
+/** Whether dictated legal citations are written in citation form. */
+const DictationCitationsRow = ({
+  form,
+  onChange,
+}: {
+  form: DictationCitationForm;
+  onChange: (form: DictationCitationForm) => void;
+}) => {
+  const t = useTranslations("dictation.citations");
+  const ids = settingsRowIds("dictation-citations");
+  return (
+    <SettingsRow
+      description={t("description")}
+      id="dictation-citations"
+      title={t("title")}
+    >
+      <Switch
+        aria-describedby={ids.description}
+        aria-labelledby={ids.label}
+        checked={form === "written"}
+        onCheckedChange={(checked) => {
+          onChange(checked ? "written" : "as-dictated");
+        }}
+      />
     </SettingsRow>
   );
 };

@@ -37,6 +37,7 @@ use crate::{
   config::APP_DATA_DIR_NAME,
   device_preference::DevicePreference,
   dictation_app_settings::{self, AppSetting, RecentApp},
+  dictation_citations::CitationForm,
   dictation_cleanup::{
     self, CleanupForm, CleanupModels, CleanupPreferences, CleanupStyle,
   },
@@ -60,6 +61,9 @@ const PREFERENCE_FILE_NAME: &str = "dictation-enabled";
 const CLEANUP_PREFERENCE_FILE_NAME: &str = "dictation-cleanup";
 /// The cleanup style; absent or unknown: polished.
 const CLEANUP_STYLE_PREFERENCE_FILE_NAME: &str = "dictation-cleanup-style";
+/// How dictated legal citations are written; absent or unknown: in
+/// citation form.
+const CITATIONS_PREFERENCE_FILE_NAME: &str = "dictation-citations";
 /// A language the cleanup contract lists to write the text in, or `off`
 /// (and absent): the spoken language.
 const TRANSLATE_TO_PREFERENCE_FILE_NAME: &str = "dictation-translate-to";
@@ -261,6 +265,8 @@ pub struct DictationSnapshot {
   translate_to: Option<&'static str>,
   /// What the speaker wrote for cleanup to follow; `None` for nothing.
   cleanup_instructions: Option<String>,
+  /// How dictated legal citations are written.
+  citation_form: CitationForm,
   /// The model the speaker chose for cleanup; `None` for automatic.
   cleanup_model: Option<String>,
   /// Whether a short sound marks the start and the end of listening.
@@ -356,6 +362,7 @@ struct Inner {
   cleanup_style: CleanupStyle,
   translate_to: Option<&'static str>,
   cleanup_preferences: CleanupPreferences,
+  citation_form: CitationForm,
   app_settings: Vec<AppSetting>,
   /// Only in memory.
   recent_apps: Vec<RecentApp>,
@@ -415,6 +422,11 @@ impl DictationState {
     let cleanup_preferences = stored_cleanup_preferences(
       &DevicePreference::in_app_data(CLEANUP_INSTRUCTIONS_PREFERENCE_FILE_NAME),
       &DevicePreference::in_app_data(CLEANUP_MODEL_PREFERENCE_FILE_NAME),
+    );
+    let citation_form = CitationForm::parse(
+      DevicePreference::in_app_data(CITATIONS_PREFERENCE_FILE_NAME)
+        .read()
+        .as_deref(),
     );
     let sounds = DevicePreference::in_app_data(SOUNDS_PREFERENCE_FILE_NAME)
       .read()
@@ -484,6 +496,7 @@ impl DictationState {
       cleanup_style,
       translate_to,
       cleanup_preferences,
+      citation_form,
       app_settings,
       recent_apps: Vec::new(),
       sounds,
@@ -537,6 +550,7 @@ impl DictationState {
       translate_to: inner.translate_to,
       cleanup_instructions: inner.cleanup_preferences.custom_instructions.clone(),
       cleanup_model: inner.cleanup_preferences.model.clone(),
+      citation_form: inner.citation_form,
       sounds: inner.sounds,
       while_dictating: inner.while_dictating,
       while_dictating_offered: WhileDictating::OFFERED,
@@ -967,6 +981,13 @@ pub fn cleanup_form(app: &AppHandle) -> CleanupForm {
     style: inner.cleanup_style,
     translate_to: inner.translate_to,
   })
+}
+
+/// How dictated legal citations are written.
+pub fn citation_form(app: &AppHandle) -> CitationForm {
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.citation_form)
 }
 
 /// What the speaker wrote for cleanup to follow and the model they chose.
@@ -1702,6 +1723,30 @@ pub async fn dictation_get_cleanup_models(
   dictation_cleanup::models(&app).await
 }
 
+/// How dictated legal citations are written: one of the forms the shared
+/// rules list.
+#[tauri::command]
+pub fn dictation_set_citation_form(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  form: String,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  let chosen = CitationForm::parse(Some(&form));
+  if chosen.stored() != form {
+    return Err("this citation form is not available".to_string());
+  }
+  change_preference(
+    &app,
+    CITATIONS_PREFERENCE_FILE_NAME,
+    chosen.stored(),
+    |inner| inner.citation_form = chosen,
+  )?;
+  Ok(read_snapshot(&app, &state))
+}
+
 /// Whether a short sound marks the start and the end of listening.
 #[tauri::command]
 pub fn dictation_set_sounds(
@@ -2333,6 +2378,7 @@ mod tests {
       cleanup_style: CleanupStyle::Polished,
       translate_to: None,
       cleanup_preferences: CleanupPreferences::default(),
+      citation_form: CitationForm::Written,
       app_settings: Vec::new(),
       recent_apps: Vec::new(),
       sounds: true,

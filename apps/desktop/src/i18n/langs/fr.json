@@ -702,6 +702,10 @@
     "webOrigin": "Origine web"
   },
   "dictation": {
+    "citations": {
+      "description": "Les citations dictées en tchèque ou en slovaque s’écrivent comme dans les textes de loi : « paragraf dva odstavec jedna písmeno a » devient « § 2 odst. 1 písm. a) ».",
+      "title": "Mettre en forme les citations juridiques"
+    },
     "cleanup": {
       "description": "Corrige les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail. Seul le texte, et non l’audio, est envoyé via stella au fournisseur d’IA de votre organisation ; stella ne le conserve pas.",
       "descriptionCloud": "stella AI corrige aussi les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne » ou « gras », et adapte le texte à l’application, comme un e-mail.",

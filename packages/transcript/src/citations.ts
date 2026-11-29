@@ -2,9 +2,10 @@
  * Writes legal citations a speaker dictated as words in their written form:
  * "paragrafu dva odstavce jedna písmene a" reads "§ 2 odst. 1 písm. a)",
  * "zákon číslo osmdesát devět lomeno dva tisíce dvanáct sbírky" reads
- * "zákon č. 89/2012 Sb.". The words and forms live in
- * `citations.rules.json` and the cases it passes in
- * `citations.fixtures.json`, so another client can apply the same rules.
+ * "zákon č. 89/2012 Sb.". The twin of the desktop's pass
+ * (`apps/desktop/src-tauri/src/dictation_citations.rs`): both read the
+ * words from `citations.rules.json` and pass the cases in
+ * `citations.fixtures.json`.
  *
  * The forms follow the Czech government's legislative rules (Legislativní
  * pravidla vlády, čl. 61 to 75) and the Slovak ones (Legislatívne pravidlá

@@ -2114,6 +2114,8 @@
         "$TURBO_ROOT$/packages/api-contract/src/desktop-dictation-transcription.json",
         "$TURBO_ROOT$/packages/api-contract/src/dictation-learned-fixes.json",
         "$TURBO_ROOT$/packages/transcript/src/spelling.fixtures.json",
+        "$TURBO_ROOT$/packages/transcript/src/citations.rules.json",
+        "$TURBO_ROOT$/packages/transcript/src/citations.fixtures.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-feature-access.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-presence-policy.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-presence-request.fixture.json",

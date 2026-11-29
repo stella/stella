@@ -702,6 +702,10 @@
     "webOrigin": "Źródło witryny"
   },
   "dictation": {
+    "citations": {
+      "description": "Odesłania podyktowane po czesku lub słowacku są zapisywane jak w aktach prawnych: „paragraf dva odstavec jedna písmeno a” zmienia się w „§ 2 odst. 1 písm. a)”.",
+      "title": "Formatuj odesłania do przepisów"
+    },
     "cleanup": {
       "description": "Poprawia błędy rozpoznawania i podyktowane formatowanie, na przykład „nowa linia” lub „pogrubienie”, oraz dopasowuje tekst do aplikacji, na przykład poczty e-mail. Za pośrednictwem aplikacji stella do dostawcy AI Twojej organizacji trafia tylko tekst, nie dźwięk; stella go nie zapisuje.",
       "descriptionCloud": "stella AI dodatkowo poprawia błędy rozpoznawania i podyktowane formatowanie, na przykład „nowa linia” lub „pogrubienie”, oraz dopasowuje tekst do aplikacji, na przykład poczty e-mail.",

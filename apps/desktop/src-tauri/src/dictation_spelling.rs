@@ -526,7 +526,7 @@ const fn joiner(character: char) -> bool {
 /// `text` with each Latin letter the dictation languages use, written as a
 /// letter and its combining accent, as the one composed letter (NFC), so a
 /// custom word's last letter is one character. Other text stays as written.
-fn compose(text: &str) -> String {
+pub(crate) fn compose(text: &str) -> String {
   let mut out = String::with_capacity(text.len());
   let mut characters = text.chars().peekable();
   while let Some(character) = characters.next() {
@@ -718,7 +718,7 @@ const fn allowed(letters: usize) -> usize {
 /// `spelling` as the speaker wrote it, with a capital first letter when the
 /// replaced text had one and the custom word starts in lower case, as at the
 /// start of a sentence.
-fn cased_like(spelling: &str, original: &str) -> String {
+pub(crate) fn cased_like(spelling: &str, original: &str) -> String {
   let starts_upper = |text: &str| text.chars().next().is_some_and(char::is_uppercase);
   let starts_lower = spelling.chars().next().is_some_and(char::is_lowercase);
   if starts_upper(original) && starts_lower {
@@ -742,7 +742,7 @@ fn fold(word: &str) -> String {
 }
 
 /// A combining accent, written after the letter it belongs to.
-const fn combining(character: char) -> bool {
+pub(crate) const fn combining(character: char) -> bool {
   matches!(
     character as u32,
     0x0300..=0x036F | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF | 0x20D0..=0x20FF | 0xFE20..=0xFE2F

@@ -265,6 +265,7 @@ const openWindow = async (
             ["dictation_set_enabled", "enabled", "enabled"],
             ["dictation_set_cleanup", "enabled", "cleanup"],
             ["dictation_set_cleanup_style", "style", "cleanupStyle"],
+            ["dictation_set_citation_form", "form", "citationForm"],
             ["dictation_set_translate_to", "language", "translateTo"],
             [
               "dictation_set_cleanup_instructions",
