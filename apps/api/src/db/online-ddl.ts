@@ -271,21 +271,6 @@ export type OnlineConstraintValidation = {
   constraintName: string;
 };
 
-/**
- * Takes SHARE UPDATE EXCLUSIVE, so writers keep going while it scans, but it
- * queues behind an autovacuum or another maintenance statement on the table.
- * A no-op on an already validated constraint.
- */
-export const validateConstraint = ({
-  tableName,
-  constraintName,
-}: OnlineConstraintValidation): LockTakingStatement =>
-  lockTaking({
-    tableName,
-    text: `ALTER TABLE public.${quoteIdentifier(tableName)} VALIDATE CONSTRAINT ${quoteIdentifier(constraintName)}`,
-    lockQueue: "beside_writers",
-  });
-
 /** Takes SHARE UPDATE EXCLUSIVE, the same lock as a validation. */
 export const analyzeTable = (tableName: string): LockTakingStatement =>
   lockTaking({
@@ -319,6 +304,109 @@ const accessExclusive = (
       .join(" ")} END ${BLOCK_TAG}`,
     lockQueue: "blocks_writers",
   });
+
+/**
+ * The tables of a foreign key whose forced row security would hide rows from
+ * its validation: forced on the session user, who owns them and does not
+ * bypass row security. Empty for a CHECK, which scans the heap directly.
+ */
+const READ_FORCED_ROW_SECURITY_SQL = `
+  SELECT
+    COALESCE(string_agg(DISTINCT forced.relname, ',' ORDER BY forced.relname), '') AS "forcedTables",
+    COALESCE(bool_and(forced_namespace.nspname = 'public'), true) AS "public"
+  FROM pg_catalog.pg_constraint constraint_state
+  JOIN pg_catalog.pg_class table_relation
+    ON table_relation.oid = constraint_state.conrelid
+  JOIN pg_catalog.pg_namespace table_namespace
+    ON table_namespace.oid = table_relation.relnamespace
+  LEFT JOIN pg_catalog.pg_class forced
+    ON constraint_state.contype = 'f'
+    AND forced.oid IN (constraint_state.conrelid, constraint_state.confrelid)
+    AND forced.relrowsecurity
+    AND forced.relforcerowsecurity
+    AND pg_catalog.pg_has_role(forced.relowner, 'USAGE')
+    AND NOT (SELECT role.rolsuper OR role.rolbypassrls FROM pg_catalog.pg_roles role WHERE role.rolname = current_user)
+  LEFT JOIN pg_catalog.pg_namespace forced_namespace
+    ON forced_namespace.oid = forced.relnamespace
+  WHERE table_namespace.nspname = 'public'
+    AND table_relation.relname = $1
+    AND constraint_state.conname = $2
+  GROUP BY constraint_state.oid
+`;
+
+const readForcedRowSecurityTables = async (
+  reader: Pick<OnlineMigrationConnection, "query">,
+  { tableName, constraintName }: OnlineConstraintValidation,
+): Promise<readonly string[]> => {
+  const row = (
+    await reader.query(READ_FORCED_ROW_SECURITY_SQL, [
+      tableName,
+      constraintName,
+    ])
+  ).at(0);
+  if (row === undefined) {
+    return panic(`Online validation: constraint ${constraintName} is missing`);
+  }
+  if (
+    !isRecord(row) ||
+    typeof row["forcedTables"] !== "string" ||
+    typeof row["public"] !== "boolean"
+  ) {
+    return panic("Online validation: row security state has an invalid shape");
+  }
+  if (!row["public"]) {
+    return panic(
+      `Online validation: ${constraintName} reaches a forced table outside public`,
+    );
+  }
+  return row["forcedTables"] === "" ? [] : row["forcedTables"].split(",");
+};
+
+/**
+ * Validates a NOT VALID CHECK or foreign key; a no-op on one already valid.
+ *
+ * A CHECK, or a foreign key between tables without forced row security,
+ * takes SHARE UPDATE EXCLUSIVE, so writers keep going while it scans, but it
+ * queues behind an autovacuum or another maintenance statement on the table.
+ *
+ * PostgreSQL checks a foreign key whose tables the session user owns with one
+ * join query run as that user, and FORCE ROW LEVEL SECURITY applies the
+ * owner's policies to it: referencing rows the session cannot see go
+ * unchecked, and referenced rows it cannot see read as missing. Such a
+ * validation lifts FORCE on the forced table and restores it in the same
+ * transaction, so the check reads every row while no other session ever
+ * observes the lifted state, and no role gains a privilege or a policy. The
+ * lift takes ACCESS EXCLUSIVE on that table for the scan, so the statement is
+ * writer-blocking work gated on the forced table.
+ */
+export const validateConstraint = async (
+  reader: Pick<OnlineMigrationConnection, "query">,
+  constraint: OnlineConstraintValidation,
+): Promise<LockTakingStatement> => {
+  const validate = `ALTER TABLE public.${quoteIdentifier(constraint.tableName)} VALIDATE CONSTRAINT ${quoteIdentifier(constraint.constraintName)}`;
+  const [forcedTable, ...otherForcedTables] = await readForcedRowSecurityTables(
+    reader,
+    constraint,
+  );
+  if (forcedTable === undefined) {
+    return lockTaking({
+      tableName: constraint.tableName,
+      text: validate,
+      lockQueue: "beside_writers",
+    });
+  }
+  if (otherForcedTables.length > 0) {
+    return panic(
+      `Online validation of ${constraint.constraintName} would lift forced row security on two tables; the gate holds one`,
+    );
+  }
+  const forced = `ALTER TABLE public.${quoteIdentifier(forcedTable)}`;
+  return accessExclusive(forcedTable, [
+    `${forced} NO FORCE ROW LEVEL SECURITY`,
+    validate,
+    `${forced} FORCE ROW LEVEL SECURITY`,
+  ]);
+};
 
 /** A row-level security policy, with its expressions as rendered SQL. */
 export type PolicyDefinition = {
@@ -672,9 +760,11 @@ type ValidateOnlineConstraintsOptions = {
 
 /**
  * Validates each constraint the catalog still reports NOT VALID, in order,
- * each through the gate. A validated constraint costs one catalog read, so a
- * held gate never defers a repair over a validation already done, and a
- * deferred one leaves the rest for the next run.
+ * each through the gate on the table its statement locks (the forced table,
+ * for a foreign key that lifts forced row security). A validated constraint
+ * costs one catalog read, so a held gate never defers a repair over a
+ * validation already done, and a deferred one leaves the rest for the next
+ * run.
  */
 export const validateOnlineConstraints = async ({
   connection,
@@ -693,14 +783,15 @@ export const validateOnlineConstraints = async ({
       reader: "Online constraint validation",
     }))
   ) {
+    const statement = await validateConstraint(connection, constraint);
     const outcome = await tables.run({
       target: {
-        tableName: constraint.tableName,
+        tableName: statement.tableName,
         name: constraint.constraintName,
       },
       kind: "index_build",
       work: async (session) => {
-        await session.run(validateConstraint(constraint));
+        await session.run(statement);
       },
     });
     if (outcome.type === "deferred") {
