@@ -702,6 +702,10 @@
     "webOrigin": "Veebi päritolu"
   },
   "dictation": {
+    "citations": {
+      "description": "Tšehhi või slovaki keeles dikteeritud viited kirjutatakse nagu õigusaktides: „paragraf dva odstavec jedna písmeno a“ asemel tuleb „§ 2 odst. 1 písm. a)“.",
+      "title": "Õigusviidete vormindamine"
+    },
     "cleanup": {
       "description": "Parandab tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga. stella kaudu saadetakse teie organisatsiooni tehisintellekti teenusepakkujale ainult tekst, mitte heli; stella seda ei salvesta.",
       "descriptionCloud": "stella AI parandab ka tuvastusvead ja dikteeritud vormingu, näiteks „uus rida“ või „paks“, ning sobitab teksti rakendusega, näiteks e-postiga.",

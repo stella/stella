@@ -265,6 +265,7 @@ const openWindow = async (
             ["dictation_set_enabled", "enabled", "enabled"],
             ["dictation_set_cleanup", "enabled", "cleanup"],
             ["dictation_set_cleanup_style", "style", "cleanupStyle"],
+            ["dictation_set_citation_form", "form", "citationForm"],
             ["dictation_set_translate_to", "language", "translateTo"],
             [
               "dictation_set_cleanup_instructions",
@@ -495,10 +496,11 @@ export const openSettingsWindow = async (
     const pane = page.locator("[data-slot=settings-page]");
     await expect(pane.getByRole("alert")).toBeVisible();
     // Sounds, only through speakers, typing the last dictation again,
-    // fixing it, cleanup and both of its context switches, all switchable.
+    // fixing it, citations, cleanup and both of its context switches, all
+    // switchable.
     await expect(
       pane.locator("[data-slot=settings-row] [role=switch]"),
-    ).toHaveCount(7);
+    ).toHaveCount(8);
     await expect(
       pane.locator("[data-slot=settings-row][data-disabled]"),
     ).toHaveCount(0);

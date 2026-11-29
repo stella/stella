@@ -702,6 +702,10 @@
     "webOrigin": "Webes forrás"
   },
   "dictation": {
+    "citations": {
+      "description": "A csehül vagy szlovákul diktált hivatkozások a jogszabályokban szokásos formában íródnak: a „paragraf dva odstavec jedna písmeno a” alakból „§ 2 odst. 1 písm. a)” lesz.",
+      "title": "Jogszabályi hivatkozások formázása"
+    },
     "cleanup": {
       "description": "Kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez. Csak a szöveg – nem a hang – kerül a stella alkalmazáson keresztül a szervezete AI-szolgáltatójához; a stella nem tárolja.",
       "descriptionCloud": "A stella AI emellett kijavítja a felismerési hibákat és a kimondott formázást, például „új sor” vagy „félkövér”, és az alkalmazáshoz igazítja a szöveget, például e-mailhez.",
