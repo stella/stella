@@ -11,6 +11,7 @@ export const clientInvoiceBody = v.object({
     "entryAdjustments",
     "documentType",
     "originalInvoiceId",
+    "creditLines",
     "invoiceNumber",
   ]).entries,
   matters: v.pipe(

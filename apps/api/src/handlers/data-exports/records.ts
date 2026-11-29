@@ -359,6 +359,7 @@ export const INVOICE_LINE_COLUMNS = {
   timeEntryId: "export",
   expenseId: "export",
   releasedAt: "export",
+  creditedLineId: "export",
   createdAt: "export",
   updatedAt: "export",
 } as const satisfies ColumnMap<typeof invoiceLines>;

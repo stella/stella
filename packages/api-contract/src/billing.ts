@@ -188,11 +188,16 @@ type MissingInvoiceStatus = Exclude<
 
 true satisfies MissingInvoiceStatus extends never ? true : never;
 
-/** Where an invoice line's amount comes from. */
+/**
+ * Where an invoice line's amount comes from. A `credited_line` sits on a credit
+ * note and mirrors one line of its original in full; issuing the credit note
+ * makes the work that line billed billable again.
+ */
 export const INVOICE_LINE_SOURCES = [
   "manual",
   "time_entry",
   "expense",
+  "credited_line",
 ] as const;
 
 export type InvoiceLineSource = (typeof INVOICE_LINE_SOURCES)[number];
@@ -201,6 +206,7 @@ export const INVOICE_LINE_SOURCE = {
   MANUAL: "manual",
   TIME_ENTRY: "time_entry",
   EXPENSE: "expense",
+  CREDITED_LINE: "credited_line",
 } as const satisfies Record<string, InvoiceLineSource>;
 
 type MissingInvoiceLineSource = Exclude<
@@ -209,6 +215,15 @@ type MissingInvoiceLineSource = Exclude<
 >;
 
 true satisfies MissingInvoiceLineSource extends never ? true : never;
+
+/**
+ * How a credit note credits one line of its original: `full` mirrors the
+ * line and makes its work billable again once issued; `amount` corrects part
+ * of it and leaves the work billed.
+ */
+export const INVOICE_LINE_CREDIT_TYPES = ["full", "amount"] as const;
+
+export type InvoiceLineCreditType = (typeof INVOICE_LINE_CREDIT_TYPES)[number];
 
 /** How a client settled (part of) an invoice. */
 export const INVOICE_PAYMENT_METHODS = [

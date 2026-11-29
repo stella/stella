@@ -1192,7 +1192,9 @@ const INVOICE_LINE_SOURCE_SQL_VALUES = INVOICE_LINE_SOURCES.map((source) =>
  * A time entry or expense is billed by at most one line whose invoice is not
  * void. Voiding an invoice stamps `releasedAt` on its lines, which keeps them
  * on the voided document and takes them out of the partial unique indexes,
- * so the entry can be billed again. A released line may lose its source
+ * so the entry can be billed again. Issuing a credit note stamps it the same
+ * way on each original line one of its `credited_line` lines names, and on
+ * the flat-fee line the covered entries ride on. A released line may lose its source
  * reference when that entry is later deleted; a line that still bills its
  * entry must keep it, so deleting a billed entry is refused.
  *
@@ -1257,11 +1259,27 @@ export const invoiceLines = p.pgTable(
       onDelete: "set null",
     }),
     releasedAt: timestamptz("released_at"),
+    // The original invoice line a credit-note line credits in full.
+    creditedLineId: safeUuid<"invoiceLine">("credited_line_id"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
   (table) => [
     completeInvoiceVisibilityPolicy("invoice_lines", table),
+    // An issued credit note that released work can be neither voided nor
+    // reverted, and a draft takes its lines with it, so a line is credited in
+    // full at most once for good.
+    p
+      .foreignKey({
+        columns: [table.creditedLineId],
+        foreignColumns: [table.id],
+        name: "invoice_lines_credited_line_fk",
+      })
+      .onDelete("no action"),
+    p
+      .uniqueIndex("invoice_lines_credited_line_uidx")
+      .on(table.creditedLineId)
+      .where(sql`${table.creditedLineId} IS NOT NULL`),
     invoiceLineOwnerReadPolicy(),
     p.check(
       "invoice_lines_recorded_snapshot_check",
@@ -1307,7 +1325,7 @@ export const invoiceLines = p.pgTable(
     ),
     p.check(
       "invoice_lines_source_reference_check",
-      sql`(${table.source} = 'manual' AND ${table.timeEntryId} IS NULL AND ${table.expenseId} IS NULL) OR (${table.source} = 'time_entry' AND (${table.timeEntryId} IS NOT NULL OR ${table.releasedAt} IS NOT NULL) AND ${table.expenseId} IS NULL) OR (${table.source} = 'expense' AND (${table.expenseId} IS NOT NULL OR ${table.releasedAt} IS NOT NULL) AND ${table.timeEntryId} IS NULL)`,
+      sql`((${table.source} = 'manual' AND ${table.timeEntryId} IS NULL AND ${table.expenseId} IS NULL) OR (${table.source} = 'time_entry' AND (${table.timeEntryId} IS NOT NULL OR ${table.releasedAt} IS NOT NULL) AND ${table.expenseId} IS NULL) OR (${table.source} = 'expense' AND (${table.expenseId} IS NOT NULL OR ${table.releasedAt} IS NOT NULL) AND ${table.timeEntryId} IS NULL) OR (${table.source} = 'credited_line' AND ${table.timeEntryId} IS NULL AND ${table.expenseId} IS NULL)) AND ((${table.source} = 'credited_line') = (${table.creditedLineId} IS NOT NULL))`,
     ),
     p.check(
       "invoice_lines_vat_treatment_check",

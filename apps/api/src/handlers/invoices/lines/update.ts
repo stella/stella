@@ -2,11 +2,15 @@ import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import {
+  INVOICE_LINE_SOURCE,
+  type InvoiceLineSource,
+} from "@stll/api-contract";
 import { type InvoiceTotals, quantityText } from "@stll/invoicing";
 import { withBillingRead } from "@stll/permissions";
 
 import { resultTx } from "@/api/db/safe-db";
-import { invoiceLines } from "@/api/db/schema";
+import { invoiceLines, type invoices } from "@/api/db/schema";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
@@ -75,6 +79,46 @@ const changesLineAmount = (changed: LineAmountPatch, line: StoredLineAmount) =>
   (changed.unitPriceMinor !== undefined &&
     changed.unitPriceMinor !== line.unitPrice);
 
+type FixedLineChangeOptions = {
+  billingMode: (typeof invoices.$inferSelect)["billingMode"];
+  line: { source: InvoiceLineSource; unit: string | null };
+  changesAmount: boolean;
+  changedUnit: string | null | undefined;
+  changedFields: readonly string[];
+  resetToRecorded: true | undefined;
+};
+
+/**
+ * A flat fee keeps its snapshotted amount and unit; a credited line mirrors
+ * its original in full, so only its description may change.
+ */
+const fixedLineChangeRefusal = ({
+  billingMode,
+  line,
+  changesAmount,
+  changedUnit,
+  changedFields,
+  resetToRecorded,
+}: FixedLineChangeOptions) => {
+  if (
+    billingMode === "flat_fee" &&
+    (changesAmount || (changedUnit !== undefined && changedUnit !== line.unit))
+  ) {
+    return flatFeeInvoiceRefusal();
+  }
+  return line.source === INVOICE_LINE_SOURCE.CREDITED_LINE &&
+    (resetToRecorded === true ||
+      changedFields.some((field) => field !== "description"))
+    ? new HandlerError({
+        status: 409,
+        code: "credited_line_amount_fixed",
+        message:
+          "A line that credits an original line in full keeps its quantity, price, and VAT",
+        hint: "Change only its description, or delete it and credit a different amount with a manual line.",
+      })
+    : null;
+};
+
 const updateInvoiceLine = createSafeHandler(
   {
     moneyResponse: invoiceLineMoneyResponse,
@@ -85,7 +129,9 @@ const updateInvoiceLine = createSafeHandler(
       "changing the source time entry or expense. Set resetToRecorded to true " +
       "alone to restore the recorded description, quantity, unit and price. " +
       "Recorded values remain available for reporting. A flat-fee line keeps its " +
-      "snapshotted quantity, unit, and price; its description and VAT may change. Omitted fields stay " +
+      "snapshotted quantity, unit, and price; its description and VAT may change. A credited_line " +
+      "mirrors the original line it credits in full, so only its description may change; " +
+      "credit a different amount with a manual line instead. Omitted fields stay " +
       "unchanged. Only drafts that have never been issued can be edited; " +
       "issued invoices require a credit note, even after reverting to draft.",
     permissions: withBillingRead({ invoice: ["update"] }),
@@ -167,12 +213,16 @@ const updateInvoiceLine = createSafeHandler(
           }
 
           const changesAmount = changesLineAmount(changed, line);
-          if (
-            invoice.billingMode === "flat_fee" &&
-            (changesAmount ||
-              (changed.unit !== undefined && changed.unit !== line.unit))
-          ) {
-            return Result.err(flatFeeInvoiceRefusal());
+          const fixedRefusal = fixedLineChangeRefusal({
+            billingMode: invoice.billingMode,
+            line,
+            changesAmount,
+            changedUnit: changed.unit,
+            changedFields,
+            resetToRecorded: body.resetToRecorded,
+          });
+          if (fixedRefusal !== null) {
+            return Result.err(fixedRefusal);
           }
           const recorded = {
             recordedDescription: line.recordedDescription ?? line.description,
@@ -211,6 +261,7 @@ const updateInvoiceLine = createSafeHandler(
             billingPurpose: line.billingPurpose,
             timeEntryId: line.timeEntryId,
             expenseId: line.expenseId,
+            creditedLineId: line.creditedLineId,
           };
           if (changesAmount || body.resetToRecorded) {
             const manual = manualLineDraft({
@@ -231,6 +282,7 @@ const updateInvoiceLine = createSafeHandler(
               source: line.source,
               timeEntryId: line.timeEntryId,
               expenseId: line.expenseId,
+              creditedLineId: line.creditedLineId,
               billingPurpose: line.billingPurpose,
               ...(body.resetToRecorded
                 ? { netAmount: cents(Math.abs(recorded.recordedNetAmount)) }
