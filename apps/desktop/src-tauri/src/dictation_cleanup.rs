@@ -1114,6 +1114,7 @@ mod tests {
           AppClass::Browser,
           AppClass::PlainBrowser,
           AppClass::Terminal,
+          AppClass::Remote,
           AppClass::Other,
         ] {
           let typed = strokes(transcript, cleaned, class);

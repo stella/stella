@@ -111,7 +111,9 @@ pub use system_permissions::{
 #[cfg(target_os = "macos")]
 mod text_input;
 #[cfg(target_os = "macos")]
-pub use text_input::{FormattingKey, TypeTextError, press_key, type_text};
+pub use text_input::{
+  FormattingKey, TEXT_EVENT_UNITS, TypeTextError, post_text, press_key,
+};
 
 #[cfg(target_os = "macos")]
 mod user_languages;
