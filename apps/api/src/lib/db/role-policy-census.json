@@ -742,6 +742,46 @@
   {
     "schema": "public",
     "table": "billing_codes",
+    "policy": "billing_codes_organization_delete",
+    "command": "DELETE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((workspace_id IS NULL) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "billing_codes",
+    "policy": "billing_codes_organization_insert",
+    "command": "INSERT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": null,
+    "withCheck": "((workspace_id IS NULL) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))"
+  },
+  {
+    "schema": "public",
+    "table": "billing_codes",
+    "policy": "billing_codes_organization_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((workspace_id IS NULL) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "billing_codes",
+    "policy": "billing_codes_organization_update",
+    "command": "UPDATE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((workspace_id IS NULL) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))",
+    "withCheck": "((workspace_id IS NULL) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))"
+  },
+  {
+    "schema": "public",
+    "table": "billing_codes",
     "policy": "billing_codes_workspace_delete",
     "command": "DELETE",
     "roles": ["stella"],
@@ -11562,6 +11602,46 @@
   {
     "schema": "public",
     "table": "rate_entries",
+    "policy": "rate_entries_owner_table_delete",
+    "command": "DELETE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((workspace_id IS NULL) AND (EXISTS ( SELECT 1\n   FROM rate_tables rt\n  WHERE ((rt.id = rate_entries.rate_table_id) AND (rt.workspace_id IS NULL)))))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "rate_entries",
+    "policy": "rate_entries_owner_table_insert",
+    "command": "INSERT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": null,
+    "withCheck": "((workspace_id IS NULL) AND (EXISTS ( SELECT 1\n   FROM rate_tables rt\n  WHERE ((rt.id = rate_entries.rate_table_id) AND (rt.workspace_id IS NULL)))))"
+  },
+  {
+    "schema": "public",
+    "table": "rate_entries",
+    "policy": "rate_entries_owner_table_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((workspace_id IS NULL) AND (EXISTS ( SELECT 1\n   FROM rate_tables rt\n  WHERE ((rt.id = rate_entries.rate_table_id) AND (rt.workspace_id IS NULL)))))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "rate_entries",
+    "policy": "rate_entries_owner_table_update",
+    "command": "UPDATE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((workspace_id IS NULL) AND (EXISTS ( SELECT 1\n   FROM rate_tables rt\n  WHERE ((rt.id = rate_entries.rate_table_id) AND (rt.workspace_id IS NULL)))))",
+    "withCheck": "((workspace_id IS NULL) AND (EXISTS ( SELECT 1\n   FROM rate_tables rt\n  WHERE ((rt.id = rate_entries.rate_table_id) AND (rt.workspace_id IS NULL)))))"
+  },
+  {
+    "schema": "public",
+    "table": "rate_entries",
     "policy": "workspace_delete",
     "command": "DELETE",
     "roles": ["stella"],
@@ -11598,6 +11678,46 @@
     "permissive": "PERMISSIVE",
     "using": "\nCASE\n    WHEN (workspace_id = ANY (COALESCE((NULLIF(( SELECT current_setting('app.workspace_ids'::text, true) AS current_setting), ''::text))::uuid[], ARRAY[]::uuid[]))) THEN true\n    ELSE (workspace_id IN ( SELECT aw.authorized_workspace_id\n       FROM stella_authorized_workspaces aw))\nEND",
     "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "rate_tables",
+    "policy": "rate_tables_organization_delete",
+    "command": "DELETE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((workspace_id IS NULL) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "rate_tables",
+    "policy": "rate_tables_organization_insert",
+    "command": "INSERT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": null,
+    "withCheck": "((workspace_id IS NULL) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))"
+  },
+  {
+    "schema": "public",
+    "table": "rate_tables",
+    "policy": "rate_tables_organization_select",
+    "command": "SELECT",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((workspace_id IS NULL) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))",
+    "withCheck": null
+  },
+  {
+    "schema": "public",
+    "table": "rate_tables",
+    "policy": "rate_tables_organization_update",
+    "command": "UPDATE",
+    "roles": ["stella"],
+    "permissive": "PERMISSIVE",
+    "using": "((workspace_id IS NULL) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))",
+    "withCheck": "((workspace_id IS NULL) AND ((organization_id)::text = ( SELECT current_setting('app.organization_id'::text, true) AS current_setting)))"
   },
   {
     "schema": "public",

@@ -17,6 +17,7 @@ import {
 } from "@/api/handlers/auth/routes";
 import { authUiRoute } from "@/api/handlers/auth/ui-routes";
 import { bilingualTranslationsRoute } from "@/api/handlers/bilingual-translations/routes";
+import { firmBillingCodesRoute } from "@/api/handlers/billing-codes/firm/routes";
 import { billingCodesRoute } from "@/api/handlers/billing-codes/routes";
 import { caseLawRoute } from "@/api/handlers/case-law/routes";
 import { catalogueRoute } from "@/api/handlers/catalogue/routes";
@@ -90,6 +91,7 @@ import { playbooksRoute } from "@/api/handlers/playbooks/routes";
 import { playbookRunsRoute } from "@/api/handlers/playbooks/run-route";
 import { propertiesRoute } from "@/api/handlers/properties/routes";
 import { publicKnowledgeRoute } from "@/api/handlers/public-knowledge/routes";
+import { rateCardsRoute } from "@/api/handlers/rate-cards/routes";
 import { ratesRoute } from "@/api/handlers/rates/routes";
 import { recordingTranscriptionsRoute } from "@/api/handlers/recording-transcriptions/routes";
 import { reportsRoute } from "@/api/handlers/reports/routes";
@@ -342,6 +344,8 @@ export const apiRoutes = mount([
       invoicesRoute,
       clientInvoicesRoute,
       sellerProfilesRoute,
+      rateCardsRoute,
+      firmBillingCodesRoute,
       numberSeriesRoute,
       vatRateRoute,
       legislationRoute,

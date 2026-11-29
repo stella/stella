@@ -17,7 +17,7 @@ type SuggestionBillingLookup = {
 
 type SuggestionBillingDefault = {
   billable: boolean;
-  rate: ResolvedRate | null;
+  rate: Pick<ResolvedRate, "hourlyRate" | "currency"> | null;
 };
 
 export const suggestionBillingLookupKey = ({
@@ -69,10 +69,14 @@ export const resolveSuggestionBillingDefaults = async function* ({
     const rate =
       rates.get(workspaceRateLookupKey({ ...lookup, userId })) ?? null;
     const currency = currencyByWorkspace.get(lookup.workspaceId);
+    const unpriced =
+      currency === undefined ? null : { hourlyRate: 0, currency };
     resolved.set(suggestionBillingLookupKey(lookup), {
       billable: rate !== null || currency !== undefined,
       rate:
-        rate ?? (currency === undefined ? null : { hourlyRate: 0, currency }),
+        rate === null
+          ? unpriced
+          : { hourlyRate: rate.hourlyRate, currency: rate.currency },
     });
   }
   return resolved;

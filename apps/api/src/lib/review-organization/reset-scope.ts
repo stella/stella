@@ -145,6 +145,9 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "bilingual_translation_rows",
   "bilingual_translation_runs",
   "billing_arrangements",
+  // Before billing_codes: firm and client rate lines, which may name a firm
+  // code without a cascade, go with their table.
+  "rate_tables",
   "billing_codes",
   "case_law_research_answers",
   "case_law_research_columns",
@@ -210,7 +213,6 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "pending_uploads",
   "playbook_definition_versions",
   "playbook_definitions",
-  "rate_tables",
   "request_idempotency_receipts",
   "sanctions_contact_marks",
   "sanctions_contact_matches",

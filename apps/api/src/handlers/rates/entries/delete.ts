@@ -2,25 +2,91 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import type { SafeDb } from "@/api/db/safe-db";
 import { rateEntries } from "@/api/db/schema";
 import { loadRateEntry } from "@/api/handlers/rates/existing-rate-entry";
 import { rateRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import { lockRateTableOwner } from "@/api/lib/billing/rate-table-owner";
+import type { RateTableOwner } from "@/api/lib/billing/rate-table-owner";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 
-import {
-  lockLegacyRateEntryTable,
-  lockRateTableWorkspace,
-} from "../rate-table-lock";
+import { lockLegacyRateEntryTable } from "../rate-table-lock";
 
-const deleteRateEntryBodySchema = v.object({
+export const deleteRateEntryBodySchema = v.object({
   id: resourceIdSchema("rateEntry"),
 });
 
 const rateEntryParamsSchema = workspaceParams({
   rateTableId: resourceIdSchema("rateTable"),
 });
+
+type DeleteRateEntryOptions = {
+  safeDb: SafeDb;
+  organizationId: SafeId<"organization">;
+  owner: RateTableOwner;
+  params: { rateTableId: SafeId<"rateTable"> };
+  body: v.InferOutput<typeof deleteRateEntryBodySchema>;
+  recordAuditEvent: AuditRecorder;
+};
+
+/** One line deletion for any owner; the matter and rate-card handlers share it. */
+export const deleteRateEntryForOwner = async function* ({
+  safeDb,
+  organizationId,
+  owner,
+  params,
+  body,
+  recordAuditEvent,
+}: DeleteRateEntryOptions) {
+  const existing = yield* Result.await(
+    loadRateEntry({
+      safeDb,
+      organizationId,
+      owner,
+      rateTableId: params.rateTableId,
+      entryId: body.id,
+    }),
+  );
+
+  yield* Result.await(
+    safeDb(async (tx) => {
+      await lockRateTableOwner(tx, organizationId, owner);
+      await lockLegacyRateEntryTable(tx, params.rateTableId);
+      await tx
+        .delete(rateEntries)
+        .where(
+          and(
+            eq(rateEntries.id, body.id),
+            eq(rateEntries.rateTableId, params.rateTableId),
+          ),
+        );
+
+      await recordAuditEvent(tx, {
+        action: AUDIT_ACTION.DELETE,
+        resourceType: AUDIT_RESOURCE_TYPE.RATE_ENTRY,
+        resourceId: body.id,
+        changes: {
+          deleted: {
+            old: {
+              userId: existing.userId,
+              role: existing.role,
+              hourlyRate: existing.hourlyRate,
+              effectiveFrom: existing.effectiveFrom,
+              effectiveTo: existing.effectiveTo,
+            },
+            new: null,
+          },
+        },
+      });
+    }),
+  );
+
+  return Result.ok({ deleted: true });
+};
 
 const deleteRateEntry = createSafeHandler(
   {
@@ -41,50 +107,22 @@ const deleteRateEntry = createSafeHandler(
     params: rateEntryParamsSchema,
     body: deleteRateEntryBodySchema,
   },
-  async function* ({ safeDb, workspaceId, params, body, recordAuditEvent }) {
-    const existing = yield* Result.await(
-      loadRateEntry({
-        safeDb,
-        workspaceId,
-        rateTableId: params.rateTableId,
-        entryId: body.id,
-      }),
-    );
-
-    yield* Result.await(
-      safeDb(async (tx) => {
-        await lockRateTableWorkspace(tx, workspaceId);
-        await lockLegacyRateEntryTable(tx, params.rateTableId);
-        await tx
-          .delete(rateEntries)
-          .where(
-            and(
-              eq(rateEntries.id, body.id),
-              eq(rateEntries.rateTableId, params.rateTableId),
-            ),
-          );
-
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.DELETE,
-          resourceType: AUDIT_RESOURCE_TYPE.RATE_ENTRY,
-          resourceId: body.id,
-          changes: {
-            deleted: {
-              old: {
-                userId: existing.userId,
-                role: existing.role,
-                hourlyRate: existing.hourlyRate,
-                effectiveFrom: existing.effectiveFrom,
-                effectiveTo: existing.effectiveTo,
-              },
-              new: null,
-            },
-          },
-        });
-      }),
-    );
-
-    return Result.ok({ deleted: true });
+  async function* ({
+    safeDb,
+    session,
+    workspaceId,
+    params,
+    body,
+    recordAuditEvent,
+  }) {
+    return yield* deleteRateEntryForOwner({
+      safeDb,
+      organizationId: session.activeOrganizationId,
+      owner: { scope: "matter", workspaceId },
+      params,
+      body,
+      recordAuditEvent,
+    });
   },
 );
 

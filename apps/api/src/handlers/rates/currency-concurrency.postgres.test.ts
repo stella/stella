@@ -193,6 +193,7 @@ if (!databaseUrl || !runPostgres) {
         expect(await resolvedRate()).toEqual({
           currency: "JPY",
           hourlyRate: cents(100),
+          source: "matter",
         });
 
         await setup.db
@@ -252,6 +253,7 @@ if (!databaseUrl || !runPostgres) {
         expect(await resolvedRate()).toEqual({
           currency: "JPY",
           hourlyRate: cents(250),
+          source: "matter",
         });
       } finally {
         await deleteOrganizationsForTest(setup.db, [organizationId]);

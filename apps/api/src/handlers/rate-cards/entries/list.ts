@@ -1,0 +1,58 @@
+import { Result } from "better-result";
+
+import {
+  loadRateCardOwner,
+  RATE_CARD_READ_PERMISSION,
+  rateCardEntryParamsSchema,
+} from "@/api/handlers/rate-cards/owner";
+import {
+  readRateEntriesForOwner,
+  readRateEntriesQuerySchema,
+} from "@/api/handlers/rates/entries/list";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { rateEntryMoneyResponse } from "@/api/lib/billing/response-schemas";
+
+const config = {
+  moneyResponse: rateEntryMoneyResponse,
+  contract: "patch",
+  description:
+    "List the rate lines of one firm or client rate card, earliest " +
+    "effective-from first, with cursor pagination. Each line carries the " +
+    "hourly rate in minor currency units, its effective dates, its person or " +
+    "organization role selector and optional firm activity code (all null " +
+    "for the card fallback).",
+  permissions: RATE_CARD_READ_PERMISSION,
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  featureAccess: { featureId: "time-billing", type: "required" },
+  mcp: {
+    type: "capability",
+    readClass: "tenant",
+    reason: "billing_admin",
+    consumesServices: false,
+  },
+  access: "read",
+  params: rateCardEntryParamsSchema,
+  query: readRateEntriesQuerySchema,
+} satisfies HandlerConfig;
+
+export default createSafeRootHandler(
+  config,
+  async function* ({ safeDb, session, params, query }) {
+    const organizationId = session.activeOrganizationId;
+    const owner = yield* Result.await(
+      loadRateCardOwner({
+        safeDb,
+        organizationId,
+        rateTableId: params.rateTableId,
+      }),
+    );
+    return yield* readRateEntriesForOwner({
+      safeDb,
+      organizationId,
+      owner,
+      rateTableId: params.rateTableId,
+      query,
+    });
+  },
+);

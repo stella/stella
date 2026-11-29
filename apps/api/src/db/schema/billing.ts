@@ -15,7 +15,9 @@ import {
 } from "@stll/api-contract";
 import {
   BILLING_CODE_MAX_LENGTH,
+  BILLING_CODE_SCOPES,
   BILLING_CODE_TYPES,
+  RATE_TABLE_SCOPES,
 } from "@stll/api-contract/billing";
 import {
   DESKTOP_TIME_ENTRY_BATCH_STATUSES,
@@ -34,6 +36,8 @@ import {
   invoicePaymentOwnerBackfillPolicies,
   invoicePolicies,
   organizationCheck,
+  organizationOwnedRowPolicies,
+  rateTableOwnedEntryPolicies,
   timeEntryPolicies,
   timeTimerOwnerReadPolicy,
 } from "@/api/db/rls";
@@ -629,6 +633,11 @@ export const timeEntrySuggestions = p.pgTable(
   ],
 );
 
+// Rows written before owner scopes existed are matter rows; the default also
+// keeps inserts from the previous release, which omit the scope, valid while a
+// rollout runs both builds.
+const LEGACY_OWNER_SCOPE = "matter";
+
 export const billingCodes = p.pgTable(
   "billing_codes",
   {
@@ -636,9 +645,16 @@ export const billingCodes = p.pgTable(
     organizationId: safeOrganizationId("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    workspaceId: safeWorkspaceId("workspace_id")
+    // Who owns the code: the firm (usable in every matter) or one matter.
+    scope: p
+      .text("scope", { enum: BILLING_CODE_SCOPES })
       .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
+      .default(LEGACY_OWNER_SCOPE),
+    // The owning matter; set exactly when scope is matter.
+    workspaceId: safeWorkspaceId("workspace_id").references(
+      () => workspaces.id,
+      { onDelete: "cascade" },
+    ),
     type: p.text("type", { enum: BILLING_CODE_TYPES }).notNull(),
     code: p.varchar({ length: BILLING_CODE_MAX_LENGTH }).notNull(),
     label: p.varchar({ length: 256 }).notNull(),
@@ -660,7 +676,16 @@ export const billingCodes = p.pgTable(
     p
       .uniqueIndex("billing_codes_ws_type_code_uidx")
       .on(table.workspaceId, table.type, table.code),
+    p
+      .uniqueIndex("billing_codes_org_type_code_uidx")
+      .on(table.organizationId, table.type, table.code)
+      .where(sql`${table.workspaceId} IS NULL`),
+    p.check(
+      "billing_codes_scope_owner_check",
+      sql`(${table.scope} = 'organization' AND ${table.workspaceId} IS NULL) OR (${table.scope} = 'matter' AND ${table.workspaceId} IS NOT NULL)`,
+    ),
     ...wsOrganizationPolicies("billing_codes", { columns: table }),
+    ...organizationOwnedRowPolicies("billing_codes"),
   ],
 );
 
@@ -858,13 +883,23 @@ export const rateTables = p.pgTable(
     organizationId: safeOrganizationId("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    workspaceId: safeWorkspaceId("workspace_id")
+    // Who owns the table: the firm, one client, or one matter.
+    scope: p
+      .text("scope", { enum: RATE_TABLE_SCOPES })
       .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
+      .default(LEGACY_OWNER_SCOPE),
+    // The owning matter; set exactly when scope is matter.
+    workspaceId: safeWorkspaceId("workspace_id").references(
+      () => workspaces.id,
+      { onDelete: "cascade" },
+    ),
     name: p.varchar({ length: 256 }).notNull(),
     currency: p.varchar({ length: 3 }).notNull(),
     isDefault: p.boolean("is_default").notNull().default(false),
-    clientId: safeUuid<"contact">("client_id"),
+    // The owning client contact; set exactly when scope is client.
+    clientId: safeUuid<"contact">("client_id").references(() => contacts.id, {
+      onDelete: "cascade",
+    }),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at").notNull().defaultNow(),
   },
@@ -880,7 +915,16 @@ export const rateTables = p.pgTable(
       .index("rate_tables_ws_default_idx")
       .on(table.workspaceId, table.isDefault),
     p.index("rate_tables_ws_client_idx").on(table.workspaceId, table.clientId),
+    p
+      .index("rate_tables_org_client_default_idx")
+      .on(table.organizationId, table.clientId, table.isDefault)
+      .where(sql`${table.workspaceId} IS NULL`),
+    p.check(
+      "rate_tables_scope_owner_check",
+      sql`(${table.scope} = 'organization' AND ${table.workspaceId} IS NULL AND ${table.clientId} IS NULL) OR (${table.scope} = 'client' AND ${table.workspaceId} IS NULL AND ${table.clientId} IS NOT NULL) OR (${table.scope} = 'matter' AND ${table.workspaceId} IS NOT NULL AND ${table.clientId} IS NULL)`,
+    ),
     ...wsOrganizationPolicies("rate_tables", { columns: table }),
+    ...organizationOwnedRowPolicies("rate_tables"),
   ],
 );
 
@@ -888,9 +932,12 @@ export const rateEntries = p.pgTable(
   "rate_entries",
   {
     id: pUuid<"rateEntry">().primaryKey(),
-    workspaceId: safeWorkspaceId("workspace_id")
-      .notNull()
-      .references(() => workspaces.id, { onDelete: "cascade" }),
+    // The matter of a matter table's line; null on firm and client tables,
+    // whose lines are reached through their table.
+    workspaceId: safeWorkspaceId("workspace_id").references(
+      () => workspaces.id,
+      { onDelete: "cascade" },
+    ),
     rateTableId: safeUuid<"rateTable">("rate_table_id")
       .notNull()
       .references(() => rateTables.id, { onDelete: "cascade" }),
@@ -928,6 +975,7 @@ export const rateEntries = p.pgTable(
     ),
     p.index("rate_entries_workspace_id_idx").on(table.workspaceId),
     ...wsPolicies({ columns: table }),
+    ...rateTableOwnedEntryPolicies(),
   ],
 );
 

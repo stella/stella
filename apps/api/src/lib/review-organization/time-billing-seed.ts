@@ -71,7 +71,7 @@ const ensureDefaultRateTable = async ({
     createRateTableHandler({
       safeDb: actor.safeDb,
       organizationId: actor.organizationId,
-      workspaceId,
+      owner: { scope: "matter", workspaceId },
       body: {
         name: SAMPLE_RATE_TABLE.name,
         currency: SAMPLE_RATE_TABLE.currency,
@@ -128,8 +128,8 @@ const seedRateTable = async (
   const entry = await Result.gen(() =>
     createRateEntryHandler({
       safeDb: actor.safeDb,
-      workspaceId,
-      session: { activeOrganizationId: actor.organizationId },
+      organizationId: actor.organizationId,
+      owner: { scope: "matter", workspaceId },
       params: { rateTableId },
       body: {
         currency,

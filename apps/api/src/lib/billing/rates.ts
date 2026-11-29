@@ -2,16 +2,26 @@ import type { Err } from "better-result";
 import { panic, Result } from "better-result";
 import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
 
+import type { RateTableScope } from "@stll/api-contract/billing";
 import { ORGANIZATION_ROLE_NAMES } from "@stll/auth-model";
 
 import { member } from "@/api/db/auth-schema";
 import type { SafeDb, SafeDbError } from "@/api/db/safe-db-types";
-import { billingCodes, rateEntries } from "@/api/db/schema";
+import {
+  billingCodes,
+  rateEntries,
+  rateTables,
+  workspaces,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { LIMITS } from "@/api/lib/limits";
 
-import { indexRateEntries, selectEffectiveRateEntry } from "./rate-selection";
+import {
+  indexRateEntries,
+  selectEffectiveRateAcrossTables,
+} from "./rate-selection";
+import { rateTableOwnerOf } from "./rate-table-owner";
 
 type RateLookup = {
   dateWorked: string;
@@ -19,7 +29,12 @@ type RateLookup = {
   userId: SafeId<"user">;
 };
 
-export type ResolvedRate = { hourlyRate: number; currency: string };
+/** A resolved rate and the owner of the table that priced it. */
+export type ResolvedRate = {
+  hourlyRate: number;
+  currency: string;
+  source: RateTableScope;
+};
 
 export const rateLookupKey = ({
   dateWorked,
@@ -33,6 +48,120 @@ export const workspaceRateLookupKey = ({
   workspaceId,
   ...lookup
 }: WorkspaceRateLookup) => `${workspaceId}:${rateLookupKey(lookup)}`;
+
+type DefaultRateTable = {
+  id: SafeId<"rateTable">;
+  scope: RateTableScope;
+  currency: string;
+};
+
+/**
+ * Each matter's candidate default tables, most specific owner first: the
+ * matter's own, then its client's, then the firm's.
+ */
+const readCandidateTables = async (
+  tx: Transaction,
+  workspaceIds: readonly SafeId<"workspace">[],
+) => {
+  const matters = await tx
+    .select({
+      id: workspaces.id,
+      organizationId: workspaces.organizationId,
+      clientId: workspaces.clientId,
+    })
+    .from(workspaces)
+    .where(inArray(workspaces.id, [...workspaceIds]))
+    .limit(workspaceIds.length);
+  const organizationIds = [
+    ...new Set(matters.map((matter) => matter.organizationId)),
+  ];
+  const clientIds = [
+    ...new Set(
+      matters.flatMap((matter) =>
+        matter.clientId === null ? [] : [matter.clientId],
+      ),
+    ),
+  ];
+  const ownerConditions = [
+    and(
+      eq(rateTables.scope, "matter"),
+      inArray(rateTables.workspaceId, [...workspaceIds]),
+    ),
+  ];
+  if (organizationIds.length > 0) {
+    ownerConditions.push(
+      and(
+        eq(rateTables.scope, "organization"),
+        isNull(rateTables.workspaceId),
+        isNull(rateTables.clientId),
+        inArray(rateTables.organizationId, organizationIds),
+      ),
+    );
+  }
+  if (clientIds.length > 0) {
+    ownerConditions.push(
+      and(
+        eq(rateTables.scope, "client"),
+        isNull(rateTables.workspaceId),
+        inArray(rateTables.clientId, clientIds),
+        inArray(rateTables.organizationId, organizationIds),
+      ),
+    );
+  }
+  const defaults = await tx
+    .select({
+      id: rateTables.id,
+      organizationId: rateTables.organizationId,
+      scope: rateTables.scope,
+      workspaceId: rateTables.workspaceId,
+      clientId: rateTables.clientId,
+      currency: rateTables.currency,
+    })
+    .from(rateTables)
+    .where(and(eq(rateTables.isDefault, true), or(...ownerConditions)))
+    .limit(workspaceIds.length + organizationIds.length + clientIds.length);
+
+  const byMatter = new Map<SafeId<"workspace">, DefaultRateTable>();
+  const byClient = new Map<SafeId<"contact">, DefaultRateTable>();
+  const byOrganization = new Map<SafeId<"organization">, DefaultRateTable>();
+  for (const row of defaults) {
+    const table = { id: row.id, scope: row.scope, currency: row.currency };
+    const owner = rateTableOwnerOf(row);
+    switch (owner.scope) {
+      case "matter":
+        byMatter.set(owner.workspaceId, table);
+        break;
+      case "client":
+        byClient.set(owner.clientId, table);
+        break;
+      case "organization":
+        byOrganization.set(row.organizationId, table);
+        break;
+      default:
+        owner satisfies never;
+        panic("Unknown rate table scope");
+    }
+  }
+
+  const candidates = new Map<
+    SafeId<"workspace">,
+    { organizationId: SafeId<"organization">; tables: DefaultRateTable[] }
+  >();
+  for (const matter of matters) {
+    const tables = [
+      byMatter.get(matter.id),
+      matter.clientId === null ? undefined : byClient.get(matter.clientId),
+      byOrganization.get(matter.organizationId),
+    ].filter((table) => table !== undefined);
+    if (tables.length > 0) {
+      candidates.set(matter.id, {
+        organizationId: matter.organizationId,
+        tables,
+      });
+    }
+  }
+  return candidates;
+};
 
 /** Resolves authorized matters against one transaction's rate-table snapshot. */
 export const resolveWorkspaceRatesInTransaction = async ({
@@ -49,24 +178,19 @@ export const resolveWorkspaceRatesInTransaction = async ({
   const workspaceIds = [
     ...new Set(lookups.map((lookup) => lookup.workspaceId)),
   ];
-  const defaultTables = await tx.query.rateTables.findMany({
-    where: { workspaceId: { in: workspaceIds }, isDefault: true },
-    columns: {
-      id: true,
-      workspaceId: true,
-      currency: true,
-      organizationId: true,
-    },
-    limit: workspaceIds.length,
-  });
-  if (defaultTables.length === 0) {
+  const candidates = await readCandidateTables(tx, workspaceIds);
+  if (candidates.size === 0) {
     return resolved;
   }
-  const tablesByWorkspace = new Map(
-    defaultTables.map((table) => [table.workspaceId, table]),
+  const defaultTables = new Map(
+    [...candidates.values()].flatMap(({ tables }) =>
+      tables.map((table) => [table.id, table] as const),
+    ),
   );
   const organizationIds = [
-    ...new Set(defaultTables.map((table) => table.organizationId)),
+    ...new Set(
+      [...candidates.values()].map((candidate) => candidate.organizationId),
+    ),
   ];
   const firstLookup = lookups.at(0) ?? panic("Missing rate lookup");
   const uniqueUsers = new Set<SafeId<"user">>();
@@ -126,17 +250,18 @@ export const resolveWorkspaceRatesInTransaction = async ({
       billingCodes,
       and(
         eq(billingCodes.id, rateEntries.activityCodeId),
-        eq(billingCodes.workspaceId, rateEntries.workspaceId),
         eq(billingCodes.type, "activity"),
+        // A matter line may name its matter's code or a firm code; a firm or
+        // client line only a firm code.
+        or(
+          eq(billingCodes.workspaceId, rateEntries.workspaceId),
+          isNull(billingCodes.workspaceId),
+        ),
       ),
     )
     .where(
       and(
-        inArray(rateEntries.workspaceId, workspaceIds),
-        inArray(
-          rateEntries.rateTableId,
-          defaultTables.map(({ id }) => id),
-        ),
+        inArray(rateEntries.rateTableId, [...defaultTables.keys()]),
         lte(rateEntries.effectiveFrom, latestDate),
         or(
           isNull(rateEntries.effectiveTo),
@@ -149,38 +274,42 @@ export const resolveWorkspaceRatesInTransaction = async ({
       ),
     )
     .orderBy(desc(rateEntries.effectiveFrom), desc(rateEntries.id))
-    .limit(LIMITS.rateEntriesPerTable * defaultTables.length);
+    .limit(LIMITS.rateEntriesPerTable * defaultTables.size);
 
   for (const entry of entries) {
     if (entry.activityCodeId !== null && entry.activityCode === null) {
-      panic("Rate activity must name an activity code in the same matter");
+      panic("Rate activity must name an activity code its table may use");
     }
   }
   const indexedEntries = indexRateEntries(entries);
 
   for (const lookup of lookups) {
-    const defaultTable = tablesByWorkspace.get(lookup.workspaceId);
-    if (!defaultTable) {
+    const candidate = candidates.get(lookup.workspaceId);
+    if (!candidate) {
       continue;
     }
     const roles = rolesByUser.get(
-      `${defaultTable.organizationId}:${lookup.userId}`,
+      `${candidate.organizationId}:${lookup.userId}`,
     );
     if (roles === undefined) {
       continue;
     }
-    const entry = selectEffectiveRateEntry({
+    const entry = selectEffectiveRateAcrossTables({
       entries: indexedEntries,
-      rateTableId: defaultTable.id,
+      rateTableIds: candidate.tables.map(({ id }) => id),
       userId: lookup.userId,
       roles,
       activityCode: lookup.activityCode ?? null,
       dateWorked: lookup.dateWorked,
     });
     if (entry) {
+      const table =
+        defaultTables.get(entry.rateTableId) ??
+        panic("Selected rate line outside the candidate tables");
       resolved.set(workspaceRateLookupKey(lookup), {
         hourlyRate: entry.hourlyRate,
-        currency: defaultTable.currency,
+        currency: table.currency,
+        source: table.scope,
       });
     }
   }

@@ -377,7 +377,7 @@ if (!databaseUrl || !runPostgres) {
           code: 400,
           response: {
             message:
-              "Cannot delete the default rate table while the matter has " +
+              "Cannot delete the default rate table while its owner has " +
               "other tables. Set another table as default first.",
           },
         });

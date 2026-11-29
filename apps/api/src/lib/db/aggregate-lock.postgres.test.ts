@@ -245,6 +245,12 @@ const advisoryAcquisitions = () => {
         id: { workspaceId },
         tx,
       }),
+    rateCardOrganization: async (tx: AggregateAcquireTransaction) =>
+      await withAggregateLock({
+        aggregate: "rateCardOrganization",
+        id: { organizationId },
+        tx,
+      }),
     rateTableWorkspace: async (tx: AggregateAcquireTransaction) =>
       await withAggregateLock({
         aggregate: "rateTableWorkspace",

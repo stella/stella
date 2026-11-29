@@ -4,6 +4,17 @@ export const BILLING_CODE_MAX_LENGTH = 20;
 /** What a firm's billing code classifies: the task or the activity. */
 export const BILLING_CODE_TYPES = ["task", "activity"] as const;
 
+/**
+ * Who owns a rate table. A time entry's rate resolves from the matter's table,
+ * then the matter client's table, then the firm-wide (organization) table.
+ */
+export const RATE_TABLE_SCOPES = ["organization", "client", "matter"] as const;
+export type RateTableScope = (typeof RATE_TABLE_SCOPES)[number];
+
+/** Who owns a billing code: the whole firm, or one matter. */
+export const BILLING_CODE_SCOPES = ["organization", "matter"] as const;
+export type BillingCodeScope = (typeof BILLING_CODE_SCOPES)[number];
+
 export const TIME_ENTRY_ACTIVITY_GROUPS = ["client", "internal"] as const;
 export type TimeEntryActivityGroup =
   (typeof TIME_ENTRY_ACTIVITY_GROUPS)[number];

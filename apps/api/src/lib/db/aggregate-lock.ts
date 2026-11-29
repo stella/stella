@@ -1503,6 +1503,13 @@ const organizationKeyed = ({
   second: sql`hashtext(${id.organizationId})`,
   order: [aggregate, id.organizationId],
 });
+// Advisory first keys of the aggregates keyed by organization alone.
+const ORGANIZATION_KEYED_NAMESPACES = {
+  billingDraftSettings: BILLING_DRAFT_SETTINGS_LOCK_NAMESPACE,
+  fileComparisonCapacity: 0x0f_10_cc_b2,
+  rateCardOrganization: 0x0f_10_cc_b9,
+} as const;
+
 const advisoryResource = (options: AdvisoryIdentityOptions) => {
   switch (options.aggregate) {
     case "organizationObjectIntent":
@@ -1590,8 +1597,10 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         ],
       };
     case "billingDraftSettings":
+    case "fileComparisonCapacity":
+    case "rateCardOrganization":
       return {
-        first: sql`${BILLING_DRAFT_SETTINGS_LOCK_NAMESPACE}::integer`,
+        first: sql`${ORGANIZATION_KEYED_NAMESPACES[options.aggregate]}::integer`,
         ...organizationKeyed(options),
       };
     case "desktopRunnerCapacity":
@@ -1603,11 +1612,6 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
           options.id.organizationId,
           options.id.userId,
         ],
-      };
-    case "fileComparisonCapacity":
-      return {
-        first: sql`${0x0f_10_cc_b2}::integer`,
-        ...organizationKeyed(options),
       };
     case "billingCodeCapacity":
       return {
@@ -3696,6 +3700,25 @@ export const lockRateTableWorkspace = async (
 };
 
 /**
+ * Serialize an organization's firm and client rate tables, their lines, and
+ * its firm-wide billing codes, so defaults, capacity and overlap checks read
+ * under it stay current until the write lands.
+ */
+export const lockRateCardOrganization = async (
+  tx: ExecuteTransaction,
+  organizationId: SafeId<"organization">,
+): Promise<void> => {
+  const result = await withAggregateLock({
+    aggregate: "rateCardOrganization",
+    id: { organizationId },
+    tx,
+  });
+  if (result.status !== "locked") {
+    panic("Blocking rate-card lock was not acquired");
+  }
+};
+
+/**
  * Builds before the matter rate-table lock serialize rate-entry windows on
  * this one-key lock alone, so every rate-entry writer takes it after the
  * matter lock and overlap checks from either build exclude each other during
@@ -3924,13 +3947,14 @@ export const lockCaseLawFallbackIdentities = async ({
 
 type LockBillingCodeOptions = {
   id: SafeId<"billingCode">;
-  workspaceId: SafeId<"workspace">;
+  /** Selects exactly the codes of the caller's owner (firm or matter). */
+  ownerCondition: SQL;
 };
 
 /** Fence new rate references before checking whether a code may be deleted. */
 export const lockBillingCode = async (
   tx: Transaction,
-  { id, workspaceId }: LockBillingCodeOptions,
+  { id, ownerCondition }: LockBillingCodeOptions,
 ) =>
   (
     await tx
@@ -3941,9 +3965,7 @@ export const lockBillingCode = async (
         label: billingCodes.label,
       })
       .from(billingCodes)
-      .where(
-        and(eq(billingCodes.id, id), eq(billingCodes.workspaceId, workspaceId)),
-      )
+      .where(and(eq(billingCodes.id, id), ownerCondition))
       .limit(1)
       .for("update")
   ).at(0);

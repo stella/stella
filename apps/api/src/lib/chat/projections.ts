@@ -6,6 +6,7 @@ import {
   NUMBER_SERIES_DOCUMENT_TYPES,
   TIME_ENTRY_ACTIVITY_GROUPS,
 } from "@stll/api-contract";
+import { RATE_TABLE_SCOPES } from "@stll/api-contract/billing";
 import { moneySchema } from "@stll/api-contract/billing-money";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import type { DoctrineTreatment } from "@stll/api-contract/case-law-doctrine";
@@ -1257,12 +1258,13 @@ export const LIST_TIME_ENTRIES_PROJECTION = v.union([
 
 /**
  * resolve_rate. Source of truth: `handleResolveRateTool` (`billing-tools.ts`)
- * — a rate amount in minor units and a currency code, or nulls when no rate
- * table matches.
+ * — a rate amount in minor units, a currency code and the owner scope of the
+ * table that priced it, or nulls when no rate table matches.
  */
 export const RESOLVE_RATE_PROJECTION = v.strictObject({
   hourlyRate: v.nullable(moneySchema),
   currency: v.nullable(v.string()),
+  source: v.nullable(v.picklist(RATE_TABLE_SCOPES)),
 });
 
 /** One invoiced line item's matter entity card (`{ id, name }`). */
