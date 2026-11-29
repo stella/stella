@@ -34,10 +34,14 @@ import { toAPIError, unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import {
   invoicePrefillOptions,
   invoicesKeys,
 } from "@/lib/workspaces/queries/invoices";
+
+/** The draft a dialog opens once it is created. */
+type CreatedInvoice = { id: string };
 
 type CreateInvoiceBody = Parameters<ReturnType<typeof api.invoices>["put"]>[0];
 type CreateLineBody = Parameters<
@@ -110,27 +114,31 @@ const AdvanceInvoiceForm = ({
   const amountMinor =
     amount !== null && amount.isOk() && amount.value > 0 ? amount.value : null;
   const trimmed = description.trim();
-  const endpoint = api.invoices({
-    workspaceId: toSafeId<"workspace">(workspaceId),
-  });
-
-  const create = useMutation({
-    mutationFn: async () => {
-      if (amountMinor === null || trimmed === "" || currency === null) {
-        return null;
-      }
+  const createAdvanceInvoice = resourceMutation({
+    mutation: "createAdvanceInvoice",
+    queryClient,
+    mutationFn: async (variables: {
+      workspaceId: string;
+      currency: string;
+      description: string;
+      amountMinor: number;
+    }): Promise<CreatedInvoice> => {
       const created = unwrapApiResponse(
         await submit.run({
           operation: `invoices.${workspaceId}.advance`,
           body: {
             documentType: "advance",
             invoiceDate: prefill.invoiceDate,
-            currency,
+            currency: variables.currency,
             timeEntryIds: [],
           } satisfies CreateInvoiceBody,
           send: async (payload) =>
             await invokeCapability("invoices.create", async (request) =>
-              endpoint.put(payload, request),
+              api
+                .invoices({
+                  workspaceId: toSafeId<"workspace">(variables.workspaceId),
+                })
+                .put(payload, request),
             ),
         }),
       );
@@ -140,9 +148,9 @@ const AdvanceInvoiceForm = ({
         body: {
           source: {
             type: "manual",
-            description: trimmed,
+            description: variables.description,
             quantity: "1",
-            unitPriceMinor: amountMinor,
+            unitPriceMinor: variables.amountMinor,
           },
           vatRateBps: prefill.vat.vatRateBps,
           vatTreatment: prefill.vat.vatTreatment,
@@ -150,7 +158,9 @@ const AdvanceInvoiceForm = ({
         send: async (payload, replay) =>
           await invokeCapability("invoices.lines.create", async (request) =>
             api
-              .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
+              .invoices({
+                workspaceId: toSafeId<"workspace">(variables.workspaceId),
+              })({
                 invoiceId: created.id,
               })
               .lines.post(payload, {
@@ -167,13 +177,13 @@ const AdvanceInvoiceForm = ({
       }
       return created;
     },
+  });
+  const create = useMutation({
+    mutationFn: createAdvanceInvoice,
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({
         queryKey: invoicesKeys.all(workspaceId),
       });
-      if (created === null) {
-        return;
-      }
       onClose();
       await navigate({
         to: "/workspaces/$workspaceId/invoices/$invoiceId",
@@ -237,7 +247,16 @@ const AdvanceInvoiceForm = ({
               ? t("common.loading")
               : t("billing.invoices.advance.fillIn")
           }
-          onClick={() => create.mutate()}
+          onClick={() => {
+            if (amountMinor !== null && trimmed !== "" && currency !== null) {
+              create.mutate({
+                workspaceId,
+                currency,
+                description: trimmed,
+                amountMinor,
+              });
+            }
+          }}
           size="sm"
         >
           {t("billing.invoices.advance.create")}

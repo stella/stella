@@ -25,7 +25,7 @@ type CreditableLine = {
 export const isCreditableLine = (line: CreditableLine) =>
   line.releasedAt === null && line.creditedById === null;
 
-type CreditLineInput =
+export type CreditLineInput =
   | { type: "full"; lineId: string }
   | { type: "amount"; lineId: string; netAmountMinor: number };
 

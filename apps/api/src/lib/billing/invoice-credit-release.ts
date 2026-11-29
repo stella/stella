@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { and, eq, inArray } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -9,6 +10,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 
@@ -33,19 +35,27 @@ export const readCreditedWork = async (
   tx: Transaction,
   creditNoteId: SafeId<"invoice">,
 ): Promise<CreditedWork> => {
-  const lines = await tx
-    .select({
-      id: originalLine.id,
-      invoiceId: originalLine.invoiceId,
-      workspaceId: originalLine.workspaceId,
-      timeEntryId: originalLine.timeEntryId,
-      expenseId: originalLine.expenseId,
-      billingPurpose: originalLine.billingPurpose,
-    })
-    .from(invoiceLines)
-    .innerJoin(originalLine, eq(originalLine.id, invoiceLines.creditedLineId))
-    .where(eq(invoiceLines.invoiceId, creditNoteId))
-    .limit(LIMITS.invoiceLinesPerInvoice);
+  // A credit note holds at most the line limit, and a flat-fee invoice covers
+  // at most a matter's entries, so an overflow is a broken invariant.
+  const linesRead = await readBounded(
+    tx
+      .select({
+        id: originalLine.id,
+        invoiceId: originalLine.invoiceId,
+        workspaceId: originalLine.workspaceId,
+        timeEntryId: originalLine.timeEntryId,
+        expenseId: originalLine.expenseId,
+        billingPurpose: originalLine.billingPurpose,
+      })
+      .from(invoiceLines)
+      .innerJoin(originalLine, eq(originalLine.id, invoiceLines.creditedLineId))
+      .where(eq(invoiceLines.invoiceId, creditNoteId)),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  if (linesRead.type === "overflow") {
+    return panic("A credit note holds more lines than an invoice may");
+  }
+  const lines = linesRead.rows;
   const flatFeeInvoices = [
     ...new Set(
       lines
@@ -55,19 +65,25 @@ export const readCreditedWork = async (
         .map((line) => line.invoiceId),
     ),
   ];
-  const covered =
+  const coveredRead =
     flatFeeInvoices.length === 0
-      ? []
-      : await tx
-          .select({ id: timeEntries.id })
-          .from(timeEntries)
-          .where(
-            and(
-              inArray(timeEntries.invoiceId, flatFeeInvoices),
-              eq(timeEntries.invoiceAttachment, INVOICE_ATTACHMENT.COVERED),
+      ? { type: "complete" as const, rows: [] }
+      : await readBounded(
+          tx
+            .select({ id: timeEntries.id })
+            .from(timeEntries)
+            .where(
+              and(
+                inArray(timeEntries.invoiceId, flatFeeInvoices),
+                eq(timeEntries.invoiceAttachment, INVOICE_ATTACHMENT.COVERED),
+              ),
             ),
-          )
-          .limit(LIMITS.timeEntriesPerWorkspace);
+          LIMITS.timeEntriesPerWorkspace,
+        );
+  if (coveredRead.type === "overflow") {
+    return panic("A flat fee covers more entries than a matter holds");
+  }
+  const covered = coveredRead.rows;
   return {
     lines: lines.map((line) => ({
       id: line.id,

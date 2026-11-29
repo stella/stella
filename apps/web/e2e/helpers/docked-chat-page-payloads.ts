@@ -71,7 +71,7 @@ export const dockedChatPagePayloads = ({
     outstandingAmount: cents(0),
     settlement: { kind: "open" as const },
     originalInvoice: null,
-    creditNotes: { items: [], hasMore: false },
+    creditNotes: { type: "complete", rows: [] },
     sentAt: null,
     paidAt: null,
     finalizedAt: null,

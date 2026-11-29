@@ -7,6 +7,7 @@ import {
   useSuspenseQuery,
 } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -609,7 +610,27 @@ const InvoiceCreditLinks = ({
       </Link>
     );
   }
-  const credits = invoice.creditNotes.items;
+  const listing = invoice.creditNotes;
+  switch (listing.type) {
+    case "complete":
+      break;
+    // More credit notes than a detail lists: the invoice list filters them.
+    case "overflow":
+      return (
+        <Link
+          className="text-muted-foreground text-sm underline-offset-4 hover:underline"
+          params={{ workspaceId }}
+          search={{ documentType: "credit_note" }}
+          to="/workspaces/$workspaceId/invoices"
+        >
+          {t("billing.invoices.creditNotes")}
+        </Link>
+      );
+    default:
+      listing satisfies never;
+      return panic("Unknown credit note listing");
+  }
+  const credits = listing.rows;
   return credits.length === 0 ? null : (
     <p className="text-muted-foreground flex flex-wrap items-center gap-x-2 text-sm">
       <span>{t("billing.invoices.creditNotes")}</span>

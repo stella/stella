@@ -16,13 +16,14 @@ import {
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { invoiceDetailMoneyResponse } from "@/api/lib/billing/response-schemas";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
 });
 
-/** Credit notes a detail read lists for its original; `hasMore` says more exist. */
+/** Credit notes a detail read lists for its original; past this it reports `overflow`. */
 const CREDIT_NOTES_LISTED = 50;
 
 const readInvoiceById = createSafeHandler(
@@ -116,22 +117,24 @@ const readInvoiceById = createSafeHandler(
                 },
                 columns: { id: true, invoiceNumber: true, status: true },
               });
-        const creditNotes = await tx
-          .select({
-            id: invoices.id,
-            invoiceNumber: invoices.invoiceNumber,
-            status: invoices.status,
-            invoiceDate: invoices.invoiceDate,
-          })
-          .from(invoices)
-          .where(
-            and(
-              eq(invoices.organizationId, invoice.organizationId),
-              eq(invoices.originalInvoiceId, params.invoiceId),
-            ),
-          )
-          .orderBy(asc(invoices.createdAt), asc(invoices.id))
-          .limit(CREDIT_NOTES_LISTED + 1);
+        const creditNotes = await readBounded(
+          tx
+            .select({
+              id: invoices.id,
+              invoiceNumber: invoices.invoiceNumber,
+              status: invoices.status,
+              invoiceDate: invoices.invoiceDate,
+            })
+            .from(invoices)
+            .where(
+              and(
+                eq(invoices.organizationId, invoice.organizationId),
+                eq(invoices.originalInvoiceId, params.invoiceId),
+              ),
+            )
+            .orderBy(asc(invoices.createdAt), asc(invoices.id)),
+          CREDIT_NOTES_LISTED,
+        );
         return { creditLinks, ownCredits, original, creditNotes };
       }),
     );
@@ -157,10 +160,7 @@ const readInvoiceById = createSafeHandler(
         creditedById: creditedBy.get(line.id) ?? null,
       })),
       originalInvoice: links.original ?? null,
-      creditNotes: {
-        items: links.creditNotes.slice(0, CREDIT_NOTES_LISTED),
-        hasMore: links.creditNotes.length > CREDIT_NOTES_LISTED,
-      },
+      creditNotes: links.creditNotes,
       totals,
       payments: invoice.payments.map(invoicePaymentView),
       ...invoicePaymentAmounts({

@@ -35,16 +35,21 @@ import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
 import { localISODate } from "@/lib/local-iso-date";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 
 import {
   choiceFor,
   type CreditAmountProblem,
+  type CreditLineInput,
   creditLinesOf,
   isCreditableLine,
   type LineCreditChoice,
   NO_LINE_CREDIT,
 } from "./credit-note-dialog.logic";
+
+/** The draft a dialog opens once it is created. */
+type CreatedInvoice = { id: string };
 
 type CreateInvoiceBody = Parameters<ReturnType<typeof api.invoices>["put"]>[0];
 
@@ -123,18 +128,20 @@ const CreditNoteForm = ({
   const choose = (lineId: string, choice: LineCreditChoice) =>
     setChoices((current) => new Map(current).set(lineId, choice));
 
-  const create = useMutation({
-    mutationFn: async () => {
-      if (result.type !== "ok") {
-        return null;
-      }
+  const createCreditNote = resourceMutation({
+    mutation: "createCreditNote",
+    queryClient,
+    mutationFn: async (variables: {
+      workspaceId: string;
+      creditLines: readonly CreditLineInput[];
+    }): Promise<CreatedInvoice> => {
       const body = {
         documentType: "credit_note",
         originalInvoiceId: toSafeId<"invoice">(invoice.id),
         invoiceDate: localISODate(),
         currency: invoice.currency,
         timeEntryIds: [],
-        creditLines: result.creditLines.map((line) => ({
+        creditLines: variables.creditLines.map((line) => ({
           ...line,
           lineId: toSafeId<"invoiceLine">(line.lineId),
         })),
@@ -146,19 +153,21 @@ const CreditNoteForm = ({
           send: async (payload) =>
             await invokeCapability("invoices.create", async (request) =>
               api
-                .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })
+                .invoices({
+                  workspaceId: toSafeId<"workspace">(variables.workspaceId),
+                })
                 .put(payload, request),
             ),
         }),
       );
     },
+  });
+  const create = useMutation({
+    mutationFn: createCreditNote,
     onSuccess: async (created) => {
       await queryClient.invalidateQueries({
         queryKey: invoicesKeys.all(workspaceId),
       });
-      if (created === null) {
-        return;
-      }
       onClose();
       await navigate({
         to: "/workspaces/$workspaceId/invoices/$invoiceId",
@@ -276,7 +285,11 @@ const CreditNoteForm = ({
               ? t("common.loading")
               : t("billing.invoices.credit.chooseLine")
           }
-          onClick={() => create.mutate()}
+          onClick={() => {
+            if (result.type === "ok") {
+              create.mutate({ workspaceId, creditLines: result.creditLines });
+            }
+          }}
           size="sm"
         >
           {t("billing.invoices.credit.create")}
