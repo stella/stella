@@ -1,20 +1,16 @@
 import { lazy, Suspense, useState } from "react";
 
-import { useQuery } from "@tanstack/react-query";
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 
-import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
-import { queryView } from "@/lib/query-view.logic";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import type { RateOwner } from "@/lib/workspaces/queries/rate-owner";
-import { rateTablesOptions } from "@/lib/workspaces/queries/rates";
 
 const RateManagementDialog = lazy(async () => {
   const module = await import("@/components/billing/rate-management-dialog");
@@ -85,7 +81,7 @@ const RateCardSectionBody = ({
       title={t("billing.rates.rateCard")}
     >
       {canManageRateCards && (
-        <TeamRateCardsRow onManage={() => setOpen("rate-cards")} owner={team} />
+        <TeamRateCardsRow onManage={() => setOpen("rate-cards")} />
       )}
       {canManageTeamCodes && (
         <SettingsRow
@@ -130,32 +126,13 @@ const OpenRateCardEditor = ({
   }
 };
 
-const TeamRateCardsRow = ({
-  owner,
-  onManage,
-}: {
-  owner: RateOwner;
-  onManage: () => void;
-}) => {
+// The cards load when the editor opens, so the settings page reads nothing
+// for a section most visits never open.
+const TeamRateCardsRow = ({ onManage }: { onManage: () => void }) => {
   const t = useTranslations();
-  const view = queryView(useQuery(rateTablesOptions(owner)));
-  const defaultCard =
-    view.type === "items"
-      ? view.items.find((card) => card.isDefault)?.name
-      : undefined;
-  const loadedDescription =
-    defaultCard === undefined
-      ? t("billing.rates.noRateCards")
-      : t("billing.rates.defaultRateCard", { cardName: defaultCard });
-  // Pending and failed reads say nothing here; the footer reports a failure.
-  const description =
-    view.type === "items" || view.type === "empty"
-      ? loadedDescription
-      : undefined;
   return (
     <SettingsRow
-      description={description}
-      footer={<QueryViewFeedback view={view} />}
+      description={t("billing.rates.onlyDefaultCardApplies")}
       title={t("billing.rates.rateCards")}
     >
       <Button onClick={onManage} variant="outline">

@@ -377,7 +377,6 @@
       "createRateCard": "Tarifliste erstellen",
       "createRateTable": "Tariftabelle erstellen",
       "defaultRate": "Standardtarif",
-      "defaultRateCard": "Standard: {cardName}",
       "deleteRateTable": "Tariftabelle löschen",
       "editRateTable": "Tariftabelle bearbeiten",
       "effectiveFrom": "Gültig ab",

@@ -377,7 +377,6 @@
       "createRateCard": "Crear tarifario",
       "createRateTable": "Crear tabla de tarifas",
       "defaultRate": "Tarifa predeterminada",
-      "defaultRateCard": "Predeterminado: {cardName}",
       "deleteRateTable": "Eliminar tabla de tarifas",
       "editRateTable": "Editar tabla de tarifas",
       "effectiveFrom": "Vigente desde",

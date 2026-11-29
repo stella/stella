@@ -377,7 +377,6 @@
       "createRateCard": "إنشاء بطاقة أسعار",
       "createRateTable": "إنشاء جدول أسعار",
       "defaultRate": "السعر الافتراضي",
-      "defaultRateCard": "الافتراضية: {cardName}",
       "deleteRateTable": "حذف جدول الأسعار",
       "editRateTable": "تعديل جدول الأسعار",
       "effectiveFrom": "ساري من",

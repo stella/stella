@@ -888,7 +888,6 @@
   "billing.rates.createRateCard": "Create rate card",
   "billing.rates.createRateTable": "Create rate table",
   "billing.rates.defaultRate": "Default rate",
-  "billing.rates.defaultRateCard": "Default: {cardName}",
   "billing.rates.deleteRateTable": "Delete rate table",
   "billing.rates.editRateTable": "Edit rate table",
   "billing.rates.effectiveFrom": "Effective from",

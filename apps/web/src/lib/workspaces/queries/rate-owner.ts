@@ -38,13 +38,18 @@ export type RateCardOwner = Exclude<
 >;
 
 /** Who owns a billing code: one matter, or the team. Clients have none. */
-export type BillingCodeOwner = Extract<RateOwner, { scope: BillingCodeScope }>;
+export type BillingCodeListOwner = Extract<
+  RateOwner,
+  { scope: BillingCodeScope }
+>;
 
 /**
  * The owner whose code list a rate line of `owner` picks from: a matter's
  * list holds its own codes and the team's; a card names only team codes.
  */
-export const activityCodeOwnerFor = (owner: RateOwner): BillingCodeOwner => {
+export const activityCodeOwnerFor = (
+  owner: RateOwner,
+): BillingCodeListOwner => {
   switch (owner.scope) {
     case RATE_OWNER_SCOPE.MATTER:
       return owner;

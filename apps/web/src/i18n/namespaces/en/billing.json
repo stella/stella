@@ -377,7 +377,6 @@
       "createRateCard": "Create rate card",
       "createRateTable": "Create rate table",
       "defaultRate": "Default rate",
-      "defaultRateCard": "Default: {cardName}",
       "deleteRateTable": "Delete rate table",
       "editRateTable": "Edit rate table",
       "effectiveFrom": "Effective from",

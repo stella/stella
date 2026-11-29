@@ -377,7 +377,6 @@
       "createRateCard": "Díjszabás létrehozása",
       "createRateTable": "Díjtáblázat létrehozása",
       "defaultRate": "Alapdíj",
-      "defaultRateCard": "Alapértelmezett: {cardName}",
       "deleteRateTable": "Díjtáblázat törlése",
       "editRateTable": "Díjtáblázat szerkesztése",
       "effectiveFrom": "Érvényes (kezdet)",

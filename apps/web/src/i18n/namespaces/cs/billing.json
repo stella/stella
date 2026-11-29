@@ -377,7 +377,6 @@
       "createRateCard": "Vytvořit sazebník",
       "createRateTable": "Vytvořit tabulku sazeb",
       "defaultRate": "Výchozí sazba",
-      "defaultRateCard": "Výchozí: {cardName}",
       "deleteRateTable": "Smazat tabulku sazeb",
       "editRateTable": "Upravit tabulku sazeb",
       "effectiveFrom": "Platnost od",

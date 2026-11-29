@@ -377,7 +377,6 @@
       "createRateCard": "Créer une grille tarifaire",
       "createRateTable": "Créer un barème",
       "defaultRate": "Tarif par défaut",
-      "defaultRateCard": "Par défaut : {cardName}",
       "deleteRateTable": "Supprimer le barème",
       "editRateTable": "Modifier le barème",
       "effectiveFrom": "Applicable à partir du",

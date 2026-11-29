@@ -377,7 +377,6 @@
       "createRateCard": "Utwórz cennik",
       "createRateTable": "Utwórz tabelę stawek",
       "defaultRate": "Stawka domyślna",
-      "defaultRateCard": "Domyślny: {cardName}",
       "deleteRateTable": "Usuń tabelę stawek",
       "editRateTable": "Edytuj tabelę stawek",
       "effectiveFrom": "Obowiązuje od",

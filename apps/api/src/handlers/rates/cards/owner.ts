@@ -32,7 +32,7 @@ export const rateCardOwnerVariants = <TEntries extends v.ObjectEntries>(
     }),
   ]);
 
-export type RateCardOwner = Extract<
+type RateCardOwner = Extract<
   RateTableOwner,
   { scope: "organization" | "client" }
 >;

@@ -9,7 +9,7 @@ import { billingCodesQueryRoot } from "@/lib/resource-query-roots.logic";
 import { toSafeId } from "@/lib/safe-id";
 import { resourceQueryOptions } from "@/lib/workspace-realtime";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
-import type { BillingCodeOwner } from "@/lib/workspaces/queries/rate-owner";
+import type { BillingCodeListOwner } from "@/lib/workspaces/queries/rate-owner";
 
 const BILLING_CODE_QUERY_MODE = {
   ACTIVE: "active",
@@ -19,7 +19,7 @@ const BILLING_CODE_QUERY_MODE = {
 type BillingCodeType = "task" | "activity";
 
 type BillingCodesListParams = {
-  owner: BillingCodeOwner;
+  owner: BillingCodeListOwner;
   type: BillingCodeType | undefined;
   mode: (typeof BILLING_CODE_QUERY_MODE)[keyof typeof BILLING_CODE_QUERY_MODE];
 };
@@ -82,11 +82,11 @@ const codeListOptions = (params: BillingCodesListParams) =>
   );
 
 export const billingCodesOptions = (
-  owner: BillingCodeOwner,
+  owner: BillingCodeListOwner,
   type?: BillingCodeType,
 ) => codeListOptions({ owner, type, mode: BILLING_CODE_QUERY_MODE.ACTIVE });
 
 export const billingCodesManagementOptions = (
-  owner: BillingCodeOwner,
+  owner: BillingCodeListOwner,
   type: BillingCodeType,
 ) => codeListOptions({ owner, type, mode: BILLING_CODE_QUERY_MODE.ALL });

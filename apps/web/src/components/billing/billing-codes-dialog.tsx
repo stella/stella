@@ -44,7 +44,7 @@ import {
 } from "@/lib/workspace-realtime";
 import { billingCodesManagementOptions } from "@/lib/workspaces/queries/billing-codes";
 import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
-import type { BillingCodeOwner } from "@/lib/workspaces/queries/rate-owner";
+import type { BillingCodeListOwner } from "@/lib/workspaces/queries/rate-owner";
 
 type CodeType = "task" | "activity";
 
@@ -79,7 +79,7 @@ type BillingCodesDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** A matter edits its own codes and shows the team's read-only. */
-  owner: BillingCodeOwner;
+  owner: BillingCodeListOwner;
 };
 
 export const BillingCodesDialog = ({
@@ -287,7 +287,7 @@ const BillingCodesPanel = ({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  owner: BillingCodeOwner;
+  owner: BillingCodeListOwner;
   writes: CodeWrites;
 }) => {
   const t = useTranslations();
