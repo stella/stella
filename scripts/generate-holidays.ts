@@ -355,6 +355,11 @@ export const validateHolidayInputs = (
   const countries = parseSnapshotRows(lines);
 
   const jurisdictions = [...countries.keys()];
+  if (jurisdictions.length === 0) {
+    return panic(
+      `${HOLIDAYS_SNAPSHOT_FILE} has no jurisdictions; an empty snapshot is not data`,
+    );
+  }
   requireSorted("jurisdictions", jurisdictions);
   const provenanceJurisdictions = Object.keys(
     provenance.settings.years,

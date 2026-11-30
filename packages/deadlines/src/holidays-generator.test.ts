@@ -7,6 +7,7 @@ import { Temporal } from "@stll/time";
 import {
   generateHolidaysSource,
   HOLIDAYS_OUTPUT_PATH,
+  HOLIDAYS_TSV_HEADER,
   readHolidayInputFiles,
   validateHolidayInputs,
 } from "../../../scripts/generate-holidays";
@@ -118,6 +119,19 @@ describe("the holiday snapshot validation", () => {
     expect(() =>
       validateHolidayInputs({ ...files, snapshot: `${files.snapshot} ` }),
     ).toThrow(/hashes to/u);
+  });
+
+  test("rejects a snapshot with no jurisdictions", async () => {
+    const files = await readHolidayInputFiles();
+    const provenance = structuredClone(validateHolidayInputs(files).provenance);
+    const snapshot = `${HOLIDAYS_TSV_HEADER}\n`;
+    provenance.snapshot.sha256 = sha256Hex(snapshot);
+    expect(() =>
+      validateHolidayInputs({
+        snapshot,
+        provenance: JSON.stringify(provenance),
+      }),
+    ).toThrow(/no jurisdictions/u);
   });
 
   test.each([
