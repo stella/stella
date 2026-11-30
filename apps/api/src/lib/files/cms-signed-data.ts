@@ -185,10 +185,8 @@ const messageDigest = (signer: pkijs.SignerInfo): StatedDigest | null => {
  */
 export const certificateSubjectName = (der: Uint8Array): string | null => {
   const parsed = Result.try(() => {
-    const { offset, result } = asn1js.fromBER(der);
-    return offset === der.byteLength && offset > 0
-      ? new pkijs.Certificate({ schema: result })
-      : null;
+    const { offset, result } = asn1js.fromBER(der, { requireFullInput: true });
+    return offset === -1 ? null : new pkijs.Certificate({ schema: result });
   });
   return parsed.isOk() && parsed.value !== null
     ? nameAttribute(parsed.value.subject)
@@ -325,8 +323,9 @@ const decodeSignedData = (bytes: Uint8Array) =>
   Result.try(() => {
     const { offset, result } = asn1js.fromBER(bytes, {
       maxContentLength: bytes.byteLength,
+      requireFullInput: true,
     });
-    if (offset !== bytes.byteLength || offset <= 0) {
+    if (offset === -1) {
       return null;
     }
     const contentInfo = new pkijs.ContentInfo({ schema: result });
