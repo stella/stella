@@ -18,6 +18,7 @@ import {
   user,
 } from "@/api/db/auth-schema";
 import { env } from "@/api/env";
+import { ssoProviderUrls } from "@/api/handlers/organization-settings/sso/sso-urls";
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { getAuth, resolveMemberAuthorization } from "@/api/lib/auth";
@@ -25,6 +26,11 @@ import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
 import { ORGANIZATION_ENDPOINT_SSO } from "@/api/lib/auth/sso-organization-guard";
 import { sealText } from "@/api/lib/db/sealed-text";
+import {
+  createOrganizationOidcProvider,
+  createOrganizationSsoDomain,
+  recordOrganizationSsoDomainCheck,
+} from "@/api/lib/db/sso-management";
 import { readDevOtp } from "@/api/lib/dev-otp-store";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
@@ -468,6 +474,110 @@ describe("organization SSO", () => {
       .from(user)
       .where(eq(user.id, signedIn.userId ?? panic("the sign-in was refused")));
     expect(created).toEqual([{ email, emailVerified: true }]);
+  });
+
+  /**
+   * A provider for one Entra ID tenant, created the way the settings API
+   * creates it (from a discovery result, for a DNS-verified domain), and that
+   * tenant's IdP. Its endpoints answer locally; sign-in never rediscovers
+   * them, which the plugin would refuse for an origin outside this app's.
+   */
+  const entraFixture = async (name: string) => {
+    const tenantId = Bun.randomUUIDv7();
+    const issuer = `https://login.microsoftonline.com/${tenantId}/v2.0`;
+    const owner = await signInHuman(`sso-${name}-${unique()}@stella.dev`);
+    const organization = await createOrganization(owner, name);
+    const organizationId = brandPersistedOrganizationId(organization.id);
+    const domain = `${name}-${unique()}.test`;
+    const claim = (
+      await createOrganizationSsoDomain(testDb, {
+        organizationId,
+        createdBy: owner.userId,
+        domain,
+      })
+    ).unwrap();
+    (
+      await recordOrganizationSsoDomainCheck(testDb, {
+        organizationId,
+        domainId: claim.id,
+        verified: true,
+        checkedAt: new Date(0),
+      })
+    ).unwrap();
+    const provider = (
+      await createOrganizationOidcProvider(testDb, {
+        organizationId,
+        userId: owner.userId,
+        displayName: "Entra ID",
+        discovery: {
+          issuer,
+          discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+          authorizationEndpoint: `${IDP_ORIGIN}/authorize`,
+          tokenEndpoint: `${IDP_ORIGIN}/token`,
+          jwksUri: `${IDP_ORIGIN}/jwks`,
+          userInfoEndpoint: `${IDP_ORIGIN}/userinfo`,
+          tokenEndpointAuthentication: "client_secret_basic",
+        },
+        clientId: CLIENT_ID,
+        clientSecret: "fixture-client-secret",
+        domains: [domain],
+        urls: ssoProviderUrls,
+      })
+    ).unwrap();
+    const idp = await createIdentityProvider({ issuer });
+    /** An ID token as Entra ID sends it: no email_verified. */
+    const claims = (email: string) => ({
+      sub: `entra-${unique()}`,
+      tid: tenantId,
+      email,
+      xms_edov: true,
+      name: "Fixture Person",
+    });
+    return { idp, provider, domain, claims };
+  };
+  // Entra ID's user-info response carries the address but neither claim.
+  const entraUserInfoOmits = ["tid", "xms_edov"];
+
+  test("admits an Entra ID address its tenant verified the domain of", async () => {
+    const { idp, provider, domain, claims } = await entraFixture("entra");
+    const email = `entra-${unique()}@${domain}`;
+
+    const signedIn = await signInWithSso(
+      idp,
+      provider.providerId,
+      claims(email),
+      { fault: { userInfoOmits: entraUserInfoOmits } },
+    );
+    expect(signedIn.location.searchParams.get("error")).toBeNull();
+    const created = await testDb
+      .select({ email: user.email, emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.id, signedIn.userId ?? panic("the sign-in was refused")));
+    expect(created).toEqual([{ email, emailVerified: true }]);
+    expect(await storedProvenance(signedIn.cookieHeader())).toEqual([
+      { ssoProviderId: provider.id },
+    ]);
+  });
+
+  test.each([
+    { name: "without xms_edov", overrides: { xms_edov: undefined } },
+    {
+      name: "naming another tenant",
+      overrides: { tid: "00000000-0000-4000-8000-000000000000" },
+    },
+  ])("refuses an Entra ID token $name", async ({ overrides }) => {
+    const { idp, provider, domain, claims } = await entraFixture("entra-no");
+
+    const refused = await signInWithSso(
+      idp,
+      provider.providerId,
+      { ...claims(`entra-${unique()}@${domain}`), ...overrides },
+      { fault: { userInfoOmits: entraUserInfoOmits } },
+    );
+    expect(refused.location.searchParams.get("error")).toBe(
+      "sso_email_unverified",
+    );
+    expect(await sessionOf(refused.cookieHeader())).toBeNull();
   });
 
   test("keeps an SSO session's provenance when local two-factor enrollment replaces it, and starts every new sign-in without it", async () => {

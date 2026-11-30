@@ -21,6 +21,7 @@ import * as v from "valibot";
 import { SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import { isSessionCreatingAuthPath } from "@/api/lib/auth/session-path-classification";
+import { verifiedIdTokenEmail } from "@/api/lib/auth/sso-id-token-email";
 import type { SafeId } from "@/api/lib/branded-types";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { isRecord } from "@/api/lib/type-guards";
@@ -181,19 +182,13 @@ const providerDomains = (domainList: string): ReadonlySet<string> =>
       .filter((entry) => entry !== ""),
   );
 
-const verifiedIdTokenEmail = (claims: Record<string, unknown>) => {
-  const email = claims["email"];
-  return typeof email === "string" && claims["email_verified"] === true
-    ? normalizeEmail(email)
-    : undefined;
-};
-
 /**
  * Decides who an SSO sign-in is. An identity already bound to this provider
  * (provider id and subject) signs in as its account. Otherwise it may only
  * create a new account: never link one that exists, which waits for domain
  * verification, and only for an address the ID token itself verifies (the
- * user-info response is not signed) in one of the provider's domains.
+ * user-info response is not signed; see `verifiedIdTokenEmail`) in one of the
+ * provider's domains.
  */
 const resolveSsoUser = async (
   input: SSOUserResolutionInput,
@@ -203,13 +198,27 @@ const resolveSsoUser = async (
   if (source.type !== "persisted") {
     return reject(SSO_REJECTION_CODE.unavailable);
   }
+  const provider = await database.findOne<{ domain: string; issuer: string }>({
+    model: "ssoProvider",
+    where: [
+      { field: "id", value: source.recordId },
+      { field: "providerId", value: input.providerId },
+    ],
+    select: ["domain", "issuer"],
+  });
+  if (provider === null) {
+    return reject(SSO_REJECTION_CODE.unavailable);
+  }
   let email: string | undefined;
   switch (input.protocol) {
     case "oidc": {
       // The signed ID token decides verification. With a user-info endpoint the
       // plugin reads the profile, and its `email_verified`, from that unsigned
       // response, which may omit the claim; only its address must match.
-      email = verifiedIdTokenEmail(input.verifiedIdTokenClaims);
+      email = verifiedIdTokenEmail(
+        input.verifiedIdTokenClaims,
+        provider.issuer,
+      );
       if (
         email === undefined ||
         normalizeEmail(input.providerUser.email) !== email
@@ -254,16 +263,8 @@ const resolveSsoUser = async (
     return reject(SSO_REJECTION_CODE.providerReplaced);
   }
   if (bound === null) {
-    const provider = await database.findOne<{ domain: string }>({
-      model: "ssoProvider",
-      where: [
-        { field: "id", value: source.recordId },
-        { field: "providerId", value: input.providerId },
-      ],
-      select: ["domain"],
-    });
     const domain = email.slice(email.lastIndexOf("@") + 1);
-    if (provider === null || !providerDomains(provider.domain).has(domain)) {
+    if (!providerDomains(provider.domain).has(domain)) {
       return reject(SSO_REJECTION_CODE.emailDomainNotAllowed);
     }
     const existing = await database.findOne<{ id: string }>({

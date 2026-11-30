@@ -954,6 +954,7 @@
           "createApp2": "اسمح بتدفق <b>Authorization Code</b> وبنطاقات الصلاحيات <b>openid</b> و<b>email</b> و<b>profile</b>.",
           "createApp3": "عيّن التطبيق للمستخدمين أو المجموعات الذين يجب أن يسجلوا الدخول إلى stella.",
           "createApp4": "يعرض stella عنوان URI لإعادة التوجيه بعد حفظ الاتصال في الخطوة التالية.",
+          "createApp5": "مع Microsoft Entra ID، أضف المطالبتين الاختياريتين <b>email</b> و<b>xms_edov</b> إلى رمز المعرّف (ID token) ضمن <b>Token configuration</b>. رابط المُصدر هو https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "تسجيل التطبيق",
           "createAppTitle": "سجّل تطبيق OpenID Connect لـ stella",
           "redirectIntro": "أضف عنوان URI لإعادة التوجيه هذا إلى التطبيق لدى موفر الهوية.",

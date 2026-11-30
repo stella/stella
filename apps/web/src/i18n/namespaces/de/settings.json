@@ -954,6 +954,7 @@
           "createApp2": "Erlauben Sie den Flow <b>Authorization Code</b> und die Scopes <b>openid</b>, <b>email</b> und <b>profile</b>.",
           "createApp3": "Weisen Sie die Anwendung den Benutzern oder Gruppen zu, die sich bei stella anmelden sollen.",
           "createApp4": "stella zeigt den Umleitungs-URI an, sobald Sie die Verbindung im nächsten Schritt speichern.",
+          "createApp5": "Fügen Sie bei Microsoft Entra ID unter <b>Token configuration</b> dem ID-Token die optionalen Claims <b>email</b> und <b>xms_edov</b> hinzu. Die Issuer-URL lautet https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "App registrieren",
           "createAppTitle": "OpenID Connect-App für stella registrieren",
           "redirectIntro": "Fügen Sie diesen Umleitungs-URI der Anwendung bei Ihrem Identitätsanbieter hinzu.",

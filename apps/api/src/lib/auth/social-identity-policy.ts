@@ -1,10 +1,9 @@
 import type { MicrosoftEntraIDProfile } from "@better-auth/core/social-providers";
 import type { BetterAuthOptions } from "better-auth";
 
+import { MICROSOFT_CONSUMER_TENANT_ID } from "@/api/lib/auth/microsoft-entra-issuer";
 import { isResolvedSsoSignIn } from "@/api/lib/auth/sso-sign-in";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
-
-const MICROSOFT_CONSUMER_TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
 type MicrosoftIdentityOptions = {
   profile: Record<string, unknown> | undefined;
