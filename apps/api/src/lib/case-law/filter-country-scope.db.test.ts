@@ -657,7 +657,7 @@ test("one statement per call whatever the number of courts, and one per call acr
   ]);
   expect(issued()).toBe(1);
   for (const other of others) {
-    expect(other).toEqual(first ?? panic("No phrasing answered"));
+    expect(other).toEqual(first);
   }
 });
 
@@ -792,7 +792,7 @@ const COURTS_MAX = (() => {
   const courts = v.unwrap(searchDecisionsBodySchema.entries.courts);
   const bound = courts.pipe.find((action) => action.type === "max_length");
   return bound !== undefined && "requirement" in bound
-    ? Number(bound.requirement)
+    ? bound.requirement
     : panic("The search courts filter states no maximum");
 })();
 
