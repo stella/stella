@@ -162,10 +162,10 @@ export const SidebarPreview = ({
         <div className="border-t px-4 py-3">
           <div className="flex items-center gap-2">
             <UsersIcon className="text-muted-foreground size-3.5" />
-            <div className="flex -space-x-1">
+            <div className="overlap-stack">
               {Array.from({ length: Math.min(emailCount, 5) }, (_, i) => (
                 <div
-                  className="animate-flow-in bg-primary/20 border-background size-5 rounded-full border-2"
+                  className="animate-flow-in bg-primary/20 size-5 rounded-full"
                   key={i}
                   style={{
                     animationDelay: `${i * 100}ms`,
@@ -173,7 +173,7 @@ export const SidebarPreview = ({
                 />
               ))}
               {emailCount > 5 && (
-                <div className="bg-muted border-background flex size-5 items-center justify-center rounded-full border-2 text-[9px]">
+                <div className="bg-muted flex size-5 items-center justify-center rounded-full text-[9px]">
                   +{emailCount - 5}
                 </div>
               )}
