@@ -41,6 +41,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:statute-sitemap-refresh": ["shards"],
   "system:case-law-coverage-refresh": ["summaries", "countries", "unreadParts"],
   "system:case-law-population-fold": ["deltas"],
+  "system:corpus-projection-revision-sweep": ["deletedRevisions"],
   "system:case-law-population-seed": ["projectedDecisions"],
   "system:legislation-facet-refresh": ["buckets"],
   "system:legislation-version-changes": ["summaries"],
