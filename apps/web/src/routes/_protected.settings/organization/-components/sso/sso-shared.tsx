@@ -5,7 +5,6 @@ import { useTranslations } from "use-intl";
 import type { SsoProtocol } from "@stll/api-contract/sso";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import {
   GoogleIcon,
@@ -138,14 +137,15 @@ export const CopyValueField = ({ label, note, value }: CopyValueFieldProps) => (
         <span className="text-muted-foreground text-xs">{note}</span>
       )}
     </div>
-    <div className="border-border flex items-center gap-2 rounded-lg border py-1 ps-3 pe-1">
-      <TruncatedText
-        className="text-foreground min-w-0 flex-1 font-mono text-xs"
+    <div className="border-border flex items-start gap-2 rounded-lg border py-1 ps-3 pe-1">
+      {/* The whole value stays readable: long URLs wrap anywhere, never
+          past the card edge, and never hide their tail behind an ellipsis. */}
+      <code
+        className="text-foreground min-w-0 flex-1 py-1 font-mono text-xs wrap-anywhere"
         dir="ltr"
-        render={<code />}
       >
         {value}
-      </TruncatedText>
+      </code>
       <CopyControl size="xs" text={value} variant="ghost" />
     </div>
   </div>
