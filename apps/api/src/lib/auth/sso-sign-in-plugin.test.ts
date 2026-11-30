@@ -1,3 +1,4 @@
+import type { BetterAuthPlugin } from "@better-auth/core";
 import { sso } from "@better-auth/sso";
 import { describe, expect, test } from "bun:test";
 
@@ -48,5 +49,15 @@ describe("SSO sign-in plugin", () => {
       "signInSSO",
       "spMetadata",
     ]);
+  });
+
+  test("runs the plugin's own hooks before stella's", () => {
+    // The published type omits `hooks`; read them as a generic plugin does.
+    const upstream: BetterAuthPlugin = sso({});
+    const wrapped = createSsoSignInPlugin();
+    const upstreamBefore = upstream.hooks?.before ?? [];
+    const upstreamAfter = upstream.hooks?.after ?? [];
+    expect(wrapped.hooks.before.length).toBe(upstreamBefore.length + 1);
+    expect(wrapped.hooks.after.length).toBe(upstreamAfter.length + 2);
   });
 });
