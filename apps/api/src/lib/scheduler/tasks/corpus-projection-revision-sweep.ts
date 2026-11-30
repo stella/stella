@@ -5,8 +5,9 @@ import {
   BackfillHeldError,
   createScriptBackfillRuntime,
 } from "@/api/db/backfill-runtime";
-import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
+import type { SafeId } from "@/api/lib/branded-types";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
@@ -43,29 +44,61 @@ const BATCH_LOCK_TIMEOUT_MS = 1000;
 export type CorpusProjectionRevisionSweepBatch =
   { type: "deleted"; deleted: number } | { type: "contended" };
 
+type SweepBatchOptions = {
+  ingestionDb: IngestionScopedDb;
+  limit: number;
+  /** The scheduler run the batch's audit record names. */
+  subject: SafeId<"schedulerJobRun">;
+  /** Bounds the wait for the corpus schema lane, not only the work after it. */
+  signal: AbortSignal;
+  laneWaitMs: number;
+};
+
 /**
  * Delete one batch of superseded revision rows as the ingestion role, the only
- * role granted DELETE on them, under its own statement and lock timeouts.
+ * role granted DELETE on them, under its own statement and lock timeouts. The
+ * batch's audit record commits in the same transaction, so no deletion is
+ * visible without it.
  */
-export const sweepSupersededCorpusProjectionRevisions = async (
-  ingestionDb: ScopedDb,
-  limit: number,
-): Promise<
+export const sweepSupersededCorpusProjectionRevisions = async ({
+  ingestionDb,
+  limit,
+  subject,
+  signal,
+  laneWaitMs,
+}: SweepBatchOptions): Promise<
   Result<CorpusProjectionRevisionSweepBatch, SchedulerTaskFailure>
 > => {
   const swept = await Result.tryPromise({
     try: async () =>
-      await ingestionDb(async (tx) => {
-        await setSharedTransactionTimeouts(tx, {
-          statementTimeoutMs: BATCH_STATEMENT_TIMEOUT_MS,
-          lockTimeoutMs: BATCH_LOCK_TIMEOUT_MS,
-        });
-        return executedRows(
-          await tx.execute(
-            supersededCorpusIndexProjectionRevisionsDeleteSql(limit),
-          ),
-        ).find(isRecord)?.["deleted"];
-      }),
+      await ingestionDb(
+        async (tx) => {
+          await setSharedTransactionTimeouts(tx, {
+            statementTimeoutMs: BATCH_STATEMENT_TIMEOUT_MS,
+            lockTimeoutMs: BATCH_LOCK_TIMEOUT_MS,
+          });
+          const deleted = executedRows(
+            await tx.execute(
+              supersededCorpusIndexProjectionRevisionsDeleteSql(limit),
+            ),
+          ).find(isRecord)?.["deleted"];
+          if (
+            typeof deleted !== "number" ||
+            !Number.isSafeInteger(deleted) ||
+            deleted < 0 ||
+            deleted > limit
+          ) {
+            return panic("Invalid superseded revision sweep result");
+          }
+          await recordSystemAudit(
+            tx,
+            "system:corpus-projection-revision-sweep",
+            { subject, counts: { deletedRevisions: deleted } },
+          );
+          return deleted;
+        },
+        { signal, laneWaitMs },
+      ),
     catch: (cause: unknown) => cause,
   });
   if (swept.isErr()) {
@@ -78,16 +111,7 @@ export const sweepSupersededCorpusProjectionRevisions = async (
           }),
         );
   }
-  const deleted = swept.value;
-  if (
-    typeof deleted !== "number" ||
-    !Number.isSafeInteger(deleted) ||
-    deleted < 0 ||
-    deleted > limit
-  ) {
-    return panic("Invalid superseded revision sweep result");
-  }
-  return Result.ok({ type: "deleted", deleted } as const);
+  return Result.ok({ type: "deleted", deleted: swept.value } as const);
 };
 
 /**
@@ -139,25 +163,15 @@ export const sweepCorpusProjectionRevisionsTask: SchedulerTask = async ({
             return Result.ok();
           }
           boundedSignal.throwIfAborted();
-          const result = await runtime.step(async ({ tx, size }) => {
+          const result = await runtime.step(async ({ size }) => {
             boundedSignal.throwIfAborted();
-            const swept = await sweepSupersededCorpusProjectionRevisions(
-              getCaseLawIngestionDb(),
-              size,
-            );
-            if (swept.isOk()) {
-              await recordSystemAudit(
-                tx,
-                "system:corpus-projection-revision-sweep",
-                {
-                  subject: runId,
-                  counts: {
-                    deletedRevisions:
-                      swept.value.type === "deleted" ? swept.value.deleted : 0,
-                  },
-                },
-              );
-            }
+            const swept = await sweepSupersededCorpusProjectionRevisions({
+              ingestionDb: getCaseLawIngestionDb(),
+              limit: size,
+              subject: runId,
+              signal: boundedSignal,
+              laneWaitMs: Math.max(0, Math.ceil(deadline - clock())),
+            });
             return {
               cursor: null,
               done:
