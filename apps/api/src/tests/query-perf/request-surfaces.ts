@@ -230,42 +230,7 @@ const searchCaseLawToolSurface: RequestSurface<SearchCaseLawInput> = {
     strict: { type: "values", values: [true] },
   },
   run: async (input, caseLawDb) => {
-    const { safeDb, scopedDb } = createScopedDbMock({
-      query: {
-        organizationSettings: {
-          findFirst: async () => await Promise.resolve(undefined),
-        },
-      },
-    });
-    const result = await handleMcpToolCall({
-      args: input,
-      context: authorizedMcpContextForTest({
-        accessibleWorkspaceIds: [],
-        accessibleWorkspaceIdSet: new Set(),
-        accessibleWorkspaceStatusById: new Map(),
-        accessibleWorkspaces: [],
-        grantedScopes: [],
-        memberRole: "owner",
-        organizationId: toSafeId<"organization">("org_request_work"),
-        recordAuditEvent: asTestRaw(async () => await Promise.resolve()),
-        safeDb,
-        scopedDb,
-        thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
-        testDependencies: {
-          caseLawPublicReadDb: caseLawDb,
-          // A fresh store per request: no answer of another request is kept.
-          caseLawSearchContinuation: createCaseLawContinuation({
-            store: createFakeContinuationStore().store,
-          }),
-          // The call waits for its own answer instead of handing a token back.
-          publicReadResponseDeadlineMs: 120_000,
-        },
-        userId: toSafeId<"user">("user_request_work"),
-        userEmail: "request-work@example.test",
-      }),
-      mode: "default",
-      toolName: "search_case_law",
-    });
+    const result = await callSearchCaseLawTool(input, caseLawDb);
     const content = result.content.at(0);
     if (content?.type !== "text") {
       return panic("search_case_law answered no text content");
@@ -282,6 +247,52 @@ const searchCaseLawToolSurface: RequestSurface<SearchCaseLawInput> = {
       ? { type: "answered", results: results.length }
       : panic("search_case_law answered no results");
   },
+};
+
+/**
+ * One `search_case_law` call through the MCP dispatcher, reading the corpus
+ * through `caseLawDb` and waiting for its own answer.
+ */
+export const callSearchCaseLawTool = async (
+  input: Record<string, unknown>,
+  caseLawDb: CaseLawPublicReadDb,
+) => {
+  const { safeDb, scopedDb } = createScopedDbMock({
+    query: {
+      organizationSettings: {
+        findFirst: async () => await Promise.resolve(undefined),
+      },
+    },
+  });
+  return await handleMcpToolCall({
+    args: input,
+    context: authorizedMcpContextForTest({
+      accessibleWorkspaceIds: [],
+      accessibleWorkspaceIdSet: new Set(),
+      accessibleWorkspaceStatusById: new Map(),
+      accessibleWorkspaces: [],
+      grantedScopes: [],
+      memberRole: "owner",
+      organizationId: toSafeId<"organization">("org_request_work"),
+      recordAuditEvent: asTestRaw(async () => await Promise.resolve()),
+      safeDb,
+      scopedDb,
+      thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
+      testDependencies: {
+        caseLawPublicReadDb: caseLawDb,
+        // A fresh store per request: no answer of another request is kept.
+        caseLawSearchContinuation: createCaseLawContinuation({
+          store: createFakeContinuationStore().store,
+        }),
+        // The call waits for its own answer instead of handing a token back.
+        publicReadResponseDeadlineMs: 120_000,
+      },
+      userId: toSafeId<"user">("user_request_work"),
+      userEmail: "request-work@example.test",
+    }),
+    mode: "default",
+    toolName: "search_case_law",
+  });
 };
 
 const listDecisionsSurface: RequestSurface<

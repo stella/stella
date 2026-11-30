@@ -72,6 +72,7 @@
     "lint:changed": "bun run generate && bun scripts/lint-changed.ts",
     "lint:fix": "bun --bun turbo run lint:fix",
     "lint:profile:api": "bun --cwd=apps/api run lint:profile",
+    "search:score": "bun --cwd=apps/api run search:score",
     "lint:profile:web": "bun run generate && bun scripts/lint.ts --no-type-check --debug timings --format=default apps/web",
     "assets:check": "bun test scripts/check-public-assets.test.ts && bun scripts/check-public-assets.ts",
     "lint:ws": "bun --bun sherif -r unsync-similar-dependencies -i '@babel/core@^7.29.0' && bun packages/scripts/src/workspace-hygiene.ts",
