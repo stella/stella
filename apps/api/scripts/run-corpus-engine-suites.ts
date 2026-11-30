@@ -43,6 +43,16 @@ type CorpusEngineMetastore =
 
 // Longest suite first; every file owns its engine, index storage and process.
 export const CORPUS_ENGINE_TEST_SUITES = [
+  // First: each waits for a delete to settle against the engine, the
+  // longest wait of any suite, so they start before the short ones.
+  {
+    file: "src/lib/legal-search/corpus-index-projection-late-publication-ranked.contract.test.ts",
+    metastore: CORPUS_ENGINE_METASTORE.file,
+  },
+  {
+    file: "src/lib/legal-search/corpus-index-projection-late-publication-named.contract.test.ts",
+    metastore: CORPUS_ENGINE_METASTORE.file,
+  },
   {
     file: "src/lib/legal-search/corpus-index-delete-survivor.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
@@ -81,6 +91,10 @@ export const CORPUS_ENGINE_TEST_SUITES = [
   },
   {
     file: "src/lib/legal-search/corpus-index-ingest-refusal.contract.test.ts",
+    metastore: CORPUS_ENGINE_METASTORE.file,
+  },
+  {
+    file: "src/lib/legal-search/corpus-index-projection-queued-append.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {

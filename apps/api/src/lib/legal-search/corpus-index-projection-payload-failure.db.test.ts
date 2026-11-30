@@ -33,7 +33,6 @@ import {
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
-  CORPUS_PROJECTION_APPEND_COMMIT_MODE,
   CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES,
   planCorpusProjectionAppendRequests,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
@@ -46,6 +45,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { CORPUS_TRANSFER_MAX_BYTES } from "@/api/lib/legal-search/corpus-storage";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
+import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -260,12 +260,8 @@ afterAll(async () => {
 test("unreadable payloads are persisted as they are read, not once the batch drains", async () => {
   const result = await executeCorpusProjectionAppendCycle({
     runInTransaction,
-    client: {
-      ingestCommittedBatch: unusedIngest,
-      ingestQueuedBatch: unusedIngest,
-      aggregate: unusedIngest,
-    },
-    commitMode: CORPUS_PROJECTION_APPEND_COMMIT_MODE.published,
+    client: { ingestQueuedBatch: unusedIngest },
+    pacer: unpacedCorpusProjectionAppendPacer(),
     family: TARGET.family,
     generation: TARGET.generation,
     scope: CORPUS_PROJECTION_GENERATION_SCOPE,
@@ -274,7 +270,6 @@ test("unreadable payloads are persisted as they are read, not once the batch dra
     payloadReadConcurrency: READ_CONCURRENCY,
     retryDelayMs: 5000,
     payloadRetryLimit: 3,
-    proofAfterIndexId: null,
   });
 
   expect(result.reserved).toBe(REVISIONS);
