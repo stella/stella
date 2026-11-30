@@ -2018,14 +2018,15 @@ describe("processDecision — corpus storage off", () => {
     // Rolling back to `off` makes the Postgres columns canonical again, and
     // no corpus write follows this refresh to rewrite the keys. Left alone,
     // the row would keep pointing at objects that no longer match its text.
+    const sourceId = createSafeId<"caseLawSource">();
     const existing = {
       id: createSafeId<"caseLawDecision">(),
+      sourceId,
       metadata: {},
       sourceHash: "old-hash",
       sourceRawS3Key: null,
       sourceRawContentType: null,
     };
-    const sourceId = createSafeId<"caseLawSource">();
 
     let updated: Record<string, unknown> | undefined;
     const scopedDb: ScopedDb = async (callback) => {
@@ -2133,14 +2134,15 @@ describe("processDecision — the decision's judges", () => {
   const refreshWithJudges = async ({
     judges,
   }: RefreshOptions): Promise<ReplacedJudges[]> => {
+    const sourceId = createSafeId<"caseLawSource">();
     const existing = {
       id: createSafeId<"caseLawDecision">(),
+      sourceId,
       metadata: {},
       sourceHash: "old-hash",
       sourceRawS3Key: null,
       sourceRawContentType: null,
     };
-    const sourceId = createSafeId<"caseLawSource">();
     const replaced: ReplacedJudges[] = [];
     let inTransaction = false;
 
@@ -2257,14 +2259,15 @@ describe("processDecision — fields on an existing row", () => {
   }: RefreshedDecisionOptions): Promise<
     Record<string, unknown> | undefined
   > => {
+    const sourceId = createSafeId<"caseLawSource">();
     const existing = {
       id: createSafeId<"caseLawDecision">(),
+      sourceId,
       metadata: storedMetadata,
       sourceHash: "old-hash",
       sourceRawS3Key: null,
       sourceRawContentType: null,
     };
-    const sourceId = createSafeId<"caseLawSource">();
 
     let updated: Record<string, unknown> | undefined;
     const scopedDb: ScopedDb = async (callback) => {
