@@ -52,6 +52,7 @@ export const buildPolishNarrativeMessage = ({
   });
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: {
     type: "handler",

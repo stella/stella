@@ -22,6 +22,7 @@ import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 import { broadcastToUser } from "@/api/lib/sse";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Pin one of your own chat threads to the top of your chat list, or " +

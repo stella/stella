@@ -6,6 +6,7 @@ import {
 } from "@/api/lib/legal-search/reader-annotations/list";
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

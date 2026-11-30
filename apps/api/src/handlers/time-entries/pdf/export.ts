@@ -233,6 +233,7 @@ const buildMinimalPdf = (lines: readonly string[]): Uint8Array => {
 };
 
 const config = {
+  effect: "read",
   moneyResponse: moneyExportSchema,
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,

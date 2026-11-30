@@ -17,6 +17,7 @@ import { LIMITS } from "@/api/lib/limits";
 const FACET_VALUE_LIMIT = 50;
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

@@ -36,12 +36,15 @@ import {
  * credentialed CORS layer never sees it: any origin may read the metadata,
  * a third-party MCP client's included.
  */
-const metadataPreflight = defineEndpoint.public({ cors: "own" }, ({ set }) => {
-  for (const [key, value] of createAuthMetadataPreflightHeaders()) {
-    set.headers[key] = value;
-  }
-  return status(204);
-});
+const metadataPreflight = defineEndpoint.public(
+  { effect: "read", cors: "own" },
+  ({ set }) => {
+    for (const [key, value] of createAuthMetadataPreflightHeaders()) {
+      set.headers[key] = value;
+    }
+    return status(204);
+  },
+);
 
 export const authMetadataRoute = routes({
   [ROOT_OAUTH_AUTHORIZATION_SERVER_DISCOVERY_PATH]: {
@@ -69,7 +72,7 @@ const getSocialAuthCapabilities = () =>
     apple: configuredAppleSignIn().type === "enabled",
   }) satisfies Record<AuthSocialProviderId, boolean>;
 
-const authCapabilities = defineEndpoint.public({}, async () => {
+const authCapabilities = defineEndpoint.public({ effect: "read" }, async () => {
   const firstUserRequired = await isSelfhostFirstUserRequired();
   const bootstrap = firstUserRequired && !!env.SELFHOST_BOOTSTRAP_TOKEN;
   return {
@@ -96,6 +99,7 @@ const authCapabilities = defineEndpoint.public({}, async () => {
  */
 const discoverSso = defineEndpoint.public(
   {
+    effect: "read",
     body: discoverSsoBodySchema,
     aggregateMutation: {
       type: "independent",
@@ -123,7 +127,7 @@ const discoverSso = defineEndpoint.public(
  */
 
 export const readMemberOrganizationSsoProviders = defineEndpoint.public(
-  {},
+  { effect: "read" },
   async ({ request }) => {
     const authSession = await getAuth().api.getSession({
       headers: request.headers,

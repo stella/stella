@@ -87,6 +87,7 @@ const querySchema = v.object({
 
 const boeSearch = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "Search Spanish consolidated legislation on the BOE. At least one " +

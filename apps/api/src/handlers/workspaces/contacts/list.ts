@@ -7,6 +7,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 /** `GET /v1/workspaces/:workspaceId/contacts`: the matter's parties. */
 const readWorkspaceContacts = createSafeHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "List a matter's linked contacts besides its client, oldest first: " +

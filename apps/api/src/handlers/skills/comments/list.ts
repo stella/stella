@@ -77,6 +77,7 @@ const listSkillCommentsParamsSchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List the comments anchored to an agent skill, oldest first, across its " +

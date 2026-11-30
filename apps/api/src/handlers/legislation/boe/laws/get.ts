@@ -21,6 +21,7 @@ const querySchema = v.object({
 
 const boeGetLaw = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "Read one consolidated Spanish law from the BOE by its BOE-X-YYYY-N " +

@@ -610,6 +610,7 @@ const recordDelivery = async (
 
 // Email leaves between committed database phases; DB-only replay cannot undo it.
 const config = {
+  effect: "write",
   contract: "patch",
   featureAccess: { featureId: "invoice-links", type: "required" },
   description:

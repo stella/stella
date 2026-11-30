@@ -34,6 +34,7 @@ const createViewTemplateBodySchema = v.strictObject({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   description:

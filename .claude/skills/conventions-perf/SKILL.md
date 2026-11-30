@@ -92,8 +92,14 @@ and transaction counts stay equal, and response bytes per returned row stay with
 Censuses walk the real mounted route or curated tool registry, or the owning file
 inventory for file-based surfaces. A new surface without a measurement fails the
 census. Do not infer API coverage from source regexes or MCP coverage from name
-prefixes. Every exemption carries a concrete reason in a shrink-only ledger;
-entries can be removed as coverage lands, never added to silence a new failure.
+prefixes. A route is a read or a write by the `effect` its config declares
+(required on every route), never by its HTTP method: a `POST` search is a
+read. Every exemption carries a typed reason the census checks, in a
+shrink-only ledger; a reason that stops holding fails until its entry
+changes. Entries can be removed as coverage lands, never added to silence a
+new failure. A public-read surface (a route the public corpus policy classes,
+or a tool one exposes) may not wait in any unmeasured ledger beyond its
+shrinking baseline (`tests/read-scaling/public-read-unmeasured.json`).
 `pendingWriteHarness` records the current mutating surfaces until their harness
 lands. Existing entries are shrink-only. A write route that the same change
 adds may enter with its reason (`withNewWriteRoutes` in

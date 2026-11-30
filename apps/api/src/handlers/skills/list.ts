@@ -47,6 +47,7 @@ const listSkillsQuerySchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List the agent skills visible to you, the organization's team skills " +

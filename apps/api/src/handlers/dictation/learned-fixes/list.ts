@@ -11,6 +11,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readLearnedFixes } from "@/api/lib/dictation/learned-fixes";
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { dictationLearnedFix: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

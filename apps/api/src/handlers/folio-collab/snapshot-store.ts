@@ -26,6 +26,7 @@ const SNAPSHOT_STORE_FAILURE_SINK = failureSink({
 });
 
 const config = {
+  effect: "write",
   contract: "replace",
   precondition: {
     type: "deferred",

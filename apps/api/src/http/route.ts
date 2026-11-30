@@ -42,7 +42,20 @@ export type ResponseSchemas = Readonly<Partial<Record<number, AnySchema>>>;
 type WireSchema<TInput> = StandardSchemaV1<TInput, unknown>;
 
 /** How a route reads and checks its input and answer. */
+/**
+ * What a route does to stored state, declared by the route rather than read
+ * off its HTTP method: a `POST` search is a read, and a scaling or budget
+ * census that sorted routes by method would file it as a write.
+ *
+ * - `read`: answers from stored state and changes none of it.
+ * - `write`: may change stored state.
+ */
+export const ROUTE_EFFECTS = ["read", "write"] as const;
+
+export type RouteEffect = (typeof ROUTE_EFFECTS)[number];
+
 export type RouteConfig = {
+  readonly effect: RouteEffect;
   readonly params?: WireSchema<Readonly<Record<string, string>>>;
   readonly query?: WireSchema<HttpStringInput>;
   readonly body?: AnySchema;

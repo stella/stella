@@ -33,6 +33,7 @@ const UNPROJECTED_OUTBOUND_ACTION_COLUMNS = [
 ] as const satisfies readonly (keyof OutboundActionRow)[];
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { integration: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

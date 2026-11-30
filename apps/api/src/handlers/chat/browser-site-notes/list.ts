@@ -5,6 +5,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { listNotedBrowserSites } from "@/api/lib/chat/browser-site-notes/store";
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

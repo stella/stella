@@ -33,6 +33,7 @@ const deleteAccountVerifyBody = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.accountControl,
   mcp: { type: "internal", reason: "account_lifecycle" },

@@ -33,6 +33,7 @@ const CREDIT_NOTES_LISTED = 50;
 
 const readInvoiceById = createSafeHandler(
   {
+    effect: "read",
     moneyResponse: invoiceDetailMoneyResponse,
     contract: "patch",
     description:

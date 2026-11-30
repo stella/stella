@@ -19,6 +19,7 @@ const restorePlaybookVersionParamsSchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Restore a stored playbook version by copying its name, description, " +

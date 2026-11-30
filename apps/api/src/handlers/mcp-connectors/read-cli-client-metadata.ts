@@ -14,6 +14,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const readCliClientMetadata = createSafeBoundedPublicHandler(
   {
+    effect: "read",
     contract: "patch",
     cache: { kind: "public", maxAge: 3600 },
     accountAccess: ACCOUNT_ACCESS.sandbox,

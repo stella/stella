@@ -33,6 +33,7 @@ const querySchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   featureAccess: { type: "required", featureId: LEGAL_LISTS_FEATURE_ID },
   description:

@@ -9,6 +9,7 @@ import { sendManageOtp } from "@/api/lib/auth/confirmation-email";
 import { getUserEmailAndTwoFactorEnabled } from "@/api/lib/two-factor";
 
 const config = {
+  effect: "write",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "account_lifecycle" },

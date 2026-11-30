@@ -118,7 +118,7 @@ for (const failure of ["timeout", "deadline", 503] as const) {
       createHttpApp({
         routes: routes({
           "/icon": {
-            GET: defineEndpoint.public({}, async ({ set }) =>
+            GET: defineEndpoint.public({ effect: "read" }, async ({ set }) =>
               linkIconBody(
                 await readLinkIcon({
                   hostname: toRegistrableIconSite("example.com").unwrap(),

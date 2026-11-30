@@ -10,6 +10,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 
 const prefillInvoice = createSafeHandler(
   {
+    effect: "read",
     moneyResponse: invoicePrefillMoneyResponse,
     contract: "patch",
     description:

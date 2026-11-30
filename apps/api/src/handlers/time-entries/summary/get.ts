@@ -34,6 +34,7 @@ const timeEntrySummaryQuerySchema = v.object({
 
 const readTimeEntrySummary = createSafeHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "Summarize client time in the current matter for a bounded date range; team scope requires time-entry approval access.",

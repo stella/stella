@@ -13,6 +13,7 @@ const paramsSchema = v.object({
 
 const boeTextBlock = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "Read the text of one block of a consolidated Spanish BOE law, " +

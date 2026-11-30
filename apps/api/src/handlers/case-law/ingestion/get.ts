@@ -577,6 +577,7 @@ export const getIngestionStatus = async (
 };
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Report case-law corpus ingestion health for operators. Per source: " +

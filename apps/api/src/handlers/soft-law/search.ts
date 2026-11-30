@@ -18,6 +18,7 @@ import {
 const SOFT_LAW_SEARCH_DEFAULT_LIMIT = 20;
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Full-text search regulator guidance (soft law) served by stella: methodologies, " +

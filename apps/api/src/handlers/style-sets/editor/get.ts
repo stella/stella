@@ -10,6 +10,7 @@ import { readStyleSetPackage } from "@/api/lib/style-sets";
 
 const paramsSchema = v.object({ styleSetId: resourceIdSchema("styleSet") });
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "none",

@@ -50,6 +50,7 @@ const querySchema = v.object({
 
 const businessRegistriesLookup = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "Look up a company in a public business register. Pass a canonical " +

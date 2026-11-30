@@ -12,6 +12,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

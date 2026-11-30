@@ -17,6 +17,7 @@ import { handlerErrorContext } from "@/api/lib/observability/exception-context";
 import { upsertChatThreadSearchDocument } from "@/api/lib/search/index-chat";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Restore a retained assistant answer snapshot as a new revision; require the current base revision.",

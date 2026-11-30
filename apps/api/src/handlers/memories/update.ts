@@ -22,6 +22,7 @@ import { PG_ERROR } from "@/api/lib/pg-error";
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   featureAccess: { type: "required", featureId: AI_MEMORY_FEATURE_ID },
   contract: "patch",
   description:

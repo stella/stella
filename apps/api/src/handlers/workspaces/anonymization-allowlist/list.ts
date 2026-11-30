@@ -34,6 +34,7 @@ import { boundedAll } from "@/api/lib/db/bounded-all";
  */
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Read the never-mask entries that apply in a matter: the " +

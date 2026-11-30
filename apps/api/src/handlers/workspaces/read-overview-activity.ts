@@ -15,6 +15,7 @@ import {
 import { readOverviewActivityPage } from "./read-overview-activity.query";
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

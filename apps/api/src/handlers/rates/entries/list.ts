@@ -233,6 +233,7 @@ export const readRateEntriesForOwner = async function* ({
 
 const readRateEntries = createSafeHandler(
   {
+    effect: "read",
     moneyResponse: rateEntryMoneyResponse,
     contract: "patch",
     description:

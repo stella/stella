@@ -66,6 +66,7 @@ const invoiceCursor = createTimestampIdCursorCodec({
 
 const readInvoices = createSafeHandler(
   {
+    effect: "read",
     moneyResponse: invoiceListMoneyResponse,
     contract: "patch",
     description:

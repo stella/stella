@@ -17,6 +17,7 @@ export const searchPreviewBodySchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

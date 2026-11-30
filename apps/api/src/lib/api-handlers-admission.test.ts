@@ -49,6 +49,7 @@ const context = (signal?: AbortSignal) => ({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "chat.improve-prompt" },
   permissions: { chat: ["create"] },
@@ -147,6 +148,7 @@ describe("finite HTTP action admission", () => {
       let calls = 0;
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           permissions: { chat: ["create"] },
           accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -176,6 +178,7 @@ describe("finite HTTP action admission", () => {
     let calls = 0;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         permissions: { chat: ["create"] },
         accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -459,6 +462,7 @@ describe("finite HTTP action admission", () => {
       const deps = dependencies(0);
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           permissions: config.permissions,
           accountAccess: config.accountAccess,

@@ -34,6 +34,7 @@ const workspaceNavigationCursor = createTimestampIdCursorCodec({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   featureAccess: AVT_LAYOUT_DISCOVERY_FEATURE_ACCESS,
   permissions: {

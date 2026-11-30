@@ -9,6 +9,7 @@ import { readStructuredDocumentPreview } from "@/api/lib/files/archive-preview";
 import { readLegalFilePreview } from "@/api/lib/files/read-legal-file-preview";
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: { type: "audited" },
   permissions: { workspace: ["read"] },

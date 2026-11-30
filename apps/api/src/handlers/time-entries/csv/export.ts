@@ -108,6 +108,7 @@ export const exportCsvHandler = async ({
 };
 
 const config = {
+  effect: "read",
   moneyResponse: moneyExportSchema,
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.standard,

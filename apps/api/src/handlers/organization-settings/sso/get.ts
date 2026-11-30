@@ -9,6 +9,7 @@ import { mapScimManagementError } from "./sso-error-map";
 import { ssoProviderUrls } from "./sso-urls";
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

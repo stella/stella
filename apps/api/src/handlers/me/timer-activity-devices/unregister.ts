@@ -9,6 +9,7 @@ import { unregisterTimerActivityDevice } from "@/api/lib/push/timer-activity-dev
 import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Stop updating a phone's Lock Screen timer, as the mobile app does when " +

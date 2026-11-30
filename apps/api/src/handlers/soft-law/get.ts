@@ -11,6 +11,7 @@ import { softLawSurfaceOfRoute } from "@/api/lib/legal-search/soft-law-serving";
 import { readSoftLawResponseSchema } from "./read-schema";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Read one served regulator guidance document by id: its issuer, kind, reference, " +

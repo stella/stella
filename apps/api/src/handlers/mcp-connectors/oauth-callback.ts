@@ -63,6 +63,7 @@ const requestQuery = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { integration: ["create"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

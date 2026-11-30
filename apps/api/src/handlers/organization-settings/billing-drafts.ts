@@ -51,6 +51,7 @@ const permissions = {
 } satisfies HandlerConfig["permissions"];
 export const listBillingKnowledgeFiles = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     permissions,
     featureAccess: { featureId: "time-billing", type: "required" },
@@ -132,6 +133,7 @@ export const listBillingKnowledgeFiles = createSafeRootHandler(
 
 export const readBillingKnowledgeFile = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     permissions,
     featureAccess: { featureId: "time-billing", type: "required" },

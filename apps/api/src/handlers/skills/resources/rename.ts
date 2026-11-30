@@ -39,6 +39,7 @@ const renameSkillResourceBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Move one file of an agent skill to a new path, leaving its content " +

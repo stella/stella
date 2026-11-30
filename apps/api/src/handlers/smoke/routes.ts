@@ -59,7 +59,7 @@ const isAuthorizedSmokeCaller = (headerSecret: string | null): boolean => {
 
 // No body is read: the secret travels in a header and the principal in the query.
 const mintSession = defineEndpoint.public(
-  { bodyMode: "none" },
+  { effect: "write", bodyMode: "none" },
   async ({ request }) => {
     if (!isAuthorizedSmokeCaller(request.headers.get("x-smoke-secret"))) {
       return notAvailable();
@@ -95,7 +95,7 @@ const isAuthorizedReleaseLoadCaller = (request: Request): boolean =>
   isAuthorizedSmokeCaller(request.headers.get("x-smoke-secret"));
 
 const readScheduledLoadJobs = defineEndpoint.public(
-  { bodyMode: "none" },
+  { effect: "read", bodyMode: "none" },
   async ({ request }) => {
     if (!isAuthorizedReleaseLoadCaller(request)) {
       return notAvailable();
@@ -106,6 +106,7 @@ const readScheduledLoadJobs = defineEndpoint.public(
 
 const bringScheduledLoadJobsForward = defineEndpoint.public(
   {
+    effect: "write",
     bodyMode: "none",
     aggregateMutation: {
       type: "independent",
@@ -135,6 +136,7 @@ const unknownJourney = () => new Response("Unknown journey", { status: 400 });
  */
 const bringJourneyPrerequisiteJobsForward = defineEndpoint.public(
   {
+    effect: "write",
     bodyMode: "none",
     aggregateMutation: {
       type: "independent",
@@ -163,7 +165,7 @@ const bringJourneyPrerequisiteJobsForward = defineEndpoint.public(
 );
 
 const readJourneyPrerequisiteJobs = defineEndpoint.public(
-  { bodyMode: "none" },
+  { effect: "read", bodyMode: "none" },
   async ({ request }) => {
     if (!isAuthorizedReleaseLoadCaller(request)) {
       return notAvailable();

@@ -21,7 +21,7 @@ const server = serveForTest(
     routes: routes({
       "/contacts": {
         GET: defineEndpoint.public(
-          { query: listContacts.config.query },
+          { effect: "read", query: listContacts.config.query },
           ({ query }) => {
             acceptedRequests += 1;
             return query;
@@ -30,7 +30,7 @@ const server = serveForTest(
       },
       "/contacts/search": {
         GET: defineEndpoint.public(
-          { query: searchContacts.config.query },
+          { effect: "read", query: searchContacts.config.query },
           ({ query }) => {
             acceptedRequests += 1;
             return query;

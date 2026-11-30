@@ -36,6 +36,7 @@ const listTemplateVersionsQuerySchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List one template's versions, newest first, with cursor pagination. " +

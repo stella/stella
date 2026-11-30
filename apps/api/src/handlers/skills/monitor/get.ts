@@ -75,6 +75,7 @@ const monitorQuerySchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Read usage monitoring metrics for one agent skill over a 7, 30, or 90 " +

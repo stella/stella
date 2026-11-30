@@ -104,6 +104,7 @@ if (!databaseUrl || !enabled) {
           },
         };
         const definition = createSafePublicSubjectFollowUpHandler({
+          effect: "read",
           config: {
             contract: "patch",
             accountAccess: ACCOUNT_ACCESS.sandbox,

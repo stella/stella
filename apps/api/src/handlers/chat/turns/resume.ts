@@ -32,6 +32,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { memberSessionStreamBinding, withSseHeartbeat } from "@/api/lib/sse";
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "none",

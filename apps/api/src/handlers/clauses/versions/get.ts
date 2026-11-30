@@ -12,6 +12,7 @@ const getClauseVersionParamsSchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Read the stored body of one specific clause version, with its version " +

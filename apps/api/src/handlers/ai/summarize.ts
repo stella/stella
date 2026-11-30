@@ -24,6 +24,7 @@ import { summarizeEmailBodySchema } from "./schema";
 const SUMMARY_MAX_OUTPUT_TOKENS = 1024;
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "email.summarize" },
   permissions: { chat: ["create"] },

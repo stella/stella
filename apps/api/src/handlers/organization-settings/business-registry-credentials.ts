@@ -32,6 +32,7 @@ const credentialRegistrySchema = v.picklist(BUSINESS_REGISTRY_CREDENTIAL_SLUGS);
 
 export const readBusinessRegistryCredentials = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -68,6 +69,7 @@ const CREDENTIAL_PROBE_QUERIES = {
 
 export const saveBusinessRegistryCredential = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     permissions: { organizationSettings: ["update"] },
     accountAccess: ACCOUNT_ACCESS.accountControl,
@@ -155,6 +157,7 @@ export const saveBusinessRegistryCredential = createSafeRootHandler(
 
 export const deleteBusinessRegistryCredential = createSafeRootHandler(
   {
+    effect: "write",
     contract: "patch",
     permissions: { organizationSettings: ["update"] },
     accountAccess: ACCOUNT_ACCESS.accountControl,

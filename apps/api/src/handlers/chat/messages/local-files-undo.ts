@@ -123,6 +123,7 @@ const mattersWritable = async ({
   ).every(Boolean);
 
 const readConfig = {
+  effect: "read",
   contract: "patch",
   description:
     "What editing your chat from one of your messages does on your " +
@@ -182,6 +183,7 @@ type UndoAnswer = ChatLocalFilesUndoAnswer;
 const answer = (body: UndoAnswer) => Result.ok(body);
 
 const undoConfig = {
+  effect: "write",
   contract: "patch",
   description:
     "Undo the file changes made on your computer since one of your messages, " +

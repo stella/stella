@@ -26,6 +26,7 @@ import { callerDownloadSource } from "@/api/lib/s3-presign";
 const FILE_THUMBNAIL_URL_EXPIRY_SECONDS = 60;
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: { type: "audited" },
   permissions: { workspace: ["read"] },

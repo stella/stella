@@ -122,6 +122,7 @@ export const verifySearchHistoryImportClock = async ({
 };
 
 const config = {
+  effect: "read",
   contract: "patch",
   query: searchHistoryScopeQuery,
   permissions: { searchHistory: ["create"] },

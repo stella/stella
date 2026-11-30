@@ -14,6 +14,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { resolveClientIp } from "@/api/lib/client-ip";
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

@@ -9,6 +9,7 @@ import { readEInvoicePreview } from "@/api/lib/files/e-invoice-preview";
 import { readLegalFilePreview } from "@/api/lib/files/read-legal-file-preview";
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: { type: "audited" },
   permissions: { workspace: ["read"] },

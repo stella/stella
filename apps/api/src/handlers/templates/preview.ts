@@ -59,6 +59,7 @@ const previewTemplateHandler = async function* ({
 };
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "none",

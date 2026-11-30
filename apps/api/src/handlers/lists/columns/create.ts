@@ -21,6 +21,7 @@ const bodySchema = v.object({
   required: v.optional(v.boolean()),
 });
 const config = {
+  effect: "write",
   contract: "patch",
   idempotency: { type: "replay" },
   featureAccess: { type: "required", featureId: LEGAL_LISTS_FEATURE_ID },

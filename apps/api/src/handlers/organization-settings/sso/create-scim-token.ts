@@ -10,6 +10,7 @@ import { createOrganizationScimToken } from "@/api/lib/auth/scim-management";
 import { mapScimManagementError } from "./sso-error-map";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

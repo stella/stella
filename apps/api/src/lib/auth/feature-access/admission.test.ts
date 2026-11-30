@@ -105,6 +105,7 @@ describe("feature access safe-handler admission", () => {
       });
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           accountAccess: ACCOUNT_ACCESS.sandbox,
           permissions: { workspace: ["read"] },
@@ -141,6 +142,7 @@ describe("feature access safe-handler admission", () => {
   test("ordinary conditional requests need no feature identity read", async () => {
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         accountAccess: ACCOUNT_ACCESS.sandbox,
         permissions: { workspace: ["read"] },
@@ -172,6 +174,7 @@ describe("feature access safe-handler admission", () => {
     let executions = 0;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         accountAccess: ACCOUNT_ACCESS.sandbox,
         permissions: { workspace: ["read"] },
@@ -211,6 +214,7 @@ describe("feature access safe-handler admission", () => {
       let executions = 0;
       const endpoint = createSafeRootHandler(
         {
+          effect: "read",
           contract: "patch",
           accountAccess: ACCOUNT_ACCESS.sandbox,
           permissions: { workspace: ["read"] },
@@ -260,6 +264,7 @@ describe("feature access safe-handler admission", () => {
     let executions = 0;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         accountAccess: ACCOUNT_ACCESS.sandbox,
         permissions: { workspace: ["read"] },
@@ -300,6 +305,7 @@ describe("feature access safe-handler admission", () => {
     let observedUserId: unknown;
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         accountAccess: ACCOUNT_ACCESS.sandbox,
         permissions: { workspace: ["read"] },
@@ -348,6 +354,7 @@ describe("feature access safe-handler admission", () => {
     const database = createScopedDbMock({});
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         accountAccess: ACCOUNT_ACCESS.sandbox,
         permissions: { workspace: ["read"] },
@@ -410,6 +417,7 @@ test.each([
     const database = createScopedDbMock({});
     const endpoint = createSafeRootHandler(
       {
+        effect: "read",
         contract: "patch",
         query: conditionalQuerySchema,
         accountAccess: ACCOUNT_ACCESS.sandbox,

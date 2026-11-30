@@ -38,6 +38,7 @@ export const createUpdateKanbanPlacement = ({
 } = {}) =>
   createSafeHandler(
     {
+      effect: "write",
       contract: "patch",
       description:
         "Move one entity across writable Kanban axes in one transaction. " +

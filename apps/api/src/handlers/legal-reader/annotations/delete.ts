@@ -5,6 +5,7 @@ import { annotationParamsSchema } from "@/api/lib/legal-search/reader-annotation
 import { DOCUMENT_ANNOTATION_REACH } from "@/api/lib/legal-search/reader-annotations/target";
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { legalReaderAnnotation: ["delete"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

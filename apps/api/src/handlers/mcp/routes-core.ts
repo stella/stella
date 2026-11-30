@@ -42,7 +42,7 @@ type HandleMcpHttpRequest = (
  */
 const preflight = (createHeaders: () => Headers) =>
   defineEndpoint.public(
-    { cors: "own" },
+    { effect: "read", cors: "own" },
     () => new Response(null, { headers: createHeaders(), status: 204 }),
   );
 
@@ -90,6 +90,7 @@ export const createMcpRoute = ({
   const transport = (mode?: McpMode) =>
     defineEndpoint.public(
       {
+        effect: "write",
         bodyMode: "none",
         cors: "own",
         aggregateMutation: {

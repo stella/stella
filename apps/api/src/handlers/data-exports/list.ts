@@ -29,6 +29,7 @@ import type {
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List the organization's data exports, newest first, with status, " +

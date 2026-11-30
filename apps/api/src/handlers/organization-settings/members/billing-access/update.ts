@@ -12,6 +12,7 @@ export const createMemberBillingAccessHandler = (
 ) =>
   createSafeRootHandler(
     {
+      effect: "write",
       contract: "patch",
       // The member's permissions change; their open role reads refresh.
       realtime: organizationResourceSetUpdates(RESOURCE_TYPE.ORGANIZATION),

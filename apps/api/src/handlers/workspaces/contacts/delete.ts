@@ -19,6 +19,7 @@ import { requireNoHold } from "@/api/lib/workspaces/legal-holds/holds";
 import { legalHoldRefusal } from "@/api/lib/workspaces/legal-holds/refusal";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Remove one contact from a matter's party list, deleting the link with the " +

@@ -24,6 +24,7 @@ const EDITABLE_FIELDS = [
 ] as const;
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Update an active number series. Pattern and padding lock after first allocation.",

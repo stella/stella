@@ -5,6 +5,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { getDocumentOcrAvailability } from "@/api/lib/document-processing-readiness";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Report whether this deployment accepts document OCR requests: `live` " +

@@ -98,6 +98,7 @@ const suggestionOrigin = (
  */
 const listDocxSuggestions = createSafeHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "List the redline suggestions queued on one document, oldest first: " +

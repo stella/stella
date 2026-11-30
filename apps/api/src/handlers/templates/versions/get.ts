@@ -15,6 +15,7 @@ const getTemplateVersionParamsSchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: { type: "audited" },
   description:

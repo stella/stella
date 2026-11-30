@@ -63,6 +63,7 @@ const createTemplateFromStyleSetHandler = async function* ({
 };
 
 const config = {
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

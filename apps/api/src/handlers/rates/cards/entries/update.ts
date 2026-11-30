@@ -15,6 +15,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Change one rate line's hourly rate or effective dates on a firm or " +

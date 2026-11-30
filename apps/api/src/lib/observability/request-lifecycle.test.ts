@@ -89,6 +89,7 @@ import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestServer } from "@/api/tests/helpers/test-server";
 
 const config = {
+  effect: "read",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "health_infra" },
@@ -164,7 +165,7 @@ afterAll(async () => {
 });
 
 const failoverEndpoint = (): RouteDefinition =>
-  defineEndpoint.public({}, () => {
+  defineEndpoint.public({ effect: "read" }, () => {
     throw pgFailover();
   });
 
@@ -178,20 +179,20 @@ const lifecycleServer = serve(
       "/v1/notifications/": { GET: upstreamDown },
       "/v1/signals/": { GET: databaseFailover },
       "/v1/signals/count": {
-        GET: defineEndpoint.public({}, () =>
+        GET: defineEndpoint.public({ effect: "read" }, () =>
           status(502, { message: "Bad gateway" }),
         ),
       },
       "/v1/contacts/search": { GET: failoverEndpoint() },
       "/v1/signals/requests": {
         POST: defineEndpoint.public(
-          { body: v.object({ name: v.string() }) },
+          { effect: "write", body: v.object({ name: v.string() }) },
           () => "ok",
         ),
       },
       "/v1/auth/capabilities": {
         GET: defineEndpoint.public(
-          { response: { 200: v.object({ ok: v.string() }) } },
+          { effect: "read", response: { 200: v.object({ ok: v.string() }) } },
           () => driftedBody(),
         ),
       },
@@ -209,7 +210,7 @@ const serveAuth = (auth: AuthHandler): TestServer =>
       routes: routes({
         [`${AUTH_API_PATH}/*`]: {
           GET: defineEndpoint.public(
-            { bodyMode: "none" },
+            { effect: "read", bodyMode: "none" },
             async ({ request }) => await auth.handler(request),
           ),
         },
@@ -465,7 +466,7 @@ describe("the request lifecycle", () => {
               GET:
                 surface === "handler"
                   ? failedHandler
-                  : defineEndpoint.public({}, () => "ok"),
+                  : defineEndpoint.public({ effect: "read" }, () => "ok"),
             },
           }),
         }),
@@ -507,8 +508,12 @@ describe("the request lifecycle", () => {
       createHttpApp({
         middleware: LIFECYCLE,
         routes: routes({
-          "/first/:id": { GET: defineEndpoint.public({}, fail) },
-          "/second/:id": { GET: defineEndpoint.public({}, fail) },
+          "/first/:id": {
+            GET: defineEndpoint.public({ effect: "read" }, fail),
+          },
+          "/second/:id": {
+            GET: defineEndpoint.public({ effect: "read" }, fail),
+          },
         }),
       }),
     );
@@ -847,7 +852,7 @@ describe("the request lifecycle", () => {
         routes: routes(
           {
             "/decisions/:decisionId/citations/summary": {
-              GET: defineEndpoint.public({}, () => "ok"),
+              GET: defineEndpoint.public({ effect: "read" }, () => "ok"),
             },
             "/sitemap/shards": { GET: failoverEndpoint() },
           },

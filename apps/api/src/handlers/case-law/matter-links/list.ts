@@ -139,6 +139,7 @@ export const listMatterLinksHandler = async ({
 };
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List the case-law decisions linked to the current matter, newest link " +

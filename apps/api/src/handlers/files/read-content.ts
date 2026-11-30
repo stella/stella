@@ -24,6 +24,7 @@ import {
 import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 
 const config = {
+  effect: "read",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   contentDelivery: {

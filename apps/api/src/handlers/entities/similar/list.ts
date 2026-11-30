@@ -10,6 +10,7 @@ const readSimilarDocumentsParamsSchema = workspaceParams({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List the other documents in the matter whose current text is nearly the " +

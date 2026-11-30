@@ -57,6 +57,7 @@ const overflowsCell = (rows: readonly ChronologyRow[]) =>
   );
 
 const config = {
+  effect: "read",
   contract: "patch",
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },
   contentDelivery: { type: "audited" },

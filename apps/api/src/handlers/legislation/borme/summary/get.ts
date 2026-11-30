@@ -12,6 +12,7 @@ const paramsSchema = v.object({
 
 const bormeSummary = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "Read the BORME summary the Spanish commercial registry gazette " +

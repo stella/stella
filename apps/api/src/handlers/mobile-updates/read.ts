@@ -24,6 +24,7 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "public",

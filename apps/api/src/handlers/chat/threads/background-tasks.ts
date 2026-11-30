@@ -17,6 +17,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 const params = v.object({ threadId: resourceIdSchema("chatThread") });
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "How many tasks your chat's coding agent left running in the background " +

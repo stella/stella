@@ -24,6 +24,7 @@ import { draftEmailBodySchema } from "./schema";
 const DRAFT_MAX_OUTPUT_TOKENS = 2048;
 
 const config = {
+  effect: "write",
   contract: "patch",
   actionAdmission: { type: "handler", actionKind: "email.draft-reply" },
   permissions: { chat: ["create"] },

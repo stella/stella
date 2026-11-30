@@ -58,6 +58,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 
 const readOverview = createSafeHandler(
   {
+    effect: "read",
     contract: "patch",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,

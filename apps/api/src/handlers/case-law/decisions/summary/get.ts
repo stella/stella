@@ -230,6 +230,7 @@ export const createReadDecisionSummaryHandler = (
 ) =>
   createSafePublicSubjectHandler({
     config: {
+      effect: "read",
       contract: "patch",
       access: "read",
       accountAccess: ACCOUNT_ACCESS.sandbox,

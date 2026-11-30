@@ -67,6 +67,7 @@ const readKanbanGroupBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

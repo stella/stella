@@ -50,6 +50,7 @@ const invoiceParamsSchema = workspaceParams({
 
 const listInvoicePayments = createSafeHandler(
   {
+    effect: "read",
     moneyResponse: invoicePaymentsMoneyResponse,
     contract: "patch",
     description:

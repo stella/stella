@@ -16,6 +16,7 @@ const listSkillProposalsParamsSchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List the change proposals raised against an agent skill, newest first " +

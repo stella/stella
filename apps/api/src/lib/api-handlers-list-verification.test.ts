@@ -202,6 +202,7 @@ describe("verification handler access admission", () => {
     });
 
     const config = {
+      effect: "read",
       contract: "patch",
       featureAccess: { featureId: "list-verification", type: "required" },
       permissions: { workspace: ["read"] },

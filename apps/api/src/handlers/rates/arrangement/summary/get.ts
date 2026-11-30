@@ -11,6 +11,7 @@ import { arrangementSummaryMoneyResponse } from "@/api/lib/billing/response-sche
 
 const readMatterBillingSummary = createSafeHandler(
   {
+    effect: "read",
     moneyResponse: arrangementSummaryMoneyResponse,
     contract: "patch",
     description:

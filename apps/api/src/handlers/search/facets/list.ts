@@ -10,6 +10,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 /** `POST /v1/search/facets`: one filter's values across the caller's matters. */
 const searchFacets = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     access: "read",
     permissions: { workspace: ["read"] },

@@ -5,6 +5,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { roleForDisplay } from "@/api/lib/permission-authorization";
 
 const config = {
+  effect: "read",
   contract: "patch",
   // Every member may read their own role; it decides only what an app
   // offers, and every request is still decided here.

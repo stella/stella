@@ -12,6 +12,7 @@ import { readChatCopyProjection } from "@/api/lib/chat/withdrawn-copies";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Read the current chat answer and revision after an edit or selection conflict.",

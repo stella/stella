@@ -41,6 +41,7 @@ const splitEntryBodySchema = v.object({
 
 const splitEntry = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Split one time entry across several work items by percentage, between " +

@@ -21,6 +21,7 @@ import { sanitizeFilename } from "@/api/lib/sanitize-filename";
 
 const readUserFileContent = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     contentDelivery: { type: "audited" },
     permissions: { chat: ["create"] },

@@ -18,7 +18,7 @@ const OAUTH_SIGNATURE_PARAM = "sig";
 
 /** The OAuth UI pages live on the frontend; the API forwards to them. */
 const redirectToFrontend = (path: string) =>
-  defineEndpoint.public({}, ({ request }) => {
+  defineEndpoint.public({ effect: "read" }, ({ request }) => {
     const url = new URL(request.url);
     const redirectUrl = new URL(
       path,

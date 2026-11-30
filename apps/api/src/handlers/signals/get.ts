@@ -10,6 +10,7 @@ import {
 } from "@/api/lib/signals/read";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Read one inbox signal with its evidence and suggestions; 404 when it is " +

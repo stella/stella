@@ -11,6 +11,7 @@ import {
 } from "./infosoud-common";
 
 const config = {
+  effect: "read",
   contract: "patch",
   body: infosoudLookupBodySchema,
   permissions: { workspace: ["read"] },

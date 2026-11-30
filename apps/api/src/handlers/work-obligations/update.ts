@@ -154,6 +154,7 @@ const workObligationTransitionViolation = ({
 
 const updateWorkObligation = createSafeHandler(
   {
+    effect: "write",
     contract: "patch",
     description:
       "Update accountable ownership, dates, type, or provenance for a governed task or deadline.",

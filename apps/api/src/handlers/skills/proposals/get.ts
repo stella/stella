@@ -17,6 +17,7 @@ const getSkillProposalParamsSchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Read one change proposal for an agent skill, with its proposed body and " +

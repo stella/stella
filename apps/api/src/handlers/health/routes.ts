@@ -107,11 +107,15 @@ export const createHealthRoute = ({
     return { status: STARTUP_STATE.started, ...BUILD_METADATA };
   };
 
-  const liveness = defineEndpoint.public({}, livenessHandler);
+  const liveness = defineEndpoint.public({ effect: "read" }, livenessHandler);
   return routes({
     "/live": { GET: liveness },
-    "/ready": { GET: defineEndpoint.public({}, readinessHandler) },
-    "/started": { GET: defineEndpoint.public({}, startedHandler) },
+    "/ready": {
+      GET: defineEndpoint.public({ effect: "read" }, readinessHandler),
+    },
+    "/started": {
+      GET: defineEndpoint.public({ effect: "read" }, startedHandler),
+    },
     "/health": { GET: liveness },
   });
 };

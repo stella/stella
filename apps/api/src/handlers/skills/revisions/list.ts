@@ -15,6 +15,7 @@ const listSkillRevisionsParamsSchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List the recorded revisions of an agent skill, newest first, without " +

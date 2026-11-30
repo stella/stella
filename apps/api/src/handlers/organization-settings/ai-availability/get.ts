@@ -20,6 +20,7 @@ import {
 } from "@/api/lib/tanstack-ai-models";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Report whether AI is usable in this organization: whether the " +

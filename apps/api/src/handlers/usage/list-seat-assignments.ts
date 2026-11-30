@@ -13,6 +13,7 @@ import { LIMITS } from "@/api/lib/limits";
  */
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List the members assigned to the organization's per-user included " +

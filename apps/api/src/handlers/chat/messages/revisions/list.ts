@@ -41,6 +41,7 @@ const MAX_REVISION_PAGE_SIZE = 50;
 const DEFAULT_REVISION_PAGE_SIZE = 20;
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "none",

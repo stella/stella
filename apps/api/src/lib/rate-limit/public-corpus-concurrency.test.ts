@@ -37,7 +37,8 @@ const aggregatePaths = [
   { method: "POST", path: "/v1/law/statutes/resolve" },
 ] as const;
 
-const answering = (body: string) => defineEndpoint.public({}, () => body);
+const answering = (body: string) =>
+  defineEndpoint.public({ effect: "read" }, () => body);
 
 /**
  * Serve `table` on a real `Bun.serve` with the admission stage in front of
@@ -164,7 +165,7 @@ const createCapacityApp = (before: readonly Middleware[] = []) => {
     waitMsOf: () => 0,
     clientOf: () => Bun.randomUUIDv7(),
   });
-  const working = defineEndpoint.public({}, work);
+  const working = defineEndpoint.public({ effect: "read" }, work);
   const server = serveCapacity(
     middleware,
     {
@@ -221,10 +222,12 @@ describe("public corpus active request capacity", () => {
     });
     await using server = serveCapacity(middleware, {
       "/v1/case/decisions/search": {
-        POST: defineEndpoint.public({}, async ({ request: incoming }) =>
-          incoming.headers.has("x-capacity-probe")
-            ? "probe"
-            : await completion.promise,
+        POST: defineEndpoint.public(
+          { effect: "read" },
+          async ({ request: incoming }) =>
+            incoming.headers.has("x-capacity-probe")
+              ? "probe"
+              : await completion.promise,
         ),
       },
       "/v1/law/statutes": { GET: answering("browse") },
@@ -562,8 +565,12 @@ describe("public corpus active request capacity", () => {
     expect(getPublicCorpusClassPolicy().totalConcurrency).toBe(1);
     // Production defaults: one page's requests come from one address.
     await using server = serveCapacity(publicCorpusConcurrencyLimit(), {
-      "/v1/case/decisions/search": { POST: defineEndpoint.public({}, work) },
-      "/v1/case/decisions/facets": { GET: defineEndpoint.public({}, work) },
+      "/v1/case/decisions/search": {
+        POST: defineEndpoint.public({ effect: "read" }, work),
+      },
+      "/v1/case/decisions/facets": {
+        GET: defineEndpoint.public({ effect: "read" }, work),
+      },
     });
     // Either may reach the server first; the other waits for its slot.
     const answers = new Map<string, Promise<Response>>([

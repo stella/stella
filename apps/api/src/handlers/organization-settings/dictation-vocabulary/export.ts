@@ -9,6 +9,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { boundedAll } from "@/api/lib/db/bounded-all";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "Every word of the organization's dictation list, in alphabetical " +

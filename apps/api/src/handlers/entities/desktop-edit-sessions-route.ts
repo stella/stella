@@ -36,6 +36,7 @@ import { defineEndpoint } from "@/api/lib/endpoints";
 
 const acknowledgeHandoffOpened = defineEndpoint.public(
   {
+    effect: "write",
     body: acknowledgeDesktopEditHandoffOpenedBodySchema,
     params: acknowledgeDesktopEditHandoffOpenedParamsSchema,
   },
@@ -49,6 +50,7 @@ const acknowledgeHandoffOpened = defineEndpoint.public(
 
 const sessionStatus = defineEndpoint.public(
   {
+    effect: "read",
     headers: statusDesktopEditSessionHeadersSchema,
     params: statusDesktopEditSessionParamsSchema,
   },
@@ -61,6 +63,7 @@ const sessionStatus = defineEndpoint.public(
 
 const sessionEvents = defineEndpoint.public(
   {
+    effect: "read",
     headers: desktopEditSessionEventsHeadersSchema,
     params: desktopEditSessionEventsParamsSchema,
   },
@@ -73,6 +76,7 @@ const sessionEvents = defineEndpoint.public(
 
 const checkpointSession = defineEndpoint.public(
   {
+    effect: "write",
     body: checkpointDesktopEditSessionBodySchema,
     params: checkpointDesktopEditSessionParamsSchema,
   },
@@ -87,6 +91,7 @@ const checkpointSession = defineEndpoint.public(
 
 const finalizeSession = defineEndpoint.public(
   {
+    effect: "write",
     body: finalizeDesktopEditSessionBodySchema,
     params: finalizeDesktopEditSessionParamsSchema,
   },
@@ -101,6 +106,7 @@ const finalizeSession = defineEndpoint.public(
 
 const respondTakeover = defineEndpoint.public(
   {
+    effect: "write",
     body: respondDesktopEditTakeoverBodySchema,
     params: respondDesktopEditTakeoverParamsSchema,
   },
@@ -124,7 +130,7 @@ export const createDesktopEditSessionsRoute = (
   routes({
     "/desktop-edit-handoffs/redeem": {
       POST: defineEndpoint.public(
-        { body: redeemDesktopEditHandoffBodySchema },
+        { effect: "write", body: redeemDesktopEditHandoffBodySchema },
         async ({ body, request, server }) =>
           await redeemDesktopEditHandoffHandler(
             { body, request, server },

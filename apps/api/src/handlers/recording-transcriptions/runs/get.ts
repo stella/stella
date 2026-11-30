@@ -12,6 +12,7 @@ import type {
 } from "@/api/lib/projection-totality";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description: "Read a recording transcription run and its progress.",
   permissions: { workspace: ["read"] },

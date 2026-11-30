@@ -27,6 +27,7 @@ const querySchema = v.object({
 
 const boeRelatedLaws = createSafeRootHandler(
   {
+    effect: "read",
     contract: "patch",
     description:
       "List the Spanish BOE laws related to one law, narrowed by " +

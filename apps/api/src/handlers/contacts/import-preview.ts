@@ -19,6 +19,7 @@ const importPreviewBodySchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   permissions: { contact: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

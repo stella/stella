@@ -62,6 +62,7 @@ const readExpensesQuerySchema = v.object({
 });
 
 const config = {
+  effect: "read",
   moneyResponse: expenseMoneyResponse,
   contract: "patch",
   description:

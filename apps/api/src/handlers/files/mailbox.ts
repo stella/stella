@@ -6,6 +6,7 @@ import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { readMailboxPreview } from "@/api/lib/files/read-mailbox-file";
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: { type: "audited" },
   permissions: { workspace: ["read"] },

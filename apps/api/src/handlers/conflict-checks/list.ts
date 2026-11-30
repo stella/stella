@@ -16,6 +16,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List the conflict checks the caller may see, newest first: their own, " +

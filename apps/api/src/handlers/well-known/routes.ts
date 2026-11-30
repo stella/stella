@@ -21,7 +21,7 @@ import { routes } from "@/api/http/route";
 import { status } from "@/api/http/status";
 import { defineEndpoint } from "@/api/lib/endpoints";
 
-const openAiAppsChallenge = defineEndpoint.public({}, () => {
+const openAiAppsChallenge = defineEndpoint.public({ effect: "read" }, () => {
   const token = env.OPENAI_APPS_CHALLENGE_TOKEN;
   if (!token) {
     return status(404);
@@ -32,7 +32,7 @@ const openAiAppsChallenge = defineEndpoint.public({}, () => {
 });
 
 const favicon = defineEndpoint.public(
-  { cache: { kind: "public", maxAge: 86_400, swr: 604_800 } },
+  { effect: "read", cache: { kind: "public", maxAge: 86_400, swr: 604_800 } },
   () =>
     new Response(Bun.file(stellaIconPath), {
       headers: {

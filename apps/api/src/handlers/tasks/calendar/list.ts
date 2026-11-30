@@ -46,6 +46,7 @@ const calendarTasksBodySchema = v.object({
 });
 
 const config = {
+  effect: "write",
   contract: "patch",
   description:
     "Read a matter's tasks that fall inside a date-time window, shaped for a " +

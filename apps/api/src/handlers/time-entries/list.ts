@@ -179,6 +179,7 @@ const decodeTimeEntryCursor = (cursor: string): TimeEntryCursor | null => {
 
 const readTimeEntries = createSafeHandler(
   {
+    effect: "read",
     moneyResponse: timeEntryPageMoneyResponse,
     contract: "patch",
     description:

@@ -19,6 +19,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 const portraitResponseSchema = v.pipe(v.blob(), v.maxSize(PORTRAIT_MAX_BYTES));
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "public",

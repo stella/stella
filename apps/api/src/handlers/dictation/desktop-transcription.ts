@@ -238,6 +238,7 @@ export const createDesktopDictationModelsEndpoint = (
 ) =>
   createSafeBoundedPublicHandler(
     {
+      effect: "read",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },
@@ -434,6 +435,7 @@ export const createDesktopDictationTranscribeEndpoint = ({
 }: DesktopTranscribeOptions = {}) =>
   createSafeBoundedPublicHandler(
     {
+      effect: "write",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },

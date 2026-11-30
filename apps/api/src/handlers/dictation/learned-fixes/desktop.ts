@@ -78,6 +78,7 @@ export const createDesktopLearnedFixesListEndpoint = (
 ) =>
   createSafeBoundedPublicHandler(
     {
+      effect: "read",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },
@@ -106,6 +107,7 @@ const createDesktopLearnedFixesChangeEndpoint = (
 ) =>
   createSafeBoundedPublicHandler(
     {
+      effect: "write",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },
@@ -140,6 +142,7 @@ const createDesktopLearnedFixesClearEndpoint = (
 ) =>
   createSafeBoundedPublicHandler(
     {
+      effect: "write",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },

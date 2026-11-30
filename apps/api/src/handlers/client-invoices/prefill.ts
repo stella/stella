@@ -16,6 +16,7 @@ import { LIMITS } from "@/api/lib/limits";
 
 const prefillClientInvoice = createSafeRootHandler(
   {
+    effect: "read",
     moneyResponse: clientInvoicePrefillMoneyResponse,
     contract: "patch",
     description:

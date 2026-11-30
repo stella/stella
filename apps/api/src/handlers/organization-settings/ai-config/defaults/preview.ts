@@ -10,6 +10,7 @@ import { uniqueItems } from "@/api/lib/custom-schema";
 import { resolveAIConfigDefaults } from "../../ai-config-defaults";
 
 const config = {
+  effect: "read",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,
   access: "read",

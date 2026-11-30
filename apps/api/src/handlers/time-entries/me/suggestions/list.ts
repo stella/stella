@@ -22,6 +22,7 @@ import { readTimePolicy } from "@/api/lib/billing-time";
 import type { SafeId } from "@/api/lib/branded-types";
 
 const config = {
+  effect: "read",
   contract: "patch",
   description:
     "List the signed-in user's pending suggested time entries across every " +

@@ -81,6 +81,7 @@ export const createDecisionFilterValidationRoute = (
 ) =>
   createSafeBoundedPublicHandler(
     {
+      effect: "read",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "public_indexing" },

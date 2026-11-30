@@ -191,7 +191,9 @@ describe("deploymentFeatureGateExcept", () => {
 });
 
 describe("RouteDeployment on routes() and mount()", () => {
-  const okEndpoint = defineEndpoint.public({}, () => ({ ok: true }));
+  const okEndpoint = defineEndpoint.public({ effect: "read" }, () => ({
+    ok: true,
+  }));
 
   test("attaches deployment metadata and prepends gate middleware for flag routes", async () => {
     let enabled = false;

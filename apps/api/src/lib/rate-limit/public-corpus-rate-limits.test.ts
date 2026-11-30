@@ -116,7 +116,8 @@ type PeerRequestOptions = {
   address: string;
 };
 
-const answering = (body: string) => defineEndpoint.public({}, () => body);
+const answering = (body: string) =>
+  defineEndpoint.public({ effect: "read" }, () => body);
 
 const isHttpMethod = (value: string): value is HttpMethod =>
   HTTP_METHODS.some((method) => method === value);
@@ -285,7 +286,7 @@ test("public reads wait for crawler verification before deciding quota exemption
     await using server = serveVersioned(
       {
         "/law/statutes": {
-          GET: defineEndpoint.public({}, () => {
+          GET: defineEndpoint.public({ effect: "read" }, () => {
             reads += 1;
             return "browse";
           }),
@@ -506,7 +507,7 @@ describe("public corpus fleet request budgets", () => {
         createRedisBinding: bindings.binding,
         concurrency: { waitMsOf: () => 0 },
       });
-      const working = defineEndpoint.public({}, work);
+      const working = defineEndpoint.public({ effect: "read" }, work);
       await using server = serveVersioned(
         {
           "/law/statutes/search": { GET: working },

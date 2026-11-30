@@ -96,7 +96,7 @@ test.each([
         middleware: [errorBoundary, rateLimit({ ...options, context })],
         routes: routes({
           "/search": {
-            POST: defineEndpoint.public({}, () => {
+            POST: defineEndpoint.public({ effect: "read" }, () => {
               handled += 1;
               return "ok";
             }),

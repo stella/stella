@@ -1,0 +1,12 @@
+{
+  "id": "public-read-measured",
+  "type": "changed-lines",
+  "expiresAt": "2026-12-08T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--cwd=apps/api",
+    "run",
+    "test",
+    "src/tests/read-scaling/census.test.ts"
+  ]
+}

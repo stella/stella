@@ -25,6 +25,7 @@ const clauseSlotsParamsSchema = v.object({
 });
 
 const config = {
+  effect: "read",
   contract: "patch",
   contentDelivery: {
     type: "none",

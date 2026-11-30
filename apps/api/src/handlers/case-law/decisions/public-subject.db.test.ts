@@ -176,6 +176,7 @@ afterAll(async () => {
 /** A throwaway route per locator kind; the handler echoes the subject it got. */
 const app = () => {
   const byId = createSafePublicSubjectHandler({
+    effect: "read",
     config: {
       contract: "patch",
       cache: { kind: "none" },
@@ -188,6 +189,7 @@ const app = () => {
     read: async (subject) => await echoSubject(subject),
   });
   const bySlug = createSafePublicSubjectHandler({
+    effect: "read",
     config: {
       contract: "patch",
       cache: { kind: "none" },
