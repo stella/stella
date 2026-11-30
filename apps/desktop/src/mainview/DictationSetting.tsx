@@ -14,6 +14,7 @@ import type {
   DesktopDictationCleanupStyle,
   DesktopDictationTranslationLanguage,
 } from "@stll/api-contract/desktop-dictation-cleanup";
+import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
 import { displayLanguageName } from "@stll/locales";
 import type { DictationCitationForm } from "@stll/transcript/citations";
 import { Button } from "@stll/ui/button";
@@ -56,14 +57,15 @@ import { formatHoldKey, holdKeyCaps, isHoldKey } from "../shared/hold-key";
 import type { HoldKey, KeyMode, LockGestures } from "../shared/hold-key";
 import { Keycaps } from "../shared/Keycaps";
 import type { Keycap } from "../shared/Keycaps";
+import type { LearnFromEditsState } from "../shared/learn-from-edits";
 import { formatShortcut } from "../shared/shortcut-keys";
 import type { KeyboardLayout, ShortcutKeys } from "../shared/shortcut-keys";
 import { ShortcutKeysControl } from "../shared/ShortcutKeysControl";
-import type { StopPhrases } from "../shared/stop-phrases";
 import {
   DESKTOP_PLATFORM,
   useKeyboardLayout,
 } from "../shared/use-clipboard-shortcut";
+import type { VoicePhrases } from "../shared/voice-phrases";
 import { DictationAppSettings } from "./DictationAppSettings";
 import type {
   DictationAppSetting,
@@ -80,7 +82,7 @@ import { DictationInputFix } from "./DictationInputFix";
 import { DictationKeyModeRow } from "./DictationKeyMode";
 import { DictationLearnedFixes } from "./DictationLearnedFixes";
 import { DictationMicrophoneRow } from "./DictationMicrophone";
-import { DictationStopPhrasesRow } from "./DictationStopPhrases";
+import { DictationVoicePhrasesRow } from "./DictationVoicePhrases";
 import { DictationWhileDictatingRows } from "./DictationWhileDictating";
 import type { WhileDictating } from "./DictationWhileDictating";
 import { DictationWordsTransfer } from "./DictationWordsTransfer";
@@ -132,6 +134,9 @@ export type DictationSnapshot = {
   translateTo: DesktopDictationTranslationLanguage | null;
   /** What the speaker wrote for cleanup to follow; null: nothing. */
   cleanupInstructions: string | null;
+  /** The phrases after which the rest of a dictation is an instruction for
+   *  cleanup. */
+  instructionPhrases: VoicePhrases;
   /** The model the speaker chose for cleanup, as the list names it; null:
    *  automatic, the organization's fast model. */
   cleanupModel: string | null;
@@ -144,9 +149,9 @@ export type DictationSnapshot = {
   /** A model was stored but cannot be read: none is shown as chosen, and
    *  nothing goes to stella AI until the speaker picks one. */
   cloudModelUnreadable?: boolean | undefined;
-  /** The speaker's custom words, kept on this computer for the dictation
-   *  account. */
-  customWords: string[];
+  /** The speaker's custom words with the forms each is misheard as, kept
+   *  on this computer for the dictation account. */
+  customWords: DictationCustomWord[];
   /** Where speech is transcribed: always this computer while stella AI is
    *  not available. */
   destination: DictationDestinationValue;
@@ -166,6 +171,10 @@ export type DictationSnapshot = {
   /** Whether this computer can read the text before the cursor; without it
    *  the switch is not offered. */
   textBeforeCursorAvailable: boolean;
+  /** Whether the field a dictation went into is read again to learn from
+   *  the speaker's edits, and for how many seconds at most. */
+  learnFromEdits: LearnFromEditsState;
+  learnFromEditsSeconds: number;
   failure:
     | "accessibility"
     | "cloudTranscription"
@@ -202,7 +211,7 @@ export type DictationSnapshot = {
   modelBytes: number;
   phase: "idle" | "recording" | "transcribing";
   /** The phrases that finish a hands-free dictation. */
-  stopPhrases: StopPhrases;
+  stopPhrases: VoicePhrases;
   /** Apps dictated into since stella started, offered for their own
    *  settings. */
   recentApps: DictationRecentApp[];
@@ -300,6 +309,7 @@ const DictationPage = ({
   const [read, setRead] = useState<"pending" | "failed" | "done">("pending");
   const [removeFailed, setRemoveFailed] = useState(false);
   const order = useRef<SnapshotOrder>({ shown: 0, started: 0 });
+  const savingWords = useRef(false);
 
   useMountEffect(() => {
     let disposed = false;
@@ -390,8 +400,18 @@ const DictationPage = ({
     await change("dictation_set_cloud_model", { modelId });
   };
 
-  const setCustomWords = async (words: string[]) =>
-    await change("dictation_set_custom_words", { words });
+  // One write of the list at a time: the editor and an import each send
+  // the whole list as shown, so a second sent before the first answers
+  // would undo the first. A refused write reads as not saved.
+  const setCustomWords = async (words: DictationCustomWord[]) => {
+    if (savingWords.current) {
+      return false;
+    }
+    savingWords.current = true;
+    const saved = await change("dictation_set_custom_words", { words });
+    savingWords.current = false;
+    return saved;
+  };
 
   const setAppSettings = async (settings: DictationAppSetting[]) =>
     await change("dictation_set_app_settings", { settings });
@@ -534,6 +554,12 @@ const DictationPage = ({
             />
           </DictationCustomWords>
           <DictationLearnedFixes
+            learnFromEdits={{
+              onChange: async (choice) =>
+                await change("dictation_set_learn_from_edits", { choice }),
+              seconds: snapshot.learnFromEditsSeconds,
+              state: snapshot.learnFromEdits,
+            }}
             shortcut={formatShortcut({
               keys: snapshot.fixKeys,
               layout,
@@ -589,7 +615,7 @@ const DictationShortcutSection = ({
   holdKeyLabel: string;
   layout: KeyboardLayout | null;
   setStopPhrases: React.ComponentProps<
-    typeof DictationStopPhrasesRow
+    typeof DictationVoicePhrasesRow
   >["onChange"];
   snapshot: DictationSnapshot;
 }) => {
@@ -617,9 +643,15 @@ const DictationShortcutSection = ({
         shortcut={holdKeyLabel}
       />
       {snapshot.keyMode === "holdOrLock" && (
-        <DictationStopPhrasesRow
+        <DictationVoicePhrasesRow
+          command="stop"
+          copy={{
+            description: t("stopPhrases.description"),
+            label: t("stopPhrases.phrases"),
+            title: t("stopPhrases.title"),
+          }}
           onChange={setStopPhrases}
-          stopPhrases={snapshot.stopPhrases}
+          phrases={snapshot.stopPhrases}
         />
       )}
       <DictationMicrophoneRow
@@ -975,6 +1007,20 @@ const DictationCleanupSection = ({
           />
         </>
       )}
+      {/* Listened for with cleanup off too: the instruction is then left
+          out, never typed. */}
+      <DictationVoicePhrasesRow
+        command="instruction"
+        copy={{
+          description: t("instructionPhrases.description"),
+          label: t("instructionPhrases.phrases"),
+          title: t("instructionPhrases.title"),
+        }}
+        onChange={async (choice) =>
+          await change("dictation_set_instruction_phrases", { choice })
+        }
+        phrases={snapshot.instructionPhrases}
+      />
       {/* What cleanup may also read; offered only while it runs. */}
       <DictationSwitchRow
         checked={snapshot.shareWindowTitle}

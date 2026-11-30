@@ -372,6 +372,7 @@
     "start": "Pradėti",
     "status": "Būsena",
     "stepCount": "{count, plural, one {# žingsnis} few {# žingsniai} other {# žingsnių} many {# žingsnių}}",
+    "stepCounter": "{current} žingsnis iš {total}",
     "stepProgress": "{current} iš {total}",
     "suggested": "Pasiūlymas",
     "summarizeChanges": "Apibendrinti pakeitimus",

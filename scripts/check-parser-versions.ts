@@ -29,6 +29,25 @@ export const PARSER_OUTPUT_BOUNDARIES = [
   },
 ] as const satisfies readonly { path: string; reason: string }[];
 
+/**
+ * npm import specifiers whose patches or upgrades cannot change parser output,
+ * matched exactly: another subpath of the same package (a database driver
+ * entry, say) and every unlisted package still demand a bump. Type-only
+ * imports never count. Keep this list small and each reason specific.
+ */
+export const PARSER_PACKAGE_BOUNDARIES = [
+  {
+    specifier: "drizzle-orm",
+    reason:
+      "Parsers reach it only to build SQL fragments, name its error classes and read column widths the repository schema declares; none runs a query, so no row it decodes reaches a parser result.",
+  },
+  {
+    specifier: "drizzle-orm/pg-core",
+    reason:
+      "Table, column, index and policy declarations and DDL rendering; executing queries needs a driver entry, which stays counted.",
+  },
+] as const satisfies readonly { specifier: string; reason: string }[];
+
 const REGISTRY_PATH =
   "apps/api/src/handlers/case-law/ingestion/adapters/adapter-registry.ts";
 const LEGISLATION_REGISTRY_PATH =
@@ -180,6 +199,10 @@ export type ParserOutputBoundary = {
   path: string;
   reason: string;
 };
+export type ParserPackageBoundary = {
+  specifier: string;
+  reason: string;
+};
 type StaticValue =
   | { type: "number"; file: string; name: string; value: number }
   | {
@@ -255,6 +278,7 @@ type SpreadEntriesOptions = {
 
 type StaticTreeOptions = {
   boundaries: readonly ParserOutputBoundary[];
+  packageBoundaries?: readonly ParserPackageBoundary[];
   purpose?: "parser-output" | "dependency-graph";
 };
 
@@ -271,18 +295,26 @@ class StaticTree {
   private readonly codeCache = new Map<string, string>();
   private readonly closureCache = new Map<string, Set<string>>();
   private readonly outputBoundaries: ReadonlySet<string>;
+  private readonly packageBoundaries: ReadonlySet<string>;
 
   readonly files: SourceTree;
 
   constructor(
     files: SourceTree,
-    { boundaries, purpose = "parser-output" }: StaticTreeOptions,
+    {
+      boundaries,
+      packageBoundaries = [],
+      purpose = "parser-output",
+    }: StaticTreeOptions,
   ) {
     this.files = files;
     this.outputBoundaries = new Set([
       ...boundaries.map(({ path: file }) => file),
       ...(purpose === "parser-output" ? [PARSER_REGISTRY_OUTPUT] : []),
     ]);
+    this.packageBoundaries = new Set(
+      packageBoundaries.map(({ specifier }) => specifier),
+    );
   }
 
   code(file: string): string {
@@ -680,7 +712,10 @@ class StaticTree {
     return printedCode(file, source);
   }
 
-  /** The npm packages a module imports by name, at run time. */
+  /**
+   * The npm packages a module imports by name, at run time, except through a
+   * reviewed package boundary specifier.
+   */
   packageImports(file: string): string[] {
     const source = this.files.get(file);
     if (source === undefined || !SOURCE_MODULE.test(file)) {
@@ -693,6 +728,7 @@ class StaticTree {
           specifier.startsWith(".") ||
           specifier.startsWith("@/") ||
           /^(?:node|bun):/u.test(specifier) ||
+          this.packageBoundaries.has(specifier) ||
           this.resolve(file, specifier) !== undefined
         ) {
           return [];
@@ -900,7 +936,9 @@ class StaticTree {
 export const sourceOwners = (
   files: SourceTree,
   boundaries: readonly ParserOutputBoundary[] = PARSER_OUTPUT_BOUNDARIES,
-): SourceOwnersResult => new StaticTree(files, { boundaries }).owners();
+  packageBoundaries: readonly ParserPackageBoundary[] = PARSER_PACKAGE_BOUNDARIES,
+): SourceOwnersResult =>
+  new StaticTree(files, { boundaries, packageBoundaries }).owners();
 
 /**
  * The repository modules each file imports by value (static imports and
@@ -1059,6 +1097,32 @@ type CheckParserVersionsOptions = {
   base: SourceTree;
   head: SourceTree;
   boundaries?: readonly ParserOutputBoundary[];
+  packageBoundaries?: readonly ParserPackageBoundary[];
+};
+
+/** A bare npm specifier: a package name and optional subpath. */
+const NPM_SPECIFIER = /^(?:@[a-z\d][\w.-]*\/)?[a-z\d][\w.-]*(?:\/[\w.-]+)*$/u;
+
+const packageBoundaryErrors = (
+  boundaries: readonly ParserPackageBoundary[],
+): string[] => {
+  const seen = new Set<string>();
+  return boundaries.flatMap(({ specifier, reason }) => {
+    const errors: string[] = [];
+    if (!NPM_SPECIFIER.test(specifier)) {
+      errors.push(
+        `Parser package boundary is not a bare npm specifier: ${specifier}`,
+      );
+    }
+    if (reason.trim().length === 0) {
+      errors.push(`Parser package boundary ${specifier} needs a reason`);
+    }
+    if (seen.has(specifier)) {
+      errors.push(`Duplicate parser package boundary: ${specifier}`);
+    }
+    seen.add(specifier);
+    return errors;
+  });
 };
 
 const boundaryErrors = (
@@ -1084,13 +1148,15 @@ export const checkParserVersions = ({
   base,
   head,
   boundaries = PARSER_OUTPUT_BOUNDARIES,
+  packageBoundaries = PARSER_PACKAGE_BOUNDARIES,
 }: CheckParserVersionsOptions): string[] => {
-  const baseTree = new StaticTree(base, { boundaries });
-  const headTree = new StaticTree(head, { boundaries });
+  const baseTree = new StaticTree(base, { boundaries, packageBoundaries });
+  const headTree = new StaticTree(head, { boundaries, packageBoundaries });
   const before = baseTree.owners();
   const after = headTree.owners();
   const errors = [
     ...boundaryErrors(head, boundaries),
+    ...packageBoundaryErrors(packageBoundaries),
     ...before.errors,
     ...after.errors,
   ];
@@ -1134,7 +1200,8 @@ export const checkParserVersions = ({
         baseTree.comparableSource(file) !== headTree.comparableSource(file),
     );
     // A patch changes what every module importing its package reads, so it
-    // takes a bump no marker can waive.
+    // takes a bump no marker can waive; only a reviewed package boundary
+    // keeps a package out of `packages`.
     const changedPatches = [
       ...new Set([...previous.packages, ...current.packages]),
     ]

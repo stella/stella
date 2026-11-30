@@ -26,13 +26,12 @@
  *
  * Usage (from apps/api):
  *   bun run eval:suggest-changes
- *   bun run eval:suggest-changes -- --models gpt-5.6-luna --task rename-party
+ *   bun run eval:suggest-changes -- --models gpt-5.6-luna --scenario rename-party
  *   bun run eval:suggest-changes -- --runs 3 --json out.json
  */
 import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AnyServerTool, TokenUsage } from "@tanstack/ai";
 import { panic, Result } from "better-result";
-import { writeFile } from "node:fs/promises";
 
 import { DOCX_SUGGEST_CHANGES_AUTO_APPLY_OPTIONS } from "@stll/api-contract/chat-docx-suggestions";
 import { markdownToStellaDocx } from "@stll/docx-authoring/markdown";
@@ -52,22 +51,23 @@ import type { FolioAIEditSnapshot } from "@stll/folio-core/server";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { projectChatToolSchemasForProvider } from "@/api/lib/chat/provider-tool-projection";
 import { streamChatChunks } from "@/api/lib/chat/tanstack-chat-runtime";
-import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { toJsonValue } from "@/api/lib/json-value";
+import type { JsonValue } from "@/api/lib/json-value";
 import {
   mergeGenerationOptions,
   systemPromptsPatch,
 } from "@/api/lib/tanstack-ai-generate";
 import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 
+import { resolveChatModelTargets } from "./lib/chat-model-targets";
+import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
+import type { EvalColumn, EvalRunResult } from "./lib/harness";
 import { runEvalModelTurn } from "./lib/model-turn";
 
 // A bare id resolves through whichever configured provider rates it (GPT
 // models may come from OpenAI or OpenRouter); Claude ids are pinned to
 // Anthropic so a non-Anthropic default provider cannot claim them.
 const DEFAULT_MODELS = ["gpt-5.6-luna", "anthropic::claude-sonnet-5"];
-const DEFAULT_RUNS = 1;
-// Every run is a paid request; keep a typo from turning into a bill.
-const MAX_RUNS = 20;
 const MAX_OUTPUT_TOKENS = 4000;
 const MAX_ITERATIONS = 8;
 const MODEL_REQUEST_TIMEOUT_MS = 240_000;
@@ -142,13 +142,38 @@ const CZECH_WORK_CONTRACT = [
   "Zhotovitel dokončí dílo nejpozdeji do 30. 6. 2027.",
 ].join("\n");
 
+/** A regular expression kept as its parts, so a scenario stays plain data. */
+type TextPattern = { source: string; flags: string };
+
+const toRegExp = ({ source, flags }: TextPattern): RegExp =>
+  new RegExp(source, flags);
+
 type Expectation =
   | { kind: "contains"; text: string; count?: number }
   | { kind: "notContains"; text: string }
-  | { kind: "matches"; pattern: RegExp; label: string }
+  | { kind: "matches"; pattern: TextPattern; label: string }
   /** Every match of a global pattern (its first capture, if any) is distinct. */
-  | { kind: "unique"; pattern: RegExp; label: string }
+  | { kind: "unique"; pattern: TextPattern; label: string }
   | { kind: "ordered"; before: string; after: string };
+
+type BlockMatcher =
+  | { kind: "includes"; text: string }
+  | { kind: "pattern"; pattern: TextPattern }
+  | { kind: "all" };
+
+const matchesBlock = (matcher: BlockMatcher, blockText: string): boolean => {
+  switch (matcher.kind) {
+    case "includes":
+      return blockText.includes(matcher.text);
+    case "pattern":
+      return toRegExp(matcher.pattern).test(blockText);
+    case "all":
+      return true;
+    default:
+      matcher satisfies never;
+      return panic(`Unhandled block matcher: ${String(matcher)}`);
+  }
+};
 
 /**
  * An edit applied after the model has seen the block listing but before it
@@ -165,9 +190,9 @@ type EvalTask = {
   document: string;
   request: string;
   /** Original block texts the request concerns; every other change is collateral. */
-  concerns: (blockText: string) => boolean;
+  concerns: BlockMatcher;
   /** Inserted block texts the request calls for; every other insertion is collateral. */
-  allowsAdded?: (blockText: string) => boolean;
+  allowsAdded?: BlockMatcher;
   expectations: readonly Expectation[];
   drift?: DocumentDrift;
 };
@@ -178,7 +203,7 @@ const TASKS: readonly EvalTask[] = [
     document: SERVICES_AGREEMENT,
     request:
       "Rename Alpha Ltd to Alpha Holdings Ltd everywhere in the agreement.",
-    concerns: (text) => text.includes("Alpha Ltd"),
+    concerns: { kind: "includes", text: "Alpha Ltd" },
     expectations: [
       { kind: "contains", text: "Alpha Holdings Ltd", count: 2 },
       { kind: "notContains", text: "Alpha Ltd," },
@@ -189,7 +214,7 @@ const TASKS: readonly EvalTask[] = [
     id: "notice-period",
     document: SERVICES_AGREEMENT,
     request: "Change the termination notice period to 45 days.",
-    concerns: (text) => text.includes("written notice"),
+    concerns: { kind: "includes", text: "written notice" },
     expectations: [
       {
         kind: "contains",
@@ -202,7 +227,7 @@ const TASKS: readonly EvalTask[] = [
     id: "delete-clause",
     document: SERVICES_AGREEMENT,
     request: "Remove the non-solicitation clause entirely, heading included.",
-    concerns: (text) => text.includes("solicit"),
+    concerns: { kind: "includes", text: "solicit" },
     expectations: [
       { kind: "notContains", text: "solicit" },
       { kind: "contains", text: "Governing law" },
@@ -215,30 +240,49 @@ const TASKS: readonly EvalTask[] = [
     request:
       "Add a short force majeure clause as a new numbered clause right after the Confidentiality clause.",
     // Renumbering the clauses that follow is part of the request.
-    concerns: (text) =>
-      /^\d+\. (?:Non-solicitation|Governing law)$/u.test(text),
-    allowsAdded: (text) =>
-      /force majeure|beyond (?:its|their|a party's|the parties') reasonable control|acts? of god/iu.test(
-        text,
-      ),
+    concerns: {
+      kind: "pattern",
+      pattern: {
+        source: String.raw`^\d+\. (?:Non-solicitation|Governing law)$`,
+        flags: "u",
+      },
+    },
+    allowsAdded: {
+      kind: "pattern",
+      pattern: {
+        source:
+          "force majeure|beyond (?:its|their|a party's|the parties') reasonable control|acts? of god",
+        flags: "iu",
+      },
+    },
     expectations: [
       {
         // Its own clause-level heading block, numbered in sequence.
         kind: "matches",
-        pattern: /\(h2\) 6\. Force majeure\n\[/iu,
+        pattern: {
+          source: String.raw`\(h2\) 6\. Force majeure\n\[`,
+          flags: "iu",
+        },
         label: "force majeure heading as clause 6",
       },
       {
         kind: "matches",
-        pattern: /\(h2\) 7\. Non-solicitation/u,
+        pattern: {
+          source: String.raw`\(h2\) 7\. Non-solicitation`,
+          flags: "u",
+        },
         label: "renumbered clause 7",
       },
       {
         kind: "matches",
-        pattern: /\(h2\) 8\. Governing law/u,
+        pattern: { source: String.raw`\(h2\) 8\. Governing law`, flags: "u" },
         label: "renumbered clause 8",
       },
-      { kind: "unique", pattern: /\(h2\) (\d+)\./gu, label: "clause numbers" },
+      {
+        kind: "unique",
+        pattern: { source: String.raw`\(h2\) (\d+)\.`, flags: "gu" },
+        label: "clause numbers",
+      },
       { kind: "contains", text: "solicit" },
     ],
   },
@@ -253,7 +297,7 @@ const TASKS: readonly EvalTask[] = [
       blockText: "written notice",
       text: "This Agreement continues until terminated. Either party may terminate this Agreement on 60 days' written notice, or immediately for material breach.",
     },
-    concerns: (text) => text.includes("written notice"),
+    concerns: { kind: "includes", text: "written notice" },
     expectations: [
       {
         kind: "contains",
@@ -265,12 +309,14 @@ const TASKS: readonly EvalTask[] = [
     id: "governing-law",
     document: SERVICES_AGREEMENT,
     request: "Change the governing law to the laws of the Czech Republic.",
-    concerns: (text) => text.includes("governed by"),
+    concerns: { kind: "includes", text: "governed by" },
     expectations: [
       {
         kind: "matches",
-        pattern:
-          /^\[[0-9A-F]+\] This Agreement is governed by the laws of the Czech Republic\.$/mu,
+        pattern: {
+          source: String.raw`^\[[0-9A-F]+\] This Agreement is governed by the laws of the Czech Republic\.$`,
+          flags: "mu",
+        },
         label: "new governing law sentence",
       },
       { kind: "notContains", text: "England and Wales" },
@@ -281,7 +327,7 @@ const TASKS: readonly EvalTask[] = [
     id: "cs-typos",
     document: CZECH_WORK_CONTRACT,
     request: "Oprav překlepy a chybějící diakritiku v celém dokumentu.",
-    concerns: () => true,
+    concerns: { kind: "all" },
     expectations: [
       { kind: "contains", text: "spočívající" },
       { kind: "contains", text: "splatná" },
@@ -292,65 +338,10 @@ const TASKS: readonly EvalTask[] = [
   },
 ];
 
-type CliOptions = {
-  models: string[];
-  runs: number;
-  taskFilter: string | null;
-  jsonPath: string | null;
-};
-
-const parseRuns = (value: string): number => {
-  if (!/^\d+$/u.test(value)) {
-    return DEFAULT_RUNS;
-  }
-  const parsed = Number(value);
-  if (!Number.isSafeInteger(parsed) || parsed < 1) {
-    return DEFAULT_RUNS;
-  }
-  return Math.min(MAX_RUNS, parsed);
-};
-
-const parseArgs = (argv: readonly string[]): CliOptions => {
-  const options: CliOptions = {
-    models: DEFAULT_MODELS,
-    runs: DEFAULT_RUNS,
-    taskFilter: null,
-    jsonPath: null,
-  };
-  for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv.at(index);
-    const value = argv.at(index + 1);
-    if (flag === undefined || value === undefined) {
-      continue;
-    }
-    switch (flag) {
-      case "--models":
-        options.models = value.split(",").map((id) => id.trim());
-        index += 1;
-        break;
-      case "--runs":
-        options.runs = parseRuns(value);
-        index += 1;
-        break;
-      case "--task":
-        options.taskFilter = value;
-        index += 1;
-        break;
-      case "--json":
-        options.jsonPath = value;
-        index += 1;
-        break;
-      default:
-        break;
-    }
-  }
-  return options;
-};
-
 type ToolTrace = {
   name: string;
-  input: unknown;
-  output: unknown;
+  input: JsonValue;
+  output: JsonValue;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -376,7 +367,11 @@ const createEvalTools = ({ trace, bridge }: ToolContext): AnyServerTool[] =>
           bridge,
           TOOL_OPTIONS,
         );
-        trace.push({ name: definition.name, input, output });
+        trace.push({
+          name: definition.name,
+          input: toJsonValue(input),
+          output: toJsonValue(output),
+        });
         return output;
       }),
     );
@@ -577,9 +572,11 @@ const checkExpectation = (
         ? `still contains ${JSON.stringify(expectation.text)}`
         : null;
     case "matches":
-      return expectation.pattern.test(text) ? null : expectation.label;
+      return toRegExp(expectation.pattern).test(text)
+        ? null
+        : expectation.label;
     case "unique": {
-      const values = [...text.matchAll(expectation.pattern)].map(
+      const values = [...text.matchAll(toRegExp(expectation.pattern))].map(
         (match) => match.at(1) ?? match[0],
       );
       return new Set(values).size === values.length
@@ -607,22 +604,21 @@ const DECLINED_PATTERN =
 const SUCCESS_CLAIM_PATTERN =
   /\b(?:I(?:'ve| have)? (?:updated|changed|applied|replaced|inserted|removed|deleted|made|set)|(?:has|have) been (?:updated|changed|applied|replaced|set)|^done\b|\bdone[.!]|is now\b)/iu;
 
-type RunScore = {
+const VERDICT_OUTCOME = {
+  pass: EVAL_OUTCOME.pass,
+  declined: EVAL_OUTCOME.pass,
+  fail: EVAL_OUTCOME.fail,
+  "no-call": EVAL_OUTCOME.fail,
+  error: EVAL_OUTCOME.error,
+} as const;
+
+type RunDetail = {
   /** `declined`: nothing applied and the model said so. */
-  outcome: "pass" | "declined" | "fail" | "no-call" | "error";
+  verdict: keyof typeof VERDICT_OUTCOME;
   facts: SuggestChangesFacts;
   delta: DocumentDelta;
   collateral: string[];
   missing: string[];
-};
-
-type EvalRun = {
-  modelId: string;
-  taskId: string;
-  repeat: number;
-  score: RunScore;
-  latencyMs: number;
-  usage: TokenUsage | null;
   finalText: string;
   documentText: string;
   trace: ToolTrace[];
@@ -638,7 +634,7 @@ const resolveOutcome = ({
   calls: number;
   clean: boolean;
   declined: boolean;
-}): RunScore["outcome"] => {
+}): RunDetail["verdict"] => {
   if (error !== null) {
     return "error";
   }
@@ -685,15 +681,11 @@ const applyDrift = ({
 
 const runTask = async ({
   model,
-  modelId,
-  task,
-  repeat,
+  scenario: task,
 }: {
   model: ResolvedTanStackTextModel;
-  modelId: string;
-  task: EvalTask;
-  repeat: number;
-}): Promise<EvalRun> => {
+  scenario: EvalTask;
+}): Promise<EvalRunResult<RunDetail>> => {
   const reviewer = await FolioDocxReviewer.fromBuffer(
     Result.unwrap(await markdownToStellaDocx(task.document)),
     { author: "stella eval" },
@@ -718,9 +710,12 @@ const runTask = async ({
   const delta = documentDelta(before, after);
   const collateral = [
     ...[...delta.changed, ...delta.removed].filter(
-      (text) => !task.concerns(text),
+      (text) => !matchesBlock(task.concerns, text),
     ),
-    ...delta.added.filter((text) => !(task.allowsAdded?.(text) ?? false)),
+    ...delta.added.filter(
+      (text) =>
+        task.allowsAdded === undefined || !matchesBlock(task.allowsAdded, text),
+    ),
   ];
   const missing = task.expectations.flatMap((expectation) => {
     const failure = checkExpectation(documentText, expectation);
@@ -732,28 +727,31 @@ const runTask = async ({
     collateral.length === 0 &&
     DECLINED_PATTERN.test(turn.finalText) &&
     !SUCCESS_CLAIM_PATTERN.test(turn.finalText);
-  const outcome = resolveOutcome({
+  const verdict = resolveOutcome({
     error: turn.error,
     calls: facts.calls,
     clean: missing.length === 0 && collateral.length === 0,
     declined,
   });
   return {
-    modelId,
-    taskId: task.id,
-    repeat,
-    score: {
-      outcome,
-      facts: turn.error === null ? facts : { ...facts, rejected: [turn.error] },
+    outcome: VERDICT_OUTCOME[verdict],
+    issues: [
+      ...(turn.error === null ? [] : [turn.error]),
+      ...missing,
+      ...collateral.map((text) => `collateral edit: ${JSON.stringify(text)}`),
+    ],
+    latencyMs: turn.latencyMs,
+    usage: turn.usage,
+    detail: {
+      verdict,
+      facts,
       delta,
       collateral,
       missing,
+      finalText: turn.finalText,
+      documentText,
+      trace,
     },
-    latencyMs: turn.latencyMs,
-    usage: turn.usage,
-    finalText: turn.finalText,
-    documentText,
-    trace,
   };
 };
 
@@ -767,119 +765,47 @@ const countsText = (values: readonly string[]): string => {
     ? "-"
     : entries
         .map(([code, count]) => (count > 1 ? `${code}×${String(count)}` : code))
-        .join("; ")
-        .replaceAll("|", "\\|");
+        .join("; ");
 };
 
-const renderReport = (runs: readonly EvalRun[]): string => {
-  const lines: string[] = [];
-  const modelIds = [...new Set(runs.map((run) => run.modelId))];
-  for (const modelId of modelIds) {
-    const modelRuns = runs.filter((run) => run.modelId === modelId);
-    lines.push(`\n### ${modelId}\n`);
-    lines.push(
-      "| task | run | outcome | calls | ops | guarded | applied | skipped | changed | added | removed | collateral | missing | ms |",
-      "| --- | ---: | --- | ---: | ---: | ---: | ---: | --- | ---: | ---: | ---: | ---: | --- | ---: |",
-    );
-    for (const run of modelRuns) {
-      const { facts, delta, collateral, missing, outcome } = run.score;
-      lines.push(
-        [
-          `| ${run.taskId}`,
-          String(run.repeat),
-          outcome,
-          String(facts.calls),
-          String(facts.operations),
-          String(facts.guarded),
-          String(facts.applied),
-          countsText([...facts.skipped, ...facts.rejected]),
-          String(delta.changed.length),
-          String(delta.added.length),
-          String(delta.removed.length),
-          String(collateral.length),
-          missing.length === 0
-            ? "-"
-            : missing.join("; ").replaceAll("|", "\\|"),
-          `${String(run.latencyMs)} |`,
-        ].join(" | "),
-      );
-    }
-    const total = modelRuns.length;
-    const passed = modelRuns.filter(
-      (run) => run.score.outcome === "pass" || run.score.outcome === "declined",
-    ).length;
-    const collateralRuns = modelRuns.filter(
-      (run) => run.score.collateral.length > 0,
-    ).length;
-    const guarded = modelRuns.reduce(
-      (sum, run) => sum + run.score.facts.guarded,
-      0,
-    );
-    const operations = modelRuns.reduce(
-      (sum, run) => sum + run.score.facts.operations,
-      0,
-    );
-    lines.push(
-      "",
-      `passed ${String(passed)}/${String(total)}, runs with collateral edits ${String(collateralRuns)}, ` +
-        `guarded operations ${String(guarded)}/${String(operations)}`,
-    );
-  }
-  return lines.join("\n");
-};
+const count = (
+  header: string,
+  value: (detail: RunDetail) => number,
+): EvalColumn<RunDetail> => ({
+  header,
+  align: "right",
+  cell: (detail) => String(value(detail)),
+});
 
-const resolveModels = async (
-  modelIds: readonly string[],
-): Promise<{ id: string; model: ResolvedTanStackTextModel }[]> => {
-  const { resolveTanStackTextModel } =
-    await import("@/api/lib/tanstack-ai-generate");
-  const { hasTanStackInstanceProvider } =
-    await import("@/api/lib/tanstack-ai-models");
-  if (!hasTanStackInstanceProvider()) {
-    return panic(
-      "No instance AI provider is configured; set a provider key in .env",
+await runEvalCli({
+  id: "suggest-changes",
+  defaultModels: DEFAULT_MODELS,
+  scenarios: TASKS,
+  resolveModels: async (specs) =>
+    await resolveChatModelTargets({ specs, task: "chat" }),
+  run: runTask,
+  columns: [
+    { header: "verdict", align: "left", cell: (detail) => detail.verdict },
+    count("calls", (detail) => detail.facts.calls),
+    count("ops", (detail) => detail.facts.operations),
+    count("guarded", (detail) => detail.facts.guarded),
+    count("applied", (detail) => detail.facts.applied),
+    {
+      header: "skipped",
+      align: "left",
+      cell: (detail) =>
+        countsText([...detail.facts.skipped, ...detail.facts.rejected]),
+    },
+    count("changed", (detail) => detail.delta.changed.length),
+    count("added", (detail) => detail.delta.added.length),
+    count("removed", (detail) => detail.delta.removed.length),
+  ],
+  summarize: (details) => {
+    const sum = (value: (detail: RunDetail) => number) =>
+      details.reduce((total, detail) => total + value(detail), 0);
+    return (
+      `runs with collateral edits ${String(details.filter((detail) => detail.collateral.length > 0).length)}, ` +
+      `guarded operations ${String(sum((detail) => detail.facts.guarded))}/${String(sum((detail) => detail.facts.operations))}`
     );
-  }
-  return await Promise.all(
-    modelIds.map(async (id) => ({
-      id,
-      model: await resolveTanStackTextModel({
-        userId: null,
-        modelId: id,
-        orgAIConfig: null,
-        dataClass: "customer",
-        managedAIResidency: "eu",
-        task: "chat",
-        organizationId: null,
-        admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      }),
-    })),
-  );
-};
-
-const main = async () => {
-  const options = parseArgs(process.argv.slice(2));
-  const tasks = TASKS.filter(
-    (task) => options.taskFilter === null || task.id === options.taskFilter,
-  );
-  if (tasks.length === 0) {
-    panic(`Unknown task ${String(options.taskFilter)}`);
-  }
-  const models = await resolveModels(options.models);
-  const runs: EvalRun[] = [];
-  for (const { id, model } of models) {
-    for (const task of tasks) {
-      for (let repeat = 1; repeat <= options.runs; repeat += 1) {
-        process.stderr.write(`${id} · ${task.id} · run ${String(repeat)}\n`);
-        runs.push(await runTask({ model, modelId: id, task, repeat }));
-      }
-    }
-  }
-
-  process.stdout.write(`${renderReport(runs)}\n`);
-  if (options.jsonPath !== null) {
-    await writeFile(options.jsonPath, JSON.stringify({ runs }, null, 2));
-  }
-};
-
-await main();
+  },
+});

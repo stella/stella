@@ -372,6 +372,7 @@
     "start": "ابدأ",
     "status": "الحالة",
     "stepCount": "{count, plural, zero {# خطوة} one {# خطوة} two {# خطوتان} few {# خطوات} many {# خطوة} other {# خطوة}}",
+    "stepCounter": "الخطوة {current} من {total}",
     "stepProgress": "{current} من {total}",
     "suggested": "اقتراح",
     "summarizeChanges": "تلخيص التغييرات",

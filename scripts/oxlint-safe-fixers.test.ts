@@ -15,6 +15,7 @@ const PLUGINS = [
   "no-awaited-builder-union",
   "no-layout-motion-classes",
   "no-physical-properties",
+  "no-stretched-button",
 ] as const;
 
 afterEach(async () => {
@@ -125,6 +126,16 @@ describe.serial("custom oxlint safe fixers", () => {
         'export const view = <div className="h-screen min-h-screen max-h-screen w-screen md:min-h-screen!" />;\nexport const composed = cn(`min-h-screen`);\n',
       expected:
         'export const view = <div className="h-dvh min-h-dvh max-h-dvh w-dvw md:min-h-dvh!" />;\nexport const composed = cn(`min-h-dvh`);\n',
+    });
+  });
+
+  test("sizes stretched buttons to their label", async () => {
+    await expectFixedPoint({
+      fileName: "subject.tsx",
+      source:
+        'import { Button } from "@stll/ui/button";\nexport const column = <div className="flex flex-col"><Button>Export</Button><Button className="gap-1">Save</Button></div>;\nexport const grid = <div className="grid gap-2"><Button>Save</Button></div>;\n',
+      expected:
+        'import { Button } from "@stll/ui/button";\nexport const column = <div className="flex flex-col"><Button className="self-start">Export</Button><Button className="gap-1 self-start">Save</Button></div>;\nexport const grid = <div className="grid gap-2"><Button className="justify-self-start">Save</Button></div>;\n',
     });
   });
 

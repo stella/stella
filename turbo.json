@@ -2113,9 +2113,12 @@
         "$TURBO_ROOT$/packages/api-contract/src/desktop-dictation-cleanup.plausibility.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-dictation-transcription.json",
         "$TURBO_ROOT$/packages/api-contract/src/dictation-learned-fixes.json",
+        "$TURBO_ROOT$/packages/api-contract/src/dictation-custom-words.json",
         "$TURBO_ROOT$/packages/transcript/src/spelling.fixtures.json",
+        "$TURBO_ROOT$/packages/transcript/src/corrections.fixtures.json",
         "$TURBO_ROOT$/packages/transcript/src/citations.rules.json",
         "$TURBO_ROOT$/packages/transcript/src/citations.fixtures.json",
+        "$TURBO_ROOT$/packages/transcript/src/join.fixtures.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-feature-access.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-presence-policy.json",
         "$TURBO_ROOT$/packages/api-contract/src/desktop-presence-request.fixture.json",
@@ -2154,6 +2157,10 @@
         "$TURBO_ROOT$/packages/ui/src/styles/theme.css",
         "$TURBO_ROOT$/scripts/generate-us-courts.ts"
       ]
+    },
+    "@stll/deadlines#test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/generate-holidays.ts"]
     },
     "@stll/catalogue#test": {
       "dependsOn": ["transit"],

@@ -4641,6 +4641,12 @@ type CorpusProjectionReservationQueueOptions = {
   fullRequestsOnly?: boolean;
   /** Entities the caller will not take this time; they keep their place. */
   skipEntityIds?: readonly string[];
+  /**
+   * `claim` (a reservation) locks what it reads and skips rows another
+   * reservation holds; `peek` (a read of how far behind a route is) locks
+   * nothing, so it never makes a reservation skip a row.
+   */
+  lock?: "claim" | "peek";
 };
 
 /** One position in the reservation queue's order. */
@@ -4667,15 +4673,17 @@ export const corpusProjectionReservationQueue = (
     after = null,
     fullRequestsOnly = false,
     skipEntityIds = [],
+    lock = "claim",
   }: CorpusProjectionReservationQueueOptions,
 ) => {
   const runnableAt = sql<Date>`coalesce(
     ${corpusIndexProjectionStates.retryNotBefore},
     ${corpusIndexProjectionStates.updatedAt}
   )`;
-  return tx
+  const queue = tx
     .select({
       runnableAt: sql<string>`(${runnableAt})::text`,
+      runnableAtMs: sql<number>`(extract(epoch FROM ${runnableAt}) * 1000)::float8`,
       entityId: corpusIndexProjectionStates.entityId,
       epoch: corpusIndexProjectionStates.desiredEpoch,
       fingerprint: corpusIndexProjectionStates.desiredFingerprint,
@@ -4733,11 +4741,19 @@ export const corpusProjectionReservationQueue = (
       ),
     )
     .orderBy(asc(runnableAt), asc(corpusIndexProjectionStates.entityId))
-    .limit(limit)
-    .for("update", {
-      of: corpusIndexProjectionStates,
-      skipLocked: true,
-    });
+    .limit(limit);
+  switch (lock) {
+    case "claim":
+      return queue.for("update", {
+        of: corpusIndexProjectionStates,
+        skipLocked: true,
+      });
+    case "peek":
+      return queue;
+    default:
+      lock satisfies never;
+      return panic(`Unhandled reservation queue lock: ${String(lock)}`);
+  }
 };
 
 /**

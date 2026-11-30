@@ -762,6 +762,15 @@
       "full": "Sarakstā var būt ne vairāk kā {limit, number} vārdi. Lai pievienotu citu, noņemiet kādu.",
       "group": "Savi vārdi",
       "input": "Pievienot vārdu vai nosaukumu",
+      "misheard": {
+        "chip": "{word}, {count, plural, zero {# kļūdainu pierakstu} one {# kļūdains pieraksts} other {# kļūdaini pieraksti}}",
+        "description": "Tas, ko diktāts raksta vārda {word} vietā, piemēram, līdzīgi skanošs vārds. Pēc katra diktāta stella tos aizstāj ar {word}, arī tad, ja labošana ar AI ir ieslēgta. Tie paliek šajā datorā.",
+        "duplicate": "Tas jau ir sarakstā kā vārds vai kļūdains pieraksts.",
+        "full": "Vienam vārdam var būt ne vairāk kā {limit, number} kļūdaini pieraksti. Lai pievienotu citu, noņemiet kādu.",
+        "input": "Pievienot vārda {word} kļūdainu pierakstu",
+        "invalid": "Kļūdainā pierakstā jābūt burtam vai ciparam, tas nedrīkst saturēt zīmi | vai būt garāks par {limit, number} rakstzīmēm.",
+        "title": "Vārda {word} kļūdainie pieraksti"
+      },
       "remove": "Noņemt {word}",
       "title": "Vārdi un nosaukumi, kas stella jāraksta pareizi",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Ar rakstzīmēm, kas vārdā nevar būt, izlaisti: {count, number}",
         "listed": "Jau sarakstā: {count, number}",
         "merge": "Pievienot sarakstam",
+        "misheardLeftOut": "Izlaisti kļūdaini pieraksti: {count, number}",
         "mode": "Importēšanas veids",
         "notText": "Fails nav ne teksta, ne CSV fails.",
         "overLimit": "Pāri {limit, number} vārdu ierobežojumam, izlaisti: {count, number}",
@@ -865,6 +875,11 @@
       "unavailable": "stella šajā datorā nevar sekot {shortcut}. Izvēlieties citu taustiņu.",
       "waiting": "stella pamanīs {shortcut}, kad tai būs piekļuve pieejamībai."
     },
+    "instructionPhrases": {
+      "description": "Diktēšanas beigās sakiet vienu no šīm frāzēm un pēc tam, kā rakstīt tekstu, piemēram, “formālāk”. Labošana to ievēro tikai šajā diktēšanā. Norādījums nekad netiek ierakstīts, un, ja labošana ir izslēgta, tas tiek izlaists.",
+      "phrases": "Frāzes, ar kurām sākas norādījums",
+      "title": "Norādījums ar balsi"
+    },
     "keptInHistory": "Katrs diktāts tiek saglabāts arī šī datora starpliktuves vēsturē.",
     "keyMode": {
       "choices": {
@@ -881,6 +896,11 @@
       "description": "Automātiski izmanto šī datora displeja un tastatūru valodas. Ja to ir vairākas, katrs vārds tiek atpazīts tajā valodā, kurā to izrunājat.",
       "noResults": "Valodas netika atrastas",
       "title": "Diktēšanas valoda"
+    },
+    "learnFromEdits": {
+      "description": "Izslēgts, līdz to ieslēdzat. Līdz {seconds, number} sekundēm pēc diktēšanas, kamēr tās laukā ir fokuss, stella vēlreiz nolasa šo lauku, lai redzētu, kā labojat diktētos vārdus. Paroles lauki un stella logi netiek nolasīti nekad. Nolasītais paliek šajā datorā un pēc tam tiek aizmirsts; saglabāti tiek tikai izlabotie vārdi, kopā ar citiem jūsu labojumiem.",
+      "managed": "Jūsu organizācija ir izslēgusi mācīšanos no jūsu rediģējumiem.",
+      "title": "Mācīties no jūsu rediģējumiem"
     },
     "learned": {
       "delete": "Dzēst stella apgūto",
@@ -921,6 +941,8 @@
       "chooseModel": "Izvēlēties modeli…",
       "dismiss": "Aizvērt",
       "inputDevice": "Ievade: {device}",
+      "instructionBody": "Teksts tika ierakstīts bez tā: labošana ar AI bija izslēgta, nebija pieejama vai to nepieņēma.",
+      "instructionTitle": "Jūsu izrunātais norādījums netika izmantots",
       "limitBody": "Viss, ko līdz tam teicāt, tika transkribēts. Lai turpinātu, sāciet jaunu diktēšanu.",
       "limitTitle": "Diktēšana sasniedza maksimālo garumu",
       "missingBody": "Diktēšana tā vietā izmanto {device}.",
@@ -965,6 +987,7 @@
       "title": "Lietotnes iestatījumi"
     },
     "preview": {
+      "cancelAgain": "Vēlreiz nospiediet Esc, lai atmestu šo diktātu.",
       "finishing": "Tiek pabeigts…",
       "label": "Līdz šim diktētais teksts",
       "listening": "Klausās…",
@@ -986,9 +1009,7 @@
     "speechModel": "Runas modelis",
     "stopPhrases": {
       "description": "Diktējot bez taustiņa turēšanas, sakiet vienu no šīm frāzēm un ieturiet pauzi, lai pabeigtu. Frāze netiek ierakstīta.",
-      "hint": "Viena frāze katrā rindā. Ja lauku atstāsiet tukšu, tiks izmantotas parādītās frāzes.",
       "phrases": "Frāzes, kas pabeidz diktēšanu",
-      "saveFailed": "Frāzes neizdevās saglabāt. Katrā frāzē jābūt vismaz 2 vārdiem un 6 burtiem un ne vairāk kā 60 rakstzīmēm, un sarakstā var būt līdz 8 frāzēm.",
       "title": "Pabeigt ar balsi"
     },
     "title": "Diktēšana",
@@ -1003,11 +1024,16 @@
       "off": "Runātā valoda",
       "title": "Rakstīt valodā"
     },
+    "voicePhrases": {
+      "hint": "Viena frāze katrā rindā. Ja lauku atstāsiet tukšu, tiks izmantotas parādītās frāzes.",
+      "saveFailed": "Frāzes neizdevās saglabāt. Katrā frāzē jābūt vismaz 2 vārdiem un 6 burtiem un ne vairāk kā 60 rakstzīmēm, un sarakstā var būt līdz 8 frāzēm."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Klusināt citas skaņas",
         "nothing": "Neko nedarīt",
-        "pause": "Pauzēt Mūziku un Spotify"
+        "pause": "Pauzēt Mūziku un Spotify",
+        "pauseMedia": "Pauzēt to, kas skan"
       },
       "description": "Kas notiek ar citām skaņām, kamēr stella ieraksta, lai tās nenonāktu tekstā. Pēc ieraksta viss atgriežas.",
       "speakersOnly": {
@@ -1158,6 +1184,7 @@
     "dictationSetup": {
       "app": {
         "body": "Labošana ar AI var rakstīt lietotnei, kurā diktējat: e-pasts izklausās pēc e-pasta, bet tērzēšanas ziņa pēc tērzēšanas ziņas.",
+        "instruction": "Lai mainītu, kā tiek uzrakstīta viena diktēšana, tās beigās sakiet “{phrase}” un pēc tam, kā, piemēram, “formālāk”.",
         "notStored": "stella neko no tā neglabā.",
         "off": "Bez labošanas teksts tiek ierakstīts tā, kā tas tika transkribēts, un nekas netiek nosūtīts labošanai ar AI.",
         "sentAppKind": "Tai tiek pateikts lietotnes veids, piemēram, e-pasts, tērzēšana vai dokuments, nevis lietotnes nosaukums.",
@@ -1166,6 +1193,10 @@
       "context": {
         "body": "Neobligāti un izslēgts, līdz to ieslēdzat. Tiek nolasīts tikai, sākot diktēšanu, un nonāk tikai labošanai ar AI. stella neko no tā neglabā.",
         "title": "Vairāk konteksta labošanai"
+      },
+      "learning": {
+        "body": "Ja diktētu vārdu divreiz izlabojat vienādi, stella turpmāk var to rakstīt jūsu veidā. Šī funkcija paliek izslēgta, līdz to šeit ieslēdzat, un jebkurā laikā to varat izslēgt iestatījumos.",
+        "title": "Mācīšanās no tā, kā labojat"
       },
       "microphone": {
         "body": "Turiet {shortcut} un runājiet, un teksts parādīsies tur, kur rakstāt. Vispirms atļaujiet mikrofonu, lai stella jūs dzirdētu.",
@@ -1178,6 +1209,7 @@
       "screens": {
         "app": "Labošana",
         "context": "Konteksts",
+        "learning": "Rediģējumi",
         "microphone": "Mikrofons",
         "transcription": "Transkripcija",
         "words": "Vārdi"

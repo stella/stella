@@ -85,6 +85,7 @@ export const ENUM_COLUMN_ROLES = {
     origin: ATTRIBUTE,
   },
   case_law_citations: {
+    cited_court_country: ATTRIBUTE,
     cited_part: ATTRIBUTE,
     doctrinal_treatment: ATTRIBUTE,
     polarity_source: ATTRIBUTE,

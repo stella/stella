@@ -287,7 +287,6 @@
       "startFailed": "A munkafolyamatot nem sikerült elindítani.",
       "started": "Munkafolyamat elindítva",
       "starting": "A munkafolyamat indítása…",
-      "stepProgress": "{current}/{total}. lépés",
       "tooManyInputDocuments": "Válasszon ki legfeljebb {max} dokumentumot a munkafolyamat futtatásához."
     },
     "saveFailed": "A munkafolyamatot nem sikerült menteni.",

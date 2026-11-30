@@ -762,6 +762,15 @@
       "full": "A lista legfeljebb {limit, number} szót tartalmazhat. Újabb hozzáadásához távolítson el egyet.",
       "group": "Saját szavak",
       "input": "Szó vagy név hozzáadása",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# téves átirat} other {# téves átirat}}",
+        "description": "Amit a diktálás a helyes {word} alak helyett ír, például egy hasonló hangzású szó. A stella minden diktálás után a helyes alakra cseréli őket, akkor is, ha az AI-jal végzett javítás be van kapcsolva. Ezen a számítógépen maradnak.",
+        "duplicate": "Ez már szerepel a listán, szóként vagy téves átiratként.",
+        "full": "Egy szóhoz legfeljebb {limit, number} téves átirat tartozhat. Újabb hozzáadásához távolítson el egyet.",
+        "input": "Téves átirat hozzáadása: {word}",
+        "invalid": "A téves átiratnak betűt vagy számjegyet kell tartalmaznia, nem tartalmazhat | jelet, és legfeljebb {limit, number} karakter hosszú lehet.",
+        "title": "Téves átiratok: {word}"
+      },
       "remove": "{word} eltávolítása",
       "title": "Szavak és nevek, amelyeket a stella helyesen írjon",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Szóban nem szereplő karakterekkel, kihagyva: {count, number}",
         "listed": "Már a listán: {count, number}",
         "merge": "Hozzáadás a listához",
+        "misheardLeftOut": "Kihagyott téves átiratok: {count, number}",
         "mode": "Az importálás módja",
         "notText": "A fájl nem szöveg- és nem CSV-fájl.",
         "overLimit": "A(z) {limit, number} szavas korlát felett, kihagyva: {count, number}",
@@ -865,6 +875,11 @@
       "unavailable": "A stella ezen a számítógépen nem tudja figyelni ezt: {shortcut}. Válasszon másik billentyűt.",
       "waiting": "A stella akkor érzékeli ezt: {shortcut}, ha hozzáfér a Kisegítő lehetőségekhez."
     },
+    "instructionPhrases": {
+      "description": "A diktálás végén mondja ki az egyik kifejezést, majd azt, hogyan írja meg a szöveget, például „hivatalosabban”. A javítás csak ennél a diktálásnál követi. Az utasítás soha nem kerül a szövegbe, és kikapcsolt javításnál kimarad.",
+      "phrases": "Utasítást kezdő kifejezések",
+      "title": "Utasítás hanggal"
+    },
     "keptInHistory": "Minden diktátum ezen a számítógépen a vágólap előzményeibe is bekerül.",
     "keyMode": {
       "choices": {
@@ -881,6 +896,11 @@
       "description": "Az Automatikus a számítógép megjelenítési és billentyűzetnyelveit használja. Ha több ilyen van, minden szót azon a nyelven ismer fel, amelyen kimondja.",
       "noResults": "Nem található nyelv",
       "title": "Diktálás nyelve"
+    },
+    "learnFromEdits": {
+      "description": "Ki van kapcsolva, amíg be nem kapcsolja. Egy diktálás után legfeljebb {seconds, number} másodpercig, amíg a mezője aktív marad, a stella újra beolvassa azt a mezőt, hogy lássa, hogyan javítja a diktált szavakat. Jelszómezőben és a stella ablakaiban soha. Amit beolvas, ezen a számítógépen marad, majd el is felejti; csak a javított szavakat őrzi meg, a többi javításával együtt.",
+      "managed": "A szervezete kikapcsolta a módosításaiból való tanulást.",
+      "title": "Tanulás a módosításaiból"
     },
     "learned": {
       "delete": "A stella által tanultak törlése",
@@ -921,6 +941,8 @@
       "chooseModel": "Modell választása…",
       "dismiss": "Bezárás",
       "inputDevice": "Bemenet: {device}",
+      "instructionBody": "A szöveg nélküle került begépelésre: az AI-javítás ki volt kapcsolva, nem volt elérhető, vagy nem fogadta el.",
+      "instructionTitle": "A kimondott utasítás nem érvényesült",
       "limitBody": "Minden, amit addig mondott, át lett írva. A folytatáshoz kezdjen új diktálást.",
       "limitTitle": "A diktálás elérte a maximális hosszt",
       "missingBody": "A diktálás helyette ezt használja: {device}.",
@@ -965,6 +987,7 @@
       "title": "Beállítások egy alkalmazáshoz"
     },
     "preview": {
+      "cancelAgain": "A diktálás elvetéséhez nyomja meg újra az Esc billentyűt.",
       "finishing": "Befejezés…",
       "label": "Az eddig diktált szöveg",
       "listening": "Figyelés…",
@@ -986,9 +1009,7 @@
     "speechModel": "Beszédmodell",
     "stopPhrases": {
       "description": "Nyomva tartás nélküli diktáláskor mondja ki az egyik kifejezést, majd tartson szünetet a befejezéshez. A kifejezés nem kerül a szövegbe.",
-      "hint": "Soronként egy kifejezés. Ha üresen hagyja a mezőt, a megjelenített kifejezések érvényesek.",
       "phrases": "A diktálást befejező kifejezések",
-      "saveFailed": "A kifejezéseket nem sikerült menteni. Minden kifejezésnek legalább 2 szóból és 6 betűből kell állnia, legfeljebb 60 karakterrel, és a lista legfeljebb 8 kifejezést tartalmazhat.",
       "title": "Befejezés hanggal"
     },
     "title": "Diktálás",
@@ -1003,11 +1024,16 @@
       "off": "A beszélt nyelv",
       "title": "Írás nyelve"
     },
+    "voicePhrases": {
+      "hint": "Soronként egy kifejezés. Ha üresen hagyja a mezőt, a megjelenített kifejezések érvényesek.",
+      "saveFailed": "A kifejezéseket nem sikerült menteni. Minden kifejezésnek legalább 2 szóból és 6 betűből kell állnia, legfeljebb 60 karakterrel, és a lista legfeljebb 8 kifejezést tartalmazhat."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Más hangok halkítása",
         "nothing": "Semmi",
-        "pause": "A Zene és a Spotify szüneteltetése"
+        "pause": "A Zene és a Spotify szüneteltetése",
+        "pauseMedia": "A lejátszás szüneteltetése"
       },
       "description": "Mi történjen a többi hanggal, amíg a stella rögzít, hogy ne kerüljön a szövegbe. A rögzítés végén minden visszaáll.",
       "speakersOnly": {
@@ -1158,6 +1184,7 @@
     "dictationSetup": {
       "app": {
         "body": "Az AI-javítás annak az alkalmazásnak megfelelően tud írni, amelybe diktál: egy e-mail e-mailnek, egy csetüzenet csetüzenetnek hangzik.",
+        "instruction": "Ha egy diktálás megírásán változtatna, mondja a végén: „{phrase}”, majd azt, hogyan, például „hivatalosabban”.",
         "notStored": "A stella ebből semmit nem tárol.",
         "off": "Javítás nélkül a szöveg úgy kerül begépelésre, ahogy átírták, és semmi nem jut el az AI-javításhoz.",
         "sentAppKind": "Az alkalmazás fajtáját tudja meg, például e-mail, cset vagy dokumentum, a nevét nem.",
@@ -1166,6 +1193,10 @@
       "context": {
         "body": "Nem kötelező, és ki van kapcsolva, amíg be nem kapcsolja. Csak a diktálás indításakor olvassa be, és csak az AI-javításhoz kerül. A stella ebből semmit nem tárol.",
         "title": "Több kontextus a javításhoz"
+      },
+      "learning": {
+        "body": "Ha egy diktált szót kétszer ugyanúgy javít, a stella ettől kezdve az Ön módján írhatja. A funkció ki van kapcsolva, amíg itt be nem kapcsolja, és bármikor kikapcsolhatja a Beállításokban.",
+        "title": "Tanulás abból, ahogyan javít"
       },
       "microphone": {
         "body": "Tartsa nyomva a(z) {shortcut} billentyűt, és beszéljen: a szöveg ott jelenik meg, ahol éppen ír. Először engedélyezze a mikrofont, hogy a stella hallja Önt.",
@@ -1178,6 +1209,7 @@
       "screens": {
         "app": "Javítás",
         "context": "Kontextus",
+        "learning": "Módosítások",
         "microphone": "Mikrofon",
         "transcription": "Átírás",
         "words": "Szavak"

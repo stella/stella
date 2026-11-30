@@ -168,6 +168,7 @@ const PARTS_ACROSS_RELEASES = {
       },
       providerMetadata: { budget: 1024 },
       signature: "signature-1",
+      // oxlint-disable-next-line typescript/no-deprecated -- a row written before TanStack AI 1.6 stored the step id, and it must keep loading
       stepId: "step-1",
       type: "thinking",
     },

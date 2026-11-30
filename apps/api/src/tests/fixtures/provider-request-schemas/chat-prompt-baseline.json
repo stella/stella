@@ -84,6 +84,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 37633
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38003
       }
     ],
     "anthropic/extended": [
@@ -170,6 +174,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 38123
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38493
       }
     ],
     "bedrock/default": [
@@ -252,6 +260,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 37898
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38268
       }
     ],
     "bedrock/extended": [
@@ -334,6 +346,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 38387
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 38757
       }
     ],
     "google/default": [
@@ -412,6 +428,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 36614
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 36984
       }
     ],
     "google/extended": [
@@ -486,6 +506,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 37092
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 37462
       }
     ],
     "mistral/default": [
@@ -568,6 +592,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39264
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39634
       }
     ],
     "mistral/extended": [
@@ -650,6 +678,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39790
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 40160
       }
     ],
     "openai/default": [
@@ -732,6 +764,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 38834
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39204
       }
     ],
     "openai/extended": [
@@ -814,6 +850,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39350
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39720
       }
     ],
     "openrouter-anthropic/default": [
@@ -896,6 +936,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39193
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39563
       }
     ],
     "openrouter-anthropic/extended": [
@@ -978,6 +1022,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39705
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 40075
       }
     ],
     "openrouter/default": [
@@ -1060,6 +1108,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39193
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 39563
       }
     ],
     "openrouter/extended": [
@@ -1142,6 +1194,10 @@
       {
         "reason": "reformat_into_template takes role questions and answers",
         "tokens": 39705
+      },
+      {
+        "reason": "Finished-work rule and create-document source check",
+        "tokens": 40075
       }
     ]
   },

@@ -448,9 +448,10 @@ test("distinct signed reasoning blocks retain their ids under one assistant owne
       .getMessages()
       .flatMap(({ parts }) => parts.filter((part) => part.type === "thinking")),
   ).toEqual(
+    // The SDK keys each block by its step internally: each keeps its own
+    // content and signature.
     blocks.map((stepId) => ({
       type: "thinking",
-      stepId,
       content: stepId,
       signature: `signature-${stepId}`,
     })),

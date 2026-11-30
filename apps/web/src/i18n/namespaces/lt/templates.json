@@ -287,7 +287,6 @@
       "startFailed": "Nepavyko paleisti darbo eigos.",
       "started": "Darbo eiga paleista",
       "starting": "Paleidžiama darbo eiga…",
-      "stepProgress": "{current} žingsnis iš {total}",
       "tooManyInputDocuments": "Pasirinkite ne daugiau kaip {max} dokumentų šiai darbo eigai paleisti."
     },
     "saveFailed": "Nepavyko išsaugoti darbo eigos.",

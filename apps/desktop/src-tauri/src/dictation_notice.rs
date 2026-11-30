@@ -80,6 +80,9 @@ pub enum NoticeKind {
   /// The dictation reached its length limit: what was said up to there
   /// was transcribed, and recording stopped.
   LengthLimit,
+  /// A spoken instruction for AI cleanup was left out: cleanup was off,
+  /// failed or did not take it, and the text was typed without it.
+  InstructionNotApplied,
 }
 
 impl NoticeKind {
@@ -106,6 +109,7 @@ impl NoticeKind {
       Self::MicrophoneMissing => 2,
       Self::ModelWithdrawn => 3,
       Self::LengthLimit => 4,
+      Self::InstructionNotApplied => 5,
     }
   }
 }
@@ -114,7 +118,7 @@ impl NoticeKind {
 /// handed in by the caller, so the rule is tested without a clock.
 #[derive(Debug, Default)]
 pub struct NoticeGate {
-  last_shown: [Option<Duration>; 5],
+  last_shown: [Option<Duration>; 6],
 }
 
 impl NoticeGate {
@@ -261,6 +265,10 @@ pub const fn notice_text(
     (NoticeKind::LengthLimit, _) => {
       ("dictation.notice.limitTitle", "dictation.notice.limitBody")
     }
+    (NoticeKind::InstructionNotApplied, _) => (
+      "dictation.notice.instructionTitle",
+      "dictation.notice.instructionBody",
+    ),
     (NoticeKind::Microphone, PermissionStatus::NotDetermined) => {
       ("dictation.notice.title", "dictation.notice.allowBody")
     }
@@ -302,7 +310,11 @@ pub fn listen_for_clicks(app: &AppHandle) {
         .shown()
         .map(|shown| shown.kind);
       match kind {
-        Some(NoticeKind::ModelWithdrawn | NoticeKind::LengthLimit) => {
+        Some(
+          NoticeKind::ModelWithdrawn
+          | NoticeKind::LengthLimit
+          | NoticeKind::InstructionNotApplied,
+        ) => {
           choose_model(&handle);
         }
         Some(
@@ -392,6 +404,19 @@ pub fn on_length_limit(app: &AppHandle) {
     app,
     Shown {
       kind: NoticeKind::LengthLimit,
+      input_device: None,
+      missing: None,
+    },
+  );
+}
+
+/// Called once a dictation with a spoken instruction was typed without
+/// it.
+pub fn on_instruction_not_applied(app: &AppHandle) {
+  tell(
+    app,
+    Shown {
+      kind: NoticeKind::InstructionNotApplied,
       input_device: None,
       missing: None,
     },
@@ -528,7 +553,7 @@ pub async fn dictation_notice_respond(
       Ok(())
     }
     // Offers nothing to fix.
-    NoticeKind::LengthLimit => Ok(()),
+    NoticeKind::LengthLimit | NoticeKind::InstructionNotApplied => Ok(()),
   })
   .await
   .map_err(crate::logging::with_cause_logged(

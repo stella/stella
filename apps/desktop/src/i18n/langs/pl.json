@@ -762,6 +762,15 @@
       "full": "Lista mieści najwyżej {limit, number} słów. Usuń któreś, aby dodać kolejne.",
       "group": "Własne słowa",
       "input": "Dodaj słowo lub nazwę",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# błędny zapis} few {# błędne zapisy} many {# błędnych zapisów} other {# błędnego zapisu}}",
+        "description": "To, co dyktowanie zapisuje zamiast wyrazu {word}, na przykład podobnie brzmiące słowo. stella zastępuje je wyrazem {word} po każdym dyktowaniu, także przy włączonym poprawianiu za pomocą AI. Zostają na tym komputerze.",
+        "duplicate": "To jest już na liście jako słowo lub błędny zapis.",
+        "full": "Jedno słowo mieści najwyżej {limit, number} błędnych zapisów. Usuń któryś, aby dodać kolejny.",
+        "input": "Dodaj błędny zapis wyrazu {word}",
+        "invalid": "Błędny zapis musi zawierać literę lub cyfrę i nie może zawierać znaku | ani być dłuższy niż {limit, number} znaków.",
+        "title": "Błędne zapisy wyrazu {word}"
+      },
       "remove": "Usuń {word}",
       "title": "Słowa i nazwy, które stella ma pisać poprawnie",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Ze znakami, których słowo nie może zawierać, pominięte: {count, number}",
         "listed": "Już na liście: {count, number}",
         "merge": "Dodaj do listy",
+        "misheardLeftOut": "Pominięte błędne zapisy: {count, number}",
         "mode": "Sposób importu",
         "notText": "Plik nie jest plikiem tekstowym ani CSV.",
         "overLimit": "Ponad limit {limit, number} słów, pominięte: {count, number}",
@@ -865,6 +875,11 @@
       "unavailable": "stella nie może wykrywać {shortcut} na tym komputerze. Wybierz inny klawisz.",
       "waiting": "stella wykryje {shortcut}, gdy otrzyma dostęp do Dostępności."
     },
+    "instructionPhrases": {
+      "description": "Pod koniec dyktowania powiedz jedną z tych fraz, a potem, jak napisać tekst, na przykład „bardziej formalnie”. Poprawki uwzględnią ją tylko w tym dyktowaniu. Instrukcja nigdy nie zostanie wpisana, a przy wyłączonych poprawkach zostanie pominięta.",
+      "phrases": "Frazy rozpoczynające instrukcję",
+      "title": "Instrukcja głosem"
+    },
     "keptInHistory": "Każde dyktowanie jest też zapisywane w historii schowka na tym komputerze.",
     "keyMode": {
       "choices": {
@@ -881,6 +896,11 @@
       "description": "Automatycznie używa języków interfejsu i klawiatur tego komputera. Gdy jest ich kilka, każde słowo jest rozpoznawane w języku, w którym je wypowiadasz.",
       "noResults": "Nie znaleziono języków",
       "title": "Język dyktowania"
+    },
+    "learnFromEdits": {
+      "description": "Wyłączone, dopóki tego nie włączysz. Przez maksymalnie {seconds, number} sekund po dyktowaniu, dopóki jego pole jest aktywne, stella ponownie odczytuje to pole, aby zobaczyć, jak poprawiasz podyktowane słowa. Nigdy w polu hasła ani w oknie aplikacji stella. To, co odczyta, zostaje na tym komputerze, a potem jest zapominane; zachowywane są tylko poprawione słowa, razem z Twoimi innymi poprawkami.",
+      "managed": "Twoja organizacja wyłączyła uczenie się z Twoich zmian.",
+      "title": "Uczenie się z Twoich zmian"
     },
     "learned": {
       "delete": "Usuń to, czego nauczyła się stella",
@@ -921,6 +941,8 @@
       "chooseModel": "Wybierz model…",
       "dismiss": "Zamknij",
       "inputDevice": "Wejście: {device}",
+      "instructionBody": "Tekst wpisano bez niej: poprawki AI były wyłączone, niedostępne albo jej nie przyjęły.",
+      "instructionTitle": "Wypowiedziana instrukcja nie została zastosowana",
       "limitBody": "Dotychczasowa wypowiedź została przepisana. Zacznij nowe dyktowanie, aby kontynuować.",
       "limitTitle": "Dyktowanie osiągnęło maksymalną długość",
       "missingBody": "Dyktowanie używa zamiast tego {device}.",
@@ -965,6 +987,7 @@
       "title": "Ustawienia dla aplikacji"
     },
     "preview": {
+      "cancelAgain": "Naciśnij ponownie Esc, aby odrzucić to dyktowanie.",
       "finishing": "Kończenie…",
       "label": "Dotychczas podyktowany tekst",
       "listening": "Słucham…",
@@ -986,9 +1009,7 @@
     "speechModel": "Model mowy",
     "stopPhrases": {
       "description": "Podczas dyktowania bez trzymania klawisza powiedz jedną z tych fraz i zrób pauzę, aby zakończyć. Fraza nie zostanie wpisana.",
-      "hint": "Jedna fraza w wierszu. Jeśli pole zostanie puste, obowiązują wyświetlone frazy.",
       "phrases": "Frazy kończące dyktowanie",
-      "saveFailed": "Nie udało się zapisać fraz. Każda fraza musi mieć co najmniej 2 słowa i 6 liter oraz najwyżej 60 znaków, a lista mieści do 8 fraz.",
       "title": "Zakończenie głosem"
     },
     "title": "Dyktowanie",
@@ -1003,11 +1024,16 @@
       "off": "Język, w którym mówisz",
       "title": "Pisz w języku"
     },
+    "voicePhrases": {
+      "hint": "Jedna fraza w wierszu. Jeśli pole zostanie puste, obowiązują wyświetlone frazy.",
+      "saveFailed": "Nie udało się zapisać fraz. Każda fraza musi mieć co najmniej 2 słowa i 6 liter oraz najwyżej 60 znaków, a lista mieści do 8 fraz."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Ścisz inne dźwięki",
         "nothing": "Nic nie rób",
-        "pause": "Wstrzymaj Muzykę i Spotify"
+        "pause": "Wstrzymaj Muzykę i Spotify",
+        "pauseMedia": "Wstrzymaj odtwarzanie"
       },
       "description": "Co dzieje się z innymi dźwiękami, gdy stella nagrywa, aby nie trafiły do tekstu. Wracają po zakończeniu nagrywania.",
       "speakersOnly": {
@@ -1158,6 +1184,7 @@
     "dictationSetup": {
       "app": {
         "body": "Poprawki AI mogą pisać pod aplikację, w której dyktujesz, więc e-mail brzmi jak e-mail, a wiadomość na czacie jak wiadomość na czacie.",
+        "instruction": "Aby zmienić sposób zapisania jednego dyktowania, powiedz na jego końcu „{phrase}”, a potem jak, na przykład „bardziej formalnie”.",
         "notStored": "stella niczego z tego nie przechowuje.",
         "off": "Bez poprawek tekst jest wpisywany tak, jak został transkrybowany, i nic nie trafia do poprawek AI.",
         "sentAppKind": "Znają rodzaj aplikacji, na przykład e-mail, czat lub dokument, nie jej nazwę.",
@@ -1166,6 +1193,10 @@
       "context": {
         "body": "Opcjonalne i wyłączone, dopóki tego nie włączysz. Odczytywane tylko na początku dyktowania i trafia tylko do poprawek AI. stella niczego z tego nie przechowuje.",
         "title": "Więcej kontekstu dla poprawek"
+      },
+      "learning": {
+        "body": "Gdy poprawisz podyktowane słowo dwa razy tak samo, stella może od tej pory zapisywać je po Twojemu. Ta funkcja pozostaje wyłączona, dopóki jej tu nie włączysz, a w każdej chwili możesz ją wyłączyć w Ustawieniach.",
+        "title": "Nauka z Twoich poprawek"
       },
       "microphone": {
         "body": "Przytrzymaj {shortcut} i mów, a tekst pojawi się tam, gdzie piszesz. Najpierw zezwól na mikrofon, żeby stella Cię słyszała.",
@@ -1178,6 +1209,7 @@
       "screens": {
         "app": "Poprawki",
         "context": "Kontekst",
+        "learning": "Zmiany",
         "microphone": "Mikrofon",
         "transcription": "Transkrypcja",
         "words": "Słowa"

@@ -28,6 +28,8 @@ type DateRangeFilterProps = Omit<
   onToChange: (value: string | null) => void;
   fromLabel: string;
   toLabel: string;
+  /** `horizontal` puts the bounds side by side, for wide filter bars. */
+  orientation?: "vertical" | "horizontal";
 };
 
 type RangePickerState =
@@ -45,6 +47,7 @@ const DateRangeFilter = ({
   toLabel,
   className,
   maxDate,
+  orientation = "vertical",
   ...pickerProps
 }: DateRangeFilterProps) => {
   const id = useId();
@@ -53,7 +56,14 @@ const DateRangeFilter = ({
   const fromMax = to && (!maxDate || to < maxDate) ? to : maxDate;
 
   return (
-    <div className={cn("flex flex-col gap-1.5", className)}>
+    <div
+      className={cn(
+        orientation === "horizontal"
+          ? "grid grid-cols-2 gap-2"
+          : "flex flex-col gap-1.5",
+        className,
+      )}
+    >
       <div className="flex min-w-0 flex-col gap-1.5">
         <span
           id={`${id}-from-label`}

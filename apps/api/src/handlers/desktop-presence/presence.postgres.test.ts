@@ -229,7 +229,12 @@ if (!databaseUrl || !runPostgres) {
           await removalDb.transaction(async (tx) => {
             await removeOrganizationMemberInTransaction(
               asTestRaw<Transaction>(tx),
-              { organizationId, memberId, userId, actorUserId },
+              {
+                organizationId,
+                memberId,
+                userId,
+                actor: { type: "user", userId: actorUserId },
+              },
             );
             if (hold === "hold") {
               reached.resolve(undefined);

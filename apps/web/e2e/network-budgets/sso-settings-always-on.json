@@ -1,0 +1,10 @@
+{
+  "route": "/settings/organization/sso",
+  "reason": "Organization single sign-on is served on every deployment, so the SSO settings read now answers with the organization's policy, providers, domains, provisioning and SCIM tokens instead of a 404 (bounded reads by organization key).",
+  "budget": {
+    "depth": 0,
+    "requests": ["GET /v1/organization-settings/sso"],
+    "dbQueries": { "GET /v1/organization-settings/sso": 9 },
+    "responseSizes": { "GET /v1/organization-settings/sso": 3072 }
+  }
+}

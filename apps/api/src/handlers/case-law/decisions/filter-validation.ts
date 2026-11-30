@@ -1,4 +1,4 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -9,6 +9,7 @@ import {
   PUBLIC_CASE_LAW_COUNTRIES,
   publicCaseLawCountry,
 } from "@stll/api-contract/case-law-launch-readiness";
+import { uuidSchema } from "@stll/api-contract/uuid";
 
 import { status } from "@/api/http/status";
 import {
@@ -17,7 +18,10 @@ import {
   safePublicHandlerResponseSchemasWithStatusText,
 } from "@/api/lib/api-handlers";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
-import { readCaseLawFilterScope } from "@/api/lib/case-law/filter-country-scope";
+import {
+  CASE_LAW_FILTER_SCOPE_BASIS,
+  readCaseLawFilterScope,
+} from "@/api/lib/case-law/filter-country-scope";
 import {
   readPublicLawCountry,
   tPublicLawCountry,
@@ -28,6 +32,9 @@ import { projectResponseText } from "@/api/lib/search/project-response-text";
 export const decisionFilterValidationQuerySchema = v.object({
   country: tPublicLawCountry,
   ...caseLawScopedFiltersSchema.entries,
+  // Canonical lowercase, as search and list read it: membership compares the
+  // stored id's text.
+  sourceId: v.optional(uuidSchema),
 });
 
 const decisionFilterValidationHandler = async (
@@ -52,11 +59,21 @@ const decisionFilterValidationHandler = async (
   if (scope === null) {
     return status(404, { message: "Not Found" });
   }
-  return await readCaseLawFilterScope({
+  const scoped = await readCaseLawFilterScope({
     country: scope,
     filters,
     caseLawDb,
   });
+  // Counts not known fresh keep every court and source as belonging.
+  switch (scoped.basis) {
+    case CASE_LAW_FILTER_SCOPE_BASIS.fresh:
+    case CASE_LAW_FILTER_SCOPE_BASIS.stale:
+    case CASE_LAW_FILTER_SCOPE_BASIS.building:
+      return { filters: scoped.filters, removed: scoped.removed };
+    default:
+      scoped satisfies never;
+      return panic("Unknown case-law filter scope basis");
+  }
 };
 
 export const createDecisionFilterValidationRoute = (

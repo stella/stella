@@ -9,6 +9,9 @@
  * plausible slip of the dictated words, never other words the person chose
  * (`isPlausibleSlip`). A dictation rewritten for more than half of its words
  * teaches nothing.
+ *
+ * The desktop learns on its own (dictation_corrections.rs, dictation_learned.rs);
+ * both pass the cases in `corrections.fixtures.json`.
  */
 import { isPlausibleSlip, learnedFixKey } from "./learned-fixes";
 import type { LearnedFix, LearnedFixChange } from "./learned-fixes";

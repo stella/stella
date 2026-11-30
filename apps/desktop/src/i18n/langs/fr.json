@@ -762,6 +762,15 @@
       "full": "La liste contient au plus {limit, number} mots. Retirez-en un pour en ajouter un autre.",
       "group": "Mots personnalisés",
       "input": "Ajouter un mot ou un nom",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# mauvaise transcription} other {# mauvaises transcriptions}}",
+        "description": "Ce que la dictée écrit à la place de {word}, par exemple un mot qui se prononce de façon proche. stella les remplace par {word} après chaque dictée, même quand la correction par IA est activée. Elles restent sur cet ordinateur.",
+        "duplicate": "Ce terme figure déjà dans la liste, comme mot ou comme mauvaise transcription.",
+        "full": "Un mot accepte au plus {limit, number} mauvaises transcriptions. Retirez-en une pour en ajouter une autre.",
+        "input": "Ajouter une mauvaise transcription de {word}",
+        "invalid": "Une mauvaise transcription doit contenir une lettre ou un chiffre, et ne peut pas contenir | ni dépasser {limit, number} caractères.",
+        "title": "Mauvaises transcriptions de {word}"
+      },
       "remove": "Retirer {word}",
       "title": "Mots et noms que stella doit écrire correctement",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Avec des caractères qu’un mot ne peut contenir, ignorés : {count, number}",
         "listed": "Déjà dans la liste : {count, number}",
         "merge": "Ajouter à la liste",
+        "misheardLeftOut": "Mauvaises transcriptions écartées : {count, number}",
         "mode": "Mode d’import",
         "notText": "Le fichier n’est ni un fichier texte ni un CSV.",
         "overLimit": "Au-delà de la limite de {limit, number} mots, ignorés : {count, number}",
@@ -865,6 +875,11 @@
       "unavailable": "stella ne peut pas détecter {shortcut} sur cet ordinateur. Choisissez une autre touche.",
       "waiting": "stella détecte {shortcut} dès qu'il a accès à l'Accessibilité."
     },
+    "instructionPhrases": {
+      "description": "À la fin d’une dictée, dites l’une de ces phrases, puis comment rédiger le texte, par exemple « plus formel ». La correction la suit pour cette dictée seulement. Elle n’est jamais saisie et, si la correction est désactivée, elle est ignorée.",
+      "phrases": "Phrases qui introduisent une consigne",
+      "title": "Consigne à la voix"
+    },
     "keptInHistory": "Chaque dictée est aussi conservée dans l’historique du presse-papiers de cet ordinateur.",
     "keyMode": {
       "choices": {
@@ -881,6 +896,11 @@
       "description": "Automatique utilise les langues d’affichage et de clavier de cet ordinateur. S’il y en a plusieurs, chaque mot est reconnu dans la langue où vous le prononcez.",
       "noResults": "Aucune langue trouvée",
       "title": "Langue de dictée"
+    },
+    "learnFromEdits": {
+      "description": "Désactivé tant que vous ne l’activez pas. Pendant {seconds, number} secondes au plus après une dictée, tant que son champ reste actif, stella relit ce champ pour voir comment vous corrigez les mots dictés. Jamais dans un champ de mot de passe ni dans une fenêtre de stella. Ce qui est lu reste sur cet ordinateur, puis est oublié ; seuls les mots corrigés sont conservés, avec vos autres corrections.",
+      "managed": "Votre organisation a désactivé l’apprentissage à partir de vos modifications.",
+      "title": "Apprendre de vos modifications"
     },
     "learned": {
       "delete": "Supprimer ce que stella a appris",
@@ -921,6 +941,8 @@
       "chooseModel": "Choisir un modèle…",
       "dismiss": "Fermer",
       "inputDevice": "Entrée : {device}",
+      "instructionBody": "Le texte a été saisi sans elle : la correction par l’IA était désactivée, indisponible ou ne l’a pas prise en compte.",
+      "instructionTitle": "Votre consigne orale n’a pas été appliquée",
       "limitBody": "Tout ce que vous avez dit jusque-là a été transcrit. Lancez une nouvelle dictée pour continuer.",
       "limitTitle": "La dictée a atteint sa durée maximale",
       "missingBody": "La dictée utilise {device} à la place.",
@@ -965,6 +987,7 @@
       "title": "Réglages pour une app"
     },
     "preview": {
+      "cancelAgain": "Appuyez à nouveau sur Échap pour abandonner cette dictée.",
       "finishing": "Finalisation…",
       "label": "Ce que vous avez dicté jusqu’ici",
       "listening": "Écoute…",
@@ -986,9 +1009,7 @@
     "speechModel": "Modèle vocal",
     "stopPhrases": {
       "description": "En dictée mains libres, dites l’une de ces phrases puis marquez une pause pour terminer. La phrase n’est pas saisie.",
-      "hint": "Une phrase par ligne. Laissez le champ vide pour utiliser les phrases affichées.",
       "phrases": "Phrases qui terminent une dictée",
-      "saveFailed": "Les phrases n’ont pas pu être enregistrées. Chaque phrase doit compter au moins 2 mots et 6 lettres et au plus 60 caractères, et la liste contient au plus 8 phrases.",
       "title": "Terminer à la voix"
     },
     "title": "Dictée",
@@ -1003,11 +1024,16 @@
       "off": "Langue parlée",
       "title": "Écrire en"
     },
+    "voicePhrases": {
+      "hint": "Une phrase par ligne. Laissez le champ vide pour utiliser les phrases affichées.",
+      "saveFailed": "Les phrases n’ont pas pu être enregistrées. Chaque phrase doit compter au moins 2 mots et 6 lettres et au plus 60 caractères, et la liste contient au plus 8 phrases."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Baisser les autres sons",
         "nothing": "Ne rien faire",
-        "pause": "Mettre Musique et Spotify en pause"
+        "pause": "Mettre Musique et Spotify en pause",
+        "pauseMedia": "Mettre en pause ce qui est lu"
       },
       "description": "Ce qui arrive aux autres sons pendant que stella enregistre, pour qu’ils ne finissent pas dans le texte. Tout revient à la fin de l’enregistrement.",
       "speakersOnly": {
@@ -1158,6 +1184,7 @@
     "dictationSetup": {
       "app": {
         "body": "La correction par l’IA peut écrire pour l’application dans laquelle vous dictez : un e-mail ressemble à un e-mail, un message de messagerie à un message de messagerie.",
+        "instruction": "Pour changer la façon dont une dictée est rédigée, dites « {phrase} » à la fin, puis comment, par exemple « plus formel ».",
         "notStored": "stella n’en conserve rien.",
         "off": "Sans correction, le texte est saisi tel qu’il a été transcrit et rien n’est envoyé à la correction par l’IA.",
         "sentAppKind": "Elle connaît le type d’application, par exemple e-mail, messagerie ou document, pas son nom.",
@@ -1166,6 +1193,10 @@
       "context": {
         "body": "Facultatif, et désactivé tant que vous ne l’activez pas. Lu uniquement au début d’une dictée, il ne va qu’à la correction par l’IA. stella n’en conserve rien.",
         "title": "Plus de contexte pour la correction"
+      },
+      "learning": {
+        "body": "Quand vous corrigez deux fois un mot dicté de la même façon, stella peut ensuite l’écrire à votre manière. Cette fonction reste désactivée tant que vous ne l’activez pas ici, et vous pouvez la désactiver à tout moment dans les Réglages.",
+        "title": "Apprendre de votre façon de corriger"
       },
       "microphone": {
         "body": "Maintenez {shortcut} et parlez : le texte apparaît là où vous écrivez. D’abord, autorisez le microphone pour que stella vous entende.",
@@ -1178,6 +1209,7 @@
       "screens": {
         "app": "Correction",
         "context": "Contexte",
+        "learning": "Modifications",
         "microphone": "Microphone",
         "transcription": "Transcription",
         "words": "Mots"
