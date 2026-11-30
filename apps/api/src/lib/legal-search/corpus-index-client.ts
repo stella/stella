@@ -1,5 +1,6 @@
 import { panic, Result, TaggedError } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   observeRegistryRequest,
   type RegistryRequestObservation,
@@ -195,9 +196,20 @@ export const corpusIndexCommittedIngestTimeoutMs = (
 };
 
 /**
- * Whole-request budget for an ingest that does not name its index's commit
- * window: a queued (`auto`) ingest, and the compatible `ingestBatch`, sized
- * for the commit window the generations through v7 were created with.
+ * Whole-attempt budget for a queued (`auto`) final-generation ingest: the
+ * upload allowance alone, since the engine answers once the documents are in
+ * its write-ahead log and holds no commit wait. Refusal retries come out of
+ * it (`sendCorpusIndexIngestRetryingRefusals`), so the last send still keeps
+ * half the allowance. An append's lease and start margin are counted from it
+ * (`CORPUS_PROJECTION_APPEND_START_MARGIN_MS`).
+ */
+export const CORPUS_INDEX_QUEUED_INGEST_TIMEOUT_MS =
+  CORPUS_INDEX_INGEST_UPLOAD_BUDGET_MS;
+
+/**
+ * Whole-request budget for the compatible `ingestBatch`, which does not name
+ * its index's commit window: sized for the window the generations through v7
+ * were created with.
  */
 export const CORPUS_INDEX_INGEST_TIMEOUT_MS =
   corpusIndexCommittedIngestTimeoutMs(
@@ -252,12 +264,10 @@ export const CORPUS_INDEX_COMMIT = {
 type CorpusIndexCommitMode =
   (typeof CORPUS_INDEX_COMMIT)[keyof typeof CORPUS_INDEX_COMMIT];
 
-type CorpusIndexCommittedIngestInput = {
+type CorpusIndexQueuedIngestInput = {
   indexId: string;
   ndjson: string;
   observer: RegistryRequestObservation;
-  /** The target index's `indexing_settings.commit_timeout_secs`. */
-  commitTimeoutSecs: number;
 };
 
 type CorpusIndexSearchInput = {
@@ -572,6 +582,34 @@ export type CorpusIndexDeleteSettlementRead = Result<
 type CorpusIndexConfigAttestation =
   { status: "missing" } | { status: "matching"; indexUri: string };
 
+/**
+ * Where one index's ingest shards stand, by shard id. A position is the
+ * engine's record offset in the shard's write-ahead log; `published` is
+ * `Infinity` for a closed shard that has published all it will ever hold.
+ */
+export type CorpusIndexShardPositions = {
+  /** The last position each shard the metastore lists has published. */
+  published: ReadonlyMap<string, number>;
+  /** The last position the ingesters have written to each shard. */
+  written: ReadonlyMap<string, number>;
+};
+
+/**
+ * - `known`: every listed shard still publishing has a written position from
+ *   an ingester that answered.
+ * - `unknown`: the positions could not be read whole: a request failed, an
+ *   answer had another shape, or a shard still publishing had no ingester
+ *   answer for it (an ingester the engine's fan-out left out). Nothing may be
+ *   concluded from a partial read.
+ */
+export type CorpusIndexShardPositionsRead =
+  | { type: "known"; positions: CorpusIndexShardPositions }
+  | {
+      type: "unknown";
+      reason: "unreadable" | "malformed" | "unwritten_shard";
+      message: string;
+    };
+
 export type CorpusIndexPublishedSplitCount = {
   indexId: string;
   publishedSplits: number;
@@ -612,6 +650,16 @@ export type CorpusIndexClient = {
     observer: RegistryRequestObservation,
   ) => Promise<Result<CorpusIndexIncarnation, CorpusIndexError>>;
   /**
+   * Read where an index's ingest shards stand: the published positions from
+   * the metastore's shard listing, the written ones from the engine's
+   * cluster-wide debug view, which the engine test tier binds to the pinned
+   * image (`corpus-late-publication-suite.ts`).
+   */
+  readIngestShardPositions: (input: {
+    indexId: string;
+    observer: RegistryRequestObservation;
+  }) => Promise<CorpusIndexShardPositionsRead>;
+  /**
    * Published split count of each index the predicate admits, from the search
    * endpoint, which answers while the build lane is parked.
    */
@@ -639,24 +687,15 @@ export type CorpusIndexClient = {
     observer: RegistryRequestObservation,
   ) => Promise<Result<void, CorpusIndexError>>;
   /**
-   * Final-generation append: durable commit plus an exact V2 receipt. The
-   * attempt's budget follows the index's own commit window, which the engine
-   * holds the response open for. A refusal that persisted nothing is sent
-   * again inside that budget (`sendCorpusIndexIngestRetryingRefusals`).
-   */
-  ingestCommittedBatch: (
-    input: CorpusIndexCommittedIngestInput,
-  ) => Promise<CorpusIndexIngestOutcome>;
-  /**
-   * Final-generation append that returns on acceptance instead of on the
-   * commit, with the same exact V2 receipt. Throughput path only: the
-   * caller owns the publish fence every observer of the acceptance needs.
+   * Final-generation append that returns once the engine holds the
+   * documents in its write-ahead log, with an exact V2 receipt. A refusal that
+   * persisted nothing is sent again inside
+   * `CORPUS_INDEX_QUEUED_INGEST_TIMEOUT_MS`. The caller owns the publish fence every observer of the acceptance needs and
+   * the census that finds documents a lost write-ahead log never published.
    */
   ingestQueuedBatch: (
-    indexId: string,
-    ndjson: string,
-    observer: RegistryRequestObservation,
-  ) => Promise<Result<void, CorpusIndexError>>;
+    input: CorpusIndexQueuedIngestInput,
+  ) => Promise<CorpusIndexIngestOutcome>;
   search: (
     input: CorpusIndexSearchInput,
   ) => Promise<Result<CorpusIndexSearchResponse, CorpusIndexError>>;
@@ -1163,6 +1202,105 @@ const requestJson = async (unbounded: CorpusIndexRequest): Promise<unknown> =>
       });
     });
   });
+
+/**
+ * A shard position as the engine prints it: zero-padded digits, empty before
+ * the first record, `~eof` past the last record a closed shard will hold.
+ */
+const shardPositionOf = (value: unknown): number | null => {
+  if (typeof value !== "string") {
+    return null;
+  }
+  if (value.startsWith("~")) {
+    return Number.POSITIVE_INFINITY;
+  }
+  if (value === "") {
+    return -1;
+  }
+  return parseIntegerToken(value, { sign: "unsigned" }).unwrapOr(null);
+};
+
+const malformedShardPositions = (
+  message: string,
+): CorpusIndexShardPositionsRead => ({
+  type: "unknown",
+  reason: "malformed",
+  message: `corpus index shard positions: ${message}`,
+});
+
+/**
+ * The shard listing and the debug view as one read. A written position is
+ * taken from every node that answered; the highest wins should two report a
+ * shard. A listed shard that still publishes but that no answering ingester
+ * reports leaves the read unknown.
+ */
+export const corpusIndexShardPositionsFrom = ({
+  indexId,
+  listed,
+  debug,
+}: {
+  indexId: string;
+  listed: unknown;
+  debug: unknown;
+}): CorpusIndexShardPositionsRead => {
+  if (!Array.isArray(listed) || !isRecord(debug)) {
+    return malformedShardPositions("unexpected listing or debug shape");
+  }
+  const published = new Map<string, number>();
+  for (const shard of listed) {
+    const shardId = isRecord(shard) ? shard["shard_id"] : undefined;
+    const position = isRecord(shard)
+      ? shardPositionOf(shard["publish_position_inclusive"])
+      : null;
+    if (typeof shardId !== "string" || position === null) {
+      return malformedShardPositions("a listed shard has no id or position");
+    }
+    published.set(shardId, position);
+  }
+  const written = new Map<string, number>();
+  for (const node of Object.values(debug)) {
+    const ingester = isRecord(node) ? node["ingester"] : undefined;
+    const shardsByIndex = isRecord(ingester) ? ingester["shards"] : undefined;
+    if (!isRecord(shardsByIndex)) {
+      continue;
+    }
+    for (const [indexUid, shards] of Object.entries(shardsByIndex)) {
+      if (!indexUid.startsWith(`${indexId}:`)) {
+        continue;
+      }
+      if (!Array.isArray(shards)) {
+        return malformedShardPositions(
+          "an ingester's shard list is not a list",
+        );
+      }
+      for (const shard of shards) {
+        const shardId = isRecord(shard) ? shard["shard_id"] : undefined;
+        const position = isRecord(shard)
+          ? shardPositionOf(shard["replication_position_inclusive"])
+          : null;
+        if (typeof shardId !== "string" || position === null) {
+          return malformedShardPositions(
+            "an ingester's shard has no id or position",
+          );
+        }
+        written.set(
+          shardId,
+          Math.max(written.get(shardId) ?? Number.NEGATIVE_INFINITY, position),
+        );
+      }
+    }
+  }
+  for (const [shardId, position] of published) {
+    if (position !== Number.POSITIVE_INFINITY && !written.has(shardId)) {
+      return {
+        type: "unknown",
+        reason: "unwritten_shard",
+        message: `corpus index shard positions: no ingester reported shard ${shardId} of ${indexId}`,
+      };
+    }
+  }
+  return { type: "known", positions: { published, written } };
+};
 
 /** An index's metadata document, or that the engine holds no such index. */
 type IndexMetadataRead =
@@ -1825,6 +1963,46 @@ const buildClient = (
       catch: toCorpusIndexError,
     }),
 
+  readIngestShardPositions: async ({ indexId, observer }) => {
+    const read = async (path: string) =>
+      await Result.tryPromise({
+        try: async () =>
+          await requestJson({
+            observer,
+            baseUrl: mutationBaseUrl(cluster),
+            path,
+            init: { method: "GET" },
+            timeoutMs: ADMIN_TIMEOUT_MS,
+          }),
+        catch: toCorpusIndexError,
+      });
+    // The listing first: a shard the engine creates after it is not one any
+    // acceptance before this read could have written to.
+    const listed = await read(
+      `/api/v1/indexes/${encodeURIComponent(indexId)}/sources/_ingest-source/shards`,
+    );
+    if (Result.isError(listed)) {
+      return {
+        type: "unknown",
+        reason: "unreadable",
+        message: listed.error.message,
+      };
+    }
+    const debug = await read("/api/developer/debug");
+    if (Result.isError(debug)) {
+      return {
+        type: "unknown",
+        reason: "unreadable",
+        message: debug.error.message,
+      };
+    }
+    return corpusIndexShardPositionsFrom({
+      indexId,
+      listed: listed.value,
+      debug: debug.value,
+    });
+  },
+
   readPublishedSplitCounts: async ({ includes, observer, signal }) => {
     const read = async (path: string) =>
       await Result.tryPromise({
@@ -1999,43 +2177,23 @@ const buildClient = (
       }),
     ),
 
-  ingestCommittedBatch: async ({
-    indexId,
-    ndjson,
-    observer,
-    commitTimeoutSecs,
-  }) =>
+  ingestQueuedBatch: async ({ indexId, ndjson, observer }) =>
     await sendCorpusIndexIngestRetryingRefusals({
       schedule: ingestSchedule,
-      budgetMs: corpusIndexCommittedIngestTimeoutMs(commitTimeoutSecs),
+      budgetMs: CORPUS_INDEX_QUEUED_INGEST_TIMEOUT_MS,
       send: async (timeoutMs) =>
         await ingestOnce({
           observer,
           baseUrl: mutationBaseUrl(cluster),
           indexId,
           ndjson,
-          commit: CORPUS_INDEX_COMMIT.waitFor,
+          commit: CORPUS_INDEX_COMMIT.auto,
           receiptMode: "exact-v2",
           timeoutMs,
           nowMs: ingestSchedule.nowMs,
           topology: ingestTopology(cluster),
         }),
     }),
-
-  ingestQueuedBatch: async (indexId, ndjson, observer) =>
-    corpusIndexIngestOutcomeResult(
-      await ingestOnce({
-        observer,
-        baseUrl: mutationBaseUrl(cluster),
-        indexId,
-        ndjson,
-        commit: CORPUS_INDEX_COMMIT.auto,
-        receiptMode: "exact-v2",
-        timeoutMs: CORPUS_INDEX_INGEST_TIMEOUT_MS,
-        nowMs: ingestSchedule.nowMs,
-        topology: ingestTopology(cluster),
-      }),
-    ),
 
   search: async ({
     observer,

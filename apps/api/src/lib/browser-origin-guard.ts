@@ -7,6 +7,12 @@ type BrowserOriginGuardInput = {
   allowedOrigins: readonly (string | RegExp)[];
   /** Admitted by origin and path only; every other mutation is held to `allowedOrigins`. */
   crossSiteFormPosts: readonly CrossSiteFormPost[];
+  /**
+   * POST paths that accept a form from any origin, because the request
+   * authenticates itself: each one must verify a signed payload bound to a
+   * request this server started (for example a SAML assertion).
+   */
+  anyOriginFormPostPaths: readonly RegExp[];
   method: string;
   origin: string | null;
   pathname: string;
@@ -27,6 +33,7 @@ export const isAllowedBrowserOrigin = (
  */
 export const shouldRejectBrowserMutation = ({
   allowedOrigins,
+  anyOriginFormPostPaths,
   crossSiteFormPosts,
   method,
   origin,
@@ -35,6 +42,12 @@ export const shouldRejectBrowserMutation = ({
 }: BrowserOriginGuardInput): boolean => {
   const normalizedMethod = method.toUpperCase();
   if (SAFE_METHODS.has(normalizedMethod)) {
+    return false;
+  }
+  if (
+    normalizedMethod === "POST" &&
+    anyOriginFormPostPaths.some((path) => path.test(pathname))
+  ) {
     return false;
   }
   if (origin !== null) {

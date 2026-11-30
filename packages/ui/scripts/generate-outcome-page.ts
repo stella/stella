@@ -108,6 +108,34 @@ const themeInlineBlock = (uiCss: string): string => {
   return block.slice(0, font) + block.slice(fontEnd + 1);
 };
 
+/**
+ * The theme's `@utility` blocks (`overlap-stack`, `outcome-badge-cutout`, …),
+ * so the page gets the same rule as the app for a utility the theme owns.
+ * Each block runs to the brace that closes it.
+ */
+const themeUtilityBlocks = (uiCss: string): string[] => {
+  const blocks: string[] = [];
+  for (const match of uiCss.matchAll(/^@utility [^{]+\{/gmu)) {
+    let depth = 0;
+    for (let index = match.index; index < uiCss.length; index += 1) {
+      const character = uiCss.charAt(index);
+      if (character === "{") {
+        depth += 1;
+      } else if (character === "}") {
+        depth -= 1;
+        if (depth === 0) {
+          blocks.push(uiCss.slice(match.index, index + 1));
+          break;
+        }
+      }
+    }
+    if (depth !== 0) {
+      return panic(`packages/ui theme.css leaves ${match[0]} unclosed`);
+    }
+  }
+  return blocks;
+};
+
 const classesOf = (markup: string): string[] => [
   ...new Set(
     [...markup.matchAll(/\sclass="([^"]*)"/gu)].flatMap(([, value]) =>
@@ -144,6 +172,7 @@ export const outcomePageCss = async (
       '@import "tailwindcss/theme.css" layer(theme);',
       "@tailwind utilities;",
       themeInlineBlock(uiCss),
+      ...themeUtilityBlocks(uiCss),
     ].join("\n"),
     {
       base: REPO_ROOT,
