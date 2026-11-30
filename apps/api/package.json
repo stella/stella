@@ -277,6 +277,7 @@
     "fast-check": "catalog:",
     "openai": "7.59.0",
     "pdfjs-dist": "^6.5.438",
+    "samlify": "2.15.1",
     "tsrs": "catalog:"
   },
   "ciGateTestRunners": {
