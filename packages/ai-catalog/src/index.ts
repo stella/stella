@@ -175,13 +175,11 @@ true satisfies MissingTanStackDeploymentAIProvider extends never ? true : never;
 
 /**
  * Azure AI Foundry limits the settings form and the API both enforce: Azure's
- * deployment-name rule (letters, digits, `.`, `_`, `-`, at most 64), an API
- * version Azure names (`v1`, `preview`, a dated release) or empty for the
- * default, and how many deployments one organization registers.
+ * deployment-name rule (letters, digits, `.`, `_`, `-`, at most 64) and how
+ * many deployments one organization registers.
  */
 export const AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN =
   "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$";
-export const AZURE_FOUNDRY_API_VERSION_PATTERN = "^[A-Za-z0-9-]{0,64}$";
 export const AZURE_FOUNDRY_MAX_DEPLOYMENTS = 16;
 
 export const isTanStackDeploymentAIProvider = (

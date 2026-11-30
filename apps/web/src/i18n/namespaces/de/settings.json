@@ -102,19 +102,17 @@
       "apiKeyUpdatePlaceholder": "Neuen Schlüssel zum Aktualisieren eingeben",
       "azure": {
         "addDeployment": "Bereitstellung hinzufügen",
-        "apiVersion": "API-Version (optional)",
-        "apiVersionInvalid": "Verwenden Sie nur Buchstaben, Ziffern und Bindestriche.",
         "chooseDeployments": "Wählen Sie unter „Erweitert“ für jeden Modus eine Azure-Bereitstellung.",
         "deploymentDuplicate": "{deployment} ist bereits eingetragen.",
         "deploymentInvalid": "Ein Bereitstellungsname beginnt mit einem Buchstaben oder einer Ziffer und enthält nur Buchstaben, Ziffern, Punkte, Bindestriche und Unterstriche, höchstens 64 Zeichen.",
         "deploymentLimit": "Die Liste ist voll. Entfernen Sie eine Bereitstellung, um eine weitere hinzuzufügen.",
         "deployments": "Bereitstellungen",
         "deploymentsHint": "Geben Sie jeden Bereitstellungsnamen genau so ein, wie er in Azure erscheint.",
-        "endpointHint": "Der Endpunkt der Ressource oder eines Foundry-Projekts, wie im Azure-Portal angezeigt.",
-        "needsValidation": "Tragen Sie die Bereitstellungen dieser Ressource ein und speichern Sie, um sie zu prüfen. Bis dahin schlagen KI-Anfragen über Azure fehl.",
+        "endpointHint": "Der Endpunkt der Ressource oder eines Foundry-Projekts, wie im Azure-Portal angezeigt. Bereitstellungen werden immer über die Ressource selbst aufgerufen.",
+        "needsValidation": "Geben Sie den Endpunkt und die Bereitstellungen dieser Ressource erneut ein und speichern Sie, um sie zu prüfen. Bis dahin schlagen KI-Anfragen über Azure fehl.",
         "noDeployments": "Noch keine Bereitstellungen eingetragen.",
         "removeDeployment": "{deployment} entfernen",
-        "scope": "Nur Azure-OpenAI-Modellbereitstellungen, aufgerufen über die Responses API. Andere Foundry-Modelle wie Mistral, Llama oder DeepSeek werden nicht unterstützt, und der PDF-Modus ist nicht verfügbar."
+        "scope": "Jede Bereitstellung muss ein OpenAI-Modell ausführen, das die Responses API bedient. Andere Foundry-Modelle wie Mistral, Llama oder DeepSeek werden nicht unterstützt, und der PDF-Modus ist nicht verfügbar."
       },
       "azureModelNotEnabled": "Prüfen Sie, ob die Modellbereitstellung in der ausgewählten Azure-Ressource und Region existiert und ob dieser Schlüssel darauf zugreifen kann.",
       "baseUrl": "Basis-URL",

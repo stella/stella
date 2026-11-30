@@ -102,19 +102,17 @@
       "apiKeyUpdatePlaceholder": "Saisissez une nouvelle clé pour la mettre à jour",
       "azure": {
         "addDeployment": "Ajouter un déploiement",
-        "apiVersion": "Version de l’API (facultatif)",
-        "apiVersionInvalid": "Utilisez uniquement des lettres, des chiffres et des tirets.",
         "chooseDeployments": "Sous Avancé, choisissez un déploiement Azure pour chaque mode.",
         "deploymentDuplicate": "{deployment} figure déjà dans la liste.",
         "deploymentInvalid": "Un nom de déploiement commence par une lettre ou un chiffre et ne contient que des lettres, chiffres, points, tirets et traits de soulignement, 64 caractères au maximum.",
         "deploymentLimit": "La liste est complète. Supprimez un déploiement pour en ajouter un autre.",
         "deployments": "Déploiements",
         "deploymentsHint": "Saisissez chaque nom de déploiement exactement comme dans Azure.",
-        "endpointHint": "Le point de terminaison de la ressource ou d’un projet Foundry, tel qu’affiché dans le portail Azure.",
-        "needsValidation": "Indiquez les déploiements de cette ressource et enregistrez pour les valider. D’ici là, les requêtes d’IA via Azure échouent.",
+        "endpointHint": "Le point de terminaison de la ressource ou d’un projet Foundry, tel qu’affiché dans le portail Azure. Les déploiements sont toujours appelés via la ressource elle-même.",
+        "needsValidation": "Saisissez à nouveau le point de terminaison et les déploiements de cette ressource, puis enregistrez pour les valider. D’ici là, les requêtes d’IA via Azure échouent.",
         "noDeployments": "Aucun déploiement pour l’instant.",
         "removeDeployment": "Supprimer {deployment}",
-        "scope": "Uniquement les déploiements de modèles Azure OpenAI, appelés via la Responses API. Les autres modèles Foundry, comme Mistral, Llama ou DeepSeek, ne sont pas pris en charge, et le mode PDF n’est pas disponible."
+        "scope": "Chaque déploiement doit exécuter un modèle OpenAI pris en charge par la Responses API. Les autres modèles Foundry, comme Mistral, Llama ou DeepSeek, ne sont pas pris en charge, et le mode PDF n’est pas disponible."
       },
       "azureModelNotEnabled": "Vérifiez que le déploiement du modèle existe dans la ressource et la région Azure sélectionnées et que cette clé peut y accéder.",
       "baseUrl": "URL de base",

@@ -178,7 +178,6 @@ describe("Azure AI Foundry deployments", () => {
       provider: "azure_foundry",
       apiKey: "azure-fixture-key",
       baseURL: "https://example.openai.azure.com/openai",
-      apiVersion: "2024-10-21",
     });
     const availability = requireTanStackAIAvailableForTask({
       configStatus: ORG_AI_CONFIG_STATUS.ok,
@@ -189,98 +188,156 @@ describe("Azure AI Foundry deployments", () => {
     expect(availability.isErr()).toBe(true);
     if (availability.isErr()) {
       expect(availability.error.message).toBe(
-        AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE,
+        AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE["deployments-missing"],
       );
     }
     expect(() =>
       getTanStackTextModelForTask("chat", legacy, MODEL_OPTIONS),
-    ).toThrow(AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE);
+    ).toThrow(AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE["deployments-missing"]);
   });
 
-  test("a stored endpoint outside Azure is not sent to", () => {
+  test("a stored endpoint outside Azure fails closed without sending the key", () => {
+    let sends = 0;
+    testFetchState.set(
+      Object.assign(
+        async () => {
+          sends += 1;
+          return new Response("{}", { status: 200 });
+        },
+        { preconnect: globalThis.fetch.preconnect },
+      ),
+    );
     const config = azureConfig({
       ...AZURE_PROVIDER,
       baseURL: "https://gateway.example.com/openai",
       deployments: ["chat-prod", "fast-prod"],
     });
     clearByokAdapterCache();
-    expect(() =>
-      getTanStackTextModelForTask("chat", config, MODEL_OPTIONS),
-    ).toThrow("The saved Azure AI Foundry endpoint is not usable");
-  });
-});
-
-describe("Azure AI Foundry adapter", () => {
-  test("streams a Responses call to the deployment with the api-key header", async () => {
-    // Azure serves the OpenAI Responses stream; the recorded OpenAI answer is
-    // what an Azure OpenAI deployment sends back.
-    const recorded = cassetteFor(
-      loadProviderWireCassettes(),
-      "openai",
-      "text",
-    ).exchanges.at(0)?.response.body;
-    if (recorded?.encoding !== "text") {
-      throw new TypeError("The recorded Responses stream is text");
-    }
-    const requests: { url: string; headers: Headers; body: unknown }[] = [];
-    testFetchState.set(
-      Object.assign(
-        async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-          const body: unknown =
-            typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
-          requests.push({
-            url: input instanceof Request ? input.url : input.toString(),
-            headers: new Headers(init?.headers),
-            body,
-          });
-          return new Response(recorded.text, {
-            status: 200,
-            headers: { "content-type": "text/event-stream; charset=utf-8" },
-          });
-        },
-        { preconnect: globalThis.fetch.preconnect },
-      ),
-    );
-    clearByokAdapterCache();
     try {
-      const model = getTanStackTextModelForTask(
-        "chat",
-        azureConfig(),
-        MODEL_OPTIONS,
-      );
-      expect(model).toMatchObject({
-        keySource: "byok",
-        provider: "azure_foundry",
-        modelId: "chat-prod",
-        modelOptions: {},
+      const availability = requireTanStackAIAvailableForTask({
+        configStatus: ORG_AI_CONFIG_STATUS.ok,
+        dataClass: "customer",
+        orgConfig: config,
+        task: "chat",
       });
-
-      let text = "";
-      for await (const chunk of model.adapter.chatStream({
-        threadId: "azure-foundry-thread",
-        logger: resolveDebugOption(false),
-        messages: [{ role: "user", content: "Fixture" }],
-        model: model.adapter.model,
-      })) {
-        if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
-          text += chunk.delta;
-        }
+      expect(availability.isErr()).toBe(true);
+      if (availability.isErr()) {
+        expect(availability.error.message).toBe(
+          AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE["endpoint-invalid"],
+        );
       }
-
-      expect(text).toBe("The cassette plays.");
-      expect(requests).toHaveLength(1);
-      const request = requests.at(0) ?? panic("request recorded");
-      expect(request.url).toBe(
-        "https://example.openai.azure.com/openai/v1/responses?api-version=v1",
-      );
-      expect(request.headers.get("api-key")).toBe("azure-fixture-key");
-      expect(request.headers.get("authorization")).toBeNull();
-      expect(request.body).toMatchObject({ model: "chat-prod", stream: true });
+      expect(() =>
+        getTanStackTextModelForTask("chat", config, MODEL_OPTIONS),
+      ).toThrow(AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE["endpoint-invalid"]);
+      expect(
+        isModelSelectionAvailableForTask({
+          dataClass: "customer",
+          provider: "azure_foundry",
+          modelId: "chat-prod",
+          orgAIConfig: config,
+          task: "chat",
+        }),
+      ).toBe(false);
+      expect(sends).toBe(0);
     } finally {
       testFetchState.restore();
       clearByokAdapterCache();
     }
   });
+});
+
+describe("Azure AI Foundry adapter", () => {
+  test.each([
+    [
+      "a resource endpoint",
+      "https://example.openai.azure.com/openai",
+      "https://example.openai.azure.com/openai/v1/responses?api-version=v1",
+    ],
+    [
+      "a project endpoint stored by an older config",
+      "https://example.services.ai.azure.com/api/projects/contracts/openai",
+      "https://example.services.ai.azure.com/openai/v1/responses?api-version=v1",
+    ],
+  ])(
+    "streams a Responses call through %s with the api-key header",
+    async (_shape, baseURL, expectedURL) => {
+      // Azure serves the OpenAI Responses stream; the recorded OpenAI answer is
+      // what an Azure OpenAI deployment sends back.
+      const recorded = cassetteFor(
+        loadProviderWireCassettes(),
+        "openai",
+        "text",
+      ).exchanges.at(0)?.response.body;
+      if (recorded?.encoding !== "text") {
+        throw new TypeError("The recorded Responses stream is text");
+      }
+      const requests: { url: string; headers: Headers; body: unknown }[] = [];
+      testFetchState.set(
+        Object.assign(
+          async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+            const body: unknown =
+              typeof init?.body === "string"
+                ? JSON.parse(init.body)
+                : undefined;
+            requests.push({
+              url: input instanceof Request ? input.url : input.toString(),
+              headers: new Headers(init?.headers),
+              body,
+            });
+            return new Response(recorded.text, {
+              status: 200,
+              headers: { "content-type": "text/event-stream; charset=utf-8" },
+            });
+          },
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      );
+      clearByokAdapterCache();
+      try {
+        const model = getTanStackTextModelForTask(
+          "chat",
+          azureConfig({
+            ...AZURE_PROVIDER,
+            baseURL,
+            deployments: [...AZURE_PROVIDER.deployments],
+          }),
+          MODEL_OPTIONS,
+        );
+        expect(model).toMatchObject({
+          keySource: "byok",
+          provider: "azure_foundry",
+          modelId: "chat-prod",
+          modelOptions: {},
+        });
+
+        let text = "";
+        for await (const chunk of model.adapter.chatStream({
+          threadId: "azure-foundry-thread",
+          logger: resolveDebugOption(false),
+          messages: [{ role: "user", content: "Fixture" }],
+          model: model.adapter.model,
+        })) {
+          if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
+            text += chunk.delta;
+          }
+        }
+
+        expect(text).toBe("The cassette plays.");
+        expect(requests).toHaveLength(1);
+        const request = requests.at(0) ?? panic("request recorded");
+        expect(request.url).toBe(expectedURL);
+        expect(request.headers.get("api-key")).toBe("azure-fixture-key");
+        expect(request.headers.get("authorization")).toBeNull();
+        expect(request.body).toMatchObject({
+          model: "chat-prod",
+          stream: true,
+        });
+      } finally {
+        testFetchState.restore();
+        clearByokAdapterCache();
+      }
+    },
+  );
 
   test("sends a failed request once; the generation layer owns retries", async () => {
     let sends = 0;

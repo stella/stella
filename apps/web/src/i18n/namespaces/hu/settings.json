@@ -102,19 +102,17 @@
       "apiKeyUpdatePlaceholder": "A frissítéshez adjon meg új kulcsot",
       "azure": {
         "addDeployment": "Üzembe helyezés hozzáadása",
-        "apiVersion": "API-verzió (nem kötelező)",
-        "apiVersionInvalid": "Csak betűket, számjegyeket és kötőjeleket használjon.",
         "chooseDeployments": "A Speciális részben válasszon Azure-üzembe helyezést minden módhoz.",
         "deploymentDuplicate": "{deployment} már szerepel a listában.",
         "deploymentInvalid": "Az üzembe helyezés neve betűvel vagy számjeggyel kezdődik, és csak betűket, számjegyeket, pontokat, kötőjeleket és aláhúzásjeleket tartalmaz, legfeljebb 64 karaktert.",
         "deploymentLimit": "A lista megtelt. Távolítson el egy üzembe helyezést, hogy újat adhasson hozzá.",
         "deployments": "Üzembe helyezések",
         "deploymentsHint": "Minden üzembe helyezés nevét pontosan úgy adja meg, ahogy az Azure-ban szerepel.",
-        "endpointHint": "Az erőforrás vagy egy Foundry-projekt végpontja, ahogy az Azure Portal mutatja.",
-        "needsValidation": "Adja meg az erőforrás üzembe helyezéseit, és mentsen az ellenőrzésükhöz. Addig az Azure-on keresztüli AI-kérések sikertelenek.",
+        "endpointHint": "Az erőforrás vagy egy Foundry-projekt végpontja, ahogy az Azure Portal mutatja. Az üzembe helyezéseket mindig magán az erőforráson keresztül hívjuk.",
+        "needsValidation": "Adja meg újra az erőforrás végpontját és üzembe helyezéseit, és mentsen az ellenőrzésükhöz. Addig az Azure-on keresztüli AI-kérések sikertelenek.",
         "noDeployments": "Még nincs megadva üzembe helyezés.",
         "removeDeployment": "{deployment} eltávolítása",
-        "scope": "Csak Azure OpenAI-modellek üzembe helyezései, a Responses API-n keresztül hívva. Más Foundry-modellek, például a Mistral, a Llama vagy a DeepSeek, nem támogatottak, és a PDF mód nem érhető el."
+        "scope": "Minden üzembe helyezésnek olyan OpenAI-modellt kell futtatnia, amelyet a Responses API kiszolgál. Más Foundry-modellek, például a Mistral, a Llama vagy a DeepSeek, nem támogatottak, és a PDF mód nem érhető el."
       },
       "azureModelNotEnabled": "Ellenőrizze, hogy a modell üzembe helyezése létezik-e a kiválasztott Azure-erőforrásban és régióban, és hogy a kulcs hozzáfér-e.",
       "baseUrl": "Alap-URL",

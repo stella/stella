@@ -2165,7 +2165,6 @@ test("an Azure resource saved before validation lists its deployments, picks one
       {
         provider: "azure_foundry",
         endpoint,
-        apiVersion: "",
         deployments: ["contracts-gpt"],
         region: "global",
       },

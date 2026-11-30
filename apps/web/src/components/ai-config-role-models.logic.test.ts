@@ -906,7 +906,6 @@ describe("Azure AI Foundry deployments", () => {
     apiKey: "",
     apiKeyMasked: "abcd****wxyz",
     endpoint: ENDPOINT,
-    apiVersion: "",
     deployments: ["contracts-gpt", "contracts-mini"],
     savedDeployments: "validated",
     region: "global",
@@ -921,7 +920,6 @@ describe("Azure AI Foundry deployments", () => {
           provider: "azure_foundry",
           apiKeyMasked: "abcd****wxyz",
           endpoint: ENDPOINT,
-          apiVersion: "2025-04-01-preview",
           deployments: {
             status: "validated",
             deployments: ["contracts-gpt", "contracts-mini"],
@@ -929,7 +927,7 @@ describe("Azure AI Foundry deployments", () => {
           region: "global",
         },
       ]),
-    ).toEqual([azure({ apiVersion: "2025-04-01-preview" })]);
+    ).toEqual([azure()]);
   });
 
   test("a resource saved before validation loads with no deployments and says so", () => {
@@ -950,23 +948,15 @@ describe("Azure AI Foundry deployments", () => {
 
   test("serializes only Azure's own fields, trimmed, keeping the saved key", () => {
     expect(
-      serializeProviderDrafts([
-        azure({ endpoint: `  ${ENDPOINT}/v1  `, apiVersion: " preview " }),
-      ]),
+      serializeProviderDrafts([azure({ endpoint: `  ${ENDPOINT}/v1  ` })]),
     ).toEqual([
       {
         provider: "azure_foundry",
         endpoint: `${ENDPOINT}/v1`,
-        apiVersion: "preview",
         deployments: ["contracts-gpt", "contracts-mini"],
         region: "global",
       },
     ]);
-    // An empty API version is sent, so a stored one is cleared to the default.
-    expect(serializeProviderDrafts([azure()]).at(0)).toHaveProperty(
-      "apiVersion",
-      "",
-    );
     // No deployments are sent rather than an empty list the API rejects.
     expect(
       serializeProviderDrafts([azure({ deployments: [] })]).at(0),
@@ -979,7 +969,6 @@ describe("Azure AI Foundry deployments", () => {
       provider: "azure_foundry",
       apiKey: "",
       endpoint: "",
-      apiVersion: "",
       deployments: [],
       savedDeployments: "unsaved",
       region: "global",
@@ -995,9 +984,6 @@ describe("Azure AI Foundry deployments", () => {
         { ...typed, endpoint: ENDPOINT, deployments: ["contracts-gpt"] },
       ]),
     ).toBe(true);
-    expect(hasUsableProviderDrafts([azure({ apiVersion: "2025/04" })])).toBe(
-      false,
-    );
     expect(hasUsableProviderDrafts([azure()])).toBe(true);
   });
 
@@ -1146,7 +1132,7 @@ describe("Azure AI Foundry deployments", () => {
     ).toBe(true);
     expect(
       hasProviderCredentialChanges({
-        draft: azure({ apiVersion: "preview" }),
+        draft: azure({ endpoint: `${ENDPOINT}/v1` }),
         stored,
       }),
     ).toBe(true);

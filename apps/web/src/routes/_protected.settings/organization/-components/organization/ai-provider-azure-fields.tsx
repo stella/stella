@@ -8,10 +8,7 @@ import { AlertTriangleIcon, PlusIcon, XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import {
-  azureDeploymentNameIssue,
-  isAzureApiVersionValid,
-} from "@/components/ai-config-role-models.logic";
+import { azureDeploymentNameIssue } from "@/components/ai-config-role-models.logic";
 import type {
   AzureDeploymentNameIssue,
   AzureFoundryProviderDraft,
@@ -20,8 +17,6 @@ import type {
 /** The endpoint shape the Azure portal shows for a resource. */
 const AZURE_ENDPOINT_PLACEHOLDER =
   "https://<resource>.openai.azure.com/openai/v1";
-/** The API version an empty field stands for. */
-const AZURE_DEFAULT_API_VERSION = "v1";
 
 const DEPLOYMENT_ISSUE_KEY = {
   invalid: "azure.deploymentInvalid",
@@ -36,8 +31,8 @@ type AzureFoundryFieldsProps = {
 };
 
 /**
- * An Azure AI Foundry row's own settings: the endpoint, an optional API
- * version and the deployments the organization runs. They stay editable
+ * An Azure AI Foundry row's own settings: the endpoint and the deployments
+ * the organization runs. They stay editable
  * beside a saved key, so a configuration saved before deployments were
  * validated is fixed by listing them, without entering the key again.
  */
@@ -48,7 +43,6 @@ export const AzureFoundryFields = ({
 }: AzureFoundryFieldsProps) => {
   const t = useTranslations("organization.aiConfig");
   const common = useTranslations("common");
-  const apiVersionValid = isAzureApiVersionValid(draft.apiVersion);
   return (
     <div className="grid gap-3">
       {draft.savedDeployments === "needs-validation" && (
@@ -63,46 +57,24 @@ export const AzureFoundryFields = ({
           <span className="min-w-0 flex-1">{t("azure.needsValidation")}</span>
         </p>
       )}
-      <div className="grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
-        <Field className="min-w-0">
-          <FieldLabel>{t("endpoint")}</FieldLabel>
-          <Input
-            dir="ltr"
-            type="url"
-            inputMode="url"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={disabled}
-            aria-invalid={draft.endpoint.trim().length === 0}
-            placeholder={AZURE_ENDPOINT_PLACEHOLDER}
-            value={draft.endpoint}
-            onChange={(event) =>
-              onChange({ ...draft, endpoint: event.target.value })
-            }
-          />
-          <FieldDescription>{t("azure.endpointHint")}</FieldDescription>
-        </Field>
-        <Field className="min-w-0">
-          <FieldLabel>{t("azure.apiVersion")}</FieldLabel>
-          <Input
-            dir="ltr"
-            autoComplete="off"
-            spellCheck={false}
-            disabled={disabled}
-            aria-invalid={!apiVersionValid}
-            placeholder={AZURE_DEFAULT_API_VERSION}
-            value={draft.apiVersion}
-            onChange={(event) =>
-              onChange({ ...draft, apiVersion: event.target.value })
-            }
-          />
-          {!apiVersionValid && (
-            <p className="text-destructive-foreground text-xs">
-              {t("azure.apiVersionInvalid")}
-            </p>
-          )}
-        </Field>
-      </div>
+      <Field className="min-w-0">
+        <FieldLabel>{t("endpoint")}</FieldLabel>
+        <Input
+          dir="ltr"
+          type="url"
+          inputMode="url"
+          autoComplete="off"
+          spellCheck={false}
+          disabled={disabled}
+          aria-invalid={draft.endpoint.trim().length === 0}
+          placeholder={AZURE_ENDPOINT_PLACEHOLDER}
+          value={draft.endpoint}
+          onChange={(event) =>
+            onChange({ ...draft, endpoint: event.target.value })
+          }
+        />
+        <FieldDescription>{t("azure.endpointHint")}</FieldDescription>
+      </Field>
       <AzureDeployments
         deployments={draft.deployments}
         disabled={disabled}

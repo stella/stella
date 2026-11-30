@@ -175,22 +175,17 @@ describe("probeProvider", () => {
     );
   });
 
-  test("Azure probe sends the configured API version to a Foundry project endpoint", async () => {
+  test("Azure probe calls a project endpoint's resource with api-version v1", async () => {
     const result = await probeProvider({
       provider: "azure_foundry",
       apiKey: "azure-key",
       endpoint: "https://example.services.ai.azure.com/api/projects/contracts",
-      apiVersion: "2025-04-01-preview",
       azureDeployments: ["chat-prod"],
     });
 
     expect(result).toEqual({ valid: true });
-    const call = calls.at(0);
-    expect(call?.url.pathname).toBe(
-      "/api/projects/contracts/openai/v1/responses",
-    );
-    expect(call?.url.searchParams.get("api-version")).toBe(
-      "2025-04-01-preview",
+    expect(calls.at(0)?.url.toString()).toBe(
+      "https://example.services.ai.azure.com/openai/v1/responses?api-version=v1",
     );
   });
 
@@ -251,6 +246,33 @@ describe("probeProvider", () => {
         'Deployment "typo-deployment": Azure AI Foundry rejected the key, ' +
         "endpoint or deployment (HTTP 404): The API deployment for this " +
         "resource does not exist.",
+    });
+  });
+
+  test("Azure probe names a deployment whose model the Responses API does not serve", async () => {
+    nextResponse = {
+      kind: "ok",
+      status: 400,
+      body: {
+        error: {
+          code: "OperationNotSupported",
+          message:
+            "The responses operation does not work with the specified model, mistral-large. Please choose different model and try again.",
+        },
+      },
+    };
+
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.services.ai.azure.com",
+      azureDeployments: ["mistral-large"],
+    });
+
+    expect(result).toMatchObject({
+      valid: false,
+      code: "ai_config_azure_model_not_enabled",
+      error: expect.stringContaining('Deployment "mistral-large"'),
     });
   });
 

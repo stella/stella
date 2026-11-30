@@ -881,15 +881,17 @@ describe("Azure AI Foundry settings", () => {
   test("a legacy config without deployments loads and is validated on its next save", async () => {
     const { probe, requests } = recordProbes();
     try {
+      // The shape configs stored before this provider ran on the Responses
+      // API: a project endpoint without `/v1` and a dated API version.
+      const legacyProvider = {
+        provider: "azure_foundry",
+        apiKey: "azure-legacy-key",
+        baseURL:
+          "https://example.services.ai.azure.com/api/projects/contracts/openai",
+        apiVersion: "2024-10-21",
+      } as const;
       const legacy: OrgAIConfig = {
-        providers: [
-          {
-            provider: "azure_foundry",
-            apiKey: "azure-legacy-key",
-            baseURL: "https://example.openai.azure.com/openai",
-            apiVersion: "2024-10-21",
-          },
-        ],
+        providers: [legacyProvider],
         overrideModels: azureOverrides,
         decision: null,
       };
@@ -918,15 +920,36 @@ describe("Azure AI Foundry settings", () => {
         providers: [
           {
             provider: "azure_foundry",
-            apiVersion: "2024-10-21",
+            endpoint: "https://example.services.ai.azure.com/openai",
             deployments: { status: "validated" },
           },
         ],
       });
-      // The stored key and API version are reused for the validation calls.
+      expect(JSON.stringify(result)).not.toContain("2024-10-21");
+      // The stored key is reused; the project endpoint is called on its
+      // resource with the only API version `/openai/v1` accepts.
       expect(requests).toHaveLength(2);
       expect(requests.at(0)?.apiKey).toBe("azure-legacy-key");
-      expect(requests.at(0)?.url).toContain("api-version=2024-10-21");
+      expect(requests.at(0)?.url).toBe(
+        "https://example.services.ai.azure.com/openai/v1/responses?api-version=v1",
+      );
+      const written = db.written();
+      if (!written) {
+        throw new Error("Expected saved settings");
+      }
+      const saved = await decryptAIConfig(
+        toSafeId<"organization">("org_test"),
+        written.aiConfigEncrypted,
+        written.aiConfigIv,
+      );
+      expect(saved.providers).toEqual([
+        {
+          provider: "azure_foundry",
+          apiKey: "azure-legacy-key",
+          baseURL: "https://example.services.ai.azure.com/openai",
+          deployments: ["chat-prod", "fast-prod"],
+        },
+      ]);
     } finally {
       probe.mockRestore();
     }

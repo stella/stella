@@ -2,7 +2,6 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import {
-  AZURE_FOUNDRY_API_VERSION_PATTERN,
   AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN,
   AZURE_FOUNDRY_MAX_DEPLOYMENTS,
   ORGANIZATION_AI_PROVIDERS,
@@ -36,13 +35,6 @@ export const validateProviderBody = v.object({
   region: v.optional(v.picklist(["global", "eu", "ch"])),
   // Azure AI Foundry only: where the deployments are served and which to call.
   endpoint: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2048))),
-  apiVersion: v.optional(
-    v.pipe(
-      v.string(),
-      v.maxLength(64),
-      v.regex(new RegExp(AZURE_FOUNDRY_API_VERSION_PATTERN, "u")),
-    ),
-  ),
   deployments: v.optional(
     v.pipe(
       v.array(
@@ -101,16 +93,14 @@ const validateProvider = createSafeSessionHandler(
     }
     if (
       body.provider !== "azure_foundry" &&
-      (body.endpoint !== undefined ||
-        body.apiVersion !== undefined ||
-        body.deployments !== undefined)
+      (body.endpoint !== undefined || body.deployments !== undefined)
     ) {
       return Result.err(
         new HandlerError({
           code: "ai_config_provider_invalid",
           status: 400,
           message:
-            "Endpoint, API version and deployments are supported only for Azure AI Foundry",
+            "Endpoint and deployments are supported only for Azure AI Foundry",
         }),
       );
     }
@@ -173,7 +163,6 @@ const validateProvider = createSafeSessionHandler(
             ...(body.provider === "azure_foundry"
               ? {
                   endpoint: body.endpoint,
-                  apiVersion: body.apiVersion,
                   azureDeployments: body.deployments,
                 }
               : {}),

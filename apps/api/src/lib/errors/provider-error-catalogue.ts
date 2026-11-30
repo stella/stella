@@ -50,6 +50,35 @@ const classifyGoogleSetupErrorReason = (
   return undefined;
 };
 
+/**
+ * Azure answers a deployment the Responses API cannot use in two ways: 404
+ * `DeploymentNotFound` for a name the resource does not have, and 400 for a
+ * deployment whose model the Responses API does not serve (a non-OpenAI
+ * Foundry model outside Microsoft's Responses list). Both are fixed in the
+ * Azure portal by deploying a supported model under the listed name.
+ */
+const AZURE_UNSUPPORTED_MODEL_CODES: ReadonlySet<string> = new Set([
+  "OperationNotSupported",
+  "unsupported_model",
+  "model_not_supported",
+]);
+
+const isAzureDeploymentUnusable = (error: Record<string, unknown>): boolean => {
+  const code = error["code"];
+  if (code === "DeploymentNotFound") {
+    return true;
+  }
+  if (typeof code === "string" && AZURE_UNSUPPORTED_MODEL_CODES.has(code)) {
+    return true;
+  }
+  const message =
+    typeof error["message"] === "string" ? error["message"].toLowerCase() : "";
+  return (
+    message.includes("does not work with the specified model") ||
+    (message.includes("responses") && message.includes("not supported"))
+  );
+};
+
 const identifyAnthropicSetupError = (
   error: Record<string, unknown>,
 ): ProviderSetupErrorCode | undefined => {
@@ -155,7 +184,7 @@ export const identifyProviderSetupError = ({
         ? PROVIDER_SETUP_ERROR_CODE.openrouterNoCredits
         : undefined;
     case "azure_foundry":
-      return code === "DeploymentNotFound"
+      return isAzureDeploymentUnusable(error)
         ? PROVIDER_SETUP_ERROR_CODE.azureModelNotEnabled
         : undefined;
     case "bedrock":

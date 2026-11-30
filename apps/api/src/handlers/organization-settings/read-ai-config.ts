@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import type { DataRegion, OrgAIConfig } from "@/api/lib/ai-config";
 import { decryptAIConfig, maskApiKey } from "@/api/lib/ai-config-crypto";
 import {
+  type AzureFoundryDeploymentsResponse,
   decisionModelResponse,
   providerResponseExtras,
   providerResponseRegion,
@@ -10,7 +11,6 @@ import {
 } from "@/api/lib/ai-config-response";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
-import type { AzureFoundryDeploymentState } from "@/api/lib/azure-foundry";
 import { hasTanStackInstanceProvider } from "@/api/lib/tanstack-ai-models";
 import {
   hasCustomerDecisionModel,
@@ -50,8 +50,7 @@ type AIConfigResult = {
           apiKeyMasked: string;
           anthropicWorkspaceId?: string | undefined;
           endpoint?: string | undefined;
-          apiVersion?: string | undefined;
-          deployments?: AzureFoundryDeploymentState | undefined;
+          deployments?: AzureFoundryDeploymentsResponse | undefined;
           region: DataRegion;
         }[];
         overrideModels: OrgAIConfig["overrideModels"];

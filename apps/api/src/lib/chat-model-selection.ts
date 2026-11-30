@@ -48,7 +48,7 @@ import type { ModelUnratedReason } from "@stll/ai-catalog/benchmarks";
 
 import { resolveOrgAIModelForTask } from "@/api/lib/ai-config";
 import type { OrgAIConfig, OrgAIProviderConfig } from "@/api/lib/ai-config";
-import { azureFoundryDeploymentState } from "@/api/lib/azure-foundry";
+import { azureFoundryConfigState } from "@/api/lib/azure-foundry";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   getActiveProvider,
@@ -184,7 +184,7 @@ const deploymentChatModelOptions = (
   if (providerConfig.provider !== "azure_foundry") {
     return [];
   }
-  const state = azureFoundryDeploymentState(providerConfig);
+  const state = azureFoundryConfigState(providerConfig);
   return state.status === "validated"
     ? state.deployments.map((modelId) =>
         deploymentChatModelOption(providerConfig.provider, modelId),

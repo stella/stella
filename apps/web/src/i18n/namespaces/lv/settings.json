@@ -102,19 +102,17 @@
       "apiKeyUpdatePlaceholder": "Ievadiet jaunu atslēgu, lai atjauninātu",
       "azure": {
         "addDeployment": "Pievienot izvietojumu",
-        "apiVersion": "API versija (neobligāti)",
-        "apiVersionInvalid": "Izmantojiet tikai burtus, ciparus un defises.",
         "chooseDeployments": "Sadaļā “Papildu iestatījumi” katram režīmam izvēlieties Azure izvietojumu.",
         "deploymentDuplicate": "{deployment} jau ir sarakstā.",
         "deploymentInvalid": "Izvietojuma nosaukums sākas ar burtu vai ciparu un satur tikai burtus, ciparus, punktus, defises un pasvītras, ne vairāk kā 64 rakstzīmes.",
         "deploymentLimit": "Saraksts ir pilns. Noņemiet izvietojumu, lai pievienotu citu.",
         "deployments": "Izvietojumi",
         "deploymentsHint": "Ievadiet katra izvietojuma nosaukumu tieši tā, kā tas redzams Azure.",
-        "endpointHint": "Resursa vai Foundry projekta galamērķis, kā tas redzams Azure portālā.",
-        "needsValidation": "Norādiet šī resursa izvietojumus un saglabājiet, lai tos pārbaudītu. Līdz tam AI pieprasījumi caur Azure neizdodas.",
+        "endpointHint": "Resursa vai Foundry projekta galamērķis, kā tas redzams Azure portālā. Izvietojumi vienmēr tiek izsaukti caur pašu resursu.",
+        "needsValidation": "Vēlreiz ievadiet šī resursa galamērķi un izvietojumus un saglabājiet, lai tos pārbaudītu. Līdz tam AI pieprasījumi caur Azure neizdodas.",
         "noDeployments": "Vēl nav norādīts neviens izvietojums.",
         "removeDeployment": "Noņemt {deployment}",
-        "scope": "Tikai Azure OpenAI modeļu izvietojumi, kas tiek izsaukti, izmantojot Responses API. Citi Foundry modeļi, piemēram, Mistral, Llama vai DeepSeek, netiek atbalstīti, un PDF režīms nav pieejams."
+        "scope": "Katram izvietojumam jāizmanto OpenAI modelis, ko apkalpo Responses API. Citi Foundry modeļi, piemēram, Mistral, Llama vai DeepSeek, netiek atbalstīti, un PDF režīms nav pieejams."
       },
       "azureModelNotEnabled": "Pārbaudiet, vai modeļa izvietojums pastāv atlasītajā Azure resursā un reģionā un vai šai atslēgai ir piekļuve tam.",
       "baseUrl": "Bāzes URL",

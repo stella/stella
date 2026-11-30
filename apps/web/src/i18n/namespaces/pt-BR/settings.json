@@ -102,19 +102,17 @@
       "apiKeyUpdatePlaceholder": "Digite a nova chave para atualizar",
       "azure": {
         "addDeployment": "Adicionar implantação",
-        "apiVersion": "Versão da API (opcional)",
-        "apiVersionInvalid": "Use apenas letras, dígitos e hifens.",
         "chooseDeployments": "Em Avançado, escolha uma implantação do Azure para cada modo.",
         "deploymentDuplicate": "{deployment} já está na lista.",
         "deploymentInvalid": "O nome de uma implantação começa com uma letra ou um dígito e usa apenas letras, dígitos, pontos, hifens e sublinhados, com até 64 caracteres.",
         "deploymentLimit": "A lista está cheia. Remova uma implantação para adicionar outra.",
         "deployments": "Implantações",
         "deploymentsHint": "Digite o nome de cada implantação exatamente como aparece no Azure.",
-        "endpointHint": "O endpoint do recurso ou de um projeto do Foundry, como aparece no portal do Azure.",
-        "needsValidation": "Liste as implantações deste recurso e salve para validá-las. Até lá, as solicitações de IA pelo Azure falham.",
+        "endpointHint": "O endpoint do recurso ou de um projeto do Foundry, como aparece no portal do Azure. As implantações são sempre chamadas pelo próprio recurso.",
+        "needsValidation": "Informe novamente o endpoint e as implantações deste recurso e salve para validá-los. Até lá, as solicitações de IA pelo Azure falham.",
         "noDeployments": "Nenhuma implantação listada ainda.",
         "removeDeployment": "Remover {deployment}",
-        "scope": "Somente implantações de modelos do Azure OpenAI, chamadas pela Responses API. Outros modelos do Foundry, como Mistral, Llama ou DeepSeek, não são compatíveis, e o modo PDF não está disponível."
+        "scope": "Cada implantação deve executar um modelo da OpenAI atendido pela Responses API. Outros modelos do Foundry, como Mistral, Llama ou DeepSeek, não são compatíveis, e o modo PDF não está disponível."
       },
       "azureModelNotEnabled": "Confira se a implantação do modelo existe no recurso e na região do Azure selecionados e se esta chave pode acessá-la.",
       "baseUrl": "URL base",

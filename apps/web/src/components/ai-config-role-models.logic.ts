@@ -1,7 +1,6 @@
 import { panic } from "better-result";
 
 import {
-  AZURE_FOUNDRY_API_VERSION_PATTERN,
   AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN,
   AZURE_FOUNDRY_MAX_DEPLOYMENTS,
   BYOK_DEFAULT_MODELS,
@@ -124,8 +123,6 @@ export type AzureDeploymentsStatus =
 export type AzureFoundryProviderDraft = ProviderCredentialFields & {
   provider: "azure_foundry";
   endpoint: string;
-  /** Empty means Azure's default API version. */
-  apiVersion: string;
   /** Deployment names exactly as in Azure; these are the row's model ids. */
   deployments: readonly string[];
   savedDeployments: AzureDeploymentsStatus;
@@ -146,10 +143,6 @@ export type ProviderModelSource =
 // them here lets the row say what is wrong before a save round trip.
 const AZURE_DEPLOYMENT_NAME_PATTERN = new RegExp(
   AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN,
-  "u",
-);
-const AZURE_API_VERSION_PATTERN = new RegExp(
-  AZURE_FOUNDRY_API_VERSION_PATTERN,
   "u",
 );
 export const AZURE_MAX_DEPLOYMENTS = AZURE_FOUNDRY_MAX_DEPLOYMENTS;
@@ -173,12 +166,8 @@ export const azureDeploymentNameIssue = ({
   return deployments.includes(name) ? "duplicate" : null;
 };
 
-export const isAzureApiVersionValid = (apiVersion: string): boolean =>
-  AZURE_API_VERSION_PATTERN.test(apiVersion.trim());
-
 const isAzureDraftComplete = (draft: AzureFoundryProviderDraft): boolean =>
   draft.endpoint.trim().length > 0 &&
-  isAzureApiVersionValid(draft.apiVersion) &&
   draft.deployments.length > 0 &&
   draft.deployments.length <= AZURE_MAX_DEPLOYMENTS &&
   new Set(draft.deployments).size === draft.deployments.length &&
@@ -212,7 +201,6 @@ const haveProviderSettingsChanged = ({
     return (
       saved === undefined ||
       draft.endpoint.trim() !== saved.endpoint ||
-      draft.apiVersion.trim() !== saved.apiVersion ||
       draft.deployments.join("\n") !== saved.deployments.join("\n")
     );
   }
@@ -276,7 +264,6 @@ export type StoredProviderConfig = {
   provider: string;
   apiKeyMasked?: string | undefined;
   endpoint?: string | undefined;
-  apiVersion?: string | undefined;
   deployments?: StoredAzureDeployments | undefined;
   region?: string | undefined;
 };
@@ -304,7 +291,6 @@ export type SerializedProviderConfig =
       provider: "azure_foundry";
       apiKey?: string;
       endpoint?: string;
-      apiVersion: string;
       deployments?: string[];
       region: RegionValue;
     };
@@ -397,7 +383,6 @@ export function createProviderCredentialDraft(
         provider,
         ...credentials,
         endpoint: "",
-        apiVersion: "",
         deployments: [],
         savedDeployments: "unsaved",
       }
@@ -421,7 +406,6 @@ const draftFromStoredProvider = (
       apiKey: "",
       apiKeyMasked: providerConfig.apiKeyMasked,
       endpoint: providerConfig.endpoint ?? "",
-      apiVersion: providerConfig.apiVersion ?? "",
       deployments: stored?.status === "validated" ? stored.deployments : [],
       savedDeployments: stored?.status ?? "needs-validation",
       region: "global",
@@ -892,8 +876,6 @@ const serializeProviderDraft = (
       provider: providerDraft.provider,
       ...replacementKey,
       ...(endpoint ? { endpoint } : {}),
-      // Empty clears a stored version back to Azure's default.
-      apiVersion: providerDraft.apiVersion.trim(),
       ...(providerDraft.deployments.length > 0
         ? { deployments: [...providerDraft.deployments] }
         : {}),

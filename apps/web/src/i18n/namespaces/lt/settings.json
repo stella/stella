@@ -102,19 +102,17 @@
       "apiKeyUpdatePlaceholder": "Įveskite naują raktą, kad atnaujintumėte",
       "azure": {
         "addDeployment": "Pridėti diegimą",
-        "apiVersion": "API versija (neprivaloma)",
-        "apiVersionInvalid": "Naudokite tik raides, skaitmenis ir brūkšnelius.",
         "chooseDeployments": "Skiltyje „Išplėstiniai nustatymai“ kiekvienam režimui pasirinkite Azure diegimą.",
         "deploymentDuplicate": "{deployment} jau yra sąraše.",
         "deploymentInvalid": "Diegimo pavadinimas prasideda raide arba skaitmeniu ir jame gali būti tik raidės, skaitmenys, taškai, brūkšneliai ir pabraukimo brūkšniai, iki 64 simbolių.",
         "deploymentLimit": "Sąrašas pilnas. Pašalinkite diegimą, kad galėtumėte pridėti kitą.",
         "deployments": "Diegimai",
         "deploymentsHint": "Įveskite kiekvieno diegimo pavadinimą tiksliai taip, kaip jis rodomas Azure.",
-        "endpointHint": "Išteklio arba Foundry projekto galinis taškas, kaip rodoma Azure portale.",
-        "needsValidation": "Nurodykite šio išteklio diegimus ir išsaugokite, kad jie būtų patikrinti. Iki tol DI užklausos per Azure nepavyks.",
+        "endpointHint": "Išteklio arba Foundry projekto galinis taškas, kaip rodoma Azure portale. Diegimai visada kviečiami per patį išteklių.",
+        "needsValidation": "Iš naujo įveskite šio išteklio galinį tašką ir diegimus ir išsaugokite, kad jie būtų patikrinti. Iki tol DI užklausos per Azure nepavyks.",
         "noDeployments": "Diegimų dar nenurodyta.",
         "removeDeployment": "Pašalinti {deployment}",
-        "scope": "Tik Azure OpenAI modelių diegimai, kviečiami per Responses API. Kiti Foundry modeliai, pvz., Mistral, Llama ar DeepSeek, nepalaikomi, o PDF režimas neprieinamas."
+        "scope": "Kiekvienas diegimas turi naudoti OpenAI modelį, kurį aptarnauja Responses API. Kiti Foundry modeliai, pvz., Mistral, Llama ar DeepSeek, nepalaikomi, o PDF režimas neprieinamas."
       },
       "azureModelNotEnabled": "Patikrinkite, ar modelio diegimas yra pasirinktame Azure ištekliuje ir regione ir ar šis raktas turi prieigą prie jo.",
       "baseUrl": "Bazinis URL",

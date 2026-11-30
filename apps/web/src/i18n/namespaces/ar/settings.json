@@ -102,19 +102,17 @@
       "apiKeyUpdatePlaceholder": "أدخل مفتاحًا جديدًا للتحديث",
       "azure": {
         "addDeployment": "إضافة عملية نشر",
-        "apiVersion": "إصدار API (اختياري)",
-        "apiVersionInvalid": "استخدم الأحرف والأرقام والشرطات فقط.",
         "chooseDeployments": "اختر عملية نشر من Azure لكل وضع ضمن خيارات متقدمة.",
         "deploymentDuplicate": "{deployment} موجود في القائمة بالفعل.",
         "deploymentInvalid": "يبدأ اسم عملية النشر بحرف أو رقم، ولا يحتوي إلا على أحرف وأرقام ونقاط وشرطات وشرطات سفلية، بحد أقصى 64 حرفًا.",
         "deploymentLimit": "القائمة ممتلئة. أزل عملية نشر لإضافة أخرى.",
         "deployments": "عمليات النشر",
         "deploymentsHint": "أدخل اسم كل عملية نشر تمامًا كما يظهر في Azure.",
-        "endpointHint": "نقطة نهاية المورد أو نقطة نهاية مشروع Foundry، كما تظهر في بوابة Azure.",
-        "needsValidation": "أدرج عمليات النشر لهذا المورد واحفظ للتحقق منها. حتى ذلك الحين، تفشل طلبات الذكاء الاصطناعي عبر Azure.",
+        "endpointHint": "نقطة نهاية المورد أو نقطة نهاية مشروع Foundry، كما تظهر في بوابة Azure. تُستدعى عمليات النشر دائمًا عبر المورد نفسه.",
+        "needsValidation": "أدخل نقطة نهاية هذا المورد وعمليات النشر الخاصة به مرة أخرى واحفظ للتحقق منها. حتى ذلك الحين، تفشل طلبات الذكاء الاصطناعي عبر Azure.",
         "noDeployments": "لم تُضف أي عمليات نشر بعد.",
         "removeDeployment": "إزالة {deployment}",
-        "scope": "عمليات نشر نماذج Azure OpenAI فقط، عبر Responses API. لا تُدعم نماذج Foundry الأخرى مثل Mistral أو Llama أو DeepSeek، ووضع PDF غير متاح."
+        "scope": "يجب أن تشغّل كل عملية نشر نموذج OpenAI تخدمه Responses API. لا تُدعم نماذج Foundry الأخرى مثل Mistral أو Llama أو DeepSeek، ووضع PDF غير متاح."
       },
       "azureModelNotEnabled": "تحقق من وجود نشر النموذج في مورد Azure والمنطقة المحددين، ومن أن هذا المفتاح يملك صلاحية الوصول إليه.",
       "baseUrl": "عنوان URL الأساسي",

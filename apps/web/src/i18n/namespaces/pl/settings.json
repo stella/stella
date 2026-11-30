@@ -102,19 +102,17 @@
       "apiKeyUpdatePlaceholder": "Wprowadź nowy klucz, aby go zaktualizować",
       "azure": {
         "addDeployment": "Dodaj wdrożenie",
-        "apiVersion": "Wersja API (opcjonalnie)",
-        "apiVersionInvalid": "Użyj tylko liter, cyfr i łączników.",
         "chooseDeployments": "W sekcji Zaawansowane wybierz wdrożenie Azure dla każdego trybu.",
         "deploymentDuplicate": "{deployment} jest już na liście.",
         "deploymentInvalid": "Nazwa wdrożenia zaczyna się od litery lub cyfry i zawiera tylko litery, cyfry, kropki, łączniki i podkreślenia, maksymalnie 64 znaki.",
         "deploymentLimit": "Lista jest pełna. Usuń wdrożenie, aby dodać kolejne.",
         "deployments": "Wdrożenia",
         "deploymentsHint": "Wpisz nazwę każdego wdrożenia dokładnie tak, jak w Azure.",
-        "endpointHint": "Punkt końcowy zasobu lub projektu Foundry, taki jak w portalu Azure.",
-        "needsValidation": "Podaj wdrożenia tego zasobu i zapisz, aby je zweryfikować. Do tego czasu żądania AI przez Azure kończą się błędem.",
+        "endpointHint": "Punkt końcowy zasobu lub projektu Foundry, taki jak w portalu Azure. Wdrożenia są zawsze wywoływane przez sam zasób.",
+        "needsValidation": "Podaj ponownie punkt końcowy i wdrożenia tego zasobu i zapisz, aby je zweryfikować. Do tego czasu żądania AI przez Azure kończą się błędem.",
         "noDeployments": "Nie dodano jeszcze żadnych wdrożeń.",
         "removeDeployment": "Usuń {deployment}",
-        "scope": "Tylko wdrożenia modeli Azure OpenAI, wywoływane przez Responses API. Inne modele Foundry, np. Mistral, Llama czy DeepSeek, nie są obsługiwane, a tryb PDF jest niedostępny."
+        "scope": "Każde wdrożenie musi korzystać z modelu OpenAI obsługiwanego przez Responses API. Inne modele Foundry, np. Mistral, Llama czy DeepSeek, nie są obsługiwane, a tryb PDF jest niedostępny."
       },
       "azureModelNotEnabled": "Sprawdź, czy wdrożenie modelu istnieje w wybranym zasobie i regionie Azure oraz czy ten klucz ma do niego dostęp.",
       "baseUrl": "Bazowy URL",

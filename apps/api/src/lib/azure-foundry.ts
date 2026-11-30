@@ -2,14 +2,21 @@ import { Result } from "better-result";
 
 import { parseSafeOutboundUrl } from "@/api/lib/safe-outbound-fetch";
 
-export const AZURE_FOUNDRY_DEFAULT_API_VERSION = "v1";
+/**
+ * The API version every request sends. The TanStack Azure adapter always
+ * appends `api-version` (its client refuses an empty one), and Azure's `/v1`
+ * surface accepts only `v1` there: a dated version is refused ("API version
+ * not supported"). A version stored by an older config is therefore ignored.
+ */
+export const AZURE_FOUNDRY_API_VERSION = "v1";
 
 /**
  * The DNS zones Azure serves OpenAI deployments from. An organization's
  * endpoint must sit under one of them, so a saved endpoint can only reach
  * Microsoft's own front doors, never a host the organization or an attacker
  * controls (the runtime adapter sends with the platform `fetch`, which does
- * not pin DNS the way the safe outbound fetch does).
+ * not pin DNS the way the safe outbound fetch does). Sovereign clouds
+ * (`azure.us`, `azure.cn`) are not included.
  */
 const AZURE_FOUNDRY_HOST_SUFFIXES = [
   ".openai.azure.com",
@@ -17,17 +24,20 @@ const AZURE_FOUNDRY_HOST_SUFFIXES = [
   ".services.ai.azure.com",
 ] as const;
 
-export const resolveAzureFoundryApiVersion = (
-  apiVersion: string | undefined,
-): string => apiVersion?.trim() || AZURE_FOUNDRY_DEFAULT_API_VERSION;
+/** Foundry project endpoints are served from the resource's own host. */
+const AZURE_FOUNDRY_PROJECT_HOST_SUFFIX = ".services.ai.azure.com";
 
 export type AzureFoundryBaseURLResult =
   { ok: true; baseURL: string } | { ok: false; error: string };
 
 /**
- * Normalize an Azure AI Foundry / Azure OpenAI endpoint into the stored
- * base URL shape. User-pasted `/openai/v1` endpoints are stored without the
- * trailing `/v1`; `azureFoundryResponsesBaseURL` adds it back for requests.
+ * Normalize an Azure OpenAI or Azure AI Foundry endpoint to the stored shape,
+ * `https://<resource host>/openai`. Every accepted form names one resource:
+ * the resource root, its `/openai` or `/openai/v1` path, or a Foundry project
+ * endpoint (`/api/projects/<project>`, optionally with `/openai` or
+ * `/openai/v1`). A project endpoint is reduced to its resource, because
+ * deployments belong to the resource, and the project path's own `/v1`
+ * surface refuses the `api-version` parameter the adapter always sends.
  */
 export const normalizeAzureFoundryBaseURL = (
   rawEndpoint: string,
@@ -41,7 +51,8 @@ export const normalizeAzureFoundryBaseURL = (
   }
 
   const parsed = safeURL.value;
-  if (!isAzureFoundryHost(parsed.hostname)) {
+  const host = parsed.hostname.toLowerCase();
+  if (!hasSuffix(host, AZURE_FOUNDRY_HOST_SUFFIXES)) {
     return {
       ok: false,
       error:
@@ -56,67 +67,49 @@ export const normalizeAzureFoundryBaseURL = (
       error: "Endpoint must not include query parameters or fragments",
     };
   }
-
-  const path = normalizeEndpointPath(parsed.pathname);
-  if (!path.ok) {
-    return path;
+  if (parsed.port !== "") {
+    return { ok: false, error: "Endpoint must not include a port" };
   }
 
-  return {
-    ok: true,
-    baseURL: `${parsed.origin}${path.pathname}`,
-  };
+  const shape = endpointPathShape(trimTrailingSlashes(parsed.pathname));
+  if (
+    shape === "unknown" ||
+    (shape === "project" &&
+      !hasSuffix(host, [AZURE_FOUNDRY_PROJECT_HOST_SUFFIX]))
+  ) {
+    return {
+      ok: false,
+      error:
+        "Endpoint must be an Azure OpenAI resource endpoint or an Azure " +
+        "AI Foundry project endpoint",
+    };
+  }
+
+  return { ok: true, baseURL: `https://${host}/openai` };
 };
 
-type EndpointPathResult =
-  { ok: true; pathname: string } | { ok: false; error: string };
+const PROJECT_ENDPOINT_PATH =
+  /^\/api\/projects\/[A-Za-z0-9][A-Za-z0-9._-]*(?:\/openai(?:\/v1)?)?$/u;
 
-const normalizeEndpointPath = (rawPathname: string): EndpointPathResult => {
-  const pathname = trimTrailingSlashes(rawPathname);
-
-  if (pathname === "") {
-    return { ok: true, pathname: "/openai" };
+const endpointPathShape = (
+  pathname: string,
+): "resource" | "project" | "unknown" => {
+  if (pathname === "" || pathname === "/openai" || pathname === "/openai/v1") {
+    return "resource";
   }
-
-  if (pathname === "/openai") {
-    return { ok: true, pathname };
-  }
-
-  if (pathname === "/openai/v1") {
-    return { ok: true, pathname: "/openai" };
-  }
-
-  if (pathname.startsWith("/api/projects/")) {
-    if (pathname.endsWith("/openai")) {
-      return { ok: true, pathname };
-    }
-    if (pathname.endsWith("/openai/v1")) {
-      return {
-        ok: true,
-        pathname: pathname.slice(0, -"/v1".length),
-      };
-    }
-    return { ok: true, pathname: `${pathname}/openai` };
-  }
-
-  return {
-    ok: false,
-    error:
-      "Endpoint must be an Azure OpenAI /openai/v1 endpoint or an Azure Foundry project endpoint",
-  };
+  return PROJECT_ENDPOINT_PATH.test(pathname) ? "project" : "unknown";
 };
 
-const isAzureFoundryHost = (hostname: string): boolean => {
-  const host = hostname.toLowerCase();
-  return AZURE_FOUNDRY_HOST_SUFFIXES.some(
+const hasSuffix = (host: string, suffixes: readonly string[]): boolean =>
+  suffixes.some(
     (suffix) => host.endsWith(suffix) && host.length > suffix.length,
   );
-};
 
 /**
- * The base URL the Responses adapter and the validation probe send to: the
- * stored endpoint normalized again (a config saved before the host rule
- * existed fails here instead of being sent to), plus the `/v1` API path.
+ * The base URL the Responses adapter and the validation probe send to:
+ * `https://<resource host>/openai/v1`. The stored endpoint is normalized
+ * again, so a config saved before the host rule, or with a project path,
+ * resolves to its resource or fails instead of being sent to.
  */
 export const azureFoundryResponsesBaseURL = (
   storedBaseURL: string,
@@ -128,28 +121,44 @@ export const azureFoundryResponsesBaseURL = (
 };
 
 /**
- * Which deployments an organization may run. A config saved before
- * deployments were validated on save has none recorded: it loads, and the
- * settings page asks the admin to validate it again before it runs.
+ * Whether an organization's Azure AI Foundry config can run, and where. A
+ * config saved before deployments were validated has none recorded, and one
+ * whose stored endpoint fails the host rule must not be sent to: both load,
+ * and the settings page asks the admin to validate them again.
  */
-export type AzureFoundryDeploymentState =
-  | { status: "validated"; deployments: readonly string[] }
-  | { status: "needs-validation" };
+export type AzureFoundryConfigState =
+  | {
+      status: "validated";
+      deployments: readonly string[];
+      responsesBaseURL: string;
+    }
+  | {
+      status: "needs-validation";
+      reason: "deployments-missing" | "endpoint-invalid";
+    };
 
-export const azureFoundryDeploymentState = (config: {
+export const azureFoundryConfigState = (config: {
+  baseURL: string;
   deployments?: readonly string[] | undefined;
-}): AzureFoundryDeploymentState =>
-  config.deployments === undefined || config.deployments.length === 0
-    ? { status: "needs-validation" }
-    : { status: "validated", deployments: config.deployments };
+}): AzureFoundryConfigState => {
+  const base = azureFoundryResponsesBaseURL(config.baseURL);
+  if (!base.ok) {
+    return { status: "needs-validation", reason: "endpoint-invalid" };
+  }
+  if (config.deployments === undefined || config.deployments.length === 0) {
+    return { status: "needs-validation", reason: "deployments-missing" };
+  }
+  return {
+    status: "validated",
+    deployments: config.deployments,
+    responsesBaseURL: base.baseURL,
+  };
+};
 
 const trimTrailingSlashes = (value: string): string => {
   let end = value.length;
-  while (end > 1 && value[end - 1] === "/") {
+  while (end > 0 && value[end - 1] === "/") {
     end -= 1;
-  }
-  if (end === 1 && value === "/") {
-    return "";
   }
   return value.slice(0, end);
 };

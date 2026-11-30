@@ -75,10 +75,10 @@ import {
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
 import {
-  azureFoundryDeploymentState,
-  azureFoundryResponsesBaseURL,
-  resolveAzureFoundryApiVersion,
+  AZURE_FOUNDRY_API_VERSION,
+  azureFoundryConfigState,
 } from "@/api/lib/azure-foundry";
+import type { AzureFoundryConfigState } from "@/api/lib/azure-foundry";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   AIDataClass,
@@ -483,11 +483,12 @@ type ModelOverride = {
   provider?: AIProvider | undefined;
 };
 
-/** Where an organization's Azure AI Foundry deployments are served. */
-type AzureFoundryEndpoint = {
-  baseURL: string;
-  apiVersion?: string | undefined;
-};
+/**
+ * Where an organization's Azure AI Foundry deployments are served: the
+ * resource's `/openai/v1` URL from a validated config
+ * (`azureFoundryConfigState`), never a stored value read directly.
+ */
+type AzureFoundryEndpoint = { responsesBaseURL: string };
 
 type TanStackModelFactoryOptions = {
   provider: AIProvider;
@@ -961,8 +962,8 @@ type AzureFoundryAdapterOptions = {
   /** The deployment name, which the Responses API takes as `model`. */
   modelId: string;
   apiKey: string;
-  baseURL: string;
-  apiVersion: string;
+  /** `https://<resource host>/openai/v1`. */
+  responsesBaseURL: string;
 };
 
 /**
@@ -974,8 +975,7 @@ type AzureFoundryAdapterOptions = {
 const createExtendedAzureFoundryAdapter = ({
   modelId,
   apiKey,
-  baseURL,
-  apiVersion,
+  responsesBaseURL,
 }: AzureFoundryAdapterOptions): AnyTextAdapter => {
   const azure = extendAdapter(createAzureOpenaiText, [
     createModel(modelId, {
@@ -983,9 +983,11 @@ const createExtendedAzureFoundryAdapter = ({
       features: ["structured_outputs"] as const,
     }),
   ]);
+  // The adapter appends `?api-version=` to every request; `v1` is the only
+  // value the resource's `/openai/v1` surface accepts.
   return azure(modelId, apiKey, {
-    baseURL,
-    apiVersion,
+    baseURL: responsesBaseURL,
+    apiVersion: AZURE_FOUNDRY_API_VERSION,
     ...SDK_RETRIES_OFF,
   });
 };
@@ -1261,10 +1263,11 @@ export const createTanStackTextAdapterFactory = (
     };
   }
   if (options.apiKey === undefined) {
-    const availability = checkManagedProviderAvailable(
-      options.provider,
-      options.dataClass,
-    );
+    // A deployment provider runs on an organization's key only; there is no
+    // deployment-wide credential to fall back on.
+    const availability = isTanStackDeploymentAIProvider(options.provider)
+      ? Result.err(managedProviderUnavailable(options.provider))
+      : checkManagedProviderAvailable(options.provider, options.dataClass);
     if (Result.isError(availability)) {
       throw availability.error;
     }
@@ -1365,30 +1368,17 @@ const createProviderTextAdapterFactory = (
       return (modelId) => createExtendedMistralAdapter(modelId, key);
     }
     case "azure_foundry": {
-      // Organization keys only: `hasInstanceProviderCredentials` never
-      // offers Azure AI Foundry as a deployment-wide provider.
-      if (apiKey === undefined || options.azureFoundry === undefined) {
-        throw managedProviderUnavailable(supportedProvider);
-      }
-      const base = azureFoundryResponsesBaseURL(options.azureFoundry.baseURL);
-      if (!base.ok) {
-        throw new HandlerError({
-          code: AI_FAILURE_CODES.role_not_configured,
-          status: 403,
-          message:
-            `The saved Azure AI Foundry endpoint is not usable (${base.error}). ` +
-            "Enter the endpoint again in organization AI settings.",
-        });
-      }
-      const apiVersion = resolveAzureFoundryApiVersion(
-        options.azureFoundry.apiVersion,
-      );
+      // A missing key was refused above; the endpoint comes only from a
+      // validated config (`factoryExtras`).
+      const key = apiKey ?? panic("Azure AI Foundry runs on an org key");
+      const endpoint =
+        options.azureFoundry ??
+        panic("An Azure AI Foundry factory needs its validated endpoint");
       return (modelId) =>
         createExtendedAzureFoundryAdapter({
           modelId,
-          apiKey,
-          baseURL: base.baseURL,
-          apiVersion,
+          apiKey: key,
+          responsesBaseURL: endpoint.responsesBaseURL,
         });
     }
     default: {
@@ -1575,10 +1565,19 @@ const byokModelTaskUnsupportedError = ({
       "Choose a model that supports document input for PDF flows.",
   });
 
-export const AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE =
-  "The Azure AI Foundry settings were saved before deployments were " +
-  "validated. Open organization AI settings, list the deployments and save " +
-  "to validate them.";
+export const AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE = {
+  "deployments-missing":
+    "The Azure AI Foundry settings were saved before deployments were " +
+    "validated. Open organization AI settings, list the deployments and " +
+    "save to validate them.",
+  "endpoint-invalid":
+    "The saved Azure AI Foundry endpoint is not an Azure OpenAI or Azure AI " +
+    "Foundry host. Enter the endpoint again in organization AI settings and " +
+    "save to validate it.",
+} as const satisfies Record<
+  Extract<AzureFoundryConfigState, { status: "needs-validation" }>["reason"],
+  string
+>;
 
 /**
  * Why an organization cannot run `modelId` on a deployment provider, or null
@@ -1596,13 +1595,13 @@ const orgDeploymentModelError = ({
   if (providerConfig.provider !== "azure_foundry") {
     return null;
   }
-  const state = azureFoundryDeploymentState(providerConfig);
+  const state = azureFoundryConfigState(providerConfig);
   switch (state.status) {
     case "needs-validation":
       return new HandlerError({
         code: AI_FAILURE_CODES.role_not_configured,
         status: 403,
-        message: AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE,
+        message: AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE[state.reason],
       });
     case "validated":
       return state.deployments.includes(modelId)
@@ -1902,7 +1901,6 @@ const byokCacheKey = (config: OrgAIProviderConfig): string => {
   switch (config.provider) {
     case "azure_foundry":
       hasher.update(config.baseURL);
-      hasher.update(config.apiVersion ?? "");
       break;
     case "huggingface":
       hasher.update(config.baseURL);
@@ -1935,13 +1933,14 @@ const factoryExtras = (
   "region" | "anthropicWorkspaceId" | "azureFoundry"
 > => {
   switch (config.provider) {
-    case "azure_foundry":
-      return {
-        azureFoundry: {
-          baseURL: config.baseURL,
-          apiVersion: config.apiVersion,
-        },
-      };
+    case "azure_foundry": {
+      // Resolution refuses a config that is not validated
+      // (`orgDeploymentModelError`) before it asks for a factory.
+      const state = azureFoundryConfigState(config);
+      return state.status === "validated"
+        ? { azureFoundry: { responsesBaseURL: state.responsesBaseURL } }
+        : panic("An Azure AI Foundry factory needs a validated config");
+    }
     case "huggingface":
       return {};
     case "anthropic":

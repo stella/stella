@@ -92,6 +92,8 @@ const providerSchema = v.variant("provider", [
     provider: v.literal("azure_foundry"),
     apiKey: v.pipe(v.string(), v.minLength(1)),
     baseURL: v.pipe(v.string(), v.url()),
+    // Stored by configs from before every request sent `v1`; read and
+    // dropped (`normalizeOrgAIConfig`), never written again.
     apiVersion: v.optional(v.pipe(v.string(), v.minLength(1))),
     // Absent on configs saved before deployments were validated on save.
     deployments: v.optional(

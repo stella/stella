@@ -117,14 +117,17 @@ type AzureFoundryOrgAIProviderConfig = {
   provider: "azure_foundry";
   /** Decrypted API key. */
   apiKey: string;
-  /** Normalized Azure AI Foundry baseURL, without the trailing `/v1`. */
+  /**
+   * The resource endpoint, `https://<resource host>/openai`. Configs saved
+   * before endpoints were reduced to their resource may hold a project path;
+   * read it through `azureFoundryConfigState`, which normalizes it again.
+   */
   baseURL: string;
-  apiVersion?: string | undefined;
   /**
    * Deployment names that answered a Responses call when the config was
    * saved: the model ids the organization picks from. Absent on configs
    * saved before deployments were validated (read them through
-   * `azureFoundryDeploymentState`).
+   * `azureFoundryConfigState`).
    */
   deployments?: string[] | undefined;
 };
@@ -167,6 +170,16 @@ const normalizeOrgAIProviderConfig = (
 ): OrgAIProviderConfig => {
   switch (config.provider) {
     case "azure_foundry":
+      // An explicit branch: an `apiVersion` an older config stored is not
+      // carried over, because every request sends `v1`.
+      return {
+        provider: config.provider,
+        apiKey: config.apiKey,
+        baseURL: config.baseURL,
+        ...(config.deployments === undefined
+          ? {}
+          : { deployments: config.deployments }),
+      };
     case "huggingface":
       return config;
     case "google":

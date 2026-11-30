@@ -321,7 +321,6 @@ describe("Azure AI Foundry row", () => {
     apiKey: "",
     apiKeyMasked: "abcd****wxyz",
     endpoint: ENDPOINT,
-    apiVersion: "",
     deployments: ["contracts-gpt"],
     savedDeployments: "validated",
     region: "global",
@@ -403,7 +402,6 @@ describe("Azure AI Foundry row", () => {
     mount({ initial: [createProviderCredentialDraft("azure_foundry")] });
     expect(screen.getByLabelText(labels.apiKey)).toBeDefined();
     expect(screen.getByLabelText(labels.endpoint)).toBeDefined();
-    expect(screen.getByLabelText(labels.azure.apiVersion)).toBeDefined();
     expect(screen.queryByRole("status")).toBeNull();
   });
 });

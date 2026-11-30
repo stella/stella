@@ -11,15 +11,31 @@ import type {
 import { maskApiKey } from "@/api/lib/ai-config-crypto";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
-import { azureFoundryDeploymentState } from "@/api/lib/azure-foundry";
-import type { AzureFoundryDeploymentState } from "@/api/lib/azure-foundry";
+import { azureFoundryConfigState } from "@/api/lib/azure-foundry";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 export type ProviderResponseExtras = {
   anthropicWorkspaceId?: string;
   endpoint?: string;
-  apiVersion?: string;
-  deployments?: AzureFoundryDeploymentState;
+  deployments?: AzureFoundryDeploymentsResponse;
+};
+
+/**
+ * The Azure AI Foundry deployments an admin sees: validated ones, or a
+ * config to validate again (no deployments recorded, or a stored endpoint
+ * outside Azure's hosts).
+ */
+export type AzureFoundryDeploymentsResponse =
+  | { status: "validated"; deployments: readonly string[] }
+  | { status: "needs-validation" };
+
+const azureFoundryDeploymentsResponse = (
+  config: Parameters<typeof azureFoundryConfigState>[0],
+): AzureFoundryDeploymentsResponse => {
+  const state = azureFoundryConfigState(config);
+  return state.status === "validated"
+    ? { status: "validated", deployments: state.deployments }
+    : { status: "needs-validation" };
 };
 
 export const AI_CONFIG_UNREADABLE_ERROR_CODE = "ai_config_stored_unreadable";
@@ -128,10 +144,7 @@ export const providerResponseExtras = (
     case "azure_foundry":
       return {
         endpoint: providerConfig.baseURL,
-        ...(providerConfig.apiVersion
-          ? { apiVersion: providerConfig.apiVersion }
-          : {}),
-        deployments: azureFoundryDeploymentState(providerConfig),
+        deployments: azureFoundryDeploymentsResponse(providerConfig),
       };
     case "huggingface":
       return { endpoint: providerConfig.baseURL };

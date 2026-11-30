@@ -12,8 +12,8 @@ import type { ProviderSetupErrorCode } from "@stll/api-contract/provider-setup";
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
+  AZURE_FOUNDRY_API_VERSION,
   azureFoundryResponsesBaseURL,
-  resolveAzureFoundryApiVersion,
 } from "@/api/lib/azure-foundry";
 import { anthropicWorkspaceHeaders } from "@/api/lib/chat/anthropic-config";
 import { PROVIDER_DATA_POLICY } from "@/api/lib/chat/provider-data-policy";
@@ -201,7 +201,6 @@ export type ProbeProviderOptions = {
   provider: ProviderProbeValue;
   anthropicWorkspaceId?: string | undefined;
   endpoint?: string | undefined;
-  apiVersion?: string | undefined;
   /** The Azure AI Foundry deployments to call, each once. */
   azureDeployments?: readonly string[] | undefined;
   timeoutMs?: number;
@@ -214,7 +213,6 @@ export const probeProvider = async ({
   permit,
   endpoint,
   anthropicWorkspaceId,
-  apiVersion,
   azureDeployments,
   timeoutMs = DEFAULT_VALIDATION_TIMEOUT_MS,
   fetchBytes = safeOutboundFetchBytes,
@@ -231,7 +229,6 @@ export const probeProvider = async ({
     return await probeAzureFoundry({
       apiKey,
       endpoint,
-      apiVersion,
       deployments: azureDeployments,
       timeoutMs,
       fetchBytes,
@@ -347,7 +344,6 @@ const azureFoundryProbeBody = (deployment: string): string =>
 const probeAzureFoundry = async ({
   apiKey,
   endpoint,
-  apiVersion,
   deployments,
   timeoutMs,
   fetchBytes,
@@ -355,7 +351,6 @@ const probeAzureFoundry = async ({
 }: {
   apiKey: string;
   endpoint: string | undefined;
-  apiVersion: string | undefined;
   deployments: readonly string[] | undefined;
   timeoutMs: number;
   fetchBytes: ProbeFetch;
@@ -382,10 +377,9 @@ const probeAzureFoundry = async ({
   const results = await Promise.all(
     deployments.map(async (deployment) => {
       const url = new URL(`${base.baseURL}/responses`);
-      url.searchParams.set(
-        "api-version",
-        resolveAzureFoundryApiVersion(apiVersion),
-      );
+      // The same query the runtime adapter sends, so a pass here is a pass
+      // there.
+      url.searchParams.set("api-version", AZURE_FOUNDRY_API_VERSION);
       const response = await fetchBytes({
         permit,
         url,
