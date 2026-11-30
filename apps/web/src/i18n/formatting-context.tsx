@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import type { ComponentProps, PropsWithChildren } from "react";
 
 import { panic } from "better-result";
+import { useNow } from "use-intl";
 import { createFormatter } from "use-intl/core";
 
 import type { Temporal } from "@stll/time";
@@ -9,7 +10,7 @@ import type { Steps } from "@stll/ui/steps";
 import { WorkspaceUiFormattingProvider } from "@stll/workspace-ui/formatting";
 
 import type { NumberingPreference } from "@/i18n/i18n-store";
-import { formatRelativeTimeIn } from "@/lib/relative-time";
+import { formatElapsedIn, formatRelativeTimeIn } from "@/lib/relative-time";
 
 type Formatter = ReturnType<typeof createFormatter>;
 
@@ -105,4 +106,17 @@ type RelativeTimeFormat = (date: Date | string | Temporal.Instant) => string;
 export const useRelativeTime = (): RelativeTimeFormat => {
   const locale = useFormattingLocale();
   return (date) => formatRelativeTimeIn(locale, date);
+};
+
+/**
+ * How long ago, in full words that sit inside a sentence ("4 days ago"),
+ * in the context's locale; see `formatElapsedIn`. The compact
+ * `useRelativeTime` is for a cell or a caption standing on its own.
+ */
+export const useElapsedTime = (): RelativeTimeFormat => {
+  const locale = useFormattingLocale();
+  // A sentence that states an age goes stale while the page stays open; a
+  // minute is the finest unit it states.
+  const now = useNow({ updateInterval: 60_000 });
+  return (date) => formatElapsedIn({ date, locale, now });
 };
