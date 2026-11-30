@@ -98,6 +98,11 @@ export default {
           "The browsing child's task, its suspended run's messages and its tool pass through the parent turn's boundary.",
       },
       {
+        path: "apps/api/src/handlers/chat/draft-verification-model.ts",
+        reason:
+          "The turn's draft check: its request is built from the turn's provider-bound history, which already passed the turn's boundary.",
+      },
+      {
         path: "apps/api/src/handlers/chat/compaction.ts",
         reason:
           "In-turn compaction: the transcript passes through the turn's boundary, or is already the boundary's output inside the run.",
