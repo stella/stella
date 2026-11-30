@@ -25,6 +25,7 @@ import {
   CORPUS_PROJECTION_LEASE_MIN_MS,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { S3ObjectBudgetError } from "@/api/lib/s3";
+import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 
 const V5_FLUSH_MARGIN_MS = corpusProjectionAppendFlushMarginMs(
   CORPUS_INDEX_MANIFESTS.case_law_v5,
@@ -289,7 +290,7 @@ test("all coordinator modes wait for publication, including serving catch-up", a
   const client = {
     ingestCommittedBatch: async () => {
       calls.push(CORPUS_PROJECTION_APPEND_COMMIT_MODE.published);
-      return Result.ok(undefined);
+      return committedIngest();
     },
     ingestQueuedBatch: async () => {
       calls.push(CORPUS_PROJECTION_APPEND_COMMIT_MODE.queued);
@@ -308,8 +309,8 @@ test("all coordinator modes wait for publication, including serving catch-up", a
           indexId: "case_law_v5_cs_sk",
           ndjson: '{"document_id":"a"}',
         })
-      ).isOk(),
-    ).toBe(true);
+      ).type,
+    ).toBe("committed");
   }
 
   expect(calls).toEqual([

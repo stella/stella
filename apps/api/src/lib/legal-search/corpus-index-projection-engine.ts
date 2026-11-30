@@ -65,26 +65,6 @@ export type CorpusProjectionAppendRequest = {
   ndjson: string;
 };
 
-type CorpusProjectionAppendClient = Pick<
-  CorpusIndexClient,
-  "ingestCommittedBatch"
->;
-
-type AppendCorpusProjectionBatchOptions = {
-  client: CorpusProjectionAppendClient;
-  indexId: string;
-  /** The target index's commit window, which bounds each request's wait. */
-  commitTimeoutSecs: number;
-  entries: readonly CorpusProjectionAppendEntry[];
-  clock?: () => Date;
-};
-
-export type CorpusProjectionAppendReceipt = {
-  revisionCount: number;
-  documentCount: number;
-  requestCount: number;
-};
-
 export class CorpusProjectionAppendError extends TaggedError(
   "CorpusProjectionAppendError",
 )<{
@@ -93,14 +73,9 @@ export class CorpusProjectionAppendError extends TaggedError(
     | "invalid_batch"
     | "invalid_revision"
     | "invalid_document"
-    | "revision_too_large"
-    | "append_unknown";
-  stage: "validation" | "append";
-  committedRevisions: ProjectionRevision[];
-  unknownRevisions: ProjectionRevision[];
+    | "revision_too_large";
+  stage: "validation";
   unattemptedRevisions: ProjectionRevision[];
-  unknownOutcomeObservedAt: Date | null;
-  cause?: CorpusIndexError | undefined;
 }> {
   static {
     declareFingerprintFields(this, ["stage"]);
@@ -108,7 +83,7 @@ export class CorpusProjectionAppendError extends TaggedError(
 }
 
 const invalidAppend = (
-  code: Exclude<CorpusProjectionAppendError["code"], "append_unknown">,
+  code: CorpusProjectionAppendError["code"],
   message: string,
   unattemptedRevisions: ProjectionRevision[],
 ): Result<never, CorpusProjectionAppendError> =>
@@ -117,10 +92,7 @@ const invalidAppend = (
       message,
       code,
       stage: "validation",
-      committedRevisions: [],
-      unknownRevisions: [],
       unattemptedRevisions,
-      unknownOutcomeObservedAt: null,
     }),
   );
 
@@ -210,98 +182,6 @@ export const planCorpusProjectionAppendRequests = (
       ndjson,
     })),
   );
-};
-
-export const appendCorpusProjectionBatch = async ({
-  client,
-  indexId,
-  commitTimeoutSecs,
-  entries,
-  clock = () => new Date(),
-}: AppendCorpusProjectionBatchOptions): Promise<
-  Result<CorpusProjectionAppendReceipt, CorpusProjectionAppendError>
-> => {
-  const planned = planCorpusProjectionAppendRequests(entries);
-  if (planned.isErr()) {
-    return Result.err(planned.error);
-  }
-
-  const documentCount = entries.reduce(
-    (total, entry) => total + entry.documents.length,
-    0,
-  );
-  const committedRevisions: ProjectionRevision[] = [];
-  const acceptedParts = new Set<ProjectionRevision>();
-  const appendRequestAt = async (
-    requestIndex: number,
-  ): Promise<Result<void, CorpusProjectionAppendError>> => {
-    const request = planned.value.at(requestIndex);
-    if (request === undefined) {
-      return Result.ok(undefined);
-    }
-    const ingested = await client.ingestCommittedBatch({
-      indexId,
-      ndjson: request.ndjson,
-      observer: "unobserved",
-      commitTimeoutSecs,
-    });
-    if (ingested.isErr()) {
-      const unknownOutcomeObservedAt = clock();
-      const unknownRevisions = [
-        ...new Set([
-          ...acceptedParts,
-          ...request.entries.map(({ revision }) => revision),
-        ]),
-      ];
-      const unattemptedRevisions = [
-        ...new Set(
-          planned.value
-            .slice(requestIndex + 1)
-            .flatMap(({ entries: laterEntries }) =>
-              laterEntries.map(({ revision }) => revision),
-            ),
-        ).values(),
-      ].filter((revision) => !unknownRevisions.includes(revision));
-      return Result.err(
-        new CorpusProjectionAppendError({
-          message: "corpus projection append outcome is partially unknown",
-          code: "append_unknown",
-          stage: "append",
-          committedRevisions,
-          unknownRevisions,
-          unattemptedRevisions,
-          unknownOutcomeObservedAt,
-          cause: ingested.error,
-        }),
-      );
-    }
-    for (const { revision } of request.entries) {
-      acceptedParts.add(revision);
-    }
-    const laterRevisions = new Set(
-      planned.value
-        .slice(requestIndex + 1)
-        .flatMap(({ entries: laterEntries }) =>
-          laterEntries.map(({ revision }) => revision),
-        ),
-    );
-    for (const { revision } of request.entries) {
-      if (!laterRevisions.has(revision)) {
-        committedRevisions.push(revision);
-        acceptedParts.delete(revision);
-      }
-    }
-    return appendRequestAt(requestIndex + 1);
-  };
-  const appendResult = await appendRequestAt(0);
-  if (appendResult.isErr()) {
-    return Result.err(appendResult.error);
-  }
-  return Result.ok({
-    revisionCount: entries.length,
-    documentCount,
-    requestCount: planned.value.length,
-  });
 };
 
 /** The raw `projection_revision` terms of 1 to `max` revisions, OR-ed. */

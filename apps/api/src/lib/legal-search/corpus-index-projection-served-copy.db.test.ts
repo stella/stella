@@ -17,6 +17,7 @@ import {
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
+import type { CorpusIndexIngestOutcome } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -46,6 +47,10 @@ import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { executeCorpusProjectionProofCycle } from "@/api/lib/legal-search/corpus-index-projection-prover";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
+import {
+  committedIngest,
+  ingestOutcomeOf,
+} from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -266,10 +271,12 @@ const engineClient = (
     ndjson,
   }: {
     ndjson: string;
-  }): Promise<Result<void, CorpusIndexError>> => {
+  }): Promise<CorpusIndexIngestOutcome> => {
     if (reject) {
-      return Result.err(
-        new CorpusIndexError({ message: "document rejected", status: 400 }),
+      return ingestOutcomeOf(
+        Result.err(
+          new CorpusIndexError({ message: "document rejected", status: 400 }),
+        ),
       );
     }
     for (const line of ndjson.split("\n")) {
@@ -284,7 +291,7 @@ const engineClient = (
       );
     }
     crashIf(harness, harness.crash.type === "engine", "ingest receipt");
-    return Result.ok(undefined);
+    return committedIngest();
   },
   ingestQueuedBatch: async () =>
     panic("Projection append must wait for publication"),
