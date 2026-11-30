@@ -954,6 +954,7 @@
           "createApp2": "Povoľte tok <b>Authorization Code</b> a rozsahy <b>openid</b>, <b>email</b> a <b>profile</b>.",
           "createApp3": "Priraďte aplikáciu používateľom alebo skupinám, ktoré sa majú prihlasovať do aplikácie stella.",
           "createApp4": "Aplikácia stella zobrazí URI presmerovania, keď v ďalšom kroku uložíte pripojenie.",
+          "createApp5": "Pri Microsoft Entra ID zaregistrujte aplikáciu pre <b>Accounts in this organizational directory only</b> a v časti <b>Token configuration</b> pridajte do ID tokenu voliteľné deklarácie <b>email</b> a <b>xms_edov</b>. Každý používateľ musí mať vo vlastnosti <b>Email</b> (atribút mail) adresu v doméne overenej v tomto adresári. Iné adresy, napríklad adresy hostí prihlasovaných cez SAML alebo WS-Fed, Entra ID nepotvrdí, a títo používatelia sa preto neprihlásia. URL adresa vydavateľa má tvar https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Zaregistrovať aplikáciu",
           "createAppTitle": "Zaregistrujte aplikáciu OpenID Connect s názvom stella",
           "redirectIntro": "Pridajte tento URI presmerovania do aplikácie u svojho poskytovateľa identity.",
