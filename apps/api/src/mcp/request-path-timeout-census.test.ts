@@ -659,11 +659,6 @@ const CENSUS: readonly CensusEntry[] = [
     why: "Queued ingest by the corpus projection worker.",
   },
   {
-    site: "apps/api/src/lib/legal-search/corpus-index-client.ts#corpusIndexCommittedIngestTimeoutMs(commitTimeoutSecs)",
-    path: "off-request",
-    why: "Committed ingest by the corpus projection worker.",
-  },
-  {
     site: "apps/api/src/lib/legal-search/corpus-index-client.ts#remainingBudget()",
     path: "off-request",
     why: "The delete-settlement scan of the corpus projection worker.",

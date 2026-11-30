@@ -5,6 +5,7 @@ import type { Transaction } from "@/api/db/types";
 import type {
   CorpusIndexClient,
   CorpusIndexShardPositions,
+  CorpusIndexShardPositionsRead,
 } from "@/api/lib/legal-search/corpus-index-client";
 import { logger } from "@/api/lib/observability/logger";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
@@ -136,11 +137,11 @@ const isPublished = (
     return position === undefined || position >= written;
   });
 
-type ObserveCorpusProjectionPublicationOptions = {
+type ObserveCorpusProjectionPublicationsOptions = {
   runInTransaction: IngestionTransactionRunner<Transaction>;
   client: Pick<CorpusIndexClient, "readIngestShardPositions">;
   log: CorpusProjectionPublicationLog;
-  indexId: string;
+  indexIds: readonly string[];
   /**
    * Deterministic database-test clock; production reads PostgreSQL. It dates
    * the reading, so it must not be later than the positions read: a test
@@ -149,29 +150,18 @@ type ObserveCorpusProjectionPublicationOptions = {
   testNow?: Date | undefined;
 };
 
-/**
- * Read an index's shards once and say what is final. The PostgreSQL clock is
- * read first, so the written positions that follow cover every acceptance
- * recorded before it; the reading is kept. Then the latest kept reading whose
- * written positions are all published now dates the evidence. A shard that
- * no longer exists was closed and published to its end, or lost with its
- * log: either way nothing more of it will appear.
- */
-export const observeCorpusProjectionPublication = async ({
-  runInTransaction,
-  client,
+/** One index's reading against the clock read before it, kept in the log. */
+const publicationFrom = ({
   log,
   indexId,
-  testNow,
-}: ObserveCorpusProjectionPublicationOptions): Promise<CorpusProjectionPublication> => {
-  const clock =
-    testNow === undefined
-      ? await runInTransaction(async (tx) => await readClockToken(tx))
-      : { at: testNow, token: testNow.toISOString() };
-  const read = await client.readIngestShardPositions({
-    indexId,
-    observer: "unobserved",
-  });
+  clock,
+  read,
+}: {
+  log: CorpusProjectionPublicationLog;
+  indexId: string;
+  clock: { at: Date; token: string };
+  read: CorpusIndexShardPositionsRead;
+}): CorpusProjectionPublication => {
   switch (read.type) {
     case "unknown":
       logger.warn("corpus_projection.publication_unknown", {
@@ -208,3 +198,55 @@ export const observeCorpusProjectionPublication = async ({
         ),
       };
 };
+
+/**
+ * Read each index's shards once and say what is final. The PostgreSQL clock
+ * is read first, once for every index, so the written positions that follow
+ * cover every acceptance recorded before it; each reading is kept. Then the
+ * latest kept reading whose written positions are all published now dates an
+ * index's evidence. A shard that no longer exists was closed and published to
+ * its end, or lost with its log: either way nothing more of it will appear.
+ */
+export const observeCorpusProjectionPublications = async ({
+  runInTransaction,
+  client,
+  log,
+  indexIds,
+  testNow,
+}: ObserveCorpusProjectionPublicationsOptions): Promise<
+  Map<string, CorpusProjectionPublication>
+> => {
+  const clock =
+    testNow === undefined
+      ? await runInTransaction(async (tx) => await readClockToken(tx))
+      : { at: testNow, token: testNow.toISOString() };
+  const reads = await Promise.all(
+    indexIds.map(async (indexId) => ({
+      indexId,
+      read: await client.readIngestShardPositions({
+        indexId,
+        observer: "unobserved",
+      }),
+    })),
+  );
+  return new Map(
+    reads.map(({ indexId, read }) => [
+      indexId,
+      publicationFrom({ log, indexId, clock, read }),
+    ]),
+  );
+};
+
+/** One index's evidence (`observeCorpusProjectionPublications`). */
+export const observeCorpusProjectionPublication = async ({
+  indexId,
+  ...options
+}: Omit<ObserveCorpusProjectionPublicationsOptions, "indexIds"> & {
+  indexId: string;
+}): Promise<CorpusProjectionPublication> =>
+  (
+    await observeCorpusProjectionPublications({
+      ...options,
+      indexIds: [indexId],
+    })
+  ).get(indexId) ?? panic(`No publication evidence read for ${indexId}`);

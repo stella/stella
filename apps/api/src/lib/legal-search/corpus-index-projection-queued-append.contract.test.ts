@@ -580,15 +580,19 @@ describe.skipIf(!runEngineTests)("the queued append path, end to end", () => {
         status: "completed",
         accepted: entityIds.length,
       });
-      // Nothing more from that process. Before the barrier nothing is decided.
-      expect((await drainAt(entityIds, 0)).passes).toBe(0);
+      // Nothing more from that process. Before the barrier a drain applies
+      // only what the engine's positions prove published, and retires
+      // nothing.
+      const early = await drainAt(entityIds, 0);
+      expect(early).toMatchObject({ retired: 0, censusFailures: [] });
       await waitForEveryShardPublished(projectionIndexId);
       const drained = await drainAt(entityIds, PUBLISH_DELAY_MS + 1000);
       expect(drained).toMatchObject({
         status: "idle",
-        applied: entityIds.length,
+        retired: 0,
         censusFailures: [],
       });
+      expect(early.applied + drained.applied).toBe(entityIds.length);
       await expectExactlyOneServedCopy(entityIds);
       expect((await drainAt(entityIds, PUBLISH_DELAY_MS + 1000)).passes).toBe(
         0,

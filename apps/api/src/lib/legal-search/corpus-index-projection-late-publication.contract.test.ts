@@ -123,6 +123,16 @@ const indexOf = async (entityIds: readonly string[]): Promise<string> =>
   (await statesOf(entityIds)).at(0)?.desiredIndexId ??
   panic("A seeded entity has no index");
 
+/** The database clock, which a cleanup claim is due by. */
+const databaseNow = async (): Promise<Date> => {
+  const row = (
+    await db.execute<{ ms: number }>(
+      sql`SELECT (extract(epoch FROM clock_timestamp()) * 1000)::float8 AS ms`,
+    )
+  ).rows.at(0);
+  return new Date(row?.ms ?? panic("The database clock is missing"));
+};
+
 /** The latest acceptance among the entities' revisions, plus `afterMs`. */
 const afterAcceptance = async (
   entityIds: readonly string[],
@@ -210,6 +220,14 @@ const generationCase = (spec: GenerationCaseSpec) => ({
           storedAst: { type: "absent" } as const,
         }),
     }),
+  /** A drain on the database clock, with a log of its own like `drainAt`. */
+  drainNow: async (entityIds: readonly string[]) =>
+    await drainCorpusProjectionProofs({
+      runInTransaction,
+      client: engine,
+      log: createCorpusProjectionPublicationLog(),
+      ...targetOf(spec.family, entityIds),
+    }),
   drainAt: async (entityIds: readonly string[], testNow: Date) =>
     await drainCorpusProjectionProofs({
       runInTransaction,
@@ -296,6 +314,7 @@ const seedCaseLaw = async (count: number): Promise<string[]> => {
       language: "sk",
       fulltext: "Rozhodnutie.",
       contentHash: "e".repeat(64),
+      textS3Key: `test-corpus/late/${id}`,
     })),
   );
   nextRow += count;
@@ -595,8 +614,16 @@ describe.skipIf(!runEngineTests)("late publication and retirement", () => {
         });
         await waitForEveryShardPublished(indexId);
         expect(await hitsFor(indexId, retiredText)).toBeGreaterThan(0);
-        const retireAt = await afterAcceptance(entityIds, delayMs + 1000);
-        expect(await generation.drainAt(entityIds, retireAt)).toMatchObject({
+        // The store counts the barrier from the manifest's commit window; this
+        // index's is seconds and every shard has published, so the barrier is
+        // moved to the present. A cleanup claim is due by the database clock,
+        // which a test clock cannot move.
+        await db
+          .update(corpusIndexProjectionIntents)
+          .set({ appendPublishBarrierAt: sql`clock_timestamp()` })
+          .where(inArray(corpusIndexProjectionIntents.entityId, entityIds));
+        // An excess count retires at once, on the database clock.
+        expect(await generation.drainNow(entityIds)).toMatchObject({
           retired: 1,
           applied: 0,
         });
@@ -605,7 +632,7 @@ describe.skipIf(!runEngineTests)("late publication and retirement", () => {
           generation,
           entityIds,
           indexId,
-          await afterAcceptance(entityIds, 2 * delayMs + 1000),
+          await databaseNow(),
         );
         expect(await hitsFor(indexId, retiredText)).toBe(0);
 

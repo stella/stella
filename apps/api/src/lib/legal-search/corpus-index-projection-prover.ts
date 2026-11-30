@@ -16,6 +16,7 @@ import {
   type CorpusProjectionPublication,
   type CorpusProjectionPublicationLog,
   observeCorpusProjectionPublication,
+  observeCorpusProjectionPublications,
 } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import type { CorpusProjectionAppendWorkScope } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import {
@@ -397,21 +398,22 @@ export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
     censusFailures: [],
     publicationUnknown: [],
   };
-  const observed = await Promise.all(
-    indexIds.map(async (indexId): Promise<IndexWalk> => {
-      const publication = await observeCorpusProjectionPublication({
-        runInTransaction,
-        client,
-        log,
-        indexId,
-        testNow,
-      });
-      if (publication.type === "unknown") {
-        result.publicationUnknown.push(indexId);
-      }
-      return { indexId, publication, afterRevision: null };
-    }),
-  );
+  const publications = await observeCorpusProjectionPublications({
+    runInTransaction,
+    client,
+    log,
+    indexIds,
+    testNow,
+  });
+  const observed = indexIds.map((indexId): IndexWalk => {
+    const publication =
+      publications.get(indexId) ??
+      panic(`No publication evidence read for ${indexId}`);
+    if (publication.type === "unknown") {
+      result.publicationUnknown.push(indexId);
+    }
+    return { indexId, publication, afterRevision: null };
+  });
   const walk = async (open: readonly IndexWalk[]): Promise<void> => {
     const [next, ...rest] = open;
     if (next === undefined) {
