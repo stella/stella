@@ -562,13 +562,14 @@ const publishCallbackError = createAuthMiddleware(async (ctx) => {
  */
 export const createSsoSignInPlugin = () => {
   const plugin = sso(SSO_OPTIONS);
+  // The plugin defines `init` at runtime, but its published return type does
+  // not declare it: read it through the generic plugin type, which also keeps
+  // its exact type out of the whole auth type.
+  const genericPlugin: BetterAuthPlugin = plugin;
   return {
     id: plugin.id,
     version: plugin.version,
-    // The plugin defines `init` at runtime, but its published return type
-    // does not declare it; read it through the generic plugin type. Its
-    // exact type would also flow into the whole auth type.
-    init: (plugin as BetterAuthPlugin).init,
+    init: genericPlugin.init,
     endpoints: {
       signInSSO: plugin.endpoints.signInSSO,
       callbackSSO: plugin.endpoints.callbackSSO,
