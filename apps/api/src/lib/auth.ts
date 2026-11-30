@@ -63,7 +63,6 @@ import {
   bindOwnerSyntheticSessionAuthorizer,
   isPartnerOAuthClient,
   provisionOrgSsoMemberByProviderRecord,
-  readOrgSsoSeatLimit,
   rlsDb,
   rootDb,
 } from "@/api/db/root";
@@ -125,6 +124,7 @@ import {
   createAppleProviderOptions,
 } from "@/api/lib/auth/apple-sign-in";
 import { configuredAppleSignIn } from "@/api/lib/auth/apple-sign-in-env";
+import { withPublishedAdapterTransactions } from "@/api/lib/auth/auth-adapter-transaction";
 import { authCookiePolicy } from "@/api/lib/auth/auth-cookie-name";
 import {
   AUTH_API_PATH,
@@ -240,7 +240,10 @@ import {
   REVIEW_ACCOUNT_SIGN_IN_BUDGET,
 } from "@/api/lib/auth/review-account-plugin";
 import { REVIEW_ACCOUNT_OPERATION } from "@/api/lib/auth/review-account-policy";
-import { createScimProvisioningPlugin } from "@/api/lib/auth/scim-provisioning";
+import {
+  createScimProvisioningPlugin,
+  refuseScimEmailChangeOutsideOrganization,
+} from "@/api/lib/auth/scim-provisioning";
 import { getServiceOAuthClaims } from "@/api/lib/auth/service-client";
 import {
   carriesSessionCredential,
@@ -347,6 +350,7 @@ import {
   ssoAccessOf,
   ssoAdmitsSession,
 } from "@/api/lib/db/sso-access";
+import { isOrganizationVerifiedDomain } from "@/api/lib/db/sso-management";
 import { getDemoAccountOtpOverride } from "@/api/lib/demo-account-otp";
 import { DEV_INSPECTOR_ORIGINS, frontendOrigins } from "@/api/lib/dev-origins";
 import { stashDevOtp } from "@/api/lib/dev-otp-store";
@@ -1753,7 +1757,10 @@ export const createAuth = (
     }
   };
 
-  const rawAuthAdapter = drizzleAdapter(rootDb, AUTH_DATABASE_ADAPTER_OPTIONS);
+  const rawAuthAdapter = drizzleAdapter(
+    withPublishedAdapterTransactions(rootDb),
+    AUTH_DATABASE_ADAPTER_OPTIONS,
+  );
   /**
    * The account and grant a provider token is issued under. Tokens without a
    * user (client credentials) carry no account credential.
@@ -2600,6 +2607,7 @@ export const createAuth = (
             if (Result.isError(data)) {
               throw data.error;
             }
+            await refuseScimEmailChangeOutsideOrganization(user, ctx);
             const promotedEmail = emailOtpPromotionEmail(user, ctx);
             if (ctx && promotedEmail !== undefined) {
               await revokeUnprovenCredentials(
@@ -2808,7 +2816,8 @@ export const createAuth = (
       createSsoSignInPlugin(),
       createScimProvisioningPlugin({
         secret: env.BETTER_AUTH_SECRET,
-        readOrganizationSeatLimit: readOrgSsoSeatLimit,
+        isVerifiedDomain: async (claim) =>
+          await isOrganizationVerifiedDomain(rootDb, claim),
       }),
       // Holds the organization endpoints to the same SSO decision.
       createSsoOrganizationGuardPlugin(),

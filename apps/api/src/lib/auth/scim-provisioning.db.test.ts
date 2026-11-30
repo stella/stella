@@ -1,0 +1,593 @@
+import { panic, Result } from "better-result";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setDefaultTimeout,
+  test,
+} from "bun:test";
+import { and, eq } from "drizzle-orm";
+import { randomBytes } from "node:crypto";
+import * as v from "valibot";
+
+import { createTestClock } from "@stll/test-kit";
+
+import {
+  member,
+  organizationSsoDomain,
+  scimManagedCredential,
+  scimUser,
+  session,
+  user,
+} from "@/api/db/auth-schema";
+import {
+  desktopEditSessions,
+  entities,
+  entityVersions,
+  mcpConnectors,
+  mcpUserConnections,
+  properties,
+  workspaceMembers,
+  workspaces,
+} from "@/api/db/schema";
+import { getAuth } from "@/api/lib/auth";
+import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import {
+  createOrganizationScimToken,
+  revokeOrganizationScimToken,
+} from "@/api/lib/auth/scim-management";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  brandPersistedOrganizationId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
+import { subscribeUser } from "@/api/lib/sse";
+import type { HumanBrowser } from "@/api/tests/helpers/human-session";
+import { signInHuman } from "@/api/tests/helpers/human-session";
+import {
+  initAgentAuthTestDb,
+  releaseAgentAuthTestDb,
+} from "@/api/tests/helpers/mock-agent-auth-db";
+import {
+  addMember,
+  createOrganization,
+  unique,
+} from "@/api/tests/helpers/sso-identity-provider";
+import type { TestDatabase } from "@/api/tests/security/test-utils";
+
+// timeout: every test signs people in by email code and drives SCIM requests
+// through the real auth stack on an in-process database.
+setDefaultTimeout(120_000);
+
+let db: TestDatabase;
+const clock = createTestClock();
+const HOUR_MS = 3_600_000;
+
+beforeAll(async () => {
+  db = await initAgentAuthTestDb();
+});
+
+afterAll(async () => {
+  await releaseAgentAuthTestDb();
+});
+
+const SCIM_USER_SCHEMA = "urn:ietf:params:scim:schemas:core:2.0:User";
+const SCIM_PATCH_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:PatchOp";
+
+const scimErrorSchema = v.object({
+  status: v.string(),
+  scimType: v.optional(v.string()),
+  detail: v.optional(v.string()),
+});
+const scimUserSchema = v.object({ id: v.string() });
+const scimListSchema = v.object({ Resources: v.array(scimUserSchema) });
+
+type Directory = {
+  owner: HumanBrowser;
+  organizationId: SafeId<"organization">;
+  domain: string;
+  token: string;
+};
+
+/** An organization with one DNS-verified domain and a SCIM token. */
+const createDirectory = async (
+  label: string,
+  ownerEmail?: (domain: string) => string,
+): Promise<Directory> => {
+  const domain = `${label}-${unique()}.test`;
+  const owner = await signInHuman(
+    ownerEmail?.(domain) ?? `scim-owner-${unique()}@stella.dev`,
+  );
+  const organizationId = brandPersistedOrganizationId(
+    (await createOrganization(owner, label)).id,
+  );
+  await db.insert(organizationSsoDomain).values({
+    id: Bun.randomUUIDv7(),
+    organizationId,
+    domain,
+    verificationToken: `stella-sso-verify=${unique()}`,
+    verifiedAt: new Date(clock.now()),
+  });
+  const created = await createOrganizationScimToken({
+    organizationId,
+    actorId: owner.userId,
+  });
+  const token = Result.isOk(created)
+    ? created.value.bearerToken
+    : panic(created.error.message);
+  return { owner, organizationId, domain, token };
+};
+
+const scimRequest = async (
+  token: string,
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
+  path: string,
+  body?: unknown,
+) =>
+  await getAuth().handler(
+    new Request(getAuthEndpointUrl(`scim/v2/${path}`), {
+      method,
+      headers: {
+        authorization: `Bearer ${token}`,
+        "content-type": "application/scim+json",
+      },
+      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    }),
+  );
+
+const userResource = (
+  email: string,
+  options: { active?: boolean; externalId?: string } = {},
+) => ({
+  schemas: [SCIM_USER_SCHEMA],
+  userName: email,
+  emails: [{ value: email, primary: true, type: "work" }],
+  name: { givenName: "Fixture", familyName: "Person" },
+  active: options.active ?? true,
+  ...(options.externalId === undefined
+    ? {}
+    : { externalId: options.externalId }),
+});
+
+const createScimUser = async (
+  directory: Directory,
+  email: string,
+  options: { active?: boolean } = {},
+) => {
+  const response = await scimRequest(
+    directory.token,
+    "POST",
+    "Users",
+    userResource(email, options),
+  );
+  expect(response.status).toBe(201);
+  const { id } = v.parse(scimUserSchema, await response.json());
+  const [row] = await db
+    .select({ userId: scimUser.userId })
+    .from(scimUser)
+    .where(eq(scimUser.id, id));
+  return {
+    scimId: id,
+    userId: row?.userId ?? panic("SCIM create stored no SCIM User"),
+  };
+};
+
+const patchEmail = async (
+  directory: Directory,
+  scimId: string,
+  email: string,
+) =>
+  await scimRequest(directory.token, "PATCH", `Users/${scimId}`, {
+    schemas: [SCIM_PATCH_SCHEMA],
+    Operations: [
+      {
+        op: "replace",
+        path: "emails",
+        value: [{ value: email, primary: true, type: "work" }],
+      },
+    ],
+  });
+
+const patchActive = async (
+  directory: Directory,
+  scimId: string,
+  active: boolean,
+) =>
+  await scimRequest(directory.token, "PATCH", `Users/${scimId}`, {
+    schemas: [SCIM_PATCH_SCHEMA],
+    Operations: [{ op: "replace", path: "active", value: active }],
+  });
+
+const expectScimRefusal = async (
+  response: Response,
+  scimType: "invalidValue" | "mutability",
+) => {
+  expect(response.status).toBe(400);
+  expect(v.parse(scimErrorSchema, await response.json())).toMatchObject({
+    status: "400",
+    scimType,
+  });
+};
+
+const emailOf = async (userId: string) =>
+  (
+    await db.select({ email: user.email }).from(user).where(eq(user.id, userId))
+  ).at(0)?.email;
+
+type Membership = { organizationId: string; role: string };
+
+/** Ids compare by code unit; the order only has to be stable. */
+const byOrganizationId = (a: Membership, b: Membership) =>
+  a.organizationId < b.organizationId ? -1 : 1;
+
+const membershipsOf = async (userId: string) =>
+  (
+    await db
+      .select({ organizationId: member.organizationId, role: member.role })
+      .from(member)
+      .where(eq(member.userId, userId))
+  ).toSorted(byOrganizationId);
+
+describe("SCIM provisioning boundaries", () => {
+  test("creates users only inside the organization's verified domains and writes nothing otherwise", async () => {
+    const directory = await createDirectory("scim-create");
+    const pendingDomain = `scim-pending-${unique()}.test`;
+    await db.insert(organizationSsoDomain).values({
+      id: Bun.randomUUIDv7(),
+      organizationId: directory.organizationId,
+      domain: pendingDomain,
+      verificationToken: `stella-sso-verify=${unique()}`,
+      verifiedAt: null,
+    });
+
+    const inside = `inside-${unique()}@${directory.domain}`;
+    const { userId } = await createScimUser(directory, inside);
+    expect(await emailOf(userId)).toBe(inside);
+    expect(await membershipsOf(userId)).toEqual([
+      { organizationId: directory.organizationId, role: "member" },
+    ]);
+
+    for (const outside of [
+      `outside-${unique()}@other-firm-${unique()}.test`,
+      `pending-${unique()}@${pendingDomain}`,
+    ]) {
+      await expectScimRefusal(
+        await scimRequest(
+          directory.token,
+          "POST",
+          "Users",
+          userResource(outside),
+        ),
+        "invalidValue",
+      );
+      expect(await db.$count(user, eq(user.email, outside))).toBe(0);
+      expect(
+        await db.$count(scimUser, eq(scimUser.primaryEmail, outside)),
+      ).toBe(0);
+    }
+  });
+
+  test("an email changes only within the verified domains, by PATCH and by PUT", async () => {
+    const directory = await createDirectory("scim-rename");
+    const original = `rename-${unique()}@${directory.domain}`;
+    const { scimId, userId } = await createScimUser(directory, original);
+
+    const renamed = `renamed-${unique()}@${directory.domain}`;
+    expect((await patchEmail(directory, scimId, renamed)).status).toBe(200);
+    expect(await emailOf(userId)).toBe(renamed);
+
+    const outside = `rename-${unique()}@elsewhere-${unique()}.test`;
+    await expectScimRefusal(
+      await patchEmail(directory, scimId, outside),
+      "invalidValue",
+    );
+    await expectScimRefusal(
+      await scimRequest(
+        directory.token,
+        "PUT",
+        `Users/${scimId}`,
+        userResource(outside),
+      ),
+      "invalidValue",
+    );
+    expect(await emailOf(userId)).toBe(renamed);
+    expect(
+      await db
+        .select({ primaryEmail: scimUser.primaryEmail })
+        .from(scimUser)
+        .where(eq(scimUser.id, scimId)),
+    ).toEqual([{ primaryEmail: renamed }]);
+  });
+
+  test("never changes the email of a user who belongs to another organization", async () => {
+    const directory = await createDirectory("scim-shared");
+    const other = await createDirectory("scim-other");
+    const email = `shared-${unique()}@${directory.domain}`;
+    const { scimId, userId } = await createScimUser(directory, email);
+    await addMember(db, other.organizationId, userId);
+
+    await expectScimRefusal(
+      await patchEmail(
+        directory,
+        scimId,
+        `moved-${unique()}@${directory.domain}`,
+      ),
+      "mutability",
+    );
+    expect(await emailOf(userId)).toBe(email);
+    expect(await membershipsOf(userId)).toEqual(
+      [
+        { organizationId: directory.organizationId, role: "member" },
+        { organizationId: other.organizationId, role: "member" },
+      ].toSorted(byOrganizationId),
+    );
+  });
+
+  test("loses control of an email its owner confirmed while outside the organization", async () => {
+    const directory = await createDirectory("scim-proven");
+    const email = `proven-${unique()}@${directory.domain}`;
+    const { scimId, userId } = await createScimUser(directory, email, {
+      active: false,
+    });
+    expect(await membershipsOf(userId)).toEqual([]);
+    // The person confirmed the address with an emailed code.
+    await db
+      .update(user)
+      .set({ emailVerified: true })
+      .where(eq(user.id, userId));
+
+    await expectScimRefusal(
+      await patchEmail(
+        directory,
+        scimId,
+        `taken-${unique()}@${directory.domain}`,
+      ),
+      "mutability",
+    );
+    expect(await emailOf(userId)).toBe(email);
+  });
+
+  test("a token reaches only its own organization's users", async () => {
+    const directoryA = await createDirectory("scim-tenant-a");
+    const directoryB = await createDirectory("scim-tenant-b");
+    const { scimId: userOfB, userId } = await createScimUser(
+      directoryB,
+      `tenant-${unique()}@${directoryB.domain}`,
+    );
+
+    for (const response of [
+      await scimRequest(directoryA.token, "GET", `Users/${userOfB}`),
+      await patchActive(directoryA, userOfB, false),
+      await scimRequest(
+        directoryA.token,
+        "PUT",
+        `Users/${userOfB}`,
+        userResource(`tenant-${unique()}@${directoryA.domain}`),
+      ),
+      await scimRequest(directoryA.token, "DELETE", `Users/${userOfB}`),
+    ]) {
+      expect(response.status).toBe(404);
+    }
+    const listed = v.parse(
+      scimListSchema,
+      await (await scimRequest(directoryA.token, "GET", "Users")).json(),
+    );
+    expect(listed.Resources.map(({ id }) => id)).not.toContain(userOfB);
+    expect(await membershipsOf(userId)).toEqual([
+      { organizationId: directoryB.organizationId, role: "member" },
+    ]);
+  });
+
+  test("revoked and expired tokens are refused", async () => {
+    const revoked = await createDirectory("scim-revoked");
+    const [credential] = await db
+      .select({ credentialId: scimManagedCredential.credentialId })
+      .from(scimManagedCredential)
+      .where(eq(scimManagedCredential.createdBy, revoked.owner.userId));
+    const revocation = await revokeOrganizationScimToken({
+      organizationId: revoked.organizationId,
+      credentialId: credential?.credentialId ?? panic("no SCIM credential"),
+      actorId: revoked.owner.userId,
+    });
+    expect(Result.isOk(revocation)).toBe(true);
+    expect((await scimRequest(revoked.token, "GET", "Users")).status).toBe(401);
+
+    const expired = await createDirectory("scim-expired");
+    await db
+      .update(scimManagedCredential)
+      .set({ expiresAt: new Date(clock.now() - 60_000) })
+      .where(eq(scimManagedCredential.createdBy, expired.owner.userId));
+    expect((await scimRequest(expired.token, "GET", "Users")).status).toBe(401);
+  });
+});
+
+describe("SCIM deprovisioning", () => {
+  /** What an administrator's removal ends: open desktop work, connector access, sessions, streams. */
+  const seedMemberState = async (
+    organizationId: SafeId<"organization">,
+    userId: SafeId<"user">,
+  ) => {
+    const workspaceId = createSafeId<"workspace">();
+    const entityId = createSafeId<"entity">();
+    const versionId = createSafeId<"entityVersion">();
+    const propertyId = createSafeId<"property">();
+    const desktopSessionId = createSafeId<"desktopEditSession">();
+    const connectorId = createSafeId<"mcpConnector">();
+    await db.insert(workspaces).values({
+      id: workspaceId,
+      organizationId,
+      name: "SCIM matter",
+      reference: workspaceId,
+    });
+    await db.insert(workspaceMembers).values({ workspaceId, userId });
+    await db
+      .insert(entities)
+      .values({ id: entityId, workspaceId, kind: "task", name: "Draft" });
+    await db
+      .insert(entityVersions)
+      .values({ id: versionId, workspaceId, entityId });
+    await db.insert(properties).values({
+      id: propertyId,
+      workspaceId,
+      name: "Desktop file",
+      content: { version: 1, type: "file" },
+      tool: { version: 1, type: "manual-input" },
+      status: "fresh",
+    });
+    await db.insert(desktopEditSessions).values({
+      id: desktopSessionId,
+      workspaceId,
+      entityId,
+      propertyId,
+      baseVersionId: versionId,
+      createdBy: userId,
+      fileType: "docx",
+      fileName: "fixture.docx",
+      checkpointFileId: createSafeId<"userFile">(),
+      sessionTokenHash: randomBytes(32).toString("hex"),
+      tokenExpiresAt: new Date(clock.now() + HOUR_MS),
+    });
+    await db.insert(mcpConnectors).values({
+      id: connectorId,
+      organizationId,
+      slug: connectorId,
+      displayName: "Fixture connector",
+      description: "Fixture",
+      url: "https://example.test/mcp",
+      authType: "oauth2",
+    });
+    await db.insert(mcpUserConnections).values({
+      id: createSafeId<"mcpUserConnection">(),
+      organizationId,
+      connectorId,
+      userId,
+      status: "connected",
+    });
+    await db.insert(session).values({
+      id: Bun.randomUUIDv7(),
+      token: `scim-session-${unique()}`,
+      userId,
+      activeOrganizationId: organizationId,
+      expiresAt: new Date(clock.now() + HOUR_MS),
+      createdAt: new Date(clock.now()),
+      updatedAt: new Date(clock.now()),
+    });
+    const stream = subscribeUser({
+      organizationId,
+      holder: { id: `scim-${unique()}`, kind: "session" },
+      signal: new AbortController().signal,
+      userId,
+    }).getReader();
+    return { desktopSessionId, stream };
+  };
+
+  const expectOffboarded = async (
+    organizationId: SafeId<"organization">,
+    userId: SafeId<"user">,
+    seeded: Awaited<ReturnType<typeof seedMemberState>>,
+  ) => {
+    expect(
+      await db.$count(
+        member,
+        and(
+          eq(member.organizationId, organizationId),
+          eq(member.userId, userId),
+        ),
+      ),
+    ).toBe(0);
+    expect(
+      await db
+        .select({ status: desktopEditSessions.status })
+        .from(desktopEditSessions)
+        .where(eq(desktopEditSessions.id, seeded.desktopSessionId)),
+    ).toEqual([{ status: "cancelled" }]);
+    expect(
+      await db.$count(
+        mcpUserConnections,
+        and(
+          eq(mcpUserConnections.organizationId, organizationId),
+          eq(mcpUserConnections.userId, userId),
+        ),
+      ),
+    ).toBe(0);
+    expect(
+      await db.$count(
+        session,
+        and(
+          eq(session.userId, userId),
+          eq(session.activeOrganizationId, organizationId),
+        ),
+      ),
+    ).toBe(0);
+    expect((await seeded.stream.read()).done).toBe(true);
+  };
+
+  test("deactivation removes the member the way an administrator does, and memberships elsewhere survive", async () => {
+    const directory = await createDirectory("scim-deactivate");
+    const other = await createDirectory("scim-keeps");
+    const email = `leaver-${unique()}@${directory.domain}`;
+    const { scimId, userId: rawUserId } = await createScimUser(
+      directory,
+      email,
+    );
+    const userId = brandPersistedUserId(rawUserId);
+    await addMember(db, other.organizationId, userId);
+    const seeded = await seedMemberState(directory.organizationId, userId);
+
+    expect((await patchActive(directory, scimId, false)).status).toBe(200);
+
+    await expectOffboarded(directory.organizationId, userId, seeded);
+    expect(await membershipsOf(userId)).toEqual([
+      { organizationId: other.organizationId, role: "member" },
+    ]);
+    expect(await emailOf(userId)).toBe(email);
+  });
+
+  test("deleting the SCIM User offboards the same way", async () => {
+    const directory = await createDirectory("scim-delete");
+    const { scimId, userId: rawUserId } = await createScimUser(
+      directory,
+      `deleted-${unique()}@${directory.domain}`,
+    );
+    const userId = brandPersistedUserId(rawUserId);
+    const seeded = await seedMemberState(directory.organizationId, userId);
+
+    expect(
+      (await scimRequest(directory.token, "DELETE", `Users/${scimId}`)).status,
+    ).toBe(204);
+
+    await expectOffboarded(directory.organizationId, userId, seeded);
+  });
+
+  test("deprovisioning an owner is refused and changes nothing", async () => {
+    const directory = await createDirectory(
+      "scim-owner",
+      (domain) => `owner-${unique()}@${domain}`,
+    );
+    // The IdP links the owner's existing, verified account.
+    const { scimId } = await createScimUser(directory, directory.owner.email);
+    const ownerMembership = [
+      { organizationId: directory.organizationId, role: "owner" },
+    ];
+
+    await expectScimRefusal(
+      await patchActive(directory, scimId, false),
+      "mutability",
+    );
+    await expectScimRefusal(
+      await scimRequest(directory.token, "DELETE", `Users/${scimId}`),
+      "mutability",
+    );
+    expect(await membershipsOf(directory.owner.userId)).toEqual(
+      ownerMembership,
+    );
+    expect(
+      await db
+        .select({ active: scimUser.active })
+        .from(scimUser)
+        .where(eq(scimUser.id, scimId)),
+    ).toEqual([{ active: true }]);
+  });
+});
