@@ -653,7 +653,7 @@ export type CorpusIndexClient = {
    * Read where an index's ingest shards stand: the published positions from
    * the metastore's shard listing, the written ones from the engine's
    * cluster-wide debug view, which the engine test tier binds to the pinned
-   * image (`corpus-index-projection-late-publication.contract.test.ts`).
+   * image (`corpus-late-publication-suite.ts`).
    */
   readIngestShardPositions: (input: {
     indexId: string;

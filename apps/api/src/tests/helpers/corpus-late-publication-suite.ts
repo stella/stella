@@ -76,7 +76,6 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
  * seconds; the store counts barriers from the generation's manifest, so the
  * drains are given clocks relative to the recorded acceptance.
  */
-const runEngineTests = process.env["STELLA_RUN_CORPUS_ENGINE_TESTS"] === "true";
 
 const COMMIT_TIMEOUT_SECS = 10;
 const TEST_TIMEOUT_MS = 600_000;
@@ -522,157 +521,173 @@ const createEngineIndex = async (
   }
 };
 
-describe.skipIf(!runEngineTests)("late publication and retirement", () => {
-  // timeout: builds the PGlite schema and registers both generations.
-  beforeAll(async () => {
-    pglite = await createTestPglite();
-    await optOutOfCorpusProjectionSeedingGuard(pglite, {
-      reason:
-        "Runs the append executor, proof drain and cleanup against the engine on canonical rows this suite stands up as fixtures; desired states are derived by the desired-state owner.",
-    });
-    db = drizzle({ client: pglite });
-    await db.insert(corpusIndexGenerations).values(
-      [LEGISLATION, CASE_LAW].map(({ manifest }) => ({
-        family: manifest.family,
-        generation: manifest.generation,
-        cluster: manifest.cluster,
-        manifestDigest: corpusIndexManifestDigest(manifest),
-        status: "building" as const,
-      })),
-    );
-    await db.insert(legislationSources).values({
-      id: LEGISLATION_SOURCE_ID,
-      adapterKey: "projection-late-publication-contract",
-      name: "Projection late publication contract",
-      descriptor: null,
-    });
-    await db.insert(caseLawSources).values(
-      caseLawSourceRow({
-        adapterKey: "projection-late-publication-contract",
-        id: CASE_LAW_SOURCE_ID,
-        name: "Projection late publication contract",
-      }),
-    );
-  }, 120_000);
+/** Each family's generation under test, so a suite file names one. */
+const GENERATION_CASES = {
+  legislation: LEGISLATION,
+  case_law: CASE_LAW,
+} as const satisfies Record<CorpusFamily, GenerationCase>;
 
-  afterAll(async () => {
-    await pglite.close();
-  });
-
-  describe.each([LEGISLATION, CASE_LAW])("$label", (generation) => {
-    const delayMs = corpusIndexAppendPublishDelayMs(generation.manifest);
-    let indexId = "";
-
-    // timeout: creates the generation's index on the engine.
+/**
+ * The scenarios against one generation. One suite file per generation, so
+ * the engine runner gives each its own lane: the delete settlement each
+ * waits for dominates the run.
+ */
+export const describeLatePublication = (family: CorpusFamily) =>
+  describe("late publication and retirement", () => {
+    // timeout: builds the PGlite schema and registers both generations.
     beforeAll(async () => {
-      const [probe] = await generation.seed(1);
-      indexId = await indexOf([probe ?? panic("No probe entity")]);
-      await createEngineIndex(generation, indexId);
-      expect(corpusIndexRevisionRetrieval(generation.manifest).type).toBe(
-        generation === CASE_LAW ? "stored" : "query_only",
+      pglite = await createTestPglite();
+      await optOutOfCorpusProjectionSeedingGuard(pglite, {
+        reason:
+          "Runs the append executor, proof drain and cleanup against the engine on canonical rows this suite stands up as fixtures; desired states are derived by the desired-state owner.",
+      });
+      db = drizzle({ client: pglite });
+      await db.insert(corpusIndexGenerations).values(
+        [LEGISLATION, CASE_LAW].map(({ manifest }) => ({
+          family: manifest.family,
+          generation: manifest.generation,
+          cluster: manifest.cluster,
+          manifestDigest: corpusIndexManifestDigest(manifest),
+          status: "building" as const,
+        })),
+      );
+      await db.insert(legislationSources).values({
+        id: LEGISLATION_SOURCE_ID,
+        adapterKey: "projection-late-publication-contract",
+        name: "Projection late publication contract",
+        descriptor: null,
+      });
+      await db.insert(caseLawSources).values(
+        caseLawSourceRow({
+          adapterKey: "projection-late-publication-contract",
+          id: CASE_LAW_SOURCE_ID,
+          name: "Projection late publication contract",
+        }),
       );
     }, 120_000);
 
-    // timeout: an append, the engine's commit window and publication.
-    test(
-      "a revision published after its old proof deadline waits instead of retiring, and is applied with exactly one copy",
-      async () => {
-        const entityIds = await generation.seed(2);
-        payloadText = `zqlate${generation.manifest.generation.replaceAll("_", "")}`;
-        expect(await generation.appendCycle(entityIds, engine)).toMatchObject({
-          accepted: 2,
-        });
-        // Twice the publish delay past acceptance, with the engine not yet
-        // published: the old rule retired here; the positions keep it.
-        expect(
-          await generation.drainAt(
-            entityIds,
-            await afterAcceptance(entityIds, 2 * delayMs + 1000),
-          ),
-        ).toMatchObject({ retired: 0, applied: 0 });
-        expect(
-          (await intentsOf(entityIds)).map(({ status }) => status),
-        ).toEqual(["append_committed", "append_committed"]);
+    afterAll(async () => {
+      await pglite.close();
+    });
 
-        await waitForEveryShardPublished(indexId);
-        expect(
-          await generation.drainAt(
-            entityIds,
-            await afterAcceptance(entityIds, 2 * delayMs + 1000),
-          ),
-        ).toMatchObject({ retired: 0, applied: 2 });
-        await expectExactlyOneCopy(indexId, entityIds);
-      },
-      TEST_TIMEOUT_MS,
-    );
+    describe.each([GENERATION_CASES[family]])("$label", (generation) => {
+      const delayMs = corpusIndexAppendPublishDelayMs(generation.manifest);
+      let indexId = "";
 
-    // timeout: two appends, a delete settled against the engine, and publication.
-    test(
-      "a doubled request retires, its cleanup settles, and only the re-append's copy remains with no stray text",
-      async () => {
-        const entityIds = await generation.seed(1);
-        const retiredText = `zqstray${generation.manifest.generation.replaceAll("_", "")}`;
-        const keptText = `zqkept${generation.manifest.generation.replaceAll("_", "")}`;
-        payloadText = retiredText;
-        const twice: Pick<CorpusIndexClient, "ingestQueuedBatch"> = {
-          ingestQueuedBatch: async (input) => {
-            const first = await engine.ingestQueuedBatch(input);
-            expect(first.type).toBe("committed");
-            return await engine.ingestQueuedBatch(input);
-          },
-        };
-        expect(await generation.appendCycle(entityIds, twice)).toMatchObject({
-          accepted: 1,
-        });
-        await waitForEveryShardPublished(indexId);
-        expect(await hitsFor(indexId, retiredText)).toBeGreaterThan(0);
-        // The store counts the barrier from the manifest's commit window; this
-        // index's is seconds and every shard has published, so the barrier is
-        // moved to the present. A cleanup claim is due by the database clock,
-        // which a test clock cannot move.
-        await db
-          .update(corpusIndexProjectionIntents)
-          .set({ appendPublishBarrierAt: sql`clock_timestamp()` })
-          .where(inArray(corpusIndexProjectionIntents.entityId, entityIds));
-        // An excess count retires at once, on the database clock.
-        expect(await generation.drainNow(entityIds)).toMatchObject({
-          retired: 1,
-          applied: 0,
-        });
-
-        await cleanUpToSettlement(
-          generation,
-          entityIds,
-          indexId,
-          await databaseNow(),
+      // timeout: creates the generation's index on the engine.
+      beforeAll(async () => {
+        const [probe] = await generation.seed(1);
+        indexId = await indexOf([probe ?? panic("No probe entity")]);
+        await createEngineIndex(generation, indexId);
+        expect(corpusIndexRevisionRetrieval(generation.manifest).type).toBe(
+          generation === CASE_LAW ? "stored" : "query_only",
         );
-        expect(await hitsFor(indexId, retiredText)).toBe(0);
+      }, 120_000);
 
-        await db
-          .update(corpusIndexProjectionStates)
-          .set({ retryNotBefore: new Date(0) })
-          .where(
-            and(
-              inArray(corpusIndexProjectionStates.entityId, entityIds),
-              eq(corpusIndexProjectionStates.workStatus, "retry_scheduled"),
-            ),
+      // timeout: an append, the engine's commit window and publication.
+      test(
+        "a revision published after its old proof deadline waits instead of retiring, and is applied with exactly one copy",
+        async () => {
+          const entityIds = await generation.seed(2);
+          payloadText = `zqlate${generation.manifest.generation.replaceAll("_", "")}`;
+          expect(await generation.appendCycle(entityIds, engine)).toMatchObject(
+            {
+              accepted: 2,
+            },
           );
-        payloadText = keptText;
-        expect(await generation.appendCycle(entityIds, engine)).toMatchObject({
-          accepted: 1,
-        });
-        await waitForEveryShardPublished(indexId);
-        expect(
-          await generation.drainAt(
+          // Twice the publish delay past acceptance, with the engine not yet
+          // published: the old rule retired here; the positions keep it.
+          expect(
+            await generation.drainAt(
+              entityIds,
+              await afterAcceptance(entityIds, 2 * delayMs + 1000),
+            ),
+          ).toMatchObject({ retired: 0, applied: 0 });
+          expect(
+            (await intentsOf(entityIds)).map(({ status }) => status),
+          ).toEqual(["append_committed", "append_committed"]);
+
+          await waitForEveryShardPublished(indexId);
+          expect(
+            await generation.drainAt(
+              entityIds,
+              await afterAcceptance(entityIds, 2 * delayMs + 1000),
+            ),
+          ).toMatchObject({ retired: 0, applied: 2 });
+          await expectExactlyOneCopy(indexId, entityIds);
+        },
+        TEST_TIMEOUT_MS,
+      );
+
+      // timeout: two appends, a delete settled against the engine, and publication.
+      test(
+        "a doubled request retires, its cleanup settles, and only the re-append's copy remains with no stray text",
+        async () => {
+          const entityIds = await generation.seed(1);
+          const retiredText = `zqstray${generation.manifest.generation.replaceAll("_", "")}`;
+          const keptText = `zqkept${generation.manifest.generation.replaceAll("_", "")}`;
+          payloadText = retiredText;
+          const twice: Pick<CorpusIndexClient, "ingestQueuedBatch"> = {
+            ingestQueuedBatch: async (input) => {
+              const first = await engine.ingestQueuedBatch(input);
+              expect(first.type).toBe("committed");
+              return await engine.ingestQueuedBatch(input);
+            },
+          };
+          expect(await generation.appendCycle(entityIds, twice)).toMatchObject({
+            accepted: 1,
+          });
+          await waitForEveryShardPublished(indexId);
+          expect(await hitsFor(indexId, retiredText)).toBeGreaterThan(0);
+          // The store counts the barrier from the manifest's commit window; this
+          // index's is seconds and every shard has published, so the barrier is
+          // moved to the present. A cleanup claim is due by the database clock,
+          // which a test clock cannot move.
+          await db
+            .update(corpusIndexProjectionIntents)
+            .set({ appendPublishBarrierAt: sql`clock_timestamp()` })
+            .where(inArray(corpusIndexProjectionIntents.entityId, entityIds));
+          // An excess count retires at once, on the database clock.
+          expect(await generation.drainNow(entityIds)).toMatchObject({
+            retired: 1,
+            applied: 0,
+          });
+
+          await cleanUpToSettlement(
+            generation,
             entityIds,
-            await afterAcceptance(entityIds, delayMs + 1000),
-          ),
-        ).toMatchObject({ applied: 1 });
-        await expectExactlyOneCopy(indexId, entityIds);
-        expect(await hitsFor(indexId, retiredText)).toBe(0);
-        expect(await hitsFor(indexId, keptText)).toBeGreaterThan(0);
-      },
-      TEST_TIMEOUT_MS,
-    );
+            indexId,
+            await databaseNow(),
+          );
+          expect(await hitsFor(indexId, retiredText)).toBe(0);
+
+          await db
+            .update(corpusIndexProjectionStates)
+            .set({ retryNotBefore: new Date(0) })
+            .where(
+              and(
+                inArray(corpusIndexProjectionStates.entityId, entityIds),
+                eq(corpusIndexProjectionStates.workStatus, "retry_scheduled"),
+              ),
+            );
+          payloadText = keptText;
+          expect(await generation.appendCycle(entityIds, engine)).toMatchObject(
+            {
+              accepted: 1,
+            },
+          );
+          await waitForEveryShardPublished(indexId);
+          expect(
+            await generation.drainAt(
+              entityIds,
+              await afterAcceptance(entityIds, delayMs + 1000),
+            ),
+          ).toMatchObject({ applied: 1 });
+          await expectExactlyOneCopy(indexId, entityIds);
+          expect(await hitsFor(indexId, retiredText)).toBe(0);
+          expect(await hitsFor(indexId, keptText)).toBeGreaterThan(0);
+        },
+        TEST_TIMEOUT_MS,
+      );
+    });
   });
-});
