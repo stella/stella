@@ -84,6 +84,11 @@ import {
   MessageResponse,
 } from "@/components/ai-elements/message";
 import { AnonymizedSpan } from "@/components/chat/anonymized-span";
+import {
+  rehypeWideAnswerBlocks,
+  WIDE_ANSWER_BLOCKS_CLASS_NAME,
+} from "@/components/chat/answer-wide-blocks";
+import type { AnswerBlockMeasure } from "@/components/chat/answer-wide-blocks";
 import { AskUserCard } from "@/components/chat/ask-user-card";
 import { AttachmentChip } from "@/components/chat/attachment-chip";
 import type { AttachmentChipOpen } from "@/components/chat/attachment-chip";
@@ -2835,6 +2840,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
       return (
         <ChatProse key={`${message.id}-text-${index}`}>
           <AssistantTextPart
+            blockMeasure="wide"
             className={cn(
               // An answer is read, not scanned: body text one step up from the
               // UI's, with the line height a paragraph of prose needs.
@@ -3242,6 +3248,7 @@ const NarratedIntent = ({
   >
     <ChatProse>
       <AssistantTextPart
+        blockMeasure="column"
         className="[&_p]:my-0"
         components={components}
         isStreaming={false}
@@ -3568,6 +3575,7 @@ const AssistantThinkingBody = ({
   // under the step it belongs to.
   <div className="ps-3 pe-2 pb-2">
     <AssistantTextPart
+      blockMeasure="column"
       className={cn(
         "text-muted-foreground text-xs leading-relaxed",
         "[&_h1]:my-1 [&_h1]:text-xs [&_h2]:my-1 [&_h2]:text-xs",
@@ -3584,6 +3592,7 @@ const AssistantThinkingBody = ({
 );
 
 const AssistantTextPart = ({
+  blockMeasure,
   className,
   components,
   isStreaming,
@@ -3592,6 +3601,8 @@ const AssistantTextPart = ({
   sourceOffsets = false,
   text,
 }: {
+  /** Whether the text's tables, diagrams and code may outgrow its column. */
+  blockMeasure: AnswerBlockMeasure;
   className?: string | undefined;
   components: ChatThreadMessagesProps["streamdownComponents"];
   /** The model is still writing this turn: the last block may be incomplete. */
@@ -3604,15 +3615,22 @@ const AssistantTextPart = ({
   // Stable identity so MessageResponse memo can short-circuit when
   // nothing actually changed; recomputes only when the pairs array
   // identity changes (i.e. a fresh stream emitted new restorations).
-  const rehypePlugins = useMemo<PluggableList | undefined>(
-    () =>
-      restorationPairs.length > 0
-        ? [[rehypeAnonSpans, restorationPairs]]
-        : undefined,
-    [restorationPairs],
-  );
+  const rehypePlugins = useMemo(() => {
+    const plugins: PluggableList = [];
+    if (restorationPairs.length > 0) {
+      plugins.push([rehypeAnonSpans, restorationPairs]);
+    }
+    if (blockMeasure === "wide") {
+      plugins.push(rehypeWideAnswerBlocks);
+    }
+    return plugins.length > 0 ? plugins : undefined;
+  }, [blockMeasure, restorationPairs]);
+  const blocksClassName =
+    blockMeasure === "wide" ? WIDE_ANSWER_BLOCKS_CLASS_NAME : undefined;
   const classNamePatch =
-    className === undefined ? {} : { className: cn(className) };
+    className === undefined && blocksClassName === undefined
+      ? {}
+      : { className: cn(blocksClassName, className) };
   if (rehypePlugins === undefined) {
     return (
       <MessageResponse

@@ -17,15 +17,18 @@ import { framePendingView } from "@/routes/-pending-view.logic";
 import {
   CHAT_COMPOSER_COLUMN_CLASS_NAME,
   CHAT_READING_COLUMN_CLASS_NAME,
+  CHAT_WIDE_BLOCK_MEASURE_CLASS_NAME,
 } from "@/routes/_protected.chat/-components/chat-reading-column";
 
 /**
- * The transcript column: the thread's reading column, its bottom padding
- * clear of the floating composer block (`--composer-block-h`, published by
- * the page) and of the fade above it.
+ * The transcript column: the thread's reading column, with the measure its
+ * answers' wide blocks may grow to, its bottom padding clear of the floating
+ * composer block (`--composer-block-h`, published by the page) and of the
+ * fade above it.
  */
 export const CHAT_THREAD_TRANSCRIPT_CLASS = cn(
   CHAT_READING_COLUMN_CLASS_NAME,
+  CHAT_WIDE_BLOCK_MEASURE_CLASS_NAME,
   "gap-3 pb-[max(var(--chat-bottom-fade-h),calc(var(--composer-block-h,7rem)+1.5rem))]",
 );
 
