@@ -1,8 +1,5 @@
 import type { GenericEndpointContext } from "@better-auth/core";
-import {
-  getCurrentAdapter,
-  queueAfterTransactionHook,
-} from "@better-auth/core/context";
+import { queueAfterTransactionHook } from "@better-auth/core/context";
 import { APIError } from "@better-auth/core/error";
 import type {
   SCIMIdentityResolution,
@@ -21,6 +18,7 @@ import {
   organizationSsoPolicy,
   scimManagedConnection,
   scimUser,
+  user,
 } from "@/api/db/auth-schema";
 import type { Transaction } from "@/api/db/types";
 import { requireAuthAdapterTransaction } from "@/api/lib/auth/auth-adapter-transaction";
@@ -166,25 +164,55 @@ const scimRequestResource = (ctx: GenericEndpointContext) => {
   return panic("A SCIM User write named no resource");
 };
 
+type ScimRequestSubject = {
+  userId: SafeId<"user">;
+  email: string;
+  emailVerified: boolean;
+  memberOfOrganization: boolean;
+};
+
 /**
- * The user behind the SCIM User a request writes: the addressed resource on
+ * The user behind the SCIM User a request writes (the addressed resource on
  * PUT and PATCH, the retained resource with the same `externalId` when a POST
- * reprovisions one.
+ * reprovisions one), read in one statement with their membership here.
  */
-const readScimRequestUserId = async (
+const readScimRequestSubject = async (
   tx: Transaction,
   ctx: GenericEndpointContext,
-  connectionId: string,
-): Promise<SafeId<"user">> => {
-  const resource = scimRequestResource(ctx);
-  const [source] = await tx
-    .select({ userId: scimUser.userId })
+  request: ScimUserRequest,
+): Promise<ScimRequestSubject> => {
+  const [subject] = await tx
+    .select({
+      userId: scimUser.userId,
+      email: user.email,
+      emailVerified: user.emailVerified,
+      memberId: member.id,
+    })
     .from(scimUser)
-    .where(and(eq(scimUser.connectionId, connectionId), resource))
+    .innerJoin(user, eq(user.id, scimUser.userId))
+    .leftJoin(
+      member,
+      and(
+        eq(member.userId, scimUser.userId),
+        eq(member.organizationId, request.organizationId),
+      ),
+    )
+    .where(
+      and(
+        eq(scimUser.connectionId, request.connectionId),
+        scimRequestResource(ctx),
+      ),
+    )
     .limit(1);
-  return brandPersistedUserId(
-    source?.userId ?? panic("A SCIM User write found no SCIM User"),
-  );
+  if (subject === undefined) {
+    return panic("A SCIM User write found no SCIM User");
+  }
+  return {
+    userId: brandPersistedUserId(subject.userId),
+    email: subject.email,
+    emailVerified: subject.emailVerified,
+    memberOfOrganization: subject.memberId !== null,
+  };
 };
 
 /**
@@ -230,16 +258,9 @@ export const refuseScimEmailChangeOutsideOrganization = async (
   }
   const { organizationId } = request;
   const tx = requireAuthAdapterTransaction();
-  const userId = await readScimRequestUserId(tx, ctx, request.connectionId);
-  const current = await (
-    await getCurrentAdapter(ctx.context.adapter)
-  ).findOne<{ email: string; emailVerified: boolean }>({
-    model: "user",
-    where: [{ field: "id", value: userId }],
-    select: ["email", "emailVerified"],
-  });
+  const current = await readScimRequestSubject(tx, ctx, request);
   const email = normalizeEmail(update.email);
-  if (current === null || current.email === email) {
+  if (current.email === email) {
     return;
   }
   await requireVerifiedDomain(tx, organizationId, email);
@@ -247,7 +268,10 @@ export const refuseScimEmailChangeOutsideOrganization = async (
     .select({ id: member.id })
     .from(member)
     .where(
-      and(eq(member.userId, userId), ne(member.organizationId, organizationId)),
+      and(
+        eq(member.userId, current.userId),
+        ne(member.organizationId, organizationId),
+      ),
     )
     .limit(1);
   if (elsewhere !== undefined) {
@@ -256,14 +280,7 @@ export const refuseScimEmailChangeOutsideOrganization = async (
       "This user belongs to another organization; their email cannot be changed by this directory.",
     );
   }
-  const [here] = await tx
-    .select({ id: member.id })
-    .from(member)
-    .where(
-      and(eq(member.userId, userId), eq(member.organizationId, organizationId)),
-    )
-    .limit(1);
-  if (here === undefined && current.emailVerified) {
+  if (!current.memberOfOrganization && current.emailVerified) {
     throw scimRefusal(
       "mutability",
       "This user has confirmed their email and is not a member of this organization; their email cannot be changed by this directory.",

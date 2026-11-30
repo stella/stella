@@ -26,11 +26,15 @@ import {
   entities,
   entityVersions,
   mcpConnectors,
+  mcpOAuthState,
   mcpUserConnections,
   properties,
+  sharepointConnections,
+  sharepointOAuthState,
   workspaceMembers,
   workspaces,
 } from "@/api/db/schema";
+import { env } from "@/api/env";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import {
@@ -237,6 +241,207 @@ const membershipsOf = async (userId: string) =>
       .where(eq(member.userId, userId))
   ).toSorted(byOrganizationId);
 
+/** Reads a stream to its end; a stream left open never returns. */
+const streamEnded = async (reader: {
+  read: () => Promise<{ done: boolean }>;
+}): Promise<boolean> => {
+  const { done } = await reader.read();
+  return done || (await streamEnded(reader));
+};
+
+/** The member's connector authorizations in one organization, per table. */
+const connectorRowsOf = async (
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+) => ({
+  mcpUserConnections: await db.$count(
+    mcpUserConnections,
+    and(
+      eq(mcpUserConnections.organizationId, organizationId),
+      eq(mcpUserConnections.userId, userId),
+    ),
+  ),
+  mcpOAuthState: await db.$count(
+    mcpOAuthState,
+    and(
+      eq(mcpOAuthState.organizationId, organizationId),
+      eq(mcpOAuthState.userId, userId),
+    ),
+  ),
+  sharepointConnections: await db.$count(
+    sharepointConnections,
+    and(
+      eq(sharepointConnections.organizationId, organizationId),
+      eq(sharepointConnections.userId, userId),
+    ),
+  ),
+  sharepointOAuthState: await db.$count(
+    sharepointOAuthState,
+    and(
+      eq(sharepointOAuthState.organizationId, organizationId),
+      eq(sharepointOAuthState.userId, userId),
+    ),
+  ),
+});
+
+/** What an administrator's removal ends: open desktop work, connector access, sessions, streams. */
+/** Whether the member holds an open desktop editing session. */
+type DesktopWork = "open-session" | "none";
+
+const seedMemberState = async (
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+  desktopWork: DesktopWork,
+) => {
+  const workspaceId = createSafeId<"workspace">();
+  const entityId = createSafeId<"entity">();
+  const versionId = createSafeId<"entityVersion">();
+  const propertyId = createSafeId<"property">();
+  const desktopSessionId = createSafeId<"desktopEditSession">();
+  const connectorId = createSafeId<"mcpConnector">();
+  await db.insert(workspaces).values({
+    id: workspaceId,
+    organizationId,
+    name: "SCIM matter",
+    reference: workspaceId,
+  });
+  await db.insert(workspaceMembers).values({ workspaceId, userId });
+  await db
+    .insert(entities)
+    .values({ id: entityId, workspaceId, kind: "task", name: "Draft" });
+  await db
+    .insert(entityVersions)
+    .values({ id: versionId, workspaceId, entityId });
+  await db.insert(properties).values({
+    id: propertyId,
+    workspaceId,
+    name: "Desktop file",
+    content: { version: 1, type: "file" },
+    tool: { version: 1, type: "manual-input" },
+    status: "fresh",
+  });
+  if (desktopWork === "open-session") {
+    await db.insert(desktopEditSessions).values({
+      id: desktopSessionId,
+      workspaceId,
+      entityId,
+      propertyId,
+      baseVersionId: versionId,
+      createdBy: userId,
+      fileType: "docx",
+      fileName: "fixture.docx",
+      checkpointFileId: createSafeId<"userFile">(),
+      sessionTokenHash: randomBytes(32).toString("hex"),
+      tokenExpiresAt: new Date(clock.now() + HOUR_MS),
+    });
+  }
+  await db.insert(mcpConnectors).values({
+    id: connectorId,
+    organizationId,
+    slug: connectorId,
+    displayName: "Fixture connector",
+    description: "Fixture",
+    url: "https://example.test/mcp",
+    authType: "oauth2",
+  });
+  await db.insert(mcpUserConnections).values({
+    id: createSafeId<"mcpUserConnection">(),
+    organizationId,
+    connectorId,
+    userId,
+    status: "connected",
+  });
+  await db.insert(mcpOAuthState).values({
+    state: Bun.randomUUIDv7(),
+    organizationId,
+    connectorId,
+    userId,
+    codeVerifier: "fixture",
+    redirectUri: "https://example.test/callback",
+    resourceUrl: "https://example.test/mcp",
+    authorizationServerUrl: "https://example.test",
+  });
+  await db.insert(sharepointConnections).values({
+    id: createSafeId<"sharepointConnection">(),
+    organizationId,
+    userId,
+    accessTokenEncrypted: Buffer.from("fixture"),
+    accessTokenIv: Buffer.from("fixture"),
+    status: "connected",
+    scope: "Files.Read.All Sites.Read.All",
+  });
+  await db.insert(sharepointOAuthState).values({
+    state: Bun.randomUUIDv7(),
+    organizationId,
+    userId,
+    codeVerifier: "fixture",
+    redirectUri: "https://example.test/callback",
+  });
+  await db.insert(session).values({
+    id: Bun.randomUUIDv7(),
+    token: `scim-session-${unique()}`,
+    userId,
+    activeOrganizationId: organizationId,
+    expiresAt: new Date(clock.now() + HOUR_MS),
+    createdAt: new Date(clock.now()),
+    updatedAt: new Date(clock.now()),
+  });
+  const stream = subscribeUser({
+    organizationId,
+    holder: { id: `scim-${unique()}`, kind: "session" },
+    signal: new AbortController().signal,
+    userId,
+  }).getReader();
+  expect(await connectorRowsOf(organizationId, userId)).toEqual({
+    mcpUserConnections: 1,
+    mcpOAuthState: 1,
+    sharepointConnections: 1,
+    sharepointOAuthState: 1,
+  });
+  return {
+    desktopSession: desktopWork === "open-session" ? desktopSessionId : null,
+    stream,
+  };
+};
+
+const expectOffboarded = async (
+  organizationId: SafeId<"organization">,
+  userId: SafeId<"user">,
+  seeded: Awaited<ReturnType<typeof seedMemberState>>,
+) => {
+  expect(
+    await db.$count(
+      member,
+      and(eq(member.organizationId, organizationId), eq(member.userId, userId)),
+    ),
+  ).toBe(0);
+  if (seeded.desktopSession !== null) {
+    expect(
+      await db
+        .select({ status: desktopEditSessions.status })
+        .from(desktopEditSessions)
+        .where(eq(desktopEditSessions.id, seeded.desktopSession)),
+    ).toEqual([{ status: "cancelled" }]);
+  }
+  expect(await connectorRowsOf(organizationId, userId)).toEqual({
+    mcpUserConnections: 0,
+    mcpOAuthState: 0,
+    sharepointConnections: 0,
+    sharepointOAuthState: 0,
+  });
+  expect(
+    await db.$count(
+      session,
+      and(
+        eq(session.userId, userId),
+        eq(session.activeOrganizationId, organizationId),
+      ),
+    ),
+  ).toBe(0);
+  // Events queued before the stream closed are read first.
+  expect(await streamEnded(seeded.stream)).toBe(true);
+};
+
 describe("SCIM provisioning boundaries", () => {
   test("creates users only inside the organization's verified domains and writes nothing otherwise", async () => {
     const directory = await createDirectory("scim-create");
@@ -411,126 +616,6 @@ describe("SCIM provisioning boundaries", () => {
 });
 
 describe("SCIM deprovisioning", () => {
-  /** What an administrator's removal ends: open desktop work, connector access, sessions, streams. */
-  const seedMemberState = async (
-    organizationId: SafeId<"organization">,
-    userId: SafeId<"user">,
-  ) => {
-    const workspaceId = createSafeId<"workspace">();
-    const entityId = createSafeId<"entity">();
-    const versionId = createSafeId<"entityVersion">();
-    const propertyId = createSafeId<"property">();
-    const desktopSessionId = createSafeId<"desktopEditSession">();
-    const connectorId = createSafeId<"mcpConnector">();
-    await db.insert(workspaces).values({
-      id: workspaceId,
-      organizationId,
-      name: "SCIM matter",
-      reference: workspaceId,
-    });
-    await db.insert(workspaceMembers).values({ workspaceId, userId });
-    await db
-      .insert(entities)
-      .values({ id: entityId, workspaceId, kind: "task", name: "Draft" });
-    await db
-      .insert(entityVersions)
-      .values({ id: versionId, workspaceId, entityId });
-    await db.insert(properties).values({
-      id: propertyId,
-      workspaceId,
-      name: "Desktop file",
-      content: { version: 1, type: "file" },
-      tool: { version: 1, type: "manual-input" },
-      status: "fresh",
-    });
-    await db.insert(desktopEditSessions).values({
-      id: desktopSessionId,
-      workspaceId,
-      entityId,
-      propertyId,
-      baseVersionId: versionId,
-      createdBy: userId,
-      fileType: "docx",
-      fileName: "fixture.docx",
-      checkpointFileId: createSafeId<"userFile">(),
-      sessionTokenHash: randomBytes(32).toString("hex"),
-      tokenExpiresAt: new Date(clock.now() + HOUR_MS),
-    });
-    await db.insert(mcpConnectors).values({
-      id: connectorId,
-      organizationId,
-      slug: connectorId,
-      displayName: "Fixture connector",
-      description: "Fixture",
-      url: "https://example.test/mcp",
-      authType: "oauth2",
-    });
-    await db.insert(mcpUserConnections).values({
-      id: createSafeId<"mcpUserConnection">(),
-      organizationId,
-      connectorId,
-      userId,
-      status: "connected",
-    });
-    await db.insert(session).values({
-      id: Bun.randomUUIDv7(),
-      token: `scim-session-${unique()}`,
-      userId,
-      activeOrganizationId: organizationId,
-      expiresAt: new Date(clock.now() + HOUR_MS),
-      createdAt: new Date(clock.now()),
-      updatedAt: new Date(clock.now()),
-    });
-    const stream = subscribeUser({
-      organizationId,
-      holder: { id: `scim-${unique()}`, kind: "session" },
-      signal: new AbortController().signal,
-      userId,
-    }).getReader();
-    return { desktopSessionId, stream };
-  };
-
-  const expectOffboarded = async (
-    organizationId: SafeId<"organization">,
-    userId: SafeId<"user">,
-    seeded: Awaited<ReturnType<typeof seedMemberState>>,
-  ) => {
-    expect(
-      await db.$count(
-        member,
-        and(
-          eq(member.organizationId, organizationId),
-          eq(member.userId, userId),
-        ),
-      ),
-    ).toBe(0);
-    expect(
-      await db
-        .select({ status: desktopEditSessions.status })
-        .from(desktopEditSessions)
-        .where(eq(desktopEditSessions.id, seeded.desktopSessionId)),
-    ).toEqual([{ status: "cancelled" }]);
-    expect(
-      await db.$count(
-        mcpUserConnections,
-        and(
-          eq(mcpUserConnections.organizationId, organizationId),
-          eq(mcpUserConnections.userId, userId),
-        ),
-      ),
-    ).toBe(0);
-    expect(
-      await db.$count(
-        session,
-        and(
-          eq(session.userId, userId),
-          eq(session.activeOrganizationId, organizationId),
-        ),
-      ),
-    ).toBe(0);
-    expect((await seeded.stream.read()).done).toBe(true);
-  };
-
   test("deactivation removes the member the way an administrator does, and memberships elsewhere survive", async () => {
     const directory = await createDirectory("scim-deactivate");
     const other = await createDirectory("scim-keeps");
@@ -541,7 +626,11 @@ describe("SCIM deprovisioning", () => {
     );
     const userId = brandPersistedUserId(rawUserId);
     await addMember(db, other.organizationId, userId);
-    const seeded = await seedMemberState(directory.organizationId, userId);
+    const seeded = await seedMemberState(
+      directory.organizationId,
+      userId,
+      "open-session",
+    );
 
     expect((await patchActive(directory, scimId, false)).status).toBe(200);
 
@@ -559,7 +648,11 @@ describe("SCIM deprovisioning", () => {
       `deleted-${unique()}@${directory.domain}`,
     );
     const userId = brandPersistedUserId(rawUserId);
-    const seeded = await seedMemberState(directory.organizationId, userId);
+    const seeded = await seedMemberState(
+      directory.organizationId,
+      userId,
+      "open-session",
+    );
 
     expect(
       (await scimRequest(directory.token, "DELETE", `Users/${scimId}`)).status,
@@ -608,20 +701,17 @@ describe("SCIM through the API routes", () => {
     async (request) => await api.fetch(request),
   );
 
-  // Routing only: the user holds no membership, so no removal runs. A
-  // member's offboarding is covered through the handler above.
-  test("the API hands SCIM deactivation and removal to the plugin", async () => {
-    const directory = await createDirectory("scim-routes");
-    const created = await apiScimRequest(
-      directory.token,
-      "POST",
-      "Users",
-      userResource(`routed-${unique()}@${directory.domain}`, { active: false }),
+  // Routing: the user holds no membership, so no removal runs. A member's
+  // deactivation is covered through the handler above.
+  test("the API hands a SCIM PATCH with active false to the plugin", async () => {
+    const directory = await createDirectory("scim-route-patch");
+    const { scimId } = await createScimUser(
+      directory,
+      `routed-${unique()}@${directory.domain}`,
+      { active: false },
     );
-    expect(created.status).toBe(201);
-    const { id: scimId } = v.parse(scimUserSchema, await created.json());
 
-    const deactivated = await apiScimRequest(
+    const patched = await apiScimRequest(
       directory.token,
       "PATCH",
       `Users/${scimId}`,
@@ -633,8 +723,8 @@ describe("SCIM through the API routes", () => {
         ],
       },
     );
-    expect(deactivated.status).toBe(200);
-    expect(deactivated.headers.get("content-type")).toContain(
+    expect(patched.status).toBe(200);
+    expect(patched.headers.get("content-type")).toContain(
       "application/scim+json",
     );
     expect(
@@ -643,6 +733,22 @@ describe("SCIM through the API routes", () => {
         .from(scimUser)
         .where(eq(scimUser.id, scimId)),
     ).toEqual([{ active: false, displayName: "Routed Person" }]);
+  });
+
+  // Through the API each request also runs under the request statement
+  // ceiling, so these removals carry the member's full offboarding.
+  test("a SCIM DELETE offboards the member through the API", async () => {
+    const directory = await createDirectory("scim-route-delete");
+    const { scimId, userId: rawUserId } = await createScimUser(
+      directory,
+      `routed-${unique()}@${directory.domain}`,
+    );
+    const userId = brandPersistedUserId(rawUserId);
+    const seeded = await seedMemberState(
+      directory.organizationId,
+      userId,
+      "none",
+    );
 
     const removed = await apiScimRequest(
       directory.token,
@@ -651,6 +757,47 @@ describe("SCIM through the API routes", () => {
     );
     expect(removed.status).toBe(204);
     expect(await db.$count(scimUser, eq(scimUser.id, scimId))).toBe(0);
+    await expectOffboarded(directory.organizationId, userId, seeded);
+  });
+
+  test("an administrator's removal offboards the member through the API", async () => {
+    const directory = await createDirectory("scim-route-admin");
+    const { userId: rawUserId } = await createScimUser(
+      directory,
+      `removed-${unique()}@${directory.domain}`,
+    );
+    const userId = brandPersistedUserId(rawUserId);
+    const seeded = await seedMemberState(
+      directory.organizationId,
+      userId,
+      "open-session",
+    );
+    await directory.owner.setActiveOrganization(directory.organizationId);
+    const [membership] = await db
+      .select({ id: member.id })
+      .from(member)
+      .where(
+        and(
+          eq(member.organizationId, directory.organizationId),
+          eq(member.userId, userId),
+        ),
+      );
+
+    const headers = directory.owner.headers();
+    headers.set("content-type", "application/json");
+    headers.set("origin", new URL(env.FRONTEND_URL).origin);
+    const removed = await api.fetch(
+      new Request(getAuthEndpointUrl("organization/remove-member"), {
+        method: "POST",
+        headers,
+        body: JSON.stringify({
+          organizationId: directory.organizationId,
+          memberIdOrEmail: membership?.id ?? panic("no membership to remove"),
+        }),
+      }),
+    );
+    expect(removed.status).toBe(200);
+    await expectOffboarded(directory.organizationId, userId, seeded);
   });
 
   test("updates and removals stay limited to the SCIM subtree", async () => {
