@@ -1,5 +1,8 @@
 import type { GenericEndpointContext } from "@better-auth/core";
-import { queueAfterTransactionHook } from "@better-auth/core/context";
+import {
+  queueAfterTransactionHook,
+  tryGetCurrentAuthEndpointContext,
+} from "@better-auth/core/context";
 import { APIError } from "@better-auth/core/error";
 import type {
   SCIMIdentityResolution,
@@ -11,12 +14,11 @@ import type {
 } from "@better-auth/scim";
 import { scim } from "@better-auth/scim";
 import { panic } from "better-result";
-import { and, desc, eq, ne } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import {
   member,
   organizationSsoPolicy,
-  scimManagedConnection,
   scimUser,
   user,
 } from "@/api/db/auth-schema";
@@ -102,46 +104,23 @@ type ExistingMemberRecord = {
   role?: string;
 };
 
-/**
- * The administrator who connected the organization's directory. Directory
- * removals carry no signed-in actor, so they are attributed to them.
- */
-const readScimConnectionActor = async (
-  tx: Transaction,
-  organizationId: SafeId<"organization">,
-): Promise<SafeId<"user">> => {
-  const [connection] = await tx
-    .select({ createdBy: scimManagedConnection.createdBy })
-    .from(scimManagedConnection)
-    .where(eq(scimManagedConnection.provisioningDomainId, organizationId))
-    .orderBy(desc(scimManagedConnection.createdAt))
-    .limit(1);
-  return brandPersistedUserId(
-    connection?.createdBy ??
-      panic("A SCIM reconciliation ran without a managed connection"),
-  );
-};
-
-type ScimUserRequest = {
+type ScimRequestConnection = {
   connectionId: string;
   organizationId: SafeId<"organization">;
 };
 
-/** The authenticated connection of a SCIM User request, or null for any other request. */
-const scimUserRequestOf = (
-  ctx: GenericEndpointContext,
-): ScimUserRequest | null => {
-  if (!ctx.path.startsWith(SCIM_USERS_PATH)) {
-    return null;
-  }
+/** The connection that authenticated the SCIM request an endpoint context runs. */
+const authenticatedScimConnection = (
+  context: object,
+): ScimRequestConnection => {
   const connection =
-    "scimConnection" in ctx.context ? ctx.context.scimConnection : undefined;
+    "scimConnection" in context ? context.scimConnection : undefined;
   if (
     !isRecord(connection) ||
     typeof connection["id"] !== "string" ||
     typeof connection["provisioningDomainId"] !== "string"
   ) {
-    return panic("A SCIM User write ran without its authenticated connection");
+    return panic("A SCIM write ran without its authenticated connection");
   }
   return {
     connectionId: connection["id"],
@@ -149,6 +128,34 @@ const scimUserRequestOf = (
       connection["provisioningDomainId"],
     ),
   };
+};
+
+/** The authenticated connection of a SCIM User request, or null for any other request. */
+const scimUserRequestOf = (
+  ctx: GenericEndpointContext,
+): ScimRequestConnection | null => {
+  if (!ctx.path.startsWith(SCIM_USERS_PATH)) {
+    return null;
+  }
+  return authenticatedScimConnection(ctx.context);
+};
+
+/**
+ * The directory connection removing a member. Reconciliation runs inside the
+ * SCIM request that authenticated it; the server-only replay endpoints carry no
+ * connection and are not used here.
+ */
+const removingScimConnection = (
+  organizationId: SafeId<"organization">,
+): string => {
+  const endpoint =
+    tryGetCurrentAuthEndpointContext() ??
+    panic("A SCIM reconciliation ran outside a SCIM request");
+  const connection = authenticatedScimConnection(endpoint.context);
+  if (connection.organizationId !== organizationId) {
+    return panic("A SCIM reconciliation ran for another organization");
+  }
+  return connection.connectionId;
 };
 
 /** The SCIM User row a request names, by resource id or by `externalId`. */
@@ -179,7 +186,7 @@ type ScimRequestSubject = {
 const readScimRequestSubject = async (
   tx: Transaction,
   ctx: GenericEndpointContext,
-  request: ScimUserRequest,
+  request: ScimRequestConnection,
 ): Promise<ScimRequestSubject> => {
   const [subject] = await tx
     .select({
@@ -423,7 +430,10 @@ export const createScimProvisioningPlugin = ({
       organizationId,
       memberId: existingMember.id,
       userId,
-      actorUserId: await readScimConnectionActor(tx, organizationId),
+      actor: {
+        type: "directory",
+        connectionId: removingScimConnection(organizationId),
+      },
     });
     // Streams are authorized at connect time; close them once the removal
     // has committed, as the organization plugin's `afterRemoveMember` does.

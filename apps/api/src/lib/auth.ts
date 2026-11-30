@@ -2256,7 +2256,10 @@ export const createAuth = (
                 organizationId,
                 memberId: removedMember.id,
                 userId,
-                actorUserId: brandPersistedUserId(session.user.id),
+                actor: {
+                  type: "user",
+                  userId: brandPersistedUserId(session.user.id),
+                },
                 reassignTo,
               });
             }),

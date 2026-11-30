@@ -69,7 +69,7 @@ import {
   createBackgroundAuditRecorder,
   recordAuditGroups,
 } from "@/api/lib/audit-log";
-import type { AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditExecutionContext, AuditRecorder } from "@/api/lib/audit-log";
 import { removeOrganizationMemberWithAuthArtifacts } from "@/api/lib/auth-artifacts";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -91,6 +91,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { enqueueContactSearchRepairs } from "@/api/lib/search/projection-repair-queue";
+import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { lockTaskAssignmentMembers } from "@/api/lib/tasks/assignment-membership";
 import { closeRemovedMemberActiveTimer } from "@/api/lib/time-entry-offboarding";
 
@@ -99,11 +100,71 @@ type AssignmentScope =
   | { type: "organization"; organizationId: SafeId<"organization"> }
   | { type: "account" };
 
+/**
+ * Who removes a member: a signed-in user, or the organization's directory
+ * through the SCIM connection that authenticated the request.
+ */
+export type MemberRemovalActor =
+  | { type: "user"; userId: SafeId<"user"> }
+  | { type: "directory"; connectionId: string };
+
+const MEMBER_REMOVAL_TRIGGER = {
+  type: "system",
+  source: "membership_removal",
+} as const satisfies AuditExecutionContext["trigger"];
+
+type MemberRemovalAudit = {
+  userId: string;
+  execution: AuditExecutionContext;
+};
+
+/** The audit identity of a removal's rows. */
+const memberRemovalAudit = (actor: MemberRemovalActor): MemberRemovalAudit => {
+  switch (actor.type) {
+    case "user":
+      return {
+        userId: actor.userId,
+        execution: {
+          performer: { type: "user", id: actor.userId },
+          trigger: MEMBER_REMOVAL_TRIGGER,
+        },
+      };
+    case "directory":
+      return {
+        userId: TENANT_SYSTEM_ACTOR.scimDirectory,
+        execution: {
+          performer: { type: "service", id: actor.connectionId, name: null },
+          trigger: MEMBER_REMOVAL_TRIGGER,
+        },
+      };
+    default: {
+      actor satisfies never;
+      return panic("Unhandled member removal actor");
+    }
+  }
+};
+
+/** The person a removal's history rows name; a directory is none. */
+const memberRemovalActorUserId = (
+  actor: MemberRemovalActor,
+): SafeId<"user"> | null => {
+  switch (actor.type) {
+    case "user":
+      return actor.userId;
+    case "directory":
+      return null;
+    default: {
+      actor satisfies never;
+      return panic("Unhandled member removal actor");
+    }
+  }
+};
+
 type ClearMemberAssignmentsOptions = {
   tx: Transaction;
   scope: AssignmentScope;
   userId: SafeId<"user">;
-  actorUserId: SafeId<"user">;
+  actor: MemberRemovalActor;
   reassignTo?: SafeId<"user"> | undefined;
   recordAuditEvent?: AuditRecorder | undefined;
 };
@@ -167,7 +228,7 @@ const clearMemberObligationOwners = async ({
   tx,
   scope,
   userId,
-  actorUserId,
+  actor,
   reassignTo,
 }: ClearMemberAssignmentsOptions) => {
   if (scope.type === "organization") {
@@ -259,7 +320,7 @@ const clearMemberObligationOwners = async ({
                 id: createSafeId<"workObligationEvent">(),
                 workspaceId: row.workspaceId,
                 obligationEntityId: row.entityId,
-                actorUserId,
+                actorUserId: memberRemovalActorUserId(actor),
                 type: WORK_OBLIGATION_EVENT_TYPE.DELEGATED,
                 details: {
                   type: "ownership_changed" as const,
@@ -273,11 +334,7 @@ const clearMemberObligationOwners = async ({
             const recorder = createBackgroundAuditRecorder({
               organizationId: scope.organizationId,
               workspaceId: null,
-              userId: actorUserId,
-              execution: {
-                performer: { type: "user", id: actorUserId },
-                trigger: { type: "system", source: "membership_removal" },
-              },
+              ...memberRemovalAudit(actor),
             });
             await recorder(
               auditTx,
@@ -307,7 +364,7 @@ const clearMemberTaskAssignments = async ({
   tx,
   scope,
   userId,
-  actorUserId,
+  actor,
   reassignTo,
   recordAuditEvent,
 }: ClearMemberAssignmentsOptions) => {
@@ -406,14 +463,7 @@ const clearMemberTaskAssignments = async ({
           bindings: {
             organizationId: first.organizationId,
             workspaceId: first.workspaceId,
-            userId: actorUserId,
-            execution: {
-              performer: { type: "user" as const, id: actorUserId },
-              trigger: {
-                type: "system" as const,
-                source: "membership_removal",
-              },
-            },
+            ...memberRemovalAudit(actor),
           },
           events: rows.map((row) => ({
             action: AUDIT_ACTION.UPDATE,
@@ -440,7 +490,7 @@ const clearMemberTaskAssignments = async ({
 
 type RecordMemberSessionTransitionsOptions = {
   tx: Transaction;
-  actorUserId: SafeId<"user">;
+  actor: MemberRemovalActor;
   resourceType:
     | typeof AUDIT_RESOURCE_TYPE.PDF_SIGNING_SESSION
     | typeof AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION;
@@ -454,7 +504,7 @@ type RecordMemberSessionTransitionsOptions = {
 
 const recordMemberSessionTransitions = async ({
   tx,
-  actorUserId,
+  actor,
   resourceType,
   rows,
   recordAuditEvent,
@@ -466,11 +516,7 @@ const recordMemberSessionTransitions = async ({
       bindings: {
         organizationId: row.organizationId,
         workspaceId: row.workspaceId,
-        userId: actorUserId,
-        execution: {
-          performer: { type: "user" as const, id: actorUserId },
-          trigger: { type: "system" as const, source: "membership_removal" },
-        },
+        ...memberRemovalAudit(actor),
       },
       events: [
         {
@@ -490,7 +536,7 @@ const closeMemberExchanges = async ({
   tx,
   scope,
   userId,
-  actorUserId,
+  actor,
   recordAuditEvent,
 }: ClearMemberAssignmentsOptions) => {
   // audit: skip - removeWorkspaceMemberHandler and removeOrganizationMemberInTransaction record lifecycle audit rows; verifyAndDeleteUser calls recordAccountDeletionRequest in the same transaction.
@@ -594,7 +640,7 @@ const closeMemberExchanges = async ({
               const ids = new Set(rows.map(({ id }) => id));
               await recordMemberSessionTransitions({
                 tx: auditTx,
-                actorUserId,
+                actor,
                 resourceType: AUDIT_RESOURCE_TYPE.PDF_SIGNING_SESSION,
                 rows: organizationSessions.filter(({ id }) => ids.has(id)),
                 recordAuditEvent,
@@ -623,7 +669,7 @@ const clearContactAssignmentsByOrganization = async ({
   tx,
   scope,
   userId,
-  actorUserId,
+  actor,
 }: ClearMemberAssignmentsOptions) => {
   if (scope.type === "workspace") {
     return;
@@ -647,7 +693,7 @@ const clearContactAssignmentsByOrganization = async ({
           tx: scopedTx,
           organizationId,
           userId,
-          actorUserId,
+          actor,
         }),
     );
   }
@@ -657,14 +703,14 @@ type ClearMemberContactAssignmentsOptions = {
   tx: Transaction;
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
-  actorUserId: SafeId<"user">;
+  actor: MemberRemovalActor;
 };
 
 const clearMemberContactAssignments = async ({
   tx,
   organizationId,
   userId,
-  actorUserId,
+  actor,
 }: ClearMemberContactAssignmentsOptions) => {
   const contactScope = eq(contacts.organizationId, organizationId);
   const attorneyScope = and(
@@ -743,11 +789,7 @@ const clearMemberContactAssignments = async ({
           bindings: {
             organizationId: auditOrganizationId,
             workspaceId: null,
-            userId: actorUserId,
-            execution: {
-              performer: { type: "user", id: actorUserId },
-              trigger: { type: "system", source: "membership_removal" },
-            },
+            ...memberRemovalAudit(actor),
           },
           events: rows.map((row) => ({
             action: AUDIT_ACTION.UPDATE,
@@ -795,7 +837,7 @@ const clearMemberTimeEntryApprovals = async ({
   tx,
   scope,
   userId,
-  actorUserId,
+  actor,
   recordAuditEvent,
 }: ClearMemberAssignmentsOptions) => {
   const approvalScope = and(
@@ -852,11 +894,7 @@ const clearMemberTimeEntryApprovals = async ({
         bindings: {
           organizationId,
           workspaceId: null,
-          userId: actorUserId,
-          execution: {
-            performer: { type: "user" as const, id: actorUserId },
-            trigger: { type: "system" as const, source: "membership_removal" },
-          },
+          ...memberRemovalAudit(actor),
         },
         events: grouped.map((row) => ({
           action: AUDIT_ACTION.UPDATE,
@@ -1220,7 +1258,7 @@ type RemoveOrganizationMemberOptions = {
   organizationId: SafeId<"organization">;
   memberId: string;
   userId: SafeId<"user">;
-  actorUserId: SafeId<"user">;
+  actor: MemberRemovalActor;
   reassignTo?: SafeId<"user"> | undefined;
 };
 
@@ -1228,7 +1266,7 @@ const cancelMemberFlowRuns = async ({
   tx,
   organizationId,
   userId,
-  actorUserId,
+  actor,
 }: RemoveOrganizationMemberOptions) => {
   // Workspace locks precede run, step, obligation and entity cleanup.
   const affectedWorkspaceIds = tx
@@ -1290,11 +1328,7 @@ const cancelMemberFlowRuns = async ({
       const recordAuditEvent = createBackgroundAuditRecorder({
         organizationId,
         workspaceId: null,
-        userId: actorUserId,
-        execution: {
-          performer: { type: "user", id: actorUserId },
-          trigger: { type: "system", source: "membership_removal" },
-        },
+        ...memberRemovalAudit(actor),
       });
       const activeSteps = steps.filter(
         ({ status }) =>
@@ -1448,14 +1482,14 @@ const lockOrganizationCleanupWorkspaces = async ({
 
 type CancelMemberDesktopSessionsOptions = Pick<
   RemoveOrganizationMemberOptions,
-  "tx" | "organizationId" | "userId" | "actorUserId"
+  "tx" | "organizationId" | "userId" | "actor"
 >;
 
 const cancelMemberDesktopSessions = async ({
   tx,
   organizationId,
   userId,
-  actorUserId,
+  actor,
 }: CancelMemberDesktopSessionsOptions) => {
   const affectedWorkspaceIds = tx
     .select({ id: workspaces.id })
@@ -1500,7 +1534,7 @@ const cancelMemberDesktopSessions = async ({
         const ids = new Set(rows.map(({ id }) => id));
         await recordMemberSessionTransitions({
           tx: auditTx,
-          actorUserId,
+          actor,
           resourceType: AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
           rows: sessions
             .filter(({ id }) => ids.has(id))
@@ -1703,7 +1737,7 @@ export const removeOrganizationMemberInTransaction = async (
     organizationId,
     memberId,
     userId,
-    actorUserId,
+    actor,
     reassignTo,
   }: Omit<RemoveOrganizationMemberOptions, "tx">,
 ) => {
@@ -1740,14 +1774,14 @@ export const removeOrganizationMemberInTransaction = async (
     organizationId,
     memberId,
     userId,
-    actorUserId,
+    actor,
     reassignTo,
   });
   await clearMemberAssignments({
     tx,
     scope: { type: "organization", organizationId },
     userId,
-    actorUserId,
+    actor,
     reassignTo,
   });
   await tx
@@ -1763,16 +1797,12 @@ export const removeOrganizationMemberInTransaction = async (
     tx,
     organizationId,
     userId,
-    actorUserId,
+    actor,
   });
   const recordAuditEvent = createBackgroundAuditRecorder({
     organizationId,
     workspaceId: null,
-    userId: actorUserId,
-    execution: {
-      performer: { type: "user", id: actorUserId },
-      trigger: { type: "system", source: "membership_removal" },
-    },
+    ...memberRemovalAudit(actor),
   });
   await clearMemberScopedData({
     tx,

@@ -16,12 +16,14 @@ import { createTestClock } from "@stll/test-kit";
 import {
   member,
   organizationSsoDomain,
+  scimManagedConnection,
   scimManagedCredential,
   scimUser,
   session,
   user,
 } from "@/api/db/auth-schema";
 import {
+  auditLogs,
   desktopEditSessions,
   entities,
   entityVersions,
@@ -35,6 +37,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { env } from "@/api/env";
+import { AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import {
@@ -48,7 +51,9 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { subscribeUser } from "@/api/lib/sse";
+import { TENANT_SYSTEM_ACTOR } from "@/api/lib/system-audit/actors";
 import { apiApp } from "@/api/server";
+import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
@@ -95,6 +100,7 @@ type Directory = {
   organizationId: SafeId<"organization">;
   domain: string;
   token: string;
+  connectionId: string;
 };
 
 /** An organization with one DNS-verified domain and a SCIM token. */
@@ -123,7 +129,23 @@ const createDirectory = async (
   const token = Result.isOk(created)
     ? created.value.bearerToken
     : panic(created.error.message);
-  return { owner, organizationId, domain, token };
+  const [connection] = await db
+    .select({ connectionId: scimManagedConnection.connectionId })
+    .from(scimManagedConnection)
+    .where(
+      and(
+        eq(scimManagedConnection.provisioningDomainId, organizationId),
+        eq(scimManagedConnection.status, "active"),
+      ),
+    );
+  return {
+    owner,
+    organizationId,
+    domain,
+    token,
+    connectionId:
+      connection?.connectionId ?? panic("The SCIM token has no connection"),
+  };
 };
 
 type ScimMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
@@ -404,6 +426,42 @@ const seedMemberState = async (
   };
 };
 
+/** The audit rows a member removal wrote in the organization. */
+const removalAuditRows = async (organizationId: SafeId<"organization">) =>
+  await db
+    .select({
+      resourceType: auditLogs.resourceType,
+      userId: auditLogs.userId,
+      performerType: auditLogs.performerType,
+      performerId: auditLogs.performerId,
+      performerName: auditLogs.performerName,
+      triggerUserId: auditLogs.triggerUserId,
+    })
+    .from(auditLogs)
+    .where(
+      and(
+        eq(auditLogs.organizationId, organizationId),
+        eq(auditLogs.triggerSource, "membership_removal"),
+      ),
+    );
+
+type RemovalAuditRow = Awaited<ReturnType<typeof removalAuditRows>>[number];
+
+/** Who a removal audit row says acted. */
+const recordedActor = ({
+  userId,
+  performerType,
+  performerId,
+  performerName,
+  triggerUserId,
+}: RemovalAuditRow) => ({
+  userId,
+  performerType,
+  performerId,
+  performerName,
+  triggerUserId,
+});
+
 const expectOffboarded = async (
   organizationId: SafeId<"organization">,
   userId: SafeId<"user">,
@@ -661,6 +719,63 @@ describe("SCIM deprovisioning", () => {
     await expectOffboarded(directory.organizationId, userId, seeded);
   });
 
+  test("a directory removal is recorded as the connection that authenticated it", async () => {
+    const directory = await createDirectory("scim-audit");
+    // A newer, retired connection someone else created stays out of the record.
+    const formerCreator = mintAuthProviderId<"user">();
+    const retiredAt = new Date(clock.now() + HOUR_MS);
+    const retiredConnectionId = `scim-retired-${unique()}`;
+    await db.insert(scimManagedConnection).values({
+      id: Bun.randomUUIDv7(),
+      creationRequestId: `scim-retired-request-${unique()}`,
+      connectionId: retiredConnectionId,
+      provisioningDomainId: directory.organizationId,
+      status: "decommissioned",
+      revision: 1,
+      createdAt: retiredAt,
+      createdBy: formerCreator,
+      decommissionedAt: retiredAt,
+    });
+    const { scimId, userId: rawUserId } = await createScimUser(
+      directory,
+      `recorded-${unique()}@${directory.domain}`,
+    );
+    const userId = brandPersistedUserId(rawUserId);
+    const seeded = await seedMemberState(
+      directory.organizationId,
+      userId,
+      "open-session",
+    );
+
+    expect((await patchActive(directory, scimId, false)).status).toBe(200);
+
+    await expectOffboarded(directory.organizationId, userId, seeded);
+    const rows = await removalAuditRows(directory.organizationId);
+    expect(rows.map(({ resourceType }) => resourceType)).toEqual(
+      expect.arrayContaining([
+        AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+        AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      ]),
+    );
+    expect(rows.map(recordedActor)).toEqual(
+      rows.map(() => ({
+        userId: TENANT_SYSTEM_ACTOR.scimDirectory,
+        performerType: "service",
+        performerId: directory.connectionId,
+        performerName: null,
+        triggerUserId: null,
+      })),
+    );
+    const named = rows.flatMap((row) => [
+      row.userId,
+      row.performerId,
+      row.triggerUserId,
+    ]);
+    expect(named).not.toContain(directory.owner.userId);
+    expect(named).not.toContain(formerCreator);
+    expect(named).not.toContain(retiredConnectionId);
+  });
+
   test("deprovisioning an owner is refused and changes nothing", async () => {
     const directory = await createDirectory(
       "scim-owner",
@@ -798,6 +913,22 @@ describe("SCIM through the API routes", () => {
     );
     expect(removed.status).toBe(200);
     await expectOffboarded(directory.organizationId, userId, seeded);
+    const rows = await removalAuditRows(directory.organizationId);
+    expect(rows.map(({ resourceType }) => resourceType)).toEqual(
+      expect.arrayContaining([
+        AUDIT_RESOURCE_TYPE.DESKTOP_EDIT_SESSION,
+        AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+      ]),
+    );
+    expect(rows.map(recordedActor)).toEqual(
+      rows.map(() => ({
+        userId: directory.owner.userId,
+        performerType: "user",
+        performerId: directory.owner.userId,
+        performerName: null,
+        triggerUserId: null,
+      })),
+    );
   });
 
   test("updates and removals stay limited to the SCIM subtree", async () => {
