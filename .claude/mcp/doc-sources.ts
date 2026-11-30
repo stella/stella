@@ -58,6 +58,7 @@ export const DOC_SOURCES = {
       "@tanstack/charts",
       "@tanstack/devtools-vite",
       "@tanstack/eslint-plugin-router",
+      "@tanstack/hotkeys",
       "@tanstack/react-devtools",
       "@tanstack/react-form",
       "@tanstack/react-hotkeys",

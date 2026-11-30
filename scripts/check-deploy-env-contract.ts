@@ -1,5 +1,7 @@
 import { BULLMQ_QUEUE_HOSTS } from "../apps/api/src/bullmq-queue-hosts";
 import {
+  DEPLOY_CORPUS_APPEND_ENV_CONTRACT,
+  DEPLOY_CORPUS_APPEND_TASK_ADDRESSES,
   DEPLOY_ENV_CONTRACT,
   DEPLOY_TASK_ADDRESSES,
   DEPLOY_WORKER_HOSTS,
@@ -182,6 +184,22 @@ export const checkDeployEnvContract = async (
         problems.push(
           `${environment} queue ${queue} needs ${needs} (stella-infra modules/ecs)`,
         );
+      }
+    }
+    for (const [task, address] of Object.entries(
+      DEPLOY_CORPUS_APPEND_TASK_ADDRESSES,
+    )) {
+      const names = tasks.get(address);
+      if (names === undefined) {
+        problems.push(
+          `${environment} ${task} task-address expected ${address}`,
+        );
+        continue;
+      }
+      for (const { name } of DEPLOY_CORPUS_APPEND_ENV_CONTRACT) {
+        if (!names.environment.includes(name)) {
+          problems.push(`${environment} ${task} ${name} expected environment`);
+        }
       }
     }
     for (const {

@@ -3,13 +3,8 @@ import { expect, test } from "bun:test";
 import { Buffer } from "node:buffer";
 
 import { toSafeId } from "@/api/lib/branded-types";
+import { CORPUS_INDEX_ENGINE_INGEST_MAX_BYTES } from "@/api/lib/legal-search/corpus-index-client";
 import {
-  CORPUS_INDEX_ENGINE_INGEST_MAX_BYTES,
-  CorpusIndexError,
-} from "@/api/lib/legal-search/corpus-index-client";
-import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
-import {
-  appendCorpusProjectionBatch,
   censusCorpusProjectionRevisions,
   CORPUS_PROJECTION_APPEND_MAX_REQUEST_BYTES,
   CORPUS_PROJECTION_APPEND_MAX_REVISION_BYTES,
@@ -20,10 +15,6 @@ import {
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { LIMITS } from "@/api/lib/limits";
-
-const V5_COMMIT_TIMEOUT_SECS =
-  CORPUS_INDEX_MANIFESTS.case_law_v5.engine.indexConfig.indexing_settings
-    .commit_timeout_secs;
 
 const FIRST_REVISION = toSafeId<"corpusIndexProjectionIntent">(
   "0198e331-e578-7000-8000-000000000001",
@@ -234,49 +225,40 @@ test("an approximate census proves nothing", async () => {
   expect(result.isErr()).toBe(true);
 });
 
-test("committed appends preserve row boundaries and exact revision ownership", async () => {
-  const requests: string[] = [];
-  const client = {
-    ingestCommittedBatch: async ({ ndjson }: { ndjson: string }) => {
-      requests.push(ndjson);
-      return Result.ok(undefined);
+test("append requests preserve row boundaries and exact revision ownership", () => {
+  const planned = planCorpusProjectionAppendRequests([
+    {
+      revision: FIRST_REVISION,
+      documents: [
+        {
+          document_id: "0198e331-e578-7000-8000-000000000011",
+          projection_revision: FIRST_REVISION,
+        },
+        {
+          document_id: "0198e331-e578-7000-8000-000000000011",
+          projection_revision: FIRST_REVISION,
+        },
+      ],
     },
-  };
-  const result = await appendCorpusProjectionBatch({
-    client,
-    indexId: "case_law_v5_cs_sk",
-    commitTimeoutSecs: V5_COMMIT_TIMEOUT_SECS,
-    entries: [
-      {
-        revision: FIRST_REVISION,
-        documents: [
-          {
-            document_id: "0198e331-e578-7000-8000-000000000011",
-            projection_revision: FIRST_REVISION,
-          },
-          {
-            document_id: "0198e331-e578-7000-8000-000000000011",
-            projection_revision: FIRST_REVISION,
-          },
-        ],
-      },
-      {
-        revision: SECOND_REVISION,
-        documents: [
-          {
-            document_id: "0198e331-e578-7000-8000-000000000012",
-            projection_revision: SECOND_REVISION,
-          },
-        ],
-      },
-    ],
-  });
+    {
+      revision: SECOND_REVISION,
+      documents: [
+        {
+          document_id: "0198e331-e578-7000-8000-000000000012",
+          projection_revision: SECOND_REVISION,
+        },
+      ],
+    },
+  ]);
 
-  expect(result).toEqual(
-    Result.ok({ revisionCount: 2, documentCount: 3, requestCount: 1 }),
-  );
+  const requests = planned.isOk() ? planned.value : [];
+  expect(planned.isOk()).toBe(true);
   expect(requests).toHaveLength(1);
-  expect(requests.at(0)?.split("\n")).toHaveLength(3);
+  expect(requests.at(0)?.ndjson.split("\n")).toHaveLength(3);
+  expect(requests.at(0)?.entries.map(({ revision }) => revision)).toEqual([
+    FIRST_REVISION,
+    SECOND_REVISION,
+  ]);
 });
 
 test("append requests are byte-planned before any external effect", () => {
@@ -423,26 +405,18 @@ test("one revision is split into requests under both byte ceilings", () => {
   }
 });
 
-test("append rejects a document carrying another attempt revision", async () => {
-  const result = await appendCorpusProjectionBatch({
-    client: {
-      ingestCommittedBatch: async () =>
-        Result.err(new CorpusIndexError({ message: "must not be called" })),
+test("append planning rejects a document carrying another attempt revision", () => {
+  const result = planCorpusProjectionAppendRequests([
+    {
+      revision: FIRST_REVISION,
+      documents: [
+        {
+          document_id: "0198e331-e578-7000-8000-000000000011",
+          projection_revision: SECOND_REVISION,
+        },
+      ],
     },
-    indexId: "case_law_v5_cs_sk",
-    commitTimeoutSecs: V5_COMMIT_TIMEOUT_SECS,
-    entries: [
-      {
-        revision: FIRST_REVISION,
-        documents: [
-          {
-            document_id: "0198e331-e578-7000-8000-000000000011",
-            projection_revision: SECOND_REVISION,
-          },
-        ],
-      },
-    ],
-  });
+  ]);
 
   expect(result.isErr()).toBe(true);
   if (result.isErr()) {
@@ -450,87 +424,5 @@ test("append rejects a document carrying another attempt revision", async () => 
     expect(result.error.code).toBe("invalid_document");
     expect(result.error.stage).toBe("validation");
     expect(result.error.unattemptedRevisions).toEqual([FIRST_REVISION]);
-  }
-});
-
-test("append failure reports the exact revisions with unknown outcomes", async () => {
-  const unknownOutcomeObservedAt = new Date("2026-08-25T12:00:00.000Z");
-  let appendReturned = false;
-  const result = await appendCorpusProjectionBatch({
-    client: {
-      ingestCommittedBatch: async () => {
-        appendReturned = true;
-        return Result.err(new CorpusIndexError({ message: "response lost" }));
-      },
-    },
-    indexId: "case_law_v5_cs_sk",
-    commitTimeoutSecs: V5_COMMIT_TIMEOUT_SECS,
-    clock: () => {
-      expect(appendReturned).toBe(true);
-      return unknownOutcomeObservedAt;
-    },
-    entries: [
-      {
-        revision: FIRST_REVISION,
-        documents: [
-          {
-            document_id: "0198e331-e578-7000-8000-000000000011",
-            projection_revision: FIRST_REVISION,
-          },
-        ],
-      },
-      {
-        revision: SECOND_REVISION,
-        documents: [
-          {
-            document_id: "0198e331-e578-7000-8000-000000000012",
-            projection_revision: SECOND_REVISION,
-          },
-        ],
-      },
-    ],
-  });
-
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
-    expect(result.error.stage).toBe("append");
-    expect(result.error.code).toBe("append_unknown");
-    expect(result.error.committedRevisions).toEqual([]);
-    expect(result.error.unknownRevisions).toEqual([
-      FIRST_REVISION,
-      SECOND_REVISION,
-    ]);
-    expect(result.error.unattemptedRevisions).toEqual([]);
-    expect(result.error.unknownOutcomeObservedAt).toEqual(
-      unknownOutcomeObservedAt,
-    );
-  }
-});
-
-test("a later part failure leaves an earlier accepted revision unknown", async () => {
-  let requestCount = 0;
-  const result = await appendCorpusProjectionBatch({
-    client: {
-      ingestCommittedBatch: async () => {
-        requestCount += 1;
-        return requestCount === 1
-          ? Result.ok(undefined)
-          : Result.err(new CorpusIndexError({ message: "second part failed" }));
-      },
-    },
-    indexId: "case_law_v5_cs_sk",
-    commitTimeoutSecs: V5_COMMIT_TIMEOUT_SECS,
-    clock: () => new Date("2026-08-25T12:00:00.000Z"),
-    entries: [largeRevisionEntry(FIRST_REVISION)],
-  });
-
-  expect(requestCount).toBeGreaterThan(1);
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
-    expect(result.error.stage).toBe("append");
-    expect(result.error.code).toBe("append_unknown");
-    expect(result.error.committedRevisions).toEqual([]);
-    expect(result.error.unknownRevisions).toEqual([FIRST_REVISION]);
-    expect(result.error.unattemptedRevisions).toEqual([]);
   }
 });

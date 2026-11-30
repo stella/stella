@@ -10,9 +10,10 @@ Empty event metadata preserves the current assistant object without a spurious e
 Remove each hunk when upstream preserves the same behavior.
 
 diff --git a/dist/esm/activities/chat/messages.js b/dist/esm/activities/chat/messages.js
+index d2f635cea46dc008706f89b340c987906b289dfe..8dd93524ca8eaf53bfde69504540aa68983d1bd9 100644
 --- a/dist/esm/activities/chat/messages.js
 +++ b/dist/esm/activities/chat/messages.js
-@@ -162,6 +162,7 @@
+@@ -155,6 +155,7 @@ function convertOwnMessages(messages) {
  			if (content || signature !== void 0) pendingThinking.push({
  				content: typeof content === "string" ? content : "",
  				...signature !== void 0 ? { signature } : {},
@@ -20,7 +21,7 @@ diff --git a/dist/esm/activities/chat/messages.js b/dist/esm/activities/chat/mes
  				...redactedFrom(msg)
  			});
  			continue;
-@@ -599,6 +600,7 @@
+@@ -592,6 +593,7 @@ function buildAssistantMessages(uiMessage) {
  				pendingThinking.push({
  					content: part.content,
  					...part.signature && { signature: part.signature },
@@ -28,7 +29,7 @@ diff --git a/dist/esm/activities/chat/messages.js b/dist/esm/activities/chat/mes
  					...part.redacted && { redacted: true }
  				});
  				current.order.push({ type: "thinking" });
-@@ -676,6 +678,7 @@
+@@ -671,6 +673,7 @@ function thinkingToPart(thinking) {
  		type: "thinking",
  		content: thinking.content,
  		...thinking.signature && { signature: thinking.signature },
@@ -36,7 +37,7 @@ diff --git a/dist/esm/activities/chat/messages.js b/dist/esm/activities/chat/mes
  		...thinking.redacted && { redacted: true }
  	};
  }
-@@ -851,6 +854,7 @@
+@@ -846,6 +849,7 @@ function aguiSnapshotMessageToUIMessage(message) {
  					type: "thinking",
  					content,
  					...signature !== void 0 ? { signature } : {},
@@ -45,24 +46,25 @@ diff --git a/dist/esm/activities/chat/messages.js b/dist/esm/activities/chat/mes
  				}] : []
  			});
 diff --git a/dist/esm/activities/chat/stream/message-updaters.js b/dist/esm/activities/chat/stream/message-updaters.js
+index ef03a755464f71539753a612166e3ae469577709..bd94c0250c45219e44e74b00a1ca185178734dea 100644
 --- a/dist/esm/activities/chat/stream/message-updaters.js
 +++ b/dist/esm/activities/chat/stream/message-updaters.js
-@@ -108,8 +108,9 @@
+@@ -121,8 +121,9 @@ function updateToolResultPart(messages, messageId, toolCallId, content, state, e
  function updateToolCallApproval(messages, messageId, toolCallId, approvalId) {
  	return messages.map((msg) => {
  		if (msg.id !== messageId) return msg;
--		const parts = [...msg.parts];
--		const toolCallPart = parts.find((p) => p.type === "tool-call" && p.id === toolCallId);
 +		const toolCallPart = msg.parts.find((p) => p.type === "tool-call" && p.id === toolCallId);
 +		if (!toolCallPart) return msg;
-+		const parts = [...msg.parts];
+ 		const parts = [...msg.parts];
+-		const toolCallPart = parts.find((p) => p.type === "tool-call" && p.id === toolCallId);
  		if (toolCallPart) {
  			const index = parts.indexOf(toolCallPart);
  			parts[index] = {
 diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/chat/stream/processor.js
+index 7d849b9df1d4b65c1c20501dd7aa4e570ea58880..69462702433cb6edb1a9f2a619029853192b7936 100644
 --- a/dist/esm/activities/chat/stream/processor.js
 +++ b/dist/esm/activities/chat/stream/processor.js
-@@ -793,6 +793,7 @@
+@@ -794,6 +794,7 @@ var StreamProcessor = class StreamProcessor {
  			...incomingRecord,
  			tanstack: Object.fromEntries(Object.entries(incomingTanstack).filter(([key]) => key !== "content" && key !== "args"))
  		} : incomingRecord;
@@ -70,16 +72,16 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
  		const metadata = mergeMetadata(message.metadata, toMerge);
  		const createdAt = coerceCreatedAt(tanstackMetadata(incomingRecord)?.createdAt);
  		const createdAtValid = createdAt !== void 0;
-@@ -1324,7 +1325,7 @@
- 					...prev.approval !== void 0 ? { approval: prev.approval } : {},
- 					...prev.metadata !== void 0 ? { metadata: prev.metadata } : {}
- 				};
+@@ -1333,7 +1334,7 @@ var StreamProcessor = class StreamProcessor {
+ 						resultMetadata
+ 					};
+ 				}
 -				if (result && next.output === void 0) {
 +				if (result && next.output === void 0 && next.state !== "complete" && next.state !== "error") {
- 					let output;
- 					if (Array.isArray(result.content)) output = result.content;
- 					else try {
-@@ -1515,10 +1516,25 @@
+ 					const output = Array.isArray(result.content) ? result.content : parseToolOutput(result.content, result.metadata);
+ 					const errorText = result.state === "error" ? toolResultErrorText(output) : void 0;
+ 					next = {
+@@ -1518,10 +1519,25 @@ var StreamProcessor = class StreamProcessor {
  		const msgState = this.getMessageState(messageId);
  		if (!msgState) return;
  		const existingToolCall = msgState.toolCalls.get(chunk.toolCallId);
@@ -109,7 +111,7 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
  		}
  	}
  	/**
-@@ -1653,7 +1669,7 @@
+@@ -1651,7 +1667,7 @@ var StreamProcessor = class StreamProcessor {
  					});
  					continue;
  				}
@@ -119,9 +121,10 @@ diff --git a/dist/esm/activities/chat/stream/processor.js b/dist/esm/activities/
  					this.messages = updateToolCallApproval(this.messages, resolvedMessageId, toolCallId, interrupt.id);
  					this.emitMessagesChange();
 diff --git a/dist/esm/activities/chat/tools/tool-calls.js b/dist/esm/activities/chat/tools/tool-calls.js
+index 9103bdbc16861555d9f942f8c5dc87f5dfe2efbc..7442fbe0d10fa2a16979b74172e840e48bee0edd 100644
 --- a/dist/esm/activities/chat/tools/tool-calls.js
 +++ b/dist/esm/activities/chat/tools/tool-calls.js
-@@ -584,11 +584,12 @@
+@@ -613,11 +613,12 @@ async function* executeToolCalls(toolCalls, tools, threadId, approvals = /* @__P
  			});
  			continue;
  		}
@@ -137,9 +140,10 @@ diff --git a/dist/esm/activities/chat/tools/tool-calls.js b/dist/esm/activities/
  				continue;
  			}
 diff --git a/dist/esm/activities/error-payload.js b/dist/esm/activities/error-payload.js
+index fdc53d9c7a6be667e6f215fa28d5d1d0935772c9..2810ebcd87176ab22465e5e7d85bf8d841878f11 100644
 --- a/dist/esm/activities/error-payload.js
 +++ b/dist/esm/activities/error-payload.js
-@@ -98,12 +98,52 @@
+@@ -98,12 +98,52 @@ function toRunErrorPayload(error, fallbackMessage = "Unknown error occurred") {
  *   const rawEvent = toRunErrorRawEvent(error)
  *   yield { type: EventType.RUN_ERROR, ..., ...(rawEvent !== undefined && { rawEvent }) }
  */
@@ -196,9 +200,10 @@ diff --git a/dist/esm/activities/error-payload.js b/dist/esm/activities/error-pa
  /** Read one response header from the `headers` that an SDK error carries. */
  function responseHeader(error, name) {
 diff --git a/dist/esm/stream-to-response.js b/dist/esm/stream-to-response.js
+index 05ad198b2a7808ac621780fbfb46e739e619176a..d7be50ade170668291d81964a5a93ae7d7a947c1 100644
 --- a/dist/esm/stream-to-response.js
 +++ b/dist/esm/stream-to-response.js
-@@ -152,7 +152,7 @@
+@@ -152,7 +152,7 @@ function toEncodedStream(stream, abortController, encodeChunk, encodeError, deta
  				let iteratorDone = false;
  				try {
  					while (!isAborted(cancellation.signal)) {
@@ -207,7 +212,7 @@ diff --git a/dist/esm/stream-to-response.js b/dist/esm/stream-to-response.js
  							resumePump = resolve;
  						});
  						if (isAborted(cancellation.signal)) break;
-@@ -387,7 +387,7 @@
+@@ -387,7 +387,7 @@ function resolveBatchSize(batch) {
  * that same batch.
  */
  function isDurabilityFlushBoundary(chunk) {
@@ -217,9 +222,10 @@ diff --git a/dist/esm/stream-to-response.js b/dist/esm/stream-to-response.js
  /**
  * Name of the synthetic `CUSTOM` chunk a fresh durable producer appends to its
 diff --git a/dist/esm/utilities/ag-ui-wire.js b/dist/esm/utilities/ag-ui-wire.js
+index d0533e70035e8b91a529aa51927457672853c9f4..ba49ee4dbd181d7b9822555819fed1f08b44b9cb 100644
 --- a/dist/esm/utilities/ag-ui-wire.js
 +++ b/dist/esm/utilities/ag-ui-wire.js
-@@ -166,6 +166,7 @@
+@@ -166,6 +166,7 @@ function uiMessagesToWire(messages, options) {
  					content: part.content
  				};
  				if (part.signature) reasoning.encryptedValue = part.signature;
