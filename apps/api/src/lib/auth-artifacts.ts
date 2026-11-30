@@ -1,10 +1,13 @@
 import { panic } from "better-result";
-import { and, eq, inArray, isNull, or, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 import type { PgTable, PgUpdateSetSource } from "drizzle-orm/pg-core";
 
+import { AUTH_CREDENTIAL_PROVIDER_ID } from "@stll/auth-model";
+
 import { agentDelegation, agentRegistration } from "@/api/db/agent-auth-schema";
 import {
+  account as accountTable,
   apikey,
   member,
   oauthAccessToken,
@@ -27,6 +30,7 @@ import {
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { ApiKeyConfigId } from "@/api/lib/api-key-plugin-configs";
+import { createBackgroundAuditRecorder } from "@/api/lib/audit-log";
 import type { SafeId } from "@/api/lib/branded-types";
 import { DESKTOP_REGISTRY_KEY_CONFIG } from "@/api/lib/business-registries/desktop/config";
 import { desktopRegistryKeyOrganizationScope } from "@/api/lib/business-registries/desktop/scope";
@@ -751,6 +755,41 @@ const revokeAllUserPendingTwoFactorSignIns = async (
   await tx
     .delete(verification)
     .where(inArray(verification.identifier, identifiers));
+};
+
+type ProviderAccountRevocation = {
+  userId: SafeId<"user">;
+  /** The provider whose own sign-in confirmed the address, if one did. */
+  keepProviderId: string | undefined;
+};
+
+/**
+ * Disconnects every sign-in identity of an account except the provider that
+ * confirmed its address. A password is not an identity and stays.
+ */
+export const revokeUserProviderAccounts = async (
+  tx: Transaction,
+  { userId, keepProviderId }: ProviderAccountRevocation,
+): Promise<void> => {
+  const removed = await tx
+    .delete(accountTable)
+    .where(
+      and(
+        eq(accountTable.userId, userId),
+        ne(accountTable.providerId, AUTH_CREDENTIAL_PROVIDER_ID),
+        keepProviderId === undefined
+          ? undefined
+          : ne(accountTable.providerId, keepProviderId),
+      ),
+    )
+    .returning({ id: accountTable.id });
+  const record = createBackgroundAuditRecorder({ account: { userId } });
+  for (const { id } of removed) {
+    await record(tx, {
+      type: "account.sign_in_method.disconnected",
+      resourceId: id,
+    });
+  }
 };
 
 /** Ends every session and durable credential an account holds before recovery. */
