@@ -283,8 +283,6 @@ const CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS = {
 // but generators must not grant a column the migrated views do not contain.
 const CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS = {
   text_state: "permitted",
-  // The listing walk reads it once a later migration grants it.
-  source_redistribution: "permitted",
 } as const;
 
 /**
@@ -298,10 +296,16 @@ const CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS = {
   extraction_warnings: "required",
 } as const;
 
+const CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS = {
+  // The listing walk narrows to the listing indexes by it.
+  source_redistribution: "required",
+} as const;
+
 const CASE_LAW_DECISION_VIEW_COLUMN_GRANTS = {
   ...CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS,
   ...CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS,
   ...CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS,
+  ...CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS,
 } as const;
 
 export const CASE_LAW_DECISION_VIEWS = [
@@ -329,6 +333,17 @@ export const CASE_LAW_DECISION_VIEW_SELECT_GRANTS_BY_STAGE = {
       columns: {
         ...CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS,
         ...CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS,
+      },
+    },
+  },
+  listing: {
+    ...CASE_LAW_DECISION_INITIAL_VIEW_SELECT_GRANTS_BY_ROLE,
+    stella_public_law_reader: {
+      kind: "columns",
+      columns: {
+        ...CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS,
+        ...CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS,
+        ...CASE_LAW_DECISION_LISTING_VIEW_COLUMN_GRANTS,
       },
     },
   },
