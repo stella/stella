@@ -1,3 +1,4 @@
+// parser-output-unchanged: the listing gate and the decision's mirrored source policy are database predicates reached through schema imports; no adapter parses or emits them.
 import { type Column, type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import {
