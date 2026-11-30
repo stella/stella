@@ -10,6 +10,7 @@ import { env } from "@/api/env";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { toSafeId } from "@/api/lib/branded-types";
+import { providerFailureKind } from "@/api/lib/errors/provider-call-failure";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 import {
   cassetteFor,
@@ -368,17 +369,21 @@ describe("Azure AI Foundry adapter", () => {
         azureConfig(),
         MODEL_OPTIONS,
       );
-      const types: string[] = [];
+      const runErrors: unknown[] = [];
       for await (const chunk of model.adapter.chatStream({
         threadId: "azure-foundry-thread",
         logger: resolveDebugOption(false),
         messages: [{ role: "user", content: "Fixture" }],
         model: model.adapter.model,
       })) {
-        types.push(chunk.type);
+        if (chunk.type === EventType.RUN_ERROR) {
+          runErrors.push(chunk);
+        }
       }
-      expect(types).toContain("RUN_ERROR");
+      expect(runErrors).toHaveLength(1);
       expect(sends).toBe(1);
+      // The generation layer retries it: a rate limit is a transient failure.
+      expect(providerFailureKind(runErrors.at(0))).toBe("quota_exhausted");
     } finally {
       testFetchState.restore();
       clearByokAdapterCache();

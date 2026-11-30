@@ -276,6 +276,30 @@ describe("probeProvider", () => {
     });
   });
 
+  test("Azure probe accepts a deployment at its rate limit", async () => {
+    // Azure checks the key and resolves the deployment before it rate limits.
+    nextResponse = {
+      kind: "ok",
+      status: 429,
+      body: {
+        error: {
+          code: "429",
+          message:
+            "Your requests to gpt-4.1-mini for chat-prod in swedencentral have exceeded request rate limit.",
+        },
+      },
+    };
+
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: ["chat-prod"],
+    });
+
+    expect(result).toEqual({ valid: true });
+  });
+
   test("Azure probe surfaces a non-2xx response with the upstream detail", async () => {
     nextResponse = {
       kind: "ok",

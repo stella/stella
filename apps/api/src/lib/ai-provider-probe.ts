@@ -324,6 +324,8 @@ const probeHuggingFace = async ({
   });
 };
 
+const AZURE_FOUNDRY_RATE_LIMITED_STATUS = 429;
+
 /**
  * The smallest Responses request a deployment answers: a short input, the
  * API's minimum output allowance, and nothing stored on the resource.
@@ -392,7 +394,13 @@ const probeAzureFoundry = async ({
       if (Result.isError(response)) {
         throw response.error;
       }
-      if (response.value.ok) {
+      // Azure answers 429 only after it accepted the key and found the
+      // deployment, so a deployment at its rate limit is a usable one: the
+      // save goes through rather than calling a busy quota a rejected setting.
+      if (
+        response.value.ok ||
+        response.value.status === AZURE_FOUNDRY_RATE_LIMITED_STATUS
+      ) {
         return { valid: true } as const;
       }
       const failure = providerProbeFailure({
