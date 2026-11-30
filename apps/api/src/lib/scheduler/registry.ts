@@ -87,6 +87,10 @@ import {
   refreshCaseLawSourceArrivalsTask,
 } from "@/api/lib/scheduler/tasks/case-law-source-arrivals-refresh";
 import {
+  MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK,
+  mirrorCaseLawSourceRedistributionTask,
+} from "@/api/lib/scheduler/tasks/case-law-source-redistribution-mirror";
+import {
   SWEEP_CHAT_COMMAND_RECEIPTS_TASK,
   sweepChatCommandReceipts,
 } from "@/api/lib/scheduler/tasks/chat-command-receipt-retention";
@@ -323,6 +327,8 @@ const SCHEDULER_TASKS = {
   [FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK]: foldCaseLawSitemapTouchesTask,
   [FOLD_CASE_LAW_POPULATION_COUNTS_TASK]: foldCaseLawPopulationCountsTask,
   [SEED_CASE_LAW_POPULATION_COUNTS_TASK]: seedCaseLawPopulationCountsTask,
+  [MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK]:
+    mirrorCaseLawSourceRedistributionTask,
   [REPORT_CASE_LAW_FRESHNESS_TASK]: reportCaseLawFreshnessTask,
   [RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK]:
     reconcileCaseLawDecisionIdentifiersTask,

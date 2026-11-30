@@ -42,6 +42,10 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-coverage-refresh": ["summaries", "countries", "unreadParts"],
   "system:case-law-population-fold": ["deltas"],
   "system:case-law-population-seed": ["projectedDecisions"],
+  "system:case-law-source-redistribution-mirror": [
+    "rewrittenDecisions",
+    "mirroredSources",
+  ],
   "system:legislation-facet-refresh": ["buckets"],
   "system:legislation-version-changes": ["summaries"],
   "system:case-law-source-arrivals-refresh": ["sources"],
