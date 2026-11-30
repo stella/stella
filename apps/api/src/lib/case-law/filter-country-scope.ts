@@ -64,7 +64,7 @@ type CaseLawFilterPopulationQueryOptions = {
  * country, so a foreign court names where it is held; the read is bounded by
  * the court vocabulary, not by the corpus.
  */
-export const caseLawFilterPopulationQuery = ({
+const caseLawFilterPopulationQuery = ({
   tx,
   country,
   courts,
