@@ -148,3 +148,35 @@ export const DEPLOY_ENV_CONTRACT: readonly DeployEnvEntry[] = [
     reason: "Document conversion authentication is required at boot.",
   },
 ];
+
+/**
+ * The daemon host's tasks that run the code appending to the corpus index:
+ * the projection coordinator and appenders, the bounded fixture, and the
+ * offline batch build. They are not `DeployTask`s: they carry none of the API
+ * settings, only what an append needs.
+ */
+export const DEPLOY_CORPUS_APPEND_TASK_ADDRESSES = {
+  "projection-coordinator":
+    "module.plane_worker.aws_ecs_task_definition.projection",
+  "projection-appender":
+    "module.plane_worker.aws_ecs_task_definition.projection_appender",
+  "projection-fixture":
+    "module.plane_worker.aws_ecs_task_definition.projection_fixture",
+  "corpus-batch-build":
+    "module.plane_worker.aws_ecs_task_definition.corpus_batch_build",
+} as const;
+
+/**
+ * Settings every corpus-appending task must carry before a release whose
+ * client requires them is cut, so the daemon host cannot pin a build the
+ * deployment cannot run.
+ */
+export const DEPLOY_CORPUS_APPEND_ENV_CONTRACT = [
+  {
+    // The release workflows copy only this file and its siblings, so the
+    // name is written out; the gate's test binds it to the client's.
+    name: "CORPUS_INDEX_Q09_INGEST_TOPOLOGY",
+    reason:
+      "Every corpus index ingest reads the engine's ingest topology and fails before sending without it.",
+  },
+] as const;

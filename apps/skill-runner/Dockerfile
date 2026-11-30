@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS builder
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS builder
 WORKDIR /app
 COPY . .
 # Match the API image's filtered, frozen install; the handler bundles every
@@ -8,7 +8,7 @@ RUN --mount=type=cache,target=/root/.bun/install/cache \
 RUN bun build apps/skill-runner/src/handler.ts --target=node --format=esm \
     --outfile /app/handler.mjs
 
-FROM public.ecr.aws/lambda/nodejs:26.2026.11.10.03@sha256:991ffeb2b1067c2d9ed71dc5378427e0f4fbac14a16e75e7417cb2bca8384eb3
+FROM public.ecr.aws/lambda/nodejs:26.2026.11.24.13@sha256:491421da4a6b80e766fa5d42ce20b4dbb557f00e0cd8b76b7dd7b955f4323e3c
 # The languages skills' scripts are written in: Bun (TypeScript) and Python.
 RUN dnf install -y python3 && dnf clean all && rm -rf /var/cache/dnf
 COPY --from=builder /usr/local/bin/bun /usr/local/bin/bun

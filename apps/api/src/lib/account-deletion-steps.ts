@@ -805,7 +805,7 @@ export const reassignActiveTaskAssignmentsAndDropMemberships = async ({
     tx,
     scope: { type: "account" },
     userId: brandPersistedUserId(currentUserId),
-    actorUserId: brandPersistedUserId(currentUserId),
+    actor: { type: "user", userId: brandPersistedUserId(currentUserId) },
   });
 
   // Account deletion anonymizes the user row, so the assignee FK's SET NULL

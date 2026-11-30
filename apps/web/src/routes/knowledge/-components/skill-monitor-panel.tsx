@@ -302,14 +302,11 @@ function ActiveUserAvatars({
   const overflow = users.length - visible.length;
 
   return (
-    <div className="flex items-center -space-x-1.5">
+    <div className="overlap-stack overlap-stack-1.5">
       {visible.map((member) => {
         const displayName = member.name ?? member.id;
         return (
-          <span
-            className="ring-background inline-flex rounded-full ring-2"
-            key={member.id}
-          >
+          <span className="inline-flex rounded-full" key={member.id}>
             <Tooltip
               content={`${displayName} · ${formatNumber(member.uses)}`}
               render={
@@ -327,7 +324,7 @@ function ActiveUserAvatars({
         );
       })}
       {overflow > 0 && (
-        <span className="bg-muted text-muted-foreground ring-background text-3xs inline-flex size-6 items-center justify-center rounded-full font-medium ring-2">
+        <span className="bg-muted text-muted-foreground text-3xs inline-flex size-6 items-center justify-center rounded-full font-medium">
           +{overflow}
         </span>
       )}

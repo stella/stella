@@ -827,16 +827,11 @@ const CollaborationPresence = ({ awareness }: { awareness: Awareness }) => {
   const users = useSyncExternalStore(subscribe, readPresence, readPresence);
 
   return (
-    <ul className="flex min-h-11 items-center -space-x-2 px-2">
+    <ul className="overlap-stack min-h-11 px-2">
       {users.map((user) => (
         <Tooltip key={user.id}>
           <TooltipTrigger
-            render={
-              <li
-                aria-label={user.name}
-                className="border-background rounded-full border-2"
-              />
-            }
+            render={<li aria-label={user.name} className="rounded-full" />}
           >
             <UserIdentityAvatar
               className="text-3xs size-7"

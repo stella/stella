@@ -6,6 +6,12 @@ export const AUTH_API_PATH = "/api/auth" as const;
 /** Every Better Auth endpoint, as one route the API hands to Better Auth. */
 export const AUTH_API_ROUTE = `${AUTH_API_PATH}/*` as const;
 
+/**
+ * Better Auth's SCIM 2.0 service provider: the one auth subtree that also
+ * replaces, patches and removes resources (RFC 7644 section 3).
+ */
+export const AUTH_SCIM_API_ROUTE = `${AUTH_API_PATH}/scim/v2/*` as const;
+
 export const OAUTH_UI_LOGIN_PATH = "/oauth-ui/auth" as const;
 export const OAUTH_UI_ORGANIZATION_PATH =
   "/oauth-ui/auth/organization" as const;

@@ -338,7 +338,7 @@ export const removeWorkspaceMemberHandler = async function* ({
         tx,
         scope: { type: "workspace", workspaceId },
         userId,
-        actorUserId,
+        actor: { type: "user", userId: actorUserId },
         reassignTo,
         recordAuditEvent,
       });

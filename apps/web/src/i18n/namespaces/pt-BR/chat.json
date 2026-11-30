@@ -106,6 +106,8 @@
       "editedLabel": "Resposta editada",
       "failed": "Não foi possível preparar a alteração. Tente novamente.",
       "formatKind": "Formatação",
+      "formatNoText": "A seleção não contém texto ao qual este formato possa ser aplicado.",
+      "formatUnavailable": "Este formato não pode ser aplicado ao texto selecionado.",
       "heading": "Título {level}",
       "history": "Histórico da resposta",
       "historyEmpty": "Nenhuma versão anterior.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Esta seleção não pode ser editada. Selecione um trecho contínuo.",
       "invalidUrl": "Insira um endereço HTTP ou HTTPS válido.",
       "linkAddress": "Endereço do link",
+      "linkSingleBlock": "Um link deve ficar dentro de um único parágrafo ou item de lista.",
       "orderedList": "Lista numerada",
       "proposal": "Alteração sugerida",
       "requesting": "Preparando alterações…",
@@ -122,11 +125,11 @@
       "revertKind": "Versão restaurada",
       "rewriteUnavailableAnonymized": "Não é possível reformular respostas no modo anonimizado.",
       "stale": "Esta resposta mudou. Selecione o texto novamente.",
+      "styleUnsupportedBlock": "Este estilo de texto não pode ser aplicado aos blocos selecionados.",
       "submit": "Solicitar alteração",
       "textStyle": "Estilo de texto",
       "unorderedList": "Lista com marcadores",
-      "waitForAnswer": "Aguarde a conclusão da resposta.",
-      "wholeBlockRequired": "Selecione um parágrafo ou uma lista inteira para alterar seu estilo."
+      "waitForAnswer": "Aguarde a conclusão da resposta."
     },
     "answerNotFinished": "A stella não conseguiu concluir esta resposta.",
     "answerQuote": {

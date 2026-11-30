@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
@@ -26,6 +27,7 @@ import {
   CORPUS_FINAL_INDEX_INDEXING_DEFAULT,
   DECISION_TIMESTAMP_FIELD,
 } from "@/api/lib/legal-search/corpus-index-config";
+import { CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexConfigFromManifest,
@@ -97,6 +99,7 @@ const abortReason = (signal: AbortSignal): Error => {
 const originalFetch = globalThis.fetch;
 const originalQ09Endpoint = envBase.CORPUS_INDEX_Q09_ENDPOINT;
 const originalQ09SearchEndpoint = envBase.CORPUS_INDEX_Q09_SEARCH_ENDPOINT;
+const originalQ09IngestTopology = envBase.CORPUS_INDEX_Q09_INGEST_TOPOLOGY;
 
 /**
  * The host an endpoint names, read from the test environment rather than
@@ -151,6 +154,7 @@ afterEach(() => {
   Object.assign(envBase, {
     CORPUS_INDEX_Q09_ENDPOINT: originalQ09Endpoint,
     CORPUS_INDEX_Q09_SEARCH_ENDPOINT: originalQ09SearchEndpoint,
+    CORPUS_INDEX_Q09_INGEST_TOPOLOGY: originalQ09IngestTopology,
   });
 });
 
@@ -159,6 +163,7 @@ test("a cluster without its endpoint pair reaches no host", async () => {
     q09: {
       mutationEnv: "CORPUS_INDEX_Q09_ENDPOINT",
       searchEnv: "CORPUS_INDEX_Q09_SEARCH_ENDPOINT",
+      ingestTopologyEnv: "CORPUS_INDEX_Q09_INGEST_TOPOLOGY",
     },
   });
   Object.assign(envBase, {
@@ -227,14 +232,13 @@ test("q09 mutations cannot leak onto its read endpoint", async () => {
     CORPUS_INDEX_Q09_SEARCH_ENDPOINT: "http://localhost:7292",
   });
 
-  const result = await getCorpusIndexClient("q09").ingestCommittedBatch({
+  const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
     indexId: "case_law_v5_cs_sk",
     ndjson: '{"document_id":"a"}',
     observer: "unobserved",
-    commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
   });
 
-  expect(result.isOk()).toBe(true);
+  expect(result.type).toBe("committed");
   expect(requests.at(0)?.host).toBe("localhost:7291");
 });
 
@@ -1983,57 +1987,117 @@ test("ingest succeeds when every document is accepted", async () => {
   expect(result.isOk()).toBe(true);
 });
 
-test("final-generation ingest requires the exact committed V2 receipt", async () => {
+/** Answer the ingest requests in turn, one scripted status and body each. */
+const answerIngestsWith = (
+  answers: readonly { status: number; body: unknown }[],
+): void => {
+  let answered = 0;
+  responseBodyForUrl = () => {
+    const answer =
+      answers.at(answered) ??
+      panic("The ingest was sent more often than scripted");
+    answered += 1;
+    responseStatus = answer.status;
+    return answer.body;
+  };
+};
+
+const NO_SHARDS_ANSWER = {
+  status: 503,
+  body: { message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE },
+} as const;
+const EXACT_RECEIPT_ANSWER = {
+  status: 200,
+  body: {
+    num_docs_for_processing: 1,
+    num_ingested_docs: 1,
+    num_rejected_docs: 0,
+  },
+} as const;
+
+const ingestOneDocument = async () =>
+  await getCorpusIndexClient("q09").ingestQueuedBatch({
+    indexId: "case_law_v5_cs_sk",
+    ndjson: '{"document_id":"a"}',
+    observer: "unobserved",
+  });
+
+test("a queued ingest sends a single ingester's refusal again, still without a commit wait", async () => {
+  Object.assign(envBase, {
+    CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "single_ingester",
+  });
+  answerIngestsWith([NO_SHARDS_ANSWER, EXACT_RECEIPT_ANSWER]);
+
+  const outcome = await getCorpusIndexClient("q09").ingestQueuedBatch({
+    indexId: "case_law_v5_cs_sk",
+    ndjson: '{"document_id":"a"}',
+    observer: "unobserved",
+  });
+
+  expect(outcome).toEqual({ type: "committed", refusals: 1 });
+  expect(requests.map(({ search }) => search)).toEqual([
+    `?commit=${CORPUS_INDEX_COMMIT.auto}`,
+    `?commit=${CORPUS_INDEX_COMMIT.auto}`,
+  ]);
+});
+
+test("behind remote ingesters the same answer is an unknown outcome, never sent again", async () => {
+  Object.assign(envBase, {
+    CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "multi_ingester",
+  });
+  answerIngestsWith([NO_SHARDS_ANSWER]);
+
+  const outcome = await ingestOneDocument();
+
+  expect(requests).toHaveLength(1);
+  expect(
+    outcome.type === "failed" && {
+      status: outcome.error.status,
+      rejection: outcome.error.rejection,
+      refusals: outcome.refusals,
+    },
+  ).toEqual({ status: 503, rejection: "unknown", refusals: 0 });
+});
+
+test("a 503 without the engine's reason is an unknown outcome under any topology", async () => {
+  Object.assign(envBase, {
+    CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "single_ingester",
+  });
+  answerIngestsWith([
+    { status: 503, body: { message: "upstream unavailable" } },
+  ]);
+
+  const outcome = await ingestOneDocument();
+
+  expect(requests).toHaveLength(1);
+  expect(outcome.type === "failed" && outcome.error.rejection).toBe("unknown");
+});
+
+test("an ingest without a stated topology is refused before it is sent", async () => {
+  Object.assign(envBase, { CORPUS_INDEX_Q09_INGEST_TOPOLOGY: undefined });
+  answerIngestsWith([EXACT_RECEIPT_ANSWER]);
+
+  expect(String(await rejectionOf(ingestOneDocument()))).toContain(
+    "CORPUS_INDEX_Q09_INGEST_TOPOLOGY is required",
+  );
+  expect(requests).toEqual([]);
+});
+
+test("queued ingest requires the exact committed V2 receipt", async () => {
   responseBody = {
     num_docs_for_processing: 2,
     num_ingested_docs: 2,
     num_rejected_docs: 0,
   };
 
-  const result = await getCorpusIndexClient("q09").ingestCommittedBatch({
+  const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
     indexId: "case_law_v5_cs_sk",
     ndjson: '{"document_id":"a"}\n{"document_id":"b"}',
     observer: "unobserved",
-    commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
   });
 
-  expect(result.isOk()).toBe(true);
-  expect(requests.at(0)?.search).toBe("?commit=wait_for");
-});
-
-test("the two final-generation ingests differ only in their commit mode", async () => {
-  responseBody = {
-    num_docs_for_processing: 2,
-    num_ingested_docs: 2,
-    num_rejected_docs: 0,
-  };
-  const client = getCorpusIndexClient("q09");
-  const ndjson = '{"document_id":"a"}\n{"document_id":"b"}';
-
-  expect(
-    (
-      await client.ingestCommittedBatch({
-        indexId: "case_law_v5_cs_sk",
-        ndjson,
-        observer: "unobserved",
-        commitTimeoutSecs:
-          CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
-      })
-    ).isOk(),
-  ).toBe(true);
-  expect(
-    (
-      await client.ingestQueuedBatch("case_law_v5_cs_sk", ndjson, "unobserved")
-    ).isOk(),
-  ).toBe(true);
-
-  // Both persist their acceptance, so both demand the exact receipt; only
-  // when that acceptance becomes visible differs, and that is the commit
-  // value. A queued call sent as `wait_for` would silently be the slow path.
-  expect(requests.map(({ search }) => search)).toEqual([
-    `?commit=${CORPUS_INDEX_COMMIT.waitFor}`,
-    `?commit=${CORPUS_INDEX_COMMIT.auto}`,
-  ]);
+  expect(result.type).toBe("committed");
+  expect(requests.at(0)?.search).toBe(`?commit=${CORPUS_INDEX_COMMIT.auto}`);
 });
 
 test("queued ingest rejects a partial V2 receipt", async () => {
@@ -2043,14 +2107,14 @@ test("queued ingest rejects a partial V2 receipt", async () => {
     num_rejected_docs: 0,
   };
 
-  const result = await getCorpusIndexClient("q09").ingestQueuedBatch(
-    "case_law_v5_cs_sk",
-    '{"document_id":"a"}\n{"document_id":"b"}',
-    "unobserved",
-  );
+  const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
+    indexId: "case_law_v5_cs_sk",
+    ndjson: '{"document_id":"a"}\n{"document_id":"b"}',
+    observer: "unobserved",
+  });
 
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
+  expect(result.type).toBe("failed");
+  if (result.type === "failed") {
     expect(result.error.rejection).toBe("unknown");
   }
 });
@@ -2062,20 +2126,16 @@ test("an ingest receipt with zero ingested and rejected documents is definite", 
     num_rejected_docs: 2,
   };
 
-  const result = await getCorpusIndexClient("q09").ingestCommittedBatch({
+  const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
     indexId: "case_law_v5_cs_sk",
     ndjson: '{"document_id":"a"}\n{"document_id":"b"}',
     observer: "unobserved",
-    commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
   });
 
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
-    expect(result.error.rejection).toBe("definite");
-  }
+  expect(result.type === "failed" && result.error.rejection).toBe("definite");
 });
 
-test("final-generation ingest rejects missing or partial V2 counters", async () => {
+test("queued ingest rejects missing or partial V2 counters", async () => {
   for (const receipt of [
     { num_docs_for_processing: 2, num_rejected_docs: 0 },
     {
@@ -2090,13 +2150,12 @@ test("final-generation ingest rejects missing or partial V2 counters", async () 
     },
   ]) {
     responseBody = receipt;
-    const result = await getCorpusIndexClient("q09").ingestCommittedBatch({
+    const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
       indexId: "case_law_v5_cs_sk",
       ndjson: '{"document_id":"a"}\n{"document_id":"b"}',
       observer: "unobserved",
-      commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
     });
-    expect(result.isErr()).toBe(true);
+    expect(result.type).toBe("failed");
   }
 });
 

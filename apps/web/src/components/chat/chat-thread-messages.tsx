@@ -126,7 +126,6 @@ import {
   subagentRunTitleKey,
 } from "@/components/chat/chat-subagent-run.logic";
 import {
-  assistantMessageFallbackText,
   buildMessageTurns,
   CHAT_MESSAGE_RENDER_POLICY,
   collectAnonRestorations,
@@ -137,7 +136,6 @@ import {
   getMentionTagAttr,
   sentinelIsAboveRoot,
   stickyUserHeaderLayout,
-  userMessageFallbackText,
 } from "@/components/chat/chat-thread-messages.logic";
 import { ChatTranscriptCopy } from "@/components/chat/chat-transcript-copy";
 import { ChatTurnDuration } from "@/components/chat/chat-turn-duration";
@@ -3638,7 +3636,6 @@ const AssistantTextPart = ({
         data-text-part-index={partIndex}
         isAnimating={isStreaming}
         sourceOffsets={sourceOffsets}
-        fallbackChildren={assistantMessageFallbackText(text)}
         {...classNamePatch}
       >
         {text}
@@ -3651,7 +3648,6 @@ const AssistantTextPart = ({
       data-text-part-index={partIndex}
       isAnimating={isStreaming}
       sourceOffsets={sourceOffsets}
-      fallbackChildren={assistantMessageFallbackText(text)}
       rehypePlugins={rehypePlugins}
       {...classNamePatch}
     >
@@ -3695,16 +3691,12 @@ const UserMessageText = ({
   return (
     <ChatProse>
       {rehypePlugins === undefined ? (
-        <MessageResponse
-          components={USER_TEXT_STREAMDOWN_COMPONENTS}
-          fallbackChildren={userMessageFallbackText(text)}
-        >
+        <MessageResponse components={USER_TEXT_STREAMDOWN_COMPONENTS}>
           {text}
         </MessageResponse>
       ) : (
         <MessageResponse
           components={USER_TEXT_STREAMDOWN_COMPONENTS}
-          fallbackChildren={userMessageFallbackText(text)}
           rehypePlugins={rehypePlugins}
         >
           {text}

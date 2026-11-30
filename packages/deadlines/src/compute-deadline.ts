@@ -22,7 +22,21 @@ export type {
   PublicHoliday,
 } from "./deadline-calendar";
 export { DeadlineError } from "./deadline-error";
-export { createHolidayCalendar, HOLIDAY_COVERAGE } from "./holiday-calendar";
+export {
+  createHolidayCalendar,
+  getHolidayCoverageTier,
+  HOLIDAY_COVERAGE,
+  VERIFIED_HOLIDAY_COVERAGE,
+} from "./holiday-calendar";
+export type {
+  HolidayCalendarData,
+  HolidayCoverageTier,
+  HolidayJurisdictionCoverage,
+} from "./holiday-calendar";
+export {
+  HOLIDAY_JURISDICTION_CODES,
+  type HolidaySnapshotJurisdiction,
+} from "./holidays.generated";
 export {
   computeNominalEnd,
   DEADLINE_UNIT,
@@ -48,12 +62,14 @@ export type ComputeDeadlineResult = DeadlineResult<DeadlineJurisdiction>;
 
 export const computeDeadline = ({
   jurisdiction,
+  subdivision,
   trigger,
   period,
   calendar = createHolidayCalendar(),
 }: ComputeDeadlineOptions): ComputeDeadlineResult =>
   createDeadlineCalculator({ rules: DEADLINE_RULES, calendar })({
     jurisdiction,
+    ...(subdivision !== undefined ? { subdivision } : {}),
     trigger,
     period,
   });

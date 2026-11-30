@@ -16,6 +16,11 @@ export default {
     names: ["StreamProcessor"],
     allowed: [
       {
+        path: "packages/api-contract/src/reasoning-steps.ts",
+        reason:
+          "Replays stored thinking parts as reasoning events only to mint the SDK's step keys, which it copies onto the stored parts; it never folds or stores a message.",
+      },
+      {
         path: "packages/agent-engine/src/harness/stream-chunks.test.ts",
         reason:
           "Folds local harness chunks and cloud translator chunks for the same turn to prove they persist the same message; it never stores one.",

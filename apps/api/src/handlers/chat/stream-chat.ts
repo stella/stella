@@ -14,6 +14,7 @@ import type {
   TokenUsage,
   UIMessage,
 } from "@tanstack/ai";
+import { tanstackMetadata } from "@tanstack/ai/adapter-internals";
 import { panic, Result } from "better-result";
 import { and, eq, isNull, or, sql } from "drizzle-orm";
 import * as v from "valibot";
@@ -3359,7 +3360,10 @@ const isApprovedPendingExecutionRow = (
   if (message.role !== "tool" || typeof message.content !== "string") {
     return false;
   }
-  const parsed = parseToolResultContent(message.content);
+  const parsed = parseToolResultContent({
+    content: message.content,
+    metadata: message.metadata,
+  });
   return (
     parsed.type === "json" && v.is(approvedPendingExecutionSchema, parsed.value)
   );
@@ -3428,7 +3432,7 @@ const processPersistenceSnapshot = ({
         previous,
         snapshot,
         preservesPartLayout,
-        parseResultOutput: (content) => parseToolResultContent(content).value,
+        parseResultOutput: (result) => parseToolResultContent(result).value,
       });
       chunk = {
         ...chunk,
@@ -5054,6 +5058,7 @@ const createOutgoingChunkTransformer = ({
       const result = transformToolResultContent({
         boundary,
         content: chunk.content,
+        metadata: chunk.metadata,
         lenientCollector,
         resolveAssistantToolOutputRefs,
         resolveAssistantValueRefs,
@@ -5529,6 +5534,7 @@ const restoreSnapshotMessages = <T extends object>(
       message["content"] = transformToolResultContent({
         boundary: options.boundary,
         content,
+        metadata: message["metadata"],
         lenientCollector: options.lenientCollector,
         resolveAssistantToolOutputRefs: options.resolveAssistantToolOutputRefs,
         resolveAssistantValueRefs: options.resolveAssistantValueRefs,
@@ -5626,6 +5632,8 @@ type ParsedToolResultContent =
 type TransformToolResultContentOptions = {
   boundary: ChatThirdPartyBoundary;
   content: string;
+  /** The tool result's metadata, where TanStack marks a string result. */
+  metadata: unknown;
   lenientCollector: LenientPlaceholderCollector | null;
   resolveAssistantToolOutputRefs?: AssistantToolOutputRefResolver | undefined;
   resolveAssistantValueRefs?: AssistantValueRefResolver | undefined;
@@ -5640,12 +5648,13 @@ type TransformToolResultContentResult = {
 const transformToolResultContent = ({
   boundary,
   content,
+  metadata,
   lenientCollector,
   resolveAssistantToolOutputRefs,
   resolveAssistantValueRefs,
   toolName,
 }: TransformToolResultContentOptions): TransformToolResultContentResult => {
-  const parsed = parseToolResultContent(content);
+  const parsed = parseToolResultContent({ content, metadata });
   const placeholders =
     boundary.type === "anonymized"
       ? collectToolResultPlaceholders({ lenientCollector, parsed })
@@ -5684,7 +5693,28 @@ const transformToolResultContent = ({
   };
 };
 
-const parseToolResultContent = (content: string): ParsedToolResultContent => {
+type ToolResultContentOptions = {
+  content: string;
+  /** The tool result's metadata, where TanStack marks a string result. */
+  metadata: unknown;
+};
+
+/**
+ * A tool result's content as the tool returned it. TanStack sends a string
+ * result unchanged and marks it `toolResultKind: "text"`, so marked content
+ * stays a string even when it is JSON text; anything else is the JSON the SDK
+ * serialized, or an adapter's plain text, which stays a string.
+ */
+const parseToolResultContent = ({
+  content,
+  metadata,
+}: ToolResultContentOptions): ParsedToolResultContent => {
+  if (
+    isRecord(metadata) &&
+    tanstackMetadata(metadata)?.toolResultKind === "text"
+  ) {
+    return { type: "text", value: content };
+  }
   try {
     const value: unknown = JSON.parse(content);
     return { type: "json", value };

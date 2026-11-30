@@ -89,6 +89,9 @@ const PURE_AUTOFIX = {
   "published-package-list": "scripts/check-published-package-lists.ts",
   // Reads glossary data, normalizes Unicode and formats fixed Markdown tables.
   "i18n-glossary": "packages/scripts/src/glossary-gen.ts",
+  // Validates the committed holiday snapshot against its recorded SHA-256 and
+  // renders a typed table; the Python exporter is a separate manual refresh.
+  holidays: "scripts/generate-holidays.ts",
   // Reads sorted in-tree manifests, icons and skill files; GitHub entries
   // remain references and never trigger network access.
   catalogue: "generate",
