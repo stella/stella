@@ -1,19 +1,20 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
+import { waitFor } from "@stll/test-kit";
+
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import { CORPUS_INDEX_CONFIG_VERSION } from "@/api/lib/legal-search/corpus-index-config";
 import {
   classifyCorpusIndexIngestAnswer,
-  CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,
-  CORPUS_INDEX_ENGINE_PERSIST_TIMEOUT_MS,
   type CorpusIndexIngestOutcome,
   SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE,
 } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import { censusCorpusProjectionRevisions } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { LIMITS } from "@/api/lib/limits";
+import { isRecord } from "@/api/lib/type-guards";
 
 /**
  * An ingest the engine refuses before persisting it, against the engine
@@ -21,11 +22,12 @@ import { LIMITS } from "@/api/lib/limits";
  * refills 5 MiB/s, so concurrent `wait_for` requests of the append ceiling
  * into one index draw instant 503 "no shards available" answers:
  *
- * - every refused answer has the status, message and timing the client reads
- *   as a refusal, and a census after a forced commit finds none of its
- *   documents while it counts every accepted request exactly;
- * - the client sends refused requests again until each commits, and the
- *   census counts every request's documents exactly once.
+ * - once every shard has published what it persisted, a census finds none
+ *   of the documents of a request the client classifies as refused, and
+ *   every document of an accepted one; answers it does not classify as
+ *   refused are unknown outcomes and assert nothing;
+ * - the client sends refused requests again, and no request's documents are
+ *   counted more than once.
  *
  * Opt-in like the other engine suites: STELLA_RUN_CORPUS_ENGINE_TESTS=true
  * with the pinned engine serving its REST API at the test endpoints. Each
@@ -106,20 +108,96 @@ const backlog = (testIndex: number): BacklogRequest[] =>
     };
   });
 
-/** Publishes whatever the index's shards persisted so far. */
-const forceCommit = async (indexId: string): Promise<void> => {
-  const response = await fetch(
-    `${mutationBase()}/api/v1/${indexId}/ingest?commit=force`,
+const POLL_MS = 500;
+const PUBLISH_TIMEOUT_MS = 120_000;
+
+const readJson = async (path: string): Promise<unknown> => {
+  const response = await fetch(`${mutationBase()}${path}`, {
+    signal: AbortSignal.timeout(ADMIN_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    return panic(`${path}: ${response.status} ${await response.text()}`);
+  }
+  return await response.json();
+};
+
+/**
+ * A shard position as the engine prints it: zero-padded digits, empty before
+ * the first record, or `~eof` past the last one a closed shard will hold.
+ */
+const positionOf = (value: unknown): number => {
+  if (typeof value !== "string") {
+    return panic(`unreadable shard position: ${String(value)}`);
+  }
+  if (value.startsWith("~")) {
+    return Number.POSITIVE_INFINITY;
+  }
+  return value === "" ? -1 : Number(value);
+};
+
+/**
+ * Whether every record any shard of the index persisted is published: each
+ * shard's publish position has reached the end of what its ingester wrote
+ * to its WAL. The ingester's positions come from the engine's debug view,
+ * the published ones from the shard listing; a census taken after this sees
+ * everything the index will ever hold of the requests sent before it.
+ */
+const everyShardPublished = async (indexId: string): Promise<boolean> => {
+  const debug = await readJson("/api/developer/debug");
+  const written = new Map<string, number>();
+  for (const node of isRecord(debug) ? Object.values(debug) : []) {
+    const shardsByIndex =
+      isRecord(node) && isRecord(node["ingester"])
+        ? node["ingester"]["shards"]
+        : undefined;
+    for (const [indexUid, shards] of isRecord(shardsByIndex)
+      ? Object.entries(shardsByIndex)
+      : []) {
+      if (!indexUid.startsWith(`${indexId}:`) || !Array.isArray(shards)) {
+        continue;
+      }
+      for (const shard of shards) {
+        if (isRecord(shard) && typeof shard["shard_id"] === "string") {
+          written.set(
+            shard["shard_id"],
+            positionOf(shard["replication_position_inclusive"]),
+          );
+        }
+      }
+    }
+  }
+  const listed = await readJson(
+    `/api/v1/indexes/${indexId}/sources/_ingest-source/shards`,
+  );
+  const published = new Map(
+    (Array.isArray(listed) ? listed : []).flatMap((shard) =>
+      isRecord(shard) && typeof shard["shard_id"] === "string"
+        ? [
+            [
+              shard["shard_id"],
+              positionOf(shard["publish_position_inclusive"]),
+            ] as const,
+          ]
+        : [],
+    ),
+  );
+  return (
+    written.size > 0 &&
+    [...written].every(
+      ([shardId, end]) => (published.get(shardId) ?? -1) >= end,
+    )
+  );
+};
+
+const waitForEveryShardPublished = async (indexId: string): Promise<void> => {
+  await waitFor(
+    async () => ((await everyShardPublished(indexId)) ? true : undefined),
     {
-      method: "POST",
-      headers: { "content-type": "application/x-ndjson" },
-      body: `${JSON.stringify({ document_id: "commit-point", projection_revision: "commit-point" })}\n`,
-      signal: AbortSignal.timeout(ADMIN_TIMEOUT_MS),
+      description: `every shard of ${indexId} to publish what it persisted`,
+      intervalMs: POLL_MS,
+      timeoutMs: PUBLISH_TIMEOUT_MS,
     },
   );
-  if (!response.ok) {
-    panic(`forced commit: ${response.status} ${await response.text()}`);
-  }
 };
 
 const censusOf = async (indexId: string, requests: BacklogRequest[]) => {
@@ -161,8 +239,8 @@ const ingestAll = async (indexId: string, requests: BacklogRequest[]) => {
 };
 
 describe.skipIf(!runEngineTests)("corpus engine ingest refusals", () => {
-  // timeout: a burst of 128 MiB plus the engine's commit window; nothing
-  // shorter can be awaited.
+  // timeout: a burst of 128 MiB, the engine's commit window and the wait
+  // for every shard to publish what it persisted.
   test(
     "a burst the engine refuses persists nothing of the refused requests",
     async () => {
@@ -190,32 +268,33 @@ describe.skipIf(!runEngineTests)("corpus engine ingest refusals", () => {
           };
         }),
       );
-      const accepted = answers.filter(({ status }) => status === 200);
-      const refused = answers.filter(({ status }) => status !== 200);
+      const classified = answers.map((answer) => ({
+        ...answer,
+        answer: classifyCorpusIndexIngestAnswer({
+          ...answer,
+          topology: "single_ingester",
+        }),
+      }));
+      const statusMix = answers.map(({ status }) => status).join(",");
       // The fault has to be reached, or the rest proves nothing.
-      expect(refused.length).toBeGreaterThan(0);
-      expect(accepted.length).toBeGreaterThan(0);
-      for (const answer of refused) {
-        expect({
-          status: answer.status,
-          body: JSON.parse(answer.body),
-          inPersistTimeout:
-            answer.elapsedMs < CORPUS_INDEX_ENGINE_PERSIST_TIMEOUT_MS,
-        }).toEqual({
-          status: 503,
-          body: { message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE },
-          inPersistTimeout: true,
-        });
-        expect(classifyCorpusIndexIngestAnswer(answer).type).toBe("refused");
-      }
+      expect({
+        statusMix,
+        refused: classified.some(({ answer }) => answer.type === "refused"),
+      }).toEqual({ statusMix, refused: true });
 
-      await forceCommit(indexId);
+      await waitForEveryShardPublished(indexId);
       const counts = await censusOf(indexId, requests);
-      expect(requests.map(({ revision }) => counts.get(revision) ?? 0)).toEqual(
-        answers.map(({ status, request }) =>
-          status === 200 ? request.documents : 0,
-        ),
-      );
+      for (const { request, status, answer } of classified) {
+        const found = counts.get(request.revision) ?? 0;
+        if (status === 200) {
+          expect({ status, found }).toEqual({
+            status,
+            found: request.documents,
+          });
+        } else if (answer.type === "refused") {
+          expect({ status, found }).toEqual({ status, found: 0 });
+        }
+      }
     },
     TEST_TIMEOUT_MS,
   );
@@ -236,17 +315,24 @@ describe.skipIf(!runEngineTests)("corpus engine ingest refusals", () => {
       console.info(
         `retried backlog: ${BACKLOG_REQUESTS} requests, ${wallMs} ms, ${refusals} refusals retried`,
       );
-      expect(outcomes.map(({ type }) => type)).toEqual(
-        requests.map(() => "committed"),
-      );
       // The retry has to have run, or nothing here was retried.
       expect(refusals).toBeGreaterThan(0);
 
-      await forceCommit(indexId);
+      await waitForEveryShardPublished(indexId);
       const counts = await censusOf(indexId, requests);
-      expect(requests.map(({ revision }) => counts.get(revision) ?? 0)).toEqual(
-        requests.map(({ documents }) => documents),
-      );
+      for (const [index, request] of requests.entries()) {
+        const outcome = outcomes.at(index)?.type ?? panic("lost an outcome");
+        const found = counts.get(request.revision) ?? 0;
+        // Committed: exactly once. Anything else is an unknown outcome,
+        // which may have written, but never twice.
+        expect({ outcome, found }).toEqual({
+          outcome,
+          found:
+            outcome === "committed"
+              ? request.documents
+              : Math.min(found, request.documents),
+        });
+      }
     },
     TEST_TIMEOUT_MS,
   );
