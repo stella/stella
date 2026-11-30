@@ -90,12 +90,6 @@ export const sweepSupersededCorpusProjectionRevisions = async (
   return Result.ok({ type: "deleted", deleted } as const);
 };
 
-type RevisionSweepOptions = {
-  createRuntime?: typeof createScriptBackfillRuntime;
-  ingestionDb?: ScopedDb;
-  clock?: () => number;
-};
-
 /**
  * Keep `corpus_index_projection_revisions` at about one row per generation.
  * Every projection transaction appends a row and readers only ever take the
@@ -103,123 +97,113 @@ type RevisionSweepOptions = {
  * under the database-load governor; a run stops when nothing is left, when a
  * batch is contended, or at its budget, which schedules a continuation.
  */
-export const createCorpusProjectionRevisionSweepTask =
-  ({
-    createRuntime = createScriptBackfillRuntime,
-    ingestionDb,
-    clock = () => performance.now(),
-  }: RevisionSweepOptions = {}): SchedulerTask =>
-  async ({
-    db,
-    logger,
-    runId,
+export const sweepCorpusProjectionRevisionsTask: SchedulerTask = async ({
+  db,
+  logger,
+  runId,
+  signal,
+  scheduleContinuation,
+  dueAt,
+}): Promise<Result<void, SchedulerTaskFailure>> => {
+  const clock = () => performance.now();
+  const deadline = clock() + RUN_BUDGET_MS;
+  signal.throwIfAborted();
+  const boundedSignal = AbortSignal.any([
     signal,
-    scheduleContinuation,
-    dueAt,
-  }): Promise<Result<void, SchedulerTaskFailure>> => {
-    const deadline = clock() + RUN_BUDGET_MS;
-    signal.throwIfAborted();
-    const boundedSignal = AbortSignal.any([
-      signal,
-      AbortSignal.timeout(RUN_BUDGET_MS),
-    ]);
-    const healthConfig = schedulerBackfillConfig();
-    const maxBatchesPerRun = RUN_BUDGET_MS / healthConfig.minSleepMs;
-    const runtime = createRuntime({
-      db,
-      name: SCHEDULER_BACKFILL_IDS.projectionRevisions,
-      tableName: "corpus_index_projection_revisions",
-      initialSize: CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH,
-      config: {
-        ...healthConfig,
-        minSize: 500,
-        maxSize: CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH,
-        batchStatementTimeoutMs: BATCH_STATEMENT_TIMEOUT_MS,
-        batchLockTimeoutMs: BATCH_LOCK_TIMEOUT_MS,
-      },
-      observeStatus: logSchedulerBackfillStatus,
-      reporting: "changes",
-      statementTimeoutPolicy: "fail",
-    });
-    const outcome = await Result.tryPromise({
-      try: async (): Promise<Result<void, SchedulerTaskFailure>> => {
-        try {
-          for (let batch = 0; batch < maxBatchesPerRun; batch += 1) {
-            if (clock() + BATCH_START_RESERVE_MS >= deadline) {
-              scheduleContinuation(dueAt.claimedAtDate());
-              return Result.ok();
-            }
-            boundedSignal.throwIfAborted();
-            const result = await runtime.step(async ({ tx, size }) => {
-              boundedSignal.throwIfAborted();
-              const swept = await sweepSupersededCorpusProjectionRevisions(
-                ingestionDb ?? getCaseLawIngestionDb(),
-                size,
-              );
-              if (swept.isOk()) {
-                await recordSystemAudit(
-                  tx,
-                  "system:corpus-projection-revision-sweep",
-                  {
-                    subject: runId,
-                    counts: {
-                      deletedRevisions:
-                        swept.value.type === "deleted"
-                          ? swept.value.deleted
-                          : 0,
-                    },
-                  },
-                );
-              }
-              return {
-                cursor: null,
-                done:
-                  swept.isErr() ||
-                  swept.value.type === "contended" ||
-                  swept.value.deleted < size,
-                value: swept,
-              };
-            });
-            if (result.value.isErr()) {
-              return Result.err(result.value.error);
-            }
-            const swept = result.value.value;
-            logger.info("scheduler.corpus_projection_revisions_swept", {
-              "corpusProjectionRevisions.outcome": swept.type,
-              "corpusProjectionRevisions.deleted":
-                swept.type === "deleted" ? swept.deleted : 0,
-            });
-            if (result.done) {
-              return Result.ok();
-            }
-            if (clock() + result.sleepMs + BATCH_START_RESERVE_MS >= deadline) {
-              scheduleContinuation(dueAt.claimedAtDate());
-              return Result.ok();
-            }
-            await sleep(result.sleepMs, undefined, { signal: boundedSignal });
+    AbortSignal.timeout(RUN_BUDGET_MS),
+  ]);
+  const healthConfig = schedulerBackfillConfig();
+  const maxBatchesPerRun = RUN_BUDGET_MS / healthConfig.minSleepMs;
+  const runtime = createScriptBackfillRuntime({
+    db,
+    name: SCHEDULER_BACKFILL_IDS.projectionRevisions,
+    tableName: "corpus_index_projection_revisions",
+    initialSize: CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH,
+    config: {
+      ...healthConfig,
+      minSize: 500,
+      maxSize: CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH,
+      batchStatementTimeoutMs: BATCH_STATEMENT_TIMEOUT_MS,
+      batchLockTimeoutMs: BATCH_LOCK_TIMEOUT_MS,
+    },
+    observeStatus: logSchedulerBackfillStatus,
+    reporting: "changes",
+    statementTimeoutPolicy: "fail",
+  });
+  const outcome = await Result.tryPromise({
+    try: async (): Promise<Result<void, SchedulerTaskFailure>> => {
+      try {
+        for (let batch = 0; batch < maxBatchesPerRun; batch += 1) {
+          if (clock() + BATCH_START_RESERVE_MS >= deadline) {
+            scheduleContinuation(dueAt.claimedAtDate());
+            return Result.ok();
           }
-          scheduleContinuation(dueAt.claimedAtDate());
-          return Result.ok();
-        } finally {
-          await runtime.close();
+          boundedSignal.throwIfAborted();
+          const result = await runtime.step(async ({ tx, size }) => {
+            boundedSignal.throwIfAborted();
+            const swept = await sweepSupersededCorpusProjectionRevisions(
+              getCaseLawIngestionDb(),
+              size,
+            );
+            if (swept.isOk()) {
+              await recordSystemAudit(
+                tx,
+                "system:corpus-projection-revision-sweep",
+                {
+                  subject: runId,
+                  counts: {
+                    deletedRevisions:
+                      swept.value.type === "deleted" ? swept.value.deleted : 0,
+                  },
+                },
+              );
+            }
+            return {
+              cursor: null,
+              done:
+                swept.isErr() ||
+                swept.value.type === "contended" ||
+                swept.value.deleted < size,
+              value: swept,
+            };
+          });
+          if (result.value.isErr()) {
+            return Result.err(result.value.error);
+          }
+          const swept = result.value.value;
+          logger.info("scheduler.corpus_projection_revisions_swept", {
+            "corpusProjectionRevisions.outcome": swept.type,
+            "corpusProjectionRevisions.deleted":
+              swept.type === "deleted" ? swept.deleted : 0,
+          });
+          if (result.done) {
+            return Result.ok();
+          }
+          if (clock() + result.sleepMs + BATCH_START_RESERVE_MS >= deadline) {
+            scheduleContinuation(dueAt.claimedAtDate());
+            return Result.ok();
+          }
+          await sleep(result.sleepMs, undefined, { signal: boundedSignal });
         }
-      },
-      catch: (cause: unknown) => cause,
-    });
-    if (outcome.isOk()) {
-      return outcome.value;
-    }
-    if (outcome.error instanceof BackfillHeldError) {
-      logger.info("scheduler.corpus_projection_revision_sweep_held");
-      return Result.ok();
-    }
-    return Result.err(
-      new SchedulerTaskFailure({
-        message: "Superseded corpus projection revision sweep failed",
-        cause: outcome.error,
-      }),
-    );
-  };
-
-export const sweepCorpusProjectionRevisionsTask =
-  createCorpusProjectionRevisionSweepTask();
+        scheduleContinuation(dueAt.claimedAtDate());
+        return Result.ok();
+      } finally {
+        await runtime.close();
+      }
+    },
+    catch: (cause: unknown) => cause,
+  });
+  if (outcome.isOk()) {
+    return outcome.value;
+  }
+  if (outcome.error instanceof BackfillHeldError) {
+    logger.info("scheduler.corpus_projection_revision_sweep_held");
+    return Result.ok();
+  }
+  return Result.err(
+    new SchedulerTaskFailure({
+      message: "Superseded corpus projection revision sweep failed",
+      cause: outcome.error,
+    }),
+  );
+};
