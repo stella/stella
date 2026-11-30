@@ -58,15 +58,15 @@ export const OutcomeStatusBadge = ({
   );
 };
 
-export const StellaOutcomeTile = ({ className }: { className?: string }) => (
-  <span className={cn(OUTCOME_TILE_CLASS, className)} data-slot="outcome-tile">
+export const StellaOutcomeTile = () => (
+  <span className={OUTCOME_TILE_CLASS} data-slot="outcome-tile">
     <StellaMark className="size-7" />
   </span>
 );
 
 const OutcomeGlyph = ({ tone }: { tone: OutcomeTone }) => (
-  <div className="relative" aria-hidden="true">
-    <StellaOutcomeTile className="outcome-badge-cutout" />
+  <div className="outcome-badge-cutout relative" aria-hidden="true">
+    <StellaOutcomeTile />
     <OutcomeStatusBadge
       className="absolute -end-1.25 -bottom-1.25"
       tone={tone}

@@ -1543,23 +1543,36 @@
   }
 }
 
-/* The outcome tile under its status badge (20px, 5px past the inline-end
- * bottom corner): a mask cuts the badge out with a 2px gap, so the gap is
+/* On the outcome glyph: its tile is cut out under the status badge (20px,
+ * 5px past the inline-end bottom corner) with a 2px gap, so the gap is
  * transparent on any page colour. */
 @utility outcome-badge-cutout {
-  mask-image: radial-gradient(
-    circle at calc(100% - 5px) calc(100% - 5px),
-    transparent 12px,
-    black 12.5px
-  );
+  & > [data-slot="outcome-tile"] {
+    mask-image: radial-gradient(
+      circle at calc(100% - 5px) calc(100% - 5px),
+      transparent 12px,
+      black 12.5px
+    );
+  }
 
-  &:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *) {
+  &:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *) > [data-slot="outcome-tile"] {
     mask-image: radial-gradient(
       circle at 5px calc(100% - 5px),
       transparent 12px,
       black 12.5px
     );
   }
+}
+
+/* An activity timeline line stops 4px short of its 28px marker (10px from
+ * the entry's top), so the gap shows the panel behind on any surface. */
+@utility timeline-marker-cutout {
+  mask-image: linear-gradient(
+    to bottom,
+    black 6px,
+    transparent 6px 42px,
+    black 42px
+  );
 }
 
 /* The connector between two outcome tiles stops 2px short of the 20px badge
