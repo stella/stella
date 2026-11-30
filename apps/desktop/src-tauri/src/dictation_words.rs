@@ -463,11 +463,6 @@ pub fn custom_words(app: &AppHandle) -> Vec<CustomWord> {
     .unwrap_or_default()
 }
 
-/// The custom words of the account dictation runs for; none without one.
-pub fn words(app: &AppHandle) -> Vec<String> {
-  words_of(custom_words(app))
-}
-
 /// Stores the list for the account dictation runs for, and returns it as
 /// stored.
 pub fn store(app: &AppHandle, words: &[CustomWord]) -> Result<Vec<CustomWord>, String> {

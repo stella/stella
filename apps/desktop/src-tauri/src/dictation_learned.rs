@@ -580,15 +580,6 @@ fn on_fixes(namespace: &str) -> Result<Vec<LearnedFix>, String> {
   )
 }
 
-/// `text` with every fix that is on for the account dictation runs for
-/// applied; without an account it is left as dictated.
-pub fn apply(app: &AppHandle, text: &str) -> String {
-  match dictation_namespace(app) {
-    Some(namespace) => apply_for(&namespace, text),
-    None => text.to_string(),
-  }
-}
-
 /// `text` with every fix that is on for `namespace` applied, so a caller
 /// that started for one account keeps its fixes if the account changes. A
 /// file that cannot be read leaves the text as dictated and says so in the
