@@ -173,7 +173,7 @@ describe("MessageResponseFallback", () => {
     );
   });
 
-  test("reads as the renderer will read the same message", async () => {
+  test("message fallback reads as the rendered message", async () => {
     await assertProperty(
       "message fallback reads as the rendered message",
       fc.asyncProperty(messageArbitrary, async (source) => {
