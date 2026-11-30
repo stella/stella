@@ -74,6 +74,7 @@ import {
   CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS,
   corpusProjectionUnknownAppendCleanupNotBefore,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import {
   corpusIndexProjectionAppendGateIsClear,
   corpusIndexProjectionAppendHold,
@@ -1528,6 +1529,55 @@ test("a refused stored-revision append is withdrawn with no delete, and its enti
       )
     ).leases,
   ).toEqual([]);
+});
+
+test("one drain censuses every index holding unknown appends, though no index holds anything provable", async () => {
+  // Two entities on two routes of the generation, each with an append whose
+  // response was lost and nothing of which was written.
+  const otherRoute = `${V10}_cze`;
+  for (const n of [6, 7]) {
+    await fixture.seedShown(V7, n);
+  }
+  await desire(V10, 6);
+  await db.insert(corpusIndexProjectionStates).values({
+    family: "case_law",
+    generation: V10,
+    entityId: entityId(7),
+    desiredAction: "upsert",
+    desiredEpoch: 1n,
+    desiredFingerprint: fingerprint(1),
+    desiredIndexId: otherRoute,
+    updatedAt: QUEUED_AT,
+  });
+  await loseAppend(V10, 6, revision(101));
+  await loseAppend(V10, 7, revision(102));
+  held.set(revision(101), 0);
+  held.set(revision(102), 0);
+  const barriers = await Promise.all(
+    [revision(101), revision(102)].map(
+      async (id) =>
+        (await intentOf(id)).barrier ??
+        panic("An unknown append has no barrier"),
+    ),
+  );
+  const pastBarriers = new Date(
+    Math.max(...barriers.map((barrier) => barrier.getTime())) + 1000,
+  );
+
+  const drained = await drainCorpusProjectionProofs({
+    runInTransaction,
+    client: engine,
+    log: createCorpusProjectionPublicationLog(),
+    family: "case_law",
+    generation: V10,
+    scope: CORPUS_PROJECTION_GENERATION_SCOPE,
+    testNow: pastBarriers,
+  });
+  expect(drained.claimed).toBe(0);
+  expect(drained.unknown).toMatchObject({ withdrawn: 2, waiting: 0 });
+  for (const id of [revision(101), revision(102)]) {
+    expect((await intentOf(id)).status).toBe("withdrawn");
+  }
 });
 
 test("the proof drain withdraws an unknown stored-revision append found empty only once the engine's positions prove publication final past its barrier, and its documents appearing later reopen its cleanup", async () => {

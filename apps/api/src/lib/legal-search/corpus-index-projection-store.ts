@@ -2839,13 +2839,21 @@ type ProvableScope<Family extends CorpusFamily> =
     testNow?: Date | undefined;
   };
 
-/** An ingest revision whose request never answered, as the census sees it. */
+/**
+ * An ingest revision whose request never answered and no cleanup claim has
+ * tried: the rows `corpus_index_projection_intents_unknown_ingest_idx` holds.
+ */
+const unknownIngestRevision = and(
+  eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
+  eq(corpusIndexProjectionIntents.appendDelivery, "ingest_api"),
+  isNull(corpusIndexProjectionIntents.appendCommittedAt),
+  eq(corpusIndexProjectionIntents.cleanupAttempts, 0),
+);
+
+/** One the census may resolve now: past its barrier, its cleanup not yet due. */
 const unresolvedUnknownIngestRevision = (now: Date | SQL) =>
   and(
-    eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
-    eq(corpusIndexProjectionIntents.appendDelivery, "ingest_api"),
-    isNull(corpusIndexProjectionIntents.appendCommittedAt),
-    eq(corpusIndexProjectionIntents.cleanupAttempts, 0),
+    unknownIngestRevision,
     sql`${corpusIndexProjectionIntents.appendPublishBarrierAt} <= ${now}::timestamptz`,
     sql`${corpusIndexProjectionIntents.cleanupNotBefore} > ${now}::timestamptz`,
   );
@@ -2857,43 +2865,40 @@ type UnresolvedUnknownCorpusProjectionAppends = {
   censusStart: CorpusProjectionCensusStart;
 };
 
-type UnresolvedUnknownCorpusProjectionAppendQueryOptions = {
+type UnknownCorpusProjectionAppendQueryOptions = {
   family: CorpusFamily;
   generation: string;
   scopedEntityIds: readonly string[] | null;
-  now: Date;
 };
 
-const unresolvedUnknownCorpusProjectionAppend = (
-  {
-    family,
-    generation,
-    scopedEntityIds,
-    now,
-  }: UnresolvedUnknownCorpusProjectionAppendQueryOptions,
-  indexId: string | null,
-) =>
+type UnresolvedUnknownCorpusProjectionAppendQueryOptions =
+  UnknownCorpusProjectionAppendQueryOptions & { now: Date };
+
+const unknownCorpusProjectionAppendScope = ({
+  family,
+  generation,
+  scopedEntityIds,
+}: UnknownCorpusProjectionAppendQueryOptions) =>
   and(
     eq(corpusIndexProjectionIntents.family, family),
     eq(corpusIndexProjectionIntents.generation, generation),
-    indexId === null
-      ? undefined
-      : eq(corpusIndexProjectionIntents.indexId, indexId),
     scopedEntityIds === null
       ? undefined
       : inArray(corpusIndexProjectionIntents.entityId, [...scopedEntityIds]),
-    unresolvedUnknownIngestRevision(now),
   );
 
 /**
  * The first index in index order after `after` (or within `scopedIndexId`)
- * holding an unresolved unknown ingest revision: one probe of
- * `corpus_index_projection_intents_unknown_ingest_idx`, which holds only
- * those revisions, however long the cleanup queue.
+ * holding any unknown ingest revision, resolvable now or not: one descent of
+ * `corpus_index_projection_intents_unknown_ingest_idx`. Whether it holds one
+ * the census may resolve now is a page read of that index
+ * (`unresolvedUnknownCorpusProjectionAppendPageQuery`), so revisions still
+ * before their barrier are never walked one by one, however many an incident
+ * leaves.
  */
-export const unresolvedUnknownCorpusProjectionAppendIndexQuery = (
+export const unknownCorpusProjectionAppendIndexQuery = (
   tx: Transaction,
-  options: UnresolvedUnknownCorpusProjectionAppendQueryOptions & {
+  options: UnknownCorpusProjectionAppendQueryOptions & {
     scopedIndexId: string | null;
     after: string | null;
   },
@@ -2903,7 +2908,11 @@ export const unresolvedUnknownCorpusProjectionAppendIndexQuery = (
     .from(corpusIndexProjectionIntents)
     .where(
       and(
-        unresolvedUnknownCorpusProjectionAppend(options, options.scopedIndexId),
+        unknownCorpusProjectionAppendScope(options),
+        unknownIngestRevision,
+        options.scopedIndexId === null
+          ? undefined
+          : eq(corpusIndexProjectionIntents.indexId, options.scopedIndexId),
         options.after === null
           ? undefined
           : gt(corpusIndexProjectionIntents.indexId, options.after),
@@ -2912,7 +2921,13 @@ export const unresolvedUnknownCorpusProjectionAppendIndexQuery = (
     .orderBy(asc(corpusIndexProjectionIntents.indexId))
     .limit(1);
 
-/** One index's unresolved unknown ingest revisions, cleanup soonest first. */
+/**
+ * One index's unresolved unknown ingest revisions, oldest barrier first: a
+ * range of the index's barriers, its cleanup instant checked in the index.
+ * Within a generation the cleanup instant is the barrier plus a fixed delay
+ * (`corpusProjectionUnknownAppendCleanupNotBefore`), so this is also the
+ * order their cleanups fall due.
+ */
 export const unresolvedUnknownCorpusProjectionAppendPageQuery = (
   tx: Transaction,
   options: UnresolvedUnknownCorpusProjectionAppendQueryOptions & {
@@ -2923,19 +2938,56 @@ export const unresolvedUnknownCorpusProjectionAppendPageQuery = (
   tx
     .select({ revision: corpusIndexProjectionIntents.id })
     .from(corpusIndexProjectionIntents)
-    .where(unresolvedUnknownCorpusProjectionAppend(options, options.indexId))
+    .where(
+      and(
+        unknownCorpusProjectionAppendScope(options),
+        eq(corpusIndexProjectionIntents.indexId, options.indexId),
+        unresolvedUnknownIngestRevision(options.now),
+      ),
+    )
     .orderBy(
+      asc(corpusIndexProjectionIntents.appendPublishBarrierAt),
       asc(corpusIndexProjectionIntents.cleanupNotBefore),
       asc(corpusIndexProjectionIntents.id),
     )
     .limit(options.limit);
 
 /**
+ * The first index after `after` (or the scoped one) holding an unknown
+ * ingest revision the census may resolve now: one descent per index holding
+ * any, and one page probe of each.
+ */
+const firstUnresolvedUnknownIndexAfter = async (
+  tx: Transaction,
+  options: UnresolvedUnknownCorpusProjectionAppendQueryOptions & {
+    scopedIndexId: string | null;
+    after: string | null;
+  },
+): Promise<string | undefined> => {
+  const candidate = (
+    await unknownCorpusProjectionAppendIndexQuery(tx, options)
+  ).at(0)?.indexId;
+  if (candidate === undefined) {
+    return undefined;
+  }
+  const resolvable = await unresolvedUnknownCorpusProjectionAppendPageQuery(
+    tx,
+    { ...options, indexId: candidate, limit: 1 },
+  );
+  return resolvable.length > 0
+    ? candidate
+    : await firstUnresolvedUnknownIndexAfter(tx, {
+        ...options,
+        after: candidate,
+      });
+};
+
+/**
  * Ingest revisions of one index whose request never answered, whose barrier
  * has passed and whose cleanup is not due yet: what one census may resolve
- * (`resolveUnknownCorpusProjectionAppendsTx`), cleanup soonest first. The
+ * (`resolveUnknownCorpusProjectionAppendsTx`), oldest barrier first. The
  * index is the first in index order after `afterIndexId` that holds such a
- * revision, wrapping to the first, so passes rotate over the indexes in scope
+ * revision (`firstUnresolvedUnknownIndexAfter`), wrapping to the first, so passes rotate over the indexes in scope
  * like the proof pass. Plain reads: the resolving transaction re-checks each
  * revision under its lock.
  */
@@ -2976,13 +3028,11 @@ export const readUnresolvedUnknownCorpusProjectionAppendsTx = async <
   };
   const scopedIndexId = indexIdForCorpusProjectionWorkScope(scope, manifest);
   const firstIndexAfter = async (after: string | null) =>
-    (
-      await unresolvedUnknownCorpusProjectionAppendIndexQuery(tx, {
-        ...options,
-        scopedIndexId,
-        after,
-      })
-    ).at(0);
+    await firstUnresolvedUnknownIndexAfter(tx, {
+      ...options,
+      scopedIndexId,
+      after,
+    });
   const next =
     (await firstIndexAfter(afterIndexId)) ??
     (afterIndexId === null ? undefined : await firstIndexAfter(null));
@@ -2991,11 +3041,11 @@ export const readUnresolvedUnknownCorpusProjectionAppendsTx = async <
   }
   const rows = await unresolvedUnknownCorpusProjectionAppendPageQuery(tx, {
     ...options,
-    indexId: next.indexId,
+    indexId: next,
     limit,
   });
   return {
-    indexId: next.indexId,
+    indexId: next,
     revisions: rows.map(({ revision }) => revision),
     censusStart,
   };
@@ -3009,7 +3059,8 @@ type UnresolvedUnknownScope<Family extends CorpusFamily> =
 
 /**
  * Every index in scope holding an unresolved unknown ingest revision, in
- * index order, one probe of the unknown-ingest index per index found. None
+ * index order: one descent of the unknown-ingest index and one page probe per
+ * index holding any (`firstUnresolvedUnknownIndexAfter`). None
  * in a generation where withdrawal is unsafe: there they keep their delete.
  */
 export const readUnresolvedUnknownCorpusProjectionIndexIdsTx = async <
@@ -3038,15 +3089,11 @@ export const readUnresolvedUnknownCorpusProjectionIndexIdsTx = async <
     after: string | null,
     found: readonly string[],
   ): Promise<string[]> => {
-    const next = (
-      await unresolvedUnknownCorpusProjectionAppendIndexQuery(tx, {
-        ...options,
-        after,
-      })
-    ).at(0);
-    return next === undefined
-      ? [...found]
-      : await walk(next.indexId, [...found, next.indexId]);
+    const next = await firstUnresolvedUnknownIndexAfter(tx, {
+      ...options,
+      after,
+    });
+    return next === undefined ? [...found] : await walk(next, [...found, next]);
   };
   return await walk(null, []);
 };

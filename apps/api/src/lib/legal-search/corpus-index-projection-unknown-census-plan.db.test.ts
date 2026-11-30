@@ -10,7 +10,7 @@ import {
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
-  unresolvedUnknownCorpusProjectionAppendIndexQuery,
+  unknownCorpusProjectionAppendIndexQuery,
   unresolvedUnknownCorpusProjectionAppendPageQuery,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { planLines } from "@/api/tests/helpers/explain-plan";
@@ -19,6 +19,8 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 const GENERATION = "case_law_v5";
 const FIRST_INDEX = "case_law_v5_cs_sk";
+/** Between the two: in the large run it holds only revisions before their barrier. */
+const MIDDLE_INDEX = "case_law_v5_cze";
 const SECOND_INDEX = "case_law_v5_eu";
 /** Unknown ingest revisions per index: what the census reads. */
 const UNKNOWN = 40;
@@ -54,9 +56,10 @@ const id = (group: string, prefix: string, offset: string) =>
 
 /**
  * Cleanup-queued revisions of one index. `unknown` ones never committed and
- * were never tried: what the census resolves. The others committed and wait
- * for their cleanup after the census's instant but before every unknown one,
- * so the cleanup queue's own index reaches them first.
+ * were never tried: what the census resolves once past their barrier;
+ * `early` ones are not past it yet, as an incident leaves them. The others
+ * committed and wait for their cleanup after the census's instant but before
+ * every unknown one, so the cleanup queue's own index reaches them first.
  */
 const seed = async ({
   indexId,
@@ -64,12 +67,14 @@ const seed = async ({
   first,
   count,
   unknown,
+  early = false,
 }: {
   indexId: string;
   prefix: string;
   first: number;
   count: number;
   unknown: boolean;
+  early?: boolean;
 }) => {
   const committedAt = unknown
     ? "NULL::timestamptz"
@@ -85,7 +90,7 @@ const seed = async ({
         ${id("4001", prefix, "i")}, 1, lpad(to_hex(i), 64, '0'), '${indexId}',
         'cleanup_pending', ${unknown ? "NULL" : "3"},
         '2026-07-01'::timestamptz, ${committedAt},
-        '2026-07-01'::timestamptz,
+        '${early ? "2026-08-01T00:01:00Z" : "2026-07-01"}'::timestamptz,
         ('${unknown ? "2026-08-02" : "2026-08-01"}'::timestamptz + (i || ' seconds')::interval),
         ${unknown ? "'projection append lease expired with unknown outcome'" : "NULL"},
         '2026-07-01'::timestamptz, '2026-07-01'::timestamptz
@@ -125,23 +130,23 @@ const options = {
   now: NOW,
 } as const;
 
-const nextIndex = (tx: Transaction) =>
-  unresolvedUnknownCorpusProjectionAppendIndexQuery(tx, {
+const nextIndex = (after: string) => (tx: Transaction) =>
+  unknownCorpusProjectionAppendIndexQuery(tx, {
     ...options,
     scopedIndexId: null,
-    after: FIRST_INDEX,
+    after,
   }).getSQL();
 
-const page = (tx: Transaction) =>
+const page = (indexId: string, limit: number) => (tx: Transaction) =>
   unresolvedUnknownCorpusProjectionAppendPageQuery(tx, {
     ...options,
-    indexId: SECOND_INDEX,
-    limit: LIMIT,
+    indexId,
+    limit,
   }).getSQL();
 
 const measure = async () => ({
-  next: await explain(nextIndex),
-  page: await explain(page),
+  next: await explain(nextIndex(FIRST_INDEX)),
+  page: await explain(page(SECOND_INDEX, LIMIT)),
 });
 
 // timeout: seeds and vacuums thousands of rows in PGlite, with no signal to await.
@@ -205,4 +210,46 @@ test("the unknown-outcome census reads its own revisions, however long the clean
   expect(large.page.rows).toBe(LIMIT);
   expect(large.next.buffers).toBeLessThanOrEqual(small.next.buffers);
   expect(large.page.buffers).toBeLessThanOrEqual(small.page.buffers);
+
+  // Unknown revisions not yet past their barrier, as an incident leaves
+  // them: an index holding only those, and more behind the second index's
+  // page. The walk descends to the middle index, finds nothing to resolve
+  // there in one page probe, and descends again; nothing reads them one by
+  // one.
+  const seedEarly = async (first: number) => {
+    for (const indexId of [MIDDLE_INDEX, SECOND_INDEX]) {
+      await seed({
+        indexId,
+        prefix: indexId === MIDDLE_INDEX ? "e000" : "f000",
+        first,
+        count: QUEUED,
+        unknown: true,
+        early: true,
+      });
+    }
+    await analyze();
+    return {
+      ...(await measure()),
+      probe: await explain(page(MIDDLE_INDEX, 1)),
+      after: await explain(nextIndex(MIDDLE_INDEX)),
+    };
+  };
+  const early = await seedEarly(1);
+  const twice = await seedEarly(QUEUED + 1);
+  for (const run of [early, twice]) {
+    for (const { text } of [run.next, run.page, run.probe, run.after]) {
+      expect(text).not.toContain("Seq Scan");
+      expect(text).not.toContain("Sort");
+      expect(text).toContain(INDEX_NAME);
+    }
+    expect(run.next.rows).toBe(1);
+    expect(run.page.rows).toBe(LIMIT);
+    expect(run.probe.rows).toBe(0);
+    expect(run.after.rows).toBe(1);
+  }
+  // Doubling them may deepen the index by one level, which every descent
+  // pays once; reading them one by one would cost thousands of pages.
+  for (const read of ["next", "page", "probe", "after"] as const) {
+    expect(twice[read].buffers).toBeLessThanOrEqual(early[read].buffers + 1);
+  }
 }, 600_000);

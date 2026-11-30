@@ -27,6 +27,8 @@ import {
   reopenCorpusProjectionCleanupTx,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import {
+  CORPUS_INDEX_INTENT_STATUSES,
+  CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS,
   CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
   type CorpusIndexIntentStatus,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
@@ -2354,6 +2356,121 @@ describe("offline delivery guards", () => {
     ).toContain(
       "only a never-accepted, never-claimed ingest revision can be withdrawn",
     );
+  });
+
+  test("the guard's withdrawal branch is the never-accepted table: it admits only an unaccepted, unclaimed ingest revision", async () => {
+    // The guard names the statuses it withdraws from by hand; the table is
+    // what the code reads. A start is withdrawn on a refusal, which the table
+    // leaves out because a start is never in an applied revision's history.
+    const migration = await Bun.file(INGEST_WITHDRAWAL_MIGRATION_URL).text();
+    const branch =
+      /ELSIF NEW\."status" = 'withdrawn' AND OLD\."status" IN \(([^)]*)\)/u.exec(
+        migration,
+      )?.[1] ?? panic("The guard's withdrawal branch is missing");
+    const guarded = new Set(
+      [...branch.matchAll(/'([a-z_]+)'/gu)].map(([, status]) => status),
+    );
+    const fromTable = CORPUS_INDEX_INTENT_STATUSES.filter((from) =>
+      CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS[from].some(
+        (to) => to === "withdrawn",
+      ),
+    );
+    expect(guarded).toEqual(new Set([...fromTable, "append_started"]));
+    expect(
+      CORPUS_INDEX_INTENT_STATUSES.flatMap((from) =>
+        CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS[from].filter(
+          (to) => to !== "withdrawn",
+        ),
+      ),
+    ).toEqual([]);
+
+    // Four ingest revisions and two offline ones.
+    const model = await newModel(6);
+    const rejected = async (update: Promise<unknown>) =>
+      await update.then(
+        () => "no rejection",
+        (error: unknown) =>
+          error instanceof Error
+            ? `${error.message} ${String(error.cause)}`
+            : String(error),
+      );
+    const startIngest = async (count: number) => {
+      const leases = await reserve(model, count);
+      const startedAt = await now(model);
+      await db.transaction(
+        async (tx) =>
+          await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+            leases,
+            testNow: startedAt,
+          }),
+      );
+      return leases;
+    };
+    const queueCleanup = (intentId: IntentId, attempts: number) => sql`
+      UPDATE corpus_index_projection_intents
+      SET status = 'cleanup_pending', lease_token = NULL, lease_expires_at = NULL,
+          append_publish_barrier_at = coalesce(append_publish_barrier_at, clock_timestamp()),
+          cleanup_not_before = clock_timestamp() + interval '1 hour',
+          cleanup_attempts = ${attempts}
+      WHERE id = ${intentId}
+    `;
+    const withdraw = (intentId: IntentId) => sql`
+      UPDATE corpus_index_projection_intents
+      SET status = 'withdrawn', lease_token = NULL, lease_expires_at = NULL,
+          append_publish_barrier_at = coalesce(append_publish_barrier_at, clock_timestamp()),
+          cleanup_not_before = NULL
+      WHERE id = ${intentId}
+    `;
+    const refusal =
+      "only a never-accepted, never-claimed ingest revision can be withdrawn";
+
+    const [started, unclaimed, claimed, accepted] = await startIngest(4);
+    if (
+      started === undefined ||
+      unclaimed === undefined ||
+      claimed === undefined ||
+      accepted === undefined
+    ) {
+      panic("Expected four projection leases");
+    }
+    const recordedAt = await now(model);
+    await db.transaction(
+      async (tx) =>
+        await recordAcceptedCorpusProjectionAppendsTx(
+          asTestRaw<Transaction>(tx),
+          {
+            accepted: [
+              {
+                intentId: accepted.intentId,
+                leaseToken: accepted.leaseToken,
+                documentCount: 1,
+              },
+            ],
+            delivery: { type: "ingest_api" },
+            testNow: recordedAt,
+          },
+        ),
+    );
+    await db.execute(queueCleanup(unclaimed.intentId, 0));
+    await db.execute(queueCleanup(claimed.intentId, 1));
+    await db.execute(queueCleanup(accepted.intentId, 0));
+    const offlineStarted = (await startOffline(model, 1)).lease;
+    const offlineQueued = (await startOffline(model, 1)).lease;
+    await db.execute(queueCleanup(offlineQueued.intentId, 0));
+
+    // From each status the guard names: the one revision it admits, and every
+    // kind it refuses.
+    expect(await rejected(db.execute(withdraw(started.intentId)))).toBe(
+      "no rejection",
+    );
+    expect(await rejected(db.execute(withdraw(unclaimed.intentId)))).toBe(
+      "no rejection",
+    );
+    for (const refused of [claimed, accepted, offlineStarted, offlineQueued]) {
+      expect(await rejected(db.execute(withdraw(refused.intentId)))).toContain(
+        refusal,
+      );
+    }
   });
 
   test("what a committed offline revision's failure is charged to never changes", async () => {
