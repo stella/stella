@@ -29,6 +29,7 @@ import {
   DESKTOP_ACCOUNT_POLICY,
   DESKTOP_ACCOUNT_PROTOCOL_HEADER,
 } from "@stll/api-contract/desktop-registry";
+import { SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET } from "@stll/api-contract/search";
 import { cliClientMetadataUrl } from "@stll/cli/client-metadata-document";
 import { printError } from "@stll/errors";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -282,6 +283,7 @@ const PROBE_NAMES = {
   stream: `GET ${MCP_HTTP_PATH} (notification stream)`,
   toolsList: `POST ${MCP_HTTP_PATH} (modern tools/list)`,
   toolCall: `POST ${MCP_HTTP_PATH} (search_case_law)`,
+  filteredSearch: `POST ${MCP_HTTP_PATH} (search_case_law, court filter, three phrasings)`,
   legislationSearch: `POST ${MCP_HTTP_PATH} (search_legislation)`,
   caseLawCoverage: `POST ${MCP_HTTP_PATH} (case_law_coverage)`,
   unauthenticated: `POST ${MCP_HTTP_PATH} (no credential)`,
@@ -845,6 +847,134 @@ const runToolCallProbe =
     });
   };
 
+/** How often the scheduled canary runs (`.github/workflows/mcp-canary.yml`). */
+const CANARY_SCHEDULE_MS = 10 * 60 * 1000;
+
+/**
+ * Real courts the filtered search rotates through, one per scheduled run. A
+ * finished answer is kept for its identical call for ten minutes, so the same
+ * filter in two consecutive runs would be answered from that store and never
+ * reach the database; with three courts each combination recurs every thirty
+ * minutes.
+ */
+const FILTERED_SEARCH_COURTS = ["NS", "NSS", "ÚS"] as const;
+
+const FILTERED_SEARCH_QUERIES = [
+  "náhrada škody",
+  "odpovědnost za škodu",
+  "promlčení nároku na náhradu škody",
+] as const;
+
+/** The filtered search for the scheduled run that `nowMs` falls in. */
+export const filteredSearchArguments = (nowMs: number) => {
+  const slot = Math.floor(nowMs / CANARY_SCHEDULE_MS);
+  return {
+    country: "CZ",
+    court:
+      FILTERED_SEARCH_COURTS.at(slot % FILTERED_SEARCH_COURTS.length) ??
+      FILTERED_SEARCH_COURTS[0],
+    queries: [...FILTERED_SEARCH_QUERIES],
+    limit: FILTERED_SEARCH_QUERIES.length,
+  };
+};
+
+const filteredSearchPayloadSchema = v.object({
+  status: v.optional(v.string()),
+  searches: v.optional(
+    v.array(
+      v.object({
+        query: v.string(),
+        paginationOutcome: v.optional(
+          v.object({ type: v.string(), reason: v.optional(v.string()) }),
+        ),
+      }),
+    ),
+  ),
+});
+
+/**
+ * A court-filtered search over several phrasings must answer inside the
+ * response deadline: a `running` answer, a phrasing stopped by its time
+ * budget or a tool error is a red run. The filter and the fan-out are what an
+ * unfiltered single-phrasing probe cannot reach.
+ */
+export const evaluateFilteredSearch = (
+  { status, body }: Pick<ProbeResponse, "body" | "status">,
+  { court, queries }: { court: string; queries: readonly string[] },
+): ProbeResult => {
+  const name = PROBE_NAMES.filteredSearch;
+  const result = jsonRpcResult(body);
+  const text =
+    status === 200 && result && result["isError"] !== true
+      ? firstContentText(result)
+      : undefined;
+  if (text === undefined) {
+    return failed(
+      name,
+      `expected a search result (${describeToolCallFailure({ status, body })})`,
+    );
+  }
+  const parsed = v.safeParse(
+    filteredSearchPayloadSchema,
+    Result.try((): unknown => JSON.parse(text)).unwrapOr(null),
+  );
+  if (!parsed.success) {
+    return failed(name, "tool content is not a search result");
+  }
+  const { status: answerStatus, searches } = parsed.output;
+  if (answerStatus === "running") {
+    return failed(
+      name,
+      `court ${court}: still running when the response deadline passed`,
+    );
+  }
+  if (searches?.length !== queries.length) {
+    return failed(
+      name,
+      `court ${court}: expected ${String(queries.length)} phrasings, got ${String(searches?.length ?? 0)}`,
+    );
+  }
+  const stopped = searches.filter(
+    ({ paginationOutcome }) =>
+      paginationOutcome?.reason ===
+      SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET.reason,
+  );
+  return stopped.length === 0
+    ? passed(name, `court ${court}: every phrasing answered`)
+    : failed(
+        name,
+        `court ${court}: ${String(stopped.length)} of ${String(queries.length)} phrasings ran out of time`,
+      );
+};
+
+const FILTERED_SEARCH_PROBE_ID = 5;
+
+export const runFilteredSearchProbe = async (
+  { baseUrl, token }: CanaryTarget,
+  {
+    fetcher = deploymentFetcher,
+    nowMs,
+  }: { fetcher?: CanaryFetcher; nowMs: number },
+): Promise<ProbeResult> => {
+  const args = filteredSearchArguments(nowMs);
+  const startedAt = performance.now();
+  const response = await postJsonRpc(
+    {
+      baseUrl,
+      token,
+      era: "modern",
+      id: FILTERED_SEARCH_PROBE_ID,
+      method: "tools/call",
+      params: { name: "search_case_law", arguments: args },
+    },
+    fetcher,
+  );
+  return judgeToolCallProbe(evaluateFilteredSearch(response, args), {
+    toolName: "search_case_law",
+    elapsedMs: performance.now() - startedAt,
+  });
+};
+
 type AuthenticatedProbe = {
   name: string;
   run: (target: CanaryTarget, fetcher?: CanaryFetcher) => Promise<ProbeResult>;
@@ -859,6 +989,14 @@ export const AUTHENTICATED_PROBES = [
     name: probe.name,
     run: runToolCallProbe(probe),
   })),
+  {
+    name: PROBE_NAMES.filteredSearch,
+    run: async (target, fetcher = deploymentFetcher) =>
+      await runFilteredSearchProbe(target, {
+        fetcher,
+        nowMs: Temporal.Now.instant().epochMilliseconds,
+      }),
+  },
   {
     name: PROBE_NAMES.stream,
     run: runAuthenticatedStreamProbe,
