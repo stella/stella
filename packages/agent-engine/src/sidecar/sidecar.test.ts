@@ -32,6 +32,7 @@ import { settledWithin, waitFor } from "@stll/test-kit";
 
 import {
   FAKE_CLAUDE_VERSION,
+  FAKE_STRUCTURED_ANSWER,
   type FakeScenarioName,
 } from "../../scripts/fake-claude-code-cli";
 import {
@@ -763,6 +764,57 @@ describe("harness holder over its socket", () => {
       type: "failed",
       reason: "harness_unavailable",
     });
+  });
+
+  test("answers a completion in a folder of its own, with no MCP server and no session kept", async () => {
+    const holder = await spawnHolder();
+    const { client } = await desktop(holder);
+    const runId = crypto.randomUUID();
+    const configDir = path.join(holder.root, "claude-code-home");
+    mkdirSync(configDir, { recursive: true });
+    client.send({
+      type: "completion.start",
+      runId,
+      harness: "claude-code",
+      executable: fakeClaude(holder.root, "structured_answer"),
+      configDir,
+      launch: PLAIN_LAUNCH,
+      model: "sonnet",
+      reasoningEffort: null,
+      instructions: "Answer with the JSON the schema describes.",
+      messages: [{ role: "user", content: "Suggest a title for the thread." }],
+      outputSchema: {
+        type: "object",
+        properties: { title: { type: "string" } },
+        required: ["title"],
+      },
+    });
+    const finished = await client.waitFor(is("run.finished", runId));
+    expect(finished).toMatchObject({
+      outcome: "completed",
+      harnessSessionId: null,
+      harnessBoundary: null,
+    });
+    const answer = JSON.stringify(FAKE_STRUCTURED_ANSWER);
+    expect(
+      chunksOf(client, runId).some(
+        (chunk) =>
+          chunk.type === "TEXT_MESSAGE_CONTENT" &&
+          JSON.stringify(chunk).includes(JSON.stringify(answer).slice(1, -1)),
+      ),
+    ).toBe(true);
+    expect(
+      holder
+        .received()
+        .some(({ request }) => request?.subtype === "mcp_set_servers"),
+    ).toBe(false);
+    // The folder it ran in is gone once it finished.
+    const { cwd } = v.parse(
+      v.object({ cwd: v.string() }),
+      holder.startups().at(-1),
+    );
+    expect(path.basename(cwd)).toStartWith("stella-completion-");
+    expect(existsSync(cwd)).toBe(false);
   });
 
   test("runs Claude Code on the loopback proxy and a run secret, never the run token", async () => {

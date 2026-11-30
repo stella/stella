@@ -1601,6 +1601,7 @@ describe("Claude Code adapter over stream-json stdio", () => {
         "image_input",
         "steer",
         "fork",
+        "completion",
       ],
       approvalModes: ["plan", "ask", "auto", "full_auto"],
       // The exhausted model-specific window does not count.
