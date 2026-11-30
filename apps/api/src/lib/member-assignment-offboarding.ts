@@ -104,7 +104,7 @@ type AssignmentScope =
  * Who removes a member: a signed-in user, or the organization's directory
  * through the SCIM connection that authenticated the request.
  */
-export type MemberRemovalActor =
+type MemberRemovalActor =
   | { type: "user"; userId: SafeId<"user"> }
   | { type: "directory"; connectionId: string };
 
