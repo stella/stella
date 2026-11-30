@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
@@ -23,16 +23,23 @@ import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import type { CorpusProjectionAppendPacer } from "@/api/lib/legal-search/corpus-index-projection-append-pacer";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import {
+  CORPUS_PROJECTION_APPEND_START_MARGIN_MS,
+  corpusIndexAppendPublishDelayMs,
+} from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import { CORPUS_PROJECTION_APPEND_UNKNOWN_ATTEMPT_LIMIT } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { logger } from "@/api/lib/observability/logger";
-import { ingestOutcomeOf } from "@/api/tests/helpers/corpus-index-ingest-outcome";
+import {
+  committedIngest,
+  ingestOutcomeOf,
+} from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -205,6 +212,7 @@ type LegislationCycleOptions = {
   entityIds: readonly SafeId<"legislationDocument">[];
   text: string;
   engine?: LegislationEngine;
+  pacer?: CorpusProjectionAppendPacer;
 };
 
 /** A cycle against an engine that answers each request with `answer`. */
@@ -213,6 +221,7 @@ const runLegislationCycleAnswering = async ({
   text,
   answer,
   engine = createLegislationEngine(),
+  pacer = unpacedCorpusProjectionAppendPacer(),
 }: LegislationCycleOptions & {
   answer: (
     indexId: string,
@@ -230,7 +239,7 @@ const runLegislationCycleAnswering = async ({
         return outcome;
       },
     },
-    pacer: unpacedCorpusProjectionAppendPacer(),
+    pacer,
     ...LEGISLATION_TARGET,
     scope: { type: "subjects", entityIds },
     limit: entityIds.length,
@@ -738,6 +747,61 @@ test("a request committed after refusals records its revisions accepted for the 
   expect(await intentStatuses(entityIds)).toEqual(
     entityIds.map(() => "applied"),
   );
+});
+
+describe("pacing", () => {
+  test("a request waits for its turn before it starts, and the turn is reported", async () => {
+    const entityIds = await seedLegislation([70, 71]);
+    const turns: number[] = [];
+    const result = await runLegislationCycleAnswering({
+      entityIds,
+      text: "A paced act.",
+      answer: async () => committedIngest(),
+      pacer: {
+        pace: async ({ maxWaitMs }) => {
+          turns.push(maxWaitMs);
+          return { type: "paced", waitedMs: 1234 };
+        },
+      },
+    });
+    expect(result).toMatchObject({ accepted: 2, requestCount: 1 });
+    expect(result.timing.paceMs).toBe(1234);
+    // The turn may use the lease up to the start margin and the start
+    // transaction's allowance: at a 600 s fill window, close to 620 s.
+    expect(turns).toHaveLength(1);
+    const [maxWaitMs] = turns;
+    expect(maxWaitMs).toBeGreaterThan(600_000);
+    expect(maxWaitMs).toBeLessThanOrEqual(
+      725_000 - CORPUS_PROJECTION_APPEND_START_MARGIN_MS,
+    );
+  });
+
+  test("a turn past the lease starts nothing and hands every reservation back", async () => {
+    const entityIds = await seedLegislation([72, 73]);
+    let sent = 0;
+    const result = await runLegislationCycleAnswering({
+      entityIds,
+      text: "An act paced out of its lease.",
+      answer: async () => {
+        sent += 1;
+        return committedIngest();
+      },
+      pacer: {
+        pace: async ({ maxWaitMs }) => ({
+          type: "deadline",
+          waitMs: maxWaitMs + 1,
+        }),
+      },
+    });
+    expect(sent).toBe(0);
+    expect(result).toMatchObject({
+      status: "completed",
+      accepted: 0,
+      requestCount: 0,
+      cancelled: 2,
+    });
+    expect(await intentStatuses(entityIds)).toEqual(["cancelled", "cancelled"]);
+  });
 });
 
 test("an engine fault leaves later requests unattempted", async () => {

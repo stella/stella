@@ -224,6 +224,12 @@ type ProjectionAppendTail<Entry extends ProjectionAppendPart> = {
 };
 
 /**
+ * The part of the start lead kept for the start transaction itself: a pacing
+ * turn may use the rest, and one that would reach into this is refused.
+ */
+const CORPUS_PROJECTION_APPEND_START_TRANSACTION_ALLOWANCE_MS = 10_000;
+
+/**
  * How long before its start margin a buffered tail flushes: the time its
  * pacing turn and start transaction may take after the cycle decides to send
  * it. The start refuses a lease inside the margin
@@ -729,9 +735,11 @@ type PaceProjectionRequestOptions = {
 
 /**
  * Wait for the request's turn at the pacer, before its start fences the
- * request. Whether the turn still comes inside the earliest lease's flush
- * margin, so the start can still pass its own margin check, decides
- * `deadline`: the caller then starts nothing more, as for a short lease.
+ * request. A turn that would leave the earliest lease less than the start
+ * margin plus the start transaction's allowance is `deadline`: the start
+ * would refuse it, so the caller starts nothing more, as for a short lease.
+ * A tail flushed at the flush margin still has the rest of the start lead
+ * for its turn.
  */
 const paceProjectionRequest = async ({
   pacer,
@@ -751,7 +759,8 @@ const paceProjectionRequest = async ({
     maxWaitMs:
       earliestLeaseExpiresAtMs -
       Temporal.Now.instant().epochMilliseconds -
-      CORPUS_PROJECTION_APPEND_FLUSH_MARGIN_MS,
+      CORPUS_PROJECTION_APPEND_START_MARGIN_MS -
+      CORPUS_PROJECTION_APPEND_START_TRANSACTION_ALLOWANCE_MS,
   });
   switch (paced.type) {
     case "paced":
