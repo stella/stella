@@ -102,7 +102,13 @@ export const authnRequestIdOf = (signInUrl: URL): string => {
   );
 };
 
-export const createSamlIdentityProvider = async () => {
+/** A SAML issuer that is not Entra ID's, for the plugin's default mapping. */
+export const OTHER_SAML_IDP_ISSUER = "https://idp.example.test/saml2";
+
+/** `issuer` names the identity provider in its responses. */
+export const createSamlIdentityProvider = async ({
+  issuer = SAML_IDP_ISSUER,
+}: { issuer?: string } = {}) => {
   const signing = await createSigningKey();
   const foreign = await createSigningKey();
 
@@ -153,10 +159,10 @@ export const createSamlIdentityProvider = async () => {
       .join("");
     const xml =
       `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="${samlId()}" Version="2.0" IssueInstant="${iso(issuedAt)}" Destination="${escapeXml(options.acsUrl)}" InResponseTo="${escapeXml(options.inResponseTo)}">` +
-      `<Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">${SAML_IDP_ISSUER}</Issuer>` +
+      `<Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">${escapeXml(issuer)}</Issuer>` +
       `<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>` +
       `<Assertion xmlns="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" IssueInstant="${iso(issuedAt)}" Version="2.0">` +
-      `<Issuer>${SAML_IDP_ISSUER}</Issuer>` +
+      `<Issuer>${escapeXml(issuer)}</Issuer>` +
       `<Subject><NameID Format="${assertion.nameIdFormat}">${escapeXml(assertion.nameId)}</NameID>` +
       `<SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><SubjectConfirmationData InResponseTo="${escapeXml(options.inResponseTo)}" NotOnOrAfter="${iso(notOnOrAfter)}" Recipient="${escapeXml(options.acsUrl)}"/></SubjectConfirmation></Subject>` +
       `<Conditions NotBefore="${iso(notBefore)}" NotOnOrAfter="${iso(notOnOrAfter)}"><AudienceRestriction><Audience>${escapeXml(options.audience)}</Audience></AudienceRestriction></Conditions>` +

@@ -20,7 +20,6 @@ import * as v from "valibot";
 
 import { SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
-import { samlAssertedName } from "@/api/lib/auth/saml-attributes";
 import { isSessionCreatingAuthPath } from "@/api/lib/auth/session-path-classification";
 import type { SafeId } from "@/api/lib/branded-types";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
@@ -149,13 +148,6 @@ const authenticatedProvider = defineRequestState<
 >(() => undefined);
 
 /**
- * The person's name the verified SAML assertion of this request's sign-in
- * states, for the account the sign-in creates: the plugin reads one fixed
- * attribute name per field and falls back to the Name ID, the address.
- */
-const samlSignInName = defineRequestState<string | undefined>(() => undefined);
-
-/**
  * The provider row this request's callback verified for `providerId`; a
  * write the callback did not verify is refused.
  */
@@ -240,7 +232,6 @@ const resolveSsoUser = async (
       if (email === undefined) {
         return reject(SSO_REJECTION_CODE.emailUnverified);
       }
-      await samlSignInName.set(samlAssertedName(input.providerAttributes));
       break;
     }
   }
@@ -432,19 +423,17 @@ export const ssoAccountCreateFields = async (
  * The fields an account created by an SSO sign-in is created with, or
  * undefined on any other endpoint: its address verified, because the
  * resolver admitted the sign-in only for an address the signed ID token
- * verifies, whatever the unsigned user-info response said; and, on a SAML
- * sign-in, the name the assertion states.
+ * verifies, whatever the unsigned user-info response said.
  */
 export const ssoUserCreateFields = async (
   ctx: SsoEndpoint | null | undefined,
-): Promise<{ emailVerified: true; name?: string } | undefined> => {
+): Promise<{ emailVerified: true } | undefined> => {
   const callbackProviderId = ssoCallbackProviderId(ctx);
   if (callbackProviderId === undefined) {
     return undefined;
   }
   await verifiedProviderRecord(callbackProviderId);
-  const name = await samlSignInName.get();
-  return { emailVerified: true, ...(name === undefined ? {} : { name }) };
+  return { emailVerified: true };
 };
 
 const SSO_OPTIONS = {

@@ -11,6 +11,7 @@ import {
   organizationSsoDomain,
   organizationSsoPendingMember,
   session,
+  ssoProvider,
   user,
 } from "@/api/db/auth-schema";
 import { createOrgSamlProvider, rootDb } from "@/api/db/root";
@@ -21,6 +22,7 @@ import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import { AUTH_CLIENT_ADDRESS_HEADER } from "@/api/lib/client-ip";
 import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { isRecord } from "@/api/lib/type-guards";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
@@ -28,6 +30,7 @@ import {
   createSamlIdentityProvider,
   ENTRA_DEFAULT_CLAIM,
   NAME_ID_FORMAT,
+  OTHER_SAML_IDP_ISSUER,
   SAML_IDP_ISSUER,
   SAML_IDP_SIGN_IN_URL,
 } from "@/api/tests/helpers/saml-identity-provider";
@@ -69,6 +72,7 @@ const cookiePairs = (response: Response): [string, string][] =>
 const samlFixture = async (
   name: string,
   provisioningMode: OrganizationSsoProvisioningMode,
+  issuer: string = SAML_IDP_ISSUER,
 ) => {
   const owner = await signInHuman(`saml-${name}-owner-${unique()}@stella.dev`);
   const organization = await createOrganization(owner, `saml-${name}`);
@@ -82,13 +86,13 @@ const samlFixture = async (
     verifiedAt: DOMAIN_VERIFIED_AT,
     createdBy: owner.userId,
   });
-  const idp = await createSamlIdentityProvider();
+  const idp = await createSamlIdentityProvider({ issuer });
   const provider = (
     await createOrgSamlProvider({
       organizationId,
       userId: owner.userId,
       displayName: "Microsoft Entra ID",
-      issuer: SAML_IDP_ISSUER,
+      issuer,
       entryPoint: SAML_IDP_SIGN_IN_URL,
       cert: idp.certificatePem,
       domains: [domain],
@@ -271,37 +275,87 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
       }
     });
 
+    // The plugin maps the attributes: for Entra ID with the mapping its
+    // provider is created with, otherwise with its defaults. Without a name
+    // attribute it names the account after the Name ID.
     describe("assertion shapes", () => {
       const shapes: {
         name: string;
+        issuer: string;
         assertion: (email: string) => SamlAssertion;
-        signing: "assertion" | "response" | "both";
+        signing: "assertion" | "both";
+        accountName: (email: string) => string;
       }[] = [
         {
-          name: "guide claims, assertion signed",
+          name: "Entra ID, guide claims only, assertion signed",
+          issuer: SAML_IDP_ISSUER,
           assertion: guideAssertion,
           signing: "assertion",
+          accountName: (email) => email,
         },
         {
-          name: "guide claims, response and assertion signed",
+          name: "Entra ID, guide claims only, response and assertion signed",
+          issuer: SAML_IDP_ISSUER,
           assertion: guideAssertion,
           signing: "both",
+          accountName: (email) => email,
         },
         {
-          name: "Entra default claims, emailAddress NameID",
+          name: "Entra ID, default claims with the guide's claims added",
+          issuer: SAML_IDP_ISSUER,
+          assertion: (email) => {
+            const entra = entraDefaultAssertion(email);
+            return {
+              ...entra,
+              attributes: {
+                ...entra.attributes,
+                ...guideAssertion(email).attributes,
+              },
+            };
+          },
+          signing: "assertion",
+          accountName: () => "Ada Lovelace",
+        },
+        {
+          name: "Entra ID, default claims, emailAddress NameID",
+          issuer: SAML_IDP_ISSUER,
           assertion: (email) => entraDefaultAssertion(email),
           signing: "assertion",
+          accountName: () => "Ada Lovelace",
         },
         {
-          name: "Entra default claims, persistent NameID",
+          name: "Entra ID, default claims, persistent NameID",
+          issuer: SAML_IDP_ISSUER,
           assertion: (email) =>
             entraDefaultAssertion(email, NAME_ID_FORMAT.persistent),
           signing: "assertion",
+          accountName: () => "Ada Lovelace",
+        },
+        {
+          name: "Entra ID, default claims, opaque persistent NameID",
+          issuer: SAML_IDP_ISSUER,
+          assertion: (email) => ({
+            ...entraDefaultAssertion(email, NAME_ID_FORMAT.persistent),
+            nameId: `opaque-${unique()}`,
+          }),
+          signing: "assertion",
+          accountName: () => "Ada Lovelace",
+        },
+        {
+          name: "another identity provider, guide claims",
+          issuer: OTHER_SAML_IDP_ISSUER,
+          assertion: guideAssertion,
+          signing: "assertion",
+          accountName: () => "Ada Lovelace",
         },
       ];
       for (const shape of shapes) {
         test(`${shape.name}: a new user signs in and joins as an active member`, async () => {
-          const fixture = await samlFixture("shape", "jit_active");
+          const fixture = await samlFixture(
+            "shape",
+            "jit_active",
+            shape.issuer,
+          );
           try {
             const email = `ada-${unique()}@${fixture.domain}`;
             const signedIn = await signInWithSaml(
@@ -315,7 +369,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             const created = await userByEmail(email);
             expect(created).toEqual({
               id: signedIn.current?.user.id ?? "",
-              name: "Ada Lovelace",
+              name: shape.accountName(email),
               emailVerified: true,
             });
             const userId = created?.id ?? panic("no user");
@@ -340,6 +394,39 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           }
         });
       }
+
+      test("an Entra ID provider is stored with the Entra ID claim mapping, another without one", async () => {
+        const entra = await samlFixture("mapping-entra", "jit_active");
+        const other = await samlFixture(
+          "mapping-other",
+          "jit_active",
+          OTHER_SAML_IDP_ISSUER,
+        );
+        try {
+          const mappingOf = async (id: string) => {
+            const [row] = await rootDb
+              .select({ samlConfig: ssoProvider.samlConfig })
+              .from(ssoProvider)
+              .where(eq(ssoProvider.id, id));
+            const config: unknown = JSON.parse(
+              row?.samlConfig ?? panic("the provider row has no SAML config"),
+            );
+            return isRecord(config) ? config["mapping"] : undefined;
+          };
+          expect(await mappingOf(entra.provider.id)).toEqual({
+            email: ENTRA_DEFAULT_CLAIM.emailAddress,
+            firstName: ENTRA_DEFAULT_CLAIM.givenName,
+            lastName: ENTRA_DEFAULT_CLAIM.surname,
+            name: ENTRA_DEFAULT_CLAIM.displayName,
+          });
+          expect(await mappingOf(other.provider.id)).toBeUndefined();
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [
+            entra.organizationId,
+            other.organizationId,
+          ]);
+        }
+      });
     });
 
     test("admin_approval: the sign-in records a pending request, no membership", async () => {
