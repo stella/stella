@@ -18,7 +18,7 @@ type JudgedStatement = { text: string; sharedBlocks: number };
  * request issues the same statements, text for text, at both sizes, so no
  * slack can hide a statement added per row.
  */
-export const STATEMENT_GROWTH_SLACK_PAGES = 2;
+const STATEMENT_GROWTH_SLACK_PAGES = 2;
 
 /**
  * Why a request's statements read more at 2N than at N, or nothing. The

@@ -74,9 +74,5 @@
   {
     "id": "POST /v1/case/decisions/search language absent",
     "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts."
-  },
-  {
-    "id": "POST /v1/case/decisions/search query value 1",
-    "reason": "A docket-number query resolves its docket family by a regular expression over the citation keys of the country's published decisions. Under production statistics the planner can walk the country's candidate index and filter every row, so the lookup grows with the country; an index the expression can descend would bound it."
   }
 ]

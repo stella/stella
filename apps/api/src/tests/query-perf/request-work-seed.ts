@@ -3,6 +3,7 @@ import { sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import {
   caseLawDecisions,
@@ -12,6 +13,7 @@ import {
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
+import { decisionDocketColumns } from "@/api/handlers/case-law/ingestion/pipeline/decision-docket-columns";
 import { toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { corpusIndexGroupContractForJurisdiction } from "@/api/lib/legal-search/corpus-index-group-contract";
@@ -169,6 +171,8 @@ export const REQUEST_WORK_HITS: readonly RequestWorkHit[] = Array.from(
 );
 
 const APPLIED_FINGERPRINT = "a".repeat(64);
+const REDACTED_AT = new Date("2026-01-01T00:00:00.000Z");
+const REJECTED_INSERT_CHUNK = 2000;
 const APPLIED_AT = new Date("2026-11-01T00:00:00.000Z");
 
 const drainPopulation = async (
@@ -254,7 +258,11 @@ export const seedRequestWorkCorpus = async (database: GatedTestDb) => {
     REQUEST_WORK_HITS.map(({ id, court: filedUnder }, index) => ({
       id: toSafeId<"caseLawDecision">(id),
       sourceId: SOURCES.open,
-      caseNumber: `${String(21 + (index % 9))} Cdo ${String(1200 + index)}/2020`,
+      ...decisionDocketColumns({
+        caseNumber: `${String(21 + (index % 9))} Cdo ${String(1200 + index)}/2020`,
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        country: REQUEST_WORK_HOME,
+      }),
       court: filedUnder,
       country: REQUEST_WORK_HOME,
       language: language.hit,
@@ -323,11 +331,26 @@ export const seedRequestWorkCorpus = async (database: GatedTestDb) => {
   await growRejectedPopulations(database, 1);
 };
 
-const textArray = (values: readonly string[]) =>
-  sql`ARRAY[${sql.join(
-    values.map((value) => sql`${value}`),
-    sql`, `,
-  )}]::text[]`;
+/** What makes each rejected population one a home request must reject. */
+const REJECTED_POPULATIONS = [
+  {
+    source: SOURCES.withheld,
+    country: REQUEST_WORK_HOME,
+    publication: "published",
+  },
+  {
+    source: SOURCES.open,
+    country: REQUEST_WORK_HOME,
+    publication: "listing-only",
+  },
+  { source: SOURCES.open, country: REQUEST_WORK_HOME, publication: "redacted" },
+  {
+    source: SOURCES.abroad,
+    country: REQUEST_WORK_ABROAD,
+    publication: "published",
+  },
+  { source: SOURCES.open, country: OUTSIDE, publication: "published" },
+] as const;
 
 /**
  * One more step of every rejected population, `step` counted from one.
@@ -345,37 +368,47 @@ export const growRejectedPopulations = async (
   // listing-only and redacted decisions at home, a public neighbour and a
   // country no surface admits. Each carries the requested value on half its
   // rows, so a filter on it meets rejected rows wherever it looks.
-  await database.execute(sql`
-    INSERT INTO case_law_decisions
-      (id, source_id, case_number, country, court, language, decision_type,
-       decision_date, metadata, redacted_at)
-    SELECT
-      ('01990000-0e03-7000-8000-' || lpad(to_hex(i), 12, '0'))::uuid,
-      CASE i % 5
-        WHEN 0 THEN ${SOURCES.withheld}::uuid
-        WHEN 3 THEN ${SOURCES.abroad}::uuid
-        ELSE ${SOURCES.open}::uuid
-      END,
-      (i % 97)::text || ' Cdo ' || i::text || '/2025',
-      CASE i % 5
-        WHEN 3 THEN ${REQUEST_WORK_ABROAD}
-        WHEN 4 THEN ${OUTSIDE}
-        ELSE ${REQUEST_WORK_HOME}
-      END,
-      CASE WHEN i % 2 = 0
-        THEN (${textArray(REQUEST_WORK_HOME_COURTS)})[1 + (i / 2) % ${REQUEST_WORK_HOME_COURTS.length}::integer]
-        ELSE (${textArray(REQUEST_WORK_ELSEWHERE_COURTS)})[1 + (i / 2) % ${REQUEST_WORK_ELSEWHERE_COURTS.length}::integer]
-      END,
-      CASE WHEN i % 2 = 0 THEN ${language.hit} ELSE ${language.elsewhere} END,
-      CASE WHEN i % 2 = 0 THEN ${decisionType.hit} ELSE ${decisionType.elsewhere} END,
-      DATE '2025-01-01' + (i % 600),
-      CASE i % 5
-        WHEN 1 THEN '{"_stellaPartialObservation":{"isListingOnly":true}}'::jsonb
-        ELSE '{}'::jsonb
-      END,
-      CASE i % 5 WHEN 2 THEN TIMESTAMPTZ '2026-01-01' ELSE NULL END
-    FROM generate_series(${first}::integer, ${last}::integer) AS i
-  `);
+  const rows = Array.from({ length: last - first + 1 }, (_unused, offset) => {
+    const index = first + offset;
+    const held = index % 2 === 0;
+    const courts = held
+      ? REQUEST_WORK_HOME_COURTS
+      : REQUEST_WORK_ELSEWHERE_COURTS;
+    const population =
+      REJECTED_POPULATIONS.at(index % REJECTED_POPULATIONS.length) ??
+      panic("A rejected decision has no population");
+    return {
+      id: toSafeId<"caseLawDecision">(
+        `01990000-0e03-7000-8000-${index.toString(16).padStart(12, "0")}`,
+      ),
+      sourceId: population.source,
+      ...decisionDocketColumns({
+        caseNumber: `${String(index % 97)} Cdo ${String(index)}/2025`,
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        country: population.country,
+      }),
+      country: population.country,
+      court:
+        courts.at(Math.floor(index / 2) % courts.length) ??
+        panic("A rejected decision has no court"),
+      language: held ? language.hit : language.elsewhere,
+      decisionType: held ? decisionType.hit : decisionType.elsewhere,
+      decisionDate: Temporal.PlainDate.from("2025-01-01")
+        .add({ days: index % 600 })
+        .toString(),
+      metadata:
+        population.publication === "listing-only"
+          ? { _stellaPartialObservation: { isListingOnly: true } }
+          : {},
+      redactedAt: population.publication === "redacted" ? REDACTED_AT : null,
+    };
+  });
+  for (let start = 0; start < rows.length; start += REJECTED_INSERT_CHUNK) {
+    // db-await-in-loop: a size step inserts in bounded chunks, one at a time.
+    await database
+      .insert(caseLawDecisions)
+      .values(rows.slice(start, start + REJECTED_INSERT_CHUNK));
+  }
   await foldPopulation(database);
   await settle(database);
 };
