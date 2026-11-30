@@ -378,12 +378,15 @@ const textualMetadataIdentityMatches = ({
   if (canonical.type !== "thinking" || incoming.type !== "thinking") {
     return true;
   }
-  const sameRedactedIdentity =
-    canonical.redacted === true &&
-    incoming.redacted === true &&
+  // An empty block's only identity is its provider artefact: an OpenAI
+  // reasoning item without a summary, an Anthropic block with omitted
+  // thinking, or a redacted block. Equal artefacts of the same kind are the
+  // same block; unsigned empty parts never match.
+  const sameSignedIdentity =
     canonical.signature !== undefined &&
-    canonical.signature === incoming.signature;
-  if (content === "" && !sameRedactedIdentity) {
+    canonical.signature === incoming.signature &&
+    (canonical.redacted === true) === (incoming.redacted === true);
+  if (content === "" && !sameSignedIdentity) {
     return false;
   }
   return (

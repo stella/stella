@@ -634,6 +634,37 @@ test("textual range drift reports once and adopts the SDK projection", () => {
   expect(failures).toHaveLength(1);
 });
 
+// Reasoning without readable text (an OpenAI item without a summary, omitted
+// Anthropic thinking, a redacted block) is an empty part whose signature is
+// its only identity.
+for (const redacted of [undefined, false, true]) {
+  test(`an empty signed thinking part (redacted ${String(redacted)}) is matched by its signature`, () => {
+    const parts: UIMessage["parts"] = [
+      { type: "thinking", content: "AB", signature: "first-signature" },
+      {
+        type: "thinking",
+        content: "",
+        signature: "empty-signature",
+        ...(redacted === undefined ? {} : { redacted }),
+      },
+      { type: "text", content: "Answer" },
+    ];
+    const owner = new SnapshotPartReconciler(parts);
+    expect(
+      owner.reconcile({
+        previous: { id: "answer", role: "assistant", parts },
+        snapshot: {
+          id: "answer",
+          role: "assistant",
+          parts: structuredClone(parts),
+        },
+        preservesPartLayout: true,
+        parseResultOutput: ({ content }) => content,
+      }),
+    ).toEqual(parts);
+  });
+}
+
 test("stepId-less empty placeholders cannot inherit a redacted provider block", () => {
   const signed = {
     type: "thinking",
