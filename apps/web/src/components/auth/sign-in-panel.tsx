@@ -343,7 +343,7 @@ const SignInOptionsPanel = ({
         !showBootstrap && (
           <PasswordSignInForm
             autoFocus={!showSocialProviders}
-            defaultEmail=""
+            email={{ type: "typed", initial: "" }}
             lastUsed={lastUsed}
             redirectTo={redirectTo}
           />

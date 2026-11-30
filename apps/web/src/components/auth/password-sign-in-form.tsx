@@ -100,92 +100,102 @@ export const getOrganizationCallbackUrl = (redirectTo: string) => {
 };
 
 /**
+ * Where the address comes from: typed into this form (possibly prefilled), or
+ * already taken by the email step, when only the password is asked for and
+ * the address rides along as a hidden username for password managers.
+ */
+export type PasswordSignInEmail =
+  { type: "typed"; initial: string } | { type: "known"; address: string };
+
+/**
  * Signs an address in with its password and moves on to the second factor or
  * the organization step. A wrong address and a wrong password read the same.
  */
-const usePasswordSignIn = (redirectTo: string) => {
-  const t = useTranslations();
-  const analytics = useAnalytics();
-  const navigate = useNavigate();
-  const invalidateSession = useInvalidateSession();
-  return async ({ email, password }: { email: string; password: string }) => {
-    const { data, error } = await authClient.signIn.email({
-      email,
-      password,
-      callbackURL: getOrganizationCallbackUrl(redirectTo),
-    });
-
-    if (error) {
-      analytics.captureError(toAuthClientError(error), {
-        fingerprintKey: "PasswordSignInForm.onSubmit:failure",
-        scope: {
-          type: "handler",
-          handlerId: "PasswordSignInForm.onSubmit:failure",
-        },
-      });
-      if (error.status !== HTTP_TOO_MANY_REQUESTS) {
-        notifyUserError(
-          toAuthClientError(error),
-          error.code === INVALID_SIGN_IN_CODE
-            ? t("auth.invalidEmailOrPassword")
-            : t("errors.actionFailed"),
-        );
-      }
-      return;
-    }
-
-    const refreshed = await Result.tryPromise(
-      async () => await invalidateSession.mutateAsync(),
-    );
-    if (refreshed.isErr()) {
-      notifyUserError(refreshed.error, t("errors.actionFailed"));
-      return;
-    }
-
-    // An enrolled user's password is correct but the session is still
-    // pending a second factor; send them to the same challenge page the
-    // email-OTP flow uses instead of treating this as a completed sign-in.
-    if (isTwoFactorRedirect(data)) {
-      await navigate({
-        to: "/auth/two-factor",
-        search: { redirectTo },
-      });
-      return;
-    }
-
-    await navigate({
-      to: "/auth/organization",
-      search: { redirectTo },
-    });
-  };
-};
-
 export const PasswordSignInForm = ({
   autoFocus,
-  defaultEmail,
+  email,
   lastUsed,
   redirectTo,
 }: {
   autoFocus: boolean;
-  /** An address already typed on this page; focus then starts at the password. */
-  defaultEmail: string;
+  email: PasswordSignInEmail;
   lastUsed: SignInMethod | null;
   redirectTo: string;
 }) => {
   const t = useTranslations();
-  const signIn = usePasswordSignIn(redirectTo);
+  const analytics = useAnalytics();
+  const navigate = useNavigate();
+  const invalidateSession = useInvalidateSession();
+  const knownEmail = email.type === "known" ? email.address : null;
   const form = useForm(
     schemaFormOptions({
       schema: passwordFormSchema(t("validation.invalidEmail")),
-      defaultValues: { email: defaultEmail, password: "" },
+      defaultValues: {
+        email: knownEmail ?? (email.type === "typed" ? email.initial : ""),
+        password: "",
+      },
       submitValues: "schema-output",
-      onSubmit: async ({ value }) => await signIn(value),
+      onSubmit: async ({ value }) => {
+        const { data, error } = await authClient.signIn.email({
+          email: value.email,
+          password: value.password,
+          callbackURL: getOrganizationCallbackUrl(redirectTo),
+        });
+
+        if (error) {
+          analytics.captureError(toAuthClientError(error), {
+            fingerprintKey: "PasswordSignInForm.onSubmit:failure",
+            scope: {
+              type: "handler",
+              handlerId: "PasswordSignInForm.onSubmit:failure",
+            },
+          });
+          if (error.status !== HTTP_TOO_MANY_REQUESTS) {
+            notifyUserError(
+              toAuthClientError(error),
+              error.code === INVALID_SIGN_IN_CODE
+                ? t("auth.invalidEmailOrPassword")
+                : t("errors.actionFailed"),
+            );
+          }
+          return;
+        }
+
+        const refreshed = await Result.tryPromise(
+          async () => await invalidateSession.mutateAsync(),
+        );
+        if (refreshed.isErr()) {
+          notifyUserError(refreshed.error, t("errors.actionFailed"));
+          return;
+        }
+
+        // An enrolled user's password is correct but the session is still
+        // pending a second factor; send them to the same challenge page the
+        // email-OTP flow uses instead of treating this as a completed sign-in.
+        if (isTwoFactorRedirect(data)) {
+          await navigate({
+            to: "/auth/two-factor",
+            search: { redirectTo },
+          });
+          return;
+        }
+
+        await navigate({
+          to: "/auth/organization",
+          search: { redirectTo },
+        });
+      },
     }),
   );
   const { formErrors, dirty } = useSelector(form.store, (s) => ({
     formErrors: toFormErrors(s.fieldMeta),
     dirty: !s.isDefaultValue,
   }));
+  const typedInitial = email.type === "typed" ? email.initial : "";
+  const missingInput =
+    knownEmail === null
+      ? t("auth.enterEmailAndPassword")
+      : t("common.enterPassword");
 
   return (
     <Form
@@ -197,19 +207,33 @@ export const PasswordSignInForm = ({
         detached(form.handleSubmit(), "sign-in-panel.submit");
       }}
     >
-      <form.Field name="email">
-        {(field) => (
-          <EmailCredentialField
-            autoFocus={autoFocus && defaultEmail === ""}
-            field={field}
-          />
-        )}
-      </form.Field>
+      {knownEmail === null ? (
+        <form.Field name="email">
+          {(field) => (
+            <EmailCredentialField
+              autoFocus={autoFocus && typedInitial === ""}
+              field={field}
+            />
+          )}
+        </form.Field>
+      ) : (
+        <Input
+          autoComplete="username"
+          // `hidden` reaches only the native field; the class hides its frame.
+          className="hidden"
+          hidden
+          readOnly
+          type="email"
+          value={knownEmail}
+        />
+      )}
       <form.Field name="password">
         {(field) => (
           <SecretCredentialField
             autoComplete="current-password"
-            autoFocus={autoFocus && defaultEmail !== ""}
+            autoFocus={
+              autoFocus && (knownEmail !== null || typedInitial !== "")
+            }
             field={field}
             placeholder={t("auth.password")}
           />
@@ -219,22 +243,20 @@ export const PasswordSignInForm = ({
         selector={(s) => ({
           isSubmitting: s.isSubmitting,
           canSubmit: s.canSubmit,
-          email: s.values.email,
+          address: s.values.email,
           password: s.values.password,
         })}
       >
-        {({ isSubmitting, canSubmit, email, password }) => (
+        {({ isSubmitting, canSubmit, address, password }) => (
           <Button
             className="w-full"
             disabled={
               !canSubmit ||
-              email.trim().length === 0 ||
+              address.trim().length === 0 ||
               password.trim().length === 0
             }
             disabledReason={
-              isSubmitting
-                ? t("auth.confirmingHandoff")
-                : t("auth.enterEmailAndPassword")
+              isSubmitting ? t("auth.confirmingHandoff") : missingInput
             }
             loading={isSubmitting}
             type="submit"
@@ -252,87 +274,18 @@ export const PasswordSignInForm = ({
   );
 };
 
-const passwordStepSchema = v.strictObject({ password: v.string() });
-
-/**
- * The password for an address the email step already took: it stands in for
- * the code field. The address rides along as a hidden username so password
- * managers fill the right entry.
- */
+/** The password for an address the email step already took, in place of the code. */
 export const PasswordStepForm = ({
   email,
   redirectTo,
 }: {
   email: string;
   redirectTo: string;
-}) => {
-  const t = useTranslations();
-  const signIn = usePasswordSignIn(redirectTo);
-  const form = useForm(
-    schemaFormOptions({
-      schema: passwordStepSchema,
-      defaultValues: { password: "" },
-      submitValues: "schema-output",
-      onSubmit: async ({ value }) =>
-        await signIn({ email, password: value.password }),
-    }),
-  );
-  const { formErrors, dirty } = useSelector(form.store, (s) => ({
-    formErrors: toFormErrors(s.fieldMeta),
-    dirty: !s.isDefaultValue,
-  }));
-
-  return (
-    <Form
-      dirty={dirty}
-      onDiscard={() => form.reset()}
-      errors={formErrors}
-      onSubmit={(e) => {
-        e.preventDefault();
-        detached(form.handleSubmit(), "password-step.submit");
-      }}
-    >
-      <Input
-        autoComplete="username"
-        // `hidden` reaches only the native field; the class hides its frame.
-        className="hidden"
-        hidden
-        readOnly
-        type="email"
-        value={email}
-      />
-      <form.Field name="password">
-        {(field) => (
-          <SecretCredentialField
-            autoComplete="current-password"
-            autoFocus
-            field={field}
-            placeholder={t("auth.password")}
-          />
-        )}
-      </form.Field>
-      <form.Subscribe
-        selector={(s) => ({
-          isSubmitting: s.isSubmitting,
-          password: s.values.password,
-        })}
-      >
-        {({ isSubmitting, password }) => (
-          <Button
-            className="w-full"
-            disabled={password.length === 0}
-            disabledReason={
-              isSubmitting
-                ? t("auth.confirmingHandoff")
-                : t("common.enterPassword")
-            }
-            loading={isSubmitting}
-            type="submit"
-          >
-            {t("auth.signInWithPassword")}
-          </Button>
-        )}
-      </form.Subscribe>
-    </Form>
-  );
-};
+}) => (
+  <PasswordSignInForm
+    autoFocus
+    email={{ type: "known", address: email }}
+    lastUsed={null}
+    redirectTo={redirectTo}
+  />
+);
