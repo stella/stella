@@ -388,6 +388,7 @@ const finishAppliedDecision = async ({
  */
 const runDecisionAttempt = async (
   {
+    adapterKey,
     metadataUrlSchema,
     heldDecisionAttachment,
     heldDecisionPayloadWriter,
@@ -500,6 +501,7 @@ const runDecisionAttempt = async (
       const planned = await planDecisionWrite({
         ...(signal === undefined ? {} : { signal }),
         ...(s3Policy === undefined ? {} : { s3Policy }),
+        adapterKey,
         metadataUrlSchema,
         result,
         existing,
@@ -683,6 +685,7 @@ const processDecisionFromInput = async (
   ),
 ): Promise<Result<ProcessResult, unknown>> => {
   const {
+    adapterKey,
     metadataUrlSchema,
     retention,
     sourceFingerprintVersion,
@@ -691,6 +694,7 @@ const processDecisionFromInput = async (
   } = await resolveSourceContract(options.sourceId);
   const attempted = await processDecisionAttempt({
     ...options,
+    adapterKey,
     metadataUrlSchema,
     retention,
     sourceFingerprintVersion,

@@ -26,6 +26,7 @@ import {
   storedDecisionSignal,
 } from "@stll/case-law-parsers/validate-ast";
 import { replacedBlockAnchorsOf } from "@stll/legal-ast/anchor-redirects";
+import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import { isDocumentAstInAnyBlockOrder } from "@stll/legal-ast/document-ast";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 
@@ -43,7 +44,10 @@ import {
   normalizeDecisionIdentifierIn,
 } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import type { DecisionCitationExtraction } from "@/api/handlers/case-law/ingestion/citation-extractor";
-import { publisherCitationGap } from "@/api/handlers/case-law/ingestion/citation-recall";
+import {
+  publisherCitationGap,
+  publisherListRecall,
+} from "@/api/handlers/case-law/ingestion/citation-recall";
 import {
   annotationOnlyCitationPlan,
   planDecisionCitations,
@@ -363,6 +367,7 @@ const reportStoredDocumentQuality = ({
 };
 
 type ReportCitationRecallOptions = {
+  adapterKey: string;
   result: IngestionResult;
   citations: readonly DecisionCitationExtraction["citations"][number][];
   incomingCarriesDocument: boolean;
@@ -386,6 +391,7 @@ type ReportCitationRecallOptions = {
  * consumer deduplicates retries on.
  */
 const reportCitationRecall = ({
+  adapterKey,
   result,
   citations,
   incomingCarriesDocument,
@@ -401,17 +407,44 @@ const reportCitationRecall = ({
       extracted: citations.map((c) => c.citationText),
       publisherCited: result.publisherCitedCases,
     });
+    const listRecall = publisherListRecall(recall);
     const level = recall.missed.length > 0 ? "warn" : "info";
     logger[level]("case_law.ingestion.citation_recall", {
+      source: adapterKey,
+      jurisdiction: result.country,
       caseNumber: result.caseNumber,
       language: result.language,
       url: result.sourceUrl ?? "",
       sourceHash: result.rawHash,
       publisherCitedCount: recall.publisherCitedCount,
       missedCount: recall.missed.length,
+      // Absent when nothing on the list is comparable, so a metric that
+      // averages it per source never reads an empty list as a perfect one.
+      ...(listRecall === null ? {} : { recall: listRecall }),
       missed: recall.missed.slice(0, 10).join("; "),
     });
   }
+};
+
+type KeepCitationsOptions = Omit<ReportCitationRecallOptions, "citations"> & {
+  extracted: readonly DecisionCitationExtraction["citations"][number][];
+  decisionIdentifiers: DecisionIdentifiers;
+};
+
+/**
+ * The extracted citations a decision keeps (its own references are not
+ * citations), measured against the publisher's list on the way out.
+ */
+const keepCitations = ({
+  extracted,
+  decisionIdentifiers,
+  ...recall
+}: KeepCitationsOptions) => {
+  const citations = extracted.filter(
+    (c) => !isSelfCitation(c.citationText, decisionIdentifiers),
+  );
+  reportCitationRecall({ ...recall, citations });
+  return citations;
 };
 
 type PlanCorpusPayloadOptions = {
@@ -557,6 +590,8 @@ const planCorpusPayload = ({
 };
 
 type PlanDecisionWriteOptions = {
+  /** The source's registry key; names the source in the recall event. */
+  adapterKey: string;
   signal?: AbortSignal;
   s3Policy?: S3CredentialRefreshOptions;
   metadataUrlSchema?: unknown;
@@ -653,6 +688,7 @@ export const plannedIdentifiers = (
  * read out of the document.
  */
 export const planDecisionWrite = async ({
+  adapterKey,
   metadataUrlSchema,
   result,
   existing,
@@ -756,13 +792,11 @@ export const planDecisionWrite = async ({
     result,
     caseNumberType,
   );
-  const citations = extraction.value.citations.filter(
-    (c) => !isSelfCitation(c.citationText, decisionIdentifiers),
-  );
-
-  reportCitationRecall({
+  const citations = keepCitations({
+    adapterKey,
     result,
-    citations,
+    extracted: extraction.value.citations,
+    decisionIdentifiers,
     incomingCarriesDocument,
     preserveStoredDocument,
   });

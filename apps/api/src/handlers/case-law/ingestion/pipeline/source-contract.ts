@@ -29,6 +29,8 @@ import { sourceRegistryMembership } from "@/api/lib/legal-search/source-registry
 
 /** What the pipeline reads off a source's declarations for each decision. */
 export type SourceContract = {
+  /** The source's registry key; names the source in telemetry. */
+  adapterKey: string;
   metadataUrlSchema: unknown;
   sourceFingerprintVersion: number;
   statedEcliIdentity: StatedEcliIdentity;
@@ -68,6 +70,7 @@ export const sourceContractForAdapter = (
     sourceFingerprintVersion = SOURCE_FINGERPRINT_VERSIONS[adapterKey];
   }
   return {
+    adapterKey,
     metadataUrlSchema: metadataUrlSchemaForAdapter(adapterKey),
     sourceFingerprintVersion,
     statedEcliIdentity: statedEcliIdentityForAdapter(adapterKey),
