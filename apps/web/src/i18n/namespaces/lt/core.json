@@ -471,6 +471,7 @@
       "aiUnknown": "DI užklausa nepavyko. Bandykite dar kartą.",
       "alreadyOrganizationMember": "Šis asmuo jau yra šios organizacijos narys.",
       "browserSiteGrantLimitReached": "Galite leisti ne daugiau kaip 100 svetainių. Pirmiausia pašalinkite vieną skiltyje Nustatymai, Ryšiai.",
+      "cellTranslationTooMany": "Per daug atsakymų versti vienu metu. Pasirinkite mažiau eilučių ir bandykite dar kartą.",
       "clauseDirectivesInvalid": "Susietoje sąlygoje yra netinkamų direktyvų. Prieš pildydami šabloną, pataisykite sąlygą.",
       "clauseDirectivesInvalidDetails": "Sąlygoje {clauseName}, esančioje lauke {slotName}, yra netinkamų direktyvų. Atidarykite sąlygų redaktorių, pataisykite nurodytas pastraipas ir dar kartą užpildykite šabloną.",
       "clauseDirectivesOverrideInvalidDetails": "Sąlygos {clauseName} pakeistas tekstas lauke {slotName} turi netinkamų direktyvų. Pataisykite šio pildymo pakeistą tekstą ir bandykite dar kartą.",

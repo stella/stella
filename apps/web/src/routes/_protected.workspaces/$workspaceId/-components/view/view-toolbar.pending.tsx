@@ -11,6 +11,7 @@ import {
   CalendarIcon,
   DownloadIcon,
   EyeIcon,
+  LanguagesIcon,
   PlayIcon,
   PlusIcon,
   Rows3Icon,
@@ -337,6 +338,9 @@ const LayoutControlsFace = ({ layout }: { layout: ViewLayout }) => {
             variant={TABLE_EXPORT_BUTTON.variant}
           >
             <DownloadIcon className={TABLE_EXPORT_ICON_CLASS} />
+          </ButtonFace>
+          <ButtonFace size="icon-xs" variant="ghost">
+            <LanguagesIcon className="size-3.5" />
           </ButtonFace>
           {/* The playbook runner and "New column" stand at the end for a
            * member with AI under the matter's column limit, which is nearly

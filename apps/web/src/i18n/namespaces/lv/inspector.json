@@ -13,6 +13,12 @@
     "runRemainingPage": "Palaist atlikušās (šajā lapā)",
     "runSelectedRows": "Palaist {count, plural, zero {# atlasītai rindai} one {# atlasītai rindai} other {# atlasītām rindām}}",
     "selectedRun": "Palaist AI kolonnas {count, plural, zero {# rindai} one {# rindai} other {# rindām}}",
+    "translateAnswers": "Tulkot atbildes",
+    "translateDone": "{count, plural, =0 {Nevienu atbildi nebija jātulko.} zero {Iztulkotas # atbildes.} one {Iztulkota # atbilde.} other {Iztulkotas # atbildes.}}",
+    "translateNoColumns": "Parādiet AI kolonnu, lai tulkotu tās atbildes.",
+    "translatePickLanguage": "Vispirms izvēlieties valodu.",
+    "translateSelectedRows": "{count, plural, zero {Tulkot # rindas} one {Tulkot # rindu} other {Tulkot # rindas}}",
+    "translateTable": "Tulkot tabulu",
     "waitToRun": "Uzgaidiet, līdz beidzas pašreizējā izpilde."
   },
   "avt": {

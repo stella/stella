@@ -471,6 +471,7 @@
       "aiUnknown": "Żądanie AI nie powiodło się. Spróbuj ponownie.",
       "alreadyOrganizationMember": "Ta osoba jest już członkiem tej organizacji.",
       "browserSiteGrantLimitReached": "Możesz zezwolić na najwyżej 100 stron. Najpierw usuń jedną w Ustawieniach, w sekcji Połączenia.",
+      "cellTranslationTooMany": "Zbyt wiele odpowiedzi do przetłumaczenia naraz. Zaznacz mniej wierszy i spróbuj ponownie.",
       "clauseDirectivesInvalid": "Powiązana klauzula zawiera nieprawidłowe dyrektywy. Popraw klauzulę przed wypełnieniem szablonu.",
       "clauseDirectivesInvalidDetails": "Klauzula {clauseName} w polu {slotName} zawiera nieprawidłowe dyrektywy. Otwórz edytor klauzul, popraw wskazane akapity i ponownie wypełnij szablon.",
       "clauseDirectivesOverrideInvalidDetails": "Zastąpiona treść klauzuli {clauseName} w polu {slotName} zawiera nieprawidłowe dyrektywy. Popraw treść dla tego wypełnienia przed ponowną próbą.",

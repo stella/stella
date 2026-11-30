@@ -13,6 +13,12 @@
     "runRemainingPage": "Executar restantes (esta página)",
     "runSelectedRows": "Executar para {count, plural, one {# linha selecionada} other {# linhas selecionadas} many {# linhas selecionadas}}",
     "selectedRun": "Executar colunas de IA para {count, plural, one {# linha} other {# linhas} many {# linhas}}",
+    "translateAnswers": "Traduzir respostas",
+    "translateDone": "{count, plural, =0 {Nenhuma resposta precisava de tradução.} one {# resposta traduzida.} many {# respostas traduzidas.} other {# respostas traduzidas.}}",
+    "translateNoColumns": "Mostre uma coluna de IA para traduzir as respostas dela.",
+    "translatePickLanguage": "Escolha um idioma primeiro.",
+    "translateSelectedRows": "{count, plural, one {Traduzir # linha} many {Traduzir # linhas} other {Traduzir # linhas}}",
+    "translateTable": "Traduzir a tabela",
     "waitToRun": "Aguarde a conclusão da execução atual."
   },
   "avt": {

@@ -471,6 +471,7 @@
       "aiUnknown": "La requête d’IA a échoué. Réessayez.",
       "alreadyOrganizationMember": "Cette personne est déjà membre de cette organisation.",
       "browserSiteGrantLimitReached": "Vous pouvez autoriser au plus 100 sites. Retirez-en d'abord un dans Paramètres, Connexions.",
+      "cellTranslationTooMany": "Trop de réponses à traduire en une fois. Sélectionnez moins de lignes et réessayez.",
       "clauseDirectivesInvalid": "Une clause liée contient des directives non valides. Corrigez la clause avant de remplir le modèle.",
       "clauseDirectivesInvalidDetails": "La clause {clauseName} dans le champ {slotName} contient des directives non valides. Ouvrez l’éditeur de clauses, corrigez les paragraphes indiqués et remplissez à nouveau le modèle.",
       "clauseDirectivesOverrideInvalidDetails": "Le texte de remplacement de la clause {clauseName} dans le champ {slotName} contient des directives non valides. Corrigez ce texte pour ce remplissage avant de réessayer.",

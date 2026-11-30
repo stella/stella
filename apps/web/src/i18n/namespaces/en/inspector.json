@@ -13,6 +13,12 @@
     "runRemainingPage": "Run remaining (this page)",
     "runSelectedRows": "Run for {count, plural, one {# selected row} other {# selected rows}}",
     "selectedRun": "Run AI columns for {count, plural, one {# row} other {# rows}}",
+    "translateAnswers": "Translate answers",
+    "translateDone": "{count, plural, =0 {No answers needed translating.} one {Translated # answer.} other {Translated # answers.}}",
+    "translateNoColumns": "Show an AI column to translate its answers.",
+    "translatePickLanguage": "Choose a language first.",
+    "translateSelectedRows": "{count, plural, one {Translate # row} other {Translate # rows}}",
+    "translateTable": "Translate the table",
     "waitToRun": "Wait for the current run to finish."
   },
   "avt": {

@@ -13,6 +13,12 @@
     "runRemainingPage": "Vykdyti likusius (šiame puslapyje)",
     "runSelectedRows": "Vykdyti {count, plural, one {# pasirinktai eilutei} few {# pasirinktoms eilutėms} many {# pasirinktos eilutės} other {# pasirinktų eilučių}}",
     "selectedRun": "Vykdyti DI stulpelius {count, plural, one {# eilutei} few {# eilutėms} many {# eilutės} other {# eilučių}}",
+    "translateAnswers": "Versti atsakymus",
+    "translateDone": "{count, plural, =0 {Nebuvo atsakymų, kuriuos reikėtų versti.} one {Išverstas # atsakymas.} few {Išversti # atsakymai.} many {Išversta # atsakymo.} other {Išversta # atsakymų.}}",
+    "translateNoColumns": "Parodykite DI stulpelį, kad galėtumėte išversti jo atsakymus.",
+    "translatePickLanguage": "Pirmiausia pasirinkite kalbą.",
+    "translateSelectedRows": "{count, plural, one {Versti # eilutę} few {Versti # eilutes} many {Versti # eilutės} other {Versti # eilučių}}",
+    "translateTable": "Versti lentelę",
     "waitToRun": "Palaukite, kol vykdymas baigsis."
   },
   "avt": {

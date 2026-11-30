@@ -13,6 +13,12 @@
     "runRemainingPage": "Verbleibende ausführen (diese Seite)",
     "runSelectedRows": "Ausführen für {count, plural, one {# ausgewählte Zeile} other {# ausgewählte Zeilen}}",
     "selectedRun": "KI-Spalten ausführen für {count, plural, one {# Zeile} other {# Zeilen}}",
+    "translateAnswers": "Antworten übersetzen",
+    "translateDone": "{count, plural, =0 {Keine Antworten mussten übersetzt werden.} one {# Antwort übersetzt.} other {# Antworten übersetzt.}}",
+    "translateNoColumns": "Blenden Sie eine KI-Spalte ein, um ihre Antworten zu übersetzen.",
+    "translatePickLanguage": "Wählen Sie zuerst eine Sprache.",
+    "translateSelectedRows": "{count, plural, one {# Zeile übersetzen} other {# Zeilen übersetzen}}",
+    "translateTable": "Tabelle übersetzen",
     "waitToRun": "Warten Sie, bis der laufende Durchgang abgeschlossen ist."
   },
   "avt": {

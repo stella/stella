@@ -53,6 +53,7 @@ import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workfl
 import { RowActions } from "@/components/workspaces/row-actions";
 import { ColumnToggle } from "@/components/workspaces/table/column-toggle";
 import type { ColumnToggleGroup } from "@/components/workspaces/table/column-toggle";
+import { TranslateAnswersControl } from "@/components/workspaces/translate-answers-control";
 import {
   GroupByControl,
   KanbanGroupingSettings,
@@ -310,6 +311,17 @@ export const ViewToolbar = ({
           />
           <TableContentModeControl viewId={view.id} workspaceId={workspaceId} />
           <TableExportMenu view={view} workspaceId={workspaceId} />
+          <TranslateAnswersControl
+            entityIds={(selectedEntities ?? [])
+              .filter((entity) => entity.kind !== "folder" && !entity.readOnly)
+              .map((entity) => entity.entityId)}
+            language={view.layout.answerLanguage}
+            onLanguageChange={(answerLanguage) =>
+              handleUpdate({ answerLanguage })
+            }
+            propertyIds={aiProperties.map((property) => property.id)}
+            workspaceId={workspaceId}
+          />
           <RunPlaybookControl workspaceId={workspaceId} />
           <BulkAddColumns
             target={{ kind: "workspace", workspaceId }}

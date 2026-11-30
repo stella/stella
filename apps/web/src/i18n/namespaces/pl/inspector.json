@@ -13,6 +13,12 @@
     "runRemainingPage": "Uruchom pozostałe (ta strona)",
     "runSelectedRows": "Uruchom dla {count, plural, one {# wybranego wiersza} few {# wybranych wierszy} many {# wybranych wierszy} other {# wybranego wiersza}}",
     "selectedRun": "Uruchom kolumny AI dla {count, plural, one {# wiersza} few {# wierszy} many {# wierszy} other {# wiersza}}",
+    "translateAnswers": "Przetłumacz odpowiedzi",
+    "translateDone": "{count, plural, =0 {Żadne odpowiedzi nie wymagały tłumaczenia.} one {Przetłumaczono # odpowiedź.} few {Przetłumaczono # odpowiedzi.} many {Przetłumaczono # odpowiedzi.} other {Przetłumaczono # odpowiedzi.}}",
+    "translateNoColumns": "Pokaż kolumnę AI, aby przetłumaczyć jej odpowiedzi.",
+    "translatePickLanguage": "Najpierw wybierz język.",
+    "translateSelectedRows": "{count, plural, one {Przetłumacz # wiersz} few {Przetłumacz # wiersze} many {Przetłumacz # wierszy} other {Przetłumacz # wiersza}}",
+    "translateTable": "Przetłumacz tabelę",
     "waitToRun": "Poczekaj na zakończenie bieżącego uruchomienia."
   },
   "avt": {

@@ -471,6 +471,7 @@
       "aiUnknown": "Tehisintellekti taotlus nurjus. Proovige uuesti.",
       "alreadyOrganizationMember": "See inimene on juba selle organisatsiooni liige.",
       "browserSiteGrantLimitReached": "Lubada saab kuni 100 veebisaiti. Eemalda kõigepealt üks jaotises Seaded, Ühendused.",
+      "cellTranslationTooMany": "Korraga on tõlkimiseks liiga palju vastuseid. Valige vähem ridu ja proovige uuesti.",
       "clauseDirectivesInvalid": "Seotud klausel sisaldab vigaseid direktiive. Enne malli täitmist parandage klausel.",
       "clauseDirectivesInvalidDetails": "Klausel {clauseName} väljas {slotName} sisaldab vigaseid direktiive. Avage klausliredaktor, parandage nimetatud lõigud ja täitke mall uuesti.",
       "clauseDirectivesOverrideInvalidDetails": "Klausli {clauseName} asendustekst väljas {slotName} sisaldab vigaseid direktiive. Parandage selle täitmise asendustekst ja proovige uuesti.",

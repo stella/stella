@@ -13,6 +13,12 @@
     "runRemainingPage": "Hátralévők futtatása (ezen az oldalon)",
     "runSelectedRows": "Futtatás {count, plural, one {# kijelölt sorra} other {# kijelölt sorra}}",
     "selectedRun": "AI-oszlopok futtatása {count, plural, one {# sorra} other {# sorra}}",
+    "translateAnswers": "Válaszok fordítása",
+    "translateDone": "{count, plural, =0 {Egy választ sem kellett lefordítani.} one {# válasz lefordítva.} other {# válasz lefordítva.}}",
+    "translateNoColumns": "Jelenítsen meg egy AI-oszlopot a válaszai lefordításához.",
+    "translatePickLanguage": "Először válasszon nyelvet.",
+    "translateSelectedRows": "{count, plural, one {# sor fordítása} other {# sor fordítása}}",
+    "translateTable": "Táblázat fordítása",
     "waitToRun": "Várja meg az aktuális futás végét."
   },
   "avt": {

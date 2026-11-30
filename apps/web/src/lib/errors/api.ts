@@ -7,6 +7,7 @@ import {
   API_VALIDATION_ERROR_CODE,
   API_VERSION_CONFLICT_ERROR_CODE,
   type ApiValidationIssue,
+  CELL_TRANSLATION_TOO_MANY_CODE,
   CHAT_INPUT_REFUSAL_CODE,
   CHAT_MESSAGE_EMPTY_ERROR_CODE,
   type ChatInputRefusalCode,
@@ -350,6 +351,7 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.organizationDataBoxesChanged",
   [BROWSER_SITE_GRANT_REFUSAL_CODE.limitReached]:
     "errors.apiCodes.browserSiteGrantLimitReached",
+  [CELL_TRANSLATION_TOO_MANY_CODE]: "errors.apiCodes.cellTranslationTooMany",
   [CHAT_MESSAGE_EMPTY_ERROR_CODE]: "chat.sendErrorMessageEmpty",
   [CLAUSE_DIRECTIVES_INVALID_CODE]: "errors.apiCodes.clauseDirectivesInvalid",
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",

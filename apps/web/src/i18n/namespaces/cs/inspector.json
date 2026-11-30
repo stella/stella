@@ -13,6 +13,12 @@
     "runRemainingPage": "Spustit zbývající (tato stránka)",
     "runSelectedRows": "Spustit pro {count, plural, one {# vybraný řádek} few {# vybrané řádky} many {# vybraného řádku} other {# vybraných řádků}}",
     "selectedRun": "Spustit AI sloupce pro {count, plural, one {# řádek} few {# řádky} many {# řádku} other {# řádků}}",
+    "translateAnswers": "Přeložit odpovědi",
+    "translateDone": "{count, plural, =0 {Žádné odpovědi nebylo třeba překládat.} one {Přeložena # odpověď.} few {Přeloženy # odpovědi.} many {Přeloženo # odpovědi.} other {Přeloženo # odpovědí.}}",
+    "translateNoColumns": "Zobrazte AI sloupec, abyste mohli přeložit jeho odpovědi.",
+    "translatePickLanguage": "Nejprve vyberte jazyk.",
+    "translateSelectedRows": "{count, plural, one {Přeložit # řádek} few {Přeložit # řádky} many {Přeložit # řádku} other {Přeložit # řádků}}",
+    "translateTable": "Přeložit tabulku",
     "waitToRun": "Počkejte na dokončení zpracování."
   },
   "avt": {

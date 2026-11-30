@@ -471,6 +471,7 @@
       "aiUnknown": "Požadavek AI se nezdařil. Zkuste to znovu.",
       "alreadyOrganizationMember": "Tato osoba už je členem této organizace.",
       "browserSiteGrantLimitReached": "Povolit lze nejvýše 100 webů. Nejdřív některý odeberte v Nastavení, v části Připojení.",
+      "cellTranslationTooMany": "Najednou nelze přeložit tolik odpovědí. Vyberte méně řádků a zkuste to znovu.",
       "clauseDirectivesInvalid": "Propojené ustanovení obsahuje neplatné direktivy. Před vyplněním vzoru ustanovení opravte.",
       "clauseDirectivesInvalidDetails": "Ustanovení {clauseName} na pozici {slotName} obsahuje neplatné direktivy. Otevřete editor ustanovení, opravte uvedené odstavce a znovu vyplňte vzor.",
       "clauseDirectivesOverrideInvalidDetails": "Přepsané ustanovení {clauseName} na pozici {slotName} obsahuje neplatné direktivy. Před dalším vyplněním opravte přepsané znění v tomto vyplnění.",
