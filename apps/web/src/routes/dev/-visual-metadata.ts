@@ -148,10 +148,6 @@ export const visualRegistry = {
     label: "Browser extension chip",
     layout: "plain",
   },
-  "sso-provider-card": {
-    label: "SSO provider card with long URLs",
-    layout: "plain",
-  },
 } as const satisfies Record<string, VisualEntry>;
 
 export type VisualName = keyof typeof visualRegistry;
