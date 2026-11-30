@@ -1,4 +1,4 @@
-import { uiMessagesToWire } from "@tanstack/ai";
+import { EventType, StreamProcessor, uiMessagesToWire } from "@tanstack/ai";
 import type { UIMessage as StreamUIMessage } from "@tanstack/ai";
 import type { UIMessage } from "@tanstack/ai-client";
 import { describe, expect, test } from "bun:test";
@@ -10,6 +10,7 @@ import {
   keepPostedMessages,
   keepReasoningSteps,
 } from "@/features/chat/chat-snapshot-history";
+import { buildWireSnapshot } from "@/features/chat/chat-test-fixtures";
 
 const message = (id: string, role: "assistant" | "user") =>
   ({
@@ -137,14 +138,9 @@ describe("keepReasoningSteps", () => {
         {
           content: "Thinking first",
           signature: "signature-first",
-          stepId: "thinking-first",
           type: "thinking",
         },
-        {
-          content: "Thinking second",
-          stepId: "thinking-second",
-          type: "thinking",
-        },
+        { content: "Thinking second", type: "thinking" },
         {
           approval: { id: "approval_call-1", needsApproval: true },
           arguments: "{}",
@@ -167,24 +163,44 @@ describe("keepReasoningSteps", () => {
     role === "reasoning" ? [id] : [],
   );
 
-  test("gives every reasoning message's thinking a step of its own", () => {
-    // The fixture must reach the fault: both steps reach the wire, and there
-    // they name no step for TanStack's stream processor to key them by.
+  test("keeps every reasoning step when the answer continues", () => {
+    // The fixture must reach the fault: both steps reach the wire as
+    // reasoning messages, which name no SDK step.
     expect(reasoningIds).toHaveLength(2);
-    expect(JSON.stringify(snapshot)).not.toContain("stepId");
 
-    const kept = keepReasoningSteps(snapshot);
-    const thinking = kept
-      .filter(({ id }) => reasoningIds.includes(id))
-      .flatMap((served) => ("parts" in served ? served.parts : []));
-    expect(thinking).toEqual([
-      {
-        content: "Thinking first",
-        signature: "signature-first",
-        stepId: reasoningIds[0],
-        type: "thinking",
-      },
-      { content: "Thinking second", stepId: reasoningIds[1], type: "thinking" },
+    const processor = new StreamProcessor();
+    processor.processChunk({
+      ...buildWireSnapshot(history),
+      messages: keepReasoningSteps(snapshot),
+    });
+    // The run that continues the answer after the approval reasons again.
+    processor.processChunk({
+      type: EventType.TEXT_MESSAGE_START,
+      messageId: "answer",
+      role: "assistant",
+    });
+    processor.processChunk({
+      type: EventType.REASONING_MESSAGE_START,
+      messageId: "reasoning-third",
+      role: "reasoning",
+    });
+    processor.processChunk({
+      type: EventType.REASONING_MESSAGE_CONTENT,
+      messageId: "reasoning-third",
+      delta: "Thinking third",
+    });
+
+    const answer = processor.getMessages().find(({ id }) => id === "answer");
+    expect(
+      answer?.parts.flatMap((part) =>
+        part.type === "thinking"
+          ? [{ content: part.content, signature: part.signature }]
+          : [],
+      ),
+    ).toEqual([
+      { content: "Thinking first", signature: "signature-first" },
+      { content: "Thinking second", signature: undefined },
+      { content: "Thinking third", signature: undefined },
     ]);
   });
 
@@ -223,7 +239,6 @@ describe("keepReasoningSteps", () => {
         content: "",
         signature: "opaque-provider-data",
         redacted: true,
-        stepId: reasoning.at(0)?.id,
       },
     ]);
   });

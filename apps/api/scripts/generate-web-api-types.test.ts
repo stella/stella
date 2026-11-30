@@ -169,12 +169,15 @@ export type WebApiContract = { Tool: LocalTool };
     responseDates: "wire",
   });
   expect(result.packageReferences.get("@tanstack/ai#ClientTool")).toBe(1);
+  // Once in the input schema argument, once in the default of ClientTool's
+  // result metadata schema parameter (TanStack AI 1.7).
   expect(
     result.packageReferences.get("@standard-schema/spec#StandardSchemaV1"),
-  ).toBe(1);
+  ).toBe(2);
   expect(
     result.packageReferences.get("@standard-schema/spec#StandardJSONSchemaV1"),
-  ).toBe(1);
+  ).toBe(2);
+  expect(result.packageReferences.get("@tanstack/ai#JSONSchema")).toBe(1);
   expect(result.declarations.at(0)?.text).toContain("tanstack_ai_ClientTool<");
 });
 

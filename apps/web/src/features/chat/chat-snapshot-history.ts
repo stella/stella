@@ -4,6 +4,7 @@ import type { UIMessage } from "@tanstack/ai-client";
 import { panic } from "better-result";
 
 import { ownEntry } from "@stll/api-contract/own-key";
+import { keyReasoningSteps } from "@stll/api-contract/reasoning-steps";
 
 type SnapshotChunk = Extract<
   StreamChunk,
@@ -108,29 +109,26 @@ const reasoningSignature = ({
 };
 
 /**
- * A snapshot's messages with each reasoning message as a thinking part that
- * names its own step.
+ * A snapshot's messages with each reasoning message as an assistant message
+ * holding its thinking part, and every thinking part keyed to its own SDK
+ * reasoning step.
  *
- * The client turns a reasoning message into a thinking part without a step,
- * and the next thinking step streamed onto that answer takes over the first
- * such part: TanStack adopts it as a stored part the stream is replaying. A
- * snapshot closes a run at an interrupt, so the reasoning of the run that
- * continues the answer is always a new step, and adopting would overwrite the
- * earlier step's reasoning on the page while the stored thread keeps both.
- * The part is keyed by the reasoning message's id, the key TanStack itself
- * gives reasoning that arrives without a step. A message a subagent owns is
- * left to the client's subagent handling.
+ * The client turns a snapshot's reasoning into thinking parts without a step
+ * key, and the next thinking step streamed onto that answer takes over the
+ * first such part. A snapshot closes a run at an interrupt, so the reasoning
+ * of the run that continues the answer is always a new step, and adopting
+ * would overwrite the earlier step's reasoning on the page while the stored
+ * thread keeps both. A message a subagent owns is left to the client's
+ * subagent handling.
  */
 export const keepReasoningSteps = (
   snapshot: readonly SnapshotMessage[],
-): SnapshotMessage[] =>
-  snapshot.map((message) => {
+): SnapshotMessage[] => {
+  const kept = snapshot.map((message): SnapshotMessage => {
     if (message.role !== "reasoning" || message.subagentRunId !== undefined) {
       return message;
     }
     const signature = reasoningSignature(message);
-    // The stream processor's message type: its thinking part keeps a step,
-    // which the client's narrower part type leaves out.
     const settled = {
       id: message.id,
       parts:
@@ -139,7 +137,6 @@ export const keepReasoningSteps = (
           : [
               {
                 content: message.content,
-                stepId: message.id,
                 type: "thinking",
                 ...(message.id.startsWith(REDACTED_THINKING_ID_PREFIX)
                   ? { redacted: true }
@@ -153,6 +150,11 @@ export const keepReasoningSteps = (
     // AG-UI requires `content`; the client reads `parts`.
     return { ...settled, content: "" };
   });
+  // The client keeps a snapshot message's own part objects, so the keys
+  // reach the parts it renders and streams onto.
+  keyReasoningSteps(kept);
+  return kept;
+};
 
 /**
  * Which events replace the page's messages, per event type: an upstream event

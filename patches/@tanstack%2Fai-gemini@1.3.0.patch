@@ -1,9 +1,7 @@
 1. A blocked prompt (promptFeedback with no candidate) finishes as
    content_filter instead of ending with no terminal event.
-2. A stream with no finish reason ends in a RUN_ERROR (code
-   incomplete-stream) instead of no terminal event, and the chat stream's
-   RUN_ERROR carries the latest usageMetadata the stream reported.
-   Upstream PR to be opened for 1-2; remove when released.
+   Upstream PR to be opened; remove when released. A stream with no finish
+   reason ends upstream in a RUN_ERROR (code truncated-stream) since 1.2.3.
 3. The terminal event carries the candidate's finishReason as
    metadata.providerStopReason, so the service decides every finish reason from
    the SDK's union (apps/api/src/lib/chat/provider-stop-reasons.ts) instead
@@ -20,7 +18,7 @@
 
 
 diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
-index ea13923..021e375 100644
+index 117883a92c9ac18c0f811d5a7c1f55bf68e204ad..89dc4f0d8c206b3788e1c54ce09ed91398ee8579 100644
 --- a/dist/esm/adapters/text.js
 +++ b/dist/esm/adapters/text.js
 @@ -430,7 +430,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
@@ -32,7 +30,7 @@ index ea13923..021e375 100644
  		}
  	}
  	/**
-@@ -614,6 +614,20 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+@@ -657,6 +657,20 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  					parentRunId: options.parentRunId
  				};
  			}
@@ -53,7 +51,7 @@ index ea13923..021e375 100644
  			if (chunk.candidates?.[0]?.groundingMetadata) groundingMetadata = chunk.candidates[0].groundingMetadata;
  			if (chunk.candidates?.[0]?.content?.parts) {
  				const parts = chunk.candidates[0].content.parts;
-@@ -793,6 +807,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+@@ -787,6 +801,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  						timestamp: Date.now(),
  						message: "The response was cut off because the maximum token limit was reached.",
  						code: "max_tokens",
@@ -61,7 +59,7 @@ index ea13923..021e375 100644
  						error: {
  							message: "The response was cut off because the maximum token limit was reached.",
  							code: "max_tokens"
-@@ -805,7 +820,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
+@@ -799,7 +814,7 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
  				seen.reported = true;
  				yield {
  					type: EventType.RUN_FINISHED,
@@ -70,29 +68,8 @@ index ea13923..021e375 100644
  						...responseId && { responseId },
  						...reportedModel && { model: reportedModel }
  					} },
-@@ -819,6 +834,20 @@ var GeminiTextAdapter = class extends BaseTextAdapter {
- 			}
- 		}
- 		yield* emitGroundingToolCall();
-+		if (hasEmittedRunStarted && !sawFinishReason && !blockReason && !options.request?.signal?.aborted) {
-+			const message = "The provider stream ended before a finish reason.";
-+			const usage = buildGeminiUsage(seen.usageMetadata);
-+			yield {
-+				type: EventType.RUN_ERROR,
-+				runId,
-+				model,
-+				timestamp: Date.now(),
-+				message,
-+				code: "incomplete-stream",
-+				...usage && { usage },
-+				error: { message, code: "incomplete-stream" }
-+			};
-+		}
- 		if (blockReason && !sawFinishReason) {
- 			const message = `Gemini blocked the prompt (blockReason=${blockReason}).`;
- 			const usage = buildGeminiUsage(seen.usageMetadata);
 diff --git a/dist/esm/model-meta.d.ts b/dist/esm/model-meta.d.ts
-index 1bc57e5..9637499 100644
+index 1bc57e521ce2071c45a1491818ffb93db1ed98ef..96374991fb99c8150d5cbdd4118218e6b4eee64e 100644
 --- a/dist/esm/model-meta.d.ts
 +++ b/dist/esm/model-meta.d.ts
 @@ -347,6 +347,15 @@ declare const GEMINI_3_5_FLASH_LITE: {
@@ -151,7 +128,7 @@ index 1bc57e5..9637499 100644
  /**
   * Runtime map from chat model name to its supported input modalities, for the
 diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
-index db3e847..50aba00 100644
+index 05e8a41b3a10c711f8be95d71a92e754a4ad22cc..e085073609c2d72e4c3c95317436eb031ea5027f 100644
 --- a/dist/esm/model-meta.js
 +++ b/dist/esm/model-meta.js
 @@ -811,8 +811,23 @@ var GEMINI_4_ARGON = {

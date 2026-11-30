@@ -45,7 +45,7 @@ test("a suspended subagent resumes with updated messages and stays terminal once
         previous: { id: "parent", role: "assistant", parts },
         snapshot: { id: "parent", role: "assistant", parts: [part] },
         preservesPartLayout: true,
-        parseResultOutput: (content) => content,
+        parseResultOutput: ({ content }) => content,
       });
       return parts;
     };
@@ -117,7 +117,8 @@ const selected = {
   approval: { id: "selected-approval", needsApproval: true, approved: true },
   state: "complete",
   output: { answer: "selected" },
-} as const satisfies ToolCallPart;
+  resultMetadata: { _meta: { source: "selected" } },
+} as const satisfies Required<ToolCallPart>;
 const other = {
   type: "tool-call",
   id: "other",
@@ -128,7 +129,8 @@ const other = {
   approval: { id: "other-approval", needsApproval: true },
   state: "input-streaming",
   output: { answer: "older" },
-} as const satisfies ToolCallPart;
+  resultMetadata: { _meta: { source: "older" } },
+} as const satisfies Required<ToolCallPart>;
 
 const fields = {
   type: true,
@@ -140,8 +142,11 @@ const fields = {
   approval: true,
   state: true,
   output: true,
+  resultMetadata: true,
 } satisfies Record<keyof ToolCallPart, true>;
 
+// Both fixtures set every SDK field (`Required`), so a field the
+// reconciliation drops cannot pass as "both absent".
 for (const field of Object.keys(fields)) {
   test(`the selected call owns its ${field} field`, () => {
     const actual = reconcileSnapshotCall({
@@ -154,6 +159,31 @@ for (const field of Object.keys(fields)) {
     );
   });
 }
+
+test("a settled call keeps its result metadata through a later snapshot", () => {
+  const settled = {
+    type: "tool-call",
+    id: "call",
+    name: "lookup",
+    arguments: "{}",
+    input: {},
+    state: "complete",
+    output: { answer: "found" },
+    resultMetadata: { _meta: { "example/source": "connector" } },
+  } as const satisfies ToolCallPart;
+  const owner = new SnapshotPartReconciler([settled]);
+  const parts = owner.reconcile({
+    previous: { id: "answer", role: "assistant", parts: [settled] },
+    snapshot: {
+      id: "answer",
+      role: "assistant",
+      parts: [{ ...settled, output: { answer: "replayed" } }],
+    },
+    preservesPartLayout: true,
+    parseResultOutput: ({ content }) => content,
+  });
+  expect(parts).toEqual([settled]);
+});
 
 test("absent selected fields stay absent and decisions survive requested-only replay", () => {
   const absentFields = {
@@ -245,7 +275,7 @@ test("streaming result progress keeps an output-bearing call reloadable", () => 
 
 const sdkPartExamples = {
   text: { type: "text", content: "Answer" },
-  thinking: { type: "thinking", content: "Reason", stepId: "step" },
+  thinking: { type: "thinking", content: "Reason" },
   "tool-call": {
     type: "tool-call",
     id: "call",
@@ -379,7 +409,7 @@ test("SDK contract drift is observed once and retains the SDK projection for the
         previous: { id: "answer", role: "assistant", parts: [original] },
         snapshot: { id: "answer", role: "assistant", parts: [incoming] },
         preservesPartLayout: true,
-        parseResultOutput: (content) => content,
+        parseResultOutput: ({ content }) => content,
       }),
     ).toEqual([incoming]);
     const normalized = [
@@ -416,7 +446,7 @@ test("SDK snapshot normalization detects removed slots and empty projections", (
       previous: { id: "answer", role: "assistant", parts: original },
       snapshot: { id: "answer", role: "assistant", parts: [] },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     }),
   ).toEqual([]);
 });
@@ -430,7 +460,6 @@ const textualMetadataCases = [
         type: "thinking",
         content: "AB",
         signature: "opaque",
-        stepId: "step",
         redacted: false,
       },
     ],
@@ -440,7 +469,6 @@ const textualMetadataCases = [
         type: "thinking",
         content: "AB",
         signature: "opaque",
-        stepId: "step",
         redacted: false,
       },
     ],
@@ -461,8 +489,8 @@ const textualMetadataCases = [
   {
     name: "a signed snapshot merges unsigned thinking segments into one provider block",
     initial: [
-      { type: "thinking", content: "A", stepId: "streamed-step" },
-      { type: "thinking", content: "B", stepId: "streamed-step" },
+      { type: "thinking", content: "A" },
+      { type: "thinking", content: "B" },
     ],
     incoming: [
       { type: "thinking", content: "AB", signature: "opaque-signature" },
@@ -475,7 +503,6 @@ const textualMetadataCases = [
       {
         type: "thinking",
         content: "AB",
-        stepId: "streamed-step",
         signature: "opaque-signature",
       },
     ],
@@ -486,7 +513,6 @@ const textualMetadataCases = [
       {
         type: "thinking",
         content: "AB",
-        stepId: "streamed-step",
         signature: "opaque-signature",
       },
     ],
@@ -499,31 +525,7 @@ const textualMetadataCases = [
       {
         type: "thinking",
         content: "AB",
-        stepId: "streamed-step",
         signature: "opaque-signature",
-      },
-    ],
-  },
-  {
-    name: "an empty redacted thinking snapshot retains its provider artefact",
-    initial: [{ type: "thinking", content: "", stepId: "streamed-step" }],
-    incoming: [
-      {
-        type: "thinking",
-        content: "",
-        signature: "opaque-redacted-data",
-        stepId: "streamed-step",
-        redacted: true,
-      },
-    ],
-    replay: [{ type: "thinking", content: "", stepId: "streamed-step" }],
-    expected: [
-      {
-        type: "thinking",
-        content: "",
-        stepId: "streamed-step",
-        signature: "opaque-redacted-data",
-        redacted: true,
       },
     ],
   },
@@ -554,7 +556,7 @@ for (const scenario of textualMetadataCases) {
         previous: { id: "answer", role: "assistant", parts },
         snapshot: { id: "answer", role: "assistant", parts: incoming },
         preservesPartLayout: true,
-        parseResultOutput: (content) => content,
+        parseResultOutput: ({ content }) => content,
       });
       expect(parts).toEqual(scenario.expected);
       expect(deepEquals(parts, scenario.expected)).toBe(true);
@@ -577,49 +579,17 @@ test("unsigned snapshots own segmentation while signed blocks retain authenticat
       previous: { id: "answer", role: "assistant", parts: [] },
       snapshot: { id: "answer", role: "assistant", parts: initial },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     });
     const parts = owner.reconcile({
       previous: { id: "answer", role: "assistant", parts: canonical },
       snapshot: { id: "answer", role: "assistant", parts: [...incoming] },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     });
     expect(parts).toEqual(signed ? initial : [...incoming]);
     expect(owner.failure).toBeUndefined();
   }
-});
-
-test("empty placeholders from another step cannot inherit opaque reasoning metadata", () => {
-  const initial = [
-    {
-      type: "thinking",
-      content: "",
-      stepId: "signed-step",
-      signature: "opaque",
-      redacted: true,
-    },
-  ] satisfies UIMessage["parts"];
-  const incoming = [
-    { type: "thinking", content: "", stepId: "other-step" },
-  ] satisfies UIMessage["parts"];
-  const owner = new SnapshotPartReconciler(initial);
-  const parts = owner.reconcile({
-    previous: { id: "answer", role: "assistant", parts: initial },
-    snapshot: { id: "answer", role: "assistant", parts: incoming },
-    preservesPartLayout: true,
-    parseResultOutput: (content) => content,
-  });
-  expect(
-    parts.find(
-      (part) => part.type === "thinking" && part.stepId === "other-step",
-    ),
-  ).toEqual(incoming.at(0));
-  expect(
-    parts.find(
-      (part) => part.type === "thinking" && part.stepId === "signed-step",
-    ),
-  ).toEqual(initial.at(0));
 });
 
 test("textual range drift reports once and adopts the SDK projection", () => {
@@ -658,11 +628,42 @@ test("textual range drift reports once and adopts the SDK projection", () => {
       previous: { id: "answer", role: "assistant", parts: initial },
       snapshot: { id: "answer", role: "assistant", parts: snapshot },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     }),
   ).toEqual(snapshot);
   expect(failures).toHaveLength(1);
 });
+
+// Reasoning without readable text (an OpenAI item without a summary, omitted
+// Anthropic thinking, a redacted block) is an empty part whose signature is
+// its only identity.
+for (const redacted of [undefined, false, true]) {
+  test(`an empty signed thinking part (redacted ${String(redacted)}) is matched by its signature`, () => {
+    const parts: UIMessage["parts"] = [
+      { type: "thinking", content: "AB", signature: "first-signature" },
+      {
+        type: "thinking",
+        content: "",
+        signature: "empty-signature",
+        ...(redacted === undefined ? {} : { redacted }),
+      },
+      { type: "text", content: "Answer" },
+    ];
+    const owner = new SnapshotPartReconciler(parts);
+    expect(
+      owner.reconcile({
+        previous: { id: "answer", role: "assistant", parts },
+        snapshot: {
+          id: "answer",
+          role: "assistant",
+          parts: structuredClone(parts),
+        },
+        preservesPartLayout: true,
+        parseResultOutput: ({ content }) => content,
+      }),
+    ).toEqual(parts);
+  });
+}
 
 test("stepId-less empty placeholders cannot inherit a redacted provider block", () => {
   const signed = {
@@ -685,14 +686,14 @@ test("stepId-less empty placeholders cannot inherit a redacted provider block", 
             previous: { id: "answer", role: "assistant", parts: [] },
             snapshot: { id: "answer", role: "assistant", parts: [signed] },
             preservesPartLayout: true,
-            parseResultOutput: (content) => content,
+            parseResultOutput: ({ content }) => content,
           })
         : initial;
     const parts = owner.reconcile({
       previous: { id: "answer", role: "assistant", parts: previous },
       snapshot: { id: "answer", role: "assistant", parts: [placeholder] },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     });
     expect(parts.some((part) => deepEquals(part, placeholder))).toBe(true);
     expect(
