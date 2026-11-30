@@ -27,7 +27,10 @@ import {
 } from "./answer-edit-panel";
 import type { AnswerFormatPanelProps } from "./answer-format-panel";
 import { formatAnswerSpan } from "./markdown-format.logic";
-import type { AnswerFormatAction } from "./markdown-format.logic";
+import type {
+  AnswerFormatAction,
+  AnswerFormatUnsupportedReason,
+} from "./markdown-format.logic";
 
 export const AnswerFormatProposal = ({
   anchor,
@@ -269,16 +272,12 @@ export const AnswerFormatProposal = ({
   }
 };
 
-const UNSUPPORTED_FORMAT_LABEL_KEYS = {
-  ambiguous: "chat.answerEdit.invalidSelection",
-  "whole-block-required": "chat.answerEdit.wholeBlockRequired",
+export const UNSUPPORTED_FORMAT_LABEL_KEYS = {
+  ambiguous: "chat.answerEdit.formatUnavailable",
+  "no-text": "chat.answerEdit.formatNoText",
+  "several-blocks": "chat.answerEdit.linkSingleBlock",
+  "unsupported-block": "chat.answerEdit.styleUnsupportedBlock",
   "invalid-url": "chat.answerEdit.invalidUrl",
-  "meaning-changed": "chat.answerEdit.invalidSelection",
+  "meaning-changed": "chat.answerEdit.formatUnavailable",
   "autolink-label": "chat.answerEdit.autolinkLabel",
-} as const satisfies Record<
-  Extract<
-    ReturnType<typeof formatAnswerSpan>,
-    { status: "unsupported" }
-  >["reason"],
-  TranslationKey
->;
+} as const satisfies Record<AnswerFormatUnsupportedReason, TranslationKey>;

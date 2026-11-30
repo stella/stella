@@ -17,6 +17,7 @@ import {
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
+import type { CorpusIndexIngestOutcome } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -46,6 +47,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { logger } from "@/api/lib/observability/logger";
+import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -225,7 +227,7 @@ const engineClient = (
     ndjson,
   }: {
     ndjson: string;
-  }): Promise<Result<void, CorpusIndexError>> => {
+  }): Promise<CorpusIndexIngestOutcome> => {
     const lines = ndjson.split("\n");
     for (const line of duplicate ? [...lines, ...lines.slice(0, 1)] : lines) {
       const { projection_revision: revision } = JSON.parse(line);
@@ -239,7 +241,7 @@ const engineClient = (
       );
     }
     crashIf(harness, harness.crash.type === "ingest", "ingest receipt");
-    return Result.ok(undefined);
+    return committedIngest();
   },
   ingestQueuedBatch: async () =>
     panic("Projection append must wait for publication"),

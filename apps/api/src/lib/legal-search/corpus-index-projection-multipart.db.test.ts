@@ -32,6 +32,7 @@ import { corpusProjectionAppendPublishBarrier } from "@/api/lib/legal-search/cor
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import { writeCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
+import { ingestOutcomeOf } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { type FakeS3, startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -71,7 +72,7 @@ const runCycle = async (
       ingestCommittedBatch: async ({ indexId, ndjson }) => {
         const result = await ingestCommittedBatch(indexId, ndjson);
         if (result.isErr()) {
-          return result;
+          return ingestOutcomeOf(result);
         }
         for (const line of ndjson.split("\n")) {
           const { projection_revision } = JSON.parse(line);
@@ -83,7 +84,7 @@ const runCycle = async (
             (revisionCounts.get(projection_revision) ?? 0) + 1,
           );
         }
-        return result;
+        return ingestOutcomeOf(result);
       },
       ingestQueuedBatch: async () =>
         panic("Projection append must wait for publication"),

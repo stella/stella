@@ -12,6 +12,7 @@ import {
   type CorpusIndexClient,
   CorpusIndexError,
 } from "@/api/lib/legal-search/corpus-index-client";
+import type { CorpusIndexIngestOutcome } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import {
   type CorpusIndexManifest,
   requireCorpusIndexManifest,
@@ -100,7 +101,7 @@ export const ingestCorpusProjectionRequest = async (
     indexId: string;
     ndjson: string;
   },
-) => {
+): Promise<CorpusIndexIngestOutcome> => {
   switch (commitMode) {
     case CORPUS_PROJECTION_APPEND_COMMIT_MODE.published:
     case CORPUS_PROJECTION_APPEND_COMMIT_MODE.queued:
@@ -520,11 +521,14 @@ const logAppendFailure = ({
   indexId,
   documents,
   revisionCount,
+  refusals,
   error,
 }: {
   indexId: string;
   documents: number;
   revisionCount: number;
+  /** Refusals the attempt waited out before it failed. */
+  refusals: number;
   error: CorpusIndexError;
 }): { fault: CorpusProjectionAppendFault; stopForEngine: boolean } => {
   const engineFault =
@@ -549,9 +553,88 @@ const logAppendFailure = ({
   logger.warn(event, {
     indexId,
     documents,
+    refusals,
     ...errorFingerprint(error),
   });
   return { fault, stopForEngine };
+};
+
+/** What a request that did not commit costs its revisions, and the chain. */
+type AppendFailure = {
+  errorMessage: string;
+  rejection: CorpusIndexError["rejection"];
+  fault: CorpusProjectionAppendFault;
+  stopForEngine: boolean;
+};
+
+/**
+ * Read a request that did not commit. A refusal that outlasted the attempt's
+ * retry budget persisted nothing; it is an engine fault, charged to no
+ * revision, and it stops the chain like an unavailable engine.
+ */
+const appendFailureOf = ({
+  indexId,
+  documents,
+  revisionCount,
+  outcome,
+}: {
+  indexId: string;
+  documents: number;
+  revisionCount: number;
+  outcome: Exclude<CorpusIndexIngestOutcome, { type: "committed" }>;
+}): AppendFailure => {
+  switch (outcome.type) {
+    case "refused":
+      logger.warn("corpus_projection.engine_refused", {
+        indexId,
+        documents,
+        reason: outcome.reason,
+        refusals: outcome.refusals,
+      });
+      return {
+        errorMessage: outcome.message,
+        rejection: "transient",
+        fault: "engine",
+        stopForEngine: true,
+      };
+    case "failed":
+      return {
+        errorMessage: outcome.error.message,
+        rejection: outcome.error.rejection,
+        ...logAppendFailure({
+          indexId,
+          documents,
+          revisionCount,
+          refusals: outcome.refusals,
+          error: outcome.error,
+        }),
+      };
+    default:
+      outcome satisfies never;
+      return panic(`Unhandled append outcome: ${String(outcome)}`);
+  }
+};
+
+/**
+ * A committed request the engine refused first, with how many refusals its
+ * attempt waited out: the rate at which the refusal backoff is spent.
+ */
+const logRetriedRefusals = ({
+  indexId,
+  documents,
+  outcome,
+}: {
+  indexId: string;
+  documents: number;
+  outcome: Extract<CorpusIndexIngestOutcome, { type: "committed" }>;
+}): void => {
+  if (outcome.refusals > 0) {
+    logger.info("corpus_projection.engine_refusals_retried", {
+      indexId,
+      documents,
+      refusals: outcome.refusals,
+    });
+  }
 };
 
 /** One request writes one physical index, so one generation. */
@@ -899,6 +982,10 @@ const processPreparedRequest = async ({
     return { status: "completed", leaseShort };
   }
   result.requestCount += 1;
+  const documents = started.reduce(
+    (total, { documentCount }) => total + documentCount,
+    0,
+  );
   const appended = await measured(
     async () =>
       await ingestCorpusProjectionRequest(client, {
@@ -911,13 +998,12 @@ const processPreparedRequest = async ({
       result.timing.ingestMs += elapsedMs;
     },
   );
-  if (appended.isErr()) {
-    const error: CorpusIndexError = appended.error;
-    const failure = logAppendFailure({
+  if (appended.type !== "committed") {
+    const failure = appendFailureOf({
       indexId: request.indexId,
-      documents: started.length,
+      documents,
       revisionCount: started.length,
-      error,
+      outcome: appended,
     });
     const abandoned = await runInTransaction(async (tx) => {
       const outcomes = await mapSequentially(
@@ -926,8 +1012,8 @@ const processPreparedRequest = async ({
           await abandonCorpusProjectionAppendTx(tx, {
             intentId: preparedEntry.material.lease.intentId,
             leaseToken: preparedEntry.material.lease.leaseToken,
-            errorMessage: error.message,
-            rejection: error.rejection,
+            errorMessage: failure.errorMessage,
+            rejection: failure.rejection,
             fault: failure.fault,
           }),
       );
@@ -949,6 +1035,11 @@ const processPreparedRequest = async ({
       leaseShort,
     };
   }
+  logRetriedRefusals({
+    indexId: request.indexId,
+    documents,
+    outcome: appended,
+  });
 
   const unproven = await acceptAndProveProjectionAppend({
     runInTransaction,
@@ -962,8 +1053,9 @@ const processPreparedRequest = async ({
       status: failedRequestStatus({
         failure: logAppendFailure({
           indexId: request.indexId,
-          documents: started.length,
+          documents,
           revisionCount: started.length,
+          refusals: 0,
           error: unproven,
         }),
         blocked: false,
@@ -1103,20 +1195,21 @@ const processMultipartEntry = async ({
         result.timing.ingestMs += elapsedMs;
       },
     );
-    if (appended.isErr()) {
-      const failure = logAppendFailure({
-        indexId: entry.indexId,
-        documents: entry.documentCount,
-        revisionCount: 1,
-        error: appended.error,
-      });
-      return await stop({
-        errorMessage: appended.error.message,
-        rejection: appended.error.rejection,
-        fault: failure.fault,
-        stopForEngine: failure.stopForEngine,
-      });
+    if (appended.type !== "committed") {
+      return await stop(
+        appendFailureOf({
+          indexId: entry.indexId,
+          documents: entry.documentCount,
+          revisionCount: 1,
+          outcome: appended,
+        }),
+      );
     }
+    logRetriedRefusals({
+      indexId: entry.indexId,
+      documents: entry.documentCount,
+      outcome: appended,
+    });
     return await appendPart(partIndex + 1);
   };
   const appendStatus = await appendPart(0);
@@ -1147,6 +1240,7 @@ const processMultipartEntry = async ({
         indexId: entry.indexId,
         documents: entry.documentCount,
         revisionCount: 1,
+        refusals: 0,
         error: unproven,
       }),
       blocked: false,
@@ -1478,6 +1572,7 @@ export const executeCorpusProjectionAppendCycle = async <
           indexId: proof.indexId,
           documents: proof.claimed,
           revisionCount: proof.claimed,
+          refusals: 0,
           error: proof.error,
         })
       : null;

@@ -15,6 +15,7 @@ import { toResponse } from "@/api/http/respond";
 import type { Middleware } from "@/api/http/route";
 import { status } from "@/api/http/status";
 import { APPLE_FORM_POST } from "@/api/lib/auth/apple-callback";
+import { AUTH_API_PATH } from "@/api/lib/auth/auth-paths";
 import {
   isAllowedBrowserOrigin,
   shouldRejectBrowserMutation,
@@ -162,10 +163,21 @@ const clientTooOld: Middleware = async (ctx, inner) => {
  */
 const CROSS_SITE_FORM_POSTS = [APPLE_FORM_POST];
 
+/**
+ * A SAML identity provider posts its response from its own origin, which is
+ * each customer's own (Entra, Okta, Google, a self-hosted IdP). The assertion
+ * consumer authenticates the post itself: the SSO plugin checks the signature,
+ * timestamps and that it answers a request this server started (InResponseTo).
+ */
+const ANY_ORIGIN_FORM_POST_PATHS = [
+  new RegExp(`^${AUTH_API_PATH}/sso/saml2/sp/acs/[A-Za-z0-9_-]+$`, "u"),
+];
+
 /** A browser mutation from an origin the app does not run on is refused. */
 const browserOriginGuard: Middleware = async (ctx, inner) =>
   shouldRejectBrowserMutation({
     allowedOrigins: ALLOWED_BROWSER_ORIGINS,
+    anyOriginFormPostPaths: ANY_ORIGIN_FORM_POST_PATHS,
     crossSiteFormPosts: CROSS_SITE_FORM_POSTS,
     method: ctx.request.method,
     origin: ctx.request.headers.get("origin"),
