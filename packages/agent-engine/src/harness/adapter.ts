@@ -3,9 +3,8 @@ import { type Result, TaggedError } from "better-result";
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
 import type {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
-  DESKTOP_RUNNER_FS_POLICIES,
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
-  DESKTOP_RUNNER_NETWORK_POLICIES,
+  DESKTOP_RUNNER_RUN_SANDBOX,
   DesktopRunnerApprovalMode,
   DesktopRunnerReasoningEffort,
 } from "@stll/api-contract/desktop-runner";
@@ -22,8 +21,8 @@ import type { HarnessTranscriptMessage } from "./transcript-handoff";
  * outside that. `approvals` sets how much it asks inside those bounds.
  */
 export type HarnessRunPolicy = {
-  network: (typeof DESKTOP_RUNNER_NETWORK_POLICIES)[number];
-  fs: (typeof DESKTOP_RUNNER_FS_POLICIES)[number];
+  network: (typeof DESKTOP_RUNNER_RUN_SANDBOX)["chat"]["network"];
+  fs: (typeof DESKTOP_RUNNER_RUN_SANDBOX)["chat"]["fs"];
   approvals: DesktopRunnerApprovalMode;
 };
 

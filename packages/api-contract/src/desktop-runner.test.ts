@@ -23,6 +23,7 @@ import {
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_LINKED_FOLDER_STATES,
   DESKTOP_RUNNER_MAX_FRAME_BYTES,
+  DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH,
   type DESKTOP_RUNNER_MESSAGE_ROLES,
   DESKTOP_RUNNER_NETWORK_POLICIES,
   DESKTOP_RUNNER_PATH,
@@ -31,6 +32,7 @@ import {
   DESKTOP_RUNNER_PROTOCOL,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   DESKTOP_RUNNER_REJECT_REASONS,
+  DESKTOP_RUNNER_RUN_KINDS,
   DESKTOP_RUNNER_RUN_OUTCOMES,
   DESKTOP_RUNNER_SERVER_MESSAGE,
   DESKTOP_RUNNER_TIMING,
@@ -144,6 +146,7 @@ describe("desktop runner fixtures", () => {
       runOutcomes: [...DESKTOP_RUNNER_RUN_OUTCOMES],
       networkPolicies: [...DESKTOP_RUNNER_NETWORK_POLICIES],
       fsPolicies: [...DESKTOP_RUNNER_FS_POLICIES],
+      runKinds: [...DESKTOP_RUNNER_RUN_KINDS],
       approvalModes: [...DESKTOP_RUNNER_APPROVAL_MODES],
       reasoningEfforts: [...DESKTOP_RUNNER_REASONING_EFFORTS],
       desktopMessageTypes: Object.values(DESKTOP_RUNNER_DESKTOP_MESSAGE),
@@ -247,8 +250,11 @@ describe("desktop runner fixtures", () => {
         ],
         networkPolicies: starts.map(({ policy }) => policy.network),
         fsPolicies: starts.map(({ policy }) => policy.fs),
+        runKinds: starts.map(({ kind }) => kind ?? "chat"),
         approvalModes: [
-          ...starts.map(({ policy }) => policy.approvals),
+          ...starts.flatMap(({ policy }) =>
+            "approvals" in policy ? [policy.approvals] : [],
+          ),
           ...reports.flatMap((report) =>
             report.state === "ready" ? report.approvalModes : [],
           ),
@@ -533,6 +539,40 @@ describe("approval summaries", () => {
     expect(
       long.type === "run.approval_request" ? long.summary.length : null,
     ).toBe(CHAT_LOCAL_RUN_TOOL_LIMITS.approval);
+  });
+});
+
+describe("completion runs", () => {
+  const completion =
+    fixtures.valid.server.find(
+      (message) => "kind" in message && message.kind === "completion",
+    ) ?? panic("no completion run.start fixture");
+  const parses = (message: unknown) =>
+    v.safeParse(desktopRunnerServerMessageSchema, message).success;
+
+  test("take messages to answer and an output schema up to its bound", () => {
+    expect(parses(completion)).toBe(true);
+    expect(parses({ ...completion, messages: [] })).toBe(false);
+    const padding = "x".repeat(DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH);
+    expect(
+      parses({ ...completion, outputSchema: { description: padding } }),
+    ).toBe(false);
+  });
+
+  test("never carry a token, folder, files or approval mode", () => {
+    const parsed = parsedServer({
+      ...completion,
+      folderId: "0192f3a0-6b1c-7d2e-8f30-0000000000f0",
+      attachments: [],
+      mcp: {
+        serverName: "stella",
+        url: "https://api.example.test/mcp",
+        token: "run-token",
+        expiresAt: "2026-10-28T13:00:00.000Z",
+      },
+      policy: { network: "closed", fs: "none", approvals: "full_auto" },
+    });
+    expect(parsed).toEqual(parsedServer(completion));
   });
 });
 
