@@ -218,7 +218,6 @@ type SamlConnectStepProps = {
   /** The draft id the identity provider was configured with. */
   providerId: string;
   verifiedDomains: readonly string[];
-  onBack: () => void;
   onSaved: (providerId: string) => Promise<void>;
 };
 
@@ -271,7 +270,6 @@ const oidcSaveBlocker = ({
  */
 export const SamlConnectStep = ({
   kind,
-  onBack,
   onSaved,
   providerId,
   verifiedDomains,
@@ -529,7 +527,6 @@ export const SamlConnectStep = ({
       />
 
       <WizardFooter
-        onBack={onBack}
         primary={
           <Button
             disabled={saveMutation.isPending || blocker !== null}
@@ -547,7 +544,6 @@ export const SamlConnectStep = ({
 
 type OidcConnectStepProps = {
   verifiedDomains: readonly string[];
-  onBack: () => void;
   /** Called with the id the API gave the new provider. */
   onSaved: (providerId: string) => Promise<void>;
 };
@@ -557,7 +553,6 @@ type OidcConnectStepProps = {
  * client id and secret, and the domains, saved as a new provider.
  */
 export const OidcConnectStep = ({
-  onBack,
   onSaved,
   verifiedDomains,
 }: OidcConnectStepProps) => {
@@ -759,7 +754,6 @@ export const OidcConnectStep = ({
         verifiedDomains={verifiedDomains}
       />
       <WizardFooter
-        onBack={onBack}
         primary={
           <Button
             disabled={saveMutation.isPending || blocker !== null}

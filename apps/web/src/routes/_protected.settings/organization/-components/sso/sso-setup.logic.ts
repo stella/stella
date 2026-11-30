@@ -103,52 +103,6 @@ export const resolveGuideStep = ({
   return Math.min(Math.max(wanted, 0), last);
 };
 
-/** Whether a step needs the saved connection to show anything. */
-export const stepNeedsConnection = (
-  kind: SsoSetupKind,
-  index: number,
-): boolean => {
-  const steps: readonly SsoGuideStep[] = SSO_GUIDE_STEPS[kind];
-  return index > steps.indexOf(SSO_GUIDE_STEP.connect);
-};
-
-/** The identity providers whose real logo stella ships. */
-export const SSO_BRAND = {
-  microsoft: "microsoft",
-  google: "google",
-  okta: "okta",
-} as const;
-export type SsoBrand = (typeof SSO_BRAND)[keyof typeof SSO_BRAND];
-
-const MICROSOFT_ISSUER_HOST =
-  /^(?:sts\.windows\.net|login\.microsoftonline\.com)$/u;
-const GOOGLE_ISSUER_HOST = /^accounts\.google\.com$/u;
-/** Okta's SAML issuer host and its OIDC org hosts (also preview and EMEA). */
-const OKTA_ISSUER_HOST = /(?:^|\.)(?:okta|oktapreview|okta-emea)\.com$/u;
-
-/**
- * The identity provider an issuer belongs to, read from the issuer's host:
- * Microsoft (`sts.windows.net`, `login.microsoftonline.com`), Google
- * (`accounts.google.com`) or Okta (`www.okta.com` for SAML, an org's
- * `*.okta.com` for OIDC). Any other issuer has no logo.
- */
-export const identifySsoBrand = (issuer: string): SsoBrand | null => {
-  const host = URL.parse(issuer)?.hostname.toLowerCase();
-  if (host === undefined) {
-    return null;
-  }
-  if (MICROSOFT_ISSUER_HOST.test(host)) {
-    return SSO_BRAND.microsoft;
-  }
-  if (GOOGLE_ISSUER_HOST.test(host)) {
-    return SSO_BRAND.google;
-  }
-  if (OKTA_ISSUER_HOST.test(host)) {
-    return SSO_BRAND.okta;
-  }
-  return null;
-};
-
 /** Random bytes in a draft id's suffix. */
 export const DRAFT_ID_BYTES = 6;
 
@@ -403,18 +357,6 @@ export const providerPickerView = <Generic>({
   const noMatch = namedMatches === 0 && genericMatches.length === 0;
   return { generic: noMatch ? generic : genericMatches, noMatch };
 };
-
-/**
- * Whether the guide's rail marks a step done: only the connect step, once
- * the connection is saved. The other steps happen at the identity provider,
- * where stella cannot see them.
- */
-export const guideStepConfirmed = (
-  kind: SsoSetupKind,
-  index: number,
-  connected: boolean,
-): boolean =>
-  connected && SSO_GUIDE_STEPS[kind][index] === SSO_GUIDE_STEP.connect;
 
 type ProviderRef = { providerId: string; protocol: SsoProtocol };
 
