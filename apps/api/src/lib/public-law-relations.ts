@@ -287,6 +287,13 @@ const CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS = {
   source_redistribution: "permitted",
 } as const;
 
+/**
+ * The decision view columns no migration grants yet. A grant generator leaves
+ * them out, and so does every harness that mirrors the migrations.
+ */
+export const CASE_LAW_DECISION_PENDING_VIEW_COLUMNS: ReadonlySet<string> =
+  new Set(Object.keys(CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS));
+
 const CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS = {
   extraction_warnings: "required",
 } as const;

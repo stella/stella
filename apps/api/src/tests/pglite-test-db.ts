@@ -22,6 +22,8 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import * as schema from "@/api/db/schema";
 import type { AnyDrizzle } from "@/api/db/scoped";
 import {
+  CASE_LAW_DECISION_PENDING_VIEW_COLUMNS,
+  CASE_LAW_DECISION_VIEWS,
   caseLawDecisionViewGrantStatement,
   CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
@@ -413,7 +415,13 @@ export const grantedPublicLawColumns = (
         }
         break;
       case "permitted":
-        if (!installedColumns?.has(column)) {
+        // A pending decision view column waits for the migration that
+        // grants it, as the view grant generator does.
+        if (
+          !installedColumns?.has(column) ||
+          (CASE_LAW_DECISION_VIEWS.some((view) => view === relation) &&
+            CASE_LAW_DECISION_PENDING_VIEW_COLUMNS.has(column))
+        ) {
           return [];
         }
         break;
