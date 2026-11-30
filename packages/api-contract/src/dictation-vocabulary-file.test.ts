@@ -10,6 +10,7 @@ import {
   dictationTermFileLines,
   dictationTermFileRows,
   dictationTermFileText,
+  dictationTermKey,
   MAX_DICTATION_MISHEARD_FORMS,
   MAX_DICTATION_TERM_LENGTH,
   planDictationTermImport,
@@ -206,6 +207,8 @@ describe("a list of words in a file", () => {
       key: "vorzak",
     });
     expect(readDictationMisheardForm("vor|zak")).toEqual({ type: "invalid" });
+    // A tab is refused, not made a space.
+    expect(readDictationMisheardForm("vor\tzak")).toEqual({ type: "invalid" });
   });
 });
 
@@ -262,7 +265,7 @@ describe("planning an import", () => {
       ],
       rows: [
         { word: "dvořák", misheard: ["VORZAK", "c", "kpmg", "d|e", "f", "g"] },
-        { word: "Novák", misheard: ["nowak", "", "Novák"] },
+        { word: "Novák", misheard: ["nowak", "", "Novák", "C"] },
       ],
       mode: "merge",
       limit: 10,
@@ -272,8 +275,9 @@ describe("planning an import", () => {
       { word: "KPMG", misheard: [] },
       { word: "Novák", misheard: ["nowak"] },
     ]);
-    // "kpmg" is a listed word, "d|e" is refused, "g" is past the limit.
-    expect(plan.misheardLeftOut).toBe(3);
+    // "kpmg" is a listed word, "d|e" is refused, "g" is past the limit,
+    // "C" is a form of another word.
+    expect(plan.misheardLeftOut).toBe(4);
   });
 
   test("a planned list is within its limit and keyed once", () => {
@@ -311,6 +315,10 @@ describe("planning an import", () => {
               false,
             );
           }
+          const formKeys = plan.words.flatMap(({ misheard }) =>
+            misheard.map(dictationTermKey),
+          );
+          expect(new Set(formKeys).size).toBe(formKeys.length);
           if (mode === "merge") {
             expect(planned.slice(0, list.length)).toEqual(list);
             expect(planned.length).toBe(list.length + plan.added);

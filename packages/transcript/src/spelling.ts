@@ -85,11 +85,13 @@ const ENDINGS = {
 type Declension = keyof typeof ENDINGS;
 
 /** A stem of a custom word that takes case endings: folded, as written,
- *  and the declension its endings follow. */
+ *  the declension its endings follow, and whether it drops the "e" of a
+ *  final -ek or -ec (Dvořáček, Dvořáčka). */
 type Stem = {
   readonly stem: string;
   readonly written: string;
   readonly declension: Declension;
+  readonly e: "kept" | "dropped";
 };
 
 /** A custom word, or one with the forms it is misheard as. */
@@ -174,29 +176,42 @@ const MAX_MISHEARD_PASSES = 4;
 /** A custom word as its misheard forms write it, and the forms. */
 type MisheardEntry = {
   /** The word as `respellWords` compares it, so text closer to the word
-   *  than to a form is left to it; none for a word too short to compare. */
-  readonly word: Target | undefined;
-  /** Everything before the word's last word, from its first word on. */
+   *  than to a form is left to it; a short word only as written, case and
+   *  diacritics aside. */
+  readonly word: Target;
+  /** What stands before the word's first word, as the "#" of "#OpenAI". */
+  readonly before: string;
+  /** Everything from the first word to the last word, the last left out. */
   readonly beforeLast: string;
   readonly lastWord: string;
   /** What follows the last word, as the full stop of "s. r. o.". */
   readonly after: string;
   /** The stems the last word takes endings on; none for a number. */
   readonly stems: readonly Stem[];
-  /** Each form from its first word to its last. */
-  readonly forms: readonly Target[];
+  readonly forms: readonly HeardForm[];
+};
+
+/** A misheard form as compared: the punctuation before its first word, its
+ *  words and what lies between them, and the punctuation after its last
+ *  word, as the "++" of "C++". */
+type HeardForm = {
+  readonly lead: string;
+  readonly target: Target;
+  readonly trail: string;
 };
 
 /**
  * `text` with every misheard form of a custom word written as the word. A
  * form matches the way `respellWords` matches a custom word: whole words,
  * any case and diacritics, a longer form a letter or two off, a number
- * only as written. A custom word as close as a form of another word leaves
- * the text alone, as two forms of two words do; a custom word closer than
- * any form leaves it for `respellWords`. A case ending or possessive on the
- * form's last word goes on the custom word's last word when that word
- * takes the endings of the same declension; otherwise only the form
- * without an ending matches.
+ * only as written, and the punctuation the form holds. A custom word as
+ * close as a form of another word leaves that stretch of text alone, as
+ * two forms of two words do, or two forms of one word written two ways; a
+ * custom word closer than any form, short ones included, leaves it for
+ * `respellWords`. A case ending or possessive on the form's last word goes
+ * on the custom word's last word when that word takes the endings of the
+ * same declension, dropping the "e" of -ek or -ec only where the form
+ * dropped it; otherwise only the form without an ending matches.
  */
 const rewriteMisheard = (
   text: string,
@@ -210,11 +225,13 @@ const rewriteMisheard = (
   for (let pass = 0; pass < MAX_MISHEARD_PASSES; pass += 1) {
     const next = rewriteOnce(current, entries);
     if (next === current) {
-      break;
+      return current;
     }
     current = next;
   }
-  return current;
+  // A chain of forms that has not settled stays as dictated: a partial
+  // rewrite would change again the next time it is read.
+  return text;
 };
 
 const rewriteOnce = (
@@ -275,14 +292,15 @@ const misheardEntry = (
   }
   const lastWord = split[span.last]?.text ?? "";
   return {
-    word: target(spelling),
+    word: compared(spelling),
+    before: joinPieces(split.slice(0, span.first)),
     beforeLast: joinPieces(split.slice(span.first, span.last)),
     lastWord,
     after: joinPieces(split.slice(span.last + 1)),
     // A number matches only as written, so it takes no ending.
     stems: /\p{N}/u.test(lastWord) ? [] : stems(lastWord, fold(lastWord)),
     forms: forms.flatMap((form) => {
-      const made = heardTarget(form);
+      const made = heardForm(form);
       return made === undefined ? [] : [made];
     }),
   };
@@ -298,9 +316,8 @@ const wordSpan = (
   return first === -1 ? undefined : { first, last };
 };
 
-/** A misheard form as compared: its words and what lies between them, from
- *  its first word to its last. Composed by the caller. */
-const heardTarget = (form: string): Target | undefined => {
+/** A misheard form as compared. Composed by the caller. */
+const heardForm = (form: string): HeardForm | undefined => {
   const split = splitWords(form);
   const span = wordSpan(split);
   if (span === undefined) {
@@ -314,13 +331,17 @@ const heardTarget = (form: string): Target | undefined => {
         : { kind: "between" as const, text: piece.text },
     );
   return {
-    pieces,
-    words: pieces.filter(({ kind }) => kind === "word").length,
-    letters: pieces.reduce(
-      (sum, piece) =>
-        sum + (piece.kind === "word" ? Array.from(piece.folded).length : 0),
-      0,
-    ),
+    lead: joinPieces(split.slice(0, span.first)),
+    target: {
+      pieces,
+      words: pieces.filter(({ kind }) => kind === "word").length,
+      letters: pieces.reduce(
+        (sum, piece) =>
+          sum + (piece.kind === "word" ? Array.from(piece.folded).length : 0),
+        0,
+      ),
+    },
+    trail: joinPieces(split.slice(span.last + 1)),
   };
 };
 
@@ -338,39 +359,44 @@ type Heard = {
  * What the text from `start` on is heard as, written, and how many pieces
  * it covers: a misheard form as its custom word, or a custom word itself,
  * left as it stands. The closest wins, then the one without an ending,
- * then the one with more words; a form wins over its own word. None when
- * nothing is close or when two words are equally close.
+ * then the one with more words; a form wins over its own word. Two equally
+ * close that write the text differently leave the longest stretch either
+ * covers as it stands. None when nothing is close.
  */
 const heardAt = (
   pieces: readonly Piece[],
   start: number,
   entries: readonly MisheardEntry[],
 ): { written: string; taken: number } | undefined => {
-  const found: { best: Heard | undefined; tied: boolean } = {
+  const found: { best: Heard | undefined; tied: number | undefined } = {
     best: undefined,
-    tied: false,
+    tied: undefined,
   };
   const consider = (candidate: Heard) => {
     const { best } = found;
     if (best === undefined || compareRanks(candidate.rank, best.rank) < 0) {
       found.best = candidate;
-      found.tied = false;
-    } else if (compareRanks(candidate.rank, best.rank) === 0) {
-      if (best.entry !== candidate.entry) {
-        found.tied = true;
-      } else if (
-        best.written === undefined &&
-        candidate.written !== undefined
-      ) {
-        found.best = candidate;
-      }
+      found.tied = undefined;
+      return;
+    }
+    if (compareRanks(candidate.rank, best.rank) !== 0) {
+      return;
+    }
+    const alike =
+      best.entry === candidate.entry &&
+      (best.written === undefined ||
+        candidate.written === undefined ||
+        best.written === candidate.written);
+    if (!alike) {
+      found.tied = Math.max(found.tied ?? best.taken, candidate.taken);
+    } else if (best.written === undefined && candidate.written !== undefined) {
+      found.best = candidate;
     }
   };
+  const textAt = (at: number) => pieces.at(at)?.text ?? "";
   for (const [id, entry] of entries.entries()) {
-    const aligned =
-      entry.word === undefined ? undefined : align(pieces, start, entry.word);
+    const aligned = align(pieces, start, entry.word);
     if (
-      entry.word !== undefined &&
       aligned !== undefined &&
       aligned.distance <= allowed(entry.word.letters)
     ) {
@@ -383,16 +409,20 @@ const heardAt = (
     }
     for (const form of entry.forms) {
       const heard = alignHeard(pieces, start, form, entry.stems);
-      if (heard === undefined || heard.distance > allowed(form.letters)) {
+      if (
+        heard === undefined ||
+        heard.distance > allowed(form.target.letters)
+      ) {
         continue;
       }
-      const taken = form.pieces.length;
-      const next = pieces.at(start + taken);
-      // The text's own punctuation stands where the word ends with it.
+      // The text's own punctuation stands where the word starts or ends
+      // with it.
+      const before = (start > 0 ? textAt(start - 1) : "").endsWith(entry.before)
+        ? ""
+        : entry.before;
+      const following = heard.rest ?? textAt(start + heard.taken);
       const after =
-        entry.after !== "" &&
-        next?.kind === "between" &&
-        next.text.startsWith(entry.after)
+        entry.after !== "" && following.startsWith(entry.after)
           ? ""
           : entry.after;
       consider({
@@ -400,18 +430,24 @@ const heardAt = (
         rank: [
           heard.distance,
           heard.carried === undefined ? 0 : 1,
-          -form.words,
+          -form.target.words,
         ],
         written: casedLike(
-          `${entry.beforeLast}${heard.carried ?? entry.lastWord}${after}`,
-          joinPieces(pieces.slice(start, start + taken)),
+          `${before}${entry.beforeLast}${heard.carried ?? entry.lastWord}${after}${heard.rest ?? ""}`,
+          joinPieces(pieces.slice(start, start + heard.taken)),
         ),
-        taken,
+        taken: heard.taken,
       });
     }
   }
   const { best, tied } = found;
-  return best === undefined || tied
+  if (tied !== undefined) {
+    return {
+      written: joinPieces(pieces.slice(start, start + tied)),
+      taken: tied,
+    };
+  }
+  return best === undefined
     ? undefined
     : {
         written:
@@ -421,19 +457,34 @@ const heardAt = (
 };
 
 /**
- * How the pieces from `start` on read as a misheard form: each word close
- * to its word, spaces where it has spaces and the same punctuation
- * elsewhere. Only the last word may carry an ending, and only one of a
- * declension the custom word's last word takes too (`wordStems`): the
- * edits apart, and that last word with the ending. None when the pieces do
- * not line up.
+ * How the pieces from `start` on read as a misheard form: its leading
+ * punctuation just before them, each word close to its word, spaces where
+ * it has spaces and the same punctuation elsewhere, and its trailing
+ * punctuation where the text's starts with it. Only the last word may
+ * carry an ending, and only one of a declension the custom word's last
+ * word takes too (`wordStems`): the edits apart, that last word with the
+ * ending, the pieces covered and what is left of the text after the
+ * form's trailing punctuation. None when the pieces do not line up.
  */
 const alignHeard = (
   pieces: readonly Piece[],
   start: number,
-  { pieces: wanted }: Target,
+  { lead, target: { pieces: wanted }, trail }: HeardForm,
   wordStems: readonly Stem[],
-): { distance: number; carried: string | undefined } | undefined => {
+):
+  | {
+      distance: number;
+      carried: string | undefined;
+      taken: number;
+      rest: string | undefined;
+    }
+  | undefined => {
+  if (lead !== "") {
+    const preceding = start > 0 ? pieces.at(start - 1) : undefined;
+    if (preceding?.kind !== "between" || !preceding.text.endsWith(lead)) {
+      return undefined;
+    }
+  }
   let distance = 0;
   let carried: string | undefined;
   for (const [index, want] of wanted.entries()) {
@@ -461,7 +512,18 @@ const alignHeard = (
       return undefined;
     }
   }
-  return { distance, carried };
+  if (trail === "") {
+    return { distance, carried, taken: wanted.length, rest: undefined };
+  }
+  const next = pieces.at(start + wanted.length);
+  return next?.kind === "between" && next.text.startsWith(trail)
+    ? {
+        distance,
+        carried,
+        taken: wanted.length + 1,
+        rest: next.text.slice(trail.length),
+      }
+    : undefined;
 };
 
 /**
@@ -489,10 +551,12 @@ const hearWord = (
   if (best.distance === 0 || wordStems.length === 0) {
     return best;
   }
-  for (const { stem, declension } of stems(spelling, form)) {
-    // Of two stems of one declension, the last drops the "e" of -ek or -ec,
-    // as most such names do.
-    const written = wordStems.findLast((its) => its.declension === declension);
+  for (const { stem, declension, e } of stems(spelling, form)) {
+    // The "e" of -ek or -ec drops where the form dropped it, as the speaker
+    // said it; a word without such a stem keeps it.
+    const written =
+      wordStems.find((its) => its.declension === declension && its.e === e) ??
+      wordStems.find((its) => its.declension === declension);
     if (written === undefined) {
       continue;
     }
@@ -513,12 +577,19 @@ const hearWord = (
   return best;
 };
 
+/** A custom word as `respellWords` compares it: none shorter than
+ *  `MIN_LETTERS`. */
+const target = (spelling: string): Target | undefined => {
+  const made = compared(spelling);
+  return made.letters >= MIN_LETTERS ? made : undefined;
+};
+
 /**
  * A custom word as compared, composed (NFC) so its last letter is one
  * character, from its first word on; what follows its last word stays
  * only when it is no space, as the full stop of "s.r.o.".
  */
-const target = (spelling: string): Target | undefined => {
+const compared = (spelling: string): Target => {
   const split = splitWords(normalizeUnicode(spelling, "NFC").trim());
   const start = split.findIndex(({ kind }) => kind === "word");
   const pieces = split
@@ -533,13 +604,11 @@ const target = (spelling: string): Target | undefined => {
       sum + (piece.kind === "word" ? Array.from(piece.folded).length : 0),
     0,
   );
-  return letters >= MIN_LETTERS
-    ? {
-        pieces,
-        words: pieces.filter(({ kind }) => kind === "word").length,
-        letters,
-      }
-    : undefined;
+  return {
+    pieces,
+    words: pieces.filter(({ kind }) => kind === "word").length,
+    letters,
+  };
 };
 
 const isWordCharacter = (character: string): boolean =>
@@ -754,27 +823,35 @@ const stems = (spelling: string, custom: string): Stem[] => {
   const letters = Array.from(spelling);
   const last = custom.at(-1) ?? "";
   const found: Stem[] = [
-    { stem: custom, written: spelling, declension: "possessive" },
+    { stem: custom, written: spelling, declension: "possessive", e: "kept" },
   ];
   if (/[aeo]/u.test(last)) {
     found.push({
       stem: custom.slice(0, -1),
       written: letters.slice(0, -1).join(""),
       declension: "vowel",
+      e: "kept",
     });
   } else if (/[yi]/u.test(last)) {
     found.push({
       stem: custom.slice(0, -1),
       written: letters.slice(0, -1).join(""),
       declension: "adjective",
+      e: "kept",
     });
   } else if (/\p{L}/u.test(last)) {
-    found.push({ stem: custom, written: spelling, declension: "consonant" });
+    found.push({
+      stem: custom,
+      written: spelling,
+      declension: "consonant",
+      e: "kept",
+    });
     if (/e[kc]$/u.test(custom) && fold(letters.at(-2) ?? "") === "e") {
       found.push({
         stem: `${custom.slice(0, -2)}${last}`,
         written: `${letters.slice(0, -2).join("")}${letters.at(-1) ?? ""}`,
         declension: "consonant",
+        e: "dropped",
       });
     }
   }

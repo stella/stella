@@ -1798,6 +1798,43 @@ test("a custom word's misheard forms are added and removed in place, and one alr
   );
 });
 
+test("a second save of the custom words waits for the first to answer", async () => {
+  const calls: unknown[] = [];
+  const answers: ((value: unknown) => void)[] = [];
+  const { getByRole } = await renderSetting(
+    { ...ENABLED_SNAPSHOT, customWords: [{ word: "Dvořák", misheard: [] }] },
+    // A native side that answers only when the test says.
+    (command, payload): unknown => {
+      if (command !== "dictation_set_custom_words") {
+        return undefined;
+      }
+      calls.push(payload);
+      return new Promise((resolve) => {
+        answers.push(resolve);
+      });
+    },
+  );
+  const input = getByRole("textbox", { name: customWords.input });
+  const submit = async (word: string) => {
+    fireEvent.change(input, { target: { value: word } });
+    await act(async () => {
+      fireEvent.submit(input.closest("form") ?? input);
+      await Promise.resolve();
+    });
+  };
+
+  await submit("Libeňská");
+  await submit("Kubernetes");
+
+  expect(calls).toHaveLength(1);
+  await act(async () => {
+    for (const answer of answers) {
+      answer({ ...ENABLED_SNAPSHOT, customWords: sentWords(calls.at(0)) });
+    }
+    await Promise.resolve();
+  });
+});
+
 test("a custom word with all its misheard forms takes no more", async () => {
   const { getByRole } = await renderSetting({
     ...ENABLED_SNAPSHOT,

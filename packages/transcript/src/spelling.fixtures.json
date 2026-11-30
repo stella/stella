@@ -434,5 +434,107 @@
       }
     ],
     "expected": "Dvořák a syn"
+  },
+  {
+    "name": "a word that keeps the e of -ek keeps it where the form did",
+    "text": "u bireka a u birka",
+    "words": [
+      {
+        "word": "Bürek",
+        "misheard": ["birek"]
+      }
+    ],
+    "expected": "u Büreka a u Bürka"
+  },
+  {
+    "name": "two forms of one word that write it differently keep the text",
+    "text": "s ogarami",
+    "words": [
+      {
+        "word": "Whitcomb",
+        "misheard": ["ogar", "ogaram"]
+      }
+    ],
+    "expected": "s ogarami"
+  },
+  {
+    "name": "a form of two words keeps all its words, and a shorter form after it waits",
+    "text": "red fox, fox",
+    "words": [
+      {
+        "word": "Lynx",
+        "misheard": ["red fox"]
+      },
+      {
+        "word": "Puma",
+        "misheard": ["red fox"]
+      },
+      {
+        "word": "Wolf",
+        "misheard": ["fox"]
+      }
+    ],
+    "expected": "red fox, Wolf"
+  },
+  {
+    "name": "a chain of forms that does not settle stays as dictated",
+    "text": "Code0 next next next next next",
+    "words": [
+      {
+        "word": "Code1",
+        "misheard": ["Code0 next"]
+      },
+      {
+        "word": "Code2",
+        "misheard": ["Code1 next"]
+      },
+      {
+        "word": "Code3",
+        "misheard": ["Code2 next"]
+      },
+      {
+        "word": "Code4",
+        "misheard": ["Code3 next"]
+      },
+      {
+        "word": "Code5",
+        "misheard": ["Code4 next"]
+      }
+    ],
+    "expected": "Code0 next next next next next"
+  },
+  {
+    "name": "a short listed word is no misheard form of another",
+    "text": "learn Go and gó",
+    "words": [
+      "Go",
+      {
+        "word": "Python",
+        "misheard": ["gó"]
+      }
+    ],
+    "expected": "learn Go and gó"
+  },
+  {
+    "name": "a word keeps the punctuation before its first word",
+    "text": "use open eye or #open eye",
+    "words": [
+      {
+        "word": "#OpenAI",
+        "misheard": ["open eye"]
+      }
+    ],
+    "expected": "use #OpenAI or #OpenAI"
+  },
+  {
+    "name": "a form's own punctuation is matched and replaced",
+    "text": "in C++ or C, then C++.",
+    "words": [
+      {
+        "word": "C Plus Plus",
+        "misheard": ["C++"]
+      }
+    ],
+    "expected": "in C Plus Plus or C, then C Plus Plus."
   }
 ]

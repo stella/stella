@@ -32,6 +32,10 @@ type FormProblem = Problem | "invalid";
 
 const ROW_ID = "dictation-custom-words";
 
+/** What a save of the whole list came to; `busy` while another save has
+ *  not answered yet, so nothing was sent. */
+type SaveOutcome = "saved" | "failed" | "busy";
+
 /**
  * The speaker's custom words: names and terms stella should spell the way
  * they do, each with the forms it is misheard as. The native side keeps
@@ -71,10 +75,22 @@ export const DictationCustomWords = ({
   const full = words.length >= MAX_TRANSCRIPTION_VOCABULARY_TERMS;
   const edited = words.find(({ word }) => word === editing);
 
-  const save = async (next: DictationCustomWord[]): Promise<boolean> => {
+  const [saving, setSaving] = useState(false);
+  const inFlight = useRef(false);
+
+  // One save at a time: each sends the whole list as shown, so a second
+  // sent before the first answers would undo the first.
+  const save = async (next: DictationCustomWord[]): Promise<SaveOutcome> => {
+    if (inFlight.current) {
+      return "busy";
+    }
+    inFlight.current = true;
+    setSaving(true);
     const saved = await onChange(next);
+    inFlight.current = false;
+    setSaving(false);
     setProblem(saved ? null : "failed");
-    return saved;
+    return saved ? "saved" : "failed";
   };
 
   const add = async () => {
@@ -90,7 +106,7 @@ export const DictationCustomWords = ({
       setProblem("full");
       return;
     }
-    if (await save([...words, { word, misheard: [] }])) {
+    if ((await save([...words, { word, misheard: [] }])) === "saved") {
       setDraft("");
       setAsked(null);
     }
@@ -162,6 +178,7 @@ export const DictationCustomWords = ({
           <Button
             disabled={draft.trim() === "" || full}
             disabledReason={full ? problemText("full") : t("input")}
+            loading={saving}
             type="submit"
             variant="outline"
           >
@@ -252,6 +269,7 @@ export const DictationCustomWords = ({
                 closeForms(edited.word);
               }}
               onSave={save}
+              saving={saving}
               words={words}
             />
           )}
@@ -293,12 +311,15 @@ const MisheardForms = ({
   id,
   onClose,
   onSave,
+  saving,
   words,
 }: {
   custom: DictationCustomWord;
   id: string;
   onClose: () => void;
-  onSave: (words: DictationCustomWord[]) => Promise<boolean>;
+  onSave: (words: DictationCustomWord[]) => Promise<SaveOutcome>;
+  /** A save of the list has not answered yet. */
+  saving: boolean;
   words: readonly DictationCustomWord[];
 }) => {
   const t = useTranslations("dictation.customWords");
@@ -320,8 +341,10 @@ const MisheardForms = ({
 
   const save = async (misheard: string[]) => {
     const saved = await onSave(withForms(misheard));
-    setProblem(saved ? null : "failed");
-    return saved;
+    if (saved !== "busy") {
+      setProblem(saved === "saved" ? null : "failed");
+    }
+    return saved === "saved";
   };
 
   const add = async () => {
@@ -438,6 +461,7 @@ const MisheardForms = ({
         />
         <Button
           disabled={draft.trim() === "" || full}
+          loading={saving}
           disabledReason={
             full
               ? problemText("full")

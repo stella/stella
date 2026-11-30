@@ -77,11 +77,15 @@ export const MAX_DICTATION_MISHEARD_FORMS =
  *  it. */
 const DICTATION_MISHEARD_SEPARATOR = "|";
 
-/** A misheard form as a custom word holds it: read as a word is, and never
- *  holding the separator of the CSV cell its forms share. */
+/** A misheard form as a custom word holds it: read as a word is, but
+ *  refused for any control character, a tab included, before whitespace
+ *  is made spaces, and for the separator of the CSV cell its forms share. */
 export const readDictationMisheardForm = (
   raw: string,
 ): DictationTermReading => {
+  if (REFUSED_CHARACTERS.test(raw.trim())) {
+    return { type: "invalid" };
+  }
   const reading = readDictationTerm(raw);
   return reading.type === "term" &&
     reading.term.includes(DICTATION_MISHEARD_SEPARATOR)
@@ -404,8 +408,8 @@ export type DictationTermImportPlan = {
   overLimit: number;
   /** Words of the list a replacement does not keep. */
   removed: number;
-  /** Misheard forms of the file left out: refused, past a word's limit, or
-   *  another listed word. */
+  /** Misheard forms of the file left out: refused, past a word's limit,
+   *  another listed word, or a form another word holds. */
   misheardLeftOut: number;
 };
 
@@ -432,11 +436,14 @@ export const planDictationTermImport = ({
   const fileForms = new Map<string, string[]>();
   for (const { word, misheard } of rows) {
     const reading = readDictationTerm(word);
-    if (reading.type === "term") {
-      fileForms.set(reading.key, [
-        ...(fileForms.get(reading.key) ?? []),
-        ...misheard,
-      ]);
+    if (reading.type !== "term") {
+      continue;
+    }
+    const forms = fileForms.get(reading.key);
+    if (forms === undefined) {
+      fileForms.set(reading.key, [...misheard]);
+    } else {
+      forms.push(...misheard);
     }
   }
   const currentKeys = new Set(
@@ -470,6 +477,9 @@ export const planDictationTermImport = ({
     }
   }
   let misheardLeftOut = 0;
+  // Each form on one word only, the first that lists it, as the editor and
+  // the native side keep it.
+  const taken = new Set<string>();
   const words = kept.map(({ word, own, incoming }) => {
     const wordKey = dictationTermKey(word);
     const forms: string[] = [];
@@ -490,12 +500,14 @@ export const planDictationTermImport = ({
       if (
         reading.type !== "term" ||
         keys.has(reading.key) ||
+        taken.has(reading.key) ||
         forms.length >= MAX_DICTATION_MISHEARD_FORMS
       ) {
         misheardLeftOut += counted ? 1 : 0;
         return;
       }
       seen.add(reading.key);
+      taken.add(reading.key);
       forms.push(reading.term);
     };
     for (const form of own) {

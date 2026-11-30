@@ -141,8 +141,9 @@ fn accepted_form(form: &str, limits: Limits) -> Result<Option<&str>, &'static st
 
 /// The list from words and forms already accepted: each word once, whatever
 /// its case, its first spelling kept with the forms of every spelling; each
-/// form once for its word, and none that is a listed word, its own
-/// included, which would rewrite a word as another.
+/// form once in the list, on the first word that lists it, and none that is
+/// a listed word, its own included: a form of two words, or one that is a
+/// word, would rewrite nothing or one word as another.
 fn tidied<'a>(
   accepted: impl IntoIterator<Item = (&'a str, Vec<&'a str>)>,
 ) -> Vec<CustomWord> {
@@ -165,8 +166,8 @@ fn tidied<'a>(
     .iter()
     .map(|custom| custom.word.to_lowercase())
     .collect::<HashSet<_>>();
+  let mut seen = HashSet::new();
   for custom in &mut kept {
-    let mut seen = HashSet::new();
     custom.misheard.retain(|form| {
       let key = form.to_lowercase();
       !words.contains(&key) && seen.insert(key)
@@ -496,7 +497,7 @@ mod tests {
       normalize(
         &[
           misheard("Dvořák", &[" vorzak ", "VORZAK", "", "dvořák", "novák"]),
-          misheard("Novák", &["nowak"]),
+          misheard("Novák", &["nowak", "Vorzak"]),
           // A word listed twice keeps its first spelling and both forms.
           misheard("dvořák", &["dvorschak"]),
         ],
