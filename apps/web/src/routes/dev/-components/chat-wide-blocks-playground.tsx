@@ -13,6 +13,7 @@ import { ChatMattersContext } from "@/components/chat/chat-matters-context";
 import { ChatTableChart } from "@/components/chat/chat-table-chart";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { projectCanonicalChatUIMessages } from "@/components/chat/chat-ui-tools";
+import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
 import {
   CHAT_THREAD_CONVERSATION_CLASS,
   CHAT_THREAD_TRANSCRIPT_CLASS,
@@ -39,6 +40,9 @@ const requestPlan = async () => await Promise.resolve(CHART_PLAN);
 
 // The chat page draws answer tables through `ChatTableChart`, as here.
 const STREAMDOWN_COMPONENTS = {
+  a: (props: ComponentProps<"a">) => (
+    <StreamdownMentionLink {...props} interactive={false} />
+  ),
   table: (props: Omit<ComponentProps<typeof ChatTableChart>, "cacheScope">) => (
     <ChatTableChart
       {...props}
