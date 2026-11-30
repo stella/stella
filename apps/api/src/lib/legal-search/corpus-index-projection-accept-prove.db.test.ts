@@ -1490,6 +1490,18 @@ describe("a route's reservation backlog", () => {
     // Accepted and awaiting proof: the gate holds both entities.
     expect(await reservableOn(indexId)).toBe(0);
     expect(await backlogOf(indexId)).toBeNull();
+
+    // A re-projection of an entity whose accepted copy awaits proof is held
+    // too: no second copy is appended while the first may still publish.
+    await db
+      .update(corpusIndexProjectionStates)
+      .set({
+        desiredEpoch: sql`${corpusIndexProjectionStates.desiredEpoch} + 1`,
+        updatedAt: sql`clock_timestamp() - interval '1 second'`,
+      })
+      .where(inArray(corpusIndexProjectionStates.entityId, entityIds));
+    expect(await reservableOn(indexId)).toBe(0);
+    expect(await backlogOf(indexId)).toBeNull();
   });
 });
 
