@@ -1,9 +1,14 @@
 import type { ChatMiddleware } from "@tanstack/ai";
+import { panic, Result } from "better-result";
 
-import { draftVerifierOutputSchema } from "@stll/api-contract/chat-create-document";
+import { draftVerifierOutputSchema } from "@stll/api-contract/chat-draft-verification";
 
 import type { DraftVerifierGenerate } from "@/api/handlers/chat/draft-verification";
 import type { CachingDecision } from "@/api/lib/ai-config";
+import {
+  generateArtefact,
+  readUnsourcedArtefact,
+} from "@/api/lib/ai-generation/provenance";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";
 import { chatRequestOptions } from "@/api/lib/chat/chat-request";
@@ -20,6 +25,9 @@ import type { ResolvedTanStackTextModel } from "@/api/lib/tanstack-ai-models";
 
 /** The analytics feature a turn's draft check is metered under. */
 export const DRAFT_VERIFICATION_FEATURE = "chat.draft_verification";
+
+/** The check reads matter material and the draft, never a case-law decision. */
+const NO_DECISION_SOURCES = { decisionIds: [], inputs: [] } as const;
 
 /** Room for the most findings the schema admits, with their quotes. */
 const DRAFT_VERIFICATION_MAX_OUTPUT_TOKENS = 8000;
@@ -57,31 +65,42 @@ export const createDraftVerifierGenerate =
     tenantWorkspaceIds,
     generateObject = generateTanStackChatObject,
   }: CreateDraftVerifierGenerateOptions): DraftVerifierGenerate =>
-  async ({ system, messages, abortSignal }) =>
-    await generateObject({
-      threadId: Bun.randomUUIDv7(),
-      userId: admission.userId,
-      admission,
-      model,
-      adapter: model.adapter,
-      messages: guardModelMessages({
-        messages,
-        workspaceIds: tenantWorkspaceIds,
-      }),
-      outputSchema: draftVerifierOutputSchema,
-      tenantWorkspaceIds,
-      abortController: abortControllerFromSignal(abortSignal),
-      ...chatRequestOptions({
-        caching,
-        maxOutputTokens: DRAFT_VERIFICATION_MAX_OUTPUT_TOKENS,
-        model,
-        modelTools: [],
-        serviceTier: "standard",
-        system: redactModelSystemPrompt({
-          system,
-          workspaceIds: tenantWorkspaceIds,
+  async ({ system, messages, abortSignal }) => {
+    // The findings are stored only inside the draft's tool result.
+    const findings = await generateArtefact({
+      generator: "apps/api/src/handlers/chat/draft-verification-model.ts",
+      sources: NO_DECISION_SOURCES,
+      generate: async () =>
+        await generateObject({
+          threadId: Bun.randomUUIDv7(),
+          userId: admission.userId,
+          admission,
+          model,
+          adapter: model.adapter,
+          messages: guardModelMessages({
+            messages,
+            workspaceIds: tenantWorkspaceIds,
+          }),
+          outputSchema: draftVerifierOutputSchema,
+          tenantWorkspaceIds,
+          abortController: abortControllerFromSignal(abortSignal),
+          ...chatRequestOptions({
+            caching,
+            maxOutputTokens: DRAFT_VERIFICATION_MAX_OUTPUT_TOKENS,
+            model,
+            modelTools: [],
+            serviceTier: "standard",
+            system: redactModelSystemPrompt({
+              system,
+              workspaceIds: tenantWorkspaceIds,
+            }),
+            temperature: undefined,
+          }),
+          middleware: [analytics.middleware, turnBudget],
         }),
-        temperature: undefined,
-      }),
-      middleware: [analytics.middleware, turnBudget],
     });
+    if (Result.isError(findings)) {
+      return panic("A check that cites no decision cannot exceed their limit");
+    }
+    return readUnsourcedArtefact(findings.value);
+  };

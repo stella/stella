@@ -240,6 +240,7 @@ export const FAILURE_TAGS = [
   "DocxReviewError",
   "DocxStampError",
   "DocxTranslationError",
+  "DraftVerificationError",
   "EbookError",
   "EbsBalanceReadError",
   "EbsConfigurationMissingError",

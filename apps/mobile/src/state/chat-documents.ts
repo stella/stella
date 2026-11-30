@@ -4,12 +4,12 @@ import { CREATE_DOCUMENT_TOOL_NAME } from "@stll/api-contract/chat";
 import {
   buildCreateDocumentDownloadFileName,
   createDocumentInputSchema,
+} from "@stll/api-contract/chat-create-document";
+import type { CreateDocumentInput } from "@stll/api-contract/chat-create-document";
+import {
+  type DraftVerification,
   draftVerificationSchema,
-} from "@stll/api-contract/chat-create-document";
-import type {
-  CreateDocumentInput,
-  DraftVerification,
-} from "@stll/api-contract/chat-create-document";
+} from "@stll/api-contract/chat-draft-verification";
 import { compileLegalSourceToDocument } from "@stll/docx-core";
 
 /** A draft the model wrote with `create-document`, as a thread shows it. */

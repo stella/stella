@@ -10,7 +10,7 @@ import {
   test,
 } from "bun:test";
 
-import type { DraftVerification } from "@stll/api-contract/chat-create-document";
+import type { DraftVerification } from "@stll/api-contract/chat-draft-verification";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import type { RegisteredChatUIToolCallPart } from "@/components/chat/chat-ui-tools";
@@ -72,7 +72,7 @@ const queryKey = ["needs-matter-picker-test"];
 const mountPicker = (
   queryFn: () => Promise<NeedsMatterMatter[]>,
   cached?: NeedsMatterMatter[],
-  shownPart: RegisteredChatUIToolCallPart = part,
+  shownPart: Parameters<typeof NeedsMatterCard>[0]["part"] = part,
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -228,7 +228,7 @@ test.each([
   ["stored before the check", undefined],
   [
     "the check did not apply to",
-    { status: "not_applicable", reason: "no_sources" },
+    { status: "not_applicable", reason: "round_used" },
   ],
 ] as const)("a draft %s shows no check line", (_name, verification) => {
   const view = mountCheckedDraft(verification);

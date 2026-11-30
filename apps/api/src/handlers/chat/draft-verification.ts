@@ -12,7 +12,7 @@ import {
   type DraftFinding,
   type DraftVerification,
   draftVerifierOutputSchema,
-} from "@stll/api-contract/chat-create-document";
+} from "@stll/api-contract/chat-draft-verification";
 import { declareFingerprintFields } from "@stll/errors";
 import { Temporal } from "@stll/time";
 
@@ -36,14 +36,14 @@ import { observeFailure } from "@/api/lib/observability/observe-failure";
  * the budget is spent, so a call costs at most roughly
  * (DRAFT + SOURCES + REQUEST) / 3.5 input tokens whatever the sources weigh.
  */
-export const DRAFT_VERIFICATION_BUDGET = {
+const DRAFT_VERIFICATION_BUDGET = {
   draftChars: 80_000,
   sourceChars: 120_000,
   requestChars: 4000,
 } as const;
 
 /** The longest a check may take before the draft is presented without it. */
-export const DRAFT_VERIFICATION_TIMEOUT_MS = 60_000;
+const DRAFT_VERIFICATION_TIMEOUT_MS = 60_000;
 
 type CreateDocumentCallPart = Extract<
   ChatPart,
@@ -82,7 +82,7 @@ const draftCallOf = (part: ChatPart): DraftCall | null => {
 };
 
 /** One read the turn made, as the verifier is shown it. */
-export type DraftVerificationSource = {
+type DraftVerificationSource = {
   toolName: string;
   text: string;
 };
@@ -93,7 +93,7 @@ export type DraftVerificationSource = {
  * record a verification that needs no model call, or check one draft against
  * the turn's reads.
  */
-export type DraftVerificationPlan =
+type DraftVerificationPlan =
   | { type: "none" }
   | {
       type: "stored";
@@ -127,7 +127,10 @@ const requestTextOf = (messages: readonly ChatMessage[]): string => {
     (message) =>
       message.role === "user" && message.id !== COMPACTION_SUMMARY_MESSAGE_ID,
   );
-  return (latest?.parts ?? [])
+  if (latest === undefined) {
+    return "";
+  }
+  return latest.parts
     .flatMap((part) => (part.type === "text" ? [part.content] : []))
     .join("\n");
 };
@@ -140,7 +143,7 @@ const requestTextOf = (messages: readonly ChatMessage[]): string => {
  * message is the server's copy (a continuation keeps it over the client's),
  * so the cap cannot be reset by a client.
  */
-export const planDraftVerification = ({
+const planDraftVerification = ({
   messages,
   owningAssistantMessageId,
 }: {
@@ -188,15 +191,10 @@ export const planDraftVerification = ({
     };
   }
   const sources = sourcesOf(owning.parts);
+  // A draft written from no material has nothing to be checked against: the
+  // turn leaves its result as the client sent it and calls no model.
   if (sources.length === 0) {
-    return {
-      type: "record",
-      toolCallId: pending.part.id,
-      verification: {
-        status: DRAFT_VERIFICATION_STATUS.notApplicable,
-        reason: "no_sources",
-      },
-    };
+    return { type: "none" };
   }
   return {
     type: "verify",
@@ -216,7 +214,8 @@ const truncated = (text: string, maxChars: number): string =>
 const budgetedSources = (
   sources: readonly DraftVerificationSource[],
 ): string => {
-  let remaining = DRAFT_VERIFICATION_BUDGET.sourceChars;
+  // Widened from the budget's literal type: it counts down.
+  let remaining: number = DRAFT_VERIFICATION_BUDGET.sourceChars;
   const blocks: string[] = [];
   for (const [index, source] of sources.entries()) {
     if (remaining <= 0) {
@@ -244,7 +243,7 @@ const DRAFT_VERIFIER_SYSTEM = [
 ].join("\n");
 
 /** The verifier's request, inside the tenant's own turn material only. */
-export const draftVerifierMessages = (
+const draftVerifierMessages = (
   plan: Extract<DraftVerificationPlan, { type: "verify" }>,
 ): { system: string; messages: ModelMessage[] } => ({
   system: DRAFT_VERIFIER_SYSTEM,
@@ -261,9 +260,7 @@ export const draftVerifierMessages = (
 });
 
 /** A verifier call that ended without findings the turn can use. */
-export class DraftVerificationError extends TaggedError(
-  "DraftVerificationError",
-)<{
+class DraftVerificationError extends TaggedError("DraftVerificationError")<{
   message: string;
   reason: (typeof DRAFT_VERIFICATION_FAILURE_REASONS)[number];
   cause?: unknown;
@@ -279,7 +276,7 @@ const DRAFT_VERIFICATION_FAILED_SINK = failureSink({
 });
 
 /** The status a finished check's findings give the draft. */
-export const verificationOfFindings = (
+const verificationOfFindings = (
   findings: readonly DraftFinding[],
 ): DraftVerification => {
   const [first, ...rest] = findings;
@@ -318,7 +315,7 @@ type RunDraftVerificationOptions = {
  * `failed` verification (the draft is still presented) and is reported to
  * telemetry; nothing here throws.
  */
-export const runDraftVerification = async ({
+const runDraftVerification = async ({
   plan,
   generate,
   turnSignal,
@@ -365,7 +362,7 @@ export const runDraftVerification = async ({
  * tool-result part re-synchronized from that output, so the model reads the
  * same result the stored message keeps.
  */
-export const withDraftVerification = <TMessage extends ChatMessage>({
+const withDraftVerification = <TMessage extends ChatMessage>({
   messages,
   toolCallId,
   verification,

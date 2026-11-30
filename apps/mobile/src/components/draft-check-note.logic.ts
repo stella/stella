@@ -3,7 +3,7 @@ import { panic } from "better-result";
 import {
   DRAFT_FINDING_FIXABILITY,
   type DraftVerification,
-} from "@stll/api-contract/chat-create-document";
+} from "@stll/api-contract/chat-draft-verification";
 
 /**
  * What a draft's card says about the server's check of the draft against

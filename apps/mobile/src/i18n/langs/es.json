@@ -83,7 +83,7 @@
     "documentReady": "Documento listo",
     "draftCheck": {
       "failed": "La comprobación automática con las fuentes no se ejecutó. Revise el borrador antes de usarlo.",
-      "needsUser": "Comprobado con las fuentes. {count, plural, one {# punto requiere su decisión.} other {# puntos requieren su decisión.}}",
+      "needsUser": "Comprobado con las fuentes. {count, plural, one {# punto requiere su decisión.} many {# puntos requieren su decisión.} other {# puntos requieren su decisión.}}",
       "passed": "Comprobado con las fuentes",
       "revised": "Comprobado con las fuentes. A continuación sigue una versión corregida."
     },

@@ -1,10 +1,8 @@
 import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
-import {
-  DRAFT_FINDING_FIXABILITY,
-  type DraftVerification,
-} from "@stll/api-contract/chat-create-document";
+// Type-only: the card sits in the initial bundle, the contract's schemas do not.
+import type { DraftVerification } from "@stll/api-contract/chat-draft-verification";
 import { AlertTriangleIcon, CheckIcon, InfoIcon } from "@stll/ui/icons";
 
 /**
@@ -49,11 +47,9 @@ export const DraftVerificationNote = ({
           data-draft-verification={verification.status}
         >
           <InfoIcon aria-hidden="true" className="size-3.5 shrink-0" />
+          {/* A needs_user check holds only findings the user must settle. */}
           {t("chat.createDocument.verification.needsUser", {
-            count: verification.findings.filter(
-              ({ fixability }) =>
-                fixability === DRAFT_FINDING_FIXABILITY.needsUser,
-            ).length,
+            count: verification.findings.length,
           })}
         </p>
       );

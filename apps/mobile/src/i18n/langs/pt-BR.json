@@ -83,7 +83,7 @@
     "documentReady": "Documento pronto",
     "draftCheck": {
       "failed": "A verificação automática com base nas fontes não foi executada. Revise o rascunho antes de usá-lo.",
-      "needsUser": "Verificado com base nas fontes. {count, plural, one {# ponto precisa da sua decisão.} other {# pontos precisam da sua decisão.}}",
+      "needsUser": "Verificado com base nas fontes. {count, plural, one {# ponto precisa da sua decisão.} many {# pontos precisam da sua decisão.} other {# pontos precisam da sua decisão.}}",
       "passed": "Verificado com base nas fontes",
       "revised": "Verificado com base nas fontes. Uma versão corrigida vem a seguir."
     },

@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import type {
   DraftFinding,
   DraftVerification,
-} from "@stll/api-contract/chat-create-document";
+} from "@stll/api-contract/chat-draft-verification";
 
 import { draftCheckNoteOf } from "./draft-check-note.logic";
 

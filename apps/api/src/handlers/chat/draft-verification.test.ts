@@ -9,7 +9,7 @@ import {
   type DraftFinding,
   draftVerificationSchema,
   draftVerifierOutputSchema,
-} from "@stll/api-contract/chat-create-document";
+} from "@stll/api-contract/chat-draft-verification";
 
 import {
   type DraftVerifierGenerate,
@@ -149,7 +149,7 @@ const settle = async (
     generate,
     turnSignal: new AbortController().signal,
     now: () => 0,
-    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+    ...(timeoutMs === undefined ? {} : { timeoutMs }), // timeout under test
   });
 
 let analytics: RecordingAnalytics;
@@ -299,7 +299,7 @@ describe("a draft check in a chat turn", () => {
       const settled = await settle(
         history(readCall, draftCall(FIRST_DRAFT_ID, FIRST_DRAFT)),
         generate,
-        20,
+        20, // timeout under test
       );
 
       expect(verificationIn(settled.messages, FIRST_DRAFT_ID)).toEqual({
@@ -319,19 +319,15 @@ describe("a draft check in a chat turn", () => {
     },
   );
 
-  test("a turn that read nothing records the draft as not applicable without a model call", async () => {
+  test("a draft written from no material is left as it is, without a model call", async () => {
     const verifier = answering([DATE_FINDING]);
+    const messages = history(draftCall(FIRST_DRAFT_ID, FIRST_DRAFT));
 
-    const settled = await settle(
-      history(draftCall(FIRST_DRAFT_ID, FIRST_DRAFT)),
-      verifier.generate,
-    );
+    const settled = await settle(messages, verifier.generate);
 
     expect(verifier.calls).toHaveLength(0);
-    expect(verificationIn(settled.messages, FIRST_DRAFT_ID)).toEqual({
-      status: "not_applicable",
-      reason: "no_sources",
-    });
+    expect(settled.resultChunk).toBeNull();
+    expect(settled.messages).toEqual(messages);
   });
 });
 
