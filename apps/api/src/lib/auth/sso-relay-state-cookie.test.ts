@@ -2,9 +2,8 @@ import { describe, expect, test } from "bun:test";
 
 import { getAuth } from "@/api/lib/auth";
 
-// The identity provider returns a SAML response by a cross-site form POST,
-// which carries only SameSite=None cookies; the assertion consumer refuses a
-// response without the RelayState cookie of the browser that started it.
+// The SAML RelayState cookie travels with the identity provider's form post
+// to the assertion consumer.
 describe("SAML RelayState cookie", () => {
   test("is issued SameSite=None, Secure and HttpOnly", async () => {
     const context = await getAuth().$context;

@@ -468,10 +468,9 @@ const SSO_OPTIONS = {
 const SAML_RELAY_STATE_COOKIE = "relay_state";
 
 /**
- * Better Auth's cookie overrides for SSO. The identity provider returns a
- * SAML response by a cross-site form POST, which carries only SameSite=None
- * cookies, so the RelayState cookie must be one to reach the assertion
- * consumer.
+ * Better Auth's cookie overrides for SSO: the SAML RelayState cookie is
+ * SameSite=None, so the identity provider's form post to the assertion
+ * consumer carries it.
  */
 export const SSO_COOKIE_OVERRIDES = {
   [SAML_RELAY_STATE_COOKIE]: {
@@ -482,14 +481,11 @@ export const SSO_COOKIE_OVERRIDES = {
 >;
 
 /**
- * Binds the assertion consumer to the browser that started the sign-in. The
- * plugin proves a response answers a request this server started, and sets
- * the request's RelayState in a signed cookie, but does not compare the two
- * because a SameSite=Lax cookie never reaches the cross-site POST. With the
- * cookie SameSite=None, a response is accepted only with the RelayState the
- * posting browser's own cookie names.
+ * Accepts a post to the assertion consumer only when the signed RelayState
+ * cookie the sign-in set names the posted RelayState; otherwise returns to
+ * the web sign-in page with `sso_browser_mismatch`.
  */
-const bindAssertionToBrowser = createAuthMiddleware(async (ctx) => {
+const requireRelayStateCookie = createAuthMiddleware(async (ctx) => {
   if (ctx.method !== "POST") {
     return;
   }
@@ -506,7 +502,8 @@ const bindAssertionToBrowser = createAuthMiddleware(async (ctx) => {
   ) {
     return;
   }
-  const signInPage = new URL("/auth", env.PUBLIC_URL ?? env.FRONTEND_URL);
+  // The web app serves the sign-in page; PUBLIC_URL can be the API origin.
+  const signInPage = new URL("/auth", env.FRONTEND_URL);
   signInPage.searchParams.set("error", SSO_REJECTION_CODE.browserMismatch);
   throw ctx.redirect(signInPage.toString());
 });
@@ -625,7 +622,7 @@ export const createSsoSignInPlugin = () => {
         {
           matcher: (ctx) =>
             ctx.path?.startsWith(SSO_SAML_ACS_PATH_PREFIX) ?? false,
-          handler: bindAssertionToBrowser,
+          handler: requireRelayStateCookie,
         },
       ],
       after: [

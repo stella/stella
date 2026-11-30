@@ -518,7 +518,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
       }
     });
 
-    describe("binding to the browser that started the sign-in", () => {
+    describe("the RelayState cookie at the assertion consumer", () => {
       test("the sign-in sets its RelayState cookie SameSite=None, Secure and HttpOnly", async () => {
         const fixture = await samlFixture("relay-cookie", "jit_active");
         try {
@@ -535,7 +535,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         }
       });
 
-      test("a response posted without the sign-in's cookie is refused", async () => {
+      test("a post without the RelayState cookie is refused", async () => {
         const fixture = await samlFixture("no-cookie", "jit_active");
         try {
           const email = `ada-${unique()}@${fixture.domain}`;
@@ -549,6 +549,11 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           expect(refused.location.searchParams.get("error")).toBe(
             "sso_browser_mismatch",
           );
+          // The sign-in page is the web app's, never the API origin's.
+          expect(refused.location.origin).toBe(
+            new URL(env.FRONTEND_URL).origin,
+          );
+          expect(refused.location.pathname).toBe("/auth");
           expect(refused.current).toBeNull();
           expect(await userByEmail(email)).toBeNull();
         } finally {
@@ -556,7 +561,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         }
       });
 
-      test("a response posted with another sign-in's cookie is refused", async () => {
+      test("a post whose RelayState cookie names another sign-in is refused", async () => {
         const fixture = await samlFixture("other-cookie", "jit_active");
         try {
           const email = `ada-${unique()}@${fixture.domain}`;
@@ -579,10 +584,8 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         }
       });
 
-      // Someone with an account at the same identity provider starts a
-      // sign-in and has another person's browser submit the response.
-      test("a response replayed into another browser is refused, and still signs in its own", async () => {
-        const fixture = await samlFixture("replayed", "jit_active");
+      test("a response posted without the cookie, then with it, signs in only the second time", async () => {
+        const fixture = await samlFixture("cookie-retry", "jit_active");
         try {
           const email = `ada-${unique()}@${fixture.domain}`;
           const started = await startSamlSignIn(fixture);
@@ -591,26 +594,26 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             started,
             guideAssertion(email),
           );
-          const replayed = await postToAcs(fixture, {
+          const withoutCookie = await postToAcs(fixture, {
             samlResponse,
             relayState: started.relayState,
             cookieHeader: "",
             address: `198.51.100.${String(Math.floor(Math.random() * 254) + 1)}`,
           });
-          expect(replayed.location.searchParams.get("error")).toBe(
+          expect(withoutCookie.location.searchParams.get("error")).toBe(
             "sso_browser_mismatch",
           );
-          expect(replayed.current).toBeNull();
+          expect(withoutCookie.current).toBeNull();
           expect(await userByEmail(email)).toBeNull();
 
-          const own = await postToAcs(fixture, {
+          const withCookie = await postToAcs(fixture, {
             samlResponse,
             relayState: started.relayState,
             cookieHeader: started.cookieHeader,
             address: started.address,
           });
-          expect(own.location.searchParams.get("error")).toBeNull();
-          expect(own.current?.user.email).toBe(email);
+          expect(withCookie.location.searchParams.get("error")).toBeNull();
+          expect(withCookie.current?.user.email).toBe(email);
         } finally {
           await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
         }
