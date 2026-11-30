@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 import { fileURLToPath } from "node:url";
 
 import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
@@ -9,6 +10,7 @@ import {
   type Verdict,
 } from "@stll/db-load-gate/health";
 import { ebsBalance } from "@stll/db-load-gate/indicators";
+import { assertProperty } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
 import { readReplayTickEnvironment } from "@/api/env-replay";
@@ -24,6 +26,7 @@ import {
   createReplayPreflightGate,
   readReplayGate,
   replayTickMetricRecord,
+  replayTickReportRecord,
   runReplayTickScript as runReplayTickCommand,
 } from "@/api/scripts/replay-tick-command";
 import { OFF_REPLAY_ENROLMENT_FIXTURE } from "@/api/tests/helpers/replay-enrolment";
@@ -577,7 +580,7 @@ describe("replay runtime boundaries", () => {
     expect(queried).toBe(false);
   });
 
-  test("EMF declares every numeric value and only bounded source dimensions", () => {
+  test("EMF declares only nonzero values and only bounded source dimensions", () => {
     const source = {
       id: createSafeId<"caseLawSource">(),
       adapterKey: ADAPTER_KEYS.EU_ECJ,
@@ -586,33 +589,124 @@ describe("replay runtime boundaries", () => {
       mode: "dry-run",
       rowsBehind: 2,
     } as const;
-    const values = {
-      "case_law.replay.tick.failed": 1,
-      "case_law.replay.lag.oldest_age_ms": 20,
-    };
-    const record = replayTickMetricRecord({
-      source,
-      event: "case_law.replay.tick",
-      values,
-      timestamp: 123,
-    });
-    expect(record._aws.Timestamp).toBe(123);
-    expect(record._aws.CloudWatchMetrics).toEqual([
-      {
-        Namespace: "Stella/CaseLaw",
-        Dimensions: [["AdapterKey", "SourceId", "Mode"]],
-        Metrics: [
-          { Name: "case_law.replay.tick.failed", Unit: "Count" },
-          { Name: "case_law.replay.lag.oldest_age_ms", Unit: "Milliseconds" },
-        ],
-      },
-    ]);
-    expect(record).toMatchObject({
-      AdapterKey: source.adapterKey,
-      SourceId: source.id,
-      Mode: source.mode,
-      ...values,
-    });
+    assertProperty(
+      "replay source metric record declares exactly its nonzero values",
+      fc.property(
+        fc.dictionary(
+          fc.constantFrom(
+            "case_law.replay.tick.applied",
+            "case_law.replay.tick.failed",
+            "case_law.replay.tick.held",
+            "case_law.replay.tick.ticks_without_progress",
+            "case_law.replay.lag.oldest_age_ms",
+          ),
+          fc.oneof(fc.constant(0), fc.integer({ min: 1, max: 1000 })),
+        ),
+        (values) => {
+          const record = replayTickMetricRecord({
+            source,
+            event: "case_law.replay.tick",
+            values,
+            timestamp: 123,
+          });
+          const nonzero = Object.entries(values).filter(
+            ([, value]) => value !== 0,
+          );
+          expect(record).toMatchObject({
+            AdapterKey: source.adapterKey,
+            SourceId: source.id,
+            Mode: source.mode,
+            ...values,
+          });
+          if (nonzero.length === 0) {
+            expect("_aws" in record).toBe(false);
+            return;
+          }
+          expect(record._aws).toEqual({
+            Timestamp: 123,
+            CloudWatchMetrics: [
+              {
+                Namespace: "Stella/CaseLaw",
+                Dimensions: [["AdapterKey", "SourceId", "Mode"]],
+                Metrics: nonzero.map(([Name]) => ({
+                  Name,
+                  Unit: Name.endsWith("oldest_age_ms")
+                    ? "Milliseconds"
+                    : "Count",
+                })),
+              },
+            ],
+          });
+        },
+      ),
+    );
+  });
+
+  test("every reported tick declares the account-wide failure count, zero included", () => {
+    const source = {
+      id: createSafeId<"caseLawSource">(),
+      adapterKey: ADAPTER_KEYS.CZ_US,
+      currentParserVersion: 1,
+      dailyBudget: 1,
+      mode: "enrolled",
+      rowsBehind: 0,
+    } as const;
+    const statuses = [
+      "empty",
+      "complete",
+      "held",
+      "killed",
+      "budget-exhausted",
+      "lease-unavailable",
+      "slot-unavailable",
+      "retryable",
+      "time-limit",
+      "row-limit",
+      "failed",
+    ] as const satisfies readonly BackgroundReplayTickReport["status"][];
+    assertProperty(
+      "replay tick report record always declares the failure count",
+      fc.property(
+        fc.constantFrom(...statuses),
+        fc.boolean(),
+        fc.boolean(),
+        (status, scoped, heldTooLong) => {
+          const tick = {
+            ...report(status),
+            source: scoped ? source : null,
+            heldTooLong,
+          };
+          const record = replayTickReportRecord(tick, 456);
+          const unscoped = scoped
+            ? {}
+            : {
+                "case_law.replay.tick.held": Number(status === "held"),
+                "case_law.replay.tick.hold_too_long": Number(heldTooLong),
+              };
+          expect(record).toMatchObject({
+            ...tick,
+            ...unscoped,
+            event: "case_law.replay.tick",
+            "case_law.replay.tick.failed": Number(status === "failed"),
+          });
+          expect(record._aws).toEqual({
+            Timestamp: 456,
+            CloudWatchMetrics: [
+              {
+                Namespace: "Stella/CaseLaw",
+                Dimensions: [[]],
+                Metrics: [
+                  { Name: "case_law.replay.tick.failed", Unit: "Count" },
+                  ...Object.entries(unscoped)
+                    .filter(([, value]) => value !== 0)
+                    .map(([Name]) => ({ Name, Unit: "Count" })),
+                ],
+              },
+            ],
+          });
+        },
+      ),
+    );
   });
 });
 
