@@ -1,4 +1,3 @@
-import type { OIDCConfig } from "@better-auth/sso";
 import { panic, Result, TaggedError } from "better-result";
 import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
@@ -28,7 +27,6 @@ import {
   organizationSsoPolicy,
   ssoProvider,
 } from "@/api/db/auth-schema";
-import { classifyEntraIssuer } from "@/api/lib/auth/microsoft-identity";
 import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
@@ -57,12 +55,6 @@ const domainTxtInstruction = (domain: string, token: string) => ({
 
 const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
 
-type OidcClaimMapping = NonNullable<OIDCConfig["mapping"]>;
-
-/** Entra ID's ID-token claims; every other field keeps the plugin default. */
-const ENTRA_ID_TOKEN_MAPPING = {
-  emailVerified: "xms_edov",
-} as const satisfies OidcClaimMapping;
 const MAX_SSO_PROVIDERS_PER_ORG = 50;
 const MAX_SSO_DOMAINS_PER_ORG = 100;
 
@@ -314,32 +306,6 @@ export const createOrganizationOidcProvider = async (
       ? [...new Set(params.scopes)]
       : [...DEFAULT_OIDC_SCOPES];
 
-  // The plugin takes the address's verification from the ID token claim the
-  // mapping names (`email_verified` unless set). Entra ID never sends that
-  // claim; `xms_edov` says the address's domain is verified by the tenant the
-  // account lives in. The plugin already pins the token to the stored issuer,
-  // so it is read only from the one tenant the issuer names.
-  const entraIssuer = classifyEntraIssuer(discovery.issuer);
-  let mapping: OidcClaimMapping | undefined;
-  switch (entraIssuer.type) {
-    case "not_entra":
-      break;
-    case "tenant":
-      mapping = ENTRA_ID_TOKEN_MAPPING;
-      break;
-    case "not_tenant_specific":
-      return Result.err(
-        new SsoManagementError({
-          message:
-            "Microsoft Entra ID needs the tenant's own issuer: https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0",
-          reason: "invalid_config",
-        }),
-      );
-    default:
-      entraIssuer satisfies never;
-      return panic("Unhandled Entra ID issuer kind");
-  }
-
   const oidcConfigJson = serializeOidcConfig([
     ["issuer", discovery.issuer],
     ["pkce", true],
@@ -353,7 +319,11 @@ export const createOrganizationOidcProvider = async (
     // address's verification from the signed ID token. A user-info response
     // is unsigned, and Entra ID's carries neither email_verified nor xms_edov.
     ["tokenEndpointAuthentication", discovery.tokenEndpointAuthentication],
-    ...(mapping === undefined ? [] : [["mapping", mapping] as const]),
+    // The ID token claims the plugin reads, where discovery found they
+    // differ from its defaults (an Entra ID tenant's `xms_edov`).
+    ...(discovery.claimMapping === undefined
+      ? []
+      : [["mapping", discovery.claimMapping] as const]),
     ["scopes", scopes],
     ["overrideUserInfo", false],
     ["allowIdpInitiated", false],

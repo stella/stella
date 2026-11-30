@@ -63,6 +63,7 @@ describe("probeOidcDiscovery", () => {
       expect(result.value.tokenEndpointAuthentication).toBe(
         "client_secret_basic",
       );
+      expect(result.value.claimMapping).toBeUndefined();
     }
   });
 
@@ -101,7 +102,23 @@ describe("probeOidcDiscovery", () => {
       tokenEndpoint: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`,
       jwksUri: `https://login.microsoftonline.com/${tenant}/discovery/v2.0/keys`,
       tokenEndpointAuthentication: "client_secret_basic",
+      // The plugin reads the address's verification from xms_edov.
+      claimMapping: { emailVerified: "xms_edov" },
     });
+  });
+
+  test("refuses an Entra ID document whose issuer is not the tenant's exact v2.0 issuer", async () => {
+    const issuer =
+      "https://login.microsoftonline.com/0a1b2c3d-0000-4000-8000-00000000000e/v2.0/";
+    const result = await probeDocument(issuer, {
+      issuer,
+      authorization_endpoint: "https://login.microsoftonline.com/authorize",
+      token_endpoint: "https://login.microsoftonline.com/token",
+      jwks_uri: "https://login.microsoftonline.com/keys",
+    });
+    expect(result.isErr() ? result.error.reason : result.value).toBe(
+      "unsupported_issuer",
+    );
   });
 
   test.each([

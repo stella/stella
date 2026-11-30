@@ -1,5 +1,5 @@
 import { symmetricEncrypt } from "better-auth/crypto";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { afterAll, describe, expect, setDefaultTimeout, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { decodeJwt } from "jose";
@@ -24,7 +24,9 @@ import { routes } from "@/api/http/route";
 import { getAuth, resolveMemberAuthorization } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
 import type { MemberAuthentication } from "@/api/lib/auth/member-authorization";
+import { probeOidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import { ORGANIZATION_ENDPOINT_SSO } from "@/api/lib/auth/sso-organization-guard";
+import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { sealText } from "@/api/lib/db/sealed-text";
 import {
   createOrganizationOidcProvider,
@@ -477,9 +479,10 @@ describe("organization SSO", () => {
 
   /**
    * A provider for one Entra ID tenant, created the way the settings API
-   * creates it (from a discovery result, for a DNS-verified domain), and that
-   * tenant's IdP. Its endpoints answer locally; sign-in never rediscovers
-   * them, which the plugin would refuse for an origin outside this app's.
+   * creates it (from the discovery probe's result, for a DNS-verified
+   * domain), and that tenant's IdP. Its discovery document points at local
+   * endpoints; sign-in never rediscovers them, which the plugin would refuse
+   * for an origin outside this app's.
    */
   const entraFixture = async (name: string) => {
     const tenantId = Bun.randomUUIDv7();
@@ -503,19 +506,37 @@ describe("organization SSO", () => {
         checkedAt: new Date(0),
       })
     ).unwrap();
+    const document = new TextEncoder().encode(
+      JSON.stringify({
+        issuer,
+        authorization_endpoint: `${IDP_ORIGIN}/authorize`,
+        token_endpoint: `${IDP_ORIGIN}/token`,
+        jwks_uri: `${IDP_ORIGIN}/jwks`,
+        userinfo_endpoint: `${IDP_ORIGIN}/userinfo`,
+      }),
+    );
+    const discovery = (
+      await probeOidcDiscovery({
+        issuer,
+        permit: grantThirdPartyOutboundPermit(),
+        fetchBytes: async () =>
+          Result.ok({
+            status: 200,
+            ok: true,
+            headers: new Headers({ "content-type": "application/json" }),
+            body: document.buffer.slice(
+              document.byteOffset,
+              document.byteOffset + document.byteLength,
+            ),
+          }),
+      })
+    ).unwrap();
     const provider = (
       await createOrganizationOidcProvider(testDb, {
         organizationId,
         userId: owner.userId,
         displayName: "Entra ID",
-        discovery: {
-          issuer,
-          discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
-          authorizationEndpoint: `${IDP_ORIGIN}/authorize`,
-          tokenEndpoint: `${IDP_ORIGIN}/token`,
-          jwksUri: `${IDP_ORIGIN}/jwks`,
-          tokenEndpointAuthentication: "client_secret_basic",
-        },
+        discovery,
         clientId: CLIENT_ID,
         clientSecret: "fixture-client-secret",
         domains: [domain],

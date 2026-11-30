@@ -1,4 +1,5 @@
-import { Result, TaggedError } from "better-result";
+import type { OIDCConfig } from "@better-auth/sso";
+import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import type { TestOidcSsoProviderResponse } from "@stll/api-contract/sso";
@@ -77,11 +78,28 @@ const clientSecretAuthentication = (
  * the stored endpoints: the SSO plugin refuses to rediscover them at run time
  * from any origin outside the auth trusted origins, and those are this app's
  * own origins only. A user-info endpoint the document names is left out on
- * purpose (see `createOrganizationOidcProvider`).
+ * purpose (see `createOrganizationOidcProvider`). `claimMapping` names the ID
+ * token claims the plugin reads where they differ from its defaults.
  */
 export type OidcDiscovery = TestOidcSsoProviderResponse & {
   tokenEndpointAuthentication: ClientSecretAuthentication;
+  claimMapping?: OidcClaimMapping;
 };
+
+type OidcClaimMapping = NonNullable<OIDCConfig["mapping"]>;
+
+/**
+ * Entra ID never sends `email_verified`; `xms_edov` says the address's domain
+ * is verified by the tenant the account lives in. The plugin pins the token
+ * to the stored issuer, so the claim is read only from the one tenant the
+ * issuer names. Every other field keeps the plugin default.
+ */
+const ENTRA_TENANT_CLAIM_MAPPING = {
+  emailVerified: "xms_edov",
+} as const satisfies OidcClaimMapping;
+
+const UNSUPPORTED_ENTRA_ISSUER_MESSAGE =
+  "Microsoft Entra ID needs the tenant's own issuer: https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0";
 
 const normalizeIssuer = (value: string): string =>
   trimTrailingSlashes(value.trim());
@@ -164,8 +182,7 @@ export const probeOidcDiscovery = async ({
   ) {
     return Result.err(
       new OidcDiscoveryError({
-        message:
-          "Microsoft Entra ID needs the tenant's own issuer: https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0",
+        message: UNSUPPORTED_ENTRA_ISSUER_MESSAGE,
         reason: "unsupported_issuer",
       }),
     );
@@ -249,12 +266,33 @@ export const probeOidcDiscovery = async ({
     );
   }
 
-  return Result.ok({
+  const discovered = {
     issuer: parsed.output.issuer,
     discoveryEndpoint: endpointResult.value,
     authorizationEndpoint: parsed.output.authorization_endpoint,
     tokenEndpoint: parsed.output.token_endpoint,
     jwksUri: parsed.output.jwks_uri,
     tokenEndpointAuthentication,
-  });
+  };
+  // The stored issuer is the document's own, so classify that one.
+  const entraIssuer = classifyEntraIssuer(parsed.output.issuer);
+  switch (entraIssuer.type) {
+    case "not_entra":
+      return Result.ok(discovered);
+    case "tenant":
+      return Result.ok({
+        ...discovered,
+        claimMapping: ENTRA_TENANT_CLAIM_MAPPING,
+      });
+    case "not_tenant_specific":
+      return Result.err(
+        new OidcDiscoveryError({
+          message: UNSUPPORTED_ENTRA_ISSUER_MESSAGE,
+          reason: "unsupported_issuer",
+        }),
+      );
+    default:
+      entraIssuer satisfies never;
+      return panic("Unhandled Entra ID issuer kind");
+  }
 };

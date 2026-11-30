@@ -304,32 +304,16 @@ describe("sso-management", () => {
     });
     expect(verifiedA.isOk()).toBe(true);
 
-    // An Entra ID provider signs in one tenant: no multi-tenant issuer.
-    for (const authority of ["common", "organizations", "consumers"]) {
-      const multiTenant = await createOrganizationOidcProvider(testDb, {
-        organizationId: orgA,
-        userId: adminA,
-        displayName: "Firm A Entra",
-        discovery: discoveryOf(
-          `https://login.microsoftonline.com/${authority}/v2.0`,
-        ),
-        clientId: "entra-client-a",
-        clientSecret: "entra-secret-a",
-        domains: [domain],
-        urls,
-      });
-      expect(multiTenant.isErr() ? multiTenant.error.reason : authority).toBe(
-        "invalid_config",
-      );
-    }
-
     const provA = await createOrganizationOidcProvider(testDb, {
       organizationId: orgA,
       userId: adminA,
       displayName: "Firm A Entra",
-      discovery: discoveryOf(
-        "https://login.microsoftonline.com/0a1b2c3d-0000-4000-8000-00000000000e/v2.0",
-      ),
+      discovery: {
+        ...discoveryOf(
+          "https://login.microsoftonline.com/0a1b2c3d-0000-4000-8000-00000000000e/v2.0",
+        ),
+        claimMapping: { emailVerified: "xms_edov" },
+      },
       clientId: "entra-client-a",
       clientSecret: "entra-secret-a",
       domains: [domain],
@@ -339,7 +323,7 @@ describe("sso-management", () => {
     if (!provA.isOk()) {
       return;
     }
-    // The plugin reads an Entra ID address's verification from xms_edov.
+    // The claim mapping discovery chose is stored for the plugin.
     expect(await storedOidcConfig(provA.value.id)).toMatchObject({
       mapping: { emailVerified: "xms_edov" },
     });
