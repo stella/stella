@@ -349,7 +349,7 @@ test("an SSO identity shows its provider's name and logo and is managed by the o
         providerId: "sso_example_saml",
         displayName: "Example Entra",
         brand: "microsoft",
-        organizationName: "Example Firm",
+        organizationName: "Harbrook & Partners",
       },
     ],
     requiredOrganizations: [],
@@ -372,13 +372,13 @@ test("an SSO identity without a display name is named after its organization", (
         providerId: "sso_example_saml",
         displayName: null,
         brand: null,
-        organizationName: "Example Firm",
+        organizationName: "Harbrook & Partners",
       },
     ],
     requiredOrganizations: [],
   });
 
-  const name = copy.ssoName.replace("{organization}", "Example Firm");
+  const name = copy.ssoName.replace("{organization}", "Harbrook & Partners");
   const row = rowNamed(name);
   expect(row.textContent).toContain(copy.ssoManaged);
   expect(
@@ -390,16 +390,18 @@ test("the email code is a fallback, and says which organizations refuse it", () 
   mount([linkedGoogleAccount]);
   const fallback = rowNamed(copy.emailCode);
   expect(fallback.textContent).toContain(copy.emailCodeFallback);
-  expect(fallback.textContent).not.toContain("Example Firm");
+  expect(fallback.textContent).not.toContain("Harbrook & Partners");
   cleanup();
 
   mount([linkedGoogleAccount], capabilities.social, {
     identities: [],
-    requiredOrganizations: [{ id: "org-required", name: "Example Firm" }],
+    requiredOrganizations: [
+      { id: "org-required", name: "Harbrook & Partners" },
+    ],
   });
   const refused = rowNamed(copy.emailCode);
   expect(refused.textContent).toContain(copy.emailCodeFallback);
   expect(refused.textContent).toContain(
-    "Cannot be used for Example Firm, which requires SSO sign-in",
+    "Cannot be used for Harbrook & Partners, which requires SSO sign-in",
   );
 });
