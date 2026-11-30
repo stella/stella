@@ -202,7 +202,7 @@ type RendererReachabilityOptions = {
   renderers: ReadonlyMap<string, Renderer>;
   matches: (id: string, renderer: Renderer | undefined) => boolean;
   /** Whether the walk enters this renderer; absent, it enters every one. */
-  crosses?: (id: string) => boolean;
+  crosses?: ((id: string) => boolean) | undefined;
   visited?: Set<string>;
 };
 
