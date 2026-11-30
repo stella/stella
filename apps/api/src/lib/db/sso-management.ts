@@ -641,7 +641,24 @@ export const updateOrganizationSsoRequirement = async (
       mode: "update",
     });
 
-    if (params.requirement === "required") {
+    const existing = await tx
+      .select({
+        organizationId: organizationSsoPolicy.organizationId,
+        requirement: organizationSsoPolicy.requirement,
+        provisioningMode: organizationSsoPolicy.provisioningMode,
+        seatLimit: organizationSsoPolicy.seatLimit,
+      })
+      .from(organizationSsoPolicy)
+      .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
+      .limit(1);
+    const current = existing.at(0);
+
+    // The preconditions guard the switch to required SSO. A policy that
+    // already requires it keeps its new-member mode and seat limit editable.
+    if (
+      params.requirement === "required" &&
+      current?.requirement !== "required"
+    ) {
       const providers = await tx
         .select({ id: ssoProvider.id })
         .from(ssoProvider)
@@ -690,17 +707,6 @@ export const updateOrganizationSsoRequirement = async (
       }
     }
 
-    const existing = await tx
-      .select({
-        organizationId: organizationSsoPolicy.organizationId,
-        provisioningMode: organizationSsoPolicy.provisioningMode,
-        seatLimit: organizationSsoPolicy.seatLimit,
-      })
-      .from(organizationSsoPolicy)
-      .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
-      .limit(1);
-
-    const current = existing.at(0);
     const nextProvisioningMode =
       params.provisioningMode ?? current?.provisioningMode ?? "invite_only";
     const nextSeatLimit =
