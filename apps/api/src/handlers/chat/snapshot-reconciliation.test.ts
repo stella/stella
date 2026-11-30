@@ -117,7 +117,8 @@ const selected = {
   approval: { id: "selected-approval", needsApproval: true, approved: true },
   state: "complete",
   output: { answer: "selected" },
-} as const satisfies ToolCallPart;
+  resultMetadata: { _meta: { source: "selected" } },
+} as const satisfies Required<ToolCallPart>;
 const other = {
   type: "tool-call",
   id: "other",
@@ -128,7 +129,8 @@ const other = {
   approval: { id: "other-approval", needsApproval: true },
   state: "input-streaming",
   output: { answer: "older" },
-} as const satisfies ToolCallPart;
+  resultMetadata: { _meta: { source: "older" } },
+} as const satisfies Required<ToolCallPart>;
 
 const fields = {
   type: true,
@@ -143,6 +145,8 @@ const fields = {
   resultMetadata: true,
 } satisfies Record<keyof ToolCallPart, true>;
 
+// Both fixtures set every SDK field (`Required`), so a field the
+// reconciliation drops cannot pass as "both absent".
 for (const field of Object.keys(fields)) {
   test(`the selected call owns its ${field} field`, () => {
     const actual = reconcileSnapshotCall({
@@ -155,6 +159,31 @@ for (const field of Object.keys(fields)) {
     );
   });
 }
+
+test("a settled call keeps its result metadata through a later snapshot", () => {
+  const settled = {
+    type: "tool-call",
+    id: "call",
+    name: "lookup",
+    arguments: "{}",
+    input: {},
+    state: "complete",
+    output: { answer: "found" },
+    resultMetadata: { _meta: { "example/source": "connector" } },
+  } as const satisfies ToolCallPart;
+  const owner = new SnapshotPartReconciler([settled]);
+  const parts = owner.reconcile({
+    previous: { id: "answer", role: "assistant", parts: [settled] },
+    snapshot: {
+      id: "answer",
+      role: "assistant",
+      parts: [{ ...settled, output: { answer: "replayed" } }],
+    },
+    preservesPartLayout: true,
+    parseResultOutput: ({ content }) => content,
+  });
+  expect(parts).toEqual([settled]);
+});
 
 test("absent selected fields stay absent and decisions survive requested-only replay", () => {
   const absentFields = {

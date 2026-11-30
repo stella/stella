@@ -128,6 +128,7 @@ export const reconcileSnapshotCall = (
   const metadata = CALL_FIELDS.metadata(options);
   const approval = CALL_FIELDS.approval(options);
   const output = CALL_FIELDS.output(options);
+  const resultMetadata = CALL_FIELDS.resultMetadata(options);
   return {
     type: CALL_FIELDS.type(options),
     id: CALL_FIELDS.id(options),
@@ -138,6 +139,7 @@ export const reconcileSnapshotCall = (
     ...(approval === undefined ? {} : { approval }),
     state: CALL_FIELDS.state(options),
     ...(output === undefined ? {} : { output }),
+    ...(resultMetadata === undefined ? {} : { resultMetadata }),
   };
 };
 
