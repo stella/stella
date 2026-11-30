@@ -140,7 +140,9 @@ export const REQUEST_WORK_VALUES = {
  */
 const REQUEST_WORK_SERVABLE_DECISIONS = 2 * REQUEST_WORK_HOME_COURTS.length;
 /** Rejected decisions per size step: the corpus at N holds one step, at 2N two. */
-const REQUEST_WORK_REJECTED_STEP = 6000;
+// Large enough that a walk over any one rejected population, index pages
+// alone, grows by many times the judge's per-statement slack.
+const REQUEST_WORK_REJECTED_STEP = 30_000;
 
 const decisionId = (index: number) =>
   toSafeId<"caseLawDecision">(

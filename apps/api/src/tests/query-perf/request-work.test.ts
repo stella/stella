@@ -102,6 +102,11 @@ test("allowances name measured cases and only shrink", () => {
   ).toBe(0);
 });
 
+const statement = (sharedBlocks: number, text = "select 1") => ({
+  text,
+  sharedBlocks,
+});
+
 const judged = (overrides: Partial<JudgedRequest>): JudgedRequest => ({
   key: "surface input hit",
   lengthOneKey: "surface input one",
@@ -110,6 +115,8 @@ const judged = (overrides: Partial<JudgedRequest>): JudgedRequest => ({
   outcome: { type: "answered", results: 1 },
   pagesAtN: 10,
   pagesAt2N: 10,
+  statementsAtN: [statement(10)],
+  statementsAt2N: [statement(10)],
   budgetPages: 20,
   slowestStatementMs: 1,
   ownerDeadlineMs: 30_000,
@@ -118,17 +125,34 @@ const judged = (overrides: Partial<JudgedRequest>): JudgedRequest => ({
 
 test("the gate refuses every way a request's reads can grow", () => {
   expect(
-    requestWorkViolations({ requests: [judged({})], allowances: new Set() }),
+    requestWorkViolations({
+      requests: [
+        judged({}),
+        // A statement may gain an index level's pages as the corpus doubles.
+        judged({ key: "level", statementsAt2N: [statement(12)] }),
+        // Statements of one text may run in any order.
+        judged({
+          key: "concurrent",
+          statementsAtN: [statement(3, "q"), statement(40, "q")],
+          statementsAt2N: [statement(40, "q"), statement(3, "q")],
+        }),
+      ],
+      allowances: new Set(),
+    }),
   ).toEqual([]);
   expect(
     requestWorkViolations({
       requests: [
-        judged({ key: "a", pagesAt2N: 11 }),
+        judged({ key: "a", statementsAt2N: [statement(13)] }),
+        judged({
+          key: "fan",
+          statementsAt2N: [statement(10), statement(10)],
+        }),
         judged({ key: "b", pagesAtN: 30, pagesAt2N: 30 }),
         judged({ key: "c", outcome: { type: "refused", status: 400 } }),
         judged({ key: "d", slowestStatementMs: 8000 }),
         judged({ key: "one", name: "one", pagesAtN: 5, pagesAt2N: 5 }),
-        judged({ key: "max", name: "max", lengthOneKey: "one" }),
+        judged({ key: "max", name: "max", lengthOneKey: "one", pagesAtN: 8 }),
         judged({
           key: "scaled",
           name: "max",
@@ -140,22 +164,23 @@ test("the gate refuses every way a request's reads can grow", () => {
     }),
   ).toEqual([
     "gone: allowed, but no measured request has this key",
-    "a: 10 pages at N, 11 at 2N",
+    "a: 10 → 13 pages: select 1",
+    "fan: issues 1 statements at N and 2 at 2N",
     "b: 30 pages at 2N, budget 20",
     "c: a value the corpus holds answered no decision",
     "d: a statement ran 8000 ms, over a quarter of its 30000 ms deadline",
-    "max: 5 pages at length one, 10 at the maximum",
+    "max: 5 pages at length one, 8 at the maximum",
   ]);
   expect(
     requestWorkViolations({
       requests: [
-        judged({ key: "grows", pagesAt2N: 40 }),
+        judged({ key: "grows", statementsAt2N: [statement(40)] }),
         judged({ key: "fixed" }),
       ],
       allowances: new Set(["grows", "fixed"]),
     }),
   ).toEqual([
-    "fixed: reads 10 pages at N and at 2N within budget; remove its allowance",
+    "fixed: reads the same pages at N and at 2N within budget; remove its allowance",
   ]);
 });
 
@@ -208,6 +233,8 @@ const judge = (
       outcome: work.value,
       pagesAtN: work.sharedBlocks,
       pagesAt2N: twice.work.sharedBlocks,
+      statementsAtN: work.statements,
+      statementsAt2N: twice.work.statements,
       budgetPages: readBudgetPages(request.budgetId),
       slowestStatementMs: Math.max(
         0,

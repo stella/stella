@@ -132,6 +132,7 @@ const CONSUMERS = {
     "pages",
   "apps/api/src/tests/query-plans/old-sitemap-refresh-fixture.ts": "sitemap",
   "apps/api/src/tests/query-plans/registry.ts": "search",
+  "apps/api/src/tests/query-perf/request-work-seed.ts": "search",
   "apps/api/src/tests/security/public-law-search-census.ts": "search",
   // Facet snapshots feed search facets.
   "apps/api/src/lib/legal-search/legislation-facet-refresh.ts": "search",

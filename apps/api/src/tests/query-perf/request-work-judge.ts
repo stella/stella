@@ -3,6 +3,58 @@ import {
   MAXIMUM_LIST_CASES,
 } from "./request-surface-definition";
 
+type JudgedStatement = { text: string; sharedBlocks: number };
+
+/**
+ * Pages one statement may read at 2N beyond what it read at N: the index it
+ * descends can gain a level or put its range across one more leaf as the
+ * corpus doubles. A read that walks a rejected population grows by that
+ * population's pages instead, which the fixture keeps far above this.
+ */
+export const STATEMENT_GROWTH_SLACK_PAGES = 2;
+
+/**
+ * Why a request's statements read more at 2N than at N, or nothing. The
+ * same statements run at both sizes; statements of one text are compared
+ * in order of their pages, so concurrent statements may interleave freely.
+ */
+const corpusGrowth = ({
+  statementsAtN,
+  statementsAt2N,
+}: Pick<JudgedRequest, "statementsAtN" | "statementsAt2N">): string[] => {
+  if (statementsAtN.length !== statementsAt2N.length) {
+    return [
+      `issues ${String(statementsAtN.length)} statements at N and ${String(statementsAt2N.length)} at 2N`,
+    ];
+  }
+  const pagesByText = (statements: readonly JudgedStatement[]) => {
+    const byText = new Map<string, number[]>();
+    for (const { text, sharedBlocks } of statements) {
+      byText.set(text, [...(byText.get(text) ?? []), sharedBlocks]);
+    }
+    return byText;
+  };
+  const atN = pagesByText(statementsAtN);
+  const at2N = pagesByText(statementsAt2N);
+  return [...at2N].flatMap(([text, pages]) => {
+    const before = (atN.get(text) ?? []).toSorted((a, b) => a - b);
+    const after = pages.toSorted((a, b) => a - b);
+    if (before.length !== after.length) {
+      return [
+        `runs a statement a different number of times: ${text.slice(0, 80)}`,
+      ];
+    }
+    return after.flatMap((pagesAt2N, index) => {
+      const pagesAtN = before.at(index) ?? 0;
+      return pagesAt2N > pagesAtN + STATEMENT_GROWTH_SLACK_PAGES
+        ? [
+            `${String(pagesAtN)} → ${String(pagesAt2N)} pages: ${text.slice(0, 80)}`,
+          ]
+        : [];
+    });
+  });
+};
+
 /** One measured request at both corpus sizes, as the gate judges it. */
 export type JudgedRequest = {
   key: string;
@@ -14,6 +66,8 @@ export type JudgedRequest = {
     { type: "answered"; results: number } | { type: "refused"; status: number };
   pagesAtN: number;
   pagesAt2N: number;
+  statementsAtN: readonly JudgedStatement[];
+  statementsAt2N: readonly JudgedStatement[];
   budgetPages: number;
   slowestStatementMs: number;
   ownerDeadlineMs: number;
@@ -28,8 +82,9 @@ type RequestWorkViolationOptions = {
 /**
  * Every way a request surface's read work fails the gate.
  *
- * A request reads the same pages at N and 2N and stays within its surface's
- * budget, unless its case is listed with a reason. A listed case that has
+ * A request issues the same statements at N and 2N, none of them reading
+ * more than an index level's slack more pages, and stays within its
+ * surface's budget, unless its case is listed with a reason. A listed case that has
  * become bounded is reported too, so the list only shrinks as reads are
  * fixed. A list at its maximum reads no more than at length one unless its
  * input declares why; a filter value the corpus holds must answer decisions,
@@ -48,12 +103,13 @@ export const requestWorkViolations = ({
     .map((key) => `${key}: allowed, but no measured request has this key`);
   for (const request of requests) {
     const { key } = request;
-    const grows = request.pagesAt2N !== request.pagesAtN;
+    const growth = corpusGrowth(request);
+    const grows = growth.length > 0;
     const overBudget = request.pagesAt2N > request.budgetPages;
     if (allowances.has(key)) {
       if (!grows && !overBudget) {
         violations.push(
-          `${key}: reads ${String(request.pagesAtN)} pages at N and at 2N within budget; remove its allowance`,
+          `${key}: reads the same pages at N and at 2N within budget; remove its allowance`,
         );
       }
     } else {
@@ -62,10 +118,8 @@ export const requestWorkViolations = ({
           `${key}: ${String(request.pagesAt2N)} pages at 2N, budget ${String(request.budgetPages)}`,
         );
       }
-      if (grows) {
-        violations.push(
-          `${key}: ${String(request.pagesAtN)} pages at N, ${String(request.pagesAt2N)} at 2N`,
-        );
+      for (const reason of growth) {
+        violations.push(`${key}: ${reason}`);
       }
     }
     if (
@@ -78,7 +132,11 @@ export const requestWorkViolations = ({
       const atLengthOne = pagesAtN.get(request.lengthOneKey);
       if (atLengthOne === undefined) {
         violations.push(`${key}: no length-one case to compare with`);
-      } else if (request.pagesAtN > atLengthOne) {
+      } else if (
+        request.pagesAtN >
+        atLengthOne +
+          STATEMENT_GROWTH_SLACK_PAGES * request.statementsAtN.length
+      ) {
         violations.push(
           `${key}: ${String(atLengthOne)} pages at length one, ${String(request.pagesAtN)} at the maximum`,
         );
