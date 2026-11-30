@@ -48,7 +48,7 @@ export const TeamAvatars = ({
   const overflow = totalCount - visible.length;
 
   return (
-    <div className="flex items-center -space-x-1">
+    <div className="overlap-stack">
       {visible.map((m) => {
         const isLead = leadUserId === m.userId;
         const displayName =
@@ -62,8 +62,8 @@ export const TeamAvatars = ({
             render={
               <span
                 className={cn(
-                  "ring-background inline-flex shrink-0 rounded-full ring-2",
-                  isLead && "ring-primary",
+                  "inline-flex shrink-0 rounded-full",
+                  isLead && "ring-primary ring-2",
                 )}
               />
             }
@@ -89,8 +89,7 @@ export const TeamAvatars = ({
           render={
             <span
               className={cn(
-                "bg-muted text-muted-foreground ring-background relative z-10",
-                "flex items-center justify-center rounded-full font-medium tabular-nums ring-2",
+                "bg-muted text-muted-foreground flex items-center justify-center rounded-full font-medium tabular-nums",
                 size,
                 textSize,
               )}

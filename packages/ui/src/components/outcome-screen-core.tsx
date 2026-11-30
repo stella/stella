@@ -46,7 +46,7 @@ export const OutcomeStatusBadge = ({
   return (
     <span
       className={cn(
-        "text-background ring-background motion-safe:animate-outcome-badge flex size-5 items-center justify-center rounded-full ring-2",
+        "text-background motion-safe:animate-outcome-badge flex size-5 items-center justify-center rounded-full",
         toneClass,
         className,
       )}
@@ -58,15 +58,20 @@ export const OutcomeStatusBadge = ({
   );
 };
 
-export const StellaOutcomeTile = () => (
-  <span className={OUTCOME_TILE_CLASS} data-slot="outcome-tile">
+export const StellaOutcomeTile = ({ className }: { className?: string }) => (
+  <span className={cn(OUTCOME_TILE_CLASS, className)} data-slot="outcome-tile">
     <StellaMark className="size-7" />
   </span>
 );
 
+// The badge (20px, 5px past the corner) is cut out of the tile with a 2px gap
+// by a mask, so the gap is transparent on any page colour.
+const BADGE_CUTOUT_CLASS =
+  "[mask-image:radial-gradient(circle_at_calc(100%-5px)_calc(100%-5px),transparent_12px,black_12.5px)] rtl:[mask-image:radial-gradient(circle_at_5px_calc(100%-5px),transparent_12px,black_12.5px)]";
+
 const OutcomeGlyph = ({ tone }: { tone: OutcomeTone }) => (
   <div className="relative" aria-hidden="true">
-    <StellaOutcomeTile />
+    <StellaOutcomeTile className={BADGE_CUTOUT_CLASS} />
     <OutcomeStatusBadge
       className="absolute -end-1.25 -bottom-1.25"
       tone={tone}

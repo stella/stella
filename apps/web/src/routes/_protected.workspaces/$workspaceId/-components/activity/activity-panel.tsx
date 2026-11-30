@@ -1222,11 +1222,18 @@ const TimelineEntry = ({
         }
       />
       <span className="relative flex justify-center">
+        {/* The line stops 4px short of the marker on both sides instead of
+            running behind a marker filled with the page colour, so the gap
+            holds on whatever surface the panel sits on. */}
         <span
           aria-hidden="true"
-          className="bg-border absolute inset-y-0 start-1/2 w-px"
+          className="bg-border absolute start-1/2 top-0 h-1.5 w-px"
         />
-        <span className="bg-background text-muted-foreground ring-background group-hover:text-foreground relative z-10 mt-2.5 flex size-7 items-center justify-center rounded-full ring-4">
+        <span
+          aria-hidden="true"
+          className="bg-border absolute start-1/2 top-10.5 bottom-0 w-px"
+        />
+        <span className="text-muted-foreground group-hover:text-foreground mt-2.5 flex size-7 items-center justify-center rounded-full">
           {marker}
         </span>
       </span>

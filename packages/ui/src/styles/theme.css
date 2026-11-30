@@ -1508,3 +1508,41 @@
     color: oklch(0.85 0.11 var(--cat-hue));
   }
 }
+
+/* A row of equal round items (faces, avatars, "+N") that overlap, each cut
+ * out of the one before it. The cut is a mask on the earlier item where the
+ * next one sits, plus a gap, so the gap shows whatever lies behind the row:
+ * a ring or border painted in the page colour shows as a frame on any other
+ * surface, such as a row or button on hover. `overlap-stack-<n>` sets the
+ * overlap in spacing steps. */
+@utility overlap-stack {
+  --overlap-stack-step: var(--overlap-stack-overlap, --spacing(1));
+  display: flex;
+  align-items: center;
+
+  & > :not(:first-child) {
+    margin-inline-start: calc(var(--overlap-stack-step) * -1);
+  }
+
+  /* The cut is the next item's circle (radius 50%) grown by a 2px gap. The
+   * gap sits in the colour stops: browsers reject a radius mixing % and px. */
+  & > :not(:last-child) {
+    mask-image: radial-gradient(
+      50% 50% at calc(150% - var(--overlap-stack-step)) 50%,
+      transparent calc(100% + 2px),
+      black calc(100% + 2.5px)
+    );
+  }
+
+  &:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *) > :not(:last-child) {
+    mask-image: radial-gradient(
+      50% 50% at calc(var(--overlap-stack-step) - 50%) 50%,
+      transparent calc(100% + 2px),
+      black calc(100% + 2.5px)
+    );
+  }
+}
+
+@utility overlap-stack-* {
+  --overlap-stack-overlap: --spacing(--value(number));
+}

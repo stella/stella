@@ -74,12 +74,20 @@ const PairedOutcomeGlyph = ({
     <span className={OUTCOME_TILE_CLASS} data-slot="outcome-tile">
       {counterpart}
     </span>
-    <span className="relative flex w-16 items-center justify-center">
+    {/* The connector stops 2px short of the badge on both sides rather than
+        running behind a badge ringed in the page colour. */}
+    <span className="flex w-16 items-center gap-0.5">
+      {/* Each half grows from the badge, as the whole line grew from its
+          middle. */}
       <span
-        className="bg-border motion-safe:animate-outcome-connector h-px w-full"
+        className="bg-border motion-safe:animate-outcome-connector h-px flex-1 origin-right rtl:origin-left"
         data-slot="outcome-connector"
       />
-      <OutcomeStatusBadge className="absolute" tone={tone} />
+      <OutcomeStatusBadge tone={tone} />
+      <span
+        className="bg-border motion-safe:animate-outcome-connector h-px flex-1 origin-left rtl:origin-right"
+        data-slot="outcome-connector"
+      />
     </span>
     <StellaOutcomeTile />
   </div>
