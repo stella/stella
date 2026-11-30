@@ -20,3 +20,6 @@ export type AiCellSettlement =
   | (SettlementMetadata & { type: "notFoundInCutDocument" })
   | (SettlementMetadata & { type: "refused"; reason: "modelRefusal" })
   | (SettlementMetadata & { type: "failed" });
+
+/** A translation of a table's answers covers more cells than one request may. */
+export const CELL_TRANSLATION_TOO_MANY_CODE = "cell_translation_too_many";

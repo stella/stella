@@ -9,6 +9,7 @@ import type {
   SKILL_RESOURCE_REFUSAL_CODE,
   SKILL_SOURCE_UNREACHABLE_CODE,
 } from "./agent-skills";
+import type { CELL_TRANSLATION_TOO_MANY_CODE } from "./ai-cell-settlement";
 import type { AIFailureCode } from "./ai-errors";
 import type { InvoiceIssueBlockerCode } from "./billing";
 import type { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "./billing-money";
@@ -208,6 +209,7 @@ export type DomainApiRefusalCode =
   | typeof PUBLIC_COUNTRY_UNAVAILABLE_CODE
   | typeof READER_ANSWER_ANCHOR_MISMATCH_CODE
   | typeof SAVED_SEARCH_NOT_FOUND_ERROR_CODE
+  | typeof CELL_TRANSLATION_TOO_MANY_CODE
   | typeof SKILL_EXPORT_TOO_LARGE_CODE
   | typeof SKILL_PACKAGE_SKILL_NOT_FOUND_CODE
   | typeof SKILL_SOURCE_UNREACHABLE_CODE
