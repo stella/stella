@@ -565,10 +565,10 @@ export const createSsoSignInPlugin = () => {
   return {
     id: plugin.id,
     version: plugin.version,
-    // Widened to the generic plugin `init` on purpose: its exact return type
-    // (option and database-hook generics) would otherwise flow into the whole
-    // auth type and multiply typecheck work; the runtime value is the plugin's.
-    init: plugin.init as BetterAuthPlugin["init"],
+    // The plugin defines `init` at runtime, but its published return type
+    // does not declare it; read it through the generic plugin type. Its
+    // exact type would also flow into the whole auth type.
+    init: (plugin as BetterAuthPlugin).init,
     endpoints: {
       signInSSO: plugin.endpoints.signInSSO,
       callbackSSO: plugin.endpoints.callbackSSO,
