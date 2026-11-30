@@ -52,7 +52,10 @@ import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpu
 import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
 import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
-import { waitForEveryShardPublished } from "@/api/tests/helpers/corpus-engine-publication";
+import {
+  corpusEngineMutationBase,
+  waitForEveryShardPublished,
+} from "@/api/tests/helpers/corpus-engine-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -81,6 +84,7 @@ const COMMIT_TIMEOUT_SECS = 10;
 const TEST_TIMEOUT_MS = 600_000;
 const SETTLE_TIMEOUT_MS = 300_000;
 const POLL_MS = 2000;
+const INDEX_CREATE_TIMEOUT_MS = 60_000;
 /** The shortest lease the store takes; a later poll may claim again after it. */
 const SETTLEMENT_LEASE_MS = 5000;
 /** Past any maturation period, so a settlement proof is not held back. */
@@ -501,23 +505,35 @@ const cleanUpToSettlement = async (
   );
 };
 
+/**
+ * The generation's own index configuration, on a commit window of seconds and
+ * with merges off: the engine applies a delete only to mature splits, and
+ * with no merge policy every split is mature at once, so a delete settles in
+ * the test's time. The typed client admits only the production merge policy,
+ * so the index is created over the REST API.
+ */
 const createEngineIndex = async (
   { manifest }: GenerationCase,
   indexId: string,
 ) => {
   const config = corpusIndexConfigFromManifest(manifest, indexId);
-  const created = await engine.createIndex(
-    {
+  const response = await fetch(`${corpusEngineMutationBase()}/api/v1/indexes`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
       ...config,
       indexing_settings: {
         ...config.indexing_settings,
         commit_timeout_secs: COMMIT_TIMEOUT_SECS,
+        merge_policy: { type: "no_merge" },
       },
-    },
-    "unobserved",
-  );
-  if (created.isErr()) {
-    throw created.error;
+    }),
+    signal: AbortSignal.timeout(INDEX_CREATE_TIMEOUT_MS),
+  });
+  if (!response.ok) {
+    panic(
+      `create ${indexId}: ${String(response.status)} ${await response.text()}`,
+    );
   }
 };
 
