@@ -90,73 +90,34 @@ const mount = async () => {
   const emailButton = await waitFor(() =>
     ui.getByRole("button", { name: messages.auth.continueWithEmail }),
   );
-  const passwordButton = ui.getByRole("button", {
-    name: messages.auth.signInWithPassword,
-  });
-  return { ui, emailButton, passwordButton };
+  return { ui, emailButton };
 };
 
 const isFilled = (button: HTMLElement) =>
   button.classList.contains("bg-primary");
 
-// A method typed into a form is marked on its email field, never on the
-// submit button: the badge is the field's description.
-const emailFieldOf = (submit: HTMLElement) => {
-  const field = submit.closest("form")?.querySelector('input[type="email"]');
-  if (!(field instanceof HTMLInputElement)) {
-    throw new TypeError("the submit button's form has no email field");
-  }
-  return field;
-};
-
-const isDescribedByBadge = (element: HTMLElement, badge: HTMLElement) => {
-  const description = badge.closest('[data-slot="field-description"]');
-  return (
-    description !== null &&
-    description.id !== "" &&
-    (element.getAttribute("aria-describedby") ?? "")
-      .split(" ")
-      .includes(description.id)
-  );
-};
-
-test("the last-used method is the only filled action and its email field carries the badge", async () => {
-  browserCookie(() => `theme=dark; ${LAST_USED_COOKIE}=email`);
-  const { ui, emailButton, passwordButton } = await mount();
-
-  expect(isFilled(passwordButton)).toBe(true);
-  const badge = ui.getByText(messages.auth.lastUsed);
-  expect(isDescribedByBadge(emailFieldOf(passwordButton), badge)).toBe(true);
-  expect(isDescribedByBadge(emailFieldOf(emailButton), badge)).toBe(false);
-  expect(isDescribedByBadge(passwordButton, badge)).toBe(false);
-  expect(isFilled(emailButton)).toBe(false);
-  expect(isDescribedByBadge(emailButton, badge)).toBe(false);
-});
-
-test("an email-code sign-in marks the email-code field, not its button", async () => {
-  browserCookie(() => `${LAST_USED_COOKIE}=email-otp`);
-  const { ui, emailButton, passwordButton } = await mount();
-
-  expect(isFilled(emailButton)).toBe(true);
-  const badge = ui.getByText(messages.auth.lastUsed);
-  expect(isDescribedByBadge(emailFieldOf(emailButton), badge)).toBe(true);
-  expect(isDescribedByBadge(emailFieldOf(passwordButton), badge)).toBe(false);
-  expect(isDescribedByBadge(emailButton, badge)).toBe(false);
-  expect(isFilled(passwordButton)).toBe(false);
-});
+// The page marks the last-used method by emphasis alone: no badge or label
+// is drawn on or beside any control.
+const LAST_USED_LABEL = /last used/iu;
 
 test.each([
+  ["an email-code sign-in", "email-otp"],
+  ["a password sign-in, chosen at the code step on this page", "email"],
   ["no stored method", null],
   ["an unknown method", "passkey"],
   ["a method this page does not offer", "google"],
-])("%s leaves the default emphasis and no badge", async (_label, stored) => {
-  browserCookie(() => (stored === null ? "" : `${LAST_USED_COOKIE}=${stored}`));
-  const { ui, emailButton, passwordButton } = await mount();
+])(
+  "%s keeps the email step the filled action without a badge",
+  async (_label, stored) => {
+    browserCookie(() =>
+      stored === null ? "" : `theme=dark; ${LAST_USED_COOKIE}=${stored}`,
+    );
+    const { ui, emailButton } = await mount();
 
-  expect(isFilled(emailButton)).toBe(true);
-  expect(isFilled(passwordButton)).toBe(true);
-  expect(ui.queryByText(messages.auth.lastUsed)).toBeNull();
-});
+    expect(isFilled(emailButton)).toBe(true);
+    expect(ui.queryByText(LAST_USED_LABEL)).toBeNull();
+  },
+);
 
 test("blocked cookie storage renders the page without a highlight", async () => {
   browserCookie(() => {
@@ -165,5 +126,5 @@ test("blocked cookie storage renders the page without a highlight", async () => 
   const { ui, emailButton } = await mount();
 
   expect(isFilled(emailButton)).toBe(true);
-  expect(ui.queryByText(messages.auth.lastUsed)).toBeNull();
+  expect(ui.queryByText(LAST_USED_LABEL)).toBeNull();
 });

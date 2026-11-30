@@ -98,9 +98,14 @@ const mount = async (
     path: "/auth/organization",
     component: () => <div data-testid="existing-session" />,
   });
+  const codeStep = router.createRoute({
+    getParentRoute: () => root,
+    path: "/auth/otp",
+    component: () => <div data-testid="code-step" />,
+  });
   const appRouter = router.createRouter({
     history: router.createMemoryHistory({ initialEntries: ["/auth/sign-in"] }),
-    routeTree: root.addChildren([route, twoFactor, organization]),
+    routeTree: root.addChildren([route, twoFactor, organization, codeStep]),
     isServer: false,
   });
   await appRouter.load();
@@ -125,40 +130,15 @@ test("offers no password sign-in without the capability", async () => {
   expect(ui.queryByPlaceholderText(messages.auth.password)).toBeNull();
 });
 
-test("swaps the email step for the password form, carrying the typed address", async () => {
+test("keeps the password choice off the email step, for the code step to offer", async () => {
   const { ui } = await mount({ ...emailOnly, reviewPasswordSignIn: true });
 
-  const option = ui.getByRole("button", { name: messages.auth.usePassword });
-  expect(ui.queryByPlaceholderText(messages.auth.password)).toBeNull();
-  fireEvent.change(ui.getByPlaceholderText(messages.auth.emailPlaceholder), {
-    target: { value: "review@example.test" },
-  });
-
-  fireEvent.click(option);
-
-  const passwordField = await ui.findByPlaceholderText(messages.auth.password);
   expect(
-    ui.getByRole("button", { name: messages.auth.signInWithPassword }),
-  ).toBeDefined();
-  // One form on the page: the email step and its link are gone.
-  for (const name of [
-    messages.auth.usePassword,
-    messages.auth.continueWithEmail,
-  ]) {
-    expect(ui.queryByRole("button", { name })).toBeNull();
-  }
-  const emailFields = ui.getAllByPlaceholderText(
-    messages.auth.emailPlaceholder,
-  );
-  expect(emailFields).toHaveLength(1);
-  expect(emailFields.at(0)?.getAttribute("value")).toBe("review@example.test");
-  expect(document.activeElement).toBe(passwordField);
-
-  fireEvent.click(ui.getByRole("button", { name: messages.auth.useEmailCode }));
-
-  await waitFor(() =>
     ui.getByRole("button", { name: messages.auth.continueWithEmail }),
-  );
+  ).toBeDefined();
+  expect(
+    ui.queryByRole("button", { name: messages.auth.usePassword }),
+  ).toBeNull();
   expect(ui.queryByPlaceholderText(messages.auth.password)).toBeNull();
 });
 
@@ -201,8 +181,11 @@ test("shows the password form alone when the page has no email step", async () =
   ).toBeNull();
 });
 
-test("swaps the email-code form for the password form when the server names a password account", async () => {
-  const { ui } = await mount({ ...emailOnly, reviewPasswordSignIn: true });
+test("an address that signs in only with a password moves on to the code step like any other", async () => {
+  const { ui, appRouter } = await mount({
+    ...emailOnly,
+    reviewPasswordSignIn: true,
+  });
   const requested: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request) => {
@@ -229,17 +212,11 @@ test("swaps the email-code form for the password form when the server names a pa
     ui.getByRole("button", { name: messages.auth.continueWithEmail }),
   );
 
-  const passwordField = await ui.findByPlaceholderText(messages.auth.password);
+  await ui.findByTestId("code-step");
   expect(requested).toHaveLength(1);
-  expect(
-    ui.queryByRole("button", { name: messages.auth.continueWithEmail }),
-  ).toBeNull();
-  const emailFields = ui.getAllByPlaceholderText(
-    messages.auth.emailPlaceholder,
-  );
-  expect(emailFields).toHaveLength(1);
-  expect(emailFields.at(0)?.getAttribute("value")).toBe("review@example.test");
-  expect(document.activeElement).toBe(passwordField);
+  expect(appRouter.state.location.search).toMatchObject({
+    email: "review@example.test",
+  });
 });
 
 test("password two-factor sign-in clears the old session before the challenge guard", async () => {
@@ -248,6 +225,7 @@ test("password two-factor sign-in clears the old session before the challenge gu
   const { client, ui, appRouter } = await mount(
     {
       ...emailOnly,
+      emailOtp: false,
       localPassword: true,
     },
     { mode: SIGN_IN_MODE.reauthenticate, events },
@@ -287,7 +265,9 @@ test("password two-factor sign-in clears the old session before the challenge gu
   );
   fireEvent.change(
     passwordFields.getByPlaceholderText(messages.auth.password),
-    { target: { value: "correct horse battery staple" } },
+    {
+      target: { value: "correct horse battery staple" },
+    },
   );
   fireEvent.click(passwordSubmit);
 
@@ -303,7 +283,11 @@ test("password two-factor sign-in clears the old session before the challenge gu
 });
 
 test("a committed password sign-in with a failed session refresh stays on the form and notifies once", async () => {
-  const { ui, appRouter } = await mount({ ...emailOnly, localPassword: true });
+  const { ui, appRouter } = await mount({
+    ...emailOnly,
+    emailOtp: false,
+    localPassword: true,
+  });
   const requested: string[] = [];
   globalThis.fetch = Object.assign(
     async (input: string | URL | Request) => {

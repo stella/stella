@@ -325,10 +325,30 @@ export type OrganizationSsoSettingsResponse = v.InferOutput<
   typeof organizationSsoSettingsResponseSchema
 >;
 
+/**
+ * Which identity provider a connection signs in with, derived from its
+ * issuer, so a sign-in screen can show that provider's own mark. `generic`
+ * covers every issuer without a mark of its own.
+ */
+export const SSO_PROVIDER_KINDS = [
+  "microsoft",
+  "google",
+  "okta",
+  "generic",
+] as const;
+export type SsoProviderKind = (typeof SSO_PROVIDER_KINDS)[number];
+
 export const publicSsoProviderOptionSchema = v.object({
   providerId: v.string(),
   displayName: v.nullable(v.string()),
   protocol: v.picklist(SSO_PROTOCOLS),
+  providerKind: v.picklist(SSO_PROVIDER_KINDS),
+  /**
+   * The organization's name and uploaded logo (a PNG, JPEG or WebP data
+   * URL), present only when the organization has a verified domain.
+   */
+  organizationName: v.nullable(v.string()),
+  organizationLogo: v.nullable(v.string()),
 });
 
 export type PublicSsoProviderOption = v.InferOutput<
