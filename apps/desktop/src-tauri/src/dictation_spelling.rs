@@ -189,28 +189,48 @@ pub fn rewrite_misheard(text: &str, words: &[CustomWord]) -> String {
     }
     current = next;
   }
-  // A chain of forms that has not settled stays as dictated: a partial
-  // rewrite would change again the next time it is read.
-  text.to_string()
+  // The last rewrite counts only once it settles; a chain of forms that
+  // has not settled stays as dictated, as a partial rewrite would change
+  // again the next time it is read.
+  if rewrite_once(&current, &entries) == current {
+    current
+  } else {
+    text.to_string()
+  }
+}
+
+/// What one place of the text is written as: the pieces it covers, and how
+/// many bytes of the punctuation before it a form's leading punctuation
+/// took.
+struct Rewrite {
+  written: String,
+  taken: usize,
+  lead: usize,
 }
 
 fn rewrite_once(text: &str, entries: &[MisheardEntry]) -> String {
   let pieces = pieces(text);
   let mut out = String::with_capacity(text.len());
   let mut index = 0;
+  // Whether the piece before stands as the text has it, so a form's
+  // leading punctuation can be taken from it.
+  let mut verbatim = false;
   while index < pieces.len() {
     let found = match pieces[index] {
-      Piece::Word(_) => heard_at(&pieces, index, entries),
+      Piece::Word(_) => heard_at(&pieces, index, entries, verbatim),
       Piece::Between(_) => None,
     };
     match found {
-      Some((written, taken)) => {
-        out.push_str(&written);
-        index += taken;
+      Some(rewrite) => {
+        out.truncate(out.len() - rewrite.lead);
+        out.push_str(&rewrite.written);
+        index += rewrite.taken;
+        verbatim = false;
       }
       None => {
         out.push_str(&joined(&pieces[index..=index]));
         index += 1;
+        verbatim = true;
       }
     }
   }
@@ -335,6 +355,9 @@ struct Heard {
   /// stays as it is.
   written: Option<String>,
   taken: usize,
+  /// Bytes of the punctuation before it the form's leading punctuation
+  /// takes.
+  lead: usize,
 }
 
 /// What the text from `start` on is heard as, written, and how many pieces
@@ -342,12 +365,15 @@ struct Heard {
 /// left as it stands. The closest wins, then the one without an ending,
 /// then the one with more words; a form wins over its own word. Two equally
 /// close that write the text differently leave the longest stretch either
-/// covers as it stands. `None` when nothing is close.
+/// covers as it stands. A form with leading punctuation matches only where
+/// the piece before stands as the text has it (`verbatim`), and takes that
+/// punctuation. `None` when nothing is close.
 fn heard_at(
   pieces: &[Piece<'_>],
   start: usize,
   entries: &[MisheardEntry],
-) -> Option<(String, usize)> {
+  verbatim: bool,
+) -> Option<Rewrite> {
   let mut best: Option<Heard> = None;
   let mut tied: Option<usize> = None;
   let mut consider = |candidate: Heard| match &best {
@@ -381,9 +407,13 @@ fn heard_at(
         ),
         written: None,
         taken: aligned.taken,
+        lead: 0,
       });
     }
     for form in &entry.forms {
+      if !form.lead.is_empty() && !verbatim {
+        continue;
+      }
       let Some(heard) = align_heard(pieces, start, form, &entry.stems) else {
         continue;
       };
@@ -392,7 +422,8 @@ fn heard_at(
       }
       let last_word = heard.carried.as_deref().unwrap_or(&entry.last_word);
       // The text's own punctuation stands where the word starts or ends
-      // with it.
+      // with it; a form's leading punctuation is the form's, not the
+      // text's.
       let preceding =
         start
           .checked_sub(1)
@@ -400,6 +431,7 @@ fn heard_at(
           .map_or("", |piece| match piece {
             Piece::Word(text) | Piece::Between(text) => *text,
           });
+      let preceding = &preceding[..preceding.len() - form.lead.len()];
       let before = if preceding.ends_with(entry.before.as_str()) {
         ""
       } else {
@@ -435,17 +467,25 @@ fn heard_at(
           &original,
         )),
         taken: heard.taken,
+        lead: form.lead.len(),
       });
     }
   }
   if let Some(span) = tied {
-    return Some((joined(&pieces[start..start + span]), span));
+    return Some(Rewrite {
+      written: joined(&pieces[start..start + span]),
+      taken: span,
+      lead: 0,
+    });
   }
   let heard = best?;
-  let written = heard
-    .written
-    .unwrap_or_else(|| joined(&pieces[start..start + heard.taken]));
-  Some((written, heard.taken))
+  Some(Rewrite {
+    written: heard
+      .written
+      .unwrap_or_else(|| joined(&pieces[start..start + heard.taken])),
+    taken: heard.taken,
+    lead: heard.lead,
+  })
 }
 
 /// How the pieces from `start` on read as a misheard form.
@@ -513,25 +553,29 @@ fn align_heard<'p>(
       rest: None,
     });
   }
-  match pieces.get(start + wanted.len()) {
-    Some(Piece::Between(between)) => {
-      between
-        .strip_prefix(form.trail.as_str())
-        .map(|rest| HeardAt {
-          distance,
-          carried,
-          taken: wanted.len() + 1,
-          rest: Some(rest),
-        })
-    }
-    _ => None,
+  let Some(Piece::Between(between)) = pieces.get(start + wanted.len()) else {
+    return None;
+  };
+  let rest = between.strip_prefix(form.trail.as_str())?;
+  // Taking all of the punctuation would join the word written to the next
+  // word, as "C++17" would read "C Plus Plus17".
+  if rest.is_empty() && pieces.get(start + wanted.len() + 1).is_some() {
+    return None;
   }
+  Some(HeardAt {
+    distance,
+    carried,
+    taken: wanted.len() + 1,
+    rest: Some(rest),
+  })
 }
 
 /// How `word` reads as one word of a misheard form: the edits apart, and,
 /// when it carries an ending the custom word's `word_stems` take, the
 /// custom word's last word with it. `None` when the two differ in a word
-/// with digits, which must match exactly.
+/// with digits, which must match exactly, and when the word is the form
+/// with an ending the custom word cannot take: it is no close miss of the
+/// form then, and writing the word would drop the ending.
 fn hear_word(
   word: &str,
   spelling: &str,
@@ -543,40 +587,45 @@ fn hear_word(
   }
   let folded = fold(word);
   let mut best = (distance(&folded, form), None);
-  if best.0 == 0 || word_stems.is_empty() {
+  if best.0 == 0 {
     return Some(best);
   }
   let folded_letters = folded.chars().collect::<Vec<_>>();
+  let mut foreign_ending = false;
   for stem in stems(spelling, form) {
     // The "e" of -ek or -ec drops where the form dropped it, as the speaker
     // said it; a word without such a stem keeps it.
-    let Some(written) = word_stems
+    let written = word_stems
       .iter()
       .find(|its| its.declension == stem.declension && its.e == stem.e)
       .or_else(|| {
         word_stems
           .iter()
           .find(|its| its.declension == stem.declension)
-      })
-    else {
-      continue;
-    };
+      });
     for ending in stem.declension.endings() {
       let Some(rest) = without_ending(&folded_letters, ending) else {
         continue;
       };
       let apart = distance(&rest, &stem.folded);
-      if apart < best.0 {
-        best = (
-          apart,
-          Some(format!(
-            "{}{}",
-            written.written,
-            spoken_ending(word, ending)
-          )),
-        );
+      match written {
+        Some(written) if apart < best.0 => {
+          best = (
+            apart,
+            Some(format!(
+              "{}{}",
+              written.written,
+              spoken_ending(word, ending)
+            )),
+          );
+        }
+        Some(_) => {}
+        None => foreign_ending |= apart == 0,
       }
     }
+  }
+  if foreign_ending && best.0 > 0 {
+    return None;
   }
   Some(best)
 }

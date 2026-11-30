@@ -768,7 +768,7 @@
         "duplicate": "Das steht schon in der Liste, als Wort oder als falsch erkannte Schreibweise.",
         "full": "Ein Wort fasst höchstens {limit, number} falsch erkannte Schreibweisen. Entfernen Sie eine, um eine weitere hinzuzufügen.",
         "input": "Falsch erkannte Schreibweise von {word} hinzufügen",
-        "invalid": "Eine falsch erkannte Schreibweise darf kein | enthalten und höchstens {limit, number} Zeichen lang sein.",
+        "invalid": "Eine falsch erkannte Schreibweise braucht einen Buchstaben oder eine Ziffer, darf kein | enthalten und höchstens {limit, number} Zeichen lang sein.",
         "title": "Falsch erkannte Schreibweisen von {word}"
       },
       "remove": "{word} entfernen",

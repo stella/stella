@@ -79,7 +79,8 @@ const DICTATION_MISHEARD_SEPARATOR = "|";
 
 /** A misheard form as a custom word holds it: read as a word is, but
  *  refused for any control character, a tab included, before whitespace
- *  is made spaces, and for the separator of the CSV cell its forms share. */
+ *  is made spaces, for the separator of the CSV cell its forms share, and
+ *  without a letter or digit: a form is matched by its words. */
 export const readDictationMisheardForm = (
   raw: string,
 ): DictationTermReading => {
@@ -88,7 +89,8 @@ export const readDictationMisheardForm = (
   }
   const reading = readDictationTerm(raw);
   return reading.type === "term" &&
-    reading.term.includes(DICTATION_MISHEARD_SEPARATOR)
+    (reading.term.includes(DICTATION_MISHEARD_SEPARATOR) ||
+      !/[\p{L}\p{N}]/u.test(reading.term))
     ? { type: "invalid" }
     : reading;
 };
@@ -477,47 +479,52 @@ export const planDictationTermImport = ({
     }
   }
   let misheardLeftOut = 0;
-  // Each form on one word only, the first that lists it, as the editor and
-  // the native side keep it.
+  // Each form on one word only, as the editor and the native side keep it:
+  // every word's own forms first, so a file's form never takes one a word
+  // already holds, then the file's forms in order, the first word that
+  // lists one keeping it.
   const taken = new Set<string>();
-  const words = kept.map(({ word, own, incoming }) => {
-    const wordKey = dictationTermKey(word);
-    const forms: string[] = [];
-    const seen = new Set<string>();
-    // A repeat, or the word itself, is no form left out; only the file's
-    // forms are counted.
-    const take = (raw: string, counted: boolean) => {
-      const reading = readDictationMisheardForm(raw);
-      if (reading.type === "blank") {
-        return;
-      }
-      if (
-        reading.type === "term" &&
-        (seen.has(reading.key) || reading.key === wordKey)
-      ) {
-        return;
-      }
-      if (
-        reading.type !== "term" ||
-        keys.has(reading.key) ||
-        taken.has(reading.key) ||
-        forms.length >= MAX_DICTATION_MISHEARD_FORMS
-      ) {
-        misheardLeftOut += counted ? 1 : 0;
-        return;
-      }
-      seen.add(reading.key);
-      taken.add(reading.key);
-      forms.push(reading.term);
-    };
-    for (const form of own) {
-      take(form, false);
-    }
-    for (const form of incoming) {
-      take(form, true);
-    }
-    return { word, misheard: forms };
+  const words = kept.map(({ word }) => {
+    const misheard: string[] = [];
+    return { word, misheard };
   });
+  // A repeat, or the word itself, is no form left out; only the file's
+  // forms are counted.
+  const take = (at: number, raw: string, counted: boolean) => {
+    const target = words.at(at);
+    const reading = readDictationMisheardForm(raw);
+    if (target === undefined || reading.type === "blank") {
+      return;
+    }
+    if (
+      reading.type === "term" &&
+      (target.misheard.some((form) => dictationTermKey(form) === reading.key) ||
+        reading.key === dictationTermKey(target.word))
+    ) {
+      return;
+    }
+    if (
+      reading.type !== "term" ||
+      keys.has(reading.key) ||
+      taken.has(reading.key) ||
+      target.misheard.length >= MAX_DICTATION_MISHEARD_FORMS
+    ) {
+      misheardLeftOut += counted ? 1 : 0;
+      return;
+    }
+    taken.add(reading.key);
+    target.misheard.push(reading.term);
+  };
+  for (const [at, { own }] of kept.entries()) {
+    for (const form of own) {
+      take(at, form, false);
+    }
+  }
+  for (const [at, { incoming }] of kept.entries()) {
+    for (const form of incoming) {
+      take(at, form, true);
+    }
+  }
   return {
     words,
     added,

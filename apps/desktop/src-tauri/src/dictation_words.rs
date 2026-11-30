@@ -35,6 +35,7 @@ const TOO_MANY: &str = "there are more custom words than stella AI accepts";
 const FORM_REFUSED: &str =
   "a misheard form cannot hold a line break, a control character or a |";
 const FORM_TOO_LONG: &str = "a misheard form is longer than a custom word may be";
+const FORM_WITHOUT_WORD: &str = "a misheard form needs a letter or a digit";
 const TOO_MANY_FORMS: &str = "a custom word has more misheard forms than it may";
 const NO_ACCOUNT: &str = "custom words need a linked account";
 /// Separates a word's forms in a CSV file the speaker exports, so a form
@@ -136,6 +137,10 @@ fn accepted_form(form: &str, limits: Limits) -> Result<Option<&str>, &'static st
   if form.encode_utf16().count() > limits.length {
     return Err(FORM_TOO_LONG);
   }
+  // A form is matched by its words; one without a word never matches.
+  if crate::dictation_spelling::words_of(form).is_empty() {
+    return Err(FORM_WITHOUT_WORD);
+  }
   Ok(Some(form))
 }
 
@@ -144,8 +149,11 @@ fn accepted_form(form: &str, limits: Limits) -> Result<Option<&str>, &'static st
 /// form once in the list, on the first word that lists it, and none that is
 /// a listed word, its own included: a form of two words, or one that is a
 /// word, would rewrite nothing or one word as another.
+/// Words past `max_words` are left out first, so a form gives way only to a
+/// word the list keeps.
 fn tidied<'a>(
   accepted: impl IntoIterator<Item = (&'a str, Vec<&'a str>)>,
+  max_words: usize,
 ) -> Vec<CustomWord> {
   let mut kept: Vec<CustomWord> = Vec::new();
   for (word, forms) in accepted {
@@ -162,6 +170,7 @@ fn tidied<'a>(
       }),
     }
   }
+  kept.truncate(max_words);
   let words = kept
     .iter()
     .map(|custom| custom.word.to_lowercase())
@@ -196,7 +205,7 @@ pub fn normalize(
     }
     accepted_words.push((word, forms));
   }
-  let kept = tidied(accepted_words);
+  let kept = tidied(accepted_words, usize::MAX);
   if kept.len() > limits.words {
     return Err(TOO_MANY);
   }
@@ -246,16 +255,18 @@ fn read_back(stored: &str, limits: Limits) -> Vec<CustomWord> {
     .into_iter()
     .map(CustomWord::from)
     .collect::<Vec<_>>();
-  let mut kept = tidied(words.iter().filter_map(|custom| {
-    let word = accepted(&custom.word, limits).ok()??;
-    let forms = custom
-      .misheard
-      .iter()
-      .filter_map(|form| accepted_form(form, limits).ok().flatten())
-      .collect();
-    Some((word, forms))
-  }));
-  kept.truncate(limits.words);
+  let mut kept = tidied(
+    words.iter().filter_map(|custom| {
+      let word = accepted(&custom.word, limits).ok()??;
+      let forms = custom
+        .misheard
+        .iter()
+        .filter_map(|form| accepted_form(form, limits).ok().flatten())
+        .collect();
+      Some((word, forms))
+    }),
+    limits.words,
+  );
   for custom in &mut kept {
     custom.misheard.truncate(max_misheard_forms());
   }
@@ -308,14 +319,15 @@ fn with_seeded_name(
   if words.len() >= limits.words {
     return None;
   }
-  let seeded = tidied(std::iter::once((name, Vec::new())).chain(words.iter().map(
-    |custom| {
+  let seeded = tidied(
+    std::iter::once((name, Vec::new())).chain(words.iter().map(|custom| {
       (
         custom.word.as_str(),
         custom.misheard.iter().map(String::as_str).collect(),
       )
-    },
-  )));
+    })),
+    usize::MAX,
+  );
   (seeded.len() > words.len()).then_some(seeded)
 }
 
@@ -523,6 +535,11 @@ mod tests {
       normalize(&[misheard("Dvořák", &["x".repeat(11).as_str()])], LIMITS),
       Err(FORM_TOO_LONG)
     );
+    assert_eq!(
+      normalize(&[misheard("Dvořák", &["..."])], LIMITS),
+      Err(FORM_WITHOUT_WORD)
+    );
+    assert!(normalize(&[misheard("Cpp", &["C++"])], LIMITS).is_ok());
     for refused in ["line\nbreak", "tab\there", "a|b"] {
       assert_eq!(
         normalize(&[misheard("Dvořák", &[refused])], LIMITS),
@@ -538,6 +555,18 @@ mod tests {
     let read = read_back(&serde_json::to_string(&stored).unwrap(), LIMITS);
     assert_eq!(read, stored);
     assert_eq!(words_of(read), list(&["Dvořák", "NDA"]));
+    // A form gives way only to a word the list keeps.
+    assert_eq!(
+      read_back(
+        r#"[{"word": "Vltava", "misheard": ["beta"]}, "Gamma", "Delta", "Beta"]"#,
+        LIMITS
+      ),
+      vec![
+        misheard("Vltava", &["beta"]),
+        misheard("Gamma", &[]),
+        misheard("Delta", &[])
+      ]
+    );
     // Forms past the limit or refused are left out when read back.
     assert_eq!(
       read_back(

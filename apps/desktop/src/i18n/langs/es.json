@@ -768,7 +768,7 @@
         "duplicate": "Ya está en la lista, como palabra o como transcripción errónea.",
         "full": "Una palabra admite como máximo {limit, number} transcripciones erróneas. Quite una para añadir otra.",
         "input": "Añadir una transcripción errónea de {word}",
-        "invalid": "Una transcripción errónea no puede contener | ni superar los {limit, number} caracteres.",
+        "invalid": "Una transcripción errónea debe tener una letra o un dígito, y no puede contener | ni superar los {limit, number} caracteres.",
         "title": "Transcripciones erróneas de {word}"
       },
       "remove": "Quitar {word}",

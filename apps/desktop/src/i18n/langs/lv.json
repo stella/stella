@@ -768,7 +768,7 @@
         "duplicate": "Tas jau ir sarakstā kā vārds vai kļūdains pieraksts.",
         "full": "Vienam vārdam var būt ne vairāk kā {limit, number} kļūdaini pieraksti. Lai pievienotu citu, noņemiet kādu.",
         "input": "Pievienot vārda {word} kļūdainu pierakstu",
-        "invalid": "Kļūdains pieraksts nedrīkst saturēt zīmi | vai būt garāks par {limit, number} rakstzīmēm.",
+        "invalid": "Kļūdainā pierakstā jābūt burtam vai ciparam, tas nedrīkst saturēt zīmi | vai būt garāks par {limit, number} rakstzīmēm.",
         "title": "Vārda {word} kļūdainie pieraksti"
       },
       "remove": "Noņemt {word}",

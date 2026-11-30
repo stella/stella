@@ -309,6 +309,7 @@ const DictationPage = ({
   const [read, setRead] = useState<"pending" | "failed" | "done">("pending");
   const [removeFailed, setRemoveFailed] = useState(false);
   const order = useRef<SnapshotOrder>({ shown: 0, started: 0 });
+  const savingWords = useRef(false);
 
   useMountEffect(() => {
     let disposed = false;
@@ -399,8 +400,18 @@ const DictationPage = ({
     await change("dictation_set_cloud_model", { modelId });
   };
 
-  const setCustomWords = async (words: DictationCustomWord[]) =>
-    await change("dictation_set_custom_words", { words });
+  // One write of the list at a time: the editor and an import each send
+  // the whole list as shown, so a second sent before the first answers
+  // would undo the first. A refused write reads as not saved.
+  const setCustomWords = async (words: DictationCustomWord[]) => {
+    if (savingWords.current) {
+      return false;
+    }
+    savingWords.current = true;
+    const saved = await change("dictation_set_custom_words", { words });
+    savingWords.current = false;
+    return saved;
+  };
 
   const setAppSettings = async (settings: DictationAppSetting[]) =>
     await change("dictation_set_app_settings", { settings });

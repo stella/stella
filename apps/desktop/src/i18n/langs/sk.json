@@ -768,7 +768,7 @@
         "duplicate": "Tento výraz už v zozname je, ako slovo alebo chybný prepis.",
         "full": "Jedno slovo pojme najviac {limit, number} chybných prepisov. Ak chcete pridať ďalší, niektorý odoberte.",
         "input": "Pridať chybný prepis výrazu {word}",
-        "invalid": "Chybný prepis nesmie obsahovať znak | ani byť dlhší ako {limit, number} znakov.",
+        "invalid": "Chybný prepis musí obsahovať písmeno alebo číslicu a nesmie obsahovať znak | ani byť dlhší ako {limit, number} znakov.",
         "title": "Chybné prepisy výrazu {word}"
       },
       "remove": "Odobrať {word}",

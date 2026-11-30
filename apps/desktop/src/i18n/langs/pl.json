@@ -768,7 +768,7 @@
         "duplicate": "To jest już na liście jako słowo lub błędny zapis.",
         "full": "Jedno słowo mieści najwyżej {limit, number} błędnych zapisów. Usuń któryś, aby dodać kolejny.",
         "input": "Dodaj błędny zapis wyrazu {word}",
-        "invalid": "Błędny zapis nie może zawierać znaku | ani być dłuższy niż {limit, number} znaków.",
+        "invalid": "Błędny zapis musi zawierać literę lub cyfrę i nie może zawierać znaku | ani być dłuższy niż {limit, number} znaków.",
         "title": "Błędne zapisy wyrazu {word}"
       },
       "remove": "Usuń {word}",

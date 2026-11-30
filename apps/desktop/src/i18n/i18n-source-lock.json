@@ -699,7 +699,7 @@
   "dictation.customWords.misheard.duplicate": "This is already in the list, as a word or a misheard form.",
   "dictation.customWords.misheard.full": "A word takes up to {limit, number} misheard forms. Remove one to add another.",
   "dictation.customWords.misheard.input": "Add a misheard form of {word}",
-  "dictation.customWords.misheard.invalid": "A misheard form cannot hold | or be longer than {limit, number} characters.",
+  "dictation.customWords.misheard.invalid": "A misheard form needs a letter or a digit, and cannot hold | or be longer than {limit, number} characters.",
   "dictation.customWords.misheard.title": "Misheard forms of {word}",
   "dictation.customWords.remove": "Remove {word}",
   "dictation.customWords.title": "Words and names stella should spell correctly",

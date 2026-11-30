@@ -768,7 +768,7 @@
         "duplicate": "Ce terme figure déjà dans la liste, comme mot ou comme mauvaise transcription.",
         "full": "Un mot accepte au plus {limit, number} mauvaises transcriptions. Retirez-en une pour en ajouter une autre.",
         "input": "Ajouter une mauvaise transcription de {word}",
-        "invalid": "Une mauvaise transcription ne peut pas contenir | ni dépasser {limit, number} caractères.",
+        "invalid": "Une mauvaise transcription doit contenir une lettre ou un chiffre, et ne peut pas contenir | ni dépasser {limit, number} caractères.",
         "title": "Mauvaises transcriptions de {word}"
       },
       "remove": "Retirer {word}",

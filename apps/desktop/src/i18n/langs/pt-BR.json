@@ -768,7 +768,7 @@
         "duplicate": "Isso já está na lista, como palavra ou como transcrição errada.",
         "full": "Uma palavra comporta no máximo {limit, number} transcrições erradas. Remova uma para adicionar outra.",
         "input": "Adicionar uma transcrição errada de {word}",
-        "invalid": "Uma transcrição errada não pode conter | nem ter mais de {limit, number} caracteres.",
+        "invalid": "Uma transcrição errada precisa ter uma letra ou um dígito e não pode conter | nem ter mais de {limit, number} caracteres.",
         "title": "Transcrições erradas de {word}"
       },
       "remove": "Remover {word}",

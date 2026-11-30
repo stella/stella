@@ -768,7 +768,7 @@
         "duplicate": "This is already in the list, as a word or a misheard form.",
         "full": "A word takes up to {limit, number} misheard forms. Remove one to add another.",
         "input": "Add a misheard form of {word}",
-        "invalid": "A misheard form cannot hold | or be longer than {limit, number} characters.",
+        "invalid": "A misheard form needs a letter or a digit, and cannot hold | or be longer than {limit, number} characters.",
         "title": "Misheard forms of {word}"
       },
       "remove": "Remove {word}",

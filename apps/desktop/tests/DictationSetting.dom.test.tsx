@@ -1835,6 +1835,61 @@ test("a second save of the custom words waits for the first to answer", async ()
   });
 });
 
+test("an import waits for a pending custom words save, and a form typed meanwhile stays", async () => {
+  const calls: unknown[] = [];
+  const answers: ((value: unknown) => void)[] = [];
+  const transfer = customWords.transfer;
+  const { findByText, getByRole } = await renderSetting(
+    { ...ENABLED_SNAPSHOT, customWords: [{ word: "Dvořák", misheard: [] }] },
+    // A native side that answers a save only when the test says.
+    (command, payload): unknown => {
+      if (command === "dictation_words_open_file") {
+        return { status: "picked", name: "words.txt", text: "Kubernetes\n" };
+      }
+      if (command !== "dictation_set_custom_words") {
+        return undefined;
+      }
+      calls.push(payload);
+      return new Promise((resolve) => {
+        answers.push(resolve);
+      });
+    },
+  );
+  await act(async () => {
+    fireEvent.click(getByRole("button", { name: "Dvořák, 0 misheard forms" }));
+  });
+  const field = getByRole("textbox", {
+    name: misheard.input.replace("{word}", "Dvořák"),
+  });
+  fireEvent.change(field, { target: { value: "vorzak" } });
+  await act(async () => {
+    fireEvent.submit(field.closest("form") ?? field);
+    await Promise.resolve();
+  });
+  fireEvent.change(field, { target: { value: "dvorschak" } });
+
+  await act(async () => {
+    fireEvent.click(getByRole("button", { name: transfer.import }));
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  });
+  await act(async () => {
+    fireEvent.click(getByRole("button", { name: transfer.confirm }));
+    await Promise.resolve();
+  });
+  expect(await findByText(transfer.applyFailed)).toBeTruthy();
+  expect(calls).toHaveLength(1);
+
+  await act(async () => {
+    for (const answer of answers) {
+      answer({ ...ENABLED_SNAPSHOT, customWords: sentWords(calls.at(0)) });
+    }
+    await Promise.resolve();
+  });
+  expect(field instanceof HTMLInputElement && field.value).toBe("dvorschak");
+});
+
 test("a custom word with all its misheard forms takes no more", async () => {
   const { getByRole } = await renderSetting({
     ...ENABLED_SNAPSHOT,

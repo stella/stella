@@ -209,6 +209,10 @@ describe("a list of words in a file", () => {
     expect(readDictationMisheardForm("vor|zak")).toEqual({ type: "invalid" });
     // A tab is refused, not made a space.
     expect(readDictationMisheardForm("vor\tzak")).toEqual({ type: "invalid" });
+    // A form is matched by its words: one needs a letter or a digit.
+    expect(readDictationMisheardForm("...")).toEqual({ type: "invalid" });
+    expect(readDictationMisheardForm("C++").type).toBe("term");
+    expect(readDictationMisheardForm("  ")).toEqual({ type: "blank" });
   });
 });
 
@@ -278,6 +282,23 @@ describe("planning an import", () => {
     // "kpmg" is a listed word, "d|e" is refused, "g" is past the limit,
     // "C" is a form of another word.
     expect(plan.misheardLeftOut).toBe(4);
+  });
+
+  test("a word's own misheard form is never taken by a form of the file", () => {
+    const plan = planDictationTermImport({
+      current: [
+        { word: "Alpha", misheard: [] },
+        { word: "Beta", misheard: ["bee"] },
+      ],
+      rows: [{ word: "Alpha", misheard: ["BEE", "alfah"] }],
+      mode: "merge",
+      limit: 10,
+    });
+    expect(plan.words).toEqual([
+      { word: "Alpha", misheard: ["alfah"] },
+      { word: "Beta", misheard: ["bee"] },
+    ]);
+    expect(plan.misheardLeftOut).toBe(1);
   });
 
   test("a planned list is within its limit and keyed once", () => {

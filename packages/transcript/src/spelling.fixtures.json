@@ -536,5 +536,61 @@
       }
     ],
     "expected": "in C Plus Plus or C, then C Plus Plus."
+  },
+  {
+    "name": "a form's punctuation is not taken where the word written would join the next",
+    "text": "C++17 and C++.",
+    "words": [
+      {
+        "word": "C Plus Plus",
+        "misheard": ["C++"]
+      }
+    ],
+    "expected": "C++17 and C Plus Plus."
+  },
+  {
+    "name": "a form with an ending its word cannot take is no close miss",
+    "text": "s herdliceka",
+    "words": [
+      {
+        "word": "Hrdlička",
+        "misheard": ["herdlicek"]
+      }
+    ],
+    "expected": "s herdliceka"
+  },
+  {
+    "name": "a chain of forms that settles on its last rewrite is kept",
+    "text": "Code0 next next next next",
+    "words": [
+      {
+        "word": "Code1",
+        "misheard": ["Code0 next"]
+      },
+      {
+        "word": "Code2",
+        "misheard": ["Code1 next"]
+      },
+      {
+        "word": "Code3",
+        "misheard": ["Code2 next"]
+      },
+      {
+        "word": "Code4",
+        "misheard": ["Code3 next"]
+      }
+    ],
+    "expected": "Code4"
+  },
+  {
+    "name": "a form's leading punctuation is taken with it",
+    "text": "(#git hub) and git hub",
+    "words": [
+      {
+        "word": "@GitHub",
+        "misheard": ["#git hub"]
+      }
+    ],
+    "expected": "(@GitHub) and git hub"
   }
 ]

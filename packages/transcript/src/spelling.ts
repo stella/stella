@@ -229,10 +229,16 @@ const rewriteMisheard = (
     }
     current = next;
   }
-  // A chain of forms that has not settled stays as dictated: a partial
-  // rewrite would change again the next time it is read.
-  return text;
+  // The last rewrite counts only once it settles; a chain of forms that
+  // has not settled stays as dictated, as a partial rewrite would change
+  // again the next time it is read.
+  return rewriteOnce(current, entries) === current ? current : text;
 };
+
+/** What one place of the text is written as: the pieces it covers, and
+ *  how many code units of the punctuation before it a form's leading
+ *  punctuation took. */
+type Rewrite = { written: string; taken: number; lead: number };
 
 const rewriteOnce = (
   text: string,
@@ -241,19 +247,26 @@ const rewriteOnce = (
   const pieces = splitWords(text);
   let out = "";
   let index = 0;
+  // Whether the piece before stands as the text has it, so a form's
+  // leading punctuation can be taken from it.
+  let verbatim = false;
   for (
     let piece = pieces.at(0);
     piece !== undefined;
     piece = pieces.at(index)
   ) {
     const heard =
-      piece.kind === "word" ? heardAt(pieces, index, entries) : undefined;
+      piece.kind === "word"
+        ? heardAt({ pieces, start: index, entries, verbatim })
+        : undefined;
     if (heard === undefined) {
       out += piece.text;
       index += 1;
+      verbatim = true;
     } else {
-      out += heard.written;
+      out = `${out.slice(0, out.length - heard.lead)}${heard.written}`;
       index += heard.taken;
+      verbatim = false;
     }
   }
   return out;
@@ -353,6 +366,17 @@ type Heard = {
    *  stays as it is. */
   readonly written: string | undefined;
   readonly taken: number;
+  /** Code units of the punctuation before it the form's leading
+   *  punctuation takes. */
+  readonly lead: number;
+};
+
+type HeardAtOptions = {
+  pieces: readonly Piece[];
+  start: number;
+  entries: readonly MisheardEntry[];
+  /** The piece before stands as the text has it. */
+  verbatim: boolean;
 };
 
 /**
@@ -361,13 +385,16 @@ type Heard = {
  * left as it stands. The closest wins, then the one without an ending,
  * then the one with more words; a form wins over its own word. Two equally
  * close that write the text differently leave the longest stretch either
- * covers as it stands. None when nothing is close.
+ * covers as it stands. A form with leading punctuation matches only where
+ * the piece before stands as the text has it, and takes that punctuation.
+ * None when nothing is close.
  */
-const heardAt = (
-  pieces: readonly Piece[],
-  start: number,
-  entries: readonly MisheardEntry[],
-): { written: string; taken: number } | undefined => {
+const heardAt = ({
+  pieces,
+  start,
+  entries,
+  verbatim,
+}: HeardAtOptions): Rewrite | undefined => {
   const found: { best: Heard | undefined; tied: number | undefined } = {
     best: undefined,
     tied: undefined,
@@ -405,9 +432,13 @@ const heardAt = (
         rank: [aligned.distance, aligned.inflected, -entry.word.words],
         written: undefined,
         taken: aligned.taken,
+        lead: 0,
       });
     }
     for (const form of entry.forms) {
+      if (form.lead !== "" && !verbatim) {
+        continue;
+      }
       const heard = alignHeard(pieces, start, form, entry.stems);
       if (
         heard === undefined ||
@@ -416,8 +447,12 @@ const heardAt = (
         continue;
       }
       // The text's own punctuation stands where the word starts or ends
-      // with it.
-      const before = (start > 0 ? textAt(start - 1) : "").endsWith(entry.before)
+      // with it; a form's leading punctuation is the form's, not the
+      // text's.
+      const preceding = start > 0 ? textAt(start - 1) : "";
+      const before = preceding
+        .slice(0, preceding.length - form.lead.length)
+        .endsWith(entry.before)
         ? ""
         : entry.before;
       const following = heard.rest ?? textAt(start + heard.taken);
@@ -437,6 +472,7 @@ const heardAt = (
           joinPieces(pieces.slice(start, start + heard.taken)),
         ),
         taken: heard.taken,
+        lead: form.lead.length,
       });
     }
   }
@@ -445,6 +481,7 @@ const heardAt = (
     return {
       written: joinPieces(pieces.slice(start, start + tied)),
       taken: tied,
+      lead: 0,
     };
   }
   return best === undefined
@@ -453,6 +490,7 @@ const heardAt = (
         written:
           best.written ?? joinPieces(pieces.slice(start, start + best.taken)),
         taken: best.taken,
+        lead: best.lead,
       };
 };
 
@@ -516,21 +554,25 @@ const alignHeard = (
     return { distance, carried, taken: wanted.length, rest: undefined };
   }
   const next = pieces.at(start + wanted.length);
-  return next?.kind === "between" && next.text.startsWith(trail)
-    ? {
-        distance,
-        carried,
-        taken: wanted.length + 1,
-        rest: next.text.slice(trail.length),
-      }
-    : undefined;
+  if (next?.kind !== "between" || !next.text.startsWith(trail)) {
+    return undefined;
+  }
+  const rest = next.text.slice(trail.length);
+  // Taking all of the punctuation would join the word written to the next
+  // word, as "C++17" would read "C Plus Plus17".
+  if (rest === "" && pieces.at(start + wanted.length + 1) !== undefined) {
+    return undefined;
+  }
+  return { distance, carried, taken: wanted.length + 1, rest };
 };
 
 /**
  * How `word` reads as one word of a misheard form: the edits apart, and,
  * when it carries an ending the custom word's `wordStems` take, the custom
  * word's last word with it. None when the two differ in a word with
- * digits, which must match exactly.
+ * digits, which must match exactly, and when the word is the form with an
+ * ending the custom word cannot take: it is no close miss of the form
+ * then, and writing the word would drop the ending.
  */
 const hearWord = (
   word: string,
@@ -548,25 +590,25 @@ const hearWord = (
     distance: distance(folded, form),
     carried: undefined,
   };
-  if (best.distance === 0 || wordStems.length === 0) {
+  if (best.distance === 0) {
     return best;
   }
+  let foreignEnding = false;
   for (const { stem, declension, e } of stems(spelling, form)) {
     // The "e" of -ek or -ec drops where the form dropped it, as the speaker
     // said it; a word without such a stem keeps it.
     const written =
       wordStems.find((its) => its.declension === declension && its.e === e) ??
       wordStems.find((its) => its.declension === declension);
-    if (written === undefined) {
-      continue;
-    }
     for (const ending of ENDINGS[declension]) {
       const rest = withoutEnding(folded, ending);
       if (rest === undefined) {
         continue;
       }
       const apart = distance(rest, stem);
-      if (apart < best.distance) {
+      if (written === undefined) {
+        foreignEnding ||= apart === 0;
+      } else if (apart < best.distance) {
         best = {
           distance: apart,
           carried: `${written.written}${spokenEnding(word, ending)}`,
@@ -574,7 +616,7 @@ const hearWord = (
       }
     }
   }
-  return best;
+  return foreignEnding && best.distance > 0 ? undefined : best;
 };
 
 /** A custom word as `respellWords` compares it: none shorter than

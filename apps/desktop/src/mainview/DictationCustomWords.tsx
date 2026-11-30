@@ -106,9 +106,20 @@ export const DictationCustomWords = ({
       setProblem("full");
       return;
     }
+    const submitted = draft;
     if ((await save([...words, { word, misheard: [] }])) === "saved") {
-      setDraft("");
+      // What was typed while the save was out stays.
+      setDraft((current) => (current === submitted ? "" : current));
       setAsked(null);
+    }
+  };
+
+  // The word's editor closes once the word is gone, so a refused or failed
+  // removal keeps what was typed in it.
+  const remove = async (word: string) => {
+    const removed = await save(words.filter((known) => known.word !== word));
+    if (removed === "saved") {
+      setEditing((current) => (current === word ? null : current));
     }
   };
 
@@ -246,10 +257,7 @@ export const DictationCustomWords = ({
                 <Button
                   aria-label={t("remove", { word })}
                   onClick={() => {
-                    if (editing === word) {
-                      setEditing(null);
-                    }
-                    void save(words.filter((known) => known.word !== word));
+                    void remove(word);
                   }}
                   // The page's controls share one height.
                   size="icon"
@@ -369,8 +377,10 @@ const MisheardForms = ({
       setProblem("full");
       return;
     }
+    const submitted = draft;
     if (await save([...custom.misheard, reading.term])) {
-      setDraft("");
+      // What was typed while the save was out stays.
+      setDraft((current) => (current === submitted ? "" : current));
     }
   };
 

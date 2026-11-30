@@ -768,7 +768,7 @@
         "duplicate": "Ez már szerepel a listán, szóként vagy téves átiratként.",
         "full": "Egy szóhoz legfeljebb {limit, number} téves átirat tartozhat. Újabb hozzáadásához távolítson el egyet.",
         "input": "Téves átirat hozzáadása: {word}",
-        "invalid": "A téves átirat nem tartalmazhat | jelet, és legfeljebb {limit, number} karakter hosszú lehet.",
+        "invalid": "A téves átiratnak betűt vagy számjegyet kell tartalmaznia, nem tartalmazhat | jelet, és legfeljebb {limit, number} karakter hosszú lehet.",
         "title": "Téves átiratok: {word}"
       },
       "remove": "{word} eltávolítása",
