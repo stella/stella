@@ -133,7 +133,7 @@ test.each([
   { jurisdiction: "CZ", trigger: "2015-12-31", amount: 1 },
   { jurisdiction: "SK", trigger: "2018-12-31", amount: 1 },
   { jurisdiction: "CZ", trigger: "2027-12-31", amount: 1 },
-  { jurisdiction: "SK", trigger: "2026-12-31", amount: 1 },
+  { jurisdiction: "SK", trigger: "2027-12-31", amount: 1 },
 ] as const)(
   "$jurisdiction refuses unsupported trigger or nominal dates from $trigger",
   ({ jurisdiction, trigger, amount }) => {

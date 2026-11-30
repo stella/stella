@@ -82,7 +82,7 @@ possible configured policy.
    return errors. Do not add local holiday overrides. Declare court support as
    `unsupported`, or as `available` with a verified `getHoliday` lookup.
 3. Pass the registry and calendar to `createDeadlineCalculator`. For built-in
-   support, add the rule to `DEADLINE_RULES` and verified provider coverage to
+   support, add the rule to `DEADLINE_RULES` and verified holiday-table coverage to
    `HOLIDAY_COVERAGE`; add provider routing metadata when needed. None of these
    steps changes `deadline-calculator.ts`.
 4. Add worked examples and properties for the selected policies, calendar
@@ -98,36 +98,66 @@ is shipped by these fixtures.
 
 ## Holiday calendar and coverage
 
-Only `src/holiday-calendar.ts` imports the pinned `date-holidays` provider.
-It requests public holidays only, with an explicit year, UTC timezone and
-English holiday names. Observances do not move a deadline. The provider is
-initialized lazily in a caller-owned calendar; its memoization is bounded by
-the supported jurisdiction-years. There are no local holiday-data overrides.
+The built-in calendar reads a committed table, `src/holidays.generated.ts`.
+Only `src/holiday-calendar.ts` imports it, and it does no work at import: each
+calendar instance builds and caches one jurisdiction-year on first use. The
+table holds public holidays only, in English. Observances do not move a
+deadline. Two holidays on one date stay separate names. There are no local
+holiday-data overrides.
 
 | Jurisdiction | Verified inclusive calendar years |
 | ------------ | --------------------------------- |
 | CZ           | 2016–2027                         |
-| SK           | 2019–2026                         |
+| SK           | 2019–2027                         |
 
 Both the trigger and all dates consulted during adjustment must be covered.
-A shift past a jurisdiction's last covered year returns `unsupported_date`,
-even when the trigger and nominal end are inside it (for example, an SK shift
-from 2026 into 2027). Coverage is an explicit verification boundary, not a claim
-that later laws or holiday rules stop existing.
+A shift into 2028 returns `unsupported_date`, even when the trigger and nominal
+end are in 2027. A covered year missing from the table returns
+`calendar_failure`, never an empty year. Coverage is an explicit verification
+boundary, not a claim that later laws or holiday rules stop existing.
+`HOLIDAY_COVERAGE` is a separate, reviewed constant: the exported years may
+exceed it, and `holiday-calendar.test.ts` compares every day of every covered
+jurisdiction-year with the statutory holidays.
 
-Known limitations in the pinned provider prevent broader coverage:
+### Export and provenance
 
-- CZ Good Friday is treated as public even before its introduction. The
-  [2015 amendment](https://www.psp.cz/sqw/sbirka.sqw?cz=359&r=2015) first affects
-  Easter 2016.
-- SK lacks the exceptional 30 October 2018 day off (Act 241/1993, § 4a).
-- SK treats 8 May and 15 September as working days indefinitely from 2026.
-  The law's § 4b applies only to 2026; the [National Bank's calendar](https://nbs.sk/o-narodnej-banke/sviatky-v-sr/)
-  confirms their return as days off in 2027.
+The table comes from the MIT-licensed
+[`holidays`](https://github.com/vacanza/holidays) package, pinned to one
+version, in three steps:
 
-Upstream data corrections and verification are required before widening these
-bounds. No upstream issue or patch is published by this change. Full historical
-coverage and the corresponding worked examples of #5323 remain unfinished.
+1. `scripts/export-holidays.py` (PEP 723 inline metadata, hashed
+   `export-holidays.py.lock`) exports each jurisdiction-year with the
+   `public` category and the `en_US` language. It writes
+   `data/holidays/holidays.json` and `data/holidays/provenance.json`
+   (package version, export settings, year ranges and the SHA-256 of the
+   snapshot). The output is deterministic: sorted keys, ISO dates, no
+   timestamps or paths. The package license is kept verbatim in
+   `data/holidays/LICENSE`.
+2. `scripts/generate-holidays.ts` (repository root) verifies the snapshot
+   hash, checks every date, name and ordering rule, and writes
+   `src/holidays.generated.ts`. It is pure, runs in CI as
+   `bun scripts/generate-holidays.ts --check` and never touches the network.
+3. The oracle test and the coverage constant decide what is verified. A passing
+   `--check` shows only that the table is reproducible from the snapshot.
+
+The exporter is a manual refresh and never runs in CI. To refresh, or to widen
+the exported years:
+
+```sh
+uv run --script packages/deadlines/scripts/export-holidays.py
+bun scripts/generate-holidays.ts --write
+bun test packages/deadlines/src
+```
+
+To move to a newer `holidays` release, change the pinned version in the script,
+run `uv lock --script packages/deadlines/scripts/export-holidays.py`, copy
+that release's `LICENSE` to `data/holidays/LICENSE`, re-run the commands above
+and review the snapshot diff against the legislation before editing
+`HOLIDAY_COVERAGE`.
+
+Out of scope: CZ before 2016, SK 2018 and every year after 2027. Full
+historical coverage and the corresponding worked examples of #5323 remain
+unfinished.
 
 The public `HolidayCalendar` contract can replace the provider through the
 optional `calendar` input. Implementations return `Result<PublicHoliday | null,

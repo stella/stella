@@ -1,0 +1,27 @@
+{
+  "exporter": "packages/deadlines/scripts/export-holidays.py",
+  "holidays": {
+    "license": "MIT",
+    "package": "holidays",
+    "repository": "https://github.com/vacanza/holidays",
+    "version": "0.109"
+  },
+  "settings": {
+    "categories": ["public"],
+    "language": "en_US",
+    "years": {
+      "CZ": {
+        "firstYear": 2016,
+        "lastYear": 2027
+      },
+      "SK": {
+        "firstYear": 2019,
+        "lastYear": 2027
+      }
+    }
+  },
+  "snapshot": {
+    "file": "holidays.json",
+    "sha256": "6e84fce7103d5a8b9902e6f469b3b590c57e03e1d820524c2608a7605fabe11f"
+  }
+}

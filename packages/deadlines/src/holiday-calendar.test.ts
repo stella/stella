@@ -4,6 +4,7 @@ import { Temporal } from "@stll/time";
 
 import { DeadlineError } from "./deadline-error";
 import { createHolidayCalendar, HOLIDAY_COVERAGE } from "./holiday-calendar";
+import { HOLIDAY_SNAPSHOT } from "./holidays.generated";
 import type { DeadlineJurisdiction } from "./rules";
 
 // Gregorian computus (Meeus/Jones/Butcher), independent of the holiday provider.
@@ -138,3 +139,61 @@ for (const jurisdiction of ["CZ", "SK"] as const) {
     }
   });
 }
+
+test("a covered year missing from the table is calendar_failure, never an empty year", () => {
+  const calendar = createHolidayCalendar({
+    CZ: { ...HOLIDAY_SNAPSHOT.CZ, 2020: undefined },
+    SK: HOLIDAY_SNAPSHOT.SK,
+  });
+  const date = Temporal.PlainDate.from("2020-12-25");
+  const result = calendar.getPublicHoliday({ jurisdiction: "CZ", date });
+  expect(result.isErr()).toBe(true);
+  if (result.isOk()) {
+    return;
+  }
+  expect(result.error).toBeInstanceOf(DeadlineError);
+  expect(result.error.reason).toBe("calendar_failure");
+  expect(result.error.jurisdiction).toBe("CZ");
+  expect(result.error.date).toBe("2020-12-25");
+  // Years that remain in the table are unaffected.
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "CZ",
+        date: Temporal.PlainDate.from("2021-12-25"),
+      })
+      .unwrap(),
+  ).toEqual({ names: ["Christmas Day"] });
+});
+
+test("names are separate frozen copies of the table", () => {
+  const calendar = createHolidayCalendar();
+  const holiday = calendar
+    .getPublicHoliday({
+      jurisdiction: "CZ",
+      date: Temporal.PlainDate.from("2027-01-01"),
+    })
+    .unwrap();
+  expect(holiday?.names).toEqual([
+    "Independent Czech State Restoration Day",
+    "New Year's Day",
+  ]);
+  expect(Object.isFrozen(holiday?.names)).toBe(true);
+  expect(holiday?.names).not.toBe(HOLIDAY_SNAPSHOT.CZ[2027]?.["2027-01-01"]);
+});
+
+test("unsupported jurisdictions and non-ISO calendars are refused", () => {
+  const calendar = createHolidayCalendar();
+  const unknown = calendar.getPublicHoliday({
+    jurisdiction: "XX",
+    date: Temporal.PlainDate.from("2024-01-01"),
+  });
+  expect(unknown.isErr() && unknown.error.reason).toBe(
+    "unsupported_jurisdiction",
+  );
+  const hebrew = calendar.getPublicHoliday({
+    jurisdiction: "CZ",
+    date: Temporal.PlainDate.from("2024-01-01").withCalendar("hebrew"),
+  });
+  expect(hebrew.isErr() && hebrew.error.reason).toBe("unsupported_date");
+});
