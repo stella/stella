@@ -87,7 +87,7 @@ export const createContinuationStore = ({
     args: string[],
   ): Promise<Result<unknown, ContinuationStoreError>> => {
     if (now() < brokenUntil) {
-      return Result.err({ type: "unavailable", cause: "breaker_open" });
+      return Result.err({ type: "breaker_open" });
     }
     const replied = await Result.tryPromise({
       try: async () =>

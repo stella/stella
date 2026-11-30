@@ -1,10 +1,15 @@
 import { Result } from "better-result";
+import { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
 import type { PublicReadContinuationLimits } from "@/api/lib/legal-search/public-read-continuation";
+import {
+  flushFailureObservations,
+  resetFailureObservationsForTesting,
+} from "@/api/lib/observability/failure-shadow";
 import type { withMcpPublicReadAdmission } from "@/api/lib/rate-limit/mcp-public-read-admission";
 import { isRecord } from "@/api/lib/type-guards";
 import {
@@ -16,6 +21,7 @@ import { MCP_INTERNAL_TOOL_FAILURE } from "@/api/mcp/tool-call-outcome";
 import type { InternalToolResult } from "@/api/mcp/tool-types";
 import { structuredErrorResult, toolDataResult } from "@/api/mcp/tool-utils";
 import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 
 const limits: PublicReadContinuationLimits = {
   leaseMs: 5000,
@@ -54,7 +60,8 @@ const harness = (
   answer: () => InternalToolResult<Data>,
   admitPublicRead: AdmitPublicRead = admitAlways,
 ) => {
-  const { store } = createFakeContinuationStore();
+  const fake = createFakeContinuationStore();
+  const { store } = fake;
   const continuation = createToolContinuation<typeof argsSchema, Data, null>(
     argsSchema,
     {
@@ -90,6 +97,7 @@ const harness = (
     });
   return {
     store,
+    setStoreAvailable: fake.setAvailable,
     call,
     runs: () => runs,
     release: () => {
@@ -182,6 +190,7 @@ describe("public read continuation over MCP", () => {
       await run.store.writeFinished(
         token,
         JSON.stringify({
+          type: "answer",
           complete: true,
           result: { status: "success", data: null },
         }),
@@ -252,5 +261,76 @@ describe("public read continuation over MCP", () => {
     const response = await run.call(3000);
     expect(response).toMatchObject({ status: "success", data: { ok: true } });
     expect(run.runs()).toBe(1);
+  });
+
+  describe("a read that runs out of time", () => {
+    const errorOf = (response: unknown) => fieldOf(response, "error");
+
+    test.each([
+      {
+        shape: "an answered timeout",
+        answer: () =>
+          structuredErrorResult({
+            code: "public_read_timeout",
+            message: "Case-law search exceeded its time budget.",
+            retryable: true,
+          }),
+      },
+      {
+        shape: "a cancelled statement the read threw",
+        answer: (): InternalToolResult<Data> => {
+          throw new SQL.PostgresError("private SQL diagnostics", {
+            code: "ERR_POSTGRES_SERVER_ERROR",
+            errno: "57014",
+            detail: "",
+            hint: "",
+            severity: "ERROR",
+          });
+        },
+      },
+    ])(
+      "$shape ends in a typed timeout its token keeps, never at capacity",
+      async ({ answer }) => {
+        const run = harness(answer);
+        const { token, collected: first } = await collected(run);
+        for (const response of [first, await run.call(2000, token)]) {
+          expect(errorOf(response)).toMatchObject({
+            code: "public_read_timeout",
+            retryable: true,
+          });
+          const hint = fieldOf(errorOf(response), "hint");
+          expect(hint).toContain("without continuation_token");
+          expect(JSON.stringify(response)).not.toContain("capacity");
+          expect(JSON.stringify(response)).not.toContain("SQL diagnostics");
+        }
+        // Polling never reruns a read that ran out of time.
+        expect(run.runs()).toBe(1);
+      },
+    );
+  });
+
+  test("a store failure reaches the shared failure owner", async () => {
+    const logs = installRecordingLogger();
+    resetFailureObservationsForTesting();
+    try {
+      const run = harness(() => toolDataResult<Data, Data>({ ok: true }));
+      run.setStoreAvailable(false);
+      run.release();
+      expect(await run.call(2000)).toMatchObject({
+        status: "success",
+        data: { ok: true },
+      });
+      flushFailureObservations();
+      expect(
+        logs.records.some(
+          ({ attributes }) =>
+            attributes?.["failure.sink"] ===
+            "public_read.continuation_store_failed",
+        ),
+      ).toBe(true);
+    } finally {
+      resetFailureObservationsForTesting();
+      logs.restore();
+    }
   });
 });

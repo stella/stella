@@ -63,12 +63,18 @@ describe("public-read continuation store", () => {
         throw new Error("connection refused");
       },
     });
-    expect(Result.isError(await store.readSpec("w1"))).toBe(true);
+    expect(await store.readSpec("w1")).toMatchObject({
+      error: { type: "unavailable" },
+    });
     expect(connects).toBe(1);
-    expect(Result.isError(await store.readFinished("w1"))).toBe(true);
+    expect(await store.readFinished("w1")).toMatchObject({
+      error: { type: "breaker_open" },
+    });
     expect(connects).toBe(1);
     clock += 6000;
-    expect(Result.isError(await store.readFinished("w1"))).toBe(true);
+    expect(await store.readFinished("w1")).toMatchObject({
+      error: { type: "unavailable" },
+    });
     expect(connects).toBe(2);
   });
 });

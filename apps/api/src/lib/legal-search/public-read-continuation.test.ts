@@ -1,13 +1,20 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import fc from "fast-check";
 
+import { assertProperty, propertySeed } from "@stll/property-testing";
 import { waitFor } from "@stll/test-kit";
 
 import {
   type ContinuationCodec,
+  type ContinuationFailure,
+  type ContinuationOutcome,
+  type ContinuationStep,
   type ContinuationStore,
+  type ContinuationStoreError,
   createPublicReadContinuation,
   type PublicReadContinuationLimits,
+  suggestedRetryAfterMs,
 } from "@/api/lib/legal-search/public-read-continuation";
 import { isRecord } from "@/api/lib/type-guards";
 import { createFakeContinuationStore as createFakeStore } from "@/api/tests/helpers/fake-continuation-store";
@@ -72,7 +79,7 @@ type WorkOptions = {
   caller?: string;
   scope?: string;
   run?: (args: Args) => Promise<Answer>;
-  isOverload?: (error: unknown) => boolean;
+  readFailure?: (error: unknown) => ContinuationFailure;
 };
 
 const workFor = ({
@@ -80,14 +87,14 @@ const workFor = ({
   caller = "caller-1",
   scope = "org-1",
   run = async (args) => ({ query: args.query, complete: true }),
-  isOverload = () => false,
+  readFailure = () => "defect",
 }: WorkOptions = {}) => ({
   workId: id,
   caller,
   scope,
   args: { query: id },
   run: async (args: Args) => Result.ok(await run(args)),
-  isOverload,
+  readFailure,
   judge: ({ complete }: Answer) =>
     complete ? { type: "complete" as const } : { type: "incomplete" as const },
 });
@@ -369,12 +376,12 @@ describe("public read continuation", () => {
     expect(runs).toBe(2);
   });
 
-  test("an overloaded run retries on the next call, then gives up honestly", async () => {
+  test("a run without capacity runs again on the next call, then gives up honestly", async () => {
     const { store } = createFakeStore();
     const instance = createInstance(store, "a", { maxAttempts: 2 });
     let runs = 0;
     const work = workFor({
-      isOverload: () => true,
+      readFailure: () => "capacity",
       run: async () => {
         runs += 1;
         throw new Error("queue full");
@@ -564,6 +571,7 @@ describe("public read continuation", () => {
         await store.writeFinished(
           "work-1",
           JSON.stringify({
+            type: "answer",
             complete: true,
             result: { query: "from-the-store", complete: true },
           }),
@@ -614,6 +622,7 @@ describe("public read continuation", () => {
       Result.unwrap(await store.acquireLease("work-1", "b", 60_000));
       await aborted.promise;
       const theirs = JSON.stringify({
+        type: "answer",
         complete: true,
         result: { query: "theirs", complete: true },
       });
@@ -624,7 +633,11 @@ describe("public read continuation", () => {
         responseDeadlineMs: 1000,
       });
       release.resolve(undefined);
-      await joined;
+      // The work went on elsewhere: still running, not "at capacity".
+      expect(await joined).toMatchObject({
+        status: "running",
+        phase: "running",
+      });
       expect(Result.unwrap(await store.readFinished("work-1"))).toBe(theirs);
     });
 
@@ -683,7 +696,7 @@ describe("public read continuation", () => {
     });
   });
 
-  test("a run that ignores its budget gives its slot back", async () => {
+  test("a run that ignores its budget times out and gives its slot back", async () => {
     const { store } = createFakeStore();
     const instance = createInstance(store, "a", {
       runBudgetMs: 5,
@@ -698,7 +711,7 @@ describe("public read continuation", () => {
         via: "call",
         responseDeadlineMs: 5000,
       }),
-    ).toMatchObject({ status: "running", phase: "not_started" });
+    ).toEqual({ status: "timed_out", token: "work-1" });
     expect(
       await instance.attach({
         work: workFor({ id: "work-2" }),
@@ -753,5 +766,478 @@ describe("public read continuation", () => {
     });
     expect(outcome.status).toBe("finished");
     expect(runs).toBe(1);
+  });
+
+  describe("a run that runs out of time", () => {
+    type Observed = {
+      steps: ContinuationStep[];
+      storeErrors: { operation: string; error: ContinuationStoreError }[];
+    };
+
+    const observedInstance = (
+      store: ContinuationStore,
+      ownerId: string,
+      overrides: Partial<PublicReadContinuationLimits> = {},
+    ) => {
+      const observed: Observed = { steps: [], storeErrors: [] };
+      let clock = 0;
+      const instance = createPublicReadContinuation<Args, Answer, Progress>({
+        codec,
+        store,
+        ownerId,
+        limits: { ...limits, ...overrides },
+        now: () => clock,
+        sleep: neverElapses,
+        onStep: (step) => {
+          observed.steps.push(step);
+        },
+        onStoreError: (operation, error) => {
+          observed.storeErrors.push({ operation, error });
+        },
+      });
+      return {
+        instance,
+        observed,
+        pass: (ms: number) => {
+          clock += ms;
+        },
+      };
+    };
+
+    /** A statement cancelled at its budget, thrown or answered in the value. */
+    const timingOut = (
+      how: "thrown" | "answered",
+      gate: Promise<undefined>,
+    ) => {
+      const counter = { runs: 0 };
+      const work = {
+        ...workFor({ readFailure: () => "timed_out" }),
+        run: async (args: Args) => {
+          counter.runs += 1;
+          await gate;
+          if (how === "thrown") {
+            throw new Error("canceling statement due to statement timeout");
+          }
+          return Result.ok({ query: args.query, complete: false });
+        },
+        judge: ({ complete }: Answer) =>
+          complete
+            ? { type: "complete" as const }
+            : { type: "timed_out" as const },
+      };
+      return { work, runs: () => counter.runs };
+    };
+
+    test.each(["thrown", "answered"] as const)(
+      "%s: final for its token, which never runs it again",
+      async (how) => {
+        const { store } = createFakeStore();
+        const { instance } = observedInstance(store, "a", { maxAttempts: 3 });
+        const gate = deferred();
+        const { work, runs } = timingOut(how, gate.promise);
+        expect(
+          await instance.attach({ work, via: "call", responseDeadlineMs: 0 }),
+        ).toMatchObject({ status: "running" });
+        gate.resolve(undefined);
+        const poll = async () =>
+          await instance.attach({
+            work,
+            via: "token",
+            responseDeadlineMs: 1000,
+          });
+        for (let polls = 0; polls < 4; polls += 1) {
+          expect(await poll()).toEqual({
+            status: "timed_out",
+            token: "work-1",
+          });
+        }
+        expect(runs()).toBe(1);
+      },
+    );
+
+    test("a fresh call runs it again, but only until the attempts run out", async () => {
+      const { store } = createFakeStore();
+      const { instance, observed } = observedInstance(store, "a", {
+        maxAttempts: 3,
+      });
+      const { work, runs } = timingOut("thrown", Promise.resolve(undefined));
+      const call = async () =>
+        await instance.attach({ work, via: "call", responseDeadlineMs: 1000 });
+      expect((await call()).status).toBe("timed_out");
+      expect((await call()).status).toBe("timed_out");
+      expect((await call()).status).toBe("timed_out");
+      expect(await call()).toEqual({ status: "exhausted", token: "work-1" });
+      expect(runs()).toBe(3);
+      expect(
+        observed.steps.flatMap((step) =>
+          step.type === "run_settled" ? [[step.attempt, step.outcome]] : [],
+        ),
+      ).toEqual([
+        [1, "timed_out"],
+        [2, "timed_out"],
+        [3, "timed_out"],
+      ]);
+    });
+
+    test("a token presented on another task reads the timeout instead of running it", async () => {
+      const { store } = createFakeStore();
+      const gate = deferred();
+      const owner = observedInstance(store, "a").instance;
+      const { work, runs } = timingOut("thrown", gate.promise);
+      await owner.attach({ work, via: "call", responseDeadlineMs: 0 });
+      const settled = owner.attach({
+        work,
+        via: "call",
+        responseDeadlineMs: 1000,
+      });
+      gate.resolve(undefined);
+      expect((await settled).status).toBe("timed_out");
+      const other = observedInstance(store, "b").instance;
+      expect(
+        await other.attach({ work, via: "token", responseDeadlineMs: 1000 }),
+      ).toEqual({ status: "timed_out", token: "work-1" });
+      expect(runs()).toBe(1);
+    });
+
+    test("every answer and every run is reported, the timeout included", async () => {
+      const { store } = createFakeStore();
+      const { instance, observed } = observedInstance(store, "a");
+      const gate = deferred();
+      const { work } = timingOut("answered", gate.promise);
+      await instance.attach({ work, via: "call", responseDeadlineMs: 0 });
+      gate.resolve(undefined);
+      await instance.attach({ work, via: "token", responseDeadlineMs: 1000 });
+      expect(observed.steps).toEqual([
+        {
+          type: "answered",
+          workId: "work-1",
+          via: "call",
+          status: "running",
+          phase: "running",
+          retryAfterMs: limits.minRetryAfterMs,
+          waitedMs: 0,
+        },
+        {
+          type: "run_settled",
+          workId: "work-1",
+          attempt: 1,
+          outcome: "timed_out",
+          runMs: 0,
+        },
+        {
+          type: "answered",
+          workId: "work-1",
+          via: "token",
+          status: "timed_out",
+          phase: null,
+          retryAfterMs: null,
+          waitedMs: 0,
+        },
+      ]);
+      expect(observed.storeErrors).toEqual([]);
+    });
+  });
+
+  test("a store failure is reported, never swallowed", async () => {
+    const { store, setAvailable } = createFakeStore();
+    setAvailable(false);
+    const errors: string[] = [];
+    const instance = createPublicReadContinuation<Args, Answer, Progress>({
+      codec,
+      store,
+      ownerId: "a",
+      limits,
+      now: () => 0,
+      sleep: neverElapses,
+      onStoreError: (operation, error) => {
+        errors.push(`${operation}:${error.type}`);
+      },
+    });
+    expect(
+      (
+        await instance.attach({
+          work: workFor(),
+          via: "call",
+          responseDeadlineMs: 1000,
+        })
+      ).status,
+    ).toBe("finished");
+    expect(errors).toEqual(
+      expect.arrayContaining([
+        "read_finished:unavailable",
+        "acquire_lease:unavailable",
+        "count_attempt:unavailable",
+      ]),
+    );
+  });
+
+  test("with the store down, a run without capacity still gives up after its attempts", async () => {
+    const { store, setAvailable } = createFakeStore();
+    setAvailable(false);
+    const instance = createInstance(store, "a", { maxAttempts: 2 });
+    let runs = 0;
+    const work = workFor({
+      readFailure: () => "capacity",
+      run: async () => {
+        runs += 1;
+        throw new Error("no slot");
+      },
+    });
+    const attempt = async () =>
+      await instance.attach({ work, via: "token", responseDeadlineMs: 1000 });
+    expect((await attempt()).status).toBe("running");
+    expect((await attempt()).status).toBe("running");
+    expect(await attempt()).toEqual({ status: "exhausted", token: "work-1" });
+    expect(runs).toBe(2);
+  });
+
+  test("a count another task cleared stays cleared here", async () => {
+    const { store } = createFakeStore();
+    const instance = createInstance(store, "a", { maxAttempts: 2 });
+    let runs = 0;
+    const work = workFor({
+      readFailure: () => "capacity",
+      run: async () => {
+        runs += 1;
+        throw new Error("no slot");
+      },
+    });
+    const attempt = async () =>
+      await instance.attach({ work, via: "token", responseDeadlineMs: 1000 });
+    await attempt();
+    await attempt();
+    // Another task finished the work and cleared its count.
+    Result.unwrap(await store.clearAttempts("work-1"));
+    expect((await attempt()).status).toBe("running");
+    expect(runs).toBe(3);
+  });
+
+  test("any run outcomes and store outages end within the attempts, and a timeout or exhaustion stays final", async () => {
+    const RUN_BEHAVIOURS = [
+      "complete",
+      "incomplete",
+      "timed_out_thrown",
+      "timed_out_answered",
+      "capacity",
+      "defect",
+    ] as const;
+    type RunBehaviour = (typeof RUN_BEHAVIOURS)[number];
+    const maxAttempts = 3;
+    const polls = maxAttempts + 4;
+    const FINAL_STATUSES: ReadonlySet<string> = new Set([
+      "timed_out",
+      "exhausted",
+    ]);
+    await assertProperty(
+      "a token ends within its attempts and a timeout or exhaustion stays final",
+      fc.asyncProperty(
+        fc.array(fc.constantFrom(...RUN_BEHAVIOURS), {
+          minLength: 1,
+          maxLength: polls,
+        }),
+        fc.array(fc.boolean(), { minLength: polls + 1, maxLength: polls + 1 }),
+        async (behaviours, storeUp) => {
+          const { store, setAvailable } = createFakeStore();
+          const instance = createInstance(store, "a", { maxAttempts });
+          let runs = 0;
+          const behaviourOf = (run: number): RunBehaviour =>
+            behaviours.at(Math.min(run, behaviours.length - 1)) ?? "complete";
+          const work = {
+            ...workFor({
+              readFailure: (error) => {
+                if (error === "capacity") {
+                  return "capacity";
+                }
+                return error === "timed_out" ? "timed_out" : "defect";
+              },
+            }),
+            run: async (args: Args) => {
+              const behaviour = behaviourOf(runs);
+              runs += 1;
+              switch (behaviour) {
+                case "complete":
+                  return Result.ok({ query: args.query, complete: true });
+                case "incomplete":
+                  return Result.ok({ query: args.query, complete: false });
+                case "timed_out_answered":
+                  return Result.ok({ query: "timed_out", complete: false });
+                case "timed_out_thrown":
+                  return Result.err("timed_out");
+                case "capacity":
+                  return Result.err("capacity");
+                case "defect":
+                  return Result.err("defect");
+                default:
+                  behaviour satisfies never;
+                  throw new Error("unhandled behaviour");
+              }
+            },
+            judge: ({ query, complete }: Answer) => {
+              if (query === "timed_out") {
+                return { type: "timed_out" as const };
+              }
+              return complete
+                ? { type: "complete" as const }
+                : { type: "incomplete" as const };
+            },
+          };
+          const statuses: ContinuationOutcome<Answer, Progress>["status"][] =
+            [];
+          for (const [index, up] of storeUp.entries()) {
+            // A client polls while told "running", and here keeps polling
+            // after a final answer to see it stay; an answer ends the loop.
+            const last = statuses.at(-1);
+            if (
+              last !== undefined &&
+              last !== "running" &&
+              !FINAL_STATUSES.has(last)
+            ) {
+              break;
+            }
+            setAvailable(up);
+            const runsBefore = runs;
+            const outcome = await instance.attach({
+              work,
+              via: index === 0 ? "call" : "token",
+              responseDeadlineMs: 1000,
+            });
+            if (outcome.status === "running") {
+              expect(outcome.retryAfterMs).toBeGreaterThanOrEqual(
+                limits.minRetryAfterMs,
+              );
+              expect(outcome.retryAfterMs).toBeLessThanOrEqual(
+                limits.maxRetryAfterMs,
+              );
+            }
+            const final = statuses.find((status) => FINAL_STATUSES.has(status));
+            if (final !== undefined) {
+              // Final means final: the same answer, and no run behind it.
+              expect(outcome.status).toBe(final);
+              expect(runs).toBe(runsBefore);
+            }
+            statuses.push(outcome.status);
+          }
+          // Something other than "running" within the attempts.
+          expect(
+            statuses
+              .slice(0, maxAttempts + 1)
+              .some((status) => status !== "running"),
+          ).toBe(true);
+          expect(runs).toBeLessThanOrEqual(maxAttempts);
+        },
+      ),
+      { numRuns: 300, seed: propertySeed() },
+    );
+  });
+
+  describe("retryAfterMs", () => {
+    test("backs off with the run's age, and never past the end of its budget", async () => {
+      const { store } = createFakeStore();
+      let clock = 0;
+      const budgetMs = 60_000;
+      const instance = createPublicReadContinuation<Args, Answer, Progress>({
+        codec,
+        store,
+        ownerId: "a",
+        limits: { ...limits, runBudgetMs: budgetMs, maxRetryAfterMs: 15_000 },
+        now: () => clock,
+        sleep: neverElapses,
+      });
+      const gate = deferred();
+      const work = workFor({
+        run: async (args) => {
+          await gate.promise;
+          return { query: args.query, complete: true };
+        },
+      });
+      const retryAfterAt = async (atMs: number) => {
+        clock = atMs;
+        const outcome = await instance.attach({
+          work,
+          via: "token",
+          responseDeadlineMs: 0,
+        });
+        if (outcome.status !== "running") {
+          throw new Error(`expected running, got ${outcome.status}`);
+        }
+        return outcome.retryAfterMs;
+      };
+      await instance.attach({ work, via: "call", responseDeadlineMs: 0 });
+      expect(await retryAfterAt(6000)).toBe(3000);
+      expect(await retryAfterAt(12_000)).toBe(6000);
+      expect(await retryAfterAt(30_000)).toBe(15_000);
+      // 4 s of budget left: asking later than that would only wait longer.
+      expect(await retryAfterAt(56_000)).toBe(4000);
+      gate.resolve(undefined);
+    });
+
+    test("stays inside its bounds and backs off until the budget binds", () => {
+      const scenario = fc
+        .record({
+          minRetryAfterMs: fc.integer({ min: 1, max: 5000 }),
+          spanMs: fc.integer({ min: 0, max: 60_000 }),
+          runBudgetMs: fc.integer({ min: 1, max: 120_000 }),
+          backlog: fc.integer({ min: 0, max: 500 }),
+          queueWaitMs: fc.integer({ min: 0, max: 120_000 }),
+          ages: fc.tuple(
+            fc.integer({ min: 0, max: 120_000 }),
+            fc.integer({ min: 0, max: 120_000 }),
+          ),
+        })
+        .map(({ minRetryAfterMs, spanMs, ages, ...rest }) => ({
+          ...rest,
+          minRetryAfterMs,
+          maxRetryAfterMs: minRetryAfterMs + spanMs,
+          younger: Math.min(...ages),
+          older: Math.max(...ages),
+        }));
+      assertProperty(
+        "retryAfterMs stays inside its bounds and backs off until the budget binds",
+        fc.property(
+          scenario,
+          ({
+            minRetryAfterMs,
+            maxRetryAfterMs,
+            runBudgetMs,
+            backlog,
+            queueWaitMs,
+            younger,
+            older,
+          }) => {
+            const bounded = {
+              ...limits,
+              minRetryAfterMs,
+              maxRetryAfterMs,
+              runBudgetMs,
+            };
+            const gate = { backlog: () => backlog, concurrency: 16 };
+            const at = (runAgeMs: number | null) =>
+              suggestedRetryAfterMs({
+                gate,
+                queueWaitMs,
+                limits: bounded,
+                runAgeMs,
+              });
+            for (const runAgeMs of [null, younger, older]) {
+              const retryAfterMs = at(runAgeMs);
+              expect(retryAfterMs).toBeGreaterThanOrEqual(minRetryAfterMs);
+              expect(retryAfterMs).toBeLessThanOrEqual(maxRetryAfterMs);
+              if (runAgeMs !== null) {
+                // Never later than the moment the budget ends the run.
+                expect(retryAfterMs).toBeLessThanOrEqual(
+                  Math.max(minRetryAfterMs, runBudgetMs - runAgeMs) + 1,
+                );
+              }
+            }
+            const budgetBinds =
+              at(older) >= Math.max(minRetryAfterMs, runBudgetMs - older);
+            if (!budgetBinds) {
+              expect(at(younger)).toBeLessThanOrEqual(at(older));
+            }
+          },
+        ),
+        { numRuns: 200, seed: propertySeed() },
+      );
+    });
   });
 });

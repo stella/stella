@@ -25,9 +25,18 @@ import { isRecord } from "@/api/lib/type-guards";
  * call again, and after repeated failures it gets a terminal outcome rather
  * than an endless promise. Nothing here reports a read as finished unless it
  * finished.
+ *
+ * Running out of time is not load. A run that timed out ends `timed_out` for
+ * everyone waiting on it and is never run again on their behalf: rerunning
+ * the same work against a database that could not finish it adds load where
+ * it hurts most. Only a fresh call runs it again, and its attempts keep
+ * counting towards `maxAttempts`.
  */
 
-export type ContinuationStoreError = { type: "unavailable"; cause: unknown };
+export type ContinuationStoreError =
+  | { type: "unavailable"; cause: unknown }
+  /** Refused without a command while an earlier failure keeps the store shut. */
+  | { type: "breaker_open" };
 
 type StoreResult<T> = Promise<Result<T, ContinuationStoreError>>;
 
@@ -88,8 +97,17 @@ export type ContinuationRunVerdict =
   | { type: "complete" }
   /** Honest but shaped by load: served to the token that asked, then dropped. */
   | { type: "incomplete" }
-  /** Overloaded: nothing to keep; the next call runs it again. */
-  | { type: "overloaded" };
+  /** The value says the read ran out of time: the run ends `timed_out`. */
+  | { type: "timed_out" };
+
+/** What a run's thrown failure means for the work. */
+export type ContinuationFailure =
+  /** Nothing could take it on: no answer, and a later call runs it again. */
+  | "capacity"
+  /** It ran out of time: final for this run, never rerun on its own. */
+  | "timed_out"
+  /** Neither: the error reaches the caller. */
+  | "defect";
 
 export type ContinuationPhase = "queued" | "running" | "not_started";
 
@@ -102,6 +120,8 @@ export type ContinuationOutcome<R, P> =
       phase: ContinuationPhase;
       progress: P | null;
     }
+  /** The run ran out of time; calling with this token will not run it again. */
+  | { status: "timed_out"; token: string }
   /** Repeated runs ended without an answer; do not promise another. */
   | { status: "exhausted"; token: string }
   /** The run failed for a reason load does not explain. */
@@ -119,17 +139,42 @@ export type ContinuationWork<A, R, P> = {
   /** The account the work belongs to; a token only resolves inside it. */
   scope: string;
   args: A;
-  /** An error here is the run's own failure; `isOverload` reads it. */
+  /** An error here is the run's own failure; `readFailure` reads it. */
   run: (args: A, context: RunContext<P>) => Promise<Result<R, unknown>>;
-  /** Whether a thrown failure is load rather than a defect. */
-  isOverload: (error: unknown) => boolean;
+  readFailure: (error: unknown) => ContinuationFailure;
   judge: (result: R) => ContinuationRunVerdict;
 };
 
 type JobOutcome<R> =
-  | { type: "finished"; result: R }
-  | { type: "overloaded" }
+  | { type: "finished"; result: R; verdict: "complete" | "incomplete" }
+  | { type: "timed_out" }
+  | { type: "capacity" }
+  /** Another task took the work over and answers it from there. */
+  | { type: "moved" }
   | { type: "failed"; error: unknown };
+
+/** One step of the continuation, for telemetry; never read back. */
+export type ContinuationStep =
+  | {
+      type: "answered";
+      workId: string;
+      via: "call" | "token";
+      status: ContinuationOutcome<unknown, unknown>["status"];
+      phase: ContinuationPhase | null;
+      retryAfterMs: number | null;
+      waitedMs: number;
+    }
+  | {
+      type: "run_settled";
+      workId: string;
+      /** Which run of this work it was, counting from 1. */
+      attempt: number;
+      outcome:
+        | Exclude<JobOutcome<unknown>["type"], "finished">
+        | "complete"
+        | "incomplete";
+      runMs: number;
+    };
 
 type LeaseHold = {
   /** Aborts when the store confirms another task now owns this work. */
@@ -140,6 +185,9 @@ type LeaseHold = {
 
 type Job<R, P> = {
   phase: "queued" | "running";
+  /** When the run left the queue, on the continuation's clock. */
+  startedAtMs: number | null;
+  attempt: number;
   progress: P | null;
   /** A caller on this task holds a token, so the answer must be stored. */
   tokenIssued: boolean;
@@ -147,7 +195,8 @@ type Job<R, P> = {
   settled: Promise<JobOutcome<R>>;
 };
 
-type StoredFinished<R> = { complete: boolean; result: R };
+type StoredFinished<R> =
+  { type: "answer"; complete: boolean; result: R } | { type: "timed_out" };
 type StoredSpec<A> = { scope: string; args: A };
 
 type GateEntry = { caller: string; start: () => void };
@@ -271,6 +320,7 @@ type CreatePublicReadContinuationOptions<A, R, P> = {
   estimateQueueWaitMs?: () => number;
   /** Failures of the store itself; never surfaced to a caller. */
   onStoreError?: (operation: string, error: ContinuationStoreError) => void;
+  onStep?: (step: ContinuationStep) => void;
 };
 
 type AttachOptions<A, R, P> = {
@@ -297,6 +347,68 @@ type Reported = <T>(
 ) => T | undefined;
 
 const LOCAL_FINISHED_MAX = 32;
+const LOCAL_ATTEMPTS_MAX = 256;
+
+type AttemptCounter = {
+  /** Count one more run of this work, returning the runs so far. */
+  count: (workId: string) => Promise<number>;
+  clear: (workId: string) => Promise<void>;
+};
+
+type AttemptCounterOptions = {
+  store: ContinuationStore;
+  limits: PublicReadContinuationLimits;
+  now: () => number;
+  reported: Reported;
+};
+
+/**
+ * Runs per work: the store's count across tasks, plus the runs this task
+ * started while the store could not count them. Neither an outage nor a
+ * store that keeps blinking can stretch `maxAttempts` on a task, and a count
+ * another task cleared stays cleared.
+ */
+const createAttemptCounter = ({
+  store,
+  limits,
+  now,
+  reported,
+}: AttemptCounterOptions): AttemptCounter => {
+  const local = new Map<
+    string,
+    { stored: number; unseen: number; expiresAtMs: number }
+  >();
+  return {
+    count: async (workId) => {
+      const counted = reported(
+        "count_attempt",
+        await store.countAttempt(workId, limits.retentionMs),
+      );
+      const entry = local.get(workId);
+      const live =
+        entry !== undefined && entry.expiresAtMs > now()
+          ? entry
+          : { stored: 0, unseen: 0, expiresAtMs: now() + limits.retentionMs };
+      const next =
+        counted === undefined
+          ? { ...live, unseen: live.unseen + 1 }
+          : { ...live, stored: counted };
+      local.delete(workId);
+      local.set(workId, next);
+      if (local.size > LOCAL_ATTEMPTS_MAX) {
+        const oldest = local.keys().next();
+        if (!oldest.done) {
+          local.delete(oldest.value);
+        }
+      }
+      return next.stored + next.unseen;
+    },
+    clear: async (workId) => {
+      local.delete(workId);
+      reported("clear_attempts", await store.clearAttempts(workId));
+    },
+  };
+};
 
 /** How long a run may ignore its abort before its slot is taken back. */
 const ABORT_GRACE_MS = 1000;
@@ -319,7 +431,10 @@ const createFinishedAnswers = <R>({
   reported,
   onStoreError,
 }: FinishedAnswersOptions<R>) => {
-  /** Answers the store refused, so this task can still serve its own token. */
+  /**
+   * Answers the store refused, and every timeout, so this task can still
+   * serve its own token.
+   */
   const localFinished = new Map<
     string,
     { json: string; expiresAtMs: number }
@@ -339,11 +454,22 @@ const createFinishedAnswers = <R>({
 
   const decodeFinished = (raw: string): StoredFinished<R> | null => {
     const parsed = parseJson(raw);
-    if (!isRecord(parsed) || typeof parsed["complete"] !== "boolean") {
+    if (!isRecord(parsed)) {
+      return null;
+    }
+    if (parsed["type"] === "timed_out") {
+      return { type: "timed_out" };
+    }
+    if (
+      parsed["type"] !== "answer" ||
+      typeof parsed["complete"] !== "boolean"
+    ) {
       return null;
     }
     const result = decodeResult(parsed["result"]);
-    return result === null ? null : { complete: parsed["complete"], result };
+    return result === null
+      ? null
+      : { type: "answer", complete: parsed["complete"], result };
   };
 
   const readFinished = async (
@@ -353,8 +479,12 @@ const createFinishedAnswers = <R>({
     // newer run may have written a better one since.
     const stored = reported("read_finished", await store.readFinished(workId));
     if (stored !== undefined && stored !== null) {
-      localFinished.delete(workId);
-      return decodeFinished(stored);
+      const finished = decodeFinished(stored);
+      // A timeout stays on this task too, for when the store next blinks.
+      if (finished?.type !== "timed_out") {
+        localFinished.delete(workId);
+      }
+      return finished;
     }
     const local = liveLocal(workId);
     return local === null ? null : decodeFinished(local);
@@ -368,12 +498,19 @@ const createFinishedAnswers = <R>({
     if (Buffer.byteLength(json) > limits.maxResultBytes) {
       return "too_large";
     }
-    const ttlMs = finished.complete
-      ? limits.retentionMs
-      : limits.incompleteRetentionMs;
+    // A timeout stays final for as long as its token resolves.
+    const ttlMs =
+      finished.type === "timed_out" || finished.complete
+        ? limits.retentionMs
+        : limits.incompleteRetentionMs;
     const written = await store.writeFinished(workId, json, ttlMs);
     if (Result.isError(written)) {
       onStoreError("write_finished", written.error);
+    }
+    // A timeout is kept here as well: running the work again because the
+    // store blinked is exactly what keeping it is meant to prevent.
+    if (Result.isError(written) || finished.type === "timed_out") {
+      localFinished.delete(workId);
       localFinished.set(workId, { json, expiresAtMs: now() + ttlMs });
       if (localFinished.size > LOCAL_FINISHED_MAX) {
         const oldest = localFinished.keys().next();
@@ -456,7 +593,9 @@ type RunContinuationJobOptions<A, R, P> = {
   job: Job<R, P>;
   store: ContinuationStore;
   limits: PublicReadContinuationLimits;
+  now: () => number;
   reported: Reported;
+  attempts: AttemptCounter;
   keepFinished: (
     workId: string,
     finished: StoredFinished<R>,
@@ -470,7 +609,9 @@ const runContinuationJob = async <A, R, P>({
   job,
   store,
   limits,
+  now,
   reported,
+  attempts,
   keepFinished,
   persistProgress,
 }: RunContinuationJobOptions<A, R, P>): Promise<JobOutcome<R>> => {
@@ -480,11 +621,21 @@ const runContinuationJob = async <A, R, P>({
     return job.tokenIssued || (spec !== undefined && spec !== null);
   };
 
+  // Kept whether or not a token is out yet, so a token issued after this
+  // moment still reads the timeout instead of running the work again. The
+  // attempt count is not cleared: a fresh call may run it again, but only
+  // `maxAttempts` times.
+  const timedOut = async (): Promise<JobOutcome<R>> => {
+    await keepFinished(work.workId, { type: "timed_out" });
+    return { type: "timed_out" };
+  };
+
   // Lost while queued: the task that took the lease runs it.
   if (job.lease.lost()) {
-    return { type: "overloaded" };
+    return { type: "moved" };
   }
   job.phase = "running";
+  job.startedAtMs = now();
   const controller = new AbortController();
   const budget = setTimeout(() => {
     controller.abort();
@@ -508,19 +659,25 @@ const runContinuationJob = async <A, R, P>({
   clearTimeout(budget);
   // Another task owns this work now; what this run found must not replace it.
   if (job.lease.lost()) {
-    return { type: "overloaded" };
+    return { type: "moved" };
   }
   if (Result.isError(attempted)) {
-    return work.isOverload(attempted.error) || signal.aborted
-      ? { type: "overloaded" }
+    const failure = work.readFailure(attempted.error);
+    if (failure === "capacity") {
+      return { type: "capacity" };
+    }
+    // The run's own budget ended it, whatever the read threw on the way out.
+    return failure === "timed_out" || controller.signal.aborted
+      ? await timedOut()
       : { type: "failed", error: attempted.error };
   }
   const verdict = work.judge(attempted.value);
-  if (verdict.type === "overloaded") {
-    return { type: "overloaded" };
+  if (verdict.type === "timed_out") {
+    return await timedOut();
   }
   const kept = (await someoneHoldsToken())
     ? await keepFinished(work.workId, {
+        type: "answer",
         complete: verdict.type === "complete",
         result: attempted.value,
       })
@@ -528,9 +685,13 @@ const runContinuationJob = async <A, R, P>({
   // An answer no token can collect must keep counting, or a token holder
   // would be told "running" forever.
   if (kept === "kept") {
-    reported("clear_attempts", await store.clearAttempts(work.workId));
+    await attempts.clear(work.workId);
   }
-  return { type: "finished", result: attempted.value };
+  return {
+    type: "finished",
+    result: attempted.value,
+    verdict: verdict.type,
+  };
 };
 
 type ResolveContinuationTokenOptions<A> = {
@@ -573,11 +734,14 @@ type StartContinuationJobOptions<A, R, P> = {
   ownerId: string;
   limits: PublicReadContinuationLimits;
   reported: Reported;
+  attempts: AttemptCounter;
   leased: boolean;
   runJob: (
     work: ContinuationWork<A, R, P>,
     job: Job<R, P>,
   ) => Promise<JobOutcome<R>>;
+  now: () => number;
+  onStep: (step: ContinuationStep) => void;
 };
 
 /**
@@ -593,8 +757,11 @@ const startContinuationJob = async <A, R, P>({
   ownerId,
   limits,
   reported,
+  attempts,
   leased,
   runJob,
+  now,
+  onStep,
 }: StartContinuationJobOptions<A, R, P>): Promise<
   Job<R, P> | "not_started" | "exhausted"
 > => {
@@ -608,11 +775,8 @@ const startContinuationJob = async <A, R, P>({
   if (!gate.canAdmit(work.caller)) {
     return await giveUp("not_started");
   }
-  const attempts = reported(
-    "count_attempt",
-    await store.countAttempt(work.workId, limits.retentionMs),
-  );
-  if (attempts !== undefined && attempts > limits.maxAttempts) {
+  const attempt = await attempts.count(work.workId);
+  if (attempt > limits.maxAttempts) {
     return await giveUp("exhausted");
   }
   // With the store down nothing serialised the starts above.
@@ -634,11 +798,20 @@ const startContinuationJob = async <A, R, P>({
   });
   const job: Job<R, P> = {
     phase: "queued",
+    startedAtMs: null,
+    attempt,
     progress: null,
     tokenIssued: false,
     lease,
     settled: started.then(async () => {
       const outcome = await runJob(work, job);
+      onStep({
+        type: "run_settled",
+        workId: work.workId,
+        attempt: job.attempt,
+        outcome: outcome.type === "finished" ? outcome.verdict : outcome.type,
+        runMs: job.startedAtMs === null ? 0 : now() - job.startedAtMs,
+      });
       lease.stop();
       if (jobs.get(work.workId) === job) {
         jobs.delete(work.workId);
@@ -666,29 +839,174 @@ const startContinuationJob = async <A, R, P>({
   return job;
 };
 
-const suggestedRetryAfterMs = (
-  gate: Pick<ReturnType<typeof createWorkGate>, "backlog" | "concurrency">,
-  queueWaitMs: number,
-  limits: PublicReadContinuationLimits,
-): number =>
-  Math.round(
-    Math.min(
-      limits.maxRetryAfterMs,
-      Math.max(
-        limits.minRetryAfterMs,
-        queueWaitMs,
-        (gate.backlog() / gate.concurrency) * limits.followPollMs * 4,
-      ),
-    ),
+/**
+ * The share of a run's age a caller waits before asking again: polls thin out
+ * geometrically, so a long run costs a handful of calls, not one per second.
+ */
+const RETRY_BACKOFF_SHARE_OF_RUN_AGE = 0.5;
+
+type SuggestedRetryAfterOptions = {
+  gate: Pick<ReturnType<typeof createWorkGate>, "backlog" | "concurrency">;
+  queueWaitMs: number;
+  limits: PublicReadContinuationLimits;
+  /** How long a run on this task has been going; null when none is. */
+  runAgeMs: number | null;
+};
+
+/**
+ * When asking again is worth it: no sooner than the queue ahead allows, later
+ * the longer the run has been going, and never later than the moment the run
+ * budget ends the run, when its outcome is certain to be there.
+ */
+export const suggestedRetryAfterMs = ({
+  gate,
+  queueWaitMs,
+  limits,
+  runAgeMs,
+}: SuggestedRetryAfterOptions): number => {
+  const queued = Math.max(
+    limits.minRetryAfterMs,
+    queueWaitMs,
+    (gate.backlog() / gate.concurrency) * limits.followPollMs * 4,
   );
+  if (runAgeMs === null) {
+    return Math.round(Math.min(limits.maxRetryAfterMs, queued));
+  }
+  const backedOff = Math.max(queued, runAgeMs * RETRY_BACKOFF_SHARE_OF_RUN_AGE);
+  const untilBudgetEnds = Math.max(
+    limits.minRetryAfterMs,
+    limits.runBudgetMs - runAgeMs,
+  );
+  return Math.round(
+    Math.min(limits.maxRetryAfterMs, backedOff, untilBudgetEnds),
+  );
+};
 
 const finishedOutcome = <R, P>(
   finished: StoredFinished<R> | null,
-  via: "call" | "token",
-): ContinuationOutcome<R, P> | null =>
-  finished !== null && (finished.complete || via === "token")
-    ? { status: "finished", result: finished.result }
-    : null;
+  { via, workId }: { via: "call" | "token"; workId: string },
+): ContinuationOutcome<R, P> | null => {
+  if (finished === null) {
+    return null;
+  }
+  switch (finished.type) {
+    case "answer":
+      return finished.complete || via === "token"
+        ? { status: "finished", result: finished.result }
+        : null;
+    case "timed_out":
+      // Final for the token; a fresh call asks again.
+      return via === "token" ? { status: "timed_out", token: workId } : null;
+    default:
+      finished satisfies never;
+      return panic("Unhandled stored continuation answer");
+  }
+};
+
+type RunningAnswerOptions<R, P> = {
+  jobs: Map<string, Job<R, P>>;
+  gate: Pick<ReturnType<typeof createWorkGate>, "backlog" | "concurrency">;
+  store: ContinuationStore;
+  limits: PublicReadContinuationLimits;
+  now: () => number;
+  reported: Reported;
+  estimateQueueWaitMs: () => number;
+  persistProgress: (workId: string, progress: P) => void;
+};
+
+/**
+ * Tell the caller the work is still going. The spec is written here and not
+ * at the start of the work, so a read that answers inside its deadline
+ * leaves nothing behind in the store.
+ */
+const createRunningAnswer =
+  <A, R, P>({
+    jobs,
+    gate,
+    store,
+    limits,
+    now,
+    reported,
+    estimateQueueWaitMs,
+    persistProgress,
+  }: RunningAnswerOptions<R, P>) =>
+  async (
+    work: ContinuationWork<A, R, P>,
+    phase: ContinuationPhase,
+    progress: P | null,
+  ): Promise<ContinuationOutcome<R, P>> => {
+    const job = jobs.get(work.workId);
+    if (job !== undefined) {
+      if (!job.tokenIssued && job.progress !== null) {
+        persistProgress(work.workId, job.progress);
+      }
+      job.tokenIssued = true;
+    }
+    const spec: StoredSpec<A> = { scope: work.scope, args: work.args };
+    reported(
+      "write_spec",
+      await store.writeSpec(
+        work.workId,
+        JSON.stringify(spec),
+        limits.retentionMs,
+      ),
+    );
+    const startedAtMs = job?.startedAtMs ?? null;
+    return {
+      status: "running",
+      token: work.workId,
+      retryAfterMs: suggestedRetryAfterMs({
+        gate,
+        queueWaitMs: estimateQueueWaitMs(),
+        limits,
+        runAgeMs: startedAtMs === null ? null : now() - startedAtMs,
+      }),
+      phase,
+      progress,
+    };
+  };
+
+type JobAwaiterOptions<A, R, P> = {
+  now: () => number;
+  sleep: (ms: number) => Promise<void>;
+  running: ReturnType<typeof createRunningAnswer<A, R, P>>;
+};
+
+/** Wait for a job on this task until the deadline, and read how it ended. */
+const createJobAwaiter =
+  <A, R, P>({ now, sleep, running }: JobAwaiterOptions<A, R, P>) =>
+  async (
+    work: ContinuationWork<A, R, P>,
+    job: Job<R, P>,
+    deadlineAtMs: number,
+  ): Promise<ContinuationOutcome<R, P>> => {
+    const remainingMs = deadlineAtMs - now();
+    const settled =
+      remainingMs <= 0
+        ? null
+        : await Promise.race([
+            job.settled,
+            sleep(remainingMs).then(() => null),
+          ]);
+    if (settled === null) {
+      return await running(work, job.phase, job.progress);
+    }
+    switch (settled.type) {
+      case "finished":
+        return { status: "finished", result: settled.result };
+      case "timed_out":
+        return { status: "timed_out", token: work.workId };
+      case "capacity":
+        return await running(work, "not_started", job.progress);
+      case "moved":
+        return await running(work, "running", job.progress);
+      case "failed":
+        return { status: "failed", error: settled.error };
+      default:
+        settled satisfies never;
+        return panic("Unhandled continuation job outcome");
+    }
+  };
 
 export const createPublicReadContinuation = <A, R, P>({
   codec,
@@ -699,6 +1017,7 @@ export const createPublicReadContinuation = <A, R, P>({
   sleep,
   estimateQueueWaitMs = () => 0,
   onStoreError = () => undefined,
+  onStep = () => undefined,
 }: CreatePublicReadContinuationOptions<A, R, P>) => {
   const jobs = new Map<string, Job<R, P>>();
   const gate = createWorkGate(limits);
@@ -712,6 +1031,8 @@ export const createPublicReadContinuation = <A, R, P>({
     }
     return result.value;
   };
+
+  const attempts = createAttemptCounter({ store, limits, now, reported });
 
   const { readFinished, keepFinished } = createFinishedAnswers({
     decodeResult: codec.result,
@@ -735,40 +1056,16 @@ export const createPublicReadContinuation = <A, R, P>({
     }, "public-read-continuation.write-progress");
   };
 
-  /**
-   * Tell the caller the work is still going. The spec is written here and not
-   * at the start of the work, so a read that answers inside its deadline
-   * leaves nothing behind in the store.
-   */
-  const running = async (
-    work: ContinuationWork<A, R, P>,
-    phase: ContinuationPhase,
-    progress: P | null,
-  ): Promise<ContinuationOutcome<R, P>> => {
-    const job = jobs.get(work.workId);
-    if (job !== undefined) {
-      if (!job.tokenIssued && job.progress !== null) {
-        persistProgress(work.workId, job.progress);
-      }
-      job.tokenIssued = true;
-    }
-    const spec: StoredSpec<A> = { scope: work.scope, args: work.args };
-    reported(
-      "write_spec",
-      await store.writeSpec(
-        work.workId,
-        JSON.stringify(spec),
-        limits.retentionMs,
-      ),
-    );
-    return {
-      status: "running",
-      token: work.workId,
-      retryAfterMs: suggestedRetryAfterMs(gate, estimateQueueWaitMs(), limits),
-      phase,
-      progress,
-    };
-  };
+  const running = createRunningAnswer<A, R, P>({
+    jobs,
+    gate,
+    store,
+    limits,
+    now,
+    reported,
+    estimateQueueWaitMs,
+    persistProgress,
+  });
 
   const runJob = async (
     work: ContinuationWork<A, R, P>,
@@ -779,7 +1076,9 @@ export const createPublicReadContinuation = <A, R, P>({
       job,
       store,
       limits,
+      now,
       reported,
+      attempts,
       keepFinished,
       persistProgress,
     });
@@ -793,38 +1092,14 @@ export const createPublicReadContinuation = <A, R, P>({
       ownerId,
       limits,
       reported,
+      attempts,
       leased,
       runJob,
+      now,
+      onStep,
     });
 
-  const awaitJob = async (
-    work: ContinuationWork<A, R, P>,
-    job: Job<R, P>,
-    deadlineAtMs: number,
-  ): Promise<ContinuationOutcome<R, P>> => {
-    const remainingMs = deadlineAtMs - now();
-    const settled =
-      remainingMs <= 0
-        ? null
-        : await Promise.race([
-            job.settled,
-            sleep(remainingMs).then(() => null),
-          ]);
-    if (settled === null) {
-      return await running(work, job.phase, job.progress);
-    }
-    switch (settled.type) {
-      case "finished":
-        return { status: "finished", result: settled.result };
-      case "overloaded":
-        return await running(work, "not_started", job.progress);
-      case "failed":
-        return { status: "failed", error: settled.error };
-      default:
-        settled satisfies never;
-        return panic("Unhandled continuation job outcome");
-    }
-  };
+  const awaitJob = createJobAwaiter<A, R, P>({ now, sleep, running });
 
   const readProgress = async (workId: string): Promise<P | null> => {
     const stored = reported("read_progress", await store.readProgress(workId));
@@ -868,11 +1143,38 @@ export const createPublicReadContinuation = <A, R, P>({
         return await running(work, "running", await readProgress(workId));
       }
       await sleep(Math.min(limits.followPollMs, remainingMs));
-      const answered = finishedOutcome<R, P>(await readFinished(workId), via);
+      const answered = finishedOutcome<R, P>(await readFinished(workId), {
+        via,
+        workId,
+      });
       if (answered !== null) {
         return answered;
       }
     }
+  };
+
+  const answer = async ({
+    work,
+    via,
+    deadlineAtMs,
+  }: {
+    work: ContinuationWork<A, R, P>;
+    via: "call" | "token";
+    deadlineAtMs: number;
+  }): Promise<ContinuationOutcome<R, P>> => {
+    const { workId } = work;
+    const local = jobs.get(workId);
+    if (local !== undefined) {
+      return await awaitJob(work, local, deadlineAtMs);
+    }
+    const answered = finishedOutcome<R, P>(await readFinished(workId), {
+      via,
+      workId,
+    });
+    if (answered !== null) {
+      return answered;
+    }
+    return await startOrFollow(work, via, deadlineAtMs);
   };
 
   /** Join or start the work and answer within the response deadline. */
@@ -881,17 +1183,22 @@ export const createPublicReadContinuation = <A, R, P>({
     via,
     responseDeadlineMs,
   }: AttachOptions<A, R, P>): Promise<ContinuationOutcome<R, P>> => {
-    const deadlineAtMs = now() + responseDeadlineMs;
-    const { workId } = work;
-    const local = jobs.get(workId);
-    if (local !== undefined) {
-      return await awaitJob(work, local, deadlineAtMs);
-    }
-    const answered = finishedOutcome<R, P>(await readFinished(workId), via);
-    if (answered !== null) {
-      return answered;
-    }
-    return await startOrFollow(work, via, deadlineAtMs);
+    const attachedAtMs = now();
+    const outcome = await answer({
+      work,
+      via,
+      deadlineAtMs: attachedAtMs + responseDeadlineMs,
+    });
+    onStep({
+      type: "answered",
+      workId: work.workId,
+      via,
+      status: outcome.status,
+      phase: outcome.status === "running" ? outcome.phase : null,
+      retryAfterMs: outcome.status === "running" ? outcome.retryAfterMs : null,
+      waitedMs: now() - attachedAtMs,
+    });
+    return outcome;
   };
 
   const resolveToken = async (token: string, scope: string) =>
