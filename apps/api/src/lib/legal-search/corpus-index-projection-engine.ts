@@ -13,6 +13,7 @@ import {
   corpusIndexCommittedIngestTimeoutMs,
   type CorpusIndexDeleteTask,
   CorpusIndexError,
+  corpusIndexIngestOutcomeResult,
 } from "@/api/lib/legal-search/corpus-index-client";
 import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
@@ -239,12 +240,14 @@ export const appendCorpusProjectionBatch = async ({
     if (request === undefined) {
       return Result.ok(undefined);
     }
-    const ingested = await client.ingestCommittedBatch({
-      indexId,
-      ndjson: request.ndjson,
-      observer: "unobserved",
-      commitTimeoutSecs,
-    });
+    const ingested = corpusIndexIngestOutcomeResult(
+      await client.ingestCommittedBatch({
+        indexId,
+        ndjson: request.ndjson,
+        observer: "unobserved",
+        commitTimeoutSecs,
+      }),
+    );
     if (ingested.isErr()) {
       const unknownOutcomeObservedAt = clock();
       const unknownRevisions = [

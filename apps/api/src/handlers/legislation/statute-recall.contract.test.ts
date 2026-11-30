@@ -386,9 +386,7 @@ describe.skipIf(!runEngineTests)(
         commitTimeoutSecs:
           MANIFEST.engine.indexConfig.indexing_settings.commit_timeout_secs,
       });
-      if (ingested.isErr()) {
-        throw ingested.error;
-      }
+      expect(ingested.type).toBe("committed");
 
       const originalSearch = corpusClient.search.bind(corpusClient);
       const searchSpy = spyOn(corpusClient, "search").mockImplementation(

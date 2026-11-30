@@ -234,7 +234,7 @@ test("q09 mutations cannot leak onto its read endpoint", async () => {
     commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
   });
 
-  expect(result.isOk()).toBe(true);
+  expect(result.type).toBe("committed");
   expect(requests.at(0)?.host).toBe("localhost:7291");
 });
 
@@ -1997,7 +1997,7 @@ test("final-generation ingest requires the exact committed V2 receipt", async ()
     commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
   });
 
-  expect(result.isOk()).toBe(true);
+  expect(result.type).toBe("committed");
   expect(requests.at(0)?.search).toBe("?commit=wait_for");
 });
 
@@ -2019,8 +2019,8 @@ test("the two final-generation ingests differ only in their commit mode", async 
         commitTimeoutSecs:
           CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
       })
-    ).isOk(),
-  ).toBe(true);
+    ).type,
+  ).toBe("committed");
   expect(
     (
       await client.ingestQueuedBatch("case_law_v5_cs_sk", ndjson, "unobserved")
@@ -2069,10 +2069,7 @@ test("an ingest receipt with zero ingested and rejected documents is definite", 
     commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
   });
 
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
-    expect(result.error.rejection).toBe("definite");
-  }
+  expect(result.type === "failed" && result.error.rejection).toBe("definite");
 });
 
 test("final-generation ingest rejects missing or partial V2 counters", async () => {
@@ -2096,7 +2093,7 @@ test("final-generation ingest rejects missing or partial V2 counters", async () 
       observer: "unobserved",
       commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
     });
-    expect(result.isErr()).toBe(true);
+    expect(result.type).toBe("failed");
   }
 });
 

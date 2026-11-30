@@ -38,6 +38,7 @@ import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpu
 import { CORPUS_PROJECTION_LEASE_MIN_MS } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { writeCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
+import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -198,7 +199,7 @@ test("a long commit window fills one request with every reserved revision", asyn
             (revisionCounts.get(projection_revision) ?? 0) + 1,
           );
         }
-        return await Promise.resolve(Result.ok());
+        return await Promise.resolve(committedIngest());
       },
       ingestQueuedBatch: async () =>
         panic("Projection append must wait for publication"),

@@ -54,6 +54,7 @@ import {
   startCorpusProjectionAppendBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
+import { ingestOutcomeOf } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -262,7 +263,7 @@ const fakeEngine = (ingest: Ingest) => {
           published.set(revision, (published.get(revision) ?? 0) + 1);
         }
       }
-      return outcome;
+      return ingestOutcomeOf(outcome);
     },
     ingestQueuedBatch: async () =>
       panic("Projection append must wait for publication"),

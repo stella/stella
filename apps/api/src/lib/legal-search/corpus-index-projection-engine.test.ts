@@ -20,6 +20,10 @@ import {
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { LIMITS } from "@/api/lib/limits";
+import {
+  committedIngest,
+  ingestOutcomeOf,
+} from "@/api/tests/helpers/corpus-index-ingest-outcome";
 
 const V5_COMMIT_TIMEOUT_SECS =
   CORPUS_INDEX_MANIFESTS.case_law_v5.engine.indexConfig.indexing_settings
@@ -239,7 +243,7 @@ test("committed appends preserve row boundaries and exact revision ownership", a
   const client = {
     ingestCommittedBatch: async ({ ndjson }: { ndjson: string }) => {
       requests.push(ndjson);
-      return Result.ok(undefined);
+      return committedIngest();
     },
   };
   const result = await appendCorpusProjectionBatch({
@@ -427,7 +431,9 @@ test("append rejects a document carrying another attempt revision", async () => 
   const result = await appendCorpusProjectionBatch({
     client: {
       ingestCommittedBatch: async () =>
-        Result.err(new CorpusIndexError({ message: "must not be called" })),
+        ingestOutcomeOf(
+          Result.err(new CorpusIndexError({ message: "must not be called" })),
+        ),
     },
     indexId: "case_law_v5_cs_sk",
     commitTimeoutSecs: V5_COMMIT_TIMEOUT_SECS,
@@ -460,7 +466,9 @@ test("append failure reports the exact revisions with unknown outcomes", async (
     client: {
       ingestCommittedBatch: async () => {
         appendReturned = true;
-        return Result.err(new CorpusIndexError({ message: "response lost" }));
+        return ingestOutcomeOf(
+          Result.err(new CorpusIndexError({ message: "response lost" })),
+        );
       },
     },
     indexId: "case_law_v5_cs_sk",
@@ -513,9 +521,13 @@ test("a later part failure leaves an earlier accepted revision unknown", async (
     client: {
       ingestCommittedBatch: async () => {
         requestCount += 1;
-        return requestCount === 1
-          ? Result.ok(undefined)
-          : Result.err(new CorpusIndexError({ message: "second part failed" }));
+        return ingestOutcomeOf(
+          requestCount === 1
+            ? Result.ok(undefined)
+            : Result.err(
+                new CorpusIndexError({ message: "second part failed" }),
+              ),
+        );
       },
     },
     indexId: "case_law_v5_cs_sk",
