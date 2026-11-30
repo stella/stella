@@ -99,17 +99,9 @@ export const checkModelDefaultsLedger = ({
       const entry = ledger[task][provider];
       const deploymentProvider = isTanStackDeploymentAIProvider(provider);
       // A deployment provider's models are the organization's own
-      // deployments: it has no catalog default to measure and no document
-      // input (its model is unknown), so neither needs an exemption. No other
-      // provider may defer its default to the admin.
-      if (deploymentProvider && entry.kind === "unsupported") {
-        if (task !== "pdf") {
-          errors.push(
-            `${task}/${provider}: a deployment provider is unsupported only for document input`,
-          );
-        }
-        continue;
-      }
+      // deployments: it has no catalog default to measure, and which of them
+      // reads documents is its family's declaration, so it defers every task
+      // to the admin. No other provider may defer its default.
       if (entry.kind === "unsupported") {
         if (task !== "pdf" || provider !== "mistral") {
           errors.push(

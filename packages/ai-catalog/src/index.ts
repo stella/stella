@@ -107,32 +107,56 @@ export const AI_PROVIDERS = [
 export type AIProvider = (typeof AI_PROVIDERS)[number];
 
 /**
- * How stella reaches each provider. `tanstack` providers serve the curated
- * model catalog below. `tanstack-deployment` providers run on a TanStack
- * adapter too, but their model ids are the organization's own deployment
- * names, validated against the provider when the organization saves them:
- * the catalog offers, prices and describes none of them. `custom` providers
- * have no runtime path.
+ * Providers stella stores and lists but runs nothing on. The list only
+ * shrinks: the `ai-providers-without-runtime` ratchet metric counts its
+ * entries, so adding one needs a reviewed allowance. A member leaves it by
+ * gaining a runtime (its row in `AI_PROVIDER_RUNTIME`) or by leaving
+ * `AI_PROVIDERS`.
  */
-const AI_PROVIDER_ADAPTER_KIND = {
-  google: "tanstack",
-  openrouter: "tanstack",
-  openai: "tanstack",
-  azure_foundry: "tanstack-deployment",
-  anthropic: "tanstack",
-  bedrock: "tanstack",
-  mistral: "tanstack",
-  openai_compatible: "custom",
-  huggingface: "custom",
-} as const satisfies Record<
-  AIProvider,
-  "custom" | "tanstack" | "tanstack-deployment"
->;
+export const AI_PROVIDERS_WITHOUT_RUNTIME = [
+  "openai_compatible",
+  "huggingface",
+] as const;
+
+export type AIProviderWithoutRuntime =
+  (typeof AI_PROVIDERS_WITHOUT_RUNTIME)[number];
+
+/**
+ * How stella runs each provider, total over `AI_PROVIDERS`. `catalog`
+ * providers serve the curated model catalog below. `deployment` providers run
+ * the organization's own deployments, validated when the organization saves
+ * them: the catalog offers, prices and describes none of them by name.
+ * `without-runtime` is legal only for the members of
+ * `AI_PROVIDERS_WITHOUT_RUNTIME`, so deleting a provider's runtime fails here
+ * until the provider leaves `AI_PROVIDERS` or enters that ratcheted list.
+ */
+export const AI_PROVIDER_RUNTIME = {
+  google: "catalog",
+  openrouter: "catalog",
+  openai: "catalog",
+  azure_foundry: "deployment",
+  anthropic: "catalog",
+  bedrock: "catalog",
+  mistral: "catalog",
+  openai_compatible: "without-runtime",
+  huggingface: "without-runtime",
+} as const satisfies {
+  [TProvider in AIProvider]: TProvider extends AIProviderWithoutRuntime
+    ? "without-runtime"
+    : "catalog" | "deployment";
+};
+
+export type AIProviderRuntime = (typeof AI_PROVIDER_RUNTIME)[AIProvider];
+
+export const isAIProviderWithoutRuntime = (
+  provider: AIProvider,
+): provider is AIProviderWithoutRuntime =>
+  AI_PROVIDERS_WITHOUT_RUNTIME.some((candidate) => candidate === provider);
 
 export type TanStackAIProvider = {
   [
     TProvider in AIProvider
-  ]: (typeof AI_PROVIDER_ADAPTER_KIND)[TProvider] extends "tanstack"
+  ]: (typeof AI_PROVIDER_RUNTIME)[TProvider] extends "catalog"
     ? TProvider
     : never;
 }[AIProvider];
@@ -156,7 +180,7 @@ true satisfies MissingTanStackAIProvider extends never ? true : never;
 export type TanStackDeploymentAIProvider = {
   [
     TProvider in AIProvider
-  ]: (typeof AI_PROVIDER_ADAPTER_KIND)[TProvider] extends "tanstack-deployment"
+  ]: (typeof AI_PROVIDER_RUNTIME)[TProvider] extends "deployment"
     ? TProvider
     : never;
 }[AIProvider];
@@ -906,21 +930,14 @@ const IMAGE_INPUT_BY_PROVIDER: Record<
   Readonly<Record<string, ImageInputCapability>>
 > = MODEL_IMAGE_INPUT_CAPABILITIES;
 
-/**
- * Unoffered IDs have no entry; offered IDs explicitly include unknown. A
- * deployment provider's model is the organization's own, so whether it reads
- * images is unknown to the catalog.
- */
+/** Unoffered IDs have no entry; offered IDs explicitly include unknown. */
 export const getModelImageInputCapability = ({
   provider,
   modelId,
 }: {
-  provider: OrganizationAIProvider;
+  provider: BYOKProvider;
   modelId: string;
 }): ImageInputCapability | undefined => {
-  if (isTanStackDeploymentAIProvider(provider)) {
-    return "unknown";
-  }
   const capabilities = IMAGE_INPUT_BY_PROVIDER[provider];
   const normalized = normalizeModelCatalogId(modelId);
   return Object.hasOwn(capabilities, normalized)

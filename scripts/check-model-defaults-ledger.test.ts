@@ -428,7 +428,7 @@ describe("model defaults evidence guard", () => {
         exceptions,
       }),
     ).toContain(
-      "chat/azure_foundry: a deployment provider is unsupported only for document input",
+      "chat/azure_foundry: unsupported defaults require an existing document-input exception",
     );
     expect(
       checkModelDefaultsLedger({

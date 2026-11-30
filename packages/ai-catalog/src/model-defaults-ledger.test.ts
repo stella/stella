@@ -276,11 +276,9 @@ describe("task default migration", () => {
         unsupported.push(`${task}/${provider}`);
       }
     }
-    expect(unsupported).toEqual(["pdf/azure_foundry", "pdf/mistral"]);
+    expect(unsupported).toEqual(["pdf/mistral"]);
     expect(deploymentPicked).toEqual(
-      MODEL_TASKS.filter((task) => task !== "pdf").map(
-        (task) => `${task}/azure_foundry`,
-      ),
+      MODEL_TASKS.map((task) => `${task}/azure_foundry`),
     );
   });
 
@@ -290,9 +288,7 @@ describe("task default migration", () => {
       for (const provider of AI_PROVIDERS) {
         const entry = MODEL_DEFAULTS_LEDGER[task][provider];
         if (provider === "azure_foundry") {
-          expect(entry.kind).toBe(
-            task === "pdf" ? "unsupported" : "organization-deployment",
-          );
+          expect(entry.kind).toBe("organization-deployment");
           continue;
         }
         if (entry.kind === "organization-deployment") {

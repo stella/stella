@@ -148,12 +148,12 @@ export type ModelDefaultEntry =
   | OrganizationDeploymentDefaultEntry;
 
 type TaskProviderDefaults<TTask extends ModelTask> = {
-  [TProvider in AIProvider]: TTask extends "pdf"
-    ? TProvider extends "mistral" | TanStackDeploymentAIProvider
-      ? UnsupportedModelDefaultEntry
-      : SupportedModelDefaultEntry<TProvider>
-    : TProvider extends TanStackDeploymentAIProvider
-      ? OrganizationDeploymentDefaultEntry
+  [TProvider in AIProvider]: TProvider extends TanStackDeploymentAIProvider
+    ? OrganizationDeploymentDefaultEntry
+    : TTask extends "pdf"
+      ? TProvider extends "mistral"
+        ? UnsupportedModelDefaultEntry
+        : SupportedModelDefaultEntry<TProvider>
       : SupportedModelDefaultEntry<TProvider>;
 };
 export type ModelDefaultsLedger = {
@@ -387,10 +387,9 @@ const PDF_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.pdf,
   },
-  azure_foundry: {
-    kind: "unsupported",
-    reason: "document-input-unsupported",
-  },
+  // Which deployments read documents is their family's declaration
+  // (`AZURE_FOUNDRY_FAMILIES`): Claude deployments serve this task.
+  azure_foundry: { kind: "organization-deployment" },
   anthropic: {
     kind: "candidate",
     candidate: {
