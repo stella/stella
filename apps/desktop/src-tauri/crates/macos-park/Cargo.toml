@@ -74,7 +74,7 @@ windows = { version = "0.62", default-features = false, features = [
   "Win32_UI_Accessibility",
   "std",
 ] }
-windows-future = "0.3"
+windows-future = "0.100"
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Globalization",
