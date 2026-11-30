@@ -193,10 +193,10 @@ describe("a draft check in a chat turn", () => {
     });
 
     // The model revises with one more create-document call; the round is spent.
-    const [request, turn] = first.messages;
-    if (request === undefined || turn === undefined) {
-      return panic("the turn keeps its two messages");
-    }
+    const request =
+      first.messages.at(0) ?? panic("the turn keeps its user message");
+    const turn =
+      first.messages.at(1) ?? panic("the turn keeps its assistant message");
     const revised = await settle(
       [
         request,
@@ -288,7 +288,9 @@ describe("a draft check in a chat turn", () => {
       async ({ abortSignal }: Parameters<DraftVerifierGenerate>[0]) =>
         await new Promise((_resolve, reject) => {
           abortSignal.addEventListener("abort", () => {
-            reject(abortSignal.reason);
+            reject(
+              new DOMException("The provider call was aborted", "AbortError"),
+            );
           });
         }),
       "timeout",
