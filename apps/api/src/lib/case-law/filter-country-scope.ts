@@ -354,13 +354,23 @@ export const readCaseLawFilterScope = async ({
       return await Promise.reject(read.error);
     }
     logger.info("case_law.filter_scope.building");
+    // The language needs no count: it is read on its own, so a language
+    // filter is judged alike with or without a court or source beside it.
+    const languageHolders =
+      language === undefined
+        ? []
+        : (
+            await caseLawDb(
+              async (tx) =>
+                await caseLawLanguageMembershipQuery({ tx, language, country }),
+            )
+          ).map((row) => row.country);
     return keptMembershipScope({
       basis: CASE_LAW_FILTER_SCOPE_BASIS.building,
       country,
       filters,
       courts,
-      // Nothing was read, the language probe included: every filter is kept.
-      holders: () => [country],
+      holders: (field) => (field === "lang" ? languageHolders : []),
     });
   }
   const parsed = v.safeParse(scopeReadRowSchema, read.value.at(0));

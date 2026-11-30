@@ -533,6 +533,11 @@ test(
             expect(field).toBe("lang");
             expect(refused.has(JSON.stringify([field, value]))).toBe(true);
           }
+          // The counted filters themselves are kept, not merely unreported.
+          expect(actual.filters.court).toBe(
+            filters.court === "" ? undefined : filters.court,
+          );
+          expect(actual.filters.sourceId).toBe(filters.sourceId);
           return;
         }
         default:
@@ -547,6 +552,13 @@ test(
           fc.array(stepArbitrary, { minLength: 1, maxLength: 24 }),
           async (steps) => {
             run += 1;
+            // Every sequence starts from the same empty corpus, so a
+            // counterexample replays on its own.
+            await db
+              .delete(caseLawDecisions)
+              .where(
+                sql`${caseLawDecisions.sourceId} IN (${openSourceId}::uuid, ${withheldSourceId}::uuid)`,
+              );
             await drainPopulation();
             const live: string[] = [];
             for (const step of steps) {
@@ -567,7 +579,7 @@ test(
   propertyTestTimeout(120_000),
 );
 
-test("while the population seed is pending every filter is kept and the state is logged", async () => {
+test("while the population seed is pending every court and source is kept, a language is still read, and the state is logged", async () => {
   const info = spyOn(logger, "info").mockImplementation(() => undefined);
   await db.execute(
     sql`UPDATE case_law_population_seed_state SET phase = 'scan' WHERE slot = 0`,
@@ -587,8 +599,8 @@ test("while the population seed is pending every filter is kept and the state is
       }),
     ).toEqual({
       basis: CASE_LAW_FILTER_SCOPE_BASIS.building,
-      filters,
-      removed: [],
+      filters: { court: UNKNOWN_COURT, sourceId: absentSourceId },
+      removed: [{ field: "lang", value: "zz", countries: [] }],
     });
     expect(info).toHaveBeenCalledWith("case_law.filter_scope.building");
   } finally {
