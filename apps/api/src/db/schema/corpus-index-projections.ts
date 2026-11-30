@@ -450,11 +450,19 @@ export const corpusIndexProjectionIntents = p.pgTable(
           AND ${t.cancelledAt} IS NOT NULL
         WHEN 'withdrawn' THEN
           ${t.leaseToken} IS NULL
-          AND ${t.appendDelivery} = 'offline_indexer'
           AND ${t.appendStartedAt} IS NOT NULL
-          AND ${t.appendCommittedAt} IS NOT NULL
           AND ${t.appendPublishBarrierAt} IS NOT NULL
-          AND ${t.expectedDocumentCount} IS NOT NULL
+          AND (
+            (
+              ${t.appendDelivery} = 'offline_indexer'
+              AND ${t.appendCommittedAt} IS NOT NULL
+              AND ${t.expectedDocumentCount} IS NOT NULL
+            )
+            OR (
+              ${t.appendDelivery} = 'ingest_api'
+              AND ${t.appendCommittedAt} IS NULL
+            )
+          )
           AND ${t.appliedAt} IS NULL
           AND ${t.cleanupNotBefore} IS NULL
           AND ${t.cleanupStartedAt} IS NULL

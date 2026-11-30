@@ -25,6 +25,11 @@ import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/co
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { CORPUS_PROJECTION_APPEND_COMMIT_MODE } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
+import { executeCorpusProjectionProofCycle } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import {
+  corpusProjectionAcceptedAppendProofDeadline,
+  corpusProjectionUnknownAppendCleanupNotBefore,
+} from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import { CORPUS_PROJECTION_APPEND_UNKNOWN_ATTEMPT_LIMIT } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
@@ -591,7 +596,7 @@ test.each([
   },
 );
 
-test("a request refused past its retry budget stops the cycle as a transient failure and leaves its revisions to cleanup", async () => {
+test("a request refused past its retry budget withdraws its revisions, charges no one, and the next attempt applies them", async () => {
   const entityIds = await seedLegislation([12, 13]);
   const result = await runLegislationCycleAnswering({
     entityIds,
@@ -622,15 +627,131 @@ test("a request refused past its retry budget stops the cycle as a transient fai
       lastFailureKind: "append_transient",
     })),
   );
-  // Still assumed written: each revision waits for an exact delete.
+  // Nothing was persisted, so no delete is owed and nothing holds the gate.
+  expect(await intentStatuses(entityIds)).toEqual(
+    entityIds.map(() => ({ status: "withdrawn", cleanupNotBefore: null })),
+  );
+  expect(result.retryScheduled).toBe(2);
+
+  await db
+    .update(corpusIndexProjectionStates)
+    .set({ retryNotBefore: new Date(0) })
+    .where(inArray(corpusIndexProjectionStates.entityId, [...entityIds]));
+  const retried = await runLegislationCycleAnswering({
+    entityIds,
+    text: "Small act text.",
+    answer: async () => ({ type: "committed", refusals: 0 }),
+  });
+  expect(retried.applied).toBe(2);
   expect(
-    (
-      await db
-        .select({ status: corpusIndexProjectionIntents.status })
-        .from(corpusIndexProjectionIntents)
-        .where(inArray(corpusIndexProjectionIntents.entityId, [...entityIds]))
-    ).map(({ status }) => status),
-  ).toEqual(entityIds.map(() => "cleanup_pending"));
+    (await intentStatuses(entityIds)).map(({ status }) => status).toSorted(),
+  ).toEqual(["applied", "applied", "withdrawn", "withdrawn"]);
+});
+
+const intentStatuses = async (entityIds: readonly string[]) =>
+  await db
+    .select({
+      status: corpusIndexProjectionIntents.status,
+      cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore,
+    })
+    .from(corpusIndexProjectionIntents)
+    .where(inArray(corpusIndexProjectionIntents.entityId, [...entityIds]))
+    .orderBy(corpusIndexProjectionIntents.entityId);
+
+/** The one revision of `entityId`, with what its abandon scheduled. */
+const unknownRevision = async (entityId: string) => {
+  const [revision] = await db
+    .select({
+      id: corpusIndexProjectionIntents.id,
+      status: corpusIndexProjectionIntents.status,
+      barrier: corpusIndexProjectionIntents.appendPublishBarrierAt,
+      cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore,
+    })
+    .from(corpusIndexProjectionIntents)
+    .where(eq(corpusIndexProjectionIntents.entityId, entityId));
+  return revision ?? panic(`No revision of ${entityId}`);
+};
+
+/** A proof cycle at `now` whose census finds `found` documents per revision. */
+const proveUnknownAt = async (now: Date, found: (revision: string) => number) =>
+  await executeCorpusProjectionProofCycle({
+    runInTransaction,
+    client: {
+      aggregate: async ({ query }) =>
+        Result.ok({
+          projection_revisions: {
+            buckets: [...query.matchAll(/projection_revision:"([^"]+)"/gu)]
+              .flatMap(([, key]) =>
+                key === undefined ? [] : [{ key, doc_count: found(key) }],
+              )
+              .filter(({ doc_count }) => doc_count > 0),
+            doc_count_error_upper_bound: 0,
+            sum_other_doc_count: 0,
+          },
+        }),
+    },
+    ...LEGISLATION_TARGET,
+    scope: CORPUS_PROJECTION_GENERATION_SCOPE,
+    afterIndexId: null,
+    testNow: now,
+  });
+
+const failUnknown = async (
+  entityIds: readonly SafeId<"legislationDocument">[],
+) =>
+  await runLegislationCycle({
+    entityIds,
+    text: "Small act text.",
+    ingest: async () =>
+      Result.err(new CorpusIndexError({ message: "response lost" })),
+  });
+
+test("an unknown outcome a census finds empty after its proof deadline is withdrawn, not deleted", async () => {
+  const entityIds = await seedLegislation([16]);
+  const entityId = entityIds.at(0) ?? panic("Expected seeded entity");
+  await failUnknown(entityIds);
+  const revision = await unknownRevision(entityId);
+  const barrier = revision.barrier ?? panic("Unknown revision has no barrier");
+  const deadline = corpusProjectionAcceptedAppendProofDeadline(
+    barrier,
+    LEGISLATION_MANIFEST,
+  );
+  // Its cleanup waits until a census has had its look.
+  expect(revision).toMatchObject({
+    status: "cleanup_pending",
+    cleanupNotBefore: corpusProjectionUnknownAppendCleanupNotBefore(
+      barrier,
+      LEGISLATION_MANIFEST,
+    ),
+  });
+  expect(revision.cleanupNotBefore?.getTime()).toBeGreaterThan(
+    deadline.getTime(),
+  );
+
+  // Empty before its proof deadline: it may still be published, so it waits.
+  await proveUnknownAt(new Date(barrier.getTime() + 1000), () => 0);
+  expect((await unknownRevision(entityId)).status).toBe("cleanup_pending");
+
+  await proveUnknownAt(deadline, () => 0);
+  expect(await unknownRevision(entityId)).toMatchObject({
+    status: "withdrawn",
+    cleanupNotBefore: null,
+  });
+});
+
+test("an unknown outcome a census finds documents of is cleaned up at once", async () => {
+  const entityIds = await seedLegislation([17]);
+  const entityId = entityIds.at(0) ?? panic("Expected seeded entity");
+  await failUnknown(entityIds);
+  const { id, barrier } = await unknownRevision(entityId);
+  const censusAt = new Date(
+    (barrier ?? panic("Unknown revision has no barrier")).getTime() + 1000,
+  );
+  await proveUnknownAt(censusAt, (revision) => (revision === id ? 1 : 0));
+  expect(await unknownRevision(entityId)).toMatchObject({
+    status: "cleanup_pending",
+    cleanupNotBefore: censusAt,
+  });
 });
 
 test("a request committed after refusals applies its revisions and reports the refusals it waited out", async () => {

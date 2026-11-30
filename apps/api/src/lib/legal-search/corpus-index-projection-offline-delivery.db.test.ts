@@ -115,6 +115,10 @@ const OFFLINE_FAULT_MIGRATION_URL = new URL(
   "../../../drizzle/20261115220000_corpus_projection_offline_fault/migration.sql",
   import.meta.url,
 );
+const INGEST_WITHDRAWAL_MIGRATION_URL = new URL(
+  "../../../drizzle/20261130120000_corpus_projection_ingest_withdrawal/migration.sql",
+  import.meta.url,
+);
 
 type IntentId = SafeId<"corpusIndexProjectionIntent">;
 
@@ -2098,6 +2102,7 @@ describe("offline delivery guards", () => {
         "corpus_index_projection_intents_status_shape",
         "corpus_index_projection_intents_status_values",
       ],
+      replacedLater: ["corpus_index_projection_intents_status_shape"],
     },
     {
       migrationUrl: OFFLINE_FAULT_MIGRATION_URL,
@@ -2105,10 +2110,16 @@ describe("offline delivery guards", () => {
         "corpus_index_projection_intents_append_fault_shape",
         "corpus_index_projection_intents_append_fault_values",
       ],
+      replacedLater: [],
+    },
+    {
+      migrationUrl: INGEST_WITHDRAWAL_MIGRATION_URL,
+      names: ["corpus_index_projection_intents_status_shape"],
+      replacedLater: [],
     },
   ])(
     "the migration's checks are the ones the schema declares: $names",
-    async ({ migrationUrl, names }) => {
+    async ({ migrationUrl, names, replacedLater }) => {
       // The test database is pushed from the schema; production gets these
       // checks from the migration. Replace each schema check with the
       // migration's own clause and compare PostgreSQL's reading of both.
@@ -2122,6 +2133,10 @@ describe("offline delivery guards", () => {
         check: check ?? panic("A migration check has no clause"),
       }));
       expect(clauses.map(({ name }) => name).toSorted()).toEqual([...names]);
+      // A later migration replaced these; the schema declares the newest.
+      const current = clauses.filter(
+        ({ name }) => !replacedLater.some((replaced) => replaced === name),
+      );
       const definitions = async (tx: TestTransaction) =>
         new Map(
           (
@@ -2130,7 +2145,7 @@ describe("offline delivery guards", () => {
             FROM pg_constraint
             WHERE conrelid = 'corpus_index_projection_intents'::regclass
               AND conname IN (${sql.join(
-                clauses.map(({ name }) => sql`${name}`),
+                current.map(({ name }) => sql`${name}`),
                 sql`, `,
               )})
           `)
@@ -2144,7 +2159,7 @@ describe("offline delivery guards", () => {
           const fromSchema = await definitions(tx);
           await tx.execute(
             sql.raw(
-              `ALTER TABLE "corpus_index_projection_intents" ${clauses
+              `ALTER TABLE "corpus_index_projection_intents" ${current
                 .flatMap(({ name, check }) => [
                   `DROP CONSTRAINT "${name}"`,
                   `ADD CONSTRAINT "${name}" ${check} NOT VALID`,
@@ -2153,7 +2168,7 @@ describe("offline delivery guards", () => {
             ),
           );
           const fromMigration = await definitions(tx);
-          expect(fromSchema.size).toBe(clauses.length);
+          expect(fromSchema.size).toBe(current.length);
           expect(fromMigration).toEqual(fromSchema);
           // Leave the shared database as the schema pushed it.
           return panic("compared");
@@ -2163,7 +2178,7 @@ describe("offline delivery guards", () => {
     },
   );
 
-  test("only an offline revision can be withdrawn, and its delivery never changes", async () => {
+  test("an accepted ingest revision cannot be withdrawn, and its delivery never changes", async () => {
     const model = await newModel();
     const [lease] = await reserve(model, 1);
     if (lease === undefined) {
@@ -2250,6 +2265,60 @@ describe("offline delivery guards", () => {
     );
     expect(await rejected(db.execute(offlineStart(sql`1`)))).toBe(
       "no rejection",
+    );
+  });
+
+  test("an ingest revision is withdrawn only before acceptance and before any cleanup claim", async () => {
+    const model = await newModel();
+    const [refused, claimed] = await reserve(model, 2);
+    if (refused === undefined || claimed === undefined) {
+      panic("Expected two projection leases");
+    }
+    const startedAt = await now(model);
+    await db.transaction(
+      async (tx) =>
+        await startCorpusProjectionAppendBatchTx(asTestRaw<Transaction>(tx), {
+          leases: [refused, claimed],
+          testNow: startedAt,
+        }),
+    );
+    const rejected = async (update: Promise<unknown>) =>
+      await update.then(
+        () => "no rejection",
+        (error: unknown) =>
+          error instanceof Error
+            ? `${error.message} ${String(error.cause)}`
+            : String(error),
+      );
+    const withdraw = (intentId: IntentId) => sql`
+      UPDATE corpus_index_projection_intents
+      SET status = 'withdrawn', lease_token = NULL, lease_expires_at = NULL,
+          append_publish_barrier_at = coalesce(append_publish_barrier_at, clock_timestamp()),
+          cleanup_not_before = NULL
+      WHERE id = ${intentId}
+    `;
+    // Refused before anything was persisted: straight from its start.
+    expect(await rejected(db.execute(withdraw(refused.intentId)))).toBe(
+      "no rejection",
+    );
+    // A revision a cleanup claim has touched may be partly deleted.
+    await db.execute(sql`
+      UPDATE corpus_index_projection_intents
+      SET status = 'cleanup_pending', lease_token = NULL, lease_expires_at = NULL,
+          append_publish_barrier_at = clock_timestamp(),
+          cleanup_not_before = clock_timestamp() + interval '1 hour',
+          cleanup_attempts = 1
+      WHERE id = ${claimed.intentId}
+    `);
+    expect(await rejected(db.execute(withdraw(claimed.intentId)))).toContain(
+      "only a never-accepted, never-claimed ingest revision can be withdrawn",
+    );
+    // An offline start is decided by its own census, never withdrawn here.
+    const { lease: offlineStart } = await startOffline(model, 1);
+    expect(
+      await rejected(db.execute(withdraw(offlineStart.intentId))),
+    ).toContain(
+      "only a never-accepted, never-claimed ingest revision can be withdrawn",
     );
   });
 

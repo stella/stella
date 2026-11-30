@@ -28,7 +28,10 @@ import {
   deleteCorpusProjectionRevisions,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
-import { corpusProjectionAppendPublishBarrier } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import {
+  corpusProjectionAppendPublishBarrier,
+  corpusProjectionUnknownAppendCleanupNotBefore,
+} from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import { writeCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
@@ -346,12 +349,18 @@ test("a later part failure leaves the whole revision pending cleanup", async () 
   expect(intents[0]?.status).toBe("cleanup_pending");
   expect(intents[0]?.expectedDocumentCount).toBeNull();
   expect(intents[0]?.appendStartedAt).toEqual(partStarts[1]);
+  // The barrier counts from the last part's start; the cleanup waits past
+  // its proof deadline, where a census of the accepted part brings it
+  // forward.
   expect(intents[0]?.cleanupNotBefore).toEqual(
-    corpusProjectionAppendPublishBarrier(
-      {
-        type: "unknown",
-        appendStartedAt: partStarts[1] ?? panic("Missing last part start"),
-      },
+    corpusProjectionUnknownAppendCleanupNotBefore(
+      corpusProjectionAppendPublishBarrier(
+        {
+          type: "unknown",
+          appendStartedAt: partStarts[1] ?? panic("Missing last part start"),
+        },
+        MANIFEST,
+      ),
       MANIFEST,
     ),
   );

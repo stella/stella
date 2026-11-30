@@ -2593,14 +2593,15 @@ describe("offline route build", () => {
       expireLeasesOnSleep: true,
     });
     // The per-row start is waited for until its lease ends, never taken
-    // over: the sweep then sends its unknown outcome to cleanup, which the
-    // per-row path owns, and nothing of the route is outstanding.
+    // over: the sweep sends its unknown outcome to cleanup, a census after
+    // its proof deadline finds nothing of it and withdraws it, and the run
+    // then appends the entity like the others.
     expect(run?.status).toBe("drained");
     expect(run?.progress.outstanding).toBe(0);
-    expect(run?.progress.proved).toBe(ENTITIES - 1);
-    expect((await readIntents([held])).map(({ status }) => status)).toEqual([
-      "cleanup_pending",
-    ]);
+    expect(run?.progress.proved).toBe(ENTITIES);
+    expect(
+      (await readIntents([held])).map(({ status }) => status).toSorted(),
+    ).toEqual(["applied", "withdrawn"]);
   });
 
   test("a run that stops reserving before an outstanding start is decidable ends awaiting proof, and a later run settles the route", async () => {

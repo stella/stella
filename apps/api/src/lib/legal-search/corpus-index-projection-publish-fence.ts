@@ -214,6 +214,26 @@ export const corpusProjectionAcceptedAppendProofDeadline = (
 };
 
 /**
+ * The earliest cleanup claim of an ingest revision whose request never
+ * answered: its proof deadline plus one more publish delay. Between its
+ * barrier and this instant the proof cycle censuses it, withdraws it when
+ * the census started after its proof deadline finds it empty, and moves this
+ * instant to the present when the census finds any of it
+ * (`decideUnknownIngestRevision`). The extra delay is what lets that census
+ * come first; a revision no census reaches is cleaned up exactly as before.
+ */
+export const corpusProjectionUnknownAppendCleanupNotBefore = (
+  appendPublishBarrierAt: Date,
+  manifest: CorpusIndexManifest,
+): Date =>
+  new Date(
+    corpusProjectionAcceptedAppendProofDeadline(
+      appendPublishBarrierAt,
+      manifest,
+    ).getTime() + corpusIndexAppendPublishDelayMs(manifest),
+  );
+
+/**
  * An accepted revision's barrier: the one its acceptance stored, or, for a
  * revision applied in the transaction that accepted it, the one counted from
  * that acceptance. An ingest request stores exactly that count, so the two

@@ -2,12 +2,14 @@ import { panic } from "better-result";
 
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { errorFingerprint } from "@/api/lib/errors/utils";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type {
   CorpusIndexClient,
   CorpusIndexError,
 } from "@/api/lib/legal-search/corpus-index-client";
 import {
+  censusCorpusProjectionRevisions,
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
@@ -17,7 +19,10 @@ import {
   proveAcceptedCorpusProjectionAppendsTx,
   readCommittedCorpusProjectionRevisionsTx,
   readProvableCorpusProjectionAppendsTx,
+  readUnresolvedUnknownCorpusProjectionAppendsTx,
+  resolveUnknownCorpusProjectionAppendsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { logger } from "@/api/lib/observability/logger";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 
 type ProjectionTransactionRunner = IngestionTransactionRunner<Transaction>;
@@ -117,8 +122,101 @@ type ExecuteCorpusProjectionProofCycleOptions<Family extends CorpusFamily> = {
   testNow?: Date | undefined;
 };
 
+type ResolveUnknownCorpusProjectionAppendsOptions<Family extends CorpusFamily> =
+  Omit<ExecuteCorpusProjectionProofCycleOptions<Family>, "afterIndexId">;
+
 /**
- * One bounded proof cycle. It holds no lease: it takes the next index in
+ * Census one index's ingest revisions whose request never answered, between
+ * their barrier and their cleanup, and resolve them: absent after the proof
+ * deadline withdraws, present brings the cleanup forward
+ * (`resolveUnknownCorpusProjectionAppendsTx`). A failed census resolves
+ * nothing; the revisions' cleanup comes when it is due.
+ */
+const resolveUnknownCorpusProjectionAppends = async <
+  Family extends CorpusFamily,
+>({
+  runInTransaction,
+  client,
+  family,
+  generation,
+  scope,
+  testNow,
+}: ResolveUnknownCorpusProjectionAppendsOptions<Family>): Promise<void> => {
+  const unresolved = await runInTransaction(
+    async (tx) =>
+      await readUnresolvedUnknownCorpusProjectionAppendsTx(tx, {
+        family,
+        generation,
+        scope,
+        limit: CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
+        testNow,
+      }),
+  );
+  if (unresolved === null) {
+    return;
+  }
+  const { indexId, revisions, censusStart } = unresolved;
+  const census = await censusCorpusProjectionRevisions({
+    client,
+    indexId,
+    revisions,
+  });
+  if (census.isErr()) {
+    logger.warn("corpus_projection.unknown_append_census_failed", {
+      indexId,
+      revisions: revisions.length,
+      ...errorFingerprint(census.error),
+    });
+    return;
+  }
+  const counts = new Map(
+    census.value.present.map(({ revision, documentCount }) => [
+      revision,
+      documentCount,
+    ]),
+  );
+  const resolutions = await runInTransaction(
+    async (tx) =>
+      await resolveUnknownCorpusProjectionAppendsTx(tx, {
+        indexId,
+        counts: revisions.map((revision) => ({
+          revision,
+          documentCount: counts.get(revision) ?? 0,
+        })),
+        censusStart,
+        testNow,
+      }),
+  );
+  const tally = { withdrawn: 0, cleanupDue: 0, waiting: 0, superseded: 0 };
+  for (const { status } of resolutions) {
+    switch (status) {
+      case "withdrawn":
+        tally.withdrawn += 1;
+        break;
+      case "cleanup_due":
+        tally.cleanupDue += 1;
+        break;
+      case "waiting":
+        tally.waiting += 1;
+        break;
+      case "superseded":
+        tally.superseded += 1;
+        break;
+      default:
+        status satisfies never;
+        panic(`Unhandled unknown append resolution: ${String(status)}`);
+    }
+  }
+  logger.info("corpus_projection.unknown_appends_resolved", {
+    indexId,
+    ...tally,
+  });
+};
+
+/**
+ * One bounded proof cycle. It first resolves one index's unknown ingest
+ * revisions by census (`resolveUnknownCorpusProjectionAppends`). It holds no
+ * lease: it takes the next index in
  * scope after `afterIndexId` that holds committed revisions past their
  * barrier, at most one census of them, and settles them in one transaction. A
  * crash between the census and that transaction writes nothing, so a later
@@ -140,6 +238,14 @@ export const executeCorpusProjectionProofCycle = async <
   afterIndexId,
   testNow,
 }: ExecuteCorpusProjectionProofCycleOptions<Family>): Promise<CorpusProjectionProofCycleResult> => {
+  await resolveUnknownCorpusProjectionAppends({
+    runInTransaction,
+    client,
+    family,
+    generation,
+    scope,
+    testNow,
+  });
   const provable = await runInTransaction(
     async (tx) =>
       await readProvableCorpusProjectionAppendsTx(tx, {
