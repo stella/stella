@@ -55,13 +55,12 @@ export const MessageResponseFallback = ({
   source: string;
 }) => (
   <div className={cn("size-full whitespace-pre-wrap", className)} dir="auto">
-    {messageFallbackSegments(source).map((segment, index) =>
+    {messageFallbackSegments(source).map((segment) =>
       segment.type === "reference" ? (
         <MarkdownReferenceChip
           href={segment.href}
           interactive={false}
-          // oxlint-disable-next-line react/no-array-index-key -- segments derive from one immutable source string; position is their identity.
-          key={index}
+          key={segment.key}
         >
           {segment.label}
         </MarkdownReferenceChip>

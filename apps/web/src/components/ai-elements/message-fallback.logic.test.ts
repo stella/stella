@@ -17,6 +17,7 @@ describe("messageFallbackSegments", () => {
         type: "reference",
         href: ENTITY_HREF,
         label: "podklad_ZK (ID 2 035)_v2.docx",
+        key: `${ENTITY_HREF}#0`,
       },
       { type: "text", text: " a nového TS" },
     ]);
