@@ -101,7 +101,7 @@ const httpInput = fc.record(
 );
 
 describe("every valid search input has exactly one shape", () => {
-  test("search_case_law", () => {
+  test("every valid search_case_law input maps to one shape", () => {
     assertProperty(
       "every valid search_case_law input maps to one shape",
       fc.property(mcpInput, (input) => {
@@ -130,7 +130,7 @@ describe("every valid search input has exactly one shape", () => {
     );
   });
 
-  test("the HTTP search", () => {
+  test("every valid HTTP search body maps to one shape", () => {
     assertProperty(
       "every valid HTTP search body maps to one shape",
       fc.property(httpInput, (input) => {
