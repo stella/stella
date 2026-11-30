@@ -496,6 +496,7 @@ export type StructuralApiRefusalCode =
   | "sso_oidc_invalid_document"
   | "sso_oidc_invalid_url"
   | "sso_oidc_issuer_mismatch"
+  | "sso_oidc_unsupported_issuer"
   | "sso_saml_metadata_fetch_failed"
   | "sso_saml_metadata_invalid_document"
   | "sso_saml_metadata_invalid_url"

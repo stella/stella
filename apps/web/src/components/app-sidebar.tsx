@@ -146,7 +146,7 @@ import {
 } from "@/features/guides/guide-drawer-store";
 import type { GuideWorkspaceListState } from "@/features/guides/guide-help-drawer";
 import { useChromeQuery } from "@/hooks/use-chrome-query";
-import { useHydrationSafeHotkeyPlatform } from "@/hooks/use-hydration-safe-hotkey-platform";
+import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { useInboxPreviewEnabled } from "@/hooks/use-inbox-preview";
 import { useInlineRename } from "@/hooks/use-inline-rename";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -163,7 +163,7 @@ import {
 } from "@/lib/drag-and-drop/element-registration";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useFindModalBoundary } from "@/lib/find-owner";
-import { formatHotkeyForPlatform, NAV_KEY } from "@/lib/hotkeys";
+import { NAV_KEY } from "@/lib/hotkeys";
 import { inboxCountOptions } from "@/lib/inbox/queries";
 import { knowledgeSections } from "@/lib/knowledge/navigation";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
@@ -260,7 +260,7 @@ type SearchDialogState =
 export const AppSidebar = ({ surface }: AppSidebarProps) => {
   const t = useTranslations();
   const format = useFormatter();
-  const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
+  const formatHotkey = useFormatHotkey();
   const navigate = routeApi.useNavigate();
   const canCreateMatter = usePermissions({ workspace: ["create"] });
   const canUseStyleSets = usePermissions({ styleSet: ["use"] });
@@ -802,10 +802,7 @@ export const AppSidebar = ({ surface }: AppSidebarProps) => {
                         return (
                           <SidebarMenuBadge>
                             <kbd className="text-muted-foreground text-3xs">
-                              {formatHotkeyForPlatform(
-                                searchHotkey,
-                                hotkeyPlatform,
-                              )}
+                              {formatHotkey(searchHotkey)}
                             </kbd>
                           </SidebarMenuBadge>
                         );

@@ -763,6 +763,15 @@
       "full": "A lista comporta no máximo {limit, number} palavras. Remova uma para adicionar outra.",
       "group": "Palavras próprias",
       "input": "Adicionar uma palavra ou um nome",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# transcrição errada} other {# transcrições erradas}}",
+        "description": "O que o ditado escreve no lugar de {word}, como uma palavra de som parecido. A stella as substitui por {word} depois de cada ditado, também com a revisão com IA ativada. Elas ficam neste computador.",
+        "duplicate": "Isso já está na lista, como palavra ou como transcrição errada.",
+        "full": "Uma palavra comporta no máximo {limit, number} transcrições erradas. Remova uma para adicionar outra.",
+        "input": "Adicionar uma transcrição errada de {word}",
+        "invalid": "Uma transcrição errada precisa ter uma letra ou um dígito e não pode conter | nem ter mais de {limit, number} caracteres.",
+        "title": "Transcrições erradas de {word}"
+      },
       "remove": "Remover {word}",
       "title": "Palavras e nomes que a stella deve escrever corretamente",
       "transfer": {
@@ -778,6 +787,7 @@
         "invalid": "Com caracteres que uma palavra não pode conter, ignoradas: {count, number}",
         "listed": "Já na lista: {count, number}",
         "merge": "Adicionar à lista",
+        "misheardLeftOut": "Transcrições erradas deixadas de fora: {count, number}",
         "mode": "Como importar",
         "notText": "O arquivo não é um arquivo de texto nem CSV.",
         "overLimit": "Acima do limite de {limit, number} palavras, ignoradas: {count, number}",
@@ -866,6 +876,11 @@
       "unavailable": "stella não consegue detectar {shortcut} neste computador. Escolha outra tecla.",
       "waiting": "stella detecta {shortcut} assim que tiver acesso à Acessibilidade."
     },
+    "instructionPhrases": {
+      "description": "No fim de um ditado, diga uma destas frases e depois como escrever o texto, por exemplo “mais formal”. A revisão a segue só nesse ditado. Ela nunca é digitada e, com a revisão desativada, é deixada de fora.",
+      "phrases": "Frases que iniciam uma instrução",
+      "title": "Instrução por voz"
+    },
     "keptInHistory": "Cada ditado também fica guardado no histórico da área de transferência deste computador.",
     "keyMode": {
       "choices": {
@@ -882,6 +897,11 @@
       "description": "Automático usa os idiomas de exibição e de teclado deste computador. Se houver mais de um, cada palavra é reconhecida no idioma em que você a fala.",
       "noResults": "Nenhum idioma encontrado",
       "title": "Idioma do ditado"
+    },
+    "learnFromEdits": {
+      "description": "Desligado até você ligar. Por até {seconds, number} segundos depois de um ditado, enquanto o campo dele continuar em foco, a stella lê esse campo de novo para ver como você corrige as palavras ditadas. Nunca em um campo de senha nem em uma janela da stella. O que ela lê fica neste computador e depois é esquecido; só as palavras corrigidas são guardadas, junto com suas outras correções.",
+      "managed": "Sua organização desativou o aprendizado com suas edições.",
+      "title": "Aprender com suas edições"
     },
     "learned": {
       "delete": "Apagar o que a stella aprendeu",
@@ -922,6 +942,8 @@
       "chooseModel": "Escolher modelo…",
       "dismiss": "Fechar",
       "inputDevice": "Entrada: {device}",
+      "instructionBody": "O texto foi digitado sem ela: a revisão com IA estava desativada, indisponível ou não a aceitou.",
+      "instructionTitle": "Sua instrução falada não foi aplicada",
       "limitBody": "Tudo o que você disse até ali foi transcrito. Comece um novo ditado para continuar.",
       "limitTitle": "O ditado atingiu a duração máxima",
       "missingBody": "O ditado está usando {device} no lugar.",
@@ -966,6 +988,7 @@
       "title": "Ajustes para um app"
     },
     "preview": {
+      "cancelAgain": "Pressione Esc novamente para descartar este ditado.",
       "finishing": "Finalizando…",
       "label": "O que você ditou até agora",
       "listening": "Ouvindo…",
@@ -987,9 +1010,7 @@
     "speechModel": "Modelo de fala",
     "stopPhrases": {
       "description": "Em um ditado com mãos livres, diga uma destas frases e faça uma pausa para terminar. A frase não é digitada.",
-      "hint": "Uma frase por linha. Deixe o campo vazio para usar as frases mostradas.",
       "phrases": "Frases que terminam um ditado",
-      "saveFailed": "Não foi possível salvar as frases. Cada frase precisa de pelo menos 2 palavras e 6 letras e no máximo 60 caracteres, e a lista comporta até 8 frases.",
       "title": "Terminar por voz"
     },
     "title": "Ditado",
@@ -1004,11 +1025,16 @@
       "off": "Idioma em que você fala",
       "title": "Escrever em"
     },
+    "voicePhrases": {
+      "hint": "Uma frase por linha. Deixe o campo vazio para usar as frases mostradas.",
+      "saveFailed": "Não foi possível salvar as frases. Cada frase precisa de pelo menos 2 palavras e 6 letras e no máximo 60 caracteres, e a lista comporta até 8 frases."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Abaixar os outros sons",
         "nothing": "Não fazer nada",
-        "pause": "Pausar Música e Spotify"
+        "pause": "Pausar Música e Spotify",
+        "pauseMedia": "Pausar o que estiver tocando"
       },
       "description": "O que acontece com os outros sons enquanto o stella grava, para que não entrem no texto. Tudo volta quando a gravação termina.",
       "speakersOnly": {
@@ -1159,6 +1185,7 @@
     "dictationSetup": {
       "app": {
         "body": "A revisão com IA pode escrever para o app em que você dita, para que um e-mail pareça um e-mail e uma mensagem de chat pareça uma mensagem de chat.",
+        "instruction": "Para mudar como um ditado é escrito, diga “{phrase}” no fim e depois como, por exemplo “mais formal”.",
         "notStored": "A stella não armazena nada disso.",
         "off": "Sem revisão, o texto é digitado como foi transcrito e nada vai para a revisão com IA.",
         "sentAppKind": "Ela fica sabendo o tipo de app, como e-mail, chat ou documento, não o nome do app.",
@@ -1167,6 +1194,10 @@
       "context": {
         "body": "Opcional e desligado até você ligar. É lido apenas quando você começa um ditado e vai só para a revisão com IA. A stella não armazena nada disso.",
         "title": "Mais contexto para a revisão"
+      },
+      "learning": {
+        "body": "Quando você corrige uma palavra ditada do mesmo jeito duas vezes, a stella pode passar a escrevê-la do seu jeito. Isso fica desligado até você ligar aqui, e você pode desligar a qualquer momento nas Configurações.",
+        "title": "Aprender com o seu jeito de corrigir"
       },
       "microphone": {
         "body": "Segure {shortcut} e fale, e o texto aparece onde você está digitando. Primeiro, permita o microfone para que a stella possa ouvir você.",
@@ -1179,6 +1210,7 @@
       "screens": {
         "app": "Revisão",
         "context": "Contexto",
+        "learning": "Edições",
         "microphone": "Microfone",
         "transcription": "Transcrição",
         "words": "Palavras"

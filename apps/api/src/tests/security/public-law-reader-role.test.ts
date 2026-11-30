@@ -1208,7 +1208,7 @@ describe("public-law reader role", () => {
         });
         exercised.add(readCaseLawCoverageSummaryQuery.publicLawSharedQuery);
 
-        await readCaseLawSourceHealthQuery(tx);
+        await readCaseLawSourceHealthQuery(tx, []);
         exercised.add(readCaseLawSourceHealthQuery.publicLawSharedQuery);
 
         await readCaseLawArrivalsQuery(tx, {

@@ -3,6 +3,7 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
+import { correctionCases } from "./corrections-fixtures.test-support";
 import {
   applyLearnedFixChanges,
   isPlausibleSlip,
@@ -217,6 +218,18 @@ describe("applyLearnedFixChanges", () => {
   });
 });
 
+describe("the learning cases shared with the desktop", () => {
+  test("give the same fixes", () => {
+    expect(correctionCases.learning.length).toBeGreaterThan(0);
+    for (const { name, fixes, changes, expected } of correctionCases.learning) {
+      expect([name, applyLearnedFixChanges(fixes, changes)]).toEqual([
+        name,
+        expected,
+      ]);
+    }
+  });
+});
+
 describe("learnedFixKey", () => {
   test("compares case, apostrophes and spacing away", () => {
     expect(learnedFixKey(" O’Neill  Hall ")).toBe("o'neill hall");
@@ -224,49 +237,15 @@ describe("learnedFixKey", () => {
 });
 
 describe("isPlausibleSlip", () => {
-  test("the same words misheard or misspelled are a slip, both ways", () => {
-    for (const [from, to] of [
-      ["Novak", "Nowak"],
-      ["Libenska", "Libeňská"],
-      ["Hrubeš", "Hrubesch"],
-      ["Lorenc", "Lorentz"],
-      ["Kubitsa", "Kubica"],
-      ["Philip", "Filip"],
-      ["Mueller", "Müller"],
-      ["Dvorzak", "Dvořák"],
-      ["Schmidt", "Schmitt"],
-      ["Catherine", "Katherine"],
-      ["kubernetis", "kubernetes"],
-      ["stela", "stella"],
-      ["Mckenzie", "McKenzie"],
-      ["Mc Kenzie", "McKenzie"],
-      ["O’Neill", "O'Neill"],
-    ] as const) {
-      expect([from, to, isPlausibleSlip(from, to)]).toEqual([from, to, true]);
-      expect([to, from, isPlausibleSlip(to, from)]).toEqual([to, from, true]);
-    }
-  });
-
-  test("other words the person chose are no slip", () => {
-    for (const [from, to] of [
-      ["Sunday", "Saturday"],
-      ["Tuesday", "Thursday"],
-      ["buy", "sell"],
-      ["include", "exclude"],
-      ["increase", "decrease"],
-      ["maximum", "minimum"],
-      ["licensor", "licensee"],
-      ["employer", "employee"],
-      ["transferor", "transferee"],
-      ["smlouvy", "smlouvě"],
-      ["souhlasí", "nesouhlasí"],
-      ["pondělí", "úterý"],
-      ["Jana", "Jano"],
-      ["cold", "bold"],
-      ["Ján", "Jan"],
-      ["ISO 27001", "ISO 27002"],
-    ] as const) {
-      expect([from, to, isPlausibleSlip(from, to)]).toEqual([from, to, false]);
+  test("the cases shared with the desktop hold both ways", () => {
+    expect(correctionCases.slips.length).toBeGreaterThan(0);
+    for (const { from, to, plausible } of correctionCases.slips) {
+      expect([
+        from,
+        to,
+        isPlausibleSlip(from, to),
+        isPlausibleSlip(to, from),
+      ]).toEqual([from, to, plausible, plausible]);
     }
   });
 

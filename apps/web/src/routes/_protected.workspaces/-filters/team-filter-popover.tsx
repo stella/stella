@@ -198,6 +198,7 @@ export const TeamFilterPopover = ({
         <>
           <Separator />
           <Button
+            className="w-full"
             onClick={() => {
               onTeamChange(undefined);
               onLeadChange(undefined);

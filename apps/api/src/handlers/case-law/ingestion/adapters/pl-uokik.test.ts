@@ -27,6 +27,7 @@ import type {
 import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { PL_UOKIK_RULING_UNREAD } from "@stll/case-law-parsers/pl-uokik";
 import { load } from "@stll/html";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
 
 import {
@@ -752,14 +753,62 @@ describe("what the register does not serve", () => {
     expect(Result.isError(await plUokikAdapter.fetchPage(null, {}))).toBe(true);
   });
 
-  test("a view answer that is not a view fails the page rather than reading as empty", async () => {
+  test("a page standing in for the view holds the tip as the source being unavailable, and the next lap catches up", async () => {
+    const model = await registerOverFixtures();
+    serveRegister(model);
+    const { cursor } = await walkCrawl(null);
+    const added = syntheticEntry(
+      "ABCDEFABCDEFABCDEFABCDEFABCDEF02",
+      "23.09.2026",
+    );
+    const firstDated = model.entries.findIndex(
+      (entry) => plUokikSortKey(normalizePlUokikRow(entry)) < 10_000,
+    );
+    model.entries.splice(firstDated, 0, added);
+    const parked = parkedYesterday(cursor);
     testFetchState.set(
       asFetchMock(
-        async () => await Promise.resolve(new Response("<html>Error</html>")),
+        async () =>
+          await Promise.resolve(
+            new Response(
+              "<html><head><title>Service\n  unavailable</title></head><body><p>Try again later.</p></body></html>",
+              { headers: { "Content-Type": "text/html; charset=utf-8" } },
+            ),
+          ),
       ),
     );
-    expect(Result.isError(await plUokikAdapter.fetchPage(null, {}))).toBe(true);
+    const halted = await plUokikAdapter.fetchPage(parked, {});
+    expect(Result.isError(halted)).toBe(true);
+    const error = Result.isError(halted) ? halted.error : undefined;
+    expect(error?.stopKind).toBe(INGESTION_STOP_KIND.SOURCE_UNREACHABLE);
+    expect(error?.message).toBe(
+      'decyzje.uokik.gov.pl: view answered text/html; charset=utf-8 that is not JSON (title: "Service unavailable")',
+    );
+
+    serveRegister(model);
+    const lap = await walkCrawl(parked);
+    expect(idsOf(lap.decisions)).toEqual([unidOf(added)]);
   });
+
+  test.each([
+    ["a view without its total", { viewentry: [] }],
+    ["another shape", { rows: [] }],
+    ["a bare list", []],
+  ])(
+    "JSON that is not a view (%s) fails the page as the adapter's failure",
+    async (_, body) => {
+      testFetchState.set(
+        asFetchMock(async () => await Promise.resolve(Response.json(body))),
+      );
+      const result = await plUokikAdapter.fetchPage(null, {});
+      expect(Result.isError(result)).toBe(true);
+      const error = Result.isError(result) ? result.error : undefined;
+      expect(error?.stopKind).toBe(INGESTION_STOP_KIND.ADAPTER_ERROR);
+      expect(error?.message).toBe(
+        "decyzje.uokik.gov.pl: view answered JSON that is not a view",
+      );
+    },
+  );
 });
 
 // ── The crawl ────────────────────────────────────────────

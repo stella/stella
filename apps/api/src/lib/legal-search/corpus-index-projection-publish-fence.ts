@@ -196,24 +196,6 @@ const publishBarrier = (manifest: CorpusIndexManifest): SQL =>
   );
 
 /**
- * When a committed revision that is still not exactly present counts as
- * unpublished: its stored barrier plus one more publish delay. A census that
- * finds it absent, partial or in excess before then retries on a later pass,
- * so an engine that publishes up to one window late is proven, not cleaned
- * up. Derived here and never stored.
- */
-export const corpusProjectionAcceptedAppendProofDeadline = (
-  appendPublishBarrierAt: Date,
-  manifest: CorpusIndexManifest,
-): Date => {
-  const barrierMs = appendPublishBarrierAt.getTime();
-  if (!Number.isFinite(barrierMs)) {
-    return panic("Corpus projection proof deadline contract is invalid");
-  }
-  return new Date(barrierMs + corpusIndexAppendPublishDelayMs(manifest));
-};
-
-/**
  * An accepted revision's barrier: the one its acceptance stored, or, for a
  * revision applied in the transaction that accepted it, the one counted from
  * that acceptance. An ingest request stores exactly that count, so the two

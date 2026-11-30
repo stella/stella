@@ -49,6 +49,7 @@ export const mapOidcDiscoveryError = (
     case "invalid_url":
     case "invalid_document":
     case "issuer_mismatch":
+    case "unsupported_issuer":
       return new HandlerError({
         status: 400,
         code: `sso_oidc_${error.reason}`,

@@ -763,6 +763,15 @@
       "full": "Loendisse mahub kuni {limit, number} sõna. Uue lisamiseks eemaldage mõni.",
       "group": "Omad sõnad",
       "input": "Lisa sõna või nimi",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# valesti kirjutatud kuju} other {# valesti kirjutatud kuju}}",
+        "description": "Mida dikteerimine kirjutab sõna {word} asemel, näiteks sarnaselt kõlav sõna. stella asendab need pärast iga dikteerimist sõnaga {word}, ka siis, kui tehisintellektiga parandamine on sisse lülitatud. Need jäävad sellesse arvutisse.",
+        "duplicate": "See on loendis juba olemas, sõna või valesti kirjutatud kujuna.",
+        "full": "Ühel sõnal võib olla kuni {limit, number} valesti kirjutatud kuju. Uue lisamiseks eemaldage mõni.",
+        "input": "Lisa sõna {word} valesti kirjutatud kuju",
+        "invalid": "Valesti kirjutatud kujus peab olema täht või number, see ei tohi sisaldada märki | ega olla pikem kui {limit, number} märki.",
+        "title": "Sõna {word} valesti kirjutatud kujud"
+      },
       "remove": "Eemalda {word}",
       "title": "Sõnad ja nimed, mida stella peab õigesti kirjutama",
       "transfer": {
@@ -778,6 +787,7 @@
         "invalid": "Märkidega, mida sõnas olla ei saa, välja jäetud: {count, number}",
         "listed": "Juba loendis: {count, number}",
         "merge": "Lisa loendisse",
+        "misheardLeftOut": "Välja jäetud valesti kirjutatud kujud: {count, number}",
         "mode": "Importimise viis",
         "notText": "Fail ei ole tekstifail ega CSV-fail.",
         "overLimit": "Üle {limit, number} sõna piiri, välja jäetud: {count, number}",
@@ -866,6 +876,11 @@
       "unavailable": "stella ei saa selles arvutis klahvi {shortcut} jälgida. Valige teine klahv.",
       "waiting": "stella märkab klahvi {shortcut}, kui tal on hõlbustusfunktsioonide juurdepääs."
     },
+    "instructionPhrases": {
+      "description": "Öelge dikteerimise lõpus üks neist fraasidest ja seejärel, kuidas tekst kirjutada, näiteks „ametlikumalt“. Parandus järgib seda ainult selle dikteerimise puhul. Juhist ei kirjutata kunagi ja kui parandus on välja lülitatud, jäetakse see välja.",
+      "phrases": "Fraasid, millega juhis algab",
+      "title": "Juhis häälega"
+    },
     "keptInHistory": "Iga dikteeritud tekst salvestatakse ka selle arvuti lõikelaua ajalukku.",
     "keyMode": {
       "choices": {
@@ -882,6 +897,11 @@
       "description": "Automaatne kasutab selle arvuti kuva- ja klaviatuurikeeli. Kui neid on mitu, tuntakse iga sõna ära selles keeles, milles te selle ütlete.",
       "noResults": "Keeli ei leitud",
       "title": "Dikteerimise keel"
+    },
+    "learnFromEdits": {
+      "description": "Välja lülitatud, kuni selle sisse lülitate. Kuni {seconds, number} sekundit pärast dikteerimist loeb stella dikteerimise välja uuesti, kui see on endiselt fookuses, et näha, kuidas te dikteeritud sõnu parandate. Paroolivälju ja stella aknaid ei loeta kunagi. Loetu jääb sellesse arvutisse ja unustatakse seejärel; alles jäävad ainult parandatud sõnad koos teie teiste parandustega.",
+      "managed": "Teie organisatsioon on teie muudatustest õppimise välja lülitanud.",
+      "title": "Õppimine teie muudatustest"
     },
     "learned": {
       "delete": "Kustuta, mida stella õppis",
@@ -922,6 +942,8 @@
       "chooseModel": "Vali mudel…",
       "dismiss": "Sulge",
       "inputDevice": "Sisend: {device}",
+      "instructionBody": "Tekst sisestati ilma selleta: tehisintellekti parandus oli välja lülitatud, polnud saadaval või ei võtnud juhist vastu.",
+      "instructionTitle": "Teie suulist juhist ei rakendatud",
       "limitBody": "Kõik, mida seni ütlesite, transkribeeriti. Jätkamiseks alustage uut dikteerimist.",
       "limitTitle": "Dikteerimine jõudis maksimaalse pikkuseni",
       "missingBody": "Dikteerimine kasutab selle asemel seadet {device}.",
@@ -966,6 +988,7 @@
       "title": "Rakenduse seaded"
     },
     "preview": {
+      "cancelAgain": "Sellest dikteeringust loobumiseks vajutage uuesti Esc.",
       "finishing": "Lõpetan…",
       "label": "Seni dikteeritud tekst",
       "listening": "Kuulan…",
@@ -987,9 +1010,7 @@
     "speechModel": "Kõnemudel",
     "stopPhrases": {
       "description": "Käed-vabad dikteerimisel öelge lõpetamiseks üks neist fraasidest ja tehke paus. Fraasi ei kirjutata.",
-      "hint": "Üks fraas rea kohta. Kui jätate välja tühjaks, kehtivad kuvatud fraasid.",
       "phrases": "Dikteerimise lõpetavad fraasid",
-      "saveFailed": "Fraase ei õnnestunud salvestada. Igas fraasis peab olema vähemalt 2 sõna ja 6 tähte ning kuni 60 märki ning loendis võib olla kuni 8 fraasi.",
       "title": "Lõpetamine häälega"
     },
     "title": "Dikteerimine",
@@ -1004,11 +1025,16 @@
       "off": "Räägitav keel",
       "title": "Kirjuta keeles"
     },
+    "voicePhrases": {
+      "hint": "Üks fraas rea kohta. Kui jätate välja tühjaks, kehtivad kuvatud fraasid.",
+      "saveFailed": "Fraase ei õnnestunud salvestada. Igas fraasis peab olema vähemalt 2 sõna ja 6 tähte ning kuni 60 märki ning loendis võib olla kuni 8 fraasi."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Vaigista muid helisid",
         "nothing": "Ära tee midagi",
-        "pause": "Peata Muusika ja Spotify"
+        "pause": "Peata Muusika ja Spotify",
+        "pauseMedia": "Peata, mis mängib"
       },
       "description": "Mis juhtub muude helidega, kui stella salvestab, et need teksti ei satuks. Salvestuse lõppedes taastub kõik.",
       "speakersOnly": {
@@ -1159,6 +1185,7 @@
     "dictationSetup": {
       "app": {
         "body": "Tehisintellekti parandus oskab kirjutada rakenduse jaoks, kuhu dikteerite: e-kiri kõlab nagu e-kiri ja vestlussõnum nagu vestlussõnum.",
+        "instruction": "Et muuta, kuidas üks dikteerimine kirjutatakse, öelge selle lõpus „{phrase}“ ja seejärel kuidas, näiteks „ametlikumalt“.",
         "notStored": "stella ei salvesta sellest midagi.",
         "off": "Ilma paranduseta sisestatakse tekst nii, nagu see transkribeeriti, ja midagi ei lähe tehisintellekti parandusse.",
         "sentAppKind": "Talle öeldakse rakenduse liik, näiteks e-post, vestlus või dokument, mitte rakenduse nimi.",
@@ -1167,6 +1194,10 @@
       "context": {
         "body": "Valikuline ja välja lülitatud, kuni selle sisse lülitate. Loetakse ainult dikteerimise alustamisel ja läheb ainult tehisintellekti parandusse. stella ei salvesta sellest midagi.",
         "title": "Rohkem konteksti parandusele"
+      },
+      "learning": {
+        "body": "Kui parandate dikteeritud sõna kaks korda ühtmoodi, saab stella seda edaspidi kirjutada nii, nagu teie soovite. See jääb välja lülitatuks, kuni selle siin sisse lülitate, ja saate selle igal ajal seadetes välja lülitada.",
+        "title": "Õppimine sellest, kuidas parandate"
       },
       "microphone": {
         "body": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks.",
@@ -1179,6 +1210,7 @@
       "screens": {
         "app": "Parandus",
         "context": "Kontekst",
+        "learning": "Muudatused",
         "microphone": "Mikrofon",
         "transcription": "Transkribeerimine",
         "words": "Sõnad"

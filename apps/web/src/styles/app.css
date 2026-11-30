@@ -40,6 +40,15 @@
   background-color: color-mix(in srgb, var(--color-primary) 20%, transparent);
 }
 
+/* A floating layer the pointer crosses while text is being drag-selected lets
+ * the pointer through; otherwise it would become the selection's end (see
+ * `routes/-text-selection-drag-guard.tsx`). Descendants too: popups often set
+ * their own `pointer-events: auto`. */
+[data-selection-drag-inert],
+[data-selection-drag-inert] * {
+  pointer-events: none !important;
+}
+
 .auth-gradient {
   background: linear-gradient(
     to bottom,

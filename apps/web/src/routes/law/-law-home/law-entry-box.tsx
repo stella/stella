@@ -107,9 +107,13 @@ export const LawEntryBox = ({
           }
         />
       </Form>
+      {/* The pickers keep their width; on a narrow row the status sentence
+          at the end truncates instead of pushing or wrapping them. */}
       <ComposerStatusRow
         end={status}
-        start={<div className="flex min-w-0 items-center gap-1">{pickers}</div>}
+        start={
+          <div className="flex shrink-0 items-center gap-1">{pickers}</div>
+        }
       />
     </div>
   );

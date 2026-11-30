@@ -511,6 +511,85 @@ mod tests {
     );
   }
 
+  /// A seeded generator, so every run checks the same sequences.
+  struct SplitMix(u64);
+
+  impl SplitMix {
+    fn below(&mut self, bound: u64) -> u64 {
+      self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+      let mut z = self.0;
+      z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+      z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+      (z ^ (z >> 31)) % bound
+    }
+  }
+
+  /// Random key changes, repeats included, with Escape claimed at random:
+  /// a press is reported only when one of the hold key's own keys goes down
+  /// and completes it, never twice without a release; another key only while
+  /// held; and every event reaches the app in front except an Escape taken
+  /// for dictation, so a shortcut typed on the key is never kept from it.
+  #[test]
+  fn random_key_changes_report_real_down_edges_and_pass_every_other_key() {
+    let codes = [
+      vk::LCONTROL,
+      vk::RCONTROL,
+      vk::LWIN,
+      vk::RWIN,
+      vk::LSHIFT,
+      vk::RSHIFT,
+      vk::LMENU,
+      vk::RMENU,
+      vk::ESCAPE,
+      KEY_D,
+    ];
+    let mut random = SplitMix(0xC4_0AD5_EED0_0003);
+    for _sequence in 0..3_000 {
+      let mut matcher = if random.below(2) == 0 {
+        control_windows()
+      } else {
+        right_control()
+      };
+      let mut held = false;
+      let mut escape_down_taken = false;
+      for _step in 0..60 {
+        let code = codes[random.below(codes.len() as u64) as usize];
+        let down = random.below(2) == 0;
+        let escape = if random.below(2) == 0 {
+          Escape::Take
+        } else {
+          Escape::PassOn
+        };
+        let fed = matcher.feed(code, down, escape);
+        if code == vk::ESCAPE && (escape_down_taken || (down && escape == Escape::Take))
+        {
+          assert_eq!(fed.event, Event::Swallow, "a taken Escape reached apps");
+          escape_down_taken = down;
+        } else {
+          assert_eq!(fed.event, Event::Pass, "a key was kept from apps");
+        }
+        match fed.edge {
+          Some(HoldEdge::Down { .. }) => {
+            assert!(!held, "a second press without a release");
+            assert!(down && matcher.part_of_key(code), "a press on no down edge");
+            held = true;
+          }
+          Some(HoldEdge::Up) => {
+            assert!(held, "a release without a press");
+            held = false;
+          }
+          Some(HoldEdge::OtherKey) => {
+            assert!(held && down, "another key while not held");
+            assert!(!matcher.part_of_key(code), "the key's own repeat");
+          }
+          Some(HoldEdge::Escape) => assert_eq!(escape, Escape::Take),
+          None => {}
+        }
+        assert_eq!(held, matcher.held);
+      }
+    }
+  }
+
   #[test]
   fn mac_keys_have_no_windows_matcher() {
     assert!(WindowsMatcher::new(HoldKey::Fn).is_none());

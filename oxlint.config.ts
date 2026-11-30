@@ -548,6 +548,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("require-truncated-text.fixture.ts", [
     "require-truncated-text/require-truncated-text",
   ]),
+  fixtureRuleOverride("no-painted-cutout.fixture.ts", [
+    "no-painted-cutout/no-painted-cutout",
+  ]),
   fixtureRuleOverride("prefer-temporal.fixture.ts", [
     "prefer-temporal/prefer-temporal",
   ]),
@@ -2228,6 +2231,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-physical-properties.ts",
     "./.oxlint-plugins/no-layout-motion-classes.ts",
     "./.oxlint-plugins/require-truncated-text.ts",
+    "./.oxlint-plugins/no-painted-cutout.ts",
     "./.oxlint-plugins/no-body-ownership-ids.ts",
     "./.oxlint-plugins/no-raw-error-logging.ts",
     "./.oxlint-plugins/no-raw-error-output.ts",
@@ -2470,6 +2474,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-disabled-tooltip-trigger.ts",
     "./.oxlint-plugins/disabled-control-needs-reason.ts",
     "./.oxlint-plugins/no-button-whitespace-normal.ts",
+    "./.oxlint-plugins/no-stretched-button.ts",
     "./.oxlint-plugins/primitive-size-needs-leading.ts",
     "./.oxlint-plugins/no-dialog-trigger-menu-item.ts",
     "./.oxlint-plugins/no-decorated-search-input.ts",
@@ -4601,6 +4606,15 @@ const config = defineConfig({
       },
     },
     {
+      // A gap between overlapping shapes is cut (a mask, a line that stops
+      // short), never painted in the page colour, which shows as a frame on
+      // any other surface.
+      files: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      rules: {
+        "no-painted-cutout/no-painted-cutout": "error",
+      },
+    },
+    {
       // Button's size variants set fixed heights; wrapped labels can overflow
       // the row and overlap the next one. The wrap layout owns its height.
       files: [
@@ -4610,6 +4624,18 @@ const config = defineConfig({
       ],
       rules: {
         "no-button-whitespace-normal/no-button-whitespace-normal": "error",
+      },
+    },
+    {
+      // A flex column or grid stretches a button across the card; a button
+      // sizes to its label unless its author states the full width.
+      files: [
+        "apps/*/src/**/*.tsx",
+        "packages/*/src/**/*.tsx",
+        ".oxlint-plugins/__fixtures__/no-stretched-button.fixture.tsx",
+      ],
+      rules: {
+        "no-stretched-button/no-stretched-button": "error",
       },
     },
     {

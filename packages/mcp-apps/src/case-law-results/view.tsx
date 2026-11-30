@@ -702,7 +702,7 @@ const SearchControls = ({
         <Button
           type="submit"
           variant="outline"
-          className="max-sm:col-span-2"
+          className="w-full max-sm:col-span-2"
           disabled={submission.type !== "search"}
           disabledReason={t("searchQueryRequired")}
         >

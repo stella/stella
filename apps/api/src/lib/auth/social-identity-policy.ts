@@ -1,10 +1,9 @@
 import type { MicrosoftEntraIDProfile } from "@better-auth/core/social-providers";
 import type { BetterAuthOptions } from "better-auth";
 
+import { MICROSOFT_CONSUMER_TENANT_ID } from "@/api/lib/auth/microsoft-identity";
 import { isResolvedSsoSignIn } from "@/api/lib/auth/sso-sign-in";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
-
-const MICROSOFT_CONSUMER_TENANT_ID = "9188040d-6c67-4c5b-b112-36a304b66dad";
 
 type MicrosoftIdentityOptions = {
   profile: Record<string, unknown> | undefined;
@@ -129,12 +128,14 @@ export const createSocialIdentityValidation =
       error: "identity_not_allowed",
       errorDescription: "Sign-in is unavailable for this account.",
     };
-    if (source.method === "sso-oidc") {
-      // The plugin takes the address's verification from the unsigned
-      // user-info response when the provider has one, which may omit it.
-      // The SSO user resolution admits a sign-in only for an address the
-      // signed ID token verifies, so its verdict decides.
-      return (await isResolvedSsoSignIn(source.sso?.providerId))
+    // `sso` is present on every organization SSO sign-in, whatever its
+    // protocol. The SSO user resolution decides one: it admits a sign-in only
+    // for an address the provider verified (OIDC, from the signed ID token)
+    // or that a signed SAML assertion answering this sign-in's request names,
+    // in one of the provider's DNS-verified domains. SAML never sets the
+    // plugin's verification flag, so the flag alone cannot decide.
+    if (source.sso !== undefined) {
+      return (await isResolvedSsoSignIn(source.sso.providerId))
         ? undefined
         : denial;
     }

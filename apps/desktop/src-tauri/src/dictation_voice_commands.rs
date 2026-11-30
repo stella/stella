@@ -1,7 +1,9 @@
 //! Phrases a speaker says to steer a dictation instead of dictating them.
 //! A stop phrase ("konec diktátu", "end dictation") as the last words
 //! before a pause finishes a hands-free dictation, and never reaches the
-//! text.
+//! text. An instruction phrase ("pokyn k úpravě", "cleanup instruction")
+//! near the end of a dictation turns the words after it into a one-off
+//! instruction for AI cleanup, which are never typed either.
 //!
 //! A phrase matches whole words only, in any case, with or without
 //! diacritics, apostrophes or hyphens, and with punctuation anywhere around
@@ -54,7 +56,44 @@ const STOP_PHRASES: &[(&str, &[&str])] = &[
   ("pt", &["fim do ditado"]),
   ("sk", &["koniec diktátu"]),
 ];
+/// The phrases that turn the rest of a dictation into an instruction for
+/// AI cleanup: unlikely in dictated text, and said before the instruction.
+const INSTRUCTION_PHRASES: &[(&str, &[&str])] = &[
+  ("cs", &["pokyn k úpravě"]),
+  ("de", &["Anweisung zur Überarbeitung"]),
+  ("en", &["cleanup instruction"]),
+  ("es", &["instrucción de corrección"]),
+  ("et", &["paranduse juhis"]),
+  ("fr", &["consigne de correction"]),
+  ("hu", &["javítási utasítás"]),
+  ("lt", &["taisymo nurodymas"]),
+  ("lv", &["labošanas norādījums"]),
+  ("pl", &["instrukcja poprawek"]),
+  ("pt", &["instrução de revisão"]),
+  ("sk", &["pokyn na úpravu"]),
+];
 const FALLBACK_LANGUAGE: &str = "en";
+/// The most words an instruction has: more after an instruction phrase are
+/// dictated text that happens to hold the phrase.
+const MAX_INSTRUCTION_WORDS: usize = 30;
+
+/// What a phrase tells a dictation to do.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum VoiceCommand {
+  /// Finish a hands-free dictation.
+  Stop,
+  /// Hand the words after it to AI cleanup as an instruction.
+  Instruction,
+}
+
+impl VoiceCommand {
+  const fn built_in(self) -> &'static [(&'static str, &'static [&'static str])] {
+    match self {
+      Self::Stop => STOP_PHRASES,
+      Self::Instruction => INSTRUCTION_PHRASES,
+    }
+  }
+}
 
 /// Which phrases a dictation listens for: the built-in ones for the
 /// speaker's languages, the speaker's own, or none.
@@ -98,9 +137,9 @@ impl Phrases {
   }
 
   /// The phrases listened for by a speaker of `languages`.
-  pub fn listened(&self, languages: &[&str]) -> Vec<String> {
+  pub fn listened(&self, command: VoiceCommand, languages: &[&str]) -> Vec<String> {
     match self {
-      Self::BuiltIn => built_in_stop_phrases(languages),
+      Self::BuiltIn => built_in_phrases(command, languages),
       Self::Own { phrases } => phrases.clone(),
       Self::Off => Vec::new(),
     }
@@ -108,8 +147,8 @@ impl Phrases {
 
   /// The choice as the settings window shows it, with the built-in phrases
   /// for `languages` it offers.
-  pub fn snapshot(&self, languages: &[&str]) -> PhrasesSnapshot {
-    let built_in = built_in_stop_phrases(languages);
+  pub fn snapshot(&self, command: VoiceCommand, languages: &[&str]) -> PhrasesSnapshot {
+    let built_in = built_in_phrases(command, languages);
     match self {
       Self::BuiltIn => PhrasesSnapshot::BuiltIn { built_in },
       Self::Own { phrases } => PhrasesSnapshot::Own {
@@ -215,13 +254,14 @@ pub fn own_phrases(raw: Vec<String>) -> Result<Vec<String>, PhrasesProblem> {
   Ok(kept)
 }
 
-/// The built-in stop phrases of `languages` (language tags), each once, in
-/// the order of the languages; English's when none has its own.
-pub fn built_in_stop_phrases(languages: &[&str]) -> Vec<String> {
+/// The built-in phrases for `command` of `languages` (language tags), each
+/// once, in the order of the languages; English's when none has its own.
+pub fn built_in_phrases(command: VoiceCommand, languages: &[&str]) -> Vec<String> {
   let mut phrases: Vec<String> = Vec::new();
   for language in languages {
     let primary = language.split(['-', '_']).next().unwrap_or_default();
-    if let Some((_, listed)) = STOP_PHRASES
+    if let Some((_, listed)) = command
+      .built_in()
       .iter()
       .find(|(code, _)| code.eq_ignore_ascii_case(primary))
     {
@@ -233,9 +273,67 @@ pub fn built_in_stop_phrases(languages: &[&str]) -> Vec<String> {
     }
   }
   if phrases.is_empty() {
-    return built_in_stop_phrases(&[FALLBACK_LANGUAGE]);
+    return built_in_phrases(command, &[FALLBACK_LANGUAGE]);
   }
   phrases
+}
+
+/// A dictation split at its instruction phrase.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Instructed {
+  /// What was dictated before the phrase.
+  pub text: String,
+  /// The words after it, for AI cleanup.
+  pub instruction: String,
+}
+
+/// `text` split at the last instruction phrase of `phrases`, or `None` when
+/// it holds none with dictated text before it and an instruction of at most
+/// [`MAX_INSTRUCTION_WORDS`] words after it; such text is dictated as it is.
+/// What only joins the phrase to either side goes with it: "Vážený pane.
+/// Pokyn k úpravě: formálněji." splits into "Vážený pane." and
+/// "formálněji.".
+pub fn split_instruction(text: &str, phrases: &[String]) -> Option<Instructed> {
+  let spoken = words(text);
+  let (start, end) = phrases
+    .iter()
+    .filter_map(|phrase| last_place(&spoken, &keys_of(phrase)))
+    .max_by_key(|(start, _)| *start)?;
+  let after = &spoken[end..];
+  if after.is_empty() || after.len() > MAX_INSTRUCTION_WORDS || start == 0 {
+    return None;
+  }
+  let text_end = spoken[start].start;
+  // Everything after the phrase but what only set it off, so a sign or a
+  // quotation mark the instruction starts with stays.
+  let phrase_end = spoken[end - 1].end;
+  Some(Instructed {
+    text: text[..text_end].trim_end_matches(joining).to_string(),
+    instruction: text[phrase_end..]
+      .trim_start_matches(|character: char| {
+        character.is_whitespace()
+          || matches!(
+            character,
+            ':' | ',' | ';' | '.' | '!' | '?' | '…' | '–' | '—'
+          )
+      })
+      .trim_end()
+      .to_string(),
+  })
+}
+
+/// Where the last run of `wanted` in `spoken` starts, and the word after it.
+fn last_place(spoken: &[Word], wanted: &[String]) -> Option<(usize, usize)> {
+  if wanted.len() < MIN_WORDS || spoken.len() < wanted.len() {
+    return None;
+  }
+  (0..=spoken.len() - wanted.len()).rev().find_map(|start| {
+    spoken[start..start + wanted.len()]
+      .iter()
+      .zip(wanted)
+      .all(|(word, key)| same_word(&word.key, key))
+      .then_some((start, start + wanted.len()))
+  })
 }
 
 /// Whether the last words of `text` are one of `phrases`.
@@ -261,6 +359,7 @@ pub fn strip_trailing(text: &str, phrases: &[String]) -> Option<String> {
 struct Word {
   key: String,
   start: usize,
+  end: usize,
 }
 
 fn words(text: &str) -> Vec<Word> {
@@ -275,6 +374,7 @@ fn words(text: &str) -> Vec<Word> {
       words.push(Word {
         key: fold(raw),
         start: offset,
+        end: offset + raw.len(),
       });
     }
     offset += raw.len();
@@ -482,7 +582,7 @@ mod tests {
   fn a_dictation_that_ends_with_a_phrase_loses_only_the_phrase() {
     let mut draws = Draws(0x9e37_79b9_7f4a_7c15);
     for language in ["cs", "sk", "en", "de", "fr", "hu", "pl", "lv"] {
-      let listed = built_in_stop_phrases(&[language]);
+      let listed = built_in_phrases(VoiceCommand::Stop, &[language]);
       let named = listed.iter().map(String::as_str).collect::<Vec<_>>();
       for _ in 0..200 {
         let before = format!(
@@ -504,7 +604,7 @@ mod tests {
   #[test]
   fn a_dictation_that_goes_on_after_a_phrase_is_never_stripped() {
     let mut draws = Draws(0x2545_f491_4f6c_dd1d);
-    let listed = built_in_stop_phrases(&["cs", "en"]);
+    let listed = built_in_phrases(VoiceCommand::Stop, &["cs", "en"]);
     for _ in 0..500 {
       let text = format!(
         "{} {} {} slovo{}",
@@ -520,7 +620,7 @@ mod tests {
   #[test]
   fn text_without_a_phrase_is_never_stripped() {
     let mut draws = Draws(0x1234_5678_9abc_def1);
-    let listed = built_in_stop_phrases(&["cs", "sk", "en"]);
+    let listed = built_in_phrases(VoiceCommand::Stop, &["cs", "sk", "en"]);
     let plain = ["smlouva", "lhůta", "nájemce", "dne", "podle", "Tribunal"];
     for _ in 0..500 {
       let count = draws.next() % 10;
@@ -534,9 +634,12 @@ mod tests {
 
   #[test]
   fn the_speakers_languages_pick_the_built_in_phrases() {
-    assert_eq!(built_in_stop_phrases(&["cs"]), ["konec diktátu"]);
     assert_eq!(
-      built_in_stop_phrases(&["cs", "sk", "en"]),
+      built_in_phrases(VoiceCommand::Stop, &["cs"]),
+      ["konec diktátu"]
+    );
+    assert_eq!(
+      built_in_phrases(VoiceCommand::Stop, &["cs", "sk", "en"]),
       [
         "konec diktátu",
         "koniec diktátu",
@@ -544,20 +647,23 @@ mod tests {
         "stop dictation"
       ]
     );
-    assert_eq!(built_in_stop_phrases(&["pt-BR"]), ["fim do ditado"]);
     assert_eq!(
-      built_in_stop_phrases(&["ru"]),
+      built_in_phrases(VoiceCommand::Stop, &["pt-BR"]),
+      ["fim do ditado"]
+    );
+    assert_eq!(
+      built_in_phrases(VoiceCommand::Stop, &["ru"]),
       ["end dictation", "stop dictation"]
     );
     assert_eq!(
-      built_in_stop_phrases(&[]),
+      built_in_phrases(VoiceCommand::Stop, &[]),
       ["end dictation", "stop dictation"]
     );
   }
 
   #[test]
   fn every_built_in_phrase_is_a_valid_own_phrase() {
-    for (_, listed) in STOP_PHRASES {
+    for (_, listed) in STOP_PHRASES.iter().chain(INSTRUCTION_PHRASES) {
       let listed = listed.iter().map(|phrase| (*phrase).to_string()).collect();
       assert!(own_phrases(listed).is_ok());
     }
@@ -616,10 +722,21 @@ mod tests {
 
   #[test]
   fn off_listens_for_nothing_and_built_in_follows_the_languages() {
-    assert!(Phrases::Off.listened(&["cs"]).is_empty());
-    assert_eq!(Phrases::BuiltIn.listened(&["sk"]), ["koniec diktátu"]);
+    assert!(
+      Phrases::Off
+        .listened(VoiceCommand::Stop, &["cs"])
+        .is_empty()
+    );
     assert_eq!(
-      Phrases::BuiltIn.snapshot(&["cs"]),
+      Phrases::BuiltIn.listened(VoiceCommand::Stop, &["sk"]),
+      ["koniec diktátu"]
+    );
+    assert_eq!(
+      Phrases::BuiltIn.listened(VoiceCommand::Instruction, &["sk"]),
+      ["pokyn na úpravu"]
+    );
+    assert_eq!(
+      Phrases::BuiltIn.snapshot(VoiceCommand::Stop, &["cs"]),
       PhrasesSnapshot::BuiltIn {
         built_in: phrases(&["konec diktátu"])
       }
@@ -630,7 +747,7 @@ mod tests {
   fn the_refusal_message_states_the_limits_this_module_checks() {
     let english: serde_json::Value =
       serde_json::from_str(include_str!("../../src/i18n/langs/en.json")).unwrap();
-    let message = english["dictation"]["stopPhrases"]["saveFailed"]
+    let message = english["dictation"]["voicePhrases"]["saveFailed"]
       .as_str()
       .unwrap();
     for stated in [
@@ -640,6 +757,95 @@ mod tests {
       format!("{MAX_PHRASES} phrases"),
     ] {
       assert!(message.contains(&stated), "{message} lacks {stated}");
+    }
+  }
+
+  fn instructed(text: &str, instruction: &str) -> Instructed {
+    Instructed {
+      text: text.to_string(),
+      instruction: instruction.to_string(),
+    }
+  }
+
+  #[test]
+  fn an_instruction_phrase_splits_off_the_words_after_it() {
+    let listed = phrases(&["pokyn k úpravě", "cleanup instruction"]);
+    for (text, expected) in [
+      (
+        "Vážený pane. Pokyn k úpravě: formálněji.",
+        Some(instructed("Vážený pane.", "formálněji.")),
+      ),
+      (
+        "vážený pane, pokyn k upravě napiš to jako odrážky",
+        Some(instructed("vážený pane", "napiš to jako odrážky")),
+      ),
+      (
+        "We ship on Friday. Cleanup instruction: make it a bulleted list.",
+        Some(instructed("We ship on Friday.", "make it a bulleted list.")),
+      ),
+      // The last phrase splits; an earlier one stays text.
+      (
+        "Pokyn k úpravě smlouvy přišel včera. Pokyn k úpravě: kratší věty.",
+        Some(instructed(
+          "Pokyn k úpravě smlouvy přišel včera.",
+          "kratší věty.",
+        )),
+      ),
+      // A sign the instruction starts with stays.
+      (
+        "Lhůta 10 dní. Cleanup instruction: -10 % u ceny",
+        Some(instructed("Lhůta 10 dní.", "-10 % u ceny")),
+      ),
+      // Nothing dictated before it, or nothing asked after it.
+      ("Pokyn k úpravě: formálněji.", None),
+      ("Vážený pane, pokyn k úpravě.", None),
+      ("Dobrý den", None),
+    ] {
+      assert_eq!(split_instruction(text, &listed), expected, "{text}");
+    }
+  }
+
+  #[test]
+  fn a_long_rest_after_an_instruction_phrase_is_dictated_text() {
+    let listed = phrases(&["pokyn k úpravě"]);
+    let words = |count: usize| vec!["slovo"; count].join(" ");
+    let at_limit = format!("Text. Pokyn k úpravě: {}", words(MAX_INSTRUCTION_WORDS));
+    assert!(split_instruction(&at_limit, &listed).is_some());
+    let past = format!("Text. Pokyn k úpravě: {}", words(MAX_INSTRUCTION_WORDS + 1));
+    assert_eq!(split_instruction(&past, &listed), None);
+  }
+
+  #[test]
+  fn a_split_keeps_every_word_on_one_side_or_the_other() {
+    let mut draws = Draws(0x0bad_5eed_1234_5678);
+    let listed = built_in_phrases(VoiceCommand::Instruction, &["cs", "en"]);
+    let named = listed.iter().map(String::as_str).collect::<Vec<_>>();
+    for _ in 0..500 {
+      let before = format!(
+        "slovo {}{}",
+        dictated(&mut draws),
+        draws.pick(&[" ", ", ", ". "])
+      );
+      let instruction = format!("kratší {} věty", dictated(&mut draws));
+      let phrase = spoken(draws.pick(&named), &mut draws);
+      let joined = format!(
+        "{before}{phrase}{}{instruction}",
+        draws.pick(&[" ", ": ", " – "])
+      );
+      let split =
+        split_instruction(&joined, &listed).unwrap_or_else(|| panic!("{joined}"));
+      assert_eq!(split.instruction, instruction, "{joined}");
+      assert_eq!(split.text, before.trim_end_matches(joining), "{joined}");
+    }
+  }
+
+  #[test]
+  fn text_without_an_instruction_phrase_is_never_split() {
+    let mut draws = Draws(0x5151_7a7a_0101_9e9e);
+    let listed = built_in_phrases(VoiceCommand::Instruction, &["cs", "sk", "en"]);
+    for _ in 0..500 {
+      let text = dictated(&mut draws);
+      assert_eq!(split_instruction(&text, &listed), None, "{text}");
     }
   }
 }

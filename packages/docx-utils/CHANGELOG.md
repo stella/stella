@@ -1,5 +1,19 @@
 # @stll/docx-utils
 
+## 0.3.10
+
+### Patch Changes
+
+- [#9785](https://github.com/stella/stella/pull/9785) [`63a4866`](https://github.com/stella/stella/commit/63a486656af988d39453dc5c1fb3435f5c244844) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.51.9.
+
+## 0.3.9
+
+### Patch Changes
+
+- [#9752](https://github.com/stella/stella/pull/9752) [`9888c30`](https://github.com/stella/stella/commit/9888c305501ef99ebf26f083a579d4b258f2804c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.51.6.
+
+- [#9749](https://github.com/stella/stella/pull/9749) [`2ddb435`](https://github.com/stella/stella/commit/2ddb435148fa74a957d90c405a3b0090c5a7fec3) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Build on `@stll/docx-core` 0.51.4.
+
 ## 0.3.8
 
 ### Patch Changes

@@ -232,7 +232,12 @@ export const ClauseFace = ({ selected }: { selected: DirectiveRange }) => {
             templateId={templateId}
           />
         )}
-        <Button onClick={() => setLinkOpen(true)} size="sm" variant="outline">
+        <Button
+          className="self-start"
+          onClick={() => setLinkOpen(true)}
+          size="sm"
+          variant="outline"
+        >
           {t("clauses.linkClause")}
         </Button>
       </div>
@@ -1339,7 +1344,7 @@ export const FieldFace = ({
           <Label className="text-sm">{t("templates.studio.whoFills")}</Label>
           <div className="grid grid-cols-2 gap-1.5">
             <Button
-              className="justify-start"
+              className="w-full justify-start"
               onClick={() =>
                 onUpdate({
                   aiPrompt: undefined,
@@ -1355,7 +1360,7 @@ export const FieldFace = ({
               {t("templates.studio.filledByPerson")}
             </Button>
             <Button
-              className="justify-start"
+              className="w-full justify-start"
               onClick={() =>
                 onUpdate({
                   aiAdapt: true,
@@ -1370,7 +1375,7 @@ export const FieldFace = ({
               {t("templates.studio.textPlusAi")}
             </Button>
             <Button
-              className="justify-start"
+              className="w-full justify-start"
               onClick={() =>
                 onUpdate({
                   aiPrompt: field.aiPrompt ?? "",

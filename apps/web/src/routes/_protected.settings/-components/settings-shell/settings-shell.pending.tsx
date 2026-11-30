@@ -110,7 +110,6 @@ export const ORGANIZATION_SECTIONS = [
         to: "/settings/organization/sso",
         labelKey: "settings.organization.sso.title",
         icon: ShieldIcon,
-        gate: "enterpriseSso",
       },
       {
         to: "/settings/organization/usage",

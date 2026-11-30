@@ -287,7 +287,6 @@
       "startFailed": "Impossible de démarrer le flux de travail.",
       "started": "Flux de travail démarré",
       "starting": "Démarrage du flux de travail…",
-      "stepProgress": "Étape {current} sur {total}",
       "tooManyInputDocuments": "Sélectionnez jusqu'à {max} documents pour exécuter ce flux de travail."
     },
     "saveFailed": "Impossible d’enregistrer le flux de travail.",

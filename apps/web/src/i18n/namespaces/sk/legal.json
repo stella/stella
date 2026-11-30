@@ -125,11 +125,11 @@
       "description": "Koľko judikatúry korpus obsahuje podľa krajín a súdov a aký aktuálny je každý zdroj.",
       "generatedAt": "Údaje k {date}",
       "healthCurrent": "Aktuálne",
-      "healthDelayed": "S oneskorením",
+      "healthDelayed": "Oneskorené",
       "healthDisabled": "Vypnuté",
-      "healthSnapshot": "Pevný snímok",
-      "healthStalled": "Bez postupu",
-      "healthUnknown": "Zatiaľ nespustené",
+      "healthSnapshot": "Jednorazový snímok",
+      "healthStalled": "Neaktualizuje sa",
+      "healthUnknown": "Zatiaľ nenačítané",
       "inPreparation": "Pripravuje sa",
       "lastSync": "Posledná synchronizácia",
       "notCountedYet": "Zatiaľ nespočítané",
@@ -176,6 +176,15 @@
       "countryMismatch": "Filtre boli odstránené, pretože nepatria do krajiny {country}: {filters}.",
       "remove": "Odstrániť filter {filter}",
       "showInCountry": "Zobraziť {filter} pre krajinu {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Aktualizácie judikatúry sú vypnuté",
+      "moreSourcesBehind": "{count, plural, one {a # ďalší zdroj} few {a # ďalšie zdroje} many {a # ďalšieho zdroja} other {a # ďalších zdrojov}}",
+      "snapshot": "Judikatúra z jednorazového snímku",
+      "sourcesBehind": "Neaktuálne zdroje",
+      "unknown": "Čas aktualizácie judikatúry nie je známy",
+      "updated": "Judikatúra aktualizovaná {time}"
     },
     "languages": {
       "count": "{count, plural, one {# jazyk} few {# jazyky} other {# jazykov} many {# jazyka}}",

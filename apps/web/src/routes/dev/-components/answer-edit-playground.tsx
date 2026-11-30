@@ -13,6 +13,7 @@ import { answerRevisionHistoryOptions } from "@/features/chat/answer-edit/answer
 import { AnswerFormattingControls } from "@/features/chat/answer-edit/answer-format-panel";
 import { AnswerLinkForm } from "@/features/chat/answer-edit/answer-link-form";
 import { AnswerRevisionHistoryContent } from "@/features/chat/answer-edit/answer-revision-history";
+import { answerFormatAvailability } from "@/features/chat/answer-edit/markdown-format.logic";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
 import type { AuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -20,6 +21,17 @@ import { createAppQueryClient } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 
 import { answerEditStates } from "../-visual-metadata";
+
+const PROSE_FORMATS = answerFormatAvailability({
+  source: "Notice within thirty days.",
+  start: 0,
+  end: 6,
+});
+const CODE_FORMATS = answerFormatAvailability({
+  source: "Notice `within` thirty days.",
+  start: 8,
+  end: 14,
+});
 
 const FIXTURE_USER = {
   id: "fixture-viewer",
@@ -160,10 +172,17 @@ export const AnswerEditPlayground = () => {
               data-answer-format-state="controls"
             >
               <AnswerFormattingControls
+                availability={PROSE_FORMATS}
                 disabled={false}
                 onSelect={() => undefined}
               />
               <AnswerFormattingControls
+                availability={CODE_FORMATS}
+                disabled={false}
+                onSelect={() => undefined}
+              />
+              <AnswerFormattingControls
+                availability={PROSE_FORMATS}
                 disabled={true}
                 onSelect={() => undefined}
               />

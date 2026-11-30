@@ -657,6 +657,7 @@ const CONTINUATION_TOOL_CALL_PROPERTY_DISPOSITION = {
   name: "state-independent",
   output: "state-specific",
   providerMetadata: "state-independent",
+  resultMetadata: "state-specific",
   state: "state-specific",
   type: "state-independent",
 } as const satisfies Record<

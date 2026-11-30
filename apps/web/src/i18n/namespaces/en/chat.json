@@ -106,6 +106,8 @@
       "editedLabel": "Edited answer",
       "failed": "The change could not be prepared. Try again.",
       "formatKind": "Formatting",
+      "formatNoText": "The selection has no text this format can apply to.",
+      "formatUnavailable": "This format cannot be applied to the selected text.",
       "heading": "Heading {level}",
       "history": "Answer history",
       "historyEmpty": "No earlier versions.",
@@ -114,6 +116,7 @@
       "invalidSelection": "This selection cannot be edited. Select continuous text.",
       "invalidUrl": "Enter a valid HTTP or HTTPS address.",
       "linkAddress": "Link address",
+      "linkSingleBlock": "A link must stay within one paragraph or list item.",
       "orderedList": "Numbered list",
       "proposal": "Suggested change",
       "requesting": "Preparing changes…",
@@ -122,11 +125,11 @@
       "revertKind": "Restored version",
       "rewriteUnavailableAnonymized": "Answer rewriting is unavailable in anonymized mode.",
       "stale": "This answer changed. Select the text again.",
+      "styleUnsupportedBlock": "This text style cannot be applied to the selected blocks.",
       "submit": "Request change",
       "textStyle": "Text style",
       "unorderedList": "Bulleted list",
-      "waitForAnswer": "Wait for the answer to finish.",
-      "wholeBlockRequired": "Select a whole paragraph or list to change its style."
+      "waitForAnswer": "Wait for the answer to finish."
     },
     "answerNotFinished": "stella couldn't finish this answer.",
     "answerQuote": {

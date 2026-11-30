@@ -9,6 +9,8 @@
 import { StreamProcessor } from "@tanstack/ai";
 import type { UIMessage } from "@tanstack/ai";
 
+import { keyReasoningSteps } from "@stll/api-contract/reasoning-steps";
+
 export type ChatStreamProcessor = StreamProcessor;
 
 export type StreamMessageCapture<TMessage> = {
@@ -35,6 +37,9 @@ export const createStreamMessageCapture = <TMessage>({
   // later, and type-aware lint narrows a closure-mutated local to its
   // initializer.
   const captured: { message: TMessage | null } = { message: null };
+  // Stored history carries no SDK step keys; without them a continuation
+  // overwrites the reasoning it continues.
+  keyReasoningSteps(initialMessages);
   const processor = new StreamProcessor({
     initialMessages,
     events: {

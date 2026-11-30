@@ -56,6 +56,7 @@ struct DiagnosticManagedPolicy {
   activity_ai_drafts_disabled: bool,
   clipboard_disabled: bool,
   dictation: crate::managed_policy::DictationPolicy,
+  dictation_learn_from_edits_disabled: bool,
   server_configured: bool,
 }
 
@@ -133,6 +134,7 @@ pub(crate) fn render_diagnostics(input: DiagnosticsInput<'_>) -> String {
       activity_ai_drafts_disabled: policy.activity_ai_drafts_disabled,
       clipboard_disabled: policy.clipboard_disabled,
       dictation: policy.dictation,
+      dictation_learn_from_edits_disabled: policy.dictation_learn_from_edits_disabled,
       server_configured: policy.server.is_some(),
     },
     sessions: summarize_sessions(input.sessions),

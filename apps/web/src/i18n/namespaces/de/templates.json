@@ -287,7 +287,6 @@
       "startFailed": "Der Workflow konnte nicht gestartet werden.",
       "started": "Workflow gestartet",
       "starting": "Workflow wird gestartet…",
-      "stepProgress": "Schritt {current} von {total}",
       "tooManyInputDocuments": "Wählen Sie bis zu {max} Dokumente aus, um diesen Workflow auszuführen."
     },
     "saveFailed": "Der Workflow konnte nicht gespeichert werden.",

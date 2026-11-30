@@ -66,7 +66,12 @@ export const DateFilterPopover = ({
       {value && (
         <>
           <Separator className="my-1" />
-          <Button onClick={() => onChange(undefined)} size="xs" variant="ghost">
+          <Button
+            className="w-full"
+            onClick={() => onChange(undefined)}
+            size="xs"
+            variant="ghost"
+          >
             <XIcon className="size-3.5" />
             {t("workspaces.filters.clear")}
           </Button>

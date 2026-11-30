@@ -763,6 +763,15 @@
       "full": "Zoznam pojme najviac {limit, number} slov. Ak chcete pridať ďalšie, niektoré odoberte.",
       "group": "Vlastné slová",
       "input": "Pridať slovo alebo meno",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# chybný prepis} few {# chybné prepisy} other {# chybných prepisov}}",
+        "description": "Čo diktovanie píše namiesto výrazu {word}, napríklad podobne znejúce slovo. stella ich po každom diktovaní nahradí výrazom {word}, aj keď je zapnutá úprava pomocou AI. Zostávajú len v tomto počítači.",
+        "duplicate": "Tento výraz už v zozname je, ako slovo alebo chybný prepis.",
+        "full": "Jedno slovo pojme najviac {limit, number} chybných prepisov. Ak chcete pridať ďalší, niektorý odoberte.",
+        "input": "Pridať chybný prepis výrazu {word}",
+        "invalid": "Chybný prepis musí obsahovať písmeno alebo číslicu a nesmie obsahovať znak | ani byť dlhší ako {limit, number} znakov.",
+        "title": "Chybné prepisy výrazu {word}"
+      },
       "remove": "Odobrať {word}",
       "title": "Slová a mená, ktoré má stella písať správne",
       "transfer": {
@@ -778,6 +787,7 @@
         "invalid": "So znakmi, ktoré slovo nemôže obsahovať, vynechané: {count, number}",
         "listed": "Už v zozname: {count, number}",
         "merge": "Pridať do zoznamu",
+        "misheardLeftOut": "Vynechané chybné prepisy: {count, number}",
         "mode": "Spôsob importu",
         "notText": "Súbor nie je textový súbor ani CSV.",
         "overLimit": "Nad limit {limit, number} slov, vynechané: {count, number}",
@@ -866,6 +876,11 @@
       "unavailable": "stella na tomto počítači nemôže sledovať {shortcut}. Vyberte iný kláves.",
       "waiting": "stella zaznamená {shortcut}, keď bude mať prístup k Prístupnosti."
     },
+    "instructionPhrases": {
+      "description": "Na konci diktovania povedzte jednu z týchto fráz a potom, ako text napísať, napríklad „formálnejšie“. Úprava sa ním riadi len pri tomto diktovaní. Pokyn sa nikdy nenapíše, a keď je úprava vypnutá, vynechá sa.",
+      "phrases": "Frázy, ktorými sa začína pokyn",
+      "title": "Pokyn hlasom"
+    },
     "keptInHistory": "Každý diktát sa uloží aj do histórie schránky v tomto počítači.",
     "keyMode": {
       "choices": {
@@ -882,6 +897,11 @@
       "description": "Automaticky sa použijú jazyky zobrazenia a klávesníc tohto počítača. Ak ich je viac, každé slovo sa rozpozná v jazyku, v ktorom ho vyslovíte.",
       "noResults": "Nenašli sa žiadne jazyky",
       "title": "Jazyk diktovania"
+    },
+    "learnFromEdits": {
+      "description": "Vypnuté, kým to nezapnete. Najviac {seconds, number} sekúnd po diktáte, kým je jeho pole aktívne, stella toto pole znova číta, aby videla, ako nadiktované slová opravujete. Nikdy nie pole na heslo ani okno aplikácie stella. Čo prečíta, zostáva na tomto počítači a potom sa zabudne; uchovajú sa len opravené slová, spolu s vašimi ďalšími opravami.",
+      "managed": "Vaša organizácia vypla učenie z vašich úprav.",
+      "title": "Učiť sa z vašich úprav"
     },
     "learned": {
       "delete": "Vymazať, čo sa stella naučila",
@@ -922,6 +942,8 @@
       "chooseModel": "Vybrať model…",
       "dismiss": "Zavrieť",
       "inputDevice": "Vstup: {device}",
+      "instructionBody": "Text sa napísal bez neho: úprava pomocou AI bola vypnutá, nedostupná alebo pokyn neprijala.",
+      "instructionTitle": "Pokyn vyslovený hlasom sa nepoužil",
       "limitBody": "Všetko, čo ste dovtedy povedali, sa prepísalo. Pokračujte novým diktovaním.",
       "limitTitle": "Diktovanie dosiahlo maximálnu dĺžku",
       "missingBody": "Diktovanie namiesto toho používa {device}.",
@@ -966,6 +988,7 @@
       "title": "Nastavenia pre aplikáciu"
     },
     "preview": {
+      "cancelAgain": "Ďalším stlačením Esc tento diktát zahodíte.",
       "finishing": "Dokončujem…",
       "label": "Čo ste zatiaľ nadiktovali",
       "listening": "Počúvam…",
@@ -987,9 +1010,7 @@
     "speechModel": "Model reči",
     "stopPhrases": {
       "description": "Pri diktovaní bez držania povedzte jednu z týchto fráz a odmlčte sa, diktovanie sa tým skončí. Fráza sa nenapíše.",
-      "hint": "Jedna fráza na riadok. Ak pole necháte prázdne, platia zobrazené frázy.",
       "phrases": "Frázy, ktoré ukončia diktovanie",
-      "saveFailed": "Frázy sa nepodarilo uložiť. Každá fráza musí mať aspoň 2 slová a 6 písmen a najviac 60 znakov a zoznam pojme najviac 8 fráz.",
       "title": "Ukončenie hlasom"
     },
     "title": "Diktovanie",
@@ -1004,11 +1025,16 @@
       "off": "Jazyk, ktorým hovoríte",
       "title": "Písať v jazyku"
     },
+    "voicePhrases": {
+      "hint": "Jedna fráza na riadok. Ak pole necháte prázdne, platia zobrazené frázy.",
+      "saveFailed": "Frázy sa nepodarilo uložiť. Každá fráza musí mať aspoň 2 slová a 6 písmen a najviac 60 znakov a zoznam pojme najviac 8 fráz."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Stlmiť ostatný zvuk",
         "nothing": "Nič nerobiť",
-        "pause": "Pozastaviť Hudbu a Spotify"
+        "pause": "Pozastaviť Hudbu a Spotify",
+        "pauseMedia": "Pozastaviť, čo hrá"
       },
       "description": "Čo sa stane s ostatným zvukom, keď stella nahráva, aby sa nedostal do textu. Po skončení nahrávania sa vráti.",
       "speakersOnly": {
@@ -1159,6 +1185,7 @@
     "dictationSetup": {
       "app": {
         "body": "Úprava pomocou AI vie písať pre aplikáciu, do ktorej diktujete, takže e-mail znie ako e-mail a správa v chate ako správa v chate.",
+        "instruction": "Ak chcete zmeniť, ako sa jedno diktovanie napíše, povedzte na jeho konci „{phrase}“ a potom ako, napríklad „formálnejšie“.",
         "notStored": "stella nič z toho neukladá.",
         "off": "Bez úpravy sa text napíše tak, ako bol prepísaný, a nič nejde na úpravu pomocou AI.",
         "sentAppKind": "Dozvie sa druh aplikácie, napríklad e-mail, chat alebo dokument, nie jej názov.",
@@ -1167,6 +1194,10 @@
       "context": {
         "body": "Voliteľné a vypnuté, kým to nezapnete. Číta sa len pri začatí diktovania a ide len na úpravu pomocou AI. stella nič z toho neukladá.",
         "title": "Viac kontextu pre úpravu"
+      },
+      "learning": {
+        "body": "Keď nadiktované slovo opravíte dvakrát rovnako, stella ho odvtedy môže písať po vašom. Funkcia zostane vypnutá, kým ju tu nezapnete, a kedykoľvek ju môžete vypnúť v Nastaveniach.",
+        "title": "Učenie z toho, ako opravujete"
       },
       "microphone": {
         "body": "Podržte {shortcut} a hovorte, text sa objaví tam, kde píšete. Najprv povoľte mikrofón, aby vás stella počula.",
@@ -1179,6 +1210,7 @@
       "screens": {
         "app": "Úprava",
         "context": "Kontext",
+        "learning": "Opravy",
         "microphone": "Mikrofón",
         "transcription": "Prepis",
         "words": "Slová"

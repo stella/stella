@@ -127,9 +127,16 @@ export const DictationVocabularyCard = () => {
       return;
     }
     downloadFile(
-      new Blob([dictationTermFileText(exported.value, "text")], {
-        type: "text/plain;charset=utf-8",
-      }),
+      new Blob(
+        [
+          dictationTermFileText(
+            // An organization's words have no misheard forms.
+            exported.value.map((word) => ({ word, misheard: [] })),
+            "text",
+          ),
+        ],
+        { type: "text/plain;charset=utf-8" },
+      ),
       t("settings.organization.dictation.exportFileName"),
     );
   };

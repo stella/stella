@@ -106,6 +106,8 @@
       "editedLabel": "Bearbeitete Antwort",
       "failed": "Die Änderung konnte nicht vorbereitet werden. Versuchen Sie es erneut.",
       "formatKind": "Formatierung",
+      "formatNoText": "Die Auswahl enthält keinen Text, auf den sich dieses Format anwenden lässt.",
+      "formatUnavailable": "Dieses Format lässt sich nicht auf den ausgewählten Text anwenden.",
       "heading": "Überschrift {level}",
       "history": "Antwortverlauf",
       "historyEmpty": "Keine früheren Versionen.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Diese Auswahl kann nicht bearbeitet werden. Wählen Sie zusammenhängenden Text aus.",
       "invalidUrl": "Geben Sie eine gültige HTTP- oder HTTPS-Adresse ein.",
       "linkAddress": "Linkadresse",
+      "linkSingleBlock": "Ein Link muss innerhalb eines Absatzes oder Listenpunkts bleiben.",
       "orderedList": "Nummerierte Liste",
       "proposal": "Vorgeschlagene Änderung",
       "requesting": "Änderungen werden vorbereitet…",
@@ -122,11 +125,11 @@
       "revertKind": "Wiederhergestellte Version",
       "rewriteUnavailableAnonymized": "Im anonymisierten Modus können Antworten nicht umgeschrieben werden.",
       "stale": "Diese Antwort wurde geändert. Wählen Sie den Text erneut aus.",
+      "styleUnsupportedBlock": "Dieser Textstil lässt sich nicht auf die ausgewählten Blöcke anwenden.",
       "submit": "Änderung anfordern",
       "textStyle": "Textstil",
       "unorderedList": "Aufzählung",
-      "waitForAnswer": "Warten Sie, bis die Antwort fertig ist.",
-      "wholeBlockRequired": "Wählen Sie einen ganzen Absatz oder eine ganze Liste aus, um den Stil zu ändern."
+      "waitForAnswer": "Warten Sie, bis die Antwort fertig ist."
     },
     "answerNotFinished": "stella konnte diese Antwort nicht fertigstellen.",
     "answerQuote": {

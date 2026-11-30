@@ -2,7 +2,7 @@ import { useTranslations } from "use-intl";
 
 import { cn } from "@stll/ui/utils";
 
-import { useHydrationSafeHotkeyPlatform } from "@/hooks/use-hydration-safe-hotkey-platform";
+import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { formatShortcutBinding } from "@/lib/hotkeys";
 import { useEffectiveShortcutGroups } from "@/lib/use-effective-shortcuts";
 import {
@@ -20,7 +20,7 @@ import type { EchoCandidate } from "@/lib/use-shortcut-echo";
  */
 export const ShortcutEchoHud = () => {
   const t = useTranslations();
-  const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
+  const formatHotkey = useFormatHotkey();
   const groups = useEffectiveShortcutGroups();
 
   const candidates: EchoCandidate[] = groups.flatMap((group) =>
@@ -57,7 +57,7 @@ export const ShortcutEchoHud = () => {
         key={echo.at}
       >
         <kbd className="border-border bg-muted text-muted-foreground rounded-sm border px-1.5 py-0.5 text-xs">
-          {formatShortcutBinding(active.binding, hotkeyPlatform)}
+          {formatShortcutBinding(active.binding, formatHotkey)}
         </kbd>
         <span className="text-foreground text-sm">·</span>
         <span className="text-foreground text-sm">{t(active.labelKey)}</span>

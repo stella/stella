@@ -192,7 +192,6 @@ export const SilurusOfficeFileViewer = ({
       mode: "worker",
       onError: reportError,
       resourceLimits,
-      useGoogleFonts: false,
       workerTimeoutMs,
       ...(presentationPaddingBottomPx === undefined
         ? {}
@@ -207,7 +206,6 @@ export const SilurusOfficeFileViewer = ({
           {
             mode: "worker",
             resourceLimits,
-            useGoogleFonts: false,
             workerTimeoutMs,
           },
         );

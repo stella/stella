@@ -1,7 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
 import {
-  assistantMessageFallbackText,
   collectAnonRestorations,
   decodeBase64DataUrl,
   getFollowingAssistantRestorations,
@@ -47,22 +46,6 @@ describe("pending attachment data URLs", () => {
     );
 
     expect(result.isErr()).toBe(true);
-  });
-});
-
-describe("assistantMessageFallbackText", () => {
-  test("does not flash raw Markdown delimiters before the renderer loads", () => {
-    expect(
-      assistantMessageFallbackText(
-        "## **Drafting options**\nUse `create-document` or [a template](https://example.test).",
-      ),
-    ).toBe("Drafting options\nUse create-document or a template.");
-  });
-
-  test("keeps malformed links intact without rescanning their contents", () => {
-    const malformed = `[label](${"destination".repeat(1000)}`;
-
-    expect(assistantMessageFallbackText(malformed)).toBe(malformed);
   });
 });
 

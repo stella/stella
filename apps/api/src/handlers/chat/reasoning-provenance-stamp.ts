@@ -72,18 +72,15 @@ export const stampReasoningProvenance = <
     if (part.provenance !== undefined) {
       return part;
     }
-    // A signature is the only identity that survives across messages. Step ids
-    // and content are reused by later turns (a new turn may restart at the
-    // same step id under another model), so unsigned parts adopt provenance
-    // only from the message that owns them.
+    // A signature is the only identity that survives across messages.
+    // Content is reused by later turns (under another model), so unsigned
+    // parts adopt provenance only from the message that owns them.
     const previous =
       part.signature === undefined
         ? (owningMessageThinking.find(
             (candidate) =>
               candidate.signature === undefined &&
-              ((part.stepId !== undefined &&
-                candidate.stepId === part.stepId) ||
-                candidate.content === part.content),
+              candidate.content === part.content,
           ) ??
           (ownedPrevious?.signature !== undefined ? undefined : ownedPrevious))
         : previousThinking.find(

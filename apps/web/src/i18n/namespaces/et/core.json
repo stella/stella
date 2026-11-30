@@ -372,6 +372,7 @@
     "start": "Alusta",
     "status": "Olek",
     "stepCount": "{count, plural, one {# samm} other {# sammu}}",
+    "stepCounter": "Samm {current} / {total}",
     "stepProgress": "{current} / {total}",
     "suggested": "Soovitus",
     "summarizeChanges": "Võta muudatused kokku",
