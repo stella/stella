@@ -4,24 +4,29 @@ import fc from "fast-check";
 import { assertProperty } from "@stll/property-testing";
 import { Temporal } from "@stll/time";
 
-import { createHolidayCalendar, HOLIDAY_COVERAGE } from "./holiday-calendar";
-import type { DeadlineJurisdiction } from "./rules";
+import {
+  createHolidayCalendar,
+  VERIFIED_HOLIDAY_COVERAGE,
+} from "./holiday-calendar";
 
-const jurisdictions = Object.keys(HOLIDAY_COVERAGE).filter(
-  (key): key is DeadlineJurisdiction => Object.hasOwn(HOLIDAY_COVERAGE, key),
+type VerifiedJurisdiction = keyof typeof VERIFIED_HOLIDAY_COVERAGE;
+
+const jurisdictions = Object.keys(VERIFIED_HOLIDAY_COVERAGE).filter(
+  (key): key is VerifiedJurisdiction =>
+    Object.hasOwn(VERIFIED_HOLIDAY_COVERAGE, key),
 );
 
 const jurisdictionYearArbitrary = fc
   .constantFrom(...jurisdictions)
   .chain((jurisdiction) => {
-    const { firstYear, lastYear } = HOLIDAY_COVERAGE[jurisdiction];
+    const { firstYear, lastYear } = VERIFIED_HOLIDAY_COVERAGE[jurisdiction];
     return fc
       .integer({ min: firstYear, max: lastYear })
       .map((year) => ({ jurisdiction, year }));
   });
 
 const coveredJurisdictionYears = jurisdictions.flatMap((jurisdiction) => {
-  const { firstYear, lastYear } = HOLIDAY_COVERAGE[jurisdiction];
+  const { firstYear, lastYear } = VERIFIED_HOLIDAY_COVERAGE[jurisdiction];
   return Array.from({ length: lastYear - firstYear + 1 }, (_, offset) => ({
     jurisdiction,
     year: firstYear + offset,
@@ -38,7 +43,7 @@ test("provider Easter Sunday is a Sunday between March 22 and April 25", () => {
       const holidays: Temporal.PlainDate[] = [];
       const end = Temporal.PlainDate.from({ year, month: 5, day: 1 });
       let date = Temporal.PlainDate.from({ year, month: 3, day: 1 });
-      // Both covered jurisdictions have only Good Friday and Easter Monday
+      // Both verified CZ/SK jurisdictions have only Good Friday and Easter Monday
       // as public holidays in March and April; do not filter by weekday.
       while (Temporal.PlainDate.compare(date, end) < 0) {
         if (calendar.getPublicHoliday({ jurisdiction, date }).unwrap()) {
