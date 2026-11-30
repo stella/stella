@@ -119,15 +119,14 @@ describe("answer id scoping", () => {
     ]);
   });
 
-  test("the answer chain keeps Streamdown's plugins but its fragment rewrite", () => {
+  test("the answer chain keeps every Streamdown plugin, then scopes answer ids", () => {
     const plugins = answerBaseRehypePlugins();
-    const streamdownPlugins = Object.entries(defaultRehypePlugins);
     expect(plugins).toEqual([
-      ...streamdownPlugins
-        .filter(([name]) => name !== "undoubleClobberPrefix")
-        .map(([, plugin]) => plugin),
+      ...Object.values(defaultRehypePlugins),
       rehypeScopeAnswerIds,
     ]);
-    expect(plugins).toHaveLength(streamdownPlugins.length);
+    // Streamdown swaps in its whole-answer fragment lookup only for this exact
+    // plugin.
+    expect(plugins).toContain(defaultRehypePlugins.undoubleClobberPrefix);
   });
 });

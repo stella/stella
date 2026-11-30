@@ -1,8 +1,6 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import type { Element, Root, RootContent } from "hast";
 import { defaultRehypePlugins } from "streamdown";
-
-import { isOwnKey } from "@stll/api-contract/own-key";
 
 /**
  * The namespace answer ids live in. It matches the prefix remark-rehype gives
@@ -112,25 +110,15 @@ export function rehypeScopeAnswerIds() {
 }
 
 /**
- * Streamdown rewrites every `#fragment` link into its id namespace, the app's
- * own `#stella-…=` and `#folio:` links included. The answer chain drops that
- * step: `rehypeScopeAnswerIds` owns the namespace and moves only the links
- * that name an answer element.
+ * Streamdown's raw HTML, sanitize, fragment rewrite and harden chain, then
+ * answer id scoping. Every answer renderer starts its rehype plugins with this
+ * list. Streamdown moves a `#fragment` link only when an answer element
+ * declares that id, looked up across the whole answer while blocks stream in
+ * (it substitutes that lookup for its own plugin, so the list keeps it), and
+ * leaves the app's `#stella-…=` and `#folio:` links alone. Answer id scoping
+ * then moves `name` anchors and ARIA references.
  */
-const STREAMDOWN_FRAGMENT_REWRITE_PLUGIN = "undoubleClobberPrefix";
-
-/**
- * Streamdown's raw HTML, sanitize and harden chain, then answer id scoping.
- * Every answer renderer starts its rehype plugins with this list.
- */
-export const answerBaseRehypePlugins = () => {
-  if (!isOwnKey(defaultRehypePlugins, STREAMDOWN_FRAGMENT_REWRITE_PLUGIN)) {
-    return panic("Streamdown no longer names its fragment rewrite plugin");
-  }
-  return [
-    ...Object.entries(defaultRehypePlugins)
-      .filter(([name]) => name !== STREAMDOWN_FRAGMENT_REWRITE_PLUGIN)
-      .map(([, plugin]) => plugin),
-    rehypeScopeAnswerIds,
-  ];
-};
+export const answerBaseRehypePlugins = () => [
+  ...Object.values(defaultRehypePlugins),
+  rehypeScopeAnswerIds,
+];
