@@ -1,5 +1,10 @@
-import { useState } from "react";
-import type { RefObject } from "react";
+import { lazy, Suspense, useState } from "react";
+import type {
+  ComponentProps,
+  Dispatch,
+  RefObject,
+  SetStateAction,
+} from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -32,15 +37,16 @@ import type { AnswerEditAnchor } from "@/features/chat/answer-edit/answer-edit-a
 import { AnswerEditPanel } from "@/features/chat/answer-edit/answer-edit-panel";
 import type { AnswerSourceSelection } from "@/features/chat/answer-edit/answer-edit-selection";
 import { mapAnswerSelection } from "@/features/chat/answer-edit/answer-edit-selection";
-import {
-  AnswerFormatPanel,
-  AnswerFormattingControls,
+import type {
+  AnswerFormatEntry,
+  AnswerFormatPanelProps,
+  AnswerFormattingControls as EagerAnswerFormattingControls,
 } from "@/features/chat/answer-edit/answer-format-panel";
-import type { AnswerFormatEntry } from "@/features/chat/answer-edit/answer-format-panel";
 import { ChatSelectionActions } from "@/features/chat/answer-edit/chat-selection-actions";
-import { answerFormatAvailability } from "@/features/chat/answer-edit/markdown-format.logic";
+import type { AnswerFormatAvailability } from "@/features/chat/answer-edit/markdown-format.logic";
 import { useChatSelectionEvents } from "@/features/chat/answer-edit/use-chat-selection-events";
 import type { ChatSelectionReading } from "@/features/chat/answer-edit/use-chat-selection-events";
+import { detached } from "@/lib/detached";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 
 /** `ChatThreadMessages` marks every message it renders with its id. */
@@ -58,7 +64,7 @@ type FormatOffer =
   | { status: "pending" }
   | {
       status: "ready";
-      availability: ReturnType<typeof answerFormatAvailability>;
+      availability: Record<AnswerFormatEntry, AnswerFormatAvailability>;
     };
 
 type SelectedEdit =
@@ -76,49 +82,107 @@ type Selected = { quote: string; edit: SelectedEdit } & SelectionToolbarAnchor;
 type FormatOfferOptions = {
   selection: AnswerSourceSelection;
   previous: SelectedEdit | undefined;
-  reading: ChatSelectionReading;
 };
 
+const sameSpan = (left: AnswerSourceSelection, right: AnswerSourceSelection) =>
+  left.source === right.source &&
+  left.start === right.start &&
+  left.end === right.end;
+
+/** The offer already worked out for this span, or pending until the rules
+ * load for a settled selection (see `requestFormatOffer`). */
 const formatOffer = ({
   selection,
   previous,
-  reading,
-}: FormatOfferOptions): FormatOffer => {
-  if (
-    previous?.status === "available" &&
-    previous.formats.status === "ready" &&
-    previous.selection.source === selection.source &&
-    previous.selection.start === selection.start &&
-    previous.selection.end === selection.end
-  ) {
-    return previous.formats;
-  }
-  return reading.type === "dragging"
-    ? { status: "pending" }
-    : { status: "ready", availability: answerFormatAvailability(selection) };
+}: FormatOfferOptions): FormatOffer =>
+  previous?.status === "available" &&
+  previous.formats.status === "ready" &&
+  sameSpan(previous.selection, selection)
+    ? previous.formats
+    : { status: "pending" };
+
+/** The formatting rules load on demand, keeping them out of the startup
+ * bundle; the offer lands only if the selection has not moved meanwhile. */
+type FormatOfferRequest = {
+  edit: SelectedEdit;
+  reading: ChatSelectionReading;
+  setSelected: Dispatch<SetStateAction<Selected | null>>;
 };
+
+const requestFormatOffer = ({
+  edit,
+  reading,
+  setSelected,
+}: FormatOfferRequest) => {
+  if (
+    reading.type === "dragging" ||
+    edit.status !== "available" ||
+    edit.formats.status !== "pending"
+  ) {
+    return;
+  }
+  const { selection } = edit;
+  detached(
+    (async () => {
+      const { answerFormatAvailability } =
+        await import("@/features/chat/answer-edit/markdown-format.logic");
+      const availability = answerFormatAvailability(selection);
+      setSelected((current) =>
+        current?.edit.status === "available" &&
+        current.edit.formats.status === "pending" &&
+        sameSpan(current.edit.selection, selection)
+          ? {
+              ...current,
+              edit: {
+                status: "available",
+                anchor: current.edit.anchor,
+                selection: current.edit.selection,
+                formats: { status: "ready", availability },
+              },
+            }
+          : current,
+      );
+    })(),
+    "chat-selection.format-offer",
+  );
+};
+
+const LazyAnswerFormatPanel = lazy(async () => ({
+  default: (await import("@/features/chat/answer-edit/answer-format-panel"))
+    .AnswerFormatPanel,
+}));
+const LazyAnswerFormattingControls = lazy(async () => ({
+  default: (await import("@/features/chat/answer-edit/answer-format-panel"))
+    .AnswerFormattingControls,
+}));
+const AnswerFormatPanel = (props: AnswerFormatPanelProps) => (
+  <Suspense fallback={null}>
+    <LazyAnswerFormatPanel {...props} />
+  </Suspense>
+);
+const AnswerFormattingControls = (
+  props: ComponentProps<typeof EagerAnswerFormattingControls>,
+) => (
+  <Suspense fallback={null}>
+    <LazyAnswerFormattingControls {...props} />
+  </Suspense>
+);
 
 const UNAVAILABLE_EDIT: SelectedEdit = { status: "unavailable" };
 
 type SelectedEditOptions = {
   mapped: ReturnType<typeof mapAnswerSelection>;
   previous: SelectedEdit | undefined;
-  reading: ChatSelectionReading;
 };
 
 const selectedEdit = ({
   mapped,
   previous,
-  reading,
 }: SelectedEditOptions): SelectedEdit =>
   mapped.status === "available"
     ? {
         ...mapped,
-        formats: formatOffer({
-          selection: mapped.selection,
-          previous,
-          reading,
-        }),
+        formats: formatOffer({ selection: mapped.selection, previous }),
       }
     : mapped;
 
@@ -126,6 +190,9 @@ const aiEditDisabledReason = (editsDisabled: boolean) =>
   editsDisabled
     ? "chat.answerEdit.waitForAnswer"
     : "chat.answerEdit.invalidSelection";
+
+const editAnchorOf = (edit: SelectedEdit) =>
+  edit.status === "available" ? edit.anchor : null;
 
 /** The Formatting button appears only when at least one format applies. */
 const offeredFormatsOf = (edit: SelectedEdit) =>
@@ -298,11 +365,11 @@ export const ChatSelectionToolbar = ({
                 range,
               }),
               previous: selected?.edit,
-              reading,
             })
           : UNAVAILABLE_EDIT;
       setFormatOpen(false);
       setSelected({ ...anchor, quote, edit });
+      requestFormatOffer({ edit, reading, setSelected });
     },
   );
 
@@ -418,8 +485,7 @@ export const ChatSelectionToolbar = ({
   };
 
   const offeredFormats = offeredFormatsOf(selected.edit);
-  const editAnchor =
-    selected.edit.status === "available" ? selected.edit.anchor : null;
+  const editAnchor = editAnchorOf(selected.edit);
 
   const actions = chatSelectionActions({
     quote: selected.quote,

@@ -185,7 +185,7 @@ const mountSelection = async ({
   const leaf = view.getByText(selectedText ?? answer.leaves[0].text);
   const lastLeaf =
     selectedText === undefined
-      ? view.getByText(answer.leaves[answer.leaves.length - 1]?.text ?? "")
+      ? view.getByText(answer.leaves.at(-1)?.text ?? "")
       : leaf;
   const text = leaf.firstChild;
   const lastText = lastLeaf.firstChild;
@@ -348,9 +348,11 @@ test("streaming prevents opening an edit from the selection toolbar", async () =
   const action = view.getByRole("button", { name: "Request edits" });
   expect(action.getAttribute("aria-disabled")).toBe("true");
   expect(
-    view
-      .getByRole("button", { name: messages.chat.answerEdit.formatKind })
-      .getAttribute("aria-disabled"),
+    (
+      await view.findByRole("button", {
+        name: messages.chat.answerEdit.formatKind,
+      })
+    ).getAttribute("aria-disabled"),
   ).toBe("true");
   expect(
     view
@@ -359,7 +361,9 @@ test("streaming prevents opening an edit from the selection toolbar", async () =
   ).toBe(false);
   fireEvent.click(action);
   fireEvent.click(
-    view.getByRole("button", { name: messages.chat.answerEdit.formatKind }),
+    await view.findByRole("button", {
+      name: messages.chat.answerEdit.formatKind,
+    }),
   );
   expect(view.queryByRole("button", { name: "Bold" })).toBeNull();
   expect(view.queryByRole("textbox")).toBeNull();
@@ -379,9 +383,11 @@ test("an unresolved user-input turn disables editing while new-chat selection re
   const edit = view.getByRole("button", { name: messages.chat.answerEdit.ask });
   expect(edit.getAttribute("aria-disabled")).toBe("true");
   expect(
-    view
-      .getByRole("button", { name: messages.chat.answerEdit.formatKind })
-      .getAttribute("aria-disabled"),
+    (
+      await view.findByRole("button", {
+        name: messages.chat.answerEdit.formatKind,
+      })
+    ).getAttribute("aria-disabled"),
   ).toBe("true");
   expect(
     view
@@ -390,7 +396,9 @@ test("an unresolved user-input turn disables editing while new-chat selection re
   ).toBe(false);
   fireEvent.click(edit);
   fireEvent.click(
-    view.getByRole("button", { name: messages.chat.answerEdit.formatKind }),
+    await view.findByRole("button", {
+      name: messages.chat.answerEdit.formatKind,
+    }),
   );
   expect(view.queryByRole("button", { name: "Bold" })).toBeNull();
   expect(view.queryByRole("textbox")).toBeNull();
@@ -403,13 +411,17 @@ test("formatting remains available to members without AI and opens a link instru
   // Formatting folds behind one button so the bar leads with ask, quote, copy.
   expect(view.queryByRole("button", { name: "Bold" })).toBeNull();
   fireEvent.click(
-    view.getByRole("button", { name: messages.chat.answerEdit.formatKind }),
+    await view.findByRole("button", {
+      name: messages.chat.answerEdit.formatKind,
+    }),
   );
   expect(
-    view.getByRole("button", { name: "Bold" }).hasAttribute("disabled"),
+    (await view.findByRole("button", { name: "Bold" })).hasAttribute(
+      "disabled",
+    ),
   ).toBe(false);
   fireEvent.click(view.getByRole("button", { name: "Link address" }));
-  expect(view.getByRole("textbox")).toBeTruthy();
+  expect(await view.findByRole("textbox")).toBeTruthy();
   fireEvent.keyDown(view.getByRole("textbox"), { key: "Escape" });
   expect(view.queryByRole("textbox")).toBeNull();
 });
@@ -429,10 +441,12 @@ test("formats the selection cannot take are disabled with the reason", async () 
     answer: { source: "`old text`", leaves: [codeLeaf("old text", 0)] },
   });
   fireEvent.click(
-    view.getByRole("button", { name: messages.chat.answerEdit.formatKind }),
+    await view.findByRole("button", {
+      name: messages.chat.answerEdit.formatKind,
+    }),
   );
   for (const name of [messages.folio.bold, messages.folio.italic]) {
-    const control = view.getByRole("button", { name });
+    const control = await view.findByRole("button", { name });
     expect(control.getAttribute("aria-disabled")).toBe("true");
     const describedBy = control.getAttribute("aria-describedby") ?? "";
     expect(document.querySelector(`[id="${describedBy}"]`)?.textContent).toBe(
@@ -449,6 +463,9 @@ test("formats the selection cannot take are disabled with the reason", async () 
 });
 
 test("a selection no format applies to offers no Formatting button", async () => {
+  const formatLogic =
+    await import("@/features/chat/answer-edit/markdown-format.logic");
+  const availability = spyOn(formatLogic, "answerFormatAvailability");
   const source = "| `old` | `text` |\n| --- | --- |";
   const view = await mountSelection({
     answer: {
@@ -460,6 +477,8 @@ test("a selection no format applies to offers no Formatting button", async () =>
     },
   });
   expect(view.getByRole("button", { name: messages.common.copy })).toBeTruthy();
+  // The offer is worked out once the formatting rules load.
+  await waitFor(() => expect(availability).toHaveBeenCalled());
   expect(
     view.queryByRole("button", { name: messages.chat.answerEdit.formatKind }),
   ).toBeNull();

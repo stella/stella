@@ -139,7 +139,6 @@ type FormattedChar = {
 const UNPOSITIONED: SourceSpan = { start: -1, end: -1 };
 
 type LeafIndex = ReadonlyMap<number, TextLeaf>;
-const EMPTY_LEAF_INDEX: LeafIndex = new Map();
 
 const textOffsets = (
   node: Extract<MarkdownNode, { type: "text" }>,
@@ -285,7 +284,7 @@ const formattedChars = (
         return;
       default:
         node satisfies never;
-        return panic("Unhandled Markdown text node");
+        panic("Unhandled Markdown text node");
     }
   };
   walk(tree, new Set());
@@ -435,7 +434,7 @@ const proposal = ({
   const candidateChars = formattedChars(
     candidateTree,
     candidateNodes,
-    EMPTY_LEAF_INDEX,
+    new Map(),
   );
   if (
     decodedText(chars) !== decodedText(candidateChars) ||
@@ -524,7 +523,11 @@ export const selectedMarkdownLinkUrl = ({
 const selectedChars = ({ chars, selection }: FormatContext) =>
   chars.filter((char) => contains(selection, char));
 
-const TEXT_BLOCK_TYPES = new Set(["paragraph", "heading", "tableCell"]);
+/** Blocks whose children are prose a reader selects and formats. */
+const isTextBlock = (node: MarkdownNode) =>
+  node.type === "paragraph" ||
+  node.type === "heading" ||
+  node.type === "tableCell";
 
 const formatBlock = (context: FormatContext, action: StyleAction) => {
   const { source, selection, tree } = context;
@@ -709,7 +712,9 @@ const markRuns = ({
 }: MarkRunsOptions) => {
   const { leafIndex, nodes, selection } = context;
   const targetState = (marked: boolean) => (marked ? "target" : "plain");
-  let expressible = true;
+  // Nodes the runs cannot be placed around; any one makes the format
+  // unavailable rather than guessed.
+  const inexpressible: MarkdownNode[] = [];
   const collectPieces = (
     children: readonly MarkdownNode[],
     insideMark: boolean,
@@ -717,7 +722,7 @@ const markRuns = ({
     children.flatMap((child): Piece[] => {
       const position = sourceSpan(child);
       if (position === undefined) {
-        expressible = false;
+        inexpressible.push(child);
         return [];
       }
       const selected = contains(selection, atomSpan(child, leafIndex));
@@ -726,7 +731,7 @@ const markRuns = ({
           const offsets = textOffsets(child, leafIndex);
           if (offsets === undefined) {
             if (!selected && overlaps(selection, position)) {
-              expressible = false;
+              inexpressible.push(child);
             }
             return [
               {
@@ -794,9 +799,25 @@ const markRuns = ({
             { ...position, state: states.has("target") ? "target" : "plain" },
           ];
         }
-        default:
-          expressible = false;
+        case "blockquote":
+        case "code":
+        case "definition":
+        case "footnoteDefinition":
+        case "heading":
+        case "list":
+        case "listItem":
+        case "paragraph":
+        case "root":
+        case "table":
+        case "tableCell":
+        case "tableRow":
+        case "thematicBreak":
+        case "yaml":
+          inexpressible.push(child);
           return [];
+        default:
+          child satisfies never;
+          return panic("Unhandled phrasing node");
       }
     });
   const runsIn = (
@@ -839,14 +860,14 @@ const markRuns = ({
   };
   const runs = nodes.flatMap((node) => {
     const position = sourceSpan(node);
-    return TEXT_BLOCK_TYPES.has(node.type) &&
+    return isTextBlock(node) &&
       "children" in node &&
       position !== undefined &&
       overlaps(position, region)
       ? runsIn(node.children, false)
       : [];
   });
-  return expressible
+  return inexpressible.length === 0
     ? { status: "expressible" as const, runs }
     : unsupported("ambiguous");
 };
@@ -1039,9 +1060,7 @@ const formatLink = (context: FormatContext, action: LinkAction) => {
   const block = nodes.find((node) => {
     const position = sourceSpan(node);
     return (
-      TEXT_BLOCK_TYPES.has(node.type) &&
-      position !== undefined &&
-      contains(position, label)
+      isTextBlock(node) && position !== undefined && contains(position, label)
     );
   });
   if (block === undefined) {
