@@ -2,7 +2,8 @@ SET LOCAL lock_timeout = '1s';--> statement-breakpoint
 SET LOCAL statement_timeout = '5s';--> statement-breakpoint
 
 -- What stella knows about one file of one entity version, in layers
--- (structure, description, facts), each with its own builder version.
+-- (structure, description, facts), each with its own builder version and
+-- its content encrypted with the organization's content key.
 -- Cascades with the entity version, field and workspace.
 CREATE TABLE "document_understanding_records" (
 	"entity_feature_gate" text DEFAULT 'pending' NOT NULL,
@@ -17,27 +18,33 @@ CREATE TABLE "document_understanding_records" (
 	"source_sha256_hex" varchar(64) NOT NULL,
 	"structure_version" smallint,
 	"structure_source" text,
-	"structure" jsonb,
+	"structure_ciphertext" bytea,
+	"structure_iv" bytea,
 	"structure_built_at" timestamp with time zone,
 	"description_version" smallint,
-	"description" jsonb,
+	"description_ciphertext" bytea,
+	"description_iv" bytea,
 	"description_built_at" timestamp with time zone,
 	"facts_version" smallint,
-	"facts" jsonb,
+	"facts_ciphertext" bytea,
+	"facts_iv" bytea,
 	"facts_built_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "document_understanding_records_source_sha256_hex_check" CHECK ("source_sha256_hex" ~ '^[0-9a-f]{64}$'),
 	CONSTRAINT "document_understanding_records_structure_source_values_check" CHECK ("structure_source" IS NULL OR "structure_source" IN ('native', 'ocr', 'none')),
-	CONSTRAINT "document_understanding_records_structure_together_check" CHECK (("structure" IS NULL) = ("structure_version" IS NULL)
-        AND ("structure" IS NULL) = ("structure_source" IS NULL)
-        AND ("structure" IS NULL) = ("structure_built_at" IS NULL)
+	CONSTRAINT "document_understanding_records_structure_together_check" CHECK (("structure_ciphertext" IS NULL) = ("structure_iv" IS NULL)
+        AND ("structure_ciphertext" IS NULL) = ("structure_version" IS NULL)
+        AND ("structure_ciphertext" IS NULL) = ("structure_source" IS NULL)
+        AND ("structure_ciphertext" IS NULL) = ("structure_built_at" IS NULL)
         AND ("structure_version" IS NULL OR "structure_version" > 0)),
-	CONSTRAINT "document_understanding_records_description_together_check" CHECK (("description" IS NULL) = ("description_version" IS NULL)
-        AND ("description" IS NULL) = ("description_built_at" IS NULL)
+	CONSTRAINT "document_understanding_records_description_together_check" CHECK (("description_ciphertext" IS NULL) = ("description_iv" IS NULL)
+        AND ("description_ciphertext" IS NULL) = ("description_version" IS NULL)
+        AND ("description_ciphertext" IS NULL) = ("description_built_at" IS NULL)
         AND ("description_version" IS NULL OR "description_version" > 0)),
-	CONSTRAINT "document_understanding_records_facts_together_check" CHECK (("facts" IS NULL) = ("facts_version" IS NULL)
-        AND ("facts" IS NULL) = ("facts_built_at" IS NULL)
+	CONSTRAINT "document_understanding_records_facts_together_check" CHECK (("facts_ciphertext" IS NULL) = ("facts_iv" IS NULL)
+        AND ("facts_ciphertext" IS NULL) = ("facts_version" IS NULL)
+        AND ("facts_ciphertext" IS NULL) = ("facts_built_at" IS NULL)
         AND ("facts_version" IS NULL OR "facts_version" > 0))
 );--> statement-breakpoint
 ALTER TABLE "document_understanding_records" ADD CONSTRAINT "document_understanding_records_organization_fk" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint

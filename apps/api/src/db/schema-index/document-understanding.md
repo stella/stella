@@ -4,31 +4,34 @@
 
 One line per column: `table.column  builder  flags  file:line  first sentence of its comment`.
 
-## document_understanding_records · `documentUnderstandingRecords` · document-understanding.ts:47 · rls
+## document_understanding_records · `documentUnderstandingRecords` · document-understanding.ts:44 · rls
 
 What stella knows about one file of one entity version, built in layers: structure (pages, sheets, headings, block ids and readability; no model), description…
 
 ```text
-document_understanding_records.{...entityFeatureGateColumns()}           spread                                document-understanding.ts:50
-document_understanding_records.{...entityFeatureWorkspaceGateColumns()}  spread                                document-understanding.ts:51
-document_understanding_records.id                                        pUuid               pk,not null       document-understanding.ts:52
-document_understanding_records.organization_id                           safeOrganizationId  fk,not null       document-understanding.ts:53
-document_understanding_records.workspace_id                              safeWorkspaceId     fk,not null       document-understanding.ts:54
-document_understanding_records.entity_id                                 safeUuid            fk,not null       document-understanding.ts:55
-document_understanding_records.entity_version_id                         safeUuid            fk,not null       document-understanding.ts:56
-document_understanding_records.field_id                                  safeUuid            fk,not null       document-understanding.ts:57
-document_understanding_records.source_file_id                            uuid                not null          document-understanding.ts:59  UUIDv7 stored in `fields.content.id`; deliberately not a table FK.
-document_understanding_records.source_sha256_hex                         varchar             not null          document-understanding.ts:60
-document_understanding_records.structure_version                         smallint            null              document-understanding.ts:62  Builder version of `structure`; a lower one is rebuilt lazily.
-document_understanding_records.structure_source                          text                null              document-understanding.ts:64  Which reading built `structure`; an OCR reading outranks the native one.
-document_understanding_records.structure                                 jsonb               null              document-understanding.ts:68  Pages, sheets, headings, block ids and per-unit readability.
-document_understanding_records.structure_built_at                        timestamptz         null              document-understanding.ts:69
-document_understanding_records.description_version                       smallint            null              document-understanding.ts:71  Builder version of `description`; unset until that layer has a builder.
-document_understanding_records.description                               jsonb               null              document-understanding.ts:73  What the file is, with one line per section and its locator.
-document_understanding_records.description_built_at                      timestamptz         null              document-understanding.ts:74
-document_understanding_records.facts_version                             smallint            null              document-understanding.ts:76  Builder version of `facts`; unset until that layer has a builder.
-document_understanding_records.facts                                     jsonb               null              document-understanding.ts:78  Typed facts, each with its locator and verbatim quote.
-document_understanding_records.facts_built_at                            timestamptz         null              document-understanding.ts:79
-document_understanding_records.created_at                                timestamptz         default,not null  document-understanding.ts:80
-document_understanding_records.updated_at                                timestamptz         default,not null  document-understanding.ts:81
+document_understanding_records.{...entityFeatureGateColumns()}           spread                                document-understanding.ts:47
+document_understanding_records.{...entityFeatureWorkspaceGateColumns()}  spread                                document-understanding.ts:48
+document_understanding_records.id                                        pUuid               pk,not null       document-understanding.ts:49
+document_understanding_records.organization_id                           safeOrganizationId  fk,not null       document-understanding.ts:50
+document_understanding_records.workspace_id                              safeWorkspaceId     fk,not null       document-understanding.ts:51
+document_understanding_records.entity_id                                 safeUuid            fk,not null       document-understanding.ts:52
+document_understanding_records.entity_version_id                         safeUuid            fk,not null       document-understanding.ts:53
+document_understanding_records.field_id                                  safeUuid            fk,not null       document-understanding.ts:54
+document_understanding_records.source_file_id                            uuid                not null          document-understanding.ts:56  UUIDv7 stored in `fields.content.id`; deliberately not a table FK.
+document_understanding_records.source_sha256_hex                         varchar             not null          document-understanding.ts:57
+document_understanding_records.structure_version                         smallint            null              document-understanding.ts:59  Builder version of the structure; a lower one is rebuilt lazily.
+document_understanding_records.structure_source                          text                null              document-understanding.ts:61  Which reading built the structure; OCR outranks the native one.
+document_understanding_records.structure_ciphertext                      bytea               null              document-understanding.ts:68  Pages, sheets, headings, block ids and per-unit readability, as JSON encrypted with the organization's content key.
+document_understanding_records.structure_iv                              bytea               null              document-understanding.ts:69
+document_understanding_records.structure_built_at                        timestamptz         null              document-understanding.ts:70
+document_understanding_records.description_version                       smallint            null              document-understanding.ts:72  Builder version of the description; unset until it has a builder.
+document_understanding_records.description_ciphertext                    bytea               null              document-understanding.ts:74  What the file is, one line per section with its locator; encrypted.
+document_understanding_records.description_iv                            bytea               null              document-understanding.ts:75
+document_understanding_records.description_built_at                      timestamptz         null              document-understanding.ts:76
+document_understanding_records.facts_version                             smallint            null              document-understanding.ts:78  Builder version of the facts; unset until they have a builder.
+document_understanding_records.facts_ciphertext                          bytea               null              document-understanding.ts:80  Typed facts with locator and verbatim quote; encrypted.
+document_understanding_records.facts_iv                                  bytea               null              document-understanding.ts:81
+document_understanding_records.facts_built_at                            timestamptz         null              document-understanding.ts:82
+document_understanding_records.created_at                                timestamptz         default,not null  document-understanding.ts:83
+document_understanding_records.updated_at                                timestamptz         default,not null  document-understanding.ts:84
 ```

@@ -1,10 +1,7 @@
 import { sql } from "drizzle-orm";
 
 import { DOCUMENT_STRUCTURE_SOURCES } from "@/api/lib/document-understanding/layers";
-import type {
-  DocumentStructure,
-  DocumentStructureSource,
-} from "@/api/lib/document-understanding/layers";
+import type { DocumentStructureSource } from "@/api/lib/document-understanding/layers";
 
 import {
   entityFeatureGateChecks,
@@ -12,7 +9,7 @@ import {
   entityFeatureWorkspaceGateColumns,
 } from "../entity-feature-gate-columns";
 import {
-  jsonb,
+  bytea,
   organization,
   p,
   pUuid,
@@ -58,24 +55,30 @@ export const documentUnderstandingRecords = p.pgTable(
     /** UUIDv7 stored in `fields.content.id`; deliberately not a table FK. */
     sourceFileId: p.uuid("source_file_id").notNull(),
     sourceSha256Hex: p.varchar("source_sha256_hex", { length: 64 }).notNull(),
-    /** Builder version of `structure`; a lower one is rebuilt lazily. */
+    /** Builder version of the structure; a lower one is rebuilt lazily. */
     structureVersion: p.smallint("structure_version"),
-    /** Which reading built `structure`; an OCR reading outranks the native one. */
+    /** Which reading built the structure; OCR outranks the native one. */
     structureSource: p
       .text("structure_source", { enum: DOCUMENT_STRUCTURE_SOURCES })
       .$type<DocumentStructureSource>(),
-    /** Pages, sheets, headings, block ids and per-unit readability. */
-    structure: jsonb("structure").$type<DocumentStructure>(),
+    /**
+     * Pages, sheets, headings, block ids and per-unit readability, as JSON
+     * encrypted with the organization's content key.
+     */
+    structureCiphertext: bytea("structure_ciphertext"),
+    structureIv: bytea("structure_iv"),
     structureBuiltAt: timestamptz("structure_built_at"),
-    /** Builder version of `description`; unset until that layer has a builder. */
+    /** Builder version of the description; unset until it has a builder. */
     descriptionVersion: p.smallint("description_version"),
-    /** What the file is, with one line per section and its locator. */
-    description: jsonb("description").$type<Record<string, unknown>>(),
+    /** What the file is, one line per section with its locator; encrypted. */
+    descriptionCiphertext: bytea("description_ciphertext"),
+    descriptionIv: bytea("description_iv"),
     descriptionBuiltAt: timestamptz("description_built_at"),
-    /** Builder version of `facts`; unset until that layer has a builder. */
+    /** Builder version of the facts; unset until they have a builder. */
     factsVersion: p.smallint("facts_version"),
-    /** Typed facts, each with its locator and verbatim quote. */
-    facts: jsonb("facts").$type<Record<string, unknown>>(),
+    /** Typed facts with locator and verbatim quote; encrypted. */
+    factsCiphertext: bytea("facts_ciphertext"),
+    factsIv: bytea("facts_iv"),
     factsBuiltAt: timestamptz("facts_built_at"),
     createdAt: timestamptz("created_at").notNull().defaultNow(),
     updatedAt: timestamptz("updated_at")
@@ -147,21 +150,24 @@ export const documentUnderstandingRecords = p.pgTable(
     // A layer's content, builder version and build time are set together.
     p.check(
       "document_understanding_records_structure_together_check",
-      sql`(${table.structure} IS NULL) = (${table.structureVersion} IS NULL)
-        AND (${table.structure} IS NULL) = (${table.structureSource} IS NULL)
-        AND (${table.structure} IS NULL) = (${table.structureBuiltAt} IS NULL)
+      sql`(${table.structureCiphertext} IS NULL) = (${table.structureIv} IS NULL)
+        AND (${table.structureCiphertext} IS NULL) = (${table.structureVersion} IS NULL)
+        AND (${table.structureCiphertext} IS NULL) = (${table.structureSource} IS NULL)
+        AND (${table.structureCiphertext} IS NULL) = (${table.structureBuiltAt} IS NULL)
         AND (${table.structureVersion} IS NULL OR ${table.structureVersion} > 0)`,
     ),
     p.check(
       "document_understanding_records_description_together_check",
-      sql`(${table.description} IS NULL) = (${table.descriptionVersion} IS NULL)
-        AND (${table.description} IS NULL) = (${table.descriptionBuiltAt} IS NULL)
+      sql`(${table.descriptionCiphertext} IS NULL) = (${table.descriptionIv} IS NULL)
+        AND (${table.descriptionCiphertext} IS NULL) = (${table.descriptionVersion} IS NULL)
+        AND (${table.descriptionCiphertext} IS NULL) = (${table.descriptionBuiltAt} IS NULL)
         AND (${table.descriptionVersion} IS NULL OR ${table.descriptionVersion} > 0)`,
     ),
     p.check(
       "document_understanding_records_facts_together_check",
-      sql`(${table.facts} IS NULL) = (${table.factsVersion} IS NULL)
-        AND (${table.facts} IS NULL) = (${table.factsBuiltAt} IS NULL)
+      sql`(${table.factsCiphertext} IS NULL) = (${table.factsIv} IS NULL)
+        AND (${table.factsCiphertext} IS NULL) = (${table.factsVersion} IS NULL)
+        AND (${table.factsCiphertext} IS NULL) = (${table.factsBuiltAt} IS NULL)
         AND (${table.factsVersion} IS NULL OR ${table.factsVersion} > 0)`,
     ),
     p.pgPolicy("document_understanding_records_owner", {

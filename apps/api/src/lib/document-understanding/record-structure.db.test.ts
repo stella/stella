@@ -213,6 +213,16 @@ describe("the structure layer of a document understanding record", () => {
     });
     expect(stored?.description).toEqual({ state: "missing" });
     expect(stored?.facts).toEqual({ state: "missing" });
+
+    // Headings are document content: the row holds them encrypted only.
+    const [raw] = await db
+      .select({ ciphertext: documentUnderstandingRecords.structureCiphertext })
+      .from(documentUnderstandingRecords)
+      .where(eq(documentUnderstandingRecords.fieldId, first.target.fieldId));
+    const storedBytes = raw?.ciphertext ?? Buffer.alloc(0);
+    expect(storedBytes.length).toBeGreaterThan(0);
+    expect(storedBytes.includes(Buffer.from("Nájemné"))).toBe(false);
+    expect(storedBytes.includes(Buffer.from('"units"'))).toBe(false);
   });
 
   test("keeps an OCR reading over a later native reading of the same bytes", async () => {
@@ -230,7 +240,8 @@ describe("the structure layer of a document understanding record", () => {
     await db
       .update(documentUnderstandingRecords)
       .set({
-        description: { summary: "Nájemní smlouva na kancelář" },
+        descriptionCiphertext: Buffer.from("sealed description"),
+        descriptionIv: Buffer.alloc(12),
         descriptionBuiltAt: new Date("2026-11-30T12:00:00Z"),
         descriptionVersion: 1,
       })

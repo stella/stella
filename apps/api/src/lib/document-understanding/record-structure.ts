@@ -7,6 +7,7 @@ import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { documentUnderstandingRecords } from "@/api/db/schema";
 import type { RootDatabase } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { encryptContent } from "@/api/lib/content-encryption";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
@@ -59,8 +60,15 @@ export const recordDocumentStructure = async (
     structure: DocumentStructure;
     target: DocumentStructureTarget;
   },
-): Promise<boolean> =>
-  await withAggregateTransaction(db, async (tx) => {
+): Promise<boolean> => {
+  // The structure names headings and sheets: document content, encrypted
+  // with the organization's key like the extracted text, before the
+  // transaction opens.
+  const sealed = await encryptContent(
+    target.organizationId,
+    JSON.stringify(structure),
+  );
+  return await withAggregateTransaction(db, async (tx) => {
     const parents = await lockForWrite(tx, {
       organizationIds: [target.organizationId],
       workspaceIds: [target.workspaceId],
@@ -77,24 +85,28 @@ export const recordDocumentStructure = async (
       .insert(table)
       .values({
         ...target,
-        structure,
         structureBuiltAt: builtAt,
+        structureCiphertext: sealed.ciphertext,
+        structureIv: sealed.iv,
         structureSource: source,
         structureVersion: DOCUMENT_STRUCTURE_VERSION,
       })
       .onConflictDoUpdate({
         target: [table.organizationId, table.entityVersionId, table.fieldId],
         set: {
-          description: keepForSameSource(table.description),
           descriptionBuiltAt: keepForSameSource(table.descriptionBuiltAt),
+          descriptionCiphertext: keepForSameSource(table.descriptionCiphertext),
+          descriptionIv: keepForSameSource(table.descriptionIv),
           descriptionVersion: keepForSameSource(table.descriptionVersion),
-          facts: keepForSameSource(table.facts),
           factsBuiltAt: keepForSameSource(table.factsBuiltAt),
+          factsCiphertext: keepForSameSource(table.factsCiphertext),
+          factsIv: keepForSameSource(table.factsIv),
           factsVersion: keepForSameSource(table.factsVersion),
           sourceFileId: target.sourceFileId,
           sourceSha256Hex: target.sourceSha256Hex,
-          structure,
           structureBuiltAt: builtAt,
+          structureCiphertext: sealed.ciphertext,
+          structureIv: sealed.iv,
           structureSource: source,
           structureVersion: DOCUMENT_STRUCTURE_VERSION,
           updatedAt: builtAt,
@@ -108,3 +120,4 @@ export const recordDocumentStructure = async (
       });
     return true;
   });
+};
