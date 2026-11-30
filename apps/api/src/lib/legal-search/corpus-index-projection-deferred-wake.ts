@@ -79,6 +79,32 @@ export const readDeferredAppendStatesTx = async (
 };
 
 /**
+ * The ids of up to `limit` states owed a wake after `after` (null: from the
+ * first), in the order `readDeferredAppendStatesTx` digests them, so the ids
+ * read page by page join into the same digest.
+ */
+export const readDeferredAppendStateIdsTx = async (
+  tx: Transaction,
+  target: DeferredWakeTarget,
+  { after, limit }: { after: string | null; limit: number },
+): Promise<string[]> => {
+  const states = corpusIndexProjectionStates;
+  return executedRows(
+    await tx.execute(sql`
+      SELECT ${states.entityId}::text AS entity_id
+      FROM ${states}
+      WHERE ${deferred(target)}
+        ${after === null ? sql`` : sql`AND ${states.entityId} > ${after}::uuid`}
+      ORDER BY ${states.entityId}
+      LIMIT ${limit}`),
+  ).map((row) =>
+    isRecord(row) && typeof row["entity_id"] === "string"
+      ? row["entity_id"]
+      : panic("A deferred-state id read returned an invalid row"),
+  );
+};
+
+/**
  * Wakes up to `limit` owed states in one transaction and returns how many it
  * woke; a row a writer holds is left for a later batch or run.
  */
