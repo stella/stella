@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import * as v from "valibot";
 
 const SCRIPT = path.join(import.meta.dir, "prune-superseded-release-drafts.sh");
 
@@ -51,7 +52,9 @@ const PAGES = [
 const roots: string[] = [];
 afterEach(async () => {
   await Promise.all(
-    roots.splice(0).map((root) => rm(root, { recursive: true })),
+    roots.splice(0).map(async (root) => {
+      await rm(root, { recursive: true });
+    }),
   );
 });
 
@@ -116,28 +119,34 @@ test("a failed deletion still tries the rest, then fails", async () => {
 });
 
 test("publish-release prunes after publishing, without holding back its dependants", async () => {
-  const workflow: unknown = Bun.YAML.parse(
-    await readFile(
-      path.join(import.meta.dir, "../.github/workflows/release.yml"),
-      "utf-8",
+  const workflow = v.parse(
+    v.object({
+      jobs: v.object({
+        "publish-release": v.object({
+          permissions: v.record(v.string(), v.string()),
+          steps: v.array(
+            v.object({
+              name: v.optional(v.string()),
+              run: v.optional(v.string()),
+              "continue-on-error": v.optional(v.unknown()),
+            }),
+          ),
+        }),
+      }),
+    }),
+    Bun.YAML.parse(
+      await readFile(
+        path.join(import.meta.dir, "../.github/workflows/release.yml"),
+        "utf-8",
+      ),
     ),
   );
-  const steps = (
-    workflow as {
-      jobs: Record<
-        string,
-        {
-          permissions: Record<string, string>;
-          steps: { name?: string; run?: string; "continue-on-error"?: true }[];
-        }
-      >;
-    }
-  ).jobs["publish-release"];
-  expect(steps?.permissions["contents"]).toBe("write");
-  const names = steps?.steps.map((step) => step.name) ?? [];
+  const steps = workflow.jobs["publish-release"];
+  expect(steps.permissions["contents"]).toBe("write");
+  const names = steps.steps.map((step) => step.name);
   const prune = names.indexOf("Delete drafts this release supersedes");
   expect(prune).toBeGreaterThan(names.indexOf("Publish GitHub release"));
-  const step = steps?.steps[prune];
+  const step = steps.steps[prune];
   expect(step?.["continue-on-error"]).toBe(true);
   expect(step?.run).toBe(
     'bash scripts/prune-superseded-release-drafts.sh "$GITHUB_REPOSITORY" "$RELEASE_REF"',

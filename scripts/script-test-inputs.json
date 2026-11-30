@@ -373,6 +373,7 @@
     "scripts/promote-dispatch.test.ts": ["**"],
     "scripts/proof-run-titles.test.ts": ["**"],
     "scripts/prune-superseded-release-drafts.test.ts": [
+      ".github/workflows/release.yml",
       "scripts/prune-superseded-release-drafts.sh"
     ],
     "scripts/public-law-surface-consumers.test.ts": ["**"],
