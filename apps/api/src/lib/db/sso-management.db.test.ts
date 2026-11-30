@@ -471,7 +471,9 @@ describe("sso-management", () => {
       organizationId: orgId,
       userId: adminId,
       displayName: "Brand Entra",
-      issuer: "https://login.microsoftonline.com/tenant-brand/v2.0",
+      discovery: discoveryOf(
+        "https://login.microsoftonline.com/tenant-brand/v2.0",
+      ),
       clientId: "brand-client",
       clientSecret: "brand-secret",
       domains: [domain],
