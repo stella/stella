@@ -128,11 +128,14 @@ export const createSocialIdentityValidation =
       error: "identity_not_allowed",
       errorDescription: "Sign-in is unavailable for this account.",
     };
-    if (source.method === "sso-oidc") {
-      // The SSO user resolution admits a sign-in only for an address the
-      // provider verified in one of its DNS-verified domains, so its verdict
-      // decides.
-      return (await isResolvedSsoSignIn(source.sso?.providerId))
+    // `sso` is present on every organization SSO sign-in, whatever its
+    // protocol. The SSO user resolution decides one: it admits a sign-in only
+    // for an address the provider verified (OIDC, from the signed ID token)
+    // or that a signed SAML assertion answering this sign-in's request names,
+    // in one of the provider's DNS-verified domains. SAML never sets the
+    // plugin's verification flag, so the flag alone cannot decide.
+    if (source.sso !== undefined) {
+      return (await isResolvedSsoSignIn(source.sso.providerId))
         ? undefined
         : denial;
     }

@@ -86,9 +86,8 @@ import type {
   DocxEditModeResult,
 } from "@/components/docx/docx-browser-editor.logic";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { useHydrationSafeHotkeyPlatform } from "@/hooks/use-hydration-safe-hotkey-platform";
+import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { detached } from "@/lib/detached";
-import { formatHotkeyForPlatform } from "@/lib/hotkeys";
 import { useEffectiveHotkey } from "@/lib/use-effective-shortcuts";
 
 const EMPTY_SUGGESTIONS: readonly ReviewSuggestion[] = [];
@@ -121,7 +120,7 @@ export const ReviewBar = ({
 }: ReviewBarProps) => {
   const t = useTranslations();
   const reviewSlot = useDockedChatSlot("review");
-  const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
+  const formatHotkey = useFormatHotkey();
   // Effective (user-rebindable) bindings for the four review shortcuts. The
   // capture-phase handler below matches against these, and the tooltips render
   // them, so a rebind changes both behavior and the discoverable hint. These
@@ -359,10 +358,7 @@ export const ReviewBar = ({
         disabledReason={t("docxReview.firstChangeReached")}
         onClick={goPrev}
         size="icon-sm"
-        tooltip={`${t("common.previous")} · ${formatHotkeyForPlatform(
-          prevHotkey,
-          hotkeyPlatform,
-        )}`}
+        tooltip={`${t("common.previous")} · ${formatHotkey(prevHotkey)}`}
         variant="ghost"
       >
         <ChevronUpIcon className="size-4" />
@@ -373,10 +369,7 @@ export const ReviewBar = ({
         disabledReason={t("docxReview.lastChangeReached")}
         onClick={goNext}
         size="icon-sm"
-        tooltip={`${t("common.next")} · ${formatHotkeyForPlatform(
-          nextHotkey,
-          hotkeyPlatform,
-        )}`}
+        tooltip={`${t("common.next")} · ${formatHotkey(nextHotkey)}`}
         variant="ghost"
       >
         <ChevronDownIcon className="size-4" />
@@ -417,10 +410,7 @@ export const ReviewBar = ({
                 {t("common.accept")}
               </span>
             }
-            acceptTooltip={`${t("common.accept")} · ${formatHotkeyForPlatform(
-              acceptHotkey,
-              hotkeyPlatform,
-            )}`}
+            acceptTooltip={`${t("common.accept")} · ${formatHotkey(acceptHotkey)}`}
             onAccept={() => {
               detached(acceptAndAdvance(), "review-bar.accept-and-advance");
             }}
@@ -430,10 +420,7 @@ export const ReviewBar = ({
                 {t("docxReview.reject")}
               </span>
             }
-            rejectTooltip={`${t("docxReview.reject")} · ${formatHotkeyForPlatform(
-              rejectHotkey,
-              hotkeyPlatform,
-            )}`}
+            rejectTooltip={`${t("docxReview.reject")} · ${formatHotkey(rejectHotkey)}`}
             size="xs"
             applyingReason={t("docxReview.applyingReviewDecision")}
             state={activeAction === "busy" ? "applying" : "pending"}

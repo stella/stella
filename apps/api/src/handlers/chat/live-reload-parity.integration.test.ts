@@ -1659,6 +1659,19 @@ describe("a conversation's live view", () => {
           model,
           real,
         );
+        // Each step keeps its own text and provider signature on reload.
+        const reloaded = (
+          await real.harness.readThreadMessages(real.threadId)
+        ).flatMap(({ parts }) =>
+          parts.flatMap((part) => (part.type === "thinking" ? [part] : [])),
+        );
+        expect(reloaded.map(({ content }) => content)).toEqual([
+          "Thinking call-1",
+          "Thinking call-3",
+        ]);
+        const signatures = reloaded.map(({ signature }) => signature);
+        expect(signatures).toEqual([expect.any(String), expect.any(String)]);
+        expect(new Set(signatures).size).toBe(2);
       } finally {
         await closeConversation(conversation);
       }

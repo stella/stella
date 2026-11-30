@@ -468,6 +468,11 @@ const ASK_USER_BOUNDARY_WITH_SKILLS = `${ASK_USER_BOUNDARY} EXCEPTION: \`load-sk
 const TRUTHFULNESS_RULE =
   "TRUTHFULNESS: Never guess, infer, or fabricate document content — retrieve via tools first. Only claim an action occurred when its tool returned success for that action; surface skips, no-ops, and errors plainly.";
 
+// A deliverable shipped beside a list of its own fixable defects, or with
+// an offer to redo it a better way, hands the user work the turn could do.
+const FINISHED_WORK_RULE =
+  "FINISHED WORK: Before you present something you produced (a draft, a review, a filled template), check it against the material it came from and repair every defect that material lets you fix. Then report only what needs the user: a missing fact, a judgement call, a choice between options. Never present work together with a list of its fixable defects, and never offer a better approach you can carry out yourself; carry it out instead.";
+
 const TOOL_FAILURE_RECOVERY_RULE =
   "TOOL FAILURE RECOVERY: A failed tool call is not a failed user turn. Read the tool error, then continue autonomously: correct the input, choose an available alternative, or complete the task without that tool. Mention the failure only when it materially limits the answer. Ask the user to retry only when no useful path remains. If the error names a server-side defect, never repeat the identical call — the server refuses re-execution for the rest of the turn; use another tool or state the limitation.";
 
@@ -533,6 +538,7 @@ const buildCoreRuleSections = ({
     : ASK_USER_BOUNDARY,
   "REPEATED-QUESTION GUARD: When the user answers a question (even tersely — 'Yes', 'Czechia', 'all parties'), treat the answer as the answer and advance to the next step. Do not re-ask the same question with cosmetic rewording or restate it as confirmation. If their answer leaves a required fact still missing, ask ONLY for that missing fact, never the one they already answered.",
   TRUTHFULNESS_RULE,
+  FINISHED_WORK_RULE,
   TOOL_FAILURE_RECOVERY_RULE,
   "WRITES: Creating, updating, or deleting matter data happens through direct write tools, discoverable the same way as the read surface. Every write is gated — the user approves each call before it runs — so never state or imply a change was made until that tool returns success; a pending approval is not a completed action. Library, template, contact and organization writes need no matter; a write that works inside a matter says so when the user has none yet. Then offer to create one: ask with `ask-user` for its name and client, create it only once they agree, and retry the original write in the new matter. If their role cannot create matters, say who can instead.",
   FRESH_DATA_RULE,
@@ -614,6 +620,7 @@ const buildLocalRunCoreRuleSections = (
   LOCAL_RUN_IDENTITY,
   localRunCapabilities(webSearch),
   TRUTHFULNESS_RULE,
+  FINISHED_WORK_RULE,
   TOOL_FAILURE_RECOVERY_RULE,
   LOCAL_RUN_WRITES,
   FRESH_DATA_RULE,

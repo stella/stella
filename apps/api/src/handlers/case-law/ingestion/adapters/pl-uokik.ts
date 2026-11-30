@@ -1,3 +1,4 @@
+// parser-output-unchanged: [pl-uokik] a view answer that is not JSON is typed as the source being unavailable; parsed decisions are unchanged.
 // parser-output-unchanged: [pl-uokik] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
 // parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
@@ -153,6 +154,7 @@ import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 // parser-output-unchanged: imports the document AST from its package owner
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import type { DocumentFetchStage } from "@stll/legal-atlas/document-fetch-diagnostics";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { createSha256, sha256Hex as hashContent } from "@stll/sha256/bun";
 import { readCappedBytes } from "@stll/skills/streaming";
@@ -311,7 +313,7 @@ type RequestOptions = {
 
 /** One request, answered by its status and body, or refused at the boundary. */
 type Answer =
-  | { type: "body"; bytes: Uint8Array; url: string }
+  | { type: "body"; bytes: Uint8Array; url: string; contentType: string | null }
   | { type: "status"; status: number }
   | { type: "redirected" }
   | { type: "too-large" };
@@ -397,7 +399,7 @@ const request = async ({
       }),
     );
   }
-  const { body, status } = outcome.value;
+  const { body, headers, status } = outcome.value;
   if (body === null) {
     return Result.err(
       unreadPublisherError({
@@ -442,7 +444,12 @@ const request = async ({
       }),
     );
   }
-  return Result.ok({ type: "body", bytes: read.value, url: address });
+  return Result.ok({
+    type: "body",
+    bytes: read.value,
+    url: address,
+    contentType: headers.get("content-type"),
+  });
 };
 
 // ── The flat view ────────────────────────────────────────
@@ -640,6 +647,36 @@ const rowsInRange = (
   return Math.min(count, reverse ? start : total - start + 1);
 };
 
+/** The most of a stand-in page's title a failure quotes. */
+const STAND_IN_TITLE_MAX_CHARS = 80;
+
+/**
+ * A view read answered with a body that is not JSON at all: a page in front
+ * of the register answering for it (an error, maintenance or challenge page).
+ * That is the publisher not serving its view, not this adapter misreading
+ * one, so it stops the cycle as the source being unavailable. JSON that is
+ * not a view stays the adapter's failure: that is the format moving under it.
+ * Either way the page fails and its cursor is asked again; nothing is worked
+ * around. The answer's type and title are named so the failure says what was
+ * served.
+ */
+const standInPageError = (
+  cursor: string,
+  text: string,
+  contentType: string | null,
+): AdapterFetchError => {
+  const title = visibleHtmlText(load(text)("title").first())
+    .replace(/\s+/gu, " ")
+    .trim()
+    .slice(0, STAND_IN_TITLE_MAX_CHARS);
+  return new AdapterFetchError({
+    message: `decyzje.uokik.gov.pl: view answered ${contentType ?? "no content type"} that is not JSON${title.length === 0 ? "" : ` (title: ${JSON.stringify(title)})`}`,
+    adapterKey: ADAPTER_KEYS.PL_UOKIK,
+    cursor,
+    stopKind: INGESTION_STOP_KIND.SOURCE_UNREACHABLE,
+  });
+};
+
 type ReadViewOptions = {
   cursor: string;
   start: number;
@@ -682,13 +719,19 @@ const readView = async ({
       ),
     );
   }
+  const text = new TextDecoder().decode(answer.bytes);
   const parsed = Result.try({
-    try: (): unknown => JSON.parse(new TextDecoder().decode(answer.bytes)),
+    try: (): unknown => JSON.parse(text),
     catch: () => null,
-  }).unwrapOr(null);
-  const view = readPlUokikView(parsed);
+  });
+  if (Result.isError(parsed)) {
+    return Result.err(standInPageError(cursor, text, answer.contentType));
+  }
+  const view = readPlUokikView(parsed.value);
   if (view === null) {
-    return Result.err(publisherError(cursor, "view answered no view entries"));
+    return Result.err(
+      publisherError(cursor, "view answered JSON that is not a view"),
+    );
   }
   const step = reverse ? -1 : 1;
   const ordered = view.rows.every(

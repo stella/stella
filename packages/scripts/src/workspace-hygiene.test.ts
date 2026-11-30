@@ -896,7 +896,7 @@ describe("workspace hygiene", () => {
     });
     const manifestPath = path.join(rootDir, "package.json");
     const manifest = JSON.parse(readFileSync(manifestPath, "utf-8"));
-    manifest.catalog.tsrs = "0.20.1";
+    manifest.catalog.tsrs = "0.25.0-ts7.1.0-beta";
     manifest.catalog.typescript6 = "npm:typescript@6.0.4";
     writeFileSync(manifestPath, JSON.stringify(manifest));
 
@@ -909,7 +909,7 @@ describe("workspace hygiene", () => {
         },
         {
           message:
-            "catalog.tsrs must be an exact tsrs build of TypeScript 7; found 0.20.1",
+            "catalog.tsrs must be an exact tsrs build of TypeScript 7; found 0.25.0-ts7.1.0-beta",
           path: "package.json",
         },
         {

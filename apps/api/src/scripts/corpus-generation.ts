@@ -71,11 +71,14 @@ import { panic, Result, TaggedError } from "better-result";
  * whose hits carry their revision that an earlier release queued at a retired
  * revision's settlement bound (`corpus-index-projection-deferred-wake.ts`):
  * exactly those the append walk would take but for that instant. A dry run
- * (the default) prints how many and a digest of their ids; `--apply` wakes
+ * (the default) prints how many and a digest of their ids, and with
+ * `--results-out` writes the ids themselves to a new private file, read in
+ * the same transaction and checked against that digest; `--apply` wakes
  * them in bounded batches that never wait on a writer's rows, then prints
  * what it passed over, which a rerun takes.
  */
 import { eq } from "drizzle-orm";
+import { type FileHandle, open } from "node:fs/promises";
 import { parseArgs } from "node:util";
 
 import {
@@ -86,6 +89,7 @@ import {
 } from "@stll/db-load-gate/backfill-pass";
 import { decideStart } from "@stll/db-load-gate/health";
 import { runScriptWithErrorOutput } from "@stll/errors/script-error";
+import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 
 import {
@@ -160,6 +164,7 @@ import {
   DEFERRED_WAKE_LOCK_TIMEOUT_MS,
   type DeferredAppendStates,
   type DeferredWakeTarget,
+  readDeferredAppendStateIdsTx,
   readDeferredAppendStatesTx,
   wakeDeferredAppendStatesBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-deferred-wake";
@@ -279,6 +284,9 @@ Options (retire):
                          projection history for a later run of retire, which
                          deletes it (after other work that must not share the
                          database with it).
+  --results-out <path>   wake-deferred: write each owed state's id, as read
+                         before any wake, to this new private file (one JSON
+                         line each, mode 0600); an existing file is refused.
 
 Options (serve):
   --replacing <g|none>   The generation the flip replaces, as the operator expects
@@ -347,7 +355,8 @@ refused past 15 minutes (a flip holds the projection fence), 8 a route set
 aside (not attested, index missing or unknown documents), 9 a route failed
 repeatedly, 1 refused.
 Exit codes (wake-deferred): 0 nothing left owed (or, dry run, the count was
-read), 7 states held by a writer or a batch cap left owed (rerun), 14 busy (a
+read), 7 states held by a writer or a batch cap left owed, or the owed set
+changed while --results-out read it (rerun), 14 busy (a
 lock, such as a flip's fence, refused within its timeout; rerun), 1 refused.
 Exit codes (retire): 0 retired and cleaned up, or with --defer-cleanup retired
 with its history left for a later run (or, dry run, nothing refuses it), 6 paused by the database-load brake (run it again to resume), 10
@@ -491,6 +500,8 @@ type CorpusGenerationCommand =
       target: DeclaredTarget;
       wake: DeferredWakeTarget;
       mode: Mode;
+      /** A private file the owed states' ids are written to; null for none. */
+      resultsOut: string | null;
     };
 
 type GenerationRow = Pick<
@@ -581,6 +592,7 @@ type CommandValues = {
   concurrency?: string | undefined;
   route?: string[] | undefined;
   "renew-older-than"?: string | undefined;
+  "results-out"?: string | undefined;
 };
 
 /** Why `prove`'s options do not fit the command, or null when they do. */
@@ -607,6 +619,19 @@ const proveOptionRefusal = (
     : null;
 };
 
+/** Why an option only one command takes was given to another, or null. */
+const singleCommandOptionRefusal = (
+  name: (typeof COMMAND_NAMES)[number],
+  values: CommandValues,
+): string | null => {
+  if (name !== "retire" && values["defer-cleanup"] === true) {
+    return "--defer-cleanup belongs to retire.";
+  }
+  return name !== "wake-deferred" && values["results-out"] !== undefined
+    ? "--results-out belongs to wake-deferred."
+    : null;
+};
+
 /** Why the options do not fit the named command, or null when they do. */
 const commandOptionRefusal = (
   name: (typeof COMMAND_NAMES)[number],
@@ -628,8 +653,9 @@ const commandOptionRefusal = (
   if (proveRefusal !== null) {
     return proveRefusal;
   }
-  if (name !== "retire" && values["defer-cleanup"] === true) {
-    return "--defer-cleanup belongs to retire.";
+  const ownedOptionRefusal = singleCommandOptionRefusal(name, values);
+  if (ownedOptionRefusal !== null) {
+    return ownedOptionRefusal;
   }
   if (name === "status") {
     return values.family === undefined &&
@@ -880,6 +906,7 @@ const parseCorpusGenerationCommand = (
           "max-proof-age-hours": { type: "string" },
           "accept-proof-age-hours": { type: "string" },
           "defer-cleanup": { type: "boolean" },
+          "results-out": { type: "string" },
           hours: { type: "string" },
           "until-current": { type: "boolean" },
           "only-requested": { type: "boolean" },
@@ -987,6 +1014,10 @@ const parseCorpusGenerationCommand = (
           `${target.value.family}/${target.value.generation} does not store its revision on its hits; its appends wait for an older revision's delete by design, so there is nothing to wake.`,
         );
       }
+      const resultsOut = values["results-out"] ?? null;
+      if (resultsOut === "") {
+        return usageError("--results-out needs a file path.");
+      }
       return Result.ok({
         type: "wake-deferred",
         target: target.value,
@@ -996,6 +1027,7 @@ const parseCorpusGenerationCommand = (
           retrieval,
         },
         mode,
+        resultsOut,
       });
     }
     case "seed": {
@@ -1589,7 +1621,7 @@ const describePlan = (
   ...(plan.walk === null
     ? []
     : [
-        `checked: coverage walk read every state of ${plan.walk.pair.serving} (${String(plan.walk.coverage.walked)} in ${String(plan.walk.pages.length)} pages); none that wants an upsert without a state in ${plan.request.candidate}`,
+        `checked: coverage walk read every state of ${plan.walk.pair.serving} (${String(plan.walk.coverage.walked)} in ${String(plan.walk.pages)} pages); none that wants an upsert without a state in ${plan.request.candidate}`,
       ]),
 ];
 
@@ -1598,7 +1630,7 @@ const behindCursorLine = (
 ): string => {
   switch (behind.type) {
     case "read":
-      return `behind the walk's cursor: ${String(behind.pages)} pages counted again, ${String(behind.changedPages)} moved; ${String(behind.reread)} states probed again, ${String(behind.missing)} without a candidate state`;
+      return `behind the walk's cursor: ${String(behind.inserted)} states inserted since the walk began; ${String(behind.reread)} states probed again, ${String(behind.missing)} without a candidate state`;
     case "not_read":
       return "behind the walk's cursor: not read (the walk did not reach its end)";
     case "unprovable":
@@ -2822,29 +2854,120 @@ const deferredLine = (
   { count, idsSha256 }: DeferredAppendStates,
 ) => `${label}: ${String(count)} deferred state(s), ids sha256 ${idsSha256}`;
 
+/** Owed ids one read of a receipt takes at most. */
+const WAKE_RECEIPT_PAGE_IDS = 5000;
+
+/**
+ * Reads every owed state's id into `ids`, page by page in key order, in the
+ * transaction that counted them.
+ */
+const readOwedIds = async (
+  tx: Transaction,
+  wake: DeferredWakeTarget,
+  after: string | null,
+  ids: string[],
+): Promise<string[]> => {
+  const page = await readDeferredAppendStateIdsTx(tx, wake, {
+    after,
+    limit: WAKE_RECEIPT_PAGE_IDS,
+  });
+  ids.push(...page);
+  const last = page.at(-1);
+  return page.length < WAKE_RECEIPT_PAGE_IDS || last === undefined
+    ? ids
+    : await readOwedIds(tx, wake, last, ids);
+};
+
+/**
+ * Opens the private receipt before anything is read. A path that exists is
+ * refused rather than appended to, so one file never mixes two runs.
+ */
+const openReceipt = async (path: string) =>
+  await Result.tryPromise({
+    try: async () => ({ path, handle: await open(path, "wx", 0o600) }),
+    catch: (cause) =>
+      new CorpusGenerationUsageError({
+        message: `--results-out ${path} cannot be created (${cause instanceof Error ? cause.message : String(cause)}); a receipt is never written over or appended to an existing file.`,
+      }),
+  });
+
+/**
+ * Writes one JSON line per owed state to the receipt and says whether its
+ * ids digest to the count's digest: they differ only when the owed set
+ * changed between the two reads.
+ */
+const writeReceipt = async (
+  {
+    path,
+    handle,
+    ids,
+  }: { path: string; handle: FileHandle; ids: readonly string[] },
+  { target, owed }: { target: DeclaredTarget; owed: DeferredAppendStates },
+): Promise<{ line: string; consistent: boolean }> => {
+  await handle.writeFile(
+    ids
+      .map(
+        (entityId) =>
+          `${JSON.stringify({ family: target.family, generation: target.generation, entityId })}\n`,
+      )
+      .join(""),
+  );
+  await handle.close();
+  const idsSha256 = sha256Hex(ids.join(","));
+  return {
+    line: `receipt: ${String(ids.length)} owed state id(s) written to ${path}, ids sha256 ${idsSha256}`,
+    consistent: ids.length === owed.count && idsSha256 === owed.idsSha256,
+  };
+};
+
 const runWakeDeferred = async (
   { withDatabase, write }: CommandContext,
   {
     target,
     wake,
     mode,
+    resultsOut,
   }: Extract<CorpusGenerationCommand, { type: "wake-deferred" }>,
 ): Promise<Result<number, CorpusGenerationRefusal>> => {
   write(`wake-deferred ${target.family}/${target.generation} (${mode})`);
   write(declaredLine(target));
-  const before = await withDatabase(
+  const opened =
+    resultsOut === null ? Result.ok(null) : await openReceipt(resultsOut);
+  if (opened.isErr()) {
+    return Result.err(opened.error);
+  }
+  const receipt = opened.value;
+  const owed = await withDatabase(
     ACCESS.read,
     async (rootDb) =>
-      await withAggregateTransaction(
-        rootDb,
-        async (tx) => await readDeferredAppendStatesTx(tx, wake),
-      ),
+      await withAggregateTransaction(rootDb, async (tx) => ({
+        states: await readDeferredAppendStatesTx(tx, wake),
+        receipt:
+          receipt === null
+            ? null
+            : { ...receipt, ids: await readOwedIds(tx, wake, null, []) },
+      })),
   );
-  if (before.isErr()) {
-    return Result.err(before.error);
+  if (owed.isErr()) {
+    await receipt?.handle.close();
+    return Result.err(owed.error);
   }
-  write(deferredLine("owed", before.value));
-  if (mode === MODES.dryRun || before.value.count === 0) {
+  const before = owed.value.states;
+  write(deferredLine("owed", before));
+  if (owed.value.receipt !== null) {
+    const written = await writeReceipt(owed.value.receipt, {
+      target,
+      owed: before,
+    });
+    write(written.line);
+    if (!written.consistent) {
+      write(
+        "the owed states changed between the count and the receipt's read; nothing was woken; rerun for a consistent receipt",
+      );
+      return Result.ok(7);
+    }
+  }
+  if (mode === MODES.dryRun || before.count === 0) {
     write(modeLine(mode, "applied: nothing owed"));
     return Result.ok(0);
   }
