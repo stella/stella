@@ -12,13 +12,11 @@
  * Calls real models, so it never runs without an explicit model list:
  *
  *   bun run eval:graph-tools -- --models anthropic::claude-sonnet-5 --runs 3
- *   bun run eval:graph-tools -- --models <id> --task en-conflict-quote --json out.json
+ *   bun run eval:graph-tools -- --models <id> --scenario en-conflict-quote --json out.json
  */
 
 import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AnyServerTool } from "@tanstack/ai";
-import { panic } from "better-result";
-import { writeFile } from "node:fs/promises";
 import * as v from "valibot";
 
 import { createSafeDb } from "@/api/db/scoped";
@@ -35,7 +33,7 @@ import {
   LEGAL_LISTS_FEATURE_ID,
   LIST_VERIFICATION_FEATURE_ID,
 } from "@/api/lib/feature-access/registry";
-import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { toJsonValue } from "@/api/lib/json-value";
 import {
   mergeGenerationOptions,
   systemPromptsPatch,
@@ -55,10 +53,13 @@ import {
 import { getTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+import { resolveChatModelTargets } from "./lib/chat-model-targets";
 import { GRAPH_EVAL_TASKS } from "./lib/graph-tools-case";
 import type { GraphEvalTask } from "./lib/graph-tools-case";
 import { GRAPH_TOOL_NAMES, scoreGraphRun } from "./lib/graph-tools-score";
 import type { GraphRunScore, GraphToolCall } from "./lib/graph-tools-score";
+import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
+import type { EvalColumn, EvalRunResult } from "./lib/harness";
 import { runEvalModelTurn } from "./lib/model-turn";
 
 const MAX_ITERATIONS = 8;
@@ -72,51 +73,6 @@ const SYSTEM_PROMPT = [
   "only from what the tools return, quote the exact text they give, and",
   "answer in the language of the question.",
 ].join(" ");
-
-type CliOptions = {
-  models: string[];
-  runs: number;
-  taskFilter: string | null;
-  jsonPath: string | null;
-};
-
-const parseArgs = (argv: readonly string[]): CliOptions => {
-  const options: CliOptions = {
-    models: [],
-    runs: 1,
-    taskFilter: null,
-    jsonPath: null,
-  };
-  for (let index = 0; index < argv.length; index += 2) {
-    const flag = argv.at(index) ?? panic("An argument index ran past argv");
-    const value = argv.at(index + 1);
-    if (value === undefined) {
-      return panic(`Flag ${flag} needs a value`);
-    }
-    switch (flag) {
-      case "--models": {
-        options.models = value.split(",").filter(Boolean);
-        break;
-      }
-      case "--runs": {
-        options.runs = Number.parseInt(value, 10);
-        break;
-      }
-      case "--task": {
-        options.taskFilter = value;
-        break;
-      }
-      case "--json": {
-        options.jsonPath = value;
-        break;
-      }
-      default: {
-        return panic(`Unknown argument ${flag}`);
-      }
-    }
-  }
-  return options;
-};
 
 /** Every node id a tool result names, which later calls may navigate by. */
 const idsIn = (value: unknown): string[] => {
@@ -248,7 +204,7 @@ const createGraphTools = (
       if (outcome.type === "rejected") {
         calls.push({
           name,
-          input,
+          input: toJsonValue(input),
           rejected: outcome.issues.map((issue) => issue.message),
           returnedIds: [],
         });
@@ -264,7 +220,7 @@ const createGraphTools = (
       }
       calls.push({
         name,
-        input,
+        input: toJsonValue(input),
         rejected: null,
         returnedIds: idsIn(outcome.result),
       });
@@ -272,29 +228,31 @@ const createGraphTools = (
     }),
   );
 
-type EvalRun = {
-  modelId: string;
-  taskId: string;
-  repeat: number;
-  error: string | null;
+const STEPS = [
+  "found",
+  "grounded",
+  "navigated",
+  "filtered",
+  "answered",
+] as const;
+
+type RunDetail = {
   answer: string;
   calls: GraphToolCall[];
   score: GraphRunScore;
 };
 
+let seededMatter: Promise<Matter> | null = null;
+
 const runTask = async ({
   model,
-  modelId,
-  task,
-  repeat,
-  matter,
+  scenario: task,
 }: {
   model: ResolvedTanStackTextModel;
-  modelId: string;
-  task: GraphEvalTask;
-  repeat: number;
-  matter: Matter;
-}): Promise<EvalRun> => {
+  scenario: GraphEvalTask;
+}): Promise<EvalRunResult<RunDetail>> => {
+  seededMatter ??= seedMatter();
+  const matter = await seededMatter;
   const caching = resolveCaching({
     promptCachingEnabled: false,
     task: "short-text",
@@ -302,7 +260,7 @@ const runTask = async ({
   });
   const calls: GraphToolCall[] = [];
   let answer = "";
-  const { error } = await runEvalModelTurn({
+  const { error, latencyMs, usage } = await runEvalModelTurn({
     timeoutMs: MODEL_REQUEST_TIMEOUT_MS,
     chat: (abortController) =>
       streamChatChunks({
@@ -327,92 +285,61 @@ const runTask = async ({
       }
     },
   });
+  const score = scoreGraphRun(task, calls, answer);
+  const detail = { answer, calls, score };
+  if (error !== null) {
+    return {
+      outcome: EVAL_OUTCOME.error,
+      issues: [error],
+      latencyMs,
+      usage,
+      detail,
+    };
+  }
+  // A step that does not apply to the task (`null`) is not a miss.
+  const issues = STEPS.flatMap((step) =>
+    score[step] === false ? [`not ${step}`] : [],
+  );
   return {
-    modelId,
-    taskId: task.id,
-    repeat,
-    error,
-    answer,
-    calls,
-    score: scoreGraphRun(task, calls, answer),
+    outcome: issues.length === 0 ? EVAL_OUTCOME.pass : EVAL_OUTCOME.fail,
+    issues,
+    latencyMs,
+    usage,
+    detail,
   };
 };
 
-const resolveModels = async (
-  modelIds: readonly string[],
-): Promise<{ id: string; model: ResolvedTanStackTextModel }[]> => {
-  const { resolveTanStackTextModel } =
-    await import("@/api/lib/tanstack-ai-generate");
-  return await Promise.all(
-    modelIds.map(async (id) => ({
-      id,
-      model: await resolveTanStackTextModel({
-        userId: null,
-        modelId: id,
-        orgAIConfig: null,
-        dataClass: "customer",
-        managedAIResidency: "eu",
-        task: "short-text",
-        organizationId: null,
-        admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      }),
+const mark = (value: boolean | null): string => {
+  if (value === null) {
+    return "n/a";
+  }
+  return value ? "yes" : "no";
+};
+
+const count = (
+  header: string,
+  value: (score: GraphRunScore) => number,
+): EvalColumn<RunDetail> => ({
+  header,
+  align: "right",
+  cell: ({ score }) => String(value(score)),
+});
+
+await runEvalCli({
+  id: "graph-tools",
+  // Every call is paid, so the eval runs only with an explicit `--models` list.
+  defaultModels: [],
+  scenarios: GRAPH_EVAL_TASKS,
+  resolveModels: async (specs) =>
+    await resolveChatModelTargets({ specs, task: "short-text" }),
+  run: runTask,
+  columns: [
+    ...STEPS.map((step): EvalColumn<RunDetail> => ({
+      header: step,
+      align: "left",
+      cell: ({ score }) => mark(score[step]),
     })),
-  );
-};
-
-const STEPS = [
-  "found",
-  "grounded",
-  "navigated",
-  "filtered",
-  "answered",
-] as const;
-
-const renderReport = (runs: readonly EvalRun[]): string => {
-  const header = `| model | task | ${STEPS.join(" | ")} | rejected | calls |`;
-  const rule = `|${" --- |".repeat(STEPS.length + 4)}`;
-  const mark = (value: boolean | null) => {
-    if (value === null) {
-      return "n/a";
-    }
-    return value ? "yes" : "no";
-  };
-  const rows = runs.map(
-    (run) =>
-      `| ${run.modelId} | ${run.taskId} | ${STEPS.map((step) => mark(run.score[step])).join(" | ")} | ${String(run.score.rejectedCalls)} | ${String(run.score.calls)} |`,
-  );
-  return [header, rule, ...rows].join("\n");
-};
-
-const main = async () => {
-  const options = parseArgs(process.argv.slice(2));
-  if (options.models.length === 0) {
-    process.stderr.write(
-      "No model given. This eval calls real models, so it runs only with an explicit --models list.\n",
-    );
-    process.exit(2);
-  }
-  const tasks = GRAPH_EVAL_TASKS.filter(
-    (task) => options.taskFilter === null || task.id === options.taskFilter,
-  );
-  if (tasks.length === 0) {
-    panic(`Unknown task ${String(options.taskFilter)}`);
-  }
-  const matter = await seedMatter();
-  const models = await resolveModels(options.models);
-  const runs: EvalRun[] = [];
-  for (const { id, model } of models) {
-    for (const task of tasks) {
-      for (let repeat = 1; repeat <= options.runs; repeat += 1) {
-        process.stderr.write(`${id} · ${task.id} · run ${String(repeat)}\n`);
-        runs.push(await runTask({ model, modelId: id, task, repeat, matter }));
-      }
-    }
-  }
-  process.stdout.write(`${renderReport(runs)}\n`);
-  if (options.jsonPath !== null) {
-    await writeFile(options.jsonPath, JSON.stringify({ runs }, null, 2));
-  }
-};
-
-await main();
+    count("rejected", (score) => score.rejectedCalls),
+    count("calls", (score) => score.calls),
+  ],
+});
