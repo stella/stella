@@ -30,7 +30,7 @@ const MIGRATION_URLS = [
  * describe, and the function they call is the one production runs.
  */
 const LATEST_TRANSITION_MIGRATION_URL = new URL(
-  "../../../drizzle/20261130120000_corpus_projection_ingest_withdrawal/migration.sql",
+  "../../../drizzle/20261130160000_corpus_projection_ingest_withdrawal/migration.sql",
   import.meta.url,
 );
 const LATEST_HISTORY_DELETE_GUARD_MIGRATION_URL = new URL(
