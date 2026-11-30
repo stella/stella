@@ -92,14 +92,15 @@ Two coverage tiers are tracked explicitly via `getHolidayCoverageTier(jurisdicti
 
 - **`verified`**: checked day-by-day against an independent statutory oracle in
   `src/holiday-calendar.test.ts`, bounded by `VERIFIED_HOLIDAY_COVERAGE`
-  (`CZ` 2016–2030, `SK` 2019–2030).
+  (`CZ` 2016–2027, `SK` 2019–2027; exported years 2028–2030 are in the `upstream` tier).
 - **`upstream`**: exported from the pinned `vacanza/holidays` snapshot without
   a local statutory oracle (247 countries and 651 subnational subdivisions,
   default window 2020–2030, trimmed per country to non-empty years).
 
 Passing an unknown `subdivision` returns `unsupported_subdivision` and never
-silently falls back to the national calendar. A covered year missing from the
-table returns `calendar_failure`, never an empty year.
+silently falls back to the national calendar. A covered national year missing from the table returns `calendar_failure`,
+never an empty year. For a recognized subdivision, a year without a delta
+record means there are no regional differences and the national holidays apply.
 
 ### Provenance and refresh
 

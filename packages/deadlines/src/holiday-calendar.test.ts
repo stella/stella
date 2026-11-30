@@ -125,9 +125,13 @@ for (const jurisdiction of ["CZ", "SK"] as const) {
     });
   }
 
+  const fullCoverage = HOLIDAY_COVERAGE[jurisdiction];
   test(`${jurisdiction} rejects dates immediately outside coverage`, () => {
     const calendar = createHolidayCalendar();
-    for (const isoDate of [`${firstYear - 1}-12-31`, `${lastYear + 1}-01-01`]) {
+    for (const isoDate of [
+      `${fullCoverage.firstYear - 1}-12-31`,
+      `${fullCoverage.lastYear + 1}-01-01`,
+    ]) {
       const result = calendar.getPublicHoliday({
         jurisdiction,
         date: Temporal.PlainDate.from(isoDate),
@@ -244,8 +248,10 @@ test("global countries and subnational subdivisions resolve regional deltas accu
 });
 
 test("coverage tiers distinguish statutory-oracle-verified and upstream jurisdictions", () => {
-  expect(getHolidayCoverageTier("CZ", 2026)).toBe("verified");
-  expect(getHolidayCoverageTier("SK", 2026)).toBe("verified");
+  expect(getHolidayCoverageTier("CZ", 2027)).toBe("verified");
+  expect(getHolidayCoverageTier("SK", 2027)).toBe("verified");
+  expect(getHolidayCoverageTier("CZ", 2028)).toBe("upstream");
+  expect(getHolidayCoverageTier("SK", 2028)).toBe("upstream");
   expect(getHolidayCoverageTier("DE", 2026)).toBe("upstream");
   expect(getHolidayCoverageTier("US", 2026)).toBe("upstream");
   expect(getHolidayCoverageTier("DE", 2015)).toBeNull();

@@ -14,8 +14,8 @@ export default {
     "court closures, and explains each shift with a rule source. The " +
     "replaceable holiday adapter alone reads the generated global holiday " +
     "table exported from the pinned `holidays` package (247 countries and " +
-    "651 subdivisions, 2020–2030, plus statutory-oracle-verified CZ 2016–2030 " +
-    "and SK 2019–2030). Unsupported jurisdictions, subdivisions, dates, table " +
+    "651 subdivisions, 2020–2030, plus statutory-oracle-verified CZ 2016–2027 " +
+    "and SK 2019–2027). Unsupported jurisdictions, subdivisions, dates, table " +
     "failures and bounded-adjustment failures return typed errors.",
   enforcement: { kind: "none" },
 } as const satisfies OwnershipEntry;

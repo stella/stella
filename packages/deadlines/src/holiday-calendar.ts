@@ -13,8 +13,8 @@ import {
 // Explicitly reviewed statutory-oracle verification bounds. Extend only after
 // checking the exported snapshot against primary legislation; see README.
 export const VERIFIED_HOLIDAY_COVERAGE = {
-  CZ: { firstYear: 2016, lastYear: 2030 },
-  SK: { firstYear: 2019, lastYear: 2030 },
+  CZ: { firstYear: 2016, lastYear: 2027 },
+  SK: { firstYear: 2019, lastYear: 2027 },
 } as const satisfies Record<string, { firstYear: number; lastYear: number }>;
 
 export type HolidayCoverageTier = "verified" | "upstream";
@@ -74,13 +74,30 @@ type ParsedSubdivisionDelta = {
 
 type ParsedCountryData = {
   readonly national: ReadonlyMap<
-    number,
+    string,
     ReadonlyMap<string, readonly string[]>
   >;
   readonly subdivisions: ReadonlyMap<
     string,
-    ReadonlyMap<number, ParsedSubdivisionDelta>
+    ReadonlyMap<string, ParsedSubdivisionDelta>
   >;
+};
+
+const YEAR_KEY = /^\d{4}$/u;
+
+const parseNonNegativeInt = (text: string): number | null => {
+  if (text.length === 0) {
+    return null;
+  }
+  let value = 0;
+  for (let i = 0; i < text.length; i++) {
+    const code = text.codePointAt(i);
+    if (code === undefined || code < 48 || code > 57) {
+      return null;
+    }
+    value = value * 10 + (code - 48);
+  }
+  return value;
 };
 
 const resolveNames = (
@@ -90,9 +107,9 @@ const resolveNames = (
   const parts = indexList.split(",");
   const resolved: string[] = [];
   for (const part of parts) {
-    const idx = Number(part);
-    const name = names.at(idx);
-    if (!Number.isInteger(idx) || name === undefined) {
+    const idx = parseNonNegativeInt(part);
+    const name = idx === null ? undefined : names.at(idx);
+    if (name === undefined) {
       return null;
     }
     resolved.push(name);
@@ -104,8 +121,8 @@ const parseCountryData = (
   raw: string,
   names: readonly string[],
 ): ParsedCountryData | null => {
-  const national = new Map<number, Map<string, readonly string[]>>();
-  const subdivisions = new Map<string, Map<number, ParsedSubdivisionDelta>>();
+  const national = new Map<string, Map<string, readonly string[]>>();
+  const subdivisions = new Map<string, Map<string, ParsedSubdivisionDelta>>();
   if (raw === "") {
     return { national, subdivisions };
   }
@@ -125,8 +142,8 @@ const parseCountryData = (
         return null;
       }
       const subdivision = header.slice(1, pipe);
-      const year = Number(header.slice(pipe + 1));
-      if (!Number.isInteger(year)) {
+      const yearKey = header.slice(pipe + 1);
+      if (!YEAR_KEY.test(yearKey)) {
         return null;
       }
       const add = new Map<string, readonly string[]>();
@@ -143,9 +160,9 @@ const parseCountryData = (
             if (!resolved) {
               return null;
             }
-            add.set(`${String(year)}-${mmdd}`, resolved);
+            add.set(`${yearKey}-${mmdd}`, resolved);
           } else if (item.startsWith("-")) {
-            remove.add(`${String(year)}-${item.slice(1)}`);
+            remove.add(`${yearKey}-${item.slice(1)}`);
           } else {
             return null;
           }
@@ -156,10 +173,10 @@ const parseCountryData = (
         subdivYears = new Map();
         subdivisions.set(subdivision, subdivYears);
       }
-      subdivYears.set(year, { add, remove });
+      subdivYears.set(yearKey, { add, remove });
     } else {
-      const year = Number(header);
-      if (!Number.isInteger(year)) {
+      const yearKey = header;
+      if (!YEAR_KEY.test(yearKey)) {
         return null;
       }
       const days = new Map<string, readonly string[]>();
@@ -174,10 +191,10 @@ const parseCountryData = (
           if (!resolved) {
             return null;
           }
-          days.set(`${String(year)}-${mmdd}`, resolved);
+          days.set(`${yearKey}-${mmdd}`, resolved);
         }
       }
-      national.set(year, days);
+      national.set(yearKey, days);
     }
   }
   return { national, subdivisions };
@@ -254,13 +271,14 @@ export const createHolidayCalendar = (
         );
       }
 
-      const cacheKey = `${jurisdiction}:${subdivision ?? ""}:${String(date.year)}`;
+      const yearKey = String(date.year);
+      const cacheKey = `${jurisdiction}:${subdivision ?? ""}:${yearKey}`;
       let holidays = resolvedYears.get(cacheKey);
       if (!holidays) {
         const country = getCountry(jurisdiction);
-        const nationalYear = country?.national.get(date.year);
-        // A covered year without data must never read as a year with no
-        // holidays.
+        const nationalYear = country?.national.get(yearKey);
+        // A covered national year without data must never read as a year with
+        // no holidays.
         if (!country || !nationalYear) {
           return Result.err(
             new DeadlineError({
@@ -277,7 +295,7 @@ export const createHolidayCalendar = (
           merged.set(isoDate, { names: Object.freeze([...names]) });
         }
         if (subdivision !== undefined) {
-          const delta = country.subdivisions.get(subdivision)?.get(date.year);
+          const delta = country.subdivisions.get(subdivision)?.get(yearKey);
           if (delta) {
             for (const removedDate of delta.remove) {
               merged.delete(removedDate);

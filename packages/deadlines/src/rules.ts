@@ -63,7 +63,8 @@ export const DEADLINE_RULES = {
   },
   GB: {
     ...standardCalendarPeriodRule,
-    source: "CPR r. 2.8(5); Limitation Act 1980",
+    source:
+      "Limitation Act 1980; CPR r. 2.8(5) (calendar-day periods > 5 days)",
   },
   HU: {
     ...standardCalendarPeriodRule,
