@@ -32,7 +32,18 @@ describe("SSO sign-in plugin", () => {
     const wrapped = createSsoSignInPlugin();
     const upstreamBefore = upstream.hooks?.before ?? [];
     const upstreamAfter = upstream.hooks?.after ?? [];
-    expect(wrapped.hooks.before.length).toBe(upstreamBefore.length + 1);
+    const sourceOf = (hooks: readonly { matcher: unknown }[]) =>
+      hooks.map((hook) => String(hook.matcher));
+    // The plugin's hooks come first, unchanged and in order.
+    expect(
+      sourceOf(wrapped.hooks.before.slice(0, upstreamBefore.length)),
+    ).toEqual(sourceOf(upstreamBefore));
+    expect(
+      sourceOf(wrapped.hooks.after.slice(0, upstreamAfter.length)),
+    ).toEqual(sourceOf(upstreamAfter));
+    // stella adds its own after them: the provider-id gate and the
+    // assertion-consumer check before; nonce binding and error scrubbing after.
+    expect(wrapped.hooks.before.length).toBe(upstreamBefore.length + 2);
     expect(wrapped.hooks.after.length).toBe(upstreamAfter.length + 2);
   });
 });
