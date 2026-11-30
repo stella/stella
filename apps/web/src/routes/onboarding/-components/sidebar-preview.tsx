@@ -15,8 +15,8 @@ import type {
 } from "@/components/ai-config-role-models.logic";
 import { getProviderIcon } from "@/components/ai-provider-icons";
 import { StellaWordmark } from "@/components/stella-wordmark";
-import { useHydrationSafeHotkeyPlatform } from "@/hooks/use-hydration-safe-hotkey-platform";
-import { formatHotkeyForPlatform, HOTKEYS } from "@/lib/hotkeys";
+import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
+import { HOTKEYS } from "@/lib/hotkeys";
 
 import { OnboardingSidebarFrame } from "./sidebar-preview.pending";
 
@@ -69,7 +69,7 @@ export const SidebarPreview = ({
 }: SidebarPreviewProps) => {
   const t = useTranslations();
   const tOrganization = useTranslations("organization");
-  const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
+  const formatHotkey = useFormatHotkey();
   const showChatActive = chatActive || aiProviders.length > 0;
   // Single shared pulse state so every dot blinks in lockstep,
   // regardless of when each row mounted.
@@ -111,7 +111,7 @@ export const SidebarPreview = ({
       }
       searchHint={
         <kbd className="text-foreground-strong-muted text-3xs">
-          {formatHotkeyForPlatform(HOTKEYS.SEARCH, hotkeyPlatform)}
+          {formatHotkey(HOTKEYS.SEARCH)}
         </kbd>
       }
       wordmark={<StellaWordmark className="text-foreground h-4 w-auto" />}

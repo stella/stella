@@ -7,11 +7,19 @@ const HOTKEY_MODULES = new Set([
   "@tanstack/react-hotkeys",
 ]);
 
-const AMBIENT_EXPORTS = new Set(["detectPlatform", "formatForDisplay"]);
+// useFormatForDisplay reads the provider's platform, which is not the
+// hydration-safe one.
+const AMBIENT_EXPORTS = new Set([
+  "detectPlatform",
+  "formatForDisplay",
+  "useFormatForDisplay",
+]);
 
 const ALLOWED_FILES = [
   "apps/web/src/lib/hotkeys.ts",
   "apps/web/src/hooks/use-hydration-safe-hotkey-platform.ts",
+  // Checks the owner's labels with an explicit platform, outside a component.
+  "apps/web/src/lib/hotkeys.logic.test.ts",
 ];
 
 export default eslintCompatPlugin({
@@ -22,7 +30,7 @@ export default eslintCompatPlugin({
         type: "problem",
         messages: {
           ambientHotkeyFormat:
-            "Ambient hotkey platform reads can differ between SSR and hydration. Use useHydrationSafeHotkeyPlatform() with formatHotkeyForPlatform().",
+            "Ambient hotkey platform reads can differ between SSR and hydration. Use useFormatHotkey() or useHydrationSafeHotkeyPlatform().",
         },
       },
       createOnce(context) {
