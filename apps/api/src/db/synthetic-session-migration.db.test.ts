@@ -4,7 +4,6 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
-import { env } from "@/api/env";
 import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
 import { authCookiePolicy } from "@/api/lib/auth/auth-cookie-name";
 import { createReviewAccountPlugin } from "@/api/lib/auth/review-account-plugin";
@@ -210,7 +209,6 @@ describe.skipIf(!enabled)("monitoring session lifecycle", () => {
         expect(first.cookieValue).not.toBe(second.cookieValue);
         const auth = betterAuth({
           baseURL: "http://localhost:3001",
-          secret: env.BETTER_AUTH_SECRET,
           database: drizzleAdapter(db, AUTH_DATABASE_ADAPTER_OPTIONS),
           advanced: authCookiePolicy(),
           session: {

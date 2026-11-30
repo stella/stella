@@ -275,6 +275,7 @@ import {
   type SignInCodeAudience,
 } from "@/api/lib/auth/sign-in-code-delivery";
 import { getSignInCodeDeliveryStore } from "@/api/lib/auth/sign-in-code-delivery-store";
+import { scimCredentialHashSecret } from "@/api/lib/auth/signing-keys";
 import {
   createMicrosoftProfileMapper,
   createSocialIdentityValidation,
@@ -2809,7 +2810,7 @@ export const createAuth = (
       organizationPlugin,
       createSsoSignInPlugin(),
       createScimProvisioningPlugin({
-        secret: env.BETTER_AUTH_SECRET,
+        credentialHashSecret: scimCredentialHashSecret(),
         readOrganizationSeatLimit: readOrgSsoSeatLimit,
       }),
       // Holds the organization endpoints to the same SSO decision.

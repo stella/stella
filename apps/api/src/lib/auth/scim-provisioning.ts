@@ -20,17 +20,6 @@ export const SCIM_ALL_SCOPES: readonly SCIMScope[] = [
   "scim.groups.write",
 ];
 
-const SCIM_CREDENTIAL_HASH_SCOPE = "stella:scim-credential-hash:v1";
-
-/**
- * Derives an independent HMAC secret for `@better-auth/scim` managed
- * credentials from the deployment auth secret.
- */
-export const deriveScimCredentialHashSecret = (secret: string): string =>
-  new Bun.CryptoHasher("sha256", secret)
-    .update(SCIM_CREDENTIAL_HASH_SCOPE)
-    .digest("hex");
-
 type ExistingUserRecord = {
   id: string;
   emailVerified?: boolean;
@@ -42,7 +31,7 @@ type ExistingMemberRecord = {
 };
 
 export type CreateScimProvisioningPluginOptions = {
-  secret: string;
+  credentialHashSecret: string;
   readOrganizationSeatLimit: (
     provisioningDomainId: string,
   ) => Promise<number | null>;
@@ -69,7 +58,7 @@ export type ScimProvisioningPlugin = Omit<ScimPlugin, "schema"> & {
  * Inbound SCIM 2.0 service provider backed by `@better-auth/scim`.
  */
 export const createScimProvisioningPlugin = ({
-  secret,
+  credentialHashSecret,
   readOrganizationSeatLimit,
 }: CreateScimProvisioningPluginOptions): ScimProvisioningPlugin => {
   const resolveUser = async (
@@ -186,7 +175,7 @@ export const createScimProvisioningPlugin = ({
   const plugin = scim({
     connections: [],
     managedConnections: {
-      credentialHashSecret: deriveScimCredentialHashSecret(secret),
+      credentialHashSecret,
       maxActiveCredentials: 5,
       lastUsedWriteIntervalSeconds: 300,
     },
