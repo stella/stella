@@ -178,7 +178,7 @@ jobs:
       - name: Mint app token
         if: ${{ !cancelled() && github.repository == 'stella/stella' && github.ref == 'refs/heads/main' && steps.refresh.outcome == 'success' }}
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ secrets.PROVENANCE_APP_ID }}
           private-key: ${{ secrets.PROVENANCE_APP_PRIVATE_KEY }}
