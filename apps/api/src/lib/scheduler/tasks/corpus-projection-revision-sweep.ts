@@ -1,5 +1,4 @@
 import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
 import { setTimeout as sleep } from "node:timers/promises";
 
 import {
@@ -7,6 +6,7 @@ import {
   createScriptBackfillRuntime,
 } from "@/api/db/backfill-runtime";
 import type { ScopedDb } from "@/api/db/safe-db-types";
+import { setSharedTransactionTimeouts } from "@/api/db/shared-pool-timeouts";
 import { getCaseLawIngestionDb } from "@/api/lib/case-law-ingestion-db";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
@@ -56,10 +56,10 @@ export const sweepSupersededCorpusProjectionRevisions = async (
   const swept = await Result.tryPromise({
     try: async () =>
       await ingestionDb(async (tx) => {
-        await tx.execute(sql`
-          SELECT set_config('statement_timeout', ${`${String(BATCH_STATEMENT_TIMEOUT_MS)}ms`}, true),
-                 set_config('lock_timeout', ${`${String(BATCH_LOCK_TIMEOUT_MS)}ms`}, true)
-        `);
+        await setSharedTransactionTimeouts(tx, {
+          statementTimeoutMs: BATCH_STATEMENT_TIMEOUT_MS,
+          lockTimeoutMs: BATCH_LOCK_TIMEOUT_MS,
+        });
         return executedRows(
           await tx.execute(
             supersededCorpusIndexProjectionRevisionsDeleteSql(limit),
