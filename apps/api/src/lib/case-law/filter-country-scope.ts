@@ -1,4 +1,4 @@
-import { panic, Result, TaggedError } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import * as v from "valibot";
@@ -268,10 +268,6 @@ const keptMembershipScope = ({
   };
 };
 
-class CaseLawFilterScopeReadError extends TaggedError(
-  "CaseLawFilterScopeReadError",
-)<{ message: string; cause: unknown }> {}
-
 const scopeReadRowSchema = v.object({
   freshness: v.nullable(populationCountsFreshnessSchema),
   memberships: v.array(
@@ -346,17 +342,14 @@ export const readCaseLawFilterScope = async ({
           `),
         );
       }),
-    // A driver error keeps its identity, so callers still classify a
-    // statement timeout as before.
-    catch: (cause) =>
-      cause instanceof Error
-        ? cause
-        : new CaseLawFilterScopeReadError({
-            message: "Case-law filter scope read failed",
-            cause,
-          }),
+    catch: (cause) => cause,
   });
   if (Result.isError(read)) {
+    if (!(read.error instanceof Error)) {
+      return panic("A filter scope read rejected with a non-error value");
+    }
+    // The driver error keeps its identity, so callers classify a statement
+    // timeout as before.
     if (!isCaseLawPopulationBuilding(read.error)) {
       return await Promise.reject(read.error);
     }
