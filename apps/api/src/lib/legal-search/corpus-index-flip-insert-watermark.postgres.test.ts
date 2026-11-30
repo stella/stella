@@ -35,11 +35,34 @@ import {
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-/** Interleavings the property races, beyond the forced orderings. */
-const RACES = 12;
+/**
+ * Where an insert stands against the watermark, each ordering forced by the
+ * database's own locks and the sessions' open transactions, never by time:
+ * - `committed_before`: the insert has committed when the watermark is asked;
+ * - `open_during`: the insert's transaction is open (row written, not
+ *   committed) when the watermark is asked, so the watermark waits for it;
+ * - `blocked_until_read`: the watermark holds the fence when the insert
+ *   comes, so the insert waits; it stays uncommitted until the walk's first
+ *   snapshot has been taken;
+ * - `after_read`: the insert starts once the walk's first snapshot is taken.
+ * The first two are below the watermark and visible to the walk; the last
+ * two above it and not.
+ */
+const INSERT_ORDERINGS = [
+  "committed_before",
+  "open_during",
+  "blocked_until_read",
+  "after_read",
+] as const;
+type InsertOrdering = (typeof INSERT_ORDERINGS)[number];
 
-/** Fixture decisions the forced orderings use before the property's. */
-const FORCED_ENTITIES = 6;
+/** Sequences of orderings the property runs, and their longest length. */
+const PROPERTY_RUNS = 8;
+const PROPERTY_SEQUENCE_MAX = 4;
+
+/** Fixture decisions: the forced cases', then one per property step. */
+const FORCED_ENTITIES = 5 + INSERT_ORDERINGS.length;
+const ENTITY_COUNT = FORCED_ENTITIES + PROPERTY_RUNS * PROPERTY_SEQUENCE_MAX;
 
 type Target = { family: "case_law"; generation: string };
 type EntityId = SafeId<"caseLawDecision">;
@@ -150,18 +173,19 @@ type WatermarkHooks = {
   /** Taken; the transaction stays open, holding the fence, until `release`. */
   taken?: () => void;
   release?: Promise<unknown>;
+  read?: () => void;
 };
 
 /**
  * The watermark in its own transaction; then, right after it commits,
  * whether a fresh snapshot sees `entityId`'s state, as the walk's first page
- * would.
+ * would. `read` runs once that snapshot is taken.
  */
 const takeWatermark = async (
   db: GatedTestDb,
   target: Target,
   entityId: EntityId,
-  { pid, taken, release }: WatermarkHooks = {},
+  { pid, taken, release, read }: WatermarkHooks = {},
 ) => {
   const after = await db.transaction(async (tx) => {
     await tx.execute(sql`SET LOCAL statement_timeout = '10s'`);
@@ -186,11 +210,151 @@ const takeWatermark = async (
         AND ${corpusIndexProjectionStates.entityId} = ${entityId}
     `),
   ).at(0);
-  const states = isRecord(row) ? row["states"] : undefined;
-  return {
-    after,
-    seen: states === 1 ? ("visible" as const) : ("unseen" as const),
-  };
+  read?.();
+  return { after, seen: seenBy(row) };
+};
+
+const seenBy = (row: unknown) =>
+  isRecord(row) && row["states"] === 1
+    ? ("visible" as const)
+    : ("unseen" as const);
+
+const seenNow = async (db: GatedTestDb, target: Target, entityId: EntityId) =>
+  seenBy(
+    executedRows(
+      await db.execute(sql`
+        SELECT count(*)::int AS states FROM ${corpusIndexProjectionStates}
+        WHERE ${corpusIndexProjectionStates.family} = ${target.family}
+          AND ${corpusIndexProjectionStates.generation} = ${target.generation}
+          AND ${corpusIndexProjectionStates.entityId} = ${entityId}
+      `),
+    ).at(0),
+  );
+
+type Sessions = {
+  writerDb: GatedTestDb;
+  readerDb: GatedTestDb;
+  observerDb: GatedTestDb;
+  target: Target;
+};
+
+/**
+ * One insert of `entityId` raced against one watermark in `ordering`, and
+ * the exact outcome that ordering allows: where its value falls against the
+ * watermark and whether the walk's first snapshot sees it.
+ */
+const raceInsert = async (
+  { writerDb, readerDb, observerDb, target }: Sessions,
+  entityId: EntityId,
+  ordering: InsertOrdering,
+) => {
+  switch (ordering) {
+    case "committed_before": {
+      await insertStates(writerDb, target, [entityId]);
+      const read = await takeWatermark(readerDb, target, entityId);
+      return {
+        read,
+        createdSeq: await createdSeqOf(writerDb, target, entityId),
+      };
+    }
+    case "open_during": {
+      const written = Promise.withResolvers<undefined>();
+      const commit = Promise.withResolvers<undefined>();
+      const watermarkPid = Promise.withResolvers<number>();
+      const writing = insertStates(writerDb, target, [entityId], {
+        after: async () => {
+          written.resolve(undefined);
+          await commit.promise;
+        },
+      });
+      await written.promise;
+      const reading = takeWatermark(readerDb, target, entityId, {
+        pid: (pid) => watermarkPid.resolve(pid),
+      });
+      await waitForFenceWait(
+        observerDb,
+        watermarkPid.promise,
+        "the watermark to wait for the open insert",
+      );
+      commit.resolve(undefined);
+      await writing;
+      const read = await reading;
+      return {
+        read,
+        createdSeq: await createdSeqOf(writerDb, target, entityId),
+      };
+    }
+    case "blocked_until_read": {
+      const held = Promise.withResolvers<undefined>();
+      const releaseWatermark = Promise.withResolvers<undefined>();
+      const snapshotTaken = Promise.withResolvers<undefined>();
+      const writerPid = Promise.withResolvers<number>();
+      const holding = takeWatermark(readerDb, target, entityId, {
+        taken: () => held.resolve(undefined),
+        release: releaseWatermark.promise,
+        read: () => snapshotTaken.resolve(undefined),
+      });
+      await held.promise;
+      // The insert stays uncommitted until the walk's snapshot is taken.
+      const writing = insertStates(writerDb, target, [entityId], {
+        pid: (pid) => writerPid.resolve(pid),
+        after: async () => {
+          await snapshotTaken.promise;
+        },
+      });
+      await waitForFenceWait(
+        observerDb,
+        writerPid.promise,
+        "the insert to wait for the watermark",
+      );
+      releaseWatermark.resolve(undefined);
+      const read = await holding;
+      await writing;
+      return {
+        read,
+        createdSeq: await createdSeqOf(writerDb, target, entityId),
+      };
+    }
+    case "after_read": {
+      const read = await takeWatermark(readerDb, target, entityId);
+      await insertStates(writerDb, target, [entityId]);
+      return {
+        read,
+        createdSeq: await createdSeqOf(writerDb, target, entityId),
+      };
+    }
+    default:
+      ordering satisfies never;
+      return panic("Unhandled insert ordering");
+  }
+};
+
+const EXPECTED_SIDE = {
+  committed_before: { side: "at_or_below", seen: "visible" },
+  open_during: { side: "at_or_below", seen: "visible" },
+  blocked_until_read: { side: "above", seen: "unseen" },
+  after_read: { side: "above", seen: "unseen" },
+} as const satisfies Record<
+  InsertOrdering,
+  { side: "at_or_below" | "above"; seen: "visible" | "unseen" }
+>;
+
+/** The race's outcome against the one its ordering allows. */
+const expectRaceOutcome = async (
+  sessions: Sessions,
+  entityId: EntityId,
+  ordering: InsertOrdering,
+) => {
+  const { read, createdSeq } = await raceInsert(sessions, entityId, ordering);
+  expect({
+    ordering,
+    side: createdSeq > read.after ? "above" : "at_or_below",
+    seen: read.seen,
+  }).toEqual({ ordering, ...EXPECTED_SIDE[ordering] });
+  // Committed by now, whichever side of the watermark it fell on.
+  expect(await seenNow(sessions.writerDb, sessions.target, entityId)).toBe(
+    "visible",
+  );
 };
 
 const createdSeqOf = async (
@@ -279,9 +443,8 @@ if (!databaseUrl || !runPostgresTests) {
             generation: `case_law_v${suffix}`,
           } as const;
           const sourceId = toSafeId<"caseLawSource">(Bun.randomUUIDv7());
-          const entityIds = Array.from(
-            { length: FORCED_ENTITIES + RACES },
-            () => toSafeId<"caseLawDecision">(Bun.randomUUIDv7()),
+          const entityIds = Array.from({ length: ENTITY_COUNT }, () =>
+            toSafeId<"caseLawDecision">(Bun.randomUUIDv7()),
           );
           const entity = (index: number) =>
             entityIds.at(index) ?? panic(`No fixture entity ${index}`);
@@ -312,34 +475,12 @@ if (!databaseUrl || !runPostgresTests) {
             // A committed state the later cases update.
             await insertStates(writerDb, target, [entity(0)]);
 
-            // The insert's transaction is open when the watermark is asked
-            // for: the watermark waits for it, then bounds it.
-            {
-              const insertedOpen = Promise.withResolvers<undefined>();
-              const releaseInsert = Promise.withResolvers<undefined>();
-              const watermarkPid = Promise.withResolvers<number>();
-              const writing = insertStates(writerDb, target, [entity(1)], {
-                after: async () => {
-                  insertedOpen.resolve(undefined);
-                  await releaseInsert.promise;
-                },
-              });
-              await insertedOpen.promise;
-              const reading = takeWatermark(readerDb, target, entity(1), {
-                pid: (pid) => watermarkPid.resolve(pid),
-              });
-              await waitForFenceWait(
-                observerDb,
-                watermarkPid.promise,
-                "the watermark to wait for the open insert",
-              );
-              releaseInsert.resolve(undefined);
-              await writing;
-              const read = await reading;
-              expect(read.seen).toBe("visible");
-              expect(
-                await createdSeqOf(writerDb, target, entity(1)),
-              ).toBeLessThanOrEqual(read.after);
+            const sessions = { writerDb, readerDb, observerDb, target };
+
+            // Every ordering once, each with its one allowed outcome.
+            for (const [index, ordering] of INSERT_ORDERINGS.entries()) {
+              // db-await-in-loop: the orderings run one after another by design
+              await expectRaceOutcome(sessions, entity(5 + index), ordering);
             }
 
             // An UPDATE then an INSERT in one transaction: the UPDATE joins
@@ -379,34 +520,6 @@ if (!databaseUrl || !runPostgresTests) {
               ).toBeLessThanOrEqual(read.after);
             }
 
-            // The watermark holds the fence when the insert comes: the
-            // insert waits, then takes a larger value.
-            {
-              const held = Promise.withResolvers<undefined>();
-              const releaseWatermark = Promise.withResolvers<undefined>();
-              const writerPid = Promise.withResolvers<number>();
-              const holding = takeWatermark(readerDb, target, entity(3), {
-                taken: () => held.resolve(undefined),
-                release: releaseWatermark.promise,
-              });
-              await held.promise;
-              const writing = insertStates(writerDb, target, [entity(3)], {
-                pid: (pid) => writerPid.resolve(pid),
-              });
-              await waitForFenceWait(
-                observerDb,
-                writerPid.promise,
-                "the insert to wait for the watermark",
-              );
-              releaseWatermark.resolve(undefined);
-              const read = await holding;
-              await writing;
-              expect(read.seen).toBe("unseen");
-              expect(
-                await createdSeqOf(writerDb, target, entity(3)),
-              ).toBeGreaterThan(read.after);
-            }
-
             // INSERT ... ON CONFLICT DO UPDATE while the watermark holds the
             // fence: it waits too; the row it inserts takes a larger value,
             // and the row it updates keeps its own.
@@ -415,9 +528,11 @@ if (!databaseUrl || !runPostgresTests) {
               const held = Promise.withResolvers<undefined>();
               const releaseWatermark = Promise.withResolvers<undefined>();
               const writerPid = Promise.withResolvers<number>();
+              const snapshotTaken = Promise.withResolvers<undefined>();
               const holding = takeWatermark(readerDb, target, entity(4), {
                 taken: () => held.resolve(undefined),
                 release: releaseWatermark.promise,
+                read: () => snapshotTaken.resolve(undefined),
               });
               await held.promise;
               const writing = insertStates(
@@ -426,6 +541,10 @@ if (!databaseUrl || !runPostgresTests) {
                 [entity(0), entity(4)],
                 {
                   pid: (pid) => writerPid.resolve(pid),
+                  // Uncommitted until the walk's snapshot is taken.
+                  after: async () => {
+                    await snapshotTaken.promise;
+                  },
                   upsert: "on_conflict_do_update",
                 },
               );
@@ -446,49 +565,26 @@ if (!databaseUrl || !runPostgresTests) {
               );
             }
 
-            // Any interleaving: a state at or below the watermark is one the
-            // walk's first page sees. Which session starts first, and how
-            // many turns of the event loop the other waits, vary; the forced
-            // orderings above pin each side of the race.
-            let race = FORCED_ENTITIES;
+            // Any sequence of orderings: each race's outcome is the one its
+            // ordering allows, whatever came before it.
+            let next = FORCED_ENTITIES;
             await assertProperty(
               "corpus-index-flip.insert-watermark-race",
               fc.asyncProperty(
-                fc.constantFrom("insert_first", "watermark_first"),
-                fc.integer({ min: 0, max: 8 }),
-                async (order, turns) => {
-                  const entityId = entity(race);
-                  race += 1;
-                  const later = async <T>(start: () => Promise<T>) => {
-                    for (let turn = 0; turn < turns; turn += 1) {
-                      // db-await-in-loop: yields only, no query
-                      await Promise.resolve();
-                    }
-                    return await start();
-                  };
-                  const insert = async () =>
-                    await insertStates(writerDb, target, [entityId]);
-                  const watermark = async () =>
-                    await takeWatermark(readerDb, target, entityId);
-                  const racedInsert =
-                    order === "insert_first" ? insert() : later(insert);
-                  const racedWatermark =
-                    order === "insert_first" ? later(watermark) : watermark();
-                  const [, read] = await Promise.all([
-                    racedInsert,
-                    racedWatermark,
-                  ]);
-                  const createdSeq = await createdSeqOf(
-                    writerDb,
-                    target,
-                    entityId,
-                  );
-                  if (createdSeq <= read.after) {
-                    expect(read.seen).toBe("visible");
+                fc.array(fc.constantFrom(...INSERT_ORDERINGS), {
+                  minLength: 1,
+                  maxLength: PROPERTY_SEQUENCE_MAX,
+                }),
+                async (orderings) => {
+                  for (const ordering of orderings) {
+                    const entityId = entity(next);
+                    next += 1;
+                    // db-await-in-loop: the races run one after another by design
+                    await expectRaceOutcome(sessions, entityId, ordering);
                   }
                 },
               ),
-              { numRuns: RACES },
+              { numRuns: PROPERTY_RUNS },
             );
           } finally {
             await writerDb
