@@ -1120,7 +1120,8 @@ export const PUBLIC_LAW_PLAN_DISPOSITION = {
   },
   [PUBLIC_LAW_SHARED_QUERY.caseLawSourceHealth]: {
     type: "excluded",
-    reason: "Reads the small source registry.",
+    reason:
+      "Reads the small source registry with its maintained population counts.",
   },
   [PUBLIC_LAW_SHARED_QUERY.legislationNonRedistributableSources]: {
     type: "excluded",
