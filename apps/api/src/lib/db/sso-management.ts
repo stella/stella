@@ -30,7 +30,6 @@ import {
   ssoProvider,
 } from "@/api/db/auth-schema";
 import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
-import { ssoProviderKindOfIssuer } from "@/api/lib/auth/sso-provider-kind";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -48,6 +47,7 @@ import {
 } from "@/api/lib/db/sso-provisioning";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
+import { ssoProviderKindOfIssuer } from "@/api/lib/sso-provider-kind";
 import { isRecord } from "@/api/lib/type-guards";
 
 const domainTxtInstruction = (domain: string, token: string) => ({
