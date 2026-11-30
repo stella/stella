@@ -1,3 +1,5 @@
+import { cn } from "@stll/ui/utils";
+
 /**
  * The one measure a chat thread is read in: 46rem of text, centred. The
  * transcript, its banners, the bottom fade and the composer all take it from
@@ -24,3 +26,17 @@ export const CHAT_COMPOSER_COLUMN_CLASS_NAME = "mx-auto w-full max-w-3xl px-2";
  */
 export const CHAT_WIDE_BLOCK_MEASURE_CLASS_NAME =
   "[--chat-wide-block-measure:min(var(--container-5xl),calc(100cqw_-_2rem))]";
+
+/**
+ * The transcript column: the thread's reading column, with the measure its
+ * answers' wide blocks may grow to. The thread adds its clearance for the
+ * composer (`CHAT_THREAD_TRANSCRIPT_CLASS`).
+ */
+export const CHAT_TRANSCRIPT_COLUMN_CLASS_NAME = cn(
+  CHAT_READING_COLUMN_CLASS_NAME,
+  CHAT_WIDE_BLOCK_MEASURE_CLASS_NAME,
+  "gap-3",
+);
+
+/** The transcript's log box inside the scroll surface. */
+export const CHAT_THREAD_CONVERSATION_CLASS = "@container isolate min-h-0";

@@ -40,6 +40,7 @@
     "@stll/workspace-ui/view-strip",
     "@/components/auth/inbox-quick-jump-face",
     "@/components/auth/otp-panel-text",
+    "@/components/chat/chat-reading-column",
     "@/components/docx/docx-loading-sheet",
     "@/components/inspector/viewer-overlay-bar",
     "@/components/pending-cache",
@@ -51,7 +52,6 @@
     "@/features/knowledge/views/templates/template-list-shape",
     "@/lib/consts",
     "@/lib/workspaces/types",
-    "@/routes/_protected.chat/-components/chat-reading-column",
     "@/routes/knowledge/-tools/tools-page-shape",
     "@/stores/config-store"
   ],

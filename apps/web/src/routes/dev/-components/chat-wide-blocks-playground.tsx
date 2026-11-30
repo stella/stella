@@ -10,14 +10,14 @@ import {
 } from "@/components/ai-elements/conversation";
 import { ChatApprovalContext } from "@/components/chat/chat-approval-context";
 import { ChatMattersContext } from "@/components/chat/chat-matters-context";
+import {
+  CHAT_THREAD_CONVERSATION_CLASS,
+  CHAT_TRANSCRIPT_COLUMN_CLASS_NAME,
+} from "@/components/chat/chat-reading-column";
 import { ChatTableChart } from "@/components/chat/chat-table-chart";
 import { ChatThreadMessages } from "@/components/chat/chat-thread-messages";
 import { projectCanonicalChatUIMessages } from "@/components/chat/chat-ui-tools";
 import { StreamdownMentionLink } from "@/components/chat/streamdown-mention-link";
-import {
-  CHAT_THREAD_CONVERSATION_CLASS,
-  CHAT_THREAD_TRANSCRIPT_CLASS,
-} from "@/routes/_protected.chat/-components/chat-thread.pending";
 import { createPlaygroundChatApproval } from "@/routes/dev/-components/playground-chat-approval";
 
 import { CHAT_WIDE_BLOCKS_CASSETTE } from "./chat-wide-blocks-cassette";
@@ -80,7 +80,7 @@ export function ChatWideBlocksPlayground() {
           <div className="flex h-[calc(100dvh-2rem)] min-h-0 flex-col">
             <Conversation className={CHAT_THREAD_CONVERSATION_CLASS}>
               <ConversationContent
-                className={CHAT_THREAD_TRANSCRIPT_CLASS}
+                className={CHAT_TRANSCRIPT_COLUMN_CLASS_NAME}
                 data-chat-wide-blocks-column=""
               >
                 <ChatThreadMessages

@@ -9,31 +9,26 @@ import { ConversationPending } from "@/components/ai-elements/conversation.pendi
 import { ChatMessageSkeleton } from "@/components/ai-elements/message.pending";
 import { ChatComposerDockPending } from "@/components/chat/chat-composer-dock.pending";
 import { ChatMatterPickerPending } from "@/components/chat/chat-matter-picker.pending";
+import {
+  CHAT_COMPOSER_COLUMN_CLASS_NAME,
+  CHAT_THREAD_CONVERSATION_CLASS,
+  CHAT_TRANSCRIPT_COLUMN_CLASS_NAME,
+} from "@/components/chat/chat-reading-column";
 import { ChatComposerPending } from "@/components/chat/composer-row.pending";
 import { ComposerVeil } from "@/components/chat/composer-veil.pending";
 import { PendingText } from "@/components/pending-text";
 import { ChromeHeaderActions } from "@/lib/chrome-header-actions";
 import { framePendingView } from "@/routes/-pending-view.logic";
-import {
-  CHAT_COMPOSER_COLUMN_CLASS_NAME,
-  CHAT_READING_COLUMN_CLASS_NAME,
-  CHAT_WIDE_BLOCK_MEASURE_CLASS_NAME,
-} from "@/routes/_protected.chat/-components/chat-reading-column";
 
 /**
- * The transcript column: the thread's reading column, with the measure its
- * answers' wide blocks may grow to, its bottom padding clear of the floating
+ * The thread's transcript column, its bottom padding clear of the floating
  * composer block (`--composer-block-h`, published by the page) and of the
  * fade above it.
  */
 export const CHAT_THREAD_TRANSCRIPT_CLASS = cn(
-  CHAT_READING_COLUMN_CLASS_NAME,
-  CHAT_WIDE_BLOCK_MEASURE_CLASS_NAME,
-  "gap-3 pb-[max(var(--chat-bottom-fade-h),calc(var(--composer-block-h,7rem)+1.5rem))]",
+  CHAT_TRANSCRIPT_COLUMN_CLASS_NAME,
+  "pb-[max(var(--chat-bottom-fade-h),calc(var(--composer-block-h,7rem)+1.5rem))]",
 );
-
-/** The transcript's log box inside the scroll surface. */
-export const CHAT_THREAD_CONVERSATION_CLASS = "@container isolate min-h-0";
 
 /** The header's "move to side" control, which narrow screens leave out. */
 export const CHAT_THREAD_MOVE_TO_SIDE_CLASS = "hidden md:inline-flex";
