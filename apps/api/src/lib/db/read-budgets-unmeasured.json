@@ -208,10 +208,6 @@
     "reason": "Reads organization data, measured for growth by the read-scaling harness; no absolute read budget yet."
   },
   {
-    "id": "mcp:search_case_law",
-    "reason": "Reads public corpus tables that the corpus fixture does not seed yet."
-  },
-  {
     "id": "mcp:case_law_coverage",
     "reason": "Reads public corpus tables that the corpus fixture does not seed yet."
   },

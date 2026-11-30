@@ -186,9 +186,9 @@ const GUARDED_TABLES = [
  * the tables' own triggers off around its writes, as a restore does. Foreign
  * keys and checks still apply; the rows written satisfy all of them.
  */
-const withoutTriggers = async (
+export const withoutTriggers = async (
   database: GatedTestDb,
-  write: (tx: SeedHandle) => Promise<void>,
+  write: (tx: TransactionOf<GatedTestDb>) => Promise<void>,
 ) => {
   await database.transaction(async (tx) => {
     // `ENABLE TRIGGER USER` turns every trigger back to origin-only, so the

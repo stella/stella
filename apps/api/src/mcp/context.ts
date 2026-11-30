@@ -221,6 +221,13 @@ export type McpRequestContext = {
     readBrowserSiteNotes?: typeof readBrowserSiteNotes;
     saveBrowserSiteNotes?: typeof saveBrowserSiteNotes;
     searchDecisionsHandler?: typeof searchDecisionsHandler;
+    /**
+     * The reader every public case-law read of a case-law search call goes
+     * through, uncached, so the request work harness measures each statement.
+     */
+    caseLawPublicReadDb?: Parameters<
+      typeof searchDecisionsHandler
+    >[0]["caseLawDb"];
     caseLawSearchContinuation?: CaseLawContinuation;
     publicReadResponseDeadlineMs?: number;
     /** The clock a continued run is timed on; the engine queue's in tests. */

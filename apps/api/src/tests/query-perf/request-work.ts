@@ -1,0 +1,133 @@
+import { panic } from "better-result";
+import { sql } from "drizzle-orm";
+import * as v from "valibot";
+
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import {
+  configureReadTransaction,
+  EXTERNAL_PUBLIC_LAW_READ_GUARDS,
+  setSharedPublicLawReaderRole,
+} from "@/api/lib/public-law-read-db";
+import type { GatedTestDb } from "@/api/tests/gated-test-database";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { scanOccurrences } from "@/api/tests/query-plans/plan-walker";
+
+import { metricsFromPlan } from "./measurement";
+import { measureJobStatements } from "./statement-measurement";
+
+/**
+ * A public reader over the measured fixture: each read opens its own
+ * transaction as the public-law reader role under the public read guards,
+ * as `publicLawReadDb` does in production.
+ */
+const measuredCaseLawDb = (database: GatedTestDb) =>
+  asTestRaw<CaseLawPublicReadDb>(
+    async <T>(
+      read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+      options?: Parameters<CaseLawPublicReadDb>[1],
+    ): Promise<T> =>
+      await database.transaction(async (tx) => {
+        await setSharedPublicLawReaderRole(tx);
+        await configureReadTransaction(
+          tx,
+          options?.isolation ?? "read-committed",
+          EXTERNAL_PUBLIC_LAW_READ_GUARDS,
+        );
+        return await read(asTestRaw<CaseLawPublicReadTransaction>(tx));
+      }),
+  );
+
+type RequestWorkStatement = {
+  text: string;
+  sharedBlocks: number;
+  executionTimeMs: number;
+  /** Each relation the statement scanned and how, to attribute its pages. */
+  scans: readonly string[];
+};
+
+type RequestWork<T> = {
+  value: T;
+  /** Shared hit plus read blocks over every statement the request issued. */
+  sharedBlocks: number;
+  statements: readonly RequestWorkStatement[];
+};
+
+type MeasureRequestWorkOptions<T> = {
+  database: GatedTestDb;
+  /**
+   * The database the process's own pools connect to. The measured fixture
+   * is a clone of it, so a read that went around the measured reader lands
+   * there instead.
+   */
+  processDatabase: string;
+  run: (caseLawDb: CaseLawPublicReadDb) => Promise<T>;
+};
+
+/** Sessions the process's own pools hold open on its configured database. */
+const processSessions = async (database: GatedTestDb, name: string) =>
+  v.parse(
+    v.object({ sessions: v.number() }),
+    executedRows(
+      await database.execute(
+        sql`SELECT count(*)::integer AS sessions FROM pg_stat_activity WHERE datname = ${name}`,
+      ),
+    ).at(0),
+  ).sessions;
+
+/**
+ * One request of a public read surface, every statement it issues explained
+ * with `EXPLAIN (ANALYZE, BUFFERS)` right before it runs. Shared hit plus
+ * read blocks do not depend on what the cache holds, so the sum is the
+ * request's read work at this corpus, whatever ran before it.
+ *
+ * The measurement stands for the whole request only if every read went
+ * through the measured reader. The process's own pools (the global public
+ * reader, the root and row-security pools) connect to the configured
+ * database, never to the fixture, and keep their sessions open; a session
+ * there after the request is a read the measurement did not see.
+ */
+export const measureRequestWork = async <T>({
+  database,
+  processDatabase,
+  run,
+}: MeasureRequestWorkOptions<T>): Promise<RequestWork<T>> => {
+  const measured = await measureJobStatements({
+    database,
+    // Pages are the gate here; time is not resampled.
+    overTimeAllowance: () => false,
+    run: async (measuredDatabase) =>
+      await run(measuredCaseLawDb(measuredDatabase)),
+  });
+  const escaped = await processSessions(database, processDatabase);
+  if (escaped > 0) {
+    return panic(
+      `A request opened ${String(escaped)} sessions on ${processDatabase} beside the measured reader; route every read of the surface through the injected reader`,
+    );
+  }
+  const statements = measured.statements.map(({ query, plan }) => ({
+    text: query.text,
+    ...metricsFromPlan(plan),
+    scans: scanOccurrences(plan.Plan).map(
+      ({ relation, nodeType, index, indexCond, filter, rows }) =>
+        [
+          `${nodeType} ${relation}`,
+          index === null ? "" : ` via ${index}`,
+          indexCond === null ? "" : ` on ${indexCond}`,
+          filter === null ? "" : ` filter ${filter}`,
+          ` rows=${String(rows)}`,
+        ].join(""),
+    ),
+  }));
+  return {
+    value: measured.value,
+    sharedBlocks: statements.reduce(
+      (total, { sharedBlocks }) => total + sharedBlocks,
+      0,
+    ),
+    statements,
+  };
+};

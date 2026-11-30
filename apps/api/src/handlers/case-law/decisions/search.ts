@@ -494,6 +494,14 @@ const caseLawSearchCoalescer =
   });
 
 /**
+ * Forget every answer this process kept, so a test that repeats a search
+ * reads it again instead of reading the previous answer.
+ */
+export const resetCaseLawSearchAnswersForTesting = (): void => {
+  caseLawSearchCoalescer.clear();
+};
+
+/**
  * The identity of a search's answer: the normalized request and the
  * generation it reads. A caller's identity is deliberately absent, because
  * nothing below this point reads it; the one per-tenant input the handler
@@ -3284,8 +3292,10 @@ const corpusIndexRequestConfiguration = ({
   configuredVariant:
     dependencies.configuredVariant ?? envBase.CORPUS_INDEX_QUERY_VARIANT,
   loadCourtWeights: dependencies.loadCourtWeights ?? loadPublicCourtWeights,
+  // The request's own reader, as every other read of the search.
   readSourceRegistry:
-    dependencies.readSourceRegistry ?? readCaseLawSourceRegistry,
+    dependencies.readSourceRegistry ??
+    (async () => await readCaseLawSourceRegistry(caseLawDb)),
   readServingTarget:
     dependencies.readServingTarget ??
     (async () =>

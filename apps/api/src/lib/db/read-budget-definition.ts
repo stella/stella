@@ -1,5 +1,5 @@
 type BudgetMetadata = {
-  surface: "scheduled-job" | "statement";
+  surface: "scheduled-job" | "statement" | "request";
   reason: string;
   /**
    * Set only while a measured statement or job is over its budget and a change to
@@ -38,4 +38,17 @@ type ScheduledJobBudget = BudgetMetadata & {
   };
 };
 
-export type ReadBudget = StatementReadBudget | ScheduledJobBudget;
+/**
+ * One request of a public read surface (a route or an MCP tool call): every
+ * statement the request issues, its fan-out included, summed. The request
+ * work harness also requires the sum to be the same at two corpus sizes and
+ * across the cardinality of each request input.
+ */
+type RequestReadBudget = BudgetMetadata & {
+  surface: "request";
+  /** Shared buffers (hit plus read) over all statements of one request. */
+  pages: number;
+};
+
+export type ReadBudget =
+  StatementReadBudget | ScheduledJobBudget | RequestReadBudget;

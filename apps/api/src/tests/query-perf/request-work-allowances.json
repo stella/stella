@@ -1,0 +1,98 @@
+[
+  {
+    "id": "mcp:search_case_law court hit",
+    "reason": "The 32 candidate ids are read by point lookups on the search-candidate index at N and on the primary key at 2N, a plan choice the doubled index sizes flip; both read one leaf per id, one page apart."
+  },
+  {
+    "id": "mcp:search_case_law courts one",
+    "reason": "The 32 candidate ids are read by point lookups on the search-candidate index at N and on the primary key at 2N, a plan choice the doubled index sizes flip; both read one leaf per id, one page apart."
+  },
+  {
+    "id": "mcp:search_case_law language elsewhere",
+    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts."
+  },
+  {
+    "id": "mcp:search_case_law language absent",
+    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts."
+  },
+  {
+    "id": "GET /v1/case/decisions limit value 0",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "GET /v1/case/decisions limit value 1",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "GET /v1/case/decisions offset value 0",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "GET /v1/case/decisions court hit",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "GET /v1/case/decisions country value 0",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "GET /v1/case/decisions dateFrom value 0",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "GET /v1/case/decisions decisionType hit",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "GET /v1/case/decisions decisionType elsewhere",
+    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's published decisions newest first through every row of a withheld source and every other type."
+  },
+  {
+    "id": "GET /v1/case/decisions decisionType absent",
+    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's published decisions newest first through every row of a withheld source and every other type."
+  },
+  {
+    "id": "GET /v1/case/decisions sourceId hit",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "GET /v1/case/decisions language hit",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "GET /v1/case/decisions language elsewhere",
+    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts."
+  },
+  {
+    "id": "GET /v1/case/decisions language absent",
+    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts."
+  },
+  {
+    "id": "GET /v1/case/decisions readingLanguages value 0",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "GET /v1/case/decisions sort value 0",
+    "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts."
+  },
+  {
+    "id": "POST /v1/case/decisions/search query value 1",
+    "reason": "A docket-number query resolves its docket family by a regular expression over the citation keys of the country's published decisions; under production statistics the planner walks the country's candidate index and filters every row, so the lookup grows with the country."
+  },
+  {
+    "id": "POST /v1/case/decisions/search court hit",
+    "reason": "The 32 candidate ids are read by point lookups on the search-candidate index at N and on the primary key at 2N, a plan choice the doubled index sizes flip; both read one leaf per id, one page apart."
+  },
+  {
+    "id": "POST /v1/case/decisions/search courts one",
+    "reason": "The 32 candidate ids are read by point lookups on the search-candidate index at N and on the primary key at 2N, a plan choice the doubled index sizes flip; both read one leaf per id, one page apart."
+  },
+  {
+    "id": "POST /v1/case/decisions/search language elsewhere",
+    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts."
+  },
+  {
+    "id": "POST /v1/case/decisions/search language absent",
+    "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts."
+  }
+]
