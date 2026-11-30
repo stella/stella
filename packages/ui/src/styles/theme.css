@@ -1543,6 +1543,25 @@
   }
 }
 
+/* The outcome tile under its status badge (20px, 5px past the inline-end
+ * bottom corner): a mask cuts the badge out with a 2px gap, so the gap is
+ * transparent on any page colour. */
+@utility outcome-badge-cutout {
+  mask-image: radial-gradient(
+    circle at calc(100% - 5px) calc(100% - 5px),
+    transparent 12px,
+    black 12.5px
+  );
+
+  &:where(:dir(rtl), [dir="rtl"], [dir="rtl"] *) {
+    mask-image: radial-gradient(
+      circle at 5px calc(100% - 5px),
+      transparent 12px,
+      black 12.5px
+    );
+  }
+}
+
 @utility overlap-stack-* {
   --overlap-stack-overlap: --spacing(--value(number));
 }

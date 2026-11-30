@@ -64,14 +64,9 @@ export const StellaOutcomeTile = ({ className }: { className?: string }) => (
   </span>
 );
 
-// The badge (20px, 5px past the corner) is cut out of the tile with a 2px gap
-// by a mask, so the gap is transparent on any page colour.
-const BADGE_CUTOUT_CLASS =
-  "[mask-image:radial-gradient(circle_at_calc(100%-5px)_calc(100%-5px),transparent_12px,black_12.5px)] rtl:[mask-image:radial-gradient(circle_at_5px_calc(100%-5px),transparent_12px,black_12.5px)]";
-
 const OutcomeGlyph = ({ tone }: { tone: OutcomeTone }) => (
   <div className="relative" aria-hidden="true">
-    <StellaOutcomeTile className={BADGE_CUTOUT_CLASS} />
+    <StellaOutcomeTile className="outcome-badge-cutout" />
     <OutcomeStatusBadge
       className="absolute -end-1.25 -bottom-1.25"
       tone={tone}
