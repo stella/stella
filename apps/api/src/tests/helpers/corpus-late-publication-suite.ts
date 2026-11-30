@@ -611,17 +611,25 @@ export const describeLatePublication = (family: CorpusFamily) =>
               accepted: 2,
             },
           );
-          // Twice the publish delay past acceptance, with the engine not yet
-          // published: the old rule retired here; the positions keep it.
+          // Twice the publish delay past acceptance, usually with the engine
+          // not yet published: the old rule retired here; the positions keep
+          // it. The engine may already have published within its commit
+          // window; then the drain applies what it published, and retires
+          // nothing either way.
+          const early = await generation.drainAt(
+            entityIds,
+            await afterAcceptance(entityIds, 2 * delayMs + 1000),
+          );
+          expect(early.retired).toBe(0);
+          const statuses = (await intentsOf(entityIds)).map(
+            ({ status }) => status,
+          );
           expect(
-            await generation.drainAt(
-              entityIds,
-              await afterAcceptance(entityIds, 2 * delayMs + 1000),
-            ),
-          ).toMatchObject({ retired: 0, applied: 0 });
+            statuses.filter((status) => status === "applied"),
+          ).toHaveLength(early.applied);
           expect(
-            (await intentsOf(entityIds)).map(({ status }) => status),
-          ).toEqual(["append_committed", "append_committed"]);
+            statuses.filter((status) => status === "append_committed"),
+          ).toHaveLength(2 - early.applied);
 
           await waitForEveryShardPublished(indexId);
           expect(
@@ -629,7 +637,7 @@ export const describeLatePublication = (family: CorpusFamily) =>
               entityIds,
               await afterAcceptance(entityIds, 2 * delayMs + 1000),
             ),
-          ).toMatchObject({ retired: 0, applied: 2 });
+          ).toMatchObject({ retired: 0, applied: 2 - early.applied });
           await expectExactlyOneCopy(indexId, entityIds);
         },
         TEST_TIMEOUT_MS,

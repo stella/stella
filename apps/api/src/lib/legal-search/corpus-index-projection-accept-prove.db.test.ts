@@ -1557,13 +1557,14 @@ describe("the proof drain converges recorded acceptances", () => {
     // millisecond.
     publishAccepted(harness);
     await acceptedAgo(entityIds, 1000);
-    expect(await drain(harness, entityIds)).toMatchObject({
+    // The restarted process, with only its own readings, applies it.
+    expect(await drain(restarted, entityIds)).toMatchObject({
       status: "idle",
       claimed: 1,
       applied: 1,
     });
     expect(await statusesOf(entityIds)).toEqual(["applied"]);
-    expect((await drain(harness, entityIds)).claimed).toBe(0);
+    expect((await drain(restarted, entityIds)).claimed).toBe(0);
     expect(
       (await appendCycle(harness, entityIds, QUEUED_ENGINE)).reserved,
     ).toBe(0);

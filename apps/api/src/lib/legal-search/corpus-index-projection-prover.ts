@@ -242,8 +242,9 @@ export type CorpusProjectionProofDrainResult = CorpusProjectionProofCounts & {
   /** Indexes whose census failed in this drain; each stopped its own walk only. */
   censusFailures: CorpusProjectionProofCensusFailure[];
   /**
-   * Indexes whose shard positions could not be read whole: their revisions
-   * neither retire nor apply before their barrier until a read succeeds.
+   * Indexes whose shard positions could not be read whole. Until a read
+   * succeeds, an exact revision applies only once its barrier has passed, and
+   * an absent or partial one does not retire; an excess count still retires.
    */
   publicationUnknown: string[];
 };
