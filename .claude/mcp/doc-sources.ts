@@ -741,6 +741,14 @@ export const DOC_SOURCE_EXCLUSIONS = PROBED_WITHOUT_LLMS_TXT.map(
     reason: "no-llms-txt",
   },
   {
+    checkedAt: "2026-11-30T00:00:00.000Z",
+    dependency: "samlify",
+    explanation:
+      "https://samlify.js.org/llms.txt and https://raw.githubusercontent.com/tngan/samlify/master/llms.txt return 404. Use the documentation at https://samlify.js.org and the type declarations in the package directly.",
+    expiresAt: "2026-12-30T00:00:00.000Z",
+    reason: "no-llms-txt",
+  },
+  {
     checkedAt: "2026-11-22T00:00:00.000Z",
     dependency: "utif2",
     explanation:

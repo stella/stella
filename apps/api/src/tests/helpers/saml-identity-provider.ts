@@ -33,7 +33,7 @@ export const ENTRA_DEFAULT_CLAIM = {
 } as const;
 
 /** Which element carries the XML signature. */
-export type SamlSigning = "assertion" | "response" | "both";
+type SamlSigning = "assertion" | "response" | "both";
 
 export type SamlAssertion = {
   nameId: string;
