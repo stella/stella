@@ -3,8 +3,9 @@ import { describe, expect, test } from "bun:test";
 import {
   entraOrganizationTenantId,
   MICROSOFT_CONSUMER_TENANT_ID,
-} from "@/api/lib/auth/microsoft-entra-issuer";
+} from "@/api/lib/auth/microsoft-identity";
 import { verifiedIdTokenEmail } from "@/api/lib/auth/sso-id-token-email";
+import { normalizeEmail } from "@/api/lib/email/normalized-email";
 
 const TENANT_ID = "0a1b2c3d-0000-4000-8000-00000000000e";
 const OTHER_TENANT_ID = "00000000-0000-4000-8000-000000000002";
@@ -23,6 +24,32 @@ const entraClaims = {
 };
 
 const genericClaims = { iss: GENERIC_ISSUER, email: EMAIL };
+
+/**
+ * The ID token a real single-tenant Entra ID app registration returned for a
+ * member user (optional claims email, xms_edov and verified_primary_email;
+ * scopes openid email profile), identifiers replaced.
+ */
+const liveEntraClaims = {
+  aud: "00000000-0000-4000-8000-0000000000a1",
+  iss: ENTRA_ISSUER,
+  iat: 1_795_000_000,
+  nbf: 1_795_000_000,
+  exp: 1_795_003_600,
+  email: EMAIL,
+  name: "Fixture Person",
+  nonce: "fixture-nonce",
+  oid: "00000000-0000-4000-8000-0000000000b2",
+  preferred_username: "fixture.person@fixturetenant.onmicrosoft.com",
+  rh: "fixture-rh",
+  sid: "00000000-0000-4000-8000-0000000000c3",
+  sub: "fixture-pairwise-subject",
+  tid: TENANT_ID,
+  uti: "fixture-uti",
+  ver: "2.0",
+  verified_primary_email: [EMAIL],
+  xms_edov: true,
+};
 
 const without = (claims: Record<string, unknown>, claim: string) =>
   Object.fromEntries(Object.entries(claims).filter(([key]) => key !== claim));
@@ -66,6 +93,37 @@ describe("verifiedIdTokenEmail", () => {
       verified: true,
     },
     {
+      name: "the ID token a live Entra ID tenant sends",
+      providerIssuer: ENTRA_ISSUER,
+      claims: liveEntraClaims,
+      verified: true,
+    },
+    {
+      name: "the live Entra ID token without xms_edov, by verified_primary_email",
+      providerIssuer: ENTRA_ISSUER,
+      claims: without(liveEntraClaims, "xms_edov"),
+      verified: true,
+    },
+    {
+      name: "an Entra ID token whose verified_secondary_email lists the address",
+      providerIssuer: ENTRA_ISSUER,
+      claims: {
+        ...without(entraClaims, "xms_edov"),
+        verified_secondary_email: ["person@example.test"],
+      },
+      verified: true,
+    },
+    {
+      name: "an Entra ID token whose verified addresses are other addresses",
+      providerIssuer: ENTRA_ISSUER,
+      claims: {
+        ...without(entraClaims, "xms_edov"),
+        verified_primary_email: ["someone@example.test"],
+        verified_secondary_email: "person@example.test",
+      },
+      verified: false,
+    },
+    {
       name: "an Entra ID token without xms_edov",
       providerIssuer: ENTRA_ISSUER,
       claims: without(entraClaims, "xms_edov"),
@@ -86,7 +144,13 @@ describe("verifiedIdTokenEmail", () => {
     {
       name: "xms_edov beside email_verified false",
       providerIssuer: ENTRA_ISSUER,
-      claims: { ...entraClaims, email_verified: false },
+      claims: { ...liveEntraClaims, email_verified: false },
+      verified: false,
+    },
+    {
+      name: "xms_edov beside email_verified as the string true",
+      providerIssuer: ENTRA_ISSUER,
+      claims: { ...liveEntraClaims, email_verified: "true" },
       verified: false,
     },
     {
@@ -139,6 +203,16 @@ describe("verifiedIdTokenEmail", () => {
       },
       verified: false,
     },
+    ...[
+      `https://login.microsoftonline.us/${TENANT_ID}/v2.0`,
+      `https://login.partner.microsoftonline.cn/${TENANT_ID}/v2.0`,
+      `https://${TENANT_ID}.ciamlogin.com/${TENANT_ID}/v2.0`,
+    ].map((issuer) => ({
+      name: `the issuer ${issuer}`,
+      providerIssuer: issuer,
+      claims: { ...liveEntraClaims, iss: issuer },
+      verified: false,
+    })),
     {
       name: "a v1.0 issuer for the same tenant",
       providerIssuer: `https://sts.windows.net/${TENANT_ID}/`,
@@ -180,7 +254,7 @@ describe("verifiedIdTokenEmail", () => {
     verified: boolean;
   }[])("$name", ({ providerIssuer, claims, verified }) => {
     expect(verifiedIdTokenEmail(claims, providerIssuer)).toBe(
-      verified ? "person@example.test" : undefined,
+      verified ? normalizeEmail(EMAIL) : undefined,
     );
   });
 });

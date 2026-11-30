@@ -954,7 +954,7 @@
           "createApp2": "Atļaujiet plūsmu <b>Authorization Code</b> un tvērumus <b>openid</b>, <b>email</b> un <b>profile</b>.",
           "createApp3": "Piešķiriet lietotni lietotājiem vai grupām, kuriem jāpieslēdzas lietotnei stella.",
           "createApp4": "stella parāda novirzīšanas URI, kad nākamajā darbībā saglabāsiet savienojumu.",
-          "createApp5": "Ja izmantojat Microsoft Entra ID, sadaļā <b>Token configuration</b> pievienojiet ID marķierim neobligātās prasības <b>email</b> un <b>xms_edov</b>. Izdevēja URL ir https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
+          "createApp5": "Ja izmantojat Microsoft Entra ID, reģistrējiet lietotni ar iestatījumu <b>Accounts in this organizational directory only</b> un sadaļā <b>Token configuration</b> pievienojiet ID marķierim neobligātās prasības <b>email</b>, <b>xms_edov</b> un <b>verified_primary_email</b>. Katram lietotājam jābūt aizpildītam rekvizītam <b>Email</b> (atribūtam mail). Izdevēja URL ir https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Lietotnes reģistrēšana",
           "createAppTitle": "Reģistrējiet OpenID Connect lietotni stella",
           "redirectIntro": "Pievienojiet šo novirzīšanas URI lietotnei pie sava identitātes nodrošinātāja.",

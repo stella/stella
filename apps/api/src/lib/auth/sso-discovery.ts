@@ -41,7 +41,6 @@ const discoveryDocumentSchema = v.looseObject({
   authorization_endpoint: httpsEndpointSchema,
   token_endpoint: httpsEndpointSchema,
   jwks_uri: httpsEndpointSchema,
-  userinfo_endpoint: v.optional(httpsEndpointSchema),
   token_endpoint_auth_methods_supported: v.optional(v.array(v.string())),
 });
 
@@ -72,10 +71,10 @@ const clientSecretAuthentication = (
  * verbatim, because ID tokens are checked against it exactly. Sign-in uses
  * the stored endpoints: the SSO plugin refuses to rediscover them at run time
  * from any origin outside the auth trusted origins, and those are this app's
- * own origins only.
+ * own origins only. A user-info endpoint the document names is left out on
+ * purpose (see `createOrganizationOidcProvider`).
  */
 export type OidcDiscovery = TestOidcSsoProviderResponse & {
-  userInfoEndpoint?: string;
   tokenEndpointAuthentication: ClientSecretAuthentication;
 };
 
@@ -236,9 +235,6 @@ export const probeOidcDiscovery = async ({
     authorizationEndpoint: parsed.output.authorization_endpoint,
     tokenEndpoint: parsed.output.token_endpoint,
     jwksUri: parsed.output.jwks_uri,
-    ...(parsed.output.userinfo_endpoint === undefined
-      ? {}
-      : { userInfoEndpoint: parsed.output.userinfo_endpoint }),
     tokenEndpointAuthentication,
   });
 };

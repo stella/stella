@@ -13,9 +13,9 @@ import type {
   SSOUserResolutionContext,
   SSOUserResolutionInput,
 } from "@better-auth/sso";
-import { sso } from "@better-auth/sso";
+import { needsRuntimeDiscovery, sso } from "@better-auth/sso";
 import { getSessionFromCtx } from "better-auth/api";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
@@ -466,10 +466,37 @@ const SSO_OPTIONS = {
 /** Sign-in fields that look a provider up instead of naming it. */
 const SSO_SIGN_IN_SEARCH_FIELDS = ["domain", "organizationSlug"] as const;
 
+/** Why an SSO sign-in could not start: the connection must be set up again. */
+const SSO_PROVIDER_RECONNECT_REQUIRED = "sso_provider_reconnect_required";
+
+const storedOidcEndpointsSchema = v.object({
+  authorizationEndpoint: v.exactOptional(v.string()),
+  tokenEndpoint: v.exactOptional(v.string()),
+  jwksEndpoint: v.exactOptional(v.string()),
+});
+
+/**
+ * Whether a stored OIDC configuration lacks the endpoints sign-in needs, as
+ * the plugin decides it. The plugin would rediscover them, and it refuses
+ * discovery from any origin outside the auth trusted origins (this app's own),
+ * so such a provider can never sign anyone in. Providers are stored with
+ * their endpoints since creation runs discovery through the SSRF-checked probe;
+ * an older row has to be recreated, never rescued by widening trusted origins.
+ */
+const lacksStoredOidcEndpoints = (oidcConfig: string): boolean => {
+  const parsed = Result.try((): unknown => JSON.parse(oidcConfig));
+  if (parsed.isErr()) {
+    return true;
+  }
+  const endpoints = v.safeParse(storedOidcEndpointsSchema, parsed.value);
+  return !endpoints.success || needsRuntimeDiscovery(endpoints.output);
+};
+
 /**
  * Holds sign-in to a provider id: looking a provider up by email domain
  * scans every provider. The email may still travel as the identity
- * provider's login hint.
+ * provider's login hint. Refuses an OIDC provider stored without its
+ * endpoints with a code that names the fix.
  */
 const ssoProviderIdGate = createAuthMiddleware(async (ctx) => {
   const body: unknown = ctx.body;
@@ -488,7 +515,23 @@ const ssoProviderIdGate = createAuthMiddleware(async (ctx) => {
       message: "Sign in with an SSO provider id.",
     });
   }
-  await Promise.resolve();
+  if (providerType === "saml") {
+    return;
+  }
+  const adapter = await getCurrentAdapter(ctx.context.adapter);
+  const provider = await adapter.findOne<{ oidcConfig: string | null }>({
+    model: "ssoProvider",
+    where: [{ field: "providerId", value: providerId }],
+    select: ["oidcConfig"],
+  });
+  const oidcConfig = provider?.oidcConfig ?? null;
+  if (oidcConfig !== null && lacksStoredOidcEndpoints(oidcConfig)) {
+    throw new APIError("BAD_REQUEST", {
+      code: SSO_PROVIDER_RECONNECT_REQUIRED,
+      message:
+        "This single sign-on connection must be set up again by an organization administrator.",
+    });
+  }
 });
 
 const authorizationRedirectSchema = v.looseObject({

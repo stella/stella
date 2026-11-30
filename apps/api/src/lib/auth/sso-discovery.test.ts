@@ -60,7 +60,6 @@ describe("probeOidcDiscovery", () => {
         "https://idp.example.com/authorize",
       );
       expect(result.value.jwksUri).toBe("https://idp.example.com/jwks");
-      expect(result.value.userInfoEndpoint).toBeUndefined();
       expect(result.value.tokenEndpointAuthentication).toBe(
         "client_secret_basic",
       );
@@ -80,7 +79,7 @@ describe("probeOidcDiscovery", () => {
         }),
     });
 
-  test("keeps every endpoint an Entra ID tenant's discovery document names", async () => {
+  test("keeps an Entra ID tenant's endpoints, without its user-info endpoint", async () => {
     const tenant = "0a1b2c3d-0000-4000-8000-00000000000e";
     const issuer = `https://login.microsoftonline.com/${tenant}/v2.0`;
     const result = await probeDocument(issuer, {
@@ -101,7 +100,6 @@ describe("probeOidcDiscovery", () => {
       authorizationEndpoint: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize`,
       tokenEndpoint: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`,
       jwksUri: `https://login.microsoftonline.com/${tenant}/discovery/v2.0/keys`,
-      userInfoEndpoint: "https://graph.microsoft.com/oidc/userinfo",
       tokenEndpointAuthentication: "client_secret_basic",
     });
   });
@@ -137,13 +135,6 @@ describe("probeOidcDiscovery", () => {
     {
       name: "an endpoint without HTTPS",
       document: { ...endpoints, jwks_uri: "http://idp.example.com/jwks" },
-    },
-    {
-      name: "a user-info endpoint without HTTPS",
-      document: {
-        ...endpoints,
-        userinfo_endpoint: "http://idp.example.com/userinfo",
-      },
     },
   ])("rejects $name", async ({ document }) => {
     const result = await probeDocument(endpoints.issuer, document);

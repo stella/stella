@@ -515,7 +515,6 @@ describe("organization SSO", () => {
           authorizationEndpoint: `${IDP_ORIGIN}/authorize`,
           tokenEndpoint: `${IDP_ORIGIN}/token`,
           jwksUri: `${IDP_ORIGIN}/jwks`,
-          userInfoEndpoint: `${IDP_ORIGIN}/userinfo`,
           tokenEndpointAuthentication: "client_secret_basic",
         },
         clientId: CLIENT_ID,
@@ -525,18 +524,19 @@ describe("organization SSO", () => {
       })
     ).unwrap();
     const idp = await createIdentityProvider({ issuer });
-    /** An ID token as Entra ID sends it: no email_verified. */
+    /** An ID token as a live Entra ID tenant sends it: no email_verified. */
     const claims = (email: string) => ({
       sub: `entra-${unique()}`,
+      ver: "2.0",
       tid: tenantId,
       email,
       xms_edov: true,
+      verified_primary_email: [email],
+      preferred_username: `upn-${unique()}@fixture.onmicrosoft.com`,
       name: "Fixture Person",
     });
     return { idp, provider, domain, claims };
   };
-  // Entra ID's user-info response carries the address but neither claim.
-  const entraUserInfoOmits = ["tid", "xms_edov"];
 
   test("admits an Entra ID address its tenant verified the domain of", async () => {
     const { idp, provider, domain, claims } = await entraFixture("entra");
@@ -546,7 +546,6 @@ describe("organization SSO", () => {
       idp,
       provider.providerId,
       claims(email),
-      { fault: { userInfoOmits: entraUserInfoOmits } },
     );
     expect(signedIn.location.searchParams.get("error")).toBeNull();
     const created = await testDb
@@ -560,7 +559,11 @@ describe("organization SSO", () => {
   });
 
   test.each([
-    { name: "without xms_edov", overrides: { xms_edov: undefined } },
+    {
+      name: "without xms_edov or verified_primary_email",
+      overrides: { xms_edov: undefined, verified_primary_email: undefined },
+    },
+    { name: "with email_verified false", overrides: { email_verified: false } },
     {
       name: "naming another tenant",
       overrides: { tid: "00000000-0000-4000-8000-000000000000" },
@@ -568,16 +571,40 @@ describe("organization SSO", () => {
   ])("refuses an Entra ID token $name", async ({ overrides }) => {
     const { idp, provider, domain, claims } = await entraFixture("entra-no");
 
-    const refused = await signInWithSso(
-      idp,
-      provider.providerId,
-      { ...claims(`entra-${unique()}@${domain}`), ...overrides },
-      { fault: { userInfoOmits: entraUserInfoOmits } },
-    );
+    const refused = await signInWithSso(idp, provider.providerId, {
+      ...claims(`entra-${unique()}@${domain}`),
+      ...overrides,
+    });
     expect(refused.location.searchParams.get("error")).toBe(
       "sso_email_unverified",
     );
     expect(await sessionOf(refused.cookieHeader())).toBeNull();
+  });
+
+  test("refuses to start a sign-in through an OIDC provider stored without its endpoints", async () => {
+    const { organization, domain } = await providerFixture("noendpoints");
+    const provider = await registerProvider(testDb, organization.id, [domain], {
+      config: {
+        authorizationEndpoint: undefined,
+        tokenEndpoint: undefined,
+        jwksEndpoint: undefined,
+      },
+    });
+    const started = await getAuth().handler(
+      new Request(getAuthEndpointUrl("sign-in/sso"), {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          origin: new URL(env.FRONTEND_URL).origin,
+        },
+        body: JSON.stringify({
+          providerId: provider.providerId,
+          callbackURL: "/",
+        }),
+      }),
+    );
+    expect(started.status).toBe(400);
+    expect(await errorCodeOf(started)).toBe("sso_provider_reconnect_required");
   });
 
   test("keeps an SSO session's provenance when local two-factor enrollment replaces it, and starts every new sign-in without it", async () => {

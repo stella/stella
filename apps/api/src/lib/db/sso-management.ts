@@ -314,9 +314,10 @@ export const createOrganizationOidcProvider = async (
     ["authorizationEndpoint", discovery.authorizationEndpoint],
     ["tokenEndpoint", discovery.tokenEndpoint],
     ["jwksEndpoint", discovery.jwksUri],
-    ...(discovery.userInfoEndpoint === undefined
-      ? []
-      : [["userInfoEndpoint", discovery.userInfoEndpoint] as const]),
+    // No user-info endpoint: without one the plugin takes the profile from
+    // the signed ID token, which carries every claim the sign-in decides on.
+    // The user-info response is unsigned and may omit the email (Entra ID's
+    // can), which would refuse a valid sign-in.
     ["tokenEndpointAuthentication", discovery.tokenEndpointAuthentication],
     ["scopes", scopes],
     ["overrideUserInfo", false],

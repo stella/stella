@@ -1,9 +1,11 @@
 import type { MicrosoftEntraIDProfile } from "@better-auth/core/social-providers";
 import type { BetterAuthOptions } from "better-auth";
 
-import { MICROSOFT_CONSUMER_TENANT_ID } from "@/api/lib/auth/microsoft-entra-issuer";
+import {
+  isMicrosoftEmailVerified,
+  MICROSOFT_CONSUMER_TENANT_ID,
+} from "@/api/lib/auth/microsoft-identity";
 import { isResolvedSsoSignIn } from "@/api/lib/auth/sso-sign-in";
-import { normalizeEmail } from "@/api/lib/email/normalized-email";
 
 type MicrosoftIdentityOptions = {
   profile: Record<string, unknown> | undefined;
@@ -50,35 +52,9 @@ export const isVerifiedMicrosoftIdentity = ({
   profile,
   email,
   tenantId,
-}: MicrosoftIdentityOptions) => {
-  if (!isAllowedMicrosoftTenant({ profile, tenantId }) || !profile || !email) {
-    return false;
-  }
-  const account = normalizeEmail(email);
-  if (
-    typeof profile["email"] !== "string" ||
-    normalizeEmail(profile["email"]) !== account
-  ) {
-    return false;
-  }
-  if (profile["email_verified"] === false) {
-    return false;
-  }
-  if (profile["email_verified"] === true || profile["xms_edov"] === true) {
-    return true;
-  }
-  return [
-    profile["verified_primary_email"],
-    profile["verified_secondary_email"],
-  ].some(
-    (addresses) =>
-      Array.isArray(addresses) &&
-      addresses.some(
-        (address: unknown) =>
-          typeof address === "string" && normalizeEmail(address) === account,
-      ),
-  );
-};
+}: MicrosoftIdentityOptions) =>
+  isAllowedMicrosoftTenant({ profile, tenantId }) &&
+  isMicrosoftEmailVerified({ profile, email });
 
 /**
  * Microsoft profile mapping: `emailVerified` comes from the same identity-proof

@@ -954,7 +954,7 @@
           "createApp2": "Allow the <b>Authorization Code</b> flow and the <b>openid</b>, <b>email</b> and <b>profile</b> scopes.",
           "createApp3": "Assign the application to the users or groups who should sign in to stella.",
           "createApp4": "stella shows the redirect URI once you save the connection in the next step.",
-          "createApp5": "With Microsoft Entra ID, add the optional claims <b>email</b> and <b>xms_edov</b> to the ID token under <b>Token configuration</b>. The issuer URL is https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
+          "createApp5": "With Microsoft Entra ID, register the app for <b>Accounts in this organizational directory only</b> and, under <b>Token configuration</b>, add the optional ID token claims <b>email</b>, <b>xms_edov</b> and <b>verified_primary_email</b>. Each user needs the <b>Email</b> property (the mail attribute) filled in. The issuer URL is https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Register the app",
           "createAppTitle": "Register an OpenID Connect app for stella",
           "redirectIntro": "Add this redirect URI to the application at your identity provider.",

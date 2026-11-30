@@ -1,15 +1,17 @@
-import { entraOrganizationTenantId } from "@/api/lib/auth/microsoft-entra-issuer";
+import {
+  entraOrganizationTenantId,
+  isMicrosoftEmailVerified,
+} from "@/api/lib/auth/microsoft-identity";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 
 /**
- * Whether a signed Entra ID token vouches for its `email`. Entra never sends
- * `email_verified`; `xms_edov` says the address's domain is verified by the
- * tenant the account lives in. That only binds the address when the token
- * comes from the one tenant the provider is configured for: the provider's
- * issuer names a single organization tenant, the token carries that issuer
- * and that tenant id, and `xms_edov` is the JSON boolean `true`.
+ * Whether the provider's single Entra ID tenant issued this token: the
+ * provider's issuer is the v2.0 issuer of one organization tenant, the token
+ * carries that issuer and that tenant id. Every other Microsoft issuer is
+ * refused: multi-tenant authorities, the personal-account tenant, v1.0
+ * (`sts.windows.net`), sovereign clouds and External ID (`ciamlogin.com`).
  */
-const isEntraDomainVerified = (
+const isFromProviderEntraTenant = (
   claims: Record<string, unknown>,
   providerIssuer: string,
 ): boolean => {
@@ -17,16 +19,23 @@ const isEntraDomainVerified = (
   return (
     tenantId !== undefined &&
     claims["iss"] === providerIssuer &&
-    claims["tid"] === tenantId &&
-    claims["xms_edov"] === true
+    claims["tid"] === tenantId
   );
 };
 
 /**
- * The address a verified ID token vouches for, or undefined. A token that
- * says `email_verified: true` vouches for it with any provider. A token
- * without `email_verified` vouches for it only on the Entra ID terms above;
- * one that sends `email_verified` with any other value never does.
+ * The address a verified ID token vouches for, or undefined.
+ *
+ * - `email_verified: true` vouches for it with any provider.
+ * - Without `email_verified` (Entra ID never sends it), a token from the
+ *   provider's own Entra ID tenant vouches for it on the Microsoft rule all
+ *   Microsoft sign-ins share (`xms_edov: true`, or the address in
+ *   `verified_primary_email` / `verified_secondary_email`).
+ * - Any other `email_verified` value never vouches.
+ *
+ * A B2B guest of the tenant passes this when its home tenant verified the
+ * address's domain; the sign-in then admits it only for an address in one of
+ * the organization's DNS-verified domains, like every other account.
  */
 export const verifiedIdTokenEmail = (
   claims: Record<string, unknown>,
@@ -39,6 +48,7 @@ export const verifiedIdTokenEmail = (
   const verified =
     "email_verified" in claims
       ? claims["email_verified"] === true
-      : isEntraDomainVerified(claims, providerIssuer);
+      : isFromProviderEntraTenant(claims, providerIssuer) &&
+        isMicrosoftEmailVerified({ profile: claims, email });
   return verified ? normalizeEmail(email) : undefined;
 };
