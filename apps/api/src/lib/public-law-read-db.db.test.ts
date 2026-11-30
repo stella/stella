@@ -17,6 +17,7 @@ import { PublicLawStatementError } from "@/api/lib/legal-search/public-law-state
 import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
 import { runWithPublicReadStatementTimeout } from "@/api/lib/legal-search/public-read-timeout-context";
 import { runWithinRequestLatencyBudget } from "@/api/lib/load/request-latency-budget";
+import { withExceptionScope } from "@/api/lib/observability/exception-scope";
 import { getPgErrorCode } from "@/api/lib/pg-error";
 import {
   configureReadTransaction,
@@ -223,29 +224,48 @@ test.each(["await", "execute", "catch", "finally"] as const)(
   },
 );
 
-test("a caught select cancellation is logged", async () => {
+test("a caught select cancellation is logged with the surface that ran it", async () => {
   const logs = installRecordingLogger();
   const cancelled = Object.assign(new Error("cancelled"), { code: "57014" });
+  // Where an MCP tool call runs its reads: the transport route, then the tool.
+  const underToolCall = async <T>(read: () => Promise<T>) =>
+    await withExceptionScope(
+      { type: "request", method: "POST", routeTemplate: "/mcp" },
+      async () =>
+        await withExceptionScope(
+          { type: "handler", handlerId: "mcp.tool.default.search_case_law" },
+          read,
+        ),
+    );
   try {
-    const result = await db.transaction(async (transaction) => {
-      const selection = transaction.select({ value: observationProbe.value });
-      const query = selection.from(observationProbe);
-      const executeSpy = spyOn(query, "execute").mockRejectedValue(cancelled);
-      const fromSpy = spyOn(selection, "from").mockReturnValue(query);
-      const selectSpy = spyOn(transaction, "select").mockReturnValue(selection);
-      try {
-        const observedQuery = observePublicLawReadTransaction(
-          asTestRaw<Transaction>(transaction),
-        )
-          .select({ value: observationProbe.value })
-          .from(observationProbe);
-        return await observedQuery.catch((error: unknown) => error);
-      } finally {
-        executeSpy.mockRestore();
-        fromSpy.mockRestore();
-        selectSpy.mockRestore();
-      }
-    });
+    const result = await underToolCall(
+      async () =>
+        await db.transaction(async (transaction) => {
+          const selection = transaction.select({
+            value: observationProbe.value,
+          });
+          const query = selection.from(observationProbe);
+          const executeSpy = spyOn(query, "execute").mockRejectedValue(
+            cancelled,
+          );
+          const fromSpy = spyOn(selection, "from").mockReturnValue(query);
+          const selectSpy = spyOn(transaction, "select").mockReturnValue(
+            selection,
+          );
+          try {
+            const observedQuery = observePublicLawReadTransaction(
+              asTestRaw<Transaction>(transaction),
+            )
+              .select({ value: observationProbe.value })
+              .from(observationProbe);
+            return await observedQuery.catch((error: unknown) => error);
+          } finally {
+            executeSpy.mockRestore();
+            fromSpy.mockRestore();
+            selectSpy.mockRestore();
+          }
+        }),
+    );
 
     expect(result).toMatchObject({
       _tag: "PublicLawStatementError",
@@ -269,6 +289,9 @@ test("a caught select cancellation is logged", async () => {
         "statement.callsite": expect.stringContaining(
           "public-law-read-db.db.test.ts",
         ),
+        "http.method": "POST",
+        "http.route": "/mcp",
+        "handler.id": "mcp.tool.default.search_case_law",
         durationMs: expect.any(Number),
       }),
     );
