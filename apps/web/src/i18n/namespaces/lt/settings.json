@@ -954,7 +954,7 @@
           "createApp2": "Leiskite <b>Authorization Code</b> srautą ir aprėptis <b>openid</b>, <b>email</b> bei <b>profile</b>.",
           "createApp3": "Priskirkite programą naudotojams arba grupėms, kurie turi prisijungti prie programos stella.",
           "createApp4": "stella parodys peradresavimo URI, kai kitame veiksme išsaugosite ryšį.",
-          "createApp5": "Naudodami Microsoft Entra ID, užregistruokite programą pasirinkę <b>Accounts in this organizational directory only</b>, o skiltyje <b>Token configuration</b> prie ID atpažinimo ženklo pridėkite pasirenkamus teiginius <b>email</b> ir <b>xms_edov</b>. Kiekvienam naudotojui turi būti užpildyta ypatybė <b>Email</b> (atributas mail). Išdavėjo URL yra https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
+          "createApp5": "Naudodami Microsoft Entra ID, užregistruokite programą pasirinkę <b>Accounts in this organizational directory only</b>, o skiltyje <b>Token configuration</b> prie ID atpažinimo ženklo pridėkite pasirenkamus teiginius <b>email</b> ir <b>xms_edov</b>. Kiekvieno naudotojo ypatybėje <b>Email</b> (atribute mail) turi būti adresas iš šiame kataloge patvirtinto domeno. Kitų adresų, pavyzdžiui, svečių, prisijungiančių per SAML arba WS-Fed, Entra ID nepatvirtina, todėl šie naudotojai negali prisijungti. Išdavėjo URL yra https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Programos registravimas",
           "createAppTitle": "Užregistruokite OpenID Connect programą stella",
           "redirectIntro": "Pridėkite šį peradresavimo URI prie programos savo tapatybės teikėjo sistemoje.",

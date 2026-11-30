@@ -5798,7 +5798,7 @@
   "settings.organization.sso.oidc.createApp2": "Allow the <b>Authorization Code</b> flow and the <b>openid</b>, <b>email</b> and <b>profile</b> scopes.",
   "settings.organization.sso.oidc.createApp3": "Assign the application to the users or groups who should sign in to stella.",
   "settings.organization.sso.oidc.createApp4": "stella shows the redirect URI once you save the connection in the next step.",
-  "settings.organization.sso.oidc.createApp5": "With Microsoft Entra ID, register the app for <b>Accounts in this organizational directory only</b> and, under <b>Token configuration</b>, add the optional ID token claims <b>email</b> and <b>xms_edov</b>. Each user needs the <b>Email</b> property (the mail attribute) filled in. The issuer URL is https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
+  "settings.organization.sso.oidc.createApp5": "With Microsoft Entra ID, register the app for <b>Accounts in this organizational directory only</b> and, under <b>Token configuration</b>, add the optional ID token claims <b>email</b> and <b>xms_edov</b>. Each user needs the <b>Email</b> property (the mail attribute) set to an address in a domain verified in this directory. Entra ID does not confirm other addresses, such as those of guests who sign in through SAML or WS-Fed, so those users cannot sign in. The issuer URL is https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
   "settings.organization.sso.oidc.createAppRail": "Register the app",
   "settings.organization.sso.oidc.createAppTitle": "Register an OpenID Connect app for stella",
   "settings.organization.sso.oidc.redirectIntro": "Add this redirect URI to the application at your identity provider.",
