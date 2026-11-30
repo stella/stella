@@ -60,13 +60,7 @@ export const TeamAvatars = ({
             }
             key={m.userId}
             render={
-              <span
-                className={cn(
-                  "inline-flex shrink-0 rounded-full",
-                  isLead &&
-                    "after:inset-ring-primary relative after:absolute after:inset-0 after:rounded-full after:inset-ring-2",
-                )}
-              />
+              <span className="relative inline-flex shrink-0 rounded-full" />
             }
           >
             <UserIdentityAvatar
@@ -74,6 +68,10 @@ export const TeamAvatars = ({
               image={m.userImage}
               name={displayName}
             />
+            {/* Inside the avatar: the stack's mask clips an outer ring. */}
+            {isLead && (
+              <span className="inset-ring-primary absolute inset-0 rounded-full inset-ring-2" />
+            )}
           </Tooltip>
         );
       })}
