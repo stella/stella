@@ -44,6 +44,7 @@ import {
   brandPersistedUserId,
 } from "@/api/lib/safe-id-boundaries";
 import { subscribeUser } from "@/api/lib/sse";
+import { apiApp } from "@/api/server";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import {
@@ -55,6 +56,7 @@ import {
   createOrganization,
   unique,
 } from "@/api/tests/helpers/sso-identity-provider";
+import { serveForTest } from "@/api/tests/helpers/test-server";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
 // timeout: every test signs people in by email code and drives SCIM requests
@@ -120,22 +122,27 @@ const createDirectory = async (
   return { owner, organizationId, domain, token };
 };
 
-const scimRequest = async (
-  token: string,
-  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE",
-  path: string,
-  body?: unknown,
-) =>
-  await getAuth().handler(
-    new Request(getAuthEndpointUrl(`scim/v2/${path}`), {
-      method,
-      headers: {
-        authorization: `Bearer ${token}`,
-        "content-type": "application/scim+json",
-      },
-      ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-    }),
-  );
+type ScimMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
+
+/** A SCIM client that hands its requests to `send`. */
+const scimClient =
+  (send: (request: Request) => Promise<Response>) =>
+  async (token: string, method: ScimMethod, path: string, body?: unknown) =>
+    await send(
+      new Request(getAuthEndpointUrl(`scim/v2/${path}`), {
+        method,
+        headers: {
+          authorization: `Bearer ${token}`,
+          "content-type": "application/scim+json",
+        },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+      }),
+    );
+
+/** Straight to the Better Auth handler. */
+const scimRequest = scimClient(
+  async (request) => await getAuth().handler(request),
+);
 
 const userResource = (
   email: string,
@@ -589,5 +596,76 @@ describe("SCIM deprovisioning", () => {
         .from(scimUser)
         .where(eq(scimUser.id, scimId)),
     ).toEqual([{ active: true }]);
+  });
+});
+
+describe("SCIM through the API routes", () => {
+  const api = serveForTest(apiApp);
+  afterAll(async () => {
+    await api.stop();
+  });
+  const apiScimRequest = scimClient(
+    async (request) => await api.fetch(request),
+  );
+
+  // Routing only: the user holds no membership, so no removal runs. A
+  // member's offboarding is covered through the handler above.
+  test("the API hands SCIM deactivation and removal to the plugin", async () => {
+    const directory = await createDirectory("scim-routes");
+    const created = await apiScimRequest(
+      directory.token,
+      "POST",
+      "Users",
+      userResource(`routed-${unique()}@${directory.domain}`, { active: false }),
+    );
+    expect(created.status).toBe(201);
+    const { id: scimId } = v.parse(scimUserSchema, await created.json());
+
+    const deactivated = await apiScimRequest(
+      directory.token,
+      "PATCH",
+      `Users/${scimId}`,
+      {
+        schemas: [SCIM_PATCH_SCHEMA],
+        Operations: [
+          { op: "replace", path: "active", value: false },
+          { op: "replace", path: "displayName", value: "Routed Person" },
+        ],
+      },
+    );
+    expect(deactivated.status).toBe(200);
+    expect(deactivated.headers.get("content-type")).toContain(
+      "application/scim+json",
+    );
+    expect(
+      await db
+        .select({ active: scimUser.active, displayName: scimUser.displayName })
+        .from(scimUser)
+        .where(eq(scimUser.id, scimId)),
+    ).toEqual([{ active: false, displayName: "Routed Person" }]);
+
+    const removed = await apiScimRequest(
+      directory.token,
+      "DELETE",
+      `Users/${scimId}`,
+    );
+    expect(removed.status).toBe(204);
+    expect(await db.$count(scimUser, eq(scimUser.id, scimId))).toBe(0);
+  });
+
+  test("updates and removals stay limited to the SCIM subtree", async () => {
+    for (const path of ["get-session", "organization/update"]) {
+      for (const method of ["PUT", "PATCH", "DELETE"] as const) {
+        const response = await api.fetch(
+          new Request(getAuthEndpointUrl(path), { method }),
+        );
+        expect({ path, method, status: response.status }).toEqual({
+          path,
+          method,
+          status: 405,
+        });
+        expect(response.headers.get("allow")).toBe("GET, POST");
+      }
+    }
   });
 });
