@@ -590,7 +590,7 @@ describe("replay runtime boundaries", () => {
       rowsBehind: 2,
     } as const;
     assertProperty(
-      "replay source metric record declares exactly its nonzero values",
+      "EMF declares only nonzero values and only bounded source dimensions",
       fc.property(
         fc.dictionary(
           fc.constantFrom(
@@ -639,6 +639,7 @@ describe("replay runtime boundaries", () => {
           });
         },
       ),
+      { numRuns: 100 },
     );
   });
 
@@ -665,7 +666,7 @@ describe("replay runtime boundaries", () => {
       "failed",
     ] as const satisfies readonly BackgroundReplayTickReport["status"][];
     assertProperty(
-      "replay tick report record always declares the failure count",
+      "every reported tick declares the account-wide failure count, zero included",
       fc.property(
         fc.constantFrom(...statuses),
         fc.boolean(),
@@ -706,6 +707,7 @@ describe("replay runtime boundaries", () => {
           });
         },
       ),
+      { numRuns: 100 },
     );
   });
 });
