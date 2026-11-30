@@ -372,6 +372,7 @@
     "start": "Kezdés",
     "status": "Státusz",
     "stepCount": "{count, plural, one {# lépés} other {# lépés}}",
+    "stepCounter": "{current}/{total}. lépés",
     "stepProgress": "{current} / {total}",
     "suggested": "Javaslat",
     "summarizeChanges": "Változtatások összefoglalása",

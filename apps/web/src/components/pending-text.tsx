@@ -545,6 +545,7 @@ type PendingTextMessageKey =
   | "settings.organization.slug.change"
   | "settings.organization.slug.hint"
   | "settings.organization.slug.title"
+  | "settings.organization.sso.intro"
   | "settings.organization.sso.title"
   | "settings.organization.timePolicy.description"
   | "settings.organization.timePolicy.editWindow"

@@ -38,3 +38,18 @@ export const MicrosoftIcon = () => (
     <rect fill="#FFB900" height="9" width="9" x="11" y="11" />
   </svg>
 );
+
+// Okta's mark from Simple Icons (CC0 1.0, simpleicons.org/?q=okta), in Okta blue.
+export const OktaIcon = () => (
+  <svg
+    aria-hidden="true"
+    className="size-4"
+    viewBox="0 0 24 24"
+    xmlns="http://www.w3.org/2000/svg"
+  >
+    <path
+      d="M12 0C5.389 0 0 5.35 0 12s5.35 12 12 12 12-5.35 12-12S18.611 0 12 0zm0 18c-3.325 0-6-2.675-6-6s2.675-6 6-6 6 2.675 6 6-2.675 6-6 6z"
+      fill="#007DC1"
+    />
+  </svg>
+);
