@@ -175,6 +175,7 @@
   "auth.socialLink.skip": "Skip for now",
   "auth.sso.continueWithSso": "Continue with SSO",
   "auth.sso.errors.accountLinkUnavailable": "An account with this email already exists and cannot be linked automatically.",
+  "auth.sso.errors.browserMismatch": "Sign-in expired or was started in another browser. Try again.",
   "auth.sso.errors.emailDomainNotAllowed": "Your email domain is not allowed for this identity provider.",
   "auth.sso.errors.emailUnverified": "Your identity provider did not return a verified email address.",
   "auth.sso.errors.protocolUnavailable": "This identity provider protocol is not supported.",

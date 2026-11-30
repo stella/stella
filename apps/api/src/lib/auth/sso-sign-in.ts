@@ -1,4 +1,4 @@
-import type { BetterAuthPlugin } from "@better-auth/core";
+import type { BetterAuthOptions, BetterAuthPlugin } from "@better-auth/core";
 import { createAuthMiddleware } from "@better-auth/core/api";
 import {
   defineRequestState,
@@ -19,6 +19,7 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
+import { env } from "@/api/env";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import { isSessionCreatingAuthPath } from "@/api/lib/auth/session-path-classification";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -86,6 +87,7 @@ const SSO_REJECTION_CODE = {
   accountLinkUnavailable: "sso_account_link_unavailable",
   providerReplaced: "sso_provider_replaced",
   nonceMismatch: "sso_nonce_mismatch",
+  browserMismatch: "sso_browser_mismatch",
 } as const;
 
 /**
@@ -462,6 +464,53 @@ const SSO_OPTIONS = {
   },
 } satisfies SSOOptions;
 
+/** The cookie the plugin keeps a SAML sign-in's RelayState in, signed. */
+const SAML_RELAY_STATE_COOKIE = "relay_state";
+
+/**
+ * Better Auth's cookie overrides for SSO. The identity provider returns a
+ * SAML response by a cross-site form POST, which carries only SameSite=None
+ * cookies, so the RelayState cookie must be one to reach the assertion
+ * consumer.
+ */
+export const SSO_COOKIE_OVERRIDES = {
+  [SAML_RELAY_STATE_COOKIE]: {
+    attributes: { sameSite: "none", secure: true, httpOnly: true },
+  },
+} as const satisfies NonNullable<
+  NonNullable<BetterAuthOptions["advanced"]>["cookies"]
+>;
+
+/**
+ * Binds the assertion consumer to the browser that started the sign-in. The
+ * plugin proves a response answers a request this server started, and sets
+ * the request's RelayState in a signed cookie, but does not compare the two
+ * because a SameSite=Lax cookie never reaches the cross-site POST. With the
+ * cookie SameSite=None, a response is accepted only with the RelayState the
+ * posting browser's own cookie names.
+ */
+const bindAssertionToBrowser = createAuthMiddleware(async (ctx) => {
+  if (ctx.method !== "POST") {
+    return;
+  }
+  const body: unknown = ctx.body;
+  const relayState = isRecord(body) ? body["RelayState"] : undefined;
+  const bound = await ctx.getSignedCookie(
+    ctx.context.createAuthCookie(SAML_RELAY_STATE_COOKIE).name,
+    ctx.context.secret,
+  );
+  if (
+    typeof relayState === "string" &&
+    relayState !== "" &&
+    bound === relayState
+  ) {
+    return;
+  }
+  const signInPage = new URL("/auth", env.PUBLIC_URL ?? env.FRONTEND_URL);
+  signInPage.searchParams.set("error", SSO_REJECTION_CODE.browserMismatch);
+  throw ctx.redirect(signInPage.toString());
+});
+
 /** Sign-in fields that look a provider up instead of naming it. */
 const SSO_SIGN_IN_SEARCH_FIELDS = ["domain", "organizationSlug"] as const;
 
@@ -572,6 +621,11 @@ export const createSsoSignInPlugin = () => {
         {
           matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
           handler: ssoProviderIdGate,
+        },
+        {
+          matcher: (ctx) =>
+            ctx.path?.startsWith(SSO_SAML_ACS_PATH_PREFIX) ?? false,
+          handler: bindAssertionToBrowser,
         },
       ],
       after: [
