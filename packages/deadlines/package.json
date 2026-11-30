@@ -2,7 +2,7 @@
   "name": "@stll/deadlines",
   "version": "0.0.0",
   "private": true,
-  "description": "Explainable Czech and Slovak deadline calculations with bounded holiday coverage",
+  "description": "Explainable global statutory deadline calculations with national and subnational holiday coverage",
   "license": "Apache-2.0",
   "type": "module",
   "sideEffects": false,

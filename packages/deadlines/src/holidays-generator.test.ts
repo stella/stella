@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { readFile } from "node:fs/promises";
 
 import { sha256Hex } from "@stll/sha256/node";
+import { Temporal } from "@stll/time";
 
 import {
   generateHolidaysSource,
@@ -10,15 +11,19 @@ import {
   validateHolidayInputs,
 } from "../../../scripts/generate-holidays";
 import type { HolidayInputFiles } from "../../../scripts/generate-holidays";
-import { HOLIDAY_COVERAGE } from "./holiday-calendar";
 import {
-  HOLIDAY_SNAPSHOT,
+  createHolidayCalendar,
+  HOLIDAY_COVERAGE,
+  VERIFIED_HOLIDAY_COVERAGE,
+} from "./holiday-calendar";
+import {
+  HOLIDAY_DATA_BY_JURISDICTION,
+  HOLIDAY_JURISDICTION_CODES,
+  HOLIDAY_NAMES_TEXT,
   HOLIDAY_SNAPSHOT_SOURCE,
 } from "./holidays.generated";
 
-const JURISDICTIONS = ["CZ", "SK"] as const;
-
-describe("the committed holiday table", () => {
+describe("the committed global holiday table", () => {
   test("is what its committed snapshot generates, byte for byte, every time", async () => {
     const files = await readHolidayInputFiles();
     const first = await generateHolidaysSource(files);
@@ -27,7 +32,7 @@ describe("the committed holiday table", () => {
     expect(await readFile(HOLIDAYS_OUTPUT_PATH, "utf-8")).toBe(first);
   });
 
-  test("records the snapshot hash that provenance.json records", async () => {
+  test("records the snapshot hash and counts that provenance.json records", async () => {
     const files = await readHolidayInputFiles();
     const { provenance } = validateHolidayInputs(files);
     const recorded: string = HOLIDAY_SNAPSHOT_SOURCE.snapshotSha256;
@@ -35,52 +40,70 @@ describe("the committed holiday table", () => {
     expect(sha256Hex(files.snapshot)).toBe(provenance.snapshot.sha256);
     expect(recorded).toBe(provenance.snapshot.sha256);
     expect(version).toBe(provenance.holidays.version);
+    expect(HOLIDAY_SNAPSHOT_SOURCE.countriesCount).toBe(
+      HOLIDAY_JURISDICTION_CODES.length,
+    );
+    expect(HOLIDAY_JURISDICTION_CODES.length).toBeGreaterThanOrEqual(240);
+    expect(HOLIDAY_SNAPSHOT_SOURCE.subdivisionsCount).toBeGreaterThanOrEqual(
+      600,
+    );
   });
 
-  test("has data for every covered jurisdiction-year", () => {
-    for (const jurisdiction of JURISDICTIONS) {
+  test("has data for every covered jurisdiction-year and every verified bound", () => {
+    for (const jurisdiction of HOLIDAY_JURISDICTION_CODES) {
       const { firstYear, lastYear } = HOLIDAY_COVERAGE[jurisdiction];
+      const raw = HOLIDAY_DATA_BY_JURISDICTION[jurisdiction];
+      expect(raw.length, jurisdiction).toBeGreaterThan(0);
+      const presentYears = new Set(
+        raw
+          .split("\n")
+          .filter((line) => !line.startsWith("@"))
+          .map((line) => Number(line.slice(0, line.indexOf(":")))),
+      );
       for (let year = firstYear; year <= lastYear; year++) {
-        const days = HOLIDAY_SNAPSHOT[jurisdiction][year];
-        expect(days, `${jurisdiction} ${year}`).toBeDefined();
-        expect(
-          Object.keys(days ?? {}).length,
-          `${jurisdiction} ${year}`,
-        ).toBeGreaterThan(0);
+        expect(presentYears.has(year), `${jurisdiction} ${year}`).toBe(true);
       }
+    }
+    const verifiedCodes = Object.keys(VERIFIED_HOLIDAY_COVERAGE).filter(
+      (code): code is keyof typeof VERIFIED_HOLIDAY_COVERAGE =>
+        Object.hasOwn(VERIFIED_HOLIDAY_COVERAGE, code),
+    );
+    for (const jurisdiction of verifiedCodes) {
+      const verified = VERIFIED_HOLIDAY_COVERAGE[jurisdiction];
+      const coverage = HOLIDAY_COVERAGE[jurisdiction];
+      expect(verified.firstYear).toBeGreaterThanOrEqual(coverage.firstYear);
+      expect(verified.lastYear).toBeLessThanOrEqual(coverage.lastYear);
     }
   });
 
   test("keeps holidays that share a date as separate non-blank names", () => {
-    expect(HOLIDAY_SNAPSHOT.CZ[2027]?.["2027-01-01"]).toEqual([
+    const calendar = createHolidayCalendar();
+    const jan1 = calendar
+      .getPublicHoliday({
+        jurisdiction: "CZ",
+        date: Temporal.PlainDate.from("2027-01-01"),
+      })
+      .unwrap();
+    expect(jan1?.names).toEqual([
       "Independent Czech State Restoration Day",
       "New Year's Day",
     ]);
-    for (const years of Object.values(HOLIDAY_SNAPSHOT)) {
-      for (const days of Object.values(years)) {
-        for (const names of Object.values(days)) {
-          for (const name of names) {
-            expect(name.trim()).toBe(name);
-            expect(name.length).toBeGreaterThan(0);
-            expect(name).not.toContain("; ");
-          }
-        }
-      }
+    for (const name of HOLIDAY_NAMES_TEXT.split("\n")) {
+      expect(name.trim()).toBe(name);
+      expect(name.length).toBeGreaterThan(0);
+      expect(name).not.toContain("; ");
     }
   });
 });
 
 describe("the holiday snapshot validation", () => {
-  type Years = Record<string, Record<string, string[]>>;
-
-  const withSnapshot = async (
-    edit: (years: Years) => void,
+  const withEditedTsv = async (
+    edit: (lines: string[]) => string[],
   ): Promise<HolidayInputFiles> => {
     const files = await readHolidayInputFiles();
     const validated = validateHolidayInputs(files);
-    const snapshot = structuredClone(validated.snapshot);
-    edit(snapshot["CZ"] ?? {});
-    const edited = `${JSON.stringify(snapshot, null, 2)}\n`;
+    const lines = files.snapshot.replace(/\n$/u, "").split("\n");
+    const edited = `${edit([...lines]).join("\n")}\n`;
     const provenance = structuredClone(validated.provenance);
     provenance.snapshot.sha256 = sha256Hex(edited);
     return { snapshot: edited, provenance: JSON.stringify(provenance) };
@@ -100,51 +123,60 @@ describe("the holiday snapshot validation", () => {
   test.each([
     {
       name: "a date outside its year",
-      edit: (years: Years) => {
-        years["2020"] = { ...years["2020"], "2021-01-01": ["New Year's Day"] };
-      },
+      edit: (lines: string[]) =>
+        lines.map((line) =>
+          line.startsWith("N\tCZ\t\t2020\t2020-01-01\t")
+            ? "N\tCZ\t\t2020\t2021-01-01\tNew Year's Day"
+            : line,
+        ),
       message: /not an ISO date in the year/u,
     },
     {
       name: "a blank name",
-      edit: (years: Years) => {
-        years["2020"] = { ...years["2020"], "2020-12-25": [" "] };
-      },
+      edit: (lines: string[]) =>
+        lines.map((line) =>
+          line.startsWith("N\tCZ\t\t2020\t2020-12-25\t")
+            ? "N\tCZ\t\t2020\t2020-12-25\t "
+            : line,
+        ),
       message: /blank or padded name/u,
     },
     {
       name: "a merged name",
-      edit: (years: Years) => {
-        years["2020"] = {
-          ...years["2020"],
-          "2020-12-25": ["Christmas Day; Boxing Day"],
-        };
-      },
+      edit: (lines: string[]) =>
+        lines.map((line) =>
+          line.startsWith("N\tCZ\t\t2020\t2020-12-25\t")
+            ? "N\tCZ\t\t2020\t2020-12-25\tChristmas Day; Boxing Day"
+            : line,
+        ),
       message: /merged name/u,
     },
     {
-      name: "an empty year",
-      edit: (years: Years) => {
-        years["2020"] = {};
-      },
-      message: /empty year/u,
-    },
-    {
       name: "unsorted names",
-      edit: (years: Years) => {
-        years["2020"] = { ...years["2020"], "2020-01-01": ["B", "A"] };
-      },
+      edit: (lines: string[]) =>
+        lines.map((line) =>
+          line.startsWith("N\tCZ\t\t2020\t2020-01-01\t")
+            ? "N\tCZ\t\t2020\t2020-01-01\tB|A"
+            : line,
+        ),
       message: /sorted and unique/u,
     },
     {
       name: "a missing exported year",
-      edit: (years: Years) => {
-        delete years["2020"];
-      },
+      edit: (lines: string[]) =>
+        lines.filter((line) => !line.startsWith("N\tCZ\t\t2020\t")),
       message: /not the exported range/u,
     },
+    {
+      name: "a subdivision removal carrying names",
+      edit: (lines: string[]) => [
+        ...lines,
+        "S-\tUS\tCA\t2026\t2026-01-01\tUnexpected Name",
+      ],
+      message: /removal must not carry names/u,
+    },
   ])("rejects $name", async ({ edit, message }) => {
-    const files = await withSnapshot(edit);
+    const files = await withEditedTsv(edit);
     expect(() => validateHolidayInputs(files)).toThrow(message);
   });
 });
