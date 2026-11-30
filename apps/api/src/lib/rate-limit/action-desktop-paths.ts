@@ -4,18 +4,12 @@ import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 
 /**
  * Why an action kind has no desktop path: the only cases a member's
- * text-only coding-agent harness cannot serve.
+ * coding-agent harness cannot serve.
  *
  * - `audio_input`: the work is speech-to-text over an audio recording.
  * - `no_model`: the kind meters a call that dispatches no model at all.
- * - `public_corpus`: the work processes the public legal corpus, never a
- *   member's data, so it stays on the platform.
  */
-export const DESKTOP_PATH_NONE_REASONS = [
-  "audio_input",
-  "no_model",
-  "public_corpus",
-] as const;
+export const DESKTOP_PATH_NONE_REASONS = ["audio_input", "no_model"] as const;
 type DesktopPathNoneReason = (typeof DESKTOP_PATH_NONE_REASONS)[number];
 
 /**
@@ -78,7 +72,7 @@ export const ACTION_DESKTOP_PATHS = {
   "email.draft-reply": COMPLETION,
   "email.ask": COMPLETION,
   "playbooks.derive-ask": COMPLETION,
-  "case-law.analysis": none("public_corpus"),
+  "case-law.analysis": COMPLETION,
   "case-law.search-refine": COMPLETION,
   "case-law.search-expand": COMPLETION,
   "case-law.research-answers": COMPLETION,
