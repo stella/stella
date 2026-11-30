@@ -61,8 +61,8 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
  * searchable on the engine's own commit timer, and only the proof drain's
  * census after the publish barrier applies them.
  *
- * - a queued request is searchable within the commit window with no further
- *   request;
+ * - a queued request is searchable before its proof deadline (twice the
+ *   publish delay from its send) with no further request;
  * - an append cycle that stops right after the engine accepted converges, by
  *   a later drain alone, to exactly one applied copy of each revision;
  * - a revision the engine never published (a lost write-ahead log) is
@@ -80,6 +80,11 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 const runEngineTests = process.env["STELLA_RUN_CORPUS_ENGINE_TESTS"] === "true";
 
 const COMMIT_TIMEOUT_SECS = 5;
+/**
+ * The proof deadline at this commit window, as the store counts it: two
+ * publish delays of the window plus the 5 s margin.
+ */
+const QUEUED_PROOF_DEADLINE_MS = 2 * (COMMIT_TIMEOUT_SECS * 1000 + 5000);
 const POLL_MS = 500;
 const TEST_TIMEOUT_MS = 300_000;
 /** Decision-sized revisions: four passages of 16 KiB. */
@@ -215,7 +220,7 @@ const publishedSplits = async (indexId: string): Promise<number> => {
 describe.skipIf(!runEngineTests)("the engine's queued commit", () => {
   // timeout: the commit window and the wait for publication.
   test(
-    "a queued request becomes searchable within the commit window with no further request",
+    "a queued request becomes searchable before its proof deadline with no further request",
     async () => {
       const indexId = `queued_visible_${RUN}`;
       await createRawCorpusEngineIndex(indexId, COMMIT_TIMEOUT_SECS);
@@ -245,9 +250,13 @@ describe.skipIf(!runEngineTests)("the engine's queued commit", () => {
         {
           description: `the queued request into ${indexId} to be searchable`,
           intervalMs: POLL_MS,
-          timeoutMs: 2 * (COMMIT_TIMEOUT_SECS * 1000 + 5000), // timeout: the proof deadline, past which an inexact count is retired
+          timeoutMs: QUEUED_PROOF_DEADLINE_MS, // timeout: the proof deadline, past which an inexact count is retired
         },
       );
+      // Counted from the send, the ingest included.
+      expect(
+        SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE.nowMs() - sentAtMs,
+      ).toBeLessThan(QUEUED_PROOF_DEADLINE_MS);
       console.info(
         `queued request: answered in ${Math.round(answeredMs)} ms, searchable in ${Math.round(SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE.nowMs() - sentAtMs)} ms at a ${COMMIT_TIMEOUT_SECS} s commit window`,
       );
@@ -440,6 +449,32 @@ const drainAt = async (entityIds: readonly string[], aheadMs: number) =>
     testNow: await databaseNow(aheadMs),
   });
 
+/**
+ * A drain whose clock is `afterMs` past the latest acceptance among the
+ * entities' committed revisions, so a probe between barrier and deadline
+ * lands there however long the publication wait took.
+ */
+const drainAfterAcceptance = async (
+  entityIds: readonly string[],
+  afterMs: number,
+) => {
+  const row = (
+    await db.execute<{ ms: number | null }>(
+      sql`SELECT (extract(epoch FROM max(${corpusIndexProjectionIntents.appendCommittedAt})) * 1000 + ${afterMs})::float8 AS ms
+        FROM ${corpusIndexProjectionIntents}
+        WHERE ${inArray(corpusIndexProjectionIntents.entityId, [...entityIds])}
+          AND ${corpusIndexProjectionIntents.status} = 'append_committed'`,
+    )
+  ).rows.at(0);
+  return await drainCorpusProjectionProofs({
+    runInTransaction,
+    client: engine,
+    ...TARGET,
+    scope: scopeOf(entityIds),
+    testNow: new Date(row?.ms ?? panic("No accepted revision to drain")),
+  });
+};
+
 const intentsOf = async (entityIds: readonly string[]) =>
   await db
     .select()
@@ -592,12 +627,14 @@ describe.skipIf(!runEngineTests)("the queued append path, end to end", () => {
             delivery: { type: "ingest_api" },
           }),
       );
-      expect(await drainAt(entityIds, PUBLISH_DELAY_MS + 1000)).toMatchObject({
+      expect(
+        await drainAfterAcceptance(entityIds, PUBLISH_DELAY_MS + 1000),
+      ).toMatchObject({
         waiting: 1,
         applied: 0,
       });
       expect(
-        await drainAt(entityIds, 2 * PUBLISH_DELAY_MS + 1000),
+        await drainAfterAcceptance(entityIds, 2 * PUBLISH_DELAY_MS + 1000),
       ).toMatchObject({ retired: 1, applied: 0 });
       const [state] = await statesOf(entityIds);
       expect({
@@ -639,22 +676,31 @@ describe.skipIf(!runEngineTests)("the queued append path, end to end", () => {
     "a request the engine was given twice counts in excess and is never applied",
     async () => {
       const entityIds = await seedEntities(1);
+      const deliveries: CorpusIndexIngestOutcome["type"][] = [];
       const twice: Pick<CorpusIndexClient, "ingestQueuedBatch"> = {
         ingestQueuedBatch: async (input) => {
-          await engine.ingestQueuedBatch(input);
-          return await engine.ingestQueuedBatch(input);
+          const first = await engine.ingestQueuedBatch(input);
+          const second = await engine.ingestQueuedBatch(input);
+          deliveries.push(first.type, second.type);
+          return second;
         },
       };
       expect(await appendCycle(entityIds, twice)).toMatchObject({
         accepted: 1,
       });
+      expect(deliveries).toEqual(["committed", "committed"]);
       await waitForEveryShardPublished(projectionIndexId);
-      expect(await drainAt(entityIds, PUBLISH_DELAY_MS + 1000)).toMatchObject({
-        waiting: 1,
-        applied: 0,
-      });
+      const intent =
+        (await intentsOf(entityIds)).at(0) ?? panic("No accepted revision");
+      const expected =
+        intent.expectedDocumentCount ?? panic("No accepted document count");
+      const counts = await exactCounts(projectionIndexId, [intent.id]);
+      expect(counts.get(intent.id)).toBe(2 * expected);
       expect(
-        await drainAt(entityIds, 2 * PUBLISH_DELAY_MS + 1000),
+        await drainAfterAcceptance(entityIds, PUBLISH_DELAY_MS + 1000),
+      ).toMatchObject({ waiting: 1, applied: 0 });
+      expect(
+        await drainAfterAcceptance(entityIds, 2 * PUBLISH_DELAY_MS + 1000),
       ).toMatchObject({ retired: 1, applied: 0 });
       const [state] = await statesOf(entityIds);
       expect(state?.appliedRevision).toBeNull();

@@ -425,11 +425,13 @@ type ReadCorpusProjectionRouteBacklogOptions = {
 /**
  * How far behind one route's reservation queue is: the instant, in epoch
  * milliseconds, from which its oldest reservable state has been runnable, or
- * null when a reservation would find nothing now. It reads the reservation's
- * own queue statement (`corpusProjectionReservationQueue`), unattested routes
- * and the append gate included, so a route reads as idle only when its
- * reservation would be empty too; it locks nothing. A scheduler uses it to
- * hand slots to the routes that have work, oldest first.
+ * null when none is. It reads the reservation's own queue statement
+ * (`corpusProjectionReservationQueue`), unattested routes and the append gate
+ * included, so a route reads as idle only when its reservation would be empty
+ * too. It locks nothing, so it is a scheduling hint, not a claim: a row
+ * another reservation holds is still counted here, and the reservation that
+ * follows may find nothing. A scheduler uses it to hand slots to the routes
+ * that have work, oldest first.
  */
 export const readCorpusProjectionRouteBacklogTx = async (
   tx: Transaction,
@@ -2429,6 +2431,16 @@ const committedFaultIsDocuments = (intent: CommittedIntentRow): boolean => {
   }
 };
 
+/**
+ * When the census behind a decision looked at the engine: its dated start
+ * when the caller read one, otherwise the proof's own transaction clock. A
+ * census that started before the barrier, or before the proof deadline, says
+ * nothing final about what the engine published by then, so the barrier and
+ * the deadline are compared with when it looked, not with when it settled.
+ */
+const censusLookedAt = ({ timing, transitionAt }: ProofContext): Date =>
+  timing.censusStart?.at ?? transitionAt;
+
 const committedBarrierOf = (intent: CommittedIntentRow) =>
   intent.appendPublishBarrierAt ??
   panic(`Committed projection intent has no barrier: ${intent.id}`);
@@ -2454,7 +2466,7 @@ const decideProvenRevision = (
   ) {
     return { type: "stale", intent: committed };
   }
-  return context.transitionAt.getTime() <
+  return censusLookedAt(context).getTime() <
     committedBarrierOf(committed).getTime()
     ? awaitingPublication(committed)
     : { type: "apply", intent: committed };
@@ -2477,6 +2489,7 @@ const decideUnprovenRevision = (
     return superseded;
   }
   const { manifest, transitionAt } = context;
+  const lookedAt = censusLookedAt(context);
   const committed =
     intent ?? panic(`Lost unproven intent ${revision.revision}`);
   const state =
@@ -2555,7 +2568,7 @@ const decideUnprovenRevision = (
         )
       : awaitingPublication(committed);
   }
-  return transitionAt.getTime() <
+  return lookedAt.getTime() <
     corpusProjectionAcceptedAppendProofDeadline(
       committedBarrierOf(committed),
       manifest,
