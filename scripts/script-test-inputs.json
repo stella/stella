@@ -372,6 +372,9 @@
     "scripts/promote-desktop-release.test.sh": ["**"],
     "scripts/promote-dispatch.test.ts": ["**"],
     "scripts/proof-run-titles.test.ts": ["**"],
+    "scripts/prune-superseded-release-drafts.test.ts": [
+      "scripts/prune-superseded-release-drafts.sh"
+    ],
     "scripts/public-law-surface-consumers.test.ts": ["**"],
     "scripts/publish-declarations.test.ts": ["**"],
     "scripts/publish-manifest.test.ts": ["**"],
