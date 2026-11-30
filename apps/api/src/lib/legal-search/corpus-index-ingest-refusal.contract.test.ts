@@ -102,11 +102,10 @@ const ingestAll = async (indexId: string, requests: BacklogRequest[]) => {
   const outcomes = await Promise.all(
     requests.map(
       async ({ ndjson }): Promise<CorpusIndexIngestOutcome> =>
-        await client.ingestCommittedBatch({
+        await client.ingestQueuedBatch({
           indexId,
           ndjson,
           observer: "unobserved",
-          commitTimeoutSecs: COMMIT_TIMEOUT_SECS,
         }),
     ),
   );
@@ -179,8 +178,8 @@ describe.skipIf(!runEngineTests)("corpus engine ingest refusals", () => {
     TEST_TIMEOUT_MS,
   );
 
-  // timeout: refusals are retried for up to 30 s per request before the
-  // commit window.
+  // timeout: refusals are retried inside the queued ingest budget, then
+  // every shard publishes what it persisted.
   test(
     "refused requests sent again commit every request's documents exactly once",
     async () => {

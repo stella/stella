@@ -41,6 +41,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
   recordAcceptedCorpusProjectionAppendsTx,
   reserveCorpusProjectionIntentsTx,
@@ -59,14 +60,15 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
  * The queued append path against the engine itself. A queued request returns
  * once the engine holds the documents in its write-ahead log; they become
  * searchable on the engine's own commit timer, and only the proof drain's
- * census after the publish barrier applies them.
+ * exact census applies them.
  *
- * - a queued request is searchable before its proof deadline (twice the
- *   publish delay from its send) with no further request;
+ * - a queued request is searchable within twice the publish delay of its
+ *   send with no further request;
  * - an append cycle that stops right after the engine accepted converges, by
  *   a later drain alone, to exactly one applied copy of each revision;
  * - a revision the engine never published (a lost write-ahead log) is
- *   retired at its proof deadline and applied once appended again;
+ *   retired once the engine's shard positions prove it final, and applied
+ *   once appended again;
  * - a request delivered twice counts in excess and is never applied;
  * - queued requests cut no more splits than waited ones for the same input,
  *   and the suite prints both chains' decisions per second as measured here.
@@ -80,11 +82,8 @@ import { createTestPglite } from "@/api/tests/pglite-test-db";
 const runEngineTests = process.env["STELLA_RUN_CORPUS_ENGINE_TESTS"] === "true";
 
 const COMMIT_TIMEOUT_SECS = 5;
-/**
- * The proof deadline at this commit window, as the store counts it: two
- * publish delays of the window plus the 5 s margin.
- */
-const QUEUED_PROOF_DEADLINE_MS = 2 * (COMMIT_TIMEOUT_SECS * 1000 + 5000);
+/** Two publish delays at this commit window: the bound visibility is held to. */
+const QUEUED_VISIBILITY_BOUND_MS = 2 * (COMMIT_TIMEOUT_SECS * 1000 + 5000);
 const POLL_MS = 500;
 const TEST_TIMEOUT_MS = 300_000;
 /** Decision-sized revisions: four passages of 16 KiB. */
@@ -220,7 +219,7 @@ const publishedSplits = async (indexId: string): Promise<number> => {
 describe.skipIf(!runEngineTests)("the engine's queued commit", () => {
   // timeout: the commit window and the wait for publication.
   test(
-    "a queued request becomes searchable before its proof deadline with no further request",
+    "a queued request becomes searchable within two publish delays with no further request",
     async () => {
       const indexId = `queued_visible_${RUN}`;
       await createRawCorpusEngineIndex(indexId, COMMIT_TIMEOUT_SECS);
@@ -250,13 +249,13 @@ describe.skipIf(!runEngineTests)("the engine's queued commit", () => {
         {
           description: `the queued request into ${indexId} to be searchable`,
           intervalMs: POLL_MS,
-          timeoutMs: QUEUED_PROOF_DEADLINE_MS, // timeout: the proof deadline, past which an inexact count is retired
+          timeoutMs: QUEUED_VISIBILITY_BOUND_MS, // timeout: two publish delays at this commit window
         },
       );
       // Counted from the send, the ingest included.
       expect(
         SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE.nowMs() - sentAtMs,
-      ).toBeLessThan(QUEUED_PROOF_DEADLINE_MS);
+      ).toBeLessThan(QUEUED_VISIBILITY_BOUND_MS);
       console.info(
         `queued request: answered in ${Math.round(answeredMs)} ms, searchable in ${Math.round(SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE.nowMs() - sentAtMs)} ms at a ${COMMIT_TIMEOUT_SECS} s commit window`,
       );
@@ -275,13 +274,15 @@ describe.skipIf(!runEngineTests)("the engine's queued commit", () => {
       const waited = await runChain(
         waitedIndex,
         syntheticChain(2),
-        async (ndjson) =>
-          await engine.ingestCommittedBatch({
+        async (ndjson) => {
+          const outcome = await engine.ingestQueuedBatch({
             indexId: waitedIndex,
             ndjson,
             observer: "unobserved",
-            commitTimeoutSecs: COMMIT_TIMEOUT_SECS,
-          }),
+          });
+          await waitForEveryShardPublished(waitedIndex);
+          return outcome;
+        },
       );
       const queued = await runChain(
         queuedIndex,
@@ -444,6 +445,10 @@ const drainAt = async (entityIds: readonly string[], aheadMs: number) =>
   await drainCorpusProjectionProofs({
     runInTransaction,
     client: engine,
+    // A log per drain: these drains date readings at a test clock ahead of
+    // the engine, and a reading kept across drains would then claim
+    // acceptances made after it was actually taken.
+    log: createCorpusProjectionPublicationLog(),
     ...TARGET,
     scope: scopeOf(entityIds),
     testNow: await databaseNow(aheadMs),
@@ -469,6 +474,10 @@ const drainAfterAcceptance = async (
   return await drainCorpusProjectionProofs({
     runInTransaction,
     client: engine,
+    // A log per drain: these drains date readings at a test clock ahead of
+    // the engine, and a reading kept across drains would then claim
+    // acceptances made after it was actually taken.
+    log: createCorpusProjectionPublicationLog(),
     ...TARGET,
     scope: scopeOf(entityIds),
     testNow: new Date(row?.ms ?? panic("No accepted revision to drain")),
@@ -590,7 +599,7 @@ describe.skipIf(!runEngineTests)("the queued append path, end to end", () => {
 
   // timeout: an append, the engine's commit window and publication.
   test(
-    "a revision the engine never published is retired at its proof deadline and applied once appended again",
+    "a revision the engine never published is retired once its positions prove it final, and applied once appended again",
     async () => {
       const entityIds = await seedEntities(1);
       // What a lost write-ahead log leaves: an acceptance recorded for
@@ -627,15 +636,14 @@ describe.skipIf(!runEngineTests)("the queued append path, end to end", () => {
             delivery: { type: "ingest_api" },
           }),
       );
-      expect(
-        await drainAfterAcceptance(entityIds, PUBLISH_DELAY_MS + 1000),
-      ).toMatchObject({
-        waiting: 1,
+      // The engine has published everything written before this reading, so
+      // the absent revision is final before its barrier: the positions, not
+      // a clock, retire it.
+      await waitForEveryShardPublished(projectionIndexId);
+      expect(await drainAfterAcceptance(entityIds, 1000)).toMatchObject({
+        retired: 1,
         applied: 0,
       });
-      expect(
-        await drainAfterAcceptance(entityIds, 2 * PUBLISH_DELAY_MS + 1000),
-      ).toMatchObject({ retired: 1, applied: 0 });
       const [state] = await statesOf(entityIds);
       expect({
         workStatus: state?.workStatus,
@@ -696,11 +704,9 @@ describe.skipIf(!runEngineTests)("the queued append path, end to end", () => {
         intent.expectedDocumentCount ?? panic("No accepted document count");
       const counts = await exactCounts(projectionIndexId, [intent.id]);
       expect(counts.get(intent.id)).toBe(2 * expected);
+      // A count never falls: an excess retires at the first census.
       expect(
         await drainAfterAcceptance(entityIds, PUBLISH_DELAY_MS + 1000),
-      ).toMatchObject({ waiting: 1, applied: 0 });
-      expect(
-        await drainAfterAcceptance(entityIds, 2 * PUBLISH_DELAY_MS + 1000),
       ).toMatchObject({ retired: 1, applied: 0 });
       const [state] = await statesOf(entityIds);
       expect(state?.appliedRevision).toBeNull();

@@ -53,6 +53,7 @@ import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -684,7 +685,7 @@ if (!databaseUrl || !runPostgresTests) {
             proveAcceptedCorpusProjectionAppendsTx(tx, {
               indexId: fixture.indexId,
               census: census.value,
-              timing: { type: "after_barrier" },
+              timing: await proofTimingAt(tx),
             }),
           );
           await proving.held;
@@ -840,7 +841,7 @@ if (!databaseUrl || !runPostgresTests) {
           return await proveAcceptedCorpusProjectionAppendsTx(tx, {
             indexId: fixture.indexId,
             census,
-            timing: { type: "after_barrier" },
+            timing: await proofTimingAt(tx, { testNow: barrier }),
             testNow: barrier,
           });
         };

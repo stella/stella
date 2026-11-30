@@ -72,6 +72,7 @@ import {
   resetLogSinkForTesting,
   setLogSinkForTesting,
 } from "@/api/lib/observability/logger";
+import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
@@ -581,7 +582,7 @@ describe("route readiness proof", () => {
           await proveAcceptedCorpusProjectionAppendsTx(tx, {
             indexId: ROUTE.indexId,
             census: census.isOk() ? census.value : panic("Census failed"),
-            timing: { type: "after_barrier" },
+            timing: await proofTimingAt(tx),
           }),
       );
     };

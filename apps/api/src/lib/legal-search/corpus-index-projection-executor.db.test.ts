@@ -14,7 +14,10 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  type CorpusIndexClient,
+  CorpusIndexError,
+} from "@/api/lib/legal-search/corpus-index-client";
 import {
   CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,
   type CorpusIndexIngestOutcome,
@@ -32,6 +35,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import { CORPUS_PROJECTION_APPEND_UNKNOWN_ATTEMPT_LIMIT } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
@@ -41,6 +45,7 @@ import {
   ingestOutcomeOf,
 } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
+import { unknownShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -151,34 +156,59 @@ const reservedIntents = async (entityIds: readonly string[]) =>
       )
   ).length;
 
-/** What a census after the barrier finds of the documents an engine accepted. */
-type Publication = "complete" | "missing" | "partial" | "unavailable";
+/** What a census finds of the documents an engine accepted, once it published them. */
+type Publication =
+  "complete" | "missing" | "partial" | "duplicated" | "unavailable";
+
+const SHARD_ID = "shard-0";
 
 /**
- * The engine as the projection sees it: the documents each accepted revision
- * published, and the census the proof drain reads them back with. A queued
- * request publishes nothing before the barrier, and the drain looks only
- * after it, so recording them at acceptance is what the drain would see.
+ * The engine as the projection sees it: one ingest shard whose written
+ * position an accepted request advances and whose published position only
+ * `publish` moves, and the census the proof drain reads the documents back
+ * with. A census counts only what the shard published, so the positions and
+ * the counts never disagree.
  */
 const createLegislationEngine = (publication: Publication = "complete") => {
+  const writtenCounts = new Map<string, number>();
   const publishedCounts = new Map<string, number>();
+  const shard = { written: 0, published: 0 };
+  const readIngestShardPositions: CorpusIndexClient["readIngestShardPositions"] =
+    async () => ({
+      type: "known",
+      positions: {
+        published: new Map([[SHARD_ID, shard.published]]),
+        written: new Map([[SHARD_ID, shard.written]]),
+      },
+    });
   return {
+    /** The drains of one scenario keep their readings in one log. */
+    log: createCorpusProjectionPublicationLog(),
     accept: (ndjson: string) => {
-      if (publication === "missing") {
-        return;
-      }
       for (const line of ndjson.split("\n")) {
         const { projection_revision } = JSON.parse(line);
         if (typeof projection_revision !== "string") {
-          panic("Published document has no revision");
+          panic("Accepted document has no revision");
         }
-        publishedCounts.set(
+        shard.written += 1;
+        writtenCounts.set(
           projection_revision,
-          (publishedCounts.get(projection_revision) ?? 0) + 1,
+          (writtenCounts.get(projection_revision) ?? 0) + 1,
         );
       }
     },
-    census: {
+    /** Publish everything written so far; a missing publication loses it. */
+    publish: () => {
+      shard.published = shard.written;
+      if (publication !== "missing") {
+        for (const [revision, count] of writtenCounts) {
+          publishedCounts.set(revision, count);
+        }
+      }
+      writtenCounts.clear();
+    },
+    client: {
+      readIngestShardPositions,
       aggregate: async ({ query }: { indexId: string; query: string }) => {
         if (publication === "unavailable") {
           return Result.err(
@@ -188,11 +218,25 @@ const createLegislationEngine = (publication: Publication = "complete") => {
             }),
           );
         }
+        const counted = (count: number) => {
+          switch (publication) {
+            case "partial":
+              return count - 1;
+            case "duplicated":
+              return count + 1;
+            case "complete":
+            case "missing":
+              return count;
+            default:
+              publication satisfies never;
+              return panic(`Unhandled publication: ${String(publication)}`);
+          }
+        };
         return Result.ok({
           projection_revisions: {
             buckets: Array.from(publishedCounts, ([key, count]) => ({
               key,
-              doc_count: publication === "partial" ? count - 1 : count,
+              doc_count: counted(count),
             })).filter(
               ({ key, doc_count }) =>
                 query.includes(`"${key}"`) && doc_count > 0,
@@ -261,24 +305,30 @@ const databaseNowPlus = async (offsetMs: number) => {
   return new Date(row?.ms ?? panic("The database returned no clock"));
 };
 
-/** Past the barrier of every acceptance recorded so far, before its proof deadline. */
+/** Past the barrier of every acceptance recorded so far. */
 const PAST_BARRIER_MS = LEGISLATION_PUBLISH_DELAY_MS + 1000;
-/** Past the proof deadline (one more publish delay) of every such acceptance. */
-const PAST_PROOF_DEADLINE_MS = 2 * LEGISLATION_PUBLISH_DELAY_MS + 1000;
+/** Far past every barrier: a week, many publish delays later. */
+const LONG_PAST_BARRIER_MS = 7 * 24 * 60 * 60_000;
 
-/** One proof drain over `entityIds` at the database clock `offsetMs` ahead. */
+/**
+ * One proof drain over `entityIds` at the database clock `offsetMs` ahead,
+ * reading the engine's shard positions unless `positions` stands in for them.
+ */
 const drainLegislationProofs = async ({
   engine,
   entityIds,
   offsetMs,
+  positions = engine.client.readIngestShardPositions,
 }: {
   engine: LegislationEngine;
   entityIds: readonly SafeId<"legislationDocument">[];
   offsetMs: number;
+  positions?: CorpusIndexClient["readIngestShardPositions"];
 }) =>
   await drainCorpusProjectionProofs({
     runInTransaction,
-    client: engine.census,
+    client: { ...engine.client, readIngestShardPositions: positions },
+    log: engine.log,
     ...LEGISLATION_TARGET,
     scope: { type: "subjects", entityIds },
     testNow: await databaseNowPlus(offsetMs),
@@ -494,6 +544,7 @@ test("repeated 413 cycles park only the rejected revision after its healthy batc
     expect(third.requestCount).toBe(1);
     expect(requestSizes).toEqual([2, 1, 1]);
     expect(await intentStatuses([healthyEntity])).toEqual(["append_committed"]);
+    engine.publish();
     const proved = await drainLegislationProofs({
       engine,
       entityIds: [healthyEntity],
@@ -738,6 +789,7 @@ test("a request committed after refusals records its revisions accepted for the 
     entityIds.map(() => "append_committed"),
   );
 
+  engine.publish();
   const proved = await drainLegislationProofs({
     engine,
     entityIds,
@@ -762,6 +814,7 @@ describe("pacing", () => {
           turns.push(maxWaitMs);
           return { type: "paced", waitedMs: 1234 };
         },
+        bookedForMs: () => 0,
       },
     });
     expect(result).toMatchObject({ accepted: 2, requestCount: 1 });
@@ -791,6 +844,7 @@ describe("pacing", () => {
           type: "deadline",
           waitMs: maxWaitMs + 1,
         }),
+        bookedForMs: () => 0,
       },
     });
     expect(sent).toBe(0);
@@ -801,6 +855,32 @@ describe("pacing", () => {
       cancelled: 2,
     });
     expect(await intentStatuses(entityIds)).toEqual(["cancelled", "cancelled"]);
+  });
+
+  test("a pacer booked past the fill window reserves nothing and says when it could", async () => {
+    const entityIds = await seedLegislation([74, 75]);
+    const asked: (string | null)[] = [];
+    const result = await runLegislationCycleAnswering({
+      entityIds,
+      text: "An act behind a full pacer.",
+      answer: async () => panic("A paced cycle must not reach the engine"),
+      pacer: {
+        pace: async () => panic("A paced cycle must not take a turn"),
+        bookedForMs: (indexId) => {
+          asked.push(indexId);
+          return 600_000 + 4321;
+        },
+      },
+    });
+    expect(asked).toEqual([null]);
+    expect(result).toMatchObject({
+      status: "paced",
+      cycleRetryDelayMs: 4321,
+      reserved: 0,
+      requestCount: 0,
+    });
+    // Nothing was reserved, so nothing waits on a lease.
+    expect(await intentStatuses(entityIds)).toEqual([]);
   });
 });
 
@@ -876,6 +956,7 @@ const expectNothingApplied = async (
 test.each([
   ["missing", 80, "inexact"],
   ["partial", 82, "inexact"],
+  ["duplicated", 86, "excess"],
   ["unavailable", 84, "census_failed"],
 ] as const)(
   "an accepted request whose publication is %s never records applied progress",
@@ -893,7 +974,7 @@ test.each([
       engine,
     });
     // The acceptance is recorded and the chain goes on: nothing is decided
-    // until a census after the barrier.
+    // until a census after the barrier or after the engine published it.
     expect(requests).toBeGreaterThan(0);
     expect(result.status).toBe("completed");
     expect(result.accepted).toBe(2);
@@ -903,60 +984,93 @@ test.each([
     );
     await expectNothingApplied(entityIds);
 
-    const beforeDeadline = await drainLegislationProofs({
-      engine,
-      entityIds,
-      offsetMs: PAST_BARRIER_MS,
-    });
-    const atDeadline = await drainLegislationProofs({
-      engine,
-      entityIds,
-      offsetMs: PAST_PROOF_DEADLINE_MS,
-    });
+    // The engine has not published yet: however late the census looks, an
+    // absent revision may still be on its way, so no clock retires it.
+    for (const offsetMs of [PAST_BARRIER_MS, LONG_PAST_BARRIER_MS]) {
+      expect(
+        await drainLegislationProofs({ engine, entityIds, offsetMs }),
+      ).toMatchObject(
+        census === "census_failed"
+          ? {
+              claimed: 0,
+              applied: 0,
+              waiting: 0,
+              retired: 0,
+              censusFailures: [
+                { indexId: expect.any(String), claimed: entityIds.length },
+              ],
+            }
+          : {
+              claimed: 2,
+              applied: 0,
+              waiting: 2,
+              retired: 0,
+              censusFailures: [],
+              publicationUnknown: [],
+            },
+      );
+    }
+    expect(await intentStatuses(entityIds)).toEqual(
+      entityIds.map(() => "append_committed"),
+    );
+
+    engine.publish();
     switch (census) {
       case "inexact":
-        // Publication may still be on its way until the proof deadline;
-        // after it the engine lost the documents, which charges no revision.
-        expect(beforeDeadline).toMatchObject({
-          claimed: 2,
-          applied: 0,
-          waiting: 2,
-          retired: 0,
-          censusFailures: [],
-        });
-        expect(atDeadline).toMatchObject({
+        // The engine published past the revisions and still counts them
+        // inexactly: they will never be exact. The engine lost the documents,
+        // which charges no revision.
+        expect(
+          await drainLegislationProofs({
+            engine,
+            entityIds,
+            offsetMs: PAST_BARRIER_MS,
+          }),
+        ).toMatchObject({
           claimed: 2,
           applied: 0,
           waiting: 0,
           retired: 2,
           censusFailures: [],
         });
-        expect(await intentStatuses(entityIds)).toEqual(
-          entityIds.map(() => "cleanup_pending"),
-        );
-        expect(await projectionStates(entityIds)).toEqual(
-          entityIds.map((entityId) => ({
-            entityId,
-            workStatus: "retry_scheduled",
-            failureAttempts: 0,
-            lastFailureKind: "append_unknown",
-            appendRequestCap: 512,
-          })),
-        );
+        break;
+      case "excess":
+        // A count above what was written never falls back, so it retires at
+        // once, even with no evidence of publication at all.
+        expect(
+          await drainLegislationProofs({
+            engine,
+            entityIds,
+            offsetMs: PAST_BARRIER_MS,
+            positions: unknownShardPositions,
+          }),
+        ).toMatchObject({
+          claimed: 2,
+          applied: 0,
+          waiting: 0,
+          retired: 2,
+          censusFailures: [],
+          publicationUnknown: [expect.any(String)],
+        });
         break;
       case "census_failed":
-        // A census that does not answer decides nothing, however late.
-        for (const drained of [beforeDeadline, atDeadline]) {
-          expect(drained).toMatchObject({
-            claimed: 0,
-            applied: 0,
-            waiting: 0,
-            retired: 0,
-            censusFailures: [
-              { indexId: expect.any(String), claimed: entityIds.length },
-            ],
-          });
-        }
+        // A census that does not answer decides nothing, even once the
+        // engine's positions prove the revisions final.
+        expect(
+          await drainLegislationProofs({
+            engine,
+            entityIds,
+            offsetMs: PAST_BARRIER_MS,
+          }),
+        ).toMatchObject({
+          claimed: 0,
+          applied: 0,
+          waiting: 0,
+          retired: 0,
+          censusFailures: [
+            { indexId: expect.any(String), claimed: entityIds.length },
+          ],
+        });
         expect(await intentStatuses(entityIds)).toEqual(
           entityIds.map(() => "append_committed"),
         );
@@ -965,11 +1079,25 @@ test.each([
         census satisfies never;
         panic(`Unhandled census: ${String(census)}`);
     }
+    if (census !== "census_failed") {
+      expect(await intentStatuses(entityIds)).toEqual(
+        entityIds.map(() => "cleanup_pending"),
+      );
+      expect(await projectionStates(entityIds)).toEqual(
+        entityIds.map((entityId) => ({
+          entityId,
+          workStatus: "retry_scheduled",
+          failureAttempts: 0,
+          lastFailureKind: "append_unknown",
+          appendRequestCap: 512,
+        })),
+      );
+    }
     await expectNothingApplied(entityIds);
   },
 );
 
-test("a serving generation applies an accepted batch whole, and only after its barrier", async () => {
+test("a serving generation applies an accepted batch whole, and only once the engine published it", async () => {
   const entityIds = await seedLegislation([90, 91]);
   await db
     .update(corpusIndexGenerations)
@@ -988,12 +1116,21 @@ test("a serving generation applies an accepted batch whole, and only after its b
     expect(result.status).toBe("completed");
     expect(result.accepted).toBe(2);
 
-    // Before the barrier no census looks, so nothing is served.
+    // Before the barrier, with nothing published, no census looks.
     expect(
       await drainLegislationProofs({ engine, entityIds, offsetMs: 0 }),
     ).toMatchObject({ claimed: 0, applied: 0 });
+    // Past it, the census finds nothing published yet, and waits.
+    expect(
+      await drainLegislationProofs({
+        engine,
+        entityIds,
+        offsetMs: PAST_BARRIER_MS,
+      }),
+    ).toMatchObject({ claimed: 2, applied: 0, waiting: 2 });
     await expectNothingApplied(entityIds);
 
+    engine.publish();
     expect(
       await drainLegislationProofs({
         engine,

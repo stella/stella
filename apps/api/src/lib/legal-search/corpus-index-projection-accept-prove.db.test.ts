@@ -16,7 +16,10 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  type CorpusIndexClient,
+  CorpusIndexError,
+} from "@/api/lib/legal-search/corpus-index-client";
 import type { CorpusIndexIngestOutcome } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -38,8 +41,14 @@ import {
   executeCorpusProjectionProofCycle,
 } from "@/api/lib/legal-search/corpus-index-projection-prover";
 import {
+  CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
+  type CorpusProjectionPublication,
+  type CorpusProjectionPublicationLog,
+  createCorpusProjectionPublicationLog,
+  observeCorpusProjectionPublication,
+} from "@/api/lib/legal-search/corpus-index-projection-publication";
+import {
   type AcceptedCorpusProjectionAppendProof,
-  type CorpusProjectionProofTiming,
   proveAcceptedCorpusProjectionAppendsTx,
   readCorpusProjectionRouteBacklogTx,
   recordAcceptedCorpusProjectionAppendsTx,
@@ -49,6 +58,12 @@ import {
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
+import {
+  caughtUpShardPositions,
+  laggingShardPositions,
+  proofTimingAt,
+  unknownShardPositions,
+} from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -58,7 +73,7 @@ const TARGET = {
   generation: "legislation_v2",
 } as const;
 const MANIFEST = CORPUS_INDEX_MANIFESTS.legislation_v2;
-/** One commit window plus margin: barrier after acceptance, deadline after barrier. */
+/** One commit window plus margin: the barrier after acceptance. */
 const PUBLISH_DELAY_MS = corpusIndexAppendPublishDelayMs(MANIFEST);
 const SOURCE_ID = toSafeId<"legislationSource">(
   "0198e331-e578-7000-8000-0000000007f1",
@@ -142,12 +157,23 @@ const seedEntities = async (count: number) => {
 };
 
 /**
+ * The ingest shard an engine writes to: how many records it wrote and how
+ * many of them it published, in log order. `id` changes when the shard is
+ * lost with its write-ahead log, so the old one is no longer listed.
+ */
+type FakeShard = { id: number; written: number; published: number };
+
+/**
  * The engine as the projection sees it: documents an ingest accepted but no
- * commit published yet, and the documents a census can count.
+ * commit published yet, the documents a census can count, and the shard
+ * positions that say which acceptances are final. Every unpublished document
+ * is a record of the live shard past its published position, so the
+ * positions and the counts never disagree.
  */
 type FakeEngine = {
   unpublished: Map<string, number>;
   published: Map<string, number>;
+  shard: FakeShard;
   /** Indexes whose census answers with an outage, and how many more times. */
   censusOutages: Map<string, number>;
   /** Exact counts each census returned, per revision, since the last reset. */
@@ -158,6 +184,7 @@ const createEngine = (): FakeEngine => ({
   censusOutages: new Map(),
   unpublished: new Map(),
   published: new Map(),
+  shard: { id: 0, written: 0, published: 0 },
   censused: new Map(),
 });
 
@@ -181,6 +208,8 @@ type Harness = {
   engine: FakeEngine;
   crash: CrashPoint;
   transactions: number;
+  /** The prover's readings of the shard positions, kept across drains. */
+  log: CorpusProjectionPublicationLog;
 };
 
 const crashIf = (harness: Harness, matches: boolean, at: string) => {
@@ -209,7 +238,10 @@ const transactionRunner =
 
 /** How the engine takes one accepted request. */
 type IngestBehavior = {
-  /** Publish at once, as an engine whose commit timer fires before any census. */
+  /**
+   * Publish at once, as an engine whose commit timer fires before any
+   * census: the shard publishes everything written so far, in log order.
+   */
   publishOnAccept: boolean;
   /** Write the request's first document twice, so a census counts excess. */
   duplicate: boolean;
@@ -235,15 +267,15 @@ const engineClient = (
       if (typeof revision !== "string") {
         return panic("Projection document has no revision");
       }
-      addCount(
-        publishOnAccept ? harness.engine.published : harness.engine.unpublished,
-        revision,
-        1,
-      );
+      writeUnpublished(harness.engine, revision, 1);
+    }
+    if (publishOnAccept) {
+      publishAccepted(harness);
     }
     crashIf(harness, harness.crash.type === "ingest", "ingest receipt");
     return committedIngest();
   },
+  readIngestShardPositions: shardPositionsOf(harness.engine),
   aggregate: async ({ indexId, query }: { indexId: string; query: string }) => {
     crashIf(harness, harness.crash.type === "census", "census");
     const outages = harness.engine.censusOutages.get(indexId) ?? 0;
@@ -276,7 +308,41 @@ const publishAccepted = (harness: Harness) => {
     addCount(harness.engine.published, revision, count);
   }
   harness.engine.unpublished.clear();
+  harness.engine.shard.published = harness.engine.shard.written;
 };
+
+/** The engine writes `count` records of `revision` to its shard, unpublished. */
+const writeUnpublished = (
+  engine: FakeEngine,
+  revision: string,
+  count: number,
+) => {
+  addCount(engine.unpublished, revision, count);
+  engine.shard.written += count;
+};
+
+/**
+ * The write-ahead log is lost before publication: its records never appear,
+ * and the shard that held them is gone; the engine writes to a new one.
+ */
+const loseUnpublished = (engine: FakeEngine) => {
+  engine.unpublished.clear();
+  engine.shard = { id: engine.shard.id + 1, written: 0, published: 0 };
+};
+
+/** The live shard's positions, as the engine reports them now. */
+const shardPositionsOf =
+  (engine: FakeEngine): CorpusIndexClient["readIngestShardPositions"] =>
+  async () => {
+    const shardId = `shard-${engine.shard.id}`;
+    return {
+      type: "known",
+      positions: {
+        published: new Map([[shardId, engine.shard.published]]),
+        written: new Map([[shardId, engine.shard.written]]),
+      },
+    };
+  };
 
 const survive = async (run: () => Promise<unknown>) => {
   const outcome = await Result.tryPromise({
@@ -296,7 +362,9 @@ const readIntents = async (entityIds: readonly string[]) =>
       status: corpusIndexProjectionIntents.status,
       leaseToken: corpusIndexProjectionIntents.leaseToken,
       expectedDocumentCount: corpusIndexProjectionIntents.expectedDocumentCount,
+      epoch: corpusIndexProjectionIntents.epoch,
       fingerprint: corpusIndexProjectionIntents.fingerprint,
+      indexId: corpusIndexProjectionIntents.indexId,
       appendPublishBarrierAt:
         corpusIndexProjectionIntents.appendPublishBarrierAt,
     })
@@ -310,6 +378,7 @@ const readStates = async (entityIds: readonly string[]) =>
       desiredAction: corpusIndexProjectionStates.desiredAction,
       desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
       desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
+      desiredIndexId: corpusIndexProjectionStates.desiredIndexId,
       appliedRevision: corpusIndexProjectionStates.appliedRevision,
       workStatus: corpusIndexProjectionStates.workStatus,
     })
@@ -367,7 +436,8 @@ const command: fc.Arbitrary<Command> = fc.oneof(
     weight: 2,
     arbitrary: fc.record({
       type: fc.constant("advance" as const),
-      ms: fc.constantFrom(PUBLISH_DELAY_MS + 1000, 2 * PUBLISH_DELAY_MS + 1000),
+      // Past one barrier, or a day: no clock retires a revision.
+      ms: fc.constantFrom(PUBLISH_DELAY_MS + 1000, 24 * 60 * 60_000),
     }),
   },
   {
@@ -393,10 +463,6 @@ const command: fc.Arbitrary<Command> = fc.oneof(
 );
 
 /** What a second prover holding the same census finds after the first. */
-const PROOF_CYCLE_TIMING = {
-  type: "after_barrier",
-} as const satisfies CorpusProjectionProofTiming;
-
 const REPEATED_PROOF = {
   applied: "already_applied",
   already_applied: "already_applied",
@@ -437,10 +503,18 @@ const acceptedIntentOf = async (run: ModelRun, index: number) =>
       intent.status === "append_committed",
   );
 
+/**
+ * The model's provers run on a virtual clock ahead of the database clock the
+ * append cycle records acceptances on, and date their readings by it. A
+ * reading kept from an earlier proof would then date an acceptance recorded
+ * after it, but before its virtual instant, as covered, so each proof starts
+ * a log of its own: its one reading covers every acceptance recorded so far.
+ */
 const proveDrain = async (run: ModelRun) =>
   await drainCorpusProjectionProofs({
     runInTransaction: transactionRunner(run.harness),
     client: engineClient(run.harness, PROVER_ENGINE),
+    log: createCorpusProjectionPublicationLog(),
     ...TARGET,
     scope: { type: "subjects", entityIds: run.entityIds.map(toLegislationId) },
     testNow: await now(run),
@@ -517,7 +591,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
       return;
     }
     case "lose_unpublished":
-      harness.engine.unpublished.clear();
+      loseUnpublished(harness.engine);
       return;
     case "miscount": {
       const accepted = await acceptedIntentOf(run, next.entity);
@@ -545,6 +619,15 @@ const applyCommand = async (run: ModelRun, next: Command) => {
       if (accepted.length === 0) {
         return;
       }
+      const at = await now(run);
+      // Read before the census, as the drain does; see `proveDrain`.
+      const publication = await observeCorpusProjectionPublication({
+        runInTransaction: transactionRunner(harness),
+        client: engineClient(harness, PROVER_ENGINE),
+        log: createCorpusProjectionPublicationLog(),
+        indexId: run.indexId,
+        testNow: at,
+      });
       const census = await proveCorpusProjectionRevisionsPresent({
         client: engineClient(harness, PROVER_ENGINE),
         indexId: run.indexId,
@@ -555,20 +638,16 @@ const applyCommand = async (run: ModelRun, next: Command) => {
         })),
       });
       const value = census.isOk() ? census.value : panic("Census failed");
-      const at = await now(run);
       const prove = async () =>
-        await db.transaction(
-          async (tx) =>
-            await proveAcceptedCorpusProjectionAppendsTx(
-              asTestRaw<Transaction>(tx),
-              {
-                indexId: run.indexId,
-                census: value,
-                timing: PROOF_CYCLE_TIMING,
-                testNow: at,
-              },
-            ),
-        );
+        await db.transaction(async (raw) => {
+          const tx = asTestRaw<Transaction>(raw);
+          return await proveAcceptedCorpusProjectionAppendsTx(tx, {
+            indexId: run.indexId,
+            census: value,
+            timing: await proofTimingAt(tx, { testNow: at, publication }),
+            testNow: at,
+          });
+        });
       const first = await prove();
       const second = await prove();
       // The second prover acts on nothing the first one already decided.
@@ -665,7 +744,9 @@ type ObservedIntent = Awaited<ReturnType<typeof readIntents>>[number];
 /**
  * What must hold after every step, crash or not: an accepted revision holds
  * no lease, a revision became applied only in a step whose census counted it
- * exactly, every applied revision still has exactly its documents, and no
+ * exactly, every applied revision still has exactly its documents, a revision
+ * its state still wants left acceptance for cleanup only when a census
+ * counted it in excess or none of its documents could still publish, and no
  * entity has more than one revision in flight beside the one it serves.
  */
 const assertStepInvariants = async (
@@ -680,6 +761,28 @@ const assertStepInvariants = async (
     if (intent.status === "append_committed") {
       expect(intent.leaseToken).toBeNull();
       expect(intent.appendPublishBarrierAt).not.toBeNull();
+    }
+    const state = states.find(({ entityId }) => entityId === intent.entityId);
+    const stillWanted =
+      state?.desiredAction === "upsert" &&
+      state.desiredEpoch === intent.epoch &&
+      state.desiredFingerprint === intent.fingerprint &&
+      state.desiredIndexId === intent.indexId;
+    if (
+      statusBefore.get(intent.id) === "append_committed" &&
+      intent.status === "cleanup_pending" &&
+      stillWanted
+    ) {
+      const expected =
+        intent.expectedDocumentCount ?? panic("Retired revision has no count");
+      const counted = run.harness.engine.censused.get(intent.id) ?? 0;
+      // No document of it is left to publish: its publication is final.
+      const final = !run.harness.engine.unpublished.has(intent.id);
+      expect({ step: step.type, excess: counted > expected, final }).toEqual(
+        expect.objectContaining(
+          counted > expected ? { excess: true } : { final: true },
+        ),
+      );
     }
     if (intent.status !== "applied") {
       continue;
@@ -733,7 +836,7 @@ const DELETE_OUTSTANDING = new Set<ObservedIntent["status"]>([
  * wants, unless an older copy's delete, which this model does not run, was
  * outstanding before the round and may hold its append back.
  */
-/** Append, let the engine publish, pass the proof deadline, and drain. */
+/** Append, let the engine publish, and drain well past the barrier. */
 const healthyRound = async (run: ModelRun) => {
   await applyCommand(run, {
     type: "append",
@@ -826,11 +929,7 @@ describe("accept, then prove", () => {
           async (commands) => {
             const entityIds = await seedEntities(ENTITIES_PER_RUN);
             const run: ModelRun = {
-              harness: {
-                engine: createEngine(),
-                crash: { type: "none" },
-                transactions: 0,
-              },
+              harness: freshHarness(),
               entityIds,
               indexId: await desiredIndexOf(
                 entityIds.at(0) ?? panic("Model run has no entity"),
@@ -939,26 +1038,50 @@ const censusOf = async (fixture: AcceptedFixture, documents: number) => {
   return census.isOk() ? census.value : panic("Census failed");
 };
 
+type ProveAtOptions = {
+  /** What the census counts of the revision's two documents. */
+  documents: number;
+  testNow?: Date;
+  /** The engine's evidence read before the census; none by default. */
+  publication?: CorpusProjectionPublication;
+};
+
 const proveAt = async (
   fixture: AcceptedFixture,
-  documents: number,
-  testNow?: Date,
-  timing: CorpusProjectionProofTiming = PROOF_CYCLE_TIMING,
+  {
+    documents,
+    testNow,
+    publication = CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
+  }: ProveAtOptions,
 ) =>
   (
-    await db.transaction(
-      async (tx) =>
-        await proveAcceptedCorpusProjectionAppendsTx(
-          asTestRaw<Transaction>(tx),
-          {
-            indexId: fixture.indexId,
-            census: await censusOf(fixture, documents),
-            timing,
-            testNow,
-          },
-        ),
-    )
+    await db.transaction(async (raw) => {
+      const tx = asTestRaw<Transaction>(raw);
+      return await proveAcceptedCorpusProjectionAppendsTx(tx, {
+        indexId: fixture.indexId,
+        census: await censusOf(fixture, documents),
+        timing: await proofTimingAt(tx, { testNow, publication }),
+        testNow,
+      });
+    })
   ).at(0);
+
+/** One reading of the engine's shard positions for the fixture's index at `testNow`. */
+const observedAt = async (
+  fixture: AcceptedFixture,
+  readIngestShardPositions: CorpusIndexClient["readIngestShardPositions"],
+  testNow: Date,
+) =>
+  await observeCorpusProjectionPublication({
+    runInTransaction: async (operation) =>
+      await db.transaction(
+        async (tx) => await operation(asTestRaw<Transaction>(tx)),
+      ),
+    client: { readIngestShardPositions },
+    log: createCorpusProjectionPublicationLog(),
+    indexId: fixture.indexId,
+    testNow,
+  });
 
 const intentRow = async (fixture: AcceptedFixture) =>
   (
@@ -1041,61 +1164,168 @@ describe("proving an acceptance", () => {
     const barrier = await barrierOf(fixture);
     // An exact count before the barrier proves nothing yet: documents the
     // engine has not published could still raise it.
-    expect(await proveAt(fixture, 2, new Date(barrier.getTime() - 1))).toEqual({
+    const beforeBarrier = new Date(barrier.getTime() - 1);
+    expect(
+      await proveAt(fixture, { documents: 2, testNow: beforeBarrier }),
+    ).toEqual({
+      status: "awaiting_publication",
+      intentId: fixture.intentId,
+    });
+    // Nor does one while the engine's positions still lag behind it.
+    expect(
+      await proveAt(fixture, {
+        documents: 2,
+        testNow: beforeBarrier,
+        publication: await observedAt(
+          fixture,
+          laggingShardPositions(),
+          beforeBarrier,
+        ),
+      }),
+    ).toEqual({
       status: "awaiting_publication",
       intentId: fixture.intentId,
     });
     expect((await intentRow(fixture)).status).toBe("append_committed");
     expect((await stateRow(fixture)).appliedRevision).toBeNull();
 
-    expect(await proveAt(fixture, 2, barrier)).toEqual({
+    expect(await proveAt(fixture, { documents: 2, testNow: barrier })).toEqual({
       status: "applied",
       intentId: fixture.intentId,
       entityId: fixture.entityId,
     });
     expect((await stateRow(fixture)).appliedRevision).toBe(fixture.intentId);
-    expect(await proveAt(fixture, 2, barrier)).toEqual({
+    expect(await proveAt(fixture, { documents: 2, testNow: barrier })).toEqual({
       status: "already_applied",
       intentId: fixture.intentId,
     });
   });
 
+  test("applies an exactly present revision before its barrier once the engine's positions prove its publication final", async () => {
+    const fixture = await startAppend();
+    await recordAccepted(fixture);
+    const acceptedAt =
+      (await intentRow(fixture)).appendCommittedAt ??
+      panic("Accepted revision has no acceptance");
+    const barrier = await barrierOf(fixture);
+    // A reading taken at the acceptance's own millisecond may have preceded
+    // it, so it proves nothing; one a millisecond later does.
+    const atAcceptance = await observedAt(
+      fixture,
+      caughtUpShardPositions,
+      acceptedAt,
+    );
+    expect(atAcceptance.type).toBe("published_through");
+    expect(
+      await proveAt(fixture, {
+        documents: 2,
+        testNow: acceptedAt,
+        publication: atAcceptance,
+      }),
+    ).toEqual({ status: "awaiting_publication", intentId: fixture.intentId });
+
+    const justAfter = new Date(acceptedAt.getTime() + 1);
+    expect(justAfter.getTime()).toBeLessThan(barrier.getTime());
+    expect(
+      await proveAt(fixture, {
+        documents: 2,
+        testNow: justAfter,
+        publication: await observedAt(
+          fixture,
+          caughtUpShardPositions,
+          justAfter,
+        ),
+      }),
+    ).toEqual({
+      status: "applied",
+      intentId: fixture.intentId,
+      entityId: fixture.entityId,
+    });
+    expect((await stateRow(fixture)).appliedRevision).toBe(fixture.intentId);
+  });
+
+  /** The retired revision's cleanup and its state's uncharged retry. */
+  const expectRetiredUncharged = async (
+    fixture: AcceptedFixture,
+    { barrier, retiredAt }: { barrier: Date; retiredAt: Date },
+  ) => {
+    const intent = await intentRow(fixture);
+    expect(intent.status).toBe("cleanup_pending");
+    expect(intent.appendPublishBarrierAt).toEqual(barrier);
+    // Its delete waits for the barrier, so documents still in the commit
+    // window cannot outlive it.
+    expect(intent.cleanupNotBefore).toEqual(
+      new Date(Math.max(retiredAt.getTime(), barrier.getTime())),
+    );
+    const state = await stateRow(fixture);
+    expect(state.appliedRevision).toBeNull();
+    expect(state.workStatus).toBe("retry_scheduled");
+    expect(state.lastFailureKind).toBe("append_unknown");
+    // The engine accepted every document with an exact receipt, so what it
+    // then failed to publish is its fault: retried uncharged, cap kept.
+    expect(state.failureAttempts).toBe(0);
+    expect(state.appendRequestCap).toBe(
+      CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
+    );
+  };
+
   test.each([
     ["absent", 0],
     ["partial", 1],
-    ["in excess", 3],
   ] as const)(
-    "waits on a revision %s before its deadline, then retires it as unpublished",
+    "waits on a revision %s however late until the engine's positions prove its publication final, then retires it as unpublished",
     async (_label, documents) => {
       const fixture = await startAppend();
       await recordAccepted(fixture);
       const barrier = await barrierOf(fixture);
-      const deadline = new Date(barrier.getTime() + PUBLISH_DELAY_MS);
-      expect(
-        await proveAt(fixture, documents, new Date(deadline.getTime() - 1)),
-      ).toEqual({ status: "awaiting_publication", intentId: fixture.intentId });
+      // A week past the barrier: no clock retires it.
+      const late = new Date(barrier.getTime() + 7 * 24 * 60 * 60_000);
+      for (const publication of [
+        CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
+        await observedAt(fixture, laggingShardPositions(), late),
+        await observedAt(fixture, unknownShardPositions, late),
+      ]) {
+        expect(
+          await proveAt(fixture, { documents, testNow: late, publication }),
+        ).toEqual({
+          status: "awaiting_publication",
+          intentId: fixture.intentId,
+        });
+      }
       expect((await intentRow(fixture)).status).toBe("append_committed");
 
-      expect(await proveAt(fixture, documents, deadline)).toEqual({
+      const published = await observedAt(fixture, caughtUpShardPositions, late);
+      expect(published.type).toBe("published_through");
+      expect(
+        await proveAt(fixture, {
+          documents,
+          testNow: late,
+          publication: published,
+        }),
+      ).toEqual({
         status: "unproven_cleanup_pending",
         intentId: fixture.intentId,
       });
-      const intent = await intentRow(fixture);
-      expect(intent.status).toBe("cleanup_pending");
-      expect(intent.appendPublishBarrierAt).toEqual(barrier);
-      expect(intent.cleanupNotBefore).toEqual(deadline);
-      const state = await stateRow(fixture);
-      expect(state.appliedRevision).toBeNull();
-      expect(state.workStatus).toBe("retry_scheduled");
-      expect(state.lastFailureKind).toBe("append_unknown");
-      // The engine accepted every document with an exact receipt, so what it
-      // then failed to publish is its fault: retried uncharged, cap kept.
-      expect(state.failureAttempts).toBe(0);
-      expect(state.appendRequestCap).toBe(
-        CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
-      );
+      await expectRetiredUncharged(fixture, { barrier, retiredAt: late });
     },
   );
+
+  test("retires a revision counted in excess at once, before its barrier and with no evidence of publication", async () => {
+    const fixture = await startAppend();
+    await recordAccepted(fixture);
+    const barrier = await barrierOf(fixture);
+    const beforeBarrier = new Date(barrier.getTime() - 1);
+    expect(
+      await proveAt(fixture, { documents: 3, testNow: beforeBarrier }),
+    ).toEqual({
+      status: "unproven_cleanup_pending",
+      intentId: fixture.intentId,
+    });
+    await expectRetiredUncharged(fixture, {
+      barrier,
+      retiredAt: beforeBarrier,
+    });
+  });
 
   test("sends a revision whose desired state moved while it awaited proof to cleanup behind its stored barrier", async () => {
     const fixture = await startAppend();
@@ -1105,7 +1335,7 @@ describe("proving an acceptance", () => {
       .update(corpusIndexProjectionStates)
       .set({ desiredEpoch: EPOCH + 1n, desiredFingerprint: "e".repeat(64) })
       .where(eq(corpusIndexProjectionStates.entityId, fixture.entityId));
-    expect(await proveAt(fixture, 2)).toEqual({
+    expect(await proveAt(fixture, { documents: 2 })).toEqual({
       status: "stale_cleanup_pending",
       intentId: fixture.intentId,
     });
@@ -1143,7 +1373,7 @@ describe("proving an acceptance", () => {
     const fenced = await intentRow(fixture);
     expect(fenced.status).toBe("cleanup_pending");
     expect(fenced.appendPublishBarrierAt).toEqual(barrier);
-    expect(await proveAt(fixture, 2)).toEqual({
+    expect(await proveAt(fixture, { documents: 2 })).toEqual({
       status: "not_accepted",
       intentId: fixture.intentId,
     });
@@ -1153,16 +1383,13 @@ describe("proving an acceptance", () => {
     const fixture = await startAppend();
     await recordAccepted(fixture);
     const barrier = await barrierOf(fixture);
-    const harness: Harness = {
-      engine: createEngine(),
-      crash: { type: "none" },
-      transactions: 0,
-    };
+    const harness = freshHarness();
     harness.engine.published.set(fixture.intentId, 2);
     const cycle = async (testNow: Date) =>
       await executeCorpusProjectionProofCycle({
         runInTransaction: transactionRunner(harness),
         client: engineClient(harness, PROVER_ENGINE),
+        log: harness.log,
         ...TARGET,
         scope: {
           type: "subjects",
@@ -1205,10 +1432,24 @@ const appendCycle = async (
     payloadReader: async () => Result.ok(PAYLOAD),
   });
 
-const drain = async (harness: Harness, entityIds: readonly string[]) =>
+/**
+ * One drain on the database clock, reading the engine's shard positions
+ * unless `positions` stands in for them.
+ */
+const drain = async (
+  harness: Harness,
+  entityIds: readonly string[],
+  positions?: CorpusIndexClient["readIngestShardPositions"],
+) =>
   await drainCorpusProjectionProofs({
     runInTransaction: transactionRunner(harness),
-    client: engineClient(harness, PROVER_ENGINE),
+    client: {
+      ...engineClient(harness, PROVER_ENGINE),
+      ...(positions === undefined
+        ? {}
+        : { readIngestShardPositions: positions }),
+    },
+    log: harness.log,
     ...TARGET,
     scope: { type: "subjects", entityIds: entityIds.map(toLegislationId) },
   });
@@ -1235,6 +1476,7 @@ const freshHarness = (crash: CrashPoint = NO_CRASH): Harness => ({
   engine: createEngine(),
   crash,
   transactions: 0,
+  log: createCorpusProjectionPublicationLog(),
 });
 
 const statusesOf = async (entityIds: readonly string[]) =>
@@ -1242,8 +1484,8 @@ const statusesOf = async (entityIds: readonly string[]) =>
 
 /**
  * Committed revisions past their barrier for `entityIds`, written directly,
- * with their documents published; `indexId` moves them and their desired
- * state to another index.
+ * with their documents published by a shard since closed; `indexId` moves
+ * them and their desired state to another index.
  */
 const insertProvableRevisions = async (
   harness: Harness,
@@ -1290,46 +1532,62 @@ const QUEUED_ENGINE = {
 } as const satisfies IngestBehavior;
 
 describe("the proof drain converges recorded acceptances", () => {
-  test("an append cycle only records; a process that stops after the record leaves the revision for the drain, which applies it once after the barrier", async () => {
+  test("an append cycle only records; a process that stops after the record leaves the revision for the drain, which applies it once the engine published it", async () => {
     const entityIds = await seedEntities(1);
     const harness = freshHarness();
     const appended = await appendCycle(harness, entityIds, QUEUED_ENGINE);
     expect(appended).toMatchObject({ status: "completed", accepted: 1 });
     expect(await statusesOf(entityIds)).toEqual(["append_committed"]);
-    // A drain before the barrier, or by a restarted process, decides nothing.
+    // A drain before the barrier and before publication, or by a restarted
+    // process, decides nothing.
     expect(await drain(harness, entityIds)).toMatchObject({
       status: "idle",
-      passes: 0,
+      claimed: 0,
     });
-    // The engine's commit timer publishes; the barrier passes.
+    const restarted = {
+      ...harness,
+      log: createCorpusProjectionPublicationLog(),
+    };
+    expect(await drain(restarted, entityIds)).toMatchObject({
+      status: "idle",
+      claimed: 0,
+    });
+    // The engine's commit timer publishes; the barrier is still ahead. The
+    // acceptance is moved a second back, so no reading shares its
+    // millisecond.
     publishAccepted(harness);
-    await acceptedAgo(entityIds, PUBLISH_DELAY_MS + 1000);
+    await acceptedAgo(entityIds, 1000);
     expect(await drain(harness, entityIds)).toMatchObject({
       status: "idle",
-      passes: 1,
       claimed: 1,
       applied: 1,
     });
     expect(await statusesOf(entityIds)).toEqual(["applied"]);
-    expect((await drain(harness, entityIds)).passes).toBe(0);
+    expect((await drain(harness, entityIds)).claimed).toBe(0);
     expect(
       (await appendCycle(harness, entityIds, QUEUED_ENGINE)).reserved,
     ).toBe(0);
   });
 
-  test("a write-ahead log lost before publication is retired at the proof deadline uncharged, and the entity is appended and applied again", async () => {
+  test("a write-ahead log lost before publication waits however late until the engine's positions prove it final, is retired uncharged, and the entity is appended and applied again", async () => {
     const entityIds = await seedEntities(1);
     const harness = freshHarness();
     await appendCycle(harness, entityIds, QUEUED_ENGINE);
-    harness.engine.unpublished.clear();
-    await acceptedAgo(entityIds, PUBLISH_DELAY_MS + 1000);
+    // Past the barrier, and a week past it, the shard still lags: the
+    // documents may yet publish.
+    for (const agoMs of [PUBLISH_DELAY_MS + 1000, 7 * 24 * 60 * 60_000]) {
+      await acceptedAgo(entityIds, agoMs);
+      expect(await drain(harness, entityIds)).toMatchObject({
+        claimed: 1,
+        waiting: 1,
+        retired: 0,
+      });
+    }
+    // The shard is lost with its log: nothing of it will ever publish.
+    loseUnpublished(harness.engine);
     expect(await drain(harness, entityIds)).toMatchObject({
       claimed: 1,
-      waiting: 1,
-    });
-    await acceptedAgo(entityIds, 2 * PUBLISH_DELAY_MS + 1000);
-    expect(await drain(harness, entityIds)).toMatchObject({
-      claimed: 1,
+      waiting: 0,
       retired: 1,
     });
     expect(await statusesOf(entityIds)).toEqual(["cleanup_pending"]);
@@ -1358,7 +1616,7 @@ describe("the proof drain converges recorded acceptances", () => {
     expect(await statusesOf(entityIds)).toEqual(["applied", "settled"]);
   });
 
-  test("a request the engine delivered twice counts in excess and is never applied", async () => {
+  test("a request the engine delivered twice counts in excess and is retired at once, never applied, whatever the positions say", async () => {
     const entityIds = await seedEntities(1);
     const harness = freshHarness();
     await appendCycle(harness, entityIds, {
@@ -1366,15 +1624,11 @@ describe("the proof drain converges recorded acceptances", () => {
       duplicate: true,
     });
     await acceptedAgo(entityIds, PUBLISH_DELAY_MS + 1000);
-    expect(await drain(harness, entityIds)).toMatchObject({
-      applied: 0,
-      waiting: 1,
-    });
-    await acceptedAgo(entityIds, 2 * PUBLISH_DELAY_MS + 1000);
-    expect(await drain(harness, entityIds)).toMatchObject({
-      applied: 0,
-      retired: 1,
-    });
+    const drained = await drain(harness, entityIds, unknownShardPositions);
+    expect(drained).toMatchObject({ applied: 0, waiting: 0, retired: 1 });
+    expect(drained.publicationUnknown).toEqual([
+      await desiredIndexOf(entityIds.at(0) ?? panic("No entity")),
+    ]);
     expect(await statusesOf(entityIds)).toEqual(["cleanup_pending"]);
     const [state] = await readStates(entityIds);
     expect(state?.appliedRevision).toBeNull();
@@ -1387,9 +1641,13 @@ describe("the proof drain converges recorded acceptances", () => {
     const provableIds = await seedEntities(1);
     const harness = freshHarness();
     await insertProvableRevisions(harness, waitingIds);
-    // The head of the walk is past its barrier but not yet published.
+    // The head of the walk is past its barrier but still written to the live
+    // shard, unpublished, so nothing proves it final.
     for (const intent of await readIntents(waitingIds)) {
+      const count =
+        harness.engine.published.get(intent.id) ?? panic("Nothing inserted");
       harness.engine.published.delete(intent.id);
+      writeUnpublished(harness.engine, intent.id, count);
     }
     await insertProvableRevisions(harness, provableIds);
     const drained = await drain(harness, [...waitingIds, ...provableIds]);
@@ -1520,6 +1778,7 @@ describe("the single proof pass the offline build runs", () => {
       await executeCorpusProjectionProofCycle({
         runInTransaction: transactionRunner(harness),
         client: engineClient(harness, PROVER_ENGINE),
+        log: harness.log,
         ...TARGET,
         scope: {
           type: "subjects",
@@ -1648,7 +1907,12 @@ describe("the migration over a database at the previous shape", () => {
     // Reservation keeps its ON CONFLICT arbiter, and the new transitions run.
     const fixture = await startAppend();
     await recordAccepted(fixture);
-    expect(await proveAt(fixture, 2, await barrierOf(fixture))).toMatchObject({
+    expect(
+      await proveAt(fixture, {
+        documents: 2,
+        testNow: await barrierOf(fixture),
+      }),
+    ).toMatchObject({
       status: "applied",
     });
   });

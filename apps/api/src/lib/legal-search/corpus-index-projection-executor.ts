@@ -136,8 +136,14 @@ type CorpusProjectionAppendCycleTiming = {
 };
 
 export type CorpusProjectionAppendCycleResult = {
+  /**
+   * `paced`: the pacer had already booked more than the fill window for the
+   * cycle's index, so it reserved nothing rather than read payloads it would
+   * have to hand back; `cycleRetryDelayMs` is when it could reserve.
+   */
   status:
     | "idle"
+    | "paced"
     | "completed"
     | "append_unknown"
     | "append_blocked"
@@ -1399,6 +1405,19 @@ export const executeCorpusProjectionAppendCycle = async <
     ingestMs: 0,
     storeCommitMs: 0,
   };
+  // Requests already paced for this index fill more than the window this
+  // cycle could read in: whatever it reserved now would wait past its lease
+  // and go back unsent.
+  const bookedMs = pacer.bookedForMs(
+    scope.type === "route" ? scope.indexId : null,
+  );
+  if (bookedMs > fillWindowMs) {
+    return {
+      ...emptyResult(timing),
+      status: "paced",
+      cycleRetryDelayMs: bookedMs - fillWindowMs,
+    };
+  }
   // A case-law cycle first reconciles a bounded batch of decisions whose
   // ranking signals moved, so a generation that stores them converges on the
   // corpus as it changes; their re-projections are reserved like any other.

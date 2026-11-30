@@ -1,0 +1,639 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { panic, Result } from "better-result";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+
+import { chunk } from "@stll/concurrency/chunk";
+import { waitFor } from "@stll/test-kit";
+
+import type { Transaction } from "@/api/db/root";
+import {
+  caseLawDecisions,
+  caseLawSources,
+  corpusIndexGenerations,
+  corpusIndexProjectionIntents,
+  corpusIndexProjectionStates,
+  legislationDocuments,
+  legislationSources,
+} from "@/api/db/schema";
+import { createSafeId, toSafeId } from "@/api/lib/branded-types";
+import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
+import {
+  type CorpusIndexClient,
+  getCorpusIndexClient,
+} from "@/api/lib/legal-search/corpus-index-client";
+import { SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  corpusIndexConfigFromManifest,
+  type CorpusIndexManifest,
+  corpusIndexManifestDigest,
+  corpusIndexRevisionRetrieval,
+} from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  corpusProjectionAppendPaceBudget,
+  createCorpusProjectionAppendPacer,
+} from "@/api/lib/legal-search/corpus-index-projection-append-pacer";
+import {
+  claimCorpusProjectionCleanupSettlementTx,
+  claimCorpusProjectionCleanupTx,
+  CorpusProjectionCleanupSettlementProof,
+  recordCorpusProjectionDeleteTx,
+  settleCorpusProjectionCleanupTx,
+} from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { ensureCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
+import {
+  censusCorpusProjectionRevisions,
+  corpusIndexAppendPublishDelayMs,
+  deleteCorpusProjectionRevisions,
+} from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
+import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
+import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { waitForEveryShardPublished } from "@/api/tests/helpers/corpus-engine-publication";
+import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+/**
+ * Late publication and retirement against the engine itself, in a generation
+ * whose readers address the named copy (case_law_v11) and in one whose
+ * readers rank every copy the index holds (legislation_v2):
+ *
+ * - a revision the engine publishes well after its old proof deadline is not
+ *   retired: the engine's shard positions show it unpublished, so it waits,
+ *   and it is applied once published, with exactly one copy in the index;
+ * - a revision the engine was given twice counts in excess and retires; its
+ *   cleanup runs to settlement against the engine, the entity is appended
+ *   again, and afterwards exactly one copy remains and no text of the retired
+ *   copy is found by a search.
+ *
+ * Opt-in like the other engine suites: STELLA_RUN_CORPUS_ENGINE_TESTS=true
+ * with the pinned engine serving its REST API at the test endpoints. Postgres
+ * is PGlite. Each generation's index is created with a commit window of
+ * seconds; the store counts barriers from the generation's manifest, so the
+ * drains are given clocks relative to the recorded acceptance.
+ */
+const runEngineTests = process.env["STELLA_RUN_CORPUS_ENGINE_TESTS"] === "true";
+
+const COMMIT_TIMEOUT_SECS = 10;
+const TEST_TIMEOUT_MS = 600_000;
+const SETTLE_TIMEOUT_MS = 300_000;
+const POLL_MS = 2000;
+/** Past any maturation period, so a settlement proof is not held back. */
+const PAST_MATURATION_HOURS = 24 * 8;
+
+const engine = getCorpusIndexClient("q09");
+
+let pglite: PGlite;
+let db: ReturnType<typeof drizzle>;
+
+const runInTransaction = async <TResult>(
+  operation: (tx: Transaction) => Promise<TResult>,
+): Promise<TResult> =>
+  await db.transaction(
+    async (tx) => await operation(asTestRaw<Transaction>(tx)),
+  );
+
+/** The text the next appended revisions carry, so a copy's text is its own. */
+let payloadText = "";
+
+let nextRow = 1;
+
+const LEGISLATION_SOURCE_ID = toSafeId<"legislationSource">(
+  "0198e331-e578-7000-8000-0000000e7f71",
+);
+const CASE_LAW_SOURCE_ID = createSafeId<"caseLawSource">();
+
+const statesOf = async (entityIds: readonly string[]) =>
+  await db
+    .select()
+    .from(corpusIndexProjectionStates)
+    .where(inArray(corpusIndexProjectionStates.entityId, [...entityIds]));
+
+const intentsOf = async (entityIds: readonly string[]) =>
+  await db
+    .select()
+    .from(corpusIndexProjectionIntents)
+    .where(inArray(corpusIndexProjectionIntents.entityId, [...entityIds]));
+
+const indexOf = async (entityIds: readonly string[]): Promise<string> =>
+  (await statesOf(entityIds)).at(0)?.desiredIndexId ??
+  panic("A seeded entity has no index");
+
+/** The latest acceptance among the entities' revisions, plus `afterMs`. */
+const afterAcceptance = async (
+  entityIds: readonly string[],
+  afterMs: number,
+): Promise<Date> => {
+  const row = (
+    await db.execute<{ ms: number | null }>(
+      sql`SELECT (extract(epoch FROM max(${corpusIndexProjectionIntents.appendCommittedAt})) * 1000 + ${afterMs})::float8 AS ms
+        FROM ${corpusIndexProjectionIntents}
+        WHERE ${inArray(corpusIndexProjectionIntents.entityId, [...entityIds])}
+          AND ${corpusIndexProjectionIntents.appendCommittedAt} IS NOT NULL`,
+    )
+  ).rows.at(0);
+  return new Date(row?.ms ?? panic("No accepted revision"));
+};
+
+type GenerationCaseSpec = {
+  label: string;
+  family: CorpusFamily;
+  manifest: CorpusIndexManifest;
+  /** Seed `count` canonical rows and their desired states; return their ids. */
+  seed: (count: number) => Promise<string[]>;
+};
+
+/** The entities as a subject scope of the family's own id type. */
+const targetOf = (family: CorpusFamily, entityIds: readonly string[]) => {
+  switch (family) {
+    case "legislation":
+      return {
+        family,
+        generation: CORPUS_INDEX_MANIFESTS.legislation_v2.generation,
+        scope: {
+          type: "subjects",
+          entityIds: entityIds.map((id) => toSafeId<"legislationDocument">(id)),
+        },
+      } as const;
+    case "case_law":
+      return {
+        family,
+        generation: CORPUS_INDEX_MANIFESTS.case_law_v11.generation,
+        scope: {
+          type: "subjects",
+          entityIds: entityIds.map((id) => toSafeId<"caseLawDecision">(id)),
+        },
+      } as const;
+    default:
+      family satisfies never;
+      return panic(`Unhandled family: ${String(family)}`);
+  }
+};
+
+type ClaimInput = {
+  entityIds: readonly string[];
+  indexId: string;
+  testNow: Date;
+};
+
+/**
+ * One generation under test, with the executor, the drain and the cleanup
+ * claims bound to its family, so the cases share their scenarios.
+ */
+const generationCase = (spec: GenerationCaseSpec) => ({
+  ...spec,
+  appendCycle: async (
+    entityIds: readonly string[],
+    client: Pick<CorpusIndexClient, "ingestQueuedBatch">,
+  ) =>
+    await executeCorpusProjectionAppendCycle({
+      runInTransaction,
+      client,
+      pacer: createCorpusProjectionAppendPacer({
+        budget: corpusProjectionAppendPaceBudget(1),
+        schedule: SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE,
+      }),
+      ...targetOf(spec.family, entityIds),
+      limit: entityIds.length,
+      fillWindowMs: 60_000,
+      payloadReadConcurrency: 2,
+      retryDelayMs: 5000,
+      payloadRetryLimit: 3,
+      payloadReader: async () =>
+        Result.ok({
+          text: payloadText,
+          ast: null,
+          storedAst: { type: "absent" } as const,
+        }),
+    }),
+  drainAt: async (entityIds: readonly string[], testNow: Date) =>
+    await drainCorpusProjectionProofs({
+      runInTransaction,
+      client: engine,
+      // A log per drain: these drains date readings at a test clock ahead
+      // of the engine, and a reading kept across drains would then claim
+      // acceptances made after it was actually taken.
+      log: createCorpusProjectionPublicationLog(),
+      ...targetOf(spec.family, entityIds),
+      testNow,
+    }),
+  claimCleanup: async (tx: Transaction, claim: ClaimInput) =>
+    await claimCorpusProjectionCleanupTx(tx, {
+      ...targetOf(spec.family, claim.entityIds),
+      indexId: claim.indexId,
+      limit: 16,
+      leaseMs: 60_000,
+      testNow: claim.testNow,
+    }),
+  claimSettlement: async (tx: Transaction, claim: ClaimInput) =>
+    await claimCorpusProjectionCleanupSettlementTx(tx, {
+      ...targetOf(spec.family, claim.entityIds),
+      indexId: claim.indexId,
+      limit: 16,
+      taskLimit: 4,
+      leaseMs: 1,
+      testNow: claim.testNow,
+    }),
+});
+
+type GenerationCase = ReturnType<typeof generationCase>;
+
+const seedLegislation = async (count: number): Promise<string[]> => {
+  const ids = Array.from({ length: count }, (_unused, offset) =>
+    toSafeId<"legislationDocument">(
+      `0198e331-e578-7000-8000-${String(970_000_000_000 + nextRow + offset).padStart(12, "0")}`,
+    ),
+  );
+  await db.insert(legislationDocuments).values(
+    ids.map((id, offset) => ({
+      id,
+      sourceId: LEGISLATION_SOURCE_ID,
+      eli: `eli/cz/sb/2018/${String(nextRow + offset)}`,
+      title: `Late act ${String(nextRow + offset)}`,
+      country: "CZE",
+      language: "cs",
+      documentType: "act",
+      status: "current",
+      effectiveDate: "2018-01-01",
+      versionValidFrom: "2018-01-01",
+      versionValidTo: null,
+      contentHash: "d".repeat(64),
+      textS3Key: `test-corpus/late/${id}`,
+      projectionEpoch: 1n,
+    })),
+  );
+  nextRow += count;
+  await runInTransaction(async (tx) => {
+    await Promise.all(
+      ids.map(
+        async (entityId) =>
+          await ensureCorpusProjectionDesiredStateTx(
+            tx,
+            { family: "legislation", entityId },
+            CORPUS_INDEX_MANIFESTS.legislation_v2.generation,
+          ),
+      ),
+    );
+  });
+  return ids.map(String);
+};
+
+const seedCaseLaw = async (count: number): Promise<string[]> => {
+  const ids = Array.from({ length: count }, () =>
+    createSafeId<"caseLawDecision">(),
+  );
+  await db.insert(caseLawDecisions).values(
+    ids.map((id, offset) => ({
+      id,
+      sourceId: CASE_LAW_SOURCE_ID,
+      caseNumber: `1 Cdo ${String(nextRow + offset)}/2026`,
+      court: "Najvyšší súd",
+      country: "SVK",
+      language: "sk",
+      fulltext: "Rozhodnutie.",
+      contentHash: "e".repeat(64),
+    })),
+  );
+  nextRow += count;
+  await runInTransaction(async (tx) => {
+    await Promise.all(
+      ids.map(
+        async (entityId) =>
+          await ensureCorpusProjectionDesiredStateTx(
+            tx,
+            { family: "case_law", entityId },
+            CORPUS_INDEX_MANIFESTS.case_law_v11.generation,
+          ),
+      ),
+    );
+  });
+  return ids.map(String);
+};
+
+const LEGISLATION = generationCase({
+  label: "a generation whose readers rank every copy (legislation_v2)",
+  family: "legislation",
+  manifest: CORPUS_INDEX_MANIFESTS.legislation_v2,
+  seed: seedLegislation,
+});
+const CASE_LAW = generationCase({
+  label: "a generation whose readers address the named copy (case_law_v11)",
+  family: "case_law",
+  manifest: CORPUS_INDEX_MANIFESTS.case_law_v11,
+  seed: seedCaseLaw,
+});
+
+/** Exact document counts of every revision the entities ever had. */
+const countsOfEveryRevision = async (
+  indexId: string,
+  entityIds: readonly string[],
+): Promise<Map<string, number>> => {
+  const revisions = (await intentsOf(entityIds)).map(({ id }) => id);
+  const pages = await Promise.all(
+    chunk(revisions, 128).map(
+      async (page) =>
+        await censusCorpusProjectionRevisions({
+          client: engine,
+          indexId,
+          revisions: page,
+        }),
+    ),
+  );
+  return new Map(
+    pages.flatMap((census) =>
+      census.isOk()
+        ? census.value.present.map(
+            ({ revision, documentCount }) => [revision, documentCount] as const,
+          )
+        : panic("census failed", census.error),
+    ),
+  );
+};
+
+/**
+ * Exactly one copy per entity: the revision its state names holds every
+ * document it wrote, and no other revision of the entity holds any.
+ */
+const expectExactlyOneCopy = async (
+  indexId: string,
+  entityIds: readonly string[],
+) => {
+  const counts = await countsOfEveryRevision(indexId, entityIds);
+  const intents = await intentsOf(entityIds);
+  for (const state of await statesOf(entityIds)) {
+    const named = intents.find(({ id }) => id === state.appliedRevision);
+    expect(named?.status).toBe("applied");
+    const own = intents.filter(({ entityId }) => entityId === state.entityId);
+    expect(
+      own.map(({ id }) => ({ id, documents: counts.get(id) ?? 0 })),
+    ).toEqual(
+      own.map(({ id }) => ({
+        id,
+        documents:
+          id === named?.id
+            ? (named.expectedDocumentCount ?? panic("No document count"))
+            : 0,
+      })),
+    );
+  }
+};
+
+/** Documents a search for `token` in the passage text finds. */
+const hitsFor = async (indexId: string, token: string): Promise<number> => {
+  const searched = await engine.search({
+    observer: "unobserved",
+    indexId,
+    query: `text:${token}`,
+    maxHits: 0,
+  });
+  return searched.isOk()
+    ? searched.value.numHits
+    : panic("search failed", searched.error);
+};
+
+/**
+ * Run the cleanup of the entities' retired revisions to settlement against
+ * the engine, as the daemon's cleanup pass does: claim, delete, record, then
+ * prove the delete applied to every split and settle.
+ */
+const cleanUpToSettlement = async (
+  generation: GenerationCase,
+  entityIds: readonly string[],
+  indexId: string,
+  testNow: Date,
+) => {
+  const claim = { entityIds, indexId, testNow };
+  const { leases } = await runInTransaction(
+    async (tx) => await generation.claimCleanup(tx, claim),
+  );
+  const leaseToken = leases.at(0)?.leaseToken ?? panic("Nothing to clean up");
+  const intentIds = leases.map(({ intentId }) => intentId);
+  const task = await deleteCorpusProjectionRevisions({
+    client: engine,
+    indexId,
+    revisions: intentIds,
+  });
+  if (task.isErr()) {
+    throw task.error;
+  }
+  await runInTransaction(
+    async (tx) =>
+      await recordCorpusProjectionDeleteTx(tx, {
+        intentIds,
+        indexId,
+        leaseToken,
+        deleteOpstamp: task.value.opstamp,
+        deleteTaskCreatedAt: task.value.createdAt,
+        testNow,
+      }),
+  );
+  const settled = await waitFor(
+    async () => {
+      const settlementLeases = await runInTransaction(
+        async (tx) => await generation.claimSettlement(tx, claim),
+      );
+      const verdicts = await CorpusProjectionCleanupSettlementProof.verifyAll({
+        client: engine,
+        indexId,
+        leases: settlementLeases,
+        testNow: task.value.createdAt.add({ hours: PAST_MATURATION_HOURS }),
+      });
+      const proofs = verdicts.flatMap(({ result }) =>
+        result.isOk() && result.value.status === "verified"
+          ? [result.value.proof]
+          : [],
+      );
+      if (proofs.length === 0) {
+        return undefined;
+      }
+      return await Promise.all(
+        proofs.map(
+          async (proof) =>
+            await runInTransaction(
+              async (tx) =>
+                await settleCorpusProjectionCleanupTx(tx, { proof, testNow }),
+            ),
+        ),
+      );
+    },
+    {
+      description: `the delete of ${indexId}'s retired revisions to settle`,
+      intervalMs: POLL_MS,
+      timeoutMs: SETTLE_TIMEOUT_MS,
+    },
+  );
+  expect(settled.reduce((total, count) => total + count, 0)).toBe(
+    intentIds.length,
+  );
+};
+
+const createEngineIndex = async (
+  { manifest }: GenerationCase,
+  indexId: string,
+) => {
+  const config = corpusIndexConfigFromManifest(manifest, indexId);
+  const created = await engine.createIndex(
+    {
+      ...config,
+      indexing_settings: {
+        ...config.indexing_settings,
+        commit_timeout_secs: COMMIT_TIMEOUT_SECS,
+      },
+    },
+    "unobserved",
+  );
+  if (created.isErr()) {
+    throw created.error;
+  }
+};
+
+describe.skipIf(!runEngineTests)("late publication and retirement", () => {
+  // timeout: builds the PGlite schema and registers both generations.
+  beforeAll(async () => {
+    pglite = await createTestPglite();
+    await optOutOfCorpusProjectionSeedingGuard(pglite, {
+      reason:
+        "Runs the append executor, proof drain and cleanup against the engine on canonical rows this suite stands up as fixtures; desired states are derived by the desired-state owner.",
+    });
+    db = drizzle({ client: pglite });
+    await db.insert(corpusIndexGenerations).values(
+      [LEGISLATION, CASE_LAW].map(({ manifest }) => ({
+        family: manifest.family,
+        generation: manifest.generation,
+        cluster: manifest.cluster,
+        manifestDigest: corpusIndexManifestDigest(manifest),
+        status: "building" as const,
+      })),
+    );
+    await db.insert(legislationSources).values({
+      id: LEGISLATION_SOURCE_ID,
+      adapterKey: "projection-late-publication-contract",
+      name: "Projection late publication contract",
+      descriptor: null,
+    });
+    await db.insert(caseLawSources).values(
+      caseLawSourceRow({
+        adapterKey: "projection-late-publication-contract",
+        id: CASE_LAW_SOURCE_ID,
+        name: "Projection late publication contract",
+      }),
+    );
+  }, 120_000);
+
+  afterAll(async () => {
+    await pglite.close();
+  });
+
+  describe.each([LEGISLATION, CASE_LAW])("$label", (generation) => {
+    const delayMs = corpusIndexAppendPublishDelayMs(generation.manifest);
+    let indexId = "";
+
+    // timeout: creates the generation's index on the engine.
+    beforeAll(async () => {
+      const [probe] = await generation.seed(1);
+      indexId = await indexOf([probe ?? panic("No probe entity")]);
+      await createEngineIndex(generation, indexId);
+      expect(corpusIndexRevisionRetrieval(generation.manifest).type).toBe(
+        generation === CASE_LAW ? "stored" : "query_only",
+      );
+    }, 120_000);
+
+    // timeout: an append, the engine's commit window and publication.
+    test(
+      "a revision published after its old proof deadline waits instead of retiring, and is applied with exactly one copy",
+      async () => {
+        const entityIds = await generation.seed(2);
+        payloadText = `zqlate${generation.manifest.generation.replaceAll("_", "")}`;
+        expect(await generation.appendCycle(entityIds, engine)).toMatchObject({
+          accepted: 2,
+        });
+        // Twice the publish delay past acceptance, with the engine not yet
+        // published: the old rule retired here; the positions keep it.
+        expect(
+          await generation.drainAt(
+            entityIds,
+            await afterAcceptance(entityIds, 2 * delayMs + 1000),
+          ),
+        ).toMatchObject({ retired: 0, applied: 0 });
+        expect(
+          (await intentsOf(entityIds)).map(({ status }) => status),
+        ).toEqual(["append_committed", "append_committed"]);
+
+        await waitForEveryShardPublished(indexId);
+        expect(
+          await generation.drainAt(
+            entityIds,
+            await afterAcceptance(entityIds, 2 * delayMs + 1000),
+          ),
+        ).toMatchObject({ retired: 0, applied: 2 });
+        await expectExactlyOneCopy(indexId, entityIds);
+      },
+      TEST_TIMEOUT_MS,
+    );
+
+    // timeout: two appends, a delete settled against the engine, and publication.
+    test(
+      "a doubled request retires, its cleanup settles, and only the re-append's copy remains with no stray text",
+      async () => {
+        const entityIds = await generation.seed(1);
+        const retiredText = `zqstray${generation.manifest.generation.replaceAll("_", "")}`;
+        const keptText = `zqkept${generation.manifest.generation.replaceAll("_", "")}`;
+        payloadText = retiredText;
+        const twice: Pick<CorpusIndexClient, "ingestQueuedBatch"> = {
+          ingestQueuedBatch: async (input) => {
+            const first = await engine.ingestQueuedBatch(input);
+            expect(first.type).toBe("committed");
+            return await engine.ingestQueuedBatch(input);
+          },
+        };
+        expect(await generation.appendCycle(entityIds, twice)).toMatchObject({
+          accepted: 1,
+        });
+        await waitForEveryShardPublished(indexId);
+        expect(await hitsFor(indexId, retiredText)).toBeGreaterThan(0);
+        const retireAt = await afterAcceptance(entityIds, delayMs + 1000);
+        expect(await generation.drainAt(entityIds, retireAt)).toMatchObject({
+          retired: 1,
+          applied: 0,
+        });
+
+        await cleanUpToSettlement(
+          generation,
+          entityIds,
+          indexId,
+          await afterAcceptance(entityIds, 2 * delayMs + 1000),
+        );
+        expect(await hitsFor(indexId, retiredText)).toBe(0);
+
+        await db
+          .update(corpusIndexProjectionStates)
+          .set({ retryNotBefore: new Date(0) })
+          .where(
+            and(
+              inArray(corpusIndexProjectionStates.entityId, entityIds),
+              eq(corpusIndexProjectionStates.workStatus, "retry_scheduled"),
+            ),
+          );
+        payloadText = keptText;
+        expect(await generation.appendCycle(entityIds, engine)).toMatchObject({
+          accepted: 1,
+        });
+        await waitForEveryShardPublished(indexId);
+        expect(
+          await generation.drainAt(
+            entityIds,
+            await afterAcceptance(entityIds, delayMs + 1000),
+          ),
+        ).toMatchObject({ applied: 1 });
+        await expectExactlyOneCopy(indexId, entityIds);
+        expect(await hitsFor(indexId, retiredText)).toBe(0);
+        expect(await hitsFor(indexId, keptText)).toBeGreaterThan(0);
+      },
+      TEST_TIMEOUT_MS,
+    );
+  });
+});

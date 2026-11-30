@@ -63,6 +63,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { logger } from "@/api/lib/observability/logger";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
+import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -181,7 +182,7 @@ const proveAppend = async (
     await proveAcceptedCorpusProjectionAppendsTx(tx, {
       indexId: lease.indexId,
       census: await appendPresenceCensus(lease),
-      timing: { type: "after_barrier" },
+      timing: await proofTimingAt(tx, { testNow }),
       testNow,
     })
   ).at(0);

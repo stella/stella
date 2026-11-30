@@ -89,6 +89,7 @@ import {
   flipRouteOf as routeOf,
 } from "@/api/tests/helpers/corpus-flip-fixture";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
+import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -451,7 +452,7 @@ const appendAndApply = async (lease: CorpusProjectionIntentLease) => {
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId: lease.indexId,
         census: census.value,
-        timing: { type: "after_barrier" },
+        timing: await proofTimingAt(tx, { testNow: barrier }),
         testNow: barrier,
       }),
   );
@@ -1200,7 +1201,7 @@ test("a stored-revision replacement is appended beside the served copy, and its 
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId: lease.indexId,
         census: census.value,
-        timing: { type: "after_barrier" },
+        timing: await proofTimingAt(tx),
       }),
   );
   expect(proved.at(0)?.status).toBe("applied");
@@ -1404,7 +1405,7 @@ test("a proof whose batch also holds the served copy still retires it when it na
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId: lease.indexId,
         census: census.value,
-        timing: { type: "after_barrier" },
+        timing: await proofTimingAt(tx, { testNow: barrier }),
         testNow: barrier,
       }),
   );

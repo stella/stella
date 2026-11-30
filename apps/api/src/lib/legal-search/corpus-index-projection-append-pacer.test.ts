@@ -83,6 +83,41 @@ describe("pacing", () => {
     });
   });
 
+  test("what is booked reads without taking a turn, per index and for the shared log", async () => {
+    const schedule = virtualSchedule();
+    // The log's share is ten times the index's: the index decides alone
+    // until a second index arrives.
+    const walBytes = (10 * DELAY_MS * MIB) / 1000;
+    const pacer = createCorpusProjectionAppendPacer({
+      budget: { indexBytesPerS: MIB, walBytes },
+      schedule,
+    });
+    expect([pacer.bookedForMs("a"), pacer.bookedForMs(null)]).toEqual([0, 0]);
+    await pacer.pace({
+      indexId: "a",
+      bytes: 2 * MIB,
+      manifest: MANIFEST,
+      maxWaitMs: 0,
+    });
+    // Index a is booked for its 2 s; the log, shared with index b, 0.2 s.
+    expect({
+      a: pacer.bookedForMs("a"),
+      b: pacer.bookedForMs("b"),
+      any: pacer.bookedForMs(null),
+    }).toEqual({ a: 2000, b: 200, any: 200 });
+    // Reading took nothing: the next request still waits exactly 2 s.
+    expect(
+      await pacer.pace({
+        indexId: "a",
+        bytes: MIB,
+        manifest: MANIFEST,
+        maxWaitMs: Number.POSITIVE_INFINITY,
+      }),
+    ).toEqual({ type: "paced", waitedMs: 2000 });
+    schedule.advance(10_000);
+    expect(pacer.bookedForMs("a")).toBe(0);
+  });
+
   test("an idle spell banks no credit", async () => {
     const schedule = virtualSchedule();
     const pacer = createCorpusProjectionAppendPacer({

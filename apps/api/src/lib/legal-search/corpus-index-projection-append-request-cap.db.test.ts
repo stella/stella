@@ -50,6 +50,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
   abandonCorpusProjectionAppendTx,
   cancelCorpusProjectionReservationsTx,
@@ -61,6 +62,7 @@ import {
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { ingestOutcomeOf } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
+import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -243,9 +245,9 @@ type AppendCycleOptions = Parameters<
 /**
  * The engine fake: records each request as its revision list, publishes what
  * `ingest` accepts, and counts the requests in flight, so a test can see that
- * a chain sends one at a time and that none outlives the cycle. The proof
- * drain censuses only after the barrier, so what was accepted is published
- * by then.
+ * a chain sends one at a time and that none outlives the cycle. It
+ * publishes what it accepts at once, so its shard positions are always
+ * caught up and the census counts every accepted document.
  */
 const fakeEngine = (ingest: Ingest) => {
   const published = new Map<string, number>();
@@ -275,7 +277,11 @@ const fakeEngine = (ingest: Ingest) => {
       return ingestOutcomeOf(outcome);
     },
   };
-  const census: Pick<CorpusIndexClient, "aggregate"> = {
+  const census: Pick<
+    CorpusIndexClient,
+    "aggregate" | "readIngestShardPositions"
+  > = {
+    readIngestShardPositions: caughtUpShardPositions,
     aggregate: async ({ query }) =>
       Result.ok({
         projection_revisions: {
@@ -349,6 +355,7 @@ const proveAccepted = async ({
   return await drainCorpusProjectionProofs({
     runInTransaction,
     client: engine.census,
+    log: createCorpusProjectionPublicationLog(),
     ...TARGET,
     scope: { type: "subjects", entityIds },
     testNow: new Date(row?.ms ?? panic("The database returned no clock")),

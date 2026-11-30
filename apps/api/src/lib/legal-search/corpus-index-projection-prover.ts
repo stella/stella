@@ -11,14 +11,20 @@ import {
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import {
+  CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
+  type CorpusProjectionPublication,
+  type CorpusProjectionPublicationLog,
+  observeCorpusProjectionPublication,
+} from "@/api/lib/legal-search/corpus-index-projection-publication";
 import type { CorpusProjectionAppendWorkScope } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import {
   type AcceptedCorpusProjectionAppendProof,
   proveAcceptedCorpusProjectionAppendsTx,
+  readCommittedCorpusProjectionIndexIdsTx,
   readCommittedCorpusProjectionRevisionsTx,
   readProvableCorpusProjectionAppendPageTx,
   readProvableCorpusProjectionAppendsTx,
-  readProvableCorpusProjectionIndexIdsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 
@@ -32,7 +38,10 @@ type CorpusProjectionProofCounts = {
   /** Committed revisions whose barrier had passed, read for this cycle. */
   claimed: number;
   applied: number;
-  /** Not exactly present at the proof deadline; queued for cleanup. */
+  /**
+   * Counted in excess, or not exactly present once the engine had published
+   * past it; queued for cleanup.
+   */
   retired: number;
   /** Offline, and empty once its indexer had ended; no cleanup owed. */
   withdrawn: number;
@@ -109,7 +118,9 @@ const countProofOutcomes = (
 
 type ExecuteCorpusProjectionProofCycleOptions<Family extends CorpusFamily> = {
   runInTransaction: ProjectionTransactionRunner;
-  client: Pick<CorpusIndexClient, "aggregate">;
+  client: Pick<CorpusIndexClient, "aggregate" | "readIngestShardPositions">;
+  /** The caller's readings of written positions, kept across passes. */
+  log: CorpusProjectionPublicationLog;
   family: Family;
   generation: string;
   scope: CorpusProjectionAppendWorkScope<NoInfer<Family>>;
@@ -136,6 +147,7 @@ export const executeCorpusProjectionProofCycle = async <
 >({
   runInTransaction,
   client,
+  log,
   family,
   generation,
   scope,
@@ -157,6 +169,14 @@ export const executeCorpusProjectionProofCycle = async <
     return { status: "idle", afterIndexId };
   }
   const { indexId, revisions, censusStart } = provable;
+  // Read before the census, so what it proves published the census sees.
+  const publication = await observeCorpusProjectionPublication({
+    runInTransaction,
+    client,
+    log,
+    indexId,
+    testNow,
+  });
   const census = await proveCorpusProjectionRevisionsPresent({
     client,
     indexId,
@@ -176,7 +196,7 @@ export const executeCorpusProjectionProofCycle = async <
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId,
         census: census.value,
-        timing: { type: "after_barrier", censusStart },
+        timing: { type: "after_barrier", censusStart, publication },
         testNow,
       }),
   );
@@ -220,6 +240,11 @@ export type CorpusProjectionProofDrainResult = CorpusProjectionProofCounts & {
   passes: number;
   /** Indexes whose census failed in this drain; each stopped its own walk only. */
   censusFailures: CorpusProjectionProofCensusFailure[];
+  /**
+   * Indexes whose shard positions could not be read whole: their revisions
+   * neither retire nor apply before their barrier until a read succeeds.
+   */
+  publicationUnknown: string[];
 };
 
 type DrainCorpusProjectionProofsOptions<Family extends CorpusFamily> = Omit<
@@ -261,6 +286,13 @@ const addProofCounts = (
   into.superseded += from.superseded;
 };
 
+/** Where one index's walk stands: its evidence and the last revision read. */
+type IndexWalk = {
+  indexId: string;
+  publication: CorpusProjectionPublication;
+  afterRevision: ProjectionRevision | null;
+};
+
 /** One page of one index's walk: one read, one exact census, one settlement. */
 const proveCorpusProjectionPage = async <Family extends CorpusFamily>({
   runInTransaction,
@@ -270,11 +302,10 @@ const proveCorpusProjectionPage = async <Family extends CorpusFamily>({
   scope,
   testNow,
   indexId,
+  publication,
   afterRevision,
-}: DrainCorpusProjectionProofsOptions<Family> & {
-  indexId: string;
-  afterRevision: ProjectionRevision | null;
-}): Promise<ProofPassOutcome> => {
+}: DrainCorpusProjectionProofsOptions<Family> &
+  IndexWalk): Promise<ProofPassOutcome> => {
   const page = await runInTransaction(
     async (tx) =>
       await readProvableCorpusProjectionAppendPageTx(tx, {
@@ -283,6 +314,7 @@ const proveCorpusProjectionPage = async <Family extends CorpusFamily>({
         scope,
         testNow,
         indexId,
+        publication,
         afterRevision,
         limit: CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
       }),
@@ -309,7 +341,11 @@ const proveCorpusProjectionPage = async <Family extends CorpusFamily>({
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId,
         census: census.value,
-        timing: { type: "after_barrier", censusStart: page.censusStart },
+        timing: {
+          type: "after_barrier",
+          censusStart: page.censusStart,
+          publication,
+        },
         testNow,
       }),
   );
@@ -322,27 +358,32 @@ const proveCorpusProjectionPage = async <Family extends CorpusFamily>({
 };
 
 /**
- * Prove every committed revision in scope whose barrier has passed, until
- * none is left or the pass limit is reached. It holds no lease and is the
- * only path that applies an ingest revision: an exact census after the
- * barrier applies it, an inexact one at the proof deadline retires it, and a
- * crash at any point leaves the revision committed for the next drain. Each
- * index is walked in barrier order past the revisions still awaiting
+ * Prove every committed revision in scope a census may decide, until none is
+ * left or the pass limit is reached. It holds no lease and is the only path
+ * that applies an ingest revision. Each index's shard positions are read
+ * first (`observeCorpusProjectionPublication`): revisions accepted before the
+ * instant through which the index has published are final, so an exact count
+ * applies them before their barrier and an absent or partial one retires
+ * them; others are censused once past their barrier, applied when exact, and
+ * otherwise wait. No clock retires a revision. A crash at any point leaves
+ * the revision committed for the next drain.
+ *
+ * Each index is walked in barrier order past the revisions still awaiting
  * publication, so a backlog behind an unpublished head is reached in the
  * same drain. Indexes take turns, one page each per round, so one route's
  * backlog cannot hold another's proofs back, and a census that fails stops
- * only its own index's walk: the engine answered for that index, and its
- * revisions wait for a later drain. Run it once per scope per turn, beside the
+ * only its own index's walk. Run it once per scope per turn, beside the
  * append cycles of that scope; concurrent drains of the same revisions are
  * correct (each settlement is a compare-and-set) but census twice.
  */
 export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
   options: DrainCorpusProjectionProofsOptions<Family>,
 ): Promise<CorpusProjectionProofDrainResult> => {
-  const { runInTransaction, family, generation, scope, testNow } = options;
+  const { runInTransaction, client, log, family, generation, scope, testNow } =
+    options;
   const indexIds = await runInTransaction(
     async (tx) =>
-      await readProvableCorpusProjectionIndexIdsTx(tx, {
+      await readCommittedCorpusProjectionIndexIdsTx(tx, {
         family,
         generation,
         scope,
@@ -354,13 +395,24 @@ export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
     status: "idle",
     passes: 0,
     censusFailures: [],
+    publicationUnknown: [],
   };
-  const walk = async (
-    open: readonly {
-      indexId: string;
-      afterRevision: ProjectionRevision | null;
-    }[],
-  ): Promise<void> => {
+  const observed = await Promise.all(
+    indexIds.map(async (indexId): Promise<IndexWalk> => {
+      const publication = await observeCorpusProjectionPublication({
+        runInTransaction,
+        client,
+        log,
+        indexId,
+        testNow,
+      });
+      if (publication.type === "unknown") {
+        result.publicationUnknown.push(indexId);
+      }
+      return { indexId, publication, afterRevision: null };
+    }),
+  );
+  const walk = async (open: readonly IndexWalk[]): Promise<void> => {
     const [next, ...rest] = open;
     if (next === undefined) {
       return;
@@ -382,7 +434,7 @@ export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
         // of the round, so every other index takes its next page first.
         await walk(
           pass.full && pass.last !== null
-            ? [...rest, { indexId: next.indexId, afterRevision: pass.last }]
+            ? [...rest, { ...next, afterRevision: pass.last }]
             : rest,
         );
         return;
@@ -391,7 +443,7 @@ export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
         return panic(`Unhandled proof pass: ${String(pass)}`);
     }
   };
-  await walk(indexIds.map((indexId) => ({ indexId, afterRevision: null })));
+  await walk(observed);
   return result;
 };
 
@@ -476,7 +528,11 @@ export const proveCorpusProjectionRevisions = async ({
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId,
         census: census.value,
-        timing: { type: "after_barrier", censusStart: committed.censusStart },
+        timing: {
+          type: "after_barrier",
+          censusStart: committed.censusStart,
+          publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
+        },
         testNow,
       }),
   );

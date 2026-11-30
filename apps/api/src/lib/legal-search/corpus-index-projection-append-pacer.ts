@@ -93,6 +93,11 @@ export type CorpusProjectionAppendPacer = {
   pace: (
     request: CorpusProjectionAppendPaceRequest,
   ) => Promise<CorpusProjectionAppendPace>;
+  /**
+   * How long until a request to `indexId` (or, for null, to any index) could
+   * start, taking nothing: what the requests already paced have booked.
+   */
+  bookedForMs: (indexId: string | null) => number;
 };
 
 type CreateCorpusProjectionAppendPacerOptions = {
@@ -128,6 +133,16 @@ export const createCorpusProjectionAppendPacer = ({
   const indexReadyAtMs = new Map<string, number>();
   let walReadyAtMs = Number.NEGATIVE_INFINITY;
   return {
+    bookedForMs: (indexId) => {
+      const nowMs = schedule.nowMs();
+      return Math.max(
+        0,
+        walReadyAtMs - nowMs,
+        (indexId === null
+          ? Number.NEGATIVE_INFINITY
+          : (indexReadyAtMs.get(indexId) ?? Number.NEGATIVE_INFINITY)) - nowMs,
+      );
+    },
     pace: async ({ indexId, bytes, manifest, maxWaitMs }) => {
       if (!Number.isSafeInteger(bytes) || bytes < 1) {
         return panic("A paced projection request carries no bytes");
