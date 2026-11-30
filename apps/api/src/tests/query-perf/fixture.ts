@@ -11,7 +11,11 @@ import type {
 } from "@/api/tests/gated-test-database";
 
 import { createQueryPerfDeadline, type QueryPerfDeadline } from "./deadline";
-import { queryPerfDatabaseName, type QueryPerfProfileId } from "./profiles";
+import {
+  migratedTemplateOf,
+  queryPerfDatabaseName,
+  type QueryPerfProfileId,
+} from "./profiles";
 import {
   QUERY_PERF_CONNECTION_SETTINGS,
   QUERY_PERF_DIAGNOSTIC_CONNECTION_SETTINGS,
@@ -195,11 +199,12 @@ export const withQueryPerfFixture = async <T>({
   run,
 }: QueryPerfFixtureOptions<T>) => {
   const source = new URL(databaseUrl);
-  const migratedTemplate = decodeURIComponent(source.pathname.slice(1));
+  const migratedTemplate = migratedTemplateOf(databaseUrl);
   if (migratedTemplate.length === 0) {
     return panic("Query perf requires a named migrated template database");
   }
-  const fixtureName = retainAs ?? queryPerfDatabaseName(profileId);
+  const fixtureName =
+    retainAs ?? queryPerfDatabaseName(profileId, migratedTemplate);
   const adminUrl = queryPerfAdminUrl(databaseUrl);
   const diagnostics = async () =>
     await dumpQueryPerfDiagnostics({

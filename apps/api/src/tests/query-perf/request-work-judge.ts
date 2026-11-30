@@ -13,8 +13,8 @@ type JudgedStatement = { text: string; sharedBlocks: number };
  * walks a rejected population grows by that population's pages instead,
  * which the fixture keeps hundreds of times above this.
  *
- * Do not raise it. A real case that needs more is listed in the allowance
- * ledger with its reason and an expiry. Statement counts take no slack: a
+ * Do not raise it. A real case that needs more is listed by name in the
+ * shrink-only allowance ledger, with its reason. Statement counts take no slack: a
  * request issues the same statements, text for text, at both sizes, so no
  * slack can hide a statement added per row.
  */
