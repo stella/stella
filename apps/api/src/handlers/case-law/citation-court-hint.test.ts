@@ -92,6 +92,9 @@ const stateFor = (sentence: string, number: string) => {
   return detectCitationCourtState(sentence, index);
 };
 
+const THREE_SUPREME_COURTS =
+  "Sťažovateľ tiež poukázal na rozhodnutie Najvyššieho súdu Československej republiky sp. zn. 5 Tz 14/83 z 3. júna 1983, rozhodnutie Najvyššieho súdu Slovenskej republiky sp. zn. 2 Tdo 15/2014 z 18. marca 2014 a na rozhodnutie Najvyššieho súdu Českej republiky sp. zn. 7 Tdo 1139/2015 zo 7. októbra 2015 a tvrdil";
+
 /**
  * Published sentences, each with the docket it cites and the state its court
  * is marked as. The citing decision is named beside each group.
@@ -197,6 +200,37 @@ const COURT_STATE_CASES: readonly {
       "ktorý bol potvrdený uznesením Najvyššieho súdu SR, sp. zn. 1To 17/83, zo dňa 25. apríla 1983",
     number: "1To 17/83",
     state: CITATION_COURT_STATE.SVK,
+  },
+  // Nejvyšší soud, 30 Cdo 2060/2024: the Czechoslovak Supreme Court by its
+  // full name, which must not read as the Czech Republic.
+  {
+    sentence:
+      "(srov. stanovisko občanskoprávního kolegia bývalého Nejvyššího soudu Československé socialistické republiky ze dne 18. 11. 1970, sp. zn. Cpj 87/70, uveřejněné pod č. 55/1971 Sbírky soudních rozhodnutí a stanovisek",
+    number: "Cpj 87/70",
+    state: CITATION_COURT_STATE.CSK,
+  },
+  // Ústavný súd SR, I. ÚS 253/2019: the three supreme courts in one sentence.
+  {
+    sentence: THREE_SUPREME_COURTS,
+    number: "5 Tz 14/83",
+    state: CITATION_COURT_STATE.CSK,
+  },
+  {
+    sentence: THREE_SUPREME_COURTS,
+    number: "2 Tdo 15/2014",
+    state: CITATION_COURT_STATE.SVK,
+  },
+  {
+    sentence: THREE_SUPREME_COURTS,
+    number: "7 Tdo 1139/2015",
+    state: CITATION_COURT_STATE.CZE,
+  },
+  // Ústavný súd SR, I. ÚS 273/2021.
+  {
+    sentence:
+      "otázka zavinenia trestného stíhania žalobcom už bola vyriešená stanoviskom Najvyššieho súdu Československej socialistickej republiky sp. zn. Plsf 3/77 z 30. novembra 1977",
+    number: "Plsf 3/77",
+    state: CITATION_COURT_STATE.CSK,
   },
 ];
 

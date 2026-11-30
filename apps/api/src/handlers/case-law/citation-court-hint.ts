@@ -88,13 +88,20 @@ export const detectCitationCourtHint = (
  * The marker after a court name that says which state the court belongs to:
  * the republic's name in any case, or its abbreviation. Total over the
  * states, so a state added to the vocabulary must say how it is written.
- * The Czechoslovak forms are the common state's and its republics' names
- * before 1993 (`ČSR`, `ČSSR`, `ČSFR`).
+ * The Czechoslovak forms are the common state's names before 1993, in full
+ * ("Československé socialistické republiky") or abbreviated (`ČSR`, `ČSSR`,
+ * `ČSFR`).
  */
 const COURT_STATE_MARKERS = {
-  CZE: [String.raw`Česk\p{Ll}+\s+[Rr]epublik\p{Ll}+`, "ČR"],
+  // Not "Československé": that is the common state, not the Czech Republic.
+  CZE: [String.raw`Česk(?!oslovensk)\p{Ll}+\s+[Rr]epublik\p{Ll}+`, "ČR"],
   SVK: [String.raw`Slovensk\p{Ll}+\s+[Rr]epublik\p{Ll}+`, "SR"],
-  CSK: ["ČSSR", "ČSFR", "ČSR"],
+  CSK: [
+    String.raw`Československ\p{Ll}+\s+(?:socialistick\p{Ll}+\s+)?[Rr]epublik\p{Ll}+`,
+    "ČSSR",
+    "ČSFR",
+    "ČSR",
+  ],
 } as const satisfies Record<CitationCourtState, readonly string[]>;
 
 /**
