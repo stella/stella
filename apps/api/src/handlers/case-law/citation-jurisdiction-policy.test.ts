@@ -7,6 +7,7 @@ import {
 
 import {
   CITATION_RESOLUTION_JURISDICTION_POLICY,
+  citationCourtStateReachRows,
   citationResolutionPolicyRows,
   resolvableJurisdictionsFrom,
 } from "@/api/handlers/case-law/citation-jurisdiction-policy";
@@ -90,16 +91,25 @@ test("a jurisdiction never declares itself as its own supranational reach", () =
 
 test("the declared cross-jurisdiction reach is exact", () => {
   expect(CITATION_RESOLUTION_JURISDICTION_POLICY).toEqual({
-    AUT: { alsoResolvesTo: ["EU"] },
-    BRA: { alsoResolvesTo: [] },
-    CZE: { alsoResolvesTo: ["EU"] },
-    EU: { alsoResolvesTo: [] },
-    GBR: { alsoResolvesTo: ["EU"] },
-    HUN: { alsoResolvesTo: ["EU"] },
-    POL: { alsoResolvesTo: ["EU"] },
-    SVK: { alsoResolvesTo: ["EU"] },
-    USA: { alsoResolvesTo: [] },
+    AUT: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+    BRA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+    CZE: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["SVK"] },
+    EU: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+    GBR: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+    HUN: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+    POL: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+    SVK: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["CZE", "CSK"] },
+    USA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
   });
+});
+
+test("a named state opens only a reach the declared one lacks", () => {
+  // A marker naming a state the citing jurisdiction already reaches would be
+  // a second, date-bounded path to the same corpus, and could only read as
+  // if it narrowed something.
+  for (const { citing, jurisdiction } of citationCourtStateReachRows()) {
+    expect(resolvableJurisdictionsFrom(citing)).not.toContain(jurisdiction);
+  }
 });
 
 test("the SQL policy rows cover exactly the declared jurisdictions", () => {

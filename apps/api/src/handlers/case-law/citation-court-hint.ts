@@ -17,6 +17,8 @@ import { sql } from "drizzle-orm";
  */
 import type { SQL } from "drizzle-orm";
 
+import { CITATION_COURT_STATES } from "@/api/handlers/case-law/citation-court-state";
+import type { CitationCourtState } from "@/api/handlers/case-law/citation-court-state";
 import {
   CITATION_MARKER_SOURCE,
   DECISION_DATE_SOURCE,
@@ -80,6 +82,58 @@ export const detectCitationCourtHint = (
   }
   const normalized = court.replace(/\s+/gu, " ").trim();
   return fitsCitationStorageField("courtHint", normalized) ? normalized : null;
+};
+
+/**
+ * The marker after a court name that says which state the court belongs to:
+ * the republic's name in any case, or its abbreviation. Total over the
+ * states, so a state added to the vocabulary must say how it is written.
+ * The Czechoslovak forms are the common state's and its republics' names
+ * before 1993 (`ČSR`, `ČSSR`, `ČSFR`).
+ */
+const COURT_STATE_MARKERS = {
+  CZE: [String.raw`Česk\p{Ll}+\s+[Rr]epublik\p{Ll}+`, "ČR"],
+  SVK: [String.raw`Slovensk\p{Ll}+\s+[Rr]epublik\p{Ll}+`, "SR"],
+  CSK: ["ČSSR", "ČSFR", "ČSR"],
+} as const satisfies Record<CitationCourtState, readonly string[]>;
+
+/**
+ * A court name, its state marker, then at most a date and the marker before
+ * the number, anchored at the number like the court phrase above. "so sp.
+ * zn." is how Slovak courts print the marker after an abbreviated state
+ * ("Najvyššieho súdu ČR so sp. zn. 29 Cdo 1610/2007").
+ */
+const COURT_STATE_BEFORE_CITATION = new RegExp(
+  String.raw`${QUALIFIER}\s+${MORE_QUALIFIERS}${COURT_NOUN}\s+(?:${CITATION_COURT_STATES.map(
+    (state) => `(?<${state}>${COURT_STATE_MARKERS[state].join("|")})`,
+  ).join(
+    "|",
+  )})(?![\p{L}\p{N}])(?:${DECISION_DATE_SOURCE})?,?\s*(?:so\s+)?(?:${CITATION_MARKER_SOURCE})?\s*$`,
+  "u",
+);
+
+/**
+ * The state whose court the citation starting at `matchIndex` names, or null
+ * when the court phrase bound to it carries no state marker.
+ *
+ * A court name alone is no evidence: each country writes the other's courts
+ * in its own language ("Najvyšší súd" can be either supreme court in a
+ * Slovak text), so only the explicit marker counts. A docket listed after a
+ * marked one without a court phrase of its own carries none either; that
+ * misses a link rather than guessing one.
+ */
+export const detectCitationCourtState = (
+  text: string,
+  matchIndex: number,
+): CitationCourtState | null => {
+  const windowStart = Math.max(0, matchIndex - COURT_WINDOW_CHARS);
+  const groups = COURT_STATE_BEFORE_CITATION.exec(
+    text.slice(windowStart, matchIndex),
+  )?.groups;
+  return groups === undefined
+    ? null
+    : (CITATION_COURT_STATES.find((state) => groups[state] !== undefined) ??
+        null);
 };
 
 /**

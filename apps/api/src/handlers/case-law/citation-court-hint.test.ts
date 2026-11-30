@@ -1,6 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
-import { detectCitationCourtHint } from "@/api/handlers/case-law/citation-court-hint";
+import {
+  detectCitationCourtHint,
+  detectCitationCourtState,
+} from "@/api/handlers/case-law/citation-court-hint";
+import { CITATION_COURT_STATE } from "@/api/handlers/case-law/citation-court-state";
+import type { CitationCourtState } from "@/api/handlers/case-law/citation-court-state";
 
 const hintFor = (sentence: string, number: string): string | null => {
   const index = sentence.indexOf(number);
@@ -78,5 +83,145 @@ describe("detectCitationCourtHint", () => {
       ),
     ).toBeNull();
     expect(hintFor("srov. sp. zn. 21 Cdo 5/2019", "21 Cdo 5/2019")).toBeNull();
+  });
+});
+
+const stateFor = (sentence: string, number: string) => {
+  const index = sentence.indexOf(number);
+  expect(index).toBeGreaterThan(0);
+  return detectCitationCourtState(sentence, index);
+};
+
+/**
+ * Published sentences, each with the docket it cites and the state its court
+ * is marked as. The citing decision is named beside each group.
+ */
+const COURT_STATE_CASES: readonly {
+  sentence: string;
+  number: string;
+  state: CitationCourtState | null;
+}[] = [
+  // Ústavný súd SR, III. ÚS 603/2017: the Czech Supreme Court, and a docket
+  // listed after it without a court phrase of its own.
+  {
+    sentence:
+      "(rozsudok Najvyššieho súdu Českej republiky sp. zn. 29 Cdo 3317/2007 z 24. 6. 2009, m. m. rozsudok Najvyššieho súdu Českej republiky sp. zn. 29 Cdo 5260/2007 z 19. 8. 2009, sp. zn. 29 Cdo 680/2008 z 28. 5. 2009, uznesenie sp. zn. 29 Cdo 336/2010 z 27. 9. 2011).",
+    number: "29 Cdo 3317/2007",
+    state: CITATION_COURT_STATE.CZE,
+  },
+  {
+    sentence:
+      "(rozsudok Najvyššieho súdu Českej republiky sp. zn. 29 Cdo 3317/2007 z 24. 6. 2009, m. m. rozsudok Najvyššieho súdu Českej republiky sp. zn. 29 Cdo 5260/2007 z 19. 8. 2009, sp. zn. 29 Cdo 680/2008 z 28. 5. 2009, uznesenie sp. zn. 29 Cdo 336/2010 z 27. 9. 2011).",
+    number: "29 Cdo 680/2008",
+    state: null,
+  },
+  // Ústavný súd SR, III. ÚS 603/2017: its own Supreme Court.
+  {
+    sentence:
+      "(rozsudok Najvyššieho súdu Slovenskej republiky sp. zn. 4 Obo/184/2007 zo 14. 7. 2009)",
+    number: "4 Obo/184/2007",
+    state: CITATION_COURT_STATE.SVK,
+  },
+  // Ústavný súd SR, IV. ÚS 128/2025: the Czech Constitutional Court.
+  {
+    sentence:
+      "(nález Ústavného súdu Českej republiky sp. zn. III.ÚS 2012/18 z 3. septembra 2019, bod 34; nález Ústavného súdu Českej republiky sp. zn. III. ÚS 1412/20 zo 6. októbra 2020, bod 26",
+    number: "III. ÚS 1412/20",
+    state: CITATION_COURT_STATE.CZE,
+  },
+  // Krajský súd v Prešove, 22Co/76/2017: the abbreviated state.
+  {
+    sentence:
+      "rozsudok Najvyššieho súdu ČR so sp. zn. 29 Cdo 1610/2007 zo dňa 21.05.2010",
+    number: "29 Cdo 1610/2007",
+    state: CITATION_COURT_STATE.CZE,
+  },
+  // Ústavní soud, I. ÚS 3271/12: the Slovak Supreme and Constitutional Courts.
+  {
+    sentence:
+      "usnesení Nejvyššího soudu Slovenské republiky ze dne 20. 5. 2009 sp. zn. 6 MObdo 3/2009, kterým bylo zrušeno",
+    number: "6 MObdo 3/2009",
+    state: CITATION_COURT_STATE.SVK,
+  },
+  {
+    sentence:
+      "bylo nálezem Ústavního soudu Slovenské republiky ze dne 9. 9. 2010 sp. zn. II. ÚS 58/2010 zrušeno",
+    number: "II. ÚS 58/2010",
+    state: CITATION_COURT_STATE.SVK,
+  },
+  // Ústavní soud, I. ÚS 1393/24: a Slovak court of the common state.
+  {
+    sentence:
+      "Nejvyšší soud odkázal na rozhodnutí bývalého Nejvyššího soudu SR sp. zn. 4 Cz 110/84 ze dne 16. dubna 1985",
+    number: "4 Cz 110/84",
+    state: CITATION_COURT_STATE.SVK,
+  },
+  // Nejvyšší soud, 26 Cdo 413/2017: its own court, abbreviated.
+  {
+    sentence:
+      "srov. např. rozsudek Nejvyššího soudu ČR ze dne 14. 4. 2011, sp. zn. 26 Cdo 2715/2010",
+    number: "26 Cdo 2715/2010",
+    state: CITATION_COURT_STATE.CZE,
+  },
+  // Nejvyšší soud, 8 Tdo 761/2016: the Czechoslovak Supreme Court beside the
+  // unmarked present one.
+  {
+    sentence:
+      "[srov. například zpráva Nejvyššího soudu ČSSR ze dne 30. 10. 1973, sp. zn. Tpjf 51/72 (uveřejněná pod č. 62/1973 Sbírky soudních rozhodnutí a stanovisek) a zpráva Nejvyššího soudu ČSSR ze dne 16. 6. 1976, sp. zn. Tpjf 30/76 (uveřejněná pod č. 41/1976 Sbírky soudních rozhodnutí a stanovisek), či usnesení Nejvyššího soudu ze dne 19. 5. 2010, sp. zn. 8 Tdo 394/2010",
+    number: "Tpjf 30/76",
+    state: CITATION_COURT_STATE.CSK,
+  },
+  {
+    sentence:
+      "[srov. například zpráva Nejvyššího soudu ČSSR ze dne 30. 10. 1973, sp. zn. Tpjf 51/72 (uveřejněná pod č. 62/1973 Sbírky soudních rozhodnutí a stanovisek) a zpráva Nejvyššího soudu ČSSR ze dne 16. 6. 1976, sp. zn. Tpjf 30/76 (uveřejněná pod č. 41/1976 Sbírky soudních rozhodnutí a stanovisek), či usnesení Nejvyššího soudu ze dne 19. 5. 2010, sp. zn. 8 Tdo 394/2010",
+    number: "8 Tdo 394/2010",
+    state: null,
+  },
+  // Ústavný súd SR, II. ÚS 32/03: the federal Supreme Court, abbreviated.
+  // The long form there defines the abbreviation in a parenthesis between
+  // the court and the number, which is not the standard form.
+  {
+    sentence:
+      "rozsudku Najvyššieho súdu ČSFR sp. zn. 2 Tzf 5/90 z 19. októbra 1990",
+    number: "2 Tzf 5/90",
+    state: CITATION_COURT_STATE.CSK,
+  },
+  {
+    sentence:
+      "rozsudkom Najvyššieho súdu Českej a Slovenskej Federatívnej Republiky (ďalej len „ČSFR“) sp. zn. 2 Tzf 5/90 z 19. októbra 1990",
+    number: "2 Tzf 5/90",
+    state: null,
+  },
+];
+
+describe("detectCitationCourtState", () => {
+  test.each(COURT_STATE_CASES.map((testCase) => [testCase.number, testCase]))(
+    "%s",
+    (_number, { sentence, number, state }) => {
+      expect(stateFor(sentence, number)).toBe(state);
+    },
+  );
+
+  test("the cases mark every state and none", () => {
+    expect(new Set(COURT_STATE_CASES.map(({ state }) => state))).toEqual(
+      new Set([...Object.values(CITATION_COURT_STATE), null]),
+    );
+  });
+
+  test("a court name without a state marker says nothing about the state", () => {
+    // Each country writes the other's courts in its own language, so the
+    // spelling of the court is no evidence.
+    expect(
+      stateFor(
+        "usnesením Nejvyššího soudu sp. zn. 30 Cdo 292/2014, jímž",
+        "30 Cdo 292/2014",
+      ),
+    ).toBeNull();
+    expect(
+      stateFor(
+        "uznesenie Krajského súdu v Bratislave z 12. 1. 2020, sp. zn. 5 Co 100/2019",
+        "5 Co 100/2019",
+      ),
+    ).toBeNull();
   });
 });

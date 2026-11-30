@@ -97,6 +97,7 @@ export const citationRowOf = (
       normalizedIdentifierValue,
       citedDecisionTypeHint: reference.hints.decisionType,
       citedCourtHint,
+      citedCourtState: reference.hints.courtState,
       citedSheetNumber: reference.hints.sheetNumber,
       citedDecisionDate: reference.hints.decisionDate,
       kind: reference.kind,
@@ -281,6 +282,7 @@ export const citationContent = (row: {
   normalizedIdentifierValue?: string | null | undefined;
   citedDecisionTypeHint?: string | null | undefined;
   citedCourtHint?: string | null | undefined;
+  citedCourtState?: string | null | undefined;
   citedSheetNumber?: string | null | undefined;
   citedDecisionDate?: string | null | undefined;
   kind?: string | undefined;
@@ -301,6 +303,7 @@ export const citationContent = (row: {
     row.normalizedIdentifierValue ?? null,
     row.citedDecisionTypeHint ?? null,
     row.citedCourtHint ?? null,
+    row.citedCourtState ?? null,
     row.citedSheetNumber ?? null,
     row.citedDecisionDate ?? null,
     row.kind ?? CITATION_KIND.PRECEDENT,
@@ -380,6 +383,7 @@ export const writeDecisionCitations = async (
                normalized_identifier_value,
                cited_decision_type_hint,
                cited_court_hint,
+               cited_court_state,
                cited_sheet_number,
                cited_decision_date::text AS cited_decision_date,
                kind,
@@ -407,6 +411,7 @@ export const writeDecisionCitations = async (
         ),
         citedDecisionTypeHint: textOrNull(row["cited_decision_type_hint"]),
         citedCourtHint: textOrNull(row["cited_court_hint"]),
+        citedCourtState: textOrNull(row["cited_court_state"]),
         citedSheetNumber: textOrNull(row["cited_sheet_number"]),
         citedDecisionDate: textOrNull(row["cited_decision_date"]),
         kind: textOrNull(row["kind"]) ?? CITATION_KIND.PRECEDENT,
@@ -481,6 +486,7 @@ export const writeDecisionCitations = async (
         normalizedIdentifierValue: row.normalizedIdentifierValue ?? null,
         citedDecisionTypeHint: row.citedDecisionTypeHint ?? null,
         citedCourtHint: row.citedCourtHint ?? null,
+        citedCourtState: row.citedCourtState ?? null,
         citedSheetNumber: row.citedSheetNumber ?? null,
         citedDecisionDate: row.citedDecisionDate ?? null,
       })),

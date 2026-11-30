@@ -22,8 +22,10 @@ import * as v from "valibot";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 
 import type { ScopedDb } from "@/api/db/safe-db";
+import { CITATION_COURT_STATES } from "@/api/handlers/case-law/citation-court-state";
 import { CITATION_DECISION_TYPE_HINTS } from "@/api/handlers/case-law/citation-decision-type-hint";
 import { CITATION_KINDS } from "@/api/handlers/case-law/citation-kind";
+import { extractCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
   citationRowsOf,
   planDecisionCitations,
@@ -66,6 +68,12 @@ const VectorFile = v.object({
           identifierType: v.picklist(Object.values(DECISION_IDENTIFIER_TYPES)),
           identifierValue: v.string(),
           citedCourtHint: nullableString,
+          // Recorded before the court state was read; none of the vectors'
+          // sentences marks one.
+          citedCourtState: v.optional(
+            v.nullable(v.picklist(CITATION_COURT_STATES)),
+            null,
+          ),
           citedSheetNumber: nullableString,
           citedDecisionDate: nullableString,
         }),
@@ -79,6 +87,7 @@ const VectorFile = v.object({
           normalizedIdentifierValue: nullableString,
           citedDecisionTypeHint: nullableString,
           citedCourtHint: nullableString,
+          citedCourtState: v.optional(nullableString, null),
           citedSheetNumber: nullableString,
           citedDecisionDate: nullableString,
           kind: v.string(),
@@ -245,6 +254,7 @@ test("a mixed cross-section verdict persists the exact windows read by its rules
         identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         identifierValue: citationText,
         citedCourtHint: null,
+        citedCourtState: null,
         citedSheetNumber: null,
         citedDecisionDate: null,
       },
@@ -286,4 +296,34 @@ test("a mixed cross-section verdict persists the exact windows read by its rules
       expect.stringContaining("rejects"),
     ]),
   );
+});
+
+test("a court marked as another state's reaches the stored row", async () => {
+  // Ústavný súd SR, III. ÚS 603/2017, citing the Czech Supreme Court.
+  const text =
+    "(rozsudok Najvyššieho súdu Českej republiky sp. zn. 29 Cdo 3317/2007 z 24. 6. 2009, m. m. rozsudok Najvyššieho súdu Českej republiky sp. zn. 29 Cdo 5260/2007 z 19. 8. 2009, sp. zn. 29 Cdo 680/2008 z 28. 5. 2009)";
+  const sections = [{ index: 0, text }];
+  const plan = await planDecisionCitations({
+    citations: extractCitations(sections),
+    citingDecisionId: toSafeId<"caseLawDecision">(
+      "00000000-0000-4000-8000-000000000004",
+    ),
+    language: "sk",
+    polarityRules: new Map([["sk", compileRules([])]]),
+    proceduralKeys: new Set(),
+    scopedDb: noDatabase,
+    sections,
+  });
+  const rows = citationRowsOf(plan.unwrap()).unwrap();
+  expect(
+    rows.map(({ citationText, citedCourtState }) => [
+      citationText,
+      citedCourtState,
+    ]),
+  ).toEqual([
+    ["sp. zn. 29 Cdo 3317/2007", "CZE"],
+    ["sp. zn. 29 Cdo 5260/2007", "CZE"],
+    // Listed after a marked docket with no court phrase of its own.
+    ["sp. zn. 29 Cdo 680/2008", null],
+  ]);
 });

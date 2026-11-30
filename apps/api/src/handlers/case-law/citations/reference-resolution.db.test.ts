@@ -137,6 +137,8 @@ type Case = {
 
 const NS = "Nejvyšší soud";
 const US = "Ústavní soud";
+const NS_SR = "Najvyšší súd SR";
+const SLOVAK = { country: "SVK", language: "sk" } as const;
 const [nalez, usneseni] = ["nález", "usnesení"];
 
 const cases: Case[] = [
@@ -164,6 +166,89 @@ const cases: Case[] = [
     name: "a later holder across a border is not a blocked one",
     holders: [{ country: "SVK", decisionDate: "2022-01-01" }],
     expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a Czech citation marking the Slovak court reaches the Slovak holder",
+    reference: { hints: { courtState: "SVK" } },
+    holders: [{ name: "slovak", country: "SVK", court: "Ústavný súd SR" }],
+    expect: { status: "resolved", rule: "unique-key", target: "slovak" },
+  },
+  {
+    name: "a Slovak citation marking the Czech court reaches the Czech holder",
+    citing: SLOVAK,
+    reference: { hints: { courtState: "CZE" } },
+    holders: [{ name: "czech" }],
+    expect: { status: "resolved", rule: "unique-key", target: "czech" },
+  },
+  {
+    name: "an unmarked Slovak citation stays with its own court",
+    citing: SLOVAK,
+    holders: [{ name: "home", country: "SVK", court: NS_SR }, {}],
+    expect: { status: "resolved", rule: "unique-key", target: "home" },
+  },
+  {
+    name: "an unmarked Slovak citation does not reach a Czech holder",
+    citing: SLOVAK,
+    holders: [{}],
+    expect: { status: "unmatched", blocked: true },
+  },
+  {
+    name: "a Slovak citation marking its own court does not reach a Czech holder",
+    citing: SLOVAK,
+    reference: { hints: { courtState: "SVK" } },
+    holders: [{}],
+    expect: { status: "unmatched", blocked: true },
+  },
+  {
+    name: "a marked citation whose foreign decision is not held waits unmatched",
+    citing: SLOVAK,
+    reference: { hints: { courtState: "CZE" } },
+    holders: [],
+    expect: { status: "unmatched", blocked: false },
+  },
+  {
+    name: "a marked citation with a home and a foreign holder is ambiguous",
+    citing: SLOVAK,
+    reference: { hints: { courtState: "CZE" } },
+    holders: [{ country: "SVK", court: NS_SR }, {}],
+    expect: { status: "ambiguous" },
+  },
+  {
+    name: "a marked citation's printed date tells a home and a foreign holder apart",
+    citing: SLOVAK,
+    reference: { hints: { courtState: "CZE", decisionDate: "2009-06-24" } },
+    holders: [
+      { country: "SVK", court: NS_SR, decisionDate: "2010-02-02" },
+      { name: "czech", decisionDate: "2009-06-24" },
+    ],
+    expect: { status: "resolved", rule: "decision-date", target: "czech" },
+  },
+  {
+    name: "a Czechoslovak marker reaches a Czech holder decided before 1993",
+    citing: SLOVAK,
+    reference: { hints: { courtState: "CSK" } },
+    holders: [{ name: "federal", decisionDate: "1990-10-19" }],
+    expect: { status: "resolved", rule: "unique-key", target: "federal" },
+  },
+  {
+    name: "a Czechoslovak marker does not reach a Czech holder decided since",
+    citing: SLOVAK,
+    reference: { hints: { courtState: "CSK" } },
+    holders: [{ decisionDate: "1993-01-01" }],
+    expect: { status: "unmatched", blocked: true },
+  },
+  {
+    name: "a Czechoslovak marker does not reach an undated Czech holder",
+    citing: SLOVAK,
+    reference: { hints: { courtState: "CSK" } },
+    holders: [{ decisionDate: null }],
+    expect: { status: "unmatched", blocked: true },
+  },
+  {
+    name: "a Czechoslovak marker in a Czech citation keeps its own reach",
+    reference: { hints: { courtState: "CSK" } },
+    holders: [{ name: "home", decisionDate: "2001-01-01" }],
+    expect: { status: "resolved", rule: "unique-key", target: "home" },
   },
   {
     name: "the citing decision itself",
@@ -672,6 +757,7 @@ const writeCase = async (
           : reference.normalizedValue,
       hints: {
         court: null,
+        courtState: null,
         decisionType: null,
         sheetNumber: null,
         decisionDate: null,
@@ -773,6 +859,7 @@ const expectOneOutcome = async (
     normalizedIdentifierValue: reference.normalizedValue,
     citedDecisionTypeHint: reference.hints.decisionType,
     citedCourtHint: reference.hints.court,
+    citedCourtState: reference.hints.courtState,
     citedSheetNumber: reference.hints.sheetNumber,
     citedDecisionDate: reference.hints.decisionDate,
   };

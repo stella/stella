@@ -14,6 +14,7 @@
 
 import type { DecisionIdentifierType } from "@stll/legal-ast/decision-identifier";
 
+import type { CitationCourtState } from "@/api/handlers/case-law/citation-court-state";
 import type { CitationDecisionTypeHint } from "@/api/handlers/case-law/citation-decision-type-hint";
 import { classifyCitation } from "@/api/handlers/case-law/citation-kind";
 import type {
@@ -43,6 +44,8 @@ type DecisionReferenceIdentifier = {
  */
 export type DecisionReferenceHints = {
   court: string | null;
+  /** The state the text marked the court as belonging to. */
+  courtState: CitationCourtState | null;
   decisionType: CitationDecisionTypeHint | null;
   sheetNumber: string | null;
   /** `YYYY-MM-DD`. */
@@ -126,6 +129,7 @@ export const deriveDecisionReferences = ({
       kind,
       hints: {
         court: citation.citedCourtHint,
+        courtState: citation.citedCourtState,
         decisionType: citation.citedDecisionTypeHint,
         sheetNumber: citation.citedSheetNumber,
         decisionDate: citation.citedDecisionDate,

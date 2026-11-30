@@ -116,6 +116,7 @@ test("refreshing the same confidence keeps the citation row without a write", as
           kind: CITATION_KIND.PRECEDENT,
           hints: {
             court: null,
+            courtState: null,
             decisionType: null,
             sheetNumber: null,
             decisionDate: null,
@@ -277,6 +278,7 @@ test("mixed cross-section treatment stores both exact classifier windows", async
         identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         identifierValue: citationText,
         citedCourtHint: null,
+        citedCourtState: null,
         citedSheetNumber: null,
         citedDecisionDate: null,
       },
@@ -410,6 +412,7 @@ test("refreshing a repaired citation preserves its confidence and row identity",
           kind: CITATION_KIND.PRECEDENT,
           hints: {
             court: null,
+            courtState: null,
             decisionType: null,
             sheetNumber: null,
             decisionDate: null,

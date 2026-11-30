@@ -22,11 +22,13 @@
  * outcomes, and `reference-resolution.test.ts` keeps it that way.
  */
 
+import { isCaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
+
 import {
   CITATION_DECISION_TYPE_HINT_FAMILIES,
   CITATION_DECISION_TYPE_HINTS,
 } from "@/api/handlers/case-law/citation-decision-type-hint";
-import { citationResolutionPolicyRows } from "@/api/handlers/case-law/citation-jurisdiction-policy";
+import { citationReaches } from "@/api/handlers/case-law/citation-jurisdiction-policy";
 import {
   CITATION_CANDIDATE_SCAN_CAP,
   CITATION_RESOLUTION_RULE,
@@ -188,13 +190,20 @@ export const resolveDecisionReference = ({
   if (citationKey === null) {
     return null;
   }
-  const reach = citationResolutionPolicyRows().find(
-    (policy) => policy.jurisdiction === citing.jurisdiction,
-  )?.resolvesTo;
-  if (reach === undefined) {
+  const citingJurisdiction = citing.jurisdiction;
+  if (!isCaseLawJurisdiction(citingJurisdiction)) {
     return null;
   }
-  const reachable = new Set<string>(reach);
+  const reachable = (holder: ReferenceHolder): boolean =>
+    holder.jurisdiction !== null &&
+    citationReaches({
+      citing: citingJurisdiction,
+      courtState: hints.courtState,
+      holder: {
+        jurisdiction: holder.jurisdiction,
+        decisionDate: holder.decisionDate,
+      },
+    });
 
   const eligible = holders.filter(
     (holder) =>
@@ -203,13 +212,7 @@ export const resolveDecisionReference = ({
         citing.decisionDate === null ||
         citing.decisionDate >= holder.decisionDate),
   );
-  const candidates = candidatesOf(
-    eligible.filter(
-      (holder) =>
-        holder.jurisdiction !== null && reachable.has(holder.jurisdiction),
-    ),
-    citing.language,
-  );
+  const candidates = candidatesOf(eligible.filter(reachable), citing.language);
   const n = candidates.length;
   const bounded = n > 1 && n < CITATION_CANDIDATE_SCAN_CAP;
 
@@ -280,8 +283,7 @@ export const resolveDecisionReference = ({
   return {
     status: CITATION_RESOLUTION_STATUS.UNMATCHED,
     jurisdictionBlocked: eligible.some(
-      (holder) =>
-        holder.jurisdiction !== null && !reachable.has(holder.jurisdiction),
+      (holder) => holder.jurisdiction !== null && !reachable(holder),
     ),
   };
 };

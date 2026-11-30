@@ -29,6 +29,8 @@ import {
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
 
+import type { CitationCourtState } from "@/api/handlers/case-law/citation-court-state";
+
 export type CitationResolutionJurisdictionPolicy = {
   /**
    * Jurisdictions besides its own whose decisions a citation from here may
@@ -40,7 +42,43 @@ export type CitationResolutionJurisdictionPolicy = {
    * citation.
    */
   alsoResolvesTo: readonly CaseLawJurisdiction[];
+  /**
+   * Court states whose decisions a citation from here may resolve to only
+   * when its own text marks the cited court as that state's
+   * (`cited_court_state`), read against `CITATION_COURT_STATE_HOLDINGS`.
+   *
+   * For neighbours whose courts share docket shapes: a bare key across that
+   * border is a coincidence, the marker beside it is a citation. The marker
+   * adds candidates and never removes the citing jurisdiction's own, so a
+   * home decision under the same key leaves the citation ambiguous unless a
+   * rule (sheet, date, type, court) tells the two apart.
+   */
+  alsoResolvesToWhenNamed: readonly CitationCourtState[];
 };
+
+type CourtStateHolding = {
+  /** The corpus that holds the state's courts' decisions. */
+  jurisdiction: CaseLawJurisdiction;
+  /** `YYYY-MM-DD`: the state's courts decided only before this day. */
+  decidedBefore: string | null;
+};
+
+/**
+ * Where the decisions of a court of each state a citation can name are held.
+ *
+ * Czechoslovak courts' decisions (the common state's supreme court and its
+ * republics' before 1993) are held in the Czech corpus, which carries the
+ * Supreme Court's collection with its predecessors; the Slovak corpus holds
+ * none. So a Czechoslovak marker reaches the Czech corpus, and only decisions
+ * dated before the common state ended: a later Czech decision under the same
+ * number is another court's case, and one with no date is not known to be
+ * Czechoslovak.
+ */
+export const CITATION_COURT_STATE_HOLDINGS = {
+  CZE: { jurisdiction: "CZE", decidedBefore: null },
+  SVK: { jurisdiction: "SVK", decidedBefore: null },
+  CSK: { jurisdiction: "CZE", decidedBefore: "1993-01-01" },
+} as const satisfies Record<CitationCourtState, CourtStateHolding>;
 
 /**
  * EU membership is the member state's declaration, not the CJEU's. Austria,
@@ -48,17 +86,23 @@ export type CitationResolutionJurisdictionPolicy = {
  * in any of their decisions can name a Court of Justice judgment; a CJEU
  * judgment citing a bare national docket is not a pattern this corpus can
  * honour, so `EU` reaches nothing but itself.
+ *
+ * Czech and Slovak courts cite each other's decisions, and their dockets
+ * share one grammar ("29 Cdo 3317/2007" can exist at both supreme courts),
+ * so each reaches the other only where the text names the other's court.
+ * Slovak courts also cite Czechoslovak decisions, which only the Czech
+ * corpus holds; for a Czech citation those are home already.
  */
 export const CITATION_RESOLUTION_JURISDICTION_POLICY = {
-  AUT: { alsoResolvesTo: ["EU"] },
-  BRA: { alsoResolvesTo: [] },
-  CZE: { alsoResolvesTo: ["EU"] },
-  EU: { alsoResolvesTo: [] },
-  GBR: { alsoResolvesTo: ["EU"] },
-  HUN: { alsoResolvesTo: ["EU"] },
-  POL: { alsoResolvesTo: ["EU"] },
-  SVK: { alsoResolvesTo: ["EU"] },
-  USA: { alsoResolvesTo: [] },
+  AUT: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+  BRA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+  CZE: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["SVK"] },
+  EU: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+  GBR: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+  HUN: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+  POL: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+  SVK: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["CZE", "CSK"] },
+  USA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
 } as const satisfies Record<
   CaseLawJurisdiction,
   CitationResolutionJurisdictionPolicy
@@ -95,3 +139,63 @@ export const citationResolutionPolicyRows = (): readonly {
     jurisdiction,
     resolvesTo: resolvableJurisdictionsFrom(jurisdiction),
   }));
+
+/** One court state a citing jurisdiction reaches when its text names it. */
+export type CitationCourtStateReach = {
+  citing: CaseLawJurisdiction;
+  courtState: CitationCourtState;
+} & CourtStateHolding;
+
+/**
+ * The marker-gated reach as `(citing, court state, holding)` rows, for the
+ * resolver's SQL to join a citation on its citing country and its
+ * `cited_court_state`.
+ */
+export const citationCourtStateReachRows =
+  (): readonly CitationCourtStateReach[] =>
+    CASE_LAW_JURISDICTIONS.flatMap((citing) =>
+      CITATION_RESOLUTION_JURISDICTION_POLICY[
+        citing
+      ].alsoResolvesToWhenNamed.map((courtState) => ({
+        citing,
+        courtState,
+        ...CITATION_COURT_STATE_HOLDINGS[courtState],
+      })),
+    );
+
+/** Whether a decision dated `decisionDate` falls inside a holding's dates. */
+export const heldWithin = (
+  { decidedBefore }: CourtStateHolding,
+  decisionDate: string | null,
+): boolean =>
+  decidedBefore === null ||
+  (decisionDate !== null && decisionDate < decidedBefore);
+
+type CitationReachesOptions = {
+  citing: CaseLawJurisdiction;
+  /** The state the citation's text marked the cited court as belonging to. */
+  courtState: CitationCourtState | null;
+  holder: { jurisdiction: string; decisionDate: string | null };
+};
+
+/**
+ * Whether a citation written in `citing` may resolve to `holder`: its
+ * declared reach, or the marker-gated reach its own text opens. The SQL
+ * resolver applies the same predicate over `citationResolutionPolicyRows`
+ * and `citationCourtStateReachRows`.
+ */
+export const citationReaches = ({
+  citing,
+  courtState,
+  holder,
+}: CitationReachesOptions): boolean =>
+  resolvableJurisdictionsFrom(citing).some(
+    (jurisdiction) => jurisdiction === holder.jurisdiction,
+  ) ||
+  citationCourtStateReachRows().some(
+    (reach) =>
+      reach.citing === citing &&
+      reach.courtState === courtState &&
+      reach.jurisdiction === holder.jurisdiction &&
+      heldWithin(reach, holder.decisionDate),
+  );
