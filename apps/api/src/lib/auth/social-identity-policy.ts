@@ -1,11 +1,9 @@
 import type { MicrosoftEntraIDProfile } from "@better-auth/core/social-providers";
 import type { BetterAuthOptions } from "better-auth";
 
-import {
-  isMicrosoftEmailVerified,
-  MICROSOFT_CONSUMER_TENANT_ID,
-} from "@/api/lib/auth/microsoft-identity";
+import { MICROSOFT_CONSUMER_TENANT_ID } from "@/api/lib/auth/microsoft-identity";
 import { isResolvedSsoSignIn } from "@/api/lib/auth/sso-sign-in";
+import { normalizeEmail } from "@/api/lib/email/normalized-email";
 
 type MicrosoftIdentityOptions = {
   profile: Record<string, unknown> | undefined;
@@ -52,9 +50,35 @@ export const isVerifiedMicrosoftIdentity = ({
   profile,
   email,
   tenantId,
-}: MicrosoftIdentityOptions) =>
-  isAllowedMicrosoftTenant({ profile, tenantId }) &&
-  isMicrosoftEmailVerified({ profile, email });
+}: MicrosoftIdentityOptions) => {
+  if (!isAllowedMicrosoftTenant({ profile, tenantId }) || !profile || !email) {
+    return false;
+  }
+  const account = normalizeEmail(email);
+  if (
+    typeof profile["email"] !== "string" ||
+    normalizeEmail(profile["email"]) !== account
+  ) {
+    return false;
+  }
+  if (profile["email_verified"] === false) {
+    return false;
+  }
+  if (profile["email_verified"] === true || profile["xms_edov"] === true) {
+    return true;
+  }
+  return [
+    profile["verified_primary_email"],
+    profile["verified_secondary_email"],
+  ].some(
+    (addresses) =>
+      Array.isArray(addresses) &&
+      addresses.some(
+        (address: unknown) =>
+          typeof address === "string" && normalizeEmail(address) === account,
+      ),
+  );
+};
 
 /**
  * Microsoft profile mapping: `emailVerified` comes from the same identity-proof
@@ -105,10 +129,9 @@ export const createSocialIdentityValidation =
       errorDescription: "Sign-in is unavailable for this account.",
     };
     if (source.method === "sso-oidc") {
-      // The plugin takes the address's verification from the unsigned
-      // user-info response when the provider has one, which may omit it.
       // The SSO user resolution admits a sign-in only for an address the
-      // signed ID token verifies, so its verdict decides.
+      // provider verified in one of its DNS-verified domains, so its verdict
+      // decides.
       return (await isResolvedSsoSignIn(source.sso?.providerId))
         ? undefined
         : denial;

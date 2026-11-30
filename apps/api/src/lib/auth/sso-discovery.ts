@@ -5,6 +5,7 @@ import type { TestOidcSsoProviderResponse } from "@stll/api-contract/sso";
 import { declareFingerprintFields } from "@stll/errors";
 
 import { safeOutboundFetchBytes } from "@/api/lib/auth/authorized-outbound-fetch";
+import { classifyEntraIssuer } from "@/api/lib/auth/microsoft-identity";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 
 const trimTrailingSlashes = (value: string): string => {
@@ -22,7 +23,11 @@ const OIDC_WELL_KNOWN_SUFFIX = "/.well-known/openid-configuration";
 export class OidcDiscoveryError extends TaggedError("oidc_discovery_error")<{
   message: string;
   reason:
-    "invalid_url" | "fetch_failed" | "invalid_document" | "issuer_mismatch";
+    | "invalid_url"
+    | "fetch_failed"
+    | "invalid_document"
+    | "issuer_mismatch"
+    | "unsupported_issuer";
 }> {
   static {
     declareFingerprintFields(this, ["reason"]);
@@ -147,6 +152,21 @@ export const probeOidcDiscovery = async ({
       new OidcDiscoveryError({
         message: "OIDC issuer URL must use HTTPS",
         reason: "invalid_url",
+      }),
+    );
+  }
+
+  // A provider signs in one Entra ID tenant: a multi-tenant or v1.0 issuer
+  // would leave the tenant unpinned, since the plugin pins exactly the
+  // stored issuer.
+  if (
+    classifyEntraIssuer(normalizeIssuer(issuer)).type === "not_tenant_specific"
+  ) {
+    return Result.err(
+      new OidcDiscoveryError({
+        message:
+          "Microsoft Entra ID needs the tenant's own issuer: https://login.microsoftonline.com/<Directory (tenant) ID>/v2.0",
+        reason: "unsupported_issuer",
       }),
     );
   }

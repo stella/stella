@@ -104,6 +104,37 @@ describe("probeOidcDiscovery", () => {
     });
   });
 
+  test.each([
+    "https://login.microsoftonline.com/common/v2.0",
+    "https://login.microsoftonline.com/organizations/v2.0",
+    "https://login.microsoftonline.com/consumers/v2.0",
+    "https://login.microsoftonline.com/9188040d-6c67-4c5b-b112-36a304b66dad/v2.0",
+    "https://login.microsoftonline.com/0a1b2c3d-0000-4000-8000-00000000000e/",
+    "https://sts.windows.net/0a1b2c3d-0000-4000-8000-00000000000e/",
+  ])(
+    "refuses the Entra ID issuer %s before fetching anything",
+    async (issuer) => {
+      let fetched = false;
+      const result = await probeOidcDiscovery({
+        issuer,
+        permit: grantThirdPartyOutboundPermit(),
+        fetchBytes: async () => {
+          fetched = true;
+          return Result.ok({
+            status: 404,
+            ok: false,
+            headers: new Headers(),
+            body: new ArrayBuffer(0),
+          });
+        },
+      });
+      expect(result.isErr() ? result.error.reason : result.value).toBe(
+        "unsupported_issuer",
+      );
+      expect(fetched).toBe(false);
+    },
+  );
+
   const endpoints = {
     issuer: "https://idp.example.com",
     authorization_endpoint: "https://idp.example.com/authorize",

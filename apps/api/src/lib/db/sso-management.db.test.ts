@@ -1,8 +1,15 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { createTestClock } from "@stll/test-kit";
 
-import { account, member, organization, user } from "@/api/db/auth-schema";
+import {
+  account,
+  member,
+  organization,
+  ssoProvider,
+  user,
+} from "@/api/db/auth-schema";
 import {
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
@@ -51,6 +58,15 @@ const discoveryOf = (issuer: string): OidcDiscovery => ({
   jwksUri: `${issuer}/jwks`,
   tokenEndpointAuthentication: "client_secret_basic",
 });
+
+/** The OIDC configuration stored for a provider row, unsealed. */
+const storedOidcConfig = async (id: string): Promise<unknown> => {
+  const [row] = await testDb
+    .select({ oidcConfig: ssoProvider.oidcConfig })
+    .from(ssoProvider)
+    .where(eq(ssoProvider.id, id));
+  return JSON.parse(row?.oidcConfig ?? "null");
+};
 
 const clock = createTestClock({
   start: Date.parse("2026-11-23T12:00:00.000Z"),
@@ -176,6 +192,18 @@ describe("sso-management", () => {
     }
 
     expect(created.value.providerId).toMatch(/^sso_okta-prod_/u);
+    // Stored with its discovered endpoints, without a user-info endpoint or
+    // a claim mapping: the plugin reads the ID token's own email_verified.
+    const config = await storedOidcConfig(created.value.id);
+    expect(config).toMatchObject({
+      issuer: "https://northwind.okta.com",
+      authorizationEndpoint: "https://northwind.okta.com/authorize",
+      tokenEndpoint: "https://northwind.okta.com/token",
+      jwksEndpoint: "https://northwind.okta.com/jwks",
+      tokenEndpointAuthentication: "client_secret_basic",
+    });
+    expect(config).not.toHaveProperty("userInfoEndpoint");
+    expect(config).not.toHaveProperty("mapping");
     expect(created.value.hasClientSecret).toBe(true);
     expect(JSON.stringify(created.value)).not.toContain("super-secret-value");
 
@@ -276,11 +304,32 @@ describe("sso-management", () => {
     });
     expect(verifiedA.isOk()).toBe(true);
 
+    // An Entra ID provider signs in one tenant: no multi-tenant issuer.
+    for (const authority of ["common", "organizations", "consumers"]) {
+      const multiTenant = await createOrganizationOidcProvider(testDb, {
+        organizationId: orgA,
+        userId: adminA,
+        displayName: "Firm A Entra",
+        discovery: discoveryOf(
+          `https://login.microsoftonline.com/${authority}/v2.0`,
+        ),
+        clientId: "entra-client-a",
+        clientSecret: "entra-secret-a",
+        domains: [domain],
+        urls,
+      });
+      expect(multiTenant.isErr() ? multiTenant.error.reason : authority).toBe(
+        "invalid_config",
+      );
+    }
+
     const provA = await createOrganizationOidcProvider(testDb, {
       organizationId: orgA,
       userId: adminA,
       displayName: "Firm A Entra",
-      discovery: discoveryOf("https://login.microsoftonline.com/tenant-a/v2.0"),
+      discovery: discoveryOf(
+        "https://login.microsoftonline.com/0a1b2c3d-0000-4000-8000-00000000000e/v2.0",
+      ),
       clientId: "entra-client-a",
       clientSecret: "entra-secret-a",
       domains: [domain],
@@ -290,6 +339,10 @@ describe("sso-management", () => {
     if (!provA.isOk()) {
       return;
     }
+    // The plugin reads an Entra ID address's verification from xms_edov.
+    expect(await storedOidcConfig(provA.value.id)).toMatchObject({
+      mapping: { emailVerified: "xms_edov" },
+    });
 
     const discovered = await discoverVerifiedSsoProvidersByDomain(
       testDb,

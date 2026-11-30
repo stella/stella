@@ -451,7 +451,9 @@ describe("organization SSO", () => {
     expect(await sessionOf(refused.cookieHeader())).toBeNull();
   });
 
-  test("admits an address the ID token verifies when user info leaves out email_verified", async () => {
+  // Providers are stored without a user-info endpoint for this reason: with
+  // one, the plugin reads email_verified from the unsigned user-info response.
+  test("takes the address's verification from user info when a provider has a user-info endpoint", async () => {
     const idp = await createIdentityProvider();
     const owner = await signInHuman(`sso-uiclaims-${unique()}@stella.dev`);
     const organization = await createOrganization(owner, "uiclaims");
@@ -461,19 +463,16 @@ describe("organization SSO", () => {
     });
     const email = `uiclaims-${unique()}@${domain}`;
 
-    const signedIn = await signInWithSso(
+    const refused = await signInWithSso(
       idp,
       provider.providerId,
       verifiedClaims(`uiclaims-${unique()}`, email),
       { fault: { userInfoOmits: ["email_verified"] } },
     );
-    expect(signedIn.location.searchParams.get("error")).toBeNull();
-    // The account records the address as the signed ID token verified it.
-    const created = await testDb
-      .select({ email: user.email, emailVerified: user.emailVerified })
-      .from(user)
-      .where(eq(user.id, signedIn.userId ?? panic("the sign-in was refused")));
-    expect(created).toEqual([{ email, emailVerified: true }]);
+    expect(refused.location.searchParams.get("error")).toBe(
+      "sso_email_unverified",
+    );
+    expect(await sessionOf(refused.cookieHeader())).toBeNull();
   });
 
   /**
@@ -524,7 +523,11 @@ describe("organization SSO", () => {
       })
     ).unwrap();
     const idp = await createIdentityProvider({ issuer });
-    /** An ID token as a live Entra ID tenant sends it: no email_verified. */
+    /**
+     * The ID token a live single-tenant Entra ID app registration sends
+     * (optional claims email, xms_edov, verified_primary_email): no
+     * email_verified.
+     */
     const claims = (email: string) => ({
       sub: `entra-${unique()}`,
       ver: "2.0",
@@ -538,7 +541,7 @@ describe("organization SSO", () => {
     return { idp, provider, domain, claims };
   };
 
-  test("admits an Entra ID address its tenant verified the domain of", async () => {
+  test("admits the ID token a live Entra ID tenant sends, through the xms_edov mapping", async () => {
     const { idp, provider, domain, claims } = await entraFixture("entra");
     const email = `entra-${unique()}@${domain}`;
 
@@ -560,25 +563,66 @@ describe("organization SSO", () => {
 
   test.each([
     {
-      name: "without xms_edov or verified_primary_email",
-      overrides: { xms_edov: undefined, verified_primary_email: undefined },
+      name: "without xms_edov",
+      overrides: { xms_edov: undefined },
+      fault: {},
+      error: "sso_email_unverified",
     },
-    { name: "with email_verified false", overrides: { email_verified: false } },
     {
-      name: "naming another tenant",
-      overrides: { tid: "00000000-0000-4000-8000-000000000000" },
+      name: "with xms_edov false",
+      overrides: { xms_edov: false },
+      fault: {},
+      error: "sso_email_unverified",
     },
-  ])("refuses an Entra ID token $name", async ({ overrides }) => {
-    const { idp, provider, domain, claims } = await entraFixture("entra-no");
+    {
+      // The mapping reads xms_edov alone for an Entra ID tenant.
+      name: "with email_verified true but no xms_edov",
+      overrides: { xms_edov: undefined, email_verified: true },
+      fault: {},
+      error: "sso_email_unverified",
+    },
+    {
+      name: "from another tenant",
+      overrides: {},
+      fault: {
+        issuer:
+          "https://login.microsoftonline.com/00000000-0000-4000-8000-000000000000/v2.0",
+      },
+      error: "sso_sign_in_failed",
+    },
+  ] satisfies {
+    name: string;
+    overrides: Record<string, unknown>;
+    fault: TokenFault;
+    error: string;
+  }[])(
+    "refuses an Entra ID token $name",
+    async ({ overrides, fault, error }) => {
+      const { idp, provider, domain, claims } = await entraFixture("entra-no");
+
+      const refused = await signInWithSso(
+        idp,
+        provider.providerId,
+        { ...claims(`entra-${unique()}@${domain}`), ...overrides },
+        { fault },
+      );
+      expect(refused.location.searchParams.get("error")).toBe(error);
+      expect(await sessionOf(refused.cookieHeader())).toBeNull();
+    },
+  );
+
+  test("reads only email_verified from a provider that is not an Entra ID tenant", async () => {
+    const idp = await createIdentityProvider();
+    const { provider, domain } = await providerFixture("notentra");
 
     const refused = await signInWithSso(idp, provider.providerId, {
-      ...claims(`entra-${unique()}@${domain}`),
-      ...overrides,
+      sub: `notentra-${unique()}`,
+      email: `notentra-${unique()}@${domain}`,
+      xms_edov: true,
     });
     expect(refused.location.searchParams.get("error")).toBe(
       "sso_email_unverified",
     );
-    expect(await sessionOf(refused.cookieHeader())).toBeNull();
   });
 
   test("refuses to start a sign-in through an OIDC provider stored without its endpoints", async () => {

@@ -954,7 +954,7 @@
           "createApp2": "Autorisez le flux <b>Authorization Code</b> et les étendues <b>openid</b>, <b>email</b> et <b>profile</b>.",
           "createApp3": "Attribuez l'application aux utilisateurs ou aux groupes qui doivent se connecter à stella.",
           "createApp4": "stella affiche l'URI de redirection dès que vous enregistrez la connexion à l'étape suivante.",
-          "createApp5": "Avec Microsoft Entra ID, inscrivez l'application pour <b>Accounts in this organizational directory only</b> et, sous <b>Token configuration</b>, ajoutez au jeton d'ID les revendications facultatives <b>email</b>, <b>xms_edov</b> et <b>verified_primary_email</b>. Chaque utilisateur doit avoir la propriété <b>Email</b> (l'attribut mail) renseignée. L'URL de l'émetteur est https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
+          "createApp5": "Avec Microsoft Entra ID, inscrivez l'application pour <b>Accounts in this organizational directory only</b> et, sous <b>Token configuration</b>, ajoutez au jeton d'ID les revendications facultatives <b>email</b> et <b>xms_edov</b>. Chaque utilisateur doit avoir la propriété <b>Email</b> (l'attribut mail) renseignée. L'URL de l'émetteur est https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Enregistrer l'application",
           "createAppTitle": "Enregistrer une application OpenID Connect pour stella",
           "redirectIntro": "Ajoutez cet URI de redirection à l'application chez votre fournisseur d'identité.",
