@@ -73,9 +73,9 @@ const linkedBalance = (
 const readLinkedAdvanceDeductions = async (
   tx: Transaction,
   tokenHash: string,
-) =>
-  (
-    await tx
+) => {
+  const read = await readBounded(
+    tx
       .select({
         id: functionColumn(invoiceAdvanceDeductions.id),
         advanceInvoiceId: functionColumn(
@@ -98,9 +98,14 @@ const readLinkedAdvanceDeductions = async (
         asc(functionColumn(invoiceAdvanceDeductions.advanceIssueDate)),
         asc(functionColumn(invoiceAdvanceDeductions.advanceNumber)),
         asc(functionColumn(invoiceAdvanceDeductions.id)),
-      )
-      .limit(LIMITS.invoiceLinesPerInvoice)
-  ).map(parseInvoiceLinkAdvanceDeductionsRow);
+      ),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  if (read.type === "overflow") {
+    panic("Invoice document exceeds its bounded advance deduction limit");
+  }
+  return read.rows.map(parseInvoiceLinkAdvanceDeductionsRow);
+};
 
 /** Each projection function rechecks the live hash and reads only its invoice's document fields. */
 export const loadLinkedInvoiceData = async (
