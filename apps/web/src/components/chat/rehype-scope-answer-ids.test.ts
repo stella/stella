@@ -127,6 +127,8 @@ describe("answer id scoping", () => {
     ]);
     // Streamdown swaps in its whole-answer fragment lookup only for this exact
     // plugin.
-    expect(plugins).toContain(defaultRehypePlugins.undoubleClobberPrefix);
+    const fragmentRewrite = defaultRehypePlugins["undoubleClobberPrefix"];
+    expect(fragmentRewrite).toBeDefined();
+    expect(plugins.some((plugin) => plugin === fragmentRewrite)).toBe(true);
   });
 });
