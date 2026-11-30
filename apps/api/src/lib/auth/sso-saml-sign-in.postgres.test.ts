@@ -111,22 +111,21 @@ const samlFixture = async (
 
 type SamlFixture = Awaited<ReturnType<typeof samlFixture>>;
 
-/**
- * One SP-initiated sign-in as a browser makes it: the web starts it, the
- * identity provider answers the AuthnRequest with `assertion`, and the
- * browser posts that response to the ACS URL cross-site, without cookies.
- */
-const signInWithSaml = async (
-  {
-    provider,
-    idp,
-  }: { provider: SamlFixture["provider"]; idp: SamlIdentityProvider },
-  assertion: SamlAssertion,
-  options: Omit<
-    SamlResponseOptions,
-    "inResponseTo" | "audience" | "acsUrl"
-  > = {},
-) => {
+/** The cookies a cross-site form POST carries: those set SameSite=None. */
+const crossSiteCookieHeader = (response: Response): string =>
+  response.headers
+    .getSetCookie()
+    .filter((cookie) => /;\s*samesite=none(?:;|$)/iu.test(cookie))
+    .map((cookie) => cookie.split(";").at(0) ?? "")
+    .join("; ");
+
+type SamlProviderFixture = {
+  provider: SamlFixture["provider"];
+  idp: SamlIdentityProvider;
+};
+
+/** The web starting an SP-initiated sign-in, as one browser. */
+const startSamlSignIn = async ({ provider }: SamlProviderFixture) => {
   const address = `203.0.113.${String(Math.floor(Math.random() * 254) + 1)}`;
   const started = await getAuth().handler(
     new Request(getAuthEndpointUrl("sign-in/sso"), {
@@ -149,30 +148,64 @@ const signInWithSaml = async (
     v.parse(signInStartSchema, await started.json()).url,
   );
   expect(`${signInUrl.origin}${signInUrl.pathname}`).toBe(SAML_IDP_SIGN_IN_URL);
-  const relayState =
-    signInUrl.searchParams.get("RelayState") ??
-    panic("the sign-in URL carried no RelayState");
+  return {
+    address,
+    signInUrl,
+    relayState:
+      signInUrl.searchParams.get("RelayState") ??
+      panic("the sign-in URL carried no RelayState"),
+    setCookies: started.headers.getSetCookie(),
+    /** What this browser's cross-site POST to the ACS URL carries. */
+    cookieHeader: crossSiteCookieHeader(started),
+  };
+};
 
-  const acsUrl = provider.acsUrl ?? panic("a SAML provider has an ACS URL");
-  const samlResponse = idp.respond(assertion, {
+type StartedSamlSignIn = Awaited<ReturnType<typeof startSamlSignIn>>;
+
+/** The identity provider's signed response to a started sign-in's request. */
+const respondTo = (
+  { provider, idp }: SamlProviderFixture,
+  started: StartedSamlSignIn,
+  assertion: SamlAssertion,
+  options: Omit<
+    SamlResponseOptions,
+    "inResponseTo" | "audience" | "acsUrl"
+  > = {},
+) =>
+  idp.respond(assertion, {
     ...options,
-    inResponseTo: authnRequestIdOf(signInUrl),
+    inResponseTo: authnRequestIdOf(started.signInUrl),
     audience:
       provider.spMetadataUrl ?? panic("a SAML provider has an entity ID"),
-    acsUrl,
+    acsUrl: provider.acsUrl ?? panic("a SAML provider has an ACS URL"),
   });
+
+/**
+ * A browser posting a SAML response to the ACS URL, cross-site, with the
+ * cookies such a POST carries.
+ */
+const postToAcs = async (
+  { provider }: SamlProviderFixture,
+  posted: {
+    samlResponse: string;
+    relayState: string;
+    cookieHeader: string;
+    address: string;
+  },
+) => {
   const consumed = await getAuth().handler(
-    new Request(acsUrl, {
+    new Request(provider.acsUrl ?? panic("a SAML provider has an ACS URL"), {
       method: "POST",
       headers: {
         "content-type": "application/x-www-form-urlencoded",
         origin: "https://login.microsoftonline.com",
         "sec-fetch-site": "cross-site",
-        [AUTH_CLIENT_ADDRESS_HEADER]: address,
+        [AUTH_CLIENT_ADDRESS_HEADER]: posted.address,
+        ...(posted.cookieHeader === "" ? {} : { cookie: posted.cookieHeader }),
       },
       body: new URLSearchParams({
-        SAMLResponse: samlResponse,
-        RelayState: relayState,
+        SAMLResponse: posted.samlResponse,
+        RelayState: posted.relayState,
       }).toString(),
     }),
   );
@@ -184,6 +217,28 @@ const signInWithSaml = async (
     location: new URL(consumed.headers.get("location") ?? "", env.FRONTEND_URL),
     current: cookieHeader === "" ? null : await sessionOf(cookieHeader),
   };
+};
+
+/**
+ * One SP-initiated sign-in as a browser makes it: the web starts it, the
+ * identity provider answers the AuthnRequest with `assertion`, and the same
+ * browser posts that response to the ACS URL cross-site.
+ */
+const signInWithSaml = async (
+  fixture: SamlProviderFixture,
+  assertion: SamlAssertion,
+  options: Omit<
+    SamlResponseOptions,
+    "inResponseTo" | "audience" | "acsUrl"
+  > = {},
+) => {
+  const started = await startSamlSignIn(fixture);
+  return await postToAcs(fixture, {
+    samlResponse: respondTo(fixture, started, assertion, options),
+    relayState: started.relayState,
+    cookieHeader: started.cookieHeader,
+    address: started.address,
+  });
 };
 
 const userByEmail = async (email: string) =>
@@ -461,6 +516,105 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
       } finally {
         await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
       }
+    });
+
+    describe("binding to the browser that started the sign-in", () => {
+      test("the sign-in sets its RelayState cookie SameSite=None, Secure and HttpOnly", async () => {
+        const fixture = await samlFixture("relay-cookie", "jit_active");
+        try {
+          const started = await startSamlSignIn(fixture);
+          const relayCookie = started.setCookies.find((cookie) =>
+            /^(?:__Secure-)?[^=]*\.relay_state=/u.test(cookie),
+          );
+          expect(relayCookie).toMatch(/;\s*SameSite=None(?:;|$)/iu);
+          expect(relayCookie).toMatch(/;\s*Secure(?:;|$)/iu);
+          expect(relayCookie).toMatch(/;\s*HttpOnly(?:;|$)/iu);
+          expect(started.cookieHeader).not.toBe("");
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("a response posted without the sign-in's cookie is refused", async () => {
+        const fixture = await samlFixture("no-cookie", "jit_active");
+        try {
+          const email = `ada-${unique()}@${fixture.domain}`;
+          const started = await startSamlSignIn(fixture);
+          const refused = await postToAcs(fixture, {
+            samlResponse: respondTo(fixture, started, guideAssertion(email)),
+            relayState: started.relayState,
+            cookieHeader: "",
+            address: started.address,
+          });
+          expect(refused.location.searchParams.get("error")).toBe(
+            "sso_browser_mismatch",
+          );
+          expect(refused.current).toBeNull();
+          expect(await userByEmail(email)).toBeNull();
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("a response posted with another sign-in's cookie is refused", async () => {
+        const fixture = await samlFixture("other-cookie", "jit_active");
+        try {
+          const email = `ada-${unique()}@${fixture.domain}`;
+          const answered = await startSamlSignIn(fixture);
+          const other = await startSamlSignIn(fixture);
+          expect(other.relayState).not.toBe(answered.relayState);
+          const refused = await postToAcs(fixture, {
+            samlResponse: respondTo(fixture, answered, guideAssertion(email)),
+            relayState: answered.relayState,
+            cookieHeader: other.cookieHeader,
+            address: other.address,
+          });
+          expect(refused.location.searchParams.get("error")).toBe(
+            "sso_browser_mismatch",
+          );
+          expect(refused.current).toBeNull();
+          expect(await userByEmail(email)).toBeNull();
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      // Someone with an account at the same identity provider starts a
+      // sign-in and has another person's browser submit the response.
+      test("a response replayed into another browser is refused, and still signs in its own", async () => {
+        const fixture = await samlFixture("replayed", "jit_active");
+        try {
+          const email = `ada-${unique()}@${fixture.domain}`;
+          const started = await startSamlSignIn(fixture);
+          const samlResponse = respondTo(
+            fixture,
+            started,
+            guideAssertion(email),
+          );
+          const replayed = await postToAcs(fixture, {
+            samlResponse,
+            relayState: started.relayState,
+            cookieHeader: "",
+            address: `198.51.100.${String(Math.floor(Math.random() * 254) + 1)}`,
+          });
+          expect(replayed.location.searchParams.get("error")).toBe(
+            "sso_browser_mismatch",
+          );
+          expect(replayed.current).toBeNull();
+          expect(await userByEmail(email)).toBeNull();
+
+          const own = await postToAcs(fixture, {
+            samlResponse,
+            relayState: started.relayState,
+            cookieHeader: started.cookieHeader,
+            address: started.address,
+          });
+          expect(own.location.searchParams.get("error")).toBeNull();
+          expect(own.current?.user.email).toBe(email);
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
     });
 
     describe("refusals", () => {
