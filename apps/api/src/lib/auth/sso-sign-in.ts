@@ -554,16 +554,18 @@ const publishCallbackError = createAuthMiddleware(async (ctx) => {
 });
 
 /**
- * The SSO plugin as Better Auth builds it, with only the endpoints listed
- * above mounted and stella's hooks added after the plugin's own. Spreading
- * the plugin keeps every field it defines (its `init` exempts the SAML
- * assertion consumer from Better Auth's origin check), including fields a
- * later version adds; only `endpoints` and `hooks` are narrowed or extended.
+ * The SSO plugin with only the endpoints listed above mounted. Its schema
+ * still declares the provider model the adapter reads, and its `init` stays:
+ * it exempts the SAML assertion consumer from Better Auth's origin check,
+ * because the identity provider's form posts from the provider's own origin
+ * and a cross-site POST still carries the site's `SameSite=None` cookies.
  */
 export const createSsoSignInPlugin = () => {
   const plugin = sso(SSO_OPTIONS);
   return {
-    ...plugin,
+    id: plugin.id,
+    version: plugin.version,
+    init: plugin.init,
     endpoints: {
       signInSSO: plugin.endpoints.signInSSO,
       callbackSSO: plugin.endpoints.callbackSSO,
@@ -572,14 +574,12 @@ export const createSsoSignInPlugin = () => {
     },
     hooks: {
       before: [
-        ...(plugin.hooks?.before ?? []),
         {
           matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
           handler: ssoProviderIdGate,
         },
       ],
       after: [
-        ...(plugin.hooks?.after ?? []),
         {
           matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
           handler: bindAuthorizationNonce,
@@ -592,5 +592,7 @@ export const createSsoSignInPlugin = () => {
         },
       ],
     },
+    schema: plugin.schema,
+    options: plugin.options,
   } satisfies BetterAuthPlugin;
 };

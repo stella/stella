@@ -1,3 +1,4 @@
+import { sso } from "@better-auth/sso";
 import { describe, expect, test } from "bun:test";
 
 import { createSsoSignInPlugin } from "@/api/lib/auth/sso-sign-in";
@@ -26,6 +27,18 @@ describe("SSO sign-in plugin", () => {
     const skip = await skipOriginCheckAfterInit(["/already/exempt"]);
     expect(skip).toContain("/already/exempt");
     expect(skip).toContain("/sso/saml2/sp/acs");
+  });
+
+  test("keeps every field the SSO plugin defines, so an upgrade cannot drop one silently", () => {
+    // `$Infer` only carries types for client inference; Better Auth never reads
+    // it at runtime. Every other field (init, hooks, `$ERROR_CODES`, ...) does.
+    const typeOnly = new Set(["$Infer"]);
+    const wrapped = Object.keys(createSsoSignInPlugin());
+    for (const field of Object.keys(sso({})).filter(
+      (key) => !typeOnly.has(key),
+    )) {
+      expect(wrapped).toContain(field);
+    }
   });
 
   test("mounts only the allowed endpoints", () => {
