@@ -1119,7 +1119,10 @@ const readErrorAnswer = async (
         return "";
       }
       const bytes = await readCappedBytes(response.body, ERROR_BODY_MAX_BYTES);
-      return bytes === null ? null : new TextDecoder().decode(bytes);
+      // The engine answers UTF-8 JSON; anything else reads as unreadable.
+      return bytes === null
+        ? null
+        : new TextDecoder("utf-8", { fatal: true }).decode(bytes);
     },
     catch: (cause) => cause,
   });
