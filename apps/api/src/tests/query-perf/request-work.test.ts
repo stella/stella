@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import path from "node:path";
+import * as v from "valibot";
 
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
@@ -26,6 +27,7 @@ import { measureRequestWork } from "./request-work";
 import allowanceLedger from "./request-work-allowances.json";
 import { installRequestWorkEngine } from "./request-work-engine";
 import {
+  type DescentAllowance,
   type JudgedRequest,
   requestWorkViolations,
 } from "./request-work-judge";
@@ -43,8 +45,35 @@ const REQUEST_WORK_TIMEOUT_MS = 600_000;
 const repoRoot = path.resolve(import.meta.dir, "../../../../..");
 const ALLOWANCE_LEDGER =
   "apps/api/src/tests/query-perf/request-work-allowances.json";
+/**
+ * A case allowed to grow names the request, or, for a statement that grows
+ * only by index depth, the statement and the descents its plan makes.
+ */
+const AllowanceEntrySchema = v.strictObject({
+  id: v.string(),
+  reason: v.string(),
+  statement: v.optional(
+    v.strictObject({
+      prefix: v.pipe(v.string(), v.minLength(40)),
+      // Two descents fit the per-statement slack; a named one is for more.
+      indexDescents: v.pipe(v.number(), v.integer(), v.minValue(3)),
+    }),
+  ),
+});
+parseReasonedLedger(JSON.stringify(allowanceLedger), ALLOWANCE_LEDGER);
+const allowanceEntries = v.parse(
+  v.array(AllowanceEntrySchema),
+  allowanceLedger,
+);
 const allowances = new Set(
-  parseReasonedLedger(JSON.stringify(allowanceLedger), ALLOWANCE_LEDGER),
+  allowanceEntries
+    .filter(({ statement }) => statement === undefined)
+    .map(({ id }) => id),
+);
+const descentAllowances = new Map<string, DescentAllowance>(
+  allowanceEntries.flatMap(({ id, statement }) =>
+    statement === undefined ? [] : [[id, statement] as const],
+  ),
 );
 
 const requestKey = ({
@@ -95,7 +124,11 @@ test("every list is measured at length one and at its schema's maximum", () => {
 
 test("allowances name measured cases and only shrink", () => {
   const keys = new Set(measuredRequests().map(requestKey));
-  expect([...allowances].filter((key) => !keys.has(key))).toEqual([]);
+  expect(
+    [...allowances, ...descentAllowances.keys()].filter(
+      (key) => !keys.has(key),
+    ),
+  ).toEqual([]);
   expect(
     runLedgerMembershipGuard({
       ledgerRel: ALLOWANCE_LEDGER,
@@ -108,9 +141,14 @@ test("allowances name measured cases and only shrink", () => {
   ).toBe(0);
 });
 
-const statement = (sharedBlocks: number, text = "select 1") => ({
+const statement = (
+  sharedBlocks: number,
+  text = "select 1",
+  indexDescents = 1,
+) => ({
   text,
   sharedBlocks,
+  indexDescents,
 });
 
 const judged = (overrides: Partial<JudgedRequest>): JudgedRequest => ({
@@ -144,6 +182,7 @@ test("the gate refuses every way a request's reads can grow", () => {
         }),
       ],
       allowances: new Set(),
+      descentAllowances: new Map(),
     }),
   ).toEqual([]);
   expect(
@@ -169,6 +208,7 @@ test("the gate refuses every way a request's reads can grow", () => {
         }),
       ],
       allowances: new Set(["gone"]),
+      descentAllowances: new Map(),
     }),
   ).toEqual([
     "gone: allowed, but no measured request has this key",
@@ -188,9 +228,44 @@ test("the gate refuses every way a request's reads can grow", () => {
         judged({ key: "fixed" }),
       ],
       allowances: new Set(["grows", "fixed"]),
+      descentAllowances: new Map(),
     }),
   ).toEqual([
     "fixed: reads the same pages at N and at 2N within budget; remove its allowance",
+  ]);
+});
+
+test("a descent allowance admits one page per named index descent, no more", () => {
+  const lookup = "select id from lookups where key = any($1)";
+  const descents = { prefix: "select id from lookups", indexDescents: 3 };
+  const growing = (key: string, at2N: number, indexDescents = 3) =>
+    judged({
+      key,
+      statementsAtN: [statement(9, lookup, 3)],
+      statementsAt2N: [statement(at2N, lookup, indexDescents)],
+    });
+  expect(
+    requestWorkViolations({
+      requests: [
+        growing("deeper", 12),
+        growing("over", 13),
+        growing("replanned", 12, 4),
+        judged({ key: "renamed" }),
+        growing("unnamed", 12),
+      ],
+      allowances: new Set(),
+      descentAllowances: new Map([
+        ["deeper", descents],
+        ["over", descents],
+        ["replanned", descents],
+        ["renamed", descents],
+      ]),
+    }),
+  ).toEqual([
+    `over: 9 → 13 pages: ${lookup}`,
+    `replanned: descends indexes 4 times, its allowance names 3: ${lookup}`,
+    "renamed: no statement starts as its descent allowance names",
+    `unnamed: 9 → 12 pages: ${lookup}`,
   ]);
 });
 
@@ -358,6 +433,7 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
               requestWorkViolations({
                 requests: judge(atN.requests, at2N.requests),
                 allowances,
+                descentAllowances,
               }),
             ).toEqual([]);
             log({
@@ -386,6 +462,7 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
                 },
               ],
               allowances: new Set(),
+              descentAllowances: new Map(),
             });
             expect(
               planted.some(

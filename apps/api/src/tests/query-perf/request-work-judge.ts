@@ -3,7 +3,18 @@ import {
   MAXIMUM_LIST_CASES,
 } from "./request-surface-definition";
 
-type JudgedStatement = { text: string; sharedBlocks: number };
+type JudgedStatement = {
+  text: string;
+  sharedBlocks: number;
+  /** Index scan nodes times the loops each ran. */
+  indexDescents: number;
+};
+
+/**
+ * A statement whose only growth is the depth of the indexes it descends:
+ * named by the start of its text, with the descents its plan makes.
+ */
+export type DescentAllowance = { prefix: string; indexDescents: number };
 
 /**
  * Pages one statement may read at 2N beyond what it read at N. Two, because
@@ -21,15 +32,25 @@ type JudgedStatement = { text: string; sharedBlocks: number };
 const STATEMENT_GROWTH_SLACK_PAGES = 2;
 
 /**
+ * Pages a descent-allowed statement may gain per index descent: the one
+ * level an index gains as the corpus doubles. Fixed here, not in the
+ * ledger, so an allowance names how many descents, never how much each.
+ */
+const PAGES_PER_INDEX_DESCENT = 1;
+
+/**
  * Why a request's statements read more at 2N than at N, or nothing. The
  * request must issue exactly the same statements at both sizes, as many of
  * each text; statements of one text are compared in order of their pages,
  * so concurrent statements may interleave freely.
  */
-const corpusGrowth = ({
-  statementsAtN,
-  statementsAt2N,
-}: Pick<JudgedRequest, "statementsAtN" | "statementsAt2N">): string[] => {
+const corpusGrowth = (
+  {
+    statementsAtN,
+    statementsAt2N,
+  }: Pick<JudgedRequest, "statementsAtN" | "statementsAt2N">,
+  descents: DescentAllowance | undefined,
+): string[] => {
   if (statementsAtN.length !== statementsAt2N.length) {
     return [
       `issues ${String(statementsAtN.length)} statements at N and ${String(statementsAt2N.length)} at 2N`,
@@ -42,6 +63,27 @@ const corpusGrowth = ({
     }
     return byText;
   };
+  const named = (text: string) =>
+    descents !== undefined && text.startsWith(descents.prefix);
+  const descentViolations = (allowance: DescentAllowance) => {
+    const statements = [...statementsAtN, ...statementsAt2N];
+    const mismatched = statements
+      .filter(
+        ({ text, indexDescents }) =>
+          named(text) && indexDescents !== allowance.indexDescents,
+      )
+      .map(
+        ({ text, indexDescents }) =>
+          `descends indexes ${String(indexDescents)} times, its allowance names ${String(allowance.indexDescents)}: ${text.slice(0, 80)}`,
+      );
+    return statements.some(({ text }) => named(text))
+      ? mismatched
+      : ["no statement starts as its descent allowance names"];
+  };
+  const slackOf = (text: string) =>
+    named(text) && descents !== undefined
+      ? descents.indexDescents * PAGES_PER_INDEX_DESCENT
+      : STATEMENT_GROWTH_SLACK_PAGES;
   const atN = pagesByText(statementsAtN);
   const at2N = pagesByText(statementsAt2N);
   const vanished = [...atN.keys()]
@@ -51,6 +93,7 @@ const corpusGrowth = ({
         `runs a statement a different number of times: ${text.slice(0, 80)}`,
     );
   return [
+    ...(descents === undefined ? [] : descentViolations(descents)),
     ...vanished,
     ...[...at2N].flatMap(([text, pages]) => {
       const before = (atN.get(text) ?? []).toSorted((a, b) => a - b);
@@ -62,7 +105,7 @@ const corpusGrowth = ({
       }
       return after.flatMap((pagesAt2N, index) => {
         const pagesAtN = before.at(index) ?? 0;
-        return pagesAt2N > pagesAtN + STATEMENT_GROWTH_SLACK_PAGES
+        return pagesAt2N > pagesAtN + slackOf(text)
           ? [
               `${String(pagesAtN)} → ${String(pagesAt2N)} pages: ${text.slice(0, 80)}`,
             ]
@@ -94,6 +137,8 @@ type RequestWorkViolationOptions = {
   requests: readonly JudgedRequest[];
   /** Cases known to grow with the corpus, each with its reason. */
   allowances: ReadonlySet<string>;
+  /** Cases whose one statement grows only by index depth, by case key. */
+  descentAllowances: ReadonlyMap<string, DescentAllowance>;
 };
 
 /**
@@ -110,17 +155,18 @@ type RequestWorkViolationOptions = {
 export const requestWorkViolations = ({
   requests,
   allowances,
+  descentAllowances,
 }: RequestWorkViolationOptions): string[] => {
   const pagesAtN = new Map(
     requests.map(({ key, pagesAtN: pages }) => [key, pages]),
   );
   const measured = new Set(requests.map(({ key }) => key));
-  const violations = [...allowances]
+  const violations = [...allowances, ...descentAllowances.keys()]
     .filter((key) => !measured.has(key))
     .map((key) => `${key}: allowed, but no measured request has this key`);
   for (const request of requests) {
     const { key } = request;
-    const growth = corpusGrowth(request);
+    const growth = corpusGrowth(request, descentAllowances.get(key));
     const grows = growth.length > 0;
     const overBudget = request.pagesAt2N > request.budgetPages;
     if (allowances.has(key)) {
