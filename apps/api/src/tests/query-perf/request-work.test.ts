@@ -1,11 +1,15 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import { and, eq, sql } from "drizzle-orm";
 import path from "node:path";
 
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
+import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import { resetCaseLawSearchAnswersForTesting } from "@/api/handlers/case-law/decisions/search";
+import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
+import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { readBudgetPages } from "@/api/lib/db/read-budgets";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 
@@ -28,6 +32,8 @@ import {
 import {
   growRejectedPopulations,
   rejectedPopulationSizes,
+  REQUEST_WORK_HOME,
+  REQUEST_WORK_VALUES,
   seedRequestWorkCorpus,
 } from "./request-work-seed";
 import { QUERY_PERF_CONNECTION_SETTINGS } from "./settings";
@@ -148,6 +154,8 @@ test("the gate refuses every way a request's reads can grow", () => {
           key: "fan",
           statementsAt2N: [statement(10), statement(10)],
         }),
+        // The same count of statements, but not the same statements.
+        judged({ key: "swap", statementsAt2N: [statement(10, "other")] }),
         judged({ key: "b", pagesAtN: 30, pagesAt2N: 30 }),
         judged({ key: "c", outcome: { type: "refused", status: 400 } }),
         judged({ key: "d", slowestStatementMs: 8000 }),
@@ -166,6 +174,8 @@ test("the gate refuses every way a request's reads can grow", () => {
     "gone: allowed, but no measured request has this key",
     "a: 10 → 13 pages: select 1",
     "fan: issues 1 statements at N and 2 at 2N",
+    "swap: runs a statement a different number of times: select 1",
+    "swap: runs a statement a different number of times: other",
     "b: 30 pages at 2N, budget 20",
     "c: a value the corpus holds answered no decision",
     "d: a statement ran 8000 ms, over a quarter of its 30000 ms deadline",
@@ -184,14 +194,51 @@ test("the gate refuses every way a request's reads can grow", () => {
   ]);
 });
 
+/**
+ * A planted walk, kept in every run: the shape of the court probe the
+ * population counts replaced, a `LIMIT 1` over the published decisions for
+ * a court the requested country holds only in rows of a withheld source.
+ * The judge must refuse it at 2N and name its statement, or the gate is
+ * blind to the class it exists for.
+ */
+const plantedWalk = async (caseLawDb: CaseLawPublicReadDb) =>
+  await caseLawDb(
+    async (tx) =>
+      await tx
+        .select({ id: publishedCaseLawDecisions.id })
+        .from(publishedCaseLawDecisions)
+        .innerJoin(
+          caseLawSources,
+          eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+        )
+        .where(
+          and(
+            eq(publishedCaseLawDecisions.country, REQUEST_WORK_HOME),
+            eq(
+              publishedCaseLawDecisions.court,
+              REQUEST_WORK_VALUES.court.elsewhere,
+            ),
+            redistributableCaseLawSource,
+          ),
+        )
+        .limit(1),
+  );
+
+const PLANTED_WALK = "planted walk";
+
 type Measurement = Awaited<ReturnType<typeof measureAll>>[number];
 
 const measureAll = async (database: GatedTestDb, processDatabase: string) => {
   const measured = [];
   for (const request of measuredRequests()) {
     // Each request starts with no answer or configuration this process kept,
-    // so it pays for every read a first request pays for.
+    // so it pays for every read a first request pays for. Its connection
+    // starts with no saved plans either: a PL/pgSQL routine's statements
+    // switch to a generic plan after five runs, so their pages would depend
+    // on how often the connection ran them since the last invalidation.
     resetCaseLawSearchAnswersForTesting();
+    // db-await-in-loop: one reset per measured request, on its own connection.
+    await database.execute(sql`DISCARD PLANS`);
     // db-await-in-loop: requests are measured one at a time; each owns its statements.
     const work = await measureRequestWork({
       database,
@@ -272,7 +319,14 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
           });
           const measureWarm = async () => {
             await measureAll(measuring, processDatabase);
-            return await measureAll(measuring, processDatabase);
+            return {
+              requests: await measureAll(measuring, processDatabase),
+              planted: await measureRequestWork({
+                database: measuring,
+                processDatabase,
+                run: plantedWalk,
+              }),
+            };
           };
           await deadline.run(
             "seed",
@@ -302,10 +356,45 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
             );
             expect(
               requestWorkViolations({
-                requests: judge(atN, at2N),
+                requests: judge(atN.requests, at2N.requests),
                 allowances,
               }),
             ).toEqual([]);
+            log({
+              event: "request_work_planted_walk",
+              pagesAtN: atN.planted.sharedBlocks,
+              pagesAt2N: at2N.planted.sharedBlocks,
+            });
+            const planted = requestWorkViolations({
+              requests: [
+                {
+                  key: PLANTED_WALK,
+                  lengthOneKey: PLANTED_WALK,
+                  name: "elsewhere",
+                  scales: undefined,
+                  outcome: { type: "answered", results: 0 },
+                  pagesAtN: atN.planted.sharedBlocks,
+                  pagesAt2N: at2N.planted.sharedBlocks,
+                  statementsAtN: atN.planted.statements,
+                  statementsAt2N: at2N.planted.statements,
+                  budgetPages: Number.POSITIVE_INFINITY,
+                  slowestStatementMs: 0,
+                  ownerDeadlineMs:
+                    QUERY_PERF_OWNER_DEADLINES[
+                      "request.caseLaw.searchDecisions"
+                    ],
+                },
+              ],
+              allowances: new Set(),
+            });
+            expect(
+              planted.some(
+                (violation) =>
+                  violation.startsWith(`${PLANTED_WALK}: `) &&
+                  violation.includes("case_law_published_decisions"),
+              ),
+              JSON.stringify(planted),
+            ).toBe(true);
           } finally {
             restoreEngine();
           }

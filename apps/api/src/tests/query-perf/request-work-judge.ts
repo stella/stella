@@ -6,17 +6,25 @@ import {
 type JudgedStatement = { text: string; sharedBlocks: number };
 
 /**
- * Pages one statement may read at 2N beyond what it read at N: the index it
- * descends can gain a level or put its range across one more leaf as the
- * corpus doubles. A read that walks a rejected population grows by that
- * population's pages instead, which the fixture keeps far above this.
+ * Pages one statement may read at 2N beyond what it read at N. Two, because
+ * a bounded read still moves as the corpus doubles: the index it descends
+ * can gain a level, or its range can end across one more leaf, and the
+ * planner can trade one bounded point-lookup plan for another. A read that
+ * walks a rejected population grows by that population's pages instead,
+ * which the fixture keeps hundreds of times above this.
+ *
+ * Do not raise it. A real case that needs more is listed in the allowance
+ * ledger with its reason and an expiry. Statement counts take no slack: a
+ * request issues the same statements, text for text, at both sizes, so no
+ * slack can hide a statement added per row.
  */
 export const STATEMENT_GROWTH_SLACK_PAGES = 2;
 
 /**
  * Why a request's statements read more at 2N than at N, or nothing. The
- * same statements run at both sizes; statements of one text are compared
- * in order of their pages, so concurrent statements may interleave freely.
+ * request must issue exactly the same statements at both sizes, as many of
+ * each text; statements of one text are compared in order of their pages,
+ * so concurrent statements may interleave freely.
  */
 const corpusGrowth = ({
   statementsAtN,
@@ -36,23 +44,32 @@ const corpusGrowth = ({
   };
   const atN = pagesByText(statementsAtN);
   const at2N = pagesByText(statementsAt2N);
-  return [...at2N].flatMap(([text, pages]) => {
-    const before = (atN.get(text) ?? []).toSorted((a, b) => a - b);
-    const after = pages.toSorted((a, b) => a - b);
-    if (before.length !== after.length) {
-      return [
+  const vanished = [...atN.keys()]
+    .filter((text) => !at2N.has(text))
+    .map(
+      (text) =>
         `runs a statement a different number of times: ${text.slice(0, 80)}`,
-      ];
-    }
-    return after.flatMap((pagesAt2N, index) => {
-      const pagesAtN = before.at(index) ?? 0;
-      return pagesAt2N > pagesAtN + STATEMENT_GROWTH_SLACK_PAGES
-        ? [
-            `${String(pagesAtN)} → ${String(pagesAt2N)} pages: ${text.slice(0, 80)}`,
-          ]
-        : [];
-    });
-  });
+    );
+  return [
+    ...vanished,
+    ...[...at2N].flatMap(([text, pages]) => {
+      const before = (atN.get(text) ?? []).toSorted((a, b) => a - b);
+      const after = pages.toSorted((a, b) => a - b);
+      if (before.length !== after.length) {
+        return [
+          `runs a statement a different number of times: ${text.slice(0, 80)}`,
+        ];
+      }
+      return after.flatMap((pagesAt2N, index) => {
+        const pagesAtN = before.at(index) ?? 0;
+        return pagesAt2N > pagesAtN + STATEMENT_GROWTH_SLACK_PAGES
+          ? [
+              `${String(pagesAtN)} → ${String(pagesAt2N)} pages: ${text.slice(0, 80)}`,
+            ]
+          : [];
+      });
+    }),
+  ];
 };
 
 /** One measured request at both corpus sizes, as the gate judges it. */
