@@ -20,5 +20,9 @@ export const CORPUS_INDEX_INGEST_TOPOLOGIES = [
   "multi_ingester",
 ] as const;
 
+/** The setting that states the q09 cluster's topology. */
+export const CORPUS_INDEX_Q09_INGEST_TOPOLOGY_ENV =
+  "CORPUS_INDEX_Q09_INGEST_TOPOLOGY";
+
 export type CorpusIndexIngestTopology =
   (typeof CORPUS_INDEX_INGEST_TOPOLOGIES)[number];

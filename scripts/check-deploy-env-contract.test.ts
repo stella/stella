@@ -1,7 +1,10 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { BULLMQ_QUEUE_HOSTS } from "../apps/api/src/bullmq-queue-hosts";
 import {
+  DEPLOY_CORPUS_APPEND_ENV_CONTRACT,
+  DEPLOY_CORPUS_APPEND_TASK_ADDRESSES,
   DEPLOY_ENV_CONTRACT,
   DEPLOY_TASK_ADDRESSES,
   DEPLOY_WORKER_HOSTS,
@@ -9,12 +12,32 @@ import {
 import { checkDeployEnvContract } from "./check-deploy-env-contract";
 import { ENV_CATALOG, ENV_OWNER, ENV_REQUIREMENT } from "./env-catalog";
 
+type FixtureTask = {
+  containers: string[];
+  environment: string[];
+  secrets: string[];
+};
+
+/** One task address and the names it declares. */
+const taskEntry = (
+  address: string,
+  names: FixtureTask,
+): [string, FixtureTask] => [address, names];
+
 const fixture = () => {
+  const appendTasks = () =>
+    Object.values(DEPLOY_CORPUS_APPEND_TASK_ADDRESSES).map((address) =>
+      taskEntry(address, {
+        containers: ["plane"],
+        environment: DEPLOY_CORPUS_APPEND_ENV_CONTRACT.map(({ name }) => name),
+        secrets: [],
+      }),
+    );
   const tasks = () =>
-    Object.fromEntries(
-      Object.entries(DEPLOY_TASK_ADDRESSES).map(([task, address]) => [
-        address,
-        {
+    Object.fromEntries([
+      ...appendTasks(),
+      ...Object.entries(DEPLOY_TASK_ADDRESSES).map(([task, address]) =>
+        taskEntry(address, {
           containers: Object.values(DEPLOY_WORKER_HOSTS)
             .flat()
             .filter((location) => location.address === address)
@@ -30,9 +53,9 @@ const fixture = () => {
               entry.tasks.some((required) => required === task) &&
               entry.kind === "secrets",
           ).map(({ name }) => name),
-        },
-      ]),
-    );
+        }),
+      ),
+    ]);
   return {
     version: 1,
     environments: { staging: tasks(), production: tasks() },
@@ -49,6 +72,27 @@ const apiNames = (value: ReturnType<typeof fixture>) => {
 };
 
 describe("deployment setting contract", () => {
+  test("a corpus-appending task without the ingest topology refuses the cut", async () => {
+    const value = fixture();
+    const appender =
+      value.environments.production[
+        DEPLOY_CORPUS_APPEND_TASK_ADDRESSES["projection-appender"]
+      ] ?? panic("Fixture must include the production appender");
+    appender.environment = [];
+    value.environments.staging = Object.fromEntries(
+      Object.entries(value.environments.staging).filter(
+        ([address]) =>
+          address !== DEPLOY_CORPUS_APPEND_TASK_ADDRESSES["corpus-batch-build"],
+      ),
+    );
+    const result = await run(value);
+    expect(result.exitCode).toBe(1);
+    expect(result.lines).toEqual([
+      `staging corpus-batch-build task-address expected ${DEPLOY_CORPUS_APPEND_TASK_ADDRESSES["corpus-batch-build"]}`,
+      "production projection-appender CORPUS_INDEX_Q09_INGEST_TOPOLOGY expected environment",
+    ]);
+  });
+
   test("complete names pass for both environments and every task", async () => {
     expect(await run(fixture())).toEqual({
       exitCode: 0,

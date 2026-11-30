@@ -26,7 +26,10 @@ import {
   sendCorpusIndexIngestRetryingRefusals,
   SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE,
 } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
-import type { CorpusIndexIngestTopology } from "@/api/lib/legal-search/corpus-index-ingest-topology";
+import {
+  CORPUS_INDEX_Q09_INGEST_TOPOLOGY_ENV,
+  type CorpusIndexIngestTopology,
+} from "@/api/lib/legal-search/corpus-index-ingest-topology";
 import { CORPUS_INDEX_INCARNATION_MAX_LENGTH } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
 import {
   getPublicReadSignal,
@@ -685,14 +688,14 @@ type CorpusIndexEndpointEnv =
 type CorpusIndexClusterConfig = {
   mutationEnv: CorpusIndexEndpointEnv;
   searchEnv: CorpusIndexEndpointEnv;
-  ingestTopologyEnv: "CORPUS_INDEX_Q09_INGEST_TOPOLOGY";
+  ingestTopologyEnv: typeof CORPUS_INDEX_Q09_INGEST_TOPOLOGY_ENV;
 };
 
 export const CORPUS_INDEX_CLUSTER_CONFIG = {
   q09: {
     mutationEnv: "CORPUS_INDEX_Q09_ENDPOINT",
     searchEnv: "CORPUS_INDEX_Q09_SEARCH_ENDPOINT",
-    ingestTopologyEnv: "CORPUS_INDEX_Q09_INGEST_TOPOLOGY",
+    ingestTopologyEnv: CORPUS_INDEX_Q09_INGEST_TOPOLOGY_ENV,
   },
 } as const satisfies Record<QuickwitCluster, CorpusIndexClusterConfig>;
 
