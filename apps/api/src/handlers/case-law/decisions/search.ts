@@ -457,7 +457,14 @@ type PostgresSearchBody = Omit<
 type SearchDecisionsHandlerArgs = Omit<
   SearchCorpusIndexDecisionsOptions,
   "dependencies"
->;
+> & {
+  /**
+   * Reads the filters' country scope. An agent search passes one reader to
+   * all its phrasings, which carry the same filters, so the scope is read
+   * once per call.
+   */
+  readFilterScope?: typeof readCaseLawFilterScope;
+};
 
 /**
  * Answers an API process keeps per search it has answered. The time to live is
@@ -528,6 +535,7 @@ export const searchDecisionsHandler = async ({
   caseLawDb,
   observer,
   signal,
+  readFilterScope = readCaseLawFilterScope,
 }: SearchDecisionsHandlerArgs) => {
   const countryRead = readPublicLawCountry(body.country, {
     domain: "caseLaw",
@@ -556,7 +564,7 @@ export const searchDecisionsHandler = async ({
   if (pageRefusal !== null) {
     return status(400, { message: pageRefusal });
   }
-  const filterScope = await readCaseLawFilterScope({
+  const filterScope = await readFilterScope({
     country,
     courts: body.courts,
     filters: {
