@@ -268,7 +268,7 @@ export type SamlIdpDetails = {
   cert: string;
 };
 
-export const EMPTY_SAML_IDP_DETAILS: SamlIdpDetails = {
+const EMPTY_SAML_IDP_DETAILS: SamlIdpDetails = {
   issuer: "",
   entryPoint: "",
   cert: "",
