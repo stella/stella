@@ -49,7 +49,7 @@ describe("budget rejection observations", () => {
         [
           createAccountAttemptBudget(context, {
             counterPrefix: "password-account",
-            budgetFor: () => ACCOUNT_ATTEMPT_RATE_LIMITS.password,
+            budgetsFor: () => [ACCOUNT_ATTEMPT_RATE_LIMITS.password],
             nameFor: () => "auth.password.account",
           }),
           "private@example.test",

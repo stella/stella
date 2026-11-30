@@ -13,6 +13,8 @@ export const AUTH_ACCESS_RESET_ERROR_CODE = "confirm_access_reset";
 /** No sign-in code is sent: the account named signs in with a password. */
 export const AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE =
   "sign_in_code_unavailable";
+/** Digits in an emailed sign-in, verification or reset code. */
+export const AUTH_EMAIL_CODE_LENGTH = 8;
 
 export const ORGANIZATION_ROLE_NAMES = [
   "owner",

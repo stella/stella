@@ -100,7 +100,7 @@ describe("API environment", () => {
       {
         ...baseEnv,
         DEMO_ACCOUNT_EMAIL: " Account@Example.Test ",
-        DEMO_ACCOUNT_OTP: "654321",
+        DEMO_ACCOUNT_OTP: "87654321",
       },
       script,
     );
@@ -112,7 +112,7 @@ describe("API environment", () => {
     }
     expect(JSON.parse(response)).toEqual({
       status: 200,
-      codes: ["654321", null, null, "654321"],
+      codes: ["87654321", null, null, "87654321"],
     });
     const warnings = result.stderr
       .toString()
@@ -126,7 +126,7 @@ describe("API environment", () => {
         message: DEMO_ACCOUNT_OTP_WARNING_EVENT,
       });
       expect(warning).not.toContain("example.test");
-      expect(warning).not.toContain("654321");
+      expect(warning).not.toContain("87654321");
     }
   });
 

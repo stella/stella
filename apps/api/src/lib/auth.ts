@@ -44,6 +44,7 @@ import {
   workspaceIsVisible,
 } from "@stll/api-contract/workspace-status";
 import {
+  AUTH_EMAIL_CODE_LENGTH,
   BETTER_AUTH_ORGANIZATION_OPTIONS,
   BILLING_ACCESS_MEMBER_FIELDS,
 } from "@stll/auth-model";
@@ -166,6 +167,7 @@ import {
   emailOtpPromotionEmail,
   requireEmailOtpResetConfirmation,
 } from "@/api/lib/auth/email-otp-reset-confirmation";
+import { EMAIL_OTP_STORAGE } from "@/api/lib/auth/email-otp-storage";
 import {
   handoffStepUpRefusal,
   requiresHandoffStepUpForAuthPath,
@@ -420,6 +422,7 @@ import type { RateLimitContext } from "@/api/lib/rate-limit/contracts";
 import {
   createAccountAttemptBudget,
   createOtpAccountLimitPlugin,
+  createOtpSendLimitPlugin,
 } from "@/api/lib/rate-limit/otp-account-budget";
 import { RedisRateLimitContext } from "@/api/lib/rate-limit/redis-context";
 import { memoizePerRequest } from "@/api/lib/request-memo";
@@ -2681,6 +2684,13 @@ export const createAuth = (
           failurePolicy: "fail_open_local",
         }),
         demoAccountEmail: demoConfig.email,
+        preflight: requireEmailOtpResetConfirmation,
+      }),
+      createOtpSendLimitPlugin({
+        enabled: rateLimitEnabled,
+        context: new RedisRateLimitContext({
+          failurePolicy: "fail_open_local",
+        }),
       }),
       createReviewAccountPlugin({
         config: reviewConfig,
@@ -2692,7 +2702,7 @@ export const createAuth = (
               {
                 counterPrefix: "password-account",
                 nameFor: () => "auth.password.account",
-                budgetFor: () => REVIEW_ACCOUNT_SIGN_IN_BUDGET,
+                budgetsFor: () => [REVIEW_ACCOUNT_SIGN_IN_BUDGET],
               },
             ),
       }),
@@ -2713,15 +2723,15 @@ export const createAuth = (
       lastLoginMethod(),
       apiKey([...API_KEY_PLUGIN_CONFIGS]),
       emailOTP({
-        // Pin the security-relevant OTP parameters explicitly rather than
-        // inheriting library defaults, so a better-auth upgrade cannot
-        // silently widen the guessing window. These match the current
-        // defaults (6 digits, 5-minute expiry, 3 attempts before the code
-        // is invalidated); change deliberately, not by dependency drift.
-        otpLength: 6,
+        // Pin the code parameters explicitly rather than inheriting library
+        // defaults, so a dependency upgrade cannot change them: 8 digits,
+        // 5-minute expiry, 3 attempts before the code is invalidated, and
+        // only a hash of the code stored. Codes stored before the hashed form
+        // no longer verify; they expire within the 5-minute lifetime.
+        otpLength: AUTH_EMAIL_CODE_LENGTH,
         expiresIn: EMAIL_OTP_LIFETIME_SECONDS,
         allowedAttempts: EMAIL_OTP_ALLOWED_ATTEMPTS,
-        storeOTP: "plain",
+        storeOTP: EMAIL_OTP_STORAGE,
         // Returning undefined falls back to the plugin's random generator
         // (`opts.generateOTP(...) || defaultOTPGenerator`), so every account
         // except the configured demo account keeps random codes.
@@ -3116,27 +3126,18 @@ export const createAuth = (
           }
           return ctx.json({ status: true });
         }
-        const resetConfirmation = await requireEmailOtpResetConfirmation({
-          path: ctx.path,
-          body: ctx.body,
-          adapter: ctx.context.adapter,
-          internalAdapter: ctx.context.internalAdapter,
-        });
-
         const loopbackRegistration =
           resolveLoopbackClientRegistrationOverride(ctx);
         if (loopbackRegistration) {
           return loopbackRegistration;
         }
 
-        const authoritative = await resetConfirmation.andThenAsync(
-          async () =>
-            await resolveAuthoritativeSessionForSensitiveAuthPath({
-              ctx,
-              resolveSession: async ({ path, request }) =>
-                await getAuthoritativeSessionFromCtx({ ...ctx, path, request }),
-            }),
-        );
+        const authoritative =
+          await resolveAuthoritativeSessionForSensitiveAuthPath({
+            ctx,
+            resolveSession: async ({ path, request }) =>
+              await getAuthoritativeSessionFromCtx({ ...ctx, path, request }),
+          });
         // Better Auth rejects a request from a `before` hook by the APIError
         // it throws.
         if (Result.isError(authoritative)) {
