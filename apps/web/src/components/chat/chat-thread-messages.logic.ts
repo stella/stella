@@ -119,9 +119,10 @@ const findTagEnd = (html: string, start: number): number => {
 /**
  * Turns TipTap HTML into readable text without using DOMParser, so the same
  * result is safe during server rendering. Only known TipTap tags are removed,
- * so Markdown autolinks and comparison operators remain literal text.
+ * so Markdown autolinks and comparison operators remain literal text. The
+ * whitespace stays: a fragment such as an inline `<br>` is its line break.
  */
-export const userMessageFallbackText = (html: string): string => {
+export const tiptapHtmlText = (html: string): string => {
   let output = "";
   let cursor = 0;
 
@@ -176,10 +177,14 @@ export const userMessageFallbackText = (html: string): string => {
     .replaceAll("&gt;", ">")
     .replaceAll("&quot;", '"')
     .replaceAll("&#39;", "'")
-    .replaceAll("&amp;", "&")
+    .replaceAll("&amp;", "&");
+};
+
+/** A whole TipTap message as text, blank-line runs and edges trimmed. */
+export const userMessageFallbackText = (html: string): string =>
+  tiptapHtmlText(html)
     .replace(/\n{3,}/gu, "\n\n")
     .trim();
-};
 
 type TurnBodyItem<TMessage extends PersistedChatMessage> = {
   message: TMessage;

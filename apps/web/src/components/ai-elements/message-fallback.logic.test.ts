@@ -42,6 +42,18 @@ describe("messageFallbackSegments", () => {
     ).toEqual([{ type: "text", text: "Compare a < b" }]);
   });
 
+  test("an inline HTML break keeps its line break", () => {
+    expect(messageFallbackSegments("First<br>Second")).toEqual([
+      { type: "text", text: "First\nSecond" },
+    ]);
+  });
+
+  test("an HTML block between paragraphs is spaced by the block break alone", () => {
+    expect(messageFallbackSegments("Before\n\n<p>Middle</p>\n\nAfter")).toEqual(
+      [{ type: "text", text: "Before\n\nMiddle\n\nAfter" }],
+    );
+  });
+
   test("an unclosed link stays the text it was written as", () => {
     const malformed = `[label](${"destination".repeat(1000)}`;
 

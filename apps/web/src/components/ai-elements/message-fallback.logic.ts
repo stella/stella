@@ -3,7 +3,10 @@ import { fromMarkdown } from "mdast-util-from-markdown";
 
 import { isReferenceHref } from "@stll/api-contract/chat-reference-href";
 
-import { userMessageFallbackText } from "@/components/chat/chat-thread-messages.logic";
+import {
+  tiptapHtmlText,
+  userMessageFallbackText,
+} from "@/components/chat/chat-thread-messages.logic";
 
 type MarkdownRoot = ReturnType<typeof fromMarkdown>;
 type MarkdownNode = MarkdownRoot | MarkdownRoot["children"][number];
@@ -39,13 +42,27 @@ const collectChildren = (
   collector: Collector,
   children: readonly MarkdownNode[],
   separator: string,
+  collectChild = collect,
 ) => {
   for (const [index, child] of children.entries()) {
     if (index > 0) {
       pushText(collector, separator);
     }
-    collect(collector, child);
+    collectChild(collector, child);
   }
+};
+
+/**
+ * A block-level child. An HTML block reads like a whole TipTap message, edges
+ * trimmed, so the block separator alone spaces it; inline HTML is a single
+ * tag whose whitespace (a `<br>`'s line break) is its text.
+ */
+const collectBlock = (collector: Collector, node: MarkdownNode): void => {
+  if (node.type === "html") {
+    pushText(collector, userMessageFallbackText(node.value));
+    return;
+  }
+  collect(collector, node);
 };
 
 const plainText = (children: readonly MarkdownNode[]): string => {
@@ -61,10 +78,12 @@ const collect = (collector: Collector, node: MarkdownNode): void => {
     case "root":
     case "blockquote":
     case "footnoteDefinition":
-      collectChildren(collector, node.children, BLOCK_SEPARATOR);
+      collectChildren(collector, node.children, BLOCK_SEPARATOR, collectBlock);
       return;
     case "list":
     case "listItem":
+      collectChildren(collector, node.children, LINE_SEPARATOR, collectBlock);
+      return;
     case "table":
       collectChildren(collector, node.children, LINE_SEPARATOR);
       return;
@@ -101,7 +120,7 @@ const collect = (collector: Collector, node: MarkdownNode): void => {
       pushText(collector, node.value);
       return;
     case "html":
-      pushText(collector, userMessageFallbackText(node.value));
+      pushText(collector, tiptapHtmlText(node.value));
       return;
     case "break":
       pushText(collector, LINE_SEPARATOR);
