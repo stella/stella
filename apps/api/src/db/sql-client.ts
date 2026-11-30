@@ -12,7 +12,7 @@ import { panic } from "better-result";
 import { SQL } from "bun";
 import type { AnyRelations, EmptyRelations } from "drizzle-orm";
 import { bunSqlPgCodecs, drizzle } from "drizzle-orm/bun-sql/postgres";
-import type { DrizzlePgConfig } from "drizzle-orm/pg-core";
+import type { DrizzlePgConfig, PgCodecs } from "drizzle-orm/pg-core";
 
 import { instrumentQueryOrigins } from "@/api/lib/db-query-counter";
 
@@ -48,20 +48,21 @@ export const int8ToBigInt = (value: unknown): bigint => {
   return panic(`int8 value ${String(value)} is not an integer`);
 };
 
-/** drizzle's bun-sql codecs with int8 decoded to each column's declared mode. */
-export const stellaPgCodecs: typeof bunSqlPgCodecs = {
-  ...bunSqlPgCodecs,
-  bigint: { ...bunSqlPgCodecs.bigint, normalize: int8ToBigInt },
-  bigserial: { ...bunSqlPgCodecs.bigserial, normalize: int8ToBigInt },
-  "bigint:number": {
-    ...bunSqlPgCodecs["bigint:number"],
-    normalize: int8ToSafeNumber,
-  },
+/** `codecs` with int8 decoded to each column's declared mode. */
+export const withInt8Decoders = (codecs: PgCodecs): PgCodecs => ({
+  ...codecs,
+  bigint: { ...codecs.bigint, normalize: int8ToBigInt },
+  bigserial: { ...codecs.bigserial, normalize: int8ToBigInt },
+  "bigint:number": { ...codecs["bigint:number"], normalize: int8ToSafeNumber },
   "bigserial:number": {
-    ...bunSqlPgCodecs["bigserial:number"],
+    ...codecs["bigserial:number"],
     normalize: int8ToSafeNumber,
   },
-};
+});
+
+/** drizzle's bun-sql codecs for `client`, with int8 decoded to each column's declared mode. */
+const stellaPgCodecs = (client: SQL): PgCodecs =>
+  withInt8Decoders(bunSqlPgCodecs(client));
 
 /** A drizzle database over a client from {@link createSqlClient}, decoding int8 by column mode. */
 export const createDatabase = <
@@ -72,16 +73,19 @@ export const createDatabase = <
 ) => {
   const database = drizzle<TRelations, TClient>({
     ...config,
-    codecs: stellaPgCodecs,
+    codecs: stellaPgCodecs(config.client),
   });
   return config.logger === undefined || config.logger === false
     ? database
     : instrumentQueryOrigins(database);
 };
 
-/** A client-less drizzle database for building and inspecting queries, with the same codecs. */
+/**
+ * A client-less drizzle database for building and inspecting queries. It never
+ * decodes rows, so drizzle's mock codecs build the same SQL as {@link stellaPgCodecs}.
+ */
 export const createMockDatabase = <
   TRelations extends AnyRelations = EmptyRelations,
 >(
   config: Omit<DrizzlePgConfig<TRelations>, "codecs"> = {},
-) => drizzle.mock<TRelations>({ ...config, codecs: stellaPgCodecs });
+) => drizzle.mock<TRelations>(config);
