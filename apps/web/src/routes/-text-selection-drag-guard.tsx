@@ -1,5 +1,11 @@
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
+/** Mounts {@link installTextSelectionDragGuard} for the app's lifetime. */
+export const TextSelectionDragGuard = () => {
+  useExternalSyncEffect(() => installTextSelectionDragGuard(document), []);
+  return null;
+};
+
 /** The element the app renders into. Every other child of the body is a
  *  floating layer portaled beside it (a popover, tooltip, toast or bar). */
 export const APP_ROOT_ID = "app";
@@ -119,10 +125,4 @@ export const installTextSelectionDragGuard = (doc: Document) => {
     controller.abort();
     release();
   };
-};
-
-/** Mounts {@link installTextSelectionDragGuard} for the app's lifetime. */
-export const TextSelectionDragGuard = () => {
-  useExternalSyncEffect(() => installTextSelectionDragGuard(document), []);
-  return null;
 };
