@@ -214,24 +214,49 @@ export const corpusProjectionAcceptedAppendProofDeadline = (
 };
 
 /**
+ * Whether a revision nothing of which was found may leave without a delete:
+ * only where readers address the copy a state names (`stored` retrieval), so
+ * documents of a withdrawn revision that appear later, against the engine's
+ * word or after a census, are never served beside its successor. The absent
+ * census reopens such a revision's cleanup when it sees them.
+ */
+export const corpusProjectionWithdrawalIsSafe = (
+  manifest: CorpusIndexManifest,
+): boolean => {
+  const retrieval = corpusIndexRevisionRetrieval(manifest);
+  switch (retrieval.type) {
+    case "stored":
+      return true;
+    case "query_only":
+      return false;
+    default:
+      retrieval satisfies never;
+      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
+};
+
+/**
  * The earliest cleanup claim of an ingest revision whose request never
- * answered: its proof deadline plus one more publish delay. Between its
- * barrier and this instant the proof cycle censuses it, withdraws it when
- * the census started after its proof deadline finds it empty, and moves this
- * instant to the present when the census finds any of it
- * (`decideUnknownIngestRevision`). The extra delay is what lets that census
- * come first; a revision no census reaches is cleaned up exactly as before.
+ * answered. Where it may be withdrawn (`corpusProjectionWithdrawalIsSafe`):
+ * its proof deadline plus one more publish delay. Between its barrier and
+ * that instant the proof cycle censuses it, withdraws it when a census
+ * started after its proof deadline finds it empty, and moves this instant to
+ * the present when the census finds any of it; the extra delay is what lets
+ * that census come first. Elsewhere, and for a revision no census reaches,
+ * it is cleaned up from its barrier as before.
  */
 export const corpusProjectionUnknownAppendCleanupNotBefore = (
   appendPublishBarrierAt: Date,
   manifest: CorpusIndexManifest,
 ): Date =>
-  new Date(
-    corpusProjectionAcceptedAppendProofDeadline(
-      appendPublishBarrierAt,
-      manifest,
-    ).getTime() + corpusIndexAppendPublishDelayMs(manifest),
-  );
+  corpusProjectionWithdrawalIsSafe(manifest)
+    ? new Date(
+        corpusProjectionAcceptedAppendProofDeadline(
+          appendPublishBarrierAt,
+          manifest,
+        ).getTime() + corpusIndexAppendPublishDelayMs(manifest),
+      )
+    : appendPublishBarrierAt;
 
 /**
  * An accepted revision's barrier: the one its acceptance stored, or, for a

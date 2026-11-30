@@ -37,7 +37,11 @@ import type {
   CorpusIndexSettlementSplit,
 } from "@/api/lib/legal-search/corpus-index-client";
 import { readCorpusIndexFlipParity } from "@/api/lib/legal-search/corpus-index-flip-parity";
-import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  CORPUS_INDEX_MANIFESTS,
+  type CorpusRevisionRetrieval,
+} from "@/api/lib/legal-search/corpus-index-manifest";
+import { censusSettledCorpusProjections } from "@/api/lib/legal-search/corpus-index-projection-census";
 import { repairAppliedCorpusProjectionDriftTx } from "@/api/lib/legal-search/corpus-index-projection-census-store";
 import {
   claimCorpusProjectionCleanupSettlementTx,
@@ -45,6 +49,7 @@ import {
   CorpusProjectionCleanupSettlementProof,
   recordCorpusProjectionDeleteTx,
   releaseCorpusProjectionCleanupSettlementTx,
+  reopenCorpusProjectionCleanupTx,
   settleCorpusProjectionCleanupTx,
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import {
@@ -60,7 +65,12 @@ import {
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
-import { CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import { executeCorpusProjectionProofCycle } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import {
+  CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS,
+  corpusProjectionAcceptedAppendProofDeadline,
+  corpusProjectionUnknownAppendCleanupNotBefore,
+} from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
   corpusIndexProjectionAppendGateIsClear,
   corpusIndexProjectionAppendHold,
@@ -70,6 +80,7 @@ import {
   abandonCorpusProjectionAppendTx,
   CORPUS_PROJECTION_LEASE_MAX_MS,
   type CorpusProjectionIntentLease,
+  leaveFailedCorpusProjectionAppendTx,
   proveAcceptedCorpusProjectionAppendsTx,
   recordAcceptedCorpusProjectionAppendsTx,
   reserveCorpusProjectionIntentsTx,
@@ -94,6 +105,8 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 type ProjectionIntentId = SafeId<"corpusIndexProjectionIntent">;
+
+const V10_MANIFEST = CORPUS_INDEX_MANIFESTS[V10];
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
 let db: ReturnType<typeof drizzle>;
@@ -1399,4 +1412,148 @@ test("a proof whose batch also holds the served copy still retires it when it na
   expect(await readersSee(V10, 14)).toEqual([lease.intentId]);
   // The served copy was in the batch, and is still sent to cleanup.
   expect(await statusOf(old)).toBe("cleanup_pending");
+});
+
+/** The revision's row as the withdrawal and cleanup paths leave it. */
+const intentOf = async (id: ProjectionIntentId) => {
+  const [row] = await db
+    .select({
+      status: corpusIndexProjectionIntents.status,
+      barrier: corpusIndexProjectionIntents.appendPublishBarrierAt,
+      cleanupNotBefore: corpusIndexProjectionIntents.cleanupNotBefore,
+    })
+    .from(corpusIndexProjectionIntents)
+    .where(eq(corpusIndexProjectionIntents.id, id));
+  return row ?? panic(`No row for ${id}`);
+};
+
+/** A proof cycle of one subject at `testNow`, against the fake engine. */
+const proveAt = async (n: number, testNow: Date) =>
+  await executeCorpusProjectionProofCycle({
+    runInTransaction,
+    client: engine,
+    family: "case_law",
+    generation: V10,
+    scope: subject(n),
+    afterIndexId: null,
+    testNow,
+  });
+
+test("a refused stored-revision append is withdrawn with no delete, and its entity is reserved again", async () => {
+  await fixture.seedShown(V7, 4);
+  await desire(V10, 4);
+  const [lease] = await reserve(V10, 4, revision(97), attemptedAt);
+  if (lease === undefined) {
+    panic("Expected the attempt to be reserved");
+  }
+  expect(await start(lease, attemptedAt)).toBe("started");
+  expect(
+    await runInTransaction(
+      async (tx) =>
+        await leaveFailedCorpusProjectionAppendTx(tx, {
+          intentId: lease.intentId,
+          leaseToken: lease.leaseToken,
+          testNow: attemptedAt,
+          errorMessage: "ingest service is unavailable (no shards available)",
+          exit: { type: "refused" },
+        }),
+    ),
+  ).toEqual({ status: "withdrawn" });
+  expect(await intentOf(revision(97))).toMatchObject({
+    status: "withdrawn",
+    barrier: attemptedAt,
+    cleanupNotBefore: null,
+  });
+  // Nothing holds the entity: the next attempt is reserved at once, and the
+  // cleanup queue has nothing of it.
+  expect(
+    (await reserve(V10, 4, revision(98))).map(({ intentId }) => intentId),
+  ).toEqual([revision(98)]);
+  expect(
+    (
+      await runInTransaction(
+        async (tx) =>
+          await claimCorpusProjectionCleanupTx(tx, {
+            family: "case_law",
+            generation: V10,
+            scope: subject(4),
+            indexId: routeOf(V10),
+            limit: 8,
+            leaseMs: 60_000,
+          }),
+      )
+    ).leases,
+  ).toEqual([]);
+});
+
+test("an unknown stored-revision append found empty after its proof deadline is withdrawn, and its documents appearing later reopen its cleanup", async () => {
+  await fixture.seedShown(V7, 5);
+  await desire(V10, 5);
+  await loseAppend(V10, 5, revision(99));
+  // Nothing of it was written after all.
+  held.set(revision(99), 0);
+  const { barrier, cleanupNotBefore } = await intentOf(revision(99));
+  const appendBarrier = barrier ?? panic("An unknown append has no barrier");
+  const deadline = corpusProjectionAcceptedAppendProofDeadline(
+    appendBarrier,
+    V10_MANIFEST,
+  );
+  // Its cleanup waits until a census has had its look.
+  expect(cleanupNotBefore).toEqual(
+    corpusProjectionUnknownAppendCleanupNotBefore(appendBarrier, V10_MANIFEST),
+  );
+
+  // Empty before its proof deadline: it may still be published.
+  await proveAt(5, new Date(appendBarrier.getTime() + 1000));
+  expect((await intentOf(revision(99))).status).toBe("cleanup_pending");
+  await proveAt(5, deadline);
+  expect(await intentOf(revision(99))).toMatchObject({
+    status: "withdrawn",
+    cleanupNotBefore: null,
+  });
+
+  // The engine publishes it after all: the absent census sees it, the
+  // revision goes back to cleanup, and its exact delete is issued.
+  held.set(revision(99), 2);
+  const census = await censusSettledCorpusProjections({
+    runInTransaction,
+    client: engine,
+    family: "case_law",
+    generation: V10,
+    indexId: routeOf(V10),
+    after: null,
+    limit: 8,
+  });
+  if (census.isErr()) {
+    panic("The fake engine refused a census");
+  }
+  expect(census.value.driftRevisions).toEqual([revision(99)]);
+  await runInTransaction(
+    async (tx) =>
+      await reopenCorpusProjectionCleanupTx(tx, {
+        intentIds: [revision(99)],
+        indexId: routeOf(V10),
+        errorMessage: "withdrawn revision observed in the index",
+      }),
+  );
+  expect((await intentOf(revision(99))).status).toBe("cleanup_pending");
+  await issueDelete(V10, 5, revision(99));
+  expect(acceptedDeletes.some((query) => query.includes(revision(99)))).toBe(
+    true,
+  );
+});
+
+test("a census that finds documents of an unknown stored-revision append brings its cleanup forward", async () => {
+  await fixture.seedShown(V7, 6);
+  await desire(V10, 6);
+  await loseAppend(V10, 6, revision(100));
+  const { barrier } = await intentOf(revision(100));
+  const censusAt = new Date(
+    (barrier ?? panic("An unknown append has no barrier")).getTime() + 1000,
+  );
+  await proveAt(6, censusAt);
+  expect(await intentOf(revision(100))).toMatchObject({
+    status: "cleanup_pending",
+    cleanupNotBefore: censusAt,
+  });
 });

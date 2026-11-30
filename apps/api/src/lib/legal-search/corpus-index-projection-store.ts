@@ -71,6 +71,7 @@ import {
   corpusProjectionReplacedCopyCleanupNotBefore,
   corpusProjectionUnknownAppendCleanupNotBefore,
   corpusProjectionUnrecordedAppendCleanupFence,
+  corpusProjectionWithdrawalIsSafe,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
   lockCorpusIndexProjectionMutationsTx,
@@ -1593,9 +1594,14 @@ const sharedAppendFailureRequestCap = ({
  *   (`corpusProjectionUnknownAppendCleanupNotBefore`), so the proof cycle's
  *   census can withdraw it first when nothing of it was published.
  * - `refused`: the engine answered that it persisted nothing
- *   (`classifyCorpusIndexIngestAnswer`). The revision is withdrawn at once,
- *   with its barrier at the withdrawal, and no delete is owed. The absent
- *   census still covers it: documents that appear later reopen its cleanup.
+ *   (`classifyCorpusIndexIngestAnswer`). In a generation whose hits carry
+ *   their revision the revision is withdrawn at once, with its barrier at
+ *   the withdrawal, and no delete is owed; the absent census still covers it,
+ *   so documents that appear against the engine's word reopen its cleanup,
+ *   and readers, given only the copy the state names, never see them. A
+ *   `query_only` generation cannot keep such documents from its readers once
+ *   a newer revision is appended beside them, so there a refusal still goes
+ *   to cleanup (`corpusProjectionWithdrawalIsSafe`).
  */
 export type CorpusProjectionFailedAppendExit =
   | {
@@ -1672,8 +1678,12 @@ export const leaveFailedCorpusProjectionAppendTx = async (
     return panic(`Started projection intent has no start time: ${intent.id}`);
   }
   const transitionAt = testNow ?? (await readPostgresClock(tx));
+  const leaving: CorpusProjectionFailedAppendExit =
+    exit.type === "refused" && !corpusProjectionWithdrawalIsSafe(manifest)
+      ? { type: "unknown", rejection: "transient", fault: "engine" }
+      : exit;
   let charged: ExitedAppendStart;
-  switch (exit.type) {
+  switch (leaving.type) {
     case "unknown": {
       const barrier = corpusProjectionAppendPublishBarrier(
         { type: "unknown", appendStartedAt: intent.appendStartedAt },
@@ -1696,8 +1706,8 @@ export const leaveFailedCorpusProjectionAppendTx = async (
         .where(eq(corpusIndexProjectionIntents.id, intentId));
       charged = {
         left: { status: "cleanup_pending" },
-        rejection: exit.rejection,
-        fault: exit.fault,
+        rejection: leaving.rejection,
+        fault: leaving.fault,
       };
       break;
     }
@@ -1726,8 +1736,8 @@ export const leaveFailedCorpusProjectionAppendTx = async (
       };
       break;
     default:
-      exit satisfies never;
-      return panic(`Unhandled failed append exit: ${String(exit)}`);
+      leaving satisfies never;
+      return panic(`Unhandled failed append exit: ${String(leaving)}`);
   }
   if (!isStillDesiredProjection(state, intent)) {
     return charged.left;
@@ -2832,11 +2842,13 @@ export const readUnresolvedUnknownCorpusProjectionAppendsTx = async <
   },
 ): Promise<UnresolvedUnknownCorpusProjectionAppends | null> => {
   const limit = validateBatchSize(requestedLimit);
+  const manifest = requireCorpusIndexManifest(family, generation);
+  // A `query_only` generation keeps the delete (`corpusProjectionWithdrawalIsSafe`).
+  if (!corpusProjectionWithdrawalIsSafe(manifest)) {
+    return null;
+  }
   const scopedEntityIds = entityIdsForCorpusProjectionWorkScope(scope);
-  const scopedIndexId = indexIdForCorpusProjectionWorkScope(
-    scope,
-    requireCorpusIndexManifest(family, generation),
-  );
+  const scopedIndexId = indexIdForCorpusProjectionWorkScope(scope, manifest);
   const censusStart = new CorpusProjectionCensusStart(
     CENSUS_START_CONSTRUCTION,
     testNow ?? (await readPostgresClock(tx)),

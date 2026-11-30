@@ -50,10 +50,7 @@ import {
   advanceCorpusProjectionErasuresTx,
   CORPUS_PROJECTION_ERASURE_MAX_REVISIONS,
 } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
-import {
-  corpusProjectionAppendPublishBarrier,
-  corpusProjectionUnknownAppendCleanupNotBefore,
-} from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import { corpusProjectionAppendPublishBarrier } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
   abandonCorpusProjectionAppendTx,
   classifyCorpusProjectionReservationFailureTx,
@@ -1086,15 +1083,11 @@ test("unknown append cleanup starts its barrier at append start", async () => {
     { type: "unknown", appendStartedAt },
     CORPUS_INDEX_MANIFESTS.case_law_v5,
   );
-  // Cleanup waits past the proof deadline, so a census may withdraw it first.
   expect(intents).toEqual([
     {
       appendStartedAt,
       appendPublishBarrierAt: expectedBarrier,
-      cleanupNotBefore: corpusProjectionUnknownAppendCleanupNotBefore(
-        expectedBarrier,
-        CORPUS_INDEX_MANIFESTS.case_law_v5,
-      ),
+      cleanupNotBefore: expectedBarrier,
     },
   ]);
 });
