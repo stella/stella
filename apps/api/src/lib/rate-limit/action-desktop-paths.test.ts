@@ -32,7 +32,6 @@ describe("action desktop paths", () => {
       "dictation.transcribe": "audio_input",
       "recording-transcription.start": "audio_input",
       "recording-transcription.background": "audio_input",
-      "documents.bounding-boxes": "visual_grounding",
       "case-law.analysis": "public_corpus",
       "mcp.services/call": "no_model",
       "mcp.data/call": "no_model",

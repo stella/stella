@@ -7,15 +7,12 @@ import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
  * text-only coding-agent harness cannot serve.
  *
  * - `audio_input`: the work is speech-to-text over an audio recording.
- * - `visual_grounding`: the answer is page coordinates read off a rendered
- *   PDF, not text.
  * - `no_model`: the kind meters a call that dispatches no model at all.
  * - `public_corpus`: the work processes the public legal corpus, never a
  *   member's data, so it stays on the platform.
  */
 export const DESKTOP_PATH_NONE_REASONS = [
   "audio_input",
-  "visual_grounding",
   "no_model",
   "public_corpus",
 ] as const;
@@ -85,7 +82,7 @@ export const ACTION_DESKTOP_PATHS = {
   "case-law.search-refine": COMPLETION,
   "case-law.search-expand": COMPLETION,
   "case-law.research-answers": COMPLETION,
-  "documents.bounding-boxes": none("visual_grounding"),
+  "documents.bounding-boxes": COMPLETION,
   "documents.scan-deadlines": COMPLETION,
   "documents.suggest-name": COMPLETION,
   "document-reviews.parties": COMPLETION,
