@@ -8,10 +8,10 @@ import type { DesktopPath } from "@/api/lib/rate-limit/action-desktop-paths";
 import { ACTION_KINDS } from "@/api/lib/rate-limit/action-kinds";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
 
-const entries = Object.entries(ACTION_DESKTOP_PATHS) as [
-  ActionKind,
-  DesktopPath,
-][];
+const pathOf = (kind: ActionKind): DesktopPath => ACTION_DESKTOP_PATHS[kind];
+const entries = Object.keys(ACTION_KINDS)
+  .filter((kind): kind is ActionKind => kind in ACTION_DESKTOP_PATHS)
+  .map((kind) => [kind, pathOf(kind)] as const);
 
 describe("action desktop paths", () => {
   test("declares a path for exactly the registered action kinds", () => {
