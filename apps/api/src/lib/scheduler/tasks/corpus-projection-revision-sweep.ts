@@ -156,19 +156,27 @@ export const createCorpusProjectionRevisionSweepTask =
                 ingestionDb ?? getCaseLawIngestionDb(),
                 size,
               );
-              if (swept.isErr()) {
-                return { cursor: null, done: true, value: swept };
+              if (swept.isOk()) {
+                await recordSystemAudit(
+                  tx,
+                  "system:corpus-projection-revision-sweep",
+                  {
+                    subject: runId,
+                    counts: {
+                      deletedRevisions:
+                        swept.value.type === "deleted"
+                          ? swept.value.deleted
+                          : 0,
+                    },
+                  },
+                );
               }
-              const deleted =
-                swept.value.type === "deleted" ? swept.value.deleted : 0;
-              await recordSystemAudit(
-                tx,
-                "system:corpus-projection-revision-sweep",
-                { subject: runId, counts: { deletedRevisions: deleted } },
-              );
               return {
                 cursor: null,
-                done: swept.value.type === "contended" || deleted < size,
+                done:
+                  swept.isErr() ||
+                  swept.value.type === "contended" ||
+                  swept.value.deleted < size,
                 value: swept,
               };
             });

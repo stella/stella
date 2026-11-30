@@ -106,14 +106,20 @@ const drain = async (
 beforeAll(async () => {
   client = await createTestPglite();
   db = drizzle({ client });
-  await db.insert(corpusIndexGenerations).values(
-    TARGETS.map((target, index) => ({
-      ...target,
+  await db.insert(corpusIndexGenerations).values([
+    {
+      ...TARGETS[0],
       cluster: "q09",
-      manifestDigest: String(index).repeat(64),
-      status: "building" as const,
-    })),
-  );
+      manifestDigest: "a".repeat(64),
+      status: "building",
+    },
+    {
+      ...TARGETS[1],
+      cluster: "q09",
+      manifestDigest: "b".repeat(64),
+      status: "building",
+    },
+  ]);
 });
 
 afterAll(async () => {
