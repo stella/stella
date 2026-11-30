@@ -412,6 +412,45 @@ describe("model defaults evidence guard", () => {
     );
   });
 
+  test("defers defaults to the organization only for deployment providers", () => {
+    expect(
+      checkModelDefaultsLedger({
+        ledger: {
+          ...MODEL_DEFAULTS_LEDGER,
+          chat: {
+            ...MODEL_DEFAULTS_LEDGER.chat,
+            azure_foundry: {
+              kind: "unsupported",
+              reason: "document-input-unsupported",
+            },
+          },
+        },
+        exceptions,
+      }),
+    ).toContain(
+      "chat/azure_foundry: a deployment provider is unsupported only for document input",
+    );
+    expect(
+      checkModelDefaultsLedger({
+        ledger: withGoogleChat({ kind: "organization-deployment" }),
+        exceptions: retiredExceptions,
+      }),
+    ).toContain(
+      "chat/google: only deployment providers defer their default to the organization",
+    );
+    expect(
+      checkModelDefaultsLedger({
+        ledger: {
+          ...MODEL_DEFAULTS_LEDGER,
+          chat: { ...MODEL_DEFAULTS_LEDGER.chat, azure_foundry: selected },
+        },
+        exceptions,
+      }),
+    ).toContain(
+      "chat/azure_foundry: a deployment provider has no catalog default; its models are the organization's deployments",
+    );
+  });
+
   test("membership accepts introduction and retirement but rejects swaps and reintroduction", () => {
     expect(addedEntries(exceptions, null)).toEqual([]);
     expect(addedEntries(retiredExceptions, exceptions)).toEqual([]);

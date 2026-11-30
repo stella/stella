@@ -4,8 +4,14 @@ import { afterAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
-import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
-import type { TanStackAIProvider } from "@stll/ai-catalog";
+import {
+  ORGANIZATION_AI_PROVIDERS,
+  TANSTACK_AI_PROVIDERS,
+} from "@stll/ai-catalog";
+import type {
+  OrganizationAIProvider,
+  TanStackAIProvider,
+} from "@stll/ai-catalog";
 import { propertyTestTimeout } from "@stll/property-testing";
 import { createTestState } from "@stll/test-state";
 
@@ -590,13 +596,15 @@ describe("chat requests: the cached prefix", () => {
   });
 
   test("every adapter states how its provider caches, and one that caches nothing says why", () => {
-    const caching: Readonly<Record<TanStackAIProvider, ProviderPromptCaching>> =
-      PROVIDER_PROMPT_CACHING;
+    // Every provider a request can be sent to, deployment providers included.
+    const caching: Readonly<
+      Record<OrganizationAIProvider, ProviderPromptCaching>
+    > = PROVIDER_PROMPT_CACHING;
     expect(Object.keys(caching).toSorted()).toEqual(
-      [...TANSTACK_AI_PROVIDERS].toSorted(),
+      [...ORGANIZATION_AI_PROVIDERS].toSorted(),
     );
     expect(
-      TANSTACK_AI_PROVIDERS.filter((provider) => {
+      ORGANIZATION_AI_PROVIDERS.filter((provider) => {
         const entry = caching[provider];
         const text = entry.mechanism === "none" ? entry.waiver : entry.source;
         return text.trim().length === 0;

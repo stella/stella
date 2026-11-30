@@ -117,8 +117,7 @@ export type CatalogProviderDraft = ProviderCredentialFields & {
  * configuration saved before deployments were validated, which loads but
  * cannot run until the admin lists them and saves; `unsaved` for a new row.
  */
-export type AzureDeploymentsStatus =
-  "validated" | "needs-validation" | "unsaved";
+type AzureDeploymentsStatus = "validated" | "needs-validation" | "unsaved";
 
 export type AzureFoundryProviderDraft = ProviderCredentialFields & {
   provider: "azure_foundry";
@@ -299,7 +298,7 @@ export type SerializedProviderConfig =
 // shared with the API runtime. The `satisfies` guards also cross-check
 // that the package's provider/role sets still match the UI's
 // CatalogProviderValue/RoleValue — a divergence fails typecheck here.
-export const DEFAULT_MODELS_BY_PROVIDER = BYOK_DEFAULT_MODELS satisfies Record<
+const DEFAULT_MODELS_BY_PROVIDER = BYOK_DEFAULT_MODELS satisfies Record<
   CatalogProviderValue,
   Record<
     RoleValue,
