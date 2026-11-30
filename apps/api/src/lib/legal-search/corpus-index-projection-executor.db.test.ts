@@ -15,7 +15,6 @@ import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import {
   CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,
-  CORPUS_INDEX_INGEST_REFUSAL_REASONS,
   type CorpusIndexIngestOutcome,
 } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import {
@@ -592,14 +591,14 @@ test.each([
   },
 );
 
-test("a request refused past its retry budget stops the cycle without charging its revisions", async () => {
+test("a request refused past its retry budget stops the cycle as a transient failure and leaves its revisions to cleanup", async () => {
   const entityIds = await seedLegislation([12, 13]);
   const result = await runLegislationCycleAnswering({
     entityIds,
     text: "Small act text.",
     answer: async () => ({
       type: "refused",
-      reason: CORPUS_INDEX_INGEST_REFUSAL_REASONS.noShardsAvailable,
+      reason: "no_shards_available",
       status: 503,
       message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,
       refusals: 6,
@@ -623,6 +622,15 @@ test("a request refused past its retry budget stops the cycle without charging i
       lastFailureKind: "append_transient",
     })),
   );
+  // Still assumed written: each revision waits for an exact delete.
+  expect(
+    (
+      await db
+        .select({ status: corpusIndexProjectionIntents.status })
+        .from(corpusIndexProjectionIntents)
+        .where(inArray(corpusIndexProjectionIntents.entityId, [...entityIds]))
+    ).map(({ status }) => status),
+  ).toEqual(entityIds.map(() => "cleanup_pending"));
 });
 
 test("a request committed after refusals applies its revisions and reports the refusals it waited out", async () => {

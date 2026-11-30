@@ -521,11 +521,14 @@ const logAppendFailure = ({
   indexId,
   documents,
   revisionCount,
+  refusals,
   error,
 }: {
   indexId: string;
   documents: number;
   revisionCount: number;
+  /** Refusals the attempt waited out before it failed. */
+  refusals: number;
   error: CorpusIndexError;
 }): { fault: CorpusProjectionAppendFault; stopForEngine: boolean } => {
   const engineFault =
@@ -550,6 +553,7 @@ const logAppendFailure = ({
   logger.warn(event, {
     indexId,
     documents,
+    refusals,
     ...errorFingerprint(error),
   });
   return { fault, stopForEngine };
@@ -601,6 +605,7 @@ const appendFailureOf = ({
           indexId,
           documents,
           revisionCount,
+          refusals: outcome.refusals,
           error: outcome.error,
         }),
       };
@@ -977,6 +982,10 @@ const processPreparedRequest = async ({
     return { status: "completed", leaseShort };
   }
   result.requestCount += 1;
+  const documents = started.reduce(
+    (total, { documentCount }) => total + documentCount,
+    0,
+  );
   const appended = await measured(
     async () =>
       await ingestCorpusProjectionRequest(client, {
@@ -992,7 +1001,7 @@ const processPreparedRequest = async ({
   if (appended.type !== "committed") {
     const failure = appendFailureOf({
       indexId: request.indexId,
-      documents: started.length,
+      documents,
       revisionCount: started.length,
       outcome: appended,
     });
@@ -1028,10 +1037,7 @@ const processPreparedRequest = async ({
   }
   logRetriedRefusals({
     indexId: request.indexId,
-    documents: started.reduce(
-      (total, { documentCount }) => total + documentCount,
-      0,
-    ),
+    documents,
     outcome: appended,
   });
 
@@ -1047,8 +1053,9 @@ const processPreparedRequest = async ({
       status: failedRequestStatus({
         failure: logAppendFailure({
           indexId: request.indexId,
-          documents: started.length,
+          documents,
           revisionCount: started.length,
+          refusals: 0,
           error: unproven,
         }),
         blocked: false,
@@ -1200,7 +1207,7 @@ const processMultipartEntry = async ({
     }
     logRetriedRefusals({
       indexId: entry.indexId,
-      documents: ndjson.split("\n").length,
+      documents: entry.documentCount,
       outcome: appended,
     });
     return await appendPart(partIndex + 1);
@@ -1233,6 +1240,7 @@ const processMultipartEntry = async ({
         indexId: entry.indexId,
         documents: entry.documentCount,
         revisionCount: 1,
+        refusals: 0,
         error: unproven,
       }),
       blocked: false,
@@ -1564,6 +1572,7 @@ export const executeCorpusProjectionAppendCycle = async <
           indexId: proof.indexId,
           documents: proof.claimed,
           revisionCount: proof.claimed,
+          refusals: 0,
           error: proof.error,
         })
       : null;

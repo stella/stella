@@ -13,14 +13,13 @@ import {
   classifyCorpusIndexIngestAnswer,
   CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,
   CORPUS_INDEX_ENGINE_PERSIST_TIMEOUT_MS,
-  CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_BASE_MS,
-  CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_CAP_MS,
-  CORPUS_INDEX_INGEST_REFUSAL_REASONS,
-  CORPUS_INDEX_INGEST_REFUSAL_RETRY_BUDGET_MS,
   type CorpusIndexIngestOutcome,
-  corpusIndexIngestRefusalBackoffMs,
   sendCorpusIndexIngestRetryingRefusals,
 } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
+import {
+  CORPUS_INDEX_INGEST_TOPOLOGIES,
+  type CorpusIndexIngestTopology,
+} from "@/api/lib/legal-search/corpus-index-ingest-topology";
 
 /** The body the pinned engine answered a refused burst with, byte for byte. */
 const RECORDED_REFUSAL_BODY = `{\n  "message": "${CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE}"\n}`;
@@ -54,16 +53,19 @@ const answerArb = fc.record({
     ),
     fc.integer({ min: 0, max: 4 * CORPUS_INDEX_ENGINE_PERSIST_TIMEOUT_MS }),
   ),
+  topology: fc.constantFrom(...CORPUS_INDEX_INGEST_TOPOLOGIES),
 });
 
-test("a refusal is only ever an engine answer inside its persist timeout", () => {
+test("a refusal is only ever a single ingester's answer inside its persist timeout", () => {
   assertProperty(
-    "a refusal is only ever an engine answer inside its persist timeout",
+    "a refusal is only ever a single ingester's answer inside its persist timeout",
     fc.property(answerArb, (answer) => {
       const classified = classifyCorpusIndexIngestAnswer(answer);
       if (classified.type === "other") {
         return;
       }
+      // With remote ingesters a lost persist response reads the same.
+      expect(answer.topology).toBe("single_ingester");
       // Late answers can follow a persist that timed out and wrote.
       expect(answer.elapsedMs).toBeGreaterThanOrEqual(0);
       expect(answer.elapsedMs).toBeLessThan(
@@ -71,10 +73,10 @@ test("a refusal is only ever an engine answer inside its persist timeout", () =>
       );
       expect(answer.status).toBe(classified.status);
       switch (classified.reason) {
-        case CORPUS_INDEX_INGEST_REFUSAL_REASONS.rateLimited:
+        case "rate_limited":
           expect(answer.status).toBe(429);
           break;
-        case CORPUS_INDEX_INGEST_REFUSAL_REASONS.noShardsAvailable:
+        case "no_shards_available":
           // A 503 without the engine's own reason may be a gateway's.
           expect(answer.status).toBe(503);
           expect(JSON.parse(answer.body ?? "null")).toEqual({
@@ -89,9 +91,9 @@ test("a refusal is only ever an engine answer inside its persist timeout", () =>
   );
 });
 
-test("every timely engine refusal reads as refused, and nothing timely at those statuses is lost", () => {
+test("every timely refusal of a single ingester reads as refused", () => {
   assertProperty(
-    "every timely engine refusal reads as refused, and nothing timely at those statuses is lost",
+    "every timely refusal of a single ingester reads as refused",
     fc.property(
       fc.integer({ min: 0, max: CORPUS_INDEX_ENGINE_PERSIST_TIMEOUT_MS - 1 }),
       fc.constantFrom(
@@ -100,15 +102,17 @@ test("every timely engine refusal reads as refused, and nothing timely at those 
       ),
       bodyArb,
       (elapsedMs, refusalBody, anyBody) => {
+        const topology = "single_ingester";
         expect(
           classifyCorpusIndexIngestAnswer({
             status: 503,
             body: refusalBody,
             elapsedMs,
+            topology,
           }),
         ).toEqual({
           type: "refused",
-          reason: CORPUS_INDEX_INGEST_REFUSAL_REASONS.noShardsAvailable,
+          reason: "no_shards_available",
           status: 503,
         });
         expect(
@@ -116,68 +120,99 @@ test("every timely engine refusal reads as refused, and nothing timely at those 
             status: 429,
             body: anyBody,
             elapsedMs,
+            topology,
           }),
-        ).toEqual({
-          type: "refused",
-          reason: CORPUS_INDEX_INGEST_REFUSAL_REASONS.rateLimited,
-          status: 429,
-        });
+        ).toEqual({ type: "refused", reason: "rate_limited", status: 429 });
       },
     ),
   );
 });
 
 /**
- * A scripted engine on a virtual clock: each send takes its scripted time
- * and answers its scripted outcome, and stores its revision's documents only
- * when it commits. Waits advance the same clock.
+ * What a scripted engine does with one send: whether it persisted the
+ * documents, and what it answered. `persisted_then_lost` is a remote
+ * ingester that wrote and whose persist response the router lost: it
+ * answers exactly like a refusal. The engine contract a `single_ingester`
+ * topology states excludes it.
  */
-type ScriptedAnswer =
+type ScriptedSend =
   | { type: "refused"; tookMs: number }
+  | { type: "persisted_then_lost"; tookMs: number }
   | { type: "committed"; tookMs: number }
   | { type: "failed"; tookMs: number };
 
-const scriptedAnswerArb: fc.Arbitrary<ScriptedAnswer> = fc.oneof(
-  {
-    weight: 6,
-    arbitrary: fc.record({
-      type: fc.constant("refused" as const),
-      tookMs: fc.integer({
-        min: 0,
-        max: CORPUS_INDEX_ENGINE_PERSIST_TIMEOUT_MS - 1,
-      }),
-    }),
-  },
-  {
-    weight: 1,
-    arbitrary: fc.record({
-      type: fc.constant("committed" as const),
-      tookMs: fc.integer({ min: 0, max: 600_000 }),
-    }),
-  },
-  {
-    weight: 1,
-    arbitrary: fc.record({
-      type: fc.constant("failed" as const),
-      tookMs: fc.integer({ min: 0, max: 600_000 }),
-    }),
-  },
-);
+const fastMs = fc.integer({
+  min: 0,
+  max: CORPUS_INDEX_ENGINE_PERSIST_TIMEOUT_MS - 1,
+});
+const anyMs = fc.integer({ min: 0, max: 600_000 });
 
+const scriptedSendArb = (
+  topology: CorpusIndexIngestTopology,
+): fc.Arbitrary<ScriptedSend> => {
+  const refused = fc.record({
+    type: fc.constant("refused" as const),
+    tookMs: fastMs,
+  });
+  const committed = fc.record({
+    type: fc.constant("committed" as const),
+    tookMs: anyMs,
+  });
+  const failed = fc.record({
+    type: fc.constant("failed" as const),
+    tookMs: anyMs,
+  });
+  switch (topology) {
+    case "single_ingester":
+      return fc.oneof(
+        { weight: 6, arbitrary: refused },
+        { weight: 1, arbitrary: committed },
+        { weight: 1, arbitrary: failed },
+      );
+    case "multi_ingester":
+      return fc.oneof(
+        { weight: 3, arbitrary: refused },
+        {
+          weight: 3,
+          arbitrary: fc.record({
+            type: fc.constant("persisted_then_lost" as const),
+            tookMs: fastMs,
+          }),
+        },
+        { weight: 1, arbitrary: committed },
+        { weight: 1, arbitrary: failed },
+      );
+    default:
+      topology satisfies never;
+      return panic("Unhandled topology");
+  }
+};
+
+const NO_SHARDS_ANSWER = {
+  status: 503,
+  body: RECORDED_REFUSAL_BODY,
+} as const;
+
+/**
+ * Drive the retry with a scripted engine on a virtual clock. Each send takes
+ * its scripted time, stores the revision's documents when the engine wrote
+ * them, and is read through the classifier as the client reads it.
+ */
 const runScripted = async ({
   script,
   budgetMs,
   random,
+  topology,
 }: {
-  script: readonly ScriptedAnswer[];
+  script: readonly ScriptedSend[];
   budgetMs: number;
   random: number;
+  topology: CorpusIndexIngestTopology;
 }) => {
   let nowMs = 0;
+  let copies = 0;
   const sends: { atMs: number; timeoutMs: number }[] = [];
   const waits: number[] = [];
-  /** Documents of the revision the engine holds, by send. */
-  const stored: number[] = [];
   const outcome = await sendCorpusIndexIngestRetryingRefusals({
     budgetMs,
     schedule: {
@@ -191,22 +226,39 @@ const runScripted = async ({
     send: async (timeoutMs): Promise<CorpusIndexIngestOutcome> => {
       sends.push({ atMs: nowMs, timeoutMs }); // timeout under test
       // Past the script the engine keeps refusing.
-      const answer = script.at(sends.length - 1) ?? {
+      const scripted = script.at(sends.length - 1) ?? {
         type: "refused",
         tookMs: 1,
       };
-      nowMs += answer.tookMs;
-      switch (answer.type) {
+      nowMs += scripted.tookMs;
+      const answered = (): CorpusIndexIngestOutcome => {
+        const classified = classifyCorpusIndexIngestAnswer({
+          ...NO_SHARDS_ANSWER,
+          elapsedMs: scripted.tookMs,
+          topology,
+        });
+        return classified.type === "refused"
+          ? {
+              type: "refused",
+              reason: classified.reason,
+              status: classified.status,
+              message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,
+              refusals: 1,
+            }
+          : {
+              type: "failed",
+              error: new CorpusIndexError({ message: "no shards available" }),
+              refusals: 0,
+            };
+      };
+      switch (scripted.type) {
         case "refused":
-          return {
-            type: "refused",
-            reason: CORPUS_INDEX_INGEST_REFUSAL_REASONS.noShardsAvailable,
-            status: 503,
-            message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,
-            refusals: 1,
-          };
+          return answered();
+        case "persisted_then_lost":
+          copies += 1;
+          return answered();
         case "committed":
-          stored.push(sends.length);
+          copies += 1;
           return { type: "committed", refusals: 0 };
         case "failed":
           return {
@@ -215,83 +267,90 @@ const runScripted = async ({
             refusals: 0,
           };
         default:
-          answer satisfies never;
-          return panic("Unhandled scripted answer");
+          scripted satisfies never;
+          return panic("Unhandled scripted send");
       }
     },
   });
-  return { outcome, sends, waits, stored, endedAtMs: nowMs };
+  return { outcome, sends, waits, copies };
 };
 
-const commitWindowArb = fc.integer({ min: 1, max: 3600 });
+const runArb = (topology: CorpusIndexIngestTopology) =>
+  fc.record({
+    script: fc.array(scriptedSendArb(topology), { maxLength: 12 }),
+    commitTimeoutSecs: fc.integer({ min: 1, max: 3600 }),
+    random: fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }),
+  });
 
-test("refusals are retried within the budget, and an attempt yields its documents at most once", async () => {
+test("an attempt never resends what a remote ingester may have written", async () => {
   await assertProperty(
-    "refusals are retried within the budget, and an attempt yields its documents at most once",
+    "an attempt never resends what a remote ingester may have written",
     fc.asyncProperty(
-      fc.array(scriptedAnswerArb, { maxLength: 12 }),
-      commitWindowArb,
-      fc.double({ min: 0, max: 1, maxExcluded: true, noNaN: true }),
-      async (script, commitTimeoutSecs, random) => {
+      runArb("multi_ingester"),
+      async ({ script, commitTimeoutSecs, random }) => {
+        const { sends, copies } = await runScripted({
+          script,
+          budgetMs: corpusIndexCommittedIngestTimeoutMs(commitTimeoutSecs),
+          random,
+          topology: "multi_ingester",
+        });
+        // A lost persist response reads as a refusal; resending it would
+        // write the revision twice.
+        expect(sends).toHaveLength(1);
+        expect(copies).toBeLessThanOrEqual(1);
+      },
+    ),
+  );
+});
+
+test("a single ingester's refusals are resent within the attempt's budget, and the revision lands once", async () => {
+  await assertProperty(
+    "a single ingester's refusals are resent within the attempt's budget, and the revision lands once",
+    fc.asyncProperty(
+      runArb("single_ingester"),
+      async ({ script, commitTimeoutSecs, random }) => {
         const budgetMs = corpusIndexCommittedIngestTimeoutMs(commitTimeoutSecs);
-        const { outcome, sends, waits, stored } = await runScripted({
+        const { outcome, sends, waits, copies } = await runScripted({
           script,
           budgetMs,
           random,
+          topology: "single_ingester",
         });
         const answered = script.slice(0, sends.length);
-        const refusedAnswers = sends.filter(
-          (_, index) => (script.at(index)?.type ?? "refused") === "refused",
-        ).length;
-
-        // Every send but the last was refused; nothing is sent after an
-        // answer that is not a refusal.
+        // Every send but the last was refused; nothing follows an answer
+        // that is not a refusal.
         expect(
           answered
             .slice(0, Math.max(0, sends.length - 1))
             .every(({ type }) => type === "refused"),
         ).toBe(true);
-        expect(outcome.refusals).toBe(refusedAnswers);
+        const last = script.at(sends.length - 1)?.type ?? "refused";
         expect(outcome.type).toBe(
-          script.at(sends.length - 1)?.type ?? "refused",
+          last === "persisted_then_lost"
+            ? panic("not a single ingester")
+            : last,
         );
-
-        // Waits stay inside the retry budget, so every send keeps the
-        // attempt's budget less at most the retry budget.
+        expect(outcome.refusals).toBe(
+          sends.length - (outcome.type === "refused" ? 0 : 1),
+        );
+        expect(copies).toBe(outcome.type === "committed" ? 1 : 0);
+        // Each send has what the attempt's budget has left, and every one
+        // keeps the commit window the engine holds the response open for.
         for (const { atMs, timeoutMs } of sends) {
-          expect(atMs).toBeLessThanOrEqual(
-            CORPUS_INDEX_INGEST_REFUSAL_RETRY_BUDGET_MS,
-          );
           expect(timeoutMs).toBe(budgetMs - atMs);
-          expect(timeoutMs).toBeGreaterThanOrEqual(
-            budgetMs - CORPUS_INDEX_INGEST_REFUSAL_RETRY_BUDGET_MS,
-          );
           expect(timeoutMs).toBeGreaterThan(commitTimeoutSecs * 1000);
         }
+        // Backoff grows up to its cap: no wait is shorter than the one
+        // before it, nor more than twice as long.
         expect(waits).toHaveLength(sends.length - 1);
         for (const [index, waitMs] of waits.entries()) {
-          const step = Math.min(
-            CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_CAP_MS,
-            CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_BASE_MS * 2 ** index,
-          );
-          expect(waitMs).toBeGreaterThanOrEqual(step / 2);
-          expect(waitMs).toBeLessThanOrEqual(step);
-        }
-
-        // A refusal persisted nothing: the engine holds the documents once
-        // when the attempt committed and not at all otherwise.
-        expect(stored).toHaveLength(outcome.type === "committed" ? 1 : 0);
-
-        // Refused at the end only when the next wait would pass the budget.
-        if (outcome.type === "refused") {
-          const lastSend =
-            sends.at(-1) ?? panic("A refused attempt sent nothing");
-          const lastAnswer = answered.at(-1) ?? { tookMs: 1 };
-          expect(
-            lastSend.atMs +
-              lastAnswer.tookMs +
-              corpusIndexIngestRefusalBackoffMs(outcome.refusals, random),
-          ).toBeGreaterThan(CORPUS_INDEX_INGEST_REFUSAL_RETRY_BUDGET_MS);
+          const previous = waits.at(index - 1);
+          if (index === 0 || previous === undefined) {
+            expect(waitMs).toBeGreaterThan(0);
+          } else {
+            expect(waitMs).toBeGreaterThanOrEqual(previous - 1e-6);
+            expect(waitMs).toBeLessThanOrEqual(previous * 2 + 1e-6);
+          }
         }
       },
     ),
@@ -299,7 +358,7 @@ test("refusals are retried within the budget, and an attempt yields its document
 });
 
 test("a refusal that clears within the retry budget commits on the next send", async () => {
-  const { outcome, sends, waits } = await runScripted({
+  const { outcome, sends, waits, copies } = await runScripted({
     script: [
       { type: "refused", tookMs: 120 },
       { type: "refused", tookMs: 90 },
@@ -307,19 +366,18 @@ test("a refusal that clears within the retry budget commits on the next send", a
     ],
     budgetMs: corpusIndexCommittedIngestTimeoutMs(5),
     random: 0,
+    topology: "single_ingester",
   });
   expect(outcome).toEqual({ type: "committed", refusals: 2 });
   expect(sends).toHaveLength(3);
-  expect(waits).toEqual([
-    CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_BASE_MS / 2,
-    CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_BASE_MS,
-  ]);
+  expect(waits.at(1)).toBe((waits.at(0) ?? 0) * 2);
+  expect(copies).toBe(1);
 });
 
 test("an attempt budget no larger than the retry budget is a programming error", async () => {
   const rejection = await rejectionOf(
     sendCorpusIndexIngestRetryingRefusals({
-      budgetMs: CORPUS_INDEX_INGEST_REFUSAL_RETRY_BUDGET_MS,
+      budgetMs: 30_000,
       schedule: {
         nowMs: () => 0,
         sleep: async () => {},

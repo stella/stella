@@ -5,6 +5,7 @@ import {
   type RegistryRequestObservation,
 } from "@stll/business-registries/shared/request-observer";
 import type { FetchWithTimeoutInit } from "@stll/fetch";
+import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
@@ -25,6 +26,7 @@ import {
   sendCorpusIndexIngestRetryingRefusals,
   SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE,
 } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
+import type { CorpusIndexIngestTopology } from "@/api/lib/legal-search/corpus-index-ingest-topology";
 import { CORPUS_INDEX_INCARNATION_MAX_LENGTH } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
 import {
   getPublicReadSignal,
@@ -683,14 +685,33 @@ type CorpusIndexEndpointEnv =
 type CorpusIndexClusterConfig = {
   mutationEnv: CorpusIndexEndpointEnv;
   searchEnv: CorpusIndexEndpointEnv;
+  ingestTopologyEnv: "CORPUS_INDEX_Q09_INGEST_TOPOLOGY";
 };
 
 export const CORPUS_INDEX_CLUSTER_CONFIG = {
   q09: {
     mutationEnv: "CORPUS_INDEX_Q09_ENDPOINT",
     searchEnv: "CORPUS_INDEX_Q09_SEARCH_ENDPOINT",
+    ingestTopologyEnv: "CORPUS_INDEX_Q09_INGEST_TOPOLOGY",
   },
 } as const satisfies Record<QuickwitCluster, CorpusIndexClusterConfig>;
+
+/**
+ * The deployment's ingest topology, read when an ingest is sent: a process
+ * that appends without stating it fails loudly instead of guessing whether a
+ * refusal persisted nothing (`classifyCorpusIndexIngestAnswer`).
+ */
+const ingestTopology = (
+  cluster: QuickwitCluster,
+): CorpusIndexIngestTopology => {
+  const { ingestTopologyEnv } = CORPUS_INDEX_CLUSTER_CONFIG[cluster];
+  return (
+    envBase[ingestTopologyEnv] ??
+    panic(
+      `${ingestTopologyEnv} is required for ${cluster} corpus index ingests`,
+    )
+  );
+};
 
 const mutationBaseUrl = (cluster: QuickwitCluster): string => {
   const { mutationEnv } = CORPUS_INDEX_CLUSTER_CONFIG[cluster];
@@ -1081,23 +1102,51 @@ const sendBoundedRequest = async <T>(
     });
   });
 
+/** An engine error answer is a short JSON message; more is not read. */
+const ERROR_BODY_MAX_BYTES = 64 * 1024;
+
+/**
+ * A non-2xx answer: its body, when it could be read, and the error a caller
+ * reports it as, naming the request, the status and the start of the body.
+ */
+const readErrorAnswer = async (
+  response: Response,
+  request: RequestIdentity,
+): Promise<{ body: string | null; error: CorpusIndexError }> => {
+  const bodyRead = await Result.tryPromise({
+    try: async (): Promise<string | null> => {
+      if (response.body === null) {
+        return "";
+      }
+      const bytes = await readCappedBytes(response.body, ERROR_BODY_MAX_BYTES);
+      return bytes === null ? null : new TextDecoder().decode(bytes);
+    },
+    catch: (cause) => cause,
+  });
+  let detail: string;
+  if (Result.isError(bodyRead)) {
+    detail = ` (error body unreadable: ${bodyRead.error instanceof Error ? bodyRead.error.message : String(bodyRead.error)})`;
+  } else if (bodyRead.value === null) {
+    detail = ` (error body over ${ERROR_BODY_MAX_BYTES} bytes)`;
+  } else {
+    detail = `: ${bodyRead.value.slice(0, 500)}`;
+  }
+  return {
+    body: Result.isError(bodyRead) ? null : bodyRead.value,
+    error: new CorpusIndexError({
+      message: `corpus index ${requestLabel(request)} -> ${response.status}${detail}`,
+      status: response.status,
+      rejection: rejectionForHttpStatus(response.status),
+      reach: reachForHttpStatus(response.status),
+      ...(Result.isError(bodyRead) ? { cause: bodyRead.error } : {}),
+    }),
+  };
+};
+
 const requestJson = async (unbounded: CorpusIndexRequest): Promise<unknown> =>
   await sendRequest(unbounded, async (response, request) => {
     if (!response.ok) {
-      const bodyRead = await Result.tryPromise({
-        try: async () => await response.text(),
-        catch: (cause) => cause,
-      });
-      const detail = Result.isError(bodyRead)
-        ? `(error body unreadable: ${bodyRead.error instanceof Error ? bodyRead.error.message : String(bodyRead.error)})`
-        : `: ${bodyRead.value.slice(0, 500)}`;
-      throw new CorpusIndexError({
-        message: `corpus index ${requestLabel(request)} -> ${response.status}${Result.isError(bodyRead) ? ` ${detail}` : detail}`,
-        status: response.status,
-        rejection: rejectionForHttpStatus(response.status),
-        reach: reachForHttpStatus(response.status),
-        ...(Result.isError(bodyRead) ? { cause: bodyRead.error } : {}),
-      });
+      throw (await readErrorAnswer(response, request)).error;
     }
     return await response.json().catch((error: unknown) => {
       throw requestFailure({
@@ -1424,6 +1473,8 @@ type IngestOnceOptions = {
   timeoutMs: number;
   /** Times the exchange, which a refusal must answer inside. */
   nowMs: () => number;
+  /** Whether a refusal can be read as nothing persisted. */
+  topology: CorpusIndexIngestTopology;
 };
 
 /** The receipt checks of an accepted ingest: the mismatch, or null. */
@@ -1495,8 +1546,16 @@ const checkIngestReceipt = (
 const ingestOnce = async (
   options: IngestOnceOptions,
 ): Promise<CorpusIndexIngestOutcome> => {
-  const { baseUrl, indexId, ndjson, commit, observer, timeoutMs, nowMs } =
-    options;
+  const {
+    baseUrl,
+    indexId,
+    ndjson,
+    commit,
+    observer,
+    timeoutMs,
+    nowMs,
+    topology,
+  } = options;
   const sent = await Result.tryPromise({
     try: async (): Promise<CorpusIndexIngestOutcome> => {
       const sentAtMs = nowMs();
@@ -1531,43 +1590,24 @@ const ingestOnce = async (
               ? { type: "committed", refusals: 0 }
               : { type: "failed", error: mismatch, refusals: 0 };
           }
-          const bodyRead = await Result.tryPromise({
-            try: async () => await response.text(),
-            catch: (cause) => cause,
-          });
-          const body = Result.isError(bodyRead) ? null : bodyRead.value;
+          const { body, error } = await readErrorAnswer(response, request);
           const answer = classifyCorpusIndexIngestAnswer({
             status: response.status,
             body,
             elapsedMs: nowMs() - sentAtMs,
+            topology,
           });
-          const detail = Result.isError(bodyRead)
-            ? ` (error body unreadable: ${bodyRead.error instanceof Error ? bodyRead.error.message : String(bodyRead.error)})`
-            : `: ${bodyRead.value.slice(0, 500)}`;
-          const message = `corpus index ${requestLabel(request)} -> ${response.status}${detail}`;
           switch (answer.type) {
             case "refused":
               return {
                 type: "refused",
                 reason: answer.reason,
                 status: answer.status,
-                message,
+                message: error.message,
                 refusals: 1,
               };
             case "other":
-              return {
-                type: "failed",
-                error: new CorpusIndexError({
-                  message,
-                  status: response.status,
-                  rejection: rejectionForHttpStatus(response.status),
-                  reach: reachForHttpStatus(response.status),
-                  ...(Result.isError(bodyRead)
-                    ? { cause: bodyRead.error }
-                    : {}),
-                }),
-                refusals: 0,
-              };
+              return { type: "failed", error, refusals: 0 };
             default:
               answer satisfies never;
               return panic(`Unhandled ingest answer: ${String(answer)}`);
@@ -1586,7 +1626,7 @@ const ingestOnce = async (
  * A single ingest's outcome for the callers that read it as a `Result`. A
  * refusal is an error the caller may retry; it persisted nothing.
  */
-export const corpusIndexIngestOutcomeResult = (
+const corpusIndexIngestOutcomeResult = (
   outcome: CorpusIndexIngestOutcome,
 ): Result<void, CorpusIndexError> => {
   switch (outcome.type) {
@@ -1949,6 +1989,7 @@ const buildClient = (
         receiptMode: "compatible",
         timeoutMs: CORPUS_INDEX_INGEST_TIMEOUT_MS,
         nowMs: ingestSchedule.nowMs,
+        topology: ingestTopology(cluster),
       }),
     ),
 
@@ -1971,6 +2012,7 @@ const buildClient = (
           receiptMode: "exact-v2",
           timeoutMs,
           nowMs: ingestSchedule.nowMs,
+          topology: ingestTopology(cluster),
         }),
     }),
 
@@ -1985,6 +2027,7 @@ const buildClient = (
         receiptMode: "exact-v2",
         timeoutMs: CORPUS_INDEX_INGEST_TIMEOUT_MS,
         nowMs: ingestSchedule.nowMs,
+        topology: ingestTopology(cluster),
       }),
     ),
 

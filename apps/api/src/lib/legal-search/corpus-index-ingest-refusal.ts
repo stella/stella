@@ -4,16 +4,21 @@ import { backoffDelay } from "@stll/concurrency/backoff-delay";
 import { sleep } from "@stll/concurrency/sleep";
 
 import type { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
+import type { CorpusIndexIngestTopology } from "@/api/lib/legal-search/corpus-index-ingest-topology";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
  * What the pinned engine (Quickwit at 5f83b0bf, ingest v2) answers when its
- * router gives up without persisting anything: no shard could take the
- * request, either because none is open or because every open shard's rate
- * limiter refused its bytes (`quickwit-ingest/src/error.rs`,
- * `IngestServiceError::Unavailable("no shards available")`). The refusal
- * suite (`corpus-index-ingest-refusal.contract.test.ts`) binds this text to
- * the engine, so an image that changes it fails CI instead of drifting.
+ * router ends a request with no persist it saw succeed
+ * (`quickwit-ingest/src/error.rs`,
+ * `IngestServiceError::Unavailable("no shards available")`): no shard was
+ * open, every open shard's rate limiter refused the bytes, or a persist to a
+ * remote ingester failed on its transport (`workbench.rs`,
+ * `SubworkbenchFailure::Unavailable`), possibly after that ingester wrote.
+ * Only the first two are refusals, and only a single co-located ingester
+ * rules the third out (`CorpusIndexIngestTopology`). The refusal suite
+ * (`corpus-index-ingest-refusal.contract.test.ts`) binds this text to the
+ * engine, so an image that changes it fails CI instead of drifting.
  */
 export const CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE =
   "ingest service is unavailable (no shards available)";
@@ -26,7 +31,7 @@ export const CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE =
 export const CORPUS_INDEX_ENGINE_PERSIST_TIMEOUT_MS = 6000;
 
 /** Why the engine turned an ingest away before persisting any of it. */
-export const CORPUS_INDEX_INGEST_REFUSAL_REASONS = {
+const CORPUS_INDEX_INGEST_REFUSAL_REASONS = {
   /** 503 with `CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE`. */
   noShardsAvailable: "no_shards_available",
   /** 429: WAL full, shard rate limited, or router load shedding. */
@@ -67,19 +72,21 @@ export type CorpusIndexIngestOutcome =
   | { type: "failed"; error: CorpusIndexError; refusals: number };
 
 /** A non-2xx ingest answer as the client read it. */
-export type CorpusIndexIngestAnswer = {
+type CorpusIndexIngestAnswer = {
   status: number;
   /** The body text, or null when it could not be read. */
   body: string | null;
   /** From sending the request to reading the answer's body. */
   elapsedMs: number;
+  /** How the engine behind the endpoint persists. */
+  topology: CorpusIndexIngestTopology;
 };
 
 /**
  * How a non-2xx answer reads: a refusal that persisted nothing, or an answer
  * the caller reports as the error it is.
  */
-export type CorpusIndexIngestAnswerClass =
+type CorpusIndexIngestAnswerClass =
   | {
       type: "refused";
       reason: CorpusIndexIngestRefusalReason;
@@ -103,16 +110,32 @@ const bodyMessage = (body: string | null): string | null => {
 
 /**
  * One owner of "the engine refused this ingest before persisting it". The
- * text alone does not prove it: a persist that timed out and then failed over
- * reports the same reason, so a refusal also has to come back inside the
- * engine's persist timeout. A 503 with any other body may be a gateway in
- * front of the engine and stays an unknown outcome.
+ * text alone does not prove it:
+ *
+ * - with ingesters in other processes, a persist whose response was lost
+ *   after it wrote reports the same reason, so nothing reads as a refusal
+ *   unless the topology is `single_ingester`;
+ * - a persist that timed out and then failed over reports it too, so a
+ *   refusal also has to come back inside the engine's persist timeout.
+ *
+ * A 503 with any other body may be a gateway in front of the engine and
+ * stays an unknown outcome.
  */
 export const classifyCorpusIndexIngestAnswer = ({
   status,
   body,
   elapsedMs,
+  topology,
 }: CorpusIndexIngestAnswer): CorpusIndexIngestAnswerClass => {
+  switch (topology) {
+    case "single_ingester":
+      break;
+    case "multi_ingester":
+      return OTHER;
+    default:
+      topology satisfies never;
+      return panic(`Unhandled ingest topology: ${String(topology)}`);
+  }
   if (
     !Number.isFinite(elapsedMs) ||
     elapsedMs < 0 ||
@@ -166,18 +189,18 @@ export const SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE: CorpusIndexIngestSchedule = {
  * counted from, and the last send keeps the commit window plus at least
  * half the upload allowance.
  */
-export const CORPUS_INDEX_INGEST_REFUSAL_RETRY_BUDGET_MS = 30_000;
+const CORPUS_INDEX_INGEST_REFUSAL_RETRY_BUDGET_MS = 30_000;
 /**
  * First wait after a refusal. At the engine's default refill of 5 MiB/s per
  * shard, one 8 MiB request needs about 1.6 s of refill.
  */
-export const CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_BASE_MS = 1000;
-export const CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_CAP_MS = 8000;
+const CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_BASE_MS = 1000;
+const CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_CAP_MS = 8000;
 /** Equal jitter: each wait is half to all of its exponential step. */
 const REFUSAL_BACKOFF_JITTER_MIN_FACTOR = 0.5;
 
 /** The wait after the `refusals`-th refusal of one attempt (1-based). */
-export const corpusIndexIngestRefusalBackoffMs = (
+const corpusIndexIngestRefusalBackoffMs = (
   refusals: number,
   random: number,
 ): number =>
