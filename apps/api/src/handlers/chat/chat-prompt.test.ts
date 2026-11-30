@@ -1045,6 +1045,10 @@ describe("chat prompt builders", () => {
       expect(prompt).toContain(
         "PLAN LINE: When you will use tools to answer, first write one short sentence in the user's language",
       );
+      // Both repair what they produced before presenting it.
+      expect(prompt).toContain(
+        "FINISHED WORK: Before you present something you produced",
+      );
     }
   });
 
