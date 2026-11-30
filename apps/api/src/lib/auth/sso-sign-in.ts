@@ -566,12 +566,13 @@ export const createSsoSignInPlugin = () => {
   // not declare it: read it through the generic plugin type, which also keeps
   // its exact type out of the whole auth type.
   const genericPlugin: BetterAuthPlugin = plugin;
-  const upstreamHooks = genericPlugin.hooks;
-  if (
-    upstreamHooks === undefined ||
-    upstreamHooks.before === undefined ||
-    upstreamHooks.after === undefined
-  ) {
+  if (genericPlugin.hooks === undefined) {
+    return panic(
+      "The SSO plugin no longer defines hooks; review the sign-in wrapper.",
+    );
+  }
+  const { before: upstreamBefore, after: upstreamAfter } = genericPlugin.hooks;
+  if (upstreamBefore === undefined || upstreamAfter === undefined) {
     return panic(
       "The SSO plugin no longer defines its before and after hooks; review the sign-in wrapper.",
     );
@@ -589,14 +590,14 @@ export const createSsoSignInPlugin = () => {
     hooks: {
       // The plugin's own hooks run first; stella's are added after them.
       before: [
-        ...upstreamHooks.before,
+        ...upstreamBefore,
         {
           matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
           handler: ssoProviderIdGate,
         },
       ],
       after: [
-        ...upstreamHooks.after,
+        ...upstreamAfter,
         {
           matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
           handler: bindAuthorizationNonce,
