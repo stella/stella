@@ -106,7 +106,7 @@ describe("pacing", () => {
 
   test("every index and the shared log stay inside their budgets for any request stream", async () => {
     await assertProperty(
-      "corpus projection append pacer stays inside its index and write-ahead log budgets",
+      "every index and the shared log stay inside their budgets for any request stream",
       fc.asyncProperty(
         fc.array(
           fc.record({

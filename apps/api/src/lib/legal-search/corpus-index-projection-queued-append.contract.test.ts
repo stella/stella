@@ -245,8 +245,7 @@ describe.skipIf(!runEngineTests)("the engine's queued commit", () => {
         {
           description: `the queued request into ${indexId} to be searchable`,
           intervalMs: POLL_MS,
-          // The proof deadline: an exact count later than this is retired.
-          timeoutMs: 2 * (COMMIT_TIMEOUT_SECS * 1000 + 5000),
+          timeoutMs: 2 * (COMMIT_TIMEOUT_SECS * 1000 + 5000), // timeout: the proof deadline, past which an inexact count is retired
         },
       );
       console.info(

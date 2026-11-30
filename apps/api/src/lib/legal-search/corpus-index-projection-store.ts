@@ -30,6 +30,7 @@ import {
   lockCorpusProjectionIntentsById,
   lockCorpusProjectionOfflineRequest,
 } from "@/api/lib/db/aggregate-lock";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import { unattestedCorpusIndexIdsTx } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
@@ -2776,22 +2777,35 @@ export const readProvableCorpusProjectionAppendPageTx = async <
   };
 };
 
+/**
+ * Indexes one provable read may name: far more than any generation declares,
+ * so reaching it is a defect, never a backlog.
+ */
+const PROVABLE_INDEXES_MAX = CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE;
+
 /** The indexes in scope that hold a committed revision past its barrier. */
 export const readProvableCorpusProjectionIndexIdsTx = async <
   Family extends CorpusFamily,
 >(
   tx: Transaction,
   scope: ProvableScope<Family>,
-): Promise<string[]> =>
-  (
-    await tx
+): Promise<string[]> => {
+  const read = await readBounded(
+    tx
       .selectDistinct({ indexId: corpusIndexProjectionIntents.indexId })
       .from(corpusIndexProjectionIntents)
       .where(provableCorpusProjectionAppends(scope, null))
-      .orderBy(asc(corpusIndexProjectionIntents.indexId))
-      // A generation declares far fewer routes than one batch.
-      .limit(CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE)
-  ).map(({ indexId }) => indexId);
+      .orderBy(asc(corpusIndexProjectionIntents.indexId)),
+    PROVABLE_INDEXES_MAX,
+  );
+  if (read.type === "overflow") {
+    return panic("More provable indexes than a generation declares", {
+      generation: scope.generation,
+      cap: read.cap,
+    });
+  }
+  return read.rows.map(({ indexId }) => indexId);
+};
 
 type ReadProvableCorpusProjectionAppendsOptions<Family extends CorpusFamily> =
   ProvableScope<Family> & {
