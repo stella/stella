@@ -43,6 +43,9 @@ const DOCUMENT_BODY = "x".repeat(64 * 1024);
 const ADMIN_TIMEOUT_MS = 60_000;
 const TEST_TIMEOUT_MS = 300_000;
 
+/** Index ids of this run, so a rerun against the same engine starts fresh. */
+const RUN = Bun.randomUUIDv7().replaceAll("-", "");
+
 const client = getCorpusIndexClient("q09");
 const mutationBase = () =>
   envBase.CORPUS_INDEX_Q09_ENDPOINT ?? panic("engine endpoint is not set");
@@ -244,7 +247,7 @@ describe.skipIf(!runEngineTests)("corpus engine ingest refusals", () => {
   test(
     "a burst the engine refuses persists nothing of the refused requests",
     async () => {
-      const indexId = "ingest_refusal_raw";
+      const indexId = `ingest_refusal_raw_${RUN}`;
       await createIndex(indexId);
       const requests = backlog(1);
       const answers = await Promise.all(
@@ -304,7 +307,7 @@ describe.skipIf(!runEngineTests)("corpus engine ingest refusals", () => {
   test(
     "refused requests sent again commit every request's documents exactly once",
     async () => {
-      const indexId = "ingest_refusal_retried";
+      const indexId = `ingest_refusal_retried_${RUN}`;
       await createIndex(indexId);
       const requests = backlog(2);
       const { outcomes, wallMs } = await ingestAll(indexId, requests);
@@ -323,15 +326,25 @@ describe.skipIf(!runEngineTests)("corpus engine ingest refusals", () => {
       for (const [index, request] of requests.entries()) {
         const outcome = outcomes.at(index)?.type ?? panic("lost an outcome");
         const found = counts.get(request.revision) ?? 0;
-        // Committed: exactly once. Anything else is an unknown outcome,
-        // which may have written, but never twice.
-        expect({ outcome, found }).toEqual({
-          outcome,
-          found:
-            outcome === "committed"
-              ? request.documents
-              : Math.min(found, request.documents),
-        });
+        // Committed: exactly once. Refused: nothing. Failed: an unknown
+        // outcome, which may have written, but never twice.
+        switch (outcome) {
+          case "committed":
+            expect({ outcome, found }).toEqual({
+              outcome,
+              found: request.documents,
+            });
+            break;
+          case "refused":
+            expect({ outcome, found }).toEqual({ outcome, found: 0 });
+            break;
+          case "failed":
+            expect(found).toBeLessThanOrEqual(request.documents);
+            break;
+          default:
+            outcome satisfies never;
+            panic(`Unhandled outcome: ${String(outcome)}`);
+        }
       }
     },
     TEST_TIMEOUT_MS,

@@ -203,17 +203,19 @@ const REFUSAL_BACKOFF_JITTER_MIN_FACTOR = 0.5;
 const corpusIndexIngestRefusalBackoffMs = (
   refusals: number,
   random: number,
-): number =>
-  backoffDelay(refusals - 1, {
+): number => {
+  // Capped first, then jittered, so attempts that reach the cap together
+  // still spread over half the capped step to all of it.
+  const step = backoffDelay(refusals - 1, {
     baseMs: CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_BASE_MS,
     maxMs: CORPUS_INDEX_INGEST_REFUSAL_BACKOFF_CAP_MS,
-    jitter: {
-      type: "multiplicative",
-      random,
-      minFactor: REFUSAL_BACKOFF_JITTER_MIN_FACTOR,
-      maxFactor: 1,
-    },
   });
+  return (
+    step *
+    (REFUSAL_BACKOFF_JITTER_MIN_FACTOR +
+      random * (1 - REFUSAL_BACKOFF_JITTER_MIN_FACTOR))
+  );
+};
 
 type SendRetryingRefusalsOptions = {
   /** Sends the request once with the given timeout. */
@@ -262,6 +264,15 @@ export const sendCorpusIndexIngestRetryingRefusals = async ({
           return { ...outcome, refusals: refused };
         }
         await schedule.sleep(waitMs);
+        // A wait that ran long (a stalled event loop) must not start a send
+        // past the retry budget: that send would have less than the commit
+        // window plus half the upload allowance.
+        if (
+          schedule.nowMs() - startedAtMs >
+          CORPUS_INDEX_INGEST_REFUSAL_RETRY_BUDGET_MS
+        ) {
+          return { ...outcome, refusals: refused };
+        }
         return await sendFrom(refused);
       }
       default:

@@ -388,3 +388,50 @@ test("an attempt budget no larger than the retry budget is a programming error",
   );
   expect(String(rejection)).toContain("refusal retry budget");
 });
+
+test("backoff at its cap still spreads attempts over half the capped wait", async () => {
+  const waitsFor = async (random: number) =>
+    (
+      await runScripted({
+        script: [],
+        budgetMs: corpusIndexCommittedIngestTimeoutMs(5),
+        random,
+        topology: "single_ingester",
+      })
+    ).waits;
+  const lowest = await waitsFor(0);
+  const highest = await waitsFor(0.99);
+  // The last wait is at the cap for both; jitter still separates them, from
+  // half the capped step to nearly all of it.
+  const low = lowest.at(-1) ?? panic("no wait");
+  const high = highest.at(-1) ?? panic("no wait");
+  expect(high).toBeGreaterThan(low * 1.9);
+});
+
+test("a wait that overruns the retry budget sends nothing more", async () => {
+  let nowMs = 0;
+  let sends = 0;
+  const outcome = await sendCorpusIndexIngestRetryingRefusals({
+    budgetMs: corpusIndexCommittedIngestTimeoutMs(5),
+    schedule: {
+      nowMs: () => nowMs,
+      // The event loop stalls: every wait ends far later than asked.
+      sleep: async (milliseconds) => {
+        nowMs += milliseconds + 40_000;
+      },
+      random: () => 0,
+    },
+    send: async (): Promise<CorpusIndexIngestOutcome> => {
+      sends += 1;
+      return {
+        type: "refused",
+        reason: "no_shards_available",
+        status: 503,
+        message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,
+        refusals: 1,
+      };
+    },
+  });
+  expect(sends).toBe(1);
+  expect(outcome).toMatchObject({ type: "refused", refusals: 1 });
+});
