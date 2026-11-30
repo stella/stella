@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 
 import type {
   ChatAnonRestoration,
@@ -180,78 +180,6 @@ export const userMessageFallbackText = (html: string): string => {
     .replace(/\n{3,}/gu, "\n\n")
     .trim();
 };
-
-/**
- * Keep the lazy Markdown renderer's first paint readable. The full renderer
- * replaces this fallback with semantic Markdown; until then, remove the most
- * visible source delimiters instead of flashing raw model syntax.
- */
-const stripMarkdownLinkDestinations = (markdown: string): string => {
-  let output = "";
-  let candidate = "";
-  let label = "";
-  let state: "destination" | "label" | "text" = "text";
-
-  for (let index = 0; index < markdown.length; index += 1) {
-    const character = markdown.charAt(index);
-    const nextCharacter = markdown.charAt(index + 1);
-
-    switch (state) {
-      case "text": {
-        if (character === "[" || (character === "!" && nextCharacter === "[")) {
-          candidate = character === "[" ? "[" : "![";
-          label = "";
-          state = "label";
-          if (character === "!") {
-            index += 1;
-          }
-          break;
-        }
-        output += character;
-        break;
-      }
-      case "label": {
-        if (character === "]" && nextCharacter === "(") {
-          candidate += "](";
-          state = "destination";
-          index += 1;
-          break;
-        }
-        candidate += character;
-        label += character;
-        if (character === "]") {
-          output += candidate;
-          candidate = "";
-          label = "";
-          state = "text";
-        }
-        break;
-      }
-      case "destination": {
-        candidate += character;
-        if (character === ")") {
-          output += label;
-          candidate = "";
-          label = "";
-          state = "text";
-        }
-        break;
-      }
-      default: {
-        state satisfies never;
-        panic(`Unhandled state: ${String(state)}`);
-      }
-    }
-  }
-
-  return output + candidate;
-};
-
-export const assistantMessageFallbackText = (markdown: string): string =>
-  stripMarkdownLinkDestinations(markdown)
-    .replace(/^\s{0,3}#{1,6}\s+/gmu, "")
-    .replace(/\*\*|__/gu, "")
-    .replace(/`+/gu, "");
 
 type TurnBodyItem<TMessage extends PersistedChatMessage> = {
   message: TMessage;

@@ -9,7 +9,6 @@ import type {
 
 import { MessageResponse } from "@/components/ai-elements/message";
 import type { MessageResponseProps } from "@/components/ai-elements/message-response";
-import { assistantMessageFallbackText } from "@/components/chat/chat-thread-messages.logic";
 
 const citationMarker = ({ decisionId, paragraphId }: ReaderAnswerCitation) =>
   `[[${decisionId}#${paragraphId}]]`;
@@ -226,7 +225,7 @@ export const ReaderAnswerMarkdown = ({
         {...options}
         className="h-auto min-w-0 wrap-break-word"
         isAnimating={status === "streaming"}
-        fallbackChildren={assistantMessageFallbackText(fallback)}
+        fallbackSource={fallback}
       >
         {content}
       </MessageResponse>

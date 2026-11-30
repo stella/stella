@@ -1,18 +1,18 @@
 "use client";
 
 import { lazy, Suspense } from "react";
-import type { HTMLAttributes, ReactNode } from "react";
+import type { HTMLAttributes } from "react";
 
-import { SKILL_REF_HREF_PREFIX } from "@stll/api-contract";
 import { cn } from "@stll/ui/utils";
 
+import { messageFallbackSegments } from "@/components/ai-elements/message-fallback.logic";
 import type { MessageResponseProps } from "@/components/ai-elements/message-response";
 import {
   MESSAGE_CONTENT_CLASS,
   type MessageAuthor,
   messageClassName,
 } from "@/components/ai-elements/message.pending";
-import { ReferenceChip } from "@/components/references/reference-chip";
+import { MarkdownReferenceChip } from "@/components/references/reference-chip";
 
 type MessageProps = HTMLAttributes<HTMLDivElement> & {
   from: MessageAuthor;
@@ -44,80 +44,54 @@ const LazyMessageResponse = lazy(async () => {
   return { default: m.MessageResponseImpl };
 });
 
-// Skill chip markdown link: `[label](#stella-skill-ref=slug)`. We
-// inline-render these as the shared `<ReferenceChip>` during the
-// Streamdown lazy-chunk load, so the raw `[...](#stella-skill-ref=...)`
-// source never paints between the composer chip leaving and the
-// transcript's chip arriving. It is the same component the parsed
-// markdown renders, so no second flash when Streamdown finishes parsing. The prefix comes from its @stll/api-contract owner,
-// so this matcher cannot drift from the chip writer and the API reader.
-const SKILL_LINK_RE = new RegExp(
-  `\\[([^\\]]+)\\]\\(${SKILL_REF_HREF_PREFIX.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&")}([^)]+)\\)`,
-  "gu",
-);
-
-const renderFallbackChildren = (children: ReactNode): ReactNode => {
-  if (typeof children !== "string") {
-    return children;
-  }
-  const nodes: ReactNode[] = [];
-  let cursor = 0;
-  // Reset between calls: `RegExp.exec` with `g` keeps lastIndex
-  // across invocations of the same regex instance.
-  SKILL_LINK_RE.lastIndex = 0;
-  let match: RegExpExecArray | null = SKILL_LINK_RE.exec(children);
-  while (match !== null) {
-    if (match.index > cursor) {
-      nodes.push(children.slice(cursor, match.index));
-    }
-    const label = match[1] ?? "";
-    const slug = match[2] ?? "";
-    nodes.push(
-      <ReferenceChip
-        interactive={false}
-        key={`${match.index}-${slug}`}
-        reference={{ type: "skill", slug, label }}
-      />,
-    );
-    cursor = match.index + match[0].length;
-    match = SKILL_LINK_RE.exec(children);
-  }
-  if (nodes.length === 0) {
-    return children;
-  }
-  if (cursor < children.length) {
-    nodes.push(children.slice(cursor));
-  }
-  return nodes;
-};
-
-const MessageResponseFallback = ({
-  children,
+// The lazy chunk's stand-in shows what the renderer will: the parsed text,
+// with reference links as the same chip, so neither the Markdown source nor
+// an internal href ever paints between the two.
+export const MessageResponseFallback = ({
   className,
-}: MessageResponseProps) => (
+  source,
+}: {
+  className: string | undefined;
+  source: string;
+}) => (
   <div className={cn("size-full whitespace-pre-wrap", className)} dir="auto">
-    {renderFallbackChildren(children)}
+    {messageFallbackSegments(source).map((segment, index) =>
+      segment.type === "reference" ? (
+        <MarkdownReferenceChip
+          href={segment.href}
+          interactive={false}
+          // oxlint-disable-next-line react/no-array-index-key -- segments derive from one immutable source string; position is their identity.
+          key={index}
+        >
+          {segment.label}
+        </MarkdownReferenceChip>
+      ) : (
+        segment.text
+      ),
+    )}
   </div>
 );
 
-type MessageResponsePropsWithFallback = Omit<
-  MessageResponseProps,
-  "children"
-> & {
+type MessageResponseSourceProps = Omit<MessageResponseProps, "children"> & {
   children: string;
-  fallbackChildren?: string | undefined;
+  /**
+   * The Markdown the fallback parses, when the renderer's plugins turn syntax
+   * of their own (citation markers) into content the fallback cannot draw.
+   */
+  fallbackSource?: string | undefined;
 };
 
 export const MessageResponse = ({
   children,
-  fallbackChildren,
+  fallbackSource,
   ...props
-}: MessageResponsePropsWithFallback) => (
+}: MessageResponseSourceProps) => (
   <Suspense
     fallback={
-      <MessageResponseFallback {...props}>
-        {fallbackChildren ?? children}
-      </MessageResponseFallback>
+      <MessageResponseFallback
+        className={props.className}
+        source={fallbackSource ?? children}
+      />
     }
   >
     <LazyMessageResponse {...props}>{children}</LazyMessageResponse>
