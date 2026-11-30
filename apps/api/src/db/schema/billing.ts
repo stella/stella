@@ -1671,7 +1671,7 @@ export const invoicePayments = p.pgTable(
  * advance twice.
  *
  * `stella_invoice_advance_deduction_guard` (migration
- * 20261129130000_invoice_advance_deductions) enforces the links for every
+ * 20261201031500_invoice_advance_deductions) enforces the links for every
  * writer: a draft final invoice and an issued advance of the same
  * organization, seller, client, matter and currency, no live credit note on
  * the advance, and the gross deducted by all non-void invoices never above
