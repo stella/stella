@@ -214,6 +214,12 @@ export const SsoSignInEntry = ({ redirectTo }: { redirectTo: string }) => {
     <div className="border-border bg-background flex flex-col gap-3 rounded-lg border p-3.5">
       <Form
         className="flex flex-col gap-3"
+        dirty={email !== ""}
+        onDiscard={() => {
+          setEmail("");
+          setInvalid(false);
+          setLookup({ status: "idle" });
+        }}
         onSubmit={(event) => {
           event.preventDefault();
           detached(handleSubmit(), "sso-sign-in.entry-submit");
