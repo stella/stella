@@ -52,6 +52,30 @@ export const RAW_WRITE_CONTRACTS: ReadonlyMap<ApiRouteKey, WriteContract> =
       },
     ],
     [
+      "POST /api/auth/scim/v2/*",
+      {
+        contract: "patch",
+      },
+    ],
+    [
+      "PUT /api/auth/scim/v2/*",
+      {
+        contract: "patch",
+      },
+    ],
+    [
+      "PATCH /api/auth/scim/v2/*",
+      {
+        contract: "patch",
+      },
+    ],
+    [
+      "DELETE /api/auth/scim/v2/*",
+      {
+        contract: "patch",
+      },
+    ],
+    [
       "POST /mcp",
       {
         contract: "patch",

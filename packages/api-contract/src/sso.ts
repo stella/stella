@@ -34,6 +34,7 @@ export const SSO_CALLBACK_ERROR_CODES = [
   "sso_account_link_unavailable",
   "sso_provider_replaced",
   "sso_nonce_mismatch",
+  "sso_browser_mismatch",
   "sso_sign_in_failed",
 ] as const;
 

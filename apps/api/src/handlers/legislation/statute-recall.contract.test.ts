@@ -23,7 +23,10 @@ import { searchLegislationSuccessResponseSchema } from "@/api/handlers/legislati
 import { createHttpApp } from "@/api/http/app";
 import { routes } from "@/api/http/route";
 import { toSafeId } from "@/api/lib/branded-types";
-import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  CORPUS_INDEX_COMMIT,
+  getCorpusIndexClient,
+} from "@/api/lib/legal-search/corpus-index-client";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -379,16 +382,14 @@ describe.skipIf(!runEngineTests)(
         }
         return built.value;
       });
-      const ingested = await corpusClient.ingestCommittedBatch({
-        indexId: INDEX_ID,
-        ndjson: `${documents.map((document) => JSON.stringify(document)).join("\n")}\n`,
-        observer: "unobserved",
-        commitTimeoutSecs:
-          MANIFEST.engine.indexConfig.indexing_settings.commit_timeout_secs,
-      });
-      if (ingested.isErr()) {
-        throw ingested.error;
-      }
+      // Waits for publication, so the searches below see the fixture.
+      const ingested = await corpusClient.ingestBatch(
+        INDEX_ID,
+        `${documents.map((document) => JSON.stringify(document)).join("\n")}\n`,
+        CORPUS_INDEX_COMMIT.waitFor,
+        "unobserved",
+      );
+      expect(ingested.isOk()).toBe(true);
 
       const originalSearch = corpusClient.search.bind(corpusClient);
       const searchSpy = spyOn(corpusClient, "search").mockImplementation(

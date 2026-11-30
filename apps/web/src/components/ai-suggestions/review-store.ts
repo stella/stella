@@ -17,6 +17,7 @@ import type {
   FolioAIEditOperation,
   FolioAIEditSeverity,
   FolioAIEditSnapshot,
+  FolioAISignatureParty,
 } from "@stll/folio-react";
 
 type DocumentOperationUndoHandle = NonNullable<
@@ -81,8 +82,8 @@ export type ReviewSuggestionPreview =
       anchor: string;
       anchorRuns?: readonly FolioAIBlockPreviewRun[];
       anchorEnd?: number;
-      /** Party names rendered in the preview, in column order. */
-      parties: readonly { name: string; signatory?: string; title?: string }[];
+      /** The parties, in column order; the preview names them. */
+      parties: readonly FolioAISignatureParty[];
       /** "after" (default) or "before" the anchor block. */
       position: "after" | "before";
     };

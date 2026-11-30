@@ -76,7 +76,7 @@ const PairedOutcomeGlyph = ({
     </span>
     <span className="relative flex w-16 items-center justify-center">
       <span
-        className="bg-border motion-safe:animate-outcome-connector h-px w-full"
+        className="bg-border motion-safe:animate-outcome-connector outcome-connector-cutout h-px w-full"
         data-slot="outcome-connector"
       />
       <OutcomeStatusBadge className="absolute" tone={tone} />

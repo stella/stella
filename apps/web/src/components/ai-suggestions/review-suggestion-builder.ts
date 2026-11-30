@@ -214,11 +214,7 @@ export const buildPreview = (
       return {
         type: "insertSignatureTable",
         anchor: blockText.slice(0, PREVIEW_ANCHOR_CHARS),
-        parties: operation.parties.map((p) => ({
-          name: p.name,
-          ...(p.signatory !== undefined && { signatory: p.signatory }),
-          ...(p.title !== undefined && { title: p.title }),
-        })),
+        parties: operation.parties,
         position: operation.position ?? "after",
         ...(block.previewRuns !== undefined && {
           anchorRuns: block.previewRuns,

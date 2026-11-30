@@ -60,6 +60,7 @@ import {
   planCorpusProjectionOfflineBuild,
 } from "@/api/lib/legal-search/corpus-index-projection-offline-plan";
 import { executeCorpusProjectionProofCycle } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
   CORPUS_PROJECTION_OFFLINE_INDEXER_END_MARGIN_MS,
   CORPUS_PROJECTION_OFFLINE_START_WINDOW_MS,
@@ -79,6 +80,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
+import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -994,8 +996,12 @@ const runBuild = async (
 /** What the fake metastore reports the route publishes when a run ends. */
 const FAKE_PUBLISHED_SPLITS = 3;
 
-/** The engine's census of what the fake indexer published. */
+/**
+ * The engine's census of what the fake indexer published. The indexer
+ * publishes splits of its own, so no ingest shard ever lags.
+ */
 const engineClientOf = (model: Model) => ({
+  readIngestShardPositions: caughtUpShardPositions,
   aggregate: async ({ query }: { query: string }) =>
     Result.ok({
       projection_revisions: {
@@ -1034,6 +1040,7 @@ const proveAsAnotherActor = async (model: Model) => {
   return await executeCorpusProjectionProofCycle({
     runInTransaction: transactionRunner(model),
     client: engineClientOf(model),
+    log: createCorpusProjectionPublicationLog(),
     ...TARGET,
     scope: { type: "route", indexId: await routeOf(model) },
     afterIndexId: null,

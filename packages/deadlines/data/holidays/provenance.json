@@ -1,0 +1,1009 @@
+{
+  "exporter": "packages/deadlines/scripts/export-holidays.py",
+  "holidays": {
+    "license": "MIT",
+    "package": "holidays",
+    "repository": "https://github.com/vacanza/holidays",
+    "version": "0.109"
+  },
+  "settings": {
+    "categories": ["public"],
+    "countriesCount": 247,
+    "language": "en_US",
+    "subdivisionsCount": 651,
+    "years": {
+      "AD": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AF": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AI": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AL": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AQ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AS": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AT": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AU": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AW": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AX": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "AZ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BB": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BD": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BF": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BH": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BI": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BJ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BL": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BQ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BS": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BT": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BW": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BY": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "BZ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CC": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CD": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CF": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CH": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CI": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CK": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CL": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CU": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CV": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CW": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CX": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CY": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "CZ": {
+        "firstYear": 2016,
+        "lastYear": 2030
+      },
+      "DE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "DJ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "DK": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "DM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "DO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "DZ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "EC": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "EE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "EG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "EH": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "ER": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "ES": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "ET": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "FI": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "FJ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "FK": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "FM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "FO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "FR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GB": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GD": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GF": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GH": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GI": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GL": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GP": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GQ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GS": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GT": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GU": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "GW": {
+        "firstYear": 2023,
+        "lastYear": 2030
+      },
+      "GY": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "HK": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "HN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "HR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "HT": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "HU": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "ID": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "IE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "IL": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "IM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "IN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "IQ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "IR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "IS": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "IT": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "JE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "JM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "JO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "JP": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KH": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KI": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KP": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KW": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KY": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "KZ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "LA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "LB": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "LC": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "LI": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "LK": {
+        "firstYear": 2020,
+        "lastYear": 2026
+      },
+      "LR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "LS": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "LT": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "LU": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "LV": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "LY": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MC": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MD": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "ME": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MF": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MH": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MK": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "ML": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MP": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MQ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MS": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MT": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MU": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MV": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MW": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MX": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MY": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "MZ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NC": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NF": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NI": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NL": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NP": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NU": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "NZ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "OM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PF": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PH": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PK": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PL": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PS": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PT": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PW": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "PY": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "QA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "RE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "RO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "RS": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "RU": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "RW": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SB": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SC": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SD": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SH": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SI": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SJ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SK": {
+        "firstYear": 2019,
+        "lastYear": 2030
+      },
+      "SL": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SS": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "ST": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SV": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SX": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SY": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "SZ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TC": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TD": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TF": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TH": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TJ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TK": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TL": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TO": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TR": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TT": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TV": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TW": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "TZ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "UA": {
+        "firstYear": 2020,
+        "lastYear": 2022
+      },
+      "UG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "UM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "US": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "UY": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "UZ": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "VA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "VC": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "VE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "VG": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "VI": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "VN": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "VU": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "WF": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "WS": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "XK": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "YE": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "YT": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "ZA": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "ZM": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      },
+      "ZW": {
+        "firstYear": 2020,
+        "lastYear": 2030
+      }
+    }
+  },
+  "snapshot": {
+    "file": "holidays.tsv",
+    "sha256": "9e711a2764cf707ff7d571a545018999d58680816fdcfae88a55a3a2775e0088"
+  }
+}

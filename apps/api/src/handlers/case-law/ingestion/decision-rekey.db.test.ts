@@ -32,6 +32,7 @@ import {
 } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
 import {
+  DECISION_IDENTITY_OUTCOME,
   observeDecision,
   resolveDecisionIdentityTx,
 } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
@@ -304,6 +305,15 @@ if (!databaseUrl || !runPostgresTests) {
               proposedDecisionId: createSafeId<"caseLawDecision">(),
             }),
         );
+        switch (identity.type) {
+          case DECISION_IDENTITY_OUTCOME.RESOLVED:
+            break;
+          case DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER:
+            throw new TypeError("One source's twins have no foreign owner");
+          default:
+            identity satisfies never;
+            throw new TypeError("Unhandled identity outcome");
+        }
         expect(identity.existing).toBeUndefined();
         expect(identity.ecliIdentity).toEqual({
           type: "ambiguous",

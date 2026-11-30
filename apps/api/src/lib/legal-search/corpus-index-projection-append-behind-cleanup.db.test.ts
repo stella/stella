@@ -89,6 +89,7 @@ import {
   flipRouteOf as routeOf,
 } from "@/api/tests/helpers/corpus-flip-fixture";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
+import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 import { CORPUS_PROJECTION_SEEDING_GUARD_OFF_SETTING } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -407,7 +408,19 @@ const settlementTurn = async (generation: Generation) => {
   return reasons;
 };
 
-/** Start, accept and prove the reserved revision at once, as a waited request does. */
+/** A committed revision's publish barrier, as its acceptance stored it. */
+const storedBarrierOf = async (id: ProjectionIntentId): Promise<Date> =>
+  (
+    await db
+      .select({ barrier: corpusIndexProjectionIntents.appendPublishBarrierAt })
+      .from(corpusIndexProjectionIntents)
+      .where(eq(corpusIndexProjectionIntents.id, id))
+  ).at(0)?.barrier ?? panic(`No publish barrier for ${id}`);
+
+/**
+ * Start and accept the reserved revision, then prove it exactly at its
+ * publish barrier, the first instant the proof may apply it.
+ */
 const appendAndApply = async (lease: CorpusProjectionIntentLease) => {
   expect(await start(lease)).toBe("started");
   held.set(lease.intentId, 1);
@@ -433,15 +446,14 @@ const appendAndApply = async (lease: CorpusProjectionIntentLease) => {
   if (census.isErr()) {
     panic("The fake engine refused a census");
   }
+  const barrier = await storedBarrierOf(lease.intentId);
   const proved = await runInTransaction(
     async (tx) =>
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId: lease.indexId,
         census: census.value,
-        timing: {
-          type: "request_waited",
-          failureMessage: "projection append is not fully searchable",
-        },
+        timing: await proofTimingAt(tx, { testNow: barrier }),
+        testNow: barrier,
       }),
   );
   expect(proved.at(0)?.status).toBe("applied");
@@ -1144,13 +1156,15 @@ test("a stored-revision replacement is appended beside the served copy, and its 
   expect(await readersSee(V10, 11)).toEqual([old]);
   await desireEpoch(V10, 11, 2);
 
-  // The named copy does not hold the replacement back.
-  const [lease] = await reserve(V10, 11, revision(61));
+  // The named copy does not hold the replacement back. It is appended an
+  // attempt's age ago, so the proof below runs on the database clock past
+  // its publish barrier, as the read grace it schedules counts from that clock.
+  const [lease] = await reserve(V10, 11, revision(61), attemptedAt);
   if (lease === undefined) {
     panic("Expected the replacement to be reserved beside the served copy");
   }
   expect(lease.epoch).toBe(2n);
-  expect(await start(lease)).toBe("started");
+  expect(await start(lease, attemptedAt)).toBe("started");
   held.set(lease.intentId, 1);
   const recorded = await runInTransaction(
     async (tx) =>
@@ -1163,6 +1177,7 @@ test("a stored-revision replacement is appended beside the served copy, and its 
           },
         ],
         delivery: { type: "ingest_api" },
+        testNow: attemptedAt,
       }),
   );
   expect(recorded.at(0)?.status).toBe("accepted");
@@ -1178,15 +1193,15 @@ test("a stored-revision replacement is appended beside the served copy, and its 
   if (census.isErr()) {
     panic("The fake engine refused a census");
   }
+  expect((await storedBarrierOf(lease.intentId)).getTime()).toBeLessThan(
+    (await databaseNow()).getTime(),
+  );
   const proved = await runInTransaction(
     async (tx) =>
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId: lease.indexId,
         census: census.value,
-        timing: {
-          type: "request_waited",
-          failureMessage: "projection append is not fully searchable",
-        },
+        timing: await proofTimingAt(tx),
       }),
   );
   expect(proved.at(0)?.status).toBe("applied");
@@ -1384,15 +1399,14 @@ test("a proof whose batch also holds the served copy still retires it when it na
   if (census.isErr()) {
     panic("The fake engine refused a census");
   }
+  const barrier = await storedBarrierOf(lease.intentId);
   await runInTransaction(
     async (tx) =>
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId: lease.indexId,
         census: census.value,
-        timing: {
-          type: "request_waited",
-          failureMessage: "projection append is not fully searchable",
-        },
+        timing: await proofTimingAt(tx, { testNow: barrier }),
+        testNow: barrier,
       }),
   );
   expect(await statusOf(lease.intentId)).toBe("applied");

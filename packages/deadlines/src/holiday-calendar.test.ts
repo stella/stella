@@ -3,8 +3,16 @@ import { expect, test } from "bun:test";
 import { Temporal } from "@stll/time";
 
 import { DeadlineError } from "./deadline-error";
-import { createHolidayCalendar, HOLIDAY_COVERAGE } from "./holiday-calendar";
-import type { DeadlineJurisdiction } from "./rules";
+import {
+  createHolidayCalendar,
+  getHolidayCoverageTier,
+  HOLIDAY_COVERAGE,
+  VERIFIED_HOLIDAY_COVERAGE,
+} from "./holiday-calendar";
+import {
+  HOLIDAY_DATA_BY_JURISDICTION,
+  HOLIDAY_NAMES_TEXT,
+} from "./holidays.generated";
 
 // Gregorian computus (Meeus/Jones/Butcher), independent of the holiday provider.
 const easterSunday = (year: number) => {
@@ -37,10 +45,7 @@ const easterSunday = (year: number) => {
 // May 8 and September 15 from days of rest only in 2026.
 // https://static.slov-lex.sk/static/SK/ZZ/1993/241/20240101.print.html
 // https://www.slov-lex.sk/ezbierky-fe/pravne-predpisy/SK/ZZ/1993/241/20251101
-const statutoryHolidays = (
-  jurisdiction: DeadlineJurisdiction,
-  year: number,
-) => {
+const statutoryHolidays = (jurisdiction: "CZ" | "SK", year: number) => {
   const fixed =
     jurisdiction === "CZ"
       ? [
@@ -94,7 +99,7 @@ const statutoryHolidays = (
 };
 
 for (const jurisdiction of ["CZ", "SK"] as const) {
-  const { firstYear, lastYear } = HOLIDAY_COVERAGE[jurisdiction];
+  const { firstYear, lastYear } = VERIFIED_HOLIDAY_COVERAGE[jurisdiction];
   for (let year = firstYear; year <= lastYear; year++) {
     test(`${jurisdiction} ${year} classifies every date according to statutory public holidays`, () => {
       const calendar = createHolidayCalendar();
@@ -120,9 +125,13 @@ for (const jurisdiction of ["CZ", "SK"] as const) {
     });
   }
 
-  test(`${jurisdiction} rejects dates immediately outside verified coverage`, () => {
+  const fullCoverage = HOLIDAY_COVERAGE[jurisdiction];
+  test(`${jurisdiction} rejects dates immediately outside coverage`, () => {
     const calendar = createHolidayCalendar();
-    for (const isoDate of [`${firstYear - 1}-12-31`, `${lastYear + 1}-01-01`]) {
+    for (const isoDate of [
+      `${fullCoverage.firstYear - 1}-12-31`,
+      `${fullCoverage.lastYear + 1}-01-01`,
+    ]) {
       const result = calendar.getPublicHoliday({
         jurisdiction,
         date: Temporal.PlainDate.from(isoDate),
@@ -138,3 +147,196 @@ for (const jurisdiction of ["CZ", "SK"] as const) {
     }
   });
 }
+
+test("global countries and subnational subdivisions resolve regional deltas accurately", () => {
+  const calendar = createHolidayCalendar();
+
+  // Germany: Epiphany (Jan 6) is a public holiday in Bavaria (BY) but not nationally.
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "DE",
+        date: Temporal.PlainDate.from("2026-01-06"),
+      })
+      .unwrap(),
+  ).toBeNull();
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "DE",
+        subdivision: "BY",
+        date: Temporal.PlainDate.from("2026-01-06"),
+      })
+      .unwrap()?.names,
+  ).toEqual(["Epiphany"]);
+
+  // United States: Cesar Chavez Day (Mar 31) is a California (CA) holiday, not federal.
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "US",
+        date: Temporal.PlainDate.from("2026-03-31"),
+      })
+      .unwrap(),
+  ).toBeNull();
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "US",
+        subdivision: "CA",
+        date: Temporal.PlainDate.from("2026-03-31"),
+      })
+      .unwrap()?.names,
+  ).toEqual(["Cesar Chavez Day"]);
+
+  // United Kingdom: St. Andrew's Day (Nov 30) is observed in Scotland (SCT), not England (ENG).
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "GB",
+        subdivision: "ENG",
+        date: Temporal.PlainDate.from("2026-11-30"),
+      })
+      .unwrap(),
+  ).toBeNull();
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "GB",
+        subdivision: "SCT",
+        date: Temporal.PlainDate.from("2026-11-30"),
+      })
+      .unwrap(),
+  ).not.toBeNull();
+
+  // France: Good Friday is a public holiday in Alsace (6AE), not nationally.
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "FR",
+        date: Temporal.PlainDate.from("2026-04-03"),
+      })
+      .unwrap(),
+  ).toBeNull();
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "FR",
+        subdivision: "6AE",
+        date: Temporal.PlainDate.from("2026-04-03"),
+      })
+      .unwrap(),
+  ).not.toBeNull();
+
+  // Japan & Israel national public holidays work out of the box.
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "JP",
+        date: Temporal.PlainDate.from("2026-05-03"),
+      })
+      .unwrap(),
+  ).not.toBeNull();
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "IL",
+        date: Temporal.PlainDate.from("2026-09-21"),
+      })
+      .unwrap(),
+  ).not.toBeNull();
+});
+
+test("coverage tiers distinguish statutory-oracle-verified and upstream jurisdictions", () => {
+  expect(getHolidayCoverageTier("CZ", 2027)).toBe("verified");
+  expect(getHolidayCoverageTier("SK", 2027)).toBe("verified");
+  expect(getHolidayCoverageTier("CZ", 2028)).toBe("upstream");
+  expect(getHolidayCoverageTier("SK", 2028)).toBe("upstream");
+  expect(getHolidayCoverageTier("DE", 2026)).toBe("upstream");
+  expect(getHolidayCoverageTier("US", 2026)).toBe("upstream");
+  expect(getHolidayCoverageTier("DE", 2015)).toBeNull();
+  expect(getHolidayCoverageTier("XX", 2026)).toBeNull();
+  expect(HOLIDAY_COVERAGE.US.subdivisions).toContain("CA");
+  expect(HOLIDAY_COVERAGE.DE.subdivisions).toContain("BY");
+  expect(HOLIDAY_COVERAGE.GB.subdivisions).toContain("SCT");
+  expect(HOLIDAY_COVERAGE.CH.subdivisions).toContain("ZH");
+});
+
+test("a covered year missing from the table is calendar_failure, never an empty year", () => {
+  const without2020 = HOLIDAY_DATA_BY_JURISDICTION.CZ.split("\n")
+    .filter((line) => !line.startsWith("2020:"))
+    .join("\n");
+  const calendar = createHolidayCalendar({
+    namesText: HOLIDAY_NAMES_TEXT,
+    dataByJurisdiction: {
+      ...HOLIDAY_DATA_BY_JURISDICTION,
+      CZ: without2020,
+    },
+  });
+  const date = Temporal.PlainDate.from("2020-12-25");
+  const result = calendar.getPublicHoliday({ jurisdiction: "CZ", date });
+  expect(result.isErr()).toBe(true);
+  if (result.isOk()) {
+    return;
+  }
+  expect(result.error).toBeInstanceOf(DeadlineError);
+  expect(result.error.reason).toBe("calendar_failure");
+  expect(result.error.jurisdiction).toBe("CZ");
+  expect(result.error.date).toBe("2020-12-25");
+  // Years that remain in the table are unaffected.
+  expect(
+    calendar
+      .getPublicHoliday({
+        jurisdiction: "CZ",
+        date: Temporal.PlainDate.from("2021-12-25"),
+      })
+      .unwrap(),
+  ).toEqual({ names: ["Christmas Day"] });
+});
+
+test("names are separate frozen copies", () => {
+  const calendar = createHolidayCalendar();
+  const holiday = calendar
+    .getPublicHoliday({
+      jurisdiction: "CZ",
+      date: Temporal.PlainDate.from("2027-01-01"),
+    })
+    .unwrap();
+  expect(holiday?.names).toEqual([
+    "Independent Czech State Restoration Day",
+    "New Year's Day",
+  ]);
+  expect(Object.isFrozen(holiday?.names)).toBe(true);
+});
+
+test("unsupported jurisdictions, subdivisions, and non-ISO calendars are refused", () => {
+  const calendar = createHolidayCalendar();
+  const unknown = calendar.getPublicHoliday({
+    jurisdiction: "XX",
+    date: Temporal.PlainDate.from("2024-01-01"),
+  });
+  expect(unknown.isErr() && unknown.error.reason).toBe(
+    "unsupported_jurisdiction",
+  );
+  const badSubdiv = calendar.getPublicHoliday({
+    jurisdiction: "US",
+    subdivision: "ZZ",
+    date: Temporal.PlainDate.from("2026-01-01"),
+  });
+  expect(badSubdiv.isErr() && badSubdiv.error.reason).toBe(
+    "unsupported_subdivision",
+  );
+  const subdivOnNationalOnly = calendar.getPublicHoliday({
+    jurisdiction: "CZ",
+    subdivision: "PRG",
+    date: Temporal.PlainDate.from("2026-01-01"),
+  });
+  expect(
+    subdivOnNationalOnly.isErr() && subdivOnNationalOnly.error.reason,
+  ).toBe("unsupported_subdivision");
+  const hebrew = calendar.getPublicHoliday({
+    jurisdiction: "CZ",
+    date: Temporal.PlainDate.from("2024-01-01").withCalendar("hebrew"),
+  });
+  expect(hebrew.isErr() && hebrew.error.reason).toBe("unsupported_date");
+});
