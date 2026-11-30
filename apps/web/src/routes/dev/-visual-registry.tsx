@@ -359,6 +359,13 @@ const visualLoaders = {
       return { default: PublicLawToolbarPlayground };
     },
   },
+  "sso-provider-card": {
+    load: async () => {
+      const { SsoProviderCardPlayground } =
+        await import("./-components/sso-provider-card-playground");
+      return { default: SsoProviderCardPlayground };
+    },
+  },
 } as const satisfies Record<VisualName, VisualLoader>;
 
 const lazyVisual = ({ load }: VisualLoader) => {
