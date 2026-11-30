@@ -387,7 +387,11 @@ const FeedbackReport = ({
           <DialogClose render={<Button variant="outline" />}>
             {t("common.cancel")}
           </DialogClose>
-          <Button loading={submit.isPending} type="submit">
+          <Button
+            className="w-full sm:w-auto"
+            loading={submit.isPending}
+            type="submit"
+          >
             {t("feedback.send")}
           </Button>
         </div>

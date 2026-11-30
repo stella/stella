@@ -887,6 +887,11 @@
       "noResults": "Kalbų nerasta",
       "title": "Diktavimo kalba"
     },
+    "learnFromEdits": {
+      "description": "Išjungta, kol neįjungsite. Iki {seconds, number} sekundžių po diktavimo, kol jo laukas lieka aktyvus, stella dar kartą nuskaito tą lauką, kad matytų, kaip taisote padiktuotus žodžius. Slaptažodžio laukai ir programos stella langai niekada nenuskaitomi. Tai, kas nuskaityta, lieka šiame kompiuteryje ir paskui pamirštama; išsaugomi tik pataisyti žodžiai, kartu su kitais jūsų pataisymais.",
+      "managed": "Jūsų organizacija išjungė mokymąsi iš jūsų pakeitimų.",
+      "title": "Mokytis iš jūsų pakeitimų"
+    },
     "learned": {
       "delete": "Ištrinti, ką išmoko stella",
       "description": "Kai padiktuotą žodį du kartus pataisote vienodai arba pataisote jį su {shortcut}, stella vėlesniuose diktavimuose jį rašo taip. Sinchronizuojama su kitais jūsų įrenginiais; juos matote tik jūs.",
@@ -1017,7 +1022,8 @@
       "choices": {
         "lower": "Patildyti kitus garsus",
         "nothing": "Nieko nedaryti",
-        "pause": "Pristabdyti Muziką ir Spotify"
+        "pause": "Pristabdyti Muziką ir Spotify",
+        "pauseMedia": "Pristabdyti, kas groja"
       },
       "description": "Kas nutinka kitiems garsams, kol stella įrašo, kad jie nepatektų į tekstą. Baigus įrašyti viskas grįžta.",
       "speakersOnly": {
@@ -1178,6 +1184,10 @@
         "body": "Neprivaloma ir išjungta, kol neįjungsite. Nuskaitoma tik pradedant diktuoti ir siunčiama tik taisymui su DI. stella nieko iš to nesaugo.",
         "title": "Daugiau konteksto taisymui"
       },
+      "learning": {
+        "body": "Kai padiktuotą žodį du kartus pataisote vienodai, stella nuo tada gali jį rašyti taip, kaip jūs. Ši funkcija lieka išjungta, kol jos čia neįjungsite, ir ją bet kada galite išjungti nustatymuose.",
+        "title": "Mokymasis iš to, kaip taisote"
+      },
       "microphone": {
         "body": "Laikykite {shortcut} ir kalbėkite, o tekstas atsiras ten, kur rašote. Pirmiausia leiskite naudoti mikrofoną, kad stella jus girdėtų.",
         "bodyMac": "Laikykite {shortcut} ir kalbėkite, o tekstas atsiras ten, kur rašote. Pirmiausia leiskite naudoti mikrofoną, kad stella jus girdėtų, ir Pritaikymą neįgaliesiems, kad ji galėtų įvesti tekstą.",
@@ -1189,6 +1199,7 @@
       "screens": {
         "app": "Taisymas",
         "context": "Kontekstas",
+        "learning": "Pakeitimai",
         "microphone": "Mikrofonas",
         "transcription": "Perrašymas",
         "words": "Žodžiai"

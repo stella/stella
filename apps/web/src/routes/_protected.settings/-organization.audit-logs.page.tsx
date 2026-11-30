@@ -445,10 +445,9 @@ export function AuditLogsPage() {
 
           <DateRangeFilter
             className="md:col-span-2"
+            orientation="horizontal"
             from={filterFrom}
             to={filterTo}
-            fromLabel={t("settings.organization.auditLogsFrom")}
-            toLabel={t("settings.organization.auditLogsTo")}
             onFromChange={(date) => handleFilterChange(setFilterFrom, date)}
             onToChange={(date) => handleFilterChange(setFilterTo, date)}
           />

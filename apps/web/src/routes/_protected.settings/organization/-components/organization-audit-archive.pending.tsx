@@ -19,7 +19,7 @@ export const OrganizationAuditArchiveFrame = ({
   /** The archive's state (its action, its progress), or the action's face. */
   children: ReactNode;
 }) => (
-  <div className="flex flex-col gap-3">
+  <div className="flex flex-col items-start gap-3">
     <p className="text-muted-foreground text-sm">
       <PendingText
         barClassName="w-80 max-w-full"

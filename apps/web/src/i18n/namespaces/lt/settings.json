@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "Nepavyko eksportuoti veiklos žurnalo.",
       "auditLogsExportTooLarge": "Eksporte yra per daug eilučių. Susiaurinkite filtrus ir bandykite dar kartą.",
       "auditLogsExporting": "Eksportuojama…",
-      "auditLogsFrom": "Data nuo",
       "auditLogsLoading": "Įkeliami žurnalai…",
       "auditLogsMoreChanges": "+{count, plural, one {# kitas} few {# kiti} many {# kito} other {# kitų}}",
       "auditLogsNoChanges": "Laukų pakeitimų neužfiksuota.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Sukurta {resource} sesija.",
       "auditLogsSentenceUpdate": "{resource} atnaujintas.",
       "auditLogsTime": "Laikas",
-      "auditLogsTo": "Data iki",
       "auditLogsUnavailableResource": "{kind} (nepasiekiama)",
       "auditLogsUnknownResource": "nežinomas elementas",
       "auditResourceKinds": {

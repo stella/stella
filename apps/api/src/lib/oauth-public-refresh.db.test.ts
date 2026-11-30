@@ -12,9 +12,9 @@ import {
 } from "@/api/lib/db-query-counter";
 
 const REGISTRATION_QUERY_BUDGET = 13;
-// A cold metadata grant includes client discovery, consent, and token writes:
-// measured at 61 for most grants and 73 for the coldest.
-const GRANT_QUERY_BUDGET = 75;
+// A cold metadata grant includes client discovery, consent, token writes and
+// the organization's SSO decision: measured at 79 for the coldest.
+const GRANT_QUERY_BUDGET = 80;
 // Measured at 19 for a rotation on current main.
 const REFRESH_QUERY_BUDGET = 22;
 

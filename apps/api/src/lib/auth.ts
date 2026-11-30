@@ -2805,7 +2805,6 @@ export const createAuth = (
       // actually receives.
       socialSignInOutcomePlugin,
       organizationPlugin,
-      // Mounted always, answering 404 until FEATURE_ENTERPRISE_SSO is on.
       createSsoSignInPlugin(),
       createScimProvisioningPlugin({
         secret: env.BETTER_AUTH_SECRET,

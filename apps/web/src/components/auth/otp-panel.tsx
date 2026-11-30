@@ -371,6 +371,7 @@ export const OTPPanelBody = ({
             })}
           </FrameDescription>
           <Button
+            className="w-full"
             loading={verifyOtp.isPending}
             disabled={verifyOtp.isPending}
             disabledReason={t("common.verifying")}
@@ -385,6 +386,7 @@ export const OTPPanelBody = ({
             {t("auth.continueWithEmail")}
           </Button>
           <Button
+            className="w-full"
             variant="ghost"
             disabled={verifyOtp.isPending}
             disabledReason={t("common.verifying")}

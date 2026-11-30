@@ -16,20 +16,38 @@ const DEFAULTS = {
   cleanup: true,
   cloudAccess: "unavailable",
   destination: "local",
+  learnFromEdits: "unsupported",
 } as const satisfies DictationSetupState;
 
 describe("the screens of the Dictation step", () => {
-  test("come in the order microphone, transcription, app, context, words", () => {
+  test("come in the order microphone, transcription, app, context, words, learning", () => {
     expect([...DICTATION_SETUP_SCREENS]).toEqual([
       "microphone",
       "transcription",
       "app",
       "context",
       "words",
+      "learning",
     ]);
-    expect(dictationSetupScreens(DEFAULTS)).toEqual([
-      ...DICTATION_SETUP_SCREENS,
-    ]);
+    expect(
+      dictationSetupScreens({ ...DEFAULTS, learnFromEdits: "off" }),
+    ).toEqual([...DICTATION_SETUP_SCREENS]);
+  });
+
+  test("offer learning from edits only where the speaker can turn it on", () => {
+    for (const learnFromEdits of ["off", "on"] as const) {
+      expect(dictationSetupScreens({ ...DEFAULTS, learnFromEdits })).toContain(
+        "learning",
+      );
+    }
+    for (const learnFromEdits of [
+      "turnedOffByOrganization",
+      "unsupported",
+    ] as const) {
+      expect(
+        dictationSetupScreens({ ...DEFAULTS, learnFromEdits }),
+      ).not.toContain("learning");
+    }
   });
 
   test("leave out more context while cleanup is off: only cleanup reads it", () => {
@@ -46,6 +64,7 @@ describe("the screens of the Dictation step", () => {
     ]);
     expect(
       dictationSetupScreens({
+        ...DEFAULTS,
         cleanup: false,
         cloudAccess: "available",
         destination: "cloud",
@@ -58,6 +77,7 @@ describe("the screens of the Dictation step", () => {
       for (const destination of ["local", "cloud"] as const) {
         expect(
           dictationSetupScreens({
+            ...DEFAULTS,
             cleanup,
             cloudAccess: "available",
             destination,
@@ -156,6 +176,7 @@ describe("moving between the screens", () => {
 
   test("Continue skips a screen that does not apply", () => {
     const withoutCleanup = dictationSetupScreens({
+      ...DEFAULTS,
       cleanup: false,
       cloudAccess: "available",
       destination: "cloud",

@@ -887,6 +887,11 @@
       "noResults": "Keine Sprachen gefunden",
       "title": "Diktiersprache"
     },
+    "learnFromEdits": {
+      "description": "Aus, bis Sie es einschalten. Bis zu {seconds, number} Sekunden nach einem Diktat liest stella dessen Feld erneut, solange es den Fokus behält, um zu sehen, wie Sie die diktierten Wörter korrigieren. Nie in Passwortfeldern oder Fenstern von stella. Was dabei gelesen wird, bleibt auf diesem Computer und wird danach wieder vergessen; nur die korrigierten Wörter werden behalten, zusammen mit Ihren anderen Korrekturen.",
+      "managed": "Ihre Organisation hat das Lernen aus Ihren Korrekturen deaktiviert.",
+      "title": "Aus Ihren Korrekturen lernen"
+    },
     "learned": {
       "delete": "Gelerntes löschen",
       "description": "Wenn Sie ein diktiertes Wort zweimal gleich korrigieren oder mit {shortcut} korrigieren, schreibt stella es in späteren Diktaten so. Wird mit Ihren anderen Geräten synchronisiert; nur Sie sehen es.",
@@ -1017,7 +1022,8 @@
       "choices": {
         "lower": "Andere Töne leiser stellen",
         "nothing": "Nichts tun",
-        "pause": "Musik und Spotify pausieren"
+        "pause": "Musik und Spotify pausieren",
+        "pauseMedia": "Wiedergabe pausieren"
       },
       "description": "Was mit anderen Tönen passiert, während stella aufnimmt, damit sie nicht im Text landen. Nach der Aufnahme ist alles wie vorher.",
       "speakersOnly": {
@@ -1178,6 +1184,10 @@
         "body": "Optional und aus, bis Sie es einschalten. Es wird nur beim Start eines Diktats gelesen und geht nur an die KI-Überarbeitung. stella speichert nichts davon.",
         "title": "Mehr Kontext für die Überarbeitung"
       },
+      "learning": {
+        "body": "Wenn Sie ein diktiertes Wort zweimal gleich korrigieren, kann stella es ab dann so schreiben, wie Sie es möchten. Die Funktion bleibt aus, bis Sie sie hier einschalten, und Sie können sie jederzeit in den Einstellungen ausschalten.",
+        "title": "Lernen, wie Sie korrigieren"
+      },
       "microphone": {
         "body": "Halten Sie {shortcut} gedrückt und sprechen Sie, dann erscheint der Text dort, wo Sie schreiben. Erlauben Sie zuerst das Mikrofon, damit stella Sie hört.",
         "bodyMac": "Halten Sie {shortcut} gedrückt und sprechen Sie, dann erscheint der Text dort, wo Sie schreiben. Erlauben Sie zuerst das Mikrofon, damit stella Sie hört, und die Bedienungshilfen, damit stella den Text eintippen kann.",
@@ -1189,6 +1199,7 @@
       "screens": {
         "app": "Überarbeitung",
         "context": "Kontext",
+        "learning": "Korrekturen",
         "microphone": "Mikrofon",
         "transcription": "Transkription",
         "words": "Wörter"

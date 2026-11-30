@@ -22,7 +22,6 @@ import { SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import { isSessionCreatingAuthPath } from "@/api/lib/auth/session-path-classification";
 import type { SafeId } from "@/api/lib/branded-types";
-import { isEnterpriseSsoDeployed } from "@/api/lib/db/sso-access";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -38,7 +37,6 @@ import { isRecord } from "@/api/lib/type-guards";
 const SSO_SIGN_IN_PATH = "/sign-in/sso";
 const SSO_CALLBACK_PATH_PREFIX = "/sso/callback/";
 const SSO_SAML_ACS_PATH_PREFIX = "/sso/saml2/sp/acs/";
-const SSO_SAML_METADATA_PATH = "/sso/saml2/sp/metadata";
 
 const SSO_PROVIDER_ID = new RegExp(SSO_PROVIDER_ID_PATTERN, "u");
 
@@ -201,9 +199,6 @@ const resolveSsoUser = async (
   input: SSOUserResolutionInput,
   { database }: SSOUserResolutionContext,
 ): Promise<SSOUserResolution> => {
-  if (!isEnterpriseSsoDeployed()) {
-    return reject(SSO_REJECTION_CODE.unavailable);
-  }
   const { source } = input.providerReference;
   if (source.type !== "persisted") {
     return reject(SSO_REJECTION_CODE.unavailable);
@@ -471,17 +466,11 @@ const SSO_OPTIONS = {
 const SSO_SIGN_IN_SEARCH_FIELDS = ["domain", "organizationSlug"] as const;
 
 /**
- * Hides both endpoints while SSO is not deployed, and holds sign-in to a
- * provider id: looking a provider up by email domain scans every provider.
- * The email may still travel as the identity provider's login hint.
+ * Holds sign-in to a provider id: looking a provider up by email domain
+ * scans every provider. The email may still travel as the identity
+ * provider's login hint.
  */
-const ssoDeploymentGate = createAuthMiddleware(async (ctx) => {
-  if (!isEnterpriseSsoDeployed()) {
-    throw new APIError("NOT_FOUND", { message: "Not found." });
-  }
-  if (ctx.path !== SSO_SIGN_IN_PATH) {
-    return;
-  }
+const ssoProviderIdGate = createAuthMiddleware(async (ctx) => {
   const body: unknown = ctx.body;
   const fields = isRecord(body) ? body : {};
   const providerId = fields["providerId"];
@@ -581,12 +570,8 @@ export const createSsoSignInPlugin = () => {
     hooks: {
       before: [
         {
-          matcher: (ctx) =>
-            ctx.path === SSO_SIGN_IN_PATH ||
-            ctx.path === SSO_SAML_METADATA_PATH ||
-            (ctx.path?.startsWith(SSO_CALLBACK_PATH_PREFIX) ?? false) ||
-            (ctx.path?.startsWith(SSO_SAML_ACS_PATH_PREFIX) ?? false),
-          handler: ssoDeploymentGate,
+          matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
+          handler: ssoProviderIdGate,
         },
       ],
       after: [

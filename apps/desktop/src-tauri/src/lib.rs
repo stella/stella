@@ -59,6 +59,9 @@ mod dictation_citations;
 mod dictation_cleanup;
 mod dictation_cloud;
 mod dictation_context;
+mod dictation_continuation;
+mod dictation_corrections;
+mod dictation_edits;
 #[cfg(dictation)]
 mod dictation_engine;
 mod dictation_fix;
@@ -68,6 +71,7 @@ mod dictation_gesture;
 mod dictation_hold_key;
 #[cfg(dictation)]
 mod dictation_input;
+mod dictation_join;
 mod dictation_language;
 mod dictation_learned;
 mod dictation_live;

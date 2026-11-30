@@ -887,6 +887,11 @@
       "noResults": "Žádné jazyky nenalezeny",
       "title": "Jazyk diktování"
     },
+    "learnFromEdits": {
+      "description": "Vypnuto, dokud to nezapnete. Nejvýše {seconds, number} sekund po diktátu, dokud je jeho pole aktivní, stella toto pole znovu čte, aby viděla, jak nadiktovaná slova opravujete. Nikdy pole pro heslo ani okno aplikace stella. Co přečte, zůstává na tomto počítači a pak se zapomene; uchovají se jen opravená slova, spolu s vašimi dalšími opravami.",
+      "managed": "Vaše organizace vypnula učení z vašich úprav.",
+      "title": "Učit se z vašich úprav"
+    },
     "learned": {
       "delete": "Smazat, co se stella naučila",
       "description": "Když nadiktované slovo opravíte dvakrát stejně nebo ho opravíte zkratkou {shortcut}, stella ho v dalších diktátech napíše takto. Synchronizuje se do vašich dalších zařízení; vidíte je jen vy.",
@@ -1017,7 +1022,8 @@
       "choices": {
         "lower": "Ztlumit ostatní zvuk",
         "nothing": "Nic nedělat",
-        "pause": "Pozastavit Hudbu a Spotify"
+        "pause": "Pozastavit Hudbu a Spotify",
+        "pauseMedia": "Pozastavit, co hraje"
       },
       "description": "Co se stane s ostatním zvukem, když stella nahrává, aby se nedostal do textu. Po skončení nahrávání se vrátí.",
       "speakersOnly": {
@@ -1178,6 +1184,10 @@
         "body": "Volitelné a vypnuté, dokud to nezapnete. Čte se jen při zahájení diktování a jde jen k úpravě pomocí AI. stella nic z toho neukládá.",
         "title": "Víc kontextu pro úpravu"
       },
+      "learning": {
+        "body": "Když nadiktované slovo opravíte dvakrát stejně, stella ho od té doby může psát po vašem. Funkce zůstane vypnutá, dokud ji tady nezapnete, a kdykoli ji můžete vypnout v Nastavení.",
+        "title": "Učení z toho, jak opravujete"
+      },
       "microphone": {
         "body": "Podržte {shortcut} a mluvte, text se objeví tam, kde píšete. Nejdřív povolte mikrofon, aby vás stella slyšela.",
         "bodyMac": "Podržte {shortcut} a mluvte, text se objeví tam, kde píšete. Nejdřív povolte mikrofon, aby vás stella slyšela, a Zpřístupnění, aby mohla text napsat.",
@@ -1189,6 +1199,7 @@
       "screens": {
         "app": "Úprava",
         "context": "Kontext",
+        "learning": "Opravy",
         "microphone": "Mikrofon",
         "transcription": "Přepis",
         "words": "Slova"

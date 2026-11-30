@@ -887,6 +887,11 @@
       "noResults": "Nie znaleziono języków",
       "title": "Język dyktowania"
     },
+    "learnFromEdits": {
+      "description": "Wyłączone, dopóki tego nie włączysz. Przez maksymalnie {seconds, number} sekund po dyktowaniu, dopóki jego pole jest aktywne, stella ponownie odczytuje to pole, aby zobaczyć, jak poprawiasz podyktowane słowa. Nigdy w polu hasła ani w oknie aplikacji stella. To, co odczyta, zostaje na tym komputerze, a potem jest zapominane; zachowywane są tylko poprawione słowa, razem z Twoimi innymi poprawkami.",
+      "managed": "Twoja organizacja wyłączyła uczenie się z Twoich zmian.",
+      "title": "Uczenie się z Twoich zmian"
+    },
     "learned": {
       "delete": "Usuń to, czego nauczyła się stella",
       "description": "Gdy poprawisz podyktowane słowo dwa razy tak samo lub poprawisz je skrótem {shortcut}, stella zapisze je tak w kolejnych dyktowaniach. Synchronizowane z Twoimi innymi urządzeniami; widzisz je tylko Ty.",
@@ -1017,7 +1022,8 @@
       "choices": {
         "lower": "Ścisz inne dźwięki",
         "nothing": "Nic nie rób",
-        "pause": "Wstrzymaj Muzykę i Spotify"
+        "pause": "Wstrzymaj Muzykę i Spotify",
+        "pauseMedia": "Wstrzymaj odtwarzanie"
       },
       "description": "Co dzieje się z innymi dźwiękami, gdy stella nagrywa, aby nie trafiły do tekstu. Wracają po zakończeniu nagrywania.",
       "speakersOnly": {
@@ -1178,6 +1184,10 @@
         "body": "Opcjonalne i wyłączone, dopóki tego nie włączysz. Odczytywane tylko na początku dyktowania i trafia tylko do poprawek AI. stella niczego z tego nie przechowuje.",
         "title": "Więcej kontekstu dla poprawek"
       },
+      "learning": {
+        "body": "Gdy poprawisz podyktowane słowo dwa razy tak samo, stella może od tej pory zapisywać je po Twojemu. Ta funkcja pozostaje wyłączona, dopóki jej tu nie włączysz, a w każdej chwili możesz ją wyłączyć w Ustawieniach.",
+        "title": "Nauka z Twoich poprawek"
+      },
       "microphone": {
         "body": "Przytrzymaj {shortcut} i mów, a tekst pojawi się tam, gdzie piszesz. Najpierw zezwól na mikrofon, żeby stella Cię słyszała.",
         "bodyMac": "Przytrzymaj {shortcut} i mów, a tekst pojawi się tam, gdzie piszesz. Najpierw zezwól na mikrofon, żeby stella Cię słyszała, i na Dostępność, żeby mogła wpisać tekst.",
@@ -1189,6 +1199,7 @@
       "screens": {
         "app": "Poprawki",
         "context": "Kontekst",
+        "learning": "Zmiany",
         "microphone": "Mikrofon",
         "transcription": "Transkrypcja",
         "words": "Słowa"

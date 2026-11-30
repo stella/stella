@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "Nem sikerült exportálni a tevékenységnaplót.",
       "auditLogsExportTooLarge": "Az export túl sok sort tartalmaz. Szűkítse a szűrőket, és próbálja újra.",
       "auditLogsExporting": "Exportálás…",
-      "auditLogsFrom": "Kezdő dátum",
       "auditLogsLoading": "Naplók betöltése…",
       "auditLogsMoreChanges": "+{count, plural, one {# további} other {# további}}",
       "auditLogsNoChanges": "Nincs rögzített mezőváltozás.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Munkamenet létrehozva ehhez: {resource}.",
       "auditLogsSentenceUpdate": "{resource} frissítve.",
       "auditLogsTime": "Idő",
-      "auditLogsTo": "Záró dátum",
       "auditLogsUnavailableResource": "{kind} (nem érhető el)",
       "auditLogsUnknownResource": "ismeretlen elem",
       "auditResourceKinds": {

@@ -15,7 +15,8 @@
     "./vocabulary": "./src/vocabulary.ts",
     "./learned-fixes": "./src/learned-fixes.ts",
     "./cleanup": "./src/cleanup.ts",
-    "./citations": "./src/citations.ts"
+    "./citations": "./src/citations.ts",
+    "./join": "./src/join.ts"
   },
   "scripts": {
     "clean": "git clean -xdf .cache .turbo node_modules",

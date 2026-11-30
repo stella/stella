@@ -40,14 +40,17 @@ pub fn post_text(units: &[u16]) -> Result<(), TypeTextError> {
 pub enum FormattingKey {
   Return,
   B,
+  /// Deletes the character before the cursor.
+  Backspace,
 }
 
 impl FormattingKey {
-  /// The virtual key code (`kVK_Return`, `kVK_ANSI_B`).
+  /// The virtual key code (`kVK_Return`, `kVK_ANSI_B`, `kVK_Delete`).
   const fn code(self) -> u16 {
     match self {
       Self::Return => 0x24,
       Self::B => 0x0B,
+      Self::Backspace => 0x33,
     }
   }
 }

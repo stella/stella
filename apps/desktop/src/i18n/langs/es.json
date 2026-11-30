@@ -887,6 +887,11 @@
       "noResults": "No se encontraron idiomas",
       "title": "Idioma del dictado"
     },
+    "learnFromEdits": {
+      "description": "Desactivado salvo que lo actives. Durante un máximo de {seconds, number} segundos después de un dictado, mientras su campo mantenga el foco, stella vuelve a leer ese campo para ver cómo corriges las palabras dictadas. Nunca en un campo de contraseña ni en una ventana de stella. Lo que lee se queda en este ordenador y después se olvida; solo se guardan las palabras corregidas, junto con tus demás correcciones.",
+      "managed": "Tu organización ha desactivado el aprendizaje a partir de tus cambios.",
+      "title": "Aprender de tus cambios"
+    },
     "learned": {
       "delete": "Borrar lo que aprendió stella",
       "description": "Cuando corriges una palabra dictada dos veces de la misma forma, o la corriges con {shortcut}, stella la escribe así en los siguientes dictados. Se sincroniza con tus otros dispositivos; solo tú puedes verlas.",
@@ -1017,7 +1022,8 @@
       "choices": {
         "lower": "Bajar el resto del sonido",
         "nothing": "No hacer nada",
-        "pause": "Pausar Música y Spotify"
+        "pause": "Pausar Música y Spotify",
+        "pauseMedia": "Pausar lo que se reproduce"
       },
       "description": "Qué pasa con el resto del sonido mientras stella graba, para que no acabe en el texto. Vuelve cuando termina la grabación.",
       "speakersOnly": {
@@ -1178,6 +1184,10 @@
         "body": "Opcional y desactivado hasta que lo active. Solo se lee al empezar un dictado y solo va a la corrección con IA. stella no guarda nada de ello.",
         "title": "Más contexto para la corrección"
       },
+      "learning": {
+        "body": "Cuando corrige una palabra dictada dos veces de la misma forma, stella puede escribirla a su manera a partir de entonces. Esta función seguirá desactivada salvo que la active aquí, y puede desactivarla en cualquier momento en Ajustes.",
+        "title": "Aprender de cómo corrige"
+      },
       "microphone": {
         "body": "Mantenga {shortcut} y hable, y el texto aparece donde está escribiendo. Primero, permita el micrófono para que stella pueda oírle.",
         "bodyMac": "Mantenga {shortcut} y hable, y el texto aparece donde está escribiendo. Primero, permita el micrófono para que stella pueda oírle, y Accesibilidad para que pueda escribir el texto.",
@@ -1189,6 +1199,7 @@
       "screens": {
         "app": "Corrección",
         "context": "Contexto",
+        "learning": "Cambios",
         "microphone": "Micrófono",
         "transcription": "Transcripción",
         "words": "Palabras"

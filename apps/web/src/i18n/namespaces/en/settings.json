@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "Couldn't export the activity log.",
       "auditLogsExportTooLarge": "This export contains too many rows. Narrow the filters and try again.",
       "auditLogsExporting": "Exporting…",
-      "auditLogsFrom": "From date",
       "auditLogsLoading": "Loading logs…",
       "auditLogsMoreChanges": "+{count, plural, one {# more} other {# more}}",
       "auditLogsNoChanges": "No field changes recorded.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Created a session for {resource}.",
       "auditLogsSentenceUpdate": "Updated {resource}.",
       "auditLogsTime": "Time",
-      "auditLogsTo": "To date",
       "auditLogsUnavailableResource": "{kind} (not available)",
       "auditLogsUnknownResource": "unknown item",
       "auditResourceKinds": {

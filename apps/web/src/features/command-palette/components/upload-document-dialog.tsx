@@ -343,7 +343,7 @@ const UploadDocumentForMatter = ({
     <div className="flex flex-col gap-2">
       <WorkflowQueryFeedback view={workflowView} />
       <Button
-        className="min-h-11 border border-dashed"
+        className="min-h-11 w-full border border-dashed"
         disabled={disabled}
         disabledReason={uploadDisabledReason}
         onClick={() =>

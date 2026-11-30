@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "No se pudo exportar el registro de actividad.",
       "auditLogsExportTooLarge": "La exportación contiene demasiadas filas. Limita los filtros e inténtalo de nuevo.",
       "auditLogsExporting": "Exportando…",
-      "auditLogsFrom": "Desde",
       "auditLogsLoading": "Cargando registros…",
       "auditLogsMoreChanges": "+{count, plural, one {# más} other {# más} many {# más}}",
       "auditLogsNoChanges": "No se registraron cambios en los campos.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Se creó una sesión para {resource}.",
       "auditLogsSentenceUpdate": "Se actualizó {resource}.",
       "auditLogsTime": "Hora",
-      "auditLogsTo": "Hasta",
       "auditLogsUnavailableResource": "{kind} (no disponible)",
       "auditLogsUnknownResource": "elemento desconocido",
       "auditResourceKinds": {

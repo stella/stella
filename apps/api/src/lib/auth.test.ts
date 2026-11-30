@@ -254,7 +254,7 @@ describe("resolveMemberAuthorization", () => {
       userDeleted: false,
       enrolledFeatureIds: [],
       professionalUse: { status: "required" },
-      ssoAccess: { status: "not_required" },
+      ssoAccess: { status: "not_evaluated" },
     });
   });
 
@@ -277,7 +277,7 @@ describe("resolveMemberAuthorization", () => {
       userDeleted: false,
       enrolledFeatureIds: [],
       professionalUse: { status: "required" },
-      ssoAccess: { status: "not_required" },
+      ssoAccess: { status: "not_evaluated" },
     });
   });
 

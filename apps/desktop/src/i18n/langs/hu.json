@@ -887,6 +887,11 @@
       "noResults": "Nem található nyelv",
       "title": "Diktálás nyelve"
     },
+    "learnFromEdits": {
+      "description": "Ki van kapcsolva, amíg be nem kapcsolja. Egy diktálás után legfeljebb {seconds, number} másodpercig, amíg a mezője aktív marad, a stella újra beolvassa azt a mezőt, hogy lássa, hogyan javítja a diktált szavakat. Jelszómezőben és a stella ablakaiban soha. Amit beolvas, ezen a számítógépen marad, majd el is felejti; csak a javított szavakat őrzi meg, a többi javításával együtt.",
+      "managed": "A szervezete kikapcsolta a módosításaiból való tanulást.",
+      "title": "Tanulás a módosításaiból"
+    },
     "learned": {
       "delete": "A stella által tanultak törlése",
       "description": "Ha egy diktált szót kétszer ugyanúgy javít, vagy a(z) {shortcut} billentyűkkel javítja, a stella a későbbi diktálásokban így írja. Szinkronizálódik a többi eszközére; csak Ön látja.",
@@ -1017,7 +1022,8 @@
       "choices": {
         "lower": "Más hangok halkítása",
         "nothing": "Semmi",
-        "pause": "A Zene és a Spotify szüneteltetése"
+        "pause": "A Zene és a Spotify szüneteltetése",
+        "pauseMedia": "A lejátszás szüneteltetése"
       },
       "description": "Mi történjen a többi hanggal, amíg a stella rögzít, hogy ne kerüljön a szövegbe. A rögzítés végén minden visszaáll.",
       "speakersOnly": {
@@ -1178,6 +1184,10 @@
         "body": "Nem kötelező, és ki van kapcsolva, amíg be nem kapcsolja. Csak a diktálás indításakor olvassa be, és csak az AI-javításhoz kerül. A stella ebből semmit nem tárol.",
         "title": "Több kontextus a javításhoz"
       },
+      "learning": {
+        "body": "Ha egy diktált szót kétszer ugyanúgy javít, a stella ettől kezdve az Ön módján írhatja. A funkció ki van kapcsolva, amíg itt be nem kapcsolja, és bármikor kikapcsolhatja a Beállításokban.",
+        "title": "Tanulás abból, ahogyan javít"
+      },
       "microphone": {
         "body": "Tartsa nyomva a(z) {shortcut} billentyűt, és beszéljen: a szöveg ott jelenik meg, ahol éppen ír. Először engedélyezze a mikrofont, hogy a stella hallja Önt.",
         "bodyMac": "Tartsa nyomva a(z) {shortcut} billentyűt, és beszéljen: a szöveg ott jelenik meg, ahol éppen ír. Először engedélyezze a mikrofont, hogy a stella hallja Önt, és a Kisegítő lehetőségeket, hogy be tudja gépelni a szöveget.",
@@ -1189,6 +1199,7 @@
       "screens": {
         "app": "Javítás",
         "context": "Kontextus",
+        "learning": "Módosítások",
         "microphone": "Mikrofon",
         "transcription": "Átírás",
         "words": "Szavak"

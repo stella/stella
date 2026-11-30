@@ -225,7 +225,7 @@ pub fn words_of(text: &str) -> Vec<String> {
 
 /// How a learned fix's words compare: in lower case, curly apostrophes made
 /// straight.
-fn learned_key(word: &str) -> String {
+pub(crate) fn learned_key(word: &str) -> String {
   word.to_lowercase().replace('’', "'")
 }
 
@@ -774,7 +774,7 @@ const fn base_letter(letter: char) -> char {
 }
 
 /// Edits between two words, a swap of neighbouring letters counted once.
-fn distance(left: &str, right: &str) -> usize {
+pub(crate) fn distance(left: &str, right: &str) -> usize {
   let left = left.chars().collect::<Vec<_>>();
   let right = right.chars().collect::<Vec<_>>();
   let width = right.len() + 1;

@@ -3,6 +3,9 @@
 //! speaker's own list on the server (`/v1/desktop/dictation/learned-fixes`),
 //! which only they can read. A fix that is on rewrites its words in every
 //! dictation before cleanup or typing (`dictation_spelling::apply_learned`).
+//! A fix is taught (on at once), or learned from the speaker's own edits of
+//! a dictation (`dictation_corrections`): a correction seen twice the same
+//! way turns on, one made another way or left as dictated never does.
 //!
 //! The list works offline: a change applies here at once and waits, in the
 //! same file, to be sent. The server applies the waiting changes in order and
@@ -30,6 +33,7 @@ use tauri::{AppHandle, Emitter};
 
 use crate::{
   device_preference::DevicePreference,
+  dictation_corrections::{self, DictatedSpan, DictationEdits},
   dictation_spelling::{LearnedSpelling, phrase_words},
   dictation_words::dictation_namespace,
   http_client::{DesktopHttpClient, HttpClientOptions},
@@ -48,22 +52,24 @@ const REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// next round.
 const SYNC_ROUNDS: usize = 4;
 const MAX_REPLY_BYTES: usize = 256 * 1024;
+/// Corrections seen the same way before a learned fix applies itself.
+const SIGHTINGS_TO_APPLY: u32 = 2;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct Contract {
+pub(crate) struct Contract {
   path: String,
   max_fixes: usize,
   /// In UTF-16 code units, the way the API measures them.
-  max_text_length: usize,
-  max_words: usize,
+  pub(crate) max_text_length: usize,
+  pub(crate) max_words: usize,
   max_changes_per_request: usize,
 }
 
 const CONTRACT: &str =
   include_str!("../../../../packages/api-contract/src/dictation-learned-fixes.json");
 
-fn contract() -> &'static Contract {
+pub(crate) fn contract() -> &'static Contract {
   static PARSED: OnceLock<Contract> = OnceLock::new();
   PARSED.get_or_init(|| {
     serde_json::from_str(CONTRACT)
@@ -120,6 +126,21 @@ pub struct LearnedFix {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Change {
+  /// The speaker replaced dictated words with these in the field they were
+  /// typed into.
+  Corrected {
+    #[serde(default)]
+    seq: u64,
+    from: String,
+    to: String,
+  },
+  /// The speaker left a fix's words as dictated in a dictation they
+  /// otherwise edited.
+  Kept {
+    #[serde(default)]
+    seq: u64,
+    from: String,
+  },
   /// The speaker said how dictated words are spelled: on at once.
   Taught {
     /// 0 for a change an earlier build queued, numbered before it is sent.
@@ -140,13 +161,19 @@ pub enum Change {
 impl Change {
   const fn seq(&self) -> u64 {
     match self {
-      Self::Taught { seq, .. } | Self::Switched { seq, .. } => *seq,
+      Self::Corrected { seq, .. }
+      | Self::Kept { seq, .. }
+      | Self::Taught { seq, .. }
+      | Self::Switched { seq, .. } => *seq,
     }
   }
 
   const fn number(&mut self, number: u64) {
     match self {
-      Self::Taught { seq, .. } | Self::Switched { seq, .. } => *seq = number,
+      Self::Corrected { seq, .. }
+      | Self::Kept { seq, .. }
+      | Self::Taught { seq, .. }
+      | Self::Switched { seq, .. } => *seq = number,
     }
   }
 }
@@ -281,7 +308,7 @@ fn learnable(from: &str, to: &str) -> Result<(String, String), Refusal> {
 
 /// How two fixes' dictated words compare: lower case, curly apostrophes
 /// made straight, single spaces.
-fn key(phrase: &str) -> String {
+pub(crate) fn key(phrase: &str) -> String {
   phrase
     .split_whitespace()
     .collect::<Vec<_>>()
@@ -290,50 +317,189 @@ fn key(phrase: &str) -> String {
     .replace('’', "'")
 }
 
-/// `fixes` after the speaker taught `from` → `to`: on at once, moved to the
-/// end, the oldest unused fix dropped beyond the limit.
-fn taught(fixes: &[LearnedFix], from: &str, to: &str) -> Vec<LearnedFix> {
-  let wanted = key(from);
-  let known = fixes.iter().find(|fix| key(&fix.from) == wanted);
-  let fix = LearnedFix {
-    from: from.to_string(),
-    to: to.to_string(),
-    seen: known.map_or(1, |fix| fix.seen.max(1)),
-    status: FixStatus::On,
-  };
-  let mut next = fixes
+/// `fixes` after `changes`, in order, the way `@stll/transcript` and the
+/// server apply them: the most recently changed fix is last, and the limit
+/// holds after every change.
+pub(crate) fn applied_all(fixes: &[LearnedFix], changes: &[Change]) -> Vec<LearnedFix> {
+  let next = changes
     .iter()
-    .filter(|each| key(&each.from) != wanted)
-    .cloned()
-    .collect::<Vec<_>>();
-  next.push(fix);
-  while next.len() > contract().max_fixes {
-    // Only a fix that is on is in use, as in `@stll/transcript`.
-    let unused = next
+    .fold(fixes.to_vec(), |next, change| applied(&next, change));
+  within_limit(next)
+}
+
+fn applied(fixes: &[LearnedFix], change: &Change) -> Vec<LearnedFix> {
+  within_limit(match change {
+    Change::Corrected { from, to, .. } => corrected(fixes, from, to),
+    Change::Kept { from, .. } => kept(fixes, from),
+    Change::Taught { from, to, .. } => taught(fixes, from, to),
+    Change::Switched { from, status, .. } => switched(fixes, from, *status),
+  })
+}
+
+/// `fixes` without the oldest not in use (else the oldest) beyond the limit.
+fn within_limit(mut fixes: Vec<LearnedFix>) -> Vec<LearnedFix> {
+  while fixes.len() > contract().max_fixes {
+    // Only a fix that is on is in use; one switched off is not.
+    let unused = fixes
       .iter()
       .position(|fix| fix.status != FixStatus::On)
       .unwrap_or(0);
-    next.remove(unused);
+    fixes.remove(unused);
   }
+  fixes
+}
+
+/// `fixes` after the speaker replaced dictated `from` with `to`: a new fix
+/// is learning, one seen the same way again turns on, one corrected another
+/// way is contradicted. Other words the speaker chose teach nothing.
+fn corrected(fixes: &[LearnedFix], from: &str, to: &str) -> Vec<LearnedFix> {
+  if !crate::dictation_corrections::is_plausible_slip(from, to) {
+    return fixes.to_vec();
+  }
+  let wanted = key(from);
+  let mut next = turned_back(fixes, from, to);
+  let updated = match next.iter().position(|fix| key(&fix.from) == wanted) {
+    Some(at) => sighted(next.remove(at), to),
+    None => LearnedFix {
+      from: from.to_string(),
+      to: to.to_string(),
+      seen: 1,
+      status: FixStatus::Learning,
+    },
+  };
+  next.push(updated);
   next
 }
 
-/// `fixes` with the one for `from` switched; unchanged without one.
+/// `fixes` after the speaker left the words of the fix for `from` as
+/// dictated in a dictation they otherwise edited: the fix is contradicted.
+fn kept(fixes: &[LearnedFix], from: &str) -> Vec<LearnedFix> {
+  let wanted = key(from);
+  match fixes.iter().find(|fix| key(&fix.from) == wanted) {
+    Some(known) => moved_last(fixes, known, contradicted(known.clone())),
+    None => fixes.to_vec(),
+  }
+}
+
+/// `fixes` after the speaker taught `from` → `to`: on at once, moved to the
+/// end, replacing what was learned for the same words.
+fn taught(fixes: &[LearnedFix], from: &str, to: &str) -> Vec<LearnedFix> {
+  let wanted = key(from);
+  let mut next = turned_back(fixes, from, to);
+  let seen = next
+    .iter()
+    .position(|fix| key(&fix.from) == wanted)
+    .map_or(0, |at| next.remove(at).seen);
+  next.push(LearnedFix {
+    from: from.to_string(),
+    to: to.to_string(),
+    seen: seen.saturating_add(1),
+    status: FixStatus::On,
+  });
+  next
+}
+
+/// `fixes` with the one for `from` switched and moved last; unchanged
+/// without one.
 fn switched(fixes: &[LearnedFix], from: &str, to: Switch) -> Vec<LearnedFix> {
   let wanted = key(from);
-  fixes
+  match fixes.iter().find(|fix| key(&fix.from) == wanted) {
+    Some(known) => moved_last(
+      fixes,
+      known,
+      LearnedFix {
+        from: known.from.clone(),
+        to: known.to.clone(),
+        seen: known.seen,
+        status: to.status(),
+      },
+    ),
+    None => fixes.to_vec(),
+  }
+}
+
+/// `fixes` with `fix` replaced by `updated`, moved last when its status
+/// changed.
+fn moved_last(
+  fixes: &[LearnedFix],
+  fix: &LearnedFix,
+  updated: LearnedFix,
+) -> Vec<LearnedFix> {
+  if updated.status == fix.status {
+    return fixes.to_vec();
+  }
+  let mut next = fixes
     .iter()
-    .map(|fix| {
-      if key(&fix.from) == wanted {
-        LearnedFix {
-          status: to.status(),
-          ..fix.clone()
-        }
+    .filter(|each| !std::ptr::eq(*each, fix))
+    .cloned()
+    .collect::<Vec<_>>();
+  next.push(updated);
+  next
+}
+
+/// A fix whose words the speaker turned back to what was dictated was
+/// wrong: it is contradicted and, having just changed, moves last. A fix of
+/// case alone compares as written, or its own correction would look like a
+/// reversal.
+fn turned_back(fixes: &[LearnedFix], from: &str, to: &str) -> Vec<LearnedFix> {
+  let mut unchanged = Vec::new();
+  let mut changed = Vec::new();
+  for fix in fixes {
+    let compared = if key(&fix.from) == key(&fix.to) {
+      exact_phrase
+    } else {
+      key
+    };
+    if compared(&fix.from) == compared(to) && compared(&fix.to) == compared(from) {
+      let next = contradicted(fix.clone());
+      if next.status == fix.status {
+        unchanged.push(next);
       } else {
-        fix.clone()
+        changed.push(next);
       }
-    })
-    .collect()
+    } else {
+      unchanged.push(fix.clone());
+    }
+  }
+  unchanged.extend(changed);
+  unchanged
+}
+
+/// Apostrophes stay as written, so a fix of an apostrophe alone is not its
+/// own reversal.
+fn exact_phrase(phrase: &str) -> String {
+  phrase.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn contradicted(fix: LearnedFix) -> LearnedFix {
+  match fix.status {
+    FixStatus::Off => fix,
+    FixStatus::Learning | FixStatus::On | FixStatus::Contradicted => LearnedFix {
+      from: fix.from,
+      to: fix.to,
+      seen: fix.seen,
+      status: FixStatus::Contradicted,
+    },
+  }
+}
+
+/// A fix seen corrected again: the same way counts, another way
+/// contradicts it.
+fn sighted(fix: LearnedFix, to: &str) -> LearnedFix {
+  if fix.to != to {
+    return contradicted(fix);
+  }
+  let seen = fix.seen.saturating_add(1);
+  let status = match fix.status {
+    FixStatus::Learning if seen >= SIGHTINGS_TO_APPLY => FixStatus::On,
+    status => status,
+  };
+  LearnedFix {
+    from: fix.from,
+    to: fix.to,
+    seen,
+    status,
+  }
 }
 
 fn preference(namespace: &str) -> DevicePreference {
@@ -456,8 +622,9 @@ pub fn teach(app: &AppHandle, from: &str, to: &str) -> Result<(), TeachFailure> 
   update_resolved(
     || dictation_namespace(app),
     |stored| {
-      stored.fixes = taught(&stored.fixes, &from, &to);
-      stored.queue(Change::Taught { seq: 0, from, to });
+      let change = Change::Taught { seq: 0, from, to };
+      stored.fixes = applied(&stored.fixes, &change);
+      stored.queue(change);
     },
   )
   .map_err(|_error| TeachFailure::NotSaved)?
@@ -473,6 +640,63 @@ pub enum TeachFailure {
   Refused(Refusal),
   /// No account, or the file could not be read or written.
   NotSaved,
+}
+
+/// What the speaker did to a dictation in the field it went into was not
+/// kept: no linked account, or the file could not be read or written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NotSaved;
+
+/// Learns from what became of the dictation `span` holds once the field
+/// reads `final_text`: its corrections, and the fixes whose words it left
+/// alone, applied here and synced. Nothing is written or synced when they
+/// change nothing.
+pub fn learn_from_edits(
+  app: &AppHandle,
+  span: &DictatedSpan<'_>,
+  final_text: &str,
+) -> Result<(), NotSaved> {
+  let edits = dictation_corrections::edits_of(span, final_text);
+  if edits.is_empty() {
+    return Ok(());
+  }
+  if learn(|| dictation_namespace(app), &edits)? {
+    changed(app);
+    sync_soon(app);
+  }
+  Ok(())
+}
+
+/// `edits` learned into the file of the account `resolve` names, resolved
+/// under the files lock like `update_resolved`; written only when they
+/// teach anything. True when they did.
+fn learn(
+  resolve: impl FnOnce() -> Option<String>,
+  edits: &DictationEdits,
+) -> Result<bool, NotSaved> {
+  let _files = FILES.lock().unwrap_or_else(|error| error.into_inner());
+  let namespace = resolve().ok_or(NotSaved)?;
+  let mut stored = read(&namespace).map_err(|_error| NotSaved)?;
+  if !learned(&mut stored, edits) {
+    return Ok(false);
+  }
+  write(&namespace, &stored)
+    .map(|()| true)
+    .map_err(|_error| NotSaved)
+}
+
+/// `stored` after `edits`: the changes they teach applied and queued. True
+/// when they teach anything.
+fn learned(stored: &mut Stored, edits: &DictationEdits) -> bool {
+  let changes = dictation_corrections::changes_of(&stored.fixes, edits);
+  if changes.is_empty() {
+    return false;
+  }
+  stored.fixes = applied_all(&stored.fixes, &changes);
+  for change in changes {
+    stored.queue(change);
+  }
+  true
 }
 
 /// Forgets every account's fixes on this computer, as the account
@@ -525,12 +749,13 @@ pub fn dictation_learned_switch(
 ) -> Result<LearnedView, String> {
   let namespace = dictation_namespace(&app).ok_or(NO_ACCOUNT)?;
   let fixes = update(&namespace, |stored| {
-    stored.fixes = switched(&stored.fixes, &from, status);
-    stored.queue(Change::Switched {
+    let change = Change::Switched {
       seq: 0,
       from,
       status,
-    });
+    };
+    stored.fixes = applied(&stored.fixes, &change);
+    stored.queue(change);
     stored.fixes.clone()
   })?;
   changed(&app);
@@ -1021,9 +1246,46 @@ mod tests {
       next,
       vec![
         fix("other", "Others", FixStatus::On),
-        fix("Novak", "Novák", FixStatus::On),
+        LearnedFix {
+          seen: 2,
+          ..fix("Novak", "Novák", FixStatus::On)
+        },
       ]
     );
+  }
+
+  #[test]
+  fn edits_teach_their_changes_in_turn_and_nothing_when_nothing_matches() {
+    let mut stored = Stored::default();
+    let edits = DictationEdits {
+      corrections: vec![dictation_corrections::Correction {
+        from: "Novakovi".to_string(),
+        to: "Novákovi".to_string(),
+      }],
+      kept: vec![vec!["poslala".to_string()]],
+    };
+    assert!(learned(&mut stored, &edits));
+    assert_eq!(
+      stored.fixes,
+      vec![fix("Novakovi", "Novákovi", FixStatus::Learning)]
+    );
+    assert!(learned(&mut stored, &edits));
+    assert_eq!(
+      stored.fixes,
+      vec![LearnedFix {
+        seen: 2,
+        ..fix("Novakovi", "Novákovi", FixStatus::On)
+      }]
+    );
+    let numbers = stored.pending.iter().map(Change::seq).collect::<Vec<_>>();
+    assert_eq!(numbers, vec![1, 2]);
+    let unmatched = DictationEdits {
+      corrections: Vec::new(),
+      kept: vec![vec!["nobody".to_string()]],
+    };
+    let before = stored.clone();
+    assert!(!learned(&mut stored, &unmatched));
+    assert_eq!(stored, before);
   }
 
   #[test]
@@ -1033,7 +1295,14 @@ mod tests {
       .collect::<Vec<_>>();
     fixes[3].status = FixStatus::Learning;
     fixes[1].status = FixStatus::Off;
-    let next = taught(&fixes, "fresh", "Fresh");
+    let next = applied(
+      &fixes,
+      &Change::Taught {
+        seq: 0,
+        from: "fresh".to_string(),
+        to: "Fresh".to_string(),
+      },
+    );
     assert_eq!(next.len(), contract().max_fixes);
     // A fix switched off is unused too, and the older one goes.
     assert!(next.iter().all(|each| each.from != "word1"));
@@ -1061,6 +1330,23 @@ mod tests {
     assert_eq!(
       serde_json::to_value(&taught).unwrap(),
       serde_json::json!({"type": "taught", "seq": 1, "from": "novak", "to": "Novák"})
+    );
+    let corrected = Change::Corrected {
+      seq: 3,
+      from: "novak".to_string(),
+      to: "Novák".to_string(),
+    };
+    assert_eq!(
+      serde_json::to_value(&corrected).unwrap(),
+      serde_json::json!({"type": "corrected", "seq": 3, "from": "novak", "to": "Novák"})
+    );
+    let kept = Change::Kept {
+      seq: 4,
+      from: "novak".to_string(),
+    };
+    assert_eq!(
+      serde_json::to_value(&kept).unwrap(),
+      serde_json::json!({"type": "kept", "seq": 4, "from": "novak"})
     );
     let switched = Change::Switched {
       seq: 2,

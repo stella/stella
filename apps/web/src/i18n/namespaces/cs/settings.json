@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "Záznam aktivit se nepodařilo uložit.",
       "auditLogsExportTooLarge": "Výběr obsahuje příliš mnoho řádků. Zpřesněte filtry a zkuste to znovu.",
       "auditLogsExporting": "Ukládá se…",
-      "auditLogsFrom": "Datum od",
       "auditLogsLoading": "Načítání protokolů…",
       "auditLogsMoreChanges": "+{count, plural, one {# další} few {# další} many {# další} other {# dalších}}",
       "auditLogsNoChanges": "Nebyly zaznamenány žádné změny polí.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Vytvořena relace pro {resource}.",
       "auditLogsSentenceUpdate": "Aktualizováno: {resource}.",
       "auditLogsTime": "Čas",
-      "auditLogsTo": "Datum do",
       "auditLogsUnavailableResource": "{kind} (není k dispozici)",
       "auditLogsUnknownResource": "neznámá položka",
       "auditResourceKinds": {

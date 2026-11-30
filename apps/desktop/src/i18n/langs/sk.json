@@ -887,6 +887,11 @@
       "noResults": "Nenašli sa žiadne jazyky",
       "title": "Jazyk diktovania"
     },
+    "learnFromEdits": {
+      "description": "Vypnuté, kým to nezapnete. Najviac {seconds, number} sekúnd po diktáte, kým je jeho pole aktívne, stella toto pole znova číta, aby videla, ako nadiktované slová opravujete. Nikdy nie pole na heslo ani okno aplikácie stella. Čo prečíta, zostáva na tomto počítači a potom sa zabudne; uchovajú sa len opravené slová, spolu s vašimi ďalšími opravami.",
+      "managed": "Vaša organizácia vypla učenie z vašich úprav.",
+      "title": "Učiť sa z vašich úprav"
+    },
     "learned": {
       "delete": "Vymazať, čo sa stella naučila",
       "description": "Keď nadiktované slovo opravíte dvakrát rovnako alebo ho opravíte skratkou {shortcut}, stella ho v ďalších diktátoch napíše takto. Synchronizuje sa do vašich ďalších zariadení; vidíte ich len vy.",
@@ -1017,7 +1022,8 @@
       "choices": {
         "lower": "Stlmiť ostatný zvuk",
         "nothing": "Nič nerobiť",
-        "pause": "Pozastaviť Hudbu a Spotify"
+        "pause": "Pozastaviť Hudbu a Spotify",
+        "pauseMedia": "Pozastaviť, čo hrá"
       },
       "description": "Čo sa stane s ostatným zvukom, keď stella nahráva, aby sa nedostal do textu. Po skončení nahrávania sa vráti.",
       "speakersOnly": {
@@ -1178,6 +1184,10 @@
         "body": "Voliteľné a vypnuté, kým to nezapnete. Číta sa len pri začatí diktovania a ide len na úpravu pomocou AI. stella nič z toho neukladá.",
         "title": "Viac kontextu pre úpravu"
       },
+      "learning": {
+        "body": "Keď nadiktované slovo opravíte dvakrát rovnako, stella ho odvtedy môže písať po vašom. Funkcia zostane vypnutá, kým ju tu nezapnete, a kedykoľvek ju môžete vypnúť v Nastaveniach.",
+        "title": "Učenie z toho, ako opravujete"
+      },
       "microphone": {
         "body": "Podržte {shortcut} a hovorte, text sa objaví tam, kde píšete. Najprv povoľte mikrofón, aby vás stella počula.",
         "bodyMac": "Podržte {shortcut} a hovorte, text sa objaví tam, kde píšete. Najprv povoľte mikrofón, aby vás stella počula, a Prístupnosť, aby mohla text napísať.",
@@ -1189,6 +1199,7 @@
       "screens": {
         "app": "Úprava",
         "context": "Kontext",
+        "learning": "Opravy",
         "microphone": "Mikrofón",
         "transcription": "Prepis",
         "words": "Slová"

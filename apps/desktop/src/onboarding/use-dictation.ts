@@ -10,6 +10,11 @@ import { isDictationAccess } from "../shared/dictation-access";
 import type { DictationAccess } from "../shared/dictation-access";
 import { isHoldKey, isKeyMode } from "../shared/hold-key";
 import type { HoldKey, KeyMode } from "../shared/hold-key";
+import { isLearnFromEditsState } from "../shared/learn-from-edits";
+import type {
+  LearnFromEditsChoice,
+  LearnFromEditsState,
+} from "../shared/learn-from-edits";
 import { isShortcutKeys } from "../shared/shortcut-keys";
 import type { ShortcutKeys } from "../shared/shortcut-keys";
 import { isVoicePhrases } from "../shared/voice-phrases";
@@ -75,6 +80,10 @@ export type DictationSnapshot = {
   keyMode: KeyMode;
   /** Control, Option (Alt) and Space: the `combination` choice. */
   keys: ShortcutKeys;
+  /** Whether the field a dictation went into is read again to learn from
+   *  the speaker's edits, and for how many seconds at most. */
+  learnFromEdits: LearnFromEditsState;
+  learnFromEditsSeconds: number;
   model: DictationModel;
   modelBytes: number;
   phase: "idle" | "recording" | "transcribing";
@@ -130,6 +139,8 @@ const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   isVoicePhrases(value["instructionPhrases"]) &&
   isKeyMode(value["keyMode"]) &&
   isShortcutKeys(value["keys"]) &&
+  isLearnFromEditsState(value["learnFromEdits"]) &&
+  typeof value["learnFromEditsSeconds"] === "number" &&
   isModel(value["model"]) &&
   typeof value["modelBytes"] === "number" &&
   (value["phase"] === "idle" ||
@@ -169,6 +180,7 @@ export type DictationControls = {
   ) => Promise<void>;
   setCloudModel: (modelId: string) => Promise<void>;
   setShare: (piece: DictationSharedPiece, enabled: boolean) => Promise<void>;
+  setLearnFromEdits: (choice: LearnFromEditsChoice) => Promise<void>;
   /** Resolves to whether the native side stored the list. */
   setCustomWords: (words: string[]) => Promise<boolean>;
 };
@@ -286,6 +298,12 @@ export const useDictation = (): DictationControls => {
     );
   };
 
+  const setLearnFromEdits = async (choice: LearnFromEditsChoice) => {
+    await run(async () =>
+      invoke<unknown>("dictation_set_learn_from_edits", { choice }),
+    );
+  };
+
   const setCustomWords = async (words: string[]) =>
     (await run(async () =>
       invoke<unknown>("dictation_set_custom_words", { words }),
@@ -303,6 +321,7 @@ export const useDictation = (): DictationControls => {
     setCloudModel,
     setCustomWords,
     setDestination,
+    setLearnFromEdits,
     setShare,
     snapshot,
     turnOn,

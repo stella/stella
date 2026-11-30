@@ -576,7 +576,6 @@
       "auditLogsExportFailed": "Tegevuslogi eksportimine ebaõnnestus.",
       "auditLogsExportTooLarge": "Eksport sisaldab liiga palju ridu. Kitsenda filtreid ja proovi uuesti.",
       "auditLogsExporting": "Eksportimine…",
-      "auditLogsFrom": "Alates",
       "auditLogsLoading": "Logide laadimine…",
       "auditLogsMoreChanges": "+{count, plural, one {# veel} other {# veel}}",
       "auditLogsNoChanges": "Väljade muudatusi ei salvestatud.",
@@ -606,7 +605,6 @@
       "auditLogsSentenceSessionCreated": "Ressursile {resource} loodi seanss.",
       "auditLogsSentenceUpdate": "{resource} uuendati.",
       "auditLogsTime": "Aeg",
-      "auditLogsTo": "Kuni",
       "auditLogsUnavailableResource": "{kind} (pole saadaval)",
       "auditLogsUnknownResource": "tundmatu üksus",
       "auditResourceKinds": {
