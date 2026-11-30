@@ -1,7 +1,7 @@
 import type { PGlite } from "@electric-sql/pglite";
 import { panic } from "better-result";
-import { afterAll, beforeAll, expect, test } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
+import { and, eq, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
@@ -20,6 +20,7 @@ import {
   caseLawSources,
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
+import { decisionFilterValidationQuerySchema } from "@/api/handlers/case-law/decisions/filter-validation";
 import { searchDecisionsBodySchema } from "@/api/handlers/case-law/decisions/search-schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import type {
@@ -28,11 +29,12 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import {
   callScopedCaseLawFilterScopeReader,
-  caseLawFilterPopulationQuery,
+  CASE_LAW_FILTER_SCOPE_BASIS,
   caseLawLanguageMembershipQuery,
   readCaseLawFilterScope,
 } from "@/api/lib/case-law/filter-country-scope";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
+import { logger } from "@/api/lib/observability/logger";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -48,6 +50,7 @@ import {
 const openSourceId = createSafeId<"caseLawSource">();
 const withheldSourceId = createSafeId<"caseLawSource">();
 const absentSourceId = createSafeId<"caseLawSource">();
+const backlogSourceId = createSafeId<"caseLawSource">();
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
 let counted: ReturnType<typeof drizzle>;
@@ -104,6 +107,7 @@ beforeAll(async () => {
   });
   await db.insert(caseLawSources).values([
     caseLawSourceRow({ id: openSourceId, adapterKey: "scope-open" }),
+    caseLawSourceRow({ id: backlogSourceId, adapterKey: "scope-backlog" }),
     caseLawSourceRow({
       id: withheldSourceId,
       adapterKey: "scope-withheld",
@@ -130,7 +134,11 @@ test("decision type syntax validation requires no corpus read", async () => {
       throw new Error("Unexpected corpus read");
     }),
   });
-  expect(read).toEqual({ filters, removed: [] });
+  expect(read).toEqual({
+    basis: CASE_LAW_FILTER_SCOPE_BASIS.fresh,
+    filters,
+    removed: [],
+  });
 });
 
 test("blank filters require no corpus read and are absent", async () => {
@@ -142,7 +150,11 @@ test("blank filters require no corpus read and are absent", async () => {
         throw new Error("Unexpected corpus read");
       }),
     }),
-  ).toEqual({ filters: {}, removed: [] });
+  ).toEqual({
+    basis: CASE_LAW_FILTER_SCOPE_BASIS.fresh,
+    filters: {},
+    removed: [],
+  });
 });
 
 type LegacyField = "court" | "lang" | "sourceId";
@@ -256,6 +268,62 @@ const legacyScope = async ({
   return normalized;
 };
 
+/** The live view's pending window (`case_law_population_backlog_within_window`). */
+const BACKLOG_WINDOW = 16_384;
+
+/** Pending changes that touch no filter membership: a year bucket of a source. */
+const queueUnrelatedChanges = async (rows: number) => {
+  await db.execute(sql`
+    INSERT INTO case_law_population_deltas (kind, country, source_id, value, delta)
+    SELECT 'year', ${homeCountry}, ${backlogSourceId}::uuid, '1999', 1
+    FROM generate_series(1, ${rows}::integer)
+  `);
+};
+
+const foldPopulation = async (batchSize: number) =>
+  (
+    await client.query<{ done: boolean }>(
+      "SELECT done FROM public.fold_case_law_population_counts($1)",
+      [batchSize],
+    )
+  ).rows.at(0)?.done === true;
+
+const drainPopulation = async () => {
+  for (let batch = 0; batch < 64; batch += 1) {
+    // db-await-in-loop: the fold owner drains its queue in bounded batches.
+    if (await foldPopulation(2048)) {
+      return;
+    }
+  }
+  panic("The population fold did not drain");
+};
+
+/** Folded queue rows are dead tuples until vacuumed, as autovacuum does. */
+const vacuumPopulation = async () => {
+  await client.exec(
+    "VACUUM case_law_population_deltas, case_law_population_counts",
+  );
+};
+
+const countsStatus = async () => {
+  const row = (
+    await client.query<{ freshness: { status: string } }>(
+      "SELECT public.read_case_law_population_freshness() AS freshness",
+    )
+  ).rows.at(0);
+  return row?.freshness.status ?? panic("No population freshness");
+};
+
+test("the live counts include pending changes up to the window and no further", async () => {
+  await drainPopulation();
+  await queueUnrelatedChanges(BACKLOG_WINDOW);
+  expect(await countsStatus()).toBe("current");
+  await queueUnrelatedChanges(1);
+  expect(await countsStatus()).toBe("stale");
+  await drainPopulation();
+  expect(await countsStatus()).toBe("current");
+});
+
 // Stored court spellings include apex abbreviations and diacritics: the scope
 // compares stored text exactly, and reading an alias onto a court is the
 // caller's step before this one.
@@ -271,14 +339,23 @@ const UNKNOWN_COURT = "Okresní soud v Kutné Hoře";
 const LANGUAGES = ["cs", "sk", "de"] as const;
 const PUBLICATIONS = ["published", "listing-only", "redacted"] as const;
 
+const LISTING_ONLY_METADATA = {
+  _stellaPartialObservation: { isListingOnly: true },
+};
+const REDACTED_AT = new Date("2026-03-02T09:00:00.000Z");
+
 const decisionArbitrary = fc.record({
   country: fc.constantFrom(...publicCountries, nonPublicCountry),
   court: fc.constantFrom(...COURTS),
   language: fc.constantFrom(...LANGUAGES),
   publication: fc.constantFrom(...PUBLICATIONS),
   sourceId: fc.constantFrom(openSourceId, withheldSourceId),
-  removed: fc.boolean(),
 });
+
+// Ids arrive in either case; the boundary schema reads them in canonical form.
+const sourceFilterArbitrary = fc
+  .constantFrom(openSourceId, withheldSourceId, absentSourceId)
+  .chain((id) => fc.constantFrom(id, id.toUpperCase()));
 
 const requestArbitrary = fc.record({
   country: fc.constantFrom(...publicCountries),
@@ -289,80 +366,241 @@ const requestArbitrary = fc.record({
     maxLength: 4,
   }),
   lang: fc.option(fc.constantFrom(...LANGUAGES), { nil: undefined }),
-  sourceId: fc.option(
-    fc.constantFrom(openSourceId, withheldSourceId, absentSourceId),
-    { nil: undefined },
-  ),
+  sourceId: fc.option(sourceFilterArbitrary, { nil: undefined }),
   type: fc.option(fc.constantFrom("rozsudek"), { nil: undefined }),
 });
 
-test(
-  "population scope equals the published-view probes for every corpus and filter",
-  async () => {
-    const caseLawDb = readerDb(db);
-    let run = 0;
-    await assertProperty(
-      "population scope equals the published-view probes for every corpus and filter",
-      fc.asyncProperty(
-        fc.array(decisionArbitrary, { maxLength: 12 }),
-        fc.array(requestArbitrary, { minLength: 1, maxLength: 4 }),
-        async (decisions, requests) => {
-          run += 1;
-          const rows = decisions.map((decision, index) => ({
-            id: createSafeId<"caseLawDecision">(),
-            sourceId: decision.sourceId,
-            caseNumber: `${String(run)} Cdo ${String(index + 1)}/2026`,
-            country: decision.country,
-            court: decision.court,
-            language: decision.language,
-            metadata:
-              decision.publication === "listing-only"
-                ? { _stellaPartialObservation: { isListingOnly: true } }
-                : {},
-            redactedAt:
-              decision.publication === "redacted"
-                ? new Date("2026-03-02T09:00:00.000Z")
-                : null,
-            removed: decision.removed,
-          }));
-          if (rows.length > 0) {
-            await db
-              .insert(caseLawDecisions)
-              .values(rows.map(({ removed: _removed, ...row }) => row));
-          }
-          // A removal must withdraw the court as the view does.
-          const removedIds = rows
-            .filter((row) => row.removed)
-            .map((row) => row.id);
-          if (removedIds.length > 0) {
-            await db
-              .delete(caseLawDecisions)
-              .where(inArray(caseLawDecisions.id, removedIds));
-          }
-          for (const { country, courts, ...filters } of requests) {
-            const scoped = {
-              country,
-              filters: Object.fromEntries(
-                Object.entries(filters).filter(
-                  ([, value]) => value !== undefined,
-                ),
-              ),
-              courts,
-              caseLawDb,
-            };
-            expect(await readCaseLawFilterScope(scoped)).toEqual(
-              await legacyScope(scoped),
-            );
-          }
-        },
-      ),
-      { numRuns: 40 },
-    );
+const target = fc.nat({ max: 63 });
+
+/** Corpus writes, fold progress and backlog changes, with reads between them. */
+const stepArbitrary = fc.oneof(
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      type: fc.constant("insert"),
+      decision: decisionArbitrary,
+    }),
   },
-  propertyTestTimeout(60_000),
+  {
+    weight: 2,
+    arbitrary: fc.record({
+      type: fc.constant("rename"),
+      target,
+      court: fc.constantFrom(...COURTS),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      type: fc.constantFrom("redact", "publish", "unpublish", "delete"),
+      target,
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      type: fc.constant("move"),
+      target,
+      sourceId: fc.constantFrom(openSourceId, withheldSourceId),
+    }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      type: fc.constant("fold"),
+      batchSize: fc.integer({ min: 1, max: 3 }),
+    }),
+  },
+  { weight: 1, arbitrary: fc.record({ type: fc.constant("overflow") }) },
+  { weight: 1, arbitrary: fc.record({ type: fc.constant("drain") }) },
+  {
+    weight: 4,
+    arbitrary: fc.record({
+      type: fc.constant("read"),
+      request: requestArbitrary,
+    }),
+  },
 );
 
+type Step = typeof stepArbitrary extends fc.Arbitrary<infer T> ? T : never;
+
+test(
+  "population scope equals the published-view probes on fresh counts and never refuses more on stale ones",
+  async () => {
+    const caseLawDb = readerDb(db);
+    const info = spyOn(logger, "info").mockImplementation(() => undefined);
+    const staleEvents = () =>
+      info.mock.calls.filter(
+        ([event]) => event === "case_law.filter_scope.stale",
+      ).length;
+    let run = 0;
+    let freshReads = 0;
+    let staleReads = 0;
+    const apply = async (step: Step, live: string[]) => {
+      const at = (index: number) => live.at(index % Math.max(live.length, 1));
+      switch (step.type) {
+        case "insert": {
+          const id = createSafeId<"caseLawDecision">();
+          await db.insert(caseLawDecisions).values({
+            id,
+            sourceId: step.decision.sourceId,
+            caseNumber: `${String(run)} Cdo ${String(live.length + 1)}/2026`,
+            country: step.decision.country,
+            court: step.decision.court,
+            language: step.decision.language,
+            metadata:
+              step.decision.publication === "listing-only"
+                ? LISTING_ONLY_METADATA
+                : {},
+            redactedAt:
+              step.decision.publication === "redacted" ? REDACTED_AT : null,
+          });
+          live.push(id);
+          return;
+        }
+        case "rename":
+        case "redact":
+        case "publish":
+        case "unpublish":
+        case "move":
+        case "delete": {
+          const id = at(step.target);
+          if (id === undefined) {
+            return;
+          }
+          const where = sql`${caseLawDecisions.id} = ${id}::uuid`;
+          if (step.type === "delete") {
+            await db.delete(caseLawDecisions).where(where);
+            live.splice(live.indexOf(id), 1);
+            return;
+          }
+          const change = {
+            rename: { court: step.type === "rename" ? step.court : undefined },
+            redact: { redactedAt: REDACTED_AT },
+            publish: { metadata: {}, redactedAt: null },
+            unpublish: { metadata: LISTING_ONLY_METADATA },
+            move: {
+              sourceId: step.type === "move" ? step.sourceId : undefined,
+            },
+          }[step.type];
+          await db.update(caseLawDecisions).set(change).where(where);
+          return;
+        }
+        case "fold":
+          await foldPopulation(step.batchSize);
+          return;
+        case "overflow":
+          await queueUnrelatedChanges(BACKLOG_WINDOW + 1);
+          return;
+        case "drain":
+          await drainPopulation();
+          return;
+        case "read": {
+          const { country, courts, ...sent } = step.request;
+          // The route boundary reads ids in canonical lowercase.
+          const { country: _country, ...filters } = v.parse(
+            decisionFilterValidationQuerySchema,
+            { ...sent, country },
+          );
+          const scoped = { country, filters, courts, caseLawDb };
+          const readsCounts =
+            courts.length > 0 ||
+            (filters.court ?? "") !== "" ||
+            filters.sourceId !== undefined;
+          const status = await countsStatus();
+          const legacy = await legacyScope(scoped);
+          const before = staleEvents();
+          const actual = await readCaseLawFilterScope(scoped);
+          if (!readsCounts || status === "current") {
+            freshReads += 1;
+            expect(actual).toEqual({
+              basis: CASE_LAW_FILTER_SCOPE_BASIS.fresh,
+              ...legacy,
+            });
+            return;
+          }
+          staleReads += 1;
+          expect(actual.basis).toBe(CASE_LAW_FILTER_SCOPE_BASIS.stale);
+          expect(staleEvents()).toBe(before + 1);
+          // Fail-open: whatever the probes accept is accepted, and only a
+          // language, read from the decisions themselves, is refused.
+          const refused = new Set(
+            legacy.removed.map(({ field, value }) =>
+              JSON.stringify([field, value]),
+            ),
+          );
+          for (const { field, value } of actual.removed) {
+            expect(field).toBe("lang");
+            expect(refused.has(JSON.stringify([field, value]))).toBe(true);
+          }
+          return;
+        }
+        default:
+          step satisfies never;
+          panic("Unknown generated step");
+      }
+    };
+    try {
+      await assertProperty(
+        "population scope equals the published-view probes on fresh counts and never refuses more on stale ones",
+        fc.asyncProperty(
+          fc.array(stepArbitrary, { minLength: 1, maxLength: 24 }),
+          async (steps) => {
+            run += 1;
+            await drainPopulation();
+            const live: string[] = [];
+            for (const step of steps) {
+              // db-await-in-loop: generated steps are ordered writes and reads.
+              await apply(step, live);
+            }
+          },
+        ),
+        { numRuns: 40 },
+      );
+    } finally {
+      info.mockRestore();
+    }
+    // Both regimes were exercised, so neither assertion holds vacuously.
+    expect(freshReads).toBeGreaterThan(0);
+    expect(staleReads).toBeGreaterThan(0);
+  },
+  propertyTestTimeout(120_000),
+);
+
+test("while the population seed is pending every filter is kept and the state is logged", async () => {
+  const info = spyOn(logger, "info").mockImplementation(() => undefined);
+  await db.execute(
+    sql`UPDATE case_law_population_seed_state SET phase = 'scan' WHERE slot = 0`,
+  );
+  try {
+    const filters = {
+      court: UNKNOWN_COURT,
+      lang: "zz",
+      sourceId: absentSourceId,
+    };
+    expect(
+      await readCaseLawFilterScope({
+        country: homeCountry,
+        filters,
+        courts: [UNKNOWN_COURT],
+        caseLawDb: readerDb(db),
+      }),
+    ).toEqual({
+      basis: CASE_LAW_FILTER_SCOPE_BASIS.building,
+      filters,
+      removed: [],
+    });
+    expect(info).toHaveBeenCalledWith("case_law.filter_scope.building");
+  } finally {
+    await db.execute(
+      sql`UPDATE case_law_population_seed_state SET phase = 'complete' WHERE slot = 0`,
+    );
+    info.mockRestore();
+  }
+});
+
 test("a court held only abroad is removed with its holding countries", async () => {
+  await drainPopulation();
   const foreignCountry = secondCountry ?? panic("Needs two public countries");
   await db.insert(caseLawDecisions).values({
     id: createSafeId<"caseLawDecision">(),
@@ -380,6 +618,7 @@ test("a court held only abroad is removed with its holding countries", async () 
       caseLawDb: readerDb(db),
     }),
   ).toEqual({
+    basis: CASE_LAW_FILTER_SCOPE_BASIS.fresh,
     filters: {},
     removed: [
       {
@@ -424,25 +663,26 @@ test("one statement per call whatever the number of courts, and one per call acr
 
 test("court and source scope reads no decision relation at any court count", async () => {
   for (const courts of [[COURTS[0]], [...COURTS, UNKNOWN_COURT]]) {
-    await withPublicLawReaderRole(db, async (roleTx) => {
-      const query = caseLawFilterPopulationQuery({
-        tx: asTestRaw<CaseLawPublicReadTransaction>(roleTx),
-        country: homeCountry,
-        courts,
-        sourceId: openSourceId,
-      });
-      const relations = scanOccurrences(
-        explainRoot(await roleTx.execute(sql`EXPLAIN (FORMAT JSON) ${query}`)),
-      ).map(({ relation }) => relation);
-      expect(relations).toContain("case_law_population_counts");
-      expect(
-        relations.filter(
-          (relation) =>
-            relation === "case_law_decisions" ||
-            relation === "case_law_population_projections",
-        ),
-      ).toEqual([]);
+    const captured: CapturedStatement[] = [];
+    // db-await-in-loop: two fixed court counts, each explained on its own.
+    await readCaseLawFilterScope({
+      country: homeCountry,
+      filters: { sourceId: openSourceId },
+      courts,
+      caseLawDb: capturingReaderDb(captured),
     });
+    expect(captured).toHaveLength(1);
+    const relations = (await plansOf(captured)).flatMap((plan) =>
+      scanOccurrences(explainRoot(plan)).map(({ relation }) => relation),
+    );
+    expect(relations).toContain("case_law_population_counts");
+    expect(
+      relations.filter(
+        (relation) =>
+          relation === "case_law_decisions" ||
+          relation === "case_law_population_projections",
+      ),
+    ).toEqual([]);
   }
 });
 
@@ -520,22 +760,32 @@ const sharedBlocks = (plan: unknown): number => {
   );
 };
 
-/** Shared blocks the captured statements touch, executed as the public reader. */
-const blocksOf = async (captured: readonly CapturedStatement[]) => {
-  let total = 0;
+/** Each captured statement executed and explained as the public reader. */
+const plansOf = async (captured: readonly CapturedStatement[]) => {
+  const plans: unknown[] = [];
   for (const { text, params } of captured) {
     // db-await-in-loop: a scope read issues at most one statement; each is measured in turn.
-    total += await client.transaction(async (tx) => {
-      await tx.query("SET LOCAL ROLE stella_public_law_reader");
-      const explained = await tx.query(
-        `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`,
-        params,
-      );
-      return sharedBlocks(explained.rows);
-    });
+    plans.push(
+      await client.transaction(async (tx) => {
+        await tx.query("SET LOCAL ROLE stella_public_law_reader");
+        return (
+          await tx.query(
+            `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) ${text}`,
+            params,
+          )
+        ).rows;
+      }),
+    );
   }
-  return total;
+  return plans;
 };
+
+/** Shared blocks the captured statements touch, executed as the public reader. */
+const blocksOf = async (captured: readonly CapturedStatement[]) =>
+  (await plansOf(captured)).reduce<number>(
+    (total, plan) => total + sharedBlocks(plan),
+    0,
+  );
 
 /** The search body's own bound on `courts`, so the widest request is measured. */
 const COURTS_MAX = (() => {
@@ -594,7 +844,14 @@ const missPathInputs = (): Record<string, ScopeInput> => ({
   sourceAbsent: { country: homeCountry, filters: { sourceId: absentSourceId } },
 });
 
+/** Folded counts: the court vocabulary's index pages and the policy check. */
 const SCOPE_READ_BLOCK_BUDGET = 64;
+/**
+ * A full pending window of 16,384 queued changes is read twice, by the backlog
+ * check and by the live view: about 235 blocks each with their index, on top
+ * of the folded read.
+ */
+const SCOPE_READ_PENDING_WINDOW_BLOCK_BUDGET = 512;
 
 test(
   "court and source scope reads the same blocks at N and 2N rejected rows",
@@ -602,36 +859,24 @@ test(
     await db
       .insert(caseLawSources)
       .values(caseLawSourceRow({ id: missSourceId, adapterKey: "scope-miss" }));
-    // The live view's pending window is bounded by the view itself; the
-    // folded counts are what a request reads in steady state.
-    const fold = async () => {
-      for (let batch = 0; batch < 64; batch += 1) {
-        // db-await-in-loop: the fold owner drains its queue in bounded batches.
-        const result = await client.query<{ done: boolean }>(
-          "SELECT done FROM public.fold_case_law_population_counts(2048)",
-        );
-        if (result.rows.at(0)?.done === true) {
-          return;
-        }
-      }
-      panic("The population fold did not drain");
-    };
-    const measure = async () => {
-      await fold();
+    const measureInputs = async (withLegacy: boolean) => {
       const blocks: Record<string, { current: number; legacy: number }> = {};
       for (const [name, input] of Object.entries(missPathInputs())) {
         const current: CapturedStatement[] = [];
         const legacy: CapturedStatement[] = [];
         // db-await-in-loop: one fixed input per case, measured in isolation.
-        await readCaseLawFilterScope({
+        const read = await readCaseLawFilterScope({
           ...input,
           caseLawDb: capturingReaderDb(current),
         });
-        await legacyScope({
-          ...input,
-          courts: input.courts ?? [],
-          caseLawDb: capturingReaderDb(legacy),
-        });
+        expect(read.basis).toBe(CASE_LAW_FILTER_SCOPE_BASIS.fresh);
+        if (withLegacy) {
+          await legacyScope({
+            ...input,
+            courts: input.courts ?? [],
+            caseLawDb: capturingReaderDb(legacy),
+          });
+        }
         blocks[name] = {
           current: await blocksOf(current),
           legacy: await blocksOf(legacy),
@@ -639,23 +884,39 @@ test(
       }
       return blocks;
     };
+    const measure = async () => {
+      await drainPopulation();
+      await vacuumPopulation();
+      const folded = await measureInputs(true);
+      // The widest backlog the live counts still read.
+      await queueUnrelatedChanges(BACKLOG_WINDOW);
+      const pending = await measureInputs(false);
+      await drainPopulation();
+      return { folded, pending };
+    };
     await seedRejectedPopulation(2000, 0);
     const atN = await measure();
     await seedRejectedPopulation(2000, 2000);
     const at2N = await measure();
-    for (const [name, { current }] of Object.entries(atN)) {
-      expect({ name, blocks: at2N[name]?.current }).toEqual({
-        name,
-        blocks: current,
-      });
-      expect(current).toBeLessThanOrEqual(SCOPE_READ_BLOCK_BUDGET);
+    for (const [regime, budget] of [
+      ["folded", SCOPE_READ_BLOCK_BUDGET],
+      ["pending", SCOPE_READ_PENDING_WINDOW_BLOCK_BUDGET],
+    ] as const) {
+      for (const [name, { current }] of Object.entries(atN[regime])) {
+        expect({ regime, name, blocks: at2N[regime][name]?.current }).toEqual({
+          regime,
+          name,
+          blocks: current,
+        });
+        expect(current).toBeLessThanOrEqual(budget);
+      }
     }
     // The fixture reaches the fault: the probes grow with rejected rows.
     expect(
-      Object.entries(atN).some(
-        ([name, { legacy }]) => (at2N[name]?.legacy ?? 0) > legacy,
+      Object.entries(atN.folded).some(
+        ([name, { legacy }]) => (at2N.folded[name]?.legacy ?? 0) > legacy,
       ),
     ).toBe(true);
   },
-  propertyTestTimeout(60_000),
+  propertyTestTimeout(120_000),
 );

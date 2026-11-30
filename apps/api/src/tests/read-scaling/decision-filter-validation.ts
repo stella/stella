@@ -12,6 +12,7 @@ import type {
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
 import { runWithMeasuredQueryCounter } from "@/api/lib/db-query-counter";
+import { isRecord } from "@/api/lib/type-guards";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import {
   caseLawPublishedDecisionsFixtureSql,
@@ -40,6 +41,27 @@ export const decisionFilterValidationScalingScenario = {
     }
     await db.execute(caseLawPublishedDecisionsFixtureSql);
     await db.execute(caseLawUnredactedDecisionsFixtureSql);
+    // Court and source membership read the population counts: a temporary
+    // copy stands in for the live view, as the temporary decisions stand in
+    // for the corpus.
+    await db.execute(sql`CREATE TEMP TABLE case_law_population_counts (
+      LIKE public.case_law_population_counts INCLUDING DEFAULTS
+    )`);
+    await db.execute(sql`CREATE TEMP VIEW case_law_population_counts_live AS
+      SELECT kind, country, source_id, value, total
+      FROM pg_temp.case_law_population_counts`);
+    // The counts are read only once their seed has completed.
+    for (let batch = 0; batch < 512; batch += 1) {
+      // db-await-in-loop: the seed owner advances in bounded batches.
+      const [seed] = [
+        ...(await db.execute(
+          sql`SELECT done FROM public.seed_case_law_population_counts(2048)`,
+        )),
+      ];
+      if (isRecord(seed) && seed["done"] === true) {
+        break;
+      }
+    }
     const sourceId = createSafeId<"caseLawSource">();
     await db.insert(caseLawSources).values({
       id: sourceId,
@@ -65,6 +87,10 @@ export const decisionFilterValidationScalingScenario = {
         metadata: {},
       })),
     );
+    await db.execute(sql`INSERT INTO case_law_population_counts
+      (kind, country, source_id, value, total)
+      VALUES ('court', 'CZE', ${sourceId}::uuid, 'Nejvyšší soud', ${size}),
+        ('country', 'CZE', ${sourceId}::uuid, 'CZE', ${size})`);
     const caseLawDb = asTestRaw<CaseLawPublicReadDb>(
       async <T>(
         read: (tx: CaseLawPublicReadTransaction) => Promise<T>,

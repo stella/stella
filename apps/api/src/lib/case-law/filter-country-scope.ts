@@ -1,6 +1,7 @@
 import { panic, Result } from "better-result";
 import { and, eq, inArray, or, sql } from "drizzle-orm";
 import { unionAll } from "drizzle-orm/pg-core";
+import * as v from "valibot";
 
 import {
   type CaseLawScopedFilterField,
@@ -9,17 +10,40 @@ import {
 } from "@stll/api-contract/case-law-filter-scope";
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
 
-import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
+import {
+  type CASE_LAW_POPULATION_KINDS,
+  caseLawSources,
+  publishedCaseLawDecisions,
+} from "@/api/db/schema";
 import type {
   CaseLawPublicReadDb,
   CaseLawPublicReadTransaction,
 } from "@/api/lib/case-law-public-read-db";
-import { isCaseLawPopulationBuilding } from "@/api/lib/case-law/population-count-freshness";
+import {
+  isCaseLawPopulationBuilding,
+  populationCountsFreshness,
+  populationCountsFreshnessSchema,
+} from "@/api/lib/case-law/population-count-freshness";
 import { caseLawPopulationRows } from "@/api/lib/case-law/population-counts";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
+import { executedRows } from "@/api/lib/db/executed-rows";
 import { logger } from "@/api/lib/observability/logger";
 
 type MembershipField = Exclude<CaseLawScopedFilterField, "type">;
+
+const MEMBERSHIP_FIELDS = [
+  "court",
+  "lang",
+  "sourceId",
+] as const satisfies readonly MembershipField[];
+
+type PopulationKind = (typeof CASE_LAW_POPULATION_KINDS)[number];
+
+/** The population bucket that answers each counted membership. */
+const MEMBERSHIP_KIND = {
+  court: "court",
+  sourceId: "country",
+} as const satisfies Record<Exclude<MembershipField, "lang">, PopulationKind>;
 
 type CaseLawFilterPopulationQueryOptions = {
   tx: CaseLawPublicReadTransaction;
@@ -51,11 +75,11 @@ export const caseLawFilterPopulationQuery = ({
     tx
       .select({
         field:
-          sql<MembershipField>`(CASE WHEN ${population.kind} = 'court' THEN 'court' ELSE 'sourceId' END)`.as(
+          sql<MembershipField>`(CASE WHEN ${population.kind} = ${MEMBERSHIP_KIND.court} THEN ${"court" satisfies MembershipField} ELSE ${"sourceId" satisfies MembershipField} END)`.as(
             "facet_key",
           ),
         value:
-          sql<string>`(CASE WHEN ${population.kind} = 'court' THEN ${population.value}::text ELSE ${population.sourceId}::text END)`.as(
+          sql<string>`(CASE WHEN ${population.kind} = ${MEMBERSHIP_KIND.court} THEN ${population.value}::text ELSE ${population.sourceId}::text END)`.as(
             "value",
           ),
         country: sql<string>`${population.country}::text`.as("country"),
@@ -66,14 +90,14 @@ export const caseLawFilterPopulationQuery = ({
           courts.length === 0
             ? undefined
             : and(
-                eq(population.kind, "court"),
+                eq(population.kind, MEMBERSHIP_KIND.court),
                 inArray(population.value, [...courts]),
                 inArray(population.country, [...PUBLIC_CASE_LAW_COUNTRIES]),
               ),
           sourceId === undefined
             ? undefined
             : and(
-                eq(population.kind, "country"),
+                eq(population.kind, MEMBERSHIP_KIND.sourceId),
                 eq(population.country, country),
                 sql`${population.sourceId} = ${sourceId}::uuid`,
               ),
@@ -101,7 +125,9 @@ export const caseLawLanguageMembershipQuery = ({
 }: CaseLawLanguageMembershipQueryOptions) =>
   tx
     .select({
-      field: sql<MembershipField>`'lang'::text`.as("facet_key"),
+      field: sql<MembershipField>`${"lang" satisfies MembershipField}::text`.as(
+        "facet_key",
+      ),
       value: sql<string>`${language}::text`.as("value"),
       country: sql<string>`${country}::text`.as("country"),
     })
@@ -120,6 +146,37 @@ export const caseLawLanguageMembershipQuery = ({
     .limit(1);
 
 type CaseLawFilterScope = ReturnType<typeof normalizeCaseLawCountryFilters>;
+
+/** How far the scope's counted memberships can be trusted. */
+export const CASE_LAW_FILTER_SCOPE_BASIS = {
+  /** Counts current to the read's snapshot, or no count read at all. */
+  fresh: "fresh",
+  /** Folded counts only: the pending backlog is beyond the live window. */
+  stale: "stale",
+  /** The population seed is pending: no count can be read. */
+  building: "building",
+} as const;
+
+type LanguageRemoval = {
+  field: "lang";
+  value: string;
+  countries: string[];
+};
+
+/**
+ * A court or source is refused only on fresh counts. Otherwise a value the
+ * counts miss may exist, so it is kept as sent; only a language, read from
+ * the published decisions themselves, can still be refused.
+ */
+export type CaseLawFilterScopeRead =
+  | ({ basis: typeof CASE_LAW_FILTER_SCOPE_BASIS.fresh } & CaseLawFilterScope)
+  | {
+      basis:
+        | typeof CASE_LAW_FILTER_SCOPE_BASIS.stale
+        | typeof CASE_LAW_FILTER_SCOPE_BASIS.building;
+      filters: CaseLawFilterScope["filters"];
+      removed: LanguageRemoval[];
+    };
 
 type ScopeFromHoldersOptions = {
   country: string;
@@ -173,6 +230,51 @@ const publicCountryRank = (country: string) =>
   PUBLIC_COUNTRY_RANK.get(country) ??
   panic(`Filter scope named a country no public surface admits: ${country}`);
 
+const inPublicOrder = (countries: Iterable<string>) =>
+  [...new Set(countries)].toSorted(
+    (left, right) => publicCountryRank(left) - publicCountryRank(right),
+  );
+
+type KeptMembershipOptions = Omit<ScopeFromHoldersOptions, "holders"> & {
+  basis:
+    | typeof CASE_LAW_FILTER_SCOPE_BASIS.stale
+    | typeof CASE_LAW_FILTER_SCOPE_BASIS.building;
+  holders: (field: MembershipField, value: string) => readonly string[];
+};
+
+/** Counted memberships kept as sent: the requested country holds them. */
+const keptMembershipScope = ({
+  basis,
+  country,
+  holders,
+  ...options
+}: KeptMembershipOptions): CaseLawFilterScopeRead => {
+  const scope = scopeFromHolders({
+    ...options,
+    country,
+    holders: (field, value) =>
+      field === "lang"
+        ? holders(field, value)
+        : inPublicOrder([country, ...holders(field, value)]),
+  });
+  return {
+    basis,
+    filters: scope.filters,
+    removed: scope.removed.map((entry) =>
+      entry.field === "lang"
+        ? { field: entry.field, value: entry.value, countries: entry.countries }
+        : panic("A scope not read fresh refused a counted membership"),
+    ),
+  };
+};
+
+const scopeReadRowSchema = v.object({
+  freshness: v.nullable(populationCountsFreshnessSchema),
+  memberships: v.array(
+    v.tuple([v.picklist(MEMBERSHIP_FIELDS), v.string(), v.string()]),
+  ),
+});
+
 type ReadCaseLawFilterScopeOptions = {
   country: string;
   filters: CaseLawScopedFilters;
@@ -183,14 +285,15 @@ type ReadCaseLawFilterScopeOptions = {
 /**
  * Each facet is checked independently: an empty intersection does not
  * invalidate it. At most one statement, whatever the number of courts, and
- * none over decision rows unless a language is filtered.
+ * none over decision rows unless a language is filtered. The counts'
+ * freshness is read in the same statement.
  */
 export const readCaseLawFilterScope = async ({
   country,
   filters,
   caseLawDb,
   courts = [],
-}: ReadCaseLawFilterScopeOptions): Promise<CaseLawFilterScope> => {
+}: ReadCaseLawFilterScopeOptions): Promise<CaseLawFilterScopeRead> => {
   const present = (value: string | undefined) =>
     value === undefined || value === "" ? undefined : value;
   const court = present(filters.court);
@@ -199,38 +302,45 @@ export const readCaseLawFilterScope = async ({
   const requestedCourts = [
     ...new Set([...(court === undefined ? [] : [court]), ...courts]),
   ];
-  if (
-    requestedCourts.length === 0 &&
-    language === undefined &&
-    sourceId === undefined
-  ) {
-    return scopeFromHolders({
-      country,
-      filters,
-      courts,
-      holders: () => [],
-    });
+  const counted = requestedCourts.length > 0 || sourceId !== undefined;
+  if (!counted && language === undefined) {
+    return {
+      basis: CASE_LAW_FILTER_SCOPE_BASIS.fresh,
+      ...scopeFromHolders({ country, filters, courts, holders: () => [] }),
+    };
   }
   const read = await Result.tryPromise({
     try: async () =>
       await caseLawDb(async (tx) => {
-        const population =
-          requestedCourts.length === 0 && sourceId === undefined
-            ? undefined
-            : caseLawFilterPopulationQuery({
-                tx,
-                country,
-                courts: requestedCourts,
-                sourceId,
-              });
+        const population = counted
+          ? caseLawFilterPopulationQuery({
+              tx,
+              country,
+              courts: requestedCourts,
+              sourceId,
+            })
+          : undefined;
         const languageProbe =
           language === undefined
             ? undefined
             : caseLawLanguageMembershipQuery({ tx, language, country });
-        if (population !== undefined && languageProbe !== undefined) {
-          return await unionAll(population, languageProbe);
-        }
-        return await (population ?? languageProbe ?? []);
+        const membership =
+          population !== undefined && languageProbe !== undefined
+            ? unionAll(population, languageProbe)
+            : (population ??
+              languageProbe ??
+              panic("A filter scope read requires a membership"));
+        return executedRows(
+          await tx.execute(sql`
+            SELECT
+              ${counted ? populationCountsFreshness : sql`NULL::jsonb`} AS freshness,
+              coalesce(
+                (SELECT jsonb_agg(jsonb_build_array(held.facet_key, held.value, held.country))
+                 FROM (${membership}) AS held),
+                '[]'::jsonb
+              ) AS memberships
+          `),
+        );
       }),
     catch: (cause) => cause,
   });
@@ -238,31 +348,48 @@ export const readCaseLawFilterScope = async ({
     if (!isCaseLawPopulationBuilding(read.error)) {
       return await Promise.reject(read.error);
     }
-    // While the population seed is pending no membership can be stated, so
-    // every filter is kept as sent: a filter only narrows, and a value the
-    // corpus does not hold then matches nothing instead of failing the read.
     logger.info("case_law.filter_scope.building");
-    return scopeFromHolders({
+    return keptMembershipScope({
+      basis: CASE_LAW_FILTER_SCOPE_BASIS.building,
       country,
       filters,
       courts,
+      // Nothing was read, the language probe included: every filter is kept.
       holders: () => [country],
     });
   }
-  const held = new Map<string, Set<string>>();
-  for (const row of read.value) {
-    const key = JSON.stringify([row.field, row.value]);
-    held.set(key, (held.get(key) ?? new Set<string>()).add(row.country));
+  const parsed = v.safeParse(scopeReadRowSchema, read.value.at(0));
+  if (!parsed.success) {
+    return panic("Invalid case-law filter scope row");
   }
-  return scopeFromHolders({
-    country,
-    filters,
-    courts,
-    holders: (field, value) =>
-      [...(held.get(JSON.stringify([field, value])) ?? [])].toSorted(
-        (left, right) => publicCountryRank(left) - publicCountryRank(right),
-      ),
-  });
+  const held = new Map<string, Set<string>>();
+  for (const [field, value, holder] of parsed.output.memberships) {
+    const key = JSON.stringify([field, value]);
+    held.set(key, (held.get(key) ?? new Set<string>()).add(holder));
+  }
+  const holders = (field: MembershipField, value: string) => {
+    const holding = held.get(JSON.stringify([field, value]));
+    // No row: no public country holds the value.
+    return holding === undefined ? [] : inPublicOrder(holding);
+  };
+  const { freshness } = parsed.output;
+  if (freshness?.status === "stale") {
+    logger.info("case_law.filter_scope.stale", {
+      fold: freshness.fold,
+      foldedAt: freshness.foldedAt,
+    });
+    return keptMembershipScope({
+      basis: CASE_LAW_FILTER_SCOPE_BASIS.stale,
+      country,
+      filters,
+      courts,
+      holders,
+    });
+  }
+  return {
+    basis: CASE_LAW_FILTER_SCOPE_BASIS.fresh,
+    ...scopeFromHolders({ country, filters, courts, holders }),
+  };
 };
 
 /**
@@ -272,12 +399,12 @@ export const readCaseLawFilterScope = async ({
  */
 export const callScopedCaseLawFilterScopeReader =
   (): typeof readCaseLawFilterScope => {
-    const reads = new Map<string, Promise<CaseLawFilterScope>>();
+    const reads = new Map<string, Promise<CaseLawFilterScopeRead>>();
     return async (options) => {
       const key = JSON.stringify([
         options.country,
         options.filters,
-        options.courts ?? [],
+        options.courts,
       ]);
       const pending = reads.get(key) ?? readCaseLawFilterScope(options);
       reads.set(key, pending);

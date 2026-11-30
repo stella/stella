@@ -152,7 +152,10 @@ import {
   decisionTypeKindSql,
 } from "@/api/lib/case-law/decision-type-filter-sql";
 import { classifiedDecisionTypeKind } from "@/api/lib/case-law/decision-type-kind";
-import { readCaseLawFilterScope } from "@/api/lib/case-law/filter-country-scope";
+import {
+  CASE_LAW_FILTER_SCOPE_BASIS,
+  readCaseLawFilterScope,
+} from "@/api/lib/case-law/filter-country-scope";
 import { reportCaseLawIncompleteAnswer } from "@/api/lib/case-law/incomplete-answer-telemetry";
 import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
 import { readCaseLawSourceRegistry } from "@/api/lib/case-law/non-redistributable-sources";
@@ -575,10 +578,21 @@ export const searchDecisionsHandler = async ({
     },
     caseLawDb,
   });
-  if (filterScope.removed.length > 0) {
-    return status(400, {
-      message: `Filters do not belong to ${country}: ${filterScope.removed.map((filter) => filter.field).join(", ")}`,
-    });
+  // Counts not known fresh keep every court and source: only a language can
+  // be refused there.
+  switch (filterScope.basis) {
+    case CASE_LAW_FILTER_SCOPE_BASIS.fresh:
+    case CASE_LAW_FILTER_SCOPE_BASIS.stale:
+    case CASE_LAW_FILTER_SCOPE_BASIS.building:
+      if (filterScope.removed.length > 0) {
+        return status(400, {
+          message: `Filters do not belong to ${country}: ${filterScope.removed.map((filter) => filter.field).join(", ")}`,
+        });
+      }
+      break;
+    default:
+      filterScope satisfies never;
+      return panic("Unknown case-law filter scope basis");
   }
 
   const docketRefusal = docketFilterRefusal({ ...body, country });
