@@ -298,6 +298,7 @@ import {
 import {
   createSsoSignInPlugin,
   SSO_ACCOUNT_FIELDS,
+  SSO_COOKIE_OVERRIDES,
   SSO_SESSION_FIELDS,
   ssoAccountCreateFields,
   ssoAccountUpdateFields,
@@ -2396,6 +2397,7 @@ export const createAuth = (
       // header, so rate limits and session addresses use the same value.
       ipAddress: { ipAddressHeaders: [AUTH_CLIENT_ADDRESS_HEADER] },
       cookiePrefix,
+      cookies: SSO_COOKIE_OVERRIDES,
       database: AUTH_DATABASE_ID_OPTIONS,
       useSecureCookies,
     },
