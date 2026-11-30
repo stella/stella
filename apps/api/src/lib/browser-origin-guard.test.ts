@@ -7,7 +7,8 @@ const providerFormPost = {
   origin: "https://idp.example",
   pathname: "/api/auth/callback/idp",
 };
-const samlAssertionConsumer = /^\/api\/auth\/sso\/saml2\/sp\/acs\/[^/]+$/u;
+const samlAssertionConsumer =
+  /^\/api\/auth\/sso\/saml2\/sp\/acs\/[A-Za-z0-9_-]+$/u;
 const guard = (
   request: Pick<
     Parameters<typeof shouldRejectBrowserMutation>[0],
@@ -140,6 +141,8 @@ describe("browser mutation origin guard", () => {
       "/api/auth/sso/saml2/sp/metadata",
       "/api/auth/sign-in/sso",
       "/x/api/auth/sso/saml2/sp/acs/a",
+      "/api/auth/sso/saml2/sp/acs/a%2Fb",
+      "/api/auth/sso/saml2/sp/acs/a.b",
     ]) {
       expect(
         guard({

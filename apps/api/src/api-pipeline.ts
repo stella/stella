@@ -170,7 +170,7 @@ const CROSS_SITE_FORM_POSTS = [APPLE_FORM_POST];
  * timestamps and that it answers a request this server started (InResponseTo).
  */
 const ANY_ORIGIN_FORM_POST_PATHS = [
-  new RegExp(`^${AUTH_API_PATH}/sso/saml2/sp/acs/[^/]+$`, "u"),
+  new RegExp(`^${AUTH_API_PATH}/sso/saml2/sp/acs/[A-Za-z0-9_-]+$`, "u"),
 ];
 
 /** A browser mutation from an origin the app does not run on is refused. */
