@@ -11,8 +11,12 @@ import {
 import {
   DECISION_QUERY_CLASS,
   decisionQueryClass,
+  recordCaseLawSearchCall,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
+  SEARCH_CALL_OUTCOME,
+  SEARCH_CALL_SURFACE,
+  timeCaseLawSearchPhrasing,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { HttpStatusResponse } from "@/api/http/status";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
@@ -81,6 +85,7 @@ describe("the completed-search record", () => {
       },
     },
     earlyStopped: true,
+    engineRequests: 3,
     // A filtered first page after another reader's: the facets whose query
     // the toggle left alone came from the cache, one joined a call already in
     // flight, and the rest went to the engine.
@@ -200,6 +205,7 @@ describe("the completed-search record", () => {
     expect(record.attributes).toEqual({
       queryClass: "phrase",
       country: "cz",
+      engineRequests: 3,
       rounds: 1,
       highlightRounds: 1,
       malformed: 3,
@@ -300,6 +306,120 @@ describe("the completed-search record", () => {
     expect(Number(attributes["scanAndFacetsMs"])).toBeGreaterThanOrEqual(
       Number(attributes["indexMs"]),
     );
+  });
+});
+
+describe("the search-call record", () => {
+  let recording: RecordingLogger;
+
+  beforeEach(() => {
+    recording = installRecordingLogger();
+  });
+
+  afterEach(() => {
+    recording.restore();
+  });
+
+  const shape = {
+    intent: "term",
+    filter: "none",
+    phrasings: "1",
+    page: "first",
+  } as const;
+
+  const callRecords = () =>
+    recording.records.filter(
+      ({ message }) => message === "case_law.search_call.completed",
+    );
+
+  test("a call that throws writes its record once and rejects as it did", async () => {
+    const cause = new Error("over budget");
+    const outcome = await Result.tryPromise({
+      try: async () =>
+        await recordCaseLawSearchCall({
+          surface: SEARCH_CALL_SURFACE.http,
+          shape,
+          country: "CZE",
+          outcomeOf: (settled) =>
+            settled.type === "thrown" && settled.error === cause
+              ? SEARCH_CALL_OUTCOME.timeout
+              : SEARCH_CALL_OUTCOME.failed,
+          run: async () =>
+            await timeCaseLawSearchPhrasing(
+              async () => {
+                throw cause;
+              },
+              () => true,
+            ),
+        }),
+      catch: (error) => error,
+    });
+
+    expect(Result.isError(outcome) && outcome.error).toBe(cause);
+    expect(callRecords()).toHaveLength(1);
+    const attributes = callRecords().at(0)?.attributes ?? {};
+    expect(attributes).toMatchObject({
+      surface: "http",
+      shape: "term/none/1/first",
+      outcome: "timeout",
+      phrasingRecords: 0,
+      engineRequests: 0,
+      dbMs: 0,
+    });
+    // A phrasing that threw answered nothing, though it took its time.
+    expect(attributes).not.toHaveProperty("firstResultMs");
+    expect(attributes).toHaveProperty("slowestPhrasingMs");
+  });
+
+  test("a phrasing record outside any call is left alone", () => {
+    reportCaseLawSearchCompleted({
+      candidatesHydrated: 1,
+      country: "CZE",
+      db: {
+        reads: 0,
+        msByRead: {
+          alternates: 0,
+          candidates: 0,
+          courtWeights: 0,
+          identity: 0,
+          page: 0,
+          servingGeneration: 0,
+          sourceRegistry: 0,
+        },
+      },
+      earlyStopped: false,
+      engineRequests: 1,
+      facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
+      facetMs: 0,
+      hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
+      hitsReturned: 0,
+      highlightRounds: 0,
+      indexMs: 0,
+      pageRowsRead: 0,
+      passagesScanned: 0,
+      queryClass: "term",
+      roundCapHit: false,
+      rounds: 1,
+      scanAndFacetsMs: 0,
+      totalMs: 1,
+    });
+
+    expect(recording.records.map(({ message }) => message)).toEqual([
+      "case_law.search.completed",
+    ]);
+  });
+
+  test("timing a phrasing outside a call is a programming error", async () => {
+    const outcome = await Result.tryPromise({
+      try: async () =>
+        await timeCaseLawSearchPhrasing(
+          async () => await Promise.resolve("page"),
+          () => true,
+        ),
+      catch: (error) => error,
+    });
+
+    expect(Result.isError(outcome)).toBe(true);
   });
 });
 

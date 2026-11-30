@@ -3636,6 +3636,7 @@ export const searchCorpusIndexDecisions = async (
       hitDispositions: hitDispositions.snapshot(),
       country: body.country,
       db: dbTimer.timing(),
+      engineRequests: trace.engineRequests,
       facetCache,
       facetMs,
       hitsReturned,

@@ -1,8 +1,10 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
+import { AsyncLocalStorage } from "node:async_hooks";
 
 import type { DecisionQueryIntent } from "@stll/api-contract/decision-query-intent";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 
+import type { SearchCallShape } from "@/api/handlers/case-law/decisions/search-call-shape";
 import type { CorpusAggregateCacheOutcome } from "@/api/lib/legal-search/corpus-aggregate-cache";
 import type { CorpusHitDispositionCounts } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
@@ -214,20 +216,115 @@ const createCaseLawSearchDbTimer = (): CaseLawSearchDbTimer => {
   };
 };
 
+/** Whole milliseconds per read, as a record logs them. */
+const roundedDbTiming = ({
+  reads,
+  msByRead,
+}: CaseLawSearchDbTiming): CaseLawSearchDbTiming => ({
+  reads,
+  msByRead: {
+    alternates: Math.round(msByRead.alternates),
+    candidates: Math.round(msByRead.candidates),
+    courtWeights: Math.round(msByRead.courtWeights),
+    identity: Math.round(msByRead.identity),
+    page: Math.round(msByRead.page),
+    servingGeneration: Math.round(msByRead.servingGeneration),
+    sourceRegistry: Math.round(msByRead.sourceRegistry),
+  },
+});
+
 /**
  * Flat, one attribute per read, and the total is what those attributes add
  * up to: a breakdown that does not reconcile with its total is worse than
  * no breakdown.
  */
 const dbAttributes = (db: CaseLawSearchDbTiming): LoggerAttributes => {
+  const rounded = roundedDbTiming(db);
   const msByAttribute = new Map<string, number>();
   let dbMs = 0;
   for (const read of Object.values(CASE_LAW_SEARCH_DB_READ)) {
-    const ms = Math.round(db.msByRead[read]);
+    const ms = rounded.msByRead[read];
     msByAttribute.set(DB_READ_ATTRIBUTE[read], ms);
     dbMs += ms;
   }
   return { dbReads: db.reads, dbMs, ...Object.fromEntries(msByAttribute) };
+};
+
+/**
+ * The work one phrasing's record reports, as it logs it: a call's record
+ * sums exactly these numbers, so the two reconcile.
+ */
+type CaseLawSearchPhrasingWork = {
+  engineRequests: number;
+  rounds: number;
+  highlightRounds: number;
+  passagesScanned: number;
+  candidatesHydrated: number;
+  pageRowsRead: number;
+  db: CaseLawSearchDbTiming;
+};
+
+const emptyPhrasingWork = (): CaseLawSearchPhrasingWork => ({
+  engineRequests: 0,
+  rounds: 0,
+  highlightRounds: 0,
+  passagesScanned: 0,
+  candidatesHydrated: 0,
+  pageRowsRead: 0,
+  db: {
+    reads: 0,
+    msByRead: {
+      alternates: 0,
+      candidates: 0,
+      courtWeights: 0,
+      identity: 0,
+      page: 0,
+      servingGeneration: 0,
+      sourceRegistry: 0,
+    },
+  },
+});
+
+/**
+ * One search call as its caller made it: an MCP tool call runs a search per
+ * phrasing, and each phrasing writes its own record, so only the call can
+ * say how long the caller waited and what the whole answer cost.
+ */
+type CaseLawSearchCall = {
+  readonly startedAt: number;
+  /** Phrasing records written inside the call, completed or not. */
+  phrasingRecords: number;
+  /** From the call's start to the first phrasing that answered a page. */
+  firstResultMs: number | null;
+  slowestPhrasingMs: number | null;
+  readonly work: CaseLawSearchPhrasingWork;
+};
+
+const searchCallStore = new AsyncLocalStorage<CaseLawSearchCall>();
+
+/**
+ * Adds a phrasing's work to the call it ran in. A search outside any call
+ * (the OpenAI-compatible search) adds nothing. A phrasing that outlives its
+ * call, one the call's deadline stopped waiting for, writes its own record
+ * after the call's, so the call does not count it.
+ */
+const addPhrasingWorkToCall = (work: CaseLawSearchPhrasingWork): void => {
+  const call = searchCallStore.getStore();
+  if (call === undefined) {
+    return;
+  }
+  const sum = call.work;
+  call.phrasingRecords += 1;
+  sum.engineRequests += work.engineRequests;
+  sum.rounds += work.rounds;
+  sum.highlightRounds += work.highlightRounds;
+  sum.passagesScanned += work.passagesScanned;
+  sum.candidatesHydrated += work.candidatesHydrated;
+  sum.pageRowsRead += work.pageRowsRead;
+  sum.db.reads += work.db.reads;
+  for (const read of Object.values(CASE_LAW_SEARCH_DB_READ)) {
+    sum.db.msByRead[read] += work.db.msByRead[read];
+  }
 };
 
 /**
@@ -266,12 +363,18 @@ const reportCaseLawSearchIncomplete = (
 ): void => {
   const unfinished = trace.dbTimer.unfinished();
   const remainingBudgetMs = remainingRequestBudgetMs();
+  const db = trace.dbTimer.timing();
+  addPhrasingWorkToCall({
+    ...emptyPhrasingWork(),
+    engineRequests: trace.engineRequests,
+    db: roundedDbTiming(db),
+  });
   logger.warn("case_law.search.incomplete", {
     outcome,
     phase: trace.phase,
     ...(trace.queryClass === null ? {} : { queryClass: trace.queryClass }),
     ...(trace.country === undefined ? {} : { country: trace.country }),
-    ...dbAttributes(trace.dbTimer.timing()),
+    ...dbAttributes(db),
     dbUnfinishedReads: unfinished.map(({ read }) => read).join(","),
     dbUnfinishedMs: Math.round(Math.max(0, ...unfinished.map(({ ms }) => ms))),
     engineRequests: trace.engineRequests,
@@ -377,6 +480,8 @@ type CaseLawSearchCompletedEvent = {
    * never be added; `scanAndFacetsMs` is what the request waited on the two.
    */
   indexMs: number;
+  /** Calls the corpus index was sent, the scan's, the facets' and the highlight's. */
+  engineRequests: number;
   /** Wide rows read for the page, after ranking decided which ids it holds. */
   pageRowsRead: number;
   passagesScanned: number;
@@ -410,6 +515,7 @@ export const reportCaseLawSearchCompleted = ({
   country,
   db,
   earlyStopped,
+  engineRequests,
   facetCache,
   facetMs,
   hitsReturned,
@@ -423,10 +529,20 @@ export const reportCaseLawSearchCompleted = ({
   scanAndFacetsMs,
   totalMs,
 }: CaseLawSearchCompletedEvent): void => {
+  addPhrasingWorkToCall({
+    engineRequests,
+    rounds,
+    highlightRounds,
+    passagesScanned,
+    candidatesHydrated,
+    pageRowsRead,
+    db: roundedDbTiming(db),
+  });
   logger.info("case_law.search.completed", {
     ...hitDispositions,
     queryClass,
     ...(country === undefined ? {} : { country }),
+    engineRequests,
     rounds,
     highlightRounds,
     passagesScanned,
@@ -444,4 +560,156 @@ export const reportCaseLawSearchCompleted = ({
     roundCapHit,
     earlyStopped,
   });
+};
+
+/**
+ * How a search call ended for its caller. `partial` is a page the call
+ * answered while some of its work ran out of time or budget; `timeout` is a
+ * call that answered nothing in time; `capacity` is a call the search could
+ * not serve for reasons outside the request. `refused` is the caller's
+ * mistake, and `failed` anything else, so no call goes unrecorded.
+ */
+export const SEARCH_CALL_OUTCOME = {
+  hit: "hit",
+  miss: "miss",
+  partial: "partial",
+  timeout: "timeout",
+  capacity: "capacity",
+  refused: "refused",
+  failed: "failed",
+} as const;
+
+export type SearchCallOutcome =
+  (typeof SEARCH_CALL_OUTCOME)[keyof typeof SEARCH_CALL_OUTCOME];
+
+export const SEARCH_CALL_SURFACE = {
+  mcp: "mcp",
+  http: "http",
+} as const;
+
+type SearchCallSurface =
+  (typeof SEARCH_CALL_SURFACE)[keyof typeof SEARCH_CALL_SURFACE];
+
+/** What a call's run settled with, for its caller to grade. */
+export type SearchCallSettlement<TAnswer> =
+  { type: "answered"; answer: TAnswer } | { type: "thrown"; error: unknown };
+
+/** What a call's run settled with, without rejecting. */
+const settleSearchCall = async <TAnswer>(
+  running: Promise<TAnswer>,
+): Promise<SearchCallSettlement<TAnswer>> => {
+  const settled = await Result.tryPromise({
+    try: async () => await running,
+    catch: (cause) => cause,
+  });
+  return Result.isOk(settled)
+    ? { type: "answered", answer: settled.value }
+    : { type: "thrown", error: settled.error };
+};
+
+/**
+ * Times one phrasing of the current call. `answered` says whether its answer
+ * is a page; the first one is the call's first result.
+ */
+export const timeCaseLawSearchPhrasing = async <TAnswer>(
+  run: () => Promise<TAnswer>,
+  answered: (answer: TAnswer) => boolean,
+): Promise<TAnswer> => {
+  const call =
+    searchCallStore.getStore() ??
+    panic("A search phrasing was timed outside its call");
+  const startedAt = performance.now();
+  const running = run();
+  const settled = await settleSearchCall(running);
+  const settledAt = performance.now();
+  call.slowestPhrasingMs = Math.max(
+    call.slowestPhrasingMs ?? 0,
+    settledAt - startedAt,
+  );
+  if (
+    call.firstResultMs === null &&
+    settled.type === "answered" &&
+    answered(settled.answer)
+  ) {
+    call.firstResultMs = settledAt - call.startedAt;
+  }
+  // Rejects with the original failure.
+  return await running;
+};
+
+type ReportCaseLawSearchCallOptions = {
+  surface: SearchCallSurface;
+  shape: SearchCallShape;
+  /** An admitted country code, never the caller's own text. */
+  country: string | undefined;
+  outcome: SearchCallOutcome;
+  call: CaseLawSearchCall;
+};
+
+const reportCaseLawSearchCall = ({
+  surface,
+  shape,
+  country,
+  outcome,
+  call,
+}: ReportCaseLawSearchCallOptions): void => {
+  const { work } = call;
+  logger.info("case_law.search_call.completed", {
+    surface,
+    shape: `${shape.intent}/${shape.filter}/${shape.phrasings}/${shape.page}`,
+    intent: shape.intent,
+    filter: shape.filter,
+    phrasings: shape.phrasings,
+    page: shape.page,
+    outcome,
+    ...(country === undefined ? {} : { country }),
+    phrasingRecords: call.phrasingRecords,
+    ...(call.firstResultMs === null
+      ? {}
+      : { firstResultMs: Math.round(call.firstResultMs) }),
+    ...(call.slowestPhrasingMs === null
+      ? {}
+      : { slowestPhrasingMs: Math.round(call.slowestPhrasingMs) }),
+    totalMs: Math.round(performance.now() - call.startedAt),
+    engineRequests: work.engineRequests,
+    rounds: work.rounds,
+    highlightRounds: work.highlightRounds,
+    passagesScanned: work.passagesScanned,
+    candidatesHydrated: work.candidatesHydrated,
+    pageRowsRead: work.pageRowsRead,
+    ...dbAttributes(work.db),
+  });
+};
+
+type RecordCaseLawSearchCallOptions<TAnswer> = Omit<
+  ReportCaseLawSearchCallOptions,
+  "outcome" | "call"
+> & {
+  run: () => Promise<TAnswer>;
+  outcomeOf: (settled: SearchCallSettlement<TAnswer>) => SearchCallOutcome;
+};
+
+/**
+ * Runs one search call and writes `case_law.search_call.completed` once,
+ * whatever it settles with: the call's shape and outcome, how long its caller
+ * waited, and the work of every phrasing record written inside it, summed.
+ * Never the query text or a filter value; the release rides on every record.
+ */
+export const recordCaseLawSearchCall = async <TAnswer>({
+  run,
+  outcomeOf,
+  ...report
+}: RecordCaseLawSearchCallOptions<TAnswer>): Promise<TAnswer> => {
+  const call: CaseLawSearchCall = {
+    startedAt: performance.now(),
+    phrasingRecords: 0,
+    firstResultMs: null,
+    slowestPhrasingMs: null,
+    work: emptyPhrasingWork(),
+  };
+  const running = searchCallStore.run(call, run);
+  const outcome = outcomeOf(await settleSearchCall(running));
+  reportCaseLawSearchCall({ ...report, outcome, call });
+  // Rejects with the original failure.
+  return await running;
 };
