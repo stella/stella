@@ -84,6 +84,10 @@ export const CORPUS_ENGINE_TEST_SUITES = [
     metastore: CORPUS_ENGINE_METASTORE.file,
   },
   {
+    file: "src/lib/legal-search/corpus-index-projection-queued-append.contract.test.ts",
+    metastore: CORPUS_ENGINE_METASTORE.file,
+  },
+  {
     file: "src/lib/legal-search/corpus-index-incarnation.contract.test.ts",
     metastore: CORPUS_ENGINE_METASTORE.file,
   },

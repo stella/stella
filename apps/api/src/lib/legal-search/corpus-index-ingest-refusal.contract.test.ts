@@ -1,12 +1,8 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { waitFor } from "@stll/test-kit";
-
-import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
-import { CORPUS_INDEX_CONFIG_VERSION } from "@/api/lib/legal-search/corpus-index-config";
 import {
   classifyCorpusIndexIngestAnswer,
   type CorpusIndexIngestOutcome,
@@ -14,7 +10,11 @@ import {
 } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import { censusCorpusProjectionRevisions } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { LIMITS } from "@/api/lib/limits";
-import { isRecord } from "@/api/lib/type-guards";
+import {
+  corpusEngineMutationBase,
+  createRawCorpusEngineIndex,
+  waitForEveryShardPublished,
+} from "@/api/tests/helpers/corpus-engine-publication";
 
 /**
  * An ingest the engine refuses before persisting it, against the engine
@@ -47,37 +47,6 @@ const TEST_TIMEOUT_MS = 300_000;
 const RUN = Bun.randomUUIDv7().replaceAll("-", "");
 
 const client = getCorpusIndexClient("q09");
-const mutationBase = () =>
-  envBase.CORPUS_INDEX_Q09_ENDPOINT ?? panic("engine endpoint is not set");
-
-const createIndex = async (indexId: string): Promise<void> => {
-  const response = await fetch(`${mutationBase()}/api/v1/indexes`, {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      version: CORPUS_INDEX_CONFIG_VERSION,
-      index_id: indexId,
-      doc_mapping: {
-        field_mappings: [
-          { name: "document_id", type: "text", tokenizer: "raw" },
-          {
-            name: "projection_revision",
-            type: "text",
-            tokenizer: "raw",
-            stored: false,
-            fast: true,
-          },
-          { name: "body", type: "text", indexed: false, stored: false },
-        ],
-      },
-      indexing_settings: { commit_timeout_secs: COMMIT_TIMEOUT_SECS },
-    }),
-    signal: AbortSignal.timeout(ADMIN_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    panic(`create ${indexId}: ${response.status} ${await response.text()}`);
-  }
-};
 
 type BacklogRequest = {
   revision: ReturnType<typeof revisionOf>;
@@ -110,98 +79,6 @@ const backlog = (testIndex: number): BacklogRequest[] =>
       documents,
     };
   });
-
-const POLL_MS = 500;
-const PUBLISH_TIMEOUT_MS = 120_000;
-
-const readJson = async (path: string): Promise<unknown> => {
-  const response = await fetch(`${mutationBase()}${path}`, {
-    signal: AbortSignal.timeout(ADMIN_TIMEOUT_MS),
-  });
-  if (!response.ok) {
-    return panic(`${path}: ${response.status} ${await response.text()}`);
-  }
-  return await response.json();
-};
-
-/**
- * A shard position as the engine prints it: zero-padded digits, empty before
- * the first record, or `~eof` past the last one a closed shard will hold.
- */
-const positionOf = (value: unknown): number => {
-  if (typeof value !== "string") {
-    return panic(`unreadable shard position: ${String(value)}`);
-  }
-  if (value.startsWith("~")) {
-    return Number.POSITIVE_INFINITY;
-  }
-  return value === "" ? -1 : Number(value);
-};
-
-/**
- * Whether every record any shard of the index persisted is published: each
- * shard's publish position has reached the end of what its ingester wrote
- * to its WAL. The ingester's positions come from the engine's debug view,
- * the published ones from the shard listing; a census taken after this sees
- * everything the index will ever hold of the requests sent before it.
- */
-const everyShardPublished = async (indexId: string): Promise<boolean> => {
-  const debug = await readJson("/api/developer/debug");
-  const written = new Map<string, number>();
-  for (const node of isRecord(debug) ? Object.values(debug) : []) {
-    const shardsByIndex =
-      isRecord(node) && isRecord(node["ingester"])
-        ? node["ingester"]["shards"]
-        : undefined;
-    for (const [indexUid, shards] of isRecord(shardsByIndex)
-      ? Object.entries(shardsByIndex)
-      : []) {
-      if (!indexUid.startsWith(`${indexId}:`) || !Array.isArray(shards)) {
-        continue;
-      }
-      for (const shard of shards) {
-        if (isRecord(shard) && typeof shard["shard_id"] === "string") {
-          written.set(
-            shard["shard_id"],
-            positionOf(shard["replication_position_inclusive"]),
-          );
-        }
-      }
-    }
-  }
-  const listed = await readJson(
-    `/api/v1/indexes/${indexId}/sources/_ingest-source/shards`,
-  );
-  const published = new Map(
-    (Array.isArray(listed) ? listed : []).flatMap((shard) =>
-      isRecord(shard) && typeof shard["shard_id"] === "string"
-        ? [
-            [
-              shard["shard_id"],
-              positionOf(shard["publish_position_inclusive"]),
-            ] as const,
-          ]
-        : [],
-    ),
-  );
-  return (
-    written.size > 0 &&
-    [...written].every(
-      ([shardId, end]) => (published.get(shardId) ?? -1) >= end,
-    )
-  );
-};
-
-const waitForEveryShardPublished = async (indexId: string): Promise<void> => {
-  await waitFor(
-    async () => ((await everyShardPublished(indexId)) ? true : undefined),
-    {
-      description: `every shard of ${indexId} to publish what it persisted`,
-      intervalMs: POLL_MS,
-      timeoutMs: PUBLISH_TIMEOUT_MS,
-    },
-  );
-};
 
 const censusOf = async (indexId: string, requests: BacklogRequest[]) => {
   const census = await censusCorpusProjectionRevisions({
@@ -248,13 +125,13 @@ describe.skipIf(!runEngineTests)("corpus engine ingest refusals", () => {
     "a burst the engine refuses persists nothing of the refused requests",
     async () => {
       const indexId = `ingest_refusal_raw_${RUN}`;
-      await createIndex(indexId);
+      await createRawCorpusEngineIndex(indexId, COMMIT_TIMEOUT_SECS);
       const requests = backlog(1);
       const answers = await Promise.all(
         requests.map(async (request) => {
           const sentAtMs = SYSTEM_CORPUS_INDEX_INGEST_SCHEDULE.nowMs();
           const response = await fetch(
-            `${mutationBase()}/api/v1/${indexId}/ingest?commit=wait_for`,
+            `${corpusEngineMutationBase()}/api/v1/${indexId}/ingest?commit=wait_for`,
             {
               method: "POST",
               headers: { "content-type": "application/x-ndjson" },
@@ -308,7 +185,7 @@ describe.skipIf(!runEngineTests)("corpus engine ingest refusals", () => {
     "refused requests sent again commit every request's documents exactly once",
     async () => {
       const indexId = `ingest_refusal_retried_${RUN}`;
-      await createIndex(indexId);
+      await createRawCorpusEngineIndex(indexId, COMMIT_TIMEOUT_SECS);
       const requests = backlog(2);
       const { outcomes, wallMs } = await ingestAll(indexId, requests);
       const refusals = outcomes.reduce(
