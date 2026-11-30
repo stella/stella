@@ -1426,16 +1426,16 @@ type IngestOnceOptions = {
   nowMs: () => number;
 };
 
-/** The receipt checks of an accepted ingest; a mismatch throws. */
+/** The receipt checks of an accepted ingest: the mismatch, or null. */
 const checkIngestReceipt = (
   response: unknown,
   { ndjson, receiptMode }: Pick<IngestOnceOptions, "ndjson" | "receiptMode">,
-): void => {
+): CorpusIndexError | null => {
   const sentDocs = ndjson
     .split("\n")
     .filter((line) => line.trim().length > 0).length;
   if (!isRecord(response)) {
-    throw new CorpusIndexError({
+    return new CorpusIndexError({
       message: "corpus index ingest returned an invalid response",
     });
   }
@@ -1451,7 +1451,7 @@ const checkIngestReceipt = (
   }
   if (receiptMode === "exact-v2") {
     if (sentDocs > 0 && ingested === 0 && rejected > 0) {
-      throw new CorpusIndexError({
+      return new CorpusIndexError({
         message: `corpus index ingest rejected all ${sentDocs} documents`,
         rejection: "definite",
       });
@@ -1462,28 +1462,29 @@ const checkIngestReceipt = (
       ingested !== sentDocs ||
       rejectedValue !== 0
     ) {
-      throw new CorpusIndexError({
+      return new CorpusIndexError({
         message: `corpus index ingest receipt did not commit all ${sentDocs} documents (processing=${String(processing)}, ingested=${String(ingested)}, rejected=${String(rejectedValue)})`,
         rejection: "unknown",
       });
     }
-    return;
+    return null;
   }
   // The legacy engine can accept the HTTP request while dropping
   // documents. v0.8 reports fewer counters than v0.9, so this path keeps
   // the compatible checks until the old cluster is retired.
   if (rejected > 0) {
-    throw new CorpusIndexError({
+    return new CorpusIndexError({
       message: `corpus index ingest rejected ${rejected} of ${sentDocs} documents`,
       rejection: ingested === 0 ? "definite" : "unknown",
     });
   }
   if (typeof processing === "number" && processing < sentDocs) {
-    throw new CorpusIndexError({
+    return new CorpusIndexError({
       message: `corpus index ingest accepted ${processing} of ${sentDocs} documents`,
       rejection: "unknown",
     });
   }
+  return null;
 };
 
 /**
@@ -1513,16 +1514,22 @@ const ingestOnce = async (
         },
         async (response, request): Promise<CorpusIndexIngestOutcome> => {
           if (response.ok) {
-            const receipt = await response.json().catch((error: unknown) => {
-              throw requestFailure({
-                request,
-                error,
-                unaborted: "returned an unreadable body",
-                reach: bodyReadReach(error),
-              });
+            const receipt = await Result.tryPromise({
+              try: async (): Promise<unknown> => await response.json(),
+              catch: (error) =>
+                requestFailure({
+                  request,
+                  error,
+                  unaborted: "returned an unreadable body",
+                  reach: bodyReadReach(error),
+                }),
             });
-            checkIngestReceipt(receipt, options);
-            return { type: "committed", refusals: 0 };
+            const mismatch = receipt.isErr()
+              ? receipt.error
+              : checkIngestReceipt(receipt.value, options);
+            return mismatch === null
+              ? { type: "committed", refusals: 0 }
+              : { type: "failed", error: mismatch, refusals: 0 };
           }
           const bodyRead = await Result.tryPromise({
             try: async () => await response.text(),
@@ -1548,13 +1555,19 @@ const ingestOnce = async (
                 refusals: 1,
               };
             case "other":
-              throw new CorpusIndexError({
-                message,
-                status: response.status,
-                rejection: rejectionForHttpStatus(response.status),
-                reach: reachForHttpStatus(response.status),
-                ...(Result.isError(bodyRead) ? { cause: bodyRead.error } : {}),
-              });
+              return {
+                type: "failed",
+                error: new CorpusIndexError({
+                  message,
+                  status: response.status,
+                  rejection: rejectionForHttpStatus(response.status),
+                  reach: reachForHttpStatus(response.status),
+                  ...(Result.isError(bodyRead)
+                    ? { cause: bodyRead.error }
+                    : {}),
+                }),
+                refusals: 0,
+              };
             default:
               answer satisfies never;
               return panic(`Unhandled ingest answer: ${String(answer)}`);

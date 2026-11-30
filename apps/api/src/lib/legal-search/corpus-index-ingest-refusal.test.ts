@@ -189,7 +189,7 @@ const runScripted = async ({
       random: () => random,
     },
     send: async (timeoutMs): Promise<CorpusIndexIngestOutcome> => {
-      sends.push({ atMs: nowMs, timeoutMs });
+      sends.push({ atMs: nowMs, timeoutMs }); // timeout under test
       // Past the script the engine keeps refusing.
       const answer = script.at(sends.length - 1) ?? {
         type: "refused",

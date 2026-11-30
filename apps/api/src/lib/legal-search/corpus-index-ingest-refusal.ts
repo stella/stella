@@ -33,7 +33,7 @@ export const CORPUS_INDEX_INGEST_REFUSAL_REASONS = {
   rateLimited: "rate_limited",
 } as const;
 
-export type CorpusIndexIngestRefusalReason =
+type CorpusIndexIngestRefusalReason =
   (typeof CORPUS_INDEX_INGEST_REFUSAL_REASONS)[keyof typeof CORPUS_INDEX_INGEST_REFUSAL_REASONS];
 
 const REFUSAL_REASON_BY_STATUS = {
