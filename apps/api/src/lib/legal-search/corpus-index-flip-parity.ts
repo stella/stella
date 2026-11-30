@@ -1403,13 +1403,18 @@ export const readCorpusIndexFlipInsertWatermarkTx = async (
 ): Promise<
   Result<CorpusIndexFlipInsertWatermark, CorpusIndexFlipParityReadError>
 > => {
-  await setSharedLockTimeout(tx, CORPUS_INDEX_FLIP_WATERMARK_LOCK_TIMEOUT_MS);
   // The fence helper refuses a lock timeout as its own error and panics on
-  // anything else; a statement timeout or cancel during the wait is still
-  // the database declining the read, so it comes back as this read's error
-  // with the database failure as its cause.
+  // anything else; a statement timeout or cancel while the timeout is set or
+  // during the wait is still the database declining the read, so it comes
+  // back as this read's error with the database failure as its cause.
   const fenced = await Result.tryPromise({
-    try: async () => await lockCorpusIndexProjectionFlipTx(tx),
+    try: async () => {
+      await setSharedLockTimeout(
+        tx,
+        CORPUS_INDEX_FLIP_WATERMARK_LOCK_TIMEOUT_MS,
+      );
+      return await lockCorpusIndexProjectionFlipTx(tx);
+    },
     catch: (cause) => cause,
   });
   if (fenced.isErr()) {

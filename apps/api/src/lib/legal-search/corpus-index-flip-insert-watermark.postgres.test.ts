@@ -8,7 +8,7 @@
  */
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import fc from "fast-check";
 
 import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
@@ -60,9 +60,18 @@ type InsertOrdering = (typeof INSERT_ORDERINGS)[number];
 const PROPERTY_RUNS = 8;
 const PROPERTY_SEQUENCE_MAX = 4;
 
-/** Fixture decisions: the forced cases', then one per property step. */
-const FORCED_ENTITIES = 5 + INSERT_ORDERINGS.length;
-const ENTITY_COUNT = FORCED_ENTITIES + PROPERTY_RUNS * PROPERTY_SEQUENCE_MAX;
+/**
+ * `worker`, failing `gate` with its error, so a wait on the gate ends with
+ * the worker's failure instead of the test's timeout.
+ */
+const failingGate = async <T>(
+  worker: Promise<T>,
+  gate: PromiseWithResolvers<undefined>,
+): Promise<T> =>
+  await worker.catch((error: unknown) => {
+    gate.reject(error);
+    throw error;
+  });
 
 type Target = { family: "case_law"; generation: string };
 type EntityId = SafeId<"caseLawDecision">;
@@ -261,12 +270,15 @@ const raceInsert = async (
       const written = Promise.withResolvers<undefined>();
       const commit = Promise.withResolvers<undefined>();
       const watermarkPid = Promise.withResolvers<number>();
-      const writing = insertStates(writerDb, target, [entityId], {
-        after: async () => {
-          written.resolve(undefined);
-          await commit.promise;
-        },
-      });
+      const writing = failingGate(
+        insertStates(writerDb, target, [entityId], {
+          after: async () => {
+            written.resolve(undefined);
+            await commit.promise;
+          },
+        }),
+        written,
+      );
       await written.promise;
       const reading = takeWatermark(readerDb, target, entityId, {
         pid: (pid) => watermarkPid.resolve(pid),
@@ -289,11 +301,14 @@ const raceInsert = async (
       const releaseWatermark = Promise.withResolvers<undefined>();
       const snapshotTaken = Promise.withResolvers<undefined>();
       const writerPid = Promise.withResolvers<number>();
-      const holding = takeWatermark(readerDb, target, entityId, {
-        taken: () => held.resolve(undefined),
-        release: releaseWatermark.promise,
-        read: () => snapshotTaken.resolve(undefined),
-      });
+      const holding = failingGate(
+        takeWatermark(readerDb, target, entityId, {
+          taken: () => held.resolve(undefined),
+          release: releaseWatermark.promise,
+          read: () => snapshotTaken.resolve(undefined),
+        }),
+        held,
+      );
       await held.promise;
       // The insert stays uncommitted until the walk's snapshot is taken.
       const writing = insertStates(writerDb, target, [entityId], {
@@ -443,28 +458,29 @@ if (!databaseUrl || !runPostgresTests) {
             generation: `case_law_v${suffix}`,
           } as const;
           const sourceId = toSafeId<"caseLawSource">(Bun.randomUUIDv7());
-          const entityIds = Array.from({ length: ENTITY_COUNT }, () =>
-            toSafeId<"caseLawDecision">(Bun.randomUUIDv7()),
-          );
-          const entity = (index: number) =>
-            entityIds.at(index) ?? panic(`No fixture entity ${index}`);
+          // A decision per race, made when the race needs it, so the
+          // property's run count and shrinking never run out of fixtures.
+          let decisions = 0;
+          const newEntity = async (): Promise<EntityId> => {
+            const id = toSafeId<"caseLawDecision">(Bun.randomUUIDv7());
+            decisions += 1;
+            await writerDb.insert(caseLawDecisions).values({
+              id,
+              sourceId,
+              caseNumber: `flip-insert-watermark-${suffix}-${decisions}`,
+              court: "Flip watermark court",
+              country: "CZE",
+              language: "cs",
+              projectionEpoch: 1n,
+            });
+            return id;
+          };
           try {
             await writerDb.insert(caseLawSources).values({
               id: sourceId,
               adapterKey: `flip-insert-watermark-${suffix}`,
               name: "Flip insert watermark",
             });
-            await writerDb.insert(caseLawDecisions).values(
-              entityIds.map((id, index) => ({
-                id,
-                sourceId,
-                caseNumber: `flip-insert-watermark-${suffix}-${index}`,
-                court: "Flip watermark court",
-                country: "CZE",
-                language: "cs",
-                projectionEpoch: 1n,
-              })),
-            );
             await writerDb.insert(corpusIndexGenerations).values({
               ...target,
               cluster: "q09",
@@ -473,37 +489,40 @@ if (!databaseUrl || !runPostgresTests) {
             });
 
             // A committed state the later cases update.
-            await insertStates(writerDb, target, [entity(0)]);
+            const seeded = await newEntity();
+            await insertStates(writerDb, target, [seeded]);
 
             const sessions = { writerDb, readerDb, observerDb, target };
 
             // Every ordering once, each with its one allowed outcome.
-            for (const [index, ordering] of INSERT_ORDERINGS.entries()) {
+            for (const ordering of INSERT_ORDERINGS) {
               // db-await-in-loop: the orderings run one after another by design
-              await expectRaceOutcome(sessions, entity(5 + index), ordering);
+              await expectRaceOutcome(sessions, await newEntity(), ordering);
             }
 
             // An UPDATE then an INSERT in one transaction: the UPDATE joins
             // the fence, so the watermark waits for the whole transaction,
             // INSERT included.
             {
+              const alongside = await newEntity();
               const updated = Promise.withResolvers<undefined>();
               const releaseInsert = Promise.withResolvers<undefined>();
               const watermarkPid = Promise.withResolvers<number>();
-              const writing = insertStates(writerDb, target, [entity(2)], {
+              const inserting = insertStates(writerDb, target, [alongside], {
                 before: async (tx) => {
                   await tx.execute(sql`
                     UPDATE ${corpusIndexProjectionStates}
                     SET updated_at = clock_timestamp()
                     WHERE ${corpusIndexProjectionStates.generation} = ${target.generation}
-                      AND ${corpusIndexProjectionStates.entityId} = ${entity(0)}
+                      AND ${corpusIndexProjectionStates.entityId} = ${seeded}
                   `);
                   updated.resolve(undefined);
                   await releaseInsert.promise;
                 },
               });
+              const writing = failingGate(inserting, updated);
               await updated.promise;
-              const reading = takeWatermark(readerDb, target, entity(2), {
+              const reading = takeWatermark(readerDb, target, alongside, {
                 pid: (pid) => watermarkPid.resolve(pid),
               });
               await waitForFenceWait(
@@ -516,7 +535,7 @@ if (!databaseUrl || !runPostgresTests) {
               const read = await reading;
               expect(read.seen).toBe("visible");
               expect(
-                await createdSeqOf(writerDb, target, entity(2)),
+                await createdSeqOf(writerDb, target, alongside),
               ).toBeLessThanOrEqual(read.after);
             }
 
@@ -524,30 +543,29 @@ if (!databaseUrl || !runPostgresTests) {
             // fence: it waits too; the row it inserts takes a larger value,
             // and the row it updates keeps its own.
             {
-              const before = await createdSeqOf(writerDb, target, entity(0));
+              const fresh = await newEntity();
+              const before = await createdSeqOf(writerDb, target, seeded);
               const held = Promise.withResolvers<undefined>();
               const releaseWatermark = Promise.withResolvers<undefined>();
               const writerPid = Promise.withResolvers<number>();
               const snapshotTaken = Promise.withResolvers<undefined>();
-              const holding = takeWatermark(readerDb, target, entity(4), {
-                taken: () => held.resolve(undefined),
-                release: releaseWatermark.promise,
-                read: () => snapshotTaken.resolve(undefined),
-              });
-              await held.promise;
-              const writing = insertStates(
-                writerDb,
-                target,
-                [entity(0), entity(4)],
-                {
-                  pid: (pid) => writerPid.resolve(pid),
-                  // Uncommitted until the walk's snapshot is taken.
-                  after: async () => {
-                    await snapshotTaken.promise;
-                  },
-                  upsert: "on_conflict_do_update",
-                },
+              const holding = failingGate(
+                takeWatermark(readerDb, target, fresh, {
+                  taken: () => held.resolve(undefined),
+                  release: releaseWatermark.promise,
+                  read: () => snapshotTaken.resolve(undefined),
+                }),
+                held,
               );
+              await held.promise;
+              const writing = insertStates(writerDb, target, [seeded, fresh], {
+                pid: (pid) => writerPid.resolve(pid),
+                // Uncommitted until the walk's snapshot is taken.
+                after: async () => {
+                  await snapshotTaken.promise;
+                },
+                upsert: "on_conflict_do_update",
+              });
               await waitForFenceWait(
                 observerDb,
                 writerPid.promise,
@@ -558,16 +576,13 @@ if (!databaseUrl || !runPostgresTests) {
               await writing;
               expect(read.seen).toBe("unseen");
               expect(
-                await createdSeqOf(writerDb, target, entity(4)),
+                await createdSeqOf(writerDb, target, fresh),
               ).toBeGreaterThan(read.after);
-              expect(await createdSeqOf(writerDb, target, entity(0))).toBe(
-                before,
-              );
+              expect(await createdSeqOf(writerDb, target, seeded)).toBe(before);
             }
 
             // Any sequence of orderings: each race's outcome is the one its
             // ordering allows, whatever came before it.
-            let next = FORCED_ENTITIES;
             await assertProperty(
               "corpus-index-flip.insert-watermark-race",
               fc.asyncProperty(
@@ -577,8 +592,8 @@ if (!databaseUrl || !runPostgresTests) {
                 }),
                 async (orderings) => {
                   for (const ordering of orderings) {
-                    const entityId = entity(next);
-                    next += 1;
+                    // db-await-in-loop: the races run one after another by design
+                    const entityId = await newEntity();
                     // db-await-in-loop: the races run one after another by design
                     await expectRaceOutcome(sessions, entityId, ordering);
                   }
@@ -598,7 +613,7 @@ if (!databaseUrl || !runPostgresTests) {
               );
             await writerDb
               .delete(caseLawDecisions)
-              .where(inArray(caseLawDecisions.id, entityIds));
+              .where(eq(caseLawDecisions.sourceId, sourceId));
             await writerDb
               .delete(caseLawSources)
               .where(eq(caseLawSources.id, sourceId));

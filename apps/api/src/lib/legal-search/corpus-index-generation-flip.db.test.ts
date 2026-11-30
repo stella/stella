@@ -1185,7 +1185,7 @@ test("every inserted state takes its insert order, which no update changes", asy
   // An update may not move it.
   const moved = await db
     .execute(
-      sql`UPDATE ${corpusIndexProjectionStates} SET created_seq = 1 WHERE entity_id = ${entityId(1)}`,
+      sql`UPDATE ${corpusIndexProjectionStates} SET created_seq = NULL WHERE entity_id = ${entityId(1)}`,
     )
     .then(
       () => "updated",
@@ -1200,14 +1200,18 @@ test("every inserted state takes its insert order, which no update changes", asy
 test("a pair seeded before states took an insert order flips, and a state inserted behind the cursor after the walk is still caught", async () => {
   await readyPair();
   // As every state inserted before the column existed: no insert order.
-  for (const statement of [
-    "ALTER TABLE corpus_index_projection_states DISABLE TRIGGER corpus_projection_states_created_seq_fixed",
-    "UPDATE corpus_index_projection_states SET created_seq = NULL",
-    "ALTER TABLE corpus_index_projection_states ENABLE TRIGGER corpus_projection_states_created_seq_fixed",
-  ]) {
-    // db-await-in-loop: three fixture statements, in order
-    await db.execute(sql.raw(statement));
-  }
+  // One transaction, so a failed update leaves the guard as it was, and the
+  // guard goes back to firing in every session.
+  await db.transaction(async (tx) => {
+    for (const statement of [
+      "ALTER TABLE corpus_index_projection_states DISABLE TRIGGER corpus_projection_states_created_seq_fixed",
+      "UPDATE corpus_index_projection_states SET created_seq = NULL",
+      "ALTER TABLE corpus_index_projection_states ENABLE ALWAYS TRIGGER corpus_projection_states_created_seq_fixed",
+    ]) {
+      // db-await-in-loop: three fixture statements, in order
+      await tx.execute(sql.raw(statement));
+    }
+  });
   expect(
     await db
       .select({ entityId: corpusIndexProjectionStates.entityId })
