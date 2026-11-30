@@ -25,6 +25,13 @@ boundary module nor continues through it. Boundary entries must exist and
 cannot be placed in adapter, parser, case-law, legal AST, text-normalization,
 hashing, or parser-version modules.
 
+A change to a dependency patch in `patches/` demands a bump of every parser
+whose closure imports the patched package by value. `PARSER_PACKAGE_BOUNDARIES`
+lists the reviewed import specifiers that cannot shape parser output, such as
+the ORM's SQL-builder and schema entries. Matching is exact, so another subpath
+of the same package (a database driver entry) and every unlisted package still
+count. Type-only imports never count.
+
 ## Historical raw document coverage
 
 Object-aware replay reads a stored envelope and its retained document objects.
