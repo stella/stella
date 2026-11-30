@@ -13,9 +13,9 @@
  * - **Jurisdiction.** A case number is only unique within its own court
  *   system; the same string means different cases in different countries.
  *   Which corpora a citation may reach is declared per jurisdiction in
- *   `citation-jurisdiction-policy.ts`, not decided here: the declared reach,
- *   and the reach a citation's own text opens by marking the cited court as
- *   another state's (`cited_court_state`). The second only adds candidates.
+ *   `citation-jurisdiction-policy.ts`, not decided here. An unmarked citation
+ *   reaches the declared reach; one whose text marks the cited court's state
+ *   (`cited_court_state`) reaches that state's holding and nothing else.
  * - **Time.** A decision cannot cite one published after it. This is the
  *   rule that catches a coincidental key collision with a later case, which
  *   is otherwise indistinguishable from a real citation.
@@ -516,9 +516,10 @@ const policyCte = (): SQL =>
   )`;
 
 /**
- * The marker-gated reach as `(citing, court state, holding)` rows: a
- * citation whose `cited_court_state` names the state may also reach the
- * corpus holding that state's courts, within the holding's dates.
+ * The marked reach as `(citing, court state, holding)` rows: a citation whose
+ * `cited_court_state` names the state reaches the corpus holding that
+ * state's courts, within the holding's dates. A marker with no row reaches
+ * nothing.
  */
 const courtStateReachCte = (): SQL =>
   sql`court_state_reach(citing_country, court_state, jurisdiction, decided_before) AS (
@@ -539,20 +540,21 @@ const courtStateReachCte = (): SQL =>
   )`;
 
 /**
- * Whether the batch row's citation may reach `holder`: the declared reach
- * (`pol`) or the reach its court-state marker opens (`cue`, null when the
- * text named no state the policy admits). Never null, so its negation is the
- * blocked set exactly.
+ * Whether the batch row's citation may reach `holder`: an unmarked one
+ * through the declared reach (`pol`), a marked one through its state's
+ * holding (`cue`, null when the citing jurisdiction reads no such marker).
+ * Never null, so its negation is the blocked set exactly.
  */
 const reachesHolderSql = (holder: SQL): SQL => sql`coalesce(
-    ${holder}.country = ANY (pol.resolves_to)
-    OR (
-          ${holder}.country = cue.jurisdiction
-      AND (
-            cue.decided_before IS NULL
-         OR ${holder}.decision_date < cue.decided_before
-          )
-    ),
+    CASE
+      WHEN b.cited_court_state IS NULL
+        THEN ${holder}.country = ANY (pol.resolves_to)
+      ELSE ${holder}.country = cue.jurisdiction
+       AND (
+             cue.decided_before IS NULL
+          OR ${holder}.decision_date < cue.decided_before
+           )
+    END,
     false
   )`;
 
@@ -1540,9 +1542,9 @@ type CourtStateCuesAdmittingOptions = {
 };
 
 /**
- * The `citing:state` tokens of citations whose court-state marker opens a
- * reach to a decision of `jurisdiction` dated `decisionDate`: who, besides
- * the declared reach, an arriving decision can newly answer.
+ * The `citing:state` tokens of marked citations that reach a decision of
+ * `jurisdiction` dated `decisionDate`: the marked citations an arriving
+ * decision can answer.
  */
 const courtStateCuesAdmitting = ({
   jurisdiction,
@@ -1607,12 +1609,12 @@ export const reopenCitationsForDecisionKey = async (
      WHERE ${jurisdiction}::varchar = ANY (pol.resolves_to)
   )`;
 
-  // A citation is only affected if its own jurisdiction declares it can reach
-  // the arriving decision's, or its text names a court whose state's holding
-  // the decision is in, and if the decision is not newer than it.
+  // A citation is only affected if it can reach the arriving decision (an
+  // unmarked one through its jurisdiction's declared reach, a marked one
+  // through its state's holding), and if the decision is not newer than it.
   const affects = sql`
     (
-         citing.country IN ${reachedFrom}
+         (c.cited_court_state IS NULL AND citing.country IN ${reachedFrom})
       OR ${courtStateCueSql({ citingCountry: sql.raw("citing.country"), courtState: sql.raw("c.cited_court_state") })}
            = ANY (ARRAY(
                SELECT jsonb_array_elements_text(${JSON.stringify(
@@ -1680,12 +1682,16 @@ export const reopenCitationsForDecisionKey = async (
  * re-checks its own, so no row is written twice by one statement.
  */
 /**
- * A citing decision the arrival can answer: reached by its declared reach or
- * by the citation's court-state marker, and not older than the arrival.
+ * A citation the arrival can answer: reached through its jurisdiction's
+ * declared reach when unmarked, through its court-state marker when marked,
+ * and not older than the arrival.
  */
 const citingReachedSql = sql`
   (
-       citing.country = ANY (arriving.citing_countries)
+       (
+             citation.cited_court_state IS NULL
+         AND citing.country = ANY (arriving.citing_countries)
+       )
     OR ${courtStateCueSql({ citingCountry: sql.raw("citing.country"), courtState: sql.raw("citation.cited_court_state") })}
          = ANY (arriving.court_state_cues)
   )
@@ -1703,7 +1709,7 @@ export type ArrivingRow = {
   decision_date: string | null;
   /** The citing countries the arrival's jurisdiction can answer. */
   citing_countries: readonly string[];
-  /** The `citing:state` markers that open a reach to the arrival. */
+  /** The `citing:state` markers that reach the arrival. */
   court_state_cues: readonly string[];
 };
 

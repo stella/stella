@@ -14,7 +14,6 @@ import {
 import { CITATION_DECISION_TYPE_HINTS } from "@/api/handlers/case-law/citation-decision-type-hint";
 import {
   CITATION_COURT_STATE_HOLDINGS,
-  CITATION_RESOLUTION_JURISDICTION_POLICY,
   heldWithin,
 } from "@/api/handlers/case-law/citation-jurisdiction-policy";
 import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
@@ -26,14 +25,17 @@ import type {
 import { toSafeId } from "@/api/lib/branded-types";
 
 /**
- * Opening the Czech–Slovak border to marked citations must only add links.
+ * A court-state marker decides which corpus a citation reaches; its absence
+ * changes nothing.
  *
  * The oracle is the reach as it was declared before a citation could name a
- * court's state, written out here so it cannot follow the policy: a citation
- * whose marker opens nothing must resolve exactly as that reach resolved it,
- * and a link outside that reach must go into the corpus of the state the text
- * named, within that state's dates. `reference-resolution.db.test.ts` holds
- * the SQL resolver to the same function.
+ * court's state, written out here so it cannot follow the policy: an
+ * unmarked citation must resolve exactly as that reach resolved it, cross-
+ * border count included, and a marked citation may link only into the named
+ * state's holding, within that state's dates. Stored rows carry no marker,
+ * so the first half is also why reading markers removes no stored link.
+ * `reference-resolution.db.test.ts` holds the SQL resolver to the same
+ * function.
  */
 const REACH_BEFORE_COURT_STATES = {
   AUT: ["AUT", "EU"],
@@ -56,15 +58,6 @@ const reachedBefore = (
 ): boolean =>
   REACH_BEFORE_COURT_STATES[citing].some(
     (jurisdiction) => jurisdiction === holder.jurisdiction,
-  );
-
-/** Whether the citing jurisdiction's policy lets this marker open anything. */
-const opensReach = (
-  citing: CaseLawJurisdiction,
-  courtState: CitationCourtState | null,
-): boolean =>
-  CITATION_RESOLUTION_JURISDICTION_POLICY[citing].alsoResolvesToWhenNamed.some(
-    (named) => named === courtState,
   );
 
 const DATES = [
@@ -96,7 +89,6 @@ const caseArbitrary = fc.record({
   citing: fc.constantFrom(...CASE_LAW_JURISDICTIONS),
   citingDate: fc.constantFrom(null, "2010-01-01", "2021-01-01"),
   citingLanguage: fc.constantFrom("cs", "sk"),
-  courtState: fc.constantFrom(null, ...CITATION_COURT_STATES),
   hints: fc.record({
     court: fc.constantFrom(null, "Najvyššieho súdu Českej republiky"),
     decisionType: fc.constantFrom(null, ...CITATION_DECISION_TYPE_HINTS),
@@ -141,86 +133,113 @@ const resolve = (
     holders,
   });
 
-/** Outcome, target and rule; the cross-border count is a diagnostic. */
-const linkOf = (resolution: ReferenceResolution | null) =>
+/** Whether the time rule lets the citing decision cite `holder`. */
+const citableBy = (
+  generated: GeneratedCase,
+  holder: ReferenceHolder,
+): boolean =>
+  holder.decisionDate === null ||
+  generated.citingDate === null ||
+  generated.citingDate >= holder.decisionDate;
+
+/**
+ * The outcome under the reach declared before markers: the doctrine over
+ * the holders that reach admitted, and a holder it left out counted as
+ * blocked.
+ */
+const resolvedBefore = (
+  generated: GeneratedCase,
+  holders: readonly ReferenceHolder[],
+): ReferenceResolution | null => {
+  const resolution = resolve(
+    generated,
+    null,
+    holders.filter((holder) => reachedBefore(generated.citing, holder)),
+  );
+  return resolution?.status === CITATION_RESOLUTION_STATUS.UNMATCHED
+    ? {
+        status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+        jurisdictionBlocked: holders.some(
+          (holder) =>
+            citableBy(generated, holder) &&
+            !reachedBefore(generated.citing, holder),
+        ),
+      }
+    : resolution;
+};
+
+const targetOf = (
+  resolution: ReferenceResolution | null,
+  holders: readonly ReferenceHolder[],
+): ReferenceHolder | undefined =>
   resolution?.status === CITATION_RESOLUTION_STATUS.RESOLVED
-    ? resolution
-    : (resolution?.status ?? null);
+    ? holders.find(({ decisionId }) => decisionId === resolution.decisionId)
+    : undefined;
 
-describe("a court-state marker only adds links", () => {
-  test("a citation whose marker opens nothing resolves as before", () => {
+describe("court-state markers", () => {
+  test("an unmarked citation resolves as before markers were read", () => {
     assertProperty(
-      "a citation whose marker opens nothing resolves as before",
+      "an unmarked citation resolves as before markers were read",
       fc.property(caseArbitrary, (generated) => {
-        const courtState = opensReach(generated.citing, generated.courtState)
-          ? null
-          : generated.courtState;
         const holders = holdersOf(generated);
-        const before = resolve(
-          generated,
-          null,
-          holders.filter((holder) => reachedBefore(generated.citing, holder)),
-        );
-        expect(linkOf(resolve(generated, courtState, holders))).toEqual(
-          linkOf(before),
+        expect(resolve(generated, null, holders)).toEqual(
+          resolvedBefore(generated, holders),
         );
       }),
     );
   });
 
-  test("a link outside the earlier reach goes where the text named", () => {
+  test("a marked citation links only into the named state's holding", () => {
     assertProperty(
-      "a link outside the earlier reach goes where the text named",
-      fc.property(caseArbitrary, (generated) => {
-        const holders = holdersOf(generated);
-        const resolution = resolve(generated, generated.courtState, holders);
-        if (resolution?.status !== CITATION_RESOLUTION_STATUS.RESOLVED) {
-          return;
-        }
-        const target = holders.find(
-          ({ decisionId }) => decisionId === resolution.decisionId,
-        );
-        if (target === undefined || reachedBefore(generated.citing, target)) {
-          return;
-        }
-        expect(generated.courtState).not.toBeNull();
-        expect(opensReach(generated.citing, generated.courtState)).toBe(true);
-        const holding =
-          generated.courtState === null
-            ? null
-            : CITATION_COURT_STATE_HOLDINGS[generated.courtState];
-        expect(target.jurisdiction).toBe(holding?.jurisdiction ?? null);
-        expect(
-          holding !== null && heldWithin(holding, target.decisionDate),
-        ).toBe(true);
-      }),
+      "a marked citation links only into the named state's holding",
+      fc.property(
+        caseArbitrary,
+        fc.constantFrom(...CITATION_COURT_STATES),
+        (generated, courtState) => {
+          const holders = holdersOf(generated);
+          const target = targetOf(
+            resolve(generated, courtState, holders),
+            holders,
+          );
+          if (target === undefined) {
+            return;
+          }
+          const holding = CITATION_COURT_STATE_HOLDINGS[courtState];
+          expect(target.jurisdiction).toBe(holding.jurisdiction);
+          expect(heldWithin(holding, target.decisionDate)).toBe(true);
+        },
+      ),
     );
   });
 
-  test("the generated cases reach the border both ways", () => {
-    // Not vacuous: the second property's assertions run, on links into both
-    // corpora and into the Czechoslovak holding.
-    const crossings = new Set<string>();
+  test("the generated cases link marked citations into every holding", () => {
+    // Not vacuous: the second property's assertions run on links from both
+    // citing states into each holding, across the border and at home.
+    const links = new Set<string>();
     for (const { value: generated } of drawPropertySamples(caseArbitrary, {
       numRuns: 4000,
       seed: 20_261_130,
     })) {
       const holders = holdersOf(generated);
-      const resolution = resolve(generated, generated.courtState, holders);
-      const target =
-        resolution?.status === CITATION_RESOLUTION_STATUS.RESOLVED
-          ? holders.find(
-              ({ decisionId }) => decisionId === resolution.decisionId,
-            )
-          : undefined;
-      if (target !== undefined && !reachedBefore(generated.citing, target)) {
-        crossings.add(`${generated.citing}:${String(generated.courtState)}`);
+      for (const courtState of CITATION_COURT_STATES) {
+        if (targetOf(resolve(generated, courtState, holders), holders)) {
+          links.add(`${generated.citing}:${courtState}`);
+        }
       }
     }
-    expect([...crossings].toSorted()).toEqual([
+    expect(
+      [...links].filter((link) => /^(?:CZE|SVK):/u.test(link)).toSorted(),
+    ).toEqual([
+      "CZE:CSK",
+      "CZE:CZE",
       "CZE:SVK",
       "SVK:CSK",
       "SVK:CZE",
+      "SVK:SVK",
     ]);
+    // Jurisdictions that read no marker link nothing through one.
+    expect([...links].filter((link) => !/^(?:CZE|SVK):/u.test(link))).toEqual(
+      [],
+    );
   });
 });

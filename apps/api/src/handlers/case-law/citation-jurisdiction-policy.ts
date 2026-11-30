@@ -29,6 +29,7 @@ import {
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
 
+import { CITATION_COURT_STATES } from "@/api/handlers/case-law/citation-court-state";
 import type { CitationCourtState } from "@/api/handlers/case-law/citation-court-state";
 
 export type CitationResolutionJurisdictionPolicy = {
@@ -43,15 +44,20 @@ export type CitationResolutionJurisdictionPolicy = {
    */
   alsoResolvesTo: readonly CaseLawJurisdiction[];
   /**
-   * Court states whose decisions a citation from here may resolve to only
-   * when its own text marks the cited court as that state's
-   * (`cited_court_state`), read against `CITATION_COURT_STATE_HOLDINGS`.
+   * Court states outside its declared reach whose decisions a citation from
+   * here may resolve to when its own text marks the cited court as that
+   * state's (`cited_court_state`), read against
+   * `CITATION_COURT_STATE_HOLDINGS`.
    *
    * For neighbours whose courts share docket shapes: a bare key across that
-   * border is a coincidence, the marker beside it is a citation. The marker
-   * adds candidates and never removes the citing jurisdiction's own, so a
-   * home decision under the same key leaves the citation ambiguous unless a
-   * rule (sheet, date, type, court) tells the two apart.
+   * border is a coincidence, the marker beside it is a citation.
+   *
+   * A marker is evidence of which court is cited, so it restricts as well as
+   * opens: a marked citation reaches the named state's holding and nothing
+   * else, whether that state is its own or a neighbour's. A docket no
+   * decision of that state holds stays unmatched for a later arrival rather
+   * than linking a same-numbered decision of another state. An unmarked
+   * citation reaches the declared reach, as before markers were read.
    */
   alsoResolvesToWhenNamed: readonly CitationCourtState[];
 };
@@ -140,27 +146,33 @@ export const citationResolutionPolicyRows = (): readonly {
     resolvesTo: resolvableJurisdictionsFrom(jurisdiction),
   }));
 
-/** One court state a citing jurisdiction reaches when its text names it. */
+/** One court state whose marker a citing jurisdiction reads, and where it reaches. */
 export type CitationCourtStateReach = {
   citing: CaseLawJurisdiction;
   courtState: CitationCourtState;
 } & CourtStateHolding;
 
 /**
- * The marker-gated reach as `(citing, court state, holding)` rows, for the
- * resolver's SQL to join a citation on its citing country and its
- * `cited_court_state`.
+ * Every `(citing, court state)` pair whose marker reaches somewhere, with
+ * the holding it reaches: the states whose holding lies in the citing
+ * jurisdiction's declared reach, and those it reaches only when named. A
+ * marker absent from these rows reaches nothing. The resolver's SQL joins a
+ * citation to them on its citing country and its `cited_court_state`.
  */
 export const citationCourtStateReachRows =
   (): readonly CitationCourtStateReach[] =>
     CASE_LAW_JURISDICTIONS.flatMap((citing) =>
-      CITATION_RESOLUTION_JURISDICTION_POLICY[
-        citing
-      ].alsoResolvesToWhenNamed.map((courtState) => ({
-        citing,
-        courtState,
-        ...CITATION_COURT_STATE_HOLDINGS[courtState],
-      })),
+      CITATION_COURT_STATES.flatMap((courtState) => {
+        const holding = CITATION_COURT_STATE_HOLDINGS[courtState];
+        const named: readonly CitationCourtState[] =
+          CITATION_RESOLUTION_JURISDICTION_POLICY[citing]
+            .alsoResolvesToWhenNamed;
+        return resolvableJurisdictionsFrom(citing).includes(
+          holding.jurisdiction,
+        ) || named.includes(courtState)
+          ? [{ citing, courtState, ...holding }]
+          : [];
+      }),
     );
 
 /** Whether a decision dated `decisionDate` falls inside a holding's dates. */
@@ -179,23 +191,24 @@ type CitationReachesOptions = {
 };
 
 /**
- * Whether a citation written in `citing` may resolve to `holder`: its
- * declared reach, or the marker-gated reach its own text opens. The SQL
- * resolver applies the same predicate over `citationResolutionPolicyRows`
- * and `citationCourtStateReachRows`.
+ * Whether a citation written in `citing` may resolve to `holder`: an
+ * unmarked citation through the declared reach, a marked one through the
+ * named state's holding only. The SQL resolver applies the same predicate
+ * over `citationResolutionPolicyRows` and `citationCourtStateReachRows`.
  */
 export const citationReaches = ({
   citing,
   courtState,
   holder,
 }: CitationReachesOptions): boolean =>
-  resolvableJurisdictionsFrom(citing).some(
-    (jurisdiction) => jurisdiction === holder.jurisdiction,
-  ) ||
-  citationCourtStateReachRows().some(
-    (reach) =>
-      reach.citing === citing &&
-      reach.courtState === courtState &&
-      reach.jurisdiction === holder.jurisdiction &&
-      heldWithin(reach, holder.decisionDate),
-  );
+  courtState === null
+    ? resolvableJurisdictionsFrom(citing).some(
+        (jurisdiction) => jurisdiction === holder.jurisdiction,
+      )
+    : citationCourtStateReachRows().some(
+        (reach) =>
+          reach.citing === citing &&
+          reach.courtState === courtState &&
+          reach.jurisdiction === holder.jurisdiction &&
+          heldWithin(reach, holder.decisionDate),
+      );

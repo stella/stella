@@ -6,6 +6,7 @@ import {
 } from "@stll/api-contract/case-law-jurisdictions";
 
 import {
+  CITATION_COURT_STATE_HOLDINGS,
   CITATION_RESOLUTION_JURISDICTION_POLICY,
   citationCourtStateReachRows,
   citationResolutionPolicyRows,
@@ -104,12 +105,33 @@ test("the declared cross-jurisdiction reach is exact", () => {
 });
 
 test("a named state opens only a reach the declared one lacks", () => {
-  // A marker naming a state the citing jurisdiction already reaches would be
-  // a second, date-bounded path to the same corpus, and could only read as
-  // if it narrowed something.
-  for (const { citing, jurisdiction } of citationCourtStateReachRows()) {
-    expect(resolvableJurisdictionsFrom(citing)).not.toContain(jurisdiction);
+  // A marker naming a state the citing jurisdiction already reaches is read
+  // anyway (it restricts); declaring it here would only read as if it opened
+  // something.
+  for (const citing of CASE_LAW_JURISDICTIONS) {
+    for (const courtState of CITATION_RESOLUTION_JURISDICTION_POLICY[citing]
+      .alsoResolvesToWhenNamed) {
+      expect(resolvableJurisdictionsFrom(citing)).not.toContain(
+        CITATION_COURT_STATE_HOLDINGS[courtState].jurisdiction,
+      );
+    }
   }
+});
+
+test("the markers each jurisdiction reads, and where they reach, are exact", () => {
+  expect(
+    citationCourtStateReachRows().map(
+      ({ citing, courtState, jurisdiction, decidedBefore }) =>
+        `${citing}:${courtState} -> ${jurisdiction} before ${String(decidedBefore)}`,
+    ),
+  ).toEqual([
+    "CZE:CZE -> CZE before null",
+    "CZE:SVK -> SVK before null",
+    "CZE:CSK -> CZE before 1993-01-01",
+    "SVK:CZE -> CZE before null",
+    "SVK:SVK -> SVK before null",
+    "SVK:CSK -> CZE before 1993-01-01",
+  ]);
 });
 
 test("the SQL policy rows cover exactly the declared jurisdictions", () => {

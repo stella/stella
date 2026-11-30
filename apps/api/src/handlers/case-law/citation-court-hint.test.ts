@@ -132,8 +132,8 @@ const COURT_STATE_CASES: readonly {
   // Krajský súd v Prešove, 22Co/76/2017: the abbreviated state.
   {
     sentence:
-      "rozsudok Najvyššieho súdu ČR so sp. zn. 29 Cdo 1610/2007 zo dňa 21.05.2010",
-    number: "29 Cdo 1610/2007",
+      "Citované rozhodnutie je v súlade so závermi uvedenými aj v rozsudku Najvyššieho súdu ČR so sp. zn. 29 Odo 689/2006, pričom ide o závery, z ktorých rozhodovacia prax súdov ČR konštantne vychádza (napr. rozsudok Najvyššieho súdu ČR so sp. zn. 32 Odo 21/2002 zo dňa 14.04.2004,",
+    number: "29 Odo 689/2006",
     state: CITATION_COURT_STATE.CZE,
   },
   // Ústavní soud, I. ÚS 3271/12: the Slovak Supreme and Constitutional Courts.
@@ -152,7 +152,7 @@ const COURT_STATE_CASES: readonly {
   // Ústavní soud, I. ÚS 1393/24: a Slovak court of the common state.
   {
     sentence:
-      "Nejvyšší soud odkázal na rozhodnutí bývalého Nejvyššího soudu SR sp. zn. 4 Cz 110/84 ze dne 16. dubna 1985",
+      "Nejvyšší soud odkázal na rozhodnutí bývalého Nejvyššího soudu SR sp. zn. 4 Cz 110/84 ze dne 16. dubna 1985, usnesení Nejvyššího soudu sp. zn. 25 Cdo 1404/2004 ze dne 4. listopadu 2004, sp. zn. 28 Cdo 4230/2010 ze dne 2. června 2011 a sp. zn. 28 Cdo 2154/2011 ze dne 14. září 2011.",
     number: "4 Cz 110/84",
     state: CITATION_COURT_STATE.SVK,
   },
@@ -177,20 +177,26 @@ const COURT_STATE_CASES: readonly {
     number: "8 Tdo 394/2010",
     state: null,
   },
-  // Ústavný súd SR, II. ÚS 32/03: the federal Supreme Court, abbreviated.
-  // The long form there defines the abbreviation in a parenthesis between
-  // the court and the number, which is not the standard form.
+  // Ústavný súd SR, II. ÚS 32/03: the federal Supreme Court, abbreviated,
+  // and in its long form, which names two states and marks neither; and a
+  // Slovak court of the common state, marked "SR".
   {
     sentence:
-      "rozsudku Najvyššieho súdu ČSFR sp. zn. 2 Tzf 5/90 z 19. októbra 1990",
+      "Dňa 10. 12. 1990 bolo tunajšiemu súdu zaslané rozhodnutie Najvyššieho súdu ČSFR sp. zn. 2 Tzf 5/90, ktorým bola trestná vec obžalovaného Romana Brázdu a spol. zrušená",
     number: "2 Tzf 5/90",
     state: CITATION_COURT_STATE.CSK,
   },
   {
     sentence:
-      "rozsudkom Najvyššieho súdu Českej a Slovenskej Federatívnej Republiky (ďalej len „ČSFR“) sp. zn. 2 Tzf 5/90 z 19. októbra 1990",
+      "Uvedené rozhodnutia však boli rozsudkom Najvyššieho súdu Českej a Slovenskej federatívnej republiky sp. zn. 2 Tzf 5/90, zo dňa 19. októbra 1990 zrušené",
     number: "2 Tzf 5/90",
     state: null,
+  },
+  {
+    sentence:
+      "ktorý bol potvrdený uznesením Najvyššieho súdu SR, sp. zn. 1To 17/83, zo dňa 25. apríla 1983",
+    number: "1To 17/83",
+    state: CITATION_COURT_STATE.SVK,
   },
 ];
 
