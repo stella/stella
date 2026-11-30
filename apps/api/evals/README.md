@@ -15,7 +15,7 @@ CI, and they resolve models from the instance credentials in `.env`.
 cd apps/api
 bun run eval:create-document
 bun run eval:create-document -- --models claude-haiku-4-5-20251001,openrouter::google/gemini-2.5-flash --runs 3
-bun run eval:create-document -- --task en-nda --json /tmp/out.json --sources-dir /tmp/sources
+bun run eval:create-document -- --scenario en-nda --json /tmp/out.json --sources-dir /tmp/sources
 ```
 
 Model ids take the `provider::modelId` form or a bare id resolved through
@@ -47,7 +47,9 @@ await runEvalCli({
 ```
 
 Every harness eval takes `--models a,b`, `--runs n` (1 to 20), `--scenario
-id` and `--json path`. The JSON holds one record per run in the same shape
+id` and `--json path`. An eval that needs a flag of its own
+declares it (`flags: ["sources-dir"]`) and reads the value in `run`; an eval
+with no default models runs only with an explicit `--models` list. The JSON holds one record per run in the same shape
 for every eval (`evalId`, `modelId`, `scenarioId`, `repeat`, `outcome`,
 `issues`, `latencyMs`, `usage`, `detail`) plus a per-model summary. A run
 that could not be scored exits non-zero.
@@ -62,9 +64,9 @@ the code under test picks its model by role, or `resolveChatModelTargets`
 (`lib/chat-model-targets.ts`) when the eval calls `chat()` itself. Both read
 the provider keys in `.env` and accept the same model ids.
 
-On the harness so far: `extraction.ts`, `suggest-changes-precision.ts`. The
-other evals still carry their own command line (`--task` instead of
-`--scenario`).
+On the harness so far: `extraction.ts`, `suggest-changes-precision.ts`,
+`graph-tools.ts`, `template-fill.ts` and `create-document-drafting.ts`. The other evals still carry their own command line
+(`--task` instead of `--scenario`).
 
 Outside the harness for good: the `-local` evals, which call no provider (a
 person runs the prompts through a local agent and the script scores the
