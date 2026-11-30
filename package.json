@@ -298,7 +298,7 @@
     "diff": "9.0.0",
     "disposable-email-domains-js": "2.2.0",
     "drizzle-kit": "1.0.0-rc.5",
-    "drizzle-orm": "1.0.0-rc.5",
+    "drizzle-orm": "1.0.0-rc.6",
     "eslint": "10.15.0",
     "fast-check": "^4.10.2",
     "franc": "6.2.0",
