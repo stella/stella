@@ -6,8 +6,9 @@
  * schema and answered by the handler itself, over the synthetic case
  * (`lib/graph-tools-case.ts`) seeded into an in-process database. Scores the
  * steps separately (`lib/graph-tools-score.ts`): looked up first, navigated
- * by returned ids only, used the direct filter, quoted the exact text. A
- * rejected call is kept whole with its issues.
+ * by returned ids only, used the direct filter, quoted the exact text. A run
+ * passes when every step that applies to its scenario holds. A rejected call
+ * is kept whole with its issues.
  *
  * Calls real models, so it never runs without an explicit model list:
  *

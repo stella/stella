@@ -47,12 +47,12 @@ await runEvalCli({
 ```
 
 Every harness eval takes `--models a,b`, `--runs n` (1 to 20), `--scenario
-id` and `--json path`. An eval that needs a flag of its own
-declares it (`flags: ["sources-dir"]`) and reads the value in `run`; an eval
-with no default models runs only with an explicit `--models` list. The JSON holds one record per run in the same shape
-for every eval (`evalId`, `modelId`, `scenarioId`, `repeat`, `outcome`,
-`issues`, `latencyMs`, `usage`, `detail`) plus a per-model summary. A run
-that could not be scored exits non-zero.
+id` and `--json path`. An eval that needs a flag of its own declares it
+(`flags: ["sources-dir"]`) and reads the value in `run`; an eval with no
+default models runs only with an explicit `--models` list. The JSON holds one
+record per run in the same shape for every eval (`evalId`, `modelId`,
+`scenarioId`, `repeat`, `outcome`, `issues`, `latencyMs`, `usage`, `detail`)
+plus a per-model summary. A run that could not be scored exits non-zero.
 
 A scenario is data, and scoring is code in the eval: a scenario holds only
 values JSON can hold (a pattern is its source and flags, not a `RegExp`), and
@@ -65,8 +65,9 @@ the code under test picks its model by role, or `resolveChatModelTargets`
 the provider keys in `.env` and accept the same model ids.
 
 On the harness so far: `extraction.ts`, `suggest-changes-precision.ts`,
-`graph-tools.ts`, `template-fill.ts` and `create-document-drafting.ts`. The other evals still carry their own command line
-(`--task` instead of `--scenario`).
+`graph-tools.ts`, `template-fill.ts` and `create-document-drafting.ts`. The
+other evals still carry their own command line (`--task` instead of
+`--scenario`).
 
 Outside the harness for good: the `-local` evals, which call no provider (a
 person runs the prompts through a local agent and the script scores the
@@ -92,10 +93,14 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   are parsed by the handlers' own schemas and answered by the handlers over a
   synthetic case in an in-process database; scores looking up first,
   navigating by returned ids only, the direct filter, and quoting the exact
-  text. Runs only with an explicit `--models` list.
+  text. A run passes when every step that applies to its scenario holds. Runs
+  only with an explicit `--models` list.
 - `create-document-drafting.ts`: can a model write legal source the
   docx-core compiler accepts, how much does the compiler normalize, and does
-  literal markdown leak into the document?
+  literal markdown leak into the document? A run passes when the source
+  compiles, no markdown leaks and the structure the request asks for is
+  there; compiler fixes, warnings and whole-bold paragraphs are reported, not
+  failed.
 - `suggest-changes-precision.ts`: given a DOCX and an edit request, does a
   model change exactly what was asked (no collateral edits), guard its
   operations with block hashes, and do the reviewer's skips match its intent?
