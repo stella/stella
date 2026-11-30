@@ -27,4 +27,13 @@ describe("SSO sign-in plugin", () => {
     expect(skip).toContain("/already/exempt");
     expect(skip).toContain("/sso/saml2/sp/acs");
   });
+
+  test("mounts only the allowed endpoints", () => {
+    expect(Object.keys(createSsoSignInPlugin().endpoints).toSorted()).toEqual([
+      "acsEndpoint",
+      "callbackSSO",
+      "signInSSO",
+      "spMetadata",
+    ]);
+  });
 });
