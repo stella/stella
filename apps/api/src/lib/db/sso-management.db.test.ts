@@ -7,6 +7,7 @@ import {
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
 } from "@/api/db/schema";
+import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import {
   createOrganizationOidcProvider,
   createOrganizationSamlProvider,
@@ -40,6 +41,16 @@ const urls = {
   launchUrlFor: (providerId: string) =>
     `https://app.example.com/auth?sso=${providerId}`,
 };
+
+/** A discovery result for an identity provider at `issuer`. */
+const discoveryOf = (issuer: string): OidcDiscovery => ({
+  issuer,
+  discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+  authorizationEndpoint: `${issuer}/authorize`,
+  tokenEndpoint: `${issuer}/token`,
+  jwksUri: `${issuer}/jwks`,
+  tokenEndpointAuthentication: "client_secret_basic",
+});
 
 const clock = createTestClock({
   start: Date.parse("2026-11-23T12:00:00.000Z"),
@@ -123,7 +134,7 @@ describe("sso-management", () => {
       organizationId: orgId,
       userId: adminId,
       displayName: "Okta Unverified",
-      issuer: "https://northwind.okta.com",
+      discovery: discoveryOf("https://northwind.okta.com"),
       clientId: "okta-client-1",
       clientSecret: "super-secret-value",
       domains: ["northwind.example.com"],
@@ -153,7 +164,7 @@ describe("sso-management", () => {
       organizationId: orgId,
       userId: adminId,
       displayName: "Okta Prod",
-      issuer: "https://northwind.okta.com",
+      discovery: discoveryOf("https://northwind.okta.com"),
       clientId: "okta-client-1",
       clientSecret: "super-secret-value",
       domains: ["northwind.example.com"],
@@ -269,7 +280,7 @@ describe("sso-management", () => {
       organizationId: orgA,
       userId: adminA,
       displayName: "Firm A Entra",
-      issuer: "https://login.microsoftonline.com/tenant-a/v2.0",
+      discovery: discoveryOf("https://login.microsoftonline.com/tenant-a/v2.0"),
       clientId: "entra-client-a",
       clientSecret: "entra-secret-a",
       domains: [domain],

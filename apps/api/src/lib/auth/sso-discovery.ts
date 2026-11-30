@@ -29,12 +29,55 @@ export class OidcDiscoveryError extends TaggedError("oidc_discovery_error")<{
   }
 }
 
+const httpsEndpointSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.url(),
+  v.check((url) => new URL(url).protocol === "https:"),
+);
+
 const discoveryDocumentSchema = v.looseObject({
-  issuer: v.pipe(v.string(), v.trim(), v.minLength(1)),
-  authorization_endpoint: v.pipe(v.string(), v.trim(), v.url()),
-  token_endpoint: v.pipe(v.string(), v.trim(), v.url()),
-  jwks_uri: v.pipe(v.string(), v.trim(), v.url()),
+  issuer: v.pipe(v.string(), v.minLength(1)),
+  authorization_endpoint: httpsEndpointSchema,
+  token_endpoint: httpsEndpointSchema,
+  jwks_uri: httpsEndpointSchema,
+  userinfo_endpoint: v.optional(httpsEndpointSchema),
+  token_endpoint_auth_methods_supported: v.optional(v.array(v.string())),
 });
+
+/** How the client authenticates at the token endpoint with its secret. */
+type ClientSecretAuthentication = "client_secret_basic" | "client_secret_post";
+
+/**
+ * The client-secret method the provider supports, preferring HTTP Basic;
+ * OIDC Discovery makes Basic the default when the document names none.
+ */
+const clientSecretAuthentication = (
+  supported: readonly string[] | undefined,
+): ClientSecretAuthentication | undefined => {
+  if (
+    supported === undefined ||
+    supported.length === 0 ||
+    supported.includes("client_secret_basic")
+  ) {
+    return "client_secret_basic";
+  }
+  return supported.includes("client_secret_post")
+    ? "client_secret_post"
+    : undefined;
+};
+
+/**
+ * A provider's discovered configuration. The issuer is the document's own,
+ * verbatim, because ID tokens are checked against it exactly. Sign-in uses
+ * the stored endpoints: the SSO plugin refuses to rediscover them at run time
+ * from any origin outside the auth trusted origins, and those are this app's
+ * own origins only.
+ */
+export type OidcDiscovery = TestOidcSsoProviderResponse & {
+  userInfoEndpoint?: string;
+  tokenEndpointAuthentication: ClientSecretAuthentication;
+};
 
 const normalizeIssuer = (value: string): string =>
   trimTrailingSlashes(value.trim());
@@ -81,7 +124,8 @@ type ProbeOidcDiscoveryOptions = {
 /**
  * Fetches and validates an OIDC discovery document through the SSRF-checked
  * outbound fetch pipeline. Verifies the returned `issuer` matches the
- * configured issuer and that authorization, token, and JWKS endpoints exist.
+ * configured issuer, that the authorization, token and JWKS endpoints exist
+ * over HTTPS, and that the token endpoint accepts a client secret.
  */
 export const probeOidcDiscovery = async ({
   issuer,
@@ -89,7 +133,7 @@ export const probeOidcDiscovery = async ({
   permit,
   fetchBytes = safeOutboundFetchBytes,
 }: ProbeOidcDiscoveryOptions): Promise<
-  Result<TestOidcSsoProviderResponse, OidcDiscoveryError>
+  Result<OidcDiscovery, OidcDiscoveryError>
 > => {
   const issuerParsed = Result.try({
     try: () => new URL(issuer),
@@ -157,7 +201,7 @@ export const probeOidcDiscovery = async ({
     return Result.err(
       new OidcDiscoveryError({
         message:
-          "OIDC discovery document is missing required endpoints (issuer, authorization_endpoint, token_endpoint, jwks_uri)",
+          "OIDC discovery document is missing required HTTPS endpoints (issuer, authorization_endpoint, token_endpoint, jwks_uri)",
         reason: "invalid_document",
       }),
     );
@@ -173,11 +217,28 @@ export const probeOidcDiscovery = async ({
     );
   }
 
+  const tokenEndpointAuthentication = clientSecretAuthentication(
+    parsed.output.token_endpoint_auth_methods_supported,
+  );
+  if (tokenEndpointAuthentication === undefined) {
+    return Result.err(
+      new OidcDiscoveryError({
+        message:
+          "OIDC token endpoint accepts neither client_secret_basic nor client_secret_post",
+        reason: "invalid_document",
+      }),
+    );
+  }
+
   return Result.ok({
     issuer: parsed.output.issuer,
     discoveryEndpoint: endpointResult.value,
     authorizationEndpoint: parsed.output.authorization_endpoint,
     tokenEndpoint: parsed.output.token_endpoint,
     jwksUri: parsed.output.jwks_uri,
+    ...(parsed.output.userinfo_endpoint === undefined
+      ? {}
+      : { userInfoEndpoint: parsed.output.userinfo_endpoint }),
+    tokenEndpointAuthentication,
   });
 };

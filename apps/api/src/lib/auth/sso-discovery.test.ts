@@ -54,11 +54,102 @@ describe("probeOidcDiscovery", () => {
 
     expect(result.isOk()).toBe(true);
     if (result.isOk()) {
+      // ID tokens are checked against the document's issuer exactly.
+      expect(result.value.issuer).toBe("https://idp.example.com/");
       expect(result.value.authorizationEndpoint).toBe(
         "https://idp.example.com/authorize",
       );
       expect(result.value.jwksUri).toBe("https://idp.example.com/jwks");
+      expect(result.value.userInfoEndpoint).toBeUndefined();
+      expect(result.value.tokenEndpointAuthentication).toBe(
+        "client_secret_basic",
+      );
     }
+  });
+
+  const probeDocument = async (issuer: string, document: object) =>
+    await probeOidcDiscovery({
+      issuer,
+      permit: grantThirdPartyOutboundPermit(),
+      fetchBytes: async () =>
+        Result.ok({
+          status: 200,
+          ok: true,
+          headers: new Headers({ "content-type": "application/json" }),
+          body: okJsonBody(document),
+        }),
+    });
+
+  test("keeps every endpoint an Entra ID tenant's discovery document names", async () => {
+    const tenant = "0a1b2c3d-0000-4000-8000-00000000000e";
+    const issuer = `https://login.microsoftonline.com/${tenant}/v2.0`;
+    const result = await probeDocument(issuer, {
+      issuer,
+      authorization_endpoint: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize`,
+      token_endpoint: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`,
+      jwks_uri: `https://login.microsoftonline.com/${tenant}/discovery/v2.0/keys`,
+      userinfo_endpoint: "https://graph.microsoft.com/oidc/userinfo",
+      token_endpoint_auth_methods_supported: [
+        "client_secret_post",
+        "private_key_jwt",
+        "client_secret_basic",
+      ],
+    });
+    expect(result.isOk() ? result.value : result.error).toEqual({
+      issuer,
+      discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+      authorizationEndpoint: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/authorize`,
+      tokenEndpoint: `https://login.microsoftonline.com/${tenant}/oauth2/v2.0/token`,
+      jwksUri: `https://login.microsoftonline.com/${tenant}/discovery/v2.0/keys`,
+      userInfoEndpoint: "https://graph.microsoft.com/oidc/userinfo",
+      tokenEndpointAuthentication: "client_secret_basic",
+    });
+  });
+
+  const endpoints = {
+    issuer: "https://idp.example.com",
+    authorization_endpoint: "https://idp.example.com/authorize",
+    token_endpoint: "https://idp.example.com/token",
+    jwks_uri: "https://idp.example.com/jwks",
+  };
+
+  test("authenticates with client_secret_post when that is the only secret method", async () => {
+    const result = await probeDocument(endpoints.issuer, {
+      ...endpoints,
+      token_endpoint_auth_methods_supported: [
+        "private_key_jwt",
+        "client_secret_post",
+      ],
+    });
+    expect(
+      result.isOk() ? result.value.tokenEndpointAuthentication : result.error,
+    ).toBe("client_secret_post");
+  });
+
+  test.each([
+    {
+      name: "a token endpoint that takes no client secret",
+      document: {
+        ...endpoints,
+        token_endpoint_auth_methods_supported: ["private_key_jwt"],
+      },
+    },
+    {
+      name: "an endpoint without HTTPS",
+      document: { ...endpoints, jwks_uri: "http://idp.example.com/jwks" },
+    },
+    {
+      name: "a user-info endpoint without HTTPS",
+      document: {
+        ...endpoints,
+        userinfo_endpoint: "http://idp.example.com/userinfo",
+      },
+    },
+  ])("rejects $name", async ({ document }) => {
+    const result = await probeDocument(endpoints.issuer, document);
+    expect(result.isErr() ? result.error.reason : result.value).toBe(
+      "invalid_document",
+    );
   });
 
   test("rejects when discovery document issuer mismatches configured issuer", async () => {
