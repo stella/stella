@@ -44,11 +44,11 @@ WHERE redacted_at IS NULL;--> statement-breakpoint
 -- source row: a writer cannot set it. The mirror job's rewrite names the
 -- column, so it is derived again from the policy current at that moment.
 -- stella-migration-safety: reviewed security-definer - reads one case_law_sources row by primary key to derive the written row's column; fixed search path, no dynamic SQL, exposes nothing to the caller
-CREATE FUNCTION derive_case_law_decision_source_redistribution()
+CREATE FUNCTION public.derive_case_law_decision_source_redistribution()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
-SET search_path = pg_catalog, public, pg_temp
+SET search_path = pg_catalog, pg_temp
 AS $function$
 DECLARE
   policy varchar(16);
@@ -69,16 +69,16 @@ BEGIN
   RETURN NEW;
 END
 $function$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION derive_case_law_decision_source_redistribution() FROM PUBLIC;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.derive_case_law_decision_source_redistribution() FROM PUBLIC;--> statement-breakpoint
 
 CREATE TRIGGER case_law_decisions_source_redistribution
 BEFORE INSERT OR UPDATE OF source_id, source_redistribution ON "case_law_decisions"
 FOR EACH ROW
-EXECUTE FUNCTION derive_case_law_decision_source_redistribution();--> statement-breakpoint
+EXECUTE FUNCTION public.derive_case_law_decision_source_redistribution();--> statement-breakpoint
 
 -- A writer cannot move the epoch: only a change of the policy advances it,
 -- and the mirror job only ever raises the mirrored epoch to it.
-CREATE FUNCTION advance_case_law_source_redistribution_epoch()
+CREATE FUNCTION public.advance_case_law_source_redistribution_epoch()
 RETURNS trigger
 LANGUAGE plpgsql
 AS $function$
@@ -102,11 +102,12 @@ BEGIN
   RETURN NEW;
 END
 $function$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.advance_case_law_source_redistribution_epoch() FROM PUBLIC;--> statement-breakpoint
 
 CREATE TRIGGER case_law_sources_redistribution_epoch
 BEFORE INSERT OR UPDATE OF descriptor, redistribution_epoch, redistribution_mirrored_epoch ON "case_law_sources"
 FOR EACH ROW
-EXECUTE FUNCTION advance_case_law_source_redistribution_epoch();--> statement-breakpoint
+EXECUTE FUNCTION public.advance_case_law_source_redistribution_epoch();--> statement-breakpoint
 
 -- The listing indexes are built concurrently after deploy by their online
 -- migration entry in src/db/online-migration-entries/.

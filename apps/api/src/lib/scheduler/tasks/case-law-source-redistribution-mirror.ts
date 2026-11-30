@@ -30,7 +30,7 @@ const RUN_BUDGET_MS = 45_000;
 // Leave room for a governed indicator read and one bounded write transaction.
 const BATCH_START_RESERVE_MS = 15_000;
 /** Decisions per batch: each rewrite adds an entry to every index of the table. */
-export const SOURCE_REDISTRIBUTION_MIRROR_BATCH = {
+const SOURCE_REDISTRIBUTION_MIRROR_BATCH = {
   initial: 250,
   min: 50,
   max: 1000,

@@ -64,6 +64,7 @@ type SummaryDecisionSource = Omit<
 const UNSELECTED_SUMMARY_COLUMNS = [
   // Publisher identity and alternate addressing are available on the full read.
   "sourceId",
+  "sourceRedistribution",
   "caseNumberType",
   "citationKey",
   "docketFamilyKey",

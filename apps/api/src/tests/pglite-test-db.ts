@@ -47,6 +47,7 @@ import {
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
   installPgliteCaseLawSitemapChanges,
+  installPgliteCaseLawSourceRedistribution,
   installPgliteChatMessageRevisionsRls,
   installPgliteChatRunLogRls,
   installPgliteChatSecretRls,
@@ -1037,6 +1038,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteSanctionsMonitoringTriggers(db);
   await installPgliteSearchHistoryClearFence(db);
   await installPgliteChatTurnOrdinal(db);
+  await installPgliteCaseLawSourceRedistribution(db);
   await installPglitePlaybookDocumentTypeKey(db);
   await installPgliteFindingDecisionHistory(db);
   await db.transaction(async (tx) => {

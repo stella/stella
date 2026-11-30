@@ -818,6 +818,27 @@ const SEEDS = {
       );
     },
   },
+  case_law_decisions_source_redistribution_values: {
+    kind: "no-row-work",
+    tables: ["case_law_decisions"],
+    snapshot: async (client) =>
+      await snapshotRows(client, ["case_law_decisions"]),
+    seed: async (client) => {
+      await client.unsafe(
+        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+      );
+      await invalidateConstraint(
+        client,
+        "case_law_decisions",
+        "case_law_decisions_source_redistribution_values",
+        async () => {
+          await client.unsafe(
+            `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs')`,
+          );
+        },
+      );
+    },
+  },
   agent_skills_single_binding_check: skillBindingNoRowSeed(
     "agent_skills_single_binding_check",
   ),
