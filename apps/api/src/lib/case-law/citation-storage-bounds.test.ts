@@ -142,7 +142,7 @@ test("citation row projection either fits every column or refuses before SQL", (
             kind: CITATION_KIND.PRECEDENT,
             hints: {
               court: hint,
-              courtState: null,
+              courtCountry: null,
               decisionType: null,
               sheetNumber: null,
               decisionDate: null,
@@ -200,7 +200,7 @@ const project = ({
       kind: CITATION_KIND.PRECEDENT,
       hints: {
         court: hint,
-        courtState: null,
+        courtCountry: null,
         decisionType: null,
         sheetNumber: null,
         decisionDate: null,

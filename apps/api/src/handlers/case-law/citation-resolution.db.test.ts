@@ -863,7 +863,7 @@ test("a citation settled before it is written gets the walk's answer", async () 
       normalizedIdentifierValue: caseLawCitations.normalizedIdentifierValue,
       citedDecisionTypeHint: caseLawCitations.citedDecisionTypeHint,
       citedCourtHint: caseLawCitations.citedCourtHint,
-      citedCourtState: caseLawCitations.citedCourtState,
+      citedCourtCountry: caseLawCitations.citedCourtCountry,
       citedSheetNumber: caseLawCitations.citedSheetNumber,
       citedDecisionDate: caseLawCitations.citedDecisionDate,
       citedDecisionId: caseLawCitations.citedDecisionId,

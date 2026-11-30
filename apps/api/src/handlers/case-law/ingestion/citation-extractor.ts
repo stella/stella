@@ -46,11 +46,11 @@ import type {
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
 import {
+  detectCitationCourtCountry,
   detectCitationCourtHint,
-  detectCitationCourtState,
 } from "@/api/handlers/case-law/citation-court-hint";
-import type { CitationCourtState } from "@/api/handlers/case-law/citation-court-state";
 import { detectCitationDecisionDate } from "@/api/handlers/case-law/citation-decision-date";
 import {
   type CitationDecisionTypeHint,
@@ -113,11 +113,11 @@ export type ExtractedCitation = {
   citedCourtHint: string | null;
   /**
    * The state the text marked that court as belonging to ("Najvyššieho súdu
-   * Českej republiky"); see `detectCitationCourtState`. Null is "the text
+   * Českej republiky"); see `detectCitationCourtCountry`. Null is "the text
    * did not say", and also what two occurrences marking different states
    * collapse to.
    */
-  citedCourtState: CitationCourtState | null;
+  citedCourtCountry: CitationCourtCountry | null;
   /**
    * The sheet the text names the decision on, when it prints one; see
    * `citation-sheet-number.ts`. Null is "the text did not say", and also
@@ -1882,7 +1882,7 @@ export const decisionIdentifierTypeOfCitation = (
  */
 const AGREEING_HINTS = [
   "citedCourtHint",
-  "citedCourtState",
+  "citedCourtCountry",
   "citedSheetNumber",
   "citedDecisionDate",
 ] as const satisfies readonly (keyof ExtractedCitation)[];
@@ -1894,7 +1894,7 @@ type AgreeingHints = Pick<ExtractedCitation, AgreeingHint>;
 /** What a disagreement leaves each hint holding. */
 const NO_AGREEING_HINTS: AgreeingHints = {
   citedCourtHint: null,
-  citedCourtState: null,
+  citedCourtCountry: null,
   citedSheetNumber: null,
   citedDecisionDate: null,
 };
@@ -2072,7 +2072,7 @@ const cjeuMemberCitation = ({
   identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   identifierValue: caseNumber,
   citedCourtHint: detectCitationCourtHint(section.text, span.start),
-  citedCourtState: detectCitationCourtState(section.text, span.start),
+  citedCourtCountry: detectCitationCourtCountry(section.text, span.start),
   citedSheetNumber: detectCitationSheetNumber(section.text, span.end),
   citedDecisionDate: detectCitationDecisionDate(section.text, span.start),
 });
@@ -2311,7 +2311,10 @@ const citationsOf = (
         );
         const observed: AgreeingHints = {
           citedCourtHint: detectCitationCourtHint(section.text, match.index),
-          citedCourtState: detectCitationCourtState(section.text, match.index),
+          citedCourtCountry: detectCitationCourtCountry(
+            section.text,
+            match.index,
+          ),
           citedSheetNumber: detectCitationSheetNumber(section.text, matchEnd),
           citedDecisionDate: detectCitationDecisionDate(
             section.text,
@@ -2429,7 +2432,7 @@ const extractedCitationOf = ({
   identifierType: primary.type,
   identifierValue: primary.value,
   citedCourtHint: null,
-  citedCourtState: null,
+  citedCourtCountry: null,
   citedSheetNumber: null,
   citedDecisionDate: null,
   ...(parallels.length === 0 ? {} : { parallelIdentifiers: parallels }),

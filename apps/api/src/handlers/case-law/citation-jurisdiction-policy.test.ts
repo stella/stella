@@ -6,9 +6,9 @@ import {
 } from "@stll/api-contract/case-law-jurisdictions";
 
 import {
-  CITATION_COURT_STATE_HOLDINGS,
+  CITATION_COURT_COUNTRY_HOLDINGS,
   CITATION_RESOLUTION_JURISDICTION_POLICY,
-  citationCourtStateReachRows,
+  citationCourtCountryReachRows,
   citationResolutionPolicyRows,
   resolvableJurisdictionsFrom,
 } from "@/api/handlers/case-law/citation-jurisdiction-policy";
@@ -109,10 +109,10 @@ test("a named state opens only a reach the declared one lacks", () => {
   // anyway (it restricts); declaring it here would only read as if it opened
   // something.
   for (const citing of CASE_LAW_JURISDICTIONS) {
-    for (const courtState of CITATION_RESOLUTION_JURISDICTION_POLICY[citing]
+    for (const courtCountry of CITATION_RESOLUTION_JURISDICTION_POLICY[citing]
       .alsoResolvesToWhenNamed) {
       expect(resolvableJurisdictionsFrom(citing)).not.toContain(
-        CITATION_COURT_STATE_HOLDINGS[courtState].jurisdiction,
+        CITATION_COURT_COUNTRY_HOLDINGS[courtCountry].jurisdiction,
       );
     }
   }
@@ -120,9 +120,9 @@ test("a named state opens only a reach the declared one lacks", () => {
 
 test("the markers each jurisdiction reads, and where they reach, are exact", () => {
   expect(
-    citationCourtStateReachRows().map(
-      ({ citing, courtState, jurisdiction, decidedBefore }) =>
-        `${citing}:${courtState} -> ${jurisdiction} before ${String(decidedBefore)}`,
+    citationCourtCountryReachRows().map(
+      ({ citing, courtCountry, jurisdiction, decidedBefore }) =>
+        `${citing}:${courtCountry} -> ${jurisdiction} before ${String(decidedBefore)}`,
     ),
   ).toEqual([
     "CZE:CZE -> CZE before null",

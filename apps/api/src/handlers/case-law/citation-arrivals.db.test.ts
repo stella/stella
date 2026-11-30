@@ -26,7 +26,7 @@ import {
   enqueueCitationArrivals,
   reopenCitationsForDecisionIdentifiers,
 } from "@/api/handlers/case-law/citation-arrivals";
-import type { CitationCourtState } from "@/api/handlers/case-law/citation-court-state";
+import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
 import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   CITATION_IDENTIFIER_MATCH_KEY_FUNCTION,
@@ -304,7 +304,7 @@ type CitationSeed = {
   /** The cited decision of a `resolved` row; ignored otherwise. */
   cited: number;
   /** The state the citing text marked the cited court as belonging to. */
-  courtState?: CitationCourtState;
+  courtCountry?: CitationCourtCountry;
 };
 
 /** Store a corpus, each decision under a source of its own. */
@@ -382,7 +382,7 @@ const storeCorpus = async (
       identifierType: seed.identifier?.type ?? null,
       normalizedIdentifierValue: seed.identifier?.normalizedValue ?? null,
       resolutionStatus: seed.status,
-      citedCourtState: seed.courtState ?? null,
+      citedCourtCountry: seed.courtCountry ?? null,
       citedDecisionId: resolved ? cited.id : null,
       resolutionAttemptedAt:
         seed.status === CITATION_RESOLUTION_STATUS.PENDING
@@ -1181,7 +1181,7 @@ test("a decision arriving across the border settles only the citations that name
         identifier: { type: "case-number", normalizedValue: "29cdo/3317/2007" },
         status: CITATION_RESOLUTION_STATUS.UNMATCHED,
         cited: 0,
-        courtState: "CZE",
+        courtCountry: "CZE",
       },
       {
         citing: 1,

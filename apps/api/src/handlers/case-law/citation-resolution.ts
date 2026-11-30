@@ -15,7 +15,7 @@
  *   Which corpora a citation may reach is declared per jurisdiction in
  *   `citation-jurisdiction-policy.ts`, not decided here. An unmarked citation
  *   reaches the declared reach; one whose text marks the cited court's state
- *   (`cited_court_state`) reaches that state's holding and nothing else.
+ *   (`cited_court_country`) reaches that state's holding and nothing else.
  * - **Time.** A decision cannot cite one published after it. This is the
  *   rule that catches a coincidental key collision with a later case, which
  *   is otherwise indistinguishable from a real citation.
@@ -109,8 +109,8 @@ import {
   caseLawDecisionIdentifiers,
   caseLawDecisions,
 } from "@/api/db/schema";
+import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
 import { courtNameKeySql } from "@/api/handlers/case-law/citation-court-hint";
-import type { CitationCourtState } from "@/api/handlers/case-law/citation-court-state";
 import {
   CITATION_DECISION_TYPE_HINT_FAMILIES,
   CITATION_DECISION_TYPE_HINTS,
@@ -125,7 +125,7 @@ import {
   citationIdentifierMatchKeySql,
 } from "@/api/handlers/case-law/citation-identifier-match-key";
 import {
-  citationCourtStateReachRows,
+  citationCourtCountryReachRows,
   citationResolutionPolicyRows,
   heldWithin,
 } from "@/api/handlers/case-law/citation-jurisdiction-policy";
@@ -516,24 +516,24 @@ const policyCte = (): SQL =>
   )`;
 
 /**
- * The marked reach as `(citing, court state, holding)` rows: a citation whose
- * `cited_court_state` names the state reaches the corpus holding that
+ * The marked reach as `(citing, court country, holding)` rows: a citation whose
+ * `cited_court_country` names the state reaches the corpus holding that
  * state's courts, within the holding's dates. A marker with no row reaches
  * nothing.
  */
-const courtStateReachCte = (): SQL =>
-  sql`court_state_reach(citing_country, court_state, jurisdiction, decided_before) AS (
-    SELECT r.citing_country, r.court_state, r.jurisdiction, r.decided_before
+const courtCountryReachCte = (): SQL =>
+  sql`court_country_reach(citing_country, court_country, jurisdiction, decided_before) AS (
+    SELECT r.citing_country, r.court_country, r.jurisdiction, r.decided_before
       FROM jsonb_to_recordset(${JSON.stringify(
-        citationCourtStateReachRows().map((reach) => ({
+        citationCourtCountryReachRows().map((reach) => ({
           citing_country: reach.citing,
-          court_state: reach.courtState,
+          court_country: reach.courtCountry,
           jurisdiction: reach.jurisdiction,
           decided_before: reach.decidedBefore,
         })),
       )}::text::jsonb) AS r(
         citing_country varchar,
-        court_state varchar,
+        court_country varchar,
         jurisdiction varchar,
         decided_before date
       )
@@ -547,7 +547,7 @@ const courtStateReachCte = (): SQL =>
  */
 const reachesHolderSql = (holder: SQL): SQL => sql`coalesce(
     CASE
-      WHEN b.cited_court_state IS NULL
+      WHEN b.cited_court_country IS NULL
         THEN ${holder}.country = ANY (pol.resolves_to)
       ELSE ${holder}.country = cue.jurisdiction
        AND (
@@ -677,7 +677,7 @@ const citationMatchingHoldersSql = ({
  */
 const classificationCtes = (batch: SQL): SQL => sql`
   ${policyCte()},
-  ${courtStateReachCte()},
+  ${courtCountryReachCte()},
   ${hintFamilyCte()},
   batch AS (${batch}),
   candidates AS (
@@ -762,9 +762,9 @@ const classificationCtes = (batch: SQL): SQL => sql`
            ) AS one_file
       FROM batch b
       LEFT JOIN policy pol ON pol.citing_country = b.citing_country
-      LEFT JOIN court_state_reach cue
+      LEFT JOIN court_country_reach cue
         ON cue.citing_country = b.citing_country
-       AND cue.court_state = b.cited_court_state
+       AND cue.court_country = b.cited_court_country
       LEFT JOIN hint_family hf ON hf.hint = b.cited_decision_type_hint
       LEFT JOIN LATERAL (
         SELECT count(*)::int AS n,
@@ -913,7 +913,7 @@ const resolutionStatement = (selection: SQL): SQL => sql`
            c.citing_decision_id,
            c.cited_decision_type_hint,
            c.cited_court_hint,
-           c.cited_court_state,
+           c.cited_court_country,
            c.cited_sheet_number,
            c.cited_decision_date,
            citing.country AS citing_country,
@@ -1307,7 +1307,7 @@ export type UnwrittenCitation = {
   normalizedIdentifierValue: string | null;
   citedDecisionTypeHint: string | null;
   citedCourtHint: string | null;
-  citedCourtState: CitationCourtState | null;
+  citedCourtCountry: CitationCourtCountry | null;
   citedSheetNumber: string | null;
   citedDecisionDate: string | null;
 };
@@ -1372,7 +1372,7 @@ export const classifyCitationsBeforeWrite = async (
       normalized_identifier_value: citation.normalizedIdentifierValue,
       cited_decision_type_hint: citation.citedDecisionTypeHint,
       cited_court_hint: citation.citedCourtHint,
-      cited_court_state: citation.citedCourtState,
+      cited_court_country: citation.citedCourtCountry,
       cited_sheet_number: citation.citedSheetNumber,
       cited_decision_date: citation.citedDecisionDate,
     })),
@@ -1386,7 +1386,7 @@ export const classifyCitationsBeforeWrite = async (
              citing.id AS citing_decision_id,
              c.cited_decision_type_hint,
              c.cited_court_hint,
-             c.cited_court_state,
+             c.cited_court_country,
              c.cited_sheet_number,
              c.cited_decision_date,
              citing.country AS citing_country,
@@ -1399,7 +1399,7 @@ export const classifyCitationsBeforeWrite = async (
                normalized_identifier_value varchar,
                cited_decision_type_hint varchar,
                cited_court_hint varchar,
-               cited_court_state varchar,
+               cited_court_country varchar,
                cited_sheet_number varchar,
                cited_decision_date date
              )
@@ -1525,18 +1525,18 @@ export const settleReopenedCitations = async (
 };
 
 /**
- * A citation's citing country and court-state marker as one token, the form
- * `courtStateCuesAdmitting` lists. Null when the text named no state.
+ * A citation's citing country and court-country marker as one token, the form
+ * `courtCountryCuesAdmitting` lists. Null when the text named no state.
  */
-const courtStateCueSql = ({
+const courtCountryCueSql = ({
   citingCountry,
-  courtState,
+  courtCountry,
 }: {
   citingCountry: SQL;
-  courtState: SQL;
-}): SQL => sql`(${citingCountry} || ':' || ${courtState})`;
+  courtCountry: SQL;
+}): SQL => sql`(${citingCountry} || ':' || ${courtCountry})`;
 
-type CourtStateCuesAdmittingOptions = {
+type CourtCountryCuesAdmittingOptions = {
   jurisdiction: CaseLawJurisdiction;
   decisionDate: string | null;
 };
@@ -1546,13 +1546,13 @@ type CourtStateCuesAdmittingOptions = {
  * `jurisdiction` dated `decisionDate`: the marked citations an arriving
  * decision can answer.
  */
-const courtStateCuesAdmitting = ({
+const courtCountryCuesAdmitting = ({
   jurisdiction,
   decisionDate,
-}: CourtStateCuesAdmittingOptions): string[] =>
-  citationCourtStateReachRows().flatMap((reach) =>
+}: CourtCountryCuesAdmittingOptions): string[] =>
+  citationCourtCountryReachRows().flatMap((reach) =>
     reach.jurisdiction === jurisdiction && heldWithin(reach, decisionDate)
-      ? [`${reach.citing}:${reach.courtState}`]
+      ? [`${reach.citing}:${reach.courtCountry}`]
       : [],
   );
 
@@ -1614,11 +1614,11 @@ export const reopenCitationsForDecisionKey = async (
   // through its state's holding), and if the decision is not newer than it.
   const affects = sql`
     (
-         (c.cited_court_state IS NULL AND citing.country IN ${reachedFrom})
-      OR ${courtStateCueSql({ citingCountry: sql.raw("citing.country"), courtState: sql.raw("c.cited_court_state") })}
+         (c.cited_court_country IS NULL AND citing.country IN ${reachedFrom})
+      OR ${courtCountryCueSql({ citingCountry: sql.raw("citing.country"), courtCountry: sql.raw("c.cited_court_country") })}
            = ANY (ARRAY(
                SELECT jsonb_array_elements_text(${JSON.stringify(
-                 courtStateCuesAdmitting({ jurisdiction, decisionDate }),
+                 courtCountryCuesAdmitting({ jurisdiction, decisionDate }),
                )}::text::jsonb)
              ))
     )
@@ -1683,17 +1683,17 @@ export const reopenCitationsForDecisionKey = async (
  */
 /**
  * A citation the arrival can answer: reached through its jurisdiction's
- * declared reach when unmarked, through its court-state marker when marked,
+ * declared reach when unmarked, through its court-country marker when marked,
  * and not older than the arrival.
  */
 const citingReachedSql = sql`
   (
        (
-             citation.cited_court_state IS NULL
+             citation.cited_court_country IS NULL
          AND citing.country = ANY (arriving.citing_countries)
        )
-    OR ${courtStateCueSql({ citingCountry: sql.raw("citing.country"), courtState: sql.raw("citation.cited_court_state") })}
-         = ANY (arriving.court_state_cues)
+    OR ${courtCountryCueSql({ citingCountry: sql.raw("citing.country"), courtCountry: sql.raw("citation.cited_court_country") })}
+         = ANY (arriving.court_country_cues)
   )
   AND (
         citing.decision_date IS NULL
@@ -1710,7 +1710,7 @@ export type ArrivingRow = {
   /** The citing countries the arrival's jurisdiction can answer. */
   citing_countries: readonly string[];
   /** The `citing:state` markers that reach the arrival. */
-  court_state_cues: readonly string[];
+  court_country_cues: readonly string[];
 };
 
 /** Rows stored before the key existed, matched by their folded columns. */
@@ -1751,14 +1751,14 @@ export const reopenForArrivalsSql = ({
   return sql`
     WITH arriving AS MATERIALIZED (
       SELECT a.decision_id, a.type, a.match_key, a.decision_date,
-             a.citing_countries, a.court_state_cues
+             a.citing_countries, a.court_country_cues
         FROM jsonb_to_recordset(${JSON.stringify(arriving)}::text::jsonb) AS a(
           decision_id uuid,
           type varchar,
           match_key varchar,
           decision_date date,
           citing_countries varchar[],
-          court_state_cues varchar[]
+          court_country_cues varchar[]
         )
     ),
     revivable AS MATERIALIZED (
@@ -1879,11 +1879,11 @@ export const arrivingRowsOf = (
 ): ArrivingRow[] =>
   arrivals.flatMap((arrival) => {
     const citingCountries = citingCountriesReaching(arrival.jurisdiction);
-    const courtStateCues = courtStateCuesAdmitting({
+    const courtCountryCues = courtCountryCuesAdmitting({
       jurisdiction: arrival.jurisdiction,
       decisionDate: arrival.decisionDate,
     });
-    return citingCountries.length === 0 && courtStateCues.length === 0
+    return citingCountries.length === 0 && courtCountryCues.length === 0
       ? []
       : [
           {
@@ -1892,7 +1892,7 @@ export const arrivingRowsOf = (
             match_key: arrival.matchKey,
             decision_date: arrival.decisionDate,
             citing_countries: citingCountries,
-            court_state_cues: courtStateCues,
+            court_country_cues: courtCountryCues,
           },
         ];
   });

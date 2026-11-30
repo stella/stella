@@ -86,7 +86,7 @@ if (!databaseUrl || !enabled) {
                 kind: CITATION_KIND.PRECEDENT,
                 hints: {
                   court: hint,
-                  courtState: null,
+                  courtCountry: null,
                   decisionType: null,
                   sheetNumber: null,
                   decisionDate: null,

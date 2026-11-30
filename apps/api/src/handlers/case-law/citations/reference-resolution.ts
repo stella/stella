@@ -198,7 +198,7 @@ export const resolveDecisionReference = ({
     holder.jurisdiction !== null &&
     citationReaches({
       citing: citingJurisdiction,
-      courtState: hints.courtState,
+      courtCountry: hints.courtCountry,
       holder: {
         jurisdiction: holder.jurisdiction,
         decisionDate: holder.decisionDate,

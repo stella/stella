@@ -594,7 +594,7 @@ describe("reading the text", () => {
         identifierType: "reporter-citation",
         identifierValue: "347 U.S. 483",
         citedCourtHint: null,
-        citedCourtState: null,
+        citedCourtCountry: null,
         citedSheetNumber: null,
         citedDecisionDate: null,
       },

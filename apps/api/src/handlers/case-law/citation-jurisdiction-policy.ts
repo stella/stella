@@ -29,8 +29,8 @@ import {
   type CaseLawJurisdiction,
 } from "@stll/api-contract/case-law-jurisdictions";
 
-import { CITATION_COURT_STATES } from "@/api/handlers/case-law/citation-court-state";
-import type { CitationCourtState } from "@/api/handlers/case-law/citation-court-state";
+import { CITATION_COURT_COUNTRIES } from "@/api/handlers/case-law/citation-court-country";
+import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
 
 export type CitationResolutionJurisdictionPolicy = {
   /**
@@ -44,10 +44,10 @@ export type CitationResolutionJurisdictionPolicy = {
    */
   alsoResolvesTo: readonly CaseLawJurisdiction[];
   /**
-   * Court states outside its declared reach whose decisions a citation from
+   * Court countries outside its declared reach whose decisions a citation from
    * here may resolve to when its own text marks the cited court as that
-   * state's (`cited_court_state`), read against
-   * `CITATION_COURT_STATE_HOLDINGS`.
+   * state's (`cited_court_country`), read against
+   * `CITATION_COURT_COUNTRY_HOLDINGS`.
    *
    * For neighbours whose courts share docket shapes: a bare key across that
    * border is a coincidence, the marker beside it is a citation.
@@ -59,10 +59,10 @@ export type CitationResolutionJurisdictionPolicy = {
    * than linking a same-numbered decision of another state. An unmarked
    * citation reaches the declared reach, as before markers were read.
    */
-  alsoResolvesToWhenNamed: readonly CitationCourtState[];
+  alsoResolvesToWhenNamed: readonly CitationCourtCountry[];
 };
 
-type CourtStateHolding = {
+type CourtCountryHolding = {
   /** The corpus that holds the state's courts' decisions. */
   jurisdiction: CaseLawJurisdiction;
   /** `YYYY-MM-DD`: the state's courts decided only before this day. */
@@ -80,11 +80,11 @@ type CourtStateHolding = {
  * number is another court's case, and one with no date is not known to be
  * Czechoslovak.
  */
-export const CITATION_COURT_STATE_HOLDINGS = {
+export const CITATION_COURT_COUNTRY_HOLDINGS = {
   CZE: { jurisdiction: "CZE", decidedBefore: null },
   SVK: { jurisdiction: "SVK", decidedBefore: null },
   CSK: { jurisdiction: "CZE", decidedBefore: "1993-01-01" },
-} as const satisfies Record<CitationCourtState, CourtStateHolding>;
+} as const satisfies Record<CitationCourtCountry, CourtCountryHolding>;
 
 /**
  * EU membership is the member state's declaration, not the CJEU's. Austria,
@@ -146,38 +146,38 @@ export const citationResolutionPolicyRows = (): readonly {
     resolvesTo: resolvableJurisdictionsFrom(jurisdiction),
   }));
 
-/** One court state whose marker a citing jurisdiction reads, and where it reaches. */
-export type CitationCourtStateReach = {
+/** One court country whose marker a citing jurisdiction reads, and where it reaches. */
+export type CitationCourtCountryReach = {
   citing: CaseLawJurisdiction;
-  courtState: CitationCourtState;
-} & CourtStateHolding;
+  courtCountry: CitationCourtCountry;
+} & CourtCountryHolding;
 
 /**
- * Every `(citing, court state)` pair whose marker reaches somewhere, with
+ * Every `(citing, court country)` pair whose marker reaches somewhere, with
  * the holding it reaches: the states whose holding lies in the citing
  * jurisdiction's declared reach, and those it reaches only when named. A
  * marker absent from these rows reaches nothing. The resolver's SQL joins a
- * citation to them on its citing country and its `cited_court_state`.
+ * citation to them on its citing country and its `cited_court_country`.
  */
-export const citationCourtStateReachRows =
-  (): readonly CitationCourtStateReach[] =>
+export const citationCourtCountryReachRows =
+  (): readonly CitationCourtCountryReach[] =>
     CASE_LAW_JURISDICTIONS.flatMap((citing) =>
-      CITATION_COURT_STATES.flatMap((courtState) => {
-        const holding = CITATION_COURT_STATE_HOLDINGS[courtState];
-        const named: readonly CitationCourtState[] =
+      CITATION_COURT_COUNTRIES.flatMap((courtCountry) => {
+        const holding = CITATION_COURT_COUNTRY_HOLDINGS[courtCountry];
+        const named: readonly CitationCourtCountry[] =
           CITATION_RESOLUTION_JURISDICTION_POLICY[citing]
             .alsoResolvesToWhenNamed;
         return resolvableJurisdictionsFrom(citing).includes(
           holding.jurisdiction,
-        ) || named.includes(courtState)
-          ? [{ citing, courtState, ...holding }]
+        ) || named.includes(courtCountry)
+          ? [{ citing, courtCountry, ...holding }]
           : [];
       }),
     );
 
 /** Whether a decision dated `decisionDate` falls inside a holding's dates. */
 export const heldWithin = (
-  { decidedBefore }: CourtStateHolding,
+  { decidedBefore }: CourtCountryHolding,
   decisionDate: string | null,
 ): boolean =>
   decidedBefore === null ||
@@ -186,7 +186,7 @@ export const heldWithin = (
 type CitationReachesOptions = {
   citing: CaseLawJurisdiction;
   /** The state the citation's text marked the cited court as belonging to. */
-  courtState: CitationCourtState | null;
+  courtCountry: CitationCourtCountry | null;
   holder: { jurisdiction: string; decisionDate: string | null };
 };
 
@@ -194,21 +194,21 @@ type CitationReachesOptions = {
  * Whether a citation written in `citing` may resolve to `holder`: an
  * unmarked citation through the declared reach, a marked one through the
  * named state's holding only. The SQL resolver applies the same predicate
- * over `citationResolutionPolicyRows` and `citationCourtStateReachRows`.
+ * over `citationResolutionPolicyRows` and `citationCourtCountryReachRows`.
  */
 export const citationReaches = ({
   citing,
-  courtState,
+  courtCountry,
   holder,
 }: CitationReachesOptions): boolean =>
-  courtState === null
+  courtCountry === null
     ? resolvableJurisdictionsFrom(citing).some(
         (jurisdiction) => jurisdiction === holder.jurisdiction,
       )
-    : citationCourtStateReachRows().some(
+    : citationCourtCountryReachRows().some(
         (reach) =>
           reach.citing === citing &&
-          reach.courtState === courtState &&
+          reach.courtCountry === courtCountry &&
           reach.jurisdiction === holder.jurisdiction &&
           heldWithin(reach, holder.decisionDate),
       );

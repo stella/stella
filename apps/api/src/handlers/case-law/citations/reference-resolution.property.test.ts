@@ -8,12 +8,12 @@ import {
 import { assertProperty, drawPropertySamples } from "@stll/property-testing";
 
 import {
-  CITATION_COURT_STATES,
-  type CitationCourtState,
-} from "@/api/handlers/case-law/citation-court-state";
+  CITATION_COURT_COUNTRIES,
+  type CitationCourtCountry,
+} from "@/api/handlers/case-law/citation-court-country";
 import { CITATION_DECISION_TYPE_HINTS } from "@/api/handlers/case-law/citation-decision-type-hint";
 import {
-  CITATION_COURT_STATE_HOLDINGS,
+  CITATION_COURT_COUNTRY_HOLDINGS,
   heldWithin,
 } from "@/api/handlers/case-law/citation-jurisdiction-policy";
 import { CITATION_RESOLUTION_STATUS } from "@/api/handlers/case-law/citation-resolution-status";
@@ -25,7 +25,7 @@ import type {
 import { toSafeId } from "@/api/lib/branded-types";
 
 /**
- * A court-state marker decides which corpus a citation reaches; its absence
+ * A court-country marker decides which corpus a citation reaches; its absence
  * changes nothing.
  *
  * The oracle is the reach as it was declared before a citation could name a
@@ -37,7 +37,7 @@ import { toSafeId } from "@/api/lib/branded-types";
  * `reference-resolution.db.test.ts` holds the SQL resolver to the same
  * function.
  */
-const REACH_BEFORE_COURT_STATES = {
+const REACH_BEFORE_COURT_COUNTRIES = {
   AUT: ["AUT", "EU"],
   BRA: ["BRA"],
   CZE: ["CZE", "EU"],
@@ -56,7 +56,7 @@ const reachedBefore = (
   citing: CaseLawJurisdiction,
   holder: ReferenceHolder,
 ): boolean =>
-  REACH_BEFORE_COURT_STATES[citing].some(
+  REACH_BEFORE_COURT_COUNTRIES[citing].some(
     (jurisdiction) => jurisdiction === holder.jurisdiction,
   );
 
@@ -116,7 +116,7 @@ const holdersOf = ({ holders }: GeneratedCase): ReferenceHolder[] =>
 
 const resolve = (
   generated: GeneratedCase,
-  courtState: CitationCourtState | null,
+  courtCountry: CitationCourtCountry | null,
   holders: readonly ReferenceHolder[],
 ): ReferenceResolution | null =>
   resolveDecisionReference({
@@ -128,7 +128,7 @@ const resolve = (
     },
     reference: {
       citationKey: "29cdo/3317/2007",
-      hints: { ...generated.hints, courtState },
+      hints: { ...generated.hints, courtCountry },
     },
     holders,
   });
@@ -176,7 +176,7 @@ const targetOf = (
     ? holders.find(({ decisionId }) => decisionId === resolution.decisionId)
     : undefined;
 
-describe("court-state markers", () => {
+describe("court-country markers", () => {
   test("an unmarked citation resolves as before markers were read", () => {
     assertProperty(
       "an unmarked citation resolves as before markers were read",
@@ -194,17 +194,17 @@ describe("court-state markers", () => {
       "a marked citation links only into the named state's holding",
       fc.property(
         caseArbitrary,
-        fc.constantFrom(...CITATION_COURT_STATES),
-        (generated, courtState) => {
+        fc.constantFrom(...CITATION_COURT_COUNTRIES),
+        (generated, courtCountry) => {
           const holders = holdersOf(generated);
           const target = targetOf(
-            resolve(generated, courtState, holders),
+            resolve(generated, courtCountry, holders),
             holders,
           );
           if (target === undefined) {
             return;
           }
-          const holding = CITATION_COURT_STATE_HOLDINGS[courtState];
+          const holding = CITATION_COURT_COUNTRY_HOLDINGS[courtCountry];
           expect(target.jurisdiction).toBe(holding.jurisdiction);
           expect(heldWithin(holding, target.decisionDate)).toBe(true);
         },
@@ -221,9 +221,9 @@ describe("court-state markers", () => {
       seed: 20_261_130,
     })) {
       const holders = holdersOf(generated);
-      for (const courtState of CITATION_COURT_STATES) {
-        if (targetOf(resolve(generated, courtState, holders), holders)) {
-          links.add(`${generated.citing}:${courtState}`);
+      for (const courtCountry of CITATION_COURT_COUNTRIES) {
+        if (targetOf(resolve(generated, courtCountry, holders), holders)) {
+          links.add(`${generated.citing}:${courtCountry}`);
         }
       }
     }

@@ -17,8 +17,8 @@ import { sql } from "drizzle-orm";
  */
 import type { SQL } from "drizzle-orm";
 
-import { CITATION_COURT_STATES } from "@/api/handlers/case-law/citation-court-state";
-import type { CitationCourtState } from "@/api/handlers/case-law/citation-court-state";
+import { CITATION_COURT_COUNTRIES } from "@/api/handlers/case-law/citation-court-country";
+import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
 import {
   CITATION_MARKER_SOURCE,
   DECISION_DATE_SOURCE,
@@ -88,11 +88,12 @@ export const detectCitationCourtHint = (
  * The marker after a court name that says which state the court belongs to:
  * the republic's name in any case, or its abbreviation. Total over the
  * states, so a state added to the vocabulary must say how it is written.
- * The Czechoslovak forms are the common state's names before 1993, in full
- * ("Československé socialistické republiky") or abbreviated (`ČSR`, `ČSSR`,
- * `ČSFR`).
+ * The Czechoslovak forms are the names before 1993 in full ("Československé
+ * socialistické republiky") or abbreviated (`ČSSR`, `ČSFR`, and `ČSR`,
+ * which is also the Czech Socialist Republic of 1969 to 1990); all of them
+ * read as `CSK`.
  */
-const COURT_STATE_MARKERS = {
+const COURT_COUNTRY_MARKERS = {
   // Not "Československé": that is the common state, not the Czech Republic.
   CZE: [String.raw`Česk(?!oslovensk)\p{Ll}+\s+[Rr]epublik\p{Ll}+`, "ČR"],
   SVK: [String.raw`Slovensk\p{Ll}+\s+[Rr]epublik\p{Ll}+`, "SR"],
@@ -102,20 +103,35 @@ const COURT_STATE_MARKERS = {
     "ČSFR",
     "ČSR",
   ],
-} as const satisfies Record<CitationCourtState, readonly string[]>;
+} as const satisfies Record<CitationCourtCountry, readonly string[]>;
 
 /**
- * A court name, its state marker, then at most a date and the marker before
- * the number, anchored at the number like the court phrase above. "so sp.
- * zn." is how Slovak courts print the marker after an abbreviated state
- * ("Najvyššieho súdu ČR so sp. zn. 29 Cdo 1610/2007").
+ * Where the court is the subject of the sentence, the decision follows it as
+ * "v rozsudku", "v náleze", "ve stanovisku": "Najvyšší súd Slovenskej
+ * republiky v rozsudku sp. zn. 8Sžk/45/2020". Only these words may stand
+ * between the state marker and the number besides a date, so the marker
+ * still binds the number it introduces.
  */
-const COURT_STATE_BEFORE_CITATION = new RegExp(
-  String.raw`${QUALIFIER}\s+${MORE_QUALIFIERS}${COURT_NOUN}\s+(?:${CITATION_COURT_STATES.map(
-    (state) => `(?<${state}>${COURT_STATE_MARKERS[state].join("|")})`,
+const DECISION_IN = String.raw`\s+ve?\s+(?:rozsudku|nálezu|náleze|usnesení|uznesení|rozhodnutí|stanovisku)`;
+
+/**
+ * Slovak courts also introduce a number with "č. k." ("rozsudku Najvyššieho
+ * súdu ČR č. k. 32Cdo 3851/2007"), and after an abbreviated state with "so
+ * sp. zn." ("Najvyššieho súdu ČR so sp. zn. 29 Odo 689/2006").
+ */
+const COUNTRY_CITATION_MARKER = String.raw`(?:so\s+)?(?:${CITATION_MARKER_SOURCE}|č\.\s*k\.)`;
+
+/**
+ * A court name, its state marker, then at most a decision word, a date and
+ * the marker before the number, anchored at the number like the court
+ * phrase above.
+ */
+const COURT_COUNTRY_BEFORE_CITATION = new RegExp(
+  String.raw`${QUALIFIER}\s+${MORE_QUALIFIERS}${COURT_NOUN}\s+(?:${CITATION_COURT_COUNTRIES.map(
+    (state) => `(?<${state}>${COURT_COUNTRY_MARKERS[state].join("|")})`,
   ).join(
     "|",
-  )})(?![\p{L}\p{N}])(?:${DECISION_DATE_SOURCE})?,?\s*(?:so\s+)?(?:${CITATION_MARKER_SOURCE})?\s*$`,
+  )})(?![\p{L}\p{N}])(?:${DECISION_IN})?(?:${DECISION_DATE_SOURCE})?,?\s*(?:${COUNTRY_CITATION_MARKER})?\s*$`,
   "u",
 );
 
@@ -129,17 +145,17 @@ const COURT_STATE_BEFORE_CITATION = new RegExp(
  * marked one without a court phrase of its own carries none either; that
  * misses a link rather than guessing one.
  */
-export const detectCitationCourtState = (
+export const detectCitationCourtCountry = (
   text: string,
   matchIndex: number,
-): CitationCourtState | null => {
+): CitationCourtCountry | null => {
   const windowStart = Math.max(0, matchIndex - COURT_WINDOW_CHARS);
-  const groups = COURT_STATE_BEFORE_CITATION.exec(
+  const groups = COURT_COUNTRY_BEFORE_CITATION.exec(
     text.slice(windowStart, matchIndex),
   )?.groups;
   return groups === undefined
     ? null
-    : (CITATION_COURT_STATES.find((state) => groups[state] !== undefined) ??
+    : (CITATION_COURT_COUNTRIES.find((state) => groups[state] !== undefined) ??
         null);
 };
 
