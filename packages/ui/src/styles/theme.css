@@ -1562,6 +1562,17 @@
   }
 }
 
+/* The connector between two outcome tiles stops 2px short of the 20px badge
+ * centred on it, so the gap shows the page behind on any surface. */
+@utility outcome-connector-cutout {
+  mask-image: linear-gradient(
+    to right,
+    black calc(50% - 12px),
+    transparent calc(50% - 12px) calc(50% + 12px),
+    black calc(50% + 12px)
+  );
+}
+
 @utility overlap-stack-* {
   --overlap-stack-overlap: --spacing(--value(number));
 }
