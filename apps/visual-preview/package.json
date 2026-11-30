@@ -11,7 +11,7 @@
     "lint": "cd ../.. && bun scripts/lint.ts apps/visual-preview"
   },
   "dependencies": {
-    "@sparticuz/chromium-min": "153.0.0",
+    "@sparticuz/chromium-min": "158.0.0",
     "@stll/api-contract": "workspace:*",
     "better-result": "catalog:",
     "playwright-core": "1.65.1",
