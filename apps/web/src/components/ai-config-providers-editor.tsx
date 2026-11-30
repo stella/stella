@@ -33,7 +33,15 @@ const API_KEY_PLACEHOLDER = {
   openrouter: "sk-or-v1-...",
   mistral: "...",
   bedrock: "...",
+  azure_foundry: "...",
 } as const satisfies Record<ProviderValue, string>;
+
+/*
+ * The editor offers the catalog providers only. An Azure AI Foundry row needs
+ * an endpoint and its deployment list, which the organization's AI settings
+ * page edits; a stored Azure row still shows here under its own name.
+ */
+const OFFERED_PROVIDERS = PROVIDER_KEYS;
 
 export type ProviderRowStatus =
   "idle" | "checking" | "valid" | "invalid" | "saved";
@@ -60,7 +68,11 @@ export const AIConfigProvidersEditor = ({
 }: AIConfigProvidersEditorProps) => {
   const t = useTranslations("organization");
   const tCommon = useTranslations("common");
-  const canAddProvider = providers.length < PROVIDER_KEYS.length;
+  const addableProvider = getNextAvailableProvider({
+    offered: OFFERED_PROVIDERS,
+    providers,
+  });
+  const canAddProvider = addableProvider !== null;
 
   const updateProvider = (
     index: number,
@@ -74,11 +86,13 @@ export const AIConfigProvidersEditor = ({
   };
 
   const addProvider = () => {
-    const provider = getNextAvailableProvider(providers);
-    if (!provider) {
+    if (!addableProvider) {
       return;
     }
-    onProvidersChange([...providers, createProviderCredentialDraft(provider)]);
+    onProvidersChange([
+      ...providers,
+      createProviderCredentialDraft(addableProvider),
+    ]);
   };
 
   const removeProvider = (index: number) => {
@@ -118,6 +132,7 @@ export const AIConfigProvidersEditor = ({
         {providers.map((providerDraft, index) => {
           const providerOptions = getAvailableProviderKeys({
             currentProvider: providerDraft.provider,
+            offered: OFFERED_PROVIDERS,
             providers,
           });
           const savedKey = providerDraft.apiKeyMasked;

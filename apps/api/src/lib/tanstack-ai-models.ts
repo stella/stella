@@ -23,7 +23,7 @@ import { createGeminiChat } from "@tanstack/ai-gemini";
 import type { GeminiTextProviderOptions } from "@tanstack/ai-gemini";
 import { createMistralText } from "@tanstack/ai-mistral";
 import type { MistralTextProviderOptions } from "@tanstack/ai-mistral";
-import { createOpenaiChat } from "@tanstack/ai-openai";
+import { createAzureOpenaiText, createOpenaiChat } from "@tanstack/ai-openai";
 import type { OpenAITextProviderOptions } from "@tanstack/ai-openai";
 import type { OpenRouterTextModelOptions } from "@tanstack/ai-openrouter";
 import { panic, Result } from "better-result";
@@ -37,7 +37,9 @@ import {
   isBYOKModelRoleSupported,
   isBYOKProviderRoleSupported,
   isChatPdfAttachmentModelSupported,
+  isTanStackDeploymentAIProvider,
   MODEL_TASK_OVERRIDE_GROUP,
+  ORGANIZATION_AI_PROVIDERS,
   resolveDefaultModel,
   resolveReasoningEffort,
   shouldEmitTemperature,
@@ -51,6 +53,7 @@ import type {
   ModelTask,
   ReasoningEffort,
   ResolvedReasoningEffort,
+  TanStackAIProvider,
 } from "@stll/ai-catalog";
 import { MODEL_DEFAULTS_LEDGER } from "@stll/ai-catalog/model-defaults-ledger";
 import type { ModelDefaultCandidate } from "@stll/ai-catalog/model-defaults-ledger";
@@ -71,6 +74,11 @@ import {
 } from "@/api/lib/ai-config";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
 import { orgAIConfigStatusError } from "@/api/lib/ai-config-response";
+import {
+  azureFoundryDeploymentState,
+  azureFoundryResponsesBaseURL,
+  resolveAzureFoundryApiVersion,
+} from "@/api/lib/azure-foundry";
 import type { SafeId } from "@/api/lib/branded-types";
 import type {
   AIDataClass,
@@ -161,10 +169,12 @@ const INSTANCE_PROVIDER_PREFERENCE = [
   "anthropic",
   "bedrock",
   "mistral",
-] as const satisfies readonly TanStackTextProvider[];
+] as const satisfies readonly TanStackAIProvider[];
 
+// Deployment providers run on organization keys only, never as the
+// deployment-wide provider.
 type MissingInstanceProvider = Exclude<
-  TanStackTextProvider,
+  TanStackAIProvider,
   (typeof INSTANCE_PROVIDER_PREFERENCE)[number]
 >;
 
@@ -227,6 +237,14 @@ type StellaOpenAITextProviderOptions = Omit<
   reasoning?: { effort: ResolvedReasoningEffort } | undefined;
 };
 
+/**
+ * What an Azure AI Foundry request carries: nothing. A deployment name does
+ * not say which model serves it, so stella sends no reasoning effort and no
+ * temperature (reasoning models reject one, other models the other) and
+ * leaves both to the deployment's defaults.
+ */
+type StellaAzureFoundryTextProviderOptions = Record<never, never>;
+
 export type TanStackAIProviderUnsupportedReason =
   "provider-not-implemented" | "regional-routing-not-implemented";
 
@@ -240,6 +258,7 @@ export type TanStackAIProviderSupport =
 
 type TanStackModelOptionsByProvider = {
   anthropic: StellaAnthropicTextProviderOptions;
+  azure_foundry: StellaAzureFoundryTextProviderOptions;
   bedrock: BedrockConverseProviderOptions;
   google: StellaGeminiTextProviderOptions;
   mistral: MistralTextProviderOptions;
@@ -376,13 +395,21 @@ export const isModelSelectionAvailableForTask = ({
   orgAIConfig,
   task,
 }: ModelSelectionAvailabilityOptions): boolean => {
+  if (orgAIConfig) {
+    const providerConfig = orgAIConfig.providers.find(
+      (candidate) => candidate.provider === provider,
+    );
+    return (
+      providerConfig !== undefined &&
+      isTanStackAIProviderSupported({
+        provider,
+        region: providerRegion(providerConfig),
+      }) &&
+      isAllowedOrgModelForTask({ providerConfig, modelId, task })
+    );
+  }
   if (!isAllowedBYOKModelForTask({ provider, modelId, task })) {
     return false;
-  }
-  if (orgAIConfig) {
-    return orgAIConfig.providers.some(
-      (providerConfig) => providerConfig.provider === provider,
-    );
   }
   return (
     hasConfiguredTanStackInstanceProvider() &&
@@ -456,10 +483,17 @@ type ModelOverride = {
   provider?: AIProvider | undefined;
 };
 
+/** Where an organization's Azure AI Foundry deployments are served. */
+type AzureFoundryEndpoint = {
+  baseURL: string;
+  apiVersion?: string | undefined;
+};
+
 type TanStackModelFactoryOptions = {
   provider: AIProvider;
   region?: DataRegion | undefined;
   anthropicWorkspaceId?: string | undefined;
+  azureFoundry?: AzureFoundryEndpoint | undefined;
 } & (
   | { apiKey: string; dataClass: AIDataClass }
   | ({
@@ -555,15 +589,6 @@ export const resolveTanStackAIProviderSupport = ({
   provider: AIProvider;
   region?: DataRegion | undefined;
 }): TanStackAIProviderSupport => {
-  if (provider === "azure_foundry") {
-    return {
-      supported: false,
-      reason: "provider-not-implemented",
-      message:
-        "Azure AI Foundry is not supported by the TanStack AI integration yet.",
-    };
-  }
-
   if (provider === "openai_compatible") {
     return {
       supported: false,
@@ -580,6 +605,18 @@ export const resolveTanStackAIProviderSupport = ({
       reason: "provider-not-implemented",
       message:
         "Hugging Face is not supported by the TanStack AI integration yet.",
+    };
+  }
+
+  // An Azure deployment is served from the region of the organization's own
+  // resource; stella has no regional route to pick for it.
+  if (provider === "azure_foundry" && region && region !== "global") {
+    return {
+      supported: false,
+      reason: "regional-routing-not-implemented",
+      message:
+        "Azure AI Foundry runs in the region of your Azure resource. Use " +
+        "the global endpoint setting and choose the resource region in Azure.",
     };
   }
 
@@ -639,8 +676,8 @@ const resolveTanStackTextProvider = ({
     case "mistral":
     case "openai":
     case "openrouter":
-      return provider;
     case "azure_foundry":
+      return provider;
     case "huggingface":
     case "openai_compatible":
       return panic(
@@ -920,6 +957,39 @@ const createExtendedOpenAIAdapter = (
   return openai(modelId, apiKey, SDK_RETRIES_OFF);
 };
 
+type AzureFoundryAdapterOptions = {
+  /** The deployment name, which the Responses API takes as `model`. */
+  modelId: string;
+  apiKey: string;
+  baseURL: string;
+  apiVersion: string;
+};
+
+/**
+ * An Azure OpenAI deployment through the Responses API. Image input depends
+ * on the model behind the deployment, which stella cannot see, so images go
+ * through and a deployment without vision rejects them; document parts are
+ * not offered (PDF flows need a catalogued document model).
+ */
+const createExtendedAzureFoundryAdapter = ({
+  modelId,
+  apiKey,
+  baseURL,
+  apiVersion,
+}: AzureFoundryAdapterOptions): AnyTextAdapter => {
+  const azure = extendAdapter(createAzureOpenaiText, [
+    createModel(modelId, {
+      input: ["text", "image"] as const,
+      features: ["structured_outputs"] as const,
+    }),
+  ]);
+  return azure(modelId, apiKey, {
+    baseURL,
+    apiVersion,
+    ...SDK_RETRIES_OFF,
+  });
+};
+
 type OpenRouterAdapterOptions = { modelId: string } & (
   | { keySource: "byok"; apiKey: string }
   | {
@@ -1168,7 +1238,7 @@ export const createTanStackTextAdapterFactory = (
     throw missingProviderCredentialError(options.provider, "BEDROCK_API_KEY");
   }
 
-  const stopReasons = TANSTACK_AI_PROVIDERS.find(
+  const stopReasons = ORGANIZATION_AI_PROVIDERS.find(
     (provider) => provider === options.provider,
   );
   // Only a BYOK factory carries a key; the deployment's own factory reads its
@@ -1293,6 +1363,33 @@ const createProviderTextAdapterFactory = (
         "MISTRAL_API_KEY",
       );
       return (modelId) => createExtendedMistralAdapter(modelId, key);
+    }
+    case "azure_foundry": {
+      // Organization keys only: `hasInstanceProviderCredentials` never
+      // offers Azure AI Foundry as a deployment-wide provider.
+      if (apiKey === undefined || options.azureFoundry === undefined) {
+        throw managedProviderUnavailable(supportedProvider);
+      }
+      const base = azureFoundryResponsesBaseURL(options.azureFoundry.baseURL);
+      if (!base.ok) {
+        throw new HandlerError({
+          code: AI_FAILURE_CODES.role_not_configured,
+          status: 403,
+          message:
+            `The saved Azure AI Foundry endpoint is not usable (${base.error}). ` +
+            "Enter the endpoint again in organization AI settings.",
+        });
+      }
+      const apiVersion = resolveAzureFoundryApiVersion(
+        options.azureFoundry.apiVersion,
+      );
+      return (modelId) =>
+        createExtendedAzureFoundryAdapter({
+          modelId,
+          apiKey,
+          baseURL: base.baseURL,
+          apiVersion,
+        });
     }
     default: {
       supportedProvider satisfies never;
@@ -1451,7 +1548,7 @@ const getOrgProviderConfig = (
   panic(`Org AI config has no ${provider} provider`);
 
 const byokProviderTaskUnsupportedError = (
-  provider: BYOKProvider,
+  provider: TanStackTextProvider,
   task: ModelTask,
 ): HandlerError<400> =>
   new HandlerError({
@@ -1478,15 +1575,100 @@ const byokModelTaskUnsupportedError = ({
       "Choose a model that supports document input for PDF flows.",
   });
 
+export const AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE =
+  "The Azure AI Foundry settings were saved before deployments were " +
+  "validated. Open organization AI settings, list the deployments and save " +
+  "to validate them.";
+
+/**
+ * Why an organization cannot run `modelId` on a deployment provider, or null
+ * when it can (and for catalog providers, whose models the catalog checks).
+ * Only deployments that answered a Responses call when the config was saved
+ * may run.
+ */
+const orgDeploymentModelError = ({
+  providerConfig,
+  modelId,
+}: {
+  providerConfig: OrgAIProviderConfig;
+  modelId: string;
+}): HandlerError<403> | null => {
+  if (providerConfig.provider !== "azure_foundry") {
+    return null;
+  }
+  const state = azureFoundryDeploymentState(providerConfig);
+  switch (state.status) {
+    case "needs-validation":
+      return new HandlerError({
+        code: AI_FAILURE_CODES.role_not_configured,
+        status: 403,
+        message: AZURE_FOUNDRY_NEEDS_VALIDATION_MESSAGE,
+      });
+    case "validated":
+      return state.deployments.includes(modelId)
+        ? null
+        : new HandlerError({
+            code: AI_FAILURE_CODES.role_not_configured,
+            status: 403,
+            message:
+              `Azure AI Foundry deployment "${modelId}" is not one of this ` +
+              "organization's validated deployments.",
+          });
+    default:
+      state satisfies never;
+      return panic("Unhandled Azure AI Foundry deployment state");
+  }
+};
+
+const assertOrgDeploymentModel = (options: {
+  providerConfig: OrgAIProviderConfig;
+  modelId: string;
+}): void => {
+  const error = orgDeploymentModelError(options);
+  if (error !== null) {
+    throw error;
+  }
+};
+
+/**
+ * Whether an organization may pick `modelId` on a configured provider for a
+ * task: a catalog model the task accepts, or one of the provider's validated
+ * deployments when the provider runs the task at all.
+ */
+export const isAllowedOrgModelForTask = ({
+  providerConfig,
+  modelId,
+  task,
+}: {
+  providerConfig: OrgAIProviderConfig;
+  modelId: string;
+  task: ModelTask;
+}): boolean => {
+  const { provider } = providerConfig;
+  if (isTanStackDeploymentAIProvider(provider)) {
+    return (
+      supportsTanStackProviderTask(provider, task) &&
+      orgDeploymentModelError({ providerConfig, modelId }) === null
+    );
+  }
+  return isAllowedBYOKModelForTask({ provider, modelId, task });
+};
+
 const supportsTanStackProviderTask = (
   provider: TanStackTextProvider,
   task: ModelTask,
-): boolean =>
-  isBYOKProvider(provider) &&
-  isBYOKProviderRoleSupported({
-    provider,
-    role: MODEL_TASK_OVERRIDE_GROUP[task],
-  });
+): boolean => {
+  if (isTanStackDeploymentAIProvider(provider)) {
+    return MODEL_DEFAULTS_LEDGER[task][provider].kind !== "unsupported";
+  }
+  return (
+    isBYOKProvider(provider) &&
+    isBYOKProviderRoleSupported({
+      provider,
+      role: MODEL_TASK_OVERRIDE_GROUP[task],
+    })
+  );
+};
 
 const assertTanStackProviderTaskSupport = (
   provider: TanStackTextProvider,
@@ -1496,11 +1678,7 @@ const assertTanStackProviderTaskSupport = (
     return;
   }
 
-  if (isBYOKProvider(provider)) {
-    throw byokProviderTaskUnsupportedError(provider, task);
-  }
-
-  panic("Unsupported TanStack AI task provider.");
+  throw byokProviderTaskUnsupportedError(provider, task);
 };
 
 const assertTanStackBYOKModelTaskSupport = ({
@@ -1512,6 +1690,11 @@ const assertTanStackBYOKModelTaskSupport = ({
   modelId: string;
   task: ModelTask;
 }): void => {
+  if (isTanStackDeploymentAIProvider(provider)) {
+    // Which deployments may run is the organization's config, checked with
+    // it (`assertOrgDeploymentModel`); the task check is the provider's.
+    return;
+  }
   if (!isBYOKProvider(provider)) {
     panic("Unsupported TanStack AI task provider.");
   }
@@ -1582,16 +1765,19 @@ export const requireTanStackAIAvailableForTask = ({
   });
 
   if (support.supported) {
-    if (
-      isBYOKProvider(providerConfig.provider) &&
-      !isBYOKProviderRoleSupported({
-        provider: providerConfig.provider,
-        role: MODEL_TASK_OVERRIDE_GROUP[task],
-      })
-    ) {
-      return Result.err(
-        byokProviderTaskUnsupportedError(providerConfig.provider, task),
-      );
+    const provider = resolveTanStackTextProvider({
+      provider: providerConfig.provider,
+      region: providerRegion(providerConfig),
+    });
+    if (!supportsTanStackProviderTask(provider, task)) {
+      return Result.err(byokProviderTaskUnsupportedError(provider, task));
+    }
+    const deploymentError = orgDeploymentModelError({
+      providerConfig,
+      modelId: selection.modelId,
+    });
+    if (deploymentError !== null) {
+      return Result.err(deploymentError);
     }
     if (
       isBYOKProvider(providerConfig.provider) &&
@@ -1744,9 +1930,18 @@ const byokCacheKey = (config: OrgAIProviderConfig): string => {
 
 const factoryExtras = (
   config: OrgAIProviderConfig,
-): Pick<TanStackModelFactoryOptions, "region" | "anthropicWorkspaceId"> => {
+): Pick<
+  TanStackModelFactoryOptions,
+  "region" | "anthropicWorkspaceId" | "azureFoundry"
+> => {
   switch (config.provider) {
     case "azure_foundry":
+      return {
+        azureFoundry: {
+          baseURL: config.baseURL,
+          apiVersion: config.apiVersion,
+        },
+      };
     case "huggingface":
       return {};
     case "anthropic":
@@ -2097,6 +2292,9 @@ const tanStackMistralModelOptionsForTask = (
   return deterministicSamplingForModel(modelId, seed);
 };
 
+const tanStackAzureFoundryModelOptionsForTask =
+  (): StellaAzureFoundryTextProviderOptions => ({});
+
 const tanStackBedrockModelOptionsForTask = (
   modelId: string,
   task: ModelTask,
@@ -2124,6 +2322,9 @@ export function tanStackModelOptionsForTask(
 export function tanStackModelOptionsForTask(
   input: TanStackModelOptionsForTaskInput<"openrouter">,
 ): StellaOpenRouterTextModelOptions;
+export function tanStackModelOptionsForTask(
+  input: TanStackModelOptionsForTaskInput<"azure_foundry">,
+): StellaAzureFoundryTextProviderOptions;
 // General form for callers iterating over the provider union (e.g.
 // the capability invariant test); the literal-provider overloads
 // above stay the precise path for single-provider call sites.
@@ -2172,6 +2373,8 @@ export function tanStackModelOptionsForTask(
         organizationId: input.organizationId,
         reasoningEffort: input.reasoningEffort,
       });
+    case "azure_foundry":
+      return tanStackAzureFoundryModelOptionsForTask();
     default: {
       provider satisfies never;
       return panic(`Unhandled provider: ${String(provider)}`);
@@ -2335,6 +2538,17 @@ const buildResolvedTextModel = ({
         ...(region === undefined ? {} : { region }),
         task,
       });
+    case "azure_foundry":
+      return buildResolvedTextModelWithOptions({
+        adapter,
+        keySource,
+        provider,
+        modelId,
+        organizationId,
+        modelOptions: tanStackAzureFoundryModelOptionsForTask(),
+        ...(region === undefined ? {} : { region }),
+        task,
+      });
     default: {
       provider satisfies never;
       return panic(`Unhandled provider: ${String(provider)}`);
@@ -2364,6 +2578,7 @@ const resolveByokTextModel = ({
   });
   assertTanStackProviderTaskSupport(provider, task);
   assertTanStackBYOKModelTaskSupport({ provider, modelId, task });
+  assertOrgDeploymentModel({ providerConfig, modelId });
 
   const factory = getCachedFactory(providerConfig);
   const resolved = buildResolvedTextModel({
@@ -2548,6 +2763,7 @@ export const getTanStackTextModelInfoForLookup = (
       modelId: selection.modelId,
       task,
     });
+    assertOrgDeploymentModel({ providerConfig, modelId: selection.modelId });
 
     return {
       availability: "available",

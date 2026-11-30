@@ -2,8 +2,8 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
-import type { TanStackAIProvider } from "@stll/ai-catalog";
+import { ORGANIZATION_AI_PROVIDERS } from "@stll/ai-catalog";
+import type { OrganizationAIProvider } from "@stll/ai-catalog";
 import { PROPERTIES_PER_WORKSPACE_MAX } from "@stll/api-contract";
 import { assertProperty } from "@stll/property-testing";
 
@@ -113,7 +113,7 @@ const FILENAMES: JustificationFilenames = [
 ];
 
 const wireSchemaFor = (
-  provider: TanStackAIProvider,
+  provider: OrganizationAIProvider,
   properties: readonly AIBatchProperty[],
 ): unknown =>
   structuredOutputWireJsonSchema({
@@ -128,14 +128,14 @@ const wireSchemaFor = (
  * id's upstream prefix fails this property instead of agreeing with it.
  */
 type BudgetTarget = StructuredOutputTarget & {
-  compiler: TanStackAIProvider;
+  compiler: OrganizationAIProvider;
 };
 
 // Every provider once, plus the two OpenRouter ids that proxy to a provider
 // with its own budget: the id, not the addressed provider, decides which
 // grammar compiler sees the schema.
 const TARGETS: readonly BudgetTarget[] = [
-  ...TANSTACK_AI_PROVIDERS.map((provider) => ({
+  ...ORGANIZATION_AI_PROVIDERS.map((provider) => ({
     provider,
     modelId: `${provider}-model`,
     compiler: provider,
@@ -149,6 +149,13 @@ const TARGETS: readonly BudgetTarget[] = [
     provider: "openrouter",
     modelId: "openai/gpt-5.6-luna",
     compiler: "openai",
+  },
+  // A deployment is named by the organization, so a name that reads like an
+  // upstream id still compiles on the deployment's own provider.
+  {
+    provider: "azure_foundry",
+    modelId: "anthropic.claude-prod",
+    compiler: "azure_foundry",
   },
 ];
 

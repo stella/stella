@@ -6,7 +6,7 @@ import type {
 } from "@tanstack/ai-anthropic";
 import { panic } from "better-result";
 
-import type { TanStackAIProvider } from "@stll/ai-catalog";
+import type { OrganizationAIProvider } from "@stll/ai-catalog";
 
 import type { CachingDecision } from "@/api/lib/ai-config";
 
@@ -69,6 +69,11 @@ export const PROVIDER_PROMPT_CACHING = {
     source:
       "Responses API prompt caching: automatic over the shared prefix, routed by `prompt_cache_key`.",
   },
+  azure_foundry: {
+    mechanism: "implicit-prefix",
+    source:
+      "Azure OpenAI prompt caching: automatic over the shared prefix of a supported deployment; stella sends no routing key.",
+  },
   google: {
     mechanism: "implicit-prefix",
     source:
@@ -84,7 +89,7 @@ export const PROVIDER_PROMPT_CACHING = {
     waiver:
       "The Mistral adapter exposes no prompt-cache setting, so there is nothing stella can set at its boundary.",
   },
-} as const satisfies Record<TanStackAIProvider, ProviderPromptCaching>;
+} as const satisfies Record<OrganizationAIProvider, ProviderPromptCaching>;
 
 /** Whether requests to `modelId` on `provider` carry cache markers. */
 export const promptCachingUsesBreakpoints = ({
@@ -92,7 +97,7 @@ export const promptCachingUsesBreakpoints = ({
   provider,
 }: {
   modelId: string;
-  provider: TanStackAIProvider;
+  provider: OrganizationAIProvider;
 }): boolean => {
   const caching: ProviderPromptCaching = PROVIDER_PROMPT_CACHING[provider];
   switch (caching.mechanism) {

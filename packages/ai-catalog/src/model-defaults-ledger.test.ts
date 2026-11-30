@@ -6,6 +6,7 @@ import {
   BYOK_DEFAULT_MODELS,
   type ReasoningEffort,
   resolveReasoningEffort,
+  type TanStackDeploymentAIProvider,
 } from "./index";
 import {
   inheritedOverrideGroup,
@@ -22,6 +23,8 @@ import {
 
 const LEGACY_ROLES = ["fast", "chat", "reasoning", "pdf"] as const;
 type LegacyRole = (typeof LEGACY_ROLES)[number];
+/** Deployment providers had no catalog defaults to migrate. */
+type LegacyProvider = Exclude<AIProvider, TanStackDeploymentAIProvider>;
 
 // Captured from the pre-ledger catalog and request defaults. These are the
 // migration's behavior contract, not a second runtime source of defaults.
@@ -43,12 +46,6 @@ const LEGACY_MODEL_IDS = {
     chat: "gpt-6-sol",
     reasoning: "gpt-6-sol",
     pdf: "gpt-6-sol",
-  },
-  azure_foundry: {
-    fast: "gpt-5.6-luna",
-    chat: "gpt-5.6-terra",
-    reasoning: "gpt-5.6-terra",
-    pdf: "gpt-5.6-terra",
   },
   anthropic: {
     fast: "claude-opus-5-5",
@@ -80,7 +77,7 @@ const LEGACY_MODEL_IDS = {
     reasoning: "speakleash/Bielik-11B-v2.3-Instruct",
     pdf: "speakleash/Bielik-11B-v2.3-Instruct",
   },
-} as const satisfies Record<AIProvider, Record<LegacyRole, string | null>>;
+} as const satisfies Record<LegacyProvider, Record<LegacyRole, string | null>>;
 
 const DEFAULT_OMIT = {
   type: "provider-default",
@@ -147,12 +144,6 @@ const LEGACY_MODES = {
     },
     pdf: DEFAULT_OMIT,
   },
-  azure_foundry: {
-    fast: DEFAULT_OMIT,
-    chat: DEFAULT_OMIT,
-    reasoning: DEFAULT_OMIT,
-    pdf: DEFAULT_OMIT,
-  },
   anthropic: {
     fast: DEFAULT_OMIT,
     chat: DEFAULT_OMIT,
@@ -187,7 +178,7 @@ const LEGACY_MODES = {
     reasoning: DEFAULT_OMIT,
     pdf: DEFAULT_OMIT,
   },
-} as const satisfies Record<AIProvider, Record<LegacyRole, ModelMode>>;
+} as const satisfies Record<LegacyProvider, Record<LegacyRole, ModelMode>>;
 
 const SEED_ROLE_BY_TASK = {
   chat: "chat",
@@ -266,12 +257,17 @@ describe("task default migration", () => {
       MODEL_TASKS.toSorted(),
     );
     const unsupported: string[] = [];
+    const deploymentPicked: string[] = [];
     for (const task of MODEL_TASKS) {
       expect(Object.keys(MODEL_DEFAULTS_LEDGER[task]).toSorted()).toEqual(
         AI_PROVIDERS.toSorted(),
       );
       for (const provider of AI_PROVIDERS) {
         const entry = MODEL_DEFAULTS_LEDGER[task][provider];
+        if (entry.kind === "organization-deployment") {
+          deploymentPicked.push(`${task}/${provider}`);
+          continue;
+        }
         if (entry.kind !== "unsupported") {
           expect(entry.candidate.modelId.length).toBeGreaterThan(0);
           continue;
@@ -280,7 +276,12 @@ describe("task default migration", () => {
         unsupported.push(`${task}/${provider}`);
       }
     }
-    expect(unsupported).toEqual(["pdf/mistral"]);
+    expect(unsupported).toEqual(["pdf/azure_foundry", "pdf/mistral"]);
+    expect(deploymentPicked).toEqual(
+      MODEL_TASKS.filter((task) => task !== "pdf").map(
+        (task) => `${task}/azure_foundry`,
+      ),
+    );
   });
 
   test("preserves the full old model and mode matrix except the three Haiku fast routes and adopted generations", () => {
@@ -288,6 +289,15 @@ describe("task default migration", () => {
       const role = SEED_ROLE_BY_TASK[task];
       for (const provider of AI_PROVIDERS) {
         const entry = MODEL_DEFAULTS_LEDGER[task][provider];
+        if (provider === "azure_foundry") {
+          expect(entry.kind).toBe(
+            task === "pdf" ? "unsupported" : "organization-deployment",
+          );
+          continue;
+        }
+        if (entry.kind === "organization-deployment") {
+          throw new TypeError("Only deployment providers defer to the admin");
+        }
         const oldModel = LEGACY_MODEL_IDS[provider][role];
         if (oldModel === null) {
           expect(entry.kind).toBe("unsupported");
@@ -320,7 +330,7 @@ describe("task default migration", () => {
     for (const task of MODEL_TASKS) {
       for (const provider of AI_PROVIDERS) {
         const entry = MODEL_DEFAULTS_LEDGER[task][provider];
-        if (entry.kind === "unsupported") {
+        if (entry.kind !== "candidate") {
           continue;
         }
         expect(entry.rationale.rationaleKey).toBe(
@@ -401,7 +411,7 @@ describe("ordered task default resolution", () => {
           continue;
         }
         const entry = MODEL_DEFAULTS_LEDGER[task][expectedProvider];
-        if (entry.kind === "unsupported") {
+        if (entry.kind !== "candidate") {
           throw new TypeError("Selected provider must support the task");
         }
         expect(actual).toEqual({

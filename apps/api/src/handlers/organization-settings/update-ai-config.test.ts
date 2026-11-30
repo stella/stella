@@ -767,3 +767,282 @@ describe("decision credential dependencies on settings save", () => {
     },
   );
 });
+
+describe("Azure AI Foundry settings", () => {
+  const azureOverrides = {
+    fast: { provider: "azure_foundry", modelId: "fast-prod" },
+    chat: { provider: "azure_foundry", modelId: "chat-prod" },
+    reasoning: { provider: "azure_foundry", modelId: "chat-prod" },
+  } as const;
+
+  const recordProbes = () => {
+    const requests: { url: string; apiKey: string | null; body: unknown }[] =
+      [];
+    const probe = spyOn(outbound, "safeOutboundFetchBytes").mockImplementation(
+      async (options) => {
+        const body: unknown =
+          typeof options.body === "string"
+            ? JSON.parse(options.body)
+            : undefined;
+        requests.push({
+          url: String(options.url),
+          apiKey: new Headers(options.headers).get("api-key"),
+          body,
+        });
+        return Result.ok({
+          body: new TextEncoder().encode('{"status":"completed"}').buffer,
+          headers: new Headers(),
+          ok: true,
+          status: 200,
+        });
+      },
+    );
+    return { probe, requests };
+  };
+
+  const saveAzure = async (
+    db: ReturnType<typeof createSettingsDb>,
+    body: UpdateContext["body"],
+  ) =>
+    await updateAIConfig.handler(
+      createTestHandlerContext<UpdateContext>({
+        scopedDb: NO_DB,
+        audit: auditRecorderDouble(),
+        safeDb: db.safeDb,
+        body,
+      }),
+    );
+
+  test("validates every deployment with a Responses call and stores them", async () => {
+    const { probe, requests } = recordProbes();
+    try {
+      const db = createSettingsDb();
+      const result = await saveAzure(db, {
+        providers: [
+          {
+            provider: "azure_foundry",
+            apiKey: "azure-fixture-key",
+            endpoint: "https://example.openai.azure.com/openai/v1/",
+            deployments: ["chat-prod", "fast-prod"],
+          },
+        ],
+        overrideModels: azureOverrides,
+      });
+      expect(result).toMatchObject({
+        providers: [
+          {
+            provider: "azure_foundry",
+            endpoint: "https://example.openai.azure.com/openai",
+            deployments: {
+              status: "validated",
+              deployments: ["chat-prod", "fast-prod"],
+            },
+          },
+        ],
+        overrideModels: azureOverrides,
+      });
+      expect(JSON.stringify(result)).not.toContain("azure-fixture-key");
+      expect(requests.map(({ url, apiKey }) => ({ url, apiKey }))).toEqual([
+        {
+          url: "https://example.openai.azure.com/openai/v1/responses?api-version=v1",
+          apiKey: "azure-fixture-key",
+        },
+        {
+          url: "https://example.openai.azure.com/openai/v1/responses?api-version=v1",
+          apiKey: "azure-fixture-key",
+        },
+      ]);
+      expect(requests.map(({ body }) => body)).toMatchObject([
+        { model: "chat-prod" },
+        { model: "fast-prod" },
+      ]);
+      const written = db.written();
+      if (!written) {
+        throw new Error("Expected saved settings");
+      }
+      const saved = await decryptAIConfig(
+        toSafeId<"organization">("org_test"),
+        written.aiConfigEncrypted,
+        written.aiConfigIv,
+      );
+      expect(saved.providers).toEqual([
+        {
+          provider: "azure_foundry",
+          apiKey: "azure-fixture-key",
+          baseURL: "https://example.openai.azure.com/openai",
+          deployments: ["chat-prod", "fast-prod"],
+        },
+      ]);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  test("a legacy config without deployments loads and is validated on its next save", async () => {
+    const { probe, requests } = recordProbes();
+    try {
+      const legacy: OrgAIConfig = {
+        providers: [
+          {
+            provider: "azure_foundry",
+            apiKey: "azure-legacy-key",
+            baseURL: "https://example.openai.azure.com/openai",
+            apiVersion: "2024-10-21",
+          },
+        ],
+        overrideModels: azureOverrides,
+        decision: null,
+      };
+      const missing = await saveAzure(createSettingsDb("global", legacy), {
+        providers: [{ provider: "azure_foundry" }],
+      });
+      expect(missing).toMatchObject({
+        code: 400,
+        response: {
+          code: "ai_config_provider_invalid",
+          message: "Add at least one deployment for azure_foundry",
+        },
+      });
+      expect(requests).toHaveLength(0);
+
+      const db = createSettingsDb("global", legacy);
+      const result = await saveAzure(db, {
+        providers: [
+          {
+            provider: "azure_foundry",
+            deployments: ["chat-prod", "fast-prod"],
+          },
+        ],
+      });
+      expect(result).toMatchObject({
+        providers: [
+          {
+            provider: "azure_foundry",
+            apiVersion: "2024-10-21",
+            deployments: { status: "validated" },
+          },
+        ],
+      });
+      // The stored key and API version are reused for the validation calls.
+      expect(requests).toHaveLength(2);
+      expect(requests.at(0)?.apiKey).toBe("azure-legacy-key");
+      expect(requests.at(0)?.url).toContain("api-version=2024-10-21");
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  test("an unchanged validated config is not called again", async () => {
+    const { probe, requests } = recordProbes();
+    try {
+      const stored: OrgAIConfig = {
+        providers: [
+          {
+            provider: "azure_foundry",
+            apiKey: "azure-fixture-key",
+            baseURL: "https://example.openai.azure.com/openai",
+            deployments: ["chat-prod", "fast-prod"],
+          },
+        ],
+        overrideModels: azureOverrides,
+        decision: null,
+      };
+      const result = await saveAzure(createSettingsDb("global", stored), {
+        providers: [{ provider: "azure_foundry" }],
+        overrideModels: azureOverrides,
+      });
+      expect(result).toMatchObject({ overrideModels: azureOverrides });
+      expect(requests).toHaveLength(0);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  test("picks are limited to the provider's deployments and never the PDF role", async () => {
+    const { probe } = recordProbes();
+    try {
+      const provider: UpdateContext["body"]["providers"][number] = {
+        provider: "azure_foundry",
+        apiKey: "azure-fixture-key",
+        endpoint: "https://example.openai.azure.com",
+        deployments: ["chat-prod", "fast-prod"],
+      };
+      const unlisted = await saveAzure(createSettingsDb(), {
+        providers: [provider],
+        overrideModels: {
+          ...azureOverrides,
+          chat: { provider: "azure_foundry", modelId: "gpt-6-sol" },
+        },
+      });
+      expect(unlisted).toMatchObject({
+        code: 400,
+        response: { code: "ai_config_model_invalid" },
+      });
+      const pdf = await saveAzure(createSettingsDb(), {
+        providers: [provider],
+        overrideModels: {
+          ...azureOverrides,
+          pdf: { provider: "azure_foundry", modelId: "chat-prod" },
+        },
+      });
+      expect(pdf).toMatchObject({
+        code: 400,
+        response: { code: "ai_config_model_invalid" },
+      });
+      const unassigned = await saveAzure(createSettingsDb(), {
+        providers: [provider],
+        overrideModels: { chat: azureOverrides.chat },
+      });
+      expect(unassigned).toMatchObject({
+        code: 400,
+        response: {
+          code: "ai_config_model_invalid",
+          message: "Choose a deployment for the fast role",
+        },
+      });
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  test("Azure fields are refused for other providers, and other hosts for Azure", async () => {
+    const { probe, requests } = recordProbes();
+    try {
+      const foreign = await saveAzure(createSettingsDb(), {
+        providers: [
+          {
+            provider: "openai",
+            apiKey: "sk-proj-fixture",
+            endpoint: "https://example.openai.azure.com",
+          },
+        ],
+      });
+      expect(foreign).toMatchObject({
+        code: 400,
+        response: { code: "ai_config_provider_invalid" },
+      });
+      const gateway = await saveAzure(createSettingsDb(), {
+        providers: [
+          {
+            provider: "azure_foundry",
+            apiKey: "azure-fixture-key",
+            endpoint: "https://gateway.example.com/openai/v1",
+            deployments: ["chat-prod"],
+          },
+        ],
+        overrideModels: {
+          fast: azureOverrides.chat,
+          chat: azureOverrides.chat,
+          reasoning: azureOverrides.chat,
+        },
+      });
+      expect(gateway).toMatchObject({
+        code: 400,
+        response: { code: "ai_config_provider_invalid" },
+      });
+      expect(requests).toHaveLength(0);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+});

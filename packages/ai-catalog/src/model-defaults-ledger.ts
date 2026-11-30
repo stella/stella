@@ -3,6 +3,7 @@ import type {
   BYOKModelIdByProvider,
   BYOKProvider,
   ReasoningEffort,
+  TanStackDeploymentAIProvider,
   TemperaturePolicy,
 } from "./index";
 
@@ -136,15 +137,24 @@ type UnsupportedModelDefaultEntry = {
   kind: "unsupported";
   reason: "document-input-unsupported";
 };
+/**
+ * The provider's model ids are the organization's own deployment names, so
+ * the catalog has no default to offer: the admin picks a deployment.
+ */
+type OrganizationDeploymentDefaultEntry = { kind: "organization-deployment" };
 export type ModelDefaultEntry =
-  SupportedModelDefaultEntry | UnsupportedModelDefaultEntry;
+  | SupportedModelDefaultEntry
+  | UnsupportedModelDefaultEntry
+  | OrganizationDeploymentDefaultEntry;
 
 type TaskProviderDefaults<TTask extends ModelTask> = {
   [TProvider in AIProvider]: TTask extends "pdf"
-    ? TProvider extends "mistral"
+    ? TProvider extends "mistral" | TanStackDeploymentAIProvider
       ? UnsupportedModelDefaultEntry
       : SupportedModelDefaultEntry<TProvider>
-    : SupportedModelDefaultEntry<TProvider>;
+    : TProvider extends TanStackDeploymentAIProvider
+      ? OrganizationDeploymentDefaultEntry
+      : SupportedModelDefaultEntry<TProvider>;
 };
 export type ModelDefaultsLedger = {
   [TTask in ModelTask]: TaskProviderDefaults<TTask>;
@@ -213,15 +223,7 @@ const CHAT_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.chat,
   },
-  azure_foundry: {
-    kind: "candidate",
-    candidate: {
-      modelId: "gpt-5.6-terra",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.chat,
-  },
+  azure_foundry: { kind: "organization-deployment" },
   anthropic: {
     kind: "candidate",
     candidate: {
@@ -305,15 +307,7 @@ const REASONING_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.reasoning,
   },
-  azure_foundry: {
-    kind: "candidate",
-    candidate: {
-      modelId: "gpt-5.6-terra",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.reasoning,
-  },
+  azure_foundry: { kind: "organization-deployment" },
   anthropic: {
     kind: "candidate",
     candidate: {
@@ -394,13 +388,8 @@ const PDF_DEFAULTS = {
     rationale: DEFAULT_RATIONALE_BY_GROUP.pdf,
   },
   azure_foundry: {
-    kind: "candidate",
-    candidate: {
-      modelId: "gpt-5.6-terra",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.pdf,
+    kind: "unsupported",
+    reason: "document-input-unsupported",
   },
   anthropic: {
     kind: "candidate",
@@ -473,15 +462,7 @@ const FAST_DEFAULTS = {
     quality: UNMEASURED_SEED_QUALITY,
     rationale: DEFAULT_RATIONALE_BY_GROUP.fast,
   },
-  azure_foundry: {
-    kind: "candidate",
-    candidate: {
-      modelId: "gpt-5.6-luna",
-      mode: PROVIDER_DEFAULT_OMIT_MODE,
-    },
-    quality: UNMEASURED_SEED_QUALITY,
-    rationale: DEFAULT_RATIONALE_BY_GROUP.fast,
-  },
+  azure_foundry: { kind: "organization-deployment" },
   anthropic: {
     kind: "candidate",
     candidate: {

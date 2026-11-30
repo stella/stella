@@ -1,6 +1,9 @@
 import { panic } from "better-result";
 
 import {
+  AZURE_FOUNDRY_API_VERSION_PATTERN,
+  AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN,
+  AZURE_FOUNDRY_MAX_DEPLOYMENTS,
   BYOK_DEFAULT_MODELS,
   BYOK_MODEL_OPTIONS,
   DECISION_MODEL_CATALOG,
@@ -8,13 +11,21 @@ import {
   inheritedOverrideGroup,
   isBYOKModelRoleSupported,
   isBYOKProviderRoleSupported,
+  MODEL_OVERRIDE_GROUP_TASK,
   MODEL_OVERRIDE_GROUPS,
+  TANSTACK_DEPLOYMENT_AI_PROVIDERS,
 } from "@stll/ai-catalog";
-import type { ModelOverrideGroup } from "@stll/ai-catalog";
+import type {
+  ModelOverrideGroup,
+  OrganizationAIProvider,
+  TanStackDeploymentAIProvider,
+} from "@stll/ai-catalog";
+import { MODEL_DEFAULTS_LEDGER } from "@stll/ai-catalog/model-defaults-ledger";
 
 import type { TranslationKey } from "@/i18n/types";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
 
+/** Providers whose models stella's catalog lists, prices and defaults. */
 export const PROVIDER_KEYS = [
   "google",
   "anthropic",
@@ -24,6 +35,16 @@ export const PROVIDER_KEYS = [
   "bedrock",
 ] as const;
 
+/**
+ * Every provider an organization can add. Azure AI Foundry runs the
+ * organization's own deployments, so it has no catalog models: its model ids
+ * are the deployment names listed on its row.
+ */
+export const ORGANIZATION_PROVIDER_KEYS = [
+  ...PROVIDER_KEYS,
+  ...TANSTACK_DEPLOYMENT_AI_PROVIDERS,
+] as const;
+
 export const PROVIDER_LABELS = {
   google: "Google",
   anthropic: "Anthropic",
@@ -31,7 +52,11 @@ export const PROVIDER_LABELS = {
   openrouter: "OpenRouter",
   mistral: "Mistral",
   bedrock: "Bedrock",
-} as const satisfies Record<(typeof PROVIDER_KEYS)[number], string>;
+  azure_foundry: "Azure AI Foundry",
+} as const satisfies Record<
+  (typeof ORGANIZATION_PROVIDER_KEYS)[number],
+  string
+>;
 
 const MODEL_GROUP_DISPLAY_ORDER = {
   chat: 0,
@@ -45,7 +70,24 @@ export const ROLE_KEYS = MODEL_OVERRIDE_GROUPS.toSorted(
     MODEL_GROUP_DISPLAY_ORDER[left] - MODEL_GROUP_DISPLAY_ORDER[right],
 );
 
-export type ProviderValue = (typeof PROVIDER_KEYS)[number];
+export type ProviderValue = (typeof ORGANIZATION_PROVIDER_KEYS)[number];
+export type CatalogProviderValue = (typeof PROVIDER_KEYS)[number];
+// The settings list every provider the API accepts, and nothing else.
+true satisfies Exclude<OrganizationAIProvider, ProviderValue> extends never
+  ? true
+  : never;
+true satisfies Exclude<ProviderValue, OrganizationAIProvider> extends never
+  ? true
+  : never;
+// Azure's row and draft are the only deployment-provider UI: a second
+// deployment provider needs its own fields before it can be offered.
+true satisfies Exclude<
+  TanStackDeploymentAIProvider,
+  "azure_foundry"
+> extends never
+  ? true
+  : never;
+
 type RegionValue = Extract<
   OrganizationAIConfig,
   { configured: true }
@@ -59,16 +101,88 @@ export type ProviderPreview = {
   status: ProviderValidationStatus;
 };
 
-export type ProviderCredentialDraft = {
-  provider: ProviderValue;
+type ProviderCredentialFields = {
   apiKey: string;
-  anthropicWorkspaceId?: string | undefined;
   apiKeyMasked?: string | undefined;
-  endpoint: string;
-  apiVersion?: string | undefined;
   region: RegionValue;
   replacingKey: boolean;
 };
+
+export type CatalogProviderDraft = ProviderCredentialFields & {
+  provider: CatalogProviderValue;
+  anthropicWorkspaceId?: string | undefined;
+};
+
+/**
+ * What the API holds for an Azure row's deployments: `needs-validation` for a
+ * configuration saved before deployments were validated, which loads but
+ * cannot run until the admin lists them and saves; `unsaved` for a new row.
+ */
+export type AzureDeploymentsStatus =
+  "validated" | "needs-validation" | "unsaved";
+
+export type AzureFoundryProviderDraft = ProviderCredentialFields & {
+  provider: "azure_foundry";
+  endpoint: string;
+  /** Empty means Azure's default API version. */
+  apiVersion: string;
+  /** Deployment names exactly as in Azure; these are the row's model ids. */
+  deployments: readonly string[];
+  savedDeployments: AzureDeploymentsStatus;
+};
+
+export type ProviderCredentialDraft =
+  CatalogProviderDraft | AzureFoundryProviderDraft;
+
+/**
+ * What a configured provider offers to pick from: the catalog's models, or
+ * an Azure resource's listed deployments. Every draft is one.
+ */
+export type ProviderModelSource =
+  | Pick<CatalogProviderDraft, "provider">
+  | Pick<AzureFoundryProviderDraft, "provider" | "deployments">;
+
+// The API enforces the same limits from the same catalog constants; checking
+// them here lets the row say what is wrong before a save round trip.
+const AZURE_DEPLOYMENT_NAME_PATTERN = new RegExp(
+  AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN,
+  "u",
+);
+const AZURE_API_VERSION_PATTERN = new RegExp(
+  AZURE_FOUNDRY_API_VERSION_PATTERN,
+  "u",
+);
+export const AZURE_MAX_DEPLOYMENTS = AZURE_FOUNDRY_MAX_DEPLOYMENTS;
+
+/** Why a typed deployment name cannot be added, or null when it can. */
+export type AzureDeploymentNameIssue = "invalid" | "duplicate" | "limit";
+
+export const azureDeploymentNameIssue = ({
+  name,
+  deployments,
+}: {
+  name: string;
+  deployments: readonly string[];
+}): AzureDeploymentNameIssue | null => {
+  if (deployments.length >= AZURE_MAX_DEPLOYMENTS) {
+    return "limit";
+  }
+  if (!AZURE_DEPLOYMENT_NAME_PATTERN.test(name)) {
+    return "invalid";
+  }
+  return deployments.includes(name) ? "duplicate" : null;
+};
+
+export const isAzureApiVersionValid = (apiVersion: string): boolean =>
+  AZURE_API_VERSION_PATTERN.test(apiVersion.trim());
+
+const isAzureDraftComplete = (draft: AzureFoundryProviderDraft): boolean =>
+  draft.endpoint.trim().length > 0 &&
+  isAzureApiVersionValid(draft.apiVersion) &&
+  draft.deployments.length > 0 &&
+  draft.deployments.length <= AZURE_MAX_DEPLOYMENTS &&
+  new Set(draft.deployments).size === draft.deployments.length &&
+  draft.deployments.every((name) => AZURE_DEPLOYMENT_NAME_PATTERN.test(name));
 
 type ProviderCredentialChangesOptions = {
   draft: ProviderCredentialDraft;
@@ -89,13 +203,29 @@ export const hasUsableOpenAIKey = (
 const normalizeWorkspaceId = (value: string | undefined) =>
   value?.trim() || undefined;
 
-export const hasProviderCredentialChanges = ({
+const haveProviderSettingsChanged = ({
   draft,
   stored,
-}: ProviderCredentialChangesOptions) =>
-  draft.apiKey.length > 0 ||
-  normalizeWorkspaceId(draft.anthropicWorkspaceId) !==
-    normalizeWorkspaceId(stored?.anthropicWorkspaceId);
+}: ProviderCredentialChangesOptions): boolean => {
+  if (draft.provider === "azure_foundry") {
+    const saved = stored?.provider === "azure_foundry" ? stored : undefined;
+    return (
+      saved === undefined ||
+      draft.endpoint.trim() !== saved.endpoint ||
+      draft.apiVersion.trim() !== saved.apiVersion ||
+      draft.deployments.join("\n") !== saved.deployments.join("\n")
+    );
+  }
+  const saved = stored?.provider === "azure_foundry" ? undefined : stored;
+  return (
+    normalizeWorkspaceId(draft.anthropicWorkspaceId) !==
+    normalizeWorkspaceId(saved?.anthropicWorkspaceId)
+  );
+};
+
+export const hasProviderCredentialChanges = (
+  options: ProviderCredentialChangesOptions,
+) => options.draft.apiKey.length > 0 || haveProviderSettingsChanged(options);
 
 export type ModelSelection = {
   provider: ProviderValue;
@@ -137,12 +267,17 @@ export type ModelOption = ModelSelection & {
   value: string;
 };
 
+type StoredAzureDeployments =
+  | { status: "validated"; deployments: readonly string[] }
+  | { status: "needs-validation" };
+
 export type StoredProviderConfig = {
   anthropicWorkspaceId?: string | undefined;
   provider: string;
   apiKeyMasked?: string | undefined;
   endpoint?: string | undefined;
   apiVersion?: string | undefined;
+  deployments?: StoredAzureDeployments | undefined;
   region?: string | undefined;
 };
 
@@ -158,21 +293,28 @@ export type StoredOverrideModels =
   | null
   | undefined;
 
-export type SerializedProviderConfig = {
-  anthropicWorkspaceId?: string;
-  provider: ProviderValue;
-  apiKey?: string;
-  endpoint?: string;
-  apiVersion?: string;
-  region: RegionValue;
-};
+export type SerializedProviderConfig =
+  | {
+      provider: CatalogProviderValue;
+      apiKey?: string;
+      anthropicWorkspaceId?: string;
+      region: RegionValue;
+    }
+  | {
+      provider: "azure_foundry";
+      apiKey?: string;
+      endpoint?: string;
+      apiVersion: string;
+      deployments?: string[];
+      region: RegionValue;
+    };
 
 // Catalog data is the single source of truth in @stll/ai-catalog,
 // shared with the API runtime. The `satisfies` guards also cross-check
 // that the package's provider/role sets still match the UI's
-// ProviderValue/RoleValue — a divergence fails typecheck here.
+// CatalogProviderValue/RoleValue — a divergence fails typecheck here.
 export const DEFAULT_MODELS_BY_PROVIDER = BYOK_DEFAULT_MODELS satisfies Record<
-  ProviderValue,
+  CatalogProviderValue,
   Record<
     RoleValue,
     | { kind: "default"; modelId: string; rationaleKey: TranslationKey }
@@ -181,74 +323,134 @@ export const DEFAULT_MODELS_BY_PROVIDER = BYOK_DEFAULT_MODELS satisfies Record<
 >;
 
 const MODEL_OPTIONS_BY_PROVIDER = BYOK_MODEL_OPTIONS satisfies Record<
-  ProviderValue,
+  CatalogProviderValue,
   readonly string[]
 >;
 
 export const isProviderRoleSupported = (
   provider: ProviderValue,
   role: RoleValue,
-): boolean => isBYOKProviderRoleSupported({ provider, role });
+): boolean =>
+  provider === "azure_foundry"
+    ? MODEL_DEFAULTS_LEDGER[MODEL_OVERRIDE_GROUP_TASK[role]][provider].kind !==
+      "unsupported"
+    : isBYOKProviderRoleSupported({ provider, role });
+
+/**
+ * A provider's default for a role: the catalog's model, `unsupported`, or
+ * `deployment` for Azure, whose admin picks one of the listed deployments.
+ */
+export const providerRoleDefault = (
+  provider: ProviderValue,
+  role: RoleValue,
+) => {
+  if (provider !== "azure_foundry") {
+    return DEFAULT_MODELS_BY_PROVIDER[provider][role];
+  }
+  return isProviderRoleSupported(provider, role)
+    ? ({ kind: "deployment" } as const)
+    : ({ kind: "unsupported" } as const);
+};
 
 export const getModelOptionsForRole = ({
-  provider,
+  source,
   role,
 }: {
-  provider: ProviderValue;
+  source: ProviderModelSource;
   role: RoleValue;
 }): readonly string[] => {
-  if (!isProviderRoleSupported(provider, role)) {
+  if (!isProviderRoleSupported(source.provider, role)) {
     return [];
   }
+  if (source.provider === "azure_foundry") {
+    return source.deployments;
+  }
+  const { provider } = source;
   return MODEL_OPTIONS_BY_PROVIDER[provider].filter((modelId) =>
     isBYOKModelRoleSupported({ provider, modelId, role }),
   );
 };
 
 export const isProviderValue = (value: string | null): value is ProviderValue =>
-  value !== null && PROVIDER_KEYS.some((provider) => provider === value);
+  value !== null &&
+  ORGANIZATION_PROVIDER_KEYS.some((provider) => provider === value);
 
-export const createProviderCredentialDraft = (
+export function createProviderCredentialDraft(
+  provider?: CatalogProviderValue,
+): CatalogProviderDraft;
+export function createProviderCredentialDraft(
+  provider: "azure_foundry",
+): AzureFoundryProviderDraft;
+export function createProviderCredentialDraft(
+  provider: ProviderValue,
+): ProviderCredentialDraft;
+export function createProviderCredentialDraft(
   provider: ProviderValue = "google",
-): ProviderCredentialDraft => ({
-  provider,
-  apiKey: "",
-  endpoint: "",
-  region: "global",
-  replacingKey: true,
-});
+): ProviderCredentialDraft {
+  const credentials = {
+    apiKey: "",
+    region: "global",
+    replacingKey: true,
+  } as const;
+  return provider === "azure_foundry"
+    ? {
+        provider,
+        ...credentials,
+        endpoint: "",
+        apiVersion: "",
+        deployments: [],
+        savedDeployments: "unsaved",
+      }
+    : { provider, ...credentials };
+}
+
+const storedRegion = (region: string | undefined): RegionValue =>
+  region === "eu" || region === "ch" ? region : "global";
+
+const draftFromStoredProvider = (
+  providerConfig: StoredProviderConfig,
+): ProviderCredentialDraft | null => {
+  const { provider } = providerConfig;
+  if (!isProviderValue(provider)) {
+    return null;
+  }
+  if (provider === "azure_foundry") {
+    const stored = providerConfig.deployments;
+    return {
+      provider,
+      apiKey: "",
+      apiKeyMasked: providerConfig.apiKeyMasked,
+      endpoint: providerConfig.endpoint ?? "",
+      apiVersion: providerConfig.apiVersion ?? "",
+      deployments: stored?.status === "validated" ? stored.deployments : [],
+      savedDeployments: stored?.status ?? "needs-validation",
+      region: "global",
+      replacingKey: false,
+    };
+  }
+  return {
+    provider,
+    apiKey: "",
+    apiKeyMasked: providerConfig.apiKeyMasked,
+    anthropicWorkspaceId: providerConfig.anthropicWorkspaceId,
+    region: storedRegion(providerConfig.region),
+    replacingKey: false,
+  };
+};
 
 export const providerDraftsFromStoredProviders = (
   providers: readonly StoredProviderConfig[] | undefined,
 ): ProviderCredentialDraft[] => {
-  if (!providers || providers.length === 0) {
+  if (providers === undefined) {
     return [createProviderCredentialDraft()];
   }
-
   const drafts: ProviderCredentialDraft[] = [];
-
   for (const providerConfig of providers) {
-    if (!isProviderValue(providerConfig.provider)) {
-      continue;
+    const draft = draftFromStoredProvider(providerConfig);
+    if (draft !== null) {
+      drafts.push(draft);
     }
-
-    const provider = providerConfig.provider;
-
-    drafts.push({
-      provider,
-      apiKey: "",
-      apiKeyMasked: providerConfig.apiKeyMasked,
-      anthropicWorkspaceId: providerConfig.anthropicWorkspaceId,
-      endpoint: providerConfig.endpoint ?? "",
-      apiVersion: providerConfig.apiVersion,
-      region:
-        providerConfig.region === "eu" || providerConfig.region === "ch"
-          ? providerConfig.region
-          : "global",
-      replacingKey: false,
-    });
   }
-
   return drafts.length > 0 ? drafts : [createProviderCredentialDraft()];
 };
 
@@ -289,20 +491,75 @@ export type ProviderDefaultRoleModels = ReturnType<
   typeof projectProviderDefaultRoleModels
 >;
 
+type OfferedSelectionOptions = {
+  selection: ModelSelection;
+  role: RoleValue;
+  providers: readonly ProviderModelSource[];
+};
+
+/**
+ * Whether a configured provider offers this model for the role: a catalog
+ * provider serves its role, an Azure row only its listed deployments.
+ */
+const isSelectionOffered = ({
+  selection,
+  role,
+  providers,
+}: OfferedSelectionOptions): boolean => {
+  const source = providers.find(
+    ({ provider }) => provider === selection.provider,
+  );
+  if (source === undefined || !isProviderRoleSupported(source.provider, role)) {
+    return false;
+  }
+  return (
+    source.provider !== "azure_foundry" ||
+    source.deployments.includes(selection.modelId)
+  );
+};
+
+type StoredSelection = NonNullable<
+  NonNullable<StoredOverrideModels>[RoleValue]
+>;
+
+const offeredStoredSelection = ({
+  selection,
+  role,
+  providers,
+}: {
+  selection: StoredSelection | undefined;
+  role: RoleValue;
+  providers: readonly ProviderModelSource[];
+}): ModelSelection | null => {
+  if (
+    !selection?.provider ||
+    !selection.modelId ||
+    !isProviderValue(selection.provider)
+  ) {
+    return null;
+  }
+  const candidate = {
+    provider: selection.provider,
+    modelId: selection.modelId,
+  };
+  return isSelectionOffered({ selection: candidate, role, providers })
+    ? candidate
+    : null;
+};
+
 export const roleModelsFromOverrideModels = ({
   overrideModels,
   providers,
   defaultModels,
 }: {
   overrideModels: StoredOverrideModels;
-  providers: readonly ProviderValue[];
+  providers: readonly ProviderModelSource[];
   defaultModels: RoleModelSelections;
 }): RoleModelSelections => {
   if (!overrideModels) {
     return { ...defaultModels };
   }
 
-  const providerSet = new Set(providers);
   const entries: [RoleValue, ModelSelection | null][] = [];
 
   for (const role of ROLE_KEYS) {
@@ -311,20 +568,9 @@ export const roleModelsFromOverrideModels = ({
       entries.push([role, null]);
       continue;
     }
-    if (
-      selection?.provider &&
-      selection.modelId &&
-      isProviderValue(selection.provider) &&
-      providerSet.has(selection.provider) &&
-      isProviderRoleSupported(selection.provider, role)
-    ) {
-      entries.push([
-        role,
-        {
-          provider: selection.provider,
-          modelId: selection.modelId,
-        },
-      ]);
+    const offered = offeredStoredSelection({ selection, role, providers });
+    if (offered !== null) {
+      entries.push([role, offered]);
     }
   }
 
@@ -348,32 +594,60 @@ export const roleOverridesFromStoredModels = ({
   providers,
 }: {
   overrideModels: StoredOverrideModels;
-  providers: readonly ProviderValue[];
+  providers: readonly ProviderModelSource[];
 }): RoleModelOverrides => {
   const entries: [RoleValue, ModelSelection][] = [];
   for (const role of ROLE_KEYS) {
-    const selection = overrideModels?.[role];
-    if (
-      selection?.provider &&
-      selection.modelId &&
-      isProviderValue(selection.provider) &&
-      providers.includes(selection.provider) &&
-      isProviderRoleSupported(selection.provider, role)
-    ) {
-      entries.push([
-        role,
-        { provider: selection.provider, modelId: selection.modelId },
-      ]);
+    const offered = offeredStoredSelection({
+      selection: overrideModels?.[role] ?? undefined,
+      role,
+      providers,
+    });
+    if (offered !== null) {
+      entries.push([role, offered]);
     }
   }
   return Object.fromEntries(entries);
 };
 
+/**
+ * Roles the admin must pick a model for: no configured provider has a
+ * catalog default for them, yet one serves them. That is an organization
+ * whose only providers are Azure deployments, for every role that owns its
+ * task (browse follows fast) and that Azure serves (not PDF).
+ */
+export const rolesRequiringPick = (
+  providers: readonly ProviderModelSource[],
+): RoleValue[] =>
+  ROLE_KEYS.filter(
+    (role) =>
+      inheritedOverrideGroup(role) === null &&
+      providers.some(({ provider }) =>
+        isProviderRoleSupported(provider, role),
+      ) &&
+      !providers.some(
+        ({ provider }) =>
+          providerRoleDefault(provider, role).kind === "default",
+      ),
+  );
+
+/** Required roles (see `rolesRequiringPick`) the overrides leave unpicked. */
+export const missingRequiredRolePicks = ({
+  providers,
+  overrides,
+}: {
+  providers: readonly ProviderModelSource[];
+  overrides: RoleModelOverrides;
+}): RoleValue[] =>
+  rolesRequiringPick(providers).filter(
+    (role) => (overrides[role] ?? null) === null,
+  );
+
 export const serializeRoleOverrides = ({
   providers,
   overrides,
 }: {
-  providers: readonly ProviderValue[];
+  providers: readonly ProviderModelSource[];
   overrides: RoleModelOverrides;
 }) => {
   const entries: [RoleValue, ModelSelection][] = [];
@@ -384,12 +658,14 @@ export const serializeRoleOverrides = ({
     const selection = overrides[role];
     if (
       !selection ||
-      !providers.includes(selection.provider) ||
-      !isKnownModelSelectionForRole({ selection, role })
+      !isKnownModelSelectionForRole({ selection, role, providers })
     ) {
       return { kind: "invalid" } as const;
     }
     entries.push([role, normalizeModelSelection(selection)]);
+  }
+  if (missingRequiredRolePicks({ providers, overrides }).length > 0) {
+    return { kind: "invalid" } as const;
   }
   return {
     kind: "valid",
@@ -401,7 +677,7 @@ export const retainRoleOverridesForProviders = ({
   providers,
   overrides,
 }: {
-  providers: readonly ProviderValue[];
+  providers: readonly ProviderModelSource[];
   overrides: RoleModelOverrides;
 }): RoleModelOverrides => {
   const entries: [RoleValue, ModelSelection | null][] = [];
@@ -412,16 +688,15 @@ export const retainRoleOverridesForProviders = ({
     }
     if (selection === null) {
       if (
-        providers.some((provider) => isProviderRoleSupported(provider, role))
+        providers.some(({ provider }) =>
+          isProviderRoleSupported(provider, role),
+        )
       ) {
         entries.push([role, null]);
       }
       continue;
     }
-    if (
-      providers.includes(selection.provider) &&
-      isProviderRoleSupported(selection.provider, role)
-    ) {
+    if (isSelectionOffered({ selection, role, providers })) {
       entries.push([role, selection]);
     }
   }
@@ -444,20 +719,29 @@ export const decodeModelSelection = (value: string): ModelSelection | null => {
   return { provider: providerRaw, modelId };
 };
 
+const modelIdsOffered = (
+  source: ProviderModelSource,
+  role: RoleValue | undefined,
+): readonly string[] => {
+  if (role !== undefined) {
+    return getModelOptionsForRole({ source, role });
+  }
+  return source.provider === "azure_foundry"
+    ? source.deployments
+    : MODEL_OPTIONS_BY_PROVIDER[source.provider];
+};
+
 export const getAvailableModelOptions = (
-  providers: readonly ProviderValue[],
+  providers: readonly ProviderModelSource[],
   role?: RoleValue,
 ): ModelOption[] => {
   const options: ModelOption[] = [];
   const seen = new Set<string>();
 
-  for (const provider of providers) {
-    const modelOptions = role
-      ? getModelOptionsForRole({ provider, role })
-      : MODEL_OPTIONS_BY_PROVIDER[provider];
-    for (const modelId of modelOptions) {
+  for (const source of providers) {
+    for (const modelId of modelIdsOffered(source, role)) {
       const option = {
-        provider,
+        provider: source.provider,
         modelId,
       };
       const value = encodeModelSelection(option);
@@ -476,7 +760,7 @@ export const getRolePickerRows = ({
   providers,
   roleModels,
 }: {
-  providers: readonly ProviderValue[];
+  providers: readonly ProviderModelSource[];
   roleModels: RoleModelSelections;
 }) =>
   ROLE_KEYS.map((role) => ({
@@ -486,10 +770,11 @@ export const getRolePickerRows = ({
     value: roleModels[role] ? encodeModelSelection(roleModels[role]) : "",
   }));
 
+/** Whether the selection names a model in stella's catalog. */
 export const isKnownModelSelection = (
   selection: ModelSelection | null,
 ): boolean => {
-  if (!selection) {
+  if (!selection || selection.provider === "azure_foundry") {
     return false;
   }
   const knownModels: readonly string[] =
@@ -500,25 +785,29 @@ export const isKnownModelSelection = (
 export const isKnownModelSelectionForRole = ({
   selection,
   role,
+  providers,
 }: {
   selection: ModelSelection | null;
   role: RoleValue;
+  providers: readonly ProviderModelSource[];
 }): boolean => {
   if (!selection) {
     return false;
   }
-  const knownModels = getModelOptionsForRole({
-    provider: selection.provider,
-    role,
-  });
-  return knownModels.includes(selection.modelId);
+  const source = providers.find(
+    ({ provider }) => provider === selection.provider,
+  );
+  return (
+    source !== undefined &&
+    getModelOptionsForRole({ source, role }).includes(selection.modelId)
+  );
 };
 
 export const serializeOverrideModels = ({
   providers,
   roleModels,
 }: {
-  providers: readonly ProviderValue[];
+  providers: readonly ProviderModelSource[];
   roleModels: RoleModelSelections;
 }): Record<RoleValue, ModelSelection> | null => {
   if (providers.length === 0) {
@@ -539,12 +828,13 @@ export const serializeOverrideModels = ({
     RoleValue,
     ModelSelection
   >;
-  const providerSet = new Set(providers);
   for (const role of ROLE_KEYS) {
-    const selection = selections[role];
     if (
-      !providerSet.has(selection.provider) ||
-      !isKnownModelSelectionForRole({ selection, role })
+      !isKnownModelSelectionForRole({
+        selection: selections[role],
+        role,
+        providers,
+      })
     ) {
       return null;
     }
@@ -559,11 +849,18 @@ export const serializeOverrideModels = ({
   };
 };
 
+/**
+ * The providers a row's picker offers: those in `offered` (the settings page
+ * offers every provider, the compact editors only the catalog's) that no
+ * other row uses, plus the row's own provider.
+ */
 export const getAvailableProviderKeys = ({
   currentProvider,
+  offered,
   providers,
 }: {
   currentProvider?: ProviderValue | undefined;
+  offered: readonly ProviderValue[];
   providers: readonly ProviderCredentialDraft[];
 }): ProviderValue[] => {
   const usedProviders = new Set<ProviderValue>();
@@ -573,38 +870,59 @@ export const getAvailableProviderKeys = ({
     }
   }
 
-  return PROVIDER_KEYS.filter((provider) => !usedProviders.has(provider));
+  return ORGANIZATION_PROVIDER_KEYS.filter(
+    (provider) =>
+      (provider === currentProvider || offered.includes(provider)) &&
+      !usedProviders.has(provider),
+  );
 };
 
 export const getProviderValues = (
   providers: readonly ProviderCredentialDraft[],
 ): ProviderValue[] => providers.map((providerDraft) => providerDraft.provider);
 
-export const serializeProviderDrafts = (
-  providers: readonly ProviderCredentialDraft[],
-): SerializedProviderConfig[] => {
-  const serializedProviders: SerializedProviderConfig[] = [];
-
-  for (const providerDraft of providers) {
-    const apiKey = providerDraft.apiKey.trim();
-    serializedProviders.push({
+const serializeProviderDraft = (
+  providerDraft: ProviderCredentialDraft,
+): SerializedProviderConfig => {
+  const apiKey = providerDraft.apiKey.trim();
+  const replacementKey = apiKey ? { apiKey } : {};
+  if (providerDraft.provider === "azure_foundry") {
+    const endpoint = providerDraft.endpoint.trim();
+    return {
       provider: providerDraft.provider,
-      ...(apiKey ? { apiKey } : {}),
-      ...(providerDraft.provider === "anthropic" &&
-      providerDraft.anthropicWorkspaceId !== undefined
-        ? { anthropicWorkspaceId: providerDraft.anthropicWorkspaceId.trim() }
+      ...replacementKey,
+      ...(endpoint ? { endpoint } : {}),
+      // Empty clears a stored version back to Azure's default.
+      apiVersion: providerDraft.apiVersion.trim(),
+      ...(providerDraft.deployments.length > 0
+        ? { deployments: [...providerDraft.deployments] }
         : {}),
       region: providerDraft.region,
-    });
+    };
   }
-
-  return serializedProviders;
+  return {
+    provider: providerDraft.provider,
+    ...replacementKey,
+    ...(providerDraft.provider === "anthropic" &&
+    providerDraft.anthropicWorkspaceId !== undefined
+      ? { anthropicWorkspaceId: providerDraft.anthropicWorkspaceId.trim() }
+      : {}),
+    region: providerDraft.region,
+  };
 };
 
-export const getNextAvailableProvider = (
+export const serializeProviderDrafts = (
   providers: readonly ProviderCredentialDraft[],
-): ProviderValue | null =>
-  PROVIDER_KEYS.find(
+): SerializedProviderConfig[] => providers.map(serializeProviderDraft);
+
+export const getNextAvailableProvider = ({
+  offered,
+  providers,
+}: {
+  offered: readonly ProviderValue[];
+  providers: readonly ProviderCredentialDraft[];
+}): ProviderValue | null =>
+  offered.find(
     (provider) =>
       !providers.some((providerDraft) => providerDraft.provider === provider),
   ) ?? null;
@@ -627,6 +945,12 @@ export const hasUsableProviderDrafts = (
     if (
       (providerDraft.replacingKey || !providerDraft.apiKeyMasked) &&
       !providerDraft.apiKey.trim()
+    ) {
+      return false;
+    }
+    if (
+      providerDraft.provider === "azure_foundry" &&
+      !isAzureDraftComplete(providerDraft)
     ) {
       return false;
     }

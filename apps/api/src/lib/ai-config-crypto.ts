@@ -10,7 +10,10 @@
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
+import {
+  ORGANIZATION_AI_PROVIDERS,
+  TANSTACK_AI_PROVIDERS,
+} from "@stll/ai-catalog";
 import type { ModelOverrideGroup } from "@stll/ai-catalog";
 import { declareFingerprintFields } from "@stll/errors";
 
@@ -62,8 +65,7 @@ const standardProviderSchema = v.picklist(
 );
 
 const modelSelectionProviderValues = [
-  ...TANSTACK_AI_PROVIDERS,
-  "azure_foundry",
+  ...ORGANIZATION_AI_PROVIDERS,
   "huggingface",
 ] as const;
 
@@ -91,6 +93,10 @@ const providerSchema = v.variant("provider", [
     apiKey: v.pipe(v.string(), v.minLength(1)),
     baseURL: v.pipe(v.string(), v.url()),
     apiVersion: v.optional(v.pipe(v.string(), v.minLength(1))),
+    // Absent on configs saved before deployments were validated on save.
+    deployments: v.optional(
+      v.pipe(v.array(v.pipe(v.string(), v.minLength(1))), v.minLength(1)),
+    ),
   }),
   v.strictObject({
     provider: v.literal("huggingface"),

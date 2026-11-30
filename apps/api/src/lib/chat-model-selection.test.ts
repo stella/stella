@@ -86,7 +86,7 @@ describe("encodeChatModelSelection / decodeChatModelSelection", () => {
     "anthropic::",
     "::model-id",
     "not-a-provider::model-id",
-    "azure_foundry::gpt-5.4",
+    "huggingface::model-id",
     "constructor::model-id",
     "toString::model-id",
   ])("rejects malformed input: %s", (value) => {
@@ -184,6 +184,72 @@ describe("isChatModelSelectionAvailable", () => {
         orgAIConfig: null,
       }),
     ).toBe(false);
+  });
+});
+
+const azureOrgConfig = (deployments: string[] | undefined): OrgAIConfig => ({
+  providers: [
+    {
+      provider: "azure_foundry",
+      apiKey: "test-org-provider-key",
+      baseURL: "https://example.openai.azure.com/openai",
+      ...(deployments === undefined ? {} : { deployments }),
+    },
+  ],
+  overrideModels: {
+    fast: { provider: "azure_foundry", modelId: "fast-prod" },
+    chat: { provider: "azure_foundry", modelId: "chat-prod" },
+    reasoning: { provider: "azure_foundry", modelId: "chat-prod" },
+  },
+  decision: null,
+});
+
+describe("Azure AI Foundry chat options", () => {
+  test("offers each validated deployment by its own name, without efforts", () => {
+    const options = getConfiguredChatModelOptions(
+      azureOrgConfig(["chat-prod", "fast-prod"]),
+    );
+    expect(options).toEqual(
+      ["chat-prod", "fast-prod"].map((modelId) => ({
+        defaultReasoningEffort: null,
+        provider: "azure_foundry",
+        modelId,
+        displayName: modelId,
+        iconProvider: "azure_foundry",
+        reasoningEfforts: null,
+        value: `azure_foundry::${modelId}`,
+      })),
+    );
+    for (const option of options) {
+      expect(decodeChatModelSelection(option.value)).toEqual({
+        provider: option.provider,
+        modelId: option.modelId,
+      });
+    }
+  });
+
+  test("offers nothing for a config that still needs validation", () => {
+    expect(getConfiguredChatModelOptions(azureOrgConfig(undefined))).toEqual(
+      [],
+    );
+  });
+
+  test("keeps a thread on a validated deployment and drops an unlisted one", () => {
+    const orgAIConfig = azureOrgConfig(["chat-prod", "fast-prod"]);
+    expect(
+      resolveEffectiveChatModelId({
+        devModelId: undefined,
+        threadChatModel: "azure_foundry::fast-prod",
+        orgAIConfig,
+      }),
+    ).toBe("azure_foundry::fast-prod");
+    expect(
+      resolveEffectiveChatModelId({
+        devModelId: undefined,
+        threadChatModel: "azure_foundry::removed-deployment",
+        orgAIConfig,
+      }),
+    ).toBeUndefined();
   });
 });
 

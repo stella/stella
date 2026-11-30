@@ -14,7 +14,8 @@ import { panic } from "better-result";
  *
  * The "chat" task never restricts by input modality (that only applies to
  * "pdf"; see `isBYOKModelRoleSupported` in `@stll/ai-catalog`), so every
- * offered `BYOK_MODEL_OPTIONS` entry for a configured provider is a valid
+ * offered `BYOK_MODEL_OPTIONS` entry for a configured provider, and every
+ * validated deployment of a configured deployment provider, is a valid
  * chat-task selection.
  */
 import {
@@ -22,11 +23,14 @@ import {
   getModelDefaultReasoningEffort,
   getModelDisplayMetadata,
   getModelReasoningEfforts,
+  isTanStackDeploymentAIProvider,
+  ORGANIZATION_AI_PROVIDERS,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
 import type {
   BYOKProvider,
   ModelTask,
+  OrganizationAIProvider,
   ReasoningEffort,
 } from "@stll/ai-catalog";
 import { classifyBenchmarkModelOptions } from "@stll/ai-catalog/benchmark-frontier";
@@ -43,13 +47,14 @@ import {
 import type { ModelUnratedReason } from "@stll/ai-catalog/benchmarks";
 
 import { resolveOrgAIModelForTask } from "@/api/lib/ai-config";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { OrgAIConfig, OrgAIProviderConfig } from "@/api/lib/ai-config";
+import { azureFoundryDeploymentState } from "@/api/lib/azure-foundry";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   getActiveProvider,
   getTanStackTextModelInfoForTask,
   hasTanStackInstanceProvider,
-  isAllowedBYOKModelForTask,
+  isAllowedOrgModelForTask,
   isModelSelectionAvailableForTask,
 } from "@/api/lib/tanstack-ai-models";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
@@ -57,16 +62,22 @@ import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
 const CHAT_MODEL_TASK = "chat";
 
 export type BYOKChatModelSelection = {
-  provider: BYOKProvider;
+  provider: OrganizationAIProvider;
   modelId: string;
 };
 
 export type BYOKChatModelOption = BYOKChatModelSelection & {
   defaultReasoningEffort: ReasoningEffort | null;
   displayName: string;
-  iconProvider: BYOKProvider;
+  iconProvider: OrganizationAIProvider;
   reasoningEfforts: readonly ReasoningEffort[] | null;
   value: string;
+};
+
+/** A catalog model as a chat option, the only kind with benchmark rows. */
+type CatalogChatModelOption = BYOKChatModelOption & {
+  provider: BYOKProvider;
+  iconProvider: BYOKProvider;
 };
 
 export type EffectiveChatModelSelection = {
@@ -74,8 +85,8 @@ export type EffectiveChatModelSelection = {
   reasoningEffort: ReasoningEffort | undefined;
 };
 
-const isBYOKProviderValue = (value: string): value is BYOKProvider =>
-  Object.hasOwn(BYOK_MODEL_OPTIONS, value);
+const isBYOKProviderValue = (value: string): value is OrganizationAIProvider =>
+  ORGANIZATION_AI_PROVIDERS.some((provider) => provider === value);
 
 export const encodeChatModelSelection = ({
   provider,
@@ -120,10 +131,27 @@ export const isChatModelSelectionAvailable = ({
     task: CHAT_MODEL_TASK,
   });
 
+/**
+ * A deployment as a chat option: the organization named it, so its name is
+ * the label, and stella forwards no reasoning effort to it.
+ */
+const deploymentChatModelOption = (
+  provider: OrganizationAIProvider,
+  modelId: string,
+): BYOKChatModelOption => ({
+  defaultReasoningEffort: null,
+  provider,
+  modelId,
+  displayName: modelId,
+  iconProvider: provider,
+  reasoningEfforts: null,
+  value: encodeChatModelSelection({ provider, modelId }),
+});
+
 const chatModelOption = (
   provider: BYOKProvider,
   modelId: string,
-): BYOKChatModelOption => {
+): CatalogChatModelOption => {
   const metadata = getModelDisplayMetadata(modelId);
   if (metadata === null) {
     return panic(`Missing display metadata for offered model "${modelId}"`);
@@ -144,10 +172,25 @@ const chatModelOption = (
 
 const chatModelOptionsForProvider = (
   provider: BYOKProvider,
-): BYOKChatModelOption[] =>
+): CatalogChatModelOption[] =>
   BYOK_MODEL_OPTIONS[provider].map((modelId) =>
     chatModelOption(provider, modelId),
   );
+
+/** The validated deployments of a configured deployment provider. */
+const deploymentChatModelOptions = (
+  providerConfig: OrgAIProviderConfig,
+): BYOKChatModelOption[] => {
+  if (providerConfig.provider !== "azure_foundry") {
+    return [];
+  }
+  const state = azureFoundryDeploymentState(providerConfig);
+  return state.status === "validated"
+    ? state.deployments.map((modelId) =>
+        deploymentChatModelOption(providerConfig.provider, modelId),
+      )
+    : [];
+};
 
 const CHAT_REASONING_EFFORT_EXPOSURE = {
   google: "exposed",
@@ -163,6 +206,7 @@ export const getChatModelReasoningEfforts = ({
   provider,
   modelId,
 }: BYOKChatModelSelection): readonly ReasoningEffort[] | null =>
+  !isTanStackDeploymentAIProvider(provider) &&
   CHAT_REASONING_EFFORT_EXPOSURE[provider] === "exposed"
     ? getModelReasoningEfforts(modelId)
     : null;
@@ -176,13 +220,16 @@ export const isChatModelReasoningEffortAvailable = ({
     reasoningEffort,
   ) ?? false;
 
+const isCatalogChatProvider = (value: string): value is BYOKProvider =>
+  Object.hasOwn(BYOK_MODEL_OPTIONS, value);
+
 const configuredChatProviders = (
   orgAIConfig: OrgAIConfig | null,
 ): BYOKProvider[] => {
   if (orgAIConfig) {
     const providers: BYOKProvider[] = [];
     for (const providerConfig of orgAIConfig.providers) {
-      if (isBYOKProviderValue(providerConfig.provider)) {
+      if (isCatalogChatProvider(providerConfig.provider)) {
         providers.push(providerConfig.provider);
       }
     }
@@ -192,7 +239,7 @@ const configuredChatProviders = (
     return [];
   }
   const activeProvider = getActiveProvider();
-  return isBYOKProviderValue(activeProvider) ? [activeProvider] : [];
+  return isCatalogChatProvider(activeProvider) ? [activeProvider] : [];
 };
 
 const hasResolvableModelForTask = ({
@@ -210,13 +257,13 @@ const hasResolvableModelForTask = ({
   if (selection === null) {
     return false;
   }
+  const providerConfig = orgAIConfig.providers.find(
+    ({ provider }) => provider === selection.provider,
+  );
   return (
-    isBYOKProviderValue(selection.provider) &&
-    orgAIConfig.providers.some(
-      (providerConfig) => providerConfig.provider === selection.provider,
-    ) &&
-    isAllowedBYOKModelForTask({
-      provider: selection.provider,
+    providerConfig !== undefined &&
+    isAllowedOrgModelForTask({
+      providerConfig,
       modelId: selection.modelId,
       task,
     })
@@ -230,10 +277,14 @@ const hasResolvableModelForTask = ({
  */
 export const getConfiguredChatModelOptions = (
   orgAIConfig: OrgAIConfig | null,
-): BYOKChatModelOption[] =>
-  configuredChatProviders(orgAIConfig).flatMap(chatModelOptionsForProvider);
+): BYOKChatModelOption[] => [
+  ...configuredChatProviders(orgAIConfig).flatMap(chatModelOptionsForProvider),
+  ...(orgAIConfig === null
+    ? []
+    : orgAIConfig.providers.flatMap(deploymentChatModelOptions)),
+];
 
-type BenchmarkRouteOption = BYOKChatModelOption & {
+type BenchmarkRouteOption = CatalogChatModelOption & {
   availability: ModelBenchmarkAvailability;
   costPerTypicalCallUsd: number | null;
   measurements: ModelBenchmarkMeasurement[];
@@ -272,7 +323,7 @@ export const getChatModelBenchmarkOptions = (
             (option.reasoningEfforts?.includes(reasoningEffort) ?? false),
         ),
         unratedReason: getModelUnratedReason(modelId),
-      } satisfies Omit<BenchmarkRouteOption, keyof BYOKChatModelOption>;
+      } satisfies Omit<BenchmarkRouteOption, keyof CatalogChatModelOption>;
       routes.push({ ...option, ...benchmark });
     }
   }

@@ -98,15 +98,12 @@ describe("resolveTanStackAIProviderSupport", () => {
     );
     expect(isTanStackAIProviderSupported({ provider: "bedrock" })).toBe(true);
     expect(isTanStackAIProviderSupported({ provider: "mistral" })).toBe(true);
+    expect(isTanStackAIProviderSupported({ provider: "azure_foundry" })).toBe(
+      true,
+    );
   });
 
   test("fails explicitly for providers without a TanStack migration path", () => {
-    expect(
-      resolveTanStackAIProviderSupport({ provider: "azure_foundry" }),
-    ).toMatchObject({
-      supported: false,
-      reason: "provider-not-implemented",
-    });
     expect(
       resolveTanStackAIProviderSupport({ provider: "openai_compatible" }),
     ).toMatchObject({

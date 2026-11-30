@@ -28,8 +28,8 @@ import {
 import type {
   ModelOverrideGroup,
   ModelTask,
+  OrganizationAIProvider,
   ReasoningEffort,
-  TanStackAIProvider,
 } from "@stll/ai-catalog";
 import { sleep } from "@stll/concurrency/sleep";
 import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
@@ -1472,7 +1472,7 @@ type StructuredOutputWireJsonSchemaOptions = {
   /** Whether the local mock answers the request instead of `provider`. */
   mock: boolean;
   outputSchema: v.GenericSchema;
-  provider: TanStackAIProvider;
+  provider: OrganizationAIProvider;
 };
 
 /**
@@ -2562,6 +2562,15 @@ const reasoningCeiling = (
 };
 
 /**
+ * The output ceiling an Azure AI Foundry request sends. The deployment may
+ * serve a reasoning model, which reasons at its default (medium) effort when
+ * stella sends none, and reasoning counts toward the same ceiling; the
+ * medium reservation keeps the reply from being cut by it.
+ */
+const azureFoundryCeiling = (maxOutputTokens: number): number =>
+  maxOutputTokens + REASONING_RESERVATION_BY_EFFORT.medium;
+
+/**
  * A chat turn's output allowance for one model call: the model's catalog
  * output limit, less what an Anthropic thinking budget reserves inside the
  * same `max_tokens`, so the request never asks for more than the model can
@@ -2575,7 +2584,11 @@ const reasoningCeiling = (
 export const chatTurnOutputTokens = (
   model: ResolvedTanStackTextModel,
 ): number | undefined => {
-  const limit = getOutputTokenLimit(model.modelId);
+  // A deployment name is not a catalog id, even when it reads like one.
+  const limit =
+    model.provider === "azure_foundry"
+      ? undefined
+      : getOutputTokenLimit(model.modelId);
   if (limit === undefined) {
     return undefined;
   }
@@ -2721,6 +2734,17 @@ export const mergeGenerationOptions = ({
         ...(conversationMarker === undefined
           ? {}
           : { cacheControl: conversationMarker }),
+      };
+    case "azure_foundry":
+      return {
+        ...model.modelOptions,
+        ...(maxOutputTokens === undefined
+          ? {}
+          : {
+              [OUTPUT_CEILING_OPTION.azure_foundry]:
+                azureFoundryCeiling(maxOutputTokens),
+            }),
+        ...temperatureOverride,
       };
     default: {
       model satisfies never;

@@ -85,10 +85,24 @@ const CLOUD_MODEL = {
   reasoningEfforts: null,
 } as const;
 
+/** An organization's Azure deployment, offered under the name Azure knows. */
+const AZURE_DEPLOYMENT = {
+  value: "azure_foundry::contracts-gpt",
+  displayName: "contracts-gpt",
+  modelId: "contracts-gpt",
+  provider: "azure_foundry",
+  iconProvider: "azure_foundry",
+  defaultReasoningEffort: null,
+  reasoningEfforts: null,
+} as const;
+
 const renderChips = (
   initial: ChatRunTarget,
   /** `unreadable`: reading the member's computers fails. */
   readiness: ChatLocalRunReadiness | "unreadable" = READINESS,
+  cloudOptions: readonly (typeof CLOUD_MODEL | typeof AZURE_DEPLOYMENT)[] = [
+    CLOUD_MODEL,
+  ],
 ) => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -100,7 +114,7 @@ const renderChips = (
     );
   }
   queryClient.setQueryData(modelOptionsOptions(ORGANIZATION_ID).queryKey, {
-    options: [CLOUD_MODEL],
+    options: [...cloudOptions],
     defaultValue: CLOUD_MODEL.value,
     benchmarkOptions: [],
     benchmarkMetadata: {
@@ -447,4 +461,21 @@ test("a permission pick keeps the where menu open for another choice", async () 
   await choose(places, "Auto");
   expect(chosen).toEqual([{ ...claude, approvals: "auto" }]);
   expect(screen.queryByRole("menu") === null).toBe(false);
+});
+
+test("an Azure deployment is offered in the cloud picker under its deployment name", async () => {
+  renderChips({ kind: "cloud", approvals: "ask" }, READINESS, [
+    CLOUD_MODEL,
+    AZURE_DEPLOYMENT,
+  ]);
+  const cloudModels = await openMenu(AUTO_LABEL);
+  const row = within(cloudModels)
+    .getAllByRole("menuitemradio")
+    .find((item) => item.textContent.includes(AZURE_DEPLOYMENT.displayName));
+  expect(row).toBeDefined();
+  // Its own route: no "via" line, and no reasoning-effort submenu.
+  expect(row?.textContent).not.toContain("via");
+  expect(
+    within(cloudModels).getByText(AZURE_DEPLOYMENT.displayName),
+  ).toBeTruthy();
 });

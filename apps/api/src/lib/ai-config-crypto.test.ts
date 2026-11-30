@@ -245,6 +245,25 @@ describe("isOrgAIConfig", () => {
     });
   });
 
+  test("accepts Azure Foundry configs with validated deployments, never an empty list", () => {
+    const withDeployments = (deployments: string[]) => ({
+      providers: [
+        {
+          provider: "azure_foundry",
+          apiKey: "azure-test",
+          baseURL: "https://example.openai.azure.com/openai",
+          deployments,
+        },
+      ],
+      overrideModels: {
+        chat: { provider: "azure_foundry", modelId: "chat-prod" },
+      },
+    });
+    expect(isOrgAIConfig(withDeployments(["chat-prod"]))).toBe(true);
+    expect(isOrgAIConfig(withDeployments([]))).toBe(false);
+  });
+
+  // Saved before deployments were validated on save: still readable.
   test("accepts Azure Foundry org AI config with endpoint metadata", () => {
     expect(
       isOrgAIConfig({

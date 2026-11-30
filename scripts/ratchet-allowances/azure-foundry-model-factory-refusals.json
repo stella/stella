@@ -1,0 +1,5 @@
+{
+  "metric": "throw-outside-boundary",
+  "delta": 2,
+  "reason": "Azure AI Foundry joins the TanStack model factory, which reports every refusal (missing credential, unsupported task) as a thrown HandlerError the request boundary converts. Its two refusals follow that contract: a deployment provider has no deployment-wide key, and a saved endpoint or deployment that no longer passes validation is not sent to."
+}

@@ -34,6 +34,7 @@ type SafeOutboundFetchCall = {
   headers: Headers;
   method: string;
   maxBytes: number;
+  body: unknown;
 };
 
 type MockResponse =
@@ -46,6 +47,8 @@ let nextResponse: MockResponse = {
   body: { object: "list", data: [] },
 };
 const calls: SafeOutboundFetchCall[] = [];
+
+const parseRequestBody = (text: string): unknown => JSON.parse(text);
 
 const mockSafeOutboundFetchBytes = async (opts: {
   body?: SafeOutboundFetchBody;
@@ -62,6 +65,8 @@ const mockSafeOutboundFetchBytes = async (opts: {
     headers,
     method: opts.method ?? "GET",
     maxBytes: opts.maxBytes,
+    body:
+      typeof opts.body === "string" ? parseRequestBody(opts.body) : undefined,
   });
 
   if (nextResponse.kind === "error") {
@@ -133,96 +138,119 @@ describe("probeProvider", () => {
     );
   });
 
-  test("passes the configured Azure API version to the Foundry probe", async () => {
-    const result = await probeProvider({
-      provider: "azure_foundry",
-      apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-      apiVersion: "2024-06-01",
-    });
-
-    expect(result).toEqual({ valid: true });
-    const call = calls.at(0);
-    if (!call) {
-      throw new Error("expected a captured request");
-    }
-    expect(call.url.pathname).toBe("/openai/v1/models");
-    expect(call.url.searchParams.get("api-version")).toBe("2024-06-01");
-    expect(call.headers.get("api-key")).toBe("azure-key");
-  });
-
-  test("uses the Azure default API version when none is configured", async () => {
-    const result = await probeProvider({
-      provider: "azure_foundry",
-      apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-    });
-
-    expect(result).toEqual({ valid: true });
-    const call = calls.at(0);
-    if (!call) {
-      throw new Error("expected a captured request");
-    }
-    expect(call.url.searchParams.get("api-version")).toBe("v1");
-  });
-
-  test("Azure probe accepts when every expected deployment is listed", async () => {
+  test("Azure probe makes one Responses call per deployment with the api-key header", async () => {
     nextResponse = {
       kind: "ok",
       status: 200,
+      body: { object: "response", status: "completed" },
+    };
+
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com/openai/v1",
+      azureDeployments: ["chat-prod", "fast-prod"],
+    });
+
+    expect(result).toEqual({ valid: true });
+    expect(
+      calls.map(({ url, method, headers, body }) => ({
+        url: url.toString(),
+        method,
+        apiKey: headers.get("api-key"),
+        body,
+      })),
+    ).toEqual(
+      ["chat-prod", "fast-prod"].map((deployment) => ({
+        url: "https://example.openai.azure.com/openai/v1/responses?api-version=v1",
+        method: "POST",
+        apiKey: "azure-key",
+        body: {
+          model: deployment,
+          input: "Reply with OK.",
+          max_output_tokens: 16,
+          store: false,
+        },
+      })),
+    );
+  });
+
+  test("Azure probe sends the configured API version to a Foundry project endpoint", async () => {
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.services.ai.azure.com/api/projects/contracts",
+      apiVersion: "2025-04-01-preview",
+      azureDeployments: ["chat-prod"],
+    });
+
+    expect(result).toEqual({ valid: true });
+    const call = calls.at(0);
+    expect(call?.url.pathname).toBe(
+      "/api/projects/contracts/openai/v1/responses",
+    );
+    expect(call?.url.searchParams.get("api-version")).toBe(
+      "2025-04-01-preview",
+    );
+  });
+
+  test("Azure probe needs a deployment to call", async () => {
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com/openai/v1",
+    });
+
+    expect(result).toEqual({
+      valid: false,
+      error: "Add at least one Azure AI Foundry deployment",
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("Azure probe refuses a host outside Azure before any request", async () => {
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://gateway.example.com/openai/v1",
+      azureDeployments: ["chat-prod"],
+    });
+
+    expect(result).toMatchObject({
+      valid: false,
+      error: expect.stringContaining(
+        "Endpoint must be an Azure OpenAI or Azure AI Foundry host",
+      ),
+    });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("Azure probe names the deployment Azure does not know", async () => {
+    nextResponse = {
+      kind: "ok",
+      status: 404,
       body: {
-        object: "list",
-        data: [
-          { id: "gpt-5-chat" },
-          { id: "gpt-5-mini" },
-          { id: "gpt-5-reasoning" },
-        ],
+        error: {
+          code: "DeploymentNotFound",
+          message: "The API deployment for this resource does not exist.",
+        },
       },
     };
 
     const result = await probeProvider({
       provider: "azure_foundry",
       apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-      expectedAzureDeployments: ["gpt-5-chat", "gpt-5-mini"],
-    });
-
-    expect(result).toEqual({ valid: true });
-  });
-
-  test("Azure probe rejects when an expected deployment is missing", async () => {
-    nextResponse = {
-      kind: "ok",
-      status: 200,
-      body: { object: "list", data: [{ id: "gpt-5-chat" }] },
-    };
-
-    const result = await probeProvider({
-      provider: "azure_foundry",
-      apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-      expectedAzureDeployments: ["gpt-5-chat", "typo-deployment"],
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: ["typo-deployment"],
     });
 
     expect(result).toEqual({
       valid: false,
-      error: "Azure Foundry deployment not found: typo-deployment",
-    });
-  });
-
-  test("Azure probe treats a malformed list-models body as zero deployments", async () => {
-    nextResponse = { kind: "ok", status: 200, body: "not-an-object" };
-
-    const result = await probeProvider({
-      provider: "azure_foundry",
-      apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-      expectedAzureDeployments: ["any-deployment"],
-    });
-
-    expect(result).toEqual({
-      valid: false,
-      error: "Azure Foundry deployment not found: any-deployment",
+      code: "ai_config_azure_model_not_enabled",
+      error:
+        'Deployment "typo-deployment": Azure AI Foundry rejected the key, ' +
+        "endpoint or deployment (HTTP 404): The API deployment for this " +
+        "resource does not exist.",
     });
   });
 
@@ -237,12 +265,14 @@ describe("probeProvider", () => {
       provider: "azure_foundry",
       apiKey: "azure-key",
       endpoint: "https://example.openai.azure.com/openai/v1",
+      azureDeployments: ["chat-prod"],
     });
 
     expect(result).toEqual({
       valid: false,
       error:
-        "Azure Foundry rejected the key or endpoint (HTTP 401): Invalid API key",
+        'Deployment "chat-prod": Azure AI Foundry rejected the key, ' +
+        "endpoint or deployment (HTTP 401): Invalid API key",
     });
   });
 
@@ -255,6 +285,7 @@ describe("probeProvider", () => {
         provider: "azure_foundry",
         apiKey: "azure-key",
         endpoint: "https://example.openai.azure.com/openai/v1",
+        azureDeployments: ["chat-prod"],
       });
     } catch (error) {
       caught = error;
@@ -482,7 +513,7 @@ const largeModelListOptions = [
     provider: "azure_foundry",
     apiKey: "fixture-key",
     endpoint: "https://example.openai.azure.com/openai/v1",
-    expectedAzureDeployments: ["fixture-deployment"],
+    azureDeployments: ["fixture-deployment"],
   },
   {
     provider: "huggingface",
@@ -570,7 +601,10 @@ const assertCatalogueProbe = async (
         ? "sk-ant-oat-fixture"
         : "fixture-key",
     ...(fixture.provider === "azure_foundry"
-      ? { endpoint: "https://fixture.openai.azure.com" }
+      ? {
+          endpoint: "https://fixture.openai.azure.com",
+          azureDeployments: ["fixture-deployment"],
+        }
       : {}),
   });
   expect(result).toMatchObject({ valid: false, code });

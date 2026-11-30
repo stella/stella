@@ -3,7 +3,7 @@ import { panic, Result } from "better-result";
 
 import {
   getModelImageInputCapability,
-  type TanStackAIProvider,
+  type OrganizationAIProvider,
 } from "@stll/ai-catalog";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
@@ -172,7 +172,7 @@ const prepareBedrockImage = async (
 type PrepareProviderImageMessagesOptions = {
   messages: ModelMessage[];
   modelId: string;
-  provider: TanStackAIProvider;
+  provider: OrganizationAIProvider;
   preparedImages?: PreparedBedrockImages;
 };
 
@@ -239,7 +239,7 @@ export const prepareProviderImageMessages = async ({
 /** Every adapter request, including structured output and later tool iterations. */
 export const withProviderImageInput = (
   adapter: AnyTextAdapter,
-  provider: TanStackAIProvider,
+  provider: OrganizationAIProvider,
 ): AnyTextAdapter => {
   // Factories create fresh adapters per turn. Nothing is retained by the shared
   // factory or across tenants; the bounded LRU dies with this adapter.

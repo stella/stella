@@ -148,3 +148,34 @@ test("provider sets compare by provider, not order", () => {
   expect(sameProviderSet([google], [google, anthropic])).toBe(false);
   expect(sameProviderSet([google], [anthropic])).toBe(false);
 });
+
+test("an organization on Azure deployments alone saves once each mode has a deployment", () => {
+  const azure = {
+    ...createProviderCredentialDraft("azure_foundry"),
+    apiKey: "a".repeat(32),
+    endpoint: "https://fixture.openai.azure.com/openai/v1",
+    deployments: ["contracts-gpt", "contracts-mini"],
+  };
+  const canSave = (
+    roleModels: Parameters<typeof canSaveAIConfig>[0]["roleModels"],
+  ) =>
+    canSaveAIConfig({
+      providers: [azure],
+      roleModels,
+      decisionState: { kind: "untouched" },
+      storedDecision: null,
+    });
+  const gpt = { provider: "azure_foundry", modelId: "contracts-gpt" } as const;
+  expect(canSave({})).toBe(false);
+  expect(canSave({ chat: gpt, fast: gpt })).toBe(false);
+  expect(canSave({ chat: gpt, fast: gpt, reasoning: gpt })).toBe(true);
+  // Without a deployment listed, no pick can be valid.
+  expect(
+    canSaveAIConfig({
+      providers: [{ ...azure, deployments: [] }],
+      roleModels: { chat: gpt, fast: gpt, reasoning: gpt },
+      decisionState: { kind: "untouched" },
+      storedDecision: null,
+    }),
+  ).toBe(false);
+});

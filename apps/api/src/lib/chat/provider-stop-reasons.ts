@@ -17,7 +17,7 @@ import type { CompletionResponseStreamChoiceFinishReason as MistralFinishReasons
 import { panic } from "better-result";
 import type OpenAI from "openai";
 
-import type { TanStackAIProvider } from "@stll/ai-catalog";
+import type { OrganizationAIProvider } from "@stll/ai-catalog";
 
 import { arrayOrEmpty } from "@/api/lib/array";
 import { UnrecognizedProviderStopReasonError } from "@/api/lib/errors/tagged-errors";
@@ -167,20 +167,23 @@ const OPENROUTER = {
 
 export const PROVIDER_STOP_REASONS = {
   anthropic: ANTHROPIC,
+  // Azure AI Foundry deployments answer through the same Responses API, and
+  // the Azure adapter reads its stream with the OpenAI base adapter.
+  azure_foundry: OPENAI,
   bedrock: BEDROCK,
   google: GOOGLE,
   mistral: MISTRAL,
   openai: OPENAI,
   openrouter: OPENROUTER,
 } as const satisfies Record<
-  TanStackAIProvider,
+  OrganizationAIProvider,
   Readonly<Record<string, StopOutcome>>
 >;
 
 /** The outcome of `reason` from `provider`: `null` is a stream that ended
  *  without one, and a reason the SDK does not know is `unrecognized`. */
 const stopOutcomeOf = (
-  provider: TanStackAIProvider,
+  provider: OrganizationAIProvider,
   reason: string | null,
 ): StopOutcome => {
   if (reason === null) {
@@ -236,7 +239,7 @@ const UNRECOGNIZED_STOP_REASON_SINK = failureSink({
 
 /** Report a stop reason no table lists, so the table gets it. */
 const reportUnrecognizedStopReason = (
-  provider: TanStackAIProvider,
+  provider: OrganizationAIProvider,
   reason: string,
 ): void => {
   observeFailure(
@@ -334,7 +337,7 @@ const pausingContextEdit = (modelOptions: unknown): string | undefined => {
  * continue yet. Remove once it can, with the table's two entries.
  */
 export const refuseTurnPausingRequest = (
-  provider: TanStackAIProvider | undefined,
+  provider: OrganizationAIProvider | undefined,
   options: Parameters<AnyTextAdapter["chatStream"]>[0],
 ): void => {
   if (provider !== "anthropic") {
@@ -517,7 +520,7 @@ export const withDecidedStopReasons = async function* (
   {
     provider,
     unfinishedCode,
-  }: { provider: TanStackAIProvider; unfinishedCode: string },
+  }: { provider: OrganizationAIProvider; unfinishedCode: string },
 ): AsyncIterable<StreamChunk> {
   let run: { runId: string; threadId: string } | undefined;
   let answered = false;

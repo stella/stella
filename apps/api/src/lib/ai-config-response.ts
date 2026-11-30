@@ -11,12 +11,15 @@ import type {
 import { maskApiKey } from "@/api/lib/ai-config-crypto";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import type { OrgAIConfigStatus } from "@/api/lib/ai-config-loader-core";
+import { azureFoundryDeploymentState } from "@/api/lib/azure-foundry";
+import type { AzureFoundryDeploymentState } from "@/api/lib/azure-foundry";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 export type ProviderResponseExtras = {
   anthropicWorkspaceId?: string;
   endpoint?: string;
   apiVersion?: string;
+  deployments?: AzureFoundryDeploymentState;
 };
 
 export const AI_CONFIG_UNREADABLE_ERROR_CODE = "ai_config_stored_unreadable";
@@ -128,6 +131,7 @@ export const providerResponseExtras = (
         ...(providerConfig.apiVersion
           ? { apiVersion: providerConfig.apiVersion }
           : {}),
+        deployments: azureFoundryDeploymentState(providerConfig),
       };
     case "huggingface":
       return { endpoint: providerConfig.baseURL };

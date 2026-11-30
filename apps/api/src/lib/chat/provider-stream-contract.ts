@@ -7,7 +7,10 @@ import {
 import { panic, Result } from "better-result";
 
 import { withModelPlaceholdersOmitted } from "@stll/agent-input";
-import type { ReasoningProvenance, TanStackAIProvider } from "@stll/ai-catalog";
+import type {
+  OrganizationAIProvider,
+  ReasoningProvenance,
+} from "@stll/ai-catalog";
 import { Temporal } from "@stll/time";
 
 import { arrayOrEmpty } from "@/api/lib/array";
@@ -448,7 +451,7 @@ type StreamContract = {
   adapter: AnyTextAdapter;
   /** The run's tool call ids; absent outside a chat run. */
   ledger: ToolCallIdLedger | undefined;
-  provider: TanStackAIProvider | undefined;
+  provider: OrganizationAIProvider | undefined;
   reasoning: Map<string, ReasoningProvenance>;
 };
 
@@ -490,7 +493,7 @@ const dispatchClosedStructuredStream = ({
 
 type ProducedReasoningOptions = {
   chunks: AsyncIterable<StreamChunk>;
-  provider: TanStackAIProvider;
+  provider: OrganizationAIProvider;
   modelId: string;
   reasoning: Map<string, ReasoningProvenance>;
 };
@@ -744,7 +747,7 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
  */
 export const withProviderStreamContract = (
   adapter: AnyTextAdapter,
-  provider?: TanStackAIProvider,
+  provider?: OrganizationAIProvider,
 ): AnyTextAdapter => {
   if (streamContracts.has(adapter)) {
     panic("The adapter is already held to the provider stream contract");

@@ -24,16 +24,17 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { AIConfigModelRow } from "@/components/ai-config-model-row";
 import {
-  DEFAULT_MODELS_BY_PROVIDER,
   getModelOptionsForRole,
   getRolePickerRows,
   isProviderRoleSupported,
   isProviderValue,
   PROVIDER_LABELS,
+  providerRoleDefault,
 } from "@/components/ai-config-role-models.logic";
 import type {
   ModelSelection,
   ProviderDefaultRoleModels,
+  ProviderModelSource,
   ProviderValue,
   RoleModelOverrides,
   RoleModelSelections,
@@ -46,7 +47,7 @@ type AIConfigRoleModelPickerProps = {
   compact?: boolean;
   disabled?: boolean;
   onModelChange: (role: RoleValue, selection: ModelSelection | null) => void;
-  providers: readonly ProviderValue[];
+  providers: readonly ProviderModelSource[];
   roleModels: RoleModelSelections | null;
   providerDefaultModels: ProviderDefaultRoleModels;
   customization?: {
@@ -85,25 +86,31 @@ export const AIConfigRoleModelPicker = ({
         {rows.map((row) => {
           const roleLabel = t(`aiConfig.roles.${row.role}`);
           const selection = row.selection;
-          const providerOptions = providers.filter((provider) =>
-            isProviderRoleSupported(provider, row.role),
-          );
-          const unavailableProviders = providers.filter(
-            (provider) =>
-              DEFAULT_MODELS_BY_PROVIDER[provider][row.role].kind ===
-              "unsupported",
-          );
+          const providerOptions = providers
+            .map(({ provider }) => provider)
+            .filter((provider) => isProviderRoleSupported(provider, row.role));
+          const unavailableProviders = providers
+            .map(({ provider }) => provider)
+            .filter(
+              (provider) =>
+                providerRoleDefault(provider, row.role).kind === "unsupported",
+            );
           const selectedProvider = selection?.provider;
+          const selectedSource = providers.find(
+            ({ provider }) => provider === selectedProvider,
+          );
           const defaultEntry = selectedProvider
-            ? DEFAULT_MODELS_BY_PROVIDER[selectedProvider][row.role]
+            ? providerRoleDefault(selectedProvider, row.role)
             : undefined;
-          const modelOptions = selectedProvider
+          // Azure's options are the deployments listed on its row, named as
+          // in Azure; the catalog's are its model ids.
+          const modelOptions = selectedSource
             ? getModelOptionsForRole({
-                provider: selectedProvider,
+                source: selectedSource,
                 role: row.role,
               }).map((modelId) => ({
                 modelId,
-                provider: selectedProvider,
+                provider: selectedSource.provider,
               }))
             : [];
           const selectedModelOption = selection
@@ -126,6 +133,23 @@ export const AIConfigRoleModelPicker = ({
                     disabled={disabled || providerOptions.length === 0}
                     onValueChange={(value) => {
                       if (!isProvider(value, providerOptions)) {
+                        return;
+                      }
+                      const source = providers.find(
+                        ({ provider }) => provider === value,
+                      );
+                      if (source?.provider === "azure_foundry") {
+                        // No default deployment: start from the first listed.
+                        const modelId = getModelOptionsForRole({
+                          source,
+                          role: row.role,
+                        }).at(0);
+                        onModelChange(
+                          row.role,
+                          modelId === undefined
+                            ? null
+                            : { provider: source.provider, modelId },
+                        );
                         return;
                       }
                       const providerDefaults = providerDefaultModels.find(

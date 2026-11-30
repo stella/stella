@@ -2,11 +2,18 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
+  AZURE_FOUNDRY_API_VERSION_PATTERN,
+  AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN,
+  AZURE_FOUNDRY_MAX_DEPLOYMENTS,
+  inheritedOverrideGroup,
   MODEL_OVERRIDE_GROUP_TASK,
   MODEL_OVERRIDE_GROUPS,
-  TANSTACK_AI_PROVIDERS,
+  ORGANIZATION_AI_PROVIDERS,
 } from "@stll/ai-catalog";
-import type { BYOKProvider, ModelOverrideGroup } from "@stll/ai-catalog";
+import type {
+  ModelOverrideGroup,
+  OrganizationAIProvider,
+} from "@stll/ai-catalog";
 
 import { organizationSettings } from "@/api/db/schema";
 import {
@@ -15,6 +22,7 @@ import {
   type OrgAIConfig,
   type OrgAIModelSelection,
   type OrgAIProviderConfig,
+  resolveOrgAIModelForOverrideGroup,
   supportsRegion,
 } from "@/api/lib/ai-config";
 import {
@@ -35,16 +43,21 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import {
+  azureFoundryDeploymentState,
+  normalizeAzureFoundryBaseURL,
+} from "@/api/lib/azure-foundry";
 import { createSafeId } from "@/api/lib/branded-types";
 import { OPTIONAL_ANTHROPIC_WORKSPACE_ID_PATTERN } from "@/api/lib/chat/anthropic-config";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
-import { isAllowedBYOKModelForTask } from "@/api/lib/tanstack-ai-models";
+import { isAllowedOrgModelForTask } from "@/api/lib/tanstack-ai-models";
 import { probeDecisionModel } from "@/api/lib/workflow/decisions/decision-model";
 
 import { resolveDecisionConfig } from "./ai-config-decision";
 import { resolveAIConfigDefaults } from "./ai-config-defaults";
 
-const BYOK_PROVIDER_VALUES = TANSTACK_AI_PROVIDERS;
+const BYOK_PROVIDER_VALUES = ORGANIZATION_AI_PROVIDERS;
+type BYOKProvider = OrganizationAIProvider;
 
 const providerBody = v.object({
   provider: v.picklist(BYOK_PROVIDER_VALUES),
@@ -57,6 +70,29 @@ const providerBody = v.object({
     ),
   ),
   region: v.optional(v.picklist(["global", "eu", "ch"])),
+  // Azure AI Foundry only. Absent keeps the stored value; an empty API
+  // version clears it back to the default.
+  endpoint: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2048))),
+  apiVersion: v.optional(
+    v.pipe(
+      v.string(),
+      v.maxLength(64),
+      v.regex(new RegExp(AZURE_FOUNDRY_API_VERSION_PATTERN, "u")),
+    ),
+  ),
+  deployments: v.optional(
+    v.pipe(
+      v.array(
+        v.pipe(
+          v.string(),
+          v.maxLength(64),
+          v.regex(new RegExp(AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN, "u")),
+        ),
+      ),
+      v.minLength(1),
+      v.maxLength(AZURE_FOUNDRY_MAX_DEPLOYMENTS),
+    ),
+  ),
 });
 
 const modelSelectionBody = v.object({
@@ -187,12 +223,20 @@ const updateAIConfig = createSafeRootHandler(
       providerResult.providers,
       existingConfig?.overrideModels ?? null,
     );
-    if (!modelResult.valid) {
+    const unassignedRole = modelResult.valid
+      ? firstUnassignedRole(
+          providerResult.providers,
+          modelResult.overrideModels,
+        )
+      : undefined;
+    if (!modelResult.valid || unassignedRole !== undefined) {
       return Result.err(
         new HandlerError({
           code: AI_CONFIG_ERROR_CODE.modelInvalid,
           status: 400,
-          message: modelResult.error,
+          message: modelResult.valid
+            ? `Choose a deployment for the ${unassignedRole} role`
+            : modelResult.error,
         }),
       );
     }
@@ -218,6 +262,7 @@ const updateAIConfig = createSafeRootHandler(
     const providersToValidate = providerResult.providers.filter(
       (providerConfig) =>
         shouldValidateProviderConfig({
+          existingConfig,
           newKeyProviders,
           providerConfig,
         }),
@@ -340,11 +385,122 @@ const updateAIConfig = createSafeRootHandler(
 
 type ValidationResult = ProviderProbeResult;
 
+/**
+ * The first role that owns its task and resolves to no model. A deployment
+ * provider has no catalog default, so an organization configured with only
+ * those picks a deployment for every such role; PDF stays unassigned when no
+ * configured provider reads documents.
+ */
+const firstUnassignedRole = (
+  providers: OrgAIConfig["providers"],
+  overrideModels: OrgAIConfig["overrideModels"],
+): ModelOverrideGroup | undefined =>
+  MODEL_OVERRIDE_GROUPS.find(
+    (role) =>
+      inheritedOverrideGroup(role) === null &&
+      role !== "pdf" &&
+      resolveOrgAIModelForOverrideGroup(
+        { providers, overrideModels, decision: null },
+        role,
+      ) === null,
+  );
+
 type ProviderConfigInput = {
   provider: BYOKProvider;
   apiKey?: string | undefined;
   anthropicWorkspaceId?: string | undefined;
   region?: DataRegion | undefined;
+  endpoint?: string | undefined;
+  apiVersion?: string | undefined;
+  deployments?: string[] | undefined;
+};
+
+type AzureFoundryProviderConfig = Extract<
+  OrgAIProviderConfig,
+  { provider: "azure_foundry" }
+>;
+
+type ResolveAzureFoundryConfigOptions = {
+  apiKey: string;
+  existingProvider: OrgAIProviderConfig | undefined;
+  providerInput: ProviderConfigInput;
+};
+
+const resolveAzureFoundryConfig = ({
+  apiKey,
+  existingProvider,
+  providerInput,
+}: ResolveAzureFoundryConfigOptions):
+  | { valid: true; config: AzureFoundryProviderConfig }
+  | { valid: false; error: string } => {
+  const existing =
+    existingProvider?.provider === "azure_foundry"
+      ? existingProvider
+      : undefined;
+  const endpoint = providerInput.endpoint?.trim() || existing?.baseURL;
+  if (!endpoint) {
+    return { valid: false, error: "Endpoint is required for azure_foundry" };
+  }
+  const normalized = normalizeAzureFoundryBaseURL(endpoint);
+  if (!normalized.ok) {
+    return { valid: false, error: normalized.error };
+  }
+  const apiVersion =
+    providerInput.apiVersion === undefined
+      ? existing?.apiVersion
+      : providerInput.apiVersion.trim() || undefined;
+  const deployments =
+    providerInput.deployments ?? validatedDeployments(existing);
+  if (deployments === undefined) {
+    return {
+      valid: false,
+      error: "Add at least one deployment for azure_foundry",
+    };
+  }
+  if (new Set(deployments).size !== deployments.length) {
+    return {
+      valid: false,
+      error: "Each azure_foundry deployment can be listed once",
+    };
+  }
+  return {
+    valid: true,
+    config: {
+      provider: "azure_foundry",
+      apiKey,
+      baseURL: normalized.baseURL,
+      ...(apiVersion === undefined ? {} : { apiVersion }),
+      deployments,
+    },
+  };
+};
+
+/** The stored deployments, when a save validated them. */
+const validatedDeployments = (
+  existing: AzureFoundryProviderConfig | undefined,
+): string[] | undefined => {
+  if (existing === undefined) {
+    return undefined;
+  }
+  const state = azureFoundryDeploymentState(existing);
+  return state.status === "validated" ? [...state.deployments] : undefined;
+};
+
+/** Whether a resolved Azure config differs from what was last validated. */
+const azureFoundryConfigChanged = (
+  config: AzureFoundryProviderConfig,
+  existing: OrgAIProviderConfig | undefined,
+): boolean => {
+  if (existing?.provider !== "azure_foundry") {
+    return true;
+  }
+  const state = azureFoundryDeploymentState(existing);
+  return (
+    state.status === "needs-validation" ||
+    config.baseURL !== existing.baseURL ||
+    config.apiVersion !== existing.apiVersion ||
+    config.deployments?.join("\n") !== state.deployments.join("\n")
+  );
 };
 
 const changedProviderKeys = (
@@ -422,7 +578,8 @@ const resolveProviderConfigs = (
     }
 
     const existingRegion =
-      existingProvider?.provider === providerInput.provider
+      existingProvider?.provider === providerInput.provider &&
+      existingProvider.provider !== "azure_foundry"
         ? existingProvider.region
         : undefined;
 
@@ -431,6 +588,36 @@ const resolveProviderConfigs = (
       return {
         valid: false,
         error: `The selected endpoint setting is not supported by ${providerInput.provider}. Use global.`,
+      };
+    }
+
+    if (providerInput.provider === "azure_foundry") {
+      if (providerInput.anthropicWorkspaceId !== undefined) {
+        return {
+          valid: false,
+          error: "Workspace ID is supported only for Anthropic",
+        };
+      }
+      const resolved = resolveAzureFoundryConfig({
+        apiKey,
+        existingProvider,
+        providerInput,
+      });
+      if (!resolved.valid) {
+        return resolved;
+      }
+      resolvedProviders.push(resolved.config);
+      continue;
+    }
+    if (
+      providerInput.endpoint !== undefined ||
+      providerInput.apiVersion !== undefined ||
+      providerInput.deployments !== undefined
+    ) {
+      return {
+        valid: false,
+        error:
+          "Endpoint, API version and deployments are supported only for Azure AI Foundry",
       };
     }
 
@@ -486,7 +673,7 @@ type OverrideModelsResult =
 const normalizeRoleSelection = (
   role: ModelOverrideGroup,
   selection: OverrideModelSelectionInput,
-  configuredProviders: ReadonlySet<BYOKProvider>,
+  providers: readonly TanStackBYOKProviderConfig[],
 ):
   | { valid: true; selection: OrgAIModelSelection }
   | { valid: false; error: string } => {
@@ -496,7 +683,10 @@ const normalizeRoleSelection = (
     return { valid: false, error: `Model selection is required for ${role}` };
   }
 
-  if (!configuredProviders.has(selection.provider)) {
+  const providerConfig = providers.find(
+    ({ provider }) => provider === selection.provider,
+  );
+  if (providerConfig === undefined) {
     return {
       valid: false,
       error: `Model selection for ${role} uses an unconfigured provider`,
@@ -504,8 +694,8 @@ const normalizeRoleSelection = (
   }
 
   if (
-    !isAllowedBYOKModelForTask({
-      provider: selection.provider,
+    !isAllowedOrgModelForTask({
+      providerConfig,
       modelId,
       task: MODEL_OVERRIDE_GROUP_TASK[role],
     })
@@ -542,7 +732,7 @@ const normalizeOverrideModels = (
     if (selection === undefined) {
       continue;
     }
-    const provider = TANSTACK_AI_PROVIDERS.find(
+    const provider = ORGANIZATION_AI_PROVIDERS.find(
       (candidate) => candidate === selection.provider,
     );
     if (provider === undefined || !configuredProviders.has(provider)) {
@@ -557,7 +747,7 @@ const normalizeOverrideModels = (
     const result = normalizeRoleSelection(
       role,
       { provider, modelId: selection.modelId },
-      configuredProviders,
+      providers,
     );
     if (!result.valid) {
       return result;
@@ -574,16 +764,26 @@ const normalizeOverrideModels = (
 };
 
 type ShouldValidateProviderConfigOptions = {
+  existingConfig: OrgAIConfig | undefined;
   newKeyProviders: ReadonlySet<BYOKProvider>;
   providerConfig: TanStackBYOKProviderConfig;
 };
 
 const shouldValidateProviderConfig = ({
+  existingConfig,
   newKeyProviders,
   providerConfig,
 }: ShouldValidateProviderConfigOptions): boolean => {
   if (newKeyProviders.has(providerConfig.provider)) {
     return true;
+  }
+  if (providerConfig.provider === "azure_foundry") {
+    return azureFoundryConfigChanged(
+      providerConfig,
+      existingConfig?.providers.find(
+        ({ provider }) => provider === "azure_foundry",
+      ),
+    );
   }
   return false;
 };
@@ -611,6 +811,13 @@ const validateProviderKey = async (
           providerConfig.provider === "anthropic"
             ? providerConfig.anthropicWorkspaceId
             : undefined,
+        ...(providerConfig.provider === "azure_foundry"
+          ? {
+              endpoint: providerConfig.baseURL,
+              apiVersion: providerConfig.apiVersion,
+              azureDeployments: providerConfig.deployments,
+            }
+          : {}),
         permit,
         provider: providerConfig.provider,
         timeoutMs: SETTINGS_PROBE_TIMEOUT_MS,

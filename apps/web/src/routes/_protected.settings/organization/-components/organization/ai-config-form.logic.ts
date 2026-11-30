@@ -3,7 +3,6 @@ import { panic } from "better-result";
 import type { OrganizationAIAvailability } from "@stll/api-contract/organization-ai-availability";
 
 import {
-  getProviderValues,
   hasProviderCredentialChanges,
   hasUsableDecisionModel,
   hasUsableOpenAIKey,
@@ -57,7 +56,7 @@ export const deriveInitialAIConfig = (
     providers: stored,
     roles: roleOverridesFromStoredModels({
       overrideModels: config.overrideModels,
-      providers: getProviderValues(stored),
+      providers: stored,
     }),
     decision: config.decision,
   };
@@ -112,10 +111,8 @@ export const canSaveAIConfig = ({
 }: CanSaveAIOptions) =>
   providers.length === 0 ||
   (hasUsableProviderDrafts(providers) &&
-    serializeRoleOverrides({
-      providers: getProviderValues(providers),
-      overrides: roleModels,
-    }).kind === "valid" &&
+    serializeRoleOverrides({ providers, overrides: roleModels }).kind ===
+      "valid" &&
     hasUsableDecisionModel({
       state: decisionState,
       stored: storedDecision,

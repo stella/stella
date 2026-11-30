@@ -106,17 +106,28 @@ export const AI_PROVIDERS = [
 
 export type AIProvider = (typeof AI_PROVIDERS)[number];
 
+/**
+ * How stella reaches each provider. `tanstack` providers serve the curated
+ * model catalog below. `tanstack-deployment` providers run on a TanStack
+ * adapter too, but their model ids are the organization's own deployment
+ * names, validated against the provider when the organization saves them:
+ * the catalog offers, prices and describes none of them. `custom` providers
+ * have no runtime path.
+ */
 const AI_PROVIDER_ADAPTER_KIND = {
   google: "tanstack",
   openrouter: "tanstack",
   openai: "tanstack",
-  azure_foundry: "custom",
+  azure_foundry: "tanstack-deployment",
   anthropic: "tanstack",
   bedrock: "tanstack",
   mistral: "tanstack",
   openai_compatible: "custom",
   huggingface: "custom",
-} as const satisfies Record<AIProvider, "custom" | "tanstack">;
+} as const satisfies Record<
+  AIProvider,
+  "custom" | "tanstack" | "tanstack-deployment"
+>;
 
 export type TanStackAIProvider = {
   [
@@ -141,6 +152,50 @@ type MissingTanStackAIProvider = Exclude<
 >;
 
 true satisfies MissingTanStackAIProvider extends never ? true : never;
+
+export type TanStackDeploymentAIProvider = {
+  [
+    TProvider in AIProvider
+  ]: (typeof AI_PROVIDER_ADAPTER_KIND)[TProvider] extends "tanstack-deployment"
+    ? TProvider
+    : never;
+}[AIProvider];
+
+/** Providers whose model ids are the organization's validated deployments. */
+export const TANSTACK_DEPLOYMENT_AI_PROVIDERS = [
+  "azure_foundry",
+] as const satisfies readonly TanStackDeploymentAIProvider[];
+
+type MissingTanStackDeploymentAIProvider = Exclude<
+  TanStackDeploymentAIProvider,
+  (typeof TANSTACK_DEPLOYMENT_AI_PROVIDERS)[number]
+>;
+
+true satisfies MissingTanStackDeploymentAIProvider extends never ? true : never;
+
+/**
+ * Azure AI Foundry limits the settings form and the API both enforce: Azure's
+ * deployment-name rule (letters, digits, `.`, `_`, `-`, at most 64), an API
+ * version Azure names (`v1`, `preview`, a dated release) or empty for the
+ * default, and how many deployments one organization registers.
+ */
+export const AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN =
+  "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$";
+export const AZURE_FOUNDRY_API_VERSION_PATTERN = "^[A-Za-z0-9-]{0,64}$";
+export const AZURE_FOUNDRY_MAX_DEPLOYMENTS = 16;
+
+export const isTanStackDeploymentAIProvider = (
+  provider: string,
+): provider is TanStackDeploymentAIProvider =>
+  TANSTACK_DEPLOYMENT_AI_PROVIDERS.some((candidate) => candidate === provider);
+
+/** Every provider an organization can configure and run models on. */
+export const ORGANIZATION_AI_PROVIDERS = [
+  ...TANSTACK_AI_PROVIDERS,
+  ...TANSTACK_DEPLOYMENT_AI_PROVIDERS,
+] as const;
+
+export type OrganizationAIProvider = (typeof ORGANIZATION_AI_PROVIDERS)[number];
 
 export const MODEL_CATALOG_PROVIDER_KIND = {
   google: "first-party",
@@ -853,14 +908,21 @@ const IMAGE_INPUT_BY_PROVIDER: Record<
   Readonly<Record<string, ImageInputCapability>>
 > = MODEL_IMAGE_INPUT_CAPABILITIES;
 
-/** Unoffered IDs have no entry; offered IDs explicitly include unknown. */
+/**
+ * Unoffered IDs have no entry; offered IDs explicitly include unknown. A
+ * deployment provider's model is the organization's own, so whether it reads
+ * images is unknown to the catalog.
+ */
 export const getModelImageInputCapability = ({
   provider,
   modelId,
 }: {
-  provider: BYOKProvider;
+  provider: OrganizationAIProvider;
   modelId: string;
 }): ImageInputCapability | undefined => {
+  if (isTanStackDeploymentAIProvider(provider)) {
+    return "unknown";
+  }
   const capabilities = IMAGE_INPUT_BY_PROVIDER[provider];
   const normalized = normalizeModelCatalogId(modelId);
   return Object.hasOwn(capabilities, normalized)

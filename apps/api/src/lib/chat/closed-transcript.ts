@@ -4,7 +4,10 @@ import { panic } from "better-result";
 import * as v from "valibot";
 
 import { getModelReasoningCapabilities } from "@stll/ai-catalog";
-import type { ReasoningProvenance, TanStackAIProvider } from "@stll/ai-catalog";
+import type {
+  OrganizationAIProvider,
+  ReasoningProvenance,
+} from "@stll/ai-catalog";
 
 import {
   withoutThinking,
@@ -57,7 +60,7 @@ export const createTurnReasoningDropEmitter = (
 };
 type BuildClosedTranscriptOptions = {
   messages: readonly ModelMessage[];
-  target: { provider: TanStackAIProvider; modelId: string };
+  target: { provider: OrganizationAIProvider; modelId: string };
   onReasoningDropped?: (drop: ReplayDrop) => void;
 };
 
@@ -175,7 +178,7 @@ export type ContinuationThinking = (typeof CONTINUATION_THINKING)[number];
 
 type ContinuationThinkingOptions = {
   transcript: ClosedTranscript;
-  target: { provider: TanStackAIProvider; modelId: string };
+  target: { provider: OrganizationAIProvider; modelId: string };
   /** Whether the request as built asks the model to think. */
   thinkingRequested: boolean;
   onReasoningDropped?: (drop: ReplayDrop) => void;
@@ -229,7 +232,7 @@ export const continuationThinkingFor = ({
 
 const closeToolCalls = (
   messages: readonly ModelMessage[],
-  provider: TanStackAIProvider,
+  provider: OrganizationAIProvider,
 ) => {
   const results = new Map<string, ModelMessage>();
   const calls = new Set<string>();

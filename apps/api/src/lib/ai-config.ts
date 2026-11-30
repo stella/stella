@@ -120,6 +120,13 @@ type AzureFoundryOrgAIProviderConfig = {
   /** Normalized Azure AI Foundry baseURL, without the trailing `/v1`. */
   baseURL: string;
   apiVersion?: string | undefined;
+  /**
+   * Deployment names that answered a Responses call when the config was
+   * saved: the model ids the organization picks from. Absent on configs
+   * saved before deployments were validated (read them through
+   * `azureFoundryDeploymentState`).
+   */
+  deployments?: string[] | undefined;
 };
 
 type HuggingFaceOrgAIProviderConfig = {
