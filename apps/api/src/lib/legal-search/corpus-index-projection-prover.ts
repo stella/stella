@@ -7,14 +7,17 @@ import type {
   CorpusIndexClient,
   CorpusIndexError,
 } from "@/api/lib/legal-search/corpus-index-client";
+import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
+  corpusIndexAppendPublishDelayMs,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import {
   CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
   type CorpusProjectionPublication,
   type CorpusProjectionPublicationLog,
+  type CorpusProjectionPublicationReadings,
   observeCorpusProjectionPublication,
   observeCorpusProjectionPublications,
 } from "@/api/lib/legal-search/corpus-index-projection-publication";
@@ -176,6 +179,9 @@ export const executeCorpusProjectionProofCycle = async <
     client,
     log,
     indexId,
+    publishDelayMs: corpusIndexAppendPublishDelayMs(
+      requireCorpusIndexManifest(family, generation),
+    ),
     testNow,
   });
   const census = await proveCorpusProjectionRevisionsPresent({
@@ -247,6 +253,13 @@ export type CorpusProjectionProofDrainResult = CorpusProjectionProofCounts & {
    * an absent or partial one does not retire; an excess count still retires.
    */
   publicationUnknown: string[];
+  /**
+   * What each readable index's kept readings span: whether evidence keeps
+   * up with the commit window (`CorpusProjectionPublicationReadings`).
+   */
+  publicationReadings: (CorpusProjectionPublicationReadings & {
+    indexId: string;
+  })[];
 };
 
 type DrainCorpusProjectionProofsOptions<Family extends CorpusFamily> = Omit<
@@ -398,12 +411,16 @@ export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
     passes: 0,
     censusFailures: [],
     publicationUnknown: [],
+    publicationReadings: [],
   };
   const publications = await observeCorpusProjectionPublications({
     runInTransaction,
     client,
     log,
     indexIds,
+    publishDelayMs: corpusIndexAppendPublishDelayMs(
+      requireCorpusIndexManifest(family, generation),
+    ),
     testNow,
   });
   const observed = indexIds.map((indexId): IndexWalk => {
@@ -412,6 +429,11 @@ export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
       panic(`No publication evidence read for ${indexId}`);
     if (publication.type === "unknown") {
       result.publicationUnknown.push(indexId);
+    } else {
+      const readings = log.readings.get(indexId);
+      if (readings !== undefined) {
+        result.publicationReadings.push({ indexId, ...readings });
+      }
     }
     return { indexId, publication, afterRevision: null };
   });

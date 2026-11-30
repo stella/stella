@@ -90,24 +90,121 @@ type PublicationSnapshot = {
 };
 
 /**
- * Readings kept per index. Any reading taken after an acceptance bounds it,
- * so dropping the oldest only makes the bound later, never wrong; enough are
- * kept to span the drains of one commit window at a fast turn.
+ * How finely readings are kept, as a share of the generation's publish delay
+ * (`corpusIndexAppendPublishDelayMs`: its commit window and margin). Under
+ * continuous writes a reading becomes final only once every shard has cut
+ * and published a split after it, so the reading that proves anything is
+ * about one window plus the split's publication old. Readings are kept by
+ * time, not by drain: a fast turn adds one only once the newest is at least
+ * this far behind the one before it, so a reading old enough is still kept however fast
+ * the drains run.
  */
-const PUBLICATION_SNAPSHOTS_PER_INDEX = 64;
+const PUBLICATION_READING_SPACING_SHARE = 16;
+
+/**
+ * How far back readings are kept, in publish delays: twice the commit
+ * window plus a split's packaging and upload, taking that publication as
+ * at most one more window. An older reading proves nothing a younger kept
+ * one does not.
+ */
+const PUBLICATION_READING_RETENTION_DELAYS = 4;
+
+/**
+ * Readings kept per index at most: the retention over the spacing, plus the
+ * newest pair, which time-spaced readings never exceed. Reaching it drops the oldest and is
+ * reported as an overflow (`CorpusProjectionPublicationReadings`): dropping a
+ * reading only makes the evidence later, never wrong.
+ */
+const PUBLICATION_SNAPSHOTS_PER_INDEX =
+  PUBLICATION_READING_SPACING_SHARE * PUBLICATION_READING_RETENTION_DELAYS + 2;
+
+/**
+ * What an index's kept readings span after a drain's observation, so a
+ * deployment sees whether evidence keeps up: `throughAgeMs` is how far
+ * behind the reading the evidence is dated (null when there is none), and
+ * `overflowed` says the count bound dropped a reading still inside the
+ * retention.
+ */
+export type CorpusProjectionPublicationReadings = {
+  kept: number;
+  spanMs: number;
+  throughAgeMs: number | null;
+  overflowed: boolean;
+};
 
 /**
  * The written positions one process has read, per index, so a later
  * reading of published positions can say which acceptances are final. Held
  * in memory: a restart starts empty, and the first reading after it bounds
- * every earlier acceptance.
+ * every earlier acceptance. `readings` describes each index's kept readings
+ * as of its latest observation.
  */
 export type CorpusProjectionPublicationLog = {
   snapshots: Map<string, PublicationSnapshot[]>;
+  readings: Map<string, CorpusProjectionPublicationReadings>;
 };
 
 export const createCorpusProjectionPublicationLog =
-  (): CorpusProjectionPublicationLog => ({ snapshots: new Map() });
+  (): CorpusProjectionPublicationLog => ({
+    snapshots: new Map(),
+    readings: new Map(),
+  });
+
+/**
+ * A shard whose written position is below one an earlier kept reading saw:
+ * the ingester restarted the shard or answered from an older view. Either
+ * way the earlier readings of it, and this one, prove nothing.
+ */
+const regressedShards = (
+  kept: readonly PublicationSnapshot[],
+  written: PublicationSnapshot["written"],
+): Set<string> =>
+  new Set(
+    [...written].flatMap(([shardId, position]) =>
+      kept.some((snapshot) => (snapshot.written.get(shardId) ?? -1) > position)
+        ? [shardId]
+        : [],
+    ),
+  );
+
+/**
+ * The readings an index keeps after `reading`: inside the retention, each
+ * at least the spacing after the one before it except the newest, and at
+ * most the count bound.
+ */
+const keepReadings = ({
+  earlier,
+  reading,
+  publishDelayMs,
+}: {
+  earlier: readonly PublicationSnapshot[];
+  reading: PublicationSnapshot;
+  publishDelayMs: number;
+}): { kept: PublicationSnapshot[]; overflowed: boolean } => {
+  const nowMs = reading.takenAt.getTime();
+  const spacingMs = publishDelayMs / PUBLICATION_READING_SPACING_SHARE;
+  const retained = earlier.filter(
+    ({ takenAt }) =>
+      takenAt.getTime() >=
+      nowMs - publishDelayMs * PUBLICATION_READING_RETENTION_DELAYS,
+  );
+  // The newest kept reading stands in for every reading after it until it
+  // is a spacing behind the one before it; then it stays and this one is
+  // added. Every kept pair but the newest is so at least a spacing apart.
+  const newest = retained.at(-1);
+  const beforeNewest = retained.at(-2);
+  const provisional =
+    newest !== undefined &&
+    beforeNewest !== undefined &&
+    newest.takenAt.getTime() - beforeNewest.takenAt.getTime() < spacingMs;
+  const spaced = provisional
+    ? [...retained.slice(0, -1), reading]
+    : [...retained, reading];
+  return {
+    kept: spaced.slice(-PUBLICATION_SNAPSHOTS_PER_INDEX),
+    overflowed: spaced.length > PUBLICATION_SNAPSHOTS_PER_INDEX,
+  };
+};
 
 const readClockToken = async (
   tx: Transaction,
@@ -142,6 +239,8 @@ type ObserveCorpusProjectionPublicationsOptions = {
   client: Pick<CorpusIndexClient, "readIngestShardPositions">;
   log: CorpusProjectionPublicationLog;
   indexIds: readonly string[];
+  /** The generation's publish delay (`corpusIndexAppendPublishDelayMs`). */
+  publishDelayMs: number;
   /**
    * Deterministic database-test clock; production reads PostgreSQL. It dates
    * the reading, so it must not be later than the positions read: a test
@@ -156,11 +255,13 @@ const publicationFrom = ({
   indexId,
   clock,
   read,
+  publishDelayMs,
 }: {
   log: CorpusProjectionPublicationLog;
   indexId: string;
   clock: { at: Date; token: string };
   read: CorpusIndexShardPositionsRead;
+  publishDelayMs: number;
 }): CorpusProjectionPublication => {
   switch (read.type) {
     case "unknown":
@@ -182,14 +283,52 @@ const publicationFrom = ({
     written: read.positions.written,
   };
   // An index read for the first time has only this reading.
-  const earlier = log.snapshots.get(indexId);
-  const kept = (
-    earlier === undefined ? [reading] : [...earlier, reading]
-  ).slice(-PUBLICATION_SNAPSHOTS_PER_INDEX);
+  const earlier = log.snapshots.get(indexId) ?? [];
+  const regressed = regressedShards(earlier, reading.written);
+  if (regressed.size > 0) {
+    // Written positions never move back; one that did makes every reading
+    // of that shard suspect, this one included.
+    log.snapshots.set(
+      indexId,
+      earlier.filter(
+        ({ written }) =>
+          ![...regressed].some((shardId) => written.has(shardId)),
+      ),
+    );
+    log.readings.delete(indexId);
+    logger.warn("corpus_projection.publication_unknown", {
+      indexId,
+      reason: "position_regressed",
+      detail: `written position moved back on shard ${[...regressed].join(", ")}`,
+    });
+    return { type: "unknown", reason: "position_regressed" };
+  }
+  const { kept, overflowed } = keepReadings({
+    earlier,
+    reading,
+    publishDelayMs,
+  });
   log.snapshots.set(indexId, kept);
   const latest = kept.findLast((snapshot) =>
     isPublished(snapshot, read.positions.published),
   );
+  const oldest = kept.at(0) ?? reading;
+  log.readings.set(indexId, {
+    kept: kept.length,
+    spanMs: clock.at.getTime() - oldest.takenAt.getTime(),
+    throughAgeMs:
+      latest === undefined
+        ? null
+        : clock.at.getTime() - latest.takenAt.getTime(),
+    overflowed,
+  });
+  if (overflowed) {
+    logger.warn("corpus_projection.publication_readings_overflow", {
+      indexId,
+      kept: kept.length,
+      spanMs: clock.at.getTime() - oldest.takenAt.getTime(),
+    });
+  }
   return latest === undefined
     ? { type: "lagging" }
     : {
@@ -214,6 +353,7 @@ export const observeCorpusProjectionPublications = async ({
   client,
   log,
   indexIds,
+  publishDelayMs,
   testNow,
 }: ObserveCorpusProjectionPublicationsOptions): Promise<
   Map<string, CorpusProjectionPublication>
@@ -234,7 +374,7 @@ export const observeCorpusProjectionPublications = async ({
   return new Map(
     reads.map(({ indexId, read }) => [
       indexId,
-      publicationFrom({ log, indexId, clock, read }),
+      publicationFrom({ log, indexId, clock, read, publishDelayMs }),
     ]),
   );
 };

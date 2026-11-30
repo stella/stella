@@ -606,7 +606,7 @@ export type CorpusIndexShardPositionsRead =
   | { type: "known"; positions: CorpusIndexShardPositions }
   | {
       type: "unknown";
-      reason: "unreadable" | "malformed" | "unwritten_shard";
+      reason: "unreadable" | "malformed" | "unwritten_shard" | "stale_debug";
       message: string;
     };
 
@@ -1291,11 +1291,24 @@ export const corpusIndexShardPositionsFrom = ({
     }
   }
   for (const [shardId, position] of published) {
-    if (position !== Number.POSITIVE_INFINITY && !written.has(shardId)) {
+    if (position === Number.POSITIVE_INFINITY) {
+      continue;
+    }
+    const writtenPosition = written.get(shardId);
+    if (writtenPosition === undefined) {
       return {
         type: "unknown",
         reason: "unwritten_shard",
         message: `corpus index shard positions: no ingester reported shard ${shardId} of ${indexId}`,
+      };
+    }
+    // The listing is read first, so a live debug view has written at least
+    // what the listing had published. Less is an older view of the shard.
+    if (writtenPosition < position) {
+      return {
+        type: "unknown",
+        reason: "stale_debug",
+        message: `corpus index shard positions: shard ${shardId} of ${indexId} reads written ${writtenPosition} below published ${position}`,
       };
     }
   }
