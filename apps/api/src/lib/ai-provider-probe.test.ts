@@ -38,8 +38,16 @@ type SafeOutboundFetchCall = {
 };
 
 type MockResponse =
-  | { kind: "ok"; status: number; body: unknown }
+  | {
+      kind: "ok";
+      status: number;
+      body: unknown;
+      headers?: Record<string, string>;
+    }
   | { kind: "error"; message: string };
+
+/** Answers by URL when a test needs different replies per endpoint. */
+let respondTo: ((url: URL) => MockResponse) | undefined;
 
 let nextResponse: MockResponse = {
   kind: "ok",
@@ -69,16 +77,17 @@ const mockSafeOutboundFetchBytes = async (opts: {
       typeof opts.body === "string" ? parseRequestBody(opts.body) : undefined,
   });
 
-  if (nextResponse.kind === "error") {
+  const response = respondTo?.(url) ?? nextResponse;
+  if (response.kind === "error") {
     return Result.err(
-      new MockSafeOutboundFetchError({ message: nextResponse.message }),
+      new MockSafeOutboundFetchError({ message: response.message }),
     );
   }
 
   const bodyBytes = new TextEncoder().encode(
-    typeof nextResponse.body === "string"
-      ? nextResponse.body
-      : JSON.stringify(nextResponse.body),
+    typeof response.body === "string"
+      ? response.body
+      : JSON.stringify(response.body),
   );
   if (bodyBytes.byteLength > opts.maxBytes) {
     return Result.err(
@@ -92,9 +101,12 @@ const mockSafeOutboundFetchBytes = async (opts: {
       bodyBytes.byteOffset,
       bodyBytes.byteOffset + bodyBytes.byteLength,
     ),
-    headers: new Headers({ "content-type": "application/json" }),
-    ok: nextResponse.status >= 200 && nextResponse.status < 300,
-    status: nextResponse.status,
+    headers: new Headers({
+      "content-type": "application/json",
+      ...response.headers,
+    }),
+    ok: response.status >= 200 && response.status < 300,
+    status: response.status,
   });
 };
 
@@ -112,6 +124,7 @@ const probeProvider = async (
 
 beforeEach(() => {
   calls.length = 0;
+  respondTo = undefined;
   nextResponse = {
     kind: "ok",
     status: 200,
@@ -138,21 +151,33 @@ describe("probeProvider", () => {
     );
   });
 
-  test("Azure probe makes one Responses call per deployment with the api-key header", async () => {
+  const OPENAI_CHAT = { name: "chat-prod", family: "openai" } as const;
+  const OPENAI_FAST = { name: "fast-prod", family: "openai" } as const;
+  const CLAUDE = { name: "claude-review", family: "anthropic" } as const;
+
+  test("Azure probe makes one Responses call per OpenAI deployment and records the served model", async () => {
     nextResponse = {
       kind: "ok",
       status: 200,
-      body: { object: "response", status: "completed" },
+      // The Responses body names the deployment; the header names the model.
+      body: { object: "response", status: "completed", model: "chat-prod" },
+      headers: { "x-ms-served-model": "gpt-5.4-mini-2026-03-17" },
     };
 
     const result = await probeProvider({
       provider: "azure_foundry",
       apiKey: "azure-key",
       endpoint: "https://example.openai.azure.com/openai/v1",
-      azureDeployments: ["chat-prod", "fast-prod"],
+      azureDeployments: [OPENAI_CHAT, OPENAI_FAST],
     });
 
-    expect(result).toEqual({ valid: true });
+    expect(result).toEqual({
+      valid: true,
+      azureDeployments: [
+        { ...OPENAI_CHAT, servedModel: "gpt-5.4-mini-2026-03-17" },
+        { ...OPENAI_FAST, servedModel: "gpt-5.4-mini-2026-03-17" },
+      ],
+    });
     expect(
       calls.map(({ url, method, headers, body }) => ({
         url: url.toString(),
@@ -175,15 +200,56 @@ describe("probeProvider", () => {
     );
   });
 
+  test("Azure probe sends one Messages call per Claude deployment to the resource's Foundry host", async () => {
+    nextResponse = {
+      kind: "ok",
+      status: 200,
+      body: { type: "message", model: "claude-opus-5-5" },
+    };
+
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.cognitiveservices.azure.com/openai/v1",
+      azureDeployments: [CLAUDE],
+    });
+
+    expect(result).toEqual({
+      valid: true,
+      azureDeployments: [{ ...CLAUDE, servedModel: "claude-opus-5-5" }],
+    });
+    expect(
+      calls.map(({ url, method, headers, body }) => ({
+        url: url.toString(),
+        method,
+        apiKey: headers.get("x-api-key"),
+        version: headers.get("anthropic-version"),
+        body,
+      })),
+    ).toEqual([
+      {
+        url: "https://example.services.ai.azure.com/anthropic/v1/messages",
+        method: "POST",
+        apiKey: "azure-key",
+        version: "2023-06-01",
+        body: {
+          model: "claude-review",
+          max_tokens: 1,
+          messages: [{ role: "user", content: "Reply with OK." }],
+        },
+      },
+    ]);
+  });
+
   test("Azure probe calls a project endpoint's resource with api-version v1", async () => {
     const result = await probeProvider({
       provider: "azure_foundry",
       apiKey: "azure-key",
       endpoint: "https://example.services.ai.azure.com/api/projects/contracts",
-      azureDeployments: ["chat-prod"],
+      azureDeployments: [OPENAI_CHAT],
     });
 
-    expect(result).toEqual({ valid: true });
+    expect(result).toMatchObject({ valid: true });
     expect(calls.at(0)?.url.toString()).toBe(
       "https://example.services.ai.azure.com/openai/v1/responses?api-version=v1",
     );
@@ -208,7 +274,7 @@ describe("probeProvider", () => {
       provider: "azure_foundry",
       apiKey: "azure-key",
       endpoint: "https://gateway.example.com/openai/v1",
-      azureDeployments: ["chat-prod"],
+      azureDeployments: [OPENAI_CHAT, CLAUDE],
     });
 
     expect(result).toMatchObject({
@@ -220,33 +286,36 @@ describe("probeProvider", () => {
     expect(calls).toHaveLength(0);
   });
 
-  test("Azure probe names the deployment Azure does not know", async () => {
+  test("Azure probe names the deployment Azure does not know, on either API", async () => {
     nextResponse = {
       kind: "ok",
       status: 404,
       body: {
         error: {
+          type: "not_found_error",
           code: "DeploymentNotFound",
-          message: "The API deployment for this resource does not exist.",
+          message: "The API deployment typo-deployment does not exist.",
         },
       },
     };
 
-    const result = await probeProvider({
-      provider: "azure_foundry",
-      apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com",
-      azureDeployments: ["typo-deployment"],
-    });
+    for (const family of ["openai", "anthropic"] as const) {
+      const result = await probeProvider({
+        provider: "azure_foundry",
+        apiKey: "azure-key",
+        endpoint: "https://example.openai.azure.com",
+        azureDeployments: [{ name: "typo-deployment", family }],
+      });
 
-    expect(result).toEqual({
-      valid: false,
-      code: "ai_config_azure_model_not_enabled",
-      error:
-        'Deployment "typo-deployment": Azure AI Foundry rejected the key, ' +
-        "endpoint or deployment (HTTP 404): The API deployment for this " +
-        "resource does not exist.",
-    });
+      expect(result).toEqual({
+        valid: false,
+        code: "ai_config_azure_model_not_enabled",
+        error:
+          'Deployment "typo-deployment": Azure AI Foundry rejected the key, ' +
+          "endpoint or deployment (HTTP 404): The API deployment " +
+          "typo-deployment does not exist.",
+      });
+    }
   });
 
   test("Azure probe names a deployment whose model the Responses API does not serve", async () => {
@@ -266,7 +335,7 @@ describe("probeProvider", () => {
       provider: "azure_foundry",
       apiKey: "azure-key",
       endpoint: "https://example.services.ai.azure.com",
-      azureDeployments: ["mistral-large"],
+      azureDeployments: [{ name: "mistral-large", family: "openai" }],
     });
 
     expect(result).toMatchObject({
@@ -276,7 +345,93 @@ describe("probeProvider", () => {
     });
   });
 
-  test("Azure probe accepts a deployment at its rate limit", async () => {
+  // What the resource answers live: the Claude endpoint refuses an OpenAI
+  // deployment with the 401 it gives a wrong key.
+  const WRONG_ENDPOINT: MockResponse = {
+    kind: "ok",
+    status: 401,
+    body: {
+      error: {
+        type: "authentication_error",
+        code: "401",
+        message:
+          "Access denied due to invalid subscription key or wrong API endpoint.",
+      },
+    },
+  };
+
+  test("Azure probe says a deployment listed under the wrong family belongs to the other", async () => {
+    respondTo = (url) =>
+      url.pathname.startsWith("/anthropic/")
+        ? WRONG_ENDPOINT
+        : { kind: "ok", status: 200, body: { model: "chat-prod" } };
+
+    const asClaude = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [{ name: "chat-prod", family: "anthropic" }],
+    });
+    expect(asClaude).toEqual({
+      valid: false,
+      error:
+        'Deployment "chat-prod" is not a Claude model: it answers as an ' +
+        "OpenAI model. Choose OpenAI as its model family.",
+    });
+
+    respondTo = (url) =>
+      url.pathname.startsWith("/openai/")
+        ? {
+            kind: "ok",
+            status: 400,
+            body: {
+              error: {
+                code: "OperationNotSupported",
+                message:
+                  "The responses operation does not work with the specified model.",
+              },
+            },
+          }
+        : { kind: "ok", status: 200, body: { model: "claude-review" } };
+    const asOpenAI = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [{ name: "claude-review", family: "openai" }],
+    });
+    expect(asOpenAI).toEqual({
+      valid: false,
+      error:
+        'Deployment "claude-review" is not an OpenAI model: it answers as ' +
+        "a Claude model. Choose Claude as its model family.",
+    });
+  });
+
+  test("Azure probe keeps a wrong key a rejected setting when no family answers", async () => {
+    nextResponse = WRONG_ENDPOINT;
+
+    const result = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [CLAUDE],
+    });
+
+    expect(result).toMatchObject({
+      valid: false,
+      error: expect.stringContaining(
+        'Deployment "claude-review": Azure AI Foundry rejected the key, ' +
+          "endpoint or deployment (HTTP 401)",
+      ),
+    });
+    // The chosen family, then each other family once.
+    expect(calls.map(({ url }) => url.pathname)).toEqual([
+      "/anthropic/v1/messages",
+      "/openai/v1/responses",
+    ]);
+  });
+
+  test("Azure probe accepts a deployment at its rate limit, with no served model", async () => {
     // Azure checks the key and resolves the deployment before it rate limits.
     nextResponse = {
       kind: "ok",
@@ -294,31 +449,12 @@ describe("probeProvider", () => {
       provider: "azure_foundry",
       apiKey: "azure-key",
       endpoint: "https://example.openai.azure.com",
-      azureDeployments: ["chat-prod"],
-    });
-
-    expect(result).toEqual({ valid: true });
-  });
-
-  test("Azure probe surfaces a non-2xx response with the upstream detail", async () => {
-    nextResponse = {
-      kind: "ok",
-      status: 401,
-      body: { error: { message: "Invalid API key" } },
-    };
-
-    const result = await probeProvider({
-      provider: "azure_foundry",
-      apiKey: "azure-key",
-      endpoint: "https://example.openai.azure.com/openai/v1",
-      azureDeployments: ["chat-prod"],
+      azureDeployments: [OPENAI_CHAT, CLAUDE],
     });
 
     expect(result).toEqual({
-      valid: false,
-      error:
-        'Deployment "chat-prod": Azure AI Foundry rejected the key, ' +
-        "endpoint or deployment (HTTP 401): Invalid API key",
+      valid: true,
+      azureDeployments: [OPENAI_CHAT, CLAUDE],
     });
   });
 
@@ -331,7 +467,7 @@ describe("probeProvider", () => {
         provider: "azure_foundry",
         apiKey: "azure-key",
         endpoint: "https://example.openai.azure.com/openai/v1",
-        azureDeployments: ["chat-prod"],
+        azureDeployments: [OPENAI_CHAT],
       });
     } catch (error) {
       caught = error;
@@ -559,7 +695,7 @@ const largeModelListOptions = [
     provider: "azure_foundry",
     apiKey: "fixture-key",
     endpoint: "https://example.openai.azure.com/openai/v1",
-    azureDeployments: ["fixture-deployment"],
+    azureDeployments: [{ name: "fixture-deployment", family: "openai" }],
   },
   {
     provider: "huggingface",
@@ -586,7 +722,7 @@ const assertLargeModelList = async (
     new TextEncoder().encode(JSON.stringify(body)).byteLength,
   ).toBeGreaterThan(64 * 1024);
   nextResponse = { kind: "ok", status: 200, body };
-  expect(await probeProvider(options)).toEqual({ valid: true });
+  expect(await probeProvider(options)).toMatchObject({ valid: true });
   expect(calls.at(0)?.maxBytes).toBe(1_000_000);
 };
 
@@ -649,7 +785,7 @@ const assertCatalogueProbe = async (
     ...(fixture.provider === "azure_foundry"
       ? {
           endpoint: "https://fixture.openai.azure.com",
-          azureDeployments: ["fixture-deployment"],
+          azureDeployments: [{ name: "fixture-deployment", family: "openai" }],
         }
       : {}),
   });

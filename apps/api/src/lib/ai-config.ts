@@ -17,6 +17,7 @@ import type {
 } from "@stll/ai-catalog";
 
 import type { UsageServiceTier } from "@/api/db/schema";
+import type { AzureFoundryDeployment } from "@/api/lib/azure-foundry";
 
 export type DataRegion = "eu" | "global" | "ch";
 export type AIRequestServiceTier = UsageServiceTier;
@@ -124,12 +125,12 @@ type AzureFoundryOrgAIProviderConfig = {
    */
   baseURL: string;
   /**
-   * Deployment names that answered a Responses call when the config was
-   * saved: the model ids the organization picks from. Absent on configs
-   * saved before deployments were validated (read them through
-   * `azureFoundryConfigState`).
+   * Deployments that answered a call on their family's API when the config
+   * was saved: their names are the model ids the organization picks from.
+   * Absent on configs saved before deployments were validated (read them
+   * through `azureFoundryConfigState`).
    */
-  deployments?: string[] | undefined;
+  deployments?: AzureFoundryDeployment[] | undefined;
 };
 
 type HuggingFaceOrgAIProviderConfig = {

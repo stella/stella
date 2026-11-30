@@ -26,8 +26,8 @@ import { AIConfigModelRow } from "@/components/ai-config-model-row";
 import {
   getModelOptionsForRole,
   getRolePickerRows,
-  isProviderRoleSupported,
   isProviderValue,
+  isSourceRoleSupported,
   PROVIDER_LABELS,
   providerRoleDefault,
 } from "@/components/ai-config-role-models.logic";
@@ -87,14 +87,11 @@ export const AIConfigRoleModelPicker = ({
           const roleLabel = t(`aiConfig.roles.${row.role}`);
           const selection = row.selection;
           const providerOptions = providers
-            .map(({ provider }) => provider)
-            .filter((provider) => isProviderRoleSupported(provider, row.role));
+            .filter((source) => isSourceRoleSupported(source, row.role))
+            .map(({ provider }) => provider);
           const unavailableProviders = providers
-            .map(({ provider }) => provider)
-            .filter(
-              (provider) =>
-                providerRoleDefault(provider, row.role).kind === "unsupported",
-            );
+            .filter((source) => !isSourceRoleSupported(source, row.role))
+            .map(({ provider }) => provider);
           const selectedProvider = selection?.provider;
           const selectedSource = providers.find(
             ({ provider }) => provider === selectedProvider,

@@ -1,15 +1,21 @@
 import { describe, expect, test } from "bun:test";
 
 import { BYOK_MODEL_OPTIONS, TANSTACK_AI_PROVIDERS } from "@stll/ai-catalog";
-import type { BYOKProvider } from "@stll/ai-catalog";
+import type { BYOKProvider, TanStackAIProvider } from "@stll/ai-catalog";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
 import { resolveOrgAIModelForTask } from "@/api/lib/ai-config";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
+import type { AzureFoundryDeployment } from "@/api/lib/azure-foundry";
 import { MANAGED_MODEL_TIER } from "@/api/lib/usage/managed-model-tier";
 
 const testState = createTestState({ file: import.meta.path, config: env });
+
+const isTanStackAIProviderValue = (
+  provider: string,
+): provider is TanStackAIProvider =>
+  TANSTACK_AI_PROVIDERS.some((candidate) => candidate === provider);
 
 testState.setEnvIfAbsent("EMAIL_PROVIDER", "smtp");
 testState.setEnvIfAbsent("GOTENBERG_PASSWORD", "gotenberg");
@@ -187,7 +193,9 @@ describe("isChatModelSelectionAvailable", () => {
   });
 });
 
-const azureOrgConfig = (deployments: string[] | undefined): OrgAIConfig => ({
+const azureOrgConfig = (
+  deployments: AzureFoundryDeployment[] | undefined,
+): OrgAIConfig => ({
   providers: [
     {
       provider: "azure_foundry",
@@ -205,9 +213,12 @@ const azureOrgConfig = (deployments: string[] | undefined): OrgAIConfig => ({
 });
 
 describe("Azure AI Foundry chat options", () => {
-  test("offers each validated deployment by its own name, without efforts", () => {
+  test("offers each validated deployment by its own name, without efforts when its model is unknown", () => {
     const options = getConfiguredChatModelOptions(
-      azureOrgConfig(["chat-prod", "fast-prod"]),
+      azureOrgConfig([
+        { name: "chat-prod", family: "openai" },
+        { name: "fast-prod", family: "openai" },
+      ]),
     );
     expect(options).toEqual(
       ["chat-prod", "fast-prod"].map((modelId) => ({
@@ -228,6 +239,48 @@ describe("Azure AI Foundry chat options", () => {
     }
   });
 
+  test("a deployment of a catalogued model offers that model's efforts, and only those", () => {
+    const orgAIConfig = azureOrgConfig([
+      {
+        name: "claude-review",
+        family: "anthropic",
+        servedModel: "claude-opus-5-5",
+      },
+      // Azure only repeated the deployment's name: no model is known.
+      {
+        name: "claude-opus-5-5",
+        family: "anthropic",
+        servedModel: "claude-opus-5-5",
+      },
+    ]);
+    const [known, unknown] = getConfiguredChatModelOptions(orgAIConfig);
+    const catalogEfforts = getChatModelReasoningEfforts({
+      provider: "anthropic",
+      modelId: "claude-opus-5-5",
+    });
+    expect(catalogEfforts?.length).toBeGreaterThan(0);
+    expect(known?.reasoningEfforts).toEqual(catalogEfforts);
+    expect(unknown?.reasoningEfforts).toBeNull();
+    for (const effort of catalogEfforts ?? []) {
+      expect(
+        isChatModelReasoningEffortAvailable({
+          provider: "azure_foundry",
+          modelId: "claude-review",
+          orgAIConfig,
+          reasoningEffort: effort,
+        }),
+      ).toBe(true);
+      expect(
+        isChatModelReasoningEffortAvailable({
+          provider: "azure_foundry",
+          modelId: "claude-opus-5-5",
+          orgAIConfig,
+          reasoningEffort: effort,
+        }),
+      ).toBe(false);
+    }
+  });
+
   test("offers nothing for a config that still needs validation", () => {
     expect(getConfiguredChatModelOptions(azureOrgConfig(undefined))).toEqual(
       [],
@@ -235,7 +288,10 @@ describe("Azure AI Foundry chat options", () => {
   });
 
   test("keeps a thread on a validated deployment and drops an unlisted one", () => {
-    const orgAIConfig = azureOrgConfig(["chat-prod", "fast-prod"]);
+    const orgAIConfig = azureOrgConfig([
+      { name: "chat-prod", family: "openai" },
+      { name: "fast-prod", family: "openai" },
+    ]);
     expect(
       resolveEffectiveChatModelId({
         devModelId: undefined,
@@ -279,7 +335,12 @@ describe("getConfiguredChatModelOptions", () => {
       expect(option.iconProvider.length).toBeGreaterThan(0);
       expect(option.displayName).not.toContain("/");
       expect(option.reasoningEfforts).toEqual(
-        getChatModelReasoningEfforts(option),
+        isTanStackAIProviderValue(option.provider)
+          ? getChatModelReasoningEfforts({
+              provider: option.provider,
+              modelId: option.modelId,
+            })
+          : null,
       );
       if (
         option.provider === "openrouter" &&
@@ -496,6 +557,7 @@ describe("resolveEffectiveChatModelSelection", () => {
       isChatModelReasoningEffortAvailable({
         provider: "openai",
         modelId: "gpt-5.5",
+        orgAIConfig,
         reasoningEffort: "high",
       }),
     ).toBe(true);

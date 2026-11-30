@@ -1,11 +1,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import {
-  AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN,
-  AZURE_FOUNDRY_MAX_DEPLOYMENTS,
-  ORGANIZATION_AI_PROVIDERS,
-} from "@stll/ai-catalog";
+import { ORGANIZATION_AI_PROVIDERS } from "@stll/ai-catalog";
 
 import { consumeValidateProviderRateLimit } from "@/api/handlers/ai-config/validate-provider-rate-limit";
 import { supportsRegion } from "@/api/lib/ai-config";
@@ -17,6 +13,7 @@ import {
 import type { SessionHandlerConfig } from "@/api/lib/api-handlers";
 import { isActiveOrganizationMember } from "@/api/lib/auth";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
+import { azureFoundryDeploymentsInputSchema } from "@/api/lib/azure-foundry";
 import { ANTHROPIC_WORKSPACE_ID_PATTERN } from "@/api/lib/chat/anthropic-config";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { logger } from "@/api/lib/observability/logger";
@@ -35,19 +32,7 @@ export const validateProviderBody = v.object({
   region: v.optional(v.picklist(["global", "eu", "ch"])),
   // Azure AI Foundry only: where the deployments are served and which to call.
   endpoint: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2048))),
-  deployments: v.optional(
-    v.pipe(
-      v.array(
-        v.pipe(
-          v.string(),
-          v.maxLength(64),
-          v.regex(new RegExp(AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN, "u")),
-        ),
-      ),
-      v.minLength(1),
-      v.maxLength(AZURE_FOUNDRY_MAX_DEPLOYMENTS),
-    ),
-  ),
+  deployments: v.optional(azureFoundryDeploymentsInputSchema),
 });
 
 const config = {

@@ -103,16 +103,19 @@
       "azure": {
         "addDeployment": "Lisa juurutus",
         "chooseDeployments": "Valige jaotises „Täpsemad seaded“ igale režiimile Azure’i juurutus.",
+        "chooseFamily": "Valige kõigepealt juurutuse mudeliperekond.",
         "deploymentDuplicate": "{deployment} on juba loendis.",
         "deploymentInvalid": "Juurutuse nimi algab tähe või numbriga ja sisaldab ainult tähti, numbreid, punkte, sidekriipse ja alakriipse, kuni 64 märki.",
         "deploymentLimit": "Loend on täis. Uue lisamiseks eemaldage üks juurutus.",
         "deployments": "Juurutused",
         "deploymentsHint": "Sisestage iga juurutuse nimi täpselt nii, nagu see on Azure’is.",
-        "endpointHint": "Ressursi või Foundry projekti lõpp-punkt, nagu Azure’i portaal seda näitab. Juurutusi kutsutakse alati ressursi enda kaudu.",
+        "endpointHint": "Ressursi või Foundry projekti lõpp-punkt, nagu Azure’i portaal seda näitab. Juurutusi kutsutakse alati ressursi enda kaudu, Claude’i juurutusi selle Foundry hosti kaudu.",
+        "family": "Mudeliperekond",
+        "familyFor": "Juurutuse {deployment} mudeliperekond",
         "needsValidation": "Sisestage selle ressursi lõpp-punkt ja juurutused uuesti ning salvestage, et neid kontrollida. Seni tehisintellekti päringud Azure’i kaudu ebaõnnestuvad.",
         "noDeployments": "Juurutusi pole veel lisatud.",
         "removeDeployment": "Eemalda {deployment}",
-        "scope": "Iga juurutus peab kasutama OpenAI mudelit, mida Responses API teenindab. Muid Foundry mudeleid, näiteks Mistral, Llama või DeepSeek, ei toetata ja PDF-režiim pole saadaval."
+        "scope": "Valige iga juurutuse jaoks, kas see kasutab OpenAI mudelit või Claude’i mudelit. Claude’i juurutused teenindavad ka PDF-režiimi. Muid Foundry mudeleid, näiteks Mistral, Llama või DeepSeek, ei toetata."
       },
       "azureModelNotEnabled": "Kontrollige, kas mudeli juurutus on valitud Azure’i ressursis ja piirkonnas olemas ning kas sellel võtmel on sellele juurdepääs.",
       "baseUrl": "Põhi-URL",

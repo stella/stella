@@ -3,7 +3,11 @@ import { resolveDebugOption } from "@tanstack/ai/adapter-internals";
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
-import { MODEL_TASKS } from "@stll/ai-catalog";
+import {
+  DEFAULT_CONTEXT_WINDOW_TOKENS,
+  getContextWindowTokens,
+  MODEL_TASKS,
+} from "@stll/ai-catalog";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
@@ -37,18 +41,31 @@ const {
   getTanStackTextModelForTask,
   isAllowedOrgModelForTask,
   isModelSelectionAvailableForTask,
+  modelContextWindowTokens,
   requireTanStackAIAvailableForTask,
   resolveTanStackAIProviderSupport,
-  tanStackModelOptionsForTask,
 } = await import("@/api/lib/tanstack-ai-models");
+const { modelAcceptsDocumentAttachment } =
+  await import("@/api/handlers/chat/attachment-modality");
 
 const orgId = toSafeId<"organization">("org_test_azure_foundry");
+
+const CHAT_PROD = { name: "chat-prod", family: "openai" } as const;
+const FAST_PROD = { name: "fast-prod", family: "openai" } as const;
+// Azure reported the model at validation; it maps to the Anthropic catalog.
+const CLAUDE = {
+  name: "claude-review",
+  family: "anthropic",
+  servedModel: "claude-opus-5-5",
+} as const;
+// Azure named no model the catalog knows.
+const CLAUDE_UNKNOWN = { name: "claude-house", family: "anthropic" } as const;
 
 const AZURE_PROVIDER = {
   provider: "azure_foundry",
   apiKey: "azure-fixture-key",
   baseURL: "https://example.openai.azure.com/openai",
-  deployments: ["chat-prod", "fast-prod"],
+  deployments: [CHAT_PROD, FAST_PROD, CLAUDE, CLAUDE_UNKNOWN],
 } as const;
 
 const azureConfig = (
@@ -67,6 +84,21 @@ const azureConfig = (
   },
   decision: null,
 });
+
+/** The config with `modelId` assigned to `task`'s role. */
+const withRole = (
+  task: "chat" | "pdf" | "reasoning",
+  modelId: string,
+): OrgAIConfig => {
+  const config = azureConfig();
+  return {
+    ...config,
+    overrideModels: {
+      ...config.overrideModels,
+      [task]: { provider: "azure_foundry", modelId },
+    },
+  };
+};
 
 const MODEL_OPTIONS = {
   organizationId: orgId,
@@ -99,23 +131,50 @@ describe("Azure AI Foundry provider support", () => {
     }
   });
 
-  test("sends no reasoning effort or temperature to a deployment", () => {
-    for (const task of MODEL_TASKS) {
-      expect(
-        tanStackModelOptionsForTask({
-          task,
-          provider: "azure_foundry",
-          modelId: "chat-prod",
-          organizationId: orgId,
-          reasoningEffort: "high",
-        }),
-      ).toEqual({});
-    }
+  test("an OpenAI deployment of no known model gets no effort or temperature, and stores nothing", () => {
+    const model = getTanStackTextModelForTask(
+      "reasoning",
+      azureConfig(),
+      MODEL_OPTIONS,
+    );
+    expect(model).toMatchObject({
+      provider: "azure_foundry",
+      deploymentFamily: "openai",
+      deployment: { family: "openai", catalogModelId: undefined },
+      modelOptions: { store: false },
+    });
+    expect(Object.keys(model.modelOptions)).toEqual(["store"]);
+  });
+
+  test("a Claude deployment inherits its catalog model's reasoning; an unknown one sends nothing", () => {
+    const known = getTanStackTextModelForTask(
+      "reasoning",
+      withRole("reasoning", CLAUDE.name),
+      MODEL_OPTIONS,
+    );
+    expect(known).toMatchObject({
+      provider: "azure_foundry",
+      deploymentFamily: "anthropic",
+      modelId: "claude-review",
+      deployment: { family: "anthropic", catalogModelId: "claude-opus-5-5" },
+    });
+    expect(known.modelOptions).toHaveProperty("thinking");
+
+    const unknown = getTanStackTextModelForTask(
+      "reasoning",
+      withRole("reasoning", CLAUDE_UNKNOWN.name),
+      MODEL_OPTIONS,
+    );
+    expect(unknown).toMatchObject({
+      deploymentFamily: "anthropic",
+      deployment: { family: "anthropic", catalogModelId: undefined },
+      modelOptions: {},
+    });
   });
 });
 
 describe("Azure AI Foundry deployments", () => {
-  test("only validated deployments run, on every task but PDF", () => {
+  test("only validated deployments run, and only Claude deployments run PDF flows", () => {
     const config = azureConfig();
     const providerConfig = config.providers[0] ?? panic("fixture provider");
     for (const task of MODEL_TASKS) {
@@ -126,6 +185,15 @@ describe("Azure AI Foundry deployments", () => {
           task,
         }),
       ).toBe(task !== "pdf");
+      for (const claude of [CLAUDE, CLAUDE_UNKNOWN]) {
+        expect(
+          isAllowedOrgModelForTask({
+            providerConfig,
+            modelId: claude.name,
+            task,
+          }),
+        ).toBe(true);
+      }
       expect(
         isAllowedOrgModelForTask({
           providerConfig,
@@ -154,23 +222,76 @@ describe("Azure AI Foundry deployments", () => {
     ).toBe(false);
   });
 
-  test("reports PDF flows as unavailable rather than sending documents", () => {
-    const result = requireTanStackAIAvailableForTask({
+  test("reports PDF flows on an OpenAI deployment as unavailable, and runs them on a Claude one", () => {
+    const openai = requireTanStackAIAvailableForTask({
       configStatus: ORG_AI_CONFIG_STATUS.ok,
       dataClass: "customer",
-      orgConfig: {
-        ...azureConfig(),
-        overrideModels: {
-          ...azureConfig().overrideModels,
-          pdf: { provider: "azure_foundry", modelId: "chat-prod" },
-        },
-      },
+      orgConfig: withRole("pdf", "chat-prod"),
       task: "pdf",
     });
-    expect(result.isErr()).toBe(true);
-    if (result.isErr()) {
-      expect(result.error.status).toBe(400);
-      expect(result.error.message).toContain("PDF flows");
+    expect(openai.isErr()).toBe(true);
+    if (openai.isErr()) {
+      expect(openai.error.status).toBe(400);
+      expect(openai.error.message).toContain("PDF flows");
+    }
+    expect(
+      requireTanStackAIAvailableForTask({
+        configStatus: ORG_AI_CONFIG_STATUS.ok,
+        dataClass: "customer",
+        orgConfig: withRole("pdf", CLAUDE_UNKNOWN.name),
+        task: "pdf",
+      }).isOk(),
+    ).toBe(true);
+  });
+
+  test("a deployment's context window is its underlying model's, never its name's", () => {
+    const named = {
+      name: "claude-opus-5-5",
+      family: "anthropic",
+      servedModel: "claude-opus-5-5",
+    } as const;
+    const config = azureConfig({
+      ...AZURE_PROVIDER,
+      deployments: [CLAUDE, named],
+    });
+    expect(
+      modelContextWindowTokens({
+        provider: "azure_foundry",
+        modelId: CLAUDE.name,
+        orgConfig: config,
+      }),
+    ).toBe(getContextWindowTokens("claude-opus-5-5"));
+    // Named like a catalog model, but Azure named no model: the default.
+    expect(
+      modelContextWindowTokens({
+        provider: "azure_foundry",
+        modelId: named.name,
+        orgConfig: config,
+      }),
+    ).toBe(DEFAULT_CONTEXT_WINDOW_TOKENS);
+    expect(getContextWindowTokens("claude-opus-5-5")).not.toBe(
+      DEFAULT_CONTEXT_WINDOW_TOKENS,
+    );
+  });
+
+  test("the chat attachment gate reads each family's declaration", () => {
+    const openai = getTanStackTextModelForTask(
+      "chat",
+      azureConfig(),
+      MODEL_OPTIONS,
+    );
+    const claude = getTanStackTextModelForTask(
+      "chat",
+      withRole("chat", CLAUDE_UNKNOWN.name),
+      MODEL_OPTIONS,
+    );
+    for (const mimeType of ["application/pdf", "text/plain", "text/csv"]) {
+      expect(modelAcceptsDocumentAttachment({ model: openai, mimeType })).toBe(
+        false,
+      );
+      expect(modelAcceptsDocumentAttachment({ model: claude, mimeType })).toBe(
+        true,
+      );
     }
   });
 
@@ -211,7 +332,7 @@ describe("Azure AI Foundry deployments", () => {
     const config = azureConfig({
       ...AZURE_PROVIDER,
       baseURL: "https://gateway.example.com/openai",
-      deployments: ["chat-prod", "fast-prod"],
+      deployments: [CHAT_PROD, FAST_PROD],
     });
     clearByokAdapterCache();
     try {
@@ -308,7 +429,7 @@ describe("Azure AI Foundry adapter", () => {
           keySource: "byok",
           provider: "azure_foundry",
           modelId: "chat-prod",
-          modelOptions: {},
+          modelOptions: { store: false },
         });
 
         let text = "";
@@ -333,6 +454,128 @@ describe("Azure AI Foundry adapter", () => {
           model: "chat-prod",
           stream: true,
         });
+      } finally {
+        testFetchState.restore();
+        clearByokAdapterCache();
+      }
+    },
+  );
+
+  test.each([
+    ["an Azure OpenAI host", "https://example.openai.azure.com/openai"],
+    [
+      "a Foundry project endpoint",
+      "https://example.services.ai.azure.com/api/projects/contracts/openai",
+    ],
+  ])(
+    "streams a Claude deployment through the Messages API from %s, with a base64 PDF",
+    async (_shape, baseURL) => {
+      // Claude on Foundry answers in the Messages format; the recorded
+      // Anthropic answer is what a Claude deployment sends back.
+      const recorded = cassetteFor(
+        loadProviderWireCassettes(),
+        "anthropic",
+        "text",
+      ).exchanges.at(0)?.response.body;
+      if (recorded?.encoding !== "text") {
+        throw new TypeError("The recorded Messages stream is text");
+      }
+      const requests: { url: string; headers: Headers; body: unknown }[] = [];
+      testFetchState.set(
+        Object.assign(
+          async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+            const request =
+              input instanceof Request
+                ? new Request(input, init)
+                : new Request(input.toString(), init);
+            requests.push({
+              url: request.url,
+              headers: request.headers,
+              body: JSON.parse(await request.text()),
+            });
+            return new Response(recorded.text, {
+              status: 200,
+              headers: { "content-type": "text/event-stream; charset=utf-8" },
+            });
+          },
+          { preconnect: globalThis.fetch.preconnect },
+        ),
+      );
+      clearByokAdapterCache();
+      try {
+        const config = withRole("chat", CLAUDE.name);
+        const model = getTanStackTextModelForTask(
+          "chat",
+          {
+            ...config,
+            providers: [{ ...AZURE_PROVIDER, baseURL, deployments: [CLAUDE] }],
+          },
+          MODEL_OPTIONS,
+        );
+        const pdf = Buffer.from("%PDF-1.7 fixture").toBase64();
+
+        let text = "";
+        for await (const chunk of model.adapter.chatStream({
+          threadId: "azure-foundry-thread",
+          logger: resolveDebugOption(false),
+          messages: [
+            {
+              role: "user",
+              content: [
+                { type: "text", content: "Summarise the attachment." },
+                {
+                  type: "document",
+                  source: {
+                    type: "data",
+                    value: pdf,
+                    mimeType: "application/pdf",
+                  },
+                },
+              ],
+            },
+          ],
+          model: model.adapter.model,
+        })) {
+          if (chunk.type === EventType.TEXT_MESSAGE_CONTENT) {
+            text += chunk.delta;
+          }
+        }
+
+        expect(text.length).toBeGreaterThan(0);
+        expect(requests).toHaveLength(1);
+        const request = requests.at(0) ?? panic("request recorded");
+        // The adapter sends through the SDK's beta Messages route, which
+        // Foundry routes like the plain one (`?beta=true`).
+        const url = new URL(request.url);
+        expect(`${url.origin}${url.pathname}`).toBe(
+          "https://example.services.ai.azure.com/anthropic/v1/messages",
+        );
+        expect(request.headers.get("x-api-key")).toBe("azure-fixture-key");
+        expect(request.headers.get("authorization")).toBeNull();
+        // No Files API beta: the document travels inline.
+        expect(request.headers.get("anthropic-beta") ?? "").not.toContain(
+          "files-api",
+        );
+        expect(request.body).toMatchObject({
+          model: "claude-review",
+          stream: true,
+          messages: [
+            {
+              role: "user",
+              content: expect.arrayContaining([
+                {
+                  type: "document",
+                  source: {
+                    type: "base64",
+                    media_type: "application/pdf",
+                    data: pdf,
+                  },
+                },
+              ]),
+            },
+          ],
+        });
+        expect(JSON.stringify(request.body)).not.toContain("file_id");
       } finally {
         testFetchState.restore();
         clearByokAdapterCache();

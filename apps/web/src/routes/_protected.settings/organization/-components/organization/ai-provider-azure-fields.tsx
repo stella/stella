@@ -2,21 +2,103 @@ import { useState } from "react";
 
 import { useTranslations } from "use-intl";
 
+import type { AzureFoundryModelFamily } from "@stll/ai-catalog/deployment-capabilities";
+import { ClaudeLogoIcon, OpenAILogoIcon } from "@stll/ui/brand-icons";
 import { Button } from "@stll/ui/button";
 import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 import { AlertTriangleIcon, PlusIcon, XIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@stll/ui/select";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
-import { azureDeploymentNameIssue } from "@/components/ai-config-role-models.logic";
+import {
+  AZURE_DEPLOYMENT_FAMILIES,
+  azureDeploymentNameIssue,
+} from "@/components/ai-config-role-models.logic";
 import type {
+  AzureDeploymentDraft,
   AzureDeploymentNameIssue,
   AzureFoundryProviderDraft,
 } from "@/components/ai-config-role-models.logic";
 
-/** The endpoint shape the Azure portal shows for a resource. */
-const AZURE_ENDPOINT_PLACEHOLDER =
-  "https://<resource>.openai.azure.com/openai/v1";
+/** The endpoint shape the Azure portal shows for a Foundry resource. */
+const AZURE_ENDPOINT_PLACEHOLDER = "https://<resource>.services.ai.azure.com";
+
+/** The model families a deployment can serve, by their own brand. */
+const FAMILY_BRAND = {
+  openai: { label: "OpenAI", Icon: OpenAILogoIcon },
+  anthropic: { label: "Claude", Icon: ClaudeLogoIcon },
+} as const satisfies Record<
+  AzureFoundryModelFamily,
+  { label: string; Icon: typeof OpenAILogoIcon }
+>;
+
+const isFamily = (value: unknown): value is AzureFoundryModelFamily =>
+  AZURE_DEPLOYMENT_FAMILIES.some((family) => family === value);
+
+type FamilySelectProps = {
+  value: AzureFoundryModelFamily | null;
+  disabled: boolean;
+  label: string;
+  placeholder: string;
+  onChange: (family: AzureFoundryModelFamily) => void;
+};
+
+/**
+ * Which model family a deployment serves, chosen by the admin. It is its own
+ * field, so it is named by `label` rather than by the deployments field
+ * around it.
+ */
+const FamilySelect = ({
+  value,
+  disabled,
+  label,
+  placeholder,
+  onChange,
+}: FamilySelectProps) => (
+  <Field className="shrink-0">
+    <Select
+      disabled={disabled}
+      value={value}
+      onValueChange={(next) => {
+        if (isFamily(next)) {
+          onChange(next);
+        }
+      }}
+    >
+      <SelectTrigger aria-label={label} className="w-36">
+        <SelectValue>
+          {(family) =>
+            isFamily(family) ? <FamilyLabel family={family} /> : placeholder
+          }
+        </SelectValue>
+      </SelectTrigger>
+      <SelectPopup alignItemWithTrigger={false}>
+        {AZURE_DEPLOYMENT_FAMILIES.map((family) => (
+          <SelectItem key={family} value={family}>
+            <FamilyLabel family={family} />
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  </Field>
+);
+
+const FamilyLabel = ({ family }: { family: AzureFoundryModelFamily }) => {
+  const { label, Icon } = FAMILY_BRAND[family];
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <Icon aria-hidden="true" className="size-4 shrink-0" />
+      <TruncatedText hint={false}>{label}</TruncatedText>
+    </span>
+  );
+};
 
 const DEPLOYMENT_ISSUE_KEY = {
   invalid: "azure.deploymentInvalid",
@@ -87,13 +169,16 @@ export const AzureFoundryFields = ({
 };
 
 type AzureDeploymentsProps = {
-  deployments: readonly string[];
+  deployments: readonly AzureDeploymentDraft[];
   disabled: boolean;
   disabledReason: string;
-  onChange: (deployments: readonly string[]) => void;
+  onChange: (deployments: readonly AzureDeploymentDraft[]) => void;
 };
 
-/** The deployment names, each removable, and a field to add one. */
+/**
+ * The deployments, each with its model family and removable, and fields to
+ * add one: its name and the family it serves, which the admin chooses.
+ */
 const AzureDeployments = ({
   deployments,
   disabled,
@@ -102,6 +187,7 @@ const AzureDeployments = ({
 }: AzureDeploymentsProps) => {
   const t = useTranslations("organization.aiConfig");
   const [name, setName] = useState("");
+  const [family, setFamily] = useState<AzureFoundryModelFamily | null>(null);
   const [attempt, setAttempt] = useState<"idle" | "rejected">("idle");
   const trimmed = name.trim();
   const issue = azureDeploymentNameIssue({ name: trimmed, deployments });
@@ -113,14 +199,23 @@ const AzureDeployments = ({
     if (disabled) {
       return disabledReason;
     }
-    return full ? t("azure.deploymentLimit") : t("deploymentNamePlaceholder");
+    if (full) {
+      return t("azure.deploymentLimit");
+    }
+    return family === null
+      ? t("azure.chooseFamily")
+      : t("deploymentNamePlaceholder");
   };
   const add = () => {
     if (issue !== null) {
       setAttempt("rejected");
       return;
     }
-    onChange([...deployments, trimmed]);
+    if (family === null) {
+      return;
+    }
+    // A new or re-added deployment's model is known only after validation.
+    onChange([...deployments, { name: trimmed, family }]);
     setName("");
     setAttempt("idle");
   };
@@ -135,21 +230,45 @@ const AzureDeployments = ({
       ) : (
         <ul className="grid gap-1">
           {deployments.map((deployment) => (
-            <li key={deployment} className="flex min-w-0 items-center gap-2">
+            <li
+              key={deployment.name}
+              className="flex min-w-0 items-center gap-2"
+            >
               <TruncatedText className="min-w-0 flex-1 font-mono text-sm">
-                <bdi>{deployment}</bdi>
+                <bdi>{deployment.name}</bdi>
               </TruncatedText>
+              <FamilySelect
+                value={deployment.family}
+                disabled={disabled}
+                label={t("azure.familyFor", { deployment: deployment.name })}
+                placeholder={t("azure.family")}
+                onChange={(next) =>
+                  onChange(
+                    deployments.map((candidate) =>
+                      candidate.name === deployment.name
+                        ? { name: candidate.name, family: next }
+                        : candidate,
+                    ),
+                  )
+                }
+              />
               <Button
                 type="button"
                 size="icon-2xs"
                 variant="muted-destructive"
-                aria-label={t("azure.removeDeployment", { deployment })}
-                tooltip={t("azure.removeDeployment", { deployment })}
+                aria-label={t("azure.removeDeployment", {
+                  deployment: deployment.name,
+                })}
+                tooltip={t("azure.removeDeployment", {
+                  deployment: deployment.name,
+                })}
                 disabled={disabled}
                 disabledReason={disabledReason}
                 onClick={() =>
                   onChange(
-                    deployments.filter((candidate) => candidate !== deployment),
+                    deployments.filter(
+                      (candidate) => candidate.name !== deployment.name,
+                    ),
                   )
                 }
               >
@@ -182,11 +301,18 @@ const AzureDeployments = ({
             }
           }}
         />
+        <FamilySelect
+          value={family}
+          disabled={disabled || full}
+          label={t("azure.family")}
+          placeholder={t("azure.family")}
+          onChange={setFamily}
+        />
         <Button
           type="button"
           size="sm"
           variant="ghost"
-          disabled={disabled || full || trimmed.length === 0}
+          disabled={disabled || full || trimmed.length === 0 || family === null}
           disabledReason={addDisabledReason()}
           onClick={add}
         >

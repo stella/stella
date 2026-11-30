@@ -129,6 +129,7 @@ import {
 } from "@/api/lib/tanstack-ai-caching";
 import type { LayeredSystemPrompt } from "@/api/lib/tanstack-ai-caching";
 import {
+  AZURE_FOUNDRY_FAMILY_RUNTIME,
   getStructuredOutputFallbackModelId,
   getTanStackTextModelById,
   getTanStackTextModelForOverrideGroup,
@@ -137,6 +138,9 @@ import {
   getTanStackTextModelInfoForLookup,
   isMockTextAdapter,
   mockAnswersForOrganization,
+  modelOutputTokenLimit,
+  modelPromptCaching,
+  modelRuntimeTarget,
 } from "@/api/lib/tanstack-ai-models";
 import type {
   ResolvedTanStackTextModel,
@@ -1514,8 +1518,7 @@ const guardStructuredOutputBudget = ({
   }
 
   const budget = checkStructuredOutputBudget({
-    provider: model.provider,
-    modelId: model.modelId,
+    ...modelRuntimeTarget(model),
     schema: structuredOutputWireJsonSchema({
       mock: false,
       outputSchema,
@@ -2409,7 +2412,8 @@ export const systemPromptsPatch = ({
   }
 
   if (typeof system === "string") {
-    return model.provider === "anthropic"
+    return modelPromptCaching(modelRuntimeTarget(model)).mechanism ===
+      "breakpoints"
       ? {
           systemPrompts: [
             { content: system, metadata: { cache_control: cacheControl } },
@@ -2418,7 +2422,7 @@ export const systemPromptsPatch = ({
       : { systemPrompts: [joined] };
   }
 
-  if (!promptCachingUsesBreakpoints(model)) {
+  if (!usesCacheMarkers(model)) {
     return { systemPrompts: [joined] };
   }
 
@@ -2453,10 +2457,16 @@ const conversationCacheControl = ({
   const cacheControl = tanStackCacheControl(caching);
   return cacheConversation &&
     cacheControl !== undefined &&
-    promptCachingUsesBreakpoints(model)
+    usesCacheMarkers(model)
     ? cacheControl
     : undefined;
 };
+
+const usesCacheMarkers = (model: ResolvedTanStackTextModel): boolean =>
+  promptCachingUsesBreakpoints({
+    caching: modelPromptCaching(modelRuntimeTarget(model)),
+    modelId: model.modelId,
+  });
 
 type AnthropicThinkingOption = Extract<
   ResolvedTanStackTextModel,
@@ -2493,6 +2503,35 @@ const anthropicThinkingReservation = (
   return enabledThinking["budget_tokens"];
 };
 
+/** The thinking a Messages API request asks for, on any provider that sends one. */
+const anthropicThinking = (
+  model: ResolvedTanStackTextModel,
+): AnthropicThinkingOption => {
+  switch (model.provider) {
+    case "anthropic":
+      return model.modelOptions.thinking;
+    case "azure_foundry":
+      switch (model.deploymentFamily) {
+        case "anthropic":
+          return model.modelOptions.thinking;
+        case "openai":
+          return undefined;
+        default:
+          model satisfies never;
+          return panic("Unhandled Azure AI Foundry model family");
+      }
+    case "bedrock":
+    case "google":
+    case "mistral":
+    case "openai":
+    case "openrouter":
+      return undefined;
+    default:
+      model satisfies never;
+      return panic("Unhandled model provider");
+  }
+};
+
 /**
  * Reasoning tokens a request reserves on top of the reply's allowance, per
  * reasoning effort. Gemini (`maxOutputTokens`), OpenAI (`max_output_tokens`)
@@ -2525,6 +2564,11 @@ type ReasoningCeilingModel = Extract<
   { provider: "google" | "openai" | "openrouter" }
 >;
 
+type AzureOpenAIModel = Extract<
+  ResolvedTanStackTextModel,
+  { provider: "azure_foundry"; deploymentFamily: "openai" }
+>;
+
 /**
  * The effort a request runs at: the one it sends, else the model's published
  * default (a reasoning model left without a level still reasons).
@@ -2548,27 +2592,53 @@ const requestReasoningEffort = (
  * allowance plus the reasoning reservation, bounded by the model's catalog
  * output limit and never below the allowance itself.
  */
-const reasoningCeiling = (
-  model: ReasoningCeilingModel,
-  maxOutputTokens: number,
-): number => {
-  const reserved =
-    maxOutputTokens +
-    REASONING_RESERVATION_BY_EFFORT[requestReasoningEffort(model)];
-  const limit = getOutputTokenLimit(model.modelId);
+const ceilingWithin = ({
+  effort,
+  limit,
+  maxOutputTokens,
+}: {
+  effort: ReasoningEffort;
+  limit: number | undefined;
+  maxOutputTokens: number;
+}): number => {
+  const reserved = maxOutputTokens + REASONING_RESERVATION_BY_EFFORT[effort];
   return limit === undefined
     ? reserved
     : Math.max(maxOutputTokens, Math.min(reserved, limit));
 };
 
+const reasoningCeiling = (
+  model: ReasoningCeilingModel,
+  maxOutputTokens: number,
+): number =>
+  ceilingWithin({
+    effort: requestReasoningEffort(model),
+    limit: getOutputTokenLimit(model.modelId),
+    maxOutputTokens,
+  });
+
 /**
- * The output ceiling an Azure AI Foundry request sends. The deployment may
+ * The output ceiling an Azure OpenAI deployment's request sends. A deployment
+ * of a catalogued model is sized like that model on OpenAI. Any other may
  * serve a reasoning model, which reasons at its default (medium) effort when
  * stella sends none, and reasoning counts toward the same ceiling; the
  * medium reservation keeps the reply from being cut by it.
  */
-const azureFoundryCeiling = (maxOutputTokens: number): number =>
-  maxOutputTokens + REASONING_RESERVATION_BY_EFFORT.medium;
+const azureOpenAICeiling = (
+  model: AzureOpenAIModel,
+  maxOutputTokens: number,
+): number => {
+  const { catalogModelId } = model.deployment;
+  return ceilingWithin({
+    effort:
+      model.modelOptions.reasoning?.effort ??
+      (catalogModelId === undefined
+        ? "medium"
+        : (getModelDefaultReasoningEffort(catalogModelId) ?? "none")),
+    limit: modelOutputTokenLimit(modelRuntimeTarget(model)),
+    maxOutputTokens,
+  });
+};
 
 /**
  * A chat turn's output allowance for one model call: the model's catalog
@@ -2584,18 +2654,13 @@ const azureFoundryCeiling = (maxOutputTokens: number): number =>
 export const chatTurnOutputTokens = (
   model: ResolvedTanStackTextModel,
 ): number | undefined => {
-  // A deployment name is not a catalog id, even when it reads like one.
-  const limit =
-    model.provider === "azure_foundry"
-      ? undefined
-      : getOutputTokenLimit(model.modelId);
+  // A deployment name is not a catalog id, even when it reads like one: a
+  // deployment's limit is its underlying model's, when stella knows it.
+  const limit = modelOutputTokenLimit(modelRuntimeTarget(model));
   if (limit === undefined) {
     return undefined;
   }
-  const reservation =
-    model.provider === "anthropic"
-      ? anthropicThinkingReservation(model.modelOptions.thinking)
-      : 0;
+  const reservation = anthropicThinkingReservation(anthropicThinking(model));
   const allowance = limit - reservation;
   if (allowance > 0) {
     return allowance;
@@ -2608,6 +2673,35 @@ export const chatTurnOutputTokens = (
   });
   return 1;
 };
+
+/**
+ * A Messages API request's options, on Anthropic or on a Claude deployment:
+ * the output ceiling carries the thinking budget on top of the reply, and a
+ * layered request gets the request-level cache marker.
+ */
+const messagesApiGenerationOptions = ({
+  modelOptions,
+  maxOutputTokens,
+  temperatureOverride,
+  conversationMarker,
+}: {
+  modelOptions: TanStackModelOptions<"anthropic">;
+  maxOutputTokens: number | undefined;
+  temperatureOverride: { temperature?: number };
+  conversationMarker: ReturnType<typeof conversationCacheControl>;
+}): TanStackModelOptions<"anthropic"> => ({
+  ...modelOptions,
+  ...(maxOutputTokens === undefined
+    ? {}
+    : {
+        [OUTPUT_CEILING_OPTION.anthropic]:
+          maxOutputTokens + anthropicThinkingReservation(modelOptions.thinking),
+      }),
+  ...temperatureOverride,
+  ...(conversationMarker === undefined
+    ? {}
+    : { cache_control: conversationMarker }),
+});
 
 export const mergeGenerationOptions = ({
   cacheConversation = false,
@@ -2668,25 +2762,13 @@ export const mergeGenerationOptions = ({
         ...temperatureOverride,
         ...googleServiceTierOptions(serviceTier),
       };
-    case "anthropic": {
-      const anthropicOptions = {
-        ...model.modelOptions,
-        ...(maxOutputTokens === undefined
-          ? {}
-          : {
-              [OUTPUT_CEILING_OPTION.anthropic]:
-                maxOutputTokens +
-                anthropicThinkingReservation(model.modelOptions.thinking),
-            }),
-      };
-      return {
-        ...anthropicOptions,
-        ...temperatureOverride,
-        ...(conversationMarker === undefined
-          ? {}
-          : { cache_control: conversationMarker }),
-      };
-    }
+    case "anthropic":
+      return messagesApiGenerationOptions({
+        modelOptions: model.modelOptions,
+        maxOutputTokens,
+        temperatureOverride,
+        conversationMarker,
+      });
     case "bedrock":
       return {
         ...model.modelOptions,
@@ -2736,16 +2818,30 @@ export const mergeGenerationOptions = ({
           : { cacheControl: conversationMarker }),
       };
     case "azure_foundry":
-      return {
-        ...model.modelOptions,
-        ...(maxOutputTokens === undefined
-          ? {}
-          : {
-              [OUTPUT_CEILING_OPTION.azure_foundry]:
-                azureFoundryCeiling(maxOutputTokens),
-            }),
-        ...temperatureOverride,
-      };
+      switch (model.deploymentFamily) {
+        case "openai":
+          return {
+            ...model.modelOptions,
+            ...(maxOutputTokens === undefined
+              ? {}
+              : {
+                  [OUTPUT_CEILING_OPTION[
+                    AZURE_FOUNDRY_FAMILY_RUNTIME.openai.wire
+                  ]]: azureOpenAICeiling(model, maxOutputTokens),
+                }),
+            ...temperatureOverride,
+          };
+        case "anthropic":
+          return messagesApiGenerationOptions({
+            modelOptions: model.modelOptions,
+            maxOutputTokens,
+            temperatureOverride,
+            conversationMarker,
+          });
+        default:
+          model satisfies never;
+          return panic("Unhandled Azure AI Foundry model family");
+      }
     default: {
       model satisfies never;
       return panic(`Unhandled model: ${String(model)}`);

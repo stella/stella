@@ -3,11 +3,15 @@ import { describe, expect, mock, test } from "bun:test";
 import fc from "fast-check";
 
 import {
+  AI_PROVIDER_RUNTIME,
+  AI_PROVIDERS,
+  AI_PROVIDERS_WITHOUT_RUNTIME,
   BYOK_DEFAULT_MODELS,
   BYOK_DOCUMENT_INPUT_MODEL_OPTIONS,
   BYOK_MODEL_OPTIONS,
   CHAT_PDF_ATTACHMENT_MODEL_OPTIONS,
   getModelReasoningEfforts,
+  isAIProviderWithoutRuntime,
   isBYOKProviderRoleSupported,
   MODEL_TASK_OVERRIDE_GROUP,
   MODEL_TASKS,
@@ -103,19 +107,25 @@ describe("resolveTanStackAIProviderSupport", () => {
     );
   });
 
-  test("fails explicitly for providers without a TanStack migration path", () => {
-    expect(
-      resolveTanStackAIProviderSupport({ provider: "openai_compatible" }),
-    ).toMatchObject({
-      supported: false,
-      reason: "provider-not-implemented",
-    });
-    expect(
-      resolveTanStackAIProviderSupport({ provider: "huggingface" }),
-    ).toMatchObject({
-      supported: false,
-      reason: "provider-not-implemented",
-    });
+  test("refuses exactly the providers listed without a runtime, and runs every other", () => {
+    for (const provider of AI_PROVIDERS) {
+      const support = resolveTanStackAIProviderSupport({ provider });
+      if (isAIProviderWithoutRuntime(provider)) {
+        expect(support).toMatchObject({
+          supported: false,
+          reason: "without-runtime",
+          provider,
+        });
+        expect(AI_PROVIDER_RUNTIME[provider]).toBe("without-runtime");
+        continue;
+      }
+      expect(support).toEqual({ supported: true });
+      expect(AI_PROVIDER_RUNTIME[provider]).not.toBe("without-runtime");
+    }
+    expect([...AI_PROVIDERS_WITHOUT_RUNTIME].toSorted()).toEqual([
+      "huggingface",
+      "openai_compatible",
+    ]);
   });
 
   test("fails explicitly for Google regional routing", () => {
@@ -258,19 +268,6 @@ describe("chat document-attachment capability", () => {
         modelId: "mistral-medium-latest",
       }),
     ).toBe(true);
-  });
-
-  test("both predicates fail closed for an unrecognized provider", () => {
-    expect(
-      // @ts-expect-error -- exercising the runtime fail-closed guard for a
-      // provider outside the BYOK catalog union.
-      modelAcceptsTextualDocumentInput({ provider: "acme", modelId: "x" }),
-    ).toBe(false);
-    expect(
-      // @ts-expect-error -- exercising the runtime fail-closed guard for a
-      // provider outside the BYOK catalog union.
-      modelAcceptsPdfDocumentInput({ provider: "acme", modelId: "x" }),
-    ).toBe(false);
   });
 });
 

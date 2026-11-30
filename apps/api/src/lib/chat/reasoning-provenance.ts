@@ -40,8 +40,10 @@ export const reasoningProvenanceForSignature = ({
   modelId,
   signature,
 }: ReasoningProvenanceForSignatureOptions): ReasoningProvenance | undefined => {
-  // A deployment name does not identify the model that reasoned, so nothing
-  // it produced is described well enough to replay.
+  // No deployment family replays reasoning (`reasoning-replay` is declared
+  // unsupported for every family in `AZURE_FOUNDRY_FAMILIES`, and that
+  // declaration fails typecheck if a family changes it), so nothing a
+  // deployment produced is stamped for replay.
   if (isTanStackDeploymentAIProvider(provider)) {
     return undefined;
   }

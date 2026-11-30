@@ -305,6 +305,7 @@ const PREDICATES: Readonly<Record<string, Predicate>> = {
     isChatModelReasoningEffortAvailable({
       modelId: modelOf(cassettes, combination.target),
       provider: combination.target.provider,
+      orgAIConfig: null,
       reasoningEffort: combination.effort,
     }),
 };

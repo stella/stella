@@ -2118,6 +2118,14 @@ test("an Azure resource saved before validation lists its deployments, picks one
     },
   );
   fireEvent.click(
+    providerQueries().getByRole("combobox", { name: labels.azure.family }),
+  );
+  const family = await screen.findByRole("option", { name: "OpenAI" });
+  act(() => {
+    fireEvent.pointerDown(family, { pointerType: "mouse", button: 0 });
+    fireEvent.click(family);
+  });
+  fireEvent.click(
     providerQueries().getByRole("button", { name: labels.azure.addDeployment }),
   );
   const pickDeployment = async (role: keyof typeof labels.roles) => {
@@ -2149,7 +2157,7 @@ test("an Azure resource saved before validation lists its deployments, picks one
   await pickDeployment("fast");
   await pickDeployment("reasoning");
   expect(screen.queryByText(labels.azure.chooseDeployments)).toBeNull();
-  // PDF has no Azure option: Azure models take no documents here.
+  // PDF has no Azure option: no listed deployment is a Claude one.
   expect(
     within(screen.getByRole("group", { name: labels.roles.pdf })).getByText(
       labels.roleUnavailable.replace("{provider}", () => "Azure AI Foundry"),
@@ -2165,7 +2173,7 @@ test("an Azure resource saved before validation lists its deployments, picks one
       {
         provider: "azure_foundry",
         endpoint,
-        deployments: ["contracts-gpt"],
+        deployments: [{ name: "contracts-gpt", family: "openai" }],
         region: "global",
       },
     ],

@@ -899,6 +899,13 @@ test("role comparison ignores insertion order while preserving default and expli
 
 describe("Azure AI Foundry deployments", () => {
   const ENDPOINT = "https://fixture.openai.azure.com/openai";
+  const GPT = { name: "contracts-gpt", family: "openai" } as const;
+  const MINI = { name: "contracts-mini", family: "openai" } as const;
+  const CLAUDE = {
+    name: "contracts-claude",
+    family: "anthropic",
+    catalogModelId: "claude-opus-5-5",
+  } as const;
   const azure = (
     overrides: Partial<Omit<AzureFoundryProviderDraft, "provider">> = {},
   ): AzureFoundryProviderDraft => ({
@@ -906,7 +913,7 @@ describe("Azure AI Foundry deployments", () => {
     apiKey: "",
     apiKeyMasked: "abcd****wxyz",
     endpoint: ENDPOINT,
-    deployments: ["contracts-gpt", "contracts-mini"],
+    deployments: [GPT, MINI],
     savedDeployments: "validated",
     region: "global",
     replacingKey: false,
@@ -922,12 +929,19 @@ describe("Azure AI Foundry deployments", () => {
           endpoint: ENDPOINT,
           deployments: {
             status: "validated",
-            deployments: ["contracts-gpt", "contracts-mini"],
+            deployments: [GPT, MINI],
           },
           region: "global",
         },
       ]),
-    ).toEqual([azure()]);
+    ).toEqual([
+      azure({
+        deployments: [
+          { ...GPT, catalogModelId: undefined },
+          { ...MINI, catalogModelId: undefined },
+        ],
+      }),
+    ]);
   });
 
   test("a resource saved before validation loads with no deployments and says so", () => {
@@ -948,12 +962,18 @@ describe("Azure AI Foundry deployments", () => {
 
   test("serializes only Azure's own fields, trimmed, keeping the saved key", () => {
     expect(
-      serializeProviderDrafts([azure({ endpoint: `  ${ENDPOINT}/v1  ` })]),
+      serializeProviderDrafts([
+        azure({
+          endpoint: `  ${ENDPOINT}/v1  `,
+          deployments: [GPT, CLAUDE],
+        }),
+      ]),
     ).toEqual([
       {
         provider: "azure_foundry",
         endpoint: `${ENDPOINT}/v1`,
-        deployments: ["contracts-gpt", "contracts-mini"],
+        // The recorded model is the API's to set, never the form's.
+        deployments: [GPT, { name: CLAUDE.name, family: CLAUDE.family }],
         region: "global",
       },
     ]);
@@ -981,14 +1001,14 @@ describe("Azure AI Foundry deployments", () => {
     );
     expect(
       hasUsableProviderDrafts([
-        { ...typed, endpoint: ENDPOINT, deployments: ["contracts-gpt"] },
+        { ...typed, endpoint: ENDPOINT, deployments: [GPT] },
       ]),
     ).toBe(true);
     expect(hasUsableProviderDrafts([azure()])).toBe(true);
   });
 
   test("checks a typed deployment name before it is listed", () => {
-    const deployments = ["contracts-gpt"];
+    const deployments = [GPT];
     expect(
       azureDeploymentNameIssue({ name: "gpt-5.mini_eu", deployments }),
     ).toBeNull();
@@ -1006,21 +1026,31 @@ describe("Azure AI Foundry deployments", () => {
         name: "one-more",
         deployments: Array.from(
           { length: AZURE_MAX_DEPLOYMENTS },
-          (_, index) => `deployment-${String(index)}`,
+          (_, index) =>
+            ({
+              name: `deployment-${String(index)}`,
+              family: "openai",
+            }) as const,
         ),
       }),
     ).toBe("limit");
   });
 
-  test("offers the row's deployments for every mode but PDF", () => {
+  test("offers the row's deployments for every mode, and only Claude ones for PDF", () => {
     const source = azure();
     expect(isProviderRoleSupported("azure_foundry", "chat")).toBe(true);
-    expect(isProviderRoleSupported("azure_foundry", "pdf")).toBe(false);
+    expect(isProviderRoleSupported("azure_foundry", "pdf")).toBe(true);
     expect(getModelOptionsForRole({ source, role: "reasoning" })).toEqual([
       "contracts-gpt",
       "contracts-mini",
     ]);
     expect(getModelOptionsForRole({ source, role: "pdf" })).toEqual([]);
+    expect(
+      getModelOptionsForRole({
+        source: azure({ deployments: [GPT, CLAUDE] }),
+        role: "pdf",
+      }),
+    ).toEqual(["contracts-claude"]);
     expect(
       getRolePickerRows({
         providers: [source],
@@ -1099,7 +1129,7 @@ describe("Azure AI Foundry deployments", () => {
     } as const;
     expect(
       retainRoleOverridesForProviders({
-        providers: [azure({ deployments: ["contracts-gpt"] })],
+        providers: [azure({ deployments: [GPT] })],
         overrides,
       }),
     ).toEqual({ chat: overrides.chat });
@@ -1126,7 +1156,14 @@ describe("Azure AI Foundry deployments", () => {
     ).toBe(false);
     expect(
       hasProviderCredentialChanges({
-        draft: azure({ deployments: ["contracts-gpt"] }),
+        draft: azure({ deployments: [GPT] }),
+        stored,
+      }),
+    ).toBe(true);
+    // A deployment moved to the other family is validated again.
+    expect(
+      hasProviderCredentialChanges({
+        draft: azure({ deployments: [GPT, { ...MINI, family: "anthropic" }] }),
         stored,
       }),
     ).toBe(true);

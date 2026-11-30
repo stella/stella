@@ -1,23 +1,34 @@
 import { describe, expect, test } from "bun:test";
 
+import { AZURE_FOUNDRY_MODEL_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
+
 import {
   AZURE_FOUNDRY_API_VERSION,
   azureFoundryConfigState,
-  azureFoundryResponsesBaseURL,
+  azureFoundryDeploymentModel,
+  azureFoundryResource,
   normalizeAzureFoundryBaseURL,
 } from "@/api/lib/azure-foundry";
+import { AZURE_FOUNDRY_FAMILY_RUNTIME } from "@/api/lib/tanstack-ai-models";
+
+const resourceOf = (endpoint: string) => {
+  const resource = azureFoundryResource(endpoint);
+  if (!resource.ok) {
+    throw new TypeError(resource.error);
+  }
+  return resource.resource;
+};
 
 /**
  * The URL a Responses request ends up at: the adapter posts to
  * `<baseURL>/responses` and appends `?api-version=<version>`.
  */
-const finalRequestURL = (endpoint: string): string => {
-  const base = azureFoundryResponsesBaseURL(endpoint);
-  if (!base.ok) {
-    throw new TypeError(base.error);
-  }
-  return `${base.baseURL}/responses?api-version=${AZURE_FOUNDRY_API_VERSION}`;
-};
+const finalRequestURL = (endpoint: string): string =>
+  `${AZURE_FOUNDRY_FAMILY_RUNTIME.openai.baseURL(resourceOf(endpoint))}/responses?api-version=${AZURE_FOUNDRY_API_VERSION}`;
+
+/** The URL a Messages request ends up at: `<baseURL>/v1/messages`. */
+const finalMessagesURL = (endpoint: string): string =>
+  `${AZURE_FOUNDRY_FAMILY_RUNTIME.anthropic.baseURL(resourceOf(endpoint))}/v1/messages`;
 
 describe("Azure AI Foundry request URL", () => {
   // Every shape the Azure portal shows, and every shape stored by an older
@@ -145,19 +156,49 @@ describe("Azure AI Foundry endpoint rules", () => {
   });
 });
 
+describe("Claude deployments on the resource's Foundry host", () => {
+  // `/anthropic` answers only on `<resource>.services.ai.azure.com`; every
+  // endpoint shape of the same resource reaches it there.
+  test.each([
+    "https://contoso.openai.azure.com",
+    "https://contoso.openai.azure.com/openai/v1",
+    "https://contoso.cognitiveservices.azure.com/openai",
+    "https://contoso.services.ai.azure.com",
+    "https://contoso.services.ai.azure.com/api/projects/contracts/openai/v1",
+  ])("%s", (endpoint) => {
+    expect(finalMessagesURL(endpoint)).toBe(
+      "https://contoso.services.ai.azure.com/anthropic/v1/messages",
+    );
+  });
+
+  test("every family's base URL stays on an Azure host of the resource", () => {
+    const resource = resourceOf("https://contoso.openai.azure.com");
+    for (const family of AZURE_FOUNDRY_MODEL_FAMILIES) {
+      const url = new URL(
+        AZURE_FOUNDRY_FAMILY_RUNTIME[family].baseURL(resource),
+      );
+      expect(url.protocol).toBe("https:");
+      expect(url.hostname.startsWith("contoso.")).toBe(true);
+      expect(normalizeAzureFoundryBaseURL(url.origin).ok).toBe(true);
+    }
+  });
+});
+
 describe("Azure AI Foundry config state", () => {
   const RESOURCE = "https://contoso.openai.azure.com/openai";
+  const CHAT = { name: "chat-prod", family: "openai" } as const;
+  const CLAUDE = { name: "claude", family: "anthropic" } as const;
 
-  test("validated deployments on an Azure host run on the resource's /openai/v1", () => {
+  test("validated deployments run on their resource", () => {
     expect(
       azureFoundryConfigState({
         baseURL: RESOURCE,
-        deployments: ["chat-prod", "fast"],
+        deployments: [CHAT, CLAUDE],
       }),
     ).toEqual({
       status: "validated",
-      deployments: ["chat-prod", "fast"],
-      responsesBaseURL: "https://contoso.openai.azure.com/openai/v1",
+      deployments: [CHAT, CLAUDE],
+      resource: { host: "contoso.openai.azure.com", name: "contoso" },
     });
   });
 
@@ -166,11 +207,11 @@ describe("Azure AI Foundry config state", () => {
       azureFoundryConfigState({
         baseURL:
           "https://contoso.services.ai.azure.com/api/projects/contracts/openai",
-        deployments: ["chat-prod"],
+        deployments: [CHAT],
       }),
     ).toMatchObject({
       status: "validated",
-      responsesBaseURL: "https://contoso.services.ai.azure.com/openai/v1",
+      resource: { host: "contoso.services.ai.azure.com", name: "contoso" },
     });
   });
 
@@ -188,8 +229,51 @@ describe("Azure AI Foundry config state", () => {
     expect(
       azureFoundryConfigState({
         baseURL: "https://gateway.example.com/openai",
-        deployments: ["chat-prod"],
+        deployments: [CHAT],
       }),
     ).toEqual({ status: "needs-validation", reason: "endpoint-invalid" });
+  });
+});
+
+describe("a deployment's underlying model", () => {
+  test("a served model Azure names maps to the family's catalog, date stamp or not", () => {
+    expect(
+      azureFoundryDeploymentModel({
+        name: "chat-prod",
+        family: "openai",
+        servedModel: "gpt-5.4-mini-2026-03-17",
+      }),
+    ).toEqual({ family: "openai", catalogModelId: "gpt-5.4-mini" });
+    expect(
+      azureFoundryDeploymentModel({
+        name: "reviewer",
+        family: "anthropic",
+        servedModel: "claude-opus-5-5",
+      }),
+    ).toEqual({ family: "anthropic", catalogModelId: "claude-opus-5-5" });
+  });
+
+  test("a report that repeats the deployment name, or names no catalog model, is no model", () => {
+    for (const deployment of [
+      // The Responses API body names the deployment, not the model.
+      {
+        name: "claude-opus-5-5",
+        family: "anthropic",
+        servedModel: "claude-opus-5-5",
+      },
+      // Not in the family's catalog (or in another family's).
+      {
+        name: "chat",
+        family: "openai",
+        servedModel: "gpt-4.1-mini-2025-04-14",
+      },
+      { name: "chat", family: "openai", servedModel: "claude-opus-5-5" },
+      // Nothing reported (a validation answered 429).
+      { name: "chat", family: "openai" },
+    ] as const) {
+      expect(azureFoundryDeploymentModel(deployment).catalogModelId).toBe(
+        undefined,
+      );
+    }
   });
 });

@@ -3,8 +3,11 @@ import { panic, Result } from "better-result";
 
 import {
   getModelImageInputCapability,
-  type OrganizationAIProvider,
+  type ImageInputCapability,
+  type TanStackAIProvider,
 } from "@stll/ai-catalog";
+import { resolveAzureFoundryCapability } from "@stll/ai-catalog/deployment-capabilities";
+import type { AzureFoundryDeploymentModel } from "@stll/ai-catalog/deployment-capabilities";
 import { CHAT_INPUT_REFUSAL_CODE } from "@stll/api-contract";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/bun";
 
@@ -169,10 +172,30 @@ const prepareBedrockImage = async (
   return Result.ok(output);
 };
 
+/**
+ * Whether the model behind a request reads images: the catalog's row for a
+ * catalog model, the family's declaration for a deployment.
+ */
+const imageInputCapabilityOf = ({
+  provider,
+  modelId,
+  deployment,
+}: {
+  provider: TanStackAIProvider;
+  modelId: string;
+  deployment?: AzureFoundryDeploymentModel | undefined;
+}): ImageInputCapability | undefined =>
+  deployment === undefined
+    ? getModelImageInputCapability({ provider, modelId })
+    : resolveAzureFoundryCapability(deployment, "image-input");
+
 type PrepareProviderImageMessagesOptions = {
   messages: ModelMessage[];
   modelId: string;
-  provider: OrganizationAIProvider;
+  /** The catalog provider whose API the adapter speaks. */
+  provider: TanStackAIProvider;
+  /** Present when `modelId` names an organization's deployment. */
+  deployment?: AzureFoundryDeploymentModel | undefined;
   preparedImages?: PreparedBedrockImages;
 };
 
@@ -180,6 +203,7 @@ export const prepareProviderImageMessages = async ({
   messages,
   modelId,
   provider,
+  deployment,
   preparedImages,
 }: PrepareProviderImageMessagesOptions): Promise<
   Result<ModelMessage[], HandlerError>
@@ -191,7 +215,7 @@ export const prepareProviderImageMessages = async ({
   if (!hasImages) {
     return Result.ok(messages);
   }
-  const capability = getModelImageInputCapability({ provider, modelId });
+  const capability = imageInputCapabilityOf({ provider, modelId, deployment });
   switch (capability) {
     case "unsupported":
       return Result.err(imageInputUnsupportedError());
@@ -239,7 +263,8 @@ export const prepareProviderImageMessages = async ({
 /** Every adapter request, including structured output and later tool iterations. */
 export const withProviderImageInput = (
   adapter: AnyTextAdapter,
-  provider: OrganizationAIProvider,
+  provider: TanStackAIProvider,
+  deployment?: AzureFoundryDeploymentModel,
 ): AnyTextAdapter => {
   // Factories create fresh adapters per turn. Nothing is retained by the shared
   // factory or across tenants; the bounded LRU dies with this adapter.
@@ -257,6 +282,7 @@ export const withProviderImageInput = (
       messages,
       modelId,
       provider,
+      deployment,
       preparedImages,
     });
   const chatStream: AnyTextAdapter["chatStream"] = async function* (options) {

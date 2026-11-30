@@ -103,16 +103,19 @@
       "azure": {
         "addDeployment": "Pridať nasadenie",
         "chooseDeployments": "V časti Rozšírené zvoľte pre každý mód nasadenie Azure.",
+        "chooseFamily": "Najprv zvoľte rodinu modelov nasadenia.",
         "deploymentDuplicate": "{deployment} už v zozname je.",
         "deploymentInvalid": "Názov nasadenia začína písmenom alebo číslicou a obsahuje iba písmená, číslice, bodky, pomlčky a podčiarkovníky, najviac 64 znakov.",
         "deploymentLimit": "Zoznam je plný. Ak chcete pridať ďalšie nasadenie, niektoré odstráňte.",
         "deployments": "Nasadenia",
         "deploymentsHint": "Zadajte názov každého nasadenia presne tak, ako je uvedený v Azure.",
-        "endpointHint": "Endpoint prostriedku alebo endpoint projektu Foundry, ako ho zobrazuje portál Azure. Nasadenia sa vždy volajú cez samotný prostriedok.",
+        "endpointHint": "Endpoint prostriedku alebo endpoint projektu Foundry, ako ho zobrazuje portál Azure. Nasadenia sa vždy volajú cez samotný prostriedok, nasadenia Claude cez jeho hostiteľa Foundry.",
+        "family": "Rodina modelov",
+        "familyFor": "Rodina modelov nasadenia {deployment}",
         "needsValidation": "Zadajte znova endpoint a nasadenia tohto prostriedku a uložte ich, aby sa overili. Dovtedy požiadavky AI cez Azure zlyhajú.",
         "noDeployments": "Zatiaľ nie sú uvedené žiadne nasadenia.",
         "removeDeployment": "Odstrániť {deployment}",
-        "scope": "Každé nasadenie musí používať model OpenAI, ktorý obsluhuje Responses API. Iné modely Foundry, napríklad Mistral, Llama alebo DeepSeek, nie sú podporované a mód PDF nie je k dispozícii."
+        "scope": "Pri každom nasadení zvoľte, či používa model OpenAI, alebo model Claude. Nasadenia Claude obsluhujú aj mód PDF. Iné modely Foundry, napríklad Mistral, Llama alebo DeepSeek, nie sú podporované."
       },
       "azureModelNotEnabled": "Skontrolujte, či nasadenie modelu existuje vo vybranom prostriedku a oblasti Azure a či k nemu má tento kľúč prístup.",
       "baseUrl": "Základná URL",

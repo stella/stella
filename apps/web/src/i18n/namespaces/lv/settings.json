@@ -103,16 +103,19 @@
       "azure": {
         "addDeployment": "Pievienot izvietojumu",
         "chooseDeployments": "Sadaļā “Papildu iestatījumi” katram režīmam izvēlieties Azure izvietojumu.",
+        "chooseFamily": "Vispirms izvēlieties izvietojuma modeļu saimi.",
         "deploymentDuplicate": "{deployment} jau ir sarakstā.",
         "deploymentInvalid": "Izvietojuma nosaukums sākas ar burtu vai ciparu un satur tikai burtus, ciparus, punktus, defises un pasvītras, ne vairāk kā 64 rakstzīmes.",
         "deploymentLimit": "Saraksts ir pilns. Noņemiet izvietojumu, lai pievienotu citu.",
         "deployments": "Izvietojumi",
         "deploymentsHint": "Ievadiet katra izvietojuma nosaukumu tieši tā, kā tas redzams Azure.",
-        "endpointHint": "Resursa vai Foundry projekta galamērķis, kā tas redzams Azure portālā. Izvietojumi vienmēr tiek izsaukti caur pašu resursu.",
+        "endpointHint": "Resursa vai Foundry projekta galamērķis, kā tas redzams Azure portālā. Izvietojumi vienmēr tiek izsaukti caur pašu resursu, Claude izvietojumi caur tā Foundry resursdatoru.",
+        "family": "Modeļu saime",
+        "familyFor": "Izvietojuma {deployment} modeļu saime",
         "needsValidation": "Vēlreiz ievadiet šī resursa galamērķi un izvietojumus un saglabājiet, lai tos pārbaudītu. Līdz tam AI pieprasījumi caur Azure neizdodas.",
         "noDeployments": "Vēl nav norādīts neviens izvietojums.",
         "removeDeployment": "Noņemt {deployment}",
-        "scope": "Katram izvietojumam jāizmanto OpenAI modelis, ko apkalpo Responses API. Citi Foundry modeļi, piemēram, Mistral, Llama vai DeepSeek, netiek atbalstīti, un PDF režīms nav pieejams."
+        "scope": "Katram izvietojumam izvēlieties, vai tas izmanto OpenAI modeli vai Claude modeli. Claude izvietojumi apkalpo arī PDF režīmu. Citi Foundry modeļi, piemēram, Mistral, Llama vai DeepSeek, netiek atbalstīti."
       },
       "azureModelNotEnabled": "Pārbaudiet, vai modeļa izvietojums pastāv atlasītajā Azure resursā un reģionā un vai šai atslēgai ir piekļuve tam.",
       "baseUrl": "Bāzes URL",

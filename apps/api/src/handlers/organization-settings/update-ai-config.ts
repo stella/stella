@@ -2,8 +2,6 @@ import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import {
-  AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN,
-  AZURE_FOUNDRY_MAX_DEPLOYMENTS,
   inheritedOverrideGroup,
   MODEL_OVERRIDE_GROUP_TASK,
   MODEL_OVERRIDE_GROUPS,
@@ -44,7 +42,12 @@ import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbou
 import type { ThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import {
   azureFoundryConfigState,
+  azureFoundryDeploymentsInputSchema,
   normalizeAzureFoundryBaseURL,
+} from "@/api/lib/azure-foundry";
+import type {
+  AzureFoundryDeployment,
+  AzureFoundryDeploymentInput,
 } from "@/api/lib/azure-foundry";
 import { createSafeId } from "@/api/lib/branded-types";
 import { OPTIONAL_ANTHROPIC_WORKSPACE_ID_PATTERN } from "@/api/lib/chat/anthropic-config";
@@ -71,19 +74,7 @@ const providerBody = v.object({
   region: v.optional(v.picklist(["global", "eu", "ch"])),
   // Azure AI Foundry only. Absent keeps the stored value.
   endpoint: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(2048))),
-  deployments: v.optional(
-    v.pipe(
-      v.array(
-        v.pipe(
-          v.string(),
-          v.maxLength(64),
-          v.regex(new RegExp(AZURE_FOUNDRY_DEPLOYMENT_NAME_PATTERN, "u")),
-        ),
-      ),
-      v.minLength(1),
-      v.maxLength(AZURE_FOUNDRY_MAX_DEPLOYMENTS),
-    ),
-  ),
+  deployments: v.optional(azureFoundryDeploymentsInputSchema),
 });
 
 const modelSelectionBody = v.object({
@@ -306,7 +297,13 @@ const updateAIConfig = createSafeRootHandler(
     }
 
     const orgConfig: OrgAIConfig = {
-      providers: providerResult.providers,
+      providers: providerResult.providers.map((providerConfig) => {
+        const validated = providersToValidate.indexOf(providerConfig);
+        return withValidatedDeployments({
+          providerConfig,
+          result: validated === -1 ? undefined : validationResults[validated],
+        });
+      }),
       overrideModels: modelResult.overrideModels,
       decision,
     };
@@ -369,6 +366,24 @@ const updateAIConfig = createSafeRootHandler(
 type ValidationResult = ProviderProbeResult;
 
 /**
+ * A provider config as stored after its validation: an Azure config records
+ * each deployment as the probe returned it, with the model Azure reported
+ * serving it. A config that was not validated on this save is kept as is.
+ */
+const withValidatedDeployments = ({
+  providerConfig,
+  result,
+}: {
+  providerConfig: OrgAIProviderConfig;
+  result: ValidationResult | undefined;
+}): OrgAIProviderConfig =>
+  providerConfig.provider === "azure_foundry" &&
+  result?.valid === true &&
+  result.azureDeployments !== undefined
+    ? { ...providerConfig, deployments: [...result.azureDeployments] }
+    : providerConfig;
+
+/**
  * The first role that owns its task and resolves to no model. A deployment
  * provider has no catalog default, so an organization configured with only
  * those picks a deployment for every such role; PDF stays unassigned when no
@@ -394,7 +409,7 @@ type ProviderConfigInput = {
   anthropicWorkspaceId?: string | undefined;
   region?: DataRegion | undefined;
   endpoint?: string | undefined;
-  deployments?: string[] | undefined;
+  deployments?: readonly AzureFoundryDeploymentInput[] | undefined;
 };
 
 type AzureFoundryProviderConfig = Extract<
@@ -427,15 +442,22 @@ const resolveAzureFoundryConfig = ({
   if (!normalized.ok) {
     return { valid: false, error: normalized.error };
   }
+  const stored = validatedDeployments(existing);
   const deployments =
-    providerInput.deployments ?? validatedDeployments(existing);
+    providerInput.deployments === undefined
+      ? stored
+      : providerInput.deployments.map((input) =>
+          keptDeployment({ input, stored }),
+        );
   if (deployments === undefined) {
     return {
       valid: false,
       error: "Add at least one deployment for azure_foundry",
     };
   }
-  if (new Set(deployments).size !== deployments.length) {
+  if (
+    new Set(deployments.map(({ name }) => name)).size !== deployments.length
+  ) {
     return {
       valid: false,
       error: "Each azure_foundry deployment can be listed once",
@@ -459,7 +481,7 @@ const resolveAzureFoundryConfig = ({
  */
 const validatedDeployments = (
   existing: AzureFoundryProviderConfig | undefined,
-): string[] | undefined => {
+): AzureFoundryDeployment[] | undefined => {
   if (existing === undefined) {
     return undefined;
   }
@@ -468,6 +490,24 @@ const validatedDeployments = (
     ? undefined
     : deployments;
 };
+
+/**
+ * A listed deployment as stored: an unchanged one keeps the model its last
+ * validation recorded, until a save validates it again and records anew.
+ */
+const keptDeployment = ({
+  input,
+  stored,
+}: {
+  input: AzureFoundryDeploymentInput;
+  stored: readonly AzureFoundryDeployment[] | undefined;
+}): AzureFoundryDeployment =>
+  stored?.find(
+    ({ name, family }) => name === input.name && family === input.family,
+  ) ?? { name: input.name, family: input.family };
+
+const deploymentKey = ({ name, family }: AzureFoundryDeployment): string =>
+  `${family}:${name}`;
 
 /** Whether a resolved Azure config differs from what was last validated. */
 const azureFoundryConfigChanged = (
@@ -481,7 +521,8 @@ const azureFoundryConfigChanged = (
   return (
     state.status === "needs-validation" ||
     config.baseURL !== existing.baseURL ||
-    config.deployments?.join("\n") !== state.deployments.join("\n")
+    config.deployments?.map(deploymentKey).join("\n") !==
+      state.deployments.map(deploymentKey).join("\n")
   );
 };
 

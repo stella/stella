@@ -5,8 +5,9 @@ import * as v from "valibot";
 
 import { getModelReasoningCapabilities } from "@stll/ai-catalog";
 import type {
-  OrganizationAIProvider,
   ReasoningProvenance,
+  TanStackAIProvider,
+  TanStackDeploymentAIProvider,
 } from "@stll/ai-catalog";
 
 import {
@@ -58,10 +59,35 @@ export const createTurnReasoningDropEmitter = (
     emit({ ...drop, count: drop.count - previous });
   };
 };
+/**
+ * The request a transcript is closed for. A catalog provider's adapter
+ * speaks its own API, and `modelId` is the catalog id whose reasoning
+ * capabilities apply. A deployment's adapter speaks `wire`'s API, which
+ * decides the transcript rules, while replayed reasoning must come from the
+ * deployment provider itself, and `reasoningModelId` is its underlying
+ * catalog model, absent when the catalog does not describe it.
+ */
+export type TranscriptTarget =
+  | { provider: TanStackAIProvider; modelId: string; wire?: undefined }
+  | {
+      provider: TanStackDeploymentAIProvider;
+      wire: TanStackAIProvider;
+      reasoningModelId: string | undefined;
+    };
+
+const transcriptWire = (target: TranscriptTarget): TanStackAIProvider =>
+  target.wire ?? target.provider;
+
 type BuildClosedTranscriptOptions = {
   messages: readonly ModelMessage[];
-  target: { provider: OrganizationAIProvider; modelId: string };
+  target: TranscriptTarget;
   onReasoningDropped?: (drop: ReplayDrop) => void;
+};
+
+const reasoningCapabilitiesOf = (target: TranscriptTarget) => {
+  const modelId =
+    target.wire === undefined ? target.modelId : target.reasoningModelId;
+  return modelId === undefined ? null : getModelReasoningCapabilities(modelId);
 };
 
 const provenanceOf = (value: unknown): ReasoningProvenance | undefined =>
@@ -76,7 +102,7 @@ export const buildClosedTranscript = ({
   onReasoningDropped = emitReasoningReplayDroppedMetric,
 }: BuildClosedTranscriptOptions): ClosedTranscript => {
   // A model the catalog does not describe accepts no replayed reasoning.
-  const capabilities = getModelReasoningCapabilities(target.modelId);
+  const capabilities = reasoningCapabilitiesOf(target);
   const drops = new Map<string, ReplayDrop>();
   const recordDrop = (dimensions: Omit<ReplayDrop, "count">): void => {
     const key = replayDropKey(dimensions);
@@ -146,7 +172,7 @@ export const buildClosedTranscript = ({
     return result;
   });
   const paired =
-    target.provider === "openai"
+    transcriptWire(target) === "openai"
       ? withResponsesReasoningPairedToCalls(bound)
       : bound;
   for (const [index, message] of paired.entries()) {
@@ -165,7 +191,7 @@ export const buildClosedTranscript = ({
   }
   const transcript = v.parse(
     closedTranscriptSchema,
-    closeToolCalls(paired, target.provider),
+    closeToolCalls(paired, transcriptWire(target)),
   );
   for (const drop of drops.values()) {
     onReasoningDropped(drop);
@@ -178,7 +204,7 @@ export type ContinuationThinking = (typeof CONTINUATION_THINKING)[number];
 
 type ContinuationThinkingOptions = {
   transcript: ClosedTranscript;
-  target: { provider: OrganizationAIProvider; modelId: string };
+  target: TranscriptTarget;
   /** Whether the request as built asks the model to think. */
   thinkingRequested: boolean;
   onReasoningDropped?: (drop: ReplayDrop) => void;
@@ -198,9 +224,9 @@ export const continuationThinkingFor = ({
   thinkingRequested,
   onReasoningDropped = emitReasoningReplayDroppedMetric,
 }: ContinuationThinkingOptions): ContinuationThinking => {
-  const capabilities = getModelReasoningCapabilities(target.modelId);
+  const capabilities = reasoningCapabilitiesOf(target);
   if (
-    target.provider !== "anthropic" ||
+    transcriptWire(target) !== "anthropic" ||
     !thinkingRequested ||
     capabilities === null ||
     capabilities.anthropicThinking === "none"
@@ -232,7 +258,7 @@ export const continuationThinkingFor = ({
 
 const closeToolCalls = (
   messages: readonly ModelMessage[],
-  provider: OrganizationAIProvider,
+  provider: TanStackAIProvider,
 ) => {
   const results = new Map<string, ModelMessage>();
   const calls = new Set<string>();

@@ -10,6 +10,8 @@ import { withModelPlaceholdersOmitted } from "@stll/agent-input";
 import type {
   OrganizationAIProvider,
   ReasoningProvenance,
+  TanStackAIProvider,
+  TanStackDeploymentAIProvider,
 } from "@stll/ai-catalog";
 import { Temporal } from "@stll/time";
 
@@ -22,6 +24,7 @@ import {
 import type {
   ClosedTranscript,
   ContinuationThinking,
+  TranscriptTarget,
 } from "@/api/lib/chat/closed-transcript";
 import {
   requestedOutputCeiling,
@@ -446,12 +449,49 @@ async function* withOneTerminalEvent(
   }
 }
 
+/**
+ * Who decides a contracted adapter's stream: a catalog provider, whose
+ * adapter speaks its own API and whose requested ids are catalog ids, or a
+ * deployment. A deployment's adapter speaks `wire`'s API (its stop reasons,
+ * output ceiling option and transcript rules apply), while its reasoning
+ * stays the deployment provider's and its reasoning capabilities are its
+ * underlying catalog model's, when stella knows it.
+ */
+export type StreamContractTarget =
+  | TanStackAIProvider
+  | {
+      provider: TanStackDeploymentAIProvider;
+      wire: TanStackAIProvider;
+      catalogModelId: string | undefined;
+    };
+
+/** The catalog provider whose API the target's adapter speaks. */
+const wireOf = (target: StreamContractTarget): TanStackAIProvider =>
+  typeof target === "string" ? target : target.wire;
+
+/** The request a contracted adapter closes its transcript for. */
+const transcriptTargetOf = (
+  target: StreamContractTarget,
+  requested: string,
+): TranscriptTarget =>
+  typeof target === "string"
+    ? { provider: target, modelId: requested }
+    : {
+        provider: target.provider,
+        wire: target.wire,
+        reasoningModelId: target.catalogModelId,
+      };
+
+/** Who owns the reasoning a target's adapter produces. */
+const providerOf = (target: StreamContractTarget): OrganizationAIProvider =>
+  typeof target === "string" ? target : target.provider;
+
 type StreamContract = {
   /** The adapter the contract wraps, never itself contracted. */
   adapter: AnyTextAdapter;
   /** The run's tool call ids; absent outside a chat run. */
   ledger: ToolCallIdLedger | undefined;
-  provider: OrganizationAIProvider | undefined;
+  target: StreamContractTarget | undefined;
   reasoning: Map<string, ReasoningProvenance>;
 };
 
@@ -568,20 +608,21 @@ const withContinuationThinking = (
 };
 
 const contracted = (contract: StreamContract): AnyTextAdapter => {
-  const { adapter, ledger, provider, reasoning } = contract;
+  const { adapter, ledger, target, reasoning } = contract;
+  const wire = target === undefined ? undefined : wireOf(target);
   const onReasoningDropped = createTurnReasoningDropEmitter();
   const decided = (chunks: AsyncIterable<StreamChunk>) =>
-    provider === undefined
+    wire === undefined
       ? chunks
       : withDecidedStopReasons(chunks, {
-          provider,
+          provider: wire,
           unfinishedCode: INCOMPLETE_STREAM_CODE,
         });
   const closeMessages = (
     requested: Pick<ChatStreamOptions, "messages" | "model">,
     activeReasoning: Map<string, ReasoningProvenance>,
   ): ClosedTranscript | undefined =>
-    provider === undefined
+    target === undefined
       ? undefined
       : buildClosedTranscript({
           messages: requested.messages.map((message): ModelMessage => ({
@@ -622,7 +663,7 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
                   }),
                 }),
           })),
-          target: { provider, modelId: requested.model },
+          target: transcriptTargetOf(target, requested.model),
           onReasoningDropped,
         });
   // Every request path closes its transcript here, so none can send a
@@ -631,14 +672,14 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
     requested: ChatStreamOptions,
   ): ClosedProviderRequest | undefined => {
     const closed = closeMessages(requested, reasoning);
-    if (closed === undefined || provider === undefined) {
+    if (closed === undefined || target === undefined) {
       return undefined;
     }
     return withContinuationThinking(
       { ...requested, messages: closed },
       continuationThinkingFor({
         transcript: closed,
-        target: { provider, modelId: requested.model },
+        target: transcriptTargetOf(target, requested.model),
         thinkingRequested: requestsThinking(requested.modelOptions),
         onReasoningDropped,
       }),
@@ -647,17 +688,17 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
   const chatStream: AnyTextAdapter["chatStream"] = (requested) => {
     const closedRequest = closeRequest(requested);
     const options = closedRequest ?? requested;
-    refuseTurnPausingRequest(provider, options);
+    refuseTurnPausingRequest(wire, options);
     const dispatched =
       closedRequest === undefined
         ? adapter.chatStream(requested)
         : dispatchClosedRequest(adapter, closedRequest);
     const produced =
-      provider === undefined
+      target === undefined
         ? dispatched
         : withProducedReasoning({
             chunks: dispatched,
-            provider,
+            provider: providerOf(target),
             modelId: requested.model,
             reasoning,
           });
@@ -674,9 +715,9 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
           ),
           {
             ceiling:
-              provider === undefined
+              wire === undefined
                 ? undefined
-                : requestedOutputCeiling(provider, options.modelOptions),
+                : requestedOutputCeiling(wire, options.modelOptions),
           },
         ),
         options,
@@ -710,7 +751,7 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
               });
         };
   const proxy = new Proxy(adapter, {
-    get: (target, key) => {
+    get: (wrapped, key) => {
       if (key === "chatStream") {
         return chatStream;
       }
@@ -720,11 +761,11 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
       if (key === "structuredOutputStream") {
         return structuredOutputStream;
       }
-      const value: unknown = Reflect.get(target, key, target);
+      const value: unknown = Reflect.get(wrapped, key, wrapped);
       if (typeof value !== "function") {
         return value;
       }
-      const bound: unknown = value.bind(target);
+      const bound: unknown = value.bind(wrapped);
       return bound;
     },
   });
@@ -735,8 +776,8 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
 /**
  * `adapter` with its chat stream held to the contract above. Every other
  * member is the adapter's own, its methods bound to it, so class state
- * (private fields included) keeps working. `provider` names the table the
- * adapter's stop reasons are decided by (`provider-stop-reasons.ts`); an
+ * (private fields included) keeps working. `target` names the provider whose
+ * table decides the adapter's stop reasons (`provider-stop-reasons.ts`); an
  * adapter that reports none (a mock) passes its terminal event through. A
  * request whose turn could pause, which no run can continue yet, is refused
  * before it is sent (`refuseTurnPausingRequest`), and reasoning another
@@ -747,7 +788,7 @@ const contracted = (contract: StreamContract): AnyTextAdapter => {
  */
 export const withProviderStreamContract = (
   adapter: AnyTextAdapter,
-  provider?: OrganizationAIProvider,
+  target?: StreamContractTarget,
 ): AnyTextAdapter => {
   if (streamContracts.has(adapter)) {
     panic("The adapter is already held to the provider stream contract");
@@ -755,7 +796,7 @@ export const withProviderStreamContract = (
   return contracted({
     adapter,
     ledger: undefined,
-    provider,
+    target,
     reasoning: new Map(),
   });
 };
@@ -777,7 +818,7 @@ export const withRunToolCallIds = (
   return contracted({
     adapter: contract.adapter,
     ledger,
-    provider: contract.provider,
+    target: contract.target,
     reasoning: new Map(),
   });
 };

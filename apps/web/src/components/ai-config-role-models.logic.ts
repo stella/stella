@@ -10,7 +10,6 @@ import {
   inheritedOverrideGroup,
   isBYOKModelRoleSupported,
   isBYOKProviderRoleSupported,
-  MODEL_OVERRIDE_GROUP_TASK,
   MODEL_OVERRIDE_GROUPS,
   TANSTACK_DEPLOYMENT_AI_PROVIDERS,
 } from "@stll/ai-catalog";
@@ -19,7 +18,11 @@ import type {
   OrganizationAIProvider,
   TanStackDeploymentAIProvider,
 } from "@stll/ai-catalog";
-import { MODEL_DEFAULTS_LEDGER } from "@stll/ai-catalog/model-defaults-ledger";
+import {
+  AZURE_FOUNDRY_MODEL_FAMILIES,
+  azureFoundryDeploymentServesRole,
+} from "@stll/ai-catalog/deployment-capabilities";
+import type { AzureFoundryModelFamily } from "@stll/ai-catalog/deployment-capabilities";
 
 import type { TranslationKey } from "@/i18n/types";
 import type { OrganizationAIConfig } from "@/lib/organization/ai-config-queries";
@@ -119,11 +122,23 @@ export type CatalogProviderDraft = ProviderCredentialFields & {
  */
 type AzureDeploymentsStatus = "validated" | "needs-validation" | "unsaved";
 
+/**
+ * One deployment on an Azure row: its name exactly as in Azure (the model id
+ * roles pick), the model family the admin says it serves, and the catalog
+ * model the last validation found it serving, if any.
+ */
+export type AzureDeploymentDraft = {
+  name: string;
+  family: AzureFoundryModelFamily;
+  catalogModelId?: string | undefined;
+};
+
+export const AZURE_DEPLOYMENT_FAMILIES = AZURE_FOUNDRY_MODEL_FAMILIES;
+
 export type AzureFoundryProviderDraft = ProviderCredentialFields & {
   provider: "azure_foundry";
   endpoint: string;
-  /** Deployment names exactly as in Azure; these are the row's model ids. */
-  deployments: readonly string[];
+  deployments: readonly AzureDeploymentDraft[];
   savedDeployments: AzureDeploymentsStatus;
 };
 
@@ -154,7 +169,7 @@ export const azureDeploymentNameIssue = ({
   deployments,
 }: {
   name: string;
-  deployments: readonly string[];
+  deployments: readonly AzureDeploymentDraft[];
 }): AzureDeploymentNameIssue | null => {
   if (deployments.length >= AZURE_MAX_DEPLOYMENTS) {
     return "limit";
@@ -162,15 +177,24 @@ export const azureDeploymentNameIssue = ({
   if (!AZURE_DEPLOYMENT_NAME_PATTERN.test(name)) {
     return "invalid";
   }
-  return deployments.includes(name) ? "duplicate" : null;
+  return deployments.some((deployment) => deployment.name === name)
+    ? "duplicate"
+    : null;
 };
 
 const isAzureDraftComplete = (draft: AzureFoundryProviderDraft): boolean =>
   draft.endpoint.trim().length > 0 &&
   draft.deployments.length > 0 &&
   draft.deployments.length <= AZURE_MAX_DEPLOYMENTS &&
-  new Set(draft.deployments).size === draft.deployments.length &&
-  draft.deployments.every((name) => AZURE_DEPLOYMENT_NAME_PATTERN.test(name));
+  new Set(draft.deployments.map(({ name }) => name)).size ===
+    draft.deployments.length &&
+  draft.deployments.every(({ name }) =>
+    AZURE_DEPLOYMENT_NAME_PATTERN.test(name),
+  );
+
+/** A deployment's identity as saved: a family change is a change. */
+const deploymentKey = ({ name, family }: AzureDeploymentDraft): string =>
+  `${family}:${name}`;
 
 type ProviderCredentialChangesOptions = {
   draft: ProviderCredentialDraft;
@@ -200,7 +224,8 @@ const haveProviderSettingsChanged = ({
     return (
       saved === undefined ||
       draft.endpoint.trim() !== saved.endpoint ||
-      draft.deployments.join("\n") !== saved.deployments.join("\n")
+      draft.deployments.map(deploymentKey).join("\n") !==
+        saved.deployments.map(deploymentKey).join("\n")
     );
   }
   const saved = stored?.provider === "azure_foundry" ? undefined : stored;
@@ -255,7 +280,14 @@ export type ModelOption = ModelSelection & {
 };
 
 type StoredAzureDeployments =
-  | { status: "validated"; deployments: readonly string[] }
+  | {
+      status: "validated";
+      deployments: readonly {
+        name: string;
+        family: AzureFoundryModelFamily;
+        catalogModelId?: string | undefined;
+      }[];
+    }
   | { status: "needs-validation" };
 
 export type StoredProviderConfig = {
@@ -290,7 +322,7 @@ export type SerializedProviderConfig =
       provider: "azure_foundry";
       apiKey?: string;
       endpoint?: string;
-      deployments?: string[];
+      deployments?: { name: string; family: AzureFoundryModelFamily }[];
       region: RegionValue;
     };
 
@@ -312,14 +344,17 @@ const MODEL_OPTIONS_BY_PROVIDER = BYOK_MODEL_OPTIONS satisfies Record<
   readonly string[]
 >;
 
+/**
+ * Whether a provider can serve a role at all. A deployment provider can serve
+ * every role; which of its deployments do is each one's family's declaration
+ * (`getModelOptionsForRole`).
+ */
 export const isProviderRoleSupported = (
   provider: ProviderValue,
   role: RoleValue,
 ): boolean =>
-  provider === "azure_foundry"
-    ? MODEL_DEFAULTS_LEDGER[MODEL_OVERRIDE_GROUP_TASK[role]][provider].kind !==
-      "unsupported"
-    : isBYOKProviderRoleSupported({ provider, role });
+  provider === "azure_foundry" ||
+  isBYOKProviderRoleSupported({ provider, role });
 
 /**
  * A provider's default for a role: the catalog's model, `unsupported`, or
@@ -332,10 +367,38 @@ export const providerRoleDefault = (
   if (provider !== "azure_foundry") {
     return DEFAULT_MODELS_BY_PROVIDER[provider][role];
   }
-  return isProviderRoleSupported(provider, role)
-    ? ({ kind: "deployment" } as const)
-    : ({ kind: "unsupported" } as const);
+  return { kind: "deployment" } as const;
 };
+
+/** The deployments of an Azure row that can serve a role. */
+const deploymentsServingRole = (
+  deployments: readonly AzureDeploymentDraft[],
+  role: RoleValue,
+): readonly string[] =>
+  deployments
+    .filter((deployment) =>
+      azureFoundryDeploymentServesRole(
+        {
+          family: deployment.family,
+          catalogModelId: deployment.catalogModelId,
+        },
+        role,
+      ),
+    )
+    .map(({ name }) => name);
+
+/**
+ * Whether a configured provider has a model for a role: a catalog provider
+ * whose catalog serves it, or an Azure row with a deployment whose family
+ * does.
+ */
+export const isSourceRoleSupported = (
+  source: ProviderModelSource,
+  role: RoleValue,
+): boolean =>
+  source.provider === "azure_foundry"
+    ? deploymentsServingRole(source.deployments, role).length > 0
+    : isProviderRoleSupported(source.provider, role);
 
 export const getModelOptionsForRole = ({
   source,
@@ -348,7 +411,7 @@ export const getModelOptionsForRole = ({
     return [];
   }
   if (source.provider === "azure_foundry") {
-    return source.deployments;
+    return deploymentsServingRole(source.deployments, role);
   }
   const { provider } = source;
   return MODEL_OPTIONS_BY_PROVIDER[provider].filter((modelId) =>
@@ -405,7 +468,14 @@ const draftFromStoredProvider = (
       apiKey: "",
       apiKeyMasked: providerConfig.apiKeyMasked,
       endpoint: providerConfig.endpoint ?? "",
-      deployments: stored?.status === "validated" ? stored.deployments : [],
+      deployments:
+        stored?.status === "validated"
+          ? stored.deployments.map(({ name, family, catalogModelId }) => ({
+              name,
+              family,
+              catalogModelId,
+            }))
+          : [],
       savedDeployments: stored?.status ?? "needs-validation",
       region: "global",
       replacingKey: false,
@@ -497,7 +567,7 @@ const isSelectionOffered = ({
   }
   return (
     source.provider !== "azure_foundry" ||
-    source.deployments.includes(selection.modelId)
+    deploymentsServingRole(source.deployments, role).includes(selection.modelId)
   );
 };
 
@@ -597,7 +667,8 @@ export const roleOverridesFromStoredModels = ({
  * Roles the admin must pick a model for: no configured provider has a
  * catalog default for them, yet one serves them. That is an organization
  * whose only providers are Azure deployments, for every role that owns its
- * task (browse follows fast) and that Azure serves (not PDF).
+ * task (browse follows fast). PDF may stay unassigned, as the API allows:
+ * PDF flows then report that no model reads documents.
  */
 export const rolesRequiringPick = (
   providers: readonly ProviderModelSource[],
@@ -605,6 +676,7 @@ export const rolesRequiringPick = (
   ROLE_KEYS.filter(
     (role) =>
       inheritedOverrideGroup(role) === null &&
+      role !== "pdf" &&
       providers.some(({ provider }) =>
         isProviderRoleSupported(provider, role),
       ) &&
@@ -670,11 +742,7 @@ export const retainRoleOverridesForProviders = ({
       continue;
     }
     if (selection === null) {
-      if (
-        providers.some(({ provider }) =>
-          isProviderRoleSupported(provider, role),
-        )
-      ) {
+      if (providers.some((source) => isSourceRoleSupported(source, role))) {
         entries.push([role, null]);
       }
       continue;
@@ -710,7 +778,7 @@ const modelIdsOffered = (
     return getModelOptionsForRole({ source, role });
   }
   return source.provider === "azure_foundry"
-    ? source.deployments
+    ? source.deployments.map(({ name }) => name)
     : MODEL_OPTIONS_BY_PROVIDER[source.provider];
 };
 
@@ -876,7 +944,12 @@ const serializeProviderDraft = (
       ...replacementKey,
       ...(endpoint ? { endpoint } : {}),
       ...(providerDraft.deployments.length > 0
-        ? { deployments: [...providerDraft.deployments] }
+        ? {
+            deployments: providerDraft.deployments.map(({ name, family }) => ({
+              name,
+              family,
+            })),
+          }
         : {}),
       region: providerDraft.region,
     };

@@ -1,6 +1,6 @@
 import type { StreamChunk } from "@tanstack/ai";
 
-import type { OrganizationAIProvider } from "@stll/ai-catalog";
+import type { TanStackAIProvider } from "@stll/ai-catalog";
 
 import { tokenUsageFromTerminalChunk } from "@/api/lib/tanstack-ai-usage";
 import { isRecord } from "@/api/lib/type-guards";
@@ -13,17 +13,16 @@ import { isRecord } from "@/api/lib/type-guards";
  */
 export const OUTPUT_CEILING_OPTION = {
   anthropic: "max_tokens",
-  azure_foundry: "max_output_tokens",
   bedrock: "max_completion_tokens",
   google: "maxOutputTokens",
   mistral: "max_tokens",
   openai: "max_output_tokens",
   openrouter: "maxCompletionTokens",
-} as const satisfies Record<OrganizationAIProvider, string>;
+} as const satisfies Record<TanStackAIProvider, string>;
 
 /** The output ceiling `modelOptions` set for `provider`, if they set one. */
 export const requestedOutputCeiling = (
-  provider: OrganizationAIProvider,
+  provider: TanStackAIProvider,
   modelOptions: unknown,
 ): number | undefined => {
   if (!isRecord(modelOptions)) {

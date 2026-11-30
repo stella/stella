@@ -1,11 +1,12 @@
 import { Result, TaggedError } from "better-result";
 
 import {
-  isTanStackDeploymentAIProvider,
   MODEL_CATALOG_PROVIDER_KIND,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
-import type { OrganizationAIProvider } from "@stll/ai-catalog";
+import type { TanStackAIProvider } from "@stll/ai-catalog";
+import { AZURE_FOUNDRY_FAMILIES } from "@stll/ai-catalog/deployment-capabilities";
+import type { ModelRuntimeTarget } from "@stll/ai-catalog/deployment-capabilities";
 
 /**
  * What one structured-output request may put on the wire for a provider.
@@ -48,12 +49,6 @@ export const STRUCTURED_OUTPUT_BUDGETS = {
     maxUnionParameters: 1000,
     basis: "documented",
   },
-  // Azure OpenAI deployments run OpenAI's structured-output compiler.
-  azure_foundry: {
-    maxSchemaBytes: 100_000,
-    maxUnionParameters: 1000,
-    basis: "documented",
-  },
   // Placeholders. No schema-size or union limit is published for these
   // providers, so these values only stop a runaway schema rather than
   // encoding a known ceiling; tighten one from a measurement, not a guess.
@@ -79,7 +74,7 @@ export const STRUCTURED_OUTPUT_BUDGETS = {
     maxUnionParameters: 1000,
     basis: "placeholder",
   },
-} as const satisfies Record<OrganizationAIProvider, StructuredOutputBudget>;
+} as const satisfies Record<TanStackAIProvider, StructuredOutputBudget>;
 
 /**
  * Which provider a request is addressed to, and which model it names.
@@ -89,14 +84,11 @@ export const STRUCTURED_OUTPUT_BUDGETS = {
  * id's prefix, so `anthropic/claude-sonnet-5` hits Anthropic's compiler and
  * must be held to Anthropic's budget, not OpenRouter's placeholder.
  */
-export type StructuredOutputTarget = {
-  provider: OrganizationAIProvider;
-  modelId: string;
-};
+export type StructuredOutputTarget = ModelRuntimeTarget;
 
 export type ResolvedStructuredOutputBudget = {
   /** The provider whose grammar compiler sees the schema. */
-  provider: OrganizationAIProvider;
+  provider: TanStackAIProvider;
   budget: StructuredOutputBudget;
 };
 
@@ -109,7 +101,7 @@ const MODEL_ID_VENDOR_SEPARATOR = /[/.]/u;
 
 const upstreamProviderFromModelId = (
   modelId: string,
-): OrganizationAIProvider | undefined => {
+): TanStackAIProvider | undefined => {
   const segments = new Set(modelId.split(MODEL_ID_VENDOR_SEPARATOR));
   return TANSTACK_AI_PROVIDERS.find((provider) => segments.has(provider));
 };
@@ -125,18 +117,27 @@ const upstreamProviderFromModelId = (
  * placeholder. An id naming no known vendor keeps the proxy's own budget:
  * nothing better is known about it.
  */
-export const resolveStructuredOutputBudget = ({
-  provider,
-  modelId,
-}: StructuredOutputTarget): ResolvedStructuredOutputBudget => {
-  // A deployment provider's ids are the organization's own names, so they
-  // name no upstream: the provider compiles the schema itself.
-  const compiler =
-    isTanStackDeploymentAIProvider(provider) ||
-    MODEL_CATALOG_PROVIDER_KIND[provider] === "first-party"
-      ? provider
-      : (upstreamProviderFromModelId(modelId) ?? provider);
+export const resolveStructuredOutputBudget = (
+  target: StructuredOutputTarget,
+): ResolvedStructuredOutputBudget => {
+  const compiler = structuredOutputCompiler(target);
   return { provider: compiler, budget: STRUCTURED_OUTPUT_BUDGETS[compiler] };
+};
+
+/**
+ * A deployment's ids are the organization's own names and name no upstream:
+ * its family's API compiles the schema (`AZURE_FOUNDRY_FAMILIES`).
+ */
+const structuredOutputCompiler = (
+  target: StructuredOutputTarget,
+): TanStackAIProvider => {
+  if (target.deployment !== undefined) {
+    return AZURE_FOUNDRY_FAMILIES[target.deployment.family].catalogProvider;
+  }
+  const { provider, modelId } = target;
+  return MODEL_CATALOG_PROVIDER_KIND[provider] === "first-party"
+    ? provider
+    : (upstreamProviderFromModelId(modelId) ?? provider);
 };
 
 export type StructuredOutputMeasure = {
@@ -203,7 +204,7 @@ export class StructuredOutputBudgetError extends TaggedError(
   "StructuredOutputBudgetError",
 )<{
   message: string;
-  provider: OrganizationAIProvider;
+  provider: TanStackAIProvider;
   measured: StructuredOutputMeasure;
   budget: StructuredOutputBudget;
 }> {}
@@ -213,17 +214,13 @@ type CheckStructuredOutputBudgetOptions = StructuredOutputTarget & {
 };
 
 export const checkStructuredOutputBudget = ({
-  provider,
-  modelId,
   schema,
+  ...target
 }: CheckStructuredOutputBudgetOptions): Result<
   StructuredOutputMeasure,
   StructuredOutputBudgetError
 > => {
-  const { provider: compiler, budget } = resolveStructuredOutputBudget({
-    provider,
-    modelId,
-  });
+  const { provider: compiler, budget } = resolveStructuredOutputBudget(target);
   const measured = measureStructuredOutputSchema(schema);
 
   const violations: string[] = [];
@@ -272,16 +269,14 @@ type SplitPropertiesForBudgetOptions<TProperty> = StructuredOutputTarget & {
 export const splitPropertiesForBudget = <TProperty>({
   buildSchema,
   properties,
-  provider,
-  modelId,
+  ...target
 }: SplitPropertiesForBudgetOptions<TProperty>): Result<
   TProperty[][],
   StructuredOutputBudgetError
 > => {
   const check = (start: number, length: number) =>
     checkStructuredOutputBudget({
-      provider,
-      modelId,
+      ...target,
       schema: buildSchema(properties.slice(start, start + length)),
     });
   const chunks: TProperty[][] = [];

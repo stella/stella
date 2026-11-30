@@ -103,16 +103,19 @@
       "azure": {
         "addDeployment": "Přidat nasazení",
         "chooseDeployments": "V části Pokročilé zvolte pro každý mód nasazení Azure.",
+        "chooseFamily": "Nejprve zvolte rodinu modelů nasazení.",
         "deploymentDuplicate": "{deployment} už v seznamu je.",
         "deploymentInvalid": "Název nasazení začíná písmenem nebo číslicí a obsahuje jen písmena, číslice, tečky, pomlčky a podtržítka, nejvýše 64 znaků.",
         "deploymentLimit": "Seznam je plný. Chcete-li přidat další nasazení, některé odeberte.",
         "deployments": "Nasazení",
         "deploymentsHint": "Zadejte název každého nasazení přesně tak, jak je uveden v Azure.",
-        "endpointHint": "Endpoint prostředku nebo endpoint projektu Foundry, jak jej zobrazuje portál Azure. Nasazení se vždy volají přes samotný prostředek.",
+        "endpointHint": "Endpoint prostředku nebo endpoint projektu Foundry, jak jej zobrazuje portál Azure. Nasazení se vždy volají přes samotný prostředek, nasazení Claude přes jeho hostitele Foundry.",
+        "family": "Rodina modelů",
+        "familyFor": "Rodina modelů nasazení {deployment}",
         "needsValidation": "Zadejte znovu endpoint a nasazení tohoto prostředku a uložte je, aby se ověřila. Do té doby požadavky AI přes Azure selžou.",
         "noDeployments": "Zatím nejsou uvedena žádná nasazení.",
         "removeDeployment": "Odebrat {deployment}",
-        "scope": "Každé nasazení musí používat model OpenAI, který obsluhuje Responses API. Jiné modely Foundry, například Mistral, Llama nebo DeepSeek, podporované nejsou a mód PDF není k dispozici."
+        "scope": "U každého nasazení zvolte, zda používá model OpenAI, nebo model Claude. Nasazení Claude obsluhují také mód PDF. Jiné modely Foundry, například Mistral, Llama nebo DeepSeek, podporované nejsou."
       },
       "azureModelNotEnabled": "Zkontrolujte, zda nasazení modelu existuje ve vybraném prostředku a oblasti Azure a zda k němu má tento klíč přístup.",
       "baseUrl": "Základní URL",

@@ -774,6 +774,12 @@ describe("Azure AI Foundry settings", () => {
     chat: { provider: "azure_foundry", modelId: "chat-prod" },
     reasoning: { provider: "azure_foundry", modelId: "chat-prod" },
   } as const;
+  const CHAT = { name: "chat-prod", family: "openai" } as const;
+  const FAST = { name: "fast-prod", family: "openai" } as const;
+  const CLAUDE = { name: "claude-review", family: "anthropic" } as const;
+  // What the probe double reports serving each family's deployments.
+  const SERVED_OPENAI = "gpt-5.4-mini-2026-03-17";
+  const SERVED_CLAUDE = "claude-opus-5-5";
 
   const recordProbes = () => {
     const requests: { url: string; apiKey: string | null; body: unknown }[] =
@@ -784,14 +790,25 @@ describe("Azure AI Foundry settings", () => {
           typeof options.body === "string"
             ? JSON.parse(options.body)
             : undefined;
+        const url = String(options.url);
+        const headers = new Headers(options.headers);
         requests.push({
-          url: String(options.url),
-          apiKey: new Headers(options.headers).get("api-key"),
+          url,
+          apiKey: headers.get("api-key") ?? headers.get("x-api-key"),
           body,
         });
+        const messages = url.includes("/anthropic/");
         return Result.ok({
-          body: new TextEncoder().encode('{"status":"completed"}').buffer,
-          headers: new Headers(),
+          body: new TextEncoder().encode(
+            JSON.stringify(
+              messages
+                ? { type: "message", model: SERVED_CLAUDE }
+                : { status: "completed", model: "deployment-name" },
+            ),
+          ).buffer,
+          headers: new Headers(
+            messages ? {} : { "x-ms-served-model": SERVED_OPENAI },
+          ),
           ok: true,
           status: 200,
         });
@@ -813,7 +830,7 @@ describe("Azure AI Foundry settings", () => {
       }),
     );
 
-  test("validates every deployment with a Responses call and stores them", async () => {
+  test("validates every deployment on its family's API and stores the model it serves", async () => {
     const { probe, requests } = recordProbes();
     try {
       const db = createSettingsDb();
@@ -823,10 +840,13 @@ describe("Azure AI Foundry settings", () => {
             provider: "azure_foundry",
             apiKey: "azure-fixture-key",
             endpoint: "https://example.openai.azure.com/openai/v1/",
-            deployments: ["chat-prod", "fast-prod"],
+            deployments: [CHAT, FAST, CLAUDE],
           },
         ],
-        overrideModels: azureOverrides,
+        overrideModels: {
+          ...azureOverrides,
+          pdf: { provider: "azure_foundry", modelId: CLAUDE.name },
+        },
       });
       expect(result).toMatchObject({
         providers: [
@@ -835,11 +855,18 @@ describe("Azure AI Foundry settings", () => {
             endpoint: "https://example.openai.azure.com/openai",
             deployments: {
               status: "validated",
-              deployments: ["chat-prod", "fast-prod"],
+              deployments: [
+                { ...CHAT, catalogModelId: "gpt-5.4-mini" },
+                { ...FAST, catalogModelId: "gpt-5.4-mini" },
+                { ...CLAUDE, catalogModelId: "claude-opus-5-5" },
+              ],
             },
           },
         ],
-        overrideModels: azureOverrides,
+        overrideModels: {
+          ...azureOverrides,
+          pdf: { provider: "azure_foundry", modelId: CLAUDE.name },
+        },
       });
       expect(JSON.stringify(result)).not.toContain("azure-fixture-key");
       expect(requests.map(({ url, apiKey }) => ({ url, apiKey }))).toEqual([
@@ -851,10 +878,15 @@ describe("Azure AI Foundry settings", () => {
           url: "https://example.openai.azure.com/openai/v1/responses?api-version=v1",
           apiKey: "azure-fixture-key",
         },
+        {
+          url: "https://example.services.ai.azure.com/anthropic/v1/messages",
+          apiKey: "azure-fixture-key",
+        },
       ]);
       expect(requests.map(({ body }) => body)).toMatchObject([
         { model: "chat-prod" },
         { model: "fast-prod" },
+        { model: "claude-review" },
       ]);
       const written = db.written();
       if (!written) {
@@ -870,7 +902,11 @@ describe("Azure AI Foundry settings", () => {
           provider: "azure_foundry",
           apiKey: "azure-fixture-key",
           baseURL: "https://example.openai.azure.com/openai",
-          deployments: ["chat-prod", "fast-prod"],
+          deployments: [
+            { ...CHAT, servedModel: SERVED_OPENAI },
+            { ...FAST, servedModel: SERVED_OPENAI },
+            { ...CLAUDE, servedModel: SERVED_CLAUDE },
+          ],
         },
       ]);
     } finally {
@@ -912,7 +948,7 @@ describe("Azure AI Foundry settings", () => {
         providers: [
           {
             provider: "azure_foundry",
-            deployments: ["chat-prod", "fast-prod"],
+            deployments: [CHAT, FAST],
           },
         ],
       });
@@ -947,7 +983,10 @@ describe("Azure AI Foundry settings", () => {
           provider: "azure_foundry",
           apiKey: "azure-legacy-key",
           baseURL: "https://example.services.ai.azure.com/openai",
-          deployments: ["chat-prod", "fast-prod"],
+          deployments: [
+            { ...CHAT, servedModel: SERVED_OPENAI },
+            { ...FAST, servedModel: SERVED_OPENAI },
+          ],
         },
       ]);
     } finally {
@@ -955,7 +994,54 @@ describe("Azure AI Foundry settings", () => {
     }
   });
 
-  test("an unchanged validated config is not called again", async () => {
+  test("an unchanged validated config is not called again and keeps its recorded models", async () => {
+    const { probe, requests } = recordProbes();
+    try {
+      const recorded = [
+        { ...CHAT, servedModel: "gpt-5.4-2026-01-01" },
+        { ...FAST, servedModel: "gpt-5.4-2026-01-01" },
+      ];
+      const stored: OrgAIConfig = {
+        providers: [
+          {
+            provider: "azure_foundry",
+            apiKey: "azure-fixture-key",
+            baseURL: "https://example.openai.azure.com/openai",
+            deployments: recorded,
+          },
+        ],
+        overrideModels: azureOverrides,
+        decision: null,
+      };
+      for (const providers of [
+        [{ provider: "azure_foundry" as const }],
+        // Listing the same deployments again is no change either.
+        [{ provider: "azure_foundry" as const, deployments: [CHAT, FAST] }],
+      ]) {
+        const db = createSettingsDb("global", stored);
+        const result = await saveAzure(db, {
+          providers,
+          overrideModels: azureOverrides,
+        });
+        expect(result).toMatchObject({ overrideModels: azureOverrides });
+        const written = db.written();
+        if (!written) {
+          throw new Error("Expected saved settings");
+        }
+        const saved = await decryptAIConfig(
+          toSafeId<"organization">("org_test"),
+          written.aiConfigEncrypted,
+          written.aiConfigIv,
+        );
+        expect(saved.providers.at(0)).toMatchObject({ deployments: recorded });
+      }
+      expect(requests).toHaveLength(0);
+    } finally {
+      probe.mockRestore();
+    }
+  });
+
+  test("changing a deployment's family validates it again on the other API", async () => {
     const { probe, requests } = recordProbes();
     try {
       const stored: OrgAIConfig = {
@@ -964,31 +1050,41 @@ describe("Azure AI Foundry settings", () => {
             provider: "azure_foundry",
             apiKey: "azure-fixture-key",
             baseURL: "https://example.openai.azure.com/openai",
-            deployments: ["chat-prod", "fast-prod"],
+            deployments: [
+              CHAT,
+              FAST,
+              { name: "claude-review", family: "openai" },
+            ],
           },
         ],
         overrideModels: azureOverrides,
         decision: null,
       };
       const result = await saveAzure(createSettingsDb("global", stored), {
-        providers: [{ provider: "azure_foundry" }],
+        providers: [
+          { provider: "azure_foundry", deployments: [CHAT, FAST, CLAUDE] },
+        ],
         overrideModels: azureOverrides,
       });
       expect(result).toMatchObject({ overrideModels: azureOverrides });
-      expect(requests).toHaveLength(0);
+      expect(requests.map(({ url }) => new URL(url).pathname)).toEqual([
+        "/openai/v1/responses",
+        "/openai/v1/responses",
+        "/anthropic/v1/messages",
+      ]);
     } finally {
       probe.mockRestore();
     }
   });
 
-  test("picks are limited to the provider's deployments and never the PDF role", async () => {
+  test("picks are limited to the provider's deployments, and the PDF role to Claude ones", async () => {
     const { probe } = recordProbes();
     try {
       const provider: UpdateContext["body"]["providers"][number] = {
         provider: "azure_foundry",
         apiKey: "azure-fixture-key",
         endpoint: "https://example.openai.azure.com",
-        deployments: ["chat-prod", "fast-prod"],
+        deployments: [CHAT, FAST, CLAUDE],
       };
       const unlisted = await saveAzure(createSettingsDb(), {
         providers: [provider],
@@ -1011,6 +1107,18 @@ describe("Azure AI Foundry settings", () => {
       expect(pdf).toMatchObject({
         code: 400,
         response: { code: "ai_config_model_invalid" },
+      });
+      const claudePdf = await saveAzure(createSettingsDb(), {
+        providers: [provider],
+        overrideModels: {
+          ...azureOverrides,
+          pdf: { provider: "azure_foundry", modelId: CLAUDE.name },
+        },
+      });
+      expect(claudePdf).toMatchObject({
+        overrideModels: {
+          pdf: { provider: "azure_foundry", modelId: CLAUDE.name },
+        },
       });
       const unassigned = await saveAzure(createSettingsDb(), {
         providers: [provider],
@@ -1050,7 +1158,7 @@ describe("Azure AI Foundry settings", () => {
             provider: "azure_foundry",
             apiKey: "azure-fixture-key",
             endpoint: "https://gateway.example.com/openai/v1",
-            deployments: ["chat-prod"],
+            deployments: [CHAT],
           },
         ],
         overrideModels: {

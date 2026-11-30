@@ -314,6 +314,8 @@ describe("BYOK provider rows", () => {
 
 describe("Azure AI Foundry row", () => {
   const ENDPOINT = "https://fixture.openai.azure.com/openai";
+  const GPT = { name: "contracts-gpt", family: "openai" } as const;
+  const MINI = { name: "contracts-mini", family: "openai" } as const;
   const storedAzure = (
     overrides: Partial<Omit<AzureFoundryProviderDraft, "provider">> = {},
   ): AzureFoundryProviderDraft => ({
@@ -321,7 +323,7 @@ describe("Azure AI Foundry row", () => {
     apiKey: "",
     apiKeyMasked: "abcd****wxyz",
     endpoint: ENDPOINT,
-    deployments: ["contracts-gpt"],
+    deployments: [GPT],
     savedDeployments: "validated",
     region: "global",
     replacingKey: false,
@@ -329,16 +331,30 @@ describe("Azure AI Foundry row", () => {
   });
   const azureDraftOf = (draft: ProviderCredentialDraft | undefined) =>
     draft?.provider === "azure_foundry" ? draft : undefined;
-  const addDeployment = (name: string) => {
+  const chooseFamily = async (trigger: string, family: "OpenAI" | "Claude") => {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("combobox", { name: trigger }));
+    });
+    await act(async () => {
+      const option = screen.getByRole("option", { name: family });
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+    });
+  };
+  const addDeployment = async (
+    name: string,
+    family: "OpenAI" | "Claude" = "OpenAI",
+  ) => {
     fireEvent.change(screen.getByLabelText(labels.deploymentNamePlaceholder), {
       target: { value: name },
     });
+    await chooseFamily(labels.azure.family, family);
     fireEvent.click(
       screen.getByRole("button", { name: labels.azure.addDeployment }),
     );
   };
 
-  test("a configuration saved before validation asks for its deployments and validates them without a new key", () => {
+  test("a configuration saved before validation asks for its deployments and validates them without a new key", async () => {
     const { changes } = mount({
       initial: [
         storedAzure({ deployments: [], savedDeployments: "needs-validation" }),
@@ -348,9 +364,9 @@ describe("Azure AI Foundry row", () => {
       labels.azure.needsValidation,
     );
     expect(screen.getByText(labels.azure.noDeployments)).toBeDefined();
-    addDeployment("  contracts-gpt  ");
+    await addDeployment("  contracts-gpt  ");
     const next = azureDraftOf(changes.at(-1)?.at(0));
-    expect(next?.deployments).toEqual(["contracts-gpt"]);
+    expect(next?.deployments).toEqual([GPT]);
     expect(next?.apiKey).toBe("");
     expect(next?.replacingKey).toBe(false);
     expect(screen.getByText("contracts-gpt")).toBeDefined();
@@ -369,13 +385,13 @@ describe("Azure AI Foundry row", () => {
     );
   });
 
-  test("a deployment name Azure would reject, or one already listed, is not added", () => {
+  test("a deployment name Azure would reject, or one already listed, is not added", async () => {
     const { changes } = mount({ initial: [storedAzure()] });
-    addDeployment("-leading");
+    await addDeployment("-leading");
     expect(screen.getByRole("alert").textContent).toBe(
       labels.azure.deploymentInvalid,
     );
-    addDeployment("contracts-gpt");
+    await addDeployment("contracts-gpt");
     expect(screen.getByRole("alert").textContent).toBe(
       "contracts-gpt is already listed.",
     );
@@ -384,17 +400,42 @@ describe("Azure AI Foundry row", () => {
 
   test("removing a deployment stages the shorter list", () => {
     const { changes } = mount({
-      initial: [
-        storedAzure({ deployments: ["contracts-gpt", "contracts-mini"] }),
-      ],
+      initial: [storedAzure({ deployments: [GPT, MINI] })],
     });
     fireEvent.click(
       screen.getByRole("button", {
         name: "Remove contracts-mini",
       }),
     );
+    expect(azureDraftOf(changes.at(-1)?.at(0))?.deployments).toEqual([GPT]);
+  });
+
+  test("a deployment is added with the model family the admin chooses, and its family can change", async () => {
+    const { changes } = mount({ initial: [storedAzure()] });
+    fireEvent.change(screen.getByLabelText(labels.deploymentNamePlaceholder), {
+      target: { value: "contracts-claude" },
+    });
+    // No family is assumed from the name: nothing is added until one is chosen.
+    fireEvent.click(
+      screen.getByRole("button", { name: labels.azure.addDeployment }),
+    );
+    expect(changes).toEqual([]);
+    await chooseFamily(labels.azure.family, "Claude");
+    fireEvent.click(
+      screen.getByRole("button", { name: labels.azure.addDeployment }),
+    );
     expect(azureDraftOf(changes.at(-1)?.at(0))?.deployments).toEqual([
-      "contracts-gpt",
+      GPT,
+      { name: "contracts-claude", family: "anthropic" },
+    ]);
+
+    await chooseFamily(
+      labels.azure.familyFor.replace("{deployment}", "contracts-gpt"),
+      "Claude",
+    );
+    expect(azureDraftOf(changes.at(-1)?.at(0))?.deployments).toEqual([
+      { name: "contracts-gpt", family: "anthropic" },
+      { name: "contracts-claude", family: "anthropic" },
     ]);
   });
 

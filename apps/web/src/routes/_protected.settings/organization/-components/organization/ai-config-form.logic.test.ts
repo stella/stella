@@ -154,8 +154,11 @@ test("an organization on Azure deployments alone saves once each mode has a depl
     ...createProviderCredentialDraft("azure_foundry"),
     apiKey: "a".repeat(32),
     endpoint: "https://fixture.openai.azure.com/openai/v1",
-    deployments: ["contracts-gpt", "contracts-mini"],
-  };
+    deployments: [
+      { name: "contracts-gpt", family: "openai" },
+      { name: "contracts-mini", family: "openai" },
+    ],
+  } as const;
   const canSave = (
     roleModels: Parameters<typeof canSaveAIConfig>[0]["roleModels"],
   ) =>

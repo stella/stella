@@ -23,7 +23,6 @@ import {
   getModelDefaultReasoningEffort,
   getModelDisplayMetadata,
   getModelReasoningEfforts,
-  isTanStackDeploymentAIProvider,
   ORGANIZATION_AI_PROVIDERS,
   TANSTACK_AI_PROVIDERS,
 } from "@stll/ai-catalog";
@@ -45,10 +44,20 @@ import {
   getTypicalCallCostUsd,
 } from "@stll/ai-catalog/benchmarks";
 import type { ModelUnratedReason } from "@stll/ai-catalog/benchmarks";
+import {
+  AZURE_FOUNDRY_FAMILIES,
+  resolveAzureFoundryCapability,
+} from "@stll/ai-catalog/deployment-capabilities";
+import type { AzureFoundryDeploymentModel } from "@stll/ai-catalog/deployment-capabilities";
 
 import { resolveOrgAIModelForTask } from "@/api/lib/ai-config";
 import type { OrgAIConfig, OrgAIProviderConfig } from "@/api/lib/ai-config";
-import { azureFoundryConfigState } from "@/api/lib/azure-foundry";
+import {
+  azureFoundryConfigState,
+  azureFoundryDeploymentModel,
+  findAzureFoundryDeployment,
+} from "@/api/lib/azure-foundry";
+import type { AzureFoundryDeployment } from "@/api/lib/azure-foundry";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   getActiveProvider,
@@ -132,20 +141,38 @@ export const isChatModelSelectionAvailable = ({
   });
 
 /**
+ * The efforts a deployment's chat option offers: its underlying catalog
+ * model's, when its family reads reasoning effort per model and stella knows
+ * that model (`AZURE_FOUNDRY_FAMILIES`), else none.
+ */
+const deploymentReasoningEfforts = (
+  deployment: AzureFoundryDeploymentModel,
+): readonly ReasoningEffort[] | null =>
+  deployment.catalogModelId !== undefined &&
+  resolveAzureFoundryCapability(deployment, "reasoning-effort") === "supported"
+    ? getChatModelReasoningEfforts({
+        provider: AZURE_FOUNDRY_FAMILIES[deployment.family].catalogProvider,
+        modelId: deployment.catalogModelId,
+      })
+    : null;
+
+/**
  * A deployment as a chat option: the organization named it, so its name is
- * the label, and stella forwards no reasoning effort to it.
+ * the label, and its efforts are its underlying model's when known.
  */
 const deploymentChatModelOption = (
   provider: OrganizationAIProvider,
-  modelId: string,
+  deployment: AzureFoundryDeployment,
 ): BYOKChatModelOption => ({
   defaultReasoningEffort: null,
   provider,
-  modelId,
-  displayName: modelId,
+  modelId: deployment.name,
+  displayName: deployment.name,
   iconProvider: provider,
-  reasoningEfforts: null,
-  value: encodeChatModelSelection({ provider, modelId }),
+  reasoningEfforts: deploymentReasoningEfforts(
+    azureFoundryDeploymentModel(deployment),
+  ),
+  value: encodeChatModelSelection({ provider, modelId: deployment.name }),
 });
 
 const chatModelOption = (
@@ -186,8 +213,8 @@ const deploymentChatModelOptions = (
   }
   const state = azureFoundryConfigState(providerConfig);
   return state.status === "validated"
-    ? state.deployments.map((modelId) =>
-        deploymentChatModelOption(providerConfig.provider, modelId),
+    ? state.deployments.map((deployment) =>
+        deploymentChatModelOption(providerConfig.provider, deployment),
       )
     : [];
 };
@@ -205,20 +232,64 @@ const CHAT_REASONING_EFFORT_EXPOSURE = {
 export const getChatModelReasoningEfforts = ({
   provider,
   modelId,
-}: BYOKChatModelSelection): readonly ReasoningEffort[] | null =>
-  !isTanStackDeploymentAIProvider(provider) &&
+}: {
+  provider: BYOKProvider;
+  modelId: string;
+}): readonly ReasoningEffort[] | null =>
   CHAT_REASONING_EFFORT_EXPOSURE[provider] === "exposed"
     ? getModelReasoningEfforts(modelId)
     : null;
 
-export const isChatModelReasoningEffortAvailable = ({
+/** The validated deployment a selection names, if it names one. */
+const selectedDeployment = ({
   provider,
   modelId,
+  orgAIConfig,
+}: BYOKChatModelSelection & {
+  orgAIConfig: OrgAIConfig | null;
+}): AzureFoundryDeployment | undefined => {
+  const providerConfig = orgAIConfig?.providers.find(
+    (candidate) => candidate.provider === provider,
+  );
+  return providerConfig?.provider === "azure_foundry"
+    ? findAzureFoundryDeployment(
+        azureFoundryConfigState(providerConfig),
+        modelId,
+      )
+    : undefined;
+};
+
+export const isChatModelReasoningEffortAvailable = ({
+  orgAIConfig,
   reasoningEffort,
-}: BYOKChatModelSelection & { reasoningEffort: ReasoningEffort }): boolean =>
-  getChatModelReasoningEfforts({ provider, modelId })?.includes(
-    reasoningEffort,
-  ) ?? false;
+  ...selection
+}: BYOKChatModelSelection & {
+  orgAIConfig: OrgAIConfig | null;
+  reasoningEffort: ReasoningEffort;
+}): boolean => {
+  const deployment = selectedDeployment({ ...selection, orgAIConfig });
+  return (
+    selectionReasoningEfforts({ deployment, selection })?.includes(
+      reasoningEffort,
+    ) ?? false
+  );
+};
+
+/** The efforts a selection offers: its deployment's, else its catalog model's. */
+const selectionReasoningEfforts = ({
+  deployment,
+  selection: { provider, modelId },
+}: {
+  deployment: AzureFoundryDeployment | undefined;
+  selection: BYOKChatModelSelection;
+}): readonly ReasoningEffort[] | null => {
+  if (deployment !== undefined) {
+    return deploymentReasoningEfforts(azureFoundryDeploymentModel(deployment));
+  }
+  return isCatalogChatProvider(provider)
+    ? getChatModelReasoningEfforts({ provider, modelId })
+    : null;
+};
 
 const isCatalogChatProvider = (value: string): value is BYOKProvider =>
   Object.hasOwn(BYOK_MODEL_OPTIONS, value);
@@ -418,6 +489,7 @@ export const resolveEffectiveChatModelSelection = ({
     decoded &&
     isChatModelReasoningEffortAvailable({
       ...decoded,
+      orgAIConfig,
       reasoningEffort: threadReasoningEffort,
     })
       ? threadReasoningEffort
