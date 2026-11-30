@@ -2,6 +2,7 @@ import { panic } from "better-result";
 
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { errorFingerprint } from "@/api/lib/errors/utils";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type {
   CorpusIndexClient,
@@ -9,6 +10,7 @@ import type {
 } from "@/api/lib/legal-search/corpus-index-client";
 import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
+  censusCorpusProjectionRevisions,
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
   corpusIndexAppendPublishDelayMs,
   proveCorpusProjectionRevisionsPresent,
@@ -29,7 +31,13 @@ import {
   readCommittedCorpusProjectionRevisionsTx,
   readProvableCorpusProjectionAppendPageTx,
   readProvableCorpusProjectionAppendsTx,
+  readUnresolvedUnknownCorpusProjectionAppendPageTx,
+  readUnresolvedUnknownCorpusProjectionAppendsTx,
+  readUnresolvedUnknownCorpusProjectionIndexIdsTx,
+  resolveUnknownCorpusProjectionAppendsTx,
+  type UnknownCorpusProjectionAppendResolution,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { logger } from "@/api/lib/observability/logger";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 
 type ProjectionTransactionRunner = IngestionTransactionRunner<Transaction>;
@@ -134,8 +142,150 @@ type ExecuteCorpusProjectionProofCycleOptions<Family extends CorpusFamily> = {
   testNow?: Date | undefined;
 };
 
+/** What censuses of unknown ingest revisions did, by resolution. */
+export type CorpusProjectionUnknownResolutionCounts = Record<
+  UnknownCorpusProjectionAppendResolution["status"],
+  number
+>;
+
+const emptyUnknownResolutionCounts =
+  (): CorpusProjectionUnknownResolutionCounts => ({
+    withdrawn: 0,
+    cleanup_due: 0,
+    waiting: 0,
+    superseded: 0,
+  });
+
+/** One page of unknown revisions, with the instant its read started. */
+type UnknownPage = Awaited<
+  ReturnType<typeof readUnresolvedUnknownCorpusProjectionAppendPageTx>
+>;
+
+type UnknownPageOutcome =
+  | { type: "resolved"; counts: CorpusProjectionUnknownResolutionCounts }
+  | { type: "census_failed"; failure: CorpusProjectionProofCensusFailure };
+
 /**
- * One bounded proof cycle. It holds no lease: it takes the next index in
+ * Census one page of an index's ingest revisions whose request never
+ * answered, and resolve them against the evidence observed before it
+ * (`resolveUnknownCorpusProjectionAppendsTx`): absent with publication final
+ * past the barrier withdraws, present brings the cleanup forward, anything
+ * else waits. A failed census resolves nothing; their cleanup comes when due.
+ */
+const resolveUnknownCorpusProjectionPage = async ({
+  runInTransaction,
+  client,
+  indexId,
+  revisions,
+  censusStart,
+  publication,
+  testNow,
+}: UnknownPage & {
+  runInTransaction: ProjectionTransactionRunner;
+  client: Pick<CorpusIndexClient, "aggregate">;
+  indexId: string;
+  publication: CorpusProjectionPublication;
+  testNow?: Date | undefined;
+}): Promise<UnknownPageOutcome> => {
+  const counts = emptyUnknownResolutionCounts();
+  if (revisions.length === 0) {
+    return { type: "resolved", counts };
+  }
+  const census = await censusCorpusProjectionRevisions({
+    client,
+    indexId,
+    revisions: [...revisions],
+  });
+  if (census.isErr()) {
+    logger.warn("corpus_projection.unknown_append_census_failed", {
+      indexId,
+      revisions: revisions.length,
+      ...errorFingerprint(census.error),
+    });
+    return {
+      type: "census_failed",
+      failure: { indexId, claimed: revisions.length, error: census.error },
+    };
+  }
+  const found = new Map(
+    census.value.present.map(({ revision, documentCount }) => [
+      revision,
+      documentCount,
+    ]),
+  );
+  const resolutions = await runInTransaction(
+    async (tx) =>
+      await resolveUnknownCorpusProjectionAppendsTx(tx, {
+        indexId,
+        counts: revisions.map((revision) => ({
+          revision,
+          documentCount: found.get(revision) ?? 0,
+        })),
+        censusStart,
+        publication,
+        testNow,
+      }),
+  );
+  for (const { status } of resolutions) {
+    counts[status] += 1;
+  }
+  logger.info("corpus_projection.unknown_appends_resolved", {
+    indexId,
+    ...counts,
+  });
+  return { type: "resolved", counts };
+};
+
+/**
+ * The offline cycle's turn at unknown ingest revisions: the next index in
+ * scope holding any, its evidence, then one page.
+ */
+const resolveUnknownCorpusProjectionAppends = async <
+  Family extends CorpusFamily,
+>({
+  runInTransaction,
+  client,
+  log,
+  family,
+  generation,
+  scope,
+  afterIndexId,
+  testNow,
+}: ExecuteCorpusProjectionProofCycleOptions<Family>): Promise<void> => {
+  const unresolved = await runInTransaction(
+    async (tx) =>
+      await readUnresolvedUnknownCorpusProjectionAppendsTx(tx, {
+        family,
+        generation,
+        scope,
+        afterIndexId,
+        limit: CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
+        testNow,
+      }),
+  );
+  if (unresolved === null) {
+    return;
+  }
+  const { indexId } = unresolved;
+  await resolveUnknownCorpusProjectionPage({
+    runInTransaction,
+    client,
+    ...unresolved,
+    publication: await observeCorpusProjectionPublication({
+      runInTransaction,
+      client,
+      log,
+      indexId,
+      testNow,
+    }),
+    testNow,
+  });
+};
+
+/**
+ * One bounded proof cycle. It first resolves one index's unknown ingest
+ * revisions by census (`resolveUnknownCorpusProjectionAppends`). It holds no
+ * lease: it takes the next index in
  * scope after `afterIndexId` that holds committed revisions past their
  * barrier, at most one census of them, and settles them in one transaction. A
  * crash between the census and that transaction writes nothing, so a later
@@ -158,6 +308,16 @@ export const executeCorpusProjectionProofCycle = async <
   afterIndexId,
   testNow,
 }: ExecuteCorpusProjectionProofCycleOptions<Family>): Promise<CorpusProjectionProofCycleResult> => {
+  await resolveUnknownCorpusProjectionAppends({
+    runInTransaction,
+    client,
+    log,
+    family,
+    generation,
+    scope,
+    afterIndexId,
+    testNow,
+  });
   const provable = await runInTransaction(
     async (tx) =>
       await readProvableCorpusProjectionAppendsTx(tx, {
@@ -260,6 +420,8 @@ export type CorpusProjectionProofDrainResult = CorpusProjectionProofCounts & {
   publicationReadings: (CorpusProjectionPublicationReadings & {
     indexId: string;
   })[];
+  /** Ingest revisions whose request never answered, as this drain resolved them. */
+  unknown: CorpusProjectionUnknownResolutionCounts;
 };
 
 type DrainCorpusProjectionProofsOptions<Family extends CorpusFamily> = Omit<
@@ -396,15 +558,21 @@ export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
 ): Promise<CorpusProjectionProofDrainResult> => {
   const { runInTransaction, client, log, family, generation, scope, testNow } =
     options;
-  const indexIds = await runInTransaction(
-    async (tx) =>
-      await readCommittedCorpusProjectionIndexIdsTx(tx, {
-        family,
-        generation,
-        scope,
-        testNow,
-      }),
-  );
+  const { committed, unknown } = await runInTransaction(async (tx) => ({
+    committed: await readCommittedCorpusProjectionIndexIdsTx(tx, {
+      family,
+      generation,
+      scope,
+      testNow,
+    }),
+    unknown: await readUnresolvedUnknownCorpusProjectionIndexIdsTx(tx, {
+      family,
+      generation,
+      scope,
+      testNow,
+    }),
+  }));
+  const indexIds = [...new Set([...committed, ...unknown])].toSorted();
   const result: CorpusProjectionProofDrainResult = {
     ...emptyProofCounts(),
     status: "idle",
@@ -412,6 +580,7 @@ export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
     censusFailures: [],
     publicationUnknown: [],
     publicationReadings: [],
+    unknown: emptyUnknownResolutionCounts(),
   };
   const publications = await observeCorpusProjectionPublications({
     runInTransaction,
@@ -437,6 +606,57 @@ export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
     }
     return { indexId, publication, afterRevision: null };
   });
+  // One page of unknown revisions per index per drain, before its proofs:
+  // a page that only waits would read the same rows again, so the rest wait
+  // for the next drain. Indexes in turn, like the proof walk.
+  const unknownIndexIds = new Set(unknown);
+  const resolveUnknown = async (open: readonly IndexWalk[]): Promise<void> => {
+    const [next, ...rest] = open;
+    if (next === undefined) {
+      return;
+    }
+    const page = await runInTransaction(
+      async (tx) =>
+        await readUnresolvedUnknownCorpusProjectionAppendPageTx(tx, {
+          family,
+          generation,
+          scope,
+          indexId: next.indexId,
+          limit: CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
+          testNow,
+        }),
+    );
+    const outcome = await resolveUnknownCorpusProjectionPage({
+      runInTransaction,
+      client,
+      indexId: next.indexId,
+      ...page,
+      publication: next.publication,
+      testNow,
+    });
+    result.passes += 1;
+    switch (outcome.type) {
+      case "census_failed":
+        result.censusFailures.push(outcome.failure);
+        break;
+      case "resolved":
+        result.unknown = {
+          withdrawn: result.unknown.withdrawn + outcome.counts.withdrawn,
+          cleanup_due: result.unknown.cleanup_due + outcome.counts.cleanup_due,
+          waiting: result.unknown.waiting + outcome.counts.waiting,
+          superseded: result.unknown.superseded + outcome.counts.superseded,
+        };
+        break;
+      default:
+        outcome satisfies never;
+        panic(`Unhandled unknown page: ${String(outcome)}`);
+    }
+    await resolveUnknown(rest);
+  };
+  await resolveUnknown(
+    observed.filter(({ indexId }) => unknownIndexIds.has(indexId)),
+  );
+  const committedIndexIds = new Set(committed);
   const walk = async (open: readonly IndexWalk[]): Promise<void> => {
     const [next, ...rest] = open;
     if (next === undefined) {
@@ -468,7 +688,7 @@ export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
         return panic(`Unhandled proof pass: ${String(pass)}`);
     }
   };
-  await walk(observed);
+  await walk(observed.filter(({ indexId }) => committedIndexIds.has(indexId)));
   return result;
 };
 

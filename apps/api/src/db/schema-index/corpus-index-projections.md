@@ -41,59 +41,59 @@ corpus_index_projection_intents.created_at                     timestamptz  defa
 corpus_index_projection_intents.updated_at                     timestamptz  default,not null  corpus-index-projections.ts:120
 ```
 
-## corpus_index_projection_delete_tasks · `corpusIndexProjectionDeleteTasks` · corpus-index-projections.ts:500 · rls
+## corpus_index_projection_delete_tasks · `corpusIndexProjectionDeleteTasks` · corpus-index-projections.ts:517 · rls
 
 One delete task of one index whose revisions may still wait in `cleanup_committed`: the settlement queue.
 
 ```text
-corpus_index_projection_delete_tasks.family              text         fk,not null       corpus-index-projections.ts:503
-corpus_index_projection_delete_tasks.generation          varchar      fk,not null       corpus-index-projections.ts:504
-corpus_index_projection_delete_tasks.index_id            varchar      not null          corpus-index-projections.ts:507
-corpus_index_projection_delete_tasks.delete_opstamp      bigint       not null          corpus-index-projections.ts:508
-corpus_index_projection_delete_tasks.task_created_at     timestamptz  not null          corpus-index-projections.ts:510  The metastore's creation instant for the task, from its receipt.
-corpus_index_projection_delete_tasks.cleanup_started_at  timestamptz  not null          corpus-index-projections.ts:512  The earliest cleanup start among its revisions: the queue order.
-corpus_index_projection_delete_tasks.lease_token         uuid         null              corpus-index-projections.ts:514  A settlement turn's lease on the task; null while no turn holds it.
-corpus_index_projection_delete_tasks.lease_expires_at    timestamptz  null              corpus-index-projections.ts:515
-corpus_index_projection_delete_tasks.created_at          timestamptz  default,not null  corpus-index-projections.ts:516
+corpus_index_projection_delete_tasks.family              text         fk,not null       corpus-index-projections.ts:520
+corpus_index_projection_delete_tasks.generation          varchar      fk,not null       corpus-index-projections.ts:521
+corpus_index_projection_delete_tasks.index_id            varchar      not null          corpus-index-projections.ts:524
+corpus_index_projection_delete_tasks.delete_opstamp      bigint       not null          corpus-index-projections.ts:525
+corpus_index_projection_delete_tasks.task_created_at     timestamptz  not null          corpus-index-projections.ts:527  The metastore's creation instant for the task, from its receipt.
+corpus_index_projection_delete_tasks.cleanup_started_at  timestamptz  not null          corpus-index-projections.ts:529  The earliest cleanup start among its revisions: the queue order.
+corpus_index_projection_delete_tasks.lease_token         uuid         null              corpus-index-projections.ts:531  A settlement turn's lease on the task; null while no turn holds it.
+corpus_index_projection_delete_tasks.lease_expires_at    timestamptz  null              corpus-index-projections.ts:532
+corpus_index_projection_delete_tasks.created_at          timestamptz  default,not null  corpus-index-projections.ts:533
 ```
 
-## corpus_index_projection_states · `corpusIndexProjectionStates` · corpus-index-projections.ts:623 · rls
+## corpus_index_projection_states · `corpusIndexProjectionStates` · corpus-index-projections.ts:640 · rls
 
 ```text
-corpus_index_projection_states.family                    text         fk,not null       corpus-index-projections.ts:626
-corpus_index_projection_states.generation                varchar      fk,not null       corpus-index-projections.ts:627
-corpus_index_projection_states.entity_id                 uuid         fk,not null       corpus-index-projections.ts:630
-corpus_index_projection_states.desired_action            text         not null          corpus-index-projections.ts:631
-corpus_index_projection_states.desired_epoch             bigint       not null          corpus-index-projections.ts:634
-corpus_index_projection_states.desired_at                timestamptz  default,null      corpus-index-projections.ts:640  When the current desired projection state was established; once the named copy trails it by two changes with other content, when that happened (`corpusIndexPro…
-corpus_index_projection_states.desired_fingerprint       varchar      null              corpus-index-projections.ts:641
-corpus_index_projection_states.desired_index_id          varchar      null              corpus-index-projections.ts:642
-corpus_index_projection_states.work_status               text         default,not null  corpus-index-projections.ts:643
-corpus_index_projection_states.append_mode               text         default,not null  corpus-index-projections.ts:653  Retired: whether a failed shared append isolated the entity into single requests.
-corpus_index_projection_states.append_request_cap        integer      default,not null  corpus-index-projections.ts:663  The most revisions the entity's next append may share a request with, itself included; a power of two, halved by every shared append that failed without saying…
-corpus_index_projection_states.retry_not_before          timestamptz  null              corpus-index-projections.ts:667
-corpus_index_projection_states.failure_attempts          integer      default,not null  corpus-index-projections.ts:668
-corpus_index_projection_states.last_failure_kind         text         null              corpus-index-projections.ts:669
-corpus_index_projection_states.last_failure_message      varchar      null              corpus-index-projections.ts:672
-corpus_index_projection_states.applied_action            text         null              corpus-index-projections.ts:673
-corpus_index_projection_states.applied_epoch             bigint       fk,null           corpus-index-projections.ts:676
-corpus_index_projection_states.applied_revision          uuid         fk,null           corpus-index-projections.ts:679  Exact successfully applied revision.
-corpus_index_projection_states.applied_revision_settled  boolean      default,not null  corpus-index-projections.ts:687  Whether the applied revision has settled, so the index no longer holds it and a replacement may be appended.
-corpus_index_projection_states.applied_fingerprint       varchar      fk,null           corpus-index-projections.ts:691
-corpus_index_projection_states.applied_index_id          varchar      fk,null           corpus-index-projections.ts:692
-corpus_index_projection_states.applied_at                timestamptz  null              corpus-index-projections.ts:693
-corpus_index_projection_states.created_at                timestamptz  default,not null  corpus-index-projections.ts:694
-corpus_index_projection_states.created_seq               bigint       null              corpus-index-projections.ts:701  Insert order: a value of `corpus_index_projection_states_created_seq` a row trigger takes for every inserted state, while the inserting statement holds the pro…
-corpus_index_projection_states.updated_at                timestamptz  default,not null  corpus-index-projections.ts:702
+corpus_index_projection_states.family                    text         fk,not null       corpus-index-projections.ts:643
+corpus_index_projection_states.generation                varchar      fk,not null       corpus-index-projections.ts:644
+corpus_index_projection_states.entity_id                 uuid         fk,not null       corpus-index-projections.ts:647
+corpus_index_projection_states.desired_action            text         not null          corpus-index-projections.ts:648
+corpus_index_projection_states.desired_epoch             bigint       not null          corpus-index-projections.ts:651
+corpus_index_projection_states.desired_at                timestamptz  default,null      corpus-index-projections.ts:657  When the current desired projection state was established; once the named copy trails it by two changes with other content, when that happened (`corpusIndexPro…
+corpus_index_projection_states.desired_fingerprint       varchar      null              corpus-index-projections.ts:658
+corpus_index_projection_states.desired_index_id          varchar      null              corpus-index-projections.ts:659
+corpus_index_projection_states.work_status               text         default,not null  corpus-index-projections.ts:660
+corpus_index_projection_states.append_mode               text         default,not null  corpus-index-projections.ts:670  Retired: whether a failed shared append isolated the entity into single requests.
+corpus_index_projection_states.append_request_cap        integer      default,not null  corpus-index-projections.ts:680  The most revisions the entity's next append may share a request with, itself included; a power of two, halved by every shared append that failed without saying…
+corpus_index_projection_states.retry_not_before          timestamptz  null              corpus-index-projections.ts:684
+corpus_index_projection_states.failure_attempts          integer      default,not null  corpus-index-projections.ts:685
+corpus_index_projection_states.last_failure_kind         text         null              corpus-index-projections.ts:686
+corpus_index_projection_states.last_failure_message      varchar      null              corpus-index-projections.ts:689
+corpus_index_projection_states.applied_action            text         null              corpus-index-projections.ts:690
+corpus_index_projection_states.applied_epoch             bigint       fk,null           corpus-index-projections.ts:693
+corpus_index_projection_states.applied_revision          uuid         fk,null           corpus-index-projections.ts:696  Exact successfully applied revision.
+corpus_index_projection_states.applied_revision_settled  boolean      default,not null  corpus-index-projections.ts:704  Whether the applied revision has settled, so the index no longer holds it and a replacement may be appended.
+corpus_index_projection_states.applied_fingerprint       varchar      fk,null           corpus-index-projections.ts:708
+corpus_index_projection_states.applied_index_id          varchar      fk,null           corpus-index-projections.ts:709
+corpus_index_projection_states.applied_at                timestamptz  null              corpus-index-projections.ts:710
+corpus_index_projection_states.created_at                timestamptz  default,not null  corpus-index-projections.ts:711
+corpus_index_projection_states.created_seq               bigint       null              corpus-index-projections.ts:718  Insert order: a value of `corpus_index_projection_states_created_seq` a row trigger takes for every inserted state, while the inserting statement holds the pro…
+corpus_index_projection_states.updated_at                timestamptz  default,not null  corpus-index-projections.ts:719
 ```
 
-## case_law_ranking_signal_changes · `caseLawRankingSignalChanges` · corpus-index-projections.ts:931 · rls
+## case_law_ranking_signal_changes · `caseLawRankingSignalChanges` · corpus-index-projections.ts:948 · rls
 
 Case-law decisions whose ranking signals may have moved since their projection was derived: an authority write that moved the decision's bucket, or a publicati…
 
 ```text
-case_law_ranking_signal_changes.decision_id    uuid         pk,not null       corpus-index-projections.ts:934
-case_law_ranking_signal_changes.change_count   bigint       default,not null  corpus-index-projections.ts:935
-case_law_ranking_signal_changes.enqueued_at    timestamptz  default,not null  corpus-index-projections.ts:939
-case_law_ranking_signal_changes.claimed_until  timestamptz  null              corpus-index-projections.ts:941  A drain's lease on the row; null while no drain holds it.
+case_law_ranking_signal_changes.decision_id    uuid         pk,not null       corpus-index-projections.ts:951
+case_law_ranking_signal_changes.change_count   bigint       default,not null  corpus-index-projections.ts:952
+case_law_ranking_signal_changes.enqueued_at    timestamptz  default,not null  corpus-index-projections.ts:956
+case_law_ranking_signal_changes.claimed_until  timestamptz  null              corpus-index-projections.ts:958  A drain's lease on the row; null while no drain holds it.
 ```

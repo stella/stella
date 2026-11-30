@@ -42,13 +42,14 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
 import type { CorpusProjectionAppendScopedWorkSelection } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import {
-  abandonCorpusProjectionAppendTx,
   continueCorpusProjectionAppendPartTx,
   CORPUS_PROJECTION_APPEND_RETRY_BASE_MS,
   CORPUS_PROJECTION_LEASE_MAX_MS,
   CORPUS_PROJECTION_LEASE_MIN_MS,
   type CorpusProjectionAppendAbandonResult,
+  type CorpusProjectionFailedAppendExit,
   type CorpusProjectionIntentLease,
+  leaveFailedCorpusProjectionAppendTx,
   recordAcceptedCorpusProjectionAppendsTx,
   reserveCorpusProjectionIntentsTx,
   startCorpusProjectionAppendBatchTx,
@@ -444,11 +445,14 @@ const recordAbandonedAppendResults = (
   result: CorpusProjectionAppendCycleResult,
   abandoned: {
     cleanupPending: number;
+    /** Refused and withdrawn: retried with no cleanup owed. */
+    withdrawn: number;
     leaseLost: number;
     blocked: readonly CorpusProjectionAppendAbandonResult[];
   },
 ): void => {
   result.unknownCleanupPending += abandoned.cleanupPending;
+  result.retryScheduled += abandoned.withdrawn;
   result.blocked += abandoned.blocked.length;
   result.leaseLost += abandoned.leaseLost;
   for (const outcome of abandoned.blocked) {
@@ -506,18 +510,17 @@ const logAppendFailure = ({
   return { fault, stopForEngine };
 };
 
-/** What a request that did not commit costs its revisions, and the chain. */
+/** How a request that did not commit leaves its revisions, and the chain. */
 type AppendFailure = {
   errorMessage: string;
-  rejection: CorpusIndexError["rejection"];
-  fault: CorpusProjectionAppendFault;
+  exit: CorpusProjectionFailedAppendExit;
   stopForEngine: boolean;
 };
 
 /**
  * Read a request that did not commit. A refusal that outlasted the attempt's
- * retry budget persisted nothing; it is an engine fault, charged to no
- * revision, and it stops the chain like an unavailable engine.
+ * retry budget persisted nothing: its revisions are withdrawn, charged to
+ * no one, and it stops the chain like an unavailable engine.
  */
 const appendFailureOf = ({
   indexId,
@@ -540,22 +543,23 @@ const appendFailureOf = ({
       });
       return {
         errorMessage: outcome.message,
-        rejection: "transient",
-        fault: "engine",
+        exit: { type: "refused" },
         stopForEngine: true,
       };
-    case "failed":
+    case "failed": {
+      const { fault, stopForEngine } = logAppendFailure({
+        indexId,
+        documents,
+        revisionCount,
+        refusals: outcome.refusals,
+        error: outcome.error,
+      });
       return {
         errorMessage: outcome.error.message,
-        rejection: outcome.error.rejection,
-        ...logAppendFailure({
-          indexId,
-          documents,
-          revisionCount,
-          refusals: outcome.refusals,
-          error: outcome.error,
-        }),
+        exit: { type: "unknown", rejection: outcome.error.rejection, fault },
+        stopForEngine,
       };
+    }
     default:
       outcome satisfies never;
       return panic(`Unhandled append outcome: ${String(outcome)}`);
@@ -900,18 +904,19 @@ const processPreparedRequest = async ({
       const outcomes = await mapSequentially(
         started,
         async (preparedEntry) =>
-          await abandonCorpusProjectionAppendTx(tx, {
+          await leaveFailedCorpusProjectionAppendTx(tx, {
             intentId: preparedEntry.material.lease.intentId,
             leaseToken: preparedEntry.material.lease.leaseToken,
             errorMessage: failure.errorMessage,
-            rejection: failure.rejection,
-            fault: failure.fault,
+            exit: failure.exit,
           }),
       );
       return {
         cleanupPending: outcomes.filter(
           ({ status }) => status === "cleanup_pending",
         ).length,
+        withdrawn: outcomes.filter(({ status }) => status === "withdrawn")
+          .length,
         blocked: outcomes.filter(({ status }) => status === "blocked"),
         leaseLost: outcomes.filter(({ status }) => status === "lease_lost")
           .length,
@@ -987,28 +992,24 @@ const processMultipartEntry = async ({
   }
   const stop = async ({
     errorMessage,
-    rejection = "unknown",
-    fault = "document",
-    stopForEngine = false,
-  }: {
-    errorMessage: string;
-    rejection?: CorpusIndexError["rejection"];
-    fault?: CorpusProjectionAppendFault;
-    stopForEngine?: boolean;
-  }): Promise<MultipartPartOutcome> => {
+    exit,
+    stopForEngine,
+  }: AppendFailure): Promise<MultipartPartOutcome> => {
     const abandonedPart = await runInTransaction(
       async (tx) =>
-        await abandonCorpusProjectionAppendTx(tx, {
+        await leaveFailedCorpusProjectionAppendTx(tx, {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           errorMessage,
-          rejection,
-          fault,
+          exit,
         }),
     );
     switch (abandonedPart.status) {
       case "cleanup_pending":
         result.unknownCleanupPending += 1;
+        break;
+      case "withdrawn":
+        result.retryScheduled += 1;
         break;
       case "blocked":
         result.blocked += 1;
@@ -1058,6 +1059,8 @@ const processMultipartEntry = async ({
       if (partIndex > 0) {
         return await stop({
           errorMessage: "projection multipart append lost its lease",
+          exit: { type: "unknown", rejection: "unknown", fault: "document" },
+          stopForEngine: false,
         });
       }
       switch (started) {
@@ -1087,13 +1090,25 @@ const processMultipartEntry = async ({
       },
     );
     if (appended.type !== "committed") {
+      const failure = appendFailureOf({
+        indexId: entry.indexId,
+        documents: entry.documentCount,
+        revisionCount: 1,
+        outcome: appended,
+      });
+      // Earlier parts were accepted, so a later part's refusal leaves the
+      // revision partly written: it goes to cleanup like an unknown outcome.
       return await stop(
-        appendFailureOf({
-          indexId: entry.indexId,
-          documents: entry.documentCount,
-          revisionCount: 1,
-          outcome: appended,
-        }),
+        partIndex === 0 || failure.exit.type === "unknown"
+          ? failure
+          : {
+              ...failure,
+              exit: {
+                type: "unknown",
+                rejection: "transient",
+                fault: "engine",
+              },
+            },
       );
     }
     logRetriedRefusals({

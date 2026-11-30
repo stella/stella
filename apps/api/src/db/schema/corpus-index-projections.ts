@@ -238,6 +238,15 @@ export const corpusIndexProjectionIntents = p.pgTable(
       .index("corpus_index_projection_intents_withdrawn_census_idx")
       .on(t.family, t.generation, t.indexId, t.id)
       .where(sql`${t.status} = 'withdrawn'`),
+    // The unknown-outcome census: ingest revisions whose request never
+    // answered, queued for cleanup and not yet tried. Few at any time, so the
+    // census never walks the rest of the cleanup queue.
+    p
+      .index("corpus_index_projection_intents_unknown_ingest_idx")
+      .on(t.family, t.generation, t.indexId, t.cleanupNotBefore, t.id)
+      .where(
+        sql`${t.status} = 'cleanup_pending' AND ${t.appendDelivery} = 'ingest_api' AND ${t.appendCommittedAt} IS NULL AND ${t.cleanupAttempts} = 0`,
+      ),
     // The prover's claim: committed revisions of one index whose stored
     // barrier has passed, oldest barrier first.
     p
@@ -450,11 +459,19 @@ export const corpusIndexProjectionIntents = p.pgTable(
           AND ${t.cancelledAt} IS NOT NULL
         WHEN 'withdrawn' THEN
           ${t.leaseToken} IS NULL
-          AND ${t.appendDelivery} = 'offline_indexer'
           AND ${t.appendStartedAt} IS NOT NULL
-          AND ${t.appendCommittedAt} IS NOT NULL
           AND ${t.appendPublishBarrierAt} IS NOT NULL
-          AND ${t.expectedDocumentCount} IS NOT NULL
+          AND (
+            (
+              ${t.appendDelivery} = 'offline_indexer'
+              AND ${t.appendCommittedAt} IS NOT NULL
+              AND ${t.expectedDocumentCount} IS NOT NULL
+            )
+            OR (
+              ${t.appendDelivery} = 'ingest_api'
+              AND ${t.appendCommittedAt} IS NULL
+            )
+          )
           AND ${t.appliedAt} IS NULL
           AND ${t.cleanupNotBefore} IS NULL
           AND ${t.cleanupStartedAt} IS NULL
