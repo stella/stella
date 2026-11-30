@@ -22,8 +22,8 @@ import { toSafeId } from "@/api/lib/branded-types";
 import type { generateTanStackChatObject } from "@/api/lib/tanstack-ai-generate";
 import { testModelAdmission } from "@/api/tests/helpers/model-dispatch-admission";
 import {
-  installRecordingAnalytics,
-  type RecordingAnalytics,
+  installRecordingLogger,
+  type RecordingLogger,
 } from "@/api/tests/helpers/recording-telemetry";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createUnreachableTextModel } from "@/api/tests/helpers/unreachable-text-model";
@@ -152,12 +152,12 @@ const settle = async (
     ...(timeoutMs === undefined ? {} : { timeoutMs }), // timeout under test
   });
 
-let analytics: RecordingAnalytics;
+let logger: RecordingLogger;
 beforeEach(() => {
-  analytics = installRecordingAnalytics();
+  logger = installRecordingLogger();
 });
 afterEach(() => {
-  analytics.restore();
+  logger.restore();
 });
 
 describe("a draft check in a chat turn", () => {
@@ -315,8 +315,10 @@ describe("a draft check in a chat turn", () => {
         fileName: "Smlouva o úvěru.docx",
       });
       expect(settled.resultChunk).not.toBeNull();
-      expect(JSON.stringify(analytics.events)).toContain(
-        "DraftVerificationError",
+      // A model that does not answer is an upstream failure: a warning record,
+      // not an exception capture.
+      expect(JSON.stringify(logger.at("WARN"))).toContain(
+        "chat.draft_verification.failed",
       );
     },
   );
