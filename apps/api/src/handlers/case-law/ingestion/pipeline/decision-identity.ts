@@ -864,14 +864,21 @@ export const lockSourceIdentitiesTx = async (
   }
 };
 
-/** The decision identity resolution reached, when another source owns it. */
+/**
+ * The decision identity resolution reached, when another source owns it, and
+ * whether that decision was erased.
+ */
 const foreignOwnedDecision = (
-  existing: Pick<IdentityRow, "id" | "sourceId"> | undefined,
+  existing: Pick<IdentityRow, "id" | "sourceId" | "redactedAt"> | undefined,
   sourceId: SafeId<"caseLawSource">,
-): ForeignOwnedDecision | null =>
+): (ForeignOwnedDecision & { redactedAt: Date | null }) | null =>
   existing === undefined || existing.sourceId === sourceId
     ? null
-    : { decisionId: existing.id, ownerSourceId: existing.sourceId };
+    : {
+        decisionId: existing.id,
+        ownerSourceId: existing.sourceId,
+        redactedAt: existing.redactedAt,
+      };
 
 export const DECISION_IDENTITY_OUTCOME = {
   /** The observation writes its own source's decision or a new one. */
@@ -980,9 +987,9 @@ export const resolveDecisionIdentityTx = async (
     });
   const foreignOwned = foreignOwnedDecision(existing, sourceId);
   if (foreignOwned !== null) {
-    // A republication link or merge can point this source's publisher
-    // identity at a decision another source owns. Nothing is bound or
-    // reserved for it here: the identity stays as the link left it.
+    // A republication link can point this source's publisher identity at a
+    // decision another source owns. Nothing is bound or reserved for it
+    // here: the identity stays as the link left it.
     return { type: DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER, ...foreignOwned };
   }
   const decisionId = claimedDecisionId ?? existing?.id ?? proposedDecisionId;

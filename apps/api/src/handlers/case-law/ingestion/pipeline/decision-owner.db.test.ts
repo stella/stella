@@ -18,6 +18,7 @@ import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
 import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
 import { assertProperty } from "@stll/property-testing";
 import { createSha256 } from "@stll/sha256/node";
 
@@ -121,7 +122,7 @@ type ObservationOptions = {
   text?: string;
   ecli?: string | undefined;
   metadata?: Record<string, unknown>;
-  identifiers?: IngestionResult["identifiers"];
+  identifiers?: DecisionIdentifiers;
 };
 
 const observation = ({
@@ -220,6 +221,23 @@ const failureKindsOf = async (sourceId: SafeId<"caseLawSource">) =>
       .from(caseLawIngestionFailures)
       .where(eq(caseLawIngestionFailures.sourceId, sourceId))
   ).map(({ errorType }) => errorType);
+
+const failuresOf = async (sourceId: SafeId<"caseLawSource">) =>
+  await db
+    .select({
+      errorType: caseLawIngestionFailures.errorType,
+      recordIdentity: caseLawIngestionFailures.recordIdentity,
+    })
+    .from(caseLawIngestionFailures)
+    .where(eq(caseLawIngestionFailures.sourceId, sourceId));
+
+const evidenceOrdersOf = async (sourceId: SafeId<"caseLawSource">) =>
+  (
+    await db
+      .select({ order: caseLawIngestionFailureEvidence.observationOrder })
+      .from(caseLawIngestionFailureEvidence)
+      .where(eq(caseLawIngestionFailureEvidence.sourceId, sourceId))
+  ).map(({ order }) => order);
 
 const identityOwner = async (
   sourceId: SafeId<"caseLawSource">,
@@ -344,6 +362,7 @@ describe("an observation reaching another source's decision", () => {
       type: DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER,
       decisionId: hostRow.id,
       ownerSourceId: host.id,
+      redactedAt: null,
     });
 
     const outcome = await store({
@@ -358,21 +377,17 @@ describe("an observation reaching another source's decision", () => {
     });
     expect(await onlyRow(host.id)).toEqual(hostRow);
     expect(await onlyRow(republisher.id)).toEqual(publicationRow);
-    expect(await failureKindsOf(republisher.id)).toEqual([
-      INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+    expect(await failuresOf(republisher.id)).toEqual([
+      {
+        errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
+        recordIdentity: `${INGESTION_PARK_KIND.FOREIGN_OWNER}:${hostRow.id}`,
+      },
     ]);
-    // The exact input is retained for the mechanism that reconciles it, and
-    // the identity still names the decision the link chose.
-    const evidence = await db
-      .select({ order: caseLawIngestionFailureEvidence.observationOrder })
-      .from(caseLawIngestionFailureEvidence)
-      .where(
-        and(
-          eq(caseLawIngestionFailureEvidence.sourceId, republisher.id),
-          eq(caseLawIngestionFailureEvidence.sourceDocumentId, PUBLICATION_ID),
-        ),
-      );
-    expect(evidence).toEqual([{ order: BigInt(HOST_ORDER + 3) }]);
+    // The latest input is retained for review, and the identity still names
+    // the decision the link chose.
+    expect(await evidenceOrdersOf(republisher.id)).toEqual([
+      BigInt(HOST_ORDER + 3),
+    ]);
     expect(await identityOwner(republisher.id, PUBLICATION_ID)).toEqual([
       hostRow.id,
     ]);
@@ -381,8 +396,64 @@ describe("an observation reaching another source's decision", () => {
     await store({ sourceId: republisher.id, input: later, order: 9 });
     expect(await onlyRow(host.id)).toEqual(hostRow);
     expect(await failureKindsOf(republisher.id)).toEqual([
-      INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+      INGESTION_PARK_KIND.FOREIGN_OWNER,
     ]);
+    expect(await evidenceOrdersOf(republisher.id)).toEqual([9n]);
+  });
+
+  test("parks one row per linked decision, keeping only the latest input", async () => {
+    const { republisher, hostRow } = await aliasedPublication();
+    // The park's key does not follow the payload, which a keyless record
+    // would otherwise fall back to.
+    const payloads = ["Znění A.", "Znění B.", "Znění C."].map((text) =>
+      observation({ sourceDocumentId: PUBLICATION_ID, text }),
+    );
+    expect(new Set(payloads.map(({ rawHash }) => rawHash)).size).toBe(3);
+    for (const [index, input] of payloads.entries()) {
+      await store({ sourceId: republisher.id, input, order: 10 + index });
+    }
+    // A late replay of an earlier payload does not bring it back.
+    await store({
+      sourceId: republisher.id,
+      input: payloads.at(0) ?? panic("The first payload must exist"),
+      order: 9,
+    });
+    expect(await failuresOf(republisher.id)).toEqual([
+      {
+        errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
+        recordIdentity: `${INGESTION_PARK_KIND.FOREIGN_OWNER}:${hostRow.id}`,
+      },
+    ]);
+    expect(await evidenceOrdersOf(republisher.id)).toEqual([12n]);
+  });
+
+  test("an erased decision of another source completes without a park", async () => {
+    const { host, republisher, hostRow } = await aliasedPublication();
+    await db
+      .update(caseLawDecisions)
+      // What a takedown leaves of a row, as the erasure fence writes it.
+      .set({
+        redactedAt: new Date("2026-11-20T10:00:00.000Z"),
+        fulltext: null,
+        sections: null,
+        documentAst: null,
+        contentHash: null,
+        sourceRaw: null,
+      })
+      .where(eq(caseLawDecisions.id, hostRow.id));
+    const erased = await onlyRow(host.id);
+    const outcome = await store({
+      sourceId: republisher.id,
+      input: changedPublication(),
+      order: HOST_ORDER + 3,
+    });
+    expect(outcome).toEqual({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      inserted: false,
+      searchVectorFailed: false,
+    });
+    expect(await onlyRow(host.id)).toEqual(erased);
+    expect(await failureKindsOf(republisher.id)).toEqual([]);
   });
 
   test("a source still refreshes its own decision", async () => {
@@ -567,7 +638,7 @@ describe("an observation reaching another source's decision", () => {
           expect(await rowsOf(other.id)).toEqual(otherRows);
           expect(
             (await failureKindsOf(observing.id)).includes(
-              INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+              INGESTION_PARK_KIND.FOREIGN_OWNER,
             ),
           ).toBe(reachesOtherSource);
         },

@@ -37,8 +37,8 @@ export const FOREIGN_OWNER = "foreign-owner" as const;
 /**
  * A stored decision this observation reached that another source owns. An
  * observation refreshes only its own source's decisions: enriching another
- * source's decision is the held-decision attachment's, and joining two is the
- * explicit merge and link commands'.
+ * source's decision is the held-decision attachment's, and pointing one
+ * source's publication at another's decision is the republication link's.
  */
 export type ForeignOwnedDecision = {
   decisionId: SafeId<"caseLawDecision">;
@@ -47,7 +47,8 @@ export type ForeignOwnedDecision = {
 
 /**
  * A phase's answer when the row it reached is another source's: the attempt
- * writes nothing to it and parks the observation for review.
+ * writes nothing to it. A fresh observation is parked for review; a stored
+ * re-parse or a recovery reconciles it as contention.
  */
 export type ForeignOwnerStep = ForeignOwnedDecision & {
   status: typeof FOREIGN_OWNER;
@@ -64,9 +65,9 @@ export const DECISION_ROW_WRITE_STATUS = {
   APPLIED: "applied",
   /** The row the update was planned against belongs to another source. */
   FOREIGN_OWNER,
-  /** The docket's supplements changed after this write composed them. */
   /** A compatible fallback publication appeared after identity resolution. */
   IDENTITY_MOVED: "identity-moved",
+  /** The docket's supplements changed after this write composed them. */
   SUPPLEMENTS_MOVED: "supplements-moved",
   WINNER_PENDING: "winner-pending",
   WINNER_REDACTED: "winner-redacted",

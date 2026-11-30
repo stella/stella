@@ -40,6 +40,7 @@ import {
   CASE_LAW_JUDGE_DEPENDENCIES,
 } from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
 import {
+  FAILURE_EVIDENCE_RETENTION,
   INGESTION_PARK_KIND,
   IngestionFailureEvidenceError,
   parkIngestionFailureTx,
@@ -406,10 +407,38 @@ type ResolveAttemptIdentityOptions = Pick<
   "scopedDb" | "sourceId" | "statedEcliIdentity" | "inputProvenance"
 >;
 
+const SETTLED_BEFORE_WRITE = "settled-before-write";
+
 /**
- * The decision the attempt writes, or the step that ends it, before any raw
- * payload or row is written, when the identity names a decision another
- * source owns.
+ * How a foreign-owner step settles: a fresh observation is parked for
+ * review; a stored re-parse or a recovery names its own row, so another
+ * source's decision is the input mismatch `storedInputMatchesDecision`
+ * answers, reconciled as contention.
+ */
+const FOREIGN_OWNER_SETTLEMENT = {
+  PARK: "park",
+  CONTENTION: "contention",
+} as const;
+
+const foreignOwnerSettlement = (
+  input: ProcessDecisionAttemptOptions["inputProvenance"],
+) => {
+  switch (input.type) {
+    case "observation":
+      return FOREIGN_OWNER_SETTLEMENT.PARK;
+    case "stored":
+    case "recovery":
+      return FOREIGN_OWNER_SETTLEMENT.CONTENTION;
+    default:
+      input satisfies never;
+      return panic("Unhandled decision input provenance");
+  }
+};
+
+/**
+ * The decision the attempt writes, or the step that ends it before any raw
+ * payload or row is written: the identity names a decision another source
+ * owns, which completes quietly when that decision was erased.
  */
 const resolveAttemptIdentity = async (
   {
@@ -420,7 +449,7 @@ const resolveAttemptIdentity = async (
   }: ResolveAttemptIdentityOptions,
   observation: ObservedDecision,
 ): Promise<
-  DecisionIdentity | ForeignOwnerStep | typeof RECONCILE_CONTENTION
+  DecisionIdentity | { type: typeof SETTLED_BEFORE_WRITE; step: AttemptStep }
 > => {
   const proposedDecisionId = createSafeId<"caseLawDecision">();
   const identity = await scopedDb(
@@ -435,16 +464,17 @@ const resolveAttemptIdentity = async (
   );
   switch (identity.type) {
     case DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER:
-      // A stored re-parse or a recovery names its own row, so an identity
-      // that moved to another source's decision is the input mismatch
-      // `storedInputMatchesDecision` answers. Only an observation parks.
-      return inputProvenance.type === "observation"
-        ? {
-            status: FOREIGN_OWNER,
-            decisionId: identity.decisionId,
-            ownerSourceId: identity.ownerSourceId,
-          }
-        : RECONCILE_CONTENTION;
+      return {
+        type: SETTLED_BEFORE_WRITE,
+        step:
+          identity.redactedAt === null
+            ? {
+                status: FOREIGN_OWNER,
+                decisionId: identity.decisionId,
+                ownerSourceId: identity.ownerSourceId,
+              }
+            : COMPLETE_WITHOUT_DECISION_WRITE,
+      };
     case DECISION_IDENTITY_OUTCOME.RESOLVED:
       return identity;
     default:
@@ -458,7 +488,7 @@ const resolveAttemptIdentity = async (
  * row makes of it, store its raw payload, plan and write its row, then queue
  * its corpus mirror. Each phase answers the attempt's outcome, a contention
  * the caller reconciles by running the attempt again, or a decision another
- * source owns, which the caller parks.
+ * source owns, which the caller settles by the input's provenance.
  */
 const runDecisionAttempt = async (
   {
@@ -497,8 +527,8 @@ const runDecisionAttempt = async (
     { scopedDb, sourceId, statedEcliIdentity, inputProvenance },
     observation,
   );
-  if ("status" in identity) {
-    return Result.ok(identity);
+  if (identity.type === SETTLED_BEFORE_WRITE) {
+    return Result.ok(identity.step);
   }
   const { existing, decisionId, composition } = identity;
 
@@ -674,11 +704,12 @@ const runDecisionAttempt = async (
 };
 
 /**
- * Settle an observation whose identity reached a decision another source
- * owns: nothing is written to that decision, and the observation is parked
- * in the failure ledger with its exact input, where the held-decision
- * attachment or an explicit merge can take it up. The publisher identity is
- * left as it was, so a later observation resolves the same way.
+ * Park an observation whose identity reached a decision another source owns.
+ * Nothing is written to that decision; the ledger keeps one row per linked
+ * decision and source, and the latest input. Nothing consumes the park
+ * automatically: an operator resolves it, for example by linking the pair
+ * again with this source's row canonical. The publisher identity is left as
+ * it was, so a later observation resolves the same way.
  */
 const parkForeignOwnedObservation = async (
   {
@@ -687,7 +718,6 @@ const parkForeignOwnedObservation = async (
     input,
     observationOrder,
     observedAt,
-    recordIdentity,
   }: ProcessDecisionAttemptOptions,
   { decisionId, ownerSourceId }: ForeignOwnerStep,
 ): Promise<Result<ProcessResult, IngestionFailureEvidenceError>> => {
@@ -702,10 +732,13 @@ const parkForeignOwnedObservation = async (
         sourceId,
         input,
         observation: { order: observationOrder, observedAt },
-        errorType: INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+        errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
         errorMessage:
           "Publisher identity resolves to a decision another source owns",
-        ...(recordIdentity === undefined ? {} : { recordIdentity }),
+        // Keyed by the decision, not the payload: a keyless record would
+        // otherwise park again each time its payload changes.
+        recordIdentity: `${INGESTION_PARK_KIND.FOREIGN_OWNER}:${decisionId}`,
+        evidenceRetention: FAILURE_EVIDENCE_RETENTION.LATEST,
       }),
   );
   return parked.map(() => COMPLETE_WITHOUT_DECISION_WRITE);
@@ -765,7 +798,13 @@ const processDecisionAttempt = async (
     case PROCESS_DECISION_STATUS.RETRYABLE:
       return Result.ok(step);
     case FOREIGN_OWNER:
-      return await parkForeignOwnedObservation(options, step);
+      if (
+        foreignOwnerSettlement(options.inputProvenance) ===
+        FOREIGN_OWNER_SETTLEMENT.PARK
+      ) {
+        return await parkForeignOwnedObservation(options, step);
+      }
+      break;
     case RECONCILE_CONTENTION.status:
       break;
     default:
