@@ -63,7 +63,8 @@ export const TeamAvatars = ({
               <span
                 className={cn(
                   "inline-flex shrink-0 rounded-full",
-                  isLead && "ring-primary ring-2",
+                  isLead &&
+                    "after:inset-ring-primary relative after:absolute after:inset-0 after:rounded-full after:inset-ring-2",
                 )}
               />
             }

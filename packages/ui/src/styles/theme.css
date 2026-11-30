@@ -1513,8 +1513,9 @@
  * out of the one before it. The cut is a mask on the earlier item where the
  * next one sits, plus a gap, so the gap shows whatever lies behind the row:
  * a ring or border painted in the page colour shows as a frame on any other
- * surface, such as a row or button on hover. `overlap-stack-<n>` sets the
- * overlap in spacing steps. */
+ * surface, such as a row or button on hover. The mask also clips anything an
+ * item paints outside its box, so a ring marking an item goes inside it.
+ * `overlap-stack-<n>` sets the overlap in spacing steps. */
 @utility overlap-stack {
   --overlap-stack-step: var(--overlap-stack-overlap, --spacing(1));
   display: flex;
