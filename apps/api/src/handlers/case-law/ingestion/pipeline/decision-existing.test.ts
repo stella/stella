@@ -54,6 +54,7 @@ const observation = (overrides: ObservationOverrides): IngestionResult =>
 
 const stored = (result: IngestionResult): ExistingDecision => ({
   id: createSafeId<"caseLawDecision">(),
+  sourceId: createSafeId<"caseLawSource">(),
   caseNumber: result.caseNumber,
   caseNumberType: parsePrimaryReferenceType(result.caseNumberType),
   citationKey: null,
@@ -105,6 +106,7 @@ describe("an observation that completes a listing-only row", () => {
     expect(
       await resolveExistingDecisionPolicy({
         scopedDb: unreachableDb,
+        sourceId: existing.sourceId,
         existing,
         result: complete,
         shape,

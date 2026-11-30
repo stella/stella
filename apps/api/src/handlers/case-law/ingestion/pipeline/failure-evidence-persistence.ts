@@ -40,6 +40,12 @@ export class IngestionFailureEvidenceError extends TaggedError(
   }
 }
 
+/** Park kinds more than one writer records. */
+export const INGESTION_PARK_KIND = {
+  /** The record's publisher identity names a decision it may not write. */
+  HELD_IDENTITY_CONFLICT: "held-identity-conflict",
+} as const;
+
 type FailureEvidenceRow = typeof caseLawIngestionFailureEvidence.$inferInsert;
 
 /** Clear retained inputs after canonical attachment or a host's withdrawal. */

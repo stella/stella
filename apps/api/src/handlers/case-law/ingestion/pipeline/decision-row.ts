@@ -465,7 +465,12 @@ const writeDecisionRow = async (
           await tx
             .update(caseLawDecisions)
             .set({ ...payloadColumns, updatedAt: new Date() })
-            .where(eq(caseLawDecisions.id, existing.id));
+            .where(
+              and(
+                eq(caseLawDecisions.id, existing.id),
+                eq(caseLawDecisions.sourceId, sourceId),
+              ),
+            );
         }
       }
 
