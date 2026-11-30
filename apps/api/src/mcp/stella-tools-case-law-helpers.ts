@@ -30,8 +30,8 @@ import { envBase } from "@/api/env-base";
 import {
   SEARCH_INPUT_ROLE,
   searchCallCountry,
-  type SearchCallShape,
-  searchCallShapeOf,
+  type SearchCallProfile,
+  searchCallProfileOf,
   type SearchInputRoles,
   searchPhrasingClass,
 } from "@/api/handlers/case-law/decisions/search-call-shape";
@@ -1366,12 +1366,12 @@ const SEARCH_CASE_LAW_INPUT_ROLES = {
   strict: SEARCH_INPUT_ROLE.unshaped,
 } as const satisfies SearchInputRoles<SearchCaseLawArgs>;
 
-/** The shape of a validated `search_case_law` call. */
-export const searchCaseLawCallShape = (
+/** The profile of a validated `search_case_law` call. */
+export const searchCaseLawCallProfile = (
   args: SearchCaseLawArgs,
-): SearchCallShape => {
+): SearchCallProfile => {
   const country = searchCallCountry(args.country);
-  return searchCallShapeOf({
+  return searchCallProfileOf({
     input: args,
     roles: SEARCH_CASE_LAW_INPUT_ROLES,
     phrasingClasses:

@@ -55,6 +55,21 @@ const WORK_FIELDS = [
   "dbPageMs",
   "dbServingGenerationMs",
   "dbSourceRegistryMs",
+  "filterScopeMs",
+  "servingTargetMs",
+  "provisionScopeMs",
+  "courtWeightsMs",
+  "identityMs",
+  "resolveMs",
+  "pageRowsMs",
+  "alternatesMs",
+  "pageWordsMs",
+  "postScanMs",
+  "scanAndFacetsMs",
+  "countsMs",
+  "topUpMs",
+  "admissionWaitMs",
+  "unattributedMs",
 ] as const;
 
 const hitFor = (query: string) => ({
@@ -126,7 +141,25 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
     queryClass: "term",
     roundCapHit: false,
     rounds: n % 3,
-    scanAndFacetsMs: 7,
+    time: {
+      stages: {
+        filterScope: 0,
+        servingTarget: 1,
+        provisionScope: 0,
+        courtWeights: 0,
+        identity: 0,
+        resolve: n,
+        scanAndFacets: 7,
+        pageRows: 2,
+        alternates: 1,
+        pageWords: n % 4,
+        postScan: 0,
+      },
+      countsMs: 0,
+      topUpMs: 0,
+      admissionWaitMs: n % 2,
+      unattributedMs: 1,
+    },
     totalMs: 9,
   });
 };
@@ -261,6 +294,7 @@ describe("one search_case_law call writes one call record", () => {
       outcome: "hit",
       shape: "phrase/court/2-3/first",
       phrasings: 3,
+      profile: { phrasingCount: 3, filterCount: 1, courtFilter: "court" },
     },
     {
       name: "a miss, five phrasings with a date range",
@@ -271,6 +305,7 @@ describe("one search_case_law call writes one call record", () => {
       outcome: "miss",
       shape: "term/other/4-5/first",
       phrasings: 5,
+      profile: { phrasingCount: 5, filterCount: 1, courtFilter: "none" },
     },
     {
       name: "a partial page, one phrasing out of time",
@@ -293,7 +328,7 @@ describe("one search_case_law call writes one call record", () => {
       shape: "term/none/1/first",
       phrasings: 0,
     },
-  ])("$name", async ({ args, outcome, shape, phrasings }) => {
+  ])("$name", async ({ args, outcome, shape, phrasings, ...expected }) => {
     await callSearch(args);
 
     const record = callRecord();
@@ -307,6 +342,30 @@ describe("one search_case_law call writes one call record", () => {
     expectSummedWork(record);
     const attributes = record.attributes ?? {};
     const totalMs = Number(attributes["totalMs"]);
+    expect(attributes).toMatchObject({
+      phrasingCount: args.queries.length,
+      coalescedPhrasings: 0,
+      ...("profile" in expected ? expected.profile : {}),
+    });
+    // Every phrasing record names the call it ran in and its own place in it.
+    const callId = attributes["callId"];
+    expect(callId).toEqual(expect.any(String));
+    const phrasingAttributes = phrasingRecords().map(
+      (phrasing) => phrasing.attributes ?? {},
+    );
+    for (const phrasing of phrasingAttributes) {
+      expect(phrasing["callId"]).toBe(callId);
+    }
+    expect(
+      new Set(phrasingAttributes.map((phrasing) => phrasing["phrasingIndex"]))
+        .size,
+    ).toBe(phrasingAttributes.length);
+    // The call's own time: before, during and after its phrasings.
+    const spans =
+      Number(attributes["beforePhrasingsMs"]) +
+      Number(attributes["phrasingSpanMs"]) +
+      Number(attributes["afterPhrasingsMs"]);
+    expect(Math.abs(spans - totalMs)).toBeLessThanOrEqual(2);
     expect(Number(attributes["slowestPhrasingMs"])).toBeLessThanOrEqual(
       totalMs,
     );

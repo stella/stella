@@ -4,14 +4,16 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { DecisionQueryIntent } from "@stll/api-contract/decision-query-intent";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
 
-import type { SearchCallShape } from "@/api/handlers/case-law/decisions/search-call-shape";
+import type { SearchCallProfile } from "@/api/handlers/case-law/decisions/search-call-shape";
 import type { CorpusAggregateCacheOutcome } from "@/api/lib/legal-search/corpus-aggregate-cache";
 import type { CorpusHitDispositionCounts } from "@/api/lib/legal-search/corpus-hit-telemetry";
+import { runWithCorpusAdmissionWaitSink } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
 import { publicReadTimeoutError } from "@/api/lib/legal-search/public-read-timeout";
 import { remainingRequestBudgetMs } from "@/api/lib/load/request-latency-budget";
 import type { LoggerAttributes } from "@/api/lib/observability/logger";
 import { logger } from "@/api/lib/observability/logger";
+import { getRequestId } from "@/api/lib/observability/request-context";
 
 /**
  * What a case-law search cost, per request. Latency here is dominated by how
@@ -250,6 +252,205 @@ const dbAttributes = (db: CaseLawSearchDbTiming): LoggerAttributes => {
   return { dbReads: db.reads, dbMs, ...Object.fromEntries(msByAttribute) };
 };
 
+/** What a run settled with, without rejecting. */
+const settle = async <TAnswer>(
+  running: Promise<TAnswer>,
+): Promise<SearchCallSettlement<TAnswer>> => {
+  const settled = await Result.tryPromise({
+    try: async () => await running,
+    catch: (cause) => cause,
+  });
+  return Result.isOk(settled)
+    ? { type: "answered", answer: settled.value }
+    : { type: "thrown", error: settled.error };
+};
+
+/**
+ * The stages a search spends its time in, each bracketed where it runs on the
+ * critical path, so a record can say where the time went and how much went
+ * nowhere it names (`unattributedMs`). Stages never overlap one another; the
+ * arms of a concurrent stage (`facetMs`, `countsMs`, `topUpMs`) and the
+ * engine queue (`admissionWaitMs`) are reported beside them, never added.
+ */
+export const CASE_LAW_SEARCH_STAGE = {
+  /** The filters' country-scope probe, before the search starts. */
+  filterScope: "filterScope",
+  /** Which generation serves, read once before the search starts. */
+  servingTarget: "servingTarget",
+  /** The decisions citing a provision filter, read before the search starts. */
+  provisionScope: "provisionScope",
+  courtWeights: "courtWeights",
+  /** The decisions an identifier names, and their rows. */
+  identity: "identity",
+  /** The engine queries built from the entry, the any-word one included. */
+  resolve: "resolve",
+  /**
+   * The page read and the facet read together: the critical path through the
+   * two, never their sum. It covers the candidate rehydration the scan
+   * interleaves between its rounds.
+   */
+  scanAndFacets: "scanAndFacets",
+  pageRows: "pageRows",
+  alternates: "alternates",
+  /** Which of the entry's words each hit on the page holds. */
+  pageWords: "pageWords",
+  /** The partial-match top-up and the per-word decision counts, together. */
+  postScan: "postScan",
+} as const;
+
+type CaseLawSearchStage =
+  (typeof CASE_LAW_SEARCH_STAGE)[keyof typeof CASE_LAW_SEARCH_STAGE];
+
+/** Total over the stages, so a stage added without an attribute does not compile. */
+const STAGE_ATTRIBUTE = {
+  filterScope: "filterScopeMs",
+  servingTarget: "servingTargetMs",
+  provisionScope: "provisionScopeMs",
+  courtWeights: "courtWeightsMs",
+  identity: "identityMs",
+  resolve: "resolveMs",
+  scanAndFacets: "scanAndFacetsMs",
+  pageRows: "pageRowsMs",
+  alternates: "alternatesMs",
+  pageWords: "pageWordsMs",
+  postScan: "postScanMs",
+} as const satisfies Record<CaseLawSearchStage, string>;
+
+type CaseLawSearchStageTiming = Record<CaseLawSearchStage, number>;
+
+const emptyStageTiming = (): CaseLawSearchStageTiming => ({
+  filterScope: 0,
+  servingTarget: 0,
+  provisionScope: 0,
+  courtWeights: 0,
+  identity: 0,
+  resolve: 0,
+  scanAndFacets: 0,
+  pageRows: 0,
+  alternates: 0,
+  pageWords: 0,
+  postScan: 0,
+});
+
+export type CaseLawSearchStageTimer = {
+  /** Brackets one stage; a stage run more than once accumulates. */
+  time: <TResult>(
+    stage: CaseLawSearchStage,
+    run: () => Promise<TResult>,
+  ) => Promise<TResult>;
+  /**
+   * Opens a stage around a call that must stay direct (a lint rule keeps
+   * some reads out of thunks); the returned function closes it.
+   */
+  begin: (stage: CaseLawSearchStage) => () => void;
+  /** The stage open now, or `unstaged` between stages. */
+  current: () => CaseLawSearchStage | "unstaged";
+  timing: () => CaseLawSearchStageTiming;
+};
+
+const createCaseLawSearchStageTimer = (): CaseLawSearchStageTimer => {
+  const msByStage = emptyStageTiming();
+  let open: CaseLawSearchStage | "unstaged" = "unstaged";
+  const begin = (stage: CaseLawSearchStage) => {
+    const startedAt = performance.now();
+    open = stage;
+    return () => {
+      msByStage[stage] += performance.now() - startedAt;
+      open = "unstaged";
+    };
+  };
+  return {
+    time: async (stage, run) => {
+      const end = begin(stage);
+      const running = run();
+      await settle(running);
+      end();
+      // Rejects with the original failure.
+      return await running;
+    },
+    begin,
+    current: () => open,
+    timing: () => ({ ...msByStage }),
+  };
+};
+
+/** The stage timer of the search the current code runs in, if any. */
+const searchStageStore = new AsyncLocalStorage<CaseLawSearchStageTimer>();
+
+/**
+ * Which stage the search the current code runs in is in: a stage, `unstaged`
+ * between its stages, or undefined outside any search. A read or an engine
+ * call a search makes `unstaged` is time its record cannot name.
+ */
+export const caseLawSearchStageInContext = ():
+  CaseLawSearchStage | "unstaged" | undefined =>
+  searchStageStore.getStore()?.current();
+
+/** The arms of the post-scan stage, which run beside each other. */
+type CaseLawSearchPostScanArms = { countsMs: number; topUpMs: number };
+
+/**
+ * The time a phrasing record accounts for, as it logs it: every stage, the
+ * concurrent phase, what overlaps them, and the remainder no stage names.
+ */
+type CaseLawSearchTimeAccount = {
+  stages: CaseLawSearchStageTiming;
+  countsMs: number;
+  topUpMs: number;
+  admissionWaitMs: number;
+  unattributedMs: number;
+};
+
+const timeAccount = ({
+  stages,
+  arms,
+  admissionWaitMs,
+  totalMs,
+}: {
+  stages: CaseLawSearchStageTiming;
+  arms: CaseLawSearchPostScanArms;
+  admissionWaitMs: number;
+  totalMs: number;
+}): CaseLawSearchTimeAccount => {
+  const rounded = emptyStageTiming();
+  let attributed = 0;
+  for (const stage of Object.values(CASE_LAW_SEARCH_STAGE)) {
+    rounded[stage] = Math.round(stages[stage]);
+    attributed += stages[stage];
+  }
+  return {
+    stages: rounded,
+    countsMs: Math.round(arms.countsMs),
+    topUpMs: Math.round(arms.topUpMs),
+    admissionWaitMs: Math.round(admissionWaitMs),
+    unattributedMs: Math.round(totalMs - attributed),
+  };
+};
+
+const timeAttributes = (
+  account: CaseLawSearchTimeAccount,
+): LoggerAttributes => {
+  const msByAttribute = new Map<string, number>();
+  for (const stage of Object.values(CASE_LAW_SEARCH_STAGE)) {
+    msByAttribute.set(STAGE_ATTRIBUTE[stage], account.stages[stage]);
+  }
+  return {
+    ...Object.fromEntries(msByAttribute),
+    countsMs: account.countsMs,
+    topUpMs: account.topUpMs,
+    admissionWaitMs: account.admissionWaitMs,
+    unattributedMs: account.unattributedMs,
+  };
+};
+
+const emptyTimeAccount = (): CaseLawSearchTimeAccount => ({
+  stages: emptyStageTiming(),
+  countsMs: 0,
+  topUpMs: 0,
+  admissionWaitMs: 0,
+  unattributedMs: 0,
+});
+
 /**
  * The work one phrasing's record reports, as it logs it: a call's record
  * sums exactly these numbers, so the two reconcile.
@@ -262,6 +463,7 @@ type CaseLawSearchPhrasingWork = {
   candidatesHydrated: number;
   pageRowsRead: number;
   db: CaseLawSearchDbTiming;
+  time: CaseLawSearchTimeAccount;
 };
 
 const emptyPhrasingWork = (): CaseLawSearchPhrasingWork => ({
@@ -283,6 +485,7 @@ const emptyPhrasingWork = (): CaseLawSearchPhrasingWork => ({
       sourceRegistry: 0,
     },
   },
+  time: emptyTimeAccount(),
 });
 
 /**
@@ -291,9 +494,17 @@ const emptyPhrasingWork = (): CaseLawSearchPhrasingWork => ({
  * say how long the caller waited and what the whole answer cost.
  */
 type CaseLawSearchCall = {
+  /** Shared by the call's record and every phrasing record inside it. */
+  readonly callId: string;
   readonly startedAt: number;
   /** Phrasing records written inside the call, completed or not. */
   phrasingRecords: number;
+  /** Phrasings started, the next one's index. */
+  phrasingsStarted: number;
+  /** Phrasings answered from another search's answer, which write no record. */
+  coalescedPhrasings: number;
+  firstPhrasingStartedAt: number | null;
+  lastPhrasingSettledAt: number | null;
   /** From the call's start to the first phrasing that answered a page. */
   firstResultMs: number | null;
   slowestPhrasingMs: number | null;
@@ -301,6 +512,19 @@ type CaseLawSearchCall = {
 };
 
 const searchCallStore = new AsyncLocalStorage<CaseLawSearchCall>();
+const searchPhrasingStore = new AsyncLocalStorage<number>();
+
+/** Which call and phrasing a phrasing record belongs to, when it has one. */
+const phrasingIdentity = (): LoggerAttributes => {
+  const call = searchCallStore.getStore();
+  const phrasingIndex = searchPhrasingStore.getStore();
+  return call === undefined
+    ? {}
+    : {
+        callId: call.callId,
+        ...(phrasingIndex === undefined ? {} : { phrasingIndex }),
+      };
+};
 
 /**
  * Adds a phrasing's work to the call it ran in. A search outside any call
@@ -325,6 +549,24 @@ const addPhrasingWorkToCall = (work: CaseLawSearchPhrasingWork): void => {
   for (const read of Object.values(CASE_LAW_SEARCH_DB_READ)) {
     sum.db.msByRead[read] += work.db.msByRead[read];
   }
+  for (const stage of Object.values(CASE_LAW_SEARCH_STAGE)) {
+    sum.time.stages[stage] += work.time.stages[stage];
+  }
+  sum.time.countsMs += work.time.countsMs;
+  sum.time.topUpMs += work.time.topUpMs;
+  sum.time.admissionWaitMs += work.time.admissionWaitMs;
+  sum.time.unattributedMs += work.time.unattributedMs;
+};
+
+/**
+ * A phrasing a search answered from another search's answer (the coalescer)
+ * ran nothing and writes no record; the call counts it.
+ */
+export const noteCoalescedCaseLawSearchPhrasing = (): void => {
+  const call = searchCallStore.getStore();
+  if (call !== undefined) {
+    call.coalescedPhrasings += 1;
+  }
 };
 
 /**
@@ -343,19 +585,36 @@ type CaseLawSearchPhase =
   | "partial_top_up";
 
 export type CaseLawSearchTrace = {
+  /** When the handler started, so reads before the search are inside it. */
   readonly startedAt: number;
   readonly dbTimer: CaseLawSearchDbTimer;
+  readonly stages: CaseLawSearchStageTimer;
   readonly country: string | undefined;
   phase: CaseLawSearchPhase;
   queryClass: DecisionQueryClass | null;
   /** Calls the corpus index was sent, counted when each one is issued. */
   engineRequests: number;
+  /** Time the corpus reads waited for an engine slot, summed. */
+  admissionWaitMs: number;
   /** Zero until the facet read settles. */
   facetMs: number;
+  readonly postScanArms: CaseLawSearchPostScanArms;
   scanSettled: boolean;
   /** Set once the completed record is written; nothing further is owed. */
   reported: boolean;
 };
+
+/** The time account of a trace, as its records report it. */
+export const caseLawSearchTimeAccount = (
+  trace: CaseLawSearchTrace,
+  totalMs: number,
+): CaseLawSearchTimeAccount =>
+  timeAccount({
+    stages: trace.stages.timing(),
+    arms: trace.postScanArms,
+    admissionWaitMs: trace.admissionWaitMs,
+    totalMs,
+  });
 
 const reportCaseLawSearchIncomplete = (
   trace: CaseLawSearchTrace,
@@ -364,12 +623,18 @@ const reportCaseLawSearchIncomplete = (
   const unfinished = trace.dbTimer.unfinished();
   const remainingBudgetMs = remainingRequestBudgetMs();
   const db = trace.dbTimer.timing();
+  const totalMs = performance.now() - trace.startedAt;
+  // The stage the search was in when it stopped is open, so its time is
+  // part of `unattributedMs` here; `phase` names it.
+  const time = caseLawSearchTimeAccount(trace, totalMs);
   addPhrasingWorkToCall({
     ...emptyPhrasingWork(),
     engineRequests: trace.engineRequests,
     db: roundedDbTiming(db),
+    time,
   });
   logger.warn("case_law.search.incomplete", {
+    ...phrasingIdentity(),
     outcome,
     phase: trace.phase,
     ...(trace.queryClass === null ? {} : { queryClass: trace.queryClass }),
@@ -380,7 +645,8 @@ const reportCaseLawSearchIncomplete = (
     engineRequests: trace.engineRequests,
     scanSettled: trace.scanSettled,
     facetMs: Math.round(trace.facetMs),
-    totalMs: Math.round(performance.now() - trace.startedAt),
+    ...timeAttributes(time),
+    totalMs: Math.round(totalMs),
     ...(remainingBudgetMs === undefined
       ? {}
       : { remainingBudgetMs: Math.round(remainingBudgetMs) }),
@@ -390,6 +656,8 @@ const reportCaseLawSearchIncomplete = (
 type RunTracedCaseLawSearchOptions<TAnswer> = {
   country: string | undefined;
   observer: RegistryRequestObservation;
+  /** A trace the handler opened before the search, to continue. */
+  trace?: CaseLawSearchTrace;
   run: (
     trace: CaseLawSearchTrace,
     observer: RegistryRequestObservation,
@@ -401,11 +669,14 @@ export const createCaseLawSearchTrace = (
 ): CaseLawSearchTrace => ({
   startedAt: performance.now(),
   dbTimer: createCaseLawSearchDbTimer(),
+  stages: createCaseLawSearchStageTimer(),
   country,
   phase: "serving_target",
   queryClass: null,
   engineRequests: 0,
+  admissionWaitMs: 0,
   facetMs: 0,
+  postScanArms: { countsMs: 0, topUpMs: 0 },
   scanSettled: false,
   reported: false,
 });
@@ -418,9 +689,9 @@ export const createCaseLawSearchTrace = (
 export const runTracedCaseLawSearch = async <TAnswer>({
   country,
   observer,
+  trace = createCaseLawSearchTrace(country),
   run,
 }: RunTracedCaseLawSearchOptions<TAnswer>): Promise<TAnswer> => {
-  const trace = createCaseLawSearchTrace(country);
   // The corpus client contains whatever these throw, through `onError`.
   const counted: RegistryRequestObservation = {
     onRequest: () => {
@@ -437,7 +708,16 @@ export const runTracedCaseLawSearch = async <TAnswer>({
   };
   let settled = false;
   try {
-    const answer = await run(trace, counted);
+    const answer = await runWithCorpusAdmissionWaitSink(
+      (waitedMs) => {
+        trace.admissionWaitMs += waitedMs;
+      },
+      async () =>
+        await searchStageStore.run(
+          trace.stages,
+          async () => await run(trace, counted),
+        ),
+    );
     settled = true;
     if (publicReadTimeoutError(answer) !== null && !trace.reported) {
       reportCaseLawSearchIncomplete(trace, "timed_out");
@@ -492,15 +772,9 @@ type CaseLawSearchCompletedEvent = {
   rounds: number;
   /** Engine round trips spent highlighting the page: one, or none for an empty page. */
   highlightRounds: number;
-  /**
-   * Wall time of the phase where the page read and the facet read run
-   * together: the critical path through the two, never their sum. It brackets
-   * the phase rather than the engine, so it also covers the candidate
-   * rehydration the scan interleaves between its rounds. Zero for a request
-   * that never entered the phase: one answered by identity, or one whose
-   * entry left nothing to query.
-   */
-  scanAndFacetsMs: number;
+  /** Where the request's time went: every stage, and what overlaps them. */
+  time: CaseLawSearchTimeAccount;
+  /** From the handler's start, so reads before the search are inside it. */
   totalMs: number;
 };
 
@@ -526,7 +800,7 @@ export const reportCaseLawSearchCompleted = ({
   roundCapHit,
   rounds,
   highlightRounds,
-  scanAndFacetsMs,
+  time,
   totalMs,
 }: CaseLawSearchCompletedEvent): void => {
   addPhrasingWorkToCall({
@@ -537,8 +811,10 @@ export const reportCaseLawSearchCompleted = ({
     candidatesHydrated,
     pageRowsRead,
     db: roundedDbTiming(db),
+    time,
   });
   logger.info("case_law.search.completed", {
+    ...phrasingIdentity(),
     ...hitDispositions,
     queryClass,
     ...(country === undefined ? {} : { country }),
@@ -554,7 +830,7 @@ export const reportCaseLawSearchCompleted = ({
     facetCacheHits: facetCache.hits,
     facetCacheMisses: facetCache.misses,
     facetCacheSharedFlights: facetCache.sharedFlights,
-    scanAndFacetsMs: Math.round(scanAndFacetsMs),
+    ...timeAttributes(time),
     ...dbAttributes(db),
     totalMs: Math.round(totalMs),
     roundCapHit,
@@ -594,22 +870,10 @@ type SearchCallSurface =
 export type SearchCallSettlement<TAnswer> =
   { type: "answered"; answer: TAnswer } | { type: "thrown"; error: unknown };
 
-/** What a call's run settled with, without rejecting. */
-const settleSearchCall = async <TAnswer>(
-  running: Promise<TAnswer>,
-): Promise<SearchCallSettlement<TAnswer>> => {
-  const settled = await Result.tryPromise({
-    try: async () => await running,
-    catch: (cause) => cause,
-  });
-  return Result.isOk(settled)
-    ? { type: "answered", answer: settled.value }
-    : { type: "thrown", error: settled.error };
-};
-
 /**
- * Times one phrasing of the current call. `answered` says whether its answer
- * is a page; the first one is the call's first result.
+ * Times one phrasing of the current call and gives its records the call's id
+ * and the phrasing's index. `answered` says whether its answer is a page; the
+ * first one is the call's first result.
  */
 export const timeCaseLawSearchPhrasing = async <TAnswer>(
   run: () => Promise<TAnswer>,
@@ -619,9 +883,16 @@ export const timeCaseLawSearchPhrasing = async <TAnswer>(
     searchCallStore.getStore() ??
     panic("A search phrasing was timed outside its call");
   const startedAt = performance.now();
-  const running = run();
-  const settled = await settleSearchCall(running);
+  call.firstPhrasingStartedAt ??= startedAt;
+  const index = call.phrasingsStarted;
+  call.phrasingsStarted += 1;
+  const running = searchPhrasingStore.run(index, run);
+  const settled = await settle(running);
   const settledAt = performance.now();
+  call.lastPhrasingSettledAt = Math.max(
+    call.lastPhrasingSettledAt ?? settledAt,
+    settledAt,
+  );
   call.slowestPhrasingMs = Math.max(
     call.slowestPhrasingMs ?? 0,
     settledAt - startedAt,
@@ -639,44 +910,72 @@ export const timeCaseLawSearchPhrasing = async <TAnswer>(
 
 type ReportCaseLawSearchCallOptions = {
   surface: SearchCallSurface;
-  shape: SearchCallShape;
+  profile: SearchCallProfile;
   /** An admitted country code, never the caller's own text. */
   country: string | undefined;
   outcome: SearchCallOutcome;
   call: CaseLawSearchCall;
 };
 
+/**
+ * Where a call's own time went, around its phrasings: before the first one
+ * started (reading the call's filters and cursor), from the first start to
+ * the last settle, and after (merging and projecting). The three add up to
+ * `totalMs`.
+ */
+const callSpanAttributes = (
+  call: CaseLawSearchCall,
+  endedAt: number,
+): LoggerAttributes => {
+  const first = call.firstPhrasingStartedAt ?? endedAt;
+  const last = call.lastPhrasingSettledAt ?? first;
+  return {
+    beforePhrasingsMs: Math.round(first - call.startedAt),
+    phrasingSpanMs: Math.round(last - first),
+    afterPhrasingsMs: Math.round(endedAt - last),
+    totalMs: Math.round(endedAt - call.startedAt),
+  };
+};
+
 const reportCaseLawSearchCall = ({
   surface,
-  shape,
+  profile: { shape, phrasingCount, filterCount, courtFilter },
   country,
   outcome,
   call,
 }: ReportCaseLawSearchCallOptions): void => {
   const { work } = call;
+  const requestId = getRequestId();
   logger.info("case_law.search_call.completed", {
+    callId: call.callId,
+    ...(requestId === undefined ? {} : { requestId }),
     surface,
     shape: `${shape.intent}/${shape.filter}/${shape.phrasings}/${shape.page}`,
     intent: shape.intent,
     filter: shape.filter,
     phrasings: shape.phrasings,
     page: shape.page,
+    phrasingCount,
+    filterCount,
+    courtFilter,
     outcome,
     ...(country === undefined ? {} : { country }),
     phrasingRecords: call.phrasingRecords,
+    coalescedPhrasings: call.coalescedPhrasings,
     ...(call.firstResultMs === null
       ? {}
       : { firstResultMs: Math.round(call.firstResultMs) }),
     ...(call.slowestPhrasingMs === null
       ? {}
       : { slowestPhrasingMs: Math.round(call.slowestPhrasingMs) }),
-    totalMs: Math.round(performance.now() - call.startedAt),
+    ...callSpanAttributes(call, performance.now()),
     engineRequests: work.engineRequests,
     rounds: work.rounds,
     highlightRounds: work.highlightRounds,
     passagesScanned: work.passagesScanned,
     candidatesHydrated: work.candidatesHydrated,
     pageRowsRead: work.pageRowsRead,
+    ...timeAttributes(work.time),
     ...dbAttributes(work.db),
   });
 };
@@ -692,8 +991,10 @@ type RecordCaseLawSearchCallOptions<TAnswer> = Omit<
 /**
  * Runs one search call and writes `case_law.search_call.completed` once,
  * whatever it settles with: the call's shape and outcome, how long its caller
- * waited, and the work of every phrasing record written inside it, summed.
- * Never the query text or a filter value; the release rides on every record.
+ * waited and where, and the work and time of every phrasing record written
+ * inside it, summed (the phrasings run concurrently, so their summed stage
+ * times exceed the call's wall time). Never the query text or a filter value;
+ * the release rides on every record.
  */
 export const recordCaseLawSearchCall = async <TAnswer>({
   run,
@@ -701,14 +1002,19 @@ export const recordCaseLawSearchCall = async <TAnswer>({
   ...report
 }: RecordCaseLawSearchCallOptions<TAnswer>): Promise<TAnswer> => {
   const call: CaseLawSearchCall = {
+    callId: Bun.randomUUIDv7(),
     startedAt: performance.now(),
     phrasingRecords: 0,
+    phrasingsStarted: 0,
+    coalescedPhrasings: 0,
+    firstPhrasingStartedAt: null,
+    lastPhrasingSettledAt: null,
     firstResultMs: null,
     slowestPhrasingMs: null,
     work: emptyPhrasingWork(),
   };
   const running = searchCallStore.run(call, run);
-  const outcome = outcomeOf(await settleSearchCall(running));
+  const outcome = outcomeOf(await settle(running));
   reportCaseLawSearchCall({ ...report, outcome, call });
   // Rejects with the original failure.
   return await running;

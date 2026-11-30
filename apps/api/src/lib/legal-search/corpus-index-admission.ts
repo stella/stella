@@ -116,6 +116,23 @@ const SERVICE_EWMA_WEIGHT = 0.2;
 export const runInCorpusSearchLane = <T>(lane: number, fn: () => T): T =>
   searchLane.run(Math.min(Math.max(0, Math.trunc(lane)), LANES - 1), fn);
 
+const admissionWaitSink = new AsyncLocalStorage<(waitedMs: number) => void>();
+
+/**
+ * Run `fn` with the time each corpus read it makes waited for an engine slot
+ * reported to `sink`, so a search can say how much of its time was queueing
+ * rather than searching.
+ */
+export const runWithCorpusAdmissionWaitSink = <T>(
+  sink: (waitedMs: number) => void,
+  fn: () => T,
+): T => admissionWaitSink.run(sink, fn);
+
+/** Report one read's wait for an engine slot, admitted or refused. */
+export const reportCorpusAdmissionWait = (waitedMs: number): void => {
+  admissionWaitSink.getStore()?.(waitedMs);
+};
+
 /**
  * Run `fn` with the corpus reads it makes attributed to `caller`, so one
  * caller's backlog cannot starve another's next read. Absent, a read queues by

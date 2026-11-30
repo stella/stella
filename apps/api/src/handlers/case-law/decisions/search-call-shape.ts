@@ -234,14 +234,69 @@ type SearchCallShapeOfOptions<TInput extends object> = {
   phrasingClasses: readonly DecisionQueryClass[] | null;
 };
 
+/** Which court filter a call carries, whatever else it filters by. */
+const SEARCH_CALL_COURT_FILTER = {
+  none: "none",
+  court: "court",
+  courts: "courts",
+} as const;
+
+type SearchCallCourtFilter =
+  (typeof SEARCH_CALL_COURT_FILTER)[keyof typeof SEARCH_CALL_COURT_FILTER];
+
+/**
+ * A call's shape and the counts the shape folds away: how many phrasings
+ * exactly, how many filter parameters, and the court filter, which `other`
+ * hides when it is combined with another filter.
+ */
+export type SearchCallProfile = {
+  shape: SearchCallShape;
+  phrasingCount: number;
+  filterCount: number;
+  courtFilter: SearchCallCourtFilter;
+};
+
+const courtFilterOf = (
+  filters: ReadonlySet<FilterRole>,
+): SearchCallCourtFilter => {
+  if (filters.has(SEARCH_INPUT_ROLE.courts)) {
+    return SEARCH_CALL_COURT_FILTER.courts;
+  }
+  return filters.has(SEARCH_INPUT_ROLE.court)
+    ? SEARCH_CALL_COURT_FILTER.court
+    : SEARCH_CALL_COURT_FILTER.none;
+};
+
+/** The one profile a validated search input has. */
+export const searchCallProfileOf = <TInput extends object>(
+  options: SearchCallShapeOfOptions<TInput>,
+): SearchCallProfile => {
+  const { shape, filters, filterCount } = classifySearchInput(options);
+  return {
+    shape,
+    phrasingCount: options.phrasingClasses?.length ?? 1,
+    filterCount,
+    courtFilter: courtFilterOf(filters),
+  };
+};
+
 /** The one shape a validated search input has. */
-export const searchCallShapeOf = <TInput extends object>({
+export const searchCallShapeOf = <TInput extends object>(
+  options: SearchCallShapeOfOptions<TInput>,
+): SearchCallShape => classifySearchInput(options).shape;
+
+const classifySearchInput = <TInput extends object>({
   input,
   roles,
   phrasingClasses,
-}: SearchCallShapeOfOptions<TInput>): SearchCallShape => {
+}: SearchCallShapeOfOptions<TInput>): {
+  shape: SearchCallShape;
+  filters: ReadonlySet<FilterRole>;
+  filterCount: number;
+} => {
   const roleByKey = new Map<string, SearchInputRole>(Object.entries(roles));
   const filters = new Set<FilterRole>();
+  let filterCount = 0;
   let page: SearchCallPage = SEARCH_CALL_PAGE.first;
   for (const [key, value] of Object.entries(input)) {
     const role =
@@ -254,10 +309,12 @@ export const searchCallShapeOf = <TInput extends object>({
       case SEARCH_INPUT_ROLE.courts:
       case SEARCH_INPUT_ROLE.filter:
         filters.add(role);
+        filterCount += 1;
         break;
       case SEARCH_INPUT_ROLE.provision:
         if (phrasingClasses !== null) {
           filters.add(role);
+          filterCount += 1;
         }
         break;
       case SEARCH_INPUT_ROLE.page:
@@ -277,19 +334,27 @@ export const searchCallShapeOf = <TInput extends object>({
   if (phrasingClasses === null) {
     const filter = filterOf(filters);
     return {
-      intent: SEARCH_CALL_INTENT.provision,
-      filter:
-        filter === SEARCH_CALL_FILTER.provision
-          ? panic("A provision list cannot be filtered by its own provision")
-          : filter,
-      phrasings: SEARCH_CALL_PHRASINGS.one,
-      page,
+      shape: {
+        intent: SEARCH_CALL_INTENT.provision,
+        filter:
+          filter === SEARCH_CALL_FILTER.provision
+            ? panic("A provision list cannot be filtered by its own provision")
+            : filter,
+        phrasings: SEARCH_CALL_PHRASINGS.one,
+        page,
+      },
+      filters,
+      filterCount,
     };
   }
   return {
-    intent: intentOf(phrasingClasses),
-    filter: filterOf(filters),
-    phrasings: phrasingsOf(phrasingClasses.length),
-    page,
+    shape: {
+      intent: intentOf(phrasingClasses),
+      filter: filterOf(filters),
+      phrasings: phrasingsOf(phrasingClasses.length),
+      page,
+    },
+    filters,
+    filterCount,
   };
 };

@@ -255,7 +255,7 @@ import {
   type SearchCaseLawArgs,
   searchCaseLawArgs,
   searchCaseLawCallOutcome,
-  searchCaseLawCallShape,
+  searchCaseLawCallProfile,
   type SearchCaseLawData,
   type SearchCaseLawPartial,
   type SearchProvisionArgRead,
@@ -1691,7 +1691,7 @@ const handleSearchCaseLawTool: TypedMcpToolHandler<SearchCaseLawData> = async ({
     execute: async (workArgs, run) =>
       await recordCaseLawSearchCall({
         surface: SEARCH_CALL_SURFACE.mcp,
-        shape: searchCaseLawCallShape(workArgs),
+        profile: searchCaseLawCallProfile(workArgs),
         country: searchCallCountry(workArgs.country),
         outcomeOf: searchCaseLawCallOutcome,
         run: async () =>

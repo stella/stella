@@ -11,6 +11,7 @@ import {
 import {
   DECISION_QUERY_CLASS,
   decisionQueryClass,
+  noteCoalescedCaseLawSearchPhrasing,
   recordCaseLawSearchCall,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
@@ -26,6 +27,30 @@ import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry"
 /** The class the handler derives from the intent it already parsed. */
 const classOf = (query: string) =>
   decisionQueryClass(parseDecisionQuery(query));
+
+/** A time account with every stage at zero but the concurrent phase. */
+const timeWith = (
+  scanAndFacetsMs: number,
+  unattributedMs = 0,
+): Parameters<typeof reportCaseLawSearchCompleted>[0]["time"] => ({
+  stages: {
+    filterScope: 0,
+    servingTarget: 0,
+    provisionScope: 0,
+    courtWeights: 0,
+    identity: 0,
+    resolve: 0,
+    scanAndFacets: scanAndFacetsMs,
+    pageRows: 0,
+    alternates: 0,
+    pageWords: 0,
+    postScan: 0,
+  },
+  countsMs: 0,
+  topUpMs: 0,
+  admissionWaitMs: 0,
+  unattributedMs,
+});
 
 describe("what a search reports about the entry", () => {
   test("a docket and an ECLI are identifier entries", () => {
@@ -100,7 +125,7 @@ describe("the completed-search record", () => {
     rounds: 1,
     highlightRounds: 1,
     hitDispositions: { malformed: 3, excluded: 2, drift: 1 },
-    scanAndFacetsMs: 97.1,
+    time: timeWith(97, 33),
     totalMs: 130.2,
   };
 
@@ -220,7 +245,21 @@ describe("the completed-search record", () => {
       facetCacheHits: 4,
       facetCacheMisses: 2,
       facetCacheSharedFlights: 1,
+      filterScopeMs: 0,
+      servingTargetMs: 0,
+      provisionScopeMs: 0,
+      courtWeightsMs: 0,
+      identityMs: 0,
+      resolveMs: 0,
+      pageRowsMs: 0,
+      alternatesMs: 0,
+      pageWordsMs: 0,
+      postScanMs: 0,
       scanAndFacetsMs: 97,
+      countsMs: 0,
+      topUpMs: 0,
+      admissionWaitMs: 0,
+      unattributedMs: 33,
       dbReads: 6,
       dbMs: 20,
       dbAlternatesMs: 3,
@@ -293,7 +332,7 @@ describe("the completed-search record", () => {
       },
       facetCache: { hits: 0, misses: 0, sharedFlights: 0 },
       facetMs: 0,
-      scanAndFacetsMs: 89.4,
+      time: timeWith(89),
     });
     const attributes = record.attributes ?? {};
 
@@ -320,11 +359,16 @@ describe("the search-call record", () => {
     recording.restore();
   });
 
-  const shape = {
-    intent: "term",
-    filter: "none",
-    phrasings: "1",
-    page: "first",
+  const profile = {
+    shape: {
+      intent: "term",
+      filter: "none",
+      phrasings: "1",
+      page: "first",
+    },
+    phrasingCount: 1,
+    filterCount: 0,
+    courtFilter: "none",
   } as const;
 
   const callRecords = () =>
@@ -338,7 +382,7 @@ describe("the search-call record", () => {
       try: async () =>
         await recordCaseLawSearchCall({
           surface: SEARCH_CALL_SURFACE.http,
-          shape,
+          profile,
           country: "CZE",
           outcomeOf: (settled) =>
             settled.type === "thrown" && settled.error === cause
@@ -371,6 +415,32 @@ describe("the search-call record", () => {
     expect(attributes).toHaveProperty("slowestPhrasingMs");
   });
 
+  test("a phrasing answered from another search is counted on the call", async () => {
+    await recordCaseLawSearchCall({
+      surface: SEARCH_CALL_SURFACE.http,
+      profile,
+      country: "CZE",
+      outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
+      run: async () =>
+        await timeCaseLawSearchPhrasing(
+          async () => {
+            noteCoalescedCaseLawSearchPhrasing();
+            return await Promise.resolve("page");
+          },
+          () => true,
+        ),
+    });
+
+    expect(callRecords().at(0)?.attributes).toMatchObject({
+      phrasingRecords: 0,
+      coalescedPhrasings: 1,
+      phrasingCount: 1,
+      filterCount: 0,
+      courtFilter: "none",
+      callId: expect.any(String),
+    });
+  });
+
   test("a phrasing record outside any call is left alone", () => {
     reportCaseLawSearchCompleted({
       candidatesHydrated: 1,
@@ -400,7 +470,7 @@ describe("the search-call record", () => {
       queryClass: "term",
       roundCapHit: false,
       rounds: 1,
-      scanAndFacetsMs: 0,
+      time: timeWith(0),
       totalMs: 1,
     });
 
