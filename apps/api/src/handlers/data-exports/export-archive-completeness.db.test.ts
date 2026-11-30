@@ -308,6 +308,7 @@ const TABLE_CLASSIFICATIONS = {
   documentTranslationRuns: FORMAT_SCOPE_EXCLUSION,
   documentTranslationUnits: FORMAT_SCOPE_EXCLUSION,
   documentTypes: FORMAT_SCOPE_EXCLUSION,
+  documentUnderstandingRecords: FORMAT_SCOPE_EXCLUSION,
   docxSuggestions: FORMAT_SCOPE_EXCLUSION,
   emailDeliveryFailures: FORMAT_SCOPE_EXCLUSION,
   entities: "included",

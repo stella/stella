@@ -344,6 +344,10 @@ export const ENUM_COLUMN_ROLES = {
     kind: ATTRIBUTE,
     request_source: ATTRIBUTE,
   },
+  document_understanding_records: {
+    entity_feature_gate: ATTRIBUTE,
+    structure_source: ATTRIBUTE,
+  },
   document_review_findings: {
     decision: ATTRIBUTE,
     flags: ATTRIBUTE,

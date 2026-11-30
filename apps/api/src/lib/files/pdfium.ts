@@ -25,11 +25,14 @@ const RENDER_FLAGS =
 const FPDF_BITMAP_BGRA = 4;
 const RGBA_BYTES_PER_PIXEL = 4;
 const OPAQUE_WHITE = 0xff_ff_ff_ff;
+/** `FPDF_GetLastError()` for a document that needs a password to open. */
+export const PDFIUM_PASSWORD_ERROR = 4;
 
 const PDFIUM_OPERATIONS = {
   allocate: "allocate",
   loadDocument: "load-document",
   loadPage: "load-page",
+  loadText: "load-text",
 } as const;
 
 export class PdfiumError extends TaggedError("PdfiumError")<{
@@ -130,6 +133,37 @@ export const openPdfiumDocument = async (bytes: Uint8Array) => {
       }),
     );
 
+  /** Whether the page's text layer holds any non-whitespace character. */
+  const pageHasText = (index: number) =>
+    withPage({ pdfium, document, index }, (page) => {
+      const text = pdfium.FPDFText_LoadPage(page);
+      if (text === 0) {
+        return Result.err(
+          new PdfiumError({
+            message: `PDFium could not read the text of page ${index}`,
+            operation: PDFIUM_OPERATIONS.loadText,
+            code: pdfium.FPDF_GetLastError(),
+          }),
+        );
+      }
+      try {
+        const count = pdfium.FPDFText_CountChars(text);
+        for (let charIndex = 0; charIndex < count; charIndex += 1) {
+          const codePoint = pdfium.FPDFText_GetUnicode(text, charIndex);
+          if (
+            codePoint > 0 &&
+            codePoint <= 0x10_ff_ff &&
+            !/\s/u.test(String.fromCodePoint(codePoint))
+          ) {
+            return Result.ok(true);
+          }
+        }
+        return Result.ok(false);
+      } finally {
+        pdfium.FPDFText_ClosePage(text);
+      }
+    });
+
   /** Row-major RGBA, `width * height * 4` bytes, on an opaque white page. */
   const renderPage = ({ index, width, height }: RenderPageOptions) =>
     withPage({ pdfium, document, index }, (page) => {
@@ -173,6 +207,7 @@ export const openPdfiumDocument = async (bytes: Uint8Array) => {
 
   return Result.ok({
     pageCount: pdfium.FPDF_GetPageCount(document),
+    pageHasText,
     pageSize,
     renderPage,
     close: () => {

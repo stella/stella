@@ -10,12 +10,14 @@ import {
 } from "@stll/api-contract/email-mime-types";
 import { PST_FILE_FORMAT } from "@stll/api-contract/legal-file-formats";
 import { ZipArchive } from "@stll/docx-core/zip";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import type { rootDb } from "@/api/db/root";
 import type { FieldContent } from "@/api/db/schema-validators";
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import { decryptContent } from "@/api/lib/content-encryption";
+import { pdfReading } from "@/api/lib/document-understanding/layers";
 import {
   EXTRACTION_WORKER_ERROR_CODE,
   ExtractionWorkerError,
@@ -181,6 +183,19 @@ const recordSignatureMock = mock(
   ) => Result.ok(undefined),
 );
 
+const readStructureMock = mock(
+  async (
+    ..._args: Parameters<ExecuteNativeExtractionDependencies["readStructure"]>
+  ): ReturnType<ExecuteNativeExtractionDependencies["readStructure"]> =>
+    Result.ok(pdfReading([true, false])),
+);
+
+const recordStructureMock = mock(
+  async (
+    ..._args: Parameters<ExecuteNativeExtractionDependencies["recordStructure"]>
+  ) => true,
+);
+
 const persistNativeExtractionProjection = async (
   options: Parameters<typeof persistNativeExtractionProjectionWithDatabase>[0],
 ) =>
@@ -199,7 +214,9 @@ const executeDependencies = {
   extractMailboxText: extractMailboxTextMock,
   persistProjection: persistProjectionSpy,
   recordLanguage: recordLanguageMock,
+  readStructure: readStructureMock,
   recordSignature: recordSignatureMock,
+  recordStructure: recordStructureMock,
   requestAutomaticOcr: requestAutomaticDocumentOcrMock,
   restoreManualOcr: restoreManualOcrRunAfterProjectionLossMock,
   readZipNameCodePage: readZipNameCodePageMock,
@@ -225,6 +242,8 @@ const processExtraction: typeof processExtractionWithDependencies = async (
     database,
     enqueueRun: enqueueDocumentProcessingRunMock,
     indexEntity: indexEntityMock,
+    recordStructure: async (input) =>
+      await recordStructureMock(asTestRaw({}), input),
   });
 
 // The bytes the extraction is expected to hand the extractor, and the keys
@@ -316,6 +335,12 @@ beforeEach(() => {
   recordLanguageMock.mockClear();
   readZipNameCodePageMock.mockClear();
   recordSignatureMock.mockClear();
+  readStructureMock.mockReset();
+  readStructureMock.mockImplementation(async () =>
+    Result.ok(pdfReading([true, false])),
+  );
+  recordStructureMock.mockReset();
+  recordStructureMock.mockImplementation(async () => true);
   enqueueUploadedMailMock.mockReset();
   enqueueUploadedMailMock.mockImplementation(async () => undefined);
   persistProjectionSpy.mockClear();
@@ -439,6 +464,52 @@ describe("processExtraction", () => {
     expect(extractFileTextResultMock).not.toHaveBeenCalled();
     expect(requestAutomaticDocumentOcrMock).not.toHaveBeenCalled();
     expect(indexEntityMock).not.toHaveBeenCalled();
+  });
+
+  test("records why an encrypted or unparsed file is not read", async () => {
+    const files = [
+      { ...fileContent, encrypted: true },
+      {
+        ...fileContent,
+        fileName: "photo.png",
+        mimeType: "image/png",
+        pdfFileId: null,
+      },
+    ];
+    for (const content of files) {
+      findFirstResult = {
+        ...extractionEntity,
+        currentVersion: {
+          ...extractionEntity.currentVersion,
+          fields: [{ content, id: fieldId, propertyId }],
+        },
+      };
+      await processExtraction(entityId);
+    }
+
+    expect(valuesMock).not.toHaveBeenCalled();
+    expect(
+      recordStructureMock.mock.calls.map(([, input]) => ({
+        source: input.source,
+        units: input.structure.units,
+        target: input.target,
+      })),
+    ).toEqual(
+      ["encrypted", "unsupported"].map((readability) => ({
+        source: "none",
+        units: [{ kind: "file", readability }],
+        target: {
+          entityId,
+          entityVersionId,
+          fieldId,
+          organizationId,
+          sourceFileId: fileContent.id,
+          sourceSha256Hex: fileContent.sha256Hex,
+          workspaceId,
+        },
+      })),
+    );
+    expect(indexEntityMock).toHaveBeenCalledTimes(2);
   });
 
   test("requeues a succeeded native run when rollback removed its projection", async () => {
@@ -1062,6 +1133,88 @@ describe("the extraction's database", () => {
         },
       ],
     ]);
+  });
+
+  test("records the file's structure from the worker reading and the text", async () => {
+    seedSource("pdf");
+
+    const outcome = await executeNativeExtraction({
+      fileField: fileContent,
+      lifecycleSignal: new AbortController().signal,
+      run,
+    });
+
+    expect(outcome).toBe("persisted");
+    expect(
+      readStructureMock.mock.calls.map(([input]) => input.mimeType),
+    ).toEqual([PDF_MIME_TYPE]);
+    expect(recordStructureMock.mock.calls).toEqual([
+      [
+        extractionDatabase,
+        {
+          source: "native",
+          structure: {
+            ...pdfReading([true, false]),
+            format: PDF_MIME_TYPE,
+            textCharCount: "native text".length,
+            textTruncated: false,
+          },
+          target: run,
+        },
+      ],
+    ]);
+  });
+
+  test("falls back to the text's structure when the worker cannot read it", async () => {
+    readStructureMock.mockImplementationOnce(async () =>
+      Result.err(
+        new ExtractionWorkerError({
+          code: EXTRACTION_WORKER_ERROR_CODE.parser,
+          exitCode: 1,
+          message: "unreadable structure",
+          mimeType: PDF_MIME_TYPE,
+          sizeBytes: fileContent.sizeBytes,
+          termination: null,
+          workerErrorClass: null,
+        }),
+      ),
+    );
+    seedSource("pdf");
+
+    await executeNativeExtraction({
+      fileField: fileContent,
+      lifecycleSignal: new AbortController().signal,
+      run,
+    });
+
+    expect(
+      recordStructureMock.mock.calls.map(([, input]) => input.structure.units),
+    ).toEqual([[{ kind: "file", readability: "text" }]]);
+  });
+
+  test("fails the attempt when the structure worker was killed from outside", async () => {
+    const killed = new ExtractionWorkerError({
+      code: EXTRACTION_WORKER_ERROR_CODE.external,
+      exitCode: null,
+      message: "killed",
+      mimeType: PDF_MIME_TYPE,
+      sizeBytes: fileContent.sizeBytes,
+      termination: { reason: "external", signalCode: "SIGKILL" },
+      workerErrorClass: null,
+    });
+    readStructureMock.mockImplementationOnce(async () => Result.err(killed));
+    seedSource("pdf");
+
+    expect(
+      await rejectionOf(
+        executeNativeExtraction({
+          fileField: fileContent,
+          lifecycleSignal: new AbortController().signal,
+          run,
+        }),
+      ),
+    ).toBe(killed);
+    expect(recordStructureMock).not.toHaveBeenCalled();
   });
 
   test("stamps a DOCX-declared language on the same connection", async () => {

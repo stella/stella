@@ -51,6 +51,9 @@ import { load } from "@stll/html";
 import { decodeDeclared } from "@stll/mojibake/declared-charset";
 import { Temporal } from "@stll/time";
 
+import { docxReading } from "@/api/lib/document-understanding/layers";
+import { DOCUMENT_STRUCTURE_WORKER_MODE } from "@/api/lib/document-understanding/structure-protocol";
+import { readDocumentStructure } from "@/api/lib/document-understanding/structure-reader";
 import { dataBoxDocumentText } from "@/api/lib/email/correspondence/data-box/document-text";
 import { DATA_BOX_PREVIEW_MODE } from "@/api/lib/email/correspondence/data-box/preview-contract";
 import { extractDataBoxPreview } from "@/api/lib/email/correspondence/data-box/preview-worker";
@@ -1309,6 +1312,22 @@ try {
       exitWithWorkerError(preview.error);
     }
     process.exit(preview.value);
+  }
+  if (mimeType === DOCUMENT_STRUCTURE_WORKER_MODE) {
+    const structureMimeType = process.argv[4] ?? "";
+    const reading =
+      normalizeMimeType(structureMimeType) === DOCX_MIME_TYPE
+        ? docxReading(
+            (
+              await FolioDocxReviewer.fromBuffer(toArrayBuffer(fileBytes))
+            ).getContent(),
+          )
+        : await readDocumentStructure({
+            bytes: fileBytes,
+            mimeType: structureMimeType,
+          });
+    await writeWorkerStdout(JSON.stringify(reading));
+    process.exit(0);
   }
   if (mimeType === SIGNED_DOSSIER_WORKER_MODE.preview) {
     const written = await writeSignedDossier({
