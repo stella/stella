@@ -9,6 +9,7 @@ import {
   DEPLOY_TASK_ADDRESSES,
   DEPLOY_WORKER_HOSTS,
 } from "../apps/api/src/deploy-env-contract";
+import { CORPUS_INDEX_Q09_INGEST_TOPOLOGY_ENV } from "../apps/api/src/lib/legal-search/corpus-index-ingest-topology";
 import { checkDeployEnvContract } from "./check-deploy-env-contract";
 import { ENV_CATALOG, ENV_OWNER, ENV_REQUIREMENT } from "./env-catalog";
 
@@ -72,6 +73,12 @@ const apiNames = (value: ReturnType<typeof fixture>) => {
 };
 
 describe("deployment setting contract", () => {
+  test("the corpus-append contract names the setting the ingest client reads", () => {
+    expect(DEPLOY_CORPUS_APPEND_ENV_CONTRACT.map(({ name }) => name)).toEqual([
+      CORPUS_INDEX_Q09_INGEST_TOPOLOGY_ENV,
+    ]);
+  });
+
   test("a corpus-appending task without the ingest topology refuses the cut", async () => {
     const value = fixture();
     const appender =

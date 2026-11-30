@@ -1,6 +1,5 @@
 import type { BullMqWorkerHost } from "./bullmq-queue-hosts";
 import { DATABASE_COMPONENT_KEYS } from "./db-components";
-import { CORPUS_INDEX_Q09_INGEST_TOPOLOGY_ENV } from "./lib/legal-search/corpus-index-ingest-topology";
 
 const DEPLOY_TASK = {
   api: "api",
@@ -174,7 +173,9 @@ export const DEPLOY_CORPUS_APPEND_TASK_ADDRESSES = {
  */
 export const DEPLOY_CORPUS_APPEND_ENV_CONTRACT = [
   {
-    name: CORPUS_INDEX_Q09_INGEST_TOPOLOGY_ENV,
+    // The release workflows copy only this file and its siblings, so the
+    // name is written out; the gate's test binds it to the client's.
+    name: "CORPUS_INDEX_Q09_INGEST_TOPOLOGY",
     reason:
       "Every corpus index ingest reads the engine's ingest topology and fails before sending without it.",
   },
