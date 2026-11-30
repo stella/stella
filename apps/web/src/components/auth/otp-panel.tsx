@@ -88,6 +88,11 @@ type OTPPanelProps = {
   initialOtp?: string | undefined;
   redirectTo: string;
   surface?: "frame" | "bare";
+  /**
+   * Where the professional-use statement shows: in the panel, or in the
+   * surrounding sign-in page frame (the code step of the full sign-in page).
+   */
+  professionalUse?: "panel" | "frame";
   onUseDifferentEmail?: () => void;
   onVerified?: () => void | Promise<void>;
   linkProvider?: SocialProvider | undefined;
@@ -137,6 +142,7 @@ export const OTPPanelBody = ({
   initialOtp,
   redirectTo,
   surface = "frame",
+  professionalUse = "panel",
   onUseDifferentEmail,
   onVerified,
   linkProvider,
@@ -391,7 +397,7 @@ export const OTPPanelBody = ({
         dirty={otp !== (initialOtp ?? "")}
         onDiscard={() => setOtp(initialOtp ?? "")}
       />
-      <OTPProfessionalUseStatement>
+      <OTPProfessionalUseStatement placement={professionalUse}>
         {t("auth.professionalUseStatement")}
       </OTPProfessionalUseStatement>
       {resetConfirmation ? (
@@ -599,6 +605,8 @@ export const OTPPanelContent = ({
         ) : (
           <div className="flex flex-wrap items-center justify-center gap-x-4">
             <Button
+              className="max-w-full justify-center text-center [overflow-wrap:anywhere]"
+              layout="wrap"
               disabled={verifyPending || resendPending}
               disabledReason={
                 verifyPending ? t("common.verifying") : t("auth.sendingCode")

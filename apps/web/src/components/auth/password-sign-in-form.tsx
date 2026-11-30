@@ -294,6 +294,8 @@ export const PasswordStepForm = ({
     >
       <Input
         autoComplete="username"
+        // `hidden` reaches only the native field; the class hides its frame.
+        className="hidden"
         hidden
         readOnly
         type="email"

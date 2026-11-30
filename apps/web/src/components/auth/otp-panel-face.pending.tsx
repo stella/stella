@@ -27,15 +27,21 @@ export const OTPPanelFrame = ({
   </Frame>
 );
 
+/**
+ * The professional-use statement, in the panel; with `placement="frame"` the
+ * surrounding sign-in page frame shows it instead.
+ */
 export const OTPProfessionalUseStatement = ({
   children,
-}: PropsWithChildren) => (
-  <p className="text-foreground-muted px-6 pt-6 text-xs">
-    <span className="block min-h-[3lh] @max-[22rem]/otp-panel:min-h-[4lh] @max-[18rem]/otp-panel:min-h-[5lh]">
-      {children}
-    </span>
-  </p>
-);
+  placement = "panel",
+}: PropsWithChildren<{ placement?: "panel" | "frame" }>) =>
+  placement === "panel" && (
+    <p className="text-foreground-muted px-6 pt-6 text-xs">
+      <span className="block min-h-[3lh] @max-[22rem]/otp-panel:min-h-[4lh] @max-[18rem]/otp-panel:min-h-[5lh]">
+        {children}
+      </span>
+    </p>
+  );
 
 export const OTPPanelLayout = ({
   code,
@@ -77,11 +83,18 @@ export const OTPPanelLayout = ({
   );
 };
 
-export const OTPPanelPendingContent = ({ email }: { email: string }) => {
+export const OTPPanelPendingContent = ({
+  email,
+  professionalUse = "panel",
+}: {
+  email: string;
+  /** Where the professional-use statement shows, as on `OTPPanelBody`. */
+  professionalUse?: "panel" | "frame";
+}) => {
   const intlMounted = useIntlMounted();
   return (
     <>
-      <OTPProfessionalUseStatement>
+      <OTPProfessionalUseStatement placement={professionalUse}>
         {intlMounted ? (
           <PendingText id="auth.professionalUseStatement" />
         ) : (
@@ -116,7 +129,13 @@ export const OTPPanelPendingContent = ({ email }: { email: string }) => {
         inbox={<InboxQuickJumpPending email={email} />}
         isBare={false}
         resend={
-          <ButtonFace size="sm" variant="link">
+          <ButtonFace
+            // The resend link names the address, so it wraps rather than overflow.
+            className="max-w-full justify-center text-center [overflow-wrap:anywhere]"
+            layout="wrap"
+            size="sm"
+            variant="link"
+          >
             {intlMounted ? (
               <span>
                 <OTPEmailText email={email} id="auth.resendCode" />

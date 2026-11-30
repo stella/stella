@@ -15,7 +15,7 @@ const OTPPendingView = () => {
   });
   return (
     <OTPPanelFrame>
-      <OTPPanelPendingContent email={email} />
+      <OTPPanelPendingContent email={email} professionalUse="frame" />
     </OTPPanelFrame>
   );
 };

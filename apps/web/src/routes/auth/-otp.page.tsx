@@ -40,6 +40,7 @@ export function OTPPage() {
         signInAttempt={signInAttempt}
         email={email}
         initialOtp={devOtp ?? undefined}
+        professionalUse="frame"
         onUseDifferentEmail={() =>
           detached(handleUseDifferentEmail(), "otp.use-different-email")
         }
