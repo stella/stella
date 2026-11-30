@@ -6427,6 +6427,9 @@ const config = defineConfig({
               // environment before any app module loads; the web app's env
               // contract is the Vite build, not this process.
               "apps/web/src/runtime.ts",
+              // The server entry's render bound is an operational setting of
+              // the server process, read once when the entry loads.
+              "apps/web/src/ssr-admission.server.ts",
               // dispatch.ts is imported transitively by the chat tool
               // catalogue from contexts that do not run full env
               // validation (workers, scripts, tests). Reading

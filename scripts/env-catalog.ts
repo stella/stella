@@ -1482,10 +1482,10 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_SIDECAR_VERSION",
   "STELLA_TIMING",
   "STELLA_WEB_PORT",
-  // Web runtime only, read once at start: how many requests the server
-  // renderer handles at once before it answers 503 with Retry-After (a whole
-  // number from 2 to 1024; unset uses the default sized for a 512 MB-1 GB
-  // task). apps/web/src/ssr-admission.ts parses it.
+  // Web server only, read once at start: how many page renders run at once
+  // before further requests wait briefly or are answered 503 with Retry-After
+  // (a whole number from 2 to 1024; unset uses the default sized for a 1 GB
+  // task). apps/web/src/ssr-admission.server.ts reads it.
   "STELLA_WEB_SSR_MAX_IN_FLIGHT",
   // Set by the API for each extraction worker run, never deployed: the code
   // page a tie between readings of a ZIP archive's undeclared file names

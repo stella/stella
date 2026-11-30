@@ -21,12 +21,14 @@ import {
   SSR_CACHE_CLASS_HEADER,
 } from "@/route-response-policy";
 import { withContentSecurityPolicy } from "@/security/content-security-policy.server";
+import type { HoldRenderWork, SsrAdmission } from "@/ssr-admission";
+import { ssrAdmission } from "@/ssr-admission.server";
 import {
   createSsrErrorReporter,
   createSsrRouteFailureReporter,
 } from "@/ssr-error-reporter";
 import { renderSsrResponse } from "@/ssr-renderer";
-import { isSsrDocumentRequest } from "@/ssr-request";
+import { isServerRenderRequest, isSsrDocumentRequest } from "@/ssr-request";
 import {
   documentStatus,
   markRetryableDocumentFailure,
@@ -64,128 +66,152 @@ const reportSsrRouteFailure = createSsrRouteFailureReporter({
   },
 });
 
-export default createServerEntry({
-  async fetch(request) {
-    return await withRequestI18n(
-      async () =>
-        await withContentSecurityPolicy({
-          environment: {
-            apiBase: externalApiOrigin(),
-            browserApiBase: browserApiBaseUrl(),
-            collabUrl: env.VITE_COLLAB_URL,
-            desktopBridgePort: env.VITE_DESKTOP_BRIDGE_PORT,
-            documentsBucket: env.VITE_DOCUMENTS_BUCKET,
-            documentsEndpoint: env.VITE_DOCUMENTS_ENDPOINT,
-            posthogHost: env.VITE_POSTHOG_HOST,
-            sandboxUrls: frameSandboxUrls(),
-          },
-          fetchResponse: async () => {
-            const cachePolicy = (headers: Headers, upstreamStatus: number) =>
-              responseCachePolicy({
-                cacheClass: headers.get(SSR_CACHE_CLASS_HEADER),
-                status: documentStatus(headers, upstreamStatus),
-                isHtml:
-                  headers
-                    .get("Content-Type")
-                    ?.split(";")
-                    .at(0)
-                    ?.trim()
-                    .toLowerCase() === "text/html",
-                isAnonymous: isAnonymousRequest(request),
-                setsCookie: headers.has("Set-Cookie"),
-                routeCacheControl: headers.get("Cache-Control"),
-              });
-            const response = isSsrDocumentRequest(request)
-              ? await fetchBoundedSsrResponse({
-                  request,
-                  fetchResponse: async (renderRequest, rendererSignal) =>
-                    await createStartHandler(
-                      defineHandlerCallback(
-                        async ({ router, responseHeaders }) => {
-                          // A client-only route can opt in to request-local
-                          // labels before its root loader runs in the browser.
-                          if (
-                            router.state.matches.at(-1)?.staticData
-                              .pendingText === "request-locale"
-                          ) {
-                            await loadServerDocumentPresentation(
-                              readRequestPresentationPrefs(),
-                            );
-                          }
-                          markRetryableDocumentFailure({
-                            errors: router.state.matches.flatMap((match) =>
-                              match.status === "error" ? [match.error] : [],
-                            ),
-                            headers: responseHeaders,
-                            isRetryable: isSearchUnavailableError,
-                            routerStatus: getSsrStatus(router),
-                          });
-                          const rendered = await renderSsrResponse({
-                            request: renderRequest,
-                            rendererSignal,
-                            router,
-                            responseHeaders,
-                            children: createElement(StartServer, { router }),
-                            reportError: reportSsrError,
-                          });
-                          if (rendered.isErr()) {
-                            throw rendered.error;
-                          }
-                          // A loader failure renders the error component with a
-                          // 500 instead of throwing, so it is reported here, by the
-                          // status the document is sent with.
-                          reportSsrRouteFailure({
-                            matches: router.state.matches,
-                            status: documentStatus(
-                              responseHeaders,
-                              getSsrStatus(router),
-                            ),
-                          });
-                          return rendered.value;
-                        },
-                      ),
-                    )(renderRequest),
-                  reportError: reportSsrError,
-                  // A document a shared cache may store must never end as a
-                  // complete transfer after the deadline cut its render short.
-                  deadlineEnding: (rendered) =>
-                    cachePolicy(rendered.headers, rendered.status).shared
-                      ? "error"
-                      : "close",
-                })
-              : await handler.fetch(request);
-            const headers = new Headers(response.headers);
-            if (new URL(request.url).pathname === "/invoice-link") {
-              headers.set("Referrer-Policy", "no-referrer");
-            }
-            for (const [name, value] of Object.entries(
-              CROSS_ORIGIN_ISOLATION_HEADERS,
-            )) {
-              headers.set(name, value);
-            }
-            const policy = cachePolicy(headers, response.status);
-            // A route that rendered a degraded page names the status it wants; the
-            // marker is consumed here so only the status crosses the wire.
-            const status = documentStatus(headers, response.status);
-            headers.delete(SSR_STATUS_HEADER);
-            headers.delete(SSR_CACHE_CLASS_HEADER);
-            headers.set("Cache-Control", policy.cacheControl);
-            if (policy.vary !== null) {
-              headers.append("Vary", policy.vary);
-            }
-            if (!policy.indexable) {
-              headers.set("X-Robots-Tag", "noindex");
-            }
+// Work outside a render needs no slot, so nothing holds it.
+const holdNothing: HoldRenderWork = async (work) => await work;
 
-            return new Response(response.body, {
-              headers,
-              status,
-              ...(status === response.status && {
-                statusText: response.statusText,
-              }),
+/**
+ * The server's request handler around a render admission. Every page render
+ * takes a slot first: the start handler renders a page for any GET that
+ * reaches it, so the gate sits before both branches of `serveRequest`.
+ */
+export const createServerFetch =
+  (admission: SsrAdmission) =>
+  async (request: Request): Promise<Response> =>
+    isServerRenderRequest(request)
+      ? await admission.admit(
+          request,
+          async (hold) => await serveRequest(request, hold),
+        )
+      : await serveRequest(request, holdNothing);
+
+export default createServerEntry({ fetch: createServerFetch(ssrAdmission) });
+
+const serveRequest = async (request: Request, hold: HoldRenderWork) =>
+  await withRequestI18n(
+    async () =>
+      await withContentSecurityPolicy({
+        environment: {
+          apiBase: externalApiOrigin(),
+          browserApiBase: browserApiBaseUrl(),
+          collabUrl: env.VITE_COLLAB_URL,
+          desktopBridgePort: env.VITE_DESKTOP_BRIDGE_PORT,
+          documentsBucket: env.VITE_DOCUMENTS_BUCKET,
+          documentsEndpoint: env.VITE_DOCUMENTS_ENDPOINT,
+          posthogHost: env.VITE_POSTHOG_HOST,
+          sandboxUrls: frameSandboxUrls(),
+        },
+        fetchResponse: async () => {
+          const cachePolicy = (headers: Headers, upstreamStatus: number) =>
+            responseCachePolicy({
+              cacheClass: headers.get(SSR_CACHE_CLASS_HEADER),
+              status: documentStatus(headers, upstreamStatus),
+              isHtml:
+                headers
+                  .get("Content-Type")
+                  ?.split(";")
+                  .at(0)
+                  ?.trim()
+                  .toLowerCase() === "text/html",
+              isAnonymous: isAnonymousRequest(request),
+              setsCookie: headers.has("Set-Cookie"),
+              routeCacheControl: headers.get("Cache-Control"),
             });
-          },
-        }),
-    );
-  },
-});
+          const response = isSsrDocumentRequest(request)
+            ? await fetchBoundedSsrResponse({
+                request,
+                // The slot outlives an early answer: a request cut short
+                // by its viewer or the deadline keeps it until the loaders
+                // and the renderer behind it have settled.
+                fetchResponse: async (renderRequest, rendererSignal) =>
+                  await hold(
+                    Promise.resolve(
+                      createStartHandler(
+                        defineHandlerCallback(
+                          async ({ router, responseHeaders }) => {
+                            // A client-only route can opt in to request-local
+                            // labels before its root loader runs in the browser.
+                            if (
+                              router.state.matches.at(-1)?.staticData
+                                .pendingText === "request-locale"
+                            ) {
+                              await loadServerDocumentPresentation(
+                                readRequestPresentationPrefs(),
+                              );
+                            }
+                            markRetryableDocumentFailure({
+                              errors: router.state.matches.flatMap((match) =>
+                                match.status === "error" ? [match.error] : [],
+                              ),
+                              headers: responseHeaders,
+                              isRetryable: isSearchUnavailableError,
+                              routerStatus: getSsrStatus(router),
+                            });
+                            const rendered = await renderSsrResponse({
+                              request: renderRequest,
+                              rendererSignal,
+                              router,
+                              responseHeaders,
+                              children: createElement(StartServer, { router }),
+                              reportError: reportSsrError,
+                            });
+                            if (rendered.isErr()) {
+                              throw rendered.error;
+                            }
+                            // A loader failure renders the error component with a
+                            // 500 instead of throwing, so it is reported here, by the
+                            // status the document is sent with.
+                            reportSsrRouteFailure({
+                              matches: router.state.matches,
+                              status: documentStatus(
+                                responseHeaders,
+                                getSsrStatus(router),
+                              ),
+                            });
+                            return rendered.value;
+                          },
+                        ),
+                      )(renderRequest),
+                    ),
+                  ),
+                reportError: reportSsrError,
+                // A document a shared cache may store must never end as a
+                // complete transfer after the deadline cut its render short.
+                deadlineEnding: (rendered) =>
+                  cachePolicy(rendered.headers, rendered.status).shared
+                    ? "error"
+                    : "close",
+              })
+            : await handler.fetch(request);
+          const headers = new Headers(response.headers);
+          if (new URL(request.url).pathname === "/invoice-link") {
+            headers.set("Referrer-Policy", "no-referrer");
+          }
+          for (const [name, value] of Object.entries(
+            CROSS_ORIGIN_ISOLATION_HEADERS,
+          )) {
+            headers.set(name, value);
+          }
+          const policy = cachePolicy(headers, response.status);
+          // A route that rendered a degraded page names the status it wants; the
+          // marker is consumed here so only the status crosses the wire.
+          const status = documentStatus(headers, response.status);
+          headers.delete(SSR_STATUS_HEADER);
+          headers.delete(SSR_CACHE_CLASS_HEADER);
+          headers.set("Cache-Control", policy.cacheControl);
+          if (policy.vary !== null) {
+            headers.append("Vary", policy.vary);
+          }
+          if (!policy.indexable) {
+            headers.set("X-Robots-Tag", "noindex");
+          }
+
+          return new Response(response.body, {
+            headers,
+            status,
+            ...(status === response.status && {
+              statusText: response.statusText,
+            }),
+          });
+        },
+      }),
+  );
