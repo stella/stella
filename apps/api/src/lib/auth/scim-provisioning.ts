@@ -79,11 +79,20 @@ const scimRefusal = (scimType: ScimRefusalType, detail: string): APIError => {
 const emailDomain = (email: NormalizedEmail): string =>
   email.slice(email.lastIndexOf("@") + 1);
 
-const outsideVerifiedDomains = (email: NormalizedEmail) =>
-  scimRefusal(
-    "invalidValue",
-    `The email domain ${emailDomain(email)} is not a verified domain of this organization.`,
-  );
+/** Refuses an address outside the organization's DNS-verified domains. */
+const requireVerifiedDomain = async (
+  tx: Transaction,
+  organizationId: SafeId<"organization">,
+  email: NormalizedEmail,
+): Promise<void> => {
+  const domain = emailDomain(email);
+  if (!(await isOrganizationVerifiedDomain(tx, { organizationId, domain }))) {
+    throw scimRefusal(
+      "invalidValue",
+      `The email domain ${domain} is not a verified domain of this organization.`,
+    );
+  }
+};
 
 type ExistingUserRecord = {
   id: string;
@@ -179,6 +188,29 @@ const readScimRequestUserId = async (
 };
 
 /**
+ * Better Auth `user.create.before` policy for SCIM writes: a directory creates
+ * accounts only inside the organization's verified domains. Runs in the
+ * plugin's transaction, so a refusal leaves no user and no SCIM User behind.
+ */
+export const refuseScimUserOutsideVerifiedDomains = async (
+  created: { email: string },
+  ctx: DatabaseHookContext,
+): Promise<void> => {
+  if (!ctx) {
+    return;
+  }
+  const request = scimUserRequestOf(ctx);
+  if (request === null) {
+    return;
+  }
+  await requireVerifiedDomain(
+    requireAuthAdapterTransaction(),
+    request.organizationId,
+    normalizeEmail(created.email),
+  );
+};
+
+/**
  * Better Auth `user.update.before` policy for SCIM writes. A directory may
  * change a user's email only into one of the organization's verified domains,
  * and only while the organization alone holds that identity: the user belongs
@@ -210,14 +242,7 @@ export const refuseScimEmailChangeOutsideOrganization = async (
   if (current === null || current.email === email) {
     return;
   }
-  if (
-    !(await isOrganizationVerifiedDomain(tx, {
-      organizationId,
-      domain: emailDomain(email),
-    }))
-  ) {
-    throw outsideVerifiedDomains(email);
-  }
+  await requireVerifiedDomain(tx, organizationId, email);
   const [elsewhere] = await tx
     .select({ id: member.id })
     .from(member)
@@ -248,14 +273,6 @@ export const refuseScimEmailChangeOutsideOrganization = async (
 
 export type CreateScimProvisioningPluginOptions = {
   secret: string;
-  /**
-   * Whether the organization holds a DNS-verified claim on `domain`, read
-   * before the plugin's transaction opens.
-   */
-  isVerifiedDomain: (claim: {
-    organizationId: SafeId<"organization">;
-    domain: string;
-  }) => Promise<boolean>;
 };
 
 type ScimPlugin = ReturnType<typeof scim>;
@@ -280,23 +297,12 @@ export type ScimProvisioningPlugin = Omit<ScimPlugin, "schema"> & {
  */
 export const createScimProvisioningPlugin = ({
   secret,
-  isVerifiedDomain,
 }: CreateScimProvisioningPluginOptions): ScimProvisioningPlugin => {
   const resolveUser = async (
     input: SCIMIdentityResolutionInput,
     context: SCIMIdentityResolutionContext,
   ): Promise<SCIMIdentityResolution> => {
     const email = normalizeEmail(input.resource.primaryEmail);
-    if (
-      !(await isVerifiedDomain({
-        organizationId: brandPersistedOrganizationId(
-          input.provisioningDomainId,
-        ),
-        domain: emailDomain(email),
-      }))
-    ) {
-      throw outsideVerifiedDomains(email);
-    }
     const existingUser = await context.database.findOne<ExistingUserRecord>({
       model: "user",
       where: [{ field: "email", value: email }],

@@ -243,6 +243,7 @@ import { REVIEW_ACCOUNT_OPERATION } from "@/api/lib/auth/review-account-policy";
 import {
   createScimProvisioningPlugin,
   refuseScimEmailChangeOutsideOrganization,
+  refuseScimUserOutsideVerifiedDomains,
 } from "@/api/lib/auth/scim-provisioning";
 import { getServiceOAuthClaims } from "@/api/lib/auth/service-client";
 import {
@@ -350,7 +351,6 @@ import {
   ssoAccessOf,
   ssoAdmitsSession,
 } from "@/api/lib/db/sso-access";
-import { isOrganizationVerifiedDomain } from "@/api/lib/db/sso-management";
 import { getDemoAccountOtpOverride } from "@/api/lib/demo-account-otp";
 import { DEV_INSPECTOR_ORIGINS, frontendOrigins } from "@/api/lib/dev-origins";
 import { stashDevOtp } from "@/api/lib/dev-otp-store";
@@ -2549,6 +2549,7 @@ export const createAuth = (
             // Refuses a creation path that has not decided whether it shows
             // the professional-use statement, before the row is written.
             requireUserCreationOrigin(ctx?.path);
+            await refuseScimUserOutsideVerifiedDomains(user, ctx);
             syntheticAuthHooks.userCreateBefore(user);
             await reviewDatabaseHooks.userCreateBefore(user, ctx);
             const data = Result.gen(function* () {
@@ -2814,11 +2815,7 @@ export const createAuth = (
       socialSignInOutcomePlugin,
       organizationPlugin,
       createSsoSignInPlugin(),
-      createScimProvisioningPlugin({
-        secret: env.BETTER_AUTH_SECRET,
-        isVerifiedDomain: async (claim) =>
-          await isOrganizationVerifiedDomain(rootDb, claim),
-      }),
+      createScimProvisioningPlugin({ secret: env.BETTER_AUTH_SECRET }),
       // Holds the organization endpoints to the same SSO decision.
       createSsoOrganizationGuardPlugin(),
       createMemberInvitationSectionsPlugin(
