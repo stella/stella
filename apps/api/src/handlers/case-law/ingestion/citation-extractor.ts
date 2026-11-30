@@ -46,7 +46,11 @@ import type {
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { normalizeUnicode } from "@stll/text-normalize";
 
-import { detectCitationCourtHint } from "@/api/handlers/case-law/citation-court-hint";
+import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
+import {
+  detectCitationCourtCountry,
+  detectCitationCourtHint,
+} from "@/api/handlers/case-law/citation-court-hint";
 import { detectCitationDecisionDate } from "@/api/handlers/case-law/citation-decision-date";
 import {
   type CitationDecisionTypeHint,
@@ -107,6 +111,13 @@ export type ExtractedCitation = {
    * different courts collapse to.
    */
   citedCourtHint: string | null;
+  /**
+   * The state the text marked that court as belonging to ("Najvyššieho súdu
+   * Českej republiky"); see `detectCitationCourtCountry`. Null is "the text
+   * did not say", and also what two occurrences marking different states
+   * collapse to.
+   */
+  citedCourtCountry: CitationCourtCountry | null;
   /**
    * The sheet the text names the decision on, when it prints one; see
    * `citation-sheet-number.ts`. Null is "the text did not say", and also
@@ -1871,11 +1882,51 @@ export const decisionIdentifierTypeOfCitation = (
  */
 const AGREEING_HINTS = [
   "citedCourtHint",
+  "citedCourtCountry",
   "citedSheetNumber",
   "citedDecisionDate",
 ] as const satisfies readonly (keyof ExtractedCitation)[];
 
 type AgreeingHint = (typeof AGREEING_HINTS)[number];
+
+type AgreeingHints = Pick<ExtractedCitation, AgreeingHint>;
+
+/** What a disagreement leaves each hint holding. */
+const NO_AGREEING_HINTS: AgreeingHints = {
+  citedCourtHint: null,
+  citedCourtCountry: null,
+  citedSheetNumber: null,
+  citedDecisionDate: null,
+};
+
+type FoldAgreeingHintOptions<THint extends AgreeingHint> = {
+  /** The key's hints so far, updated in place. */
+  existing: AgreeingHints;
+  /** This occurrence's. */
+  observed: AgreeingHints;
+  hint: THint;
+};
+
+/**
+ * Fold one occurrence's hint into its key's; true when the two disagree,
+ * which leaves the key without that hint.
+ */
+const foldAgreeingHint = <THint extends AgreeingHint>({
+  existing,
+  observed,
+  hint,
+}: FoldAgreeingHintOptions<THint>): boolean => {
+  const value = observed[hint];
+  if (value === null) {
+    return false;
+  }
+  if (existing[hint] !== null && existing[hint] !== value) {
+    existing[hint] = NO_AGREEING_HINTS[hint];
+    return true;
+  }
+  existing[hint] = value;
+  return false;
+};
 
 /** Where one key's recorded occurrence sits, for the merge pass below. */
 type CitationPosition = {
@@ -2021,6 +2072,7 @@ const cjeuMemberCitation = ({
   identifierType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
   identifierValue: caseNumber,
   citedCourtHint: detectCitationCourtHint(section.text, span.start),
+  citedCourtCountry: detectCitationCourtCountry(section.text, span.start),
   citedSheetNumber: detectCitationSheetNumber(section.text, span.end),
   citedDecisionDate: detectCitationDecisionDate(section.text, span.start),
 });
@@ -2257,8 +2309,12 @@ const citationsOf = (
           section.text,
           match.index,
         );
-        const observed: Record<AgreeingHint, string | null> = {
+        const observed: AgreeingHints = {
           citedCourtHint: detectCitationCourtHint(section.text, match.index),
+          citedCourtCountry: detectCitationCourtCountry(
+            section.text,
+            match.index,
+          ),
           citedSheetNumber: detectCitationSheetNumber(section.text, matchEnd),
           citedDecisionDate: detectCitationDecisionDate(
             section.text,
@@ -2285,17 +2341,13 @@ const citationsOf = (
           continue;
         }
         for (const hint of AGREEING_HINTS) {
-          const value = observed[hint];
           const conflictKey = `${hint}:${dedupKey}`;
-          if (value === null || conflictingAgreeingHints.has(conflictKey)) {
-            continue;
-          }
-          if (existing[hint] !== null && existing[hint] !== value) {
+          if (
+            !conflictingAgreeingHints.has(conflictKey) &&
+            foldAgreeingHint({ existing, observed, hint })
+          ) {
             conflictingAgreeingHints.add(conflictKey);
-            existing[hint] = null;
-            continue;
           }
-          existing[hint] = value;
         }
         // Prefer a later occurrence over an earlier one: a case is often
         // listed bare in the header (low section index) and then discussed
@@ -2380,6 +2432,7 @@ const extractedCitationOf = ({
   identifierType: primary.type,
   identifierValue: primary.value,
   citedCourtHint: null,
+  citedCourtCountry: null,
   citedSheetNumber: null,
   citedDecisionDate: null,
   ...(parallels.length === 0 ? {} : { parallelIdentifiers: parallels }),

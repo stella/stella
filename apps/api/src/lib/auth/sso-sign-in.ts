@@ -27,11 +27,12 @@ import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
- * Organization single sign-on (OIDC) through `@better-auth/sso`. Only the
- * sign-in and the provider-specific callback are mounted: provider
- * management, the shared callback, SAML and single logout are not, so a
- * provider row can only come from server code and every SSO session comes
- * back through the callback that names its provider.
+ * Organization single sign-on (OIDC and SAML) through `@better-auth/sso`.
+ * Only the sign-in, the provider-specific OIDC callback, the SAML assertion
+ * consumer and the SAML service-provider metadata are mounted: provider
+ * management, the shared callback and single logout are not, so a provider
+ * row can only come from server code and every SSO session comes back
+ * through an endpoint that names its provider.
  */
 
 /** The sign-in endpoint; it takes a provider id and nothing that searches. */
@@ -599,14 +600,33 @@ const publishCallbackError = createAuthMiddleware(async (ctx) => {
 });
 
 /**
- * The SSO plugin with only its OIDC sign-in and per-provider callback
- * mounted. Its schema still declares the provider model the adapter reads.
+ * The SSO plugin with only the endpoints listed above mounted. Its schema
+ * still declares the provider model the adapter reads, and its `init` stays:
+ * it exempts the SAML assertion consumer from Better Auth's origin check,
+ * because the identity provider's form posts from the provider's own origin
+ * and a cross-site POST still carries the site's `SameSite=None` cookies.
  */
 export const createSsoSignInPlugin = () => {
   const plugin = sso(SSO_OPTIONS);
+  // The plugin defines `init` at runtime, but its published return type does
+  // not declare it: read it through the generic plugin type, which also keeps
+  // its exact type out of the whole auth type.
+  const genericPlugin: BetterAuthPlugin = plugin;
+  if (genericPlugin.hooks === undefined) {
+    return panic(
+      "The SSO plugin no longer defines hooks; review the sign-in wrapper.",
+    );
+  }
+  const { before: upstreamBefore, after: upstreamAfter } = genericPlugin.hooks;
+  if (upstreamBefore === undefined || upstreamAfter === undefined) {
+    return panic(
+      "The SSO plugin no longer defines its before and after hooks; review the sign-in wrapper.",
+    );
+  }
   return {
     id: plugin.id,
     version: plugin.version,
+    init: genericPlugin.init,
     endpoints: {
       signInSSO: plugin.endpoints.signInSSO,
       callbackSSO: plugin.endpoints.callbackSSO,
@@ -614,7 +634,9 @@ export const createSsoSignInPlugin = () => {
       spMetadata: plugin.endpoints.spMetadata,
     },
     hooks: {
+      // The plugin's own hooks run first; stella's are added after them.
       before: [
+        ...upstreamBefore,
         {
           matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
           handler: ssoProviderIdGate,
@@ -626,6 +648,7 @@ export const createSsoSignInPlugin = () => {
         },
       ],
       after: [
+        ...upstreamAfter,
         {
           matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
           handler: bindAuthorizationNonce,

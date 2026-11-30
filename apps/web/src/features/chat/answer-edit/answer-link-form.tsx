@@ -34,10 +34,7 @@ export const AnswerLinkForm = ({
     | { status: "available" }
     | {
         status: "unavailable";
-        reason: Extract<
-          TranslationKey,
-          "chat.answerEdit.autolinkLabel" | "chat.answerEdit.invalidSelection"
-        >;
+        reason: TranslationKey;
       };
 }) => {
   const t = useTranslations();

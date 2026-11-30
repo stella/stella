@@ -106,6 +106,8 @@
       "editedLabel": "Edytowana odpowiedź",
       "failed": "Nie udało się przygotować zmiany. Spróbuj ponownie.",
       "formatKind": "Formatowanie",
+      "formatNoText": "Zaznaczenie nie zawiera tekstu, do którego można zastosować ten format.",
+      "formatUnavailable": "Tego formatu nie można zastosować do zaznaczonego tekstu.",
       "heading": "Nagłówek {level}",
       "history": "Historia odpowiedzi",
       "historyEmpty": "Brak wcześniejszych wersji.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Nie można edytować tego zaznaczenia. Zaznacz ciągły fragment tekstu.",
       "invalidUrl": "Wprowadź prawidłowy adres HTTP lub HTTPS.",
       "linkAddress": "Adres linku",
+      "linkSingleBlock": "Link musi pozostać w obrębie jednego akapitu lub elementu listy.",
       "orderedList": "Lista numerowana",
       "proposal": "Proponowana zmiana",
       "requesting": "Przygotowywanie zmian…",
@@ -122,11 +125,11 @@
       "revertKind": "Przywrócona wersja",
       "rewriteUnavailableAnonymized": "W trybie anonimizacji nie można przeredagować odpowiedzi.",
       "stale": "Ta odpowiedź się zmieniła. Zaznacz tekst ponownie.",
+      "styleUnsupportedBlock": "Tego stylu tekstu nie można zastosować do zaznaczonych bloków.",
       "submit": "Poproś o zmianę",
       "textStyle": "Styl tekstu",
       "unorderedList": "Lista punktowana",
-      "waitForAnswer": "Poczekaj, aż odpowiedź się zakończy.",
-      "wholeBlockRequired": "Aby zmienić styl, zaznacz cały akapit lub listę."
+      "waitForAnswer": "Poczekaj, aż odpowiedź się zakończy."
     },
     "answerNotFinished": "stella nie dokończyła tej odpowiedzi.",
     "answerQuote": {
