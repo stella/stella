@@ -46,14 +46,22 @@ type EvalReportShape<TDetail extends JsonValue> = {
   summarize?: (details: readonly TDetail[]) => string;
 };
 
+/** The value given for each flag an eval declares; null when it was left out. */
+type EvalFlagValues<TFlag extends string> = ReadonlyMap<TFlag, string | null>;
+
 export type EvalDefinition<
   TModel,
   TScenario extends { id: string },
   TDetail extends JsonValue,
+  TFlag extends string = never,
 > = EvalReportShape<TDetail> & {
   id: string;
+  /** Empty when the eval runs only with an explicit `--models` list. */
   defaultModels: readonly string[];
   scenarios: readonly TScenario[];
+  /** Flags only this eval takes, named without the leading dashes. Each
+   *  takes one value. */
+  flags?: readonly TFlag[];
   resolveModels: (
     specs: readonly string[],
   ) => Promise<EvalModelTarget<TModel>[]> | EvalModelTarget<TModel>[];
@@ -62,6 +70,7 @@ export type EvalDefinition<
     modelId: string;
     scenario: TScenario;
     repeat: number;
+    flags: EvalFlagValues<TFlag>;
   }) => Promise<EvalRunResult<TDetail>>;
 };
 
@@ -78,10 +87,11 @@ export type EvalRunRecord<TDetail extends JsonValue> = {
   detail: TDetail | null;
 };
 
-type EvalRunOptions = {
+type EvalRunOptions<TFlag extends string> = {
   models: readonly string[];
   runs: number;
   scenarioFilter: string | null;
+  flags: EvalFlagValues<TFlag>;
 };
 
 export class EvalUsageError extends TaggedError("EvalUsageError")<{
@@ -92,9 +102,10 @@ type RunEvalArgs<
   TModel,
   TScenario extends { id: string },
   TDetail extends JsonValue,
+  TFlag extends string,
 > = {
-  definition: EvalDefinition<TModel, TScenario, TDetail>;
-  options: EvalRunOptions;
+  definition: EvalDefinition<TModel, TScenario, TDetail, TFlag>;
+  options: EvalRunOptions<TFlag>;
   log: (line: string) => void;
 };
 
@@ -102,11 +113,12 @@ export const runEval = async <
   TModel,
   TScenario extends { id: string },
   TDetail extends JsonValue,
+  TFlag extends string = never,
 >({
   definition,
   options,
   log,
-}: RunEvalArgs<TModel, TScenario, TDetail>): Promise<
+}: RunEvalArgs<TModel, TScenario, TDetail, TFlag>): Promise<
   Result<EvalRunRecord<TDetail>[], EvalUsageError>
 > => {
   const scenarios = definition.scenarios.filter(
@@ -155,6 +167,7 @@ export const runEval = async <
                   modelId: target.id,
                   scenario,
                   repeat,
+                  flags: options.flags,
                 }),
               catch: (error) =>
                 error instanceof Error ? error.message : String(error),
@@ -276,22 +289,37 @@ export const renderEvalReport = <TDetail extends JsonValue>(
 // Every run is a paid request; keep a typo from turning into a bill.
 const MAX_RUNS = 20;
 
-export type EvalCliOptions = EvalRunOptions & { jsonPath: string | null };
+export type EvalCliOptions<TFlag extends string> = EvalRunOptions<TFlag> & {
+  jsonPath: string | null;
+};
 
-export const parseEvalCliArgs = (
+const SHARED_FLAGS = ["models", "runs", "scenario", "json"] as const;
+
+type EvalCliShape<TFlag extends string> = {
+  defaultModels: readonly string[];
+  flags?: readonly TFlag[];
+};
+
+export const parseEvalCliArgs = <TFlag extends string = never>(
   argv: readonly string[],
-  defaultModels: readonly string[],
-): Result<EvalCliOptions, EvalUsageError> => {
+  { defaultModels, flags = [] }: EvalCliShape<TFlag>,
+): Result<EvalCliOptions<TFlag>, EvalUsageError> => {
+  const taken = flags.filter((flag) =>
+    SHARED_FLAGS.some((shared) => shared === flag),
+  );
+  if (taken.length > 0) {
+    panic(`An eval cannot redeclare a shared flag: ${taken.join(", ")}`);
+  }
   const parsed = Result.try({
     try: () =>
       parseArgs({
         args: [...argv],
-        options: {
-          models: { type: "string" },
-          runs: { type: "string" },
-          scenario: { type: "string" },
-          json: { type: "string" },
-        },
+        options: Object.fromEntries(
+          [...SHARED_FLAGS, ...flags].map((flag) => [
+            flag,
+            { type: "string" as const },
+          ]),
+        ),
         strict: true,
         allowPositionals: false,
       }).values,
@@ -303,7 +331,12 @@ export const parseEvalCliArgs = (
   if (Result.isError(parsed)) {
     return parsed;
   }
-  const { models, runs, scenario, json } = parsed.value;
+  const value = (flag: string): string | undefined => {
+    const given = parsed.value[flag];
+    return typeof given === "string" ? given : undefined;
+  };
+  const models = value("models");
+  const runs = value("runs");
   const runCount = runs === undefined ? 1 : Number(runs);
   if (!Number.isSafeInteger(runCount) || runCount < 1 || runCount > MAX_RUNS) {
     return Result.err(
@@ -327,8 +360,9 @@ export const parseEvalCliArgs = (
   return Result.ok({
     models: modelSpecs,
     runs: runCount,
-    scenarioFilter: scenario ?? null,
-    jsonPath: json ?? null,
+    scenarioFilter: value("scenario") ?? null,
+    jsonPath: value("json") ?? null,
+    flags: new Map(flags.map((flag) => [flag, value(flag) ?? null])),
   });
 };
 
@@ -342,15 +376,13 @@ export const runEvalCli = async <
   TModel,
   TScenario extends { id: string },
   TDetail extends JsonValue,
+  TFlag extends string = never,
 >(
-  definition: EvalDefinition<TModel, TScenario, TDetail>,
+  definition: EvalDefinition<TModel, TScenario, TDetail, TFlag>,
 ): Promise<void> => {
   const startedAt = new Date().toISOString();
   const outcome = await Result.gen(async function* () {
-    const options = yield* parseEvalCliArgs(
-      process.argv.slice(2),
-      definition.defaultModels,
-    );
+    const options = yield* parseEvalCliArgs(process.argv.slice(2), definition);
     const runs = yield* Result.await(
       runEval({
         definition,
