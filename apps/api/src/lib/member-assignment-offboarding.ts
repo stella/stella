@@ -1628,22 +1628,9 @@ const clearMemberConnectorAuthorization = async ({
   userId,
   recordAuditEvent,
 }: ClearMemberConnectorAuthorizationOptions) => {
-  await tx
-    .delete(mcpUserConnections)
-    .where(
-      and(
-        eq(mcpUserConnections.organizationId, organizationId),
-        eq(mcpUserConnections.userId, userId),
-      ),
-    );
-  await tx
-    .delete(sharepointConnections)
-    .where(
-      and(
-        eq(sharepointConnections.organizationId, organizationId),
-        eq(sharepointConnections.userId, userId),
-      ),
-    );
+  // The connections and their OAuth states are credentials:
+  // `removeOrganizationMemberWithAuthArtifacts` revokes them later in this
+  // transaction.
   await tx
     .delete(outboundActions)
     .where(
@@ -1667,22 +1654,6 @@ const clearMemberConnectorAuthorization = async ({
         and(eq(table.organizationId, organizationId), eq(table.userId, userId)),
       );
   }
-  await tx
-    .delete(mcpOAuthState)
-    .where(
-      and(
-        eq(mcpOAuthState.organizationId, organizationId),
-        eq(mcpOAuthState.userId, userId),
-      ),
-    );
-  await tx
-    .delete(sharepointOAuthState)
-    .where(
-      and(
-        eq(sharepointOAuthState.organizationId, organizationId),
-        eq(sharepointOAuthState.userId, userId),
-      ),
-    );
   await recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
@@ -1938,10 +1909,6 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [desktopEditSessions.takeoverRequestedBy, "cleared"],
   [desktopEditHandoffs.createdBy, "cleared"],
   [pdfSigningSessions.createdBy, "cleared"],
-  [mcpUserConnections.userId, "cleared"],
-  [mcpOAuthState.userId, "cleared"],
-  [sharepointConnections.userId, "cleared"],
-  [sharepointOAuthState.userId, "cleared"],
   [chatToolGrants.userId, "cleared"],
   [chatLimitReminders.userId, "cleared"],
   [chatBrowserSiteGrants.userId, "cleared"],
@@ -1950,6 +1917,10 @@ export const ORGANIZATION_MEMBER_CLEANUP_COLUMNS: readonly (readonly [
   [correspondence.assigneeId, "cleared"],
   // Revoked by `removeOrganizationMemberWithAuthArtifacts`.
   [session.userId, "cleared"],
+  [mcpUserConnections.userId, "cleared"],
+  [mcpOAuthState.userId, "cleared"],
+  [sharepointConnections.userId, "cleared"],
+  [sharepointOAuthState.userId, "cleared"],
   [apikey.referenceId, "cleared"],
   [oauthAccessToken.userId, "cleared"],
   [oauthRefreshToken.userId, "cleared"],
