@@ -176,14 +176,16 @@ const publicationFrom = ({
       read satisfies never;
       return panic(`Unhandled shard positions read: ${String(read)}`);
   }
-  const kept = [
-    ...(log.snapshots.get(indexId) ?? []),
-    {
-      takenAt: clock.at,
-      token: clock.token,
-      written: read.positions.written,
-    },
-  ].slice(-PUBLICATION_SNAPSHOTS_PER_INDEX);
+  const reading: PublicationSnapshot = {
+    takenAt: clock.at,
+    token: clock.token,
+    written: read.positions.written,
+  };
+  // An index read for the first time has only this reading.
+  const earlier = log.snapshots.get(indexId);
+  const kept = (
+    earlier === undefined ? [reading] : [...earlier, reading]
+  ).slice(-PUBLICATION_SNAPSHOTS_PER_INDEX);
   log.snapshots.set(indexId, kept);
   const latest = kept.findLast((snapshot) =>
     isPublished(snapshot, read.positions.published),

@@ -82,6 +82,8 @@ const COMMIT_TIMEOUT_SECS = 10;
 const TEST_TIMEOUT_MS = 600_000;
 const SETTLE_TIMEOUT_MS = 300_000;
 const POLL_MS = 2000;
+/** The shortest lease the store takes; a later poll may claim again after it. */
+const SETTLEMENT_LEASE_MS = 5000;
 /** Past any maturation period, so a settlement proof is not held back. */
 const PAST_MATURATION_HOURS = 24 * 8;
 
@@ -253,7 +255,7 @@ const generationCase = (spec: GenerationCaseSpec) => ({
       indexId: claim.indexId,
       limit: 16,
       taskLimit: 4,
-      leaseMs: 1,
+      leaseMs: SETTLEMENT_LEASE_MS,
       testNow: claim.testNow,
     }),
 });
@@ -452,8 +454,15 @@ const cleanUpToSettlement = async (
   );
   const settled = await waitFor(
     async () => {
+      // Each poll claims at the database clock, so a lease a poll left
+      // behind expires for a later one.
+      const claimedAt = await databaseNow();
       const settlementLeases = await runInTransaction(
-        async (tx) => await generation.claimSettlement(tx, claim),
+        async (tx) =>
+          await generation.claimSettlement(tx, {
+            ...claim,
+            testNow: claimedAt,
+          }),
       );
       const verdicts = await CorpusProjectionCleanupSettlementProof.verifyAll({
         client: engine,
@@ -474,7 +483,10 @@ const cleanUpToSettlement = async (
           async (proof) =>
             await runInTransaction(
               async (tx) =>
-                await settleCorpusProjectionCleanupTx(tx, { proof, testNow }),
+                await settleCorpusProjectionCleanupTx(tx, {
+                  proof,
+                  testNow: claimedAt,
+                }),
             ),
         ),
       );

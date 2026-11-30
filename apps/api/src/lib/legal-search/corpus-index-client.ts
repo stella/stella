@@ -1,5 +1,6 @@
 import { panic, Result, TaggedError } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   observeRegistryRequest,
   type RegistryRequestObservation,
@@ -1216,8 +1217,7 @@ const shardPositionOf = (value: unknown): number | null => {
   if (value === "") {
     return -1;
   }
-  const position = Number(value);
-  return Number.isSafeInteger(position) && position >= 0 ? position : null;
+  return parseIntegerToken(value, { sign: "unsigned" }).unwrapOr(null);
 };
 
 const malformedShardPositions = (
