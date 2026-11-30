@@ -824,13 +824,14 @@ describe("corpus index flip parity", () => {
       SERVING,
       ROUTES.serving,
     );
-    // Transactions: the pair check, one coverage page (one state, under the
-    // page size), then the regression read. The seed lands just before the
-    // regression read, after the walk saw no candidate state.
+    // Transactions: the pair check, the insert watermark, one coverage page
+    // (one state, under the page size), then the regression read. The seed
+    // lands just before the regression read, after the walk saw no candidate
+    // state.
     const parity = requireParity(
       await readParity({
         beforeTransaction: {
-          ordinal: 3,
+          ordinal: 4,
           run: async () => {
             await writeSide(
               entity,
