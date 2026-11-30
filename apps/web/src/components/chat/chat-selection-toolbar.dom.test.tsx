@@ -61,14 +61,40 @@ afterAll(async () => {
   await unregisterDomEnvironment();
 });
 
+/** Rendered answer text with the source offsets the Markdown renderer stamps. */
+type AnswerLeaf = {
+  text: string;
+  start: number;
+  end: number;
+  offsets: number[];
+};
+type Answer = { source: string; leaves: [AnswerLeaf, ...AnswerLeaf[]] };
+
+const PLAIN_ANSWER: Answer = {
+  source: SELECTED_TEXT,
+  leaves: [
+    {
+      text: SELECTED_TEXT,
+      start: 0,
+      end: SELECTED_TEXT.length,
+      offsets: Array.from(
+        { length: SELECTED_TEXT.length + 1 },
+        (_, index) => index,
+      ),
+    },
+  ],
+};
+
 const mountSelection = async ({
   ai = true,
   isGenerating = false,
   awaitingUser = false,
   answerRewriteAvailability = "available",
-  selectedText = SELECTED_TEXT,
+  selectedText,
+  answer = PLAIN_ANSWER,
 }: {
-  selectedText?: typeof SELECTED_TEXT | typeof CHROME_TEXT;
+  selectedText?: typeof CHROME_TEXT;
+  answer?: Answer;
   ai?: boolean;
   isGenerating?: boolean;
   awaitingUser?: boolean;
@@ -95,13 +121,16 @@ const mountSelection = async ({
                 <div data-chat-message-id="message-1">
                   <ChatProse>
                     <div data-text-part-index="0">
-                      <span
-                        data-src-start="0"
-                        data-src-end="8"
-                        data-src-offsets="0,1,2,3,4,5,6,7,8"
-                      >
-                        {SELECTED_TEXT}
-                      </span>
+                      {answer.leaves.map((leaf) => (
+                        <span
+                          key={leaf.start}
+                          data-src-start={leaf.start}
+                          data-src-end={leaf.end}
+                          data-src-offsets={leaf.offsets.join(",")}
+                        >
+                          {leaf.text}
+                        </span>
+                      ))}
                     </div>
                   </ChatProse>
                   <div>
@@ -126,7 +155,7 @@ const mountSelection = async ({
                     role: "assistant",
                     revision: 2,
                     parts: [
-                      { type: "text", content: SELECTED_TEXT },
+                      { type: "text", content: answer.source },
                       ...(awaitingUser
                         ? [
                             {
@@ -153,9 +182,14 @@ const mountSelection = async ({
   );
   view.container.style.overflow = "visible";
   const root = rootRef.current;
-  const leaf = view.getByText(selectedText);
+  const leaf = view.getByText(selectedText ?? answer.leaves[0].text);
+  const lastLeaf =
+    selectedText === undefined
+      ? view.getByText(answer.leaves[answer.leaves.length - 1]?.text ?? "")
+      : leaf;
   const text = leaf.firstChild;
-  if (root === null || text === null) {
+  const lastText = lastLeaf.firstChild;
+  if (root === null || text === null || lastText === null) {
     throw new TypeError("Selection fixture is missing");
   }
   for (
@@ -169,7 +203,7 @@ const mountSelection = async ({
   root.getBoundingClientRect = () => new DOMRect(0, 0, 800, 600);
   const range = document.createRange();
   range.setStart(text, 0);
-  range.setEnd(text, selectedText.length);
+  range.setEnd(lastText, lastText.textContent?.length ?? 0);
   document.getSelection()?.addRange(range);
   await act(async () =>
     fireEvent.pointerUp(leaf, { clientX: 60, clientY: 50 }),
@@ -378,4 +412,55 @@ test("formatting remains available to members without AI and opens a link instru
   expect(view.getByRole("textbox")).toBeTruthy();
   fireEvent.keyDown(view.getByRole("textbox"), { key: "Escape" });
   expect(view.queryByRole("textbox")).toBeNull();
+});
+
+const codeLeaf = (text: string, start: number): AnswerLeaf => ({
+  text,
+  start,
+  end: start + text.length + 2,
+  offsets: Array.from(
+    { length: text.length + 1 },
+    (_, index) => start + 1 + index,
+  ),
+});
+
+test("formats the selection cannot take are disabled with the reason", async () => {
+  const view = await mountSelection({
+    answer: { source: "`old text`", leaves: [codeLeaf("old text", 0)] },
+  });
+  fireEvent.click(
+    view.getByRole("button", { name: messages.chat.answerEdit.formatKind }),
+  );
+  for (const name of [messages.folio.bold, messages.folio.italic]) {
+    const control = view.getByRole("button", { name });
+    expect(control.getAttribute("aria-disabled")).toBe("true");
+    const describedBy = control.getAttribute("aria-describedby") ?? "";
+    expect(document.querySelector(`[id="${describedBy}"]`)?.textContent).toBe(
+      messages.chat.answerEdit.formatNoText,
+    );
+    fireEvent.click(control);
+  }
+  expect(view.queryByRole("alert")).toBeNull();
+  expect(
+    view
+      .getByRole("button", { name: messages.chat.answerEdit.linkAddress })
+      .hasAttribute("aria-disabled"),
+  ).toBe(false);
+});
+
+test("a selection no format applies to offers no Formatting button", async () => {
+  const source = "| `old` | `text` |\n| --- | --- |";
+  const view = await mountSelection({
+    answer: {
+      source,
+      leaves: [
+        codeLeaf("old", source.indexOf("`old`")),
+        codeLeaf("text", source.indexOf("`text`")),
+      ],
+    },
+  });
+  expect(view.getByRole("button", { name: messages.common.copy })).toBeTruthy();
+  expect(
+    view.queryByRole("button", { name: messages.chat.answerEdit.formatKind }),
+  ).toBeNull();
 });
