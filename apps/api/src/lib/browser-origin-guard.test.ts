@@ -7,6 +7,7 @@ const providerFormPost = {
   origin: "https://idp.example",
   pathname: "/api/auth/callback/idp",
 };
+const samlAssertionConsumer = /^\/api\/auth\/sso\/saml2\/sp\/acs\/[^/]+$/u;
 const guard = (
   request: Pick<
     Parameters<typeof shouldRejectBrowserMutation>[0],
@@ -15,6 +16,7 @@ const guard = (
 ) =>
   shouldRejectBrowserMutation({
     allowedOrigins,
+    anyOriginFormPostPaths: [samlAssertionConsumer],
     crossSiteFormPosts: [providerFormPost],
     pathname: "/workspaces",
     ...request,
@@ -106,5 +108,47 @@ describe("browser mutation origin guard", () => {
         secFetchSite: "cross-site",
       }),
     ).toBe(true);
+  });
+
+  test("admits an identity provider's SAML form post from any origin, and only there", () => {
+    for (const origin of [
+      "https://login.microsoftonline.com",
+      "https://tenant.okta.example",
+      "null",
+      null,
+    ]) {
+      expect(
+        guard({
+          method: "POST",
+          origin,
+          secFetchSite: "cross-site",
+          pathname: "/api/auth/sso/saml2/sp/acs/sso_saml_abc123",
+        }),
+      ).toBe(false);
+    }
+    expect(
+      guard({
+        method: "PUT",
+        origin: "https://login.microsoftonline.com",
+        secFetchSite: "cross-site",
+        pathname: "/api/auth/sso/saml2/sp/acs/sso_saml_abc123",
+      }),
+    ).toBe(true);
+    for (const pathname of [
+      "/api/auth/sso/saml2/sp/acs/",
+      "/api/auth/sso/saml2/sp/acs/a/b",
+      "/api/auth/sso/saml2/sp/metadata",
+      "/api/auth/sign-in/sso",
+      "/x/api/auth/sso/saml2/sp/acs/a",
+    ]) {
+      expect(
+        guard({
+          method: "POST",
+          origin: "https://login.microsoftonline.com",
+          secFetchSite: "cross-site",
+          pathname,
+        }),
+      ).toBe(true);
+    }
   });
 });
