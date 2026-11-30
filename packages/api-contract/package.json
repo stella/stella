@@ -72,6 +72,7 @@
     "./chat-ask-user": "./src/chat-ask-user.ts",
     "./chat-ask-user-draft": "./src/chat-ask-user-draft.ts",
     "./chat-create-document": "./src/chat-create-document.ts",
+    "./chat-draft-verification": "./src/chat-draft-verification.ts",
     "./chat-connector": "./src/chat-connector.ts",
     "./chat-context-notice": "./src/chat-context-notice.ts",
     "./internal-ui-transport": "./src/internal-ui-transport.ts",

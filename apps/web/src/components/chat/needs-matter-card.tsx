@@ -26,6 +26,7 @@ import type {
   RegisteredChatUIToolCallPart,
 } from "@/components/chat/chat-ui-tools-types";
 import { normalizeCreateDocumentInput } from "@/components/chat/create-document-draft.logic";
+import { DraftVerificationNote } from "@/components/chat/draft-verification-note";
 import { DocumentIcon } from "@/components/document-icon";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { filterMatterPickerItems } from "@/components/matter-picker-search.logic";
@@ -189,6 +190,11 @@ export const NeedsMatterCard = ({
           />
         )}
       </div>
+
+      {readyDraftOutput !== null &&
+      readyDraftOutput.verification !== undefined ? (
+        <DraftVerificationNote verification={readyDraftOutput.verification} />
+      ) : null}
 
       <DocumentPreview name={name} source={sourcePreview} />
 
