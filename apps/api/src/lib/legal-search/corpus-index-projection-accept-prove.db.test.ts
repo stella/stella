@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
@@ -23,10 +23,10 @@ import {
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { recoverExpiredCorpusProjectionIntentsTx } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
+import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
-  CORPUS_PROJECTION_APPEND_COMMIT_MODE,
   corpusIndexAppendPublishDelayMs,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
@@ -34,20 +34,21 @@ import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import {
   CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
+  drainCorpusProjectionProofs,
   executeCorpusProjectionProofCycle,
 } from "@/api/lib/legal-search/corpus-index-projection-prover";
 import {
   type AcceptedCorpusProjectionAppendProof,
   type CorpusProjectionProofTiming,
   proveAcceptedCorpusProjectionAppendsTx,
+  readCorpusProjectionRouteBacklogTx,
   recordAcceptedCorpusProjectionAppendsTx,
   reserveCorpusProjectionIntentsTx,
-  retireAcceptedCorpusProjectionAppendsTx,
   startCorpusProjectionAppendTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
-import { logger } from "@/api/lib/observability/logger";
 import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
+import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -208,7 +209,7 @@ const transactionRunner =
 
 /** How the engine takes one accepted request. */
 type IngestBehavior = {
-  /** Commit at once, as a request waiting for publication sees it. */
+  /** Publish at once, as an engine whose commit timer fires before any census. */
   publishOnAccept: boolean;
   /** Write the request's first document twice, so a census counts excess. */
   duplicate: boolean;
@@ -223,7 +224,7 @@ const engineClient = (
   harness: Harness,
   { publishOnAccept, duplicate }: IngestBehavior,
 ) => ({
-  ingestCommittedBatch: async ({
+  ingestQueuedBatch: async ({
     ndjson,
   }: {
     ndjson: string;
@@ -243,8 +244,6 @@ const engineClient = (
     crashIf(harness, harness.crash.type === "ingest", "ingest receipt");
     return committedIngest();
   },
-  ingestQueuedBatch: async () =>
-    panic("Projection append must wait for publication"),
   aggregate: async ({ indexId, query }: { indexId: string; query: string }) => {
     crashIf(harness, harness.crash.type === "census", "census");
     const outages = harness.engine.censusOutages.get(indexId) ?? 0;
@@ -271,6 +270,14 @@ const engineClient = (
   },
 });
 
+/** The engine's own commit timer: everything accepted becomes searchable. */
+const publishAccepted = (harness: Harness) => {
+  for (const [revision, count] of harness.engine.unpublished) {
+    addCount(harness.engine.published, revision, count);
+  }
+  harness.engine.unpublished.clear();
+};
+
 const survive = async (run: () => Promise<unknown>) => {
   const outcome = await Result.tryPromise({
     try: run,
@@ -289,6 +296,7 @@ const readIntents = async (entityIds: readonly string[]) =>
       status: corpusIndexProjectionIntents.status,
       leaseToken: corpusIndexProjectionIntents.leaseToken,
       expectedDocumentCount: corpusIndexProjectionIntents.expectedDocumentCount,
+      fingerprint: corpusIndexProjectionIntents.fingerprint,
       appendPublishBarrierAt:
         corpusIndexProjectionIntents.appendPublishBarrierAt,
     })
@@ -301,6 +309,7 @@ const readStates = async (entityIds: readonly string[]) =>
       entityId: corpusIndexProjectionStates.entityId,
       desiredAction: corpusIndexProjectionStates.desiredAction,
       desiredEpoch: corpusIndexProjectionStates.desiredEpoch,
+      desiredFingerprint: corpusIndexProjectionStates.desiredFingerprint,
       appliedRevision: corpusIndexProjectionStates.appliedRevision,
       workStatus: corpusIndexProjectionStates.workStatus,
     })
@@ -310,6 +319,7 @@ const readStates = async (entityIds: readonly string[]) =>
 type Command =
   | ({ type: "append"; crash: CrashPoint } & IngestBehavior)
   | { type: "publish" }
+  | { type: "read" }
   | { type: "lose_unpublished" }
   | { type: "miscount"; entity: number; by: -1 | 1 }
   | { type: "advance"; ms: number }
@@ -343,6 +353,7 @@ const command: fc.Arbitrary<Command> = fc.oneof(
     }),
   },
   { weight: 2, arbitrary: fc.constant({ type: "publish" } as const) },
+  { weight: 1, arbitrary: fc.constant({ type: "read" } as const) },
   { weight: 1, arbitrary: fc.constant({ type: "lose_unpublished" } as const) },
   {
     weight: 1,
@@ -385,10 +396,6 @@ const command: fc.Arbitrary<Command> = fc.oneof(
 const PROOF_CYCLE_TIMING = {
   type: "after_barrier",
 } as const satisfies CorpusProjectionProofTiming;
-const WAITED_REQUEST = {
-  type: "request_waited",
-  failureMessage: "projection append is not fully searchable after publication",
-} as const satisfies CorpusProjectionProofTiming;
 
 const REPEATED_PROOF = {
   applied: "already_applied",
@@ -430,15 +437,32 @@ const acceptedIntentOf = async (run: ModelRun, index: number) =>
       intent.status === "append_committed",
   );
 
-const proveCycle = async (run: ModelRun) =>
-  await executeCorpusProjectionProofCycle({
+const proveDrain = async (run: ModelRun) =>
+  await drainCorpusProjectionProofs({
     runInTransaction: transactionRunner(run.harness),
     client: engineClient(run.harness, PROVER_ENGINE),
     ...TARGET,
     scope: { type: "subjects", entityIds: run.entityIds.map(toLegislationId) },
-    afterIndexId: null,
     testNow: await now(run),
   });
+
+/**
+ * What a reader is served: per entity, the revision its state names and how
+ * many of that revision's documents the engine holds. Readers address only
+ * the named revision, so this is the whole of what a search can return.
+ */
+const readerView = async (run: ModelRun) =>
+  (await readStates(run.entityIds)).flatMap(({ entityId, appliedRevision }) =>
+    appliedRevision === null
+      ? []
+      : [
+          {
+            entityId,
+            revision: appliedRevision,
+            served: run.harness.engine.published.get(appliedRevision) ?? 0,
+          },
+        ],
+  );
 
 /** The index a seeded entity desires, read once before any command moves it. */
 const desiredIndexOf = async (entityId: string) =>
@@ -460,7 +484,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
           await executeCorpusProjectionAppendCycle({
             runInTransaction: transactionRunner(harness),
             client: engineClient(harness, next),
-            commitMode: CORPUS_PROJECTION_APPEND_COMMIT_MODE.published,
+            pacer: unpacedCorpusProjectionAppendPacer(),
             ...TARGET,
             scope: {
               type: "subjects",
@@ -471,18 +495,27 @@ const applyCommand = async (run: ModelRun, next: Command) => {
             payloadReadConcurrency: 2,
             retryDelayMs: 5000,
             payloadRetryLimit: 3,
-            proofAfterIndexId: null,
             payloadReader: async () => Result.ok(PAYLOAD),
           }),
       );
       harness.crash = { type: "none" };
       return;
     case "publish":
-      for (const [revision, count] of harness.engine.unpublished) {
-        addCount(harness.engine.published, revision, count);
-      }
-      harness.engine.unpublished.clear();
+      publishAccepted(harness);
       return;
+    case "read": {
+      const intents = await readIntents(run.entityIds);
+      for (const { revision, served } of await readerView(run)) {
+        const named = intents.find(({ id }) => id === revision);
+        // Every document of the named revision, each once: never a partial
+        // copy, never an accepted one still awaiting proof, never twice.
+        expect(named?.status).toBe("applied");
+        expect(served).toBe(
+          named?.expectedDocumentCount ?? panic("Named revision has no count"),
+        );
+      }
+      return;
+    }
     case "lose_unpublished":
       harness.engine.unpublished.clear();
       return;
@@ -502,7 +535,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
     case "prove":
       harness.crash = next.crash;
       harness.transactions = 0;
-      await survive(async () => await proveCycle(run));
+      await survive(async () => await proveDrain(run));
       harness.crash = { type: "none" };
       return;
     case "double_prove": {
@@ -661,7 +694,8 @@ const assertStepInvariants = async (
           intent.expectedDocumentCount ??
           panic("Applied revision has no count"),
       });
-      expect(["append", "prove", "double_prove"]).toContain(step.type);
+      // Acceptance never applies: only a proof's exact census does.
+      expect(["prove", "double_prove"]).toContain(step.type);
     }
     expect(run.harness.engine.published.get(intent.id)).toBe(
       intent.expectedDocumentCount ?? panic("Applied revision has no count"),
@@ -683,32 +717,75 @@ const assertStepInvariants = async (
   }
 };
 
+/** Statuses whose revision a delete has yet to remove from the engine. */
+const DELETE_OUTSTANDING = new Set<ObservedIntent["status"]>([
+  "cleanup_pending",
+  "cleanup_started",
+  "cleanup_committed",
+]);
+
 /**
  * Quiescence: every revision whose append was accepted has a decided fate.
  * One still current and exactly published is applied; every other one is
  * cleanup work behind its barrier, with nothing left accepted or started.
+ * Then healthy rounds (append, publication, drain) must leave every
+ * entity that still wants a copy with exactly one applied copy of what it
+ * wants, unless an older copy's delete, which this model does not run, was
+ * outstanding before the round and may hold its append back.
  */
+/** Append, let the engine publish, pass the proof deadline, and drain. */
+const healthyRound = async (run: ModelRun) => {
+  await applyCommand(run, {
+    type: "append",
+    crash: { type: "none" },
+    publishOnAccept: false,
+    duplicate: false,
+  });
+  await applyCommand(run, { type: "publish" });
+  run.offsetMs += 30 * 60_000;
+  await applyCommand(run, { type: "prove", crash: { type: "none" } });
+};
+
 const drainAndAssertConverged = async (run: ModelRun) => {
   await applyCommand(run, { type: "publish" });
   run.offsetMs += 30 * 60_000;
   await applyCommand(run, { type: "sweep" });
   await applyCommand(run, { type: "prove", crash: { type: "none" } });
-  const intents = await readIntents(run.entityIds);
-  const states = await readStates(run.entityIds);
-  for (const intent of intents) {
+  const decided = await readIntents(run.entityIds);
+  for (const intent of decided) {
     expect(["applied", "cleanup_pending", "cancelled"]).toContain(
       intent.status,
     );
   }
+  const heldByDeletes = new Set(
+    decided.flatMap(({ entityId, status }) =>
+      DELETE_OUTSTANDING.has(status) ? [entityId] : [],
+    ),
+  );
+  // Two rounds: a first one may only repair a desired state the model wrote
+  // by hand, cancelling the revision it had reserved for it.
+  await healthyRound(run);
+  await healthyRound(run);
+  await applyCommand(run, { type: "read" });
+  const intents = await readIntents(run.entityIds);
+  const states = await readStates(run.entityIds);
   for (const state of states) {
-    const applied = intents.filter(
-      ({ entityId, status }) =>
-        entityId === state.entityId && status === "applied",
-    );
+    const own = intents.filter(({ entityId }) => entityId === state.entityId);
+    const applied = own.filter(({ status }) => status === "applied");
     expect(applied.length).toBeLessThanOrEqual(1);
     const served = applied.at(0);
     if (served !== undefined) {
       expect(state.appliedRevision).toBe(served.id);
+    }
+    expect(own.some(({ status }) => status === "append_committed")).toBe(false);
+    if (
+      state.desiredAction === "upsert" &&
+      state.workStatus !== "blocked" &&
+      !heldByDeletes.has(state.entityId)
+    ) {
+      expect(served?.fingerprint).toBe(
+        state.desiredFingerprint ?? panic("Upsert state has no fingerprint"),
+      );
     }
   }
 };
@@ -983,61 +1060,6 @@ describe("proving an acceptance", () => {
     });
   });
 
-  test("right after a request that waited for publication, applies an exact count at once and retires any other uncharged", async () => {
-    const proven = await startAppend();
-    await recordAccepted(proven);
-    expect(await proveAt(proven, 2, undefined, WAITED_REQUEST)).toEqual({
-      status: "applied",
-      intentId: proven.intentId,
-      entityId: proven.entityId,
-    });
-
-    for (const settle of [
-      async (fixture: AcceptedFixture) =>
-        await proveAt(fixture, 1, undefined, WAITED_REQUEST),
-      async (fixture: AcceptedFixture) =>
-        (
-          await db.transaction(
-            async (tx) =>
-              await retireAcceptedCorpusProjectionAppendsTx(
-                asTestRaw<Transaction>(tx),
-                {
-                  indexId: fixture.indexId,
-                  revisions: [{ revision: fixture.intentId, documentCount: 2 }],
-                  failureMessage: WAITED_REQUEST.failureMessage,
-                },
-              ),
-          )
-        ).at(0),
-    ]) {
-      const fixture = await startAppend();
-      await recordAccepted(fixture);
-      const barrier = await barrierOf(fixture);
-      expect(await settle(fixture)).toEqual({
-        status: "unproven_cleanup_pending",
-        intentId: fixture.intentId,
-      });
-      const intent = await intentRow(fixture);
-      expect(intent.status).toBe("cleanup_pending");
-      expect(intent.appendPublishBarrierAt).toEqual(barrier);
-      expect(intent.cleanupNotBefore?.getTime()).toBeGreaterThanOrEqual(
-        barrier.getTime(),
-      );
-      const state = await stateRow(fixture);
-      expect({
-        workStatus: state.workStatus,
-        kind: state.lastFailureKind,
-        attempts: state.failureAttempts,
-        message: state.lastFailureMessage,
-      }).toEqual({
-        workStatus: "retry_scheduled",
-        kind: "append_transient",
-        attempts: 0,
-        message: WAITED_REQUEST.failureMessage,
-      });
-    }
-  });
-
   test.each([
     ["absent", 0],
     ["partial", 1],
@@ -1066,8 +1088,12 @@ describe("proving an acceptance", () => {
       expect(state.appliedRevision).toBeNull();
       expect(state.workStatus).toBe("retry_scheduled");
       expect(state.lastFailureKind).toBe("append_unknown");
-      // Sent alone, so the unpublished revision is charged.
-      expect(state.failureAttempts).toBe(1);
+      // The engine accepted every document with an exact receipt, so what it
+      // then failed to publish is its fault: retried uncharged, cap kept.
+      expect(state.failureAttempts).toBe(0);
+      expect(state.appendRequestCap).toBe(
+        CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
+      );
     },
   );
 
@@ -1168,7 +1194,7 @@ const appendCycle = async (
   await executeCorpusProjectionAppendCycle({
     runInTransaction: transactionRunner(harness),
     client: engineClient(harness, behavior),
-    commitMode: CORPUS_PROJECTION_APPEND_COMMIT_MODE.published,
+    pacer: unpacedCorpusProjectionAppendPacer(),
     ...TARGET,
     scope: { type: "subjects", entityIds: entityIds.map(toLegislationId) },
     limit: Math.min(entityIds.length, ENTITIES_PER_RUN),
@@ -1176,8 +1202,15 @@ const appendCycle = async (
     payloadReadConcurrency: 2,
     retryDelayMs: 5000,
     payloadRetryLimit: 3,
-    proofAfterIndexId: null,
     payloadReader: async () => Result.ok(PAYLOAD),
+  });
+
+const drain = async (harness: Harness, entityIds: readonly string[]) =>
+  await drainCorpusProjectionProofs({
+    runInTransaction: transactionRunner(harness),
+    client: engineClient(harness, PROVER_ENGINE),
+    ...TARGET,
+    scope: { type: "subjects", entityIds: entityIds.map(toLegislationId) },
   });
 
 /** Moves a committed revision's acceptance `agoMs` into the past. */
@@ -1251,52 +1284,57 @@ const insertProvableRevisions = async (
   );
 };
 
-describe("the append cycle converges recorded acceptances", () => {
-  test("a revision recorded before a crash is applied by the next append cycle alone", async () => {
-    const entityIds = await seedEntities(1);
-    const harness = freshHarness({ type: "census" });
-    await survive(
-      async () =>
-        await appendCycle(harness, entityIds, {
-          publishOnAccept: true,
-          duplicate: false,
-        }),
-    );
-    expect(await statusesOf(entityIds)).toEqual(["append_committed"]);
+const QUEUED_ENGINE = {
+  publishOnAccept: false,
+  duplicate: false,
+} as const satisfies IngestBehavior;
 
+describe("the proof drain converges recorded acceptances", () => {
+  test("an append cycle only records; a process that stops after the record leaves the revision for the drain, which applies it once after the barrier", async () => {
+    const entityIds = await seedEntities(1);
+    const harness = freshHarness();
+    const appended = await appendCycle(harness, entityIds, QUEUED_ENGINE);
+    expect(appended).toMatchObject({ status: "completed", accepted: 1 });
+    expect(await statusesOf(entityIds)).toEqual(["append_committed"]);
+    // A drain before the barrier, or by a restarted process, decides nothing.
+    expect(await drain(harness, entityIds)).toMatchObject({
+      status: "idle",
+      passes: 0,
+    });
+    // The engine's commit timer publishes; the barrier passes.
+    publishAccepted(harness);
     await acceptedAgo(entityIds, PUBLISH_DELAY_MS + 1000);
-    const next = await appendCycle(harness, entityIds, PROVER_ENGINE);
-    expect(next.proof).toMatchObject({
-      status: "proved",
+    expect(await drain(harness, entityIds)).toMatchObject({
+      status: "idle",
+      passes: 1,
       claimed: 1,
       applied: 1,
     });
-    expect(next.reserved).toBe(0);
     expect(await statusesOf(entityIds)).toEqual(["applied"]);
+    expect((await drain(harness, entityIds)).passes).toBe(0);
+    expect(
+      (await appendCycle(harness, entityIds, QUEUED_ENGINE)).reserved,
+    ).toBe(0);
   });
 
-  test("a revision absent past its deadline is retired by the next append cycle, and its entity is reserved again once cleanup settles", async () => {
+  test("a write-ahead log lost before publication is retired at the proof deadline uncharged, and the entity is appended and applied again", async () => {
     const entityIds = await seedEntities(1);
-    const harness = freshHarness({ type: "census" });
-    await survive(
-      async () =>
-        await appendCycle(harness, entityIds, {
-          publishOnAccept: false,
-          duplicate: false,
-        }),
-    );
+    const harness = freshHarness();
+    await appendCycle(harness, entityIds, QUEUED_ENGINE);
     harness.engine.unpublished.clear();
+    await acceptedAgo(entityIds, PUBLISH_DELAY_MS + 1000);
+    expect(await drain(harness, entityIds)).toMatchObject({
+      claimed: 1,
+      waiting: 1,
+    });
     await acceptedAgo(entityIds, 2 * PUBLISH_DELAY_MS + 1000);
-
-    const next = await appendCycle(harness, entityIds, PROVER_ENGINE);
-    expect(next.proof).toMatchObject({
-      status: "proved",
+    expect(await drain(harness, entityIds)).toMatchObject({
       claimed: 1,
       retired: 1,
     });
-    // Retired in this cycle's proof pass, so not reserved again in it.
-    expect(next.reserved).toBe(0);
     expect(await statusesOf(entityIds)).toEqual(["cleanup_pending"]);
+    const [state] = await readStates(entityIds);
+    expect(state?.workStatus).toBe("retry_scheduled");
 
     await db
       .update(corpusIndexProjectionIntents)
@@ -1312,91 +1350,151 @@ describe("the append cycle converges recorded acceptances", () => {
       .update(corpusIndexProjectionStates)
       .set({ retryNotBefore: new Date(0) })
       .where(inArray(corpusIndexProjectionStates.entityId, entityIds));
-    const retried = await appendCycle(harness, entityIds, PROVER_ENGINE);
-    expect(retried.reserved).toBe(1);
+    const retried = await appendCycle(harness, entityIds, QUEUED_ENGINE);
+    expect(retried).toMatchObject({ reserved: 1, accepted: 1 });
+    publishAccepted(harness);
+    await acceptedAgo(entityIds, PUBLISH_DELAY_MS + 1000);
+    expect(await drain(harness, entityIds)).toMatchObject({ applied: 1 });
     expect(await statusesOf(entityIds)).toEqual(["applied", "settled"]);
   });
 
-  test("a revision before its barrier is left untouched and keeps its entity out of reservation", async () => {
+  test("a request the engine delivered twice counts in excess and is never applied", async () => {
     const entityIds = await seedEntities(1);
-    const harness = freshHarness({ type: "census" });
-    await survive(
-      async () =>
-        await appendCycle(harness, entityIds, {
-          publishOnAccept: true,
-          duplicate: false,
+    const harness = freshHarness();
+    await appendCycle(harness, entityIds, {
+      publishOnAccept: true,
+      duplicate: true,
+    });
+    await acceptedAgo(entityIds, PUBLISH_DELAY_MS + 1000);
+    expect(await drain(harness, entityIds)).toMatchObject({
+      applied: 0,
+      waiting: 1,
+    });
+    await acceptedAgo(entityIds, 2 * PUBLISH_DELAY_MS + 1000);
+    expect(await drain(harness, entityIds)).toMatchObject({
+      applied: 0,
+      retired: 1,
+    });
+    expect(await statusesOf(entityIds)).toEqual(["cleanup_pending"]);
+    const [state] = await readStates(entityIds);
+    expect(state?.appliedRevision).toBeNull();
+  });
+
+  test("one drain pages past a full census and past revisions still awaiting publication", async () => {
+    const waitingIds = await seedEntities(
+      CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
+    );
+    const provableIds = await seedEntities(1);
+    const harness = freshHarness();
+    await insertProvableRevisions(harness, waitingIds);
+    // The head of the walk is past its barrier but not yet published.
+    for (const intent of await readIntents(waitingIds)) {
+      harness.engine.published.delete(intent.id);
+    }
+    await insertProvableRevisions(harness, provableIds);
+    const drained = await drain(harness, [...waitingIds, ...provableIds]);
+    expect(drained).toMatchObject({
+      status: "idle",
+      passes: 2,
+      claimed: CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS + 1,
+      waiting: CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
+      applied: 1,
+    });
+    expect(await statusesOf(provableIds)).toEqual(["applied"]);
+  });
+
+  test("a failed census stops only its own index's walk, settles nothing there, and is reported; the next drain recovers", async () => {
+    const [seededFirst, seededSecond] = await seedEntities(2);
+    const first = seededFirst ?? panic("Expected two entities");
+    const second = seededSecond ?? panic("Expected two entities");
+    const harness = freshHarness();
+    await insertProvableRevisions(harness, [first]);
+    await insertProvableRevisions(harness, [second], "legislation_v2_rotation");
+    const failing = await desiredIndexOf(first);
+    harness.engine.censusOutages.set(failing, 1);
+    const drained = await drain(harness, [first, second]);
+    expect(drained).toMatchObject({ status: "idle", applied: 1 });
+    expect(
+      drained.censusFailures.map(({ indexId, claimed }) => ({
+        indexId,
+        claimed,
+      })),
+    ).toEqual([{ indexId: failing, claimed: 1 }]);
+    expect(await statusesOf([first])).toEqual(["append_committed"]);
+    expect(await statusesOf([second])).toEqual(["applied"]);
+
+    expect(await drain(harness, [first, second])).toMatchObject({
+      applied: 1,
+      censusFailures: [],
+    });
+    expect(await statusesOf([first, second])).toEqual(["applied", "applied"]);
+  });
+});
+
+describe("a route's reservation backlog", () => {
+  const backlogOf = async (indexId: string) =>
+    await db.transaction(
+      async (tx) =>
+        await readCorpusProjectionRouteBacklogTx(asTestRaw<Transaction>(tx), {
+          ...TARGET,
+          indexId,
         }),
     );
-    const next = await appendCycle(harness, entityIds, PROVER_ENGINE);
-    expect(next.proof).toEqual({ status: "idle", afterIndexId: null });
-    expect(next.reserved).toBe(0);
-    expect(await statusesOf(entityIds)).toEqual(["append_committed"]);
-  });
-
-  test("one proof pass settles at most one census of revisions", async () => {
-    const entityIds = await seedEntities(
-      CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS + 1,
+  /** What a reservation of the route would take now, rolled back. */
+  const reservableOn = async (indexId: string) => {
+    let reservable = 0;
+    await survive(
+      async () =>
+        await db.transaction(async (tx) => {
+          reservable = (
+            await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
+              ...TARGET,
+              scope: { type: "route", indexId },
+              limit: 16,
+              leaseMs: 60_000,
+            })
+          ).length;
+          throw new SimulatedCrash({ message: "roll the probe back" });
+        }),
     );
-    const harness = freshHarness();
-    await insertProvableRevisions(harness, entityIds);
-    const next = await executeCorpusProjectionProofCycle({
-      runInTransaction: transactionRunner(harness),
-      client: engineClient(harness, PROVER_ENGINE),
-      ...TARGET,
-      scope: { type: "subjects", entityIds: entityIds.map(toLegislationId) },
-      afterIndexId: null,
-    });
-    expect(next).toMatchObject({
-      status: "proved",
-      claimed: CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
-      applied: CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
-    });
-    expect(
-      (await statusesOf(entityIds)).filter(
-        (status) => status === "append_committed",
-      ),
-    ).toHaveLength(1);
-  });
+    return reservable;
+  };
 
-  test("a failed census in the proof pass settles nothing, is reported, and leaves the append part running", async () => {
-    const [seededWaiting, seededEligible] = await seedEntities(2);
-    const waiting = seededWaiting ?? panic("Expected two entities");
-    const eligible = seededEligible ?? panic("Expected two entities");
-    const harness = freshHarness();
-    await insertProvableRevisions(harness, [waiting]);
-    const indexId = await desiredIndexOf(waiting);
-    harness.engine.censusOutages.set(indexId, 1);
-    const warn = spyOn(logger, "warn");
-    try {
-      const cycle = await appendCycle(
-        harness,
-        [waiting, eligible],
-        PROVER_ENGINE,
-      );
-      expect(cycle.proof).toMatchObject({
-        status: "census_failed",
-        indexId,
-        claimed: 1,
-      });
-      expect(cycle.status).toBe("engine_unavailable");
-      expect(cycle.applied).toBe(1);
-      expect(
-        warn.mock.calls.filter(
-          ([event]) => event === "corpus_projection.engine_unavailable",
+  test("reads as idle exactly when a reservation of the route would take nothing", async () => {
+    const entityIds = await seedEntities(2);
+    const indexId = await desiredIndexOf(entityIds.at(0) ?? panic("No entity"));
+    // Other suites' entities share the route; settle them out of the queue.
+    await db
+      .update(corpusIndexProjectionStates)
+      .set({
+        workStatus: "retry_scheduled",
+        retryNotBefore: sql`clock_timestamp() + interval '1 day'`,
+        failureAttempts: 0,
+        lastFailureKind: "append_transient",
+        lastFailureMessage: "held out of the backlog test",
+      })
+      .where(
+        and(
+          eq(corpusIndexProjectionStates.desiredIndexId, indexId),
+          sql`${corpusIndexProjectionStates.entityId} NOT IN (${sql.join(
+            entityIds.map((entityId) => sql`${entityId}`),
+            sql`, `,
+          )})`,
         ),
-      ).toHaveLength(1);
-    } finally {
-      warn.mockRestore();
-    }
-    expect(await statusesOf([waiting])).toEqual(["append_committed"]);
-    expect(await statusesOf([eligible])).toEqual(["applied"]);
+      );
+    expect(await reservableOn(indexId)).toBe(2);
+    expect(await backlogOf(indexId)).toBeNumber();
 
-    const healed = await appendCycle(harness, [waiting], PROVER_ENGINE);
-    expect(healed.proof).toMatchObject({ status: "proved", applied: 1 });
-    expect(await statusesOf([waiting])).toEqual(["applied"]);
+    const harness = freshHarness();
+    await appendCycle(harness, entityIds, QUEUED_ENGINE);
+    // Accepted and awaiting proof: the gate holds both entities.
+    expect(await reservableOn(indexId)).toBe(0);
+    expect(await backlogOf(indexId)).toBeNull();
   });
+});
 
-  test("passes rotate over indexes, so one whose census keeps failing holds no other back and recovers when the engine does", async () => {
+describe("the single proof pass the offline build runs", () => {
+  test("rotates over indexes, so one whose census keeps failing holds no other back and recovers when the engine does", async () => {
     const [seededFirst, seededSecond] = await seedEntities(2);
     const first = seededFirst ?? panic("Expected two entities");
     const second = seededSecond ?? panic("Expected two entities");

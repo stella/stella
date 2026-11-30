@@ -3,6 +3,8 @@ import { afterAll, beforeAll, expect, spyOn, test } from "bun:test";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { dbClock } from "@stll/test-kit/db";
+
 import type { Transaction } from "@/api/db/root";
 import {
   corpusIndexGenerations,
@@ -23,13 +25,15 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { CORPUS_PROJECTION_APPEND_COMMIT_MODE } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
+import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import { CORPUS_PROJECTION_APPEND_UNKNOWN_ATTEMPT_LIMIT } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { logger } from "@/api/lib/observability/logger";
 import { ingestOutcomeOf } from "@/api/tests/helpers/corpus-index-ingest-outcome";
+import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -43,6 +47,8 @@ const LEGISLATION_TARGET = {
   generation: "legislation_v2",
 } as const;
 const LEGISLATION_MANIFEST = CORPUS_INDEX_MANIFESTS.legislation_v2;
+const LEGISLATION_PUBLISH_DELAY_MS =
+  corpusIndexAppendPublishDelayMs(LEGISLATION_MANIFEST);
 const SOURCE_ID = "0198e331-e578-7000-8000-0000000000f1";
 const EPOCH = 7n;
 const documentId = (index: number): string =>
@@ -138,51 +144,36 @@ const reservedIntents = async (entityIds: readonly string[]) =>
       )
   ).length;
 
-type LegislationCycleOptions = {
-  entityIds: readonly SafeId<"legislationDocument">[];
-  text: string;
-  presence?: "complete" | "missing" | "partial" | "unavailable";
-  commitMode?: (typeof CORPUS_PROJECTION_APPEND_COMMIT_MODE)[keyof typeof CORPUS_PROJECTION_APPEND_COMMIT_MODE];
-};
+/** What a census after the barrier finds of the documents an engine accepted. */
+type Publication = "complete" | "missing" | "partial" | "unavailable";
 
-/** A cycle against an engine that answers each request with `answer`. */
-const runLegislationCycleAnswering = async ({
-  entityIds,
-  text,
-  answer,
-  presence = "complete",
-  commitMode = CORPUS_PROJECTION_APPEND_COMMIT_MODE.published,
-}: LegislationCycleOptions & {
-  answer: (
-    indexId: string,
-    ndjson: string,
-  ) => Promise<CorpusIndexIngestOutcome>;
-}) => {
+/**
+ * The engine as the projection sees it: the documents each accepted revision
+ * published, and the census the proof drain reads them back with. A queued
+ * request publishes nothing before the barrier, and the drain looks only
+ * after it, so recording them at acceptance is what the drain would see.
+ */
+const createLegislationEngine = (publication: Publication = "complete") => {
   const publishedCounts = new Map<string, number>();
-  return await executeCorpusProjectionAppendCycle({
-    runInTransaction,
-    client: {
-      ingestCommittedBatch: async ({ indexId, ndjson }) => {
-        const outcome = await answer(indexId, ndjson);
-        if (outcome.type !== "committed" || presence === "missing") {
-          return outcome;
+  return {
+    accept: (ndjson: string) => {
+      if (publication === "missing") {
+        return;
+      }
+      for (const line of ndjson.split("\n")) {
+        const { projection_revision } = JSON.parse(line);
+        if (typeof projection_revision !== "string") {
+          panic("Published document has no revision");
         }
-        for (const line of ndjson.split("\n")) {
-          const { projection_revision } = JSON.parse(line);
-          if (typeof projection_revision !== "string") {
-            panic("Published document has no revision");
-          }
-          publishedCounts.set(
-            projection_revision,
-            (publishedCounts.get(projection_revision) ?? 0) + 1,
-          );
-        }
-        return outcome;
-      },
-      ingestQueuedBatch: async () =>
-        panic("Projection append must wait for publication"),
-      aggregate: async ({ query }) => {
-        if (presence === "unavailable") {
+        publishedCounts.set(
+          projection_revision,
+          (publishedCounts.get(projection_revision) ?? 0) + 1,
+        );
+      }
+    },
+    census: {
+      aggregate: async ({ query }: { indexId: string; query: string }) => {
+        if (publication === "unavailable") {
           return Result.err(
             new CorpusIndexError({
               message: "search unavailable",
@@ -194,7 +185,7 @@ const runLegislationCycleAnswering = async ({
           projection_revisions: {
             buckets: Array.from(publishedCounts, ([key, count]) => ({
               key,
-              doc_count: presence === "partial" ? count - 1 : count,
+              doc_count: publication === "partial" ? count - 1 : count,
             })).filter(
               ({ key, doc_count }) =>
                 query.includes(`"${key}"`) && doc_count > 0,
@@ -205,7 +196,41 @@ const runLegislationCycleAnswering = async ({
         });
       },
     },
-    commitMode,
+  };
+};
+
+type LegislationEngine = ReturnType<typeof createLegislationEngine>;
+
+type LegislationCycleOptions = {
+  entityIds: readonly SafeId<"legislationDocument">[];
+  text: string;
+  engine?: LegislationEngine;
+};
+
+/** A cycle against an engine that answers each request with `answer`. */
+const runLegislationCycleAnswering = async ({
+  entityIds,
+  text,
+  answer,
+  engine = createLegislationEngine(),
+}: LegislationCycleOptions & {
+  answer: (
+    indexId: string,
+    ndjson: string,
+  ) => Promise<CorpusIndexIngestOutcome>;
+}) =>
+  await executeCorpusProjectionAppendCycle({
+    runInTransaction,
+    client: {
+      ingestQueuedBatch: async ({ indexId, ndjson }) => {
+        const outcome = await answer(indexId, ndjson);
+        if (outcome.type === "committed") {
+          engine.accept(ndjson);
+        }
+        return outcome;
+      },
+    },
+    pacer: unpacedCorpusProjectionAppendPacer(),
     ...LEGISLATION_TARGET,
     scope: { type: "subjects", entityIds },
     limit: entityIds.length,
@@ -213,11 +238,50 @@ const runLegislationCycleAnswering = async ({
     payloadReadConcurrency: 2,
     retryDelayMs: 5000,
     payloadRetryLimit: 3,
-    proofAfterIndexId: null,
     payloadReader: async () =>
       Result.ok({ text, ast: null, storedAst: { type: "absent" } as const }),
   });
+
+/** The database clock `offsetMs` ahead, as the proof drain's test clock. */
+const databaseNowPlus = async (offsetMs: number) => {
+  const row = (
+    await db.execute<{ ms: number }>(
+      sql`SELECT (extract(epoch FROM ${dbClock.fromNow(offsetMs)}) * 1000)::float8 AS ms`,
+    )
+  ).rows.at(0);
+  return new Date(row?.ms ?? panic("The database returned no clock"));
 };
+
+/** Past the barrier of every acceptance recorded so far, before its proof deadline. */
+const PAST_BARRIER_MS = LEGISLATION_PUBLISH_DELAY_MS + 1000;
+/** Past the proof deadline (one more publish delay) of every such acceptance. */
+const PAST_PROOF_DEADLINE_MS = 2 * LEGISLATION_PUBLISH_DELAY_MS + 1000;
+
+/** One proof drain over `entityIds` at the database clock `offsetMs` ahead. */
+const drainLegislationProofs = async ({
+  engine,
+  entityIds,
+  offsetMs,
+}: {
+  engine: LegislationEngine;
+  entityIds: readonly SafeId<"legislationDocument">[];
+  offsetMs: number;
+}) =>
+  await drainCorpusProjectionProofs({
+    runInTransaction,
+    client: engine.census,
+    ...LEGISLATION_TARGET,
+    scope: { type: "subjects", entityIds },
+    testNow: await databaseNowPlus(offsetMs),
+  });
+
+const intentStatuses = async (entityIds: readonly string[]) =>
+  (
+    await db
+      .select({ status: corpusIndexProjectionIntents.status })
+      .from(corpusIndexProjectionIntents)
+      .where(inArray(corpusIndexProjectionIntents.entityId, [...entityIds]))
+  ).map(({ status }) => status);
 
 /** A cycle against an engine that commits or fails each request. */
 const runLegislationCycle = async ({
@@ -273,17 +337,11 @@ const runInTransaction = async <TResult>(
 const unusedIngest = async () =>
   panic("An idle projection cycle must not reach the engine");
 
-const runCycle = async (
-  commitMode: (typeof CORPUS_PROJECTION_APPEND_COMMIT_MODE)[keyof typeof CORPUS_PROJECTION_APPEND_COMMIT_MODE],
-) =>
+const runCycle = async () =>
   await executeCorpusProjectionAppendCycle({
     runInTransaction,
-    client: {
-      ingestCommittedBatch: unusedIngest,
-      ingestQueuedBatch: unusedIngest,
-      aggregate: unusedIngest,
-    },
-    commitMode,
+    client: { ingestQueuedBatch: unusedIngest },
+    pacer: unpacedCorpusProjectionAppendPacer(),
     family: TARGET.family,
     generation: TARGET.generation,
     scope: CORPUS_PROJECTION_GENERATION_SCOPE,
@@ -292,7 +350,6 @@ const runCycle = async (
     payloadReadConcurrency: 4,
     retryDelayMs: 5000,
     payloadRetryLimit: 3,
-    proofAfterIndexId: null,
   });
 
 beforeAll(async () => {
@@ -328,26 +385,23 @@ afterAll(async () => {
   await client.close();
 });
 
-test("every cycle reports one timing per phase, in both commit modes", async () => {
-  for (const commitMode of Object.values(
-    CORPUS_PROJECTION_APPEND_COMMIT_MODE,
-  )) {
-    const result = await runCycle(commitMode);
+test("every cycle reports one timing per phase", async () => {
+  const result = await runCycle();
 
-    expect(result.status).toBe("idle");
-    expect(result.requestCount).toBe(0);
-    // The caller logs these, so a phase that stops being measured has to
-    // fail here rather than quietly report zero forever.
-    expect(result.timing).toEqual({
-      reservationMs: expect.any(Number),
-      materialReadMs: 0,
-      payloadLoadMs: 0,
-      documentBuildMs: 0,
-      ingestMs: 0,
-      storeCommitMs: 0,
-    });
-    expect(result.timing.reservationMs).toBeGreaterThanOrEqual(0);
-  }
+  expect(result.status).toBe("idle");
+  expect(result.requestCount).toBe(0);
+  // The caller logs these, so a phase that stops being measured has to
+  // fail here rather than quietly report zero forever.
+  expect(result.timing).toEqual({
+    reservationMs: expect.any(Number),
+    materialReadMs: 0,
+    payloadLoadMs: 0,
+    documentBuildMs: 0,
+    paceMs: 0,
+    ingestMs: 0,
+    storeCommitMs: 0,
+  });
+  expect(result.timing.reservationMs).toBeGreaterThanOrEqual(0);
 });
 
 test("repeated 413 cycles park only the rejected revision after its healthy batch mate succeeds", async () => {
@@ -357,6 +411,7 @@ test("repeated 413 cycles park only the rejected revision after its healthy batc
   const healthyEntity =
     entityIds.at(1) ?? panic("Expected healthy legislation entity");
   const requestSizes: number[] = [];
+  const engine = createLegislationEngine();
   const warn = spyOn(logger, "warn");
   const ingest = async (_indexId: string, ndjson: string) => {
     const size = ndjson.split("\n").length;
@@ -423,11 +478,19 @@ test("repeated 413 cycles park only the rejected revision after its healthy batc
       entityIds,
       text: "Small act text.",
       ingest,
+      engine,
     });
     expect(third.status).toBe("completed");
-    expect(third.applied).toBe(1);
+    expect(third.accepted).toBe(1);
     expect(third.requestCount).toBe(1);
     expect(requestSizes).toEqual([2, 1, 1]);
+    expect(await intentStatuses([healthyEntity])).toEqual(["append_committed"]);
+    const proved = await drainLegislationProofs({
+      engine,
+      entityIds: [healthyEntity],
+      offsetMs: PAST_BARRIER_MS,
+    });
+    expect(proved).toMatchObject({ claimed: 1, applied: 1 });
     expect(await projectionStates([healthyEntity])).toEqual([
       {
         entityId: healthyEntity,
@@ -606,7 +669,7 @@ test("a request refused past its retry budget stops the cycle as a transient fai
   });
   expect(result.status).toBe("engine_unavailable");
   expect(result.cycleRetryDelayMs).toBeGreaterThan(0);
-  expect(result.applied).toBe(0);
+  expect(result.accepted).toBe(0);
   expect(
     (await projectionStates(entityIds)).map(
       ({ workStatus, failureAttempts, lastFailureKind }) => ({
@@ -633,8 +696,9 @@ test("a request refused past its retry budget stops the cycle as a transient fai
   ).toEqual(entityIds.map(() => "cleanup_pending"));
 });
 
-test("a request committed after refusals applies its revisions and reports the refusals it waited out", async () => {
+test("a request committed after refusals records its revisions accepted for the drain to apply and reports the refusals it waited out", async () => {
   const entityIds = await seedLegislation([14, 15]);
+  const engine = createLegislationEngine();
   const info = spyOn(logger, "info");
   let retried: unknown[][];
   let result: Awaited<ReturnType<typeof runLegislationCycleAnswering>>;
@@ -643,6 +707,7 @@ test("a request committed after refusals applies its revisions and reports the r
       entityIds,
       text: "Small act text.",
       answer: async () => ({ type: "committed", refusals: 3 }),
+      engine,
     });
     // Read before the restore, which clears the recorded calls.
     retried = info.mock.calls.filter(
@@ -658,14 +723,21 @@ test("a request committed after refusals applies its revisions and reports the r
     ],
   ]);
   expect(result.status).toBe("completed");
-  expect(result.applied).toBe(2);
+  expect(result.accepted).toBe(2);
   expect(result.unknownCleanupPending).toBe(0);
-  expect(
-    await db
-      .select({ status: corpusIndexProjectionIntents.status })
-      .from(corpusIndexProjectionIntents)
-      .where(inArray(corpusIndexProjectionIntents.entityId, [...entityIds])),
-  ).toEqual(entityIds.map(() => ({ status: "applied" })));
+  expect(await intentStatuses(entityIds)).toEqual(
+    entityIds.map(() => "append_committed"),
+  );
+
+  const proved = await drainLegislationProofs({
+    engine,
+    entityIds,
+    offsetMs: PAST_BARRIER_MS,
+  });
+  expect(proved).toMatchObject({ claimed: 2, applied: 2 });
+  expect(await intentStatuses(entityIds)).toEqual(
+    entityIds.map(() => "applied"),
+  );
 });
 
 test("an engine fault leaves later requests unattempted", async () => {
@@ -718,54 +790,122 @@ test("an act above the absolute ceiling parks with a counted outcome and an even
   }
 }, 120_000);
 
+/** Every applied column of the entities' states, none of which a test may see set. */
+const expectNothingApplied = async (
+  entityIds: readonly SafeId<"legislationDocument">[],
+) => {
+  const states = await db
+    .select()
+    .from(corpusIndexProjectionStates)
+    .where(inArray(corpusIndexProjectionStates.entityId, [...entityIds]));
+  expect(states).toHaveLength(entityIds.length);
+  for (const state of states) {
+    expect(state.appliedAction).toBeNull();
+    expect(state.appliedEpoch).toBeNull();
+    expect(state.appliedRevision).toBeNull();
+    expect(state.appliedFingerprint).toBeNull();
+    expect(state.appliedIndexId).toBeNull();
+    expect(state.appliedAt).toBeNull();
+  }
+};
+
 test.each([
-  ["missing", 80],
-  ["partial", 82],
-  ["unavailable", 84],
+  ["missing", 80, "inexact"],
+  ["partial", 82, "inexact"],
+  ["unavailable", 84, "census_failed"],
 ] as const)(
-  "ingest OK with %s publication never records applied progress",
-  async (presence, index) => {
+  "an accepted request whose publication is %s never records applied progress",
+  async (publication, index, census) => {
     const entityIds = await seedLegislation([index, index + 1]);
-    let accepted = 0;
+    const engine = createLegislationEngine(publication);
+    let requests = 0;
     const result = await runLegislationCycle({
       entityIds,
       text: "An act with searchable passages.\n\n".repeat(200),
       ingest: async () => {
-        accepted += 1;
+        requests += 1;
         return Result.ok(undefined);
       },
-      presence,
-      commitMode: CORPUS_PROJECTION_APPEND_COMMIT_MODE.queued,
+      engine,
     });
-    expect(accepted).toBeGreaterThan(0);
-    expect(result.status).toBe("engine_unavailable");
-    expect(result.applied).toBe(0);
-    expect(result.unknownCleanupPending).toBe(2);
-    const states = await db
-      .select()
-      .from(corpusIndexProjectionStates)
-      .where(inArray(corpusIndexProjectionStates.entityId, entityIds));
-    expect(states).toHaveLength(2);
-    for (const state of states) {
-      expect(state.appliedAction).toBeNull();
-      expect(state.appliedEpoch).toBeNull();
-      expect(state.appliedRevision).toBeNull();
-      expect(state.appliedFingerprint).toBeNull();
-      expect(state.appliedIndexId).toBeNull();
-      expect(state.appliedAt).toBeNull();
-    }
-    const intents = await db
-      .select()
-      .from(corpusIndexProjectionIntents)
-      .where(inArray(corpusIndexProjectionIntents.entityId, entityIds));
-    expect(intents).toHaveLength(2);
-    expect(intents.every(({ status }) => status === "cleanup_pending")).toBe(
-      true,
+    // The acceptance is recorded and the chain goes on: nothing is decided
+    // until a census after the barrier.
+    expect(requests).toBeGreaterThan(0);
+    expect(result.status).toBe("completed");
+    expect(result.accepted).toBe(2);
+    expect(result.unknownCleanupPending).toBe(0);
+    expect(await intentStatuses(entityIds)).toEqual(
+      entityIds.map(() => "append_committed"),
     );
+    await expectNothingApplied(entityIds);
+
+    const beforeDeadline = await drainLegislationProofs({
+      engine,
+      entityIds,
+      offsetMs: PAST_BARRIER_MS,
+    });
+    const atDeadline = await drainLegislationProofs({
+      engine,
+      entityIds,
+      offsetMs: PAST_PROOF_DEADLINE_MS,
+    });
+    switch (census) {
+      case "inexact":
+        // Publication may still be on its way until the proof deadline;
+        // after it the engine lost the documents, which charges no revision.
+        expect(beforeDeadline).toMatchObject({
+          claimed: 2,
+          applied: 0,
+          waiting: 2,
+          retired: 0,
+          censusFailures: [],
+        });
+        expect(atDeadline).toMatchObject({
+          claimed: 2,
+          applied: 0,
+          waiting: 0,
+          retired: 2,
+          censusFailures: [],
+        });
+        expect(await intentStatuses(entityIds)).toEqual(
+          entityIds.map(() => "cleanup_pending"),
+        );
+        expect(await projectionStates(entityIds)).toEqual(
+          entityIds.map((entityId) => ({
+            entityId,
+            workStatus: "retry_scheduled",
+            failureAttempts: 0,
+            lastFailureKind: "append_unknown",
+            appendRequestCap: 512,
+          })),
+        );
+        break;
+      case "census_failed":
+        // A census that does not answer decides nothing, however late.
+        for (const drained of [beforeDeadline, atDeadline]) {
+          expect(drained).toMatchObject({
+            claimed: 0,
+            applied: 0,
+            waiting: 0,
+            retired: 0,
+            censusFailures: [
+              { indexId: expect.any(String), claimed: entityIds.length },
+            ],
+          });
+        }
+        expect(await intentStatuses(entityIds)).toEqual(
+          entityIds.map(() => "append_committed"),
+        );
+        break;
+      default:
+        census satisfies never;
+        panic(`Unhandled census: ${String(census)}`);
+    }
+    await expectNothingApplied(entityIds);
   },
 );
 
-test("a serving generation waits for publication and confirms the whole batch even in queued catch-up", async () => {
+test("a serving generation applies an accepted batch whole, and only after its barrier", async () => {
   const entityIds = await seedLegislation([90, 91]);
   await db
     .update(corpusIndexGenerations)
@@ -774,25 +914,54 @@ test("a serving generation waits for publication and confirms the whole batch ev
       eq(corpusIndexGenerations.generation, LEGISLATION_TARGET.generation),
     );
   try {
+    const engine = createLegislationEngine();
     const result = await runLegislationCycle({
       entityIds,
       text: "A published act.",
       ingest: async () => Result.ok(undefined),
-      commitMode: CORPUS_PROJECTION_APPEND_COMMIT_MODE.queued,
+      engine,
     });
     expect(result.status).toBe("completed");
-    expect(result.applied).toBe(2);
-    const states = await db
-      .select()
-      .from(corpusIndexProjectionStates)
-      .where(inArray(corpusIndexProjectionStates.entityId, entityIds));
-    expect(states).toHaveLength(2);
+    expect(result.accepted).toBe(2);
+
+    // Before the barrier no census looks, so nothing is served.
     expect(
-      states.every(
-        ({ appliedAction, appliedRevision }) =>
-          appliedAction === "upsert" && appliedRevision !== null,
-      ),
-    ).toBe(true);
+      await drainLegislationProofs({ engine, entityIds, offsetMs: 0 }),
+    ).toMatchObject({ claimed: 0, applied: 0 });
+    await expectNothingApplied(entityIds);
+
+    expect(
+      await drainLegislationProofs({
+        engine,
+        entityIds,
+        offsetMs: PAST_BARRIER_MS,
+      }),
+    ).toMatchObject({ claimed: 2, applied: 2 });
+    const intents = await db
+      .select({
+        entityId: corpusIndexProjectionIntents.entityId,
+        id: corpusIndexProjectionIntents.id,
+      })
+      .from(corpusIndexProjectionIntents)
+      .where(inArray(corpusIndexProjectionIntents.entityId, [...entityIds]))
+      .orderBy(corpusIndexProjectionIntents.entityId);
+    expect(
+      await db
+        .select({
+          entityId: corpusIndexProjectionStates.entityId,
+          appliedAction: corpusIndexProjectionStates.appliedAction,
+          appliedRevision: corpusIndexProjectionStates.appliedRevision,
+        })
+        .from(corpusIndexProjectionStates)
+        .where(inArray(corpusIndexProjectionStates.entityId, [...entityIds]))
+        .orderBy(corpusIndexProjectionStates.entityId),
+    ).toEqual(
+      intents.map(({ entityId, id }) => ({
+        entityId,
+        appliedAction: "upsert",
+        appliedRevision: id,
+      })),
+    );
   } finally {
     await db
       .update(corpusIndexGenerations)

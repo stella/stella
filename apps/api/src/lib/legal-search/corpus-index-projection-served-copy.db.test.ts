@@ -39,7 +39,6 @@ import {
   legislationProjectionInputFromCanonical,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
-  CORPUS_PROJECTION_APPEND_COMMIT_MODE,
   corpusIndexAppendPublishDelayMs,
   corpusProjectionRevisionsQuery,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
@@ -51,6 +50,7 @@ import {
   committedIngest,
   ingestOutcomeOf,
 } from "@/api/tests/helpers/corpus-index-ingest-outcome";
+import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -267,7 +267,7 @@ const engineClient = (
   harness: Harness,
   { publishOnAccept, reject }: IngestBehavior,
 ) => ({
-  ingestCommittedBatch: async ({
+  ingestQueuedBatch: async ({
     ndjson,
   }: {
     ndjson: string;
@@ -293,8 +293,6 @@ const engineClient = (
     crashIf(harness, harness.crash.type === "engine", "ingest receipt");
     return committedIngest();
   },
-  ingestQueuedBatch: async () =>
-    panic("Projection append must wait for publication"),
   aggregate: async ({ query }: { indexId: string; query: string }) =>
     Result.ok({
       projection_revisions: {
@@ -649,7 +647,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
           await executeCorpusProjectionAppendCycle({
             runInTransaction: transactionRunner(harness),
             client: engineClient(harness, next),
-            commitMode: CORPUS_PROJECTION_APPEND_COMMIT_MODE.published,
+            pacer: unpacedCorpusProjectionAppendPacer(),
             ...TARGET,
             scope: scopeOf(run),
             limit: ENTITIES_PER_RUN,
@@ -657,7 +655,6 @@ const applyCommand = async (run: ModelRun, next: Command) => {
             payloadReadConcurrency: 2,
             retryDelayMs: 5000,
             payloadRetryLimit: 3,
-            proofAfterIndexId: null,
             payloadReader: async () => Result.ok(PAYLOAD),
           }),
       );
@@ -777,6 +774,21 @@ const applyCommand = async (run: ModelRun, next: Command) => {
   harness.crash = { type: "none" };
 };
 
+/**
+ * One full append: the engine accepts and publishes the revisions, and the
+ * proof applies them once the clock passes their publish barrier.
+ */
+const appendAndProve = async (run: ModelRun) => {
+  await applyCommand(run, {
+    type: "append",
+    publishOnAccept: true,
+    reject: false,
+    crash: { type: "none" },
+  });
+  await applyCommand(run, { type: "advance", ms: PUBLISH_DELAY_MS + 1000 });
+  await applyCommand(run, { type: "prove", crash: { type: "none" } });
+};
+
 const repairedEntity = (run: ModelRun, step: Command): string | null =>
   step.type === "repair" ? entityOf(run, step.entity) : null;
 
@@ -842,6 +854,9 @@ const drainAndAssertLive = async (run: ModelRun) => {
       crash: { type: "none" },
     });
   }
+  // The last round's appends apply once proven past their barrier.
+  await applyCommand(run, { type: "advance", ms: 30 * 60_000 });
+  await applyCommand(run, { type: "prove", crash: { type: "none" } });
   const after = await snapshot(run);
   for (const state of after.states) {
     if (state.desiredAction === "erase") {
@@ -918,12 +933,7 @@ describe("the copy a projection state serves", () => {
             };
             // Every run starts with its entities served, the state the
             // invariant is about; the commands then move them anywhere.
-            await applyCommand(run, {
-              type: "append",
-              publishOnAccept: true,
-              reject: false,
-              crash: { type: "none" },
-            });
+            await appendAndProve(run);
             let before = await snapshot(run);
             expect(
               run.entityIds.every((id) => servedRevision(before, id) !== null),
@@ -963,12 +973,7 @@ const servedFixture = async () => {
     erasedAtEpoch: new Map(),
     servedClaims: 0,
   };
-  await applyCommand(run, {
-    type: "append",
-    publishOnAccept: true,
-    reject: false,
-    crash: { type: "none" },
-  });
+  await appendAndProve(run);
   const served = servedRevision(await snapshot(run), entityOf(run, 0));
   if (served === null) {
     return panic("Expected the fixture entity to be served");

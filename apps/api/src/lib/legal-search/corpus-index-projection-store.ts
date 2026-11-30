@@ -56,8 +56,8 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
   CORPUS_PROJECTION_APPEND_MAX_REVISIONS,
+  CORPUS_PROJECTION_APPEND_START_MARGIN_MS,
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
-  corpusProjectionAppendStartMarginMs,
   type CorpusProjectionPresenceCensus,
   type CorpusProjectionPresenceProof,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
@@ -415,6 +415,43 @@ const reserveFromQueueTx = async <Family extends CorpusFamily>(
   return { type: "page", leases, cursor, exhausted };
 };
 
+type ReadCorpusProjectionRouteBacklogOptions = {
+  family: CorpusFamily;
+  generation: string;
+  indexId: string;
+};
+
+/**
+ * How far behind one route's reservation queue is: the instant, in epoch
+ * milliseconds, from which its oldest reservable state has been runnable, or
+ * null when a reservation would find nothing now. It reads the reservation's
+ * own queue statement (`corpusProjectionReservationQueue`), unattested routes
+ * and the append gate included, so a route reads as idle only when its
+ * reservation would be empty too; it locks nothing. A scheduler uses it to
+ * hand slots to the routes that have work, oldest first.
+ */
+export const readCorpusProjectionRouteBacklogTx = async (
+  tx: Transaction,
+  { family, generation, indexId }: ReadCorpusProjectionRouteBacklogOptions,
+): Promise<number | null> => {
+  const manifest = requireCorpusIndexManifest(family, generation);
+  const head = await corpusProjectionReservationQueue(tx, {
+    family,
+    generation,
+    revisionRetrieval: corpusIndexRevisionRetrieval(manifest),
+    limit: 1,
+    eligibilityAt: await readPostgresClock(tx),
+    scopedEntityIds: null,
+    scopedIndexId: indexIdForCorpusProjectionWorkScope(
+      { type: "route", indexId },
+      manifest,
+    ),
+    excludedIndexIds: await unattestedCorpusIndexIdsTx(tx, manifest),
+    lock: "peek",
+  });
+  return head.at(0)?.runnableAtMs ?? null;
+};
+
 /**
  * Which half of the start predicate rejected this reserved revision. Both
  * cancel paths read it off the row instead of naming a reason at the call
@@ -532,7 +569,7 @@ export const startCorpusProjectionAppendTx = async (
   // expired a moment later and take the blame from the desired state.
   const transitionAt = testNow ?? (await readPostgresClock(tx));
   const leaseFloor = new Date(
-    transitionAt.getTime() + corpusProjectionAppendStartMarginMs(manifest),
+    transitionAt.getTime() + CORPUS_PROJECTION_APPEND_START_MARGIN_MS,
   );
   const rows = await tx
     .update(corpusIndexProjectionIntents)
@@ -606,7 +643,7 @@ type CorpusProjectionAppendStartDecided = {
 /**
  * What an ingest start did with one lease. `lease_ends_before_run`: the lease
  * is live but shorter than the generation's start margin
- * (`corpusProjectionAppendStartMarginMs`), so the revision stays reserved for
+ * (`CORPUS_PROJECTION_APPEND_START_MARGIN_MS`), so the revision stays reserved for
  * the caller to hand back; it only gets shorter, so the caller starts nothing
  * more under it.
  */
@@ -1154,13 +1191,12 @@ const startAppendBatchTx = async (
   // A lease must outlast what the request can still do once it starts, or
   // the expired-lease sweep reclaims a request still in flight and its
   // revisions read as unknown: an ingest request's start margin (its whole
-  // ingest budget, its census and the unknown-outcome margin), an offline
+  // queued ingest budget, its record and the unknown-outcome margin), an offline
   // request's kill deadline plus the record margin.
   const leaseFloor =
     offline === null
       ? new Date(
-          transitionAt.getTime() +
-            corpusProjectionAppendStartMarginMs(manifest),
+          transitionAt.getTime() + CORPUS_PROJECTION_APPEND_START_MARGIN_MS,
         )
       : corpusProjectionOfflineRequestLeaseFloor(requestStartedAt, manifest);
   const coversRun = sql`${corpusIndexProjectionIntents.leaseExpiresAt} >= ${leaseFloor}::timestamptz`;
@@ -2099,23 +2135,21 @@ export const recordAcceptedCorpusProjectionAppendsTx = async (
 };
 
 /**
- * When a census may decide a committed revision.
+ * When a census may decide a committed revision: after its barrier. An exact
+ * count applies once the stored barrier has passed by the PostgreSQL clock;
+ * an inexact one waits for the proof deadline and then retires the revision,
+ * charged like an unknown append outcome. No caller applies at acceptance,
+ * however its request waited: the barrier is the one rule.
  *
- * - `after_barrier`: the proof cycle. An exact count applies once the stored
- *   barrier has passed by the PostgreSQL clock; an inexact one waits for the
- *   proof deadline and then retires the revision, charged like an unknown
- *   append outcome.
- *   An offline revision has no proof deadline: its inexact count is final
- *   only for a census that started once its indexer had certainly ended,
- *   which `censusStart` dates; without it the revision keeps waiting. Then an
- *   empty count withdraws it and any other retires it.
- * - `request_waited`: the executor, right after a request that waited for
- *   publication. An exact count applies at once; an inexact one retires the
- *   revision at once with an uncharged retry, as a transient append failure.
+ * An offline revision has no proof deadline: its inexact count is final only
+ * for a census that started once its indexer had certainly ended, which
+ * `censusStart` dates; without it the revision keeps waiting. Then an empty
+ * count withdraws it and any other retires it.
  */
-export type CorpusProjectionProofTiming =
-  | { type: "after_barrier"; censusStart?: CorpusProjectionCensusStart }
-  | { type: "request_waited"; failureMessage: string };
+export type CorpusProjectionProofTiming = {
+  type: "after_barrier";
+  censusStart?: CorpusProjectionCensusStart;
+};
 
 type ProveAcceptedCorpusProjectionAppendsOptions = {
   indexId: string;
@@ -2353,7 +2387,6 @@ const censusFollowsOfflineEnd = (
 ): boolean => {
   if (
     intent.appendDelivery !== "offline_indexer" ||
-    timing.type !== "after_barrier" ||
     timing.censusStart === undefined
   ) {
     return false;
@@ -2368,14 +2401,17 @@ const censusFollowsOfflineEnd = (
 };
 
 /**
- * Whether a failure of this revision may be charged to its documents: always
- * for an ingest revision, whose request's own outcome decides, and for an
- * offline one only when its commit recorded that the indexer ran to its own
- * verdict (`CORPUS_INDEX_APPEND_FAULTS`).
+ * Whether a committed revision's failure to be counted exactly may be charged
+ * to its documents. Never for an ingest revision: the engine accepted every
+ * one of its documents with an exact receipt, so what it then fails to
+ * publish once (a lost write-ahead log, a publication later than the proof
+ * deadline, a duplicated delivery) is the engine's, and is retried uncharged
+ * at the same request size. An offline one only when its commit recorded that
+ * the indexer ran to its own verdict (`CORPUS_INDEX_APPEND_FAULTS`).
  */
-const offlineFaultIsDocuments = (intent: CommittedIntentRow): boolean => {
+const committedFaultIsDocuments = (intent: CommittedIntentRow): boolean => {
   if (intent.appendDelivery !== "offline_indexer") {
-    return true;
+    return false;
   }
   const fault =
     intent.appendFault ??
@@ -2417,18 +2453,10 @@ const decideProvenRevision = (
   ) {
     return { type: "stale", intent: committed };
   }
-  const { timing, transitionAt } = context;
-  switch (timing.type) {
-    case "request_waited":
-      return { type: "apply", intent: committed };
-    case "after_barrier":
-      return transitionAt.getTime() < committedBarrierOf(committed).getTime()
-        ? awaitingPublication(committed)
-        : { type: "apply", intent: committed };
-    default:
-      timing satisfies never;
-      return panic(`Unhandled proof timing: ${String(timing)}`);
-  }
+  return context.transitionAt.getTime() <
+    committedBarrierOf(committed).getTime()
+    ? awaitingPublication(committed)
+    : { type: "apply", intent: committed };
 };
 
 /**
@@ -2447,7 +2475,7 @@ const decideUnprovenRevision = (
   if (superseded !== null) {
     return superseded;
   }
-  const { manifest, timing, transitionAt } = context;
+  const { manifest, transitionAt } = context;
   const committed =
     intent ?? panic(`Lost unproven intent ${revision.revision}`);
   const state =
@@ -2472,9 +2500,7 @@ const decideUnprovenRevision = (
       appendRequestRevisionCount: deliveredTogether,
       transitionAt,
       rejection,
-      // An offline revision's commit stored what its failure costs: only a
-      // delivery the indexer ran to its own verdict charges the documents.
-      fault: offlineFaultIsDocuments(committed) ? fault : "engine",
+      fault: committedFaultIsDocuments(committed) ? fault : "engine",
     });
   // Nothing of the revision reached the index and nothing can any more, so no
   // delete is owed, and no maturity waited for: the entity may be reserved
@@ -2518,31 +2544,23 @@ const decideUnprovenRevision = (
     message,
     charge: charge(rejection),
   });
-  switch (timing.type) {
-    case "request_waited":
-      return retire("transient", timing.failureMessage);
-    case "after_barrier":
-      if (committed.appendDelivery === "offline_indexer") {
-        return offlineFinal
-          ? retire(
-              "unknown",
-              killedAlone
-                ? CORPUS_PROJECTION_OFFLINE_LONE_KILL_MESSAGE
-                : UNDELIVERED_OFFLINE_APPEND_MESSAGE,
-            )
-          : awaitingPublication(committed);
-      }
-      return transitionAt.getTime() <
-        corpusProjectionAcceptedAppendProofDeadline(
-          committedBarrierOf(committed),
-          manifest,
-        ).getTime()
-        ? awaitingPublication(committed)
-        : retire("unknown", UNPUBLISHED_APPEND_MESSAGE);
-    default:
-      timing satisfies never;
-      return panic(`Unhandled proof timing: ${String(timing)}`);
+  if (committed.appendDelivery === "offline_indexer") {
+    return offlineFinal
+      ? retire(
+          "unknown",
+          killedAlone
+            ? CORPUS_PROJECTION_OFFLINE_LONE_KILL_MESSAGE
+            : UNDELIVERED_OFFLINE_APPEND_MESSAGE,
+        )
+      : awaitingPublication(committed);
   }
+  return transitionAt.getTime() <
+    corpusProjectionAcceptedAppendProofDeadline(
+      committedBarrierOf(committed),
+      manifest,
+    ).getTime()
+    ? awaitingPublication(committed)
+    : retire("unknown", UNPUBLISHED_APPEND_MESSAGE);
 };
 
 const blockedOutcome = (
@@ -2605,51 +2623,6 @@ export const proveAcceptedCorpusProjectionAppendsTx = async (
     testNow,
   });
 
-type RetireAcceptedCorpusProjectionAppendsOptions = {
-  indexId: string;
-  /** Committed revisions no census could count, with the documents written. */
-  revisions: readonly {
-    revision: ProjectionIntentId;
-    documentCount: number;
-  }[];
-  failureMessage: string;
-  testNow?: Date | undefined;
-};
-
-/**
- * Retire committed revisions whose census failed right after the request that
- * wrote them, through the same transition as an inexact census.
- */
-export const retireAcceptedCorpusProjectionAppendsTx = async (
-  tx: Transaction,
-  {
-    indexId,
-    revisions,
-    failureMessage,
-    testNow,
-  }: RetireAcceptedCorpusProjectionAppendsOptions,
-): Promise<AcceptedCorpusProjectionAppendProof[]> =>
-  await settleCommittedCorpusProjectionAppendsTx(tx, {
-    indexId,
-    proofs: [],
-    unproven: revisions.map(({ revision, documentCount }) => ({
-      revision,
-      expectedDocumentCount: documentCount,
-      observedDocumentCount: null,
-    })),
-    timing: { type: "request_waited", failureMessage },
-    testNow,
-  });
-
-type ReadProvableCorpusProjectionAppendsOptions<Family extends CorpusFamily> =
-  CorpusProjectionAppendScopedWorkOptions<Family> & {
-    generation: string;
-    /** The index the previous pass took; this pass takes the next one. */
-    afterIndexId: string | null;
-    limit: number;
-    testNow?: Date | undefined;
-  };
-
 /** Not exported, so only a read of the database clock constructs one. */
 const CENSUS_START_CONSTRUCTION: unique symbol = Symbol(
   "corpus projection census start",
@@ -2689,85 +2662,110 @@ type ProvableCorpusProjectionAppends = {
   censusStart: CorpusProjectionCensusStart;
 };
 
+type ProvableScope<Family extends CorpusFamily> =
+  CorpusProjectionAppendScopedWorkOptions<Family> & {
+    generation: string;
+    testNow?: Date | undefined;
+  };
+
 /**
- * The committed revisions of one index whose publish barrier has passed,
- * oldest barrier first, with the document count each append wrote. The index
- * is the first in index order after `afterIndexId` that holds such a
- * revision, wrapping to the first, so passes rotate over the indexes in scope
- * and one whose census keeps failing cannot hold the others back. Plain reads:
- * the proof transaction re-checks each revision under its locks.
+ * Committed revisions in scope whose publish barrier has passed, of one index
+ * or of any: the one predicate every provable read takes.
  */
-export const readProvableCorpusProjectionAppendsTx = async <
-  Family extends CorpusFamily,
->(
-  tx: Transaction,
+const provableCorpusProjectionAppends = <Family extends CorpusFamily>(
   {
     family,
     generation,
     scope = CORPUS_PROJECTION_GENERATION_SCOPE,
-    afterIndexId,
-    limit: requestedLimit,
     testNow,
-  }: ReadProvableCorpusProjectionAppendsOptions<Family>,
-): Promise<ProvableCorpusProjectionAppends | null> => {
-  const limit = validateBatchSize(requestedLimit);
+  }: ProvableScope<Family>,
+  indexId: string | null,
+): SQL | undefined => {
   const manifest = requireCorpusIndexManifest(family, generation);
   const scopedEntityIds = entityIdsForCorpusProjectionWorkScope(scope);
   const scopedIndexId = indexIdForCorpusProjectionWorkScope(scope, manifest);
+  if (scopedIndexId !== null && indexId !== null && indexId !== scopedIndexId) {
+    return panic(`Index ${indexId} is outside the route scope`);
+  }
+  const now = testNow ?? sql<Date>`clock_timestamp()`;
+  const index = indexId ?? scopedIndexId;
+  return and(
+    eq(corpusIndexProjectionIntents.family, family),
+    eq(corpusIndexProjectionIntents.generation, generation),
+    index === null
+      ? undefined
+      : eq(corpusIndexProjectionIntents.indexId, index),
+    scopedEntityIds === null
+      ? undefined
+      : inArray(corpusIndexProjectionIntents.entityId, scopedEntityIds),
+    eq(corpusIndexProjectionIntents.status, "append_committed"),
+    sql`${corpusIndexProjectionIntents.appendPublishBarrierAt} <= ${now}::timestamptz`,
+  );
+};
+
+type ReadProvableCorpusProjectionAppendPageOptions<
+  Family extends CorpusFamily,
+> = ProvableScope<Family> & {
+  indexId: string;
+  /**
+   * The last revision the previous page of the same walk read, or null for
+   * the first page. The walk is keyset-ordered by barrier, then id; the
+   * boundary is resolved by id inside the statement, so its microsecond
+   * barrier never leaves the database. A barrier is immutable once stored.
+   */
+  afterRevision: ProjectionIntentId | null;
+  limit: number;
+};
+
+/**
+ * One page of one index's committed revisions past their barrier, oldest
+ * barrier first, with the document count each append wrote. Plain reads: the
+ * proof transaction re-checks each revision under its locks. A walk that pages
+ * on past the revisions still awaiting publication reaches every provable one
+ * behind them, instead of censusing the same unpublished head again.
+ */
+export const readProvableCorpusProjectionAppendPageTx = async <
+  Family extends CorpusFamily,
+>(
+  tx: Transaction,
+  {
+    indexId,
+    afterRevision,
+    limit: requestedLimit,
+    ...scope
+  }: ReadProvableCorpusProjectionAppendPageOptions<Family>,
+): Promise<ProvableCorpusProjectionAppends> => {
+  const limit = validateBatchSize(requestedLimit);
   const censusStart = new CorpusProjectionCensusStart(
     CENSUS_START_CONSTRUCTION,
-    testNow ?? (await readPostgresClock(tx)),
+    scope.testNow ?? (await readPostgresClock(tx)),
   );
-  const now = testNow ?? sql<Date>`clock_timestamp()`;
-  const provable = (indexId: string | null) =>
-    and(
-      eq(corpusIndexProjectionIntents.family, family),
-      eq(corpusIndexProjectionIntents.generation, generation),
-      indexId === null
-        ? undefined
-        : eq(corpusIndexProjectionIntents.indexId, indexId),
-      scopedEntityIds === null
-        ? undefined
-        : inArray(corpusIndexProjectionIntents.entityId, scopedEntityIds),
-      eq(corpusIndexProjectionIntents.status, "append_committed"),
-      sql`${corpusIndexProjectionIntents.appendPublishBarrierAt} <= ${now}::timestamptz`,
-    );
-  const firstIndexAfter = async (after: string | null) =>
-    (
-      await tx
-        .select({ indexId: corpusIndexProjectionIntents.indexId })
-        .from(corpusIndexProjectionIntents)
-        .where(
-          and(
-            provable(scopedIndexId),
-            after === null
-              ? undefined
-              : gt(corpusIndexProjectionIntents.indexId, after),
-          ),
-        )
-        .orderBy(asc(corpusIndexProjectionIntents.indexId))
-        .limit(1)
-    ).at(0);
-  const next =
-    (await firstIndexAfter(afterIndexId)) ??
-    (afterIndexId === null ? undefined : await firstIndexAfter(null));
-  if (next === undefined) {
-    return null;
-  }
+  const boundary = sql`(
+    SELECT boundary.append_publish_barrier_at, boundary.id
+    FROM ${corpusIndexProjectionIntents} boundary
+    WHERE boundary.id = ${afterRevision}::uuid
+  )`;
   const rows = await tx
     .select({
       revision: corpusIndexProjectionIntents.id,
       documentCount: corpusIndexProjectionIntents.expectedDocumentCount,
     })
     .from(corpusIndexProjectionIntents)
-    .where(provable(next.indexId))
+    .where(
+      and(
+        provableCorpusProjectionAppends(scope, indexId),
+        afterRevision === null
+          ? undefined
+          : sql`(${corpusIndexProjectionIntents.appendPublishBarrierAt}, ${corpusIndexProjectionIntents.id}) > ${boundary}`,
+      ),
+    )
     .orderBy(
       asc(corpusIndexProjectionIntents.appendPublishBarrierAt),
       asc(corpusIndexProjectionIntents.id),
     )
     .limit(limit);
   return {
-    indexId: next.indexId,
+    indexId,
     revisions: rows.map(({ revision, documentCount }) => ({
       revision,
       documentCount:
@@ -2776,6 +2774,77 @@ export const readProvableCorpusProjectionAppendsTx = async <
     })),
     censusStart,
   };
+};
+
+/** The indexes in scope that hold a committed revision past its barrier. */
+export const readProvableCorpusProjectionIndexIdsTx = async <
+  Family extends CorpusFamily,
+>(
+  tx: Transaction,
+  scope: ProvableScope<Family>,
+): Promise<string[]> =>
+  (
+    await tx
+      .selectDistinct({ indexId: corpusIndexProjectionIntents.indexId })
+      .from(corpusIndexProjectionIntents)
+      .where(provableCorpusProjectionAppends(scope, null))
+      .orderBy(asc(corpusIndexProjectionIntents.indexId))
+      // A generation declares far fewer routes than one batch.
+      .limit(CORPUS_PROJECTION_STORE_MAX_BATCH_SIZE)
+  ).map(({ indexId }) => indexId);
+
+type ReadProvableCorpusProjectionAppendsOptions<Family extends CorpusFamily> =
+  ProvableScope<Family> & {
+    /** The index the previous pass took; this pass takes the next one. */
+    afterIndexId: string | null;
+    limit: number;
+  };
+
+/**
+ * The committed revisions of one index whose publish barrier has passed,
+ * oldest barrier first: the first page of the first index in index order
+ * after `afterIndexId` that holds such a revision, wrapping to the first, so
+ * passes rotate over the indexes in scope and one whose census keeps failing
+ * cannot hold the others back.
+ */
+export const readProvableCorpusProjectionAppendsTx = async <
+  Family extends CorpusFamily,
+>(
+  tx: Transaction,
+  {
+    afterIndexId,
+    limit,
+    ...scope
+  }: ReadProvableCorpusProjectionAppendsOptions<Family>,
+): Promise<ProvableCorpusProjectionAppends | null> => {
+  const firstIndexAfter = async (after: string | null) =>
+    (
+      await tx
+        .select({ indexId: corpusIndexProjectionIntents.indexId })
+        .from(corpusIndexProjectionIntents)
+        .where(
+          and(
+            provableCorpusProjectionAppends(scope, null),
+            after === null
+              ? undefined
+              : gt(corpusIndexProjectionIntents.indexId, after),
+          ),
+        )
+        .orderBy(asc(corpusIndexProjectionIntents.indexId))
+        .limit(1)
+    ).at(0)?.indexId;
+  const indexId =
+    (await firstIndexAfter(afterIndexId)) ??
+    (afterIndexId === null ? undefined : await firstIndexAfter(null));
+  if (indexId === undefined) {
+    return null;
+  }
+  return await readProvableCorpusProjectionAppendPageTx(tx, {
+    ...scope,
+    indexId,
+    afterRevision: null,
+    limit,
+  });
 };
 
 type ReadCommittedCorpusProjectionRevisionsOptions = {

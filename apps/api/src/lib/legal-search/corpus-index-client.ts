@@ -195,9 +195,20 @@ export const corpusIndexCommittedIngestTimeoutMs = (
 };
 
 /**
- * Whole-request budget for an ingest that does not name its index's commit
- * window: a queued (`auto`) ingest, and the compatible `ingestBatch`, sized
- * for the commit window the generations through v7 were created with.
+ * Whole-attempt budget for a queued (`auto`) final-generation ingest: the
+ * upload allowance alone, since the engine answers once the documents are in
+ * its write-ahead log and holds no commit wait. Refusal retries come out of
+ * it (`sendCorpusIndexIngestRetryingRefusals`), so the last send still keeps
+ * half the allowance. An append's lease and start margin are counted from it
+ * (`CORPUS_PROJECTION_APPEND_START_MARGIN_MS`).
+ */
+export const CORPUS_INDEX_QUEUED_INGEST_TIMEOUT_MS =
+  CORPUS_INDEX_INGEST_UPLOAD_BUDGET_MS;
+
+/**
+ * Whole-request budget for the compatible `ingestBatch`, which does not name
+ * its index's commit window: sized for the window the generations through v7
+ * were created with.
  */
 export const CORPUS_INDEX_INGEST_TIMEOUT_MS =
   corpusIndexCommittedIngestTimeoutMs(
@@ -639,24 +650,27 @@ export type CorpusIndexClient = {
     observer: RegistryRequestObservation,
   ) => Promise<Result<void, CorpusIndexError>>;
   /**
-   * Final-generation append: durable commit plus an exact V2 receipt. The
-   * attempt's budget follows the index's own commit window, which the engine
-   * holds the response open for. A refusal that persisted nothing is sent
-   * again inside that budget (`sendCorpusIndexIngestRetryingRefusals`).
+   * Final-generation ingest that returns once its documents are published,
+   * with an exact V2 receipt. The attempt's budget follows the index's own
+   * commit window, which the engine holds the response open for. A refusal
+   * that persisted nothing is sent again inside that budget
+   * (`sendCorpusIndexIngestRetryingRefusals`). The projection appender does
+   * not use it (`ingestQueuedBatch`); it serves callers that must search what
+   * they wrote as soon as the call returns.
    */
   ingestCommittedBatch: (
     input: CorpusIndexCommittedIngestInput,
   ) => Promise<CorpusIndexIngestOutcome>;
   /**
-   * Final-generation append that returns on acceptance instead of on the
-   * commit, with the same exact V2 receipt. Throughput path only: the
-   * caller owns the publish fence every observer of the acceptance needs.
+   * Final-generation append that returns once the engine holds the
+   * documents in its write-ahead log, with the same exact V2 receipt and the
+   * same refusal retry inside `CORPUS_INDEX_QUEUED_INGEST_TIMEOUT_MS`. The
+   * caller owns the publish fence every observer of the acceptance needs and
+   * the census that finds documents a lost write-ahead log never published.
    */
   ingestQueuedBatch: (
-    indexId: string,
-    ndjson: string,
-    observer: RegistryRequestObservation,
-  ) => Promise<Result<void, CorpusIndexError>>;
+    input: Omit<CorpusIndexCommittedIngestInput, "commitTimeoutSecs">,
+  ) => Promise<CorpusIndexIngestOutcome>;
   search: (
     input: CorpusIndexSearchInput,
   ) => Promise<Result<CorpusIndexSearchResponse, CorpusIndexError>>;
@@ -2022,20 +2036,23 @@ const buildClient = (
         }),
     }),
 
-  ingestQueuedBatch: async (indexId, ndjson, observer) =>
-    corpusIndexIngestOutcomeResult(
-      await ingestOnce({
-        observer,
-        baseUrl: mutationBaseUrl(cluster),
-        indexId,
-        ndjson,
-        commit: CORPUS_INDEX_COMMIT.auto,
-        receiptMode: "exact-v2",
-        timeoutMs: CORPUS_INDEX_INGEST_TIMEOUT_MS,
-        nowMs: ingestSchedule.nowMs,
-        topology: ingestTopology(cluster),
-      }),
-    ),
+  ingestQueuedBatch: async ({ indexId, ndjson, observer }) =>
+    await sendCorpusIndexIngestRetryingRefusals({
+      schedule: ingestSchedule,
+      budgetMs: CORPUS_INDEX_QUEUED_INGEST_TIMEOUT_MS,
+      send: async (timeoutMs) =>
+        await ingestOnce({
+          observer,
+          baseUrl: mutationBaseUrl(cluster),
+          indexId,
+          ndjson,
+          commit: CORPUS_INDEX_COMMIT.auto,
+          receiptMode: "exact-v2",
+          timeoutMs,
+          nowMs: ingestSchedule.nowMs,
+          topology: ingestTopology(cluster),
+        }),
+    }),
 
   search: async ({
     observer,

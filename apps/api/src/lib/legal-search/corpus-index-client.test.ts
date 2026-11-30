@@ -2034,6 +2034,25 @@ test("a single ingester's refusal is sent again, and the commit counts it", asyn
   expect(requests).toHaveLength(2);
 });
 
+test("a queued ingest sends a single ingester's refusal again, still without a commit wait", async () => {
+  Object.assign(envBase, {
+    CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "single_ingester",
+  });
+  answerIngestsWith([NO_SHARDS_ANSWER, EXACT_RECEIPT_ANSWER]);
+
+  const outcome = await getCorpusIndexClient("q09").ingestQueuedBatch({
+    indexId: "case_law_v5_cs_sk",
+    ndjson: '{"document_id":"a"}',
+    observer: "unobserved",
+  });
+
+  expect(outcome).toEqual({ type: "committed", refusals: 1 });
+  expect(requests.map(({ search }) => search)).toEqual([
+    `?commit=${CORPUS_INDEX_COMMIT.auto}`,
+    `?commit=${CORPUS_INDEX_COMMIT.auto}`,
+  ]);
+});
+
 test("behind remote ingesters the same answer is an unknown outcome, never sent again", async () => {
   Object.assign(envBase, {
     CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "multi_ingester",
@@ -2116,9 +2135,13 @@ test("the two final-generation ingests differ only in their commit mode", async 
   ).toBe("committed");
   expect(
     (
-      await client.ingestQueuedBatch("case_law_v5_cs_sk", ndjson, "unobserved")
-    ).isOk(),
-  ).toBe(true);
+      await client.ingestQueuedBatch({
+        indexId: "case_law_v5_cs_sk",
+        ndjson,
+        observer: "unobserved",
+      })
+    ).type,
+  ).toBe("committed");
 
   // Both persist their acceptance, so both demand the exact receipt; only
   // when that acceptance becomes visible differs, and that is the commit
@@ -2136,14 +2159,14 @@ test("queued ingest rejects a partial V2 receipt", async () => {
     num_rejected_docs: 0,
   };
 
-  const result = await getCorpusIndexClient("q09").ingestQueuedBatch(
-    "case_law_v5_cs_sk",
-    '{"document_id":"a"}\n{"document_id":"b"}',
-    "unobserved",
-  );
+  const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
+    indexId: "case_law_v5_cs_sk",
+    ndjson: '{"document_id":"a"}\n{"document_id":"b"}',
+    observer: "unobserved",
+  });
 
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
+  expect(result.type).toBe("failed");
+  if (result.type === "failed") {
     expect(result.error.rejection).toBe("unknown");
   }
 });
