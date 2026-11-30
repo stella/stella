@@ -3,6 +3,7 @@ import { panic } from "better-result";
 
 import type { OnboardingSnapshot } from "../src/onboarding/onboarding-types";
 import type { DictationSnapshot } from "../src/onboarding/use-dictation";
+import { isCustomWords } from "../src/shared/custom-words";
 import type { PermissionsSnapshot } from "../src/shared/permissions";
 
 /**
@@ -169,8 +170,7 @@ const changed = (
     }
     case "dictation_set_custom_words": {
       const words = argument(args, "words");
-      return Array.isArray(words) &&
-        words.every((word) => typeof word === "string")
+      return isCustomWords(words)
         ? { ...dictation, customWords: words }
         : panic("unknown words");
     }

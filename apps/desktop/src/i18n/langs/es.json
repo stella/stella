@@ -762,6 +762,15 @@
       "full": "La lista admite como máximo {limit, number} palabras. Quite una para añadir otra.",
       "group": "Palabras propias",
       "input": "Añadir una palabra o un nombre",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# transcripción errónea} other {# transcripciones erróneas}}",
+        "description": "Lo que el dictado escribe en lugar de {word}, como una palabra que suena parecida. stella las sustituye por {word} después de cada dictado, también con la corrección con IA activada. Se quedan en este ordenador.",
+        "duplicate": "Ya está en la lista, como palabra o como transcripción errónea.",
+        "full": "Una palabra admite como máximo {limit, number} transcripciones erróneas. Quite una para añadir otra.",
+        "input": "Añadir una transcripción errónea de {word}",
+        "invalid": "Una transcripción errónea debe tener una letra o un dígito, y no puede contener | ni superar los {limit, number} caracteres.",
+        "title": "Transcripciones erróneas de {word}"
+      },
       "remove": "Quitar {word}",
       "title": "Palabras y nombres que stella debe escribir correctamente",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Con caracteres que una palabra no puede contener, omitidas: {count, number}",
         "listed": "Ya en la lista: {count, number}",
         "merge": "Añadir a la lista",
+        "misheardLeftOut": "Transcripciones erróneas omitidas: {count, number}",
         "mode": "Cómo importar",
         "notText": "El archivo no es un archivo de texto ni CSV.",
         "overLimit": "Por encima del límite de {limit, number} palabras, omitidas: {count, number}",

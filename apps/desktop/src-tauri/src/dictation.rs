@@ -302,9 +302,9 @@ pub struct DictationSnapshot {
   /// user paused it or the organization turned it off.
   keeps_in_history: bool,
   language: LanguageSnapshot,
-  /// The speaker's custom words, kept on this computer for the dictation
-  /// account.
-  custom_words: Vec<String>,
+  /// The speaker's custom words and the forms each is misheard as, kept on
+  /// this computer for the dictation account.
+  custom_words: Vec<dictation_words::CustomWord>,
   /// Settings for one app or kind of app over the global ones, and the
   /// apps dictated into since stella started, offered for a new entry.
   app_settings: Vec<AppSetting>,
@@ -1618,7 +1618,7 @@ fn read_snapshot(app: &AppHandle, state: &DictationState) -> DictationSnapshot {
     crate::clipboard::keeps_dictations(app),
   );
   if available {
-    snapshot.custom_words = dictation_words::words(app);
+    snapshot.custom_words = dictation_words::custom_words(app);
   }
   snapshot
 }
@@ -2065,14 +2065,15 @@ pub fn dictation_set_app_settings(
   Ok(read_snapshot(&app, &state))
 }
 
-/// The speaker's custom words for the dictation account, replacing the
-/// list stored before; refused whole when a word or the list is beyond what
-/// stella AI accepts.
+/// The speaker's custom words for the dictation account, with the forms
+/// each is misheard as, replacing the list stored before; refused whole
+/// when a word or the list is beyond what stella AI accepts, or a word has
+/// more forms than it may.
 #[tauri::command]
 pub fn dictation_set_custom_words(
   app: AppHandle,
   state: State<'_, DictationState>,
-  words: Vec<String>,
+  words: Vec<dictation_words::CustomWord>,
 ) -> Result<DictationSnapshot, String> {
   if !available(&app) {
     return Err("dictation is not available on this computer".to_string());

@@ -1,6 +1,8 @@
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
+import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
+
 GlobalRegistrator.register({ url: "http://localhost/" });
 
 const { act, cleanup, fireEvent, render } =
@@ -29,18 +31,23 @@ afterAll(async () => {
 const t = defaultMessages.dictation.customWords.transfer;
 
 /** The row over a native side that answers the open command with `opened`
- *  and records what the list was set to. */
+ *  and records what the list was set to: its words alone in `stored`, with
+ *  their misheard forms in `storedWords`. */
 const renderTransfer = ({
   opened,
-  words = ["Novák", "KPMG"],
+  words = [
+    { word: "Novák", misheard: [] },
+    { word: "KPMG", misheard: [] },
+  ],
   stores = true,
 }: {
   opened: () => unknown;
-  words?: string[];
+  words?: DictationCustomWord[];
   stores?: boolean;
 }) => {
   const commands: { command: string; payload: unknown }[] = [];
   const stored: string[][] = [];
+  const storedWords: DictationCustomWord[][] = [];
   mockIPC((command, payload) => {
     commands.push({ command, payload });
     if (command === "dictation_words_open_file") {
@@ -53,7 +60,8 @@ const renderTransfer = ({
       <ul>
         <DictationWordsTransfer
           onChange={async (next) => {
-            stored.push(next);
+            stored.push(next.map(({ word }) => word));
+            storedWords.push(next);
             return stores;
           }}
           words={words}
@@ -61,7 +69,7 @@ const renderTransfer = ({
       </ul>
     </DesktopIntlProvider>,
   );
-  return { ...view, commands, stored };
+  return { ...view, commands, stored, storedWords };
 };
 
 const click = async (element: HTMLElement) => {
@@ -91,6 +99,34 @@ test("an import is reviewed first and merged only on confirmation", async () => 
 
   expect(stored).toEqual([["Novák", "KPMG", "Smith, Jones & Co", "Deloitte"]]);
   expect(queryByRole("button", { name: t.confirm })).toBeNull();
+});
+
+test("misheard forms in a file join their words, past the limit counted", async () => {
+  const { findByText, getByRole, storedWords } = renderTransfer({
+    opened: () => ({
+      status: "picked",
+      name: "words.txt",
+      text: "novák\tnowak\tnovak|z\nDvořák\tvorzak\n",
+    }),
+    words: [
+      { word: "Novák", misheard: ["novacek"] },
+      { word: "KPMG", misheard: [] },
+    ],
+  });
+
+  await click(getByRole("button", { name: t.import }));
+
+  expect(
+    await findByText(t.misheardLeftOut.replace("{count, number}", "1")),
+  ).toBeTruthy();
+  await click(getByRole("button", { name: t.confirm }));
+  expect(storedWords).toEqual([
+    [
+      { word: "Novák", misheard: ["novacek", "nowak"] },
+      { word: "KPMG", misheard: [] },
+      { word: "Dvořák", misheard: ["vorzak"] },
+    ],
+  ]);
 });
 
 test("replacing is an explicit choice that says what leaves the list", async () => {

@@ -14,6 +14,7 @@ import type {
   DesktopDictationCleanupStyle,
   DesktopDictationTranslationLanguage,
 } from "@stll/api-contract/desktop-dictation-cleanup";
+import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
 import { displayLanguageName } from "@stll/locales";
 import type { DictationCitationForm } from "@stll/transcript/citations";
 import { Button } from "@stll/ui/button";
@@ -148,9 +149,9 @@ export type DictationSnapshot = {
   /** A model was stored but cannot be read: none is shown as chosen, and
    *  nothing goes to stella AI until the speaker picks one. */
   cloudModelUnreadable?: boolean | undefined;
-  /** The speaker's custom words, kept on this computer for the dictation
-   *  account. */
-  customWords: string[];
+  /** The speaker's custom words with the forms each is misheard as, kept
+   *  on this computer for the dictation account. */
+  customWords: DictationCustomWord[];
   /** Where speech is transcribed: always this computer while stella AI is
    *  not available. */
   destination: DictationDestinationValue;
@@ -308,6 +309,7 @@ const DictationPage = ({
   const [read, setRead] = useState<"pending" | "failed" | "done">("pending");
   const [removeFailed, setRemoveFailed] = useState(false);
   const order = useRef<SnapshotOrder>({ shown: 0, started: 0 });
+  const savingWords = useRef(false);
 
   useMountEffect(() => {
     let disposed = false;
@@ -398,8 +400,18 @@ const DictationPage = ({
     await change("dictation_set_cloud_model", { modelId });
   };
 
-  const setCustomWords = async (words: string[]) =>
-    await change("dictation_set_custom_words", { words });
+  // One write of the list at a time: the editor and an import each send
+  // the whole list as shown, so a second sent before the first answers
+  // would undo the first. A refused write reads as not saved.
+  const setCustomWords = async (words: DictationCustomWord[]) => {
+    if (savingWords.current) {
+      return false;
+    }
+    savingWords.current = true;
+    const saved = await change("dictation_set_custom_words", { words });
+    savingWords.current = false;
+    return saved;
+  };
 
   const setAppSettings = async (settings: DictationAppSetting[]) =>
     await change("dictation_set_app_settings", { settings });
