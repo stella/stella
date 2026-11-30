@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4-slim@sha256:1846adf22496bd711036aae8be147e57bdebbaea2e5264e3e0b5af1db187d9a4 AS builder
+FROM oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643 AS builder
 WORKDIR /app
 COPY . .
 # Match the API image's filtered, frozen install; materialize dependencies so
@@ -12,7 +12,7 @@ ADD --checksum=sha256:b6874fc0d7af15e16a15ef1b73177731f698c296c73d26aa4a90840c07
     https://github.com/Sparticuz/chromium/releases/download/v153.0.0/chromium-v153.0.0-pack.arm64.tar /chromium.tar
 RUN mkdir -p /chromium && tar -xf /chromium.tar -C /chromium
 
-FROM public.ecr.aws/lambda/nodejs:24.2026.11.10.01-arm64@sha256:fcb9085a7ddafb6c121a6d690cc11d16f9902e6ebda0e1b2ec721fd59093f0ba
+FROM public.ecr.aws/lambda/nodejs:24.2026.11.24.13-arm64@sha256:1c079852e99026ff550c258e3bf142474c655c3f4cae90a76511b1726a4c5896
 COPY --from=builder /chromium /opt/chromium
 COPY --from=builder /app/handler.mjs /var/task/handler.mjs
 COPY --from=builder /runtime/node_modules /var/task/node_modules

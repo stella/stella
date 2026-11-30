@@ -56,6 +56,23 @@ const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
 const MAX_SSO_PROVIDERS_PER_ORG = 50;
 const MAX_SSO_DOMAINS_PER_ORG = 100;
 
+/** Entra ID's SAML issuer: its security token service, one per tenant. */
+const ENTRA_SAML_ISSUER =
+  /^https:\/\/sts\.windows\.net\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/iu;
+
+/**
+ * The plugin's SAML attribute mapping for Entra ID: the claim URIs Entra ID
+ * sends by default, and keeps sending when an admin adds unnamespaced
+ * claims. Other issuers keep the plugin's defaults (`email`, `givenName`,
+ * `surname`, `displayName`). The email still falls back to the Name ID.
+ */
+const ENTRA_SAML_MAPPING = {
+  email: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
+  firstName: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/givenname",
+  lastName: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
+  name: "http://schemas.microsoft.com/identity/claims/displayname",
+} as const;
+
 export class SsoManagementError extends TaggedError("sso_management_error")<{
   message: string;
   reason:
@@ -428,6 +445,9 @@ export const createOrganizationSamlProvider = async (
     wantAssertionsSigned: true,
     overrideUserInfo: false,
     allowIdpInitiated: false,
+    ...(ENTRA_SAML_ISSUER.test(normalizedIssuer)
+      ? { mapping: ENTRA_SAML_MAPPING }
+      : {}),
     idpMetadata: {
       entityID: normalizedIssuer,
       singleSignOnService: [

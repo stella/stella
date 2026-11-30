@@ -106,6 +106,8 @@
       "editedLabel": "Upravená odpověď",
       "failed": "Úpravu se nepodařilo připravit. Zkuste to znovu.",
       "formatKind": "Formátování",
+      "formatNoText": "Výběr neobsahuje text, na který lze tento formát použít.",
+      "formatUnavailable": "Tento formát nelze na vybraný text použít.",
       "heading": "Nadpis {level}",
       "history": "Historie odpovědi",
       "historyEmpty": "Žádné starší verze.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Výběr nelze upravit, vyberte souvislý text.",
       "invalidUrl": "Zadejte platnou adresu HTTP nebo HTTPS.",
       "linkAddress": "Adresa odkazu",
+      "linkSingleBlock": "Odkaz musí zůstat v jednom odstavci nebo položce seznamu.",
       "orderedList": "Číslovaný seznam",
       "proposal": "Navržená úprava",
       "requesting": "Příprava úprav…",
@@ -122,11 +125,11 @@
       "revertKind": "Obnovená verze",
       "rewriteUnavailableAnonymized": "V anonymizovaném režimu nelze odpovědi přeformulovat.",
       "stale": "Odpověď se změnila. Vyberte text znovu.",
+      "styleUnsupportedBlock": "Tento styl textu nelze na vybrané bloky použít.",
       "submit": "Požádat o úpravu",
       "textStyle": "Styl textu",
       "unorderedList": "Seznam s odrážkami",
-      "waitForAnswer": "Počkejte na dokončení odpovědi.",
-      "wholeBlockRequired": "Pro změnu stylu vyberte celý odstavec nebo seznam."
+      "waitForAnswer": "Počkejte na dokončení odpovědi."
     },
     "answerNotFinished": "stella tuto odpověď nedokončila.",
     "answerQuote": {

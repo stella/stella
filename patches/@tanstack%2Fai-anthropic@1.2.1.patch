@@ -10,19 +10,20 @@ apps/api/src/lib/tanstack-ai-provider-wire.test.ts.
 # Native thinking in structuredOutput uses the existing model-gated JSON Schema path;
 # forced tools reject manual thinking or suppress adaptive thinking. Unknown models fail closed.
 diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
+index 71f0bf6a0ff15d8850370e6e006e64a152981054..068b44dfe2a6144161e98648e59248769071d771 100644
 --- a/dist/esm/adapters/text.js
 +++ b/dist/esm/adapters/text.js
-@@ -12,6 +12,9 @@
+@@ -12,6 +12,9 @@ import { CONTEXT_OVERFLOW_CODE, EventType, fileReferenceFor, isFileSource, norma
  import { REDACTED_THINKING_ID_PREFIX, orderedAssistantBlocks, splitMidConversationChanges, toRetryAfterMs, toRunErrorDetails, toRunErrorRawEvent, transformMessagesForReplay } from "@tanstack/ai/adapter-internals";
  import { BaseTextAdapter } from "@tanstack/ai/adapters";
- //#region src/adapters/text.ts
+ // src/adapters/text.ts
 +function assertReasoningRepresentation(options) {
 +	if (options.reasoning !== void 0 && (options.modelOptions?.thinking !== void 0 || options.modelOptions?.output_config?.effort !== void 0)) throw new TypeError("Specify either reasoning or native Anthropic thinking/effort options, not both.");
 +}
  /**
  * Narrow an opaque tool-call `metadata` to {@link AnthropicServerToolMetadata}
  * when it follows the provider-executed convention, else `null`.
-@@ -350,8 +353,17 @@
+@@ -417,8 +420,17 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  			tools: options.chatOptions.tools?.map((tool) => resolveComputerUseTool(tool, this.model))
  		};
  		const { logger } = chatOptions;
@@ -41,7 +42,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  		const structuredOutputTool = {
  			name: "structured_output",
  			description: "Use this tool to provide your response in the required structured format.",
-@@ -371,10 +383,12 @@
+@@ -438,10 +450,12 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  			const response = await this.clientFor(chatOptions.wrapFetch).beta.messages.create({
  				...requestParams,
  				stream: false,
@@ -58,15 +59,15 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  				},
  				...betas && { betas }
  			}, {
-@@ -419,6 +433,7 @@
+@@ -570,6 +584,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  	}
  	mapCommonOptionsToAnthropic(options, { stream = true } = {}) {
  		const modelOptions = options.modelOptions;
 +		assertReasoningRepresentation(options);
- 		const replay = transformMessagesForReplay(options.messages, {
- 			provider: this.provider,
- 			api: this.api,
-@@ -437,6 +452,8 @@
+ 		const replay = { messages: this.replayMessages(options.messages, options.model) };
+ 		const mid = this.midConversationRequest({
+ 			...options,
+@@ -580,6 +595,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  		const validProviderOptions = {};
  		if (modelOptions) {
  			const validKeys = [
@@ -75,9 +76,9 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  				"cache_control",
  				"container",
  				"context_management",
-@@ -484,7 +501,8 @@
- 			}, ...blocks] : blocks;
- 		})();
+@@ -615,7 +632,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
+ 		const maxTokens = thinkingBudget && thinkingBudget >= defaultMaxTokens ? thinkingBudget + 1 : defaultMaxTokens;
+ 		const systemBlocks = this.toSystemBlocks(mid?.systemPrompts ?? normalizeSystemPrompts(options.systemPrompts));
  		const combinedSchema = options.outputSchema;
 -		const outputConfig = combinedSchema || reasoningOutputConfig ? { output_config: {
 +		const outputConfig = combinedSchema || reasoningOutputConfig || modelOptions?.output_config ? { output_config: {
@@ -85,7 +86,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  			...reasoningOutputConfig,
  			...combinedSchema ? { format: {
  				type: "json_schema",
-@@ -850,6 +868,7 @@
+@@ -989,6 +1007,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  		let hasEmittedRunFinished = false;
  		let currentBlockType = null;
  		let messageStartUsage;
@@ -93,7 +94,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  		try {
  			for await (const event of stream) {
  				if (event.type === "message_start") {
-@@ -857,6 +876,8 @@
+@@ -996,6 +1015,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  					model = event.message.model;
  				}
  				logger.provider(`provider=anthropic type=${event.type}`, { chunk: event });
@@ -102,7 +103,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  				if (!hasEmittedRunStarted) {
  					hasEmittedRunStarted = true;
  					yield {
-@@ -1180,20 +1201,7 @@
+@@ -1319,20 +1340,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  							timestamp: Date.now()
  						};
  					}
@@ -124,7 +125,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  				} else if (event.type === "message_delta") {
  					if (event.delta.stop_reason) {
  						hasEmittedRunFinished = true;
-@@ -1223,7 +1231,8 @@
+@@ -1362,7 +1370,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  									model,
  									timestamp: Date.now(),
  									finishReason: "tool_calls",
@@ -134,7 +135,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  								};
  								break;
  							case "max_tokens":
-@@ -1245,7 +1254,8 @@
+@@ -1384,7 +1393,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  										message: "The response was cut off because the maximum token limit was reached.",
  										code: "max_tokens"
  									},
@@ -144,7 +145,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  								};
  								break;
  							case "model_context_window_exceeded": {
-@@ -1260,7 +1270,8 @@
+@@ -1399,7 +1409,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  										message,
  										code: CONTEXT_OVERFLOW_CODE
  									},
@@ -154,7 +155,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  								};
  								break;
  							}
-@@ -1274,7 +1285,8 @@
+@@ -1413,7 +1424,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  									timestamp: Date.now(),
  									finishReason: "content_filter",
  									...event.delta.stop_details && { rawEvent: event.delta.stop_details },
@@ -164,7 +165,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  								};
  								break;
  							default: yield {
-@@ -1285,7 +1297,8 @@
+@@ -1424,7 +1436,8 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  								model,
  								timestamp: Date.now(),
  								finishReason: "stop",
@@ -174,7 +175,7 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  							};
  						}
  					}
-@@ -1297,7 +1310,7 @@
+@@ -1436,7 +1449,7 @@ var AnthropicTextAdapter = class extends BaseTextAdapter {
  			const code = runErrorCode(err);
  			const rawEvent = toRunErrorRawEvent(error);
  			const retryAfterMs = toRetryAfterMs(error);
@@ -184,9 +185,10 @@ diff --git a/dist/esm/adapters/text.js b/dist/esm/adapters/text.js
  				error,
  				source: "anthropic.processAnthropicStream"
 diff --git a/dist/esm/model-meta.js b/dist/esm/model-meta.js
+index 670fcaabd3d55a4f691d48b98333f00f1b2989bd..f2d28b6215464d98ff94d86303b847c963932e39 100644
 --- a/dist/esm/model-meta.js
 +++ b/dist/esm/model-meta.js
-@@ -646,6 +646,8 @@
+@@ -654,6 +654,8 @@ function getAnthropicDefaultMaxTokens(model, { stream = true } = {}) {
  * in `structuredOutput`.
  */
  var ANTHROPIC_COMBINED_TOOLS_AND_SCHEMA_MODELS = /* @__PURE__ */ new Set([

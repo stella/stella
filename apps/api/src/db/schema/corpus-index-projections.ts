@@ -608,6 +608,18 @@ const corpusIndexProjectionWorkShape = ({
         ELSE false
       END`;
 
+export const CORPUS_INDEX_PROJECTION_STATES_CREATED_SEQ =
+  "corpus_index_projection_states_created_seq";
+
+/**
+ * Orders state inserts across sessions. CACHE 1, so a value taken after a
+ * read of the sequence is always above what that read returned.
+ */
+export const corpusIndexProjectionStatesCreatedSeq = p.pgSequence(
+  CORPUS_INDEX_PROJECTION_STATES_CREATED_SEQ,
+  { cache: 1 },
+);
+
 export const corpusIndexProjectionStates = p.pgTable(
   "corpus_index_projection_states",
   {
@@ -680,6 +692,13 @@ export const corpusIndexProjectionStates = p.pgTable(
     appliedIndexId: p.varchar("applied_index_id", { length: 64 }),
     appliedAt: timestamptz("applied_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
+    /**
+     * Insert order: a value of `corpus_index_projection_states_created_seq`
+     * a row trigger takes for every inserted state, while the inserting
+     * statement holds the projection mutation fence, and refuses to change.
+     * Null on rows inserted before the column existed.
+     */
+    createdSeq: p.bigint("created_seq", { mode: "number" }),
     updatedAt: timestamptz("updated_at")
       .defaultNow()
       .notNull()
@@ -798,6 +817,12 @@ export const corpusIndexProjectionStates = p.pgTable(
       .where(
         sql`${t.appliedAction} = 'upsert' AND ${t.appliedRevision} IS NOT NULL`,
       ),
+    // The states of a generation inserted after a flip's insert watermark,
+    // read under the flip's fence: an index range bounded by the read's cap.
+    p
+      .index("corpus_index_projection_states_created_seq_idx")
+      .on(t.family, t.generation, t.createdSeq, t.entityId)
+      .where(sql`${t.createdSeq} IS NOT NULL`),
     p.check(
       "corpus_index_projection_states_family_values",
       sql`${t.family} IN (${sqlValues(CORPUS_FAMILIES)})`,

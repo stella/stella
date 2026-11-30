@@ -487,6 +487,7 @@ const expectResolutionsAgree = async (
         citationKey: row.citationKey,
         hints: {
           court: row.citedCourtHint,
+          courtCountry: row.citedCourtCountry,
           decisionType: row.citedDecisionTypeHint,
           sheetNumber: row.citedSheetNumber,
           decisionDate: row.citedDecisionDate,
@@ -498,6 +499,7 @@ const expectResolutionsAgree = async (
         normalizedValue: row.normalizedIdentifierValue,
         hints: {
           court: row.citedCourtHint,
+          courtCountry: row.citedCourtCountry,
           decisionType: row.citedDecisionTypeHint,
           sheetNumber: row.citedSheetNumber,
           decisionDate: row.citedDecisionDate,

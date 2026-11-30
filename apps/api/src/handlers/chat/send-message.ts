@@ -170,6 +170,11 @@ import {
   type LocalRunSkillTool,
 } from "@/api/handlers/chat/local-run-skills";
 import { isExternalMcpToolPart } from "@/api/handlers/chat/mcp-tool-parts";
+import {
+  attachMentionedEntityContext,
+  type MentionedEntity,
+  resolveMentionedEntities,
+} from "@/api/handlers/chat/mentioned-entities";
 import { loadClientMessages } from "@/api/handlers/chat/message-page";
 import type { MessagePersistencePlan } from "@/api/handlers/chat/persist-message";
 import { planMessagePersistence } from "@/api/handlers/chat/persist-message";
@@ -279,14 +284,12 @@ import {
   type StreamedTurnSettlementContext,
 } from "@/api/handlers/chat/turns/settle";
 import type {
-  ChatMention,
   ChatMessage,
   PersistableChatMessage,
   PersistableTerminalAssistantMessage,
 } from "@/api/handlers/chat/types";
 import { createRawChatFilePart } from "@/api/handlers/chat/upload-files";
 import type { UploadedChatFile } from "@/api/handlers/chat/upload-files";
-import { attachVerifiedEntityMentionKinds } from "@/api/handlers/chat/verified-mention-kinds";
 import { createVisualResourceOrigin } from "@/api/handlers/visual-sandbox/resource-origin";
 import { createVisualStore } from "@/api/handlers/visual-sandbox/store";
 import type { ResponseHeaders } from "@/api/http/context";
@@ -3483,8 +3486,6 @@ export const createSendMessage = (
           contextMatterIds: effectiveContextMatterIds,
           skillBindingScope,
           hasReachableMatter: toolWorkspaceIds.length > 0,
-          latestMentions: parsedMessage.mentions,
-          latestUserMessageId: parsedMessage.message.id,
           messageWindow: messagesForContext.messages,
           organizationId: session.activeOrganizationId,
           offeredToolNamesForSkills,
@@ -3582,6 +3583,7 @@ export const createSendMessage = (
           tools: getChatTools({
             ...chatToolContext,
             sourceScopes,
+            mentionedEntities: chatContext.mentionedEntities,
             externalConnectors,
             modelAdmission,
             externalTools: externalMcpTools?.tools ?? {},
@@ -4034,8 +4036,6 @@ type PrepareChatContextProps = {
   contextMatterIds: SafeId<"workspace">[];
   skillBindingScope: SkillBindingScope;
   hasReachableMatter: boolean;
-  latestMentions: readonly ChatMention[];
-  latestUserMessageId: string;
   messageWindow: ChatMessage[];
   /** The turn's tool names, for deciding which skills it can offer. */
   offeredToolNamesForSkills: () => ReadonlySet<string>;
@@ -4079,6 +4079,8 @@ type PrepareChatContextResult = Result<
     activeSkillContext: ActiveChatSkillContext | null;
     /** Court numbers the turn stamps onto the answer's passage citations. */
     decisionPassageNumbers: DecisionPassageNumbers;
+    /** What the latest user message links, as the caller can read it. */
+    mentionedEntities: readonly MentionedEntity[];
   },
   HandlerError<403 | 404 | 422 | 500> | SafeDbError
 >;
@@ -4141,8 +4143,6 @@ const prepareChatContext = async ({
   contextMatterIds,
   skillBindingScope,
   hasReachableMatter,
-  latestMentions,
-  latestUserMessageId,
   messageWindow,
   offeredToolNamesForSkills,
   organizationId,
@@ -4252,15 +4252,14 @@ const prepareChatContext = async ({
       messages: messagesWithActiveFileFallback,
       refRegistry,
     });
-    const messagesWithMentionKinds = yield* Result.await(
-      attachVerifiedEntityMentionKinds({
-        latestMentions,
-        latestUserMessageId,
-        messages: messagesWithHydratedRefs,
-        refRegistry,
-        safeDb,
-      }),
+    const mentionedEntities = yield* Result.await(
+      resolveMentionedEntities({ messages: messageWindow, safeDb }),
     );
+    const messagesWithMentionContext = attachMentionedEntityContext({
+      mentionedEntities,
+      messages: messagesWithHydratedRefs,
+      refRegistry,
+    });
 
     return Result.ok({
       organizationAIInstructions,
@@ -4271,8 +4270,9 @@ const prepareChatContext = async ({
       skillBindingScope,
       activeSkillContext: systemPrompt.activeSkillContext,
       decisionPassageNumbers: systemPrompt.decisionPassageNumbers,
-      hydratedMessages: messagesWithMentionKinds,
+      hydratedMessages: messagesWithMentionContext,
       localRunAttachments,
+      mentionedEntities,
     });
   });
 

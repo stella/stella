@@ -1,6 +1,5 @@
 import {
   detectPlatform,
-  formatForDisplay,
   getHotkeyManager,
   matchesKeyboardEvent,
 } from "@tanstack/react-hotkeys";
@@ -42,7 +41,7 @@ export type ShortcutContext = (typeof SHORTCUT_CONTEXTS)[number];
 
 /**
  * How a shortcut is bound. `hotkey` maps to a @tanstack `HotkeyChord` (bound with
- * `useHotkey`, displayed with `formatForDisplay`); `char` is a bare produced
+ * `useHotkey`, displayed with `useFormatHotkey`); `char` is a bare produced
  * character (layout-correct, matched via `KeyboardEvent.key`).
  */
 export type ShortcutBinding =
@@ -264,22 +263,17 @@ export const resolveHydrationSafeHotkeyPlatform = (
 ): HotkeyPlatform =>
   state.status === "mounted" ? state.detected : SSR_HOTKEY_PLATFORM;
 
-export const formatHotkeyForPlatform = (
-  hotkey: HotkeyChord,
-  platform: HotkeyPlatform,
-): string => formatForDisplay(hotkey, { platform });
+export type FormatHotkey = (hotkey: HotkeyChord) => string;
 
 /**
- * Format a shortcut's full, platform-correct key combo for display. Callers
- * must pass the platform returned by useHydrationSafeHotkeyPlatform().
+ * Format a shortcut's full key combo for display. Callers pass the formatter
+ * returned by useFormatHotkey().
  */
 export const formatShortcutBinding = (
   binding: ShortcutBinding,
-  platform: HotkeyPlatform,
+  formatHotkey: FormatHotkey,
 ): string =>
-  binding.type === "hotkey"
-    ? formatHotkeyForPlatform(binding.hotkey, platform)
-    : binding.char;
+  binding.type === "hotkey" ? formatHotkey(binding.hotkey) : binding.char;
 
 /**
  * Whether a keyboard event originates from a text-entry control. Global

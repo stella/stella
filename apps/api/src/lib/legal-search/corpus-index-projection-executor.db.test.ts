@@ -14,6 +14,10 @@ import {
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
 import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import {
+  CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,
+  type CorpusIndexIngestOutcome,
+} from "@/api/lib/legal-search/corpus-index-ingest-refusal";
+import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
@@ -25,6 +29,7 @@ import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpu
 import { CORPUS_PROJECTION_APPEND_UNKNOWN_ATTEMPT_LIMIT } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { logger } from "@/api/lib/observability/logger";
+import { ingestOutcomeOf } from "@/api/tests/helpers/corpus-index-ingest-outcome";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -133,30 +138,34 @@ const reservedIntents = async (entityIds: readonly string[]) =>
       )
   ).length;
 
-const runLegislationCycle = async ({
-  entityIds,
-  text,
-  ingest,
-  presence = "complete",
-  commitMode = CORPUS_PROJECTION_APPEND_COMMIT_MODE.published,
-}: {
+type LegislationCycleOptions = {
   entityIds: readonly SafeId<"legislationDocument">[];
   text: string;
-  ingest: (
-    indexId: string,
-    ndjson: string,
-  ) => Promise<Result<void, CorpusIndexError>>;
   presence?: "complete" | "missing" | "partial" | "unavailable";
   commitMode?: (typeof CORPUS_PROJECTION_APPEND_COMMIT_MODE)[keyof typeof CORPUS_PROJECTION_APPEND_COMMIT_MODE];
+};
+
+/** A cycle against an engine that answers each request with `answer`. */
+const runLegislationCycleAnswering = async ({
+  entityIds,
+  text,
+  answer,
+  presence = "complete",
+  commitMode = CORPUS_PROJECTION_APPEND_COMMIT_MODE.published,
+}: LegislationCycleOptions & {
+  answer: (
+    indexId: string,
+    ndjson: string,
+  ) => Promise<CorpusIndexIngestOutcome>;
 }) => {
   const publishedCounts = new Map<string, number>();
   return await executeCorpusProjectionAppendCycle({
     runInTransaction,
     client: {
       ingestCommittedBatch: async ({ indexId, ndjson }) => {
-        const result = await ingest(indexId, ndjson);
-        if (result.isErr() || presence === "missing") {
-          return result;
+        const outcome = await answer(indexId, ndjson);
+        if (outcome.type !== "committed" || presence === "missing") {
+          return outcome;
         }
         for (const line of ndjson.split("\n")) {
           const { projection_revision } = JSON.parse(line);
@@ -168,7 +177,7 @@ const runLegislationCycle = async ({
             (publishedCounts.get(projection_revision) ?? 0) + 1,
           );
         }
-        return result;
+        return outcome;
       },
       ingestQueuedBatch: async () =>
         panic("Projection append must wait for publication"),
@@ -209,6 +218,22 @@ const runLegislationCycle = async ({
       Result.ok({ text, ast: null, storedAst: { type: "absent" } as const }),
   });
 };
+
+/** A cycle against an engine that commits or fails each request. */
+const runLegislationCycle = async ({
+  ingest,
+  ...options
+}: LegislationCycleOptions & {
+  ingest: (
+    indexId: string,
+    ndjson: string,
+  ) => Promise<Result<void, CorpusIndexError>>;
+}) =>
+  await runLegislationCycleAnswering({
+    ...options,
+    answer: async (indexId, ndjson) =>
+      ingestOutcomeOf(await ingest(indexId, ndjson)),
+  });
 
 const makeRetryDue = async (entityIds: readonly string[]) => {
   await db.transaction(async (tx) => {
@@ -565,6 +590,83 @@ test.each([
     ]);
   },
 );
+
+test("a request refused past its retry budget stops the cycle as a transient failure and leaves its revisions to cleanup", async () => {
+  const entityIds = await seedLegislation([12, 13]);
+  const result = await runLegislationCycleAnswering({
+    entityIds,
+    text: "Small act text.",
+    answer: async () => ({
+      type: "refused",
+      reason: "no_shards_available",
+      status: 503,
+      message: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,
+      refusals: 6,
+    }),
+  });
+  expect(result.status).toBe("engine_unavailable");
+  expect(result.cycleRetryDelayMs).toBeGreaterThan(0);
+  expect(result.applied).toBe(0);
+  expect(
+    (await projectionStates(entityIds)).map(
+      ({ workStatus, failureAttempts, lastFailureKind }) => ({
+        workStatus,
+        failureAttempts,
+        lastFailureKind,
+      }),
+    ),
+  ).toEqual(
+    entityIds.map(() => ({
+      workStatus: "retry_scheduled",
+      failureAttempts: 0,
+      lastFailureKind: "append_transient",
+    })),
+  );
+  // Still assumed written: each revision waits for an exact delete.
+  expect(
+    (
+      await db
+        .select({ status: corpusIndexProjectionIntents.status })
+        .from(corpusIndexProjectionIntents)
+        .where(inArray(corpusIndexProjectionIntents.entityId, [...entityIds]))
+    ).map(({ status }) => status),
+  ).toEqual(entityIds.map(() => "cleanup_pending"));
+});
+
+test("a request committed after refusals applies its revisions and reports the refusals it waited out", async () => {
+  const entityIds = await seedLegislation([14, 15]);
+  const info = spyOn(logger, "info");
+  let retried: unknown[][];
+  let result: Awaited<ReturnType<typeof runLegislationCycleAnswering>>;
+  try {
+    result = await runLegislationCycleAnswering({
+      entityIds,
+      text: "Small act text.",
+      answer: async () => ({ type: "committed", refusals: 3 }),
+    });
+    // Read before the restore, which clears the recorded calls.
+    retried = info.mock.calls.filter(
+      ([event]) => event === "corpus_projection.engine_refusals_retried",
+    );
+  } finally {
+    info.mockRestore();
+  }
+  expect(retried).toEqual([
+    [
+      "corpus_projection.engine_refusals_retried",
+      { indexId: expect.any(String), documents: 2, refusals: 3 },
+    ],
+  ]);
+  expect(result.status).toBe("completed");
+  expect(result.applied).toBe(2);
+  expect(result.unknownCleanupPending).toBe(0);
+  expect(
+    await db
+      .select({ status: corpusIndexProjectionIntents.status })
+      .from(corpusIndexProjectionIntents)
+      .where(inArray(corpusIndexProjectionIntents.entityId, [...entityIds])),
+  ).toEqual(entityIds.map(() => ({ status: "applied" })));
+});
 
 test("an engine fault leaves later requests unattempted", async () => {
   const entityIds = await seedLegislation([9, 10]);

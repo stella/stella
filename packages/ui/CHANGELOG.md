@@ -1,5 +1,15 @@
 # @stll/ui
 
+## 0.92.0
+
+### Minor Changes
+
+- [#9800](https://github.com/stella/stella/pull/9800) [`684c8e0`](https://github.com/stella/stella/commit/684c8e0f7f5398b728ee4822ab130bc02027f37f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `DateRangeFilter` takes `orientation="horizontal"` to lay the from and to bounds side by side.
+
+### Patch Changes
+
+- [#9791](https://github.com/stella/stella/pull/9791) [`164c5dc`](https://github.com/stella/stella/commit/164c5dcfd507aee3a45bfe4ee85299403e00eaae) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Install tailwind-merge 3.7.1. `PopoverTitle` takes `size="sm"`, a small title with its own line height. `Kbd` and `DocumentIdentityBadge` drop a `leading-*` class their own size already replaced, and the court badge inside `DocumentIdentityBadge` keeps its inherited line height at the narrow size; rendering is unchanged.
+
 ## 0.91.0
 
 ### Minor Changes
