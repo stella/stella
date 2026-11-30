@@ -70,7 +70,7 @@ const apexCourtExamples = (): string =>
   }).join("; ");
 
 const CONTINUATION_TAIL =
-  ' Under load it may answer status "running": not a failure. After retryAfterMs, repeat the call with continuation_token; "partial" is never the full answer.';
+  ' Under load it may answer status "running": not a failure. After retryAfterMs, repeat the call with continuation_token; "partial" is never the full answer. A run that ran out of time answers public_read_timeout instead: follow its hint.';
 
 const SEARCH_CASE_LAW_TEXTS = {
   off: {

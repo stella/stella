@@ -852,10 +852,13 @@ const CANARY_SCHEDULE_MS = 10 * 60 * 1000;
 
 /**
  * Real courts the filtered search rotates through, one per scheduled run. A
- * finished answer is kept for its identical call for ten minutes, so the same
- * filter in two consecutive runs would be answered from that store and never
- * reach the database; with three courts each combination recurs every thirty
- * minutes.
+ * run that went past the response deadline issued a token, and its finished
+ * answer is then kept for the identical call for ten minutes: the same filter
+ * in the next run would be answered from that store and never reach the
+ * database. A run that answered in time keeps nothing, so rotation only
+ * matters after a slow one. With three courts each combination recurs every
+ * thirty minutes; the daily full run and manual runs share the court of the
+ * scheduled slot they fall in.
  */
 const FILTERED_SEARCH_COURTS = ["NS", "NSS", "ÚS"] as const;
 

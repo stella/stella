@@ -34,6 +34,13 @@ export const createFakeContinuationStore = () => {
         put(`spec:${id}`, spec, ttl);
       }),
     readFinished: async (id) => await guarded(() => live(`done:${id}`)),
+    readFinishedTtl: async (id) =>
+      await guarded(() => {
+        const entry = values.get(`done:${id}`);
+        return entry === undefined || entry.expiresAt <= clock
+          ? null
+          : entry.expiresAt - clock;
+      }),
     writeFinished: async (id, done, ttl) =>
       await guarded(() => {
         put(`done:${id}`, done, ttl);

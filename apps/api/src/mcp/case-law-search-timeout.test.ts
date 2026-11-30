@@ -207,7 +207,7 @@ const cancelledStatement = () =>
     severity: "ERROR",
   });
 
-test("any mix of finished and timed-out phrasings answers one documented shape, and polling never reopens it", async () => {
+test("any mix of finished and timed-out phrasings answers one documented shape, and polling repeats a timeout at most once", async () => {
   state.setConfig("FEATURE_PUBLIC_LAW", true);
   const { safeDb, scopedDb } = createScopedDbMock({
     query: { organizationSettings: { findFirst: async () => undefined } },
@@ -334,12 +334,28 @@ test("any mix of finished and timed-out phrasings answers one documented shape, 
         expect(JSON.stringify(answer)).not.toContain("SQL diagnostics");
         expect(isRecord(answer) && answer["status"] === "running").toBe(false);
 
-        // Whatever it ended in, the token reads it again and runs nothing.
-        if (token !== undefined) {
-          const searchesBefore = searches;
+        if (token === undefined) {
+          return;
+        }
+        const searchesBefore = searches;
+        if (!timedOut.every(Boolean)) {
+          // A page: the token reads it again and runs nothing.
           expect(payloadOf(await call(5000, token))).toEqual(answer);
           expect(searches).toBe(searchesBefore);
+          return;
         }
+        // Told once, the token's next call is the one repeat; it runs out of
+        // time again, and from then on nothing runs it.
+        const repeated = payloadOf(await call(5000, token));
+        expect(repeated).toMatchObject({
+          error: { code: "public_read_timeout", retryable: false },
+        });
+        expect(searches).toBeGreaterThan(searchesBefore);
+        const searchesAfterRepeat = searches;
+        expect(payloadOf(await call(5000, token))).toMatchObject({
+          error: { code: "public_read_timeout", retryable: false },
+        });
+        expect(searches).toBe(searchesAfterRepeat);
       },
     ),
     { numRuns: 40, seed: propertySeed() },

@@ -4,9 +4,11 @@ import {
   isLegacyRequest,
   McpServer,
 } from "@modelcontextprotocol/server";
+import { panic } from "better-result";
 import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
+import { courtCitationGrammarOf } from "@stll/api-contract/court-citation-directory";
 import {
   DESKTOP_ACCOUNT_POLICY,
   DESKTOP_ACCOUNT_PROTOCOL_HEADER,
@@ -18,6 +20,10 @@ import { apiRoutes } from "@/api/api-routes";
 import { VerifiedDesktopDeviceProof } from "@/api/lib/business-registries/desktop/proof";
 import { bridgeOauthUiRedirect } from "@/api/lib/oauth-ui-fragment";
 import { SAMPLE_MATTERS } from "@/api/lib/review-organization/sample-data";
+import {
+  readCourtFilter,
+  storedCourtCatalog,
+} from "@/api/mcp/case-law-court-filter";
 
 import {
   AUTHENTICATED_PROBES,
@@ -1566,6 +1572,24 @@ describe("court-filtered search probe", () => {
     expect(courts.at(3)).toBe(courts.at(0));
     expect(filteredSearchArguments(TEN_MINUTES_MS - 1)).toEqual(args);
     expect(args.queries).toHaveLength(3);
+  });
+
+  test("each court it rotates through filters exactly one Czech court", () => {
+    const grammar =
+      courtCitationGrammarOf("CZE") ?? panic("No Czech court directory");
+    const catalog = storedCourtCatalog(
+      "CZE",
+      grammar.courts.map(({ name }) => name),
+    );
+    for (const slot of [0, 1, 2]) {
+      const { court } = filteredSearchArguments(slot * TEN_MINUTES_MS);
+      const reading = readCourtFilter({ court, catalog });
+      expect(reading.type, court).toBe("court");
+      expect(
+        reading.type === "court" ? reading.courts : [],
+        court,
+      ).toHaveLength(1);
+    }
   });
 
   test("passes only a finished answer for every phrasing", () => {

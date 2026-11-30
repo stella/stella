@@ -3,8 +3,11 @@ import { SQL } from "bun";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import { waitFor } from "@stll/test-kit";
+
 import { toSafeId } from "@/api/lib/branded-types";
 import { ActionAdmissionError } from "@/api/lib/errors/action-admission-error";
+import { createCorpusSearchAdmission } from "@/api/lib/legal-search/corpus-index-admission";
 import type { PublicReadContinuationLimits } from "@/api/lib/legal-search/public-read-continuation";
 import {
   flushFailureObservations,
@@ -57,7 +60,7 @@ const admitAlways: AdmitPublicRead = async ({ run }) =>
   });
 
 const harness = (
-  answer: () => InternalToolResult<Data>,
+  answer: () => InternalToolResult<Data> | Promise<InternalToolResult<Data>>,
   admitPublicRead: AdmitPublicRead = admitAlways,
 ) => {
   const fake = createFakeContinuationStore();
@@ -91,7 +94,7 @@ const harness = (
       execute: async () => {
         runs += 1;
         await gate.promise;
-        return answer();
+        return await answer();
       },
       finish: async (response) => await Promise.resolve(response),
     });
@@ -144,6 +147,15 @@ describe("public read continuation over MCP", () => {
         structuredErrorResult({
           code: "internal_error",
           message: "Tool execution failed",
+        }),
+    },
+    {
+      name: "an engine that refused the read (429, 5xx), which narrowing cannot help",
+      answer: () =>
+        structuredErrorResult({
+          code: "upstream_unavailable",
+          message: "Case-law search is temporarily unavailable",
+          retryable: true,
         }),
     },
   ])(
@@ -266,7 +278,7 @@ describe("public read continuation over MCP", () => {
   describe("a read that runs out of time", () => {
     const errorOf = (response: unknown) => fieldOf(response, "error");
 
-    test.each([
+    const SHAPES = [
       {
         shape: "an answered timeout",
         answer: () =>
@@ -288,25 +300,183 @@ describe("public read continuation over MCP", () => {
           });
         },
       },
-    ])(
-      "$shape ends in a typed timeout its token keeps, never at capacity",
-      async ({ answer }) => {
+    ] as const;
+
+    const CASES = SHAPES.flatMap((shape) =>
+      (["with its token", "as a fresh call"] as const).map((repeat) => ({
+        ...shape,
+        repeat,
+      })),
+    );
+
+    test.each(CASES)(
+      "$shape: told once, repeated once $repeat, then closed to every call",
+      async ({ answer, repeat }) => {
         const run = harness(answer);
-        const { token, collected: first } = await collected(run);
-        for (const response of [first, await run.call(2000, token)]) {
+        const token = tokenOf(await run.call(0));
+        run.release();
+        // Polling hears the timeout and never reruns it.
+        const told = await run.call(2000, token);
+        expect(errorOf(told)).toMatchObject({
+          code: "public_read_timeout",
+          retryable: true,
+        });
+        const hint = fieldOf(errorOf(told), "hint");
+        expect(hint).toContain("once more");
+        expect(hint).toContain("without continuation_token");
+        expect(JSON.stringify(told)).not.toContain("capacity");
+        expect(JSON.stringify(told)).not.toContain("SQL diagnostics");
+        expect(run.runs()).toBe(1);
+        // The documented repeat runs, whichever way it arrives.
+        const repeated =
+          repeat === "with its token"
+            ? await run.call(2000, token)
+            : await run.call(2000);
+        expect(run.runs()).toBe(2);
+        for (const response of [
+          repeated,
+          await run.call(2000, token),
+          await run.call(2000),
+        ]) {
           expect(errorOf(response)).toMatchObject({
             code: "public_read_timeout",
-            retryable: true,
+            retryable: false,
+            retryAfterMs: limits.retentionMs,
           });
-          const hint = fieldOf(errorOf(response), "hint");
-          expect(hint).toContain("without continuation_token");
-          expect(JSON.stringify(response)).not.toContain("capacity");
-          expect(JSON.stringify(response)).not.toContain("SQL diagnostics");
+          expect(fieldOf(errorOf(response), "hint")).toContain(
+            "Do not repeat it unchanged",
+          );
         }
-        // Polling never reruns a read that ran out of time.
-        expect(run.runs()).toBe(1);
+        expect(run.runs()).toBe(2);
       },
     );
+
+    test("a run that spent its budget queued for engine slots is capacity, not a timeout", async () => {
+      const engine = createCorpusSearchAdmission({ slots: 1 });
+      const held = await engine.acquire({
+        waitLimit: new AbortController().signal,
+      });
+      let starved = true;
+      const run = harness(async () => {
+        if (!starved) {
+          return toolDataResult<Data, Data>({ ok: true });
+        }
+        // The run's reads wait for a slot until their time runs out.
+        const queued = await engine.acquire({
+          waitLimit: AbortSignal.timeout(5),
+        });
+        expect(queued).toMatchObject({ type: "refused", reason: "expired" });
+        return structuredErrorResult({
+          code: "public_read_timeout",
+          message: "Case-law search exceeded its time budget.",
+          retryable: true,
+        });
+      });
+      const token = tokenOf(await run.call(0));
+      run.release();
+      expect(fieldOf(await run.call(2000, token), "data")).toMatchObject({
+        status: "running",
+        phase: "not_started",
+      });
+      starved = false;
+      expect(await run.call(2000, token)).toMatchObject({
+        status: "success",
+        data: { ok: true },
+      });
+      expect(run.runs()).toBe(2);
+      if (held.type === "admitted") {
+        held.release();
+      }
+    });
+
+    test("a wait that outlasts its first answer ends with the timeout of the run it waited on", async () => {
+      const fake = createFakeContinuationStore();
+      // Each "running" answer writes its work's spec.
+      let runningAnswers = 0;
+      const store = {
+        ...fake.store,
+        writeSpec: async (id: string, spec: string, ttlMs: number) => {
+          runningAnswers += 1;
+          return await fake.store.writeSpec(id, spec, ttlMs);
+        },
+      };
+      const continuation = createToolContinuation<
+        typeof argsSchema,
+        Data,
+        null
+      >(argsSchema, {
+        store,
+        ownerId: "a",
+        // One slot per caller, and a first answer that says "queued".
+        limits: { ...limits, perCallerConcurrency: 1, minRetryAfterMs: 200 },
+        progress: () => null,
+      });
+      const context = {
+        organizationId,
+        userId,
+        clientId: null,
+        testDependencies: { admitPublicRead: admitAlways },
+      };
+      // Another search by the same caller holds its only slot for a moment.
+      const blocker = Promise.withResolvers<undefined>();
+      await runContinuablePublicRead({
+        toolName: "search",
+        continuation,
+        args: { query: "other" },
+        continuationToken: undefined,
+        context: {
+          ...context,
+          testDependencies: {
+            ...context.testDependencies,
+            publicReadResponseDeadlineMs: 0,
+          },
+        },
+        execute: async () => {
+          await blocker.promise;
+          return toolDataResult<Data, Data>({ ok: true });
+        },
+        finish: async (response) => await Promise.resolve(response),
+      });
+      let runs = 0;
+      const waiting = waitForPublicRead({
+        toolName: "search",
+        continuation,
+        args: { query: "smlouva" },
+        context,
+        waitMs: 2000,
+        execute: async () => {
+          runs += 1;
+          return await Promise.resolve(
+            structuredErrorResult({
+              code: "public_read_timeout",
+              message: "Search exceeded its time budget.",
+              retryable: true,
+            }),
+          );
+        },
+      });
+      // Once the wait has been told "queued" and sleeps, the slot frees.
+      await waitFor(() => (runningAnswers >= 2 ? true : undefined), {
+        description: "the wait was answered queued",
+      });
+      blocker.resolve(undefined);
+      const waited = await waiting;
+      expect(waited).toMatchObject({
+        type: "finished",
+        result: {
+          status: "error",
+          error: { code: "public_read_timeout", retryable: true },
+        },
+      });
+      if (waited.type === "finished" && waited.result.status === "error") {
+        // The search tool takes no token, so its hint names none.
+        expect(JSON.stringify(waited.result.error)).not.toContain(
+          "continuation_token",
+        );
+      }
+      // It settled while the wait slept: read as this wait's answer.
+      expect(runs).toBe(1);
+    });
   });
 
   test("a store failure reaches the shared failure owner", async () => {

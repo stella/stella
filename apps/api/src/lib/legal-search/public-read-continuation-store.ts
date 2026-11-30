@@ -132,6 +132,11 @@ export const createContinuationStore = ({
       await write(continuationKey(id, "spec"), spec, ttl),
     readFinished: async (id) =>
       await readString(continuationKey(id, "finished")),
+    // PTTL answers -2 for a missing key and -1 for one without expiry.
+    readFinishedTtl: async (id) =>
+      (await send("PTTL", [continuationKey(id, "finished")])).map((reply) =>
+        typeof reply === "number" && reply > 0 ? reply : null,
+      ),
     writeFinished: async (id, finished, ttl) =>
       await write(continuationKey(id, "finished"), finished, ttl),
     readProgress: async (id) =>

@@ -161,7 +161,7 @@ if (!databaseUrl || !runPostgres) {
       }
     });
 
-    test("a statement cancelled in every phrasing ends in a typed timeout its token keeps, without running again", async () => {
+    test("a statement cancelled in every phrasing ends in a typed timeout its token hears without a rerun, repeated once at most", async () => {
       state.setConfig("FEATURE_PUBLIC_LAW", true);
       const continuation = createCaseLawContinuation({
         store: createFakeContinuationStore().store,
@@ -193,15 +193,23 @@ if (!databaseUrl || !runPostgres) {
         throw new Error("Expected a running answer with a token");
       }
       const token = first["continuationToken"];
+      const told = await call(5000, token);
+      expect(told.isError).toBe(true);
+      expect(payloadOf(told)).toMatchObject({
+        error: { code: "public_read_timeout", retryable: true },
+      });
+      // Polling heard the timeout without running the search again.
+      expect(searches).toBe(QUERIES.length);
+      // The next call is the one repeat; after it nothing runs, however often
+      // the token asks.
       for (let poll = 0; poll < 3; poll += 1) {
         const polled = await call(5000, token);
         expect(polled.isError).toBe(true);
         expect(payloadOf(polled)).toMatchObject({
-          error: { code: "public_read_timeout", retryable: true },
+          error: { code: "public_read_timeout", retryable: false },
         });
       }
-      // One run of three phrasings, however often the token asked.
-      expect(searches).toBe(QUERIES.length);
+      expect(searches).toBe(QUERIES.length * 2);
     });
   });
 }

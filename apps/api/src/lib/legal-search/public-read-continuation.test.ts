@@ -547,6 +547,8 @@ describe("public read continuation", () => {
         await instance.attach({ work, via: "token", responseDeadlineMs: 1000 });
       return {
         ...fake,
+        instance,
+        work,
         collect,
         runs: () => runs,
         pass: (ms: number) => {
@@ -556,11 +558,20 @@ describe("public read continuation", () => {
     };
 
     test("serve their token only for their retention", async () => {
-      const { collect, runs, pass } = await heldOnThisTask();
+      const { collect, runs, pass, instance, work } = await heldOnThisTask();
       expect((await collect()).status).toBe("finished");
       expect(runs()).toBe(1);
       pass(limits.retentionMs + 1);
-      expect((await collect()).status).toBe("finished");
+      // Past it, a token this task cannot place runs nothing blind.
+      expect(await collect()).toMatchObject({
+        status: "running",
+        phase: "not_started",
+      });
+      expect(runs()).toBe(1);
+      expect(
+        (await instance.attach({ work, via: "call", responseDeadlineMs: 1000 }))
+          .status,
+      ).toBe("finished");
       expect(runs()).toBe(2);
     });
 
@@ -711,7 +722,7 @@ describe("public read continuation", () => {
         via: "call",
         responseDeadlineMs: 5000,
       }),
-    ).toEqual({ status: "timed_out", token: "work-1" });
+    ).toEqual({ status: "timed_out", token: "work-1", repeat: "open" });
     expect(
       await instance.attach({
         work: workFor({ id: "work-2" }),
@@ -828,11 +839,19 @@ describe("public read continuation", () => {
       return { work, runs: () => counter.runs };
     };
 
+    const OPEN = { status: "timed_out", token: "work-1", repeat: "open" };
+    const CLOSED = {
+      status: "timed_out",
+      token: "work-1",
+      repeat: "closed",
+      retryAfterMs: limits.retentionMs,
+    };
+
     test.each(["thrown", "answered"] as const)(
-      "%s: final for its token, which never runs it again",
+      "%s: a token hears it once, its repeat runs once, then nothing runs it",
       async (how) => {
         const { store } = createFakeStore();
-        const { instance } = observedInstance(store, "a", { maxAttempts: 3 });
+        const { instance } = observedInstance(store, "a", { maxAttempts: 5 });
         const gate = deferred();
         const { work, runs } = timingOut(how, gate.promise);
         expect(
@@ -845,29 +864,41 @@ describe("public read continuation", () => {
             via: "token",
             responseDeadlineMs: 1000,
           });
-        for (let polls = 0; polls < 4; polls += 1) {
-          expect(await poll()).toEqual({
-            status: "timed_out",
-            token: "work-1",
-          });
-        }
+        // Polls before the timeout is told never run it again.
+        expect(await poll()).toEqual(OPEN);
         expect(runs()).toBe(1);
+        // Told once, the same token is the documented repeat.
+        expect(await poll()).toEqual(CLOSED);
+        expect(runs()).toBe(2);
+        for (let polls = 0; polls < 3; polls += 1) {
+          expect(await poll()).toEqual(CLOSED);
+        }
+        expect(
+          await instance.attach({
+            work,
+            via: "call",
+            responseDeadlineMs: 1000,
+          }),
+        ).toEqual(CLOSED);
+        expect(runs()).toBe(2);
       },
     );
 
-    test("a fresh call runs it again, but only until the attempts run out", async () => {
+    test("a fresh call repeats it once, and after a second timeout nothing runs it", async () => {
       const { store } = createFakeStore();
       const { instance, observed } = observedInstance(store, "a", {
-        maxAttempts: 3,
+        maxAttempts: 5,
       });
       const { work, runs } = timingOut("thrown", Promise.resolve(undefined));
       const call = async () =>
         await instance.attach({ work, via: "call", responseDeadlineMs: 1000 });
-      expect((await call()).status).toBe("timed_out");
-      expect((await call()).status).toBe("timed_out");
-      expect((await call()).status).toBe("timed_out");
-      expect(await call()).toEqual({ status: "exhausted", token: "work-1" });
-      expect(runs()).toBe(3);
+      expect(await call()).toEqual(OPEN);
+      expect(await call()).toEqual(CLOSED);
+      expect(await call()).toEqual(CLOSED);
+      expect(
+        await instance.attach({ work, via: "token", responseDeadlineMs: 1000 }),
+      ).toEqual(CLOSED);
+      expect(runs()).toBe(2);
       expect(
         observed.steps.flatMap((step) =>
           step.type === "run_settled" ? [[step.attempt, step.outcome]] : [],
@@ -875,28 +906,209 @@ describe("public read continuation", () => {
       ).toEqual([
         [1, "timed_out"],
         [2, "timed_out"],
-        [3, "timed_out"],
       ]);
     });
 
-    test("a token presented on another task reads the timeout instead of running it", async () => {
-      const { store } = createFakeStore();
+    test("a closed timeout says how long until the identical call runs again", async () => {
+      const fake = createFakeStore();
+      const { instance, pass } = observedInstance(fake.store, "a");
+      const { work } = timingOut("thrown", Promise.resolve(undefined));
+      const call = async () =>
+        await instance.attach({ work, via: "call", responseDeadlineMs: 1000 });
+      const elapse = (ms: number) => {
+        fake.advance(ms);
+        pass(ms);
+      };
+      await call();
+      await call();
+      elapse(limits.retentionMs - 4000);
+      expect(await call()).toEqual({ ...CLOSED, retryAfterMs: 4000 });
+      elapse(4000);
+      // The window ended: the work runs again, as a new search.
+      expect(await call()).toEqual(OPEN);
+    });
+
+    test("an answer after a timeout clears the count of timeouts before it", async () => {
+      const fake = createFakeStore();
+      const { instance } = observedInstance(fake.store, "a");
+      let timesOut = true;
+      const work = {
+        ...workFor({ readFailure: () => "timed_out" }),
+        run: async (args: Args) => {
+          await Promise.resolve();
+          return timesOut
+            ? Result.err("canceling statement due to statement timeout")
+            : Result.ok({ query: args.query, complete: false });
+        },
+      };
+      const call = async () =>
+        await instance.attach({ work, via: "call", responseDeadlineMs: 1000 });
+      expect(await call()).toEqual(OPEN);
+      // The repeat answers, and its answer replaces the timeout.
+      timesOut = false;
+      expect((await call()).status).toBe("finished");
+      fake.advance(limits.incompleteRetentionMs);
+      timesOut = true;
+      // A new timeout is the first again: its repeat is open.
+      expect(await call()).toEqual(OPEN);
+    });
+
+    test("a token on another task hears the timeout, and its repeat runs there once", async () => {
+      const fake = createFakeStore();
       const gate = deferred();
-      const owner = observedInstance(store, "a").instance;
+      const owner = observedInstance(fake.store, "a").instance;
       const { work, runs } = timingOut("thrown", gate.promise);
       await owner.attach({ work, via: "call", responseDeadlineMs: 0 });
-      const settled = owner.attach({
+      gate.resolve(undefined);
+      await until(() => fake.hasFinished("work-1"), "the run timed out");
+      const other = observedInstance(fake.store, "b").instance;
+      const poll = async () =>
+        await other.attach({ work, via: "token", responseDeadlineMs: 1000 });
+      expect(await poll()).toEqual(OPEN);
+      expect(runs()).toBe(1);
+      expect(await poll()).toEqual(CLOSED);
+      expect(await poll()).toEqual(CLOSED);
+      expect(runs()).toBe(2);
+    });
+
+    /** An instance whose follow polls come round, on a clock that stands. */
+    const followingInstance = (store: ContinuationStore, ownerId: string) =>
+      createPublicReadContinuation<Args, Answer, Progress>({
+        codec,
+        store,
+        ownerId,
+        limits,
+        now: () => 0,
+        // A follow poll yields to the run it follows, on no clock at all.
+        sleep: async () => {
+          await Promise.resolve();
+        },
+      });
+
+    test("a fresh call following the run on another task ends with its timeout, never runs it again", async () => {
+      const fake = createFakeStore();
+      const gate = deferred();
+      const owner = observedInstance(fake.store, "a").instance;
+      const { work, runs } = timingOut("thrown", gate.promise);
+      await owner.attach({ work, via: "call", responseDeadlineMs: 0 });
+      const following = followingInstance(fake.store, "b").attach({
         work,
         via: "call",
         responseDeadlineMs: 1000,
       });
       gate.resolve(undefined);
-      expect((await settled).status).toBe("timed_out");
-      const other = observedInstance(store, "b").instance;
-      expect(
-        await other.attach({ work, via: "token", responseDeadlineMs: 1000 }),
-      ).toEqual({ status: "timed_out", token: "work-1" });
+      expect(await following).toEqual(OPEN);
       expect(runs()).toBe(1);
+    });
+
+    test("a call following a repeat ends with the repeat's timeout, not the one it found", async () => {
+      const fake = createFakeStore();
+      const gate = deferred();
+      const owner = observedInstance(fake.store, "a").instance;
+      let first = true;
+      const counter = { runs: 0 };
+      const work = {
+        ...workFor({ readFailure: () => "timed_out" }),
+        run: async () => {
+          counter.runs += 1;
+          if (!first) {
+            await gate.promise;
+          }
+          first = false;
+          return Result.err("canceling statement due to statement timeout");
+        },
+      };
+      expect(
+        await owner.attach({ work, via: "call", responseDeadlineMs: 1000 }),
+      ).toEqual(OPEN);
+      // The repeat starts on the owner; an identical call follows it.
+      await owner.attach({ work, via: "call", responseDeadlineMs: 0 });
+      const following = followingInstance(fake.store, "b").attach({
+        work,
+        via: "call",
+        responseDeadlineMs: 1000,
+      });
+      gate.resolve(undefined);
+      expect(await following).toEqual(CLOSED);
+      expect(counter.runs).toBe(2);
+    });
+
+    test("with the store down, a token on a task that holds nothing runs nothing", async () => {
+      const fake = createFakeStore();
+      const gate = deferred();
+      const owner = observedInstance(fake.store, "a").instance;
+      const { work, runs } = timingOut("thrown", gate.promise);
+      await owner.attach({ work, via: "call", responseDeadlineMs: 0 });
+      gate.resolve(undefined);
+      await until(() => fake.hasFinished("work-1"), "the run timed out");
+      fake.setAvailable(false);
+      const other = observedInstance(fake.store, "b", {
+        maxAttempts: 2,
+      }).instance;
+      const poll = async () =>
+        await other.attach({ work, via: "token", responseDeadlineMs: 1000 });
+      expect(await poll()).toMatchObject({
+        status: "running",
+        phase: "not_started",
+      });
+      expect(await poll()).toMatchObject({ status: "running" });
+      // An outage still ends: each such call counts.
+      expect(await poll()).toEqual({ status: "exhausted", token: "work-1" });
+      expect(runs()).toBe(1);
+      // The task that ran it still answers from what it kept.
+      expect(
+        await owner.attach({ work, via: "token", responseDeadlineMs: 1000 }),
+      ).toEqual(OPEN);
+    });
+
+    test("a storm of timeouts does not evict an answer the store refused", async () => {
+      const fake = createFakeStore();
+      const { instance } = observedInstance(fake.store, "a");
+      fake.setAvailable(false);
+      const gate = deferred();
+      const kept = workFor({
+        id: "kept",
+        run: async (args) => {
+          await gate.promise;
+          return { query: args.query, complete: true };
+        },
+      });
+      expect(
+        (
+          await instance.attach({
+            work: kept,
+            via: "call",
+            responseDeadlineMs: 0,
+          })
+        ).status,
+      ).toBe("running");
+      gate.resolve(undefined);
+      expect(
+        await instance.attach({
+          work: kept,
+          via: "token",
+          responseDeadlineMs: 1000,
+        }),
+      ).toMatchObject({ status: "finished" });
+      for (let index = 0; index < 40; index += 1) {
+        const { work } = timingOut("thrown", Promise.resolve(undefined));
+        // db-await-in-loop: each timeout must land before the next.
+        await instance.attach({
+          work: { ...work, workId: `storm-${String(index)}` },
+          via: "call",
+          responseDeadlineMs: 1000,
+        });
+      }
+      expect(
+        await instance.attach({
+          work: kept,
+          via: "token",
+          responseDeadlineMs: 1000,
+        }),
+      ).toEqual({
+        status: "finished",
+        result: { query: "kept", complete: true },
+      });
     });
 
     test("every answer and every run is reported, the timeout included", async () => {
@@ -974,7 +1186,7 @@ describe("public read continuation", () => {
   test("with the store down, a run without capacity still gives up after its attempts", async () => {
     const { store, setAvailable } = createFakeStore();
     setAvailable(false);
-    const instance = createInstance(store, "a", { maxAttempts: 2 });
+    const instance = createInstance(store, "a", { maxAttempts: 3 });
     let runs = 0;
     const work = workFor({
       readFailure: () => "capacity",
@@ -983,11 +1195,16 @@ describe("public read continuation", () => {
         throw new Error("no slot");
       },
     });
-    const attempt = async () =>
-      await instance.attach({ work, via: "token", responseDeadlineMs: 1000 });
-    expect((await attempt()).status).toBe("running");
-    expect((await attempt()).status).toBe("running");
-    expect(await attempt()).toEqual({ status: "exhausted", token: "work-1" });
+    const attempt = async (via: "call" | "token") =>
+      await instance.attach({ work, via, responseDeadlineMs: 1000 });
+    expect((await attempt("call")).status).toBe("running");
+    expect((await attempt("call")).status).toBe("running");
+    // A token runs nothing it cannot place, but it counts.
+    expect((await attempt("token")).status).toBe("running");
+    expect(await attempt("token")).toEqual({
+      status: "exhausted",
+      token: "work-1",
+    });
     expect(runs).toBe(2);
   });
 
@@ -1012,7 +1229,7 @@ describe("public read continuation", () => {
     expect(runs).toBe(3);
   });
 
-  test("any run outcomes and store outages end within the attempts, and a timeout or exhaustion stays final", async () => {
+  test("any run outcomes and store outages end within the attempts, a timeout is repeated at most once, and what is final stays final", async () => {
     const RUN_BEHAVIOURS = [
       "complete",
       "incomplete",
@@ -1024,12 +1241,16 @@ describe("public read continuation", () => {
     type RunBehaviour = (typeof RUN_BEHAVIOURS)[number];
     const maxAttempts = 3;
     const polls = maxAttempts + 4;
-    const FINAL_STATUSES: ReadonlySet<string> = new Set([
-      "timed_out",
-      "exhausted",
-    ]);
+    type Outcome = ContinuationOutcome<Answer, Progress>;
+    /** Exhaustion, or a timeout with no repeat left: nothing runs after it. */
+    const isFinal = (outcome: Outcome) =>
+      outcome.status === "exhausted" ||
+      (outcome.status === "timed_out" && outcome.repeat === "closed");
+    /** Still owed an answer: the client calls again. */
+    const callsAgain = (outcome: Outcome) =>
+      outcome.status === "running" || outcome.status === "timed_out";
     await assertProperty(
-      "a token ends within its attempts and a timeout or exhaustion stays final",
+      "a token ends within its attempts, a timeout is repeated at most once, and what is final stays final",
       fc.asyncProperty(
         fc.array(fc.constantFrom(...RUN_BEHAVIOURS), {
           minLength: 1,
@@ -1040,6 +1261,7 @@ describe("public read continuation", () => {
           const { store, setAvailable } = createFakeStore();
           const instance = createInstance(store, "a", { maxAttempts });
           let runs = 0;
+          let timedOutRuns = 0;
           const behaviourOf = (run: number): RunBehaviour =>
             behaviours.at(Math.min(run, behaviours.length - 1)) ?? "complete";
           const work = {
@@ -1054,6 +1276,12 @@ describe("public read continuation", () => {
             run: async (args: Args) => {
               const behaviour = behaviourOf(runs);
               runs += 1;
+              if (
+                behaviour === "timed_out_answered" ||
+                behaviour === "timed_out_thrown"
+              ) {
+                timedOutRuns += 1;
+              }
               switch (behaviour) {
                 case "complete":
                   return Result.ok({ query: args.query, complete: true });
@@ -1081,17 +1309,13 @@ describe("public read continuation", () => {
                 : { type: "incomplete" as const };
             },
           };
-          const statuses: ContinuationOutcome<Answer, Progress>["status"][] =
-            [];
+          const outcomes: Outcome[] = [];
           for (const [index, up] of storeUp.entries()) {
-            // A client polls while told "running", and here keeps polling
-            // after a final answer to see it stay; an answer ends the loop.
-            const last = statuses.at(-1);
-            if (
-              last !== undefined &&
-              last !== "running" &&
-              !FINAL_STATUSES.has(last)
-            ) {
+            // A client calls again while told "running" or of a timeout, and
+            // here keeps calling after a final answer to see it stay; an
+            // answer ends the loop.
+            const last = outcomes.at(-1);
+            if (last !== undefined && !callsAgain(last)) {
               break;
             }
             setAvailable(up);
@@ -1109,21 +1333,24 @@ describe("public read continuation", () => {
                 limits.maxRetryAfterMs,
               );
             }
-            const final = statuses.find((status) => FINAL_STATUSES.has(status));
+            const final = outcomes.find(isFinal);
             if (final !== undefined) {
               // Final means final: the same answer, and no run behind it.
-              expect(outcome.status).toBe(final);
+              expect(outcome.status).toBe(final.status);
+              expect(isFinal(outcome)).toBe(true);
               expect(runs).toBe(runsBefore);
             }
-            statuses.push(outcome.status);
+            outcomes.push(outcome);
           }
           // Something other than "running" within the attempts.
           expect(
-            statuses
+            outcomes
               .slice(0, maxAttempts + 1)
-              .some((status) => status !== "running"),
+              .some(({ status }) => status !== "running"),
           ).toBe(true);
           expect(runs).toBeLessThanOrEqual(maxAttempts);
+          // The run that timed out and its one repeat, never a third.
+          expect(timedOutRuns).toBeLessThanOrEqual(2);
         },
       ),
       { numRuns: 300, seed: propertySeed() },
