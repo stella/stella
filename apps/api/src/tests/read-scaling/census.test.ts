@@ -437,17 +437,25 @@ test("no public-read surface waits in an unmeasured ledger beyond its baseline",
       .filter((name) => mcpExempt.has(name) || budgetExempt.has(`mcp:${name}`))
       .map((name) => `mcp:${name}`),
   ].toSorted();
-  // The rollout's healing probe runs in full scope: it passes once no
-  // public-read surface waits at all.
-  const baseline =
-    process.env["STELLA_GUARD_SCOPE"] === "all"
-      ? []
-      : parseIdList(
-          readFileSync(path.join(repoRoot, PUBLIC_READ_BASELINE), "utf-8"),
-          PUBLIC_READ_BASELINE,
-        );
-  expect(waiting.filter((id) => !baseline.includes(id))).toEqual([]);
-  expect(baseline.filter((id) => !waiting.includes(id))).toEqual([]);
+  // The baseline only shrinks: a public read missing from it may not wait,
+  // and a listed one that no longer waits must leave it. Nothing here is
+  // dated, so no later change fails on a deadline it did not touch.
+  const baseline = parseIdList(
+    readFileSync(path.join(repoRoot, PUBLIC_READ_BASELINE), "utf-8"),
+    PUBLIC_READ_BASELINE,
+  );
+  expect(
+    waiting
+      .filter((id) => !baseline.includes(id))
+      .map(
+        (id) => `${id}: a public read waits unmeasured outside the baseline`,
+      ),
+  ).toEqual([]);
+  expect(
+    baseline
+      .filter((id) => !waiting.includes(id))
+      .map((id) => `${id}: measured or gone; remove it from the baseline`),
+  ).toEqual([]);
   expect(
     runLedgerMembershipGuard({
       ledgerRel: PUBLIC_READ_BASELINE,

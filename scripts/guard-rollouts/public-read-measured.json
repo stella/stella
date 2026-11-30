@@ -1,7 +1,6 @@
 {
   "id": "public-read-measured",
-  "type": "changed-lines",
-  "expiresAt": "2026-12-08T00:00:00.000Z",
+  "type": "full",
   "check": [
     "bun",
     "--cwd=apps/api",

@@ -99,7 +99,8 @@ shrink-only ledger; a reason that stops holding fails until its entry
 changes. Entries can be removed as coverage lands, never added to silence a
 new failure. A public-read surface (a route the public corpus policy classes,
 or a tool one exposes) may not wait in any unmeasured ledger beyond its
-shrinking baseline (`tests/read-scaling/public-read-unmeasured.json`).
+shrink-only baseline (`tests/read-scaling/public-read-unmeasured.json`);
+an entry leaves once its surface is measured.
 `pendingWriteHarness` records the current mutating surfaces until their harness
 lands. Existing entries are shrink-only. A write route that the same change
 adds may enter with its reason (`withNewWriteRoutes` in
