@@ -70,12 +70,18 @@ export const TranslateAnswersControl = ({
       }
       onLanguageChange(targetLang);
       setOpen(false);
-      stellaToast.add({
-        title: t("aiColumns.translateDone", {
-          count: response.data.translated,
-        }),
-        type: "success",
-      });
+      const { translated, failed } = response.data;
+      stellaToast.add(
+        failed > 0
+          ? {
+              title: t("aiColumns.translateFailed", { failed, translated }),
+              type: "warning",
+            }
+          : {
+              title: t("aiColumns.translateDone", { count: translated }),
+              type: "success",
+            },
+      );
       await queryClient.invalidateQueries({
         queryKey: entitiesKeys.all(workspaceId),
       });

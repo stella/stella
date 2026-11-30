@@ -234,9 +234,14 @@ const cellsTranslate = createSafeHandler(
     );
 
     let written = 0;
+    let unchanged = 0;
     for (const cell of cells) {
       const text = translated.get(cell.fieldId);
-      if (text === undefined || text === cell.text) {
+      if (text === undefined) {
+        continue;
+      }
+      if (text === cell.text) {
+        unchanged += 1;
         continue;
       }
       const result = yield* writeFieldValue({
@@ -257,7 +262,8 @@ const cellsTranslate = createSafeHandler(
 
     return Result.ok({
       translated: written,
-      skipped: cells.length - written,
+      unchanged,
+      failed: cells.length - written - unchanged,
     });
   },
 );

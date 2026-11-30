@@ -15,6 +15,7 @@
     "selectedRun": "تشغيل أعمدة الذكاء الاصطناعي لـ {count, plural, zero {# صف} one {# صف} two {# صفين} few {# صفوف} many {# صفًا} other {# صف}}",
     "translateAnswers": "ترجمة الإجابات",
     "translateDone": "{count, plural, =0 {لم تكن هناك إجابات تحتاج إلى ترجمة.} zero {تمت ترجمة # إجابة.} one {تمت ترجمة إجابة واحدة.} two {تمت ترجمة إجابتين.} few {تمت ترجمة # إجابات.} many {تمت ترجمة # إجابة.} other {تمت ترجمة # إجابة.}}",
+    "translateFailed": "{failed, plural, zero {تعذّرت ترجمة # إجابة} one {تعذّرت ترجمة إجابة واحدة} two {تعذّرت ترجمة إجابتين} few {تعذّرت ترجمة # إجابات} many {تعذّرت ترجمة # إجابة} other {تعذّرت ترجمة # إجابة}} (المترجمة: {translated, number}). حاول مرة أخرى.",
     "translateNoColumns": "اعرض عمود ذكاء اصطناعي لترجمة إجاباته.",
     "translatePickLanguage": "اختر لغة أولًا.",
     "translateSelectedRows": "{count, plural, zero {ترجمة # صف} one {ترجمة صف واحد} two {ترجمة صفين} few {ترجمة # صفوف} many {ترجمة # صفًا} other {ترجمة # صف}}",

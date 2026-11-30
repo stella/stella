@@ -15,6 +15,7 @@
     "selectedRun": "Spustiť AI stĺpce pre {count, plural, one {# riadok} few {# riadky} many {# riadka} other {# riadkov}}",
     "translateAnswers": "Preložiť odpovede",
     "translateDone": "{count, plural, =0 {Žiadne odpovede nebolo treba prekladať.} one {Preložená # odpoveď.} few {Preložené # odpovede.} many {Preložených # odpovede.} other {Preložených # odpovedí.}}",
+    "translateFailed": "{failed, plural, one {# odpoveď sa nepodarilo preložiť} few {# odpovede sa nepodarilo preložiť} many {# odpovede sa nepodarilo preložiť} other {# odpovedí sa nepodarilo preložiť}} (preložené: {translated, number}). Skúste to znova.",
     "translateNoColumns": "Zobrazte AI stĺpec, aby ste mohli preložiť jeho odpovede.",
     "translatePickLanguage": "Najprv vyberte jazyk.",
     "translateSelectedRows": "{count, plural, one {Preložiť # riadok} few {Preložiť # riadky} many {Preložiť # riadka} other {Preložiť # riadkov}}",

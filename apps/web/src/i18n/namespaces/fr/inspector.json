@@ -15,6 +15,7 @@
     "selectedRun": "Exécuter les colonnes IA pour {count, plural, one {# ligne} other {# lignes} many {# lignes}}",
     "translateAnswers": "Traduire les réponses",
     "translateDone": "{count, plural, =0 {Aucune réponse à traduire.} one {# réponse traduite.} many {# réponses traduites.} other {# réponses traduites.}}",
+    "translateFailed": "{failed, plural, one {# réponse n’a pas pu être traduite} many {# réponses n’ont pas pu être traduites} other {# réponses n’ont pas pu être traduites}} ({translated, number} traduites). Réessayez.",
     "translateNoColumns": "Affichez une colonne IA pour traduire ses réponses.",
     "translatePickLanguage": "Choisissez d’abord une langue.",
     "translateSelectedRows": "{count, plural, one {Traduire # ligne} many {Traduire # lignes} other {Traduire # lignes}}",

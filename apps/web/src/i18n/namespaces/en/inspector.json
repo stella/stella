@@ -15,6 +15,7 @@
     "selectedRun": "Run AI columns for {count, plural, one {# row} other {# rows}}",
     "translateAnswers": "Translate answers",
     "translateDone": "{count, plural, =0 {No answers needed translating.} one {Translated # answer.} other {Translated # answers.}}",
+    "translateFailed": "{failed, plural, one {# answer could not be translated} other {# answers could not be translated}} ({translated, number} translated). Try again.",
     "translateNoColumns": "Show an AI column to translate its answers.",
     "translatePickLanguage": "Choose a language first.",
     "translateSelectedRows": "{count, plural, one {Translate # row} other {Translate # rows}}",
