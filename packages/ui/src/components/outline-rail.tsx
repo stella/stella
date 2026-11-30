@@ -167,13 +167,10 @@ const OutlineRowPortraits = ({
 }: {
   portraits: readonly OutlinePortrait[];
 }) => (
-  <span
-    aria-hidden
-    className="me-1.5 flex shrink-0 -space-x-1.5 rtl:space-x-reverse"
-  >
+  <span aria-hidden className="overlap-stack overlap-stack-1.5 me-1.5 shrink-0">
     {portraits.slice(0, MAX_ROW_PORTRAITS).map((portrait) => (
       <ReviewAuthorAvatar
-        className={cn("ring-background size-6 ring-2", HEAD_FRAME_CLASS)}
+        className={cn("size-6", HEAD_FRAME_CLASS)}
         fallbackClassName="text-[10px]"
         image={portrait.image}
         key={portrait.name}

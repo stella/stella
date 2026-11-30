@@ -69,6 +69,10 @@ import { requireProfessionalUseForSignedInRoute } from "@/routes/-auth-context";
 import { createRootHead } from "@/routes/-root-head";
 import { RootPendingComponent } from "@/routes/-root-pending";
 import { StrayFileDropGuard } from "@/routes/-stray-file-drop-guard";
+import {
+  APP_ROOT_ID,
+  TextSelectionDragGuard,
+} from "@/routes/-text-selection-drag-guard";
 import "@/styles/app.css";
 import "@/styles/print.css";
 
@@ -286,12 +290,13 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
 
 function RootApp() {
   return (
-    <div className="flex h-dvh w-full flex-col" id="app">
+    <div className="flex h-dvh w-full flex-col" id={APP_ROOT_ID}>
       <ApiVersionMismatchProvider>
         <AppFrameHost>
           <Outlet />
         </AppFrameHost>
         <StrayFileDropGuard />
+        <TextSelectionDragGuard />
         {DevRoot ? (
           <ClientOnly>
             <Suspense fallback={null}>

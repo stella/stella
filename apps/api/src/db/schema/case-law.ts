@@ -45,6 +45,7 @@ import {
   SITEMAP_MONTH_INDEX,
 } from "@/api/db/case-law-sitemap-indexes";
 import { CITATION_AUTHORITY_SWEEP_SCOPES } from "@/api/handlers/case-law/citation-authority-sweep-scope";
+import { CITATION_COURT_COUNTRIES } from "@/api/handlers/case-law/citation-court-country";
 import { CITATION_DECISION_TYPE_HINTS } from "@/api/handlers/case-law/citation-decision-type-hint";
 import { citationIdentifierMatchKeyPendingSql } from "@/api/handlers/case-law/citation-identifier-match-key";
 import { CITATION_KINDS } from "@/api/handlers/case-law/citation-kind-values";
@@ -304,6 +305,10 @@ const CITATION_KIND_SQL_VALUES = CITATION_KINDS.map((kind) =>
 
 const CITATION_DECISION_TYPE_HINT_SQL_VALUES = CITATION_DECISION_TYPE_HINTS.map(
   (hint) => sql.raw(`'${hint}'`),
+);
+
+const CITATION_COURT_COUNTRY_SQL_VALUES = CITATION_COURT_COUNTRIES.map(
+  (state) => sql.raw(`'${state}'`),
 );
 
 const CITATION_RESOLUTION_STATUS_SQL_VALUES = CITATION_RESOLUTION_STATUSES.map(
@@ -2840,6 +2845,18 @@ export const caseLawCitations = p.pgTable(
      */
     citedCourtHint: p.varchar("cited_court_hint", { length: 128 }),
     /**
+     * The country the citing text marked the cited court as belonging to
+     * ("Najvyššieho súdu Českej republiky" is `CZE`), ISO alpha-3 with `CSK`
+     * for Czechoslovakia; null when it named none. See
+     * `citation-court-country.ts`. Czech and Slovak courts share docket
+     * shapes, so this marker decides which corpus a citation resolves
+     * against (`citation-jurisdiction-policy.ts`).
+     */
+    citedCourtCountry: p.varchar("cited_court_country", {
+      length: 3,
+      enum: CITATION_COURT_COUNTRIES,
+    }),
+    /**
      * The sheet within the case file the citing text named ("č. j. 8 As
      * 287/2020-33"); null when it printed none. See
      * `citation-sheet-number.ts`. One docket names a file, which can hold
@@ -3053,6 +3070,13 @@ export const caseLawCitations = p.pgTable(
       // whatever else a dash happened to precede.
       "citations_cited_sheet_number_shape",
       sql`${t.citedSheetNumber} ~ '^[0-9]+$'`,
+    ),
+    p.check(
+      "citations_cited_court_country_values",
+      sql`${t.citedCourtCountry} IN (${sql.join(
+        CITATION_COURT_COUNTRY_SQL_VALUES,
+        sql.raw(","),
+      )})`,
     ),
     p.check(
       "citations_cited_decision_type_hint_values",

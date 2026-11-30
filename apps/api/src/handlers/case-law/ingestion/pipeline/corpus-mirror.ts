@@ -59,6 +59,7 @@ export type CorpusWritePayload = CorpusPayload & {
 
 type SettleCaseLawCorpusMirrorTxOptions = {
   decisionId: SafeId<"caseLawDecision">;
+  sourceId: SafeId<"caseLawSource">;
   persistedSourceHash: string | null;
   observationOrder: bigint;
   mirrorCarriesDocument: boolean;
@@ -77,6 +78,7 @@ type SettleCaseLawCorpusMirrorTxOptions = {
  */
 export const settleCaseLawCorpusMirrorTx = async ({
   decisionId,
+  sourceId,
   persistedSourceHash,
   observationOrder,
   mirrorCarriesDocument,
@@ -102,6 +104,7 @@ export const settleCaseLawCorpusMirrorTx = async ({
     .where(
       and(
         eq(caseLawDecisions.id, decisionId),
+        eq(caseLawDecisions.sourceId, sourceId),
         sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${persistedSourceHash}`,
         eq(caseLawDecisions.sourceObservationOrder, observationOrder),
         eq(

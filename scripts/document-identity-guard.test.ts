@@ -149,6 +149,24 @@ describe("document identity ownership guard", () => {
     expect(result.violations).toEqual([]);
   });
 
+  test("a row of chat text with an inline decision chip is not a document row", () => {
+    const chip = "apps/web/src/components/references/reference-chip.tsx";
+    const filename = "apps/web/src/components/chat/subtask-list.tsx";
+    const sources = fixture(
+      filename,
+      `import { ReferenceChip } from "@/components/references/reference-chip";
+      export const SubtaskList = ({ tasks }) => <ul>{tasks.map(task => <li><Answer text={task.text} /></li>)}</ul>;
+      const Answer = ({ text }) => <p><ReferenceChip reference={text.reference} /></p>;`,
+    );
+    sources.set(
+      chip,
+      `export const ReferenceChip = ({ reference }) => reference.type === "decision" ? <a>{reference.label}</a> : <span>{reference.label}</span>;`,
+    );
+    const result = checkDocumentIdentitySources(sources);
+    expect(result.surfaces).toEqual([]);
+    expect(result.violations).toEqual([]);
+  });
+
   test("follows a rendered adapter, rather than accepting an imported but unused badge", () => {
     const sources = fixture(
       "apps/web/src/features/statutes/rows.tsx",

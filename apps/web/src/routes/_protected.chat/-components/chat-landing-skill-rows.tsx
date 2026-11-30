@@ -111,8 +111,7 @@ const skillAuthor = ({ lastEdit }: SuggestedSkill): SkillAuthor => {
   }
 };
 
-const AVATAR_RING_CLASS =
-  "ring-background inline-flex shrink-0 rounded-full ring-2";
+const AVATAR_TRIGGER_CLASS = "inline-flex shrink-0 rounded-full";
 
 const SkillAuthorAvatar = ({ author }: { author: SkillAuthor }) => {
   const t = useTranslations();
@@ -126,7 +125,7 @@ const SkillAuthorAvatar = ({ author }: { author: SkillAuthor }) => {
             name,
             time: formatRelativeTime(author.edit.at),
           })}
-          render={<span className={AVATAR_RING_CLASS} />}
+          render={<span className={AVATAR_TRIGGER_CLASS} />}
         >
           <UserIdentityAvatar
             className="size-6"
@@ -140,7 +139,7 @@ const SkillAuthorAvatar = ({ author }: { author: SkillAuthor }) => {
       return (
         <Tooltip
           content={t("catalogue.firstParty")}
-          render={<span className={AVATAR_RING_CLASS} />}
+          render={<span className={AVATAR_TRIGGER_CLASS} />}
         >
           <span className="bg-muted text-foreground flex size-6 items-center justify-center rounded-full">
             <StellaMark className="size-3.5" />

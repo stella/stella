@@ -2,43 +2,30 @@ import { panic, type Result } from "better-result";
 import { Buffer } from "node:buffer";
 
 import { streamWithConcurrency } from "@stll/concurrency";
-import { chunk as chunkItems } from "@stll/concurrency/chunk";
 import { Temporal } from "@stll/time";
 
 import type { Transaction } from "@/api/db/types";
 import { errorFingerprint } from "@/api/lib/errors/utils";
 import { drainCaseLawRankingSignalChanges } from "@/api/lib/legal-search/case-law-ranking-signal-drain";
-import {
-  type CorpusIndexClient,
+import type {
+  CorpusIndexClient,
   CorpusIndexError,
 } from "@/api/lib/legal-search/corpus-index-client";
 import type { CorpusIndexIngestOutcome } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
-import {
-  type CorpusIndexManifest,
-  requireCorpusIndexManifest,
-} from "@/api/lib/legal-search/corpus-index-manifest";
+import type { CorpusProjectionAppendPacer } from "@/api/lib/legal-search/corpus-index-projection-append-pacer";
 import {
   CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
   type CorpusIndexProjectionAppendRequestCap,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
-  CORPUS_PROJECTION_APPEND_COMMIT_MODE,
   CORPUS_PROJECTION_APPEND_MAX_REQUEST_BYTES,
   CORPUS_PROJECTION_APPEND_MAX_REVISIONS,
-  CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
-  corpusIndexCommitTimeoutSecs,
-  type CorpusProjectionAppendCommitMode,
-  corpusProjectionAppendStartMarginMs,
-  proveCorpusProjectionRevisionsPresent,
+  CORPUS_PROJECTION_APPEND_START_MARGIN_MS,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import {
   type CorpusProjectionMaterial,
   readReservedCorpusProjectionMaterialsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-materials";
-import {
-  type CorpusProjectionProofCycleResult,
-  executeCorpusProjectionProofCycle,
-} from "@/api/lib/legal-search/corpus-index-projection-prover";
 import {
   cancelCorpusProjectionReservations,
   classifyCorpusProjectionReservationFailures,
@@ -62,10 +49,8 @@ import {
   CORPUS_PROJECTION_LEASE_MIN_MS,
   type CorpusProjectionAppendAbandonResult,
   type CorpusProjectionIntentLease,
-  proveAcceptedCorpusProjectionAppendsTx,
   recordAcceptedCorpusProjectionAppendsTx,
   reserveCorpusProjectionIntentsTx,
-  retireAcceptedCorpusProjectionAppendsTx,
   startCorpusProjectionAppendBatchTx,
   startCorpusProjectionMultipartAppendTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
@@ -78,44 +63,14 @@ import { logger } from "@/api/lib/observability/logger";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 
 type ProjectionTransactionRunner = IngestionTransactionRunner<Transaction>;
-type ProjectionAppendClient = Pick<
-  CorpusIndexClient,
-  "ingestCommittedBatch" | "ingestQueuedBatch" | "aggregate"
->;
-
 /**
- * Queued requests from existing coordinators also wait for publication. WAL
- * acceptance cannot authorize applied state, including during catch-up.
+ * The engine answers a queued request once the documents are in its
+ * write-ahead log, so a request holds its chain for seconds rather than the
+ * generation's commit window. The acceptance is recorded, never applied:
+ * only the proof drain's census after the publish barrier applies a revision
+ * (`drainCorpusProjectionProofs`).
  */
-export const ingestCorpusProjectionRequest = async (
-  client: Pick<ProjectionAppendClient, "ingestCommittedBatch">,
-  {
-    commitMode,
-    manifest,
-    indexId,
-    ndjson,
-  }: {
-    commitMode: CorpusProjectionAppendCommitMode;
-    /** The generation the request writes; its commit window bounds the wait. */
-    manifest: CorpusIndexManifest;
-    indexId: string;
-    ndjson: string;
-  },
-): Promise<CorpusIndexIngestOutcome> => {
-  switch (commitMode) {
-    case CORPUS_PROJECTION_APPEND_COMMIT_MODE.published:
-    case CORPUS_PROJECTION_APPEND_COMMIT_MODE.queued:
-      return await client.ingestCommittedBatch({
-        indexId,
-        ndjson,
-        observer: "unobserved",
-        commitTimeoutSecs: corpusIndexCommitTimeoutSecs(manifest),
-      });
-    default:
-      commitMode satisfies never;
-      return panic(`Unhandled append commit mode: ${String(commitMode)}`);
-  }
-};
+type ProjectionAppendClient = Pick<CorpusIndexClient, "ingestQueuedBatch">;
 
 const measured = async <Value>(
   operation: () => Promise<Value>,
@@ -132,28 +87,20 @@ type ExecuteCorpusProjectionAppendCycleOptions<
 > = CorpusProjectionAppendScopedWorkSelection<Family> & {
   runInTransaction: ProjectionTransactionRunner;
   client: ProjectionAppendClient;
+  /** The task's pacer for the engine this cycle appends to. */
+  pacer: CorpusProjectionAppendPacer;
   generation: string;
-  /**
-   * Coordinators may still request queued catch-up during rollout. Both
-   * modes now wait for publication before confirming applied state.
-   */
-  commitMode: CorpusProjectionAppendCommitMode;
   limit: number;
   /**
    * How long the cycle may read and buffer before its first append must
-   * start. The reservation lease is this plus the generation's start margin
-   * (`corpusProjectionAppendLeaseMs`), so a long commit window never leaves a
-   * cycle inside the margin before it has filled a request.
+   * start. The reservation lease is this plus the flush margin
+   * (`corpusProjectionAppendLeaseMs`), so no cycle is inside the margin
+   * before it has filled a request.
    */
   fillWindowMs: number;
   payloadReadConcurrency: number;
   retryDelayMs: number;
   payloadRetryLimit: number;
-  /**
-   * The previous cycle's `proof.afterIndexId`, or null: the cycle's proof pass
-   * takes the next index after it, so passes rotate over the indexes in scope.
-   */
-  proofAfterIndexId: string | null;
   payloadReader?: CorpusProjectionPayloadReader;
 };
 
@@ -182,20 +129,32 @@ type CorpusProjectionAppendCycleTiming = {
    * however it is actually spent.
    */
   documentBuildMs: number;
+  /** Time requests waited for their turn at the pacer before starting. */
+  paceMs: number;
   ingestMs: number;
   storeCommitMs: number;
 };
 
 export type CorpusProjectionAppendCycleResult = {
+  /**
+   * `paced`: the pacer had already booked more than the fill window for the
+   * cycle's index, so it reserved nothing rather than read payloads it would
+   * have to hand back; `cycleRetryDelayMs` is when it could reserve.
+   */
   status:
     | "idle"
+    | "paced"
     | "completed"
     | "append_unknown"
     | "append_blocked"
     | "engine_unavailable";
   cycleRetryDelayMs: number | null;
   reserved: number;
-  applied: number;
+  /**
+   * Revisions the engine accepted, recorded `append_committed`: the proof
+   * drain applies each once its census counts it exactly after its barrier.
+   */
+  accepted: number;
   staleCleanupPending: number;
   unknownCleanupPending: number;
   cancelled: number;
@@ -212,26 +171,17 @@ export type CorpusProjectionAppendCycleResult = {
   /** Revisions read whose stored AST was not read as written, by outcome. */
   storedAst: StoredAstReadCounts;
   requestCount: number;
-  /** The proof cycle this append cycle ran before it reserved. */
-  proof: CorpusProjectionProofCycleResult;
   timing: CorpusProjectionAppendCycleTiming;
 };
 
-type EmptyResultOptions = {
-  proof: CorpusProjectionProofCycleResult;
-  timing: CorpusProjectionAppendCycleTiming;
-};
-
-const emptyResult = ({
-  proof,
-  timing,
-}: EmptyResultOptions): CorpusProjectionAppendCycleResult => ({
+const emptyResult = (
+  timing: CorpusProjectionAppendCycleTiming,
+): CorpusProjectionAppendCycleResult => ({
   status: "idle",
   cycleRetryDelayMs: null,
-  proof,
   timing,
   reserved: 0,
-  applied: 0,
+  accepted: 0,
   staleCleanupPending: 0,
   unknownCleanupPending: 0,
   cancelled: 0,
@@ -280,41 +230,38 @@ type ProjectionAppendTail<Entry extends ProjectionAppendPart> = {
 };
 
 /**
+ * The part of the start lead kept for the start transaction itself: a pacing
+ * turn may use the rest, and one that would reach into this is refused.
+ */
+const CORPUS_PROJECTION_APPEND_START_TRANSACTION_ALLOWANCE_MS = 10_000;
+
+/**
  * How long before its start margin a buffered tail flushes: the time its
- * start transaction may take to run after the cycle decides to send it. The
- * start refuses a lease inside the margin (`startCorpusProjectionAppendBatchTx`),
- * so flushing exactly at the margin would lose every margin-led request to
- * the start's own latency.
+ * pacing turn and start transaction may take after the cycle decides to send
+ * it. The start refuses a lease inside the margin
+ * (`startCorpusProjectionAppendBatchTx`), so flushing exactly at the margin
+ * would lose every margin-led request to the start's own latency.
  */
 export const CORPUS_PROJECTION_APPEND_START_LEAD_MS = 30_000;
 
 /** Lease remaining at which a buffered tail flushes. */
-export const corpusProjectionAppendFlushMarginMs = (
-  manifest: CorpusIndexManifest,
-): number =>
-  corpusProjectionAppendStartMarginMs(manifest) +
+export const CORPUS_PROJECTION_APPEND_FLUSH_MARGIN_MS =
+  CORPUS_PROJECTION_APPEND_START_MARGIN_MS +
   CORPUS_PROJECTION_APPEND_START_LEAD_MS;
 
-type CorpusProjectionAppendLeaseOptions = {
-  manifest: CorpusIndexManifest;
-  fillWindowMs: number;
-};
-
 /**
- * Reservation lease for an append cycle: the generation's flush margin plus
- * the time the cycle may spend filling its requests, capped at the store's
- * longest lease.
+ * Reservation lease for an append cycle: the flush margin plus the time the
+ * cycle may spend filling its requests, capped at the store's longest lease.
  *
- * A lease chosen without the margin silently degrades a long commit window
- * to one revision per request: every tail is inside the margin from the
- * moment it is reserved, so the cycle flushes its first revision and stops.
- * Deriving the lease here makes that state unrepresentable for every
- * generation and keeps the lease longer than the ingest it covers.
+ * The margin covers everything this process may still do for a revision
+ * after it decides to send it: its pacing turn and start (the lead), the
+ * queued request with its refusal retries, and the transaction that records
+ * the acceptance and releases the lease (the start margin). Nothing after the
+ * record needs the lease: the proof drain holds none. A lease chosen without
+ * the margin would degrade every request to one revision: each tail would be
+ * inside the margin from the moment it is reserved.
  */
-export const corpusProjectionAppendLeaseMs = ({
-  manifest,
-  fillWindowMs,
-}: CorpusProjectionAppendLeaseOptions): number => {
+export const corpusProjectionAppendLeaseMs = (fillWindowMs: number): number => {
   if (
     !Number.isSafeInteger(fillWindowMs) ||
     fillWindowMs < CORPUS_PROJECTION_LEASE_MIN_MS
@@ -324,7 +271,7 @@ export const corpusProjectionAppendLeaseMs = ({
     );
   }
   return Math.min(
-    corpusProjectionAppendFlushMarginMs(manifest) + fillWindowMs,
+    CORPUS_PROJECTION_APPEND_FLUSH_MARGIN_MS + fillWindowMs,
     CORPUS_PROJECTION_LEASE_MAX_MS,
   );
 };
@@ -334,7 +281,7 @@ type AdvanceProjectionAppendTailsOptions<Entry extends ProjectionAppendPart> = {
   entries: readonly Entry[];
   mode: "buffer" | "flush-all";
   nowMs: number;
-  /** `corpusProjectionAppendFlushMarginMs` of the cycle's generation. */
+  /** `CORPUS_PROJECTION_APPEND_FLUSH_MARGIN_MS`, or a test's own. */
   flushMarginMs: number;
 };
 
@@ -637,41 +584,25 @@ const logRetriedRefusals = ({
   }
 };
 
-/** One request writes one physical index, so one generation. */
-const requestManifest = (
-  entries: readonly PreparedProjectionEntry[],
-): CorpusIndexManifest =>
-  entries.at(0)?.material.manifest ??
-  panic("A projection append request carries no revision");
-
-const PRESENCE_CONFIRMATION_FAILED =
-  "projection append presence confirmation failed";
-const PRESENCE_INCOMPLETE =
-  "projection append is not fully searchable after publication";
-
-type AcceptAndProveProjectionAppendOptions = {
+type RecordProjectionAppendAcceptanceOptions = {
   runInTransaction: ProjectionTransactionRunner;
-  client: ProjectionAppendClient;
-  indexId: string;
   /** Revisions of one request the engine accepted. */
   entries: readonly PreparedProjectionEntry[];
   result: CorpusProjectionAppendCycleResult;
 };
 
 /**
- * Record an accepted request's revisions, then prove them at once: the request
- * waited for publication, so an exact count applies a revision. A revision the
- * census does not count exactly, or a census that fails, is retired through
- * the same transition with an uncharged retry, and the failure is returned so
- * the caller stops its chain as it does after an unknown request.
+ * Record an accepted request's revisions as `append_committed`: each releases
+ * its lease and stores its document count, its acceptance instant and the
+ * publish barrier counted from it. Nothing here applies a revision; the proof
+ * drain does, on an exact census after the barrier. The chain goes on at
+ * once, since the record is all the acceptance owes.
  */
-const acceptAndProveProjectionAppend = async ({
+const recordProjectionAppendAcceptance = async ({
   runInTransaction,
-  client,
-  indexId,
   entries,
   result,
-}: AcceptAndProveProjectionAppendOptions): Promise<CorpusIndexError | null> => {
+}: RecordProjectionAppendAcceptanceOptions): Promise<void> => {
   const recorded = await measured(
     async () =>
       await runInTransaction(
@@ -689,25 +620,10 @@ const acceptAndProveProjectionAppend = async ({
       result.timing.storeCommitMs += elapsedMs;
     },
   );
-  const documentCounts = new Map(
-    entries.map(({ material, documentCount }) => [
-      material.lease.intentId,
-      documentCount,
-    ]),
-  );
-  const accepted: {
-    revision: CorpusProjectionIntentLease["intentId"];
-    documentCount: number;
-  }[] = [];
   for (const outcome of recorded) {
     switch (outcome.status) {
       case "accepted":
-        accepted.push({
-          revision: outcome.intentId,
-          documentCount:
-            documentCounts.get(outcome.intentId) ??
-            panic(`Lost accepted projection revision ${outcome.intentId}`),
-        });
+        result.accepted += 1;
         break;
       case "stale_cleanup_pending":
         result.staleCleanupPending += 1;
@@ -720,93 +636,6 @@ const acceptAndProveProjectionAppend = async ({
         panic(`Unhandled accepted append: ${String(outcome)}`);
     }
   }
-  let failure: CorpusIndexError | null = null;
-  for (const batch of chunkItems(
-    accepted,
-    CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
-  )) {
-    const census = await measured(
-      async () =>
-        await proveCorpusProjectionRevisionsPresent({
-          client,
-          indexId,
-          expected: batch,
-        }),
-      (elapsedMs) => {
-        result.timing.ingestMs += elapsedMs;
-      },
-    );
-    if (census.isErr()) {
-      failure ??= new CorpusIndexError({
-        message: PRESENCE_CONFIRMATION_FAILED,
-        rejection: "transient",
-        cause: census.error,
-      });
-    } else if (census.value.unproven.length > 0) {
-      failure ??= new CorpusIndexError({
-        message: PRESENCE_INCOMPLETE,
-        rejection: "transient",
-      });
-    }
-    const settled = await measured(
-      async () =>
-        await runInTransaction(async (tx) =>
-          census.isOk()
-            ? await proveAcceptedCorpusProjectionAppendsTx(tx, {
-                indexId,
-                census: census.value,
-                timing: {
-                  type: "request_waited",
-                  failureMessage: PRESENCE_INCOMPLETE,
-                },
-              })
-            : await retireAcceptedCorpusProjectionAppendsTx(tx, {
-                indexId,
-                revisions: batch,
-                failureMessage: PRESENCE_CONFIRMATION_FAILED,
-              }),
-        ),
-      (elapsedMs) => {
-        result.timing.storeCommitMs += elapsedMs;
-      },
-    );
-    for (const outcome of settled) {
-      switch (outcome.status) {
-        case "applied":
-          result.applied += 1;
-          break;
-        case "stale_cleanup_pending":
-          result.staleCleanupPending += 1;
-          break;
-        case "unproven_cleanup_pending":
-          result.unknownCleanupPending += 1;
-          break;
-        case "blocked":
-          result.blocked += 1;
-          logger.warn("corpus_projection.append_blocked", {
-            entity: outcome.entityId,
-            kind: outcome.kind,
-            attempts: outcome.attempts,
-          });
-          break;
-        // An erasure moved it after the acceptance was recorded.
-        case "already_applied":
-        case "not_accepted":
-          result.leaseLost += 1;
-          break;
-        case "awaiting_publication":
-          return panic(`A waited request left ${outcome.intentId} unproven`);
-        // Only an offline revision censused after its indexer ended is
-        // withdrawn, and a waited request is never offline.
-        case "withdrawn":
-          return panic(`A waited request withdrew ${outcome.intentId}`);
-        default:
-          outcome satisfies never;
-          return panic(`Unhandled inline proof: ${String(outcome)}`);
-      }
-    }
-  }
-  return failure;
 };
 
 /** How a request, and the chain of requests it belongs to, ended. */
@@ -901,20 +730,70 @@ const holdCycleReservations = ({
   };
 };
 
+type PaceProjectionRequestOptions = {
+  pacer: CorpusProjectionAppendPacer;
+  indexId: string;
+  entries: readonly PreparedProjectionEntry[];
+  /** Every byte the request, or a multipart revision's parts, will send. */
+  bytes: number;
+  result: CorpusProjectionAppendCycleResult;
+};
+
+/**
+ * Wait for the request's turn at the pacer, before its start fences the
+ * request. A turn that would leave the earliest lease less than the start
+ * margin plus the start transaction's allowance is `deadline`: the start
+ * would refuse it, so the caller starts nothing more, as for a short lease.
+ * A tail flushed at the flush margin still has the rest of the start lead
+ * for its turn.
+ */
+const paceProjectionRequest = async ({
+  pacer,
+  indexId,
+  entries,
+  bytes,
+  result,
+}: PaceProjectionRequestOptions): Promise<"paced" | "deadline"> => {
+  const first = entries.at(0) ?? panic("A paced request carries no revision");
+  const earliestLeaseExpiresAtMs = Math.min(
+    ...entries.map(({ leaseExpiresAtMs }) => leaseExpiresAtMs),
+  );
+  const paced = await pacer.pace({
+    indexId,
+    bytes,
+    manifest: first.material.manifest,
+    maxWaitMs:
+      earliestLeaseExpiresAtMs -
+      Temporal.Now.instant().epochMilliseconds -
+      CORPUS_PROJECTION_APPEND_START_MARGIN_MS -
+      CORPUS_PROJECTION_APPEND_START_TRANSACTION_ALLOWANCE_MS,
+  });
+  switch (paced.type) {
+    case "paced":
+      result.timing.paceMs += paced.waitedMs;
+      return "paced";
+    case "deadline":
+      return "deadline";
+    default:
+      paced satisfies never;
+      return panic(`Unhandled append pace: ${String(paced)}`);
+  }
+};
+
 type ProcessPreparedRequestOptions = {
   runInTransaction: ProjectionTransactionRunner;
   client: ProjectionAppendClient;
-  commitMode: CorpusProjectionAppendCommitMode;
+  pacer: CorpusProjectionAppendPacer;
   request: PreparedProjectionRequest;
   reservations: CycleReservations;
   result: CorpusProjectionAppendCycleResult;
 };
 
-/** Start, send, and record one physical request. */
+/** Pace, start, send, and record one physical request. */
 const processPreparedRequest = async ({
   runInTransaction,
   client,
-  commitMode,
+  pacer,
   request,
   reservations,
   result,
@@ -925,11 +804,24 @@ const processPreparedRequest = async ({
     return await processMultipartEntry({
       runInTransaction,
       client,
-      commitMode,
+      pacer,
       entry: multipart,
       reservations,
       result,
     });
+  }
+  const paced = await paceProjectionRequest({
+    pacer,
+    indexId: request.indexId,
+    entries: request.entries,
+    bytes: request.entries.reduce(
+      (total, { ndjsonBytes }) => total + ndjsonBytes,
+      0,
+    ),
+    result,
+  });
+  if (paced === "deadline") {
+    return { status: "completed", leaseShort: true };
   }
   // Start one physical request as a batch. Its shared timestamp is read from
   // PostgreSQL only after all state locks are held, immediately before
@@ -988,11 +880,10 @@ const processPreparedRequest = async ({
   );
   const appended = await measured(
     async () =>
-      await ingestCorpusProjectionRequest(client, {
-        commitMode,
-        manifest: requestManifest(started),
+      await client.ingestQueuedBatch({
         indexId: request.indexId,
         ndjson: started.map(({ ndjson }) => ndjson).join("\n"),
+        observer: "unobserved",
       }),
     (elapsedMs) => {
       result.timing.ingestMs += elapsedMs;
@@ -1041,35 +932,18 @@ const processPreparedRequest = async ({
     outcome: appended,
   });
 
-  const unproven = await acceptAndProveProjectionAppend({
+  await recordProjectionAppendAcceptance({
     runInTransaction,
-    client,
-    indexId: request.indexId,
     entries: started,
     result,
   });
-  if (unproven !== null) {
-    return {
-      status: failedRequestStatus({
-        failure: logAppendFailure({
-          indexId: request.indexId,
-          documents,
-          revisionCount: started.length,
-          refusals: 0,
-          error: unproven,
-        }),
-        blocked: false,
-      }),
-      leaseShort,
-    };
-  }
   return { status: "completed", leaseShort };
 };
 
 type ProcessMultipartEntryOptions = {
   runInTransaction: ProjectionTransactionRunner;
   client: ProjectionAppendClient;
-  commitMode: CorpusProjectionAppendCommitMode;
+  pacer: CorpusProjectionAppendPacer;
   entry: PreparedProjectionEntry;
   reservations: CycleReservations;
   result: CorpusProjectionAppendCycleResult;
@@ -1084,15 +958,33 @@ type MultipartPartOutcome =
       status: Exclude<ProjectionAppendChainStatus, "completed">;
     };
 
+/**
+ * A revision too large for one request, sent as sequential parts under one
+ * lease. Its pacing turn covers every part at once, so a revision is never
+ * left half sent because a later part's turn came too late.
+ */
 const processMultipartEntry = async ({
   runInTransaction,
   client,
-  commitMode,
+  pacer,
   entry,
   reservations,
   result,
 }: ProcessMultipartEntryOptions): Promise<ProjectionRequestOutcome> => {
   const lease = entry.material.lease;
+  const paced = await paceProjectionRequest({
+    pacer,
+    indexId: entry.indexId,
+    entries: [entry],
+    bytes: entry.parts.reduce(
+      (total, part) => total + Buffer.byteLength(part, "utf-8") + 1,
+      0,
+    ),
+    result,
+  });
+  if (paced === "deadline") {
+    return { status: "completed", leaseShort: true };
+  }
   const stop = async ({
     errorMessage,
     rejection = "unknown",
@@ -1185,11 +1077,10 @@ const processMultipartEntry = async ({
     result.requestCount += 1;
     const appended = await measured(
       async () =>
-        await ingestCorpusProjectionRequest(client, {
-          commitMode,
-          manifest: entry.material.manifest,
+        await client.ingestQueuedBatch({
           indexId: entry.indexId,
           ndjson,
+          observer: "unobserved",
         }),
       (elapsedMs) => {
         result.timing.ingestMs += elapsedMs;
@@ -1224,29 +1115,12 @@ const processMultipartEntry = async ({
       appendStatus satisfies never;
       return panic(`Unhandled multipart outcome: ${String(appendStatus)}`);
   }
-  const unproven = await acceptAndProveProjectionAppend({
+  await recordProjectionAppendAcceptance({
     runInTransaction,
-    client,
-    indexId: entry.indexId,
     entries: [entry],
     result,
   });
-  if (unproven === null) {
-    return { status: "completed", leaseShort: false };
-  }
-  return {
-    status: failedRequestStatus({
-      failure: logAppendFailure({
-        indexId: entry.indexId,
-        documents: entry.documentCount,
-        revisionCount: 1,
-        refusals: 0,
-        error: unproven,
-      }),
-      blocked: false,
-    }),
-    leaseShort: false,
-  };
+  return { status: "completed", leaseShort: false };
 };
 
 type ProjectionAppendChain = {
@@ -1267,7 +1141,7 @@ type ProjectionAppendChain = {
 type OpenProjectionAppendChainOptions = {
   runInTransaction: ProjectionTransactionRunner;
   client: ProjectionAppendClient;
-  commitMode: CorpusProjectionAppendCommitMode;
+  pacer: CorpusProjectionAppendPacer;
   reservations: CycleReservations;
   result: CorpusProjectionAppendCycleResult;
 };
@@ -1280,7 +1154,7 @@ type OpenProjectionAppendChainOptions = {
 const openProjectionAppendChain = ({
   runInTransaction,
   client,
-  commitMode,
+  pacer,
   reservations,
   result,
 }: OpenProjectionAppendChainOptions): ProjectionAppendChain => {
@@ -1300,7 +1174,7 @@ const openProjectionAppendChain = ({
     const sent = await processPreparedRequest({
       runInTransaction,
       client,
-      commitMode,
+      pacer,
       request,
       reservations,
       result,
@@ -1322,7 +1196,7 @@ const openProjectionAppendChain = ({
 type ProcessPreparedStreamOptions = {
   runInTransaction: ProjectionTransactionRunner;
   client: ProjectionAppendClient;
-  commitMode: CorpusProjectionAppendCommitMode;
+  pacer: CorpusProjectionAppendPacer;
   flushMarginMs: number;
   materialsReady: readonly CorpusProjectionMaterial[];
   payloadReadConcurrency: number;
@@ -1354,7 +1228,7 @@ type ProcessPreparedStreamOptions = {
 const processPreparedStream = async ({
   runInTransaction,
   client,
-  commitMode,
+  pacer,
   flushMarginMs,
   materialsReady,
   payloadReadConcurrency,
@@ -1369,7 +1243,7 @@ const processPreparedStream = async ({
   const chain = openProjectionAppendChain({
     runInTransaction,
     client,
-    commitMode,
+    pacer,
     reservations,
     result,
   });
@@ -1491,42 +1365,21 @@ const processPreparedStream = async ({
 };
 
 /**
- * A cycle whose proof pass could not census reports that fault unless its
- * append part already reports a failure of its own, so it never reads as idle
- * or completed.
- */
-const withProofFailure = (
-  result: CorpusProjectionAppendCycleResult,
-  proofFailure: { stopForEngine: boolean } | null,
-): CorpusProjectionAppendCycleResult => {
-  if (
-    proofFailure === null ||
-    (result.status !== "idle" && result.status !== "completed")
-  ) {
-    return result;
-  }
-  return proofFailure.stopForEngine
-    ? {
-        ...result,
-        status: "engine_unavailable",
-        cycleRetryDelayMs: CORPUS_PROJECTION_APPEND_RETRY_BASE_MS,
-      }
-    : { ...result, status: "append_unknown" };
-};
-
-/**
  * Execute one bounded append cycle. The operator chooses scope, cadence,
- * limits, concurrency, and what an acceptance means; this primitive owns
- * durable ordering and exact outcomes. Both commit modes wait for publication
- * on every request (`ingestCorpusProjectionRequest`), so each request holds
- * its chain for up to the generation's commit window.
+ * limits, concurrency and pacing; this primitive owns durable ordering and
+ * exact outcomes. Every request is queued: it holds its chain until the
+ * engine has the documents in its write-ahead log, and its revisions are
+ * recorded as accepted. Applying them is the proof drain's job
+ * (`drainCorpusProjectionProofs`), which the caller runs beside the cycles; a
+ * revision accepted and not yet proven keeps its entity out of reservation
+ * (`CORPUS_INDEX_INTENT_APPEND_GATE`).
  */
 export const executeCorpusProjectionAppendCycle = async <
   Family extends CorpusProjectionIntentLease["family"],
 >({
   runInTransaction,
   client,
-  commitMode,
+  pacer,
   family,
   generation,
   scope,
@@ -1535,7 +1388,6 @@ export const executeCorpusProjectionAppendCycle = async <
   payloadReadConcurrency,
   retryDelayMs,
   payloadRetryLimit,
-  proofAfterIndexId,
   payloadReader = loadCorpusProjectionPayload,
 }: ExecuteCorpusProjectionAppendCycleOptions<Family>): Promise<CorpusProjectionAppendCycleResult> => {
   validateCorpusProjectionPayloadPolicy({
@@ -1543,39 +1395,29 @@ export const executeCorpusProjectionAppendCycle = async <
     retryDelayMs,
     payloadRetryLimit,
   });
-  const manifest = requireCorpusIndexManifest(family, generation);
-  const leaseMs = corpusProjectionAppendLeaseMs({ manifest, fillWindowMs });
+  const leaseMs = corpusProjectionAppendLeaseMs(fillWindowMs);
   const timing: CorpusProjectionAppendCycleTiming = {
     reservationMs: 0,
     materialReadMs: 0,
     payloadLoadMs: 0,
     documentBuildMs: 0,
+    paceMs: 0,
     ingestMs: 0,
     storeCommitMs: 0,
   };
-  // Committed revisions whose barrier has passed are proven before anything
-  // is reserved, so one this or an earlier process recorded and never proved
-  // converges here; its entity stays out of reservation until it is settled.
-  const proof = await executeCorpusProjectionProofCycle({
-    runInTransaction,
-    client,
-    family,
-    generation,
-    scope,
-    afterIndexId: proofAfterIndexId,
-  });
-  // A census that failed settled nothing; it is reported as the engine fault
-  // it is, and the append part still runs.
-  const proofFailure =
-    proof.status === "census_failed"
-      ? logAppendFailure({
-          indexId: proof.indexId,
-          documents: proof.claimed,
-          revisionCount: proof.claimed,
-          refusals: 0,
-          error: proof.error,
-        })
-      : null;
+  // Requests already paced for this index fill more than the window this
+  // cycle could read in: whatever it reserved now would wait past its lease
+  // and go back unsent.
+  const bookedMs = pacer.bookedForMs(
+    scope.type === "route" ? scope.indexId : null,
+  );
+  if (bookedMs > fillWindowMs) {
+    return {
+      ...emptyResult(timing),
+      status: "paced",
+      cycleRetryDelayMs: bookedMs - fillWindowMs,
+    };
+  }
   // A case-law cycle first reconciles a bounded batch of decisions whose
   // ranking signals moved, so a generation that stores them converges on the
   // corpus as it changes; their re-projections are reserved like any other.
@@ -1599,10 +1441,10 @@ export const executeCorpusProjectionAppendCycle = async <
     },
   );
   if (leases.length === 0) {
-    return withProofFailure(emptyResult({ proof, timing }), proofFailure);
+    return emptyResult(timing);
   }
   const result: CorpusProjectionAppendCycleResult = {
-    ...emptyResult({ proof, timing }),
+    ...emptyResult(timing),
     status: "completed",
     reserved: leases.length,
   };
@@ -1614,8 +1456,7 @@ export const executeCorpusProjectionAppendCycle = async <
     const chainStatus = await appendReservedRevisions({
       runInTransaction,
       client,
-      commitMode,
-      manifest,
+      pacer,
       leases,
       retryDelayMs,
       payloadRetryLimit,
@@ -1636,14 +1477,13 @@ export const executeCorpusProjectionAppendCycle = async <
   if (result.status === "completed" && result.blocked > 0) {
     result.status = "append_blocked";
   }
-  return withProofFailure(result, proofFailure);
+  return result;
 };
 
 type AppendReservedRevisionsOptions = {
   runInTransaction: ProjectionTransactionRunner;
   client: ProjectionAppendClient;
-  commitMode: CorpusProjectionAppendCommitMode;
-  manifest: CorpusIndexManifest;
+  pacer: CorpusProjectionAppendPacer;
   leases: readonly CorpusProjectionIntentLease[];
   retryDelayMs: number;
   payloadRetryLimit: number;
@@ -1657,8 +1497,7 @@ type AppendReservedRevisionsOptions = {
 const appendReservedRevisions = async ({
   runInTransaction,
   client,
-  commitMode,
-  manifest,
+  pacer,
   leases,
   retryDelayMs,
   payloadRetryLimit,
@@ -1692,8 +1531,8 @@ const appendReservedRevisions = async ({
   return await processPreparedStream({
     runInTransaction,
     client,
-    commitMode,
-    flushMarginMs: corpusProjectionAppendFlushMarginMs(manifest),
+    pacer,
+    flushMarginMs: CORPUS_PROJECTION_APPEND_FLUSH_MARGIN_MS,
     materialsReady: materials.ready,
     payloadReadConcurrency,
     retryDelayMs,

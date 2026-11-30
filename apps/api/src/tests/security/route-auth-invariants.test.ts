@@ -46,7 +46,7 @@ import { visualSandboxRoute } from "@/api/handlers/visual-sandbox/routes";
 import { wellKnownRoute } from "@/api/handlers/well-known/routes";
 import { workspacesRoute } from "@/api/handlers/workspaces/routes";
 import type { RouteConfig, RouteEntry } from "@/api/http/route";
-import { AUTH_API_ROUTE } from "@/api/lib/auth/auth-paths";
+import { AUTH_API_ROUTE, AUTH_SCIM_API_ROUTE } from "@/api/lib/auth/auth-paths";
 
 // Every route these tables mount runs for a signed-in member and checks the
 // member's permissions before its handler. The safe handler factories make
@@ -221,17 +221,24 @@ describe("root route registrations", () => {
     }
   });
 
-  test("the only root routes outside a reviewed table are the Better Auth mount", () => {
+  test("the only root routes outside a reviewed table are the Better Auth mounts", () => {
     const unreviewed = rootRoutes.filter(
       ({ definition }) => !tableOfDefinition.has(definition),
     );
-    expect(unreviewed.map(routeLabel).toSorted(compareCodeUnit)).toEqual([
-      `GET ${AUTH_API_ROUTE}`,
-      `POST ${AUTH_API_ROUTE}`,
-    ]);
-    // One public handler answers both methods; Better Auth reads its own body.
-    const [definition, other] = unreviewed.map((route) => route.definition);
-    expect(other).toBe(definition);
+    expect(unreviewed.map(routeLabel).toSorted(compareCodeUnit)).toEqual(
+      [
+        `GET ${AUTH_API_ROUTE}`,
+        `POST ${AUTH_API_ROUTE}`,
+        // Only the SCIM subtree updates and removes.
+        ...(["GET", "POST", "PUT", "PATCH", "DELETE"] as const).map(
+          (method) => `${method} ${AUTH_SCIM_API_ROUTE}`,
+        ),
+      ].toSorted(compareCodeUnit),
+    );
+    // One public handler answers every method; Better Auth reads its own body.
+    const definitions = new Set(unreviewed.map((route) => route.definition));
+    expect(definitions.size).toBe(1);
+    const [definition] = definitions;
     expect(definition?.access).toBe("public");
     expect(definition?.config).toMatchObject({ bodyMode: "none" });
   });

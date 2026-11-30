@@ -1,0 +1,756 @@
+/**
+ * An observation refreshes only its own source's decisions. A republication
+ * link points one source's publisher identity at a decision another source
+ * owns; observing that publication again must leave the other source's row
+ * as its source wrote it and park the observation instead. Every case runs
+ * the shared pipeline against PGlite.
+ */
+import { panic } from "better-result";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { and, asc, eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
+import * as v from "valibot";
+
+import { directoryCourtIdentities } from "@stll/api-contract/court-identity";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { EMPTY_AST } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+import type { DecisionIdentifiers } from "@stll/legal-ast/decision-identifier";
+import { assertProperty } from "@stll/property-testing";
+import { createSha256 } from "@stll/sha256/node";
+
+import { authRelationsPart } from "@/api/db/auth-schema";
+import type { ScopedDb } from "@/api/db/safe-db";
+import {
+  caseLawDecisions,
+  caseLawDecisionSourceIdentities,
+  caseLawHeldDecisionAttachments,
+  caseLawIngestionFailureEvidence,
+  caseLawIngestionFailures,
+  caseLawSources,
+  relations,
+} from "@/api/db/schema";
+import { processDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision";
+import {
+  classifyObservation,
+  resolveExistingDecisionPolicy,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-existing";
+import {
+  DECISION_IDENTITY_OUTCOME,
+  observeDecision,
+  resolveDecisionIdentityTx,
+} from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
+import { planDecisionWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-plan";
+import { writeDecisionRowWithSlug } from "@/api/handlers/case-law/ingestion/pipeline/decision-row";
+import type { DecisionRowWrite } from "@/api/handlers/case-law/ingestion/pipeline/decision-row-context";
+import {
+  CASE_LAW_JUDGE_DEPENDENCIES,
+  type CaseLawCorpusDependencies,
+} from "@/api/handlers/case-law/ingestion/pipeline/dependencies";
+import { INGESTION_PARK_KIND } from "@/api/handlers/case-law/ingestion/pipeline/failure-evidence-persistence";
+import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
+import {
+  type SourceContract,
+  sourceContractForAdapter,
+} from "@/api/handlers/case-law/ingestion/pipeline/source-contract";
+import {
+  DECISION_REFRESH,
+  DECISION_ROW_WRITE_STATUS,
+  FOREIGN_OWNER,
+} from "@/api/handlers/case-law/ingestion/pipeline/types";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+import {
+  absentDecisionTextFields,
+  TEXT_ABSENCE_REASON,
+} from "@/api/lib/case-law/decision-text";
+import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
+import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
+import { applyRepublishedDecisionBatch } from "@/api/scripts/link-republished-decisions-plan";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
+import { createTestPglite } from "@/api/tests/pglite-test-db";
+
+let client: Awaited<ReturnType<typeof createTestPglite>>;
+let db: ReturnType<typeof drizzle>;
+let scopedDb: ScopedDb;
+
+// timeout: booting the full PGlite schema can exceed the default hook budget.
+beforeAll(
+  async () => {
+    client = await createTestPglite();
+    db = drizzle({ client, relations: { ...relations, ...authRelationsPart } });
+    scopedDb = async (callback) =>
+      await db.transaction(async (tx) => await callback(asTestRaw(tx)));
+  },
+  { timeout: 120_000 },
+);
+
+afterAll(async () => {
+  await client.close();
+});
+
+const corpus = {
+  mode: "off",
+  transfer: {
+    layout: "packs",
+    putPacks: () => {
+      throw new TypeError("an inline decision must not transfer packs");
+    },
+  },
+} satisfies CaseLawCorpusDependencies;
+
+const COURT =
+  directoryCourtIdentities("CZE").find(({ name }) => name === "Nejvyšší soud")
+    ?.name ?? panic("The court directory must name the Supreme Court");
+const DOCKET = "30 Cdo 2417/2025";
+const DECISION_DATE = "2025-09-16";
+const HOST_ORDER = 5;
+
+const COLLECTION_METADATA_KEY = "collectionEntry";
+const HELD_DOCKET = "2 Cdon 1548/97";
+const HELD_DATE = "1999-05-20";
+const HELD_ECLI = "ECLI:CZ:NS:1999:2.CDON.1548.97.1";
+const COLLECTION_ECLI = "ECLI:CZ:NS:1999:2.CDON.1548.1997.1";
+
+type ObservationOptions = {
+  sourceDocumentId: string;
+  caseNumber?: string;
+  decisionDate?: string;
+  text?: string;
+  ecli?: string | undefined;
+  metadata?: Record<string, unknown>;
+  identifiers?: DecisionIdentifiers;
+};
+
+const observation = ({
+  sourceDocumentId,
+  caseNumber = DOCKET,
+  decisionDate = DECISION_DATE,
+  text = `Rozsudek ${sourceDocumentId}`,
+  ecli,
+  metadata = {},
+  identifiers,
+}: ObservationOptions): IngestionResult =>
+  plainTextIngestionResult({
+    caseNumber,
+    sourceDocumentId,
+    ...(ecli === undefined ? {} : { ecli }),
+    court: COURT,
+    country: "CZE",
+    language: "cs",
+    decisionDate,
+    decisionType: "judgment",
+    fulltext: text,
+    metadata,
+    ...(identifiers === undefined ? {} : { identifiers }),
+    textFields: absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+    rawHash: createSha256()
+      .update(
+        `${sourceDocumentId}\u0000${caseNumber}\u0000${decisionDate}\u0000${text}\u0000${JSON.stringify(metadata)}`,
+      )
+      .digest("hex"),
+    documentAst: EMPTY_AST,
+  });
+
+const contractFor = (
+  declaration: HeldDecisionAttachment<string> | null,
+): SourceContract => ({
+  ...sourceContractForAdapter("cz-ns"),
+  heldDecisionAttachment: declaration,
+});
+
+const createSource = async (label: string) => {
+  const adapterKey = `owner-${label}-${Bun.randomUUIDv7()}`;
+  const [source] = await db
+    .insert(caseLawSources)
+    .values({ adapterKey, name: `Owner ${label}`, enabled: false })
+    .returning({ id: caseLawSources.id });
+  return {
+    id: source?.id ?? panic("The source row must be inserted"),
+    adapterKey,
+  };
+};
+
+type StoreOptions = {
+  sourceId: SafeId<"caseLawSource">;
+  input: IngestionResult;
+  order: number;
+  declaration?: HeldDecisionAttachment<string> | null;
+};
+
+const store = async ({
+  sourceId,
+  input,
+  order,
+  declaration = null,
+}: StoreOptions) =>
+  (
+    await processDecision(
+      {
+        input,
+        sourceId,
+        scopedDb,
+        observedAt: new Date(Date.UTC(2026, 10, 2, 9, 0, order)),
+        observationOrder: BigInt(order),
+        corpus,
+      },
+      async () => await Promise.resolve(contractFor(declaration)),
+    )
+  ).unwrap();
+
+const rowsOf = async (sourceId: SafeId<"caseLawSource">) =>
+  await db
+    .select()
+    .from(caseLawDecisions)
+    .where(eq(caseLawDecisions.sourceId, sourceId))
+    .orderBy(asc(caseLawDecisions.id));
+
+const onlyRow = async (sourceId: SafeId<"caseLawSource">) => {
+  const rows = await rowsOf(sourceId);
+  expect(rows).toHaveLength(1);
+  return rows.at(0) ?? panic("The source must hold one decision");
+};
+
+const failureKindsOf = async (sourceId: SafeId<"caseLawSource">) =>
+  (
+    await db
+      .select({ errorType: caseLawIngestionFailures.errorType })
+      .from(caseLawIngestionFailures)
+      .where(eq(caseLawIngestionFailures.sourceId, sourceId))
+  ).map(({ errorType }) => errorType);
+
+const failuresOf = async (sourceId: SafeId<"caseLawSource">) =>
+  await db
+    .select({
+      errorType: caseLawIngestionFailures.errorType,
+      recordIdentity: caseLawIngestionFailures.recordIdentity,
+    })
+    .from(caseLawIngestionFailures)
+    .where(eq(caseLawIngestionFailures.sourceId, sourceId));
+
+const evidenceOrdersOf = async (sourceId: SafeId<"caseLawSource">) =>
+  (
+    await db
+      .select({ order: caseLawIngestionFailureEvidence.observationOrder })
+      .from(caseLawIngestionFailureEvidence)
+      .where(eq(caseLawIngestionFailureEvidence.sourceId, sourceId))
+  ).map(({ order }) => order);
+
+const identityOwner = async (
+  sourceId: SafeId<"caseLawSource">,
+  sourceDocumentId: string,
+) =>
+  (
+    await db
+      .select({ decisionId: caseLawDecisionSourceIdentities.decisionId })
+      .from(caseLawDecisionSourceIdentities)
+      .where(
+        and(
+          eq(caseLawDecisionSourceIdentities.sourceId, sourceId),
+          eq(
+            caseLawDecisionSourceIdentities.sourceDocumentId,
+            sourceDocumentId,
+          ),
+        ),
+      )
+  ).map(({ decisionId }) => decisionId);
+
+/** Point the retired decision's publisher identities at the canonical one. */
+const linkRepublished = async (
+  retiredId: SafeId<"caseLawDecision">,
+  canonicalId: SafeId<"caseLawDecision">,
+) => {
+  const outcomes = await db.transaction(
+    async (tx) =>
+      await applyRepublishedDecisionBatch(
+        tx,
+        [
+          {
+            canonical: {
+              adapterKey: ADAPTER_KEYS.CZ_NS,
+              createdAt: new Date("2026-01-01"),
+              id: canonicalId,
+            },
+            duplicate: {
+              adapterKey: ADAPTER_KEYS.CZ_NS_SBIRKA,
+              createdAt: new Date("2026-01-02"),
+              id: retiredId,
+            },
+            disposition: "link",
+          },
+        ],
+        async () => undefined,
+      ),
+  );
+  expect(outcomes).toEqual([{ type: "linked", retiredId }]);
+};
+
+const PUBLICATION_ID = "republished-1";
+const HOST_DOCUMENT_ID = "court-1";
+
+/**
+ * A court decision and the same decision as another source republished it,
+ * linked so the republished publication's identity names the court's row.
+ */
+const aliasedPublication = async () => {
+  const host = await createSource("court");
+  const republisher = await createSource("republisher");
+  await store({
+    sourceId: host.id,
+    input: observation({
+      sourceDocumentId: HOST_DOCUMENT_ID,
+      text: "Úřední znění rozsudku Nejvyššího soudu.",
+    }),
+    order: HOST_ORDER,
+  });
+  await store({
+    sourceId: republisher.id,
+    input: observation({
+      sourceDocumentId: PUBLICATION_ID,
+      text: "Znění rozsudku převzaté do sbírky.",
+    }),
+    order: 1,
+  });
+  const hostRow = await onlyRow(host.id);
+  const publicationRow = await onlyRow(republisher.id);
+  await linkRepublished(publicationRow.id, hostRow.id);
+  expect(await identityOwner(republisher.id, PUBLICATION_ID)).toEqual([
+    hostRow.id,
+  ]);
+  return { host, republisher, hostRow, publicationRow };
+};
+
+/** The republished publication as its source serves it later, changed. */
+const changedPublication = () =>
+  observation({
+    sourceDocumentId: PUBLICATION_ID,
+    caseNumber: "30 Cdo 2418/2025",
+    decisionDate: "2025-09-17",
+    text: "Pozdější znění ze sbírky, které úřední rozsudek nesmí přepsat.",
+  });
+
+const resolutionOf = async (
+  sourceId: SafeId<"caseLawSource">,
+  input: IngestionResult,
+) => {
+  const observed = observeDecision({ input, sourceId }).unwrap();
+  return await scopedDb(
+    async (tx) =>
+      await resolveDecisionIdentityTx(tx, {
+        ...observed,
+        sourceId,
+        statedEcliIdentity: contractFor(null).statedEcliIdentity,
+        proposedDecisionId: createSafeId<"caseLawDecision">(),
+      }),
+  );
+};
+
+describe("an observation reaching another source's decision", () => {
+  test("leaves the decision as its source wrote it and parks the observation", async () => {
+    const { host, republisher, hostRow, publicationRow } =
+      await aliasedPublication();
+    const later = changedPublication();
+    // The fixture reaches the fault: the observation is newer than the row's
+    // own order and says something else than the row holds.
+    expect(hostRow.sourceObservationOrder).toBe(BigInt(HOST_ORDER));
+    expect(hostRow.fulltext).not.toContain("Pozdější znění");
+
+    expect(await resolutionOf(republisher.id, later)).toEqual({
+      type: DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER,
+      decisionId: hostRow.id,
+      ownerSourceId: host.id,
+      redactedAt: null,
+    });
+
+    const outcome = await store({
+      sourceId: republisher.id,
+      input: later,
+      order: HOST_ORDER + 3,
+    });
+    expect(outcome).toEqual({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      inserted: false,
+      searchVectorFailed: false,
+    });
+    expect(await onlyRow(host.id)).toEqual(hostRow);
+    expect(await onlyRow(republisher.id)).toEqual(publicationRow);
+    expect(await failuresOf(republisher.id)).toEqual([
+      {
+        errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
+        recordIdentity: `${INGESTION_PARK_KIND.FOREIGN_OWNER}:${hostRow.id}`,
+      },
+    ]);
+    // The latest input is retained for review, and the identity still names
+    // the decision the link chose.
+    expect(await evidenceOrdersOf(republisher.id)).toEqual([
+      BigInt(HOST_ORDER + 3),
+    ]);
+    expect(await identityOwner(republisher.id, PUBLICATION_ID)).toEqual([
+      hostRow.id,
+    ]);
+
+    // A replay of the same observation converges on the same state.
+    await store({ sourceId: republisher.id, input: later, order: 9 });
+    expect(await onlyRow(host.id)).toEqual(hostRow);
+    expect(await failureKindsOf(republisher.id)).toEqual([
+      INGESTION_PARK_KIND.FOREIGN_OWNER,
+    ]);
+    expect(await evidenceOrdersOf(republisher.id)).toEqual([9n]);
+  });
+
+  test("parks one row per linked decision, keeping only the latest input", async () => {
+    const { republisher, hostRow } = await aliasedPublication();
+    // The park's key does not follow the payload, which a keyless record
+    // would otherwise fall back to.
+    const payloads = ["Znění A.", "Znění B.", "Znění C."].map((text) =>
+      observation({ sourceDocumentId: PUBLICATION_ID, text }),
+    );
+    expect(new Set(payloads.map(({ rawHash }) => rawHash)).size).toBe(3);
+    for (const [index, input] of payloads.entries()) {
+      await store({ sourceId: republisher.id, input, order: 10 + index });
+    }
+    // A late replay of an earlier payload does not bring it back.
+    await store({
+      sourceId: republisher.id,
+      input: payloads.at(0) ?? panic("The first payload must exist"),
+      order: 9,
+    });
+    expect(await failuresOf(republisher.id)).toEqual([
+      {
+        errorType: INGESTION_PARK_KIND.FOREIGN_OWNER,
+        recordIdentity: `${INGESTION_PARK_KIND.FOREIGN_OWNER}:${hostRow.id}`,
+      },
+    ]);
+    expect(await evidenceOrdersOf(republisher.id)).toEqual([12n]);
+  });
+
+  test("an erased decision of another source completes without a park", async () => {
+    const { host, republisher, hostRow } = await aliasedPublication();
+    await db
+      .update(caseLawDecisions)
+      // What a takedown leaves of a row, as the erasure fence writes it.
+      .set({
+        redactedAt: new Date("2026-11-20T10:00:00.000Z"),
+        fulltext: null,
+        sections: null,
+        documentAst: null,
+        contentHash: null,
+        sourceRaw: null,
+      })
+      .where(eq(caseLawDecisions.id, hostRow.id));
+    const erased = await onlyRow(host.id);
+    const outcome = await store({
+      sourceId: republisher.id,
+      input: changedPublication(),
+      order: HOST_ORDER + 3,
+    });
+    expect(outcome).toEqual({
+      status: PROCESS_DECISION_STATUS.COMPLETE,
+      inserted: false,
+      searchVectorFailed: false,
+    });
+    expect(await onlyRow(host.id)).toEqual(erased);
+    expect(await failureKindsOf(republisher.id)).toEqual([]);
+  });
+
+  test("a source still refreshes its own decision", async () => {
+    const { host, hostRow } = await aliasedPublication();
+    const outcome = await store({
+      sourceId: host.id,
+      input: observation({
+        sourceDocumentId: HOST_DOCUMENT_ID,
+        text: "Opravené úřední znění rozsudku.",
+      }),
+      order: HOST_ORDER + 1,
+    });
+    expect(outcome.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    const refreshed = await onlyRow(host.id);
+    expect(refreshed.id).toBe(hostRow.id);
+    expect(refreshed.fulltext).toContain("Opravené úřední znění");
+    expect(refreshed.sourceObservationOrder).toBe(BigInt(HOST_ORDER + 1));
+    expect(await failureKindsOf(host.id)).toEqual([]);
+  });
+
+  test("the row update refuses a write planned against another source's row", async () => {
+    const host = await createSource("court");
+    const foreign = await createSource("republisher");
+    await store({
+      sourceId: host.id,
+      input: observation({ sourceDocumentId: HOST_DOCUMENT_ID }),
+      order: HOST_ORDER,
+    });
+    const before = await onlyRow(host.id);
+    const input = observation({
+      sourceDocumentId: HOST_DOCUMENT_ID,
+      text: "Znění, které k rozhodnutí patří jinému zdroji.",
+    });
+    // Planned as the owner would plan it, then written as another source:
+    // only the update's own predicate stands between the two.
+    const observed = observeDecision({ input, sourceId: host.id }).unwrap();
+    const resolution = await resolutionOf(host.id, input);
+    const identity =
+      resolution.type === DECISION_IDENTITY_OUTCOME.RESOLVED
+        ? resolution
+        : panic("The owner resolves its own decision");
+    const existing =
+      identity.existing ?? panic("The owner's decision must be stored");
+    const plan = (
+      await planDecisionWrite({
+        result: observed.observed,
+        existing,
+        decisionId: existing.id,
+        sourceId: foreign.id,
+        scopedDb,
+        corpus,
+        incomingCarriesDocument: true,
+        polarityRules: undefined,
+      })
+    ).unwrap();
+    if ("status" in plan) {
+      panic("The refresh must produce a write plan");
+    }
+    const write: DecisionRowWrite = {
+      existing,
+      composition: identity.composition,
+      persistedSourceDocumentId: identity.persistedSourceDocumentId,
+      ecliIdentity: identity.ecliIdentity,
+      decisionId: existing.id,
+      sourceId: foreign.id,
+      result: observed.observed,
+      persistedDecisionDate: observed.persistedDecisionDate,
+      storageIdentity: observed.storageIdentity,
+      composedSupplements: [],
+      observedAt: new Date("2026-11-02T10:00:00Z"),
+      observationOrder: BigInt(HOST_ORDER + 3),
+      sourceFingerprintVersion: 0,
+      inputProvenance: { type: "observation" },
+      shape: classifyObservation({ result: observed.observed, existing }),
+      plan,
+      rawArtifact: {
+        s3UploadFailed: false,
+        sourceRawContentType: null,
+        sourceRawS3Key: null,
+      },
+      rawWrites: { attempted: false, window: openRawSourceWriteWindow() },
+      judges: CASE_LAW_JUDGE_DEPENDENCIES,
+    };
+    expect((await writeDecisionRowWithSlug(scopedDb, write)).unwrap()).toBe(
+      DECISION_ROW_WRITE_STATUS.FOREIGN_OWNER,
+    );
+    expect(await onlyRow(host.id)).toEqual(before);
+
+    // An unchanged observation only advances the watermark; that update
+    // carries the same predicate.
+    const unchanged = observeDecision({
+      input: observation({ sourceDocumentId: HOST_DOCUMENT_ID }),
+      sourceId: host.id,
+    }).unwrap().observed;
+    expect(
+      await resolveExistingDecisionPolicy({
+        scopedDb,
+        sourceId: foreign.id,
+        existing,
+        result: unchanged,
+        shape: classifyObservation({ result: unchanged, existing }),
+        observedAt: new Date("2026-11-02T11:00:00Z"),
+        observationOrder: BigInt(HOST_ORDER + 4),
+        refresh: DECISION_REFRESH.WHEN_SOURCE_CHANGED,
+        sourceFingerprintVersion: existing.sourceHashVersion,
+        sourceFingerprintFromStoredRaw: async () =>
+          await Promise.resolve(unchanged.rawHash),
+      }),
+    ).toEqual({
+      status: FOREIGN_OWNER,
+      decisionId: existing.id,
+      ownerSourceId: host.id,
+    });
+    expect(await onlyRow(host.id)).toEqual(before);
+  });
+
+  // timeout: each generated case seeds two sources and runs up to four
+  // pipeline writes and a republication link against PGlite.
+  test("no observation changes a decision another source owns", async () => {
+    await assertProperty(
+      "no observation changes a decision another source owns",
+      fc.asyncProperty(
+        fc.record({
+          observer: fc.constantFrom("court", "republisher"),
+          linked: fc.boolean(),
+          sourceDocumentId: fc.constantFrom(HOST_DOCUMENT_ID, PUBLICATION_ID),
+          docketChanged: fc.boolean(),
+          dateChanged: fc.boolean(),
+          textChanged: fc.boolean(),
+          order: fc.integer({ min: 1, max: 12 }),
+        }),
+        async ({
+          observer,
+          linked,
+          sourceDocumentId,
+          docketChanged,
+          dateChanged,
+          textChanged,
+          order,
+        }) => {
+          const host = await createSource("court");
+          const republisher = await createSource("republisher");
+          await store({
+            sourceId: host.id,
+            input: observation({ sourceDocumentId: HOST_DOCUMENT_ID }),
+            order: HOST_ORDER,
+          });
+          await store({
+            sourceId: republisher.id,
+            input: observation({ sourceDocumentId: PUBLICATION_ID }),
+            order: 1,
+          });
+          const hostRow = await onlyRow(host.id);
+          if (linked) {
+            await linkRepublished(
+              (await onlyRow(republisher.id)).id,
+              hostRow.id,
+            );
+          }
+          const observing = observer === "court" ? host : republisher;
+          const other = observer === "court" ? republisher : host;
+          const otherRows = await rowsOf(other.id);
+          const input = observation({
+            sourceDocumentId,
+            ...(docketChanged ? { caseNumber: "30 Cdo 2418/2025" } : {}),
+            ...(dateChanged ? { decisionDate: "2025-09-17" } : {}),
+            ...(textChanged ? { text: "Pozměněné znění rozhodnutí." } : {}),
+          });
+          const reachesOtherSource =
+            linked &&
+            observer === "republisher" &&
+            sourceDocumentId === PUBLICATION_ID;
+          const resolution = await resolutionOf(observing.id, input);
+          expect(resolution.type).toBe(
+            reachesOtherSource
+              ? DECISION_IDENTITY_OUTCOME.FOREIGN_OWNER
+              : DECISION_IDENTITY_OUTCOME.RESOLVED,
+          );
+
+          await store({ sourceId: observing.id, input, order });
+
+          expect(await rowsOf(other.id)).toEqual(otherRows);
+          expect(
+            (await failureKindsOf(observing.id)).includes(
+              INGESTION_PARK_KIND.FOREIGN_OWNER,
+            ),
+          ).toBe(reachesOtherSource);
+        },
+      ),
+      { numRuns: 16 },
+    );
+  }, 240_000);
+});
+
+describe("a record that declares a held-decision attachment", () => {
+  const declarationFor = (hostKey: string): HeldDecisionAttachment<string> => ({
+    docketHeldUnderOtherDate: "park-for-review",
+    hostAdapterKeys: [hostKey],
+    metadataKey: COLLECTION_METADATA_KEY,
+    metadataSchema: v.object({
+      number: v.number(),
+      year: v.number(),
+      legalSentence: v.string(),
+    }),
+    declaredIdentifierTypes: [DECISION_IDENTIFIER_TYPES.REPORTER_CITATION],
+  });
+
+  const collectionEntry = (sourceDocumentId: string, caseNumber: string) =>
+    observation({
+      sourceDocumentId,
+      caseNumber,
+      decisionDate: HELD_DATE,
+      ecli: caseNumber === HELD_DOCKET ? COLLECTION_ECLI : undefined,
+      text: `Sbírkový text ${sourceDocumentId}`,
+      metadata: {
+        [COLLECTION_METADATA_KEY]: {
+          number: 9,
+          year: 1971,
+          legalSentence: "Právní věta.",
+        },
+      },
+      identifiers: [
+        { type: DECISION_IDENTIFIER_TYPES.CASE_NUMBER, value: caseNumber },
+        {
+          type: DECISION_IDENTIFIER_TYPES.REPORTER_CITATION,
+          value: "R 9/1971",
+        },
+      ],
+    });
+
+  const heldSources = async () => {
+    const host = await createSource("court");
+    const collection = await createSource("collection");
+    await store({
+      sourceId: host.id,
+      input: observation({
+        sourceDocumentId: HOST_DOCUMENT_ID,
+        caseNumber: HELD_DOCKET,
+        decisionDate: HELD_DATE,
+        ecli: HELD_ECLI,
+      }),
+      order: HOST_ORDER,
+    });
+    return {
+      host,
+      collection,
+      declaration: declarationFor(host.adapterKey),
+      hostRow: await onlyRow(host.id),
+    };
+  };
+
+  test("still attaches to the decision it names without writing that row", async () => {
+    const { host, collection, declaration, hostRow } = await heldSources();
+    const outcome = await store({
+      sourceId: collection.id,
+      input: collectionEntry("9586", HELD_DOCKET),
+      order: 1,
+      declaration,
+    });
+    expect(outcome.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    expect(await rowsOf(collection.id)).toEqual([]);
+    const attachments = await db
+      .select({ hostDecisionId: caseLawHeldDecisionAttachments.hostDecisionId })
+      .from(caseLawHeldDecisionAttachments)
+      .where(eq(caseLawHeldDecisionAttachments.sourceId, collection.id));
+    expect(attachments).toEqual([{ hostDecisionId: hostRow.id }]);
+    expect(await onlyRow(host.id)).toEqual(hostRow);
+  });
+
+  test("still parks an aliased record its host no longer matches", async () => {
+    const { host, collection, declaration, hostRow } = await heldSources();
+    await store({
+      sourceId: collection.id,
+      input: collectionEntry("9587", "3 Cdon 200/98"),
+      order: 1,
+      declaration,
+    });
+    const ownRow = await onlyRow(collection.id);
+    await linkRepublished(ownRow.id, hostRow.id);
+
+    const outcome = await store({
+      sourceId: collection.id,
+      input: {
+        ...collectionEntry("9587", "3 Cdon 200/98"),
+        // A date the decision the link chose does not carry.
+        decisionDate: "2004-10-01",
+        fulltext: "Sbírkový text, který úřední rozsudek nesmí přepsat.",
+        rawHash: "changed-collection-entry",
+      },
+      order: 2,
+      declaration,
+    });
+    expect(outcome.status).toBe(PROCESS_DECISION_STATUS.COMPLETE);
+    expect(await onlyRow(host.id)).toEqual(hostRow);
+    expect(await onlyRow(collection.id)).toEqual(ownRow);
+    expect(await failureKindsOf(collection.id)).toEqual([
+      INGESTION_PARK_KIND.HELD_IDENTITY_CONFLICT,
+    ]);
+  });
+});
