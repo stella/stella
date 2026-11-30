@@ -4,11 +4,6 @@ import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import { CREATE_DOCUMENT_TOOL_NAME } from "@stll/api-contract/chat";
-import { declareFingerprintFields } from "@stll/errors";
-import { Temporal } from "@stll/time";
-
-import { synchronizeToolResultContent } from "@/api/handlers/chat/chat-message-parts";
-import { COMPACTION_SUMMARY_MESSAGE_ID } from "@/api/handlers/chat/compaction";
 import {
   DRAFT_FINDING_FIXABILITY,
   type DRAFT_VERIFICATION_FAILURE_REASONS,
@@ -17,7 +12,12 @@ import {
   type DraftFinding,
   type DraftVerification,
   draftVerifierOutputSchema,
-} from "@/api/handlers/chat/draft-verification-schema";
+} from "@stll/api-contract/chat-create-document";
+import { declareFingerprintFields } from "@stll/errors";
+import { Temporal } from "@stll/time";
+
+import { synchronizeToolResultContent } from "@/api/handlers/chat/chat-message-parts";
+import { COMPACTION_SUMMARY_MESSAGE_ID } from "@/api/handlers/chat/compaction";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -89,11 +89,17 @@ export type DraftVerificationSource = {
 
 /**
  * What a continuation does about the drafts its owning message holds: nothing
- * (no draft waits), record a verification that needs no model call, or check
- * one draft against the turn's reads.
+ * (no draft), reuse the verification already stored for the newest draft,
+ * record a verification that needs no model call, or check one draft against
+ * the turn's reads.
  */
 export type DraftVerificationPlan =
   | { type: "none" }
+  | {
+      type: "stored";
+      toolCallId: string;
+      verification: DraftVerification;
+    }
   | {
       type: "record";
       toolCallId: string;
@@ -154,8 +160,17 @@ export const planDraftVerification = ({
     return draft === null ? [] : [draft];
   });
   const pending = drafts.at(-1);
-  if (pending === undefined || pending.output.verification !== undefined) {
+  if (pending === undefined) {
     return { type: "none" };
+  }
+  // Idempotent per draft call: a hand-over, re-send or retry of the turn finds
+  // the stored verification and never runs (or bills) the check again.
+  if (pending.output.verification !== undefined) {
+    return {
+      type: "stored",
+      toolCallId: pending.part.id,
+      verification: pending.output.verification,
+    };
   }
   const roundUsed = drafts.some(
     ({ output: { verification } }) =>
@@ -424,6 +439,7 @@ export const settleDraftVerification = async <TMessage extends ChatMessage>({
   let verification: DraftVerification;
   switch (plan.type) {
     case "none":
+    case "stored":
       return { messages: [...messages], resultChunk: null };
     case "record":
       verification = plan.verification;

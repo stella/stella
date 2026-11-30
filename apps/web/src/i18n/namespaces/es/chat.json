@@ -332,7 +332,13 @@
       "pickMatterPrompt": "Elija un asunto en el que guardar este documento.",
       "previewName": "Documento: {name}",
       "previewWaiting": "Esperando contenido…",
-      "savePendingReview": "Resuelva las sugerencias de IA pendientes antes de guardar el documento."
+      "savePendingReview": "Resuelva las sugerencias de IA pendientes antes de guardar el documento.",
+      "verification": {
+        "failed": "La comprobación automática con las fuentes no se ejecutó. Revise el borrador antes de usarlo.",
+        "needsUser": "Comprobado con las fuentes. {count, plural, one {# punto requiere su decisión.} other {# puntos requieren su decisión.}}",
+        "passed": "Comprobado con las fuentes",
+        "revised": "Comprobado con las fuentes. A continuación sigue una versión corregida."
+      }
     },
     "credentialPasteAction": "Usar una tarjeta privada",
     "credentialPasteDescription": "Este texto parece una credencial. Usa una tarjeta privada para que no aparezca en el chat. Vuelve a pegarla en la tarjeta cuando aparezca.",

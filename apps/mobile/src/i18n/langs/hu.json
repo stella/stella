@@ -81,6 +81,12 @@
     "documentOpen": "Megnyitás",
     "documentPreparing": "A dokumentum létrehozása folyamatban",
     "documentReady": "A dokumentum kész",
+    "draftCheck": {
+      "failed": "A források alapján végzett automatikus ellenőrzés nem futott le. Használat előtt nézze át a piszkozatot.",
+      "needsUser": "A források alapján ellenőrizve. {count, plural, one {# pont az Ön döntésére vár.} other {# pont az Ön döntésére vár.}}",
+      "passed": "A források alapján ellenőrizve",
+      "revised": "A források alapján ellenőrizve. A javított változat alább következik."
+    },
     "edit": {
       "action": "Szerkesztés",
       "cancel": "Mégse",

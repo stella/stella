@@ -4,8 +4,12 @@ import { CREATE_DOCUMENT_TOOL_NAME } from "@stll/api-contract/chat";
 import {
   buildCreateDocumentDownloadFileName,
   createDocumentInputSchema,
+  draftVerificationSchema,
 } from "@stll/api-contract/chat-create-document";
-import type { CreateDocumentInput } from "@stll/api-contract/chat-create-document";
+import type {
+  CreateDocumentInput,
+  DraftVerification,
+} from "@stll/api-contract/chat-create-document";
 import { compileLegalSourceToDocument } from "@stll/docx-core";
 
 /** A draft the model wrote with `create-document`, as a thread shows it. */
@@ -16,6 +20,11 @@ export type ChatDraftDocument = {
   readonly source: string;
   /** The name it falls back to as its title. */
   readonly name: string;
+  /**
+   * What the server's check of the draft against the turn's sources found;
+   * null for a draft stored before the check existed.
+   */
+  readonly verification: DraftVerification | null;
 };
 
 /**
@@ -69,6 +78,7 @@ const draftCallSchema = v.looseObject({
     success: v.literal(true),
     destination: v.literal("draft"),
     fileName: v.string(),
+    verification: v.optional(draftVerificationSchema),
   }),
 });
 
@@ -89,6 +99,7 @@ export const draftDocumentsOf = (
             fileName: call.output.output.fileName,
             source: call.output.input.source,
             name: call.output.input.name,
+            verification: call.output.output.verification ?? null,
           },
         ]
       : [];

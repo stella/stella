@@ -1,12 +1,12 @@
 import { toolDefinition } from "@tanstack/ai";
 import * as v from "valibot";
 
-import { createDocumentInputSchema } from "@stll/api-contract/chat-create-document";
-
 import {
+  createDocumentInputSchema,
   DRAFT_VERIFICATION_OUTPUT_KEY,
   draftVerificationSchema,
-} from "@/api/handlers/chat/draft-verification-schema";
+} from "@stll/api-contract/chat-create-document";
+
 import { CREATE_DOCUMENT_TOOL_NAME } from "@/api/handlers/chat/tools/native-chat-tool-names";
 import { toTanStackToolSchema } from "@/api/handlers/chat/tools/tanstack-tool-schema";
 

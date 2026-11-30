@@ -5,17 +5,17 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
 import { CREATE_DOCUMENT_TOOL_NAME } from "@stll/api-contract/chat";
+import {
+  type DraftFinding,
+  draftVerificationSchema,
+  draftVerifierOutputSchema,
+} from "@stll/api-contract/chat-create-document";
 
 import {
   type DraftVerifierGenerate,
   settleDraftVerification,
 } from "@/api/handlers/chat/draft-verification";
 import { createDraftVerifierGenerate } from "@/api/handlers/chat/draft-verification-model";
-import {
-  type DraftFinding,
-  draftVerificationSchema,
-  draftVerifierOutputSchema,
-} from "@/api/handlers/chat/draft-verification-schema";
 import type { ChatMessage, ChatPart } from "@/api/handlers/chat/types";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -222,6 +222,26 @@ describe("a draft check in a chat turn", () => {
     const answered = await settle(revised.messages, verifier.generate);
     expect(answered.resultChunk).toBeNull();
     expect(verifier.calls).toHaveLength(1);
+  });
+
+  test("a repeated turn reuses the stored verification and makes no model call", async () => {
+    const first = await settle(
+      history(readCall, draftCall(FIRST_DRAFT_ID, FIRST_DRAFT)),
+      answering([DATE_FINDING]).generate,
+    );
+    // A hand-over, re-send or retry continues from the stored message, which
+    // already holds the check's result for this draft call.
+    const retry = answering([GOVERNING_LAW_FINDING]);
+
+    const repeated = await settle(first.messages, retry.generate);
+
+    expect(retry.calls).toHaveLength(0);
+    expect(repeated.resultChunk).toBeNull();
+    expect(repeated.messages).toEqual(first.messages);
+    expect(verificationIn(repeated.messages, FIRST_DRAFT_ID)).toEqual({
+      status: "revised",
+      findings: [DATE_FINDING],
+    });
   });
 
   test("findings that only the user can settle are reported, with no revision asked", async () => {

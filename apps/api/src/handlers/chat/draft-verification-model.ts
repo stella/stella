@@ -1,7 +1,8 @@
 import type { ChatMiddleware } from "@tanstack/ai";
 
+import { draftVerifierOutputSchema } from "@stll/api-contract/chat-create-document";
+
 import type { DraftVerifierGenerate } from "@/api/handlers/chat/draft-verification";
-import { draftVerifierOutputSchema } from "@/api/handlers/chat/draft-verification-schema";
 import type { CachingDecision } from "@/api/lib/ai-config";
 import type { TanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
 import type { SafeId } from "@/api/lib/branded-types";

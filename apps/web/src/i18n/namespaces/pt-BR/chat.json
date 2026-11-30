@@ -332,7 +332,13 @@
       "pickMatterPrompt": "Escolha um caso para salvar este documento.",
       "previewName": "Documento: {name}",
       "previewWaiting": "Aguardando conteúdo…",
-      "savePendingReview": "Resolva as sugestões de IA pendentes antes de salvar o documento."
+      "savePendingReview": "Resolva as sugestões de IA pendentes antes de salvar o documento.",
+      "verification": {
+        "failed": "A verificação automática com base nas fontes não foi executada. Revise o rascunho antes de usá-lo.",
+        "needsUser": "Verificado com base nas fontes. {count, plural, one {# ponto precisa da sua decisão.} other {# pontos precisam da sua decisão.}}",
+        "passed": "Verificado com base nas fontes",
+        "revised": "Verificado com base nas fontes. Uma versão corrigida vem a seguir."
+      }
     },
     "credentialPasteAction": "Usar um cartão privado",
     "credentialPasteDescription": "Este texto parece ser uma credencial. Use um cartão privado para que não apareça no chat. Cole o valor novamente no cartão quando ele aparecer.",
