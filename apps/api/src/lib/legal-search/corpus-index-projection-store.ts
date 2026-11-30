@@ -2817,13 +2817,87 @@ type UnresolvedUnknownCorpusProjectionAppends = {
   censusStart: CorpusProjectionCensusStart;
 };
 
+type UnresolvedUnknownCorpusProjectionAppendQueryOptions = {
+  family: CorpusFamily;
+  generation: string;
+  scopedEntityIds: readonly string[] | null;
+  now: Date;
+};
+
+const unresolvedUnknownCorpusProjectionAppend = (
+  {
+    family,
+    generation,
+    scopedEntityIds,
+    now,
+  }: UnresolvedUnknownCorpusProjectionAppendQueryOptions,
+  indexId: string | null,
+) =>
+  and(
+    eq(corpusIndexProjectionIntents.family, family),
+    eq(corpusIndexProjectionIntents.generation, generation),
+    indexId === null
+      ? undefined
+      : eq(corpusIndexProjectionIntents.indexId, indexId),
+    scopedEntityIds === null
+      ? undefined
+      : inArray(corpusIndexProjectionIntents.entityId, [...scopedEntityIds]),
+    unresolvedUnknownIngestRevision(now),
+  );
+
+/**
+ * The first index in index order after `after` (or within `scopedIndexId`)
+ * holding an unresolved unknown ingest revision: one probe of
+ * `corpus_index_projection_intents_unknown_ingest_idx`, which holds only
+ * those revisions, however long the cleanup queue.
+ */
+export const unresolvedUnknownCorpusProjectionAppendIndexQuery = (
+  tx: Transaction,
+  options: UnresolvedUnknownCorpusProjectionAppendQueryOptions & {
+    scopedIndexId: string | null;
+    after: string | null;
+  },
+) =>
+  tx
+    .select({ indexId: corpusIndexProjectionIntents.indexId })
+    .from(corpusIndexProjectionIntents)
+    .where(
+      and(
+        unresolvedUnknownCorpusProjectionAppend(options, options.scopedIndexId),
+        options.after === null
+          ? undefined
+          : gt(corpusIndexProjectionIntents.indexId, options.after),
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionIntents.indexId))
+    .limit(1);
+
+/** One index's unresolved unknown ingest revisions, cleanup soonest first. */
+export const unresolvedUnknownCorpusProjectionAppendPageQuery = (
+  tx: Transaction,
+  options: UnresolvedUnknownCorpusProjectionAppendQueryOptions & {
+    indexId: string;
+    limit: number;
+  },
+) =>
+  tx
+    .select({ revision: corpusIndexProjectionIntents.id })
+    .from(corpusIndexProjectionIntents)
+    .where(unresolvedUnknownCorpusProjectionAppend(options, options.indexId))
+    .orderBy(
+      asc(corpusIndexProjectionIntents.cleanupNotBefore),
+      asc(corpusIndexProjectionIntents.id),
+    )
+    .limit(options.limit);
+
 /**
  * Ingest revisions of one index whose request never answered, whose barrier
  * has passed and whose cleanup is not due yet: what one census may resolve
- * (`resolveUnknownCorpusProjectionAppendsTx`). The index is the one holding
- * the revision whose cleanup comes first, so the census always reaches the
- * revision closest to being deleted. Plain reads, on the cleanup queue's
- * indexes: the resolving transaction re-checks each revision under its lock.
+ * (`resolveUnknownCorpusProjectionAppendsTx`), cleanup soonest first. The
+ * index is the first in index order after `afterIndexId` that holds such a
+ * revision, wrapping to the first, so passes rotate over the indexes in scope
+ * like the proof pass. Plain reads: the resolving transaction re-checks each
+ * revision under its lock.
  */
 export const readUnresolvedUnknownCorpusProjectionAppendsTx = async <
   Family extends CorpusFamily,
@@ -2833,10 +2907,13 @@ export const readUnresolvedUnknownCorpusProjectionAppendsTx = async <
     family,
     generation,
     scope = CORPUS_PROJECTION_GENERATION_SCOPE,
+    afterIndexId,
     limit: requestedLimit,
     testNow,
   }: CorpusProjectionAppendScopedWorkOptions<Family> & {
     generation: string;
+    /** The index the previous pass took; this pass takes the next one. */
+    afterIndexId: string | null;
     limit: number;
     testNow?: Date | undefined;
   },
@@ -2847,46 +2924,38 @@ export const readUnresolvedUnknownCorpusProjectionAppendsTx = async <
   if (!corpusProjectionWithdrawalIsSafe(manifest)) {
     return null;
   }
-  const scopedEntityIds = entityIdsForCorpusProjectionWorkScope(scope);
-  const scopedIndexId = indexIdForCorpusProjectionWorkScope(scope, manifest);
   const censusStart = new CorpusProjectionCensusStart(
     CENSUS_START_CONSTRUCTION,
     testNow ?? (await readPostgresClock(tx)),
   );
-  const unresolved = (indexId: string | null) =>
-    and(
-      eq(corpusIndexProjectionIntents.family, family),
-      eq(corpusIndexProjectionIntents.generation, generation),
-      indexId === null
-        ? undefined
-        : eq(corpusIndexProjectionIntents.indexId, indexId),
-      scopedEntityIds === null
-        ? undefined
-        : inArray(corpusIndexProjectionIntents.entityId, scopedEntityIds),
-      unresolvedUnknownIngestRevision(censusStart.at),
-    );
-  const first = (
-    await tx
-      .select({ indexId: corpusIndexProjectionIntents.indexId })
-      .from(corpusIndexProjectionIntents)
-      .where(unresolved(scopedIndexId))
-      .orderBy(asc(corpusIndexProjectionIntents.cleanupNotBefore))
-      .limit(1)
-  ).at(0);
-  if (first === undefined) {
+  const options = {
+    family,
+    generation,
+    scopedEntityIds: entityIdsForCorpusProjectionWorkScope(scope),
+    now: censusStart.at,
+  };
+  const scopedIndexId = indexIdForCorpusProjectionWorkScope(scope, manifest);
+  const firstIndexAfter = async (after: string | null) =>
+    (
+      await unresolvedUnknownCorpusProjectionAppendIndexQuery(tx, {
+        ...options,
+        scopedIndexId,
+        after,
+      })
+    ).at(0);
+  const next =
+    (await firstIndexAfter(afterIndexId)) ??
+    (afterIndexId === null ? undefined : await firstIndexAfter(null));
+  if (next === undefined) {
     return null;
   }
-  const rows = await tx
-    .select({ revision: corpusIndexProjectionIntents.id })
-    .from(corpusIndexProjectionIntents)
-    .where(unresolved(first.indexId))
-    .orderBy(
-      asc(corpusIndexProjectionIntents.cleanupNotBefore),
-      asc(corpusIndexProjectionIntents.id),
-    )
-    .limit(limit);
+  const rows = await unresolvedUnknownCorpusProjectionAppendPageQuery(tx, {
+    ...options,
+    indexId: next.indexId,
+    limit,
+  });
   return {
-    indexId: first.indexId,
+    indexId: next.indexId,
     revisions: rows.map(({ revision }) => revision),
     censusStart,
   };

@@ -274,4 +274,7 @@ BEGIN
 
   RETURN NEW;
 END;
-$$;
+$$;--> statement-breakpoint
+
+-- The online phase builds corpus_index_projection_intents_unknown_ingest_idx
+-- (the unknown-outcome census's queue) concurrently.

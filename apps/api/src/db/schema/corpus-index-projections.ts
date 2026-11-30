@@ -238,6 +238,15 @@ export const corpusIndexProjectionIntents = p.pgTable(
       .index("corpus_index_projection_intents_withdrawn_census_idx")
       .on(t.family, t.generation, t.indexId, t.id)
       .where(sql`${t.status} = 'withdrawn'`),
+    // The unknown-outcome census: ingest revisions whose request never
+    // answered, queued for cleanup and not yet tried. Few at any time, so the
+    // census never walks the rest of the cleanup queue.
+    p
+      .index("corpus_index_projection_intents_unknown_ingest_idx")
+      .on(t.family, t.generation, t.indexId, t.cleanupNotBefore, t.id)
+      .where(
+        sql`${t.status} = 'cleanup_pending' AND ${t.appendDelivery} = 'ingest_api' AND ${t.appendCommittedAt} IS NULL AND ${t.cleanupAttempts} = 0`,
+      ),
     // The prover's claim: committed revisions of one index whose stored
     // barrier has passed, oldest barrier first.
     p

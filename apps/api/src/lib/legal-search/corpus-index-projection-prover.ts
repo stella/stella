@@ -123,7 +123,7 @@ type ExecuteCorpusProjectionProofCycleOptions<Family extends CorpusFamily> = {
 };
 
 type ResolveUnknownCorpusProjectionAppendsOptions<Family extends CorpusFamily> =
-  Omit<ExecuteCorpusProjectionProofCycleOptions<Family>, "afterIndexId">;
+  ExecuteCorpusProjectionProofCycleOptions<Family>;
 
 /**
  * Census one index's ingest revisions whose request never answered, between
@@ -140,6 +140,7 @@ const resolveUnknownCorpusProjectionAppends = async <
   family,
   generation,
   scope,
+  afterIndexId,
   testNow,
 }: ResolveUnknownCorpusProjectionAppendsOptions<Family>): Promise<void> => {
   const unresolved = await runInTransaction(
@@ -148,6 +149,7 @@ const resolveUnknownCorpusProjectionAppends = async <
         family,
         generation,
         scope,
+        afterIndexId,
         limit: CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
         testNow,
       }),
@@ -244,6 +246,7 @@ export const executeCorpusProjectionProofCycle = async <
     family,
     generation,
     scope,
+    afterIndexId,
     testNow,
   });
   const provable = await runInTransaction(
