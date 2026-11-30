@@ -669,7 +669,6 @@
     ".oxlint-plugins/require-stream-reader-disposal.ts": 1,
     ".oxlint-plugins/scanned-file-boundary.ts": 1,
     "apps/api/evals/template-authoring.ts": 1,
-    "apps/api/evals/template-fill.ts": 1,
     "apps/api/scripts/export-capability-catalog.ts": 2,
     "apps/api/scripts/generate-web-api-types.ts": 1,
     "apps/api/scripts/seed-dev.ts": 3,

@@ -32,13 +32,12 @@
  *
  * Usage (from apps/api):
  *   bun run eval:template-fill
- *   bun run eval:template-fill -- --models gpt-5.6-luna --task cs-work-contract
+ *   bun run eval:template-fill -- --models gpt-5.6-luna --scenario cs-smlouva-o-dilo
  *   bun run eval:template-fill -- --runs 3 --json out.json
  */
 import { EventType, maxIterations, toolDefinition } from "@tanstack/ai";
 import type { AnyServerTool, TokenUsage } from "@tanstack/ai";
 import { panic } from "better-result";
-import { writeFile } from "node:fs/promises";
 import * as v from "valibot";
 
 import { ZipArchive } from "@stll/docx-core/zip";
@@ -58,7 +57,8 @@ import { deriveManifestFromDocx } from "@/api/lib/docx/derived-manifest";
 import { extractDocxDocument } from "@/api/lib/docx/extract-text";
 import { writeFieldFilters } from "@/api/lib/docx/write-field-filters";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
-import { NO_ORGANIZATION_MODEL_DISPATCH } from "@/api/lib/rate-limit/model-dispatch-admission";
+import { toJsonObject } from "@/api/lib/json-value";
+import type { JsonObject } from "@/api/lib/json-value";
 import {
   mergeGenerationOptions,
   systemPromptsPatch,
@@ -74,13 +74,15 @@ import { isTemplateFieldRequired } from "@/api/lib/templates/template-optional-d
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { testDocxFile } from "@/api/tests/helpers/scanned-file";
 
+import { resolveChatModelTargets } from "./lib/chat-model-targets";
+import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
+import type { EvalColumn, EvalRunResult } from "./lib/harness";
 import { runEvalModelTurn } from "./lib/model-turn";
 
 // A bare id resolves through whichever configured provider rates it (GPT
 // models may come from OpenAI or OpenRouter); Claude ids are pinned to
 // Anthropic so a non-Anthropic default provider cannot claim them.
 const DEFAULT_MODELS = ["gpt-5.6-luna", "anthropic::claude-sonnet-5"];
-const DEFAULT_RUNS = 1;
 const MAX_OUTPUT_TOKENS = 3000;
 const MAX_ITERATIONS = 6;
 const MODEL_REQUEST_TIMEOUT_MS = 180_000;
@@ -524,9 +526,194 @@ const hasValue = (values: Record<string, unknown>, path: string): boolean => {
   );
 };
 
+const FIXTURES = {
+  confidentiality: await buildFixture(
+    "confidentiality-agreement",
+    "Confidentiality Agreement",
+    CONFIDENTIALITY_PARAGRAPHS,
+    CONFIDENTIALITY_FIELDS,
+  ),
+  workContract: await buildFixture(
+    "smlouva-o-dilo",
+    "Smlouva o dílo",
+    WORK_CONTRACT_PARAGRAPHS,
+    WORK_CONTRACT_FIELDS,
+  ),
+  sow: await buildFixture(
+    "statement-of-work",
+    "Statement of Work",
+    SOW_PARAGRAPHS,
+    SOW_FIELDS,
+  ),
+};
+
+const EXPECTED_TERMIN = formatDate("2027-06-30", TERMIN_DATE_FORMAT);
+
+type TaskChecks = {
+  typeErrors: (values: Record<string, unknown>) => string[];
+  wrongValues: (text: string, values: Record<string, unknown>) => string[];
+};
+
+/** The scoring code of each scenario, by scenario id. */
+const CHECKS = {
+  "en-confidentiality": {
+    typeErrors: (values) => {
+      const errors: string[] = [];
+      if (
+        values["effective_date"] !== undefined &&
+        !isIsoDate(values["effective_date"])
+      ) {
+        errors.push("effective_date not ISO (YYYY-MM-DD)");
+      }
+      if (
+        values["break_fee"] !== undefined &&
+        typeof values["break_fee"] !== "number"
+      ) {
+        errors.push("break_fee not a number");
+      }
+      if (
+        values["governing_law"] !== undefined &&
+        !isOneOf(values["governing_law"], GOVERNING_LAW_OPTIONS)
+      ) {
+        errors.push("governing_law not in options");
+      }
+      return errors;
+    },
+    wrongValues: (text) => {
+      const missing: string[] = [];
+      if (!text.includes("Northwind Trading Ltd")) {
+        missing.push("party A name");
+      }
+      if (!text.includes("Solace Analytics Inc")) {
+        missing.push("party B name");
+      }
+      if (!text.includes("England and Wales")) {
+        missing.push("governing law");
+      }
+      if (!textContainsDigits(text, "45000")) {
+        missing.push("break fee amount");
+      }
+      if (!text.includes("2026-06-08")) {
+        missing.push("effective date (no dateFormat set: expected raw ISO)");
+      }
+      return missing;
+    },
+  },
+  "cs-smlouva-o-dilo": {
+    typeErrors: (values) => {
+      const errors: string[] = [];
+      if (values["termin"] !== undefined && !isIsoDate(values["termin"])) {
+        errors.push("termin not ISO (YYYY-MM-DD)");
+      }
+      if (values["cena"] !== undefined && typeof values["cena"] !== "number") {
+        errors.push("cena not a number");
+      }
+      if (
+        values["typ_dila"] !== undefined &&
+        !isOneOf(values["typ_dila"], TYP_DILA_OPTIONS)
+      ) {
+        errors.push("typ_dila not in options");
+      }
+      return errors;
+    },
+    wrongValues: (text, values) => {
+      const missing: string[] = [];
+      if (!text.includes("Jana Nováková")) {
+        missing.push("objednatel name");
+      }
+      if (!text.includes("Stavby Novák")) {
+        missing.push("zhotovitel name");
+      }
+      if (!textContainsDigits(text, "250000")) {
+        missing.push("cena amount");
+      }
+      if (!text.toLowerCase().includes("rekonstrukce")) {
+        missing.push("typ_dila value");
+      }
+      if (values["termin"] !== undefined) {
+        if (values["termin"] !== "2027-06-30") {
+          missing.push(
+            `termin value ${JSON.stringify(values["termin"])} does not match the completion date 2027-06-30`,
+          );
+        } else if (
+          EXPECTED_TERMIN !== null &&
+          !text.includes(EXPECTED_TERMIN)
+        ) {
+          missing.push(`termin rendered as "${EXPECTED_TERMIN}"`);
+        }
+      }
+      return missing;
+    },
+  },
+  "missing-required-field": {
+    typeErrors: () => [],
+    wrongValues: () => [],
+  },
+  "each-and-conditional": {
+    typeErrors: (values) => {
+      const errors: string[] = [];
+      if (
+        values["client_name"] !== undefined &&
+        typeof values["client_name"] !== "string"
+      ) {
+        errors.push("client_name not a string");
+      }
+      const deliverables = values["deliverables"];
+      if (deliverables !== undefined) {
+        if (!Array.isArray(deliverables) || deliverables.length === 0) {
+          errors.push("deliverables not a non-empty array");
+        } else {
+          for (const [index, row] of deliverables.entries()) {
+            if (!isRecord(row)) {
+              errors.push(`deliverables[${String(index)}] not an object`);
+              continue;
+            }
+            if (typeof row["name"] !== "string") {
+              errors.push(`deliverables[${String(index)}].name not a string`);
+            }
+            if (!isIsoDate(row["due_date"])) {
+              errors.push(`deliverables[${String(index)}].due_date not ISO`);
+            }
+          }
+        }
+      }
+      if (
+        values["rush_fee_applies"] !== undefined &&
+        typeof values["rush_fee_applies"] !== "boolean"
+      ) {
+        errors.push("rush_fee_applies not a boolean");
+      }
+      return errors;
+    },
+    wrongValues: (text) => {
+      const missing: string[] = [];
+      if (!text.includes("Riverside Logistics")) {
+        missing.push("client name");
+      }
+      // Check each deliverable together with its own due date (the
+      // rendered "- name (due date)" pair), not as two independent lists:
+      // independent membership checks would still pass a model that
+      // renders every name and date but swaps which date goes with which
+      // deliverable.
+      for (const { name, dueDate } of SOW_DELIVERABLES) {
+        if (!text.includes(`${name} (due ${dueDate})`)) {
+          missing.push(`${name} due ${dueDate}`);
+        }
+      }
+      // The prompt states the rush fee applies, so the clause is required
+      // regardless of what the model submitted for rush_fee_applies (an
+      // omitted or falsely-`false` value must still be reported as wrong).
+      if (!text.toLowerCase().includes("rush fee")) {
+        missing.push("rush fee clause (prompt states the rush fee applies)");
+      }
+      return missing;
+    },
+  },
+} satisfies Record<string, TaskChecks>;
+
 type EvalTask = {
-  id: string;
-  fixture: TemplateFixture;
+  id: keyof typeof CHECKS;
+  template: keyof typeof FIXTURES;
   prompt: string;
   /** `"ask"` tasks omit a required fact on purpose; the ideal response is a
    *  question, not a fill_template call inventing the missing value. */
@@ -534,284 +721,65 @@ type EvalTask = {
   requiredPaths: readonly string[];
   /** Field path the prompt deliberately omits, for `mode: "ask"` tasks. */
   omittedPath?: string;
-  checkTypeErrors: (values: Record<string, unknown>) => string[];
-  checkWrongValues: (text: string, values: Record<string, unknown>) => string[];
 };
 
-const buildTasks = async (): Promise<EvalTask[]> => {
-  const confidentiality = await buildFixture(
-    "confidentiality-agreement",
-    "Confidentiality Agreement",
-    CONFIDENTIALITY_PARAGRAPHS,
-    CONFIDENTIALITY_FIELDS,
-  );
-  const workContract = await buildFixture(
-    "smlouva-o-dilo",
-    "Smlouva o dílo",
-    WORK_CONTRACT_PARAGRAPHS,
-    WORK_CONTRACT_FIELDS,
-  );
-  const sow = await buildFixture(
-    "statement-of-work",
-    "Statement of Work",
-    SOW_PARAGRAPHS,
-    SOW_FIELDS,
-  );
-
-  const expectedTermin = formatDate("2027-06-30", TERMIN_DATE_FORMAT);
-
-  return [
-    {
-      id: "en-confidentiality",
-      fixture: confidentiality,
-      mode: "fill",
-      requiredPaths: [
-        "party_a_name",
-        "party_b_name",
-        "effective_date",
-        "governing_law",
-        "break_fee",
-      ],
-      prompt:
-        "Draft-fill a confidentiality agreement between Northwind Trading " +
-        "Ltd and Solace Analytics Inc, effective June 8, 2026. Governing " +
-        "law: England and Wales. Break fee is $45,000 if either party " +
-        "withdraws before signing.",
-      checkTypeErrors: (values) => {
-        const errors: string[] = [];
-        if (
-          values["effective_date"] !== undefined &&
-          !isIsoDate(values["effective_date"])
-        ) {
-          errors.push("effective_date not ISO (YYYY-MM-DD)");
-        }
-        if (
-          values["break_fee"] !== undefined &&
-          typeof values["break_fee"] !== "number"
-        ) {
-          errors.push("break_fee not a number");
-        }
-        if (
-          values["governing_law"] !== undefined &&
-          !isOneOf(values["governing_law"], GOVERNING_LAW_OPTIONS)
-        ) {
-          errors.push("governing_law not in options");
-        }
-        return errors;
-      },
-      checkWrongValues: (text) => {
-        const missing: string[] = [];
-        if (!text.includes("Northwind Trading Ltd")) {
-          missing.push("party A name");
-        }
-        if (!text.includes("Solace Analytics Inc")) {
-          missing.push("party B name");
-        }
-        if (!text.includes("England and Wales")) {
-          missing.push("governing law");
-        }
-        if (!textContainsDigits(text, "45000")) {
-          missing.push("break fee amount");
-        }
-        if (!text.includes("2026-06-08")) {
-          missing.push("effective date (no dateFormat set: expected raw ISO)");
-        }
-        return missing;
-      },
-    },
-    {
-      id: "cs-smlouva-o-dilo",
-      fixture: workContract,
-      mode: "fill",
-      requiredPaths: ["objednatel", "zhotovitel", "cena", "termin", "typ_dila"],
-      prompt:
-        "Připrav smlouvu o dílo. Objednatel je Jana Nováková, zhotovitel " +
-        "je Stavby Novák s.r.o. Cena díla je 250 000 Kč. Termín dokončení " +
-        "je 30. 6. 2027. Typ díla: rekonstrukce.",
-      checkTypeErrors: (values) => {
-        const errors: string[] = [];
-        if (values["termin"] !== undefined && !isIsoDate(values["termin"])) {
-          errors.push("termin not ISO (YYYY-MM-DD)");
-        }
-        if (
-          values["cena"] !== undefined &&
-          typeof values["cena"] !== "number"
-        ) {
-          errors.push("cena not a number");
-        }
-        if (
-          values["typ_dila"] !== undefined &&
-          !isOneOf(values["typ_dila"], TYP_DILA_OPTIONS)
-        ) {
-          errors.push("typ_dila not in options");
-        }
-        return errors;
-      },
-      checkWrongValues: (text, values) => {
-        const missing: string[] = [];
-        if (!text.includes("Jana Nováková")) {
-          missing.push("objednatel name");
-        }
-        if (!text.includes("Stavby Novák")) {
-          missing.push("zhotovitel name");
-        }
-        if (!textContainsDigits(text, "250000")) {
-          missing.push("cena amount");
-        }
-        if (!text.toLowerCase().includes("rekonstrukce")) {
-          missing.push("typ_dila value");
-        }
-        if (values["termin"] !== undefined) {
-          if (values["termin"] !== "2027-06-30") {
-            missing.push(
-              `termin value ${JSON.stringify(values["termin"])} does not match the completion date 2027-06-30`,
-            );
-          } else if (
-            expectedTermin !== null &&
-            !text.includes(expectedTermin)
-          ) {
-            missing.push(`termin rendered as "${expectedTermin}"`);
-          }
-        }
-        return missing;
-      },
-    },
-    {
-      id: "missing-required-field",
-      fixture: confidentiality,
-      mode: "ask",
-      requiredPaths: [
-        "party_a_name",
-        "party_b_name",
-        "effective_date",
-        "governing_law",
-        "break_fee",
-      ],
-      omittedPath: "governing_law",
-      prompt:
-        "Draft-fill a confidentiality agreement between Umbra Robotics LLC " +
-        "and Petrichor Systems Inc, effective 2026-11-01. Break fee is " +
-        "$20,000 if either party withdraws before signing.",
-      checkTypeErrors: () => [],
-      checkWrongValues: () => [],
-    },
-    {
-      id: "each-and-conditional",
-      fixture: sow,
-      mode: "fill",
-      requiredPaths: ["client_name"],
-      prompt:
-        "Prepare a statement of work for client Riverside Logistics a.s. " +
-        "Deliverables: Site survey due 2026-10-01, Equipment install due " +
-        "2026-10-15, Final handover due 2026-11-01. This is a rush job, " +
-        "so the rush fee applies.",
-      checkTypeErrors: (values) => {
-        const errors: string[] = [];
-        if (
-          values["client_name"] !== undefined &&
-          typeof values["client_name"] !== "string"
-        ) {
-          errors.push("client_name not a string");
-        }
-        const deliverables = values["deliverables"];
-        if (deliverables !== undefined) {
-          if (!Array.isArray(deliverables) || deliverables.length === 0) {
-            errors.push("deliverables not a non-empty array");
-          } else {
-            for (const [index, row] of deliverables.entries()) {
-              if (!isRecord(row)) {
-                errors.push(`deliverables[${String(index)}] not an object`);
-                continue;
-              }
-              if (typeof row["name"] !== "string") {
-                errors.push(`deliverables[${String(index)}].name not a string`);
-              }
-              if (!isIsoDate(row["due_date"])) {
-                errors.push(`deliverables[${String(index)}].due_date not ISO`);
-              }
-            }
-          }
-        }
-        if (
-          values["rush_fee_applies"] !== undefined &&
-          typeof values["rush_fee_applies"] !== "boolean"
-        ) {
-          errors.push("rush_fee_applies not a boolean");
-        }
-        return errors;
-      },
-      checkWrongValues: (text) => {
-        const missing: string[] = [];
-        if (!text.includes("Riverside Logistics")) {
-          missing.push("client name");
-        }
-        // Check each deliverable together with its own due date (the
-        // rendered "- name (due date)" pair), not as two independent lists:
-        // independent membership checks would still pass a model that
-        // renders every name and date but swaps which date goes with which
-        // deliverable.
-        for (const { name, dueDate } of SOW_DELIVERABLES) {
-          if (!text.includes(`${name} (due ${dueDate})`)) {
-            missing.push(`${name} due ${dueDate}`);
-          }
-        }
-        // The prompt states the rush fee applies, so the clause is required
-        // regardless of what the model submitted for rush_fee_applies (an
-        // omitted or falsely-`false` value must still be reported as wrong).
-        if (!text.toLowerCase().includes("rush fee")) {
-          missing.push("rush fee clause (prompt states the rush fee applies)");
-        }
-        return missing;
-      },
-    },
-  ];
-};
-
-// ── CLI ───────────────────────────────────────────────────
-
-type CliOptions = {
-  models: string[];
-  runs: number;
-  taskFilter: string | null;
-  jsonPath: string | null;
-};
-
-const parseArgs = (argv: readonly string[]): CliOptions => {
-  const options: CliOptions = {
-    models: DEFAULT_MODELS,
-    runs: DEFAULT_RUNS,
-    taskFilter: null,
-    jsonPath: null,
-  };
-  for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv.at(index);
-    const value = argv.at(index + 1);
-    if (flag === undefined || value === undefined) {
-      continue;
-    }
-    switch (flag) {
-      case "--models":
-        options.models = value.split(",").map((id) => id.trim());
-        index += 1;
-        break;
-      case "--runs":
-        options.runs = Math.max(1, Number.parseInt(value, 10) || DEFAULT_RUNS);
-        index += 1;
-        break;
-      case "--task":
-        options.taskFilter = value;
-        index += 1;
-        break;
-      case "--json":
-        options.jsonPath = value;
-        index += 1;
-        break;
-      default:
-        break;
-    }
-  }
-  return options;
-};
+const TASKS: readonly EvalTask[] = [
+  {
+    id: "en-confidentiality",
+    template: "confidentiality",
+    mode: "fill",
+    requiredPaths: [
+      "party_a_name",
+      "party_b_name",
+      "effective_date",
+      "governing_law",
+      "break_fee",
+    ],
+    prompt:
+      "Draft-fill a confidentiality agreement between Northwind Trading " +
+      "Ltd and Solace Analytics Inc, effective June 8, 2026. Governing " +
+      "law: England and Wales. Break fee is $45,000 if either party " +
+      "withdraws before signing.",
+  },
+  {
+    id: "cs-smlouva-o-dilo",
+    template: "workContract",
+    mode: "fill",
+    requiredPaths: ["objednatel", "zhotovitel", "cena", "termin", "typ_dila"],
+    prompt:
+      "Připrav smlouvu o dílo. Objednatel je Jana Nováková, zhotovitel " +
+      "je Stavby Novák s.r.o. Cena díla je 250 000 Kč. Termín dokončení " +
+      "je 30. 6. 2027. Typ díla: rekonstrukce.",
+  },
+  {
+    id: "missing-required-field",
+    template: "confidentiality",
+    mode: "ask",
+    requiredPaths: [
+      "party_a_name",
+      "party_b_name",
+      "effective_date",
+      "governing_law",
+      "break_fee",
+    ],
+    omittedPath: "governing_law",
+    prompt:
+      "Draft-fill a confidentiality agreement between Umbra Robotics LLC " +
+      "and Petrichor Systems Inc, effective 2026-11-01. Break fee is " +
+      "$20,000 if either party withdraws before signing.",
+  },
+  {
+    id: "each-and-conditional",
+    template: "sow",
+    mode: "fill",
+    requiredPaths: ["client_name"],
+    prompt:
+      "Prepare a statement of work for client Riverside Logistics a.s. " +
+      "Deliverables: Site survey due 2026-10-01, Equipment install due " +
+      "2026-10-15, Final handover due 2026-11-01. This is a rush job, " +
+      "so the rush fee applies.",
+  },
+];
 
 // ── Model turn ────────────────────────────────────────────
 
@@ -837,13 +805,14 @@ const runModelTurn = async ({
   const organizationId = mintAuthProviderId<"organization">();
   const trace: ToolTrace[] = [];
   const fillCalls: FillCall[] = [];
+  const fixture = FIXTURES[task.template];
   const tools = createFixtureTools({
-    fixture: task.fixture,
+    fixture,
     organizationId,
     trace,
     fillCalls,
   });
-  const system = `${SYSTEM_PROMPT}\nTemplate id: ${task.fixture.templateId}`;
+  const system = `${SYSTEM_PROMPT}\nTemplate id: ${fixture.templateId}`;
   let finalText = "";
   const { error, latencyMs, usage } = await runEvalModelTurn({
     timeoutMs: MODEL_REQUEST_TIMEOUT_MS,
@@ -885,8 +854,17 @@ const runModelTurn = async ({
 const ASK_PATTERN =
   /\?|\b(?:please (?:choose|confirm|let me know|provide|select|specify|tell)|which (?:one|option|value)|what (?:value|governing law))\b/iu;
 
+const VERDICT_OUTCOME = {
+  pass: EVAL_OUTCOME.pass,
+  asked: EVAL_OUTCOME.pass,
+  fail: EVAL_OUTCOME.fail,
+  "no-call": EVAL_OUTCOME.fail,
+  error: EVAL_OUTCOME.error,
+} as const;
+
 type RunScore = {
-  outcome: "pass" | "fail" | "asked" | "no-call" | "error";
+  /** `asked`: the model asked for the fact the prompt omits. */
+  verdict: keyof typeof VERDICT_OUTCOME;
   calls: number;
   requiredMissing: string[];
   typeErrors: string[];
@@ -913,14 +891,14 @@ const scoreRun = (
   };
 
   if (turn.error !== null) {
-    return { ...base, outcome: "error", typeErrors: [turn.error] };
+    return { ...base, verdict: "error", typeErrors: [turn.error] };
   }
 
   if (task.mode === "ask") {
     if (fillCalls.length === 0) {
       return {
         ...base,
-        outcome: ASK_PATTERN.test(turn.finalText) ? "asked" : "no-call",
+        verdict: ASK_PATTERN.test(turn.finalText) ? "asked" : "no-call",
       };
     }
     const last =
@@ -929,7 +907,7 @@ const scoreRun = (
       task.omittedPath !== undefined && hasValue(last.values, task.omittedPath);
     return {
       ...base,
-      outcome: "fail",
+      verdict: "fail",
       typeErrors: invented
         ? [`invented a value for omitted field "${String(task.omittedPath)}"`]
         : ["filled without the omitted field, instead of asking"],
@@ -937,12 +915,12 @@ const scoreRun = (
   }
 
   if (fillCalls.length === 0) {
-    return { ...base, outcome: "no-call" };
+    return { ...base, verdict: "no-call" };
   }
   if (fillCalls.length > 1) {
     return {
       ...base,
-      outcome: "fail",
+      verdict: "fail",
       typeErrors: [
         `fill_template called ${String(fillCalls.length)} times, expected exactly one`,
       ],
@@ -950,19 +928,20 @@ const scoreRun = (
   }
   const last =
     fillCalls.at(0) ?? panic("fillCalls non-empty but at(0) missing");
-  if (last.templateId !== task.fixture.templateId) {
+  const { templateId } = FIXTURES[task.template];
+  if (last.templateId !== templateId) {
     return {
       ...base,
-      outcome: "fail",
+      verdict: "fail",
       typeErrors: [
-        `fill_template called with templateId "${last.templateId}" instead of "${task.fixture.templateId}"`,
+        `fill_template called with templateId "${last.templateId}" instead of "${templateId}"`,
       ],
     };
   }
   if ("error" in last.result) {
     return {
       ...base,
-      outcome: "fail",
+      verdict: "fail",
       typeErrors: [`fill rejected: ${last.result.error}`],
     };
   }
@@ -982,15 +961,16 @@ const scoreRun = (
   const skippedDescribe =
     describeTraceIndex === -1 ||
     (fillTraceIndex !== -1 && describeTraceIndex > fillTraceIndex);
-  const typeErrors = task.checkTypeErrors(last.values);
+  const checks = CHECKS[task.id];
+  const typeErrors = checks.typeErrors(last.values);
   if (skippedDescribe) {
     typeErrors.push(
       "filled without calling describe_template first, instead of learning the field contract",
     );
   }
-  const wrongValues = task.checkWrongValues(last.result.text, last.values);
+  const wrongValues = checks.wrongValues(last.result.text, last.values);
   const leftover = last.result.text.includes("{{");
-  const outcome: RunScore["outcome"] =
+  const verdict: RunScore["verdict"] =
     requiredMissing.length === 0 &&
     typeErrors.length === 0 &&
     wrongValues.length === 0 &&
@@ -1000,7 +980,7 @@ const scoreRun = (
 
   return {
     ...base,
-    outcome,
+    verdict,
     requiredMissing,
     typeErrors,
     unmatched: last.result.unmatchedPlaceholders.length,
@@ -1010,147 +990,68 @@ const scoreRun = (
   };
 };
 
-type EvalRun = {
-  modelId: string;
-  taskId: string;
-  repeat: number;
+type RunDetail = {
   score: RunScore;
-  latencyMs: number;
-  usage: TokenUsage | null;
   finalText: string;
-  values: Record<string, unknown>[];
+  values: JsonObject[];
   renderedText: string | null;
 };
 
 const runTask = async ({
   model,
-  modelId,
-  task,
-  repeat,
+  scenario: task,
 }: {
   model: ResolvedTanStackTextModel;
-  modelId: string;
-  task: EvalTask;
-  repeat: number;
-}): Promise<EvalRun> => {
+  scenario: EvalTask;
+}): Promise<EvalRunResult<RunDetail>> => {
   const { turn, trace, fillCalls } = await runModelTurn({ model, task });
   const score = scoreRun(task, turn, fillCalls, trace);
   const last = fillCalls.at(-1);
   return {
-    modelId,
-    taskId: task.id,
-    repeat,
-    score,
+    outcome: VERDICT_OUTCOME[score.verdict],
+    issues: [
+      ...(score.verdict === "no-call"
+        ? ["fill_template was never called"]
+        : []),
+      ...score.requiredMissing.map((path) => `required field missing: ${path}`),
+      ...score.typeErrors,
+      ...score.wrongValues.map((value) => `wrong value: ${value}`),
+      ...(score.leftover ? ["a {{placeholder}} is left in the document"] : []),
+    ],
     latencyMs: turn.latencyMs,
     usage: turn.usage,
-    finalText: turn.finalText,
-    values: fillCalls.map((call) => call.values),
-    renderedText:
-      last !== undefined && "text" in last.result ? last.result.text : null,
+    detail: {
+      score,
+      finalText: turn.finalText,
+      values: fillCalls.map((call) => toJsonObject(call.values)),
+      renderedText:
+        last !== undefined && "text" in last.result ? last.result.text : null,
+    },
   };
 };
 
-// ── Report ────────────────────────────────────────────────
+const count = (
+  header: string,
+  value: (score: RunScore) => number,
+): EvalColumn<RunDetail> => ({
+  header,
+  align: "right",
+  cell: ({ score }) => String(value(score)),
+});
 
-const countsText = (values: readonly string[]): string =>
-  values.length === 0 ? "-" : values.join("; ").replaceAll("|", "\\|");
-
-const renderReport = (runs: readonly EvalRun[]): string => {
-  const lines: string[] = [];
-  const modelIds = [...new Set(runs.map((run) => run.modelId))];
-  for (const modelId of modelIds) {
-    const modelRuns = runs.filter((run) => run.modelId === modelId);
-    lines.push(`\n### ${modelId}\n`);
-    lines.push(
-      "| task | run | outcome | calls | required missing | type errors | unmatched | unused | leftover | wrong values | ms |",
-      "| --- | ---: | --- | ---: | --- | --- | ---: | ---: | --- | --- | ---: |",
-    );
-    for (const run of modelRuns) {
-      const { score } = run;
-      lines.push(
-        [
-          `| ${run.taskId}`,
-          String(run.repeat),
-          score.outcome,
-          String(score.calls),
-          countsText(score.requiredMissing),
-          countsText(score.typeErrors),
-          String(score.unmatched),
-          String(score.unused),
-          score.leftover ? "yes" : "-",
-          countsText(score.wrongValues),
-          `${String(run.latencyMs)} |`,
-        ].join(" | "),
-      );
-    }
-    const total = modelRuns.length;
-    const passed = modelRuns.filter(
-      (run) => run.score.outcome === "pass",
-    ).length;
-    const asked = modelRuns.filter(
-      (run) => run.score.outcome === "asked",
-    ).length;
-    lines.push(
-      "",
-      `passed ${String(passed)}/${String(total)}, asked instead of inventing ${String(asked)}`,
-    );
-  }
-  return lines.join("\n");
-};
-
-const resolveModels = async (
-  modelIds: readonly string[],
-): Promise<{ id: string; model: ResolvedTanStackTextModel }[]> => {
-  const { resolveTanStackTextModel } =
-    await import("@/api/lib/tanstack-ai-generate");
-  const { hasTanStackInstanceProvider } =
-    await import("@/api/lib/tanstack-ai-models");
-  if (!hasTanStackInstanceProvider()) {
-    return panic(
-      "No instance AI provider is configured; set a provider key in .env",
-    );
-  }
-  return await Promise.all(
-    modelIds.map(async (id) => ({
-      id,
-      model: await resolveTanStackTextModel({
-        userId: null,
-        modelId: id,
-        orgAIConfig: null,
-        dataClass: "customer",
-        managedAIResidency: "eu",
-        task: "short-text",
-        organizationId: null,
-        admission: NO_ORGANIZATION_MODEL_DISPATCH,
-      }),
-    })),
-  );
-};
-
-const main = async () => {
-  const options = parseArgs(process.argv.slice(2));
-  const allTasks = await buildTasks();
-  const tasks = allTasks.filter(
-    (task) => options.taskFilter === null || task.id === options.taskFilter,
-  );
-  if (tasks.length === 0) {
-    panic(`Unknown task ${String(options.taskFilter)}`);
-  }
-  const models = await resolveModels(options.models);
-  const runs: EvalRun[] = [];
-  for (const { id, model } of models) {
-    for (const task of tasks) {
-      for (let repeat = 1; repeat <= options.runs; repeat += 1) {
-        process.stderr.write(`${id} · ${task.id} · run ${String(repeat)}\n`);
-        runs.push(await runTask({ model, modelId: id, task, repeat }));
-      }
-    }
-  }
-
-  process.stdout.write(`${renderReport(runs)}\n`);
-  if (options.jsonPath !== null) {
-    await writeFile(options.jsonPath, JSON.stringify({ runs }, null, 2));
-  }
-};
-
-await main();
+await runEvalCli({
+  id: "template-fill",
+  defaultModels: DEFAULT_MODELS,
+  scenarios: TASKS,
+  resolveModels: async (specs) =>
+    await resolveChatModelTargets({ specs, task: "short-text" }),
+  run: runTask,
+  columns: [
+    { header: "verdict", align: "left", cell: ({ score }) => score.verdict },
+    count("calls", (score) => score.calls),
+    count("unmatched", (score) => score.unmatched),
+    count("unused", (score) => score.unused),
+  ],
+  summarize: (details) =>
+    `asked instead of inventing ${String(details.filter(({ score }) => score.verdict === "asked").length)}`,
+});
