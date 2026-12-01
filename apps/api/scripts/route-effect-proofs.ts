@@ -1,7 +1,5 @@
-import { panic } from "better-result";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
-import * as v from "valibot";
 
 /**
  * Reports the declared reads one CI test shard proved read only, mapped to
@@ -13,19 +11,25 @@ import * as v from "valibot";
  * file `ROUTE_EFFECT_PROOF_FILE` names (see `pglite-test-db.ts`). A test that
  * mounts a route table without its prefix proves the declared read whose path
  * ends with the mounted one, when exactly one does.
+ *
+ * CI runs it in a step that may follow a failed install, so it imports only
+ * built-ins.
  */
 
 const READ_SCALING = "src/tests/read-scaling";
 const READ_ONLY_RUNS = `${READ_SCALING}/route-effect-read-only-runs.json`;
 
+const fail = (message: string): never => {
+  console.error(`error: ${message}`);
+  process.exit(1);
+};
+
 const readIds = (file: string): string[] => {
-  const parsed = v.safeParse(
-    v.array(v.string()),
-    JSON.parse(readFileSync(file, "utf-8")),
-  );
-  return parsed.success
-    ? parsed.output
-    : panic(`${file} must be a list of route ids`);
+  const parsed: unknown = JSON.parse(readFileSync(file, "utf-8"));
+  return Array.isArray(parsed) &&
+    parsed.every((id): id is string => typeof id === "string")
+    ? parsed
+    : fail(`${file} must be a list of route ids`);
 };
 
 const splitId = (id: string) => {
@@ -80,7 +84,7 @@ export const reportRouteEffectProofs = ({
 };
 
 if (import.meta.main) {
-  const proofFile = process.argv[2] ?? panic("usage: <proof file>");
+  const proofFile = process.argv[2] ?? fail("usage: <proof file>");
   const apiRoot = path.resolve(import.meta.dir, "..");
   const lines = existsSync(proofFile)
     ? readFileSync(proofFile, "utf-8")
