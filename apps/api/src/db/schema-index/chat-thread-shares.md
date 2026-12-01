@@ -15,7 +15,7 @@ chat_thread_shares.organization_id     safeOrganizationId  fk,not null       cha
 chat_thread_shares.target_kind         text                not null          chat-thread-shares.ts:53  Whom the share covers: one named member, or the thread's matter.
 chat_thread_shares.user_id             text                fk,null           chat-thread-shares.ts:58  The named colleague of a `member` share; null for a `matter` share.
 chat_thread_shares.workspace_id        safeWorkspaceId     fk,null           chat-thread-shares.ts:62  The thread's matter for a `matter` share; null for a `member` share.
-chat_thread_shares.role                text                not null          chat-thread-shares.ts:67  What the covered people may do in the thread.
-chat_thread_shares.invited_by_user_id  text                fk,not null       chat-thread-shares.ts:72  The thread's owner, who shared it.
-chat_thread_shares.created_at          timestamptz         default,not null  chat-thread-shares.ts:76
+chat_thread_shares.role                text                not null          chat-thread-shares.ts:64  What the covered people may do in the thread.
+chat_thread_shares.invited_by_user_id  text                fk,not null       chat-thread-shares.ts:69  The thread's owner, who shared it.
+chat_thread_shares.created_at          timestamptz         default,not null  chat-thread-shares.ts:73
 ```

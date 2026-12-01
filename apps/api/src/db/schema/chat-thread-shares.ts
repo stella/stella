@@ -59,10 +59,7 @@ export const chatThreadShares = p.pgTable(
       onDelete: "cascade",
     }),
     /** The thread's matter for a `matter` share; null for a `member` share. */
-    workspaceId: safeWorkspaceId("workspace_id").references(
-      () => workspaces.id,
-      { onDelete: "cascade" },
-    ),
+    workspaceId: safeWorkspaceId("workspace_id"),
     /** What the covered people may do in the thread. */
     role: p
       .text("role", { enum: CHAT_THREAD_PARTICIPANT_ROLES })
@@ -76,6 +73,14 @@ export const chatThreadShares = p.pgTable(
     createdAt: timestamptz("created_at").notNull().defaultNow(),
   },
   (table) => [
+    // A matter share's matter is in the share's own organization.
+    p
+      .foreignKey({
+        columns: [table.workspaceId, table.organizationId],
+        foreignColumns: [workspaces.id, workspaces.organizationId],
+        name: "chat_thread_shares_workspace_organization_fk",
+      })
+      .onDelete("cascade"),
     // One share per named member, and at most one matter share, per thread.
     p
       .unique("chat_thread_shares_target_key")

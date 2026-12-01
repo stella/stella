@@ -604,6 +604,13 @@ describe("policy coverage", () => {
     // every privilege is revoked from stella (asserted in
     // rls-table-grants.test.ts), so there is no org policy to require.
     "feedback_reports",
+    // A share of a chat thread is admitted by organization and person: its
+    // inviting owner or the member it names. The nullable workspace_id is set
+    // only on a matter share and admits that row only through the workspace
+    // check, so a workspace predicate on every command would hide the owner's
+    // and the named participant's rows. thread-shares.postgres.test.ts covers
+    // the boundary.
+    "chat_thread_shares",
     // Chat content repair receipts: organization_id lets the receipts cascade
     // with their organization and is never a tenant scope. RLS is forced with
     // one owner-only policy and every privilege is revoked from stella; the

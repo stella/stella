@@ -6,7 +6,7 @@ import {
   CHAT_THREAD_SHARE_TARGET,
 } from "@stll/api-contract/chat-thread-shares";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreadShares } from "@/api/db/schema";
 import {
   CHAT_THREAD_SHARE_EVENT,
@@ -62,12 +62,14 @@ const setChatThreadMatterShare = createSafeRootHandler(
             userId: user.id,
           });
           if (workspaceId === null) {
-            throw new HandlerError({
-              status: 400,
-              code: CHAT_THREAD_SHARE_REFUSAL_CODE.threadHasNoMatter,
-              message:
-                "This chat belongs to no matter, so it cannot be shared with one. Share it with named colleagues instead.",
-            });
+            abortTransaction(
+              new HandlerError({
+                status: 400,
+                code: CHAT_THREAD_SHARE_REFUSAL_CODE.threadHasNoMatter,
+                message:
+                  "This chat belongs to no matter, so it cannot be shared with one. Share it with named colleagues instead.",
+              }),
+            );
           }
           const current = (
             await tx

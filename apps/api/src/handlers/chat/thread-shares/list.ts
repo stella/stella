@@ -18,6 +18,7 @@ import {
 } from "@/api/handlers/chat/thread-shares/shared";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { readBounded } from "@/api/lib/db/read-bounded";
 
 const config = {
   contract: "patch",
@@ -45,33 +46,42 @@ const listChatThreadShares = createSafeRootHandler(
           organizationId,
           userId: user.id,
         });
-        const named = await tx
-          .select({
-            userId: authUser.id,
-            name: authUser.name,
-            email: authUser.email,
-            role: chatThreadShares.role,
-            invitedByUserId: chatThreadShares.invitedByUserId,
-            createdAt: chatThreadShares.createdAt,
-          })
-          .from(chatThreadShares)
-          .innerJoin(authUser, eq(authUser.id, chatThreadShares.userId))
-          .innerJoin(
-            member,
-            and(
-              eq(member.userId, authUser.id),
-              eq(member.organizationId, organizationId),
-            ),
-          )
-          .where(
-            and(
-              eq(chatThreadShares.threadId, threadId),
-              eq(chatThreadShares.organizationId, organizationId),
-              eq(chatThreadShares.targetKind, CHAT_THREAD_SHARE_TARGET.member),
-            ),
-          )
-          .orderBy(asc(chatThreadShares.createdAt), asc(chatThreadShares.id))
-          .limit(CHAT_THREAD_PARTICIPANTS_MAX);
+        const named = await readBounded(
+          tx
+            .select({
+              userId: authUser.id,
+              name: authUser.name,
+              email: authUser.email,
+              role: chatThreadShares.role,
+              invitedByUserId: chatThreadShares.invitedByUserId,
+              createdAt: chatThreadShares.createdAt,
+            })
+            .from(chatThreadShares)
+            .innerJoin(authUser, eq(authUser.id, chatThreadShares.userId))
+            .innerJoin(
+              member,
+              and(
+                eq(member.userId, authUser.id),
+                eq(member.organizationId, organizationId),
+              ),
+            )
+            .where(
+              and(
+                eq(chatThreadShares.threadId, threadId),
+                eq(chatThreadShares.organizationId, organizationId),
+                eq(
+                  chatThreadShares.targetKind,
+                  CHAT_THREAD_SHARE_TARGET.member,
+                ),
+              ),
+            )
+            .orderBy(asc(chatThreadShares.createdAt), asc(chatThreadShares.id)),
+          CHAT_THREAD_PARTICIPANTS_MAX,
+        );
+        // Sharing refuses a share beyond the cap, so more rows are a bug.
+        if (named.type === "overflow") {
+          return panic("A chat thread holds more named shares than its cap");
+        }
         const matter = (
           await tx
             .select({
@@ -84,7 +94,7 @@ const listChatThreadShares = createSafeRootHandler(
             .where(matterShareOf({ threadId, organizationId }))
             .limit(1)
         ).at(0);
-        return { participants: named, matterShare: matter };
+        return { participants: named.rows, matterShare: matter };
       }),
     );
     return Result.ok({

@@ -10,7 +10,7 @@ import {
 } from "@stll/api-contract/chat-thread-shares";
 
 import { member, user as authUser } from "@/api/db/auth-schema";
-import { abortableTx } from "@/api/db/safe-db";
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreadShares, workspaces } from "@/api/db/schema";
 import {
   CHAT_THREAD_SHARE_EVENT,
@@ -89,12 +89,14 @@ const shareChatThread = createSafeRootHandler(
           mode: "share",
         });
         if (membership === undefined) {
-          throw new HandlerError({
-            status: 400,
-            code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeNotMember,
-            message:
-              "This person is not a member of your organization, so the chat cannot be shared with them.",
-          });
+          abortTransaction(
+            new HandlerError({
+              status: 400,
+              code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeNotMember,
+              message:
+                "This person is not a member of your organization, so the chat cannot be shared with them.",
+            }),
+          );
         }
 
         const requiredMatterIds = [
@@ -134,11 +136,13 @@ const shareChatThread = createSafeRootHandler(
             .where(inArray(workspaces.id, unreachable))
             .orderBy(workspaces.name)
             .limit(unreachable.length);
-          throw new HandlerError({
-            status: 400,
-            code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess,
-            message: `${invitee.name} cannot open ${unreachable.length === 1 ? "a matter" : `${unreachable.length} matters`} this chat draws on (${names.map(({ name }) => name).join(", ")}). Give them access to ${unreachable.length === 1 ? "it" : "them"} first, then share the chat.`,
-          });
+          abortTransaction(
+            new HandlerError({
+              status: 400,
+              code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess,
+              message: `${invitee.name} cannot open ${unreachable.length === 1 ? "a matter" : `${unreachable.length} matters`} this chat draws on (${names.map(({ name }) => name).join(", ")}). Give them access to ${unreachable.length === 1 ? "it" : "them"} first, then share the chat.`,
+            }),
+          );
         }
 
         // The thread lock serializes every change to its shares, so the
@@ -153,11 +157,13 @@ const shareChatThread = createSafeRootHandler(
             ),
           );
         if (participants >= CHAT_THREAD_PARTICIPANTS_MAX) {
-          throw new HandlerError({
-            status: 409,
-            code: CHAT_THREAD_SHARE_REFUSAL_CODE.limitReached,
-            message: `This chat is shared with ${CHAT_THREAD_PARTICIPANTS_MAX} people already; remove someone before adding another.`,
-          });
+          abortTransaction(
+            new HandlerError({
+              status: 409,
+              code: CHAT_THREAD_SHARE_REFUSAL_CODE.limitReached,
+              message: `This chat is shared with ${CHAT_THREAD_PARTICIPANTS_MAX} people already; remove someone before adding another.`,
+            }),
+          );
         }
 
         const inserted = (
@@ -178,11 +184,13 @@ const shareChatThread = createSafeRootHandler(
             })
         ).at(0);
         if (inserted === undefined) {
-          throw new HandlerError({
-            status: 409,
-            code: CHAT_THREAD_SHARE_REFUSAL_CODE.alreadyParticipant,
-            message: "This chat is already shared with this person.",
-          });
+          abortTransaction(
+            new HandlerError({
+              status: 409,
+              code: CHAT_THREAD_SHARE_REFUSAL_CODE.alreadyParticipant,
+              message: "This chat is already shared with this person.",
+            }),
+          );
         }
         await recordAuditEvent(
           tx,

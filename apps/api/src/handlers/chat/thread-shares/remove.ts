@@ -3,7 +3,7 @@ import { Result } from "better-result";
 import { chatThreadsChangedRealtimeEvent } from "@stll/api-contract";
 import { CHAT_THREAD_SHARE_TARGET } from "@stll/api-contract/chat-thread-shares";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreadShares } from "@/api/db/schema";
 import {
   CHAT_THREAD_SHARE_EVENT,
@@ -67,7 +67,7 @@ const removeChatThreadParticipant = createSafeRootHandler(
             .returning({ role: chatThreadShares.role })
         ).at(0);
         if (deleted === undefined) {
-          throw notParticipantError();
+          abortTransaction(notParticipantError());
         }
         await recordAuditEvent(
           tx,

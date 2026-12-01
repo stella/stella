@@ -7,7 +7,7 @@ import {
   CHAT_THREAD_SHARE_TARGET,
 } from "@stll/api-contract/chat-thread-shares";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreads, chatThreadShares } from "@/api/db/schema";
 import {
   chatThreadAccessColumns,
@@ -84,14 +84,16 @@ const leaveChatThread = createSafeRootHandler(
             .returning({ role: chatThreadShares.role })
         ).at(0);
         if (deleted === undefined) {
-          throw thread !== undefined && thread.ownerUserId !== user.id
-            ? new HandlerError({
-                status: 409,
-                code: CHAT_THREAD_SHARE_REFUSAL_CODE.matterShareCannotBeLeft,
-                message:
-                  "You see this chat because it is shared with everyone in its matter. Only the person who owns it can stop sharing it.",
-              })
-            : notParticipantError();
+          abortTransaction(
+            thread !== undefined && thread.ownerUserId !== user.id
+              ? new HandlerError({
+                  status: 409,
+                  code: CHAT_THREAD_SHARE_REFUSAL_CODE.matterShareCannotBeLeft,
+                  message:
+                    "You see this chat because it is shared with everyone in its matter. Only the person who owns it can stop sharing it.",
+                })
+              : notParticipantError(),
+          );
         }
         await recordAuditEvent(
           tx,

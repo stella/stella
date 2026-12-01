@@ -5,7 +5,7 @@ import {
   CHAT_THREAD_SHARE_TARGET,
 } from "@stll/api-contract/chat-thread-shares";
 
-import { abortableTx } from "@/api/db/safe-db";
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
 import { chatThreadShares } from "@/api/db/schema";
 import {
   CHAT_THREAD_SHARE_EVENT,
@@ -60,11 +60,13 @@ const removeChatThreadMatterShare = createSafeRootHandler(
             .returning({ role: chatThreadShares.role })
         ).at(0);
         if (deleted === undefined) {
-          throw new HandlerError({
-            status: 404,
-            code: CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter,
-            message: "This chat is not shared with its matter.",
-          });
+          abortTransaction(
+            new HandlerError({
+              status: 404,
+              code: CHAT_THREAD_SHARE_REFUSAL_CODE.notSharedWithMatter,
+              message: "This chat is not shared with its matter.",
+            }),
+          );
         }
         await recordAuditEvent(
           tx,

@@ -25,7 +25,7 @@ CREATE TABLE "chat_thread_shares" (
 ALTER TABLE "chat_thread_shares" ADD CONSTRAINT "chat_thread_shares_thread_id_chat_threads_id_fk" FOREIGN KEY ("thread_id") REFERENCES "chat_threads"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "chat_thread_shares" ADD CONSTRAINT "chat_thread_shares_organization_id_organization_id_fk" FOREIGN KEY ("organization_id") REFERENCES "organization"("id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "chat_thread_shares" ADD CONSTRAINT "chat_thread_shares_user_id_user_id_fk" FOREIGN KEY ("user_id") REFERENCES "user"("id") ON DELETE CASCADE;--> statement-breakpoint
-ALTER TABLE "chat_thread_shares" ADD CONSTRAINT "chat_thread_shares_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "workspaces"("id") ON DELETE CASCADE;--> statement-breakpoint
+ALTER TABLE "chat_thread_shares" ADD CONSTRAINT "chat_thread_shares_workspace_organization_fk" FOREIGN KEY ("workspace_id","organization_id") REFERENCES "workspaces"("id","organization_id") ON DELETE CASCADE;--> statement-breakpoint
 ALTER TABLE "chat_thread_shares" ADD CONSTRAINT "chat_thread_shares_invited_by_user_id_user_id_fk" FOREIGN KEY ("invited_by_user_id") REFERENCES "user"("id") ON DELETE CASCADE;--> statement-breakpoint
 CREATE INDEX "chat_thread_shares_org_target_user_idx" ON "chat_thread_shares" ("organization_id","target_kind","user_id","thread_id");--> statement-breakpoint
 CREATE INDEX "chat_thread_shares_user_idx" ON "chat_thread_shares" ("user_id");--> statement-breakpoint

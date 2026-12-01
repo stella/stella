@@ -9,6 +9,7 @@ import {
   type ChatThreadParticipantRole,
 } from "@stll/api-contract/chat-thread-shares";
 
+import { abortTransaction } from "@/api/db/safe-db";
 import { chatThreads, chatThreadShares } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
@@ -91,10 +92,10 @@ export const readOwnedThreadOnTx = async ({
       .limit(1)
   ).at(0);
   if (thread === undefined) {
-    throw chatThreadNotFoundError();
+    abortTransaction(chatThreadNotFoundError());
   }
   if (thread.ownerUserId !== userId) {
-    throw ownerOnlyChatThreadError();
+    abortTransaction(ownerOnlyChatThreadError());
   }
   return {
     workspaceId: thread.workspaceId,
