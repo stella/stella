@@ -16,7 +16,10 @@ import {
   type CountedCourtVocabulary,
   readCountedCourtVocabulary,
 } from "@/api/handlers/case-law/decisions/shelf-courts";
-import { type CaseLawPublicReadDb, caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import {
+  type CaseLawPublicReadDb,
+  caseLawPublicReadDb,
+} from "@/api/lib/case-law-public-read-db";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import type { AgentCaseLawSearchWarning } from "@/api/lib/case-law/search-warnings";
 import {
@@ -91,8 +94,14 @@ export const storedCourtCatalog = (
   const index = courtCitationIndex(country, storedNames);
   // Every court the index holds, none yet with a stored spelling; the index
   // holds every stored name, so each placed name lands on one of these.
-  const identities = new Map<string, StoredCourtIdentity & { spellings: string[] }>(
-    [...index.courts].map(([key, { name }]) => [key, { key, name, spellings: [] }]),
+  const identities = new Map<
+    string,
+    StoredCourtIdentity & { spellings: string[] }
+  >(
+    [...index.courts].map(([key, { name }]) => [
+      key,
+      { key, name, spellings: [] },
+    ]),
   );
   for (const name of new Set(storedNames)) {
     const { key } = storedCourtIdentity(index, { court: name, ecli: null });
@@ -101,7 +110,8 @@ export const storedCourtCatalog = (
     const identity =
       key === undefined
         ? { key: unplacedKey, name, spellings: [] }
-        : (identities.get(key) ?? panic(`A stored court name placed outside the index: ${name}`));
+        : (identities.get(key) ??
+          panic(`A stored court name placed outside the index: ${name}`));
     identity.spellings.push(name);
     identities.set(identity.key, identity);
   }
@@ -114,7 +124,10 @@ export const storedCourtCatalog = (
  * court no alias reads (an unknown seat, a branch the directory lacks) name
  * no court, never the court their known words would.
  */
-const courtKeysNamed = (catalog: StoredCourtCatalog, value: string): readonly string[] => {
+const courtKeysNamed = (
+  catalog: StoredCourtCatalog,
+  value: string,
+): readonly string[] => {
   // A stored spelling only an ambiguous alias could place is read by that
   // exact spelling before the alias it shares.
   const unplacedKey = `${catalog.index.country}${UNPLACED_KEY_INFIX}${value}`;
@@ -147,10 +160,15 @@ const courtKeysNamed = (catalog: StoredCourtCatalog, value: string): readonly st
 type StoredCourtWords = { first: string; folded: ReadonlySet<string> };
 
 /** Each catalog's stored courts with their folded words, folded once. */
-const storedWordsByCatalog = new WeakMap<StoredCourtCatalog, readonly StoredCourtWords[]>();
+const storedWordsByCatalog = new WeakMap<
+  StoredCourtCatalog,
+  readonly StoredCourtWords[]
+>();
 
 /** The courts a decision is stored under, in catalog order, with their words. */
-const storedCourtWords = (catalog: StoredCourtCatalog): readonly StoredCourtWords[] => {
+const storedCourtWords = (
+  catalog: StoredCourtCatalog,
+): readonly StoredCourtWords[] => {
   const cached = storedWordsByCatalog.get(catalog);
   if (cached !== undefined) {
     return cached;
@@ -161,7 +179,9 @@ const storedCourtWords = (catalog: StoredCourtCatalog): readonly StoredCourtWord
     if (first !== undefined) {
       stored.push({
         first,
-        folded: new Set([name, ...spellings].flatMap((spelling) => foldCourtText(spelling))),
+        folded: new Set(
+          [name, ...spellings].flatMap((spelling) => foldCourtText(spelling)),
+        ),
       });
     }
   }
@@ -174,7 +194,10 @@ const storedCourtWords = (catalog: StoredCourtCatalog): readonly StoredCourtWord
  * sharing the most of its words first, then the catalog's order, in which
  * the apex courts lead.
  */
-const nearestStoredCourts = (catalog: StoredCourtCatalog, value: string): readonly string[] => {
+const nearestStoredCourts = (
+  catalog: StoredCourtCatalog,
+  value: string,
+): readonly string[] => {
   const words = new Set(foldCourtText(value));
   return storedCourtWords(catalog)
     .map(({ first, folded }, position) => ({
@@ -182,7 +205,10 @@ const nearestStoredCourts = (catalog: StoredCourtCatalog, value: string): readon
       position,
       score: [...folded].filter((word) => words.has(word)).length,
     }))
-    .toSorted((left, right) => right.score - left.score || left.position - right.position)
+    .toSorted(
+      (left, right) =>
+        right.score - left.score || left.position - right.position,
+    )
     .slice(0, LISTED_COURTS)
     .map(({ first }) => first);
 };
@@ -269,7 +295,8 @@ export const readCourtFilter = ({
     // The apex abbreviations the tool description advertises (`NS`, `ÚS`)
     // are the documented call; treating one as a repair would make it noisy.
     warning:
-      court === courtAbbreviation({ country: catalog.index.country, court: first })
+      court ===
+      courtAbbreviation({ country: catalog.index.country, court: first })
         ? null
         : courtReadWarning({ court, spellings }),
   };
@@ -316,7 +343,10 @@ export const combineCourtFilters = ({
   court: readonly [string, ...string[]] | undefined;
   courts: readonly string[] | undefined;
 }): CombinedCourtFilters => {
-  const listed = courts === undefined || courts.length === 0 ? undefined : [...new Set(courts)];
+  const listed =
+    courts === undefined || courts.length === 0
+      ? undefined
+      : [...new Set(courts)];
   if (court === undefined) {
     return { court: undefined, courts: listed, courtSpellings: undefined };
   }
@@ -327,7 +357,9 @@ export const combineCourtFilters = ({
   if (listed === undefined) {
     return { court: undefined, courts: [...court], courtSpellings: court };
   }
-  const [first, ...rest] = listed.filter((spelling) => court.includes(spelling));
+  const [first, ...rest] = listed.filter((spelling) =>
+    court.includes(spelling),
+  );
   return first === undefined
     ? { court: only, courts: listed, courtSpellings: [only] }
     : {
@@ -355,7 +387,8 @@ const combinedCourtWarning = ({
   }
   return courtReadWarning({
     court,
-    spellings: spellings ?? panic("A court reading combined into no court spellings"),
+    spellings:
+      spellings ?? panic("A court reading combined into no court spellings"),
   });
 };
 
@@ -388,7 +421,8 @@ export const resolveCourtFilter = async ({
   }
   const catalog = cachedStoredCourtCatalog(country, courts);
   const listWarnings: AgentCaseLawSearchWarning[] = [];
-  const courtReading = court === undefined ? undefined : readCourtFilter({ court, catalog });
+  const courtReading =
+    court === undefined ? undefined : readCourtFilter({ court, catalog });
   const combined = combineCourtFilters({
     court: courtReading?.type === "court" ? courtReading.courts : undefined,
     courts: requestedCourts?.flatMap((value) => {
@@ -410,7 +444,10 @@ export const resolveCourtFilter = async ({
           reading: courtReading,
           spellings: combined.courtSpellings,
         });
-  const warnings = [...(courtWarning === null ? [] : [courtWarning]), ...listWarnings];
+  const warnings = [
+    ...(courtWarning === null ? [] : [courtWarning]),
+    ...listWarnings,
+  ];
   const warningKeys = new Set<string>();
   return {
     court: combined.court,
@@ -473,7 +510,9 @@ const courtNamesCache = createTtlFlightCache<readonly string[]>({
  * they miss may exist, so the filter is kept as sent, as the filter scope
  * keeps it then. An expected state, never a cached answer.
  */
-class CourtVocabularyNotCurrent extends TaggedError("CourtVocabularyNotCurrent")<{
+class CourtVocabularyNotCurrent extends TaggedError(
+  "CourtVocabularyNotCurrent",
+)<{
   message: string;
   status: "stale" | "building";
 }> {}
@@ -548,12 +587,17 @@ const loadCaseLawCourtNames = async (
   const readVocabulary =
     context.testDependencies?.readCountedCaseLawCourtVocabulary ??
     (async (named: string) =>
-      await readPublicCountedCourtVocabulary(named, measured ?? caseLawPublicReadDb));
+      await readPublicCountedCourtVocabulary(
+        named,
+        measured ?? caseLawPublicReadDb,
+      ));
   const read =
     context.testDependencies?.readCaseLawCourtNames ??
     (measured === undefined
-      ? async (named: string) => await readCachedCourtNames(named, readVocabulary)
-      : async (named: string) => await readCurrentCourtNames(named, readVocabulary));
+      ? async (named: string) =>
+          await readCachedCourtNames(named, readVocabulary)
+      : async (named: string) =>
+          await readCurrentCourtNames(named, readVocabulary));
   const courts = await runBoundedRequestStep(async () => await read(country), {
     label: "case-law-court-filter-vocabulary",
     budgetMs: COURT_NAMES_READ_BUDGET_MS,
