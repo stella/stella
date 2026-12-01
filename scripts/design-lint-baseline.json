@@ -20,7 +20,7 @@
     "apps/web/src/components/chat/chat-matter-picker.tsx": 15,
     "apps/web/src/components/chat/chat-mock-model-badge.tsx": 7,
     "apps/web/src/components/chat/chat-model-options-menu.tsx": 7,
-    "apps/web/src/components/chat/chat-model-selector.tsx": 7,
+    "apps/web/src/components/chat/chat-model-selector.tsx": 5,
     "apps/web/src/components/chat/chat-prompt-improve-button.tsx": 3,
     "apps/web/src/components/chat/chat-thread-messages.tsx": 2,
     "apps/web/src/components/chat/composer-plus-menu.tsx": 3,
