@@ -109,9 +109,11 @@ export const composeTotals = ({
     netAmountMinor,
     ...vat,
   }));
+  // A new invoice deducts no advances yet; those are added on its draft.
   const calculated = calculateDocumentTotals({
     documentType: "invoice",
     lines,
+    advanceDeductions: [],
   });
   return calculated.isOk() ? calculated.value.totals : null;
 };

@@ -68,6 +68,7 @@ import {
   readDecisionReviews,
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
+import { callScopedCaseLawFilterScopeReader } from "@/api/lib/case-law/filter-country-scope";
 import { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
 import { withFacetValues } from "@/api/lib/case-law/search-warnings";
 import {
@@ -1858,6 +1859,7 @@ const searchCaseLawWork = async ({
     queries,
     reportProgress,
   );
+  const readFilterScope = callScopedCaseLawFilterScopeReader();
   const outcomes = await mapWithConcurrency({
     items: requests.map((request, lane) => ({ ...request, lane })),
     limit: LIMITS.caseLawSearchQueriesMax,
@@ -1871,6 +1873,7 @@ const searchCaseLawWork = async ({
             caseLawDb: caseLawPublicReadDb,
             observer,
             signal,
+            readFilterScope,
           }),
       );
       reportFinishedPhrasing(lane, outcome);

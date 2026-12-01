@@ -302,6 +302,8 @@
   "settings": {
     "account": {
       "beta": "Fonctionnalités bêta",
+      "betaActivity": "Activité",
+      "betaActivityDescription": "Enregistrer les applications et les documents sur lesquels vous travaillez via stella desktop et transformer votre journée en brouillons de saisies de temps",
       "betaAvt": "Vérification de documents AVT",
       "betaAvtDescription": "Vérifier les documents d’un dossier, affirmation par affirmation, au regard des faits d’une liste",
       "betaDescription": "Essayez des fonctionnalités encore en développement",
@@ -309,7 +311,9 @@
       "betaInboxDescription": "Afficher la boîte de réception et la cloche de notifications",
       "betaLocalAgents": "Agents sur votre ordinateur",
       "betaLocalAgentsDescription": "Exécuter les conversations avec Codex ou Claude Code sur votre ordinateur via stella desktop",
+      "betaRequiresFeatures": "Activez d’abord {features}",
       "betaTimeBillingDescription": "Afficher le suivi du temps, les factures et les dépenses",
+      "betaTurnsOffFeatures": "Le désactiver désactive aussi {features}",
       "chatNotifications": "Notifications des conversations",
       "chatNotificationsBlocked": "Les notifications de stella sont bloquées dans ce navigateur. Autorisez-les dans les paramètres du site du navigateur.",
       "chatNotificationsDescription": "Recevez une notification de ce navigateur lorsqu’une réponse dans une conversation se termine pendant que stella est en arrière-plan.",
@@ -957,6 +961,7 @@
           "createApp2": "Autorisez le flux <b>Authorization Code</b> et les étendues <b>openid</b>, <b>email</b> et <b>profile</b>.",
           "createApp3": "Attribuez l'application aux utilisateurs ou aux groupes qui doivent se connecter à stella.",
           "createApp4": "stella affiche l'URI de redirection dès que vous enregistrez la connexion à l'étape suivante.",
+          "createApp5": "Avec Microsoft Entra ID, inscrivez l'application pour <b>Accounts in this organizational directory only</b> et, sous <b>Token configuration</b>, ajoutez au jeton d'ID les revendications facultatives <b>email</b> et <b>xms_edov</b>. Chaque utilisateur doit avoir la propriété <b>Email</b> (l'attribut mail) renseignée avec une adresse d'un domaine vérifié dans cet annuaire. Entra ID ne confirme pas les autres adresses, par exemple celles des invités qui se connectent via SAML ou WS-Fed ; ces utilisateurs ne peuvent donc pas se connecter. L'URL de l'émetteur est https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Enregistrer l'application",
           "createAppTitle": "Enregistrer une application OpenID Connect pour stella",
           "redirectIntro": "Ajoutez cet URI de redirection à l'application chez votre fournisseur d'identité.",

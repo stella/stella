@@ -27,6 +27,7 @@ import {
   INVOICE_ATTACHMENT,
   INVOICE_BILLING_PURPOSE,
   INVOICE_STATUS,
+  invoiceAdvanceDeductions,
   invoiceLines,
   invoices,
   timeEntries,
@@ -39,6 +40,10 @@ import {
   type FieldDiffs,
 } from "@/api/lib/audit-log";
 import { recordBillingCapCrossings } from "@/api/lib/billing/arrangements";
+import {
+  type DeductionAmountRow,
+  deductionAmountsOf,
+} from "@/api/lib/billing/invoice-advance-deductions";
 import { checkInvoiceBillingArrangement } from "@/api/lib/billing/invoice-arrangements";
 import {
   invoiceContentMutationRefusal,
@@ -390,6 +395,7 @@ export const priceLines = (
   const calculated = calculateDocumentTotals({
     documentType,
     lines: drafts.map(toLineInput),
+    advanceDeductions: [],
   });
   if (calculated.isErr()) {
     return Result.err(
@@ -829,13 +835,21 @@ export const requireDraftInvoiceForEntryChanges = async (
   return Result.ok(result.value);
 };
 
-const calculateInvoiceAmounts = (
-  lines: readonly LineAmountInput[],
-  documentType: InvoiceDocumentType,
-) => {
+type InvoiceAmountsSource = {
+  lines: readonly LineAmountInput[];
+  documentType: InvoiceDocumentType;
+  advanceDeductions: readonly DeductionAmountRow[];
+};
+
+const calculateInvoiceAmounts = ({
+  lines,
+  documentType,
+  advanceDeductions,
+}: InvoiceAmountsSource) => {
   const calculated = calculateDocumentTotals({
     documentType,
     lines: lines.map(toLineInput),
+    advanceDeductions: advanceDeductions.map(deductionAmountsOf),
   });
   if (calculated.isErr()) {
     return panic(
@@ -846,14 +860,10 @@ const calculateInvoiceAmounts = (
   return calculated.value;
 };
 
-/** Invoice totals and VAT breakdown over the given lines. */
-const invoiceTotals = (
-  lines: readonly LineAmountInput[],
-  documentType: InvoiceDocumentType = "invoice",
-) => calculateInvoiceAmounts(lines, documentType).totals;
-
 type InvoiceForReadTotals = {
   documentType: InvoiceDocumentType;
+  /** Paid advances a final invoice deducts (`invoice-advance-deductions`). */
+  advanceDeductions: readonly DeductionAmountRow[];
   /** NULL marks totals written before invoice lines existed. */
   netAmount: CentsAmount | null;
   totalAmount: CentsAmount;
@@ -938,10 +948,11 @@ const readInvoiceSourceLines = (
 
 /** Totals for an invoice read, which never writes. */
 const readInvoiceAmounts = (invoice: InvoiceForReadTotals) =>
-  calculateInvoiceAmounts(
-    readInvoiceSourceLines(invoice),
-    invoice.documentType,
-  );
+  calculateInvoiceAmounts({
+    lines: readInvoiceSourceLines(invoice),
+    documentType: invoice.documentType,
+    advanceDeductions: invoice.advanceDeductions,
+  });
 
 type InvoiceForDocumentLines = Omit<InvoiceForReadTotals, "lines"> & {
   lines: readonly (InvoiceForReadTotals["lines"][number] & LineQuantity)[];
@@ -956,10 +967,11 @@ type InvoiceForDocumentLines = Omit<InvoiceForReadTotals, "lines"> & {
 export const readInvoiceDocumentLines = (invoice: InvoiceForDocumentLines) => {
   const source = readInvoiceSourceLines(invoice);
   const sign = invoice.documentType === "credit_note" ? -1 : 1;
-  const { lines, totals } = calculateInvoiceAmounts(
-    source,
-    invoice.documentType,
-  );
+  const { lines, totals } = calculateInvoiceAmounts({
+    lines: source,
+    documentType: invoice.documentType,
+    advanceDeductions: invoice.advanceDeductions,
+  });
   return {
     lines: lines.map((line, index) => {
       const billed =
@@ -1065,7 +1077,48 @@ export const recalculateInvoiceTotals = async (
     })
     .from(invoiceLines)
     .where(and(eq(invoiceLines.invoiceId, scope.invoiceId)));
-  const totals = invoiceTotals(lines, stored.documentType);
+  const deductionRead = await readBounded(
+    tx
+      .select({
+        vatRateBps: invoiceAdvanceDeductions.vatRateBps,
+        vatTreatment: invoiceAdvanceDeductions.vatTreatment,
+        netAmount: invoiceAdvanceDeductions.netAmount,
+        vatAmount: invoiceAdvanceDeductions.vatAmount,
+        grossAmount: invoiceAdvanceDeductions.grossAmount,
+      })
+      .from(invoiceAdvanceDeductions)
+      .where(eq(invoiceAdvanceDeductions.invoiceId, scope.invoiceId)),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  if (deductionRead.type === "overflow") {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "advance_deduction_refused",
+        message: "Invoice advance deductions exceed the invoice limit",
+        hint: "Deduct fewer advances on this invoice.",
+      }),
+    );
+  }
+  const deductions = deductionRead.rows;
+  // Lines can change under a deduction; one that no longer fits its rate's
+  // lines is refused here rather than stored as a negative bucket.
+  const calculated = calculateDocumentTotals({
+    documentType: stored.documentType,
+    lines: lines.map(toLineInput),
+    advanceDeductions: deductions.map(deductionAmountsOf),
+  });
+  if (calculated.isErr()) {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "advance_deduction_refused",
+        message: calculated.error.message,
+        hint: "Change the invoice lines or the advance deductions so each deduction fits the lines at its VAT rate.",
+      }),
+    );
+  }
+  const { totals } = calculated.value;
   const valid = await validateInvoiceDocument(tx, {
     invoiceId: scope.invoiceId,
     workspaceId: scope.workspaceId,

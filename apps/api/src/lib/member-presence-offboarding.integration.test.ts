@@ -162,7 +162,7 @@ test("organization removal clears only the departing member's presence and rejoi
           organizationId,
           memberId,
           userId,
-          actorUserId,
+          actor: { type: "user", userId: actorUserId },
         }),
     );
     const remainingSettings = await Promise.all(

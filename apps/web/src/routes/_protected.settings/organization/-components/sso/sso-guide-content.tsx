@@ -218,6 +218,7 @@ const CREATE_APP = {
       "settings.organization.sso.oidc.createApp2",
       "settings.organization.sso.oidc.createApp3",
       "settings.organization.sso.oidc.createApp4",
+      "settings.organization.sso.oidc.createApp5",
     ],
   },
 } as const satisfies Record<SsoSetupKind, InstructionList>;

@@ -302,6 +302,8 @@
   "settings": {
     "account": {
       "beta": "Béta funkciók",
+      "betaActivity": "Tevékenység",
+      "betaActivityDescription": "Annak rögzítése a stella desktop segítségével, hogy mely alkalmazásokban és dokumentumokban dolgozik, és a nap időbejegyzés-piszkozatokká alakítása",
       "betaAvt": "AVT iratellenőrzés",
       "betaAvtDescription": "Az ügy iratainak ellenőrzése állításonként egy lista tényeivel szemben",
       "betaDescription": "Próbálja ki a még fejlesztés alatt álló funkciókat",
@@ -309,7 +311,9 @@
       "betaInboxDescription": "A Beérkezett üzenetek és az értesítési harang megjelenítése",
       "betaLocalAgents": "Ügynökök a számítógépén",
       "betaLocalAgentsDescription": "Csevegések futtatása Codexszel vagy Claude Code-dal a számítógépén a stella desktop segítségével",
+      "betaRequiresFeatures": "Előbb kapcsolja be ezt: {features}",
       "betaTimeBillingDescription": "Időkövetés, számlák és költségek megjelenítése",
+      "betaTurnsOffFeatures": "A kikapcsolása ezt is kikapcsolja: {features}",
       "chatNotifications": "Csevegési értesítések",
       "chatNotificationsBlocked": "A stella értesítései le vannak tiltva ebben a böngészőben. Engedélyezze őket a böngésző webhely-beállításaiban.",
       "chatNotificationsDescription": "Értesítést kap ettől a böngészőtől, amikor egy csevegési válasz elkészül, miközben a stella a háttérben fut.",
@@ -957,6 +961,7 @@
           "createApp2": "Engedélyezze az <b>Authorization Code</b> folyamatot, valamint az <b>openid</b>, <b>email</b> és <b>profile</b> hatóköröket.",
           "createApp3": "Rendelje hozzá az alkalmazást azokhoz a felhasználókhoz vagy csoportokhoz, akiknek be kell jelentkezniük a stella alkalmazásba.",
           "createApp4": "A stella alkalmazás akkor jeleníti meg az átirányítási URI-t, amikor a következő lépésben menti a kapcsolatot.",
+          "createApp5": "Microsoft Entra ID esetén regisztrálja az alkalmazást az <b>Accounts in this organizational directory only</b> beállítással, majd a <b>Token configuration</b> részben adja hozzá az azonosító jogkivonathoz az <b>email</b> és az <b>xms_edov</b> választható jogcímet. Minden felhasználónál az <b>Email</b> tulajdonságban (a mail attribútumban) a címtárban ellenőrzött tartományba tartozó címnek kell szerepelnie. Más címeket, például a SAML-en vagy WS-Fed-en keresztül bejelentkező vendégekét, az Entra ID nem erősít meg, így ezek a felhasználók nem tudnak bejelentkezni. A kibocsátó URL-címe: https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Alkalmazás regisztrálása",
           "createAppTitle": "Regisztráljon OpenID Connect alkalmazást a stella számára",
           "redirectIntro": "Adja hozzá ezt az átirányítási URI-t az alkalmazáshoz az identitásszolgáltatónál.",

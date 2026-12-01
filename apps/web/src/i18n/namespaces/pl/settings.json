@@ -302,6 +302,8 @@
   "settings": {
     "account": {
       "beta": "Funkcje beta",
+      "betaActivity": "Aktywność",
+      "betaActivityDescription": "Zapisuj aplikacje i dokumenty, z którymi pracujesz, przez stella desktop i zamieniaj dzień na robocze wpisy czasu",
       "betaAvt": "Weryfikacja dokumentów AVT",
       "betaAvtDescription": "Sprawdzaj dokumenty sprawy twierdzenie po twierdzeniu z faktami z listy",
       "betaDescription": "Wypróbuj funkcje, które są wciąż w fazie rozwoju",
@@ -309,7 +311,9 @@
       "betaInboxDescription": "Pokaż skrzynkę i dzwonek powiadomień",
       "betaLocalAgents": "Agenci na Twoim komputerze",
       "betaLocalAgentsDescription": "Uruchamiaj czaty z Codexem lub Claude Code na swoim komputerze przez stella desktop",
+      "betaRequiresFeatures": "Najpierw włącz {features}",
       "betaTimeBillingDescription": "Pokaż śledzenie czasu, faktury i wydatki",
+      "betaTurnsOffFeatures": "Wyłączenie tej funkcji wyłącza też {features}",
       "chatNotifications": "Powiadomienia z czatu",
       "chatNotificationsBlocked": "Powiadomienia aplikacji stella są zablokowane w tej przeglądarce. Zezwól na nie w ustawieniach witryny w przeglądarce.",
       "chatNotificationsDescription": "Otrzymuj powiadomienie z tej przeglądarki, gdy odpowiedź na czacie zakończy się, a stella działa w tle.",
@@ -957,6 +961,7 @@
           "createApp2": "Zezwól na przepływ <b>Authorization Code</b> oraz zakresy <b>openid</b>, <b>email</b> i <b>profile</b>.",
           "createApp3": "Przypisz aplikację do użytkowników lub grup, które mają logować się do aplikacji stella.",
           "createApp4": "Identyfikator URI przekierowania pojawi się w aplikacji stella po zapisaniu połączenia w następnym kroku.",
+          "createApp5": "W Microsoft Entra ID zarejestruj aplikację dla opcji <b>Accounts in this organizational directory only</b> i w sekcji <b>Token configuration</b> dodaj do tokenu identyfikatora opcjonalne oświadczenia <b>email</b> i <b>xms_edov</b>. Każdy użytkownik musi mieć we właściwości <b>Email</b> (atrybut mail) adres w domenie zweryfikowanej w tym katalogu. Entra ID nie potwierdza innych adresów, na przykład adresów gości logujących się przez SAML lub WS-Fed, dlatego ci użytkownicy nie mogą się zalogować. Adres URL wystawcy ma postać https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Zarejestruj aplikację",
           "createAppTitle": "Zarejestruj aplikację OpenID Connect o nazwie stella",
           "redirectIntro": "Dodaj ten identyfikator URI przekierowania do aplikacji u dostawcy tożsamości.",

@@ -23,20 +23,22 @@ export const messageClassName = (from: MessageAuthor): string =>
 
 /** A message's body: a bubble for the member, flowing text for the answer. */
 export const MESSAGE_CONTENT_CLASS = cn(
-  "flex w-fit max-w-full min-w-0 flex-col gap-2",
-  "overflow-hidden text-sm",
+  "flex w-fit max-w-full min-w-0 flex-col gap-2 text-sm",
+  // Long unbroken text (a link, a file path) breaks onto the next line
+  // instead of running past the column. Nothing is clipped: an answer's wide
+  // blocks reach past its edges (`WIDE_ANSWER_BLOCKS_CLASS_NAME`), and a sent
+  // message's edit action sits just outside its start edge.
+  "wrap-break-word",
   // A sent message is a bubble that hugs its text at the end of the
   // reading column, so the answer below it keeps the column to itself.
-  // It stays unclipped: its edit action sits just outside its start edge.
   "group-[.is-user]:relative group-[.is-user]:ms-auto group-[.is-user]:max-w-[85%]",
-  "group-[.is-user]:overflow-visible group-[.is-user]:wrap-break-word",
   "group-[.is-user]:bg-secondary group-[.is-user]:rounded-2xl",
   "group-[.is-user]:px-4 group-[.is-user]:py-2.5",
   "group-[.is-user]:text-foreground group-[.is-user]:text-base/6",
   // Editing in place needs the column's width, not the text's.
   "group-[.is-user]:has-data-chat-message-edit:w-full group-[.is-user]:has-data-chat-message-edit:max-w-full",
   "group-[.is-assistant]:text-foreground",
-  "group-[.is-system]:w-full group-[.is-system]:rounded-lg",
+  "group-[.is-system]:w-full group-[.is-system]:overflow-hidden group-[.is-system]:rounded-lg",
   "group-[.is-system]:border group-[.is-system]:border-dashed",
   "group-[.is-system]:bg-muted/50 group-[.is-system]:px-3",
   "group-[.is-system]:py-2 group-[.is-system]:text-xs",

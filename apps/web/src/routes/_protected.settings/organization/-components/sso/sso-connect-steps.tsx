@@ -23,7 +23,6 @@ import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 import { Textarea } from "@stll/ui/textarea";
 import { stellaToast } from "@stll/ui/toast";
-import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { SecretInput } from "@/components/secret-input";
 import {
@@ -141,14 +140,14 @@ const ParsedMetadata = ({ details }: { details: SamlIdpDetails }) => {
       </h2>
       <DetailsGrid orientation="vertical" variant="list">
         <DetailsItem label={t("settings.organization.sso.connect.entityId")}>
-          <TruncatedText dir="ltr" render={<code />}>
+          <code className="font-mono text-xs wrap-anywhere" dir="ltr">
             {details.issuer}
-          </TruncatedText>
+          </code>
         </DetailsItem>
         <DetailsItem label={t("settings.organization.sso.connect.signInUrl")}>
-          <TruncatedText dir="ltr" render={<code />}>
+          <code className="font-mono text-xs wrap-anywhere" dir="ltr">
             {details.entryPoint}
-          </TruncatedText>
+          </code>
         </DetailsItem>
         <DetailsItem label={t("settings.organization.sso.connect.certificate")}>
           {t("settings.organization.sso.connect.certificateLoaded")}

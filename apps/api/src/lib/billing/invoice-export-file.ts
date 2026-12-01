@@ -15,11 +15,11 @@ import {
   buildUblFiles,
 } from "@stll/invoicing";
 import type {
+  InvoiceExportError,
   InvoiceExportRecord,
   InvoiceTable,
   InvoiceTableCell,
   InvoiceTableLanguage,
-  InvoicingInputError,
 } from "@stll/invoicing";
 import { toMajorUnits } from "@stll/money";
 
@@ -121,7 +121,7 @@ export const buildInvoiceExportFile = async ({
   lang,
   packageId,
 }: BuildInvoiceExportOptions): Promise<
-  Result<InvoiceExportFile, InvoicingInputError>
+  Result<InvoiceExportFile, InvoiceExportError>
 > => {
   switch (format) {
     case "xlsx":

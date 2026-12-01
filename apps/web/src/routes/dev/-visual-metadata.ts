@@ -120,6 +120,7 @@ export const visualRegistry = {
     label: "Chat answer typography",
     layout: "plain",
   },
+  "chat-wide-blocks": { label: "Chat wide answer blocks", layout: "plain" },
   "chat-link-icons": { label: "Chat link icons", layout: "plain" },
   "chat-follow-ups": { label: "Chat follow-ups", layout: "plain" },
   "ask-user": { label: "Ask-user questions", layout: "plain" },

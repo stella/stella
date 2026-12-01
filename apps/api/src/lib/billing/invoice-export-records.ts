@@ -18,6 +18,7 @@ import type { TimeZoneId } from "@stll/time";
 import { INVOICE_STATUS } from "@/api/db/schema";
 import type { InvoiceStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { deductionAmountsOf } from "@/api/lib/billing/invoice-advance-deductions";
 import {
   INVOICE_DETAIL_RELATIONS,
   INVOICE_DOCUMENT_COLUMNS,
@@ -569,6 +570,11 @@ export const toExportRecords = (
         country: invoice.buyerCountry,
       }),
       lines,
+      advanceDeductions: invoice.advanceDeductions.map((row) => ({
+        ...deductionAmountsOf(row),
+        advanceNumber: row.advanceNumber,
+        advanceIssueDate: row.advanceIssueDate,
+      })),
       totals: amounts.totals,
     });
   }
