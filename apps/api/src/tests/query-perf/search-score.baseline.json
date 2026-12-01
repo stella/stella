@@ -27,11 +27,11 @@
     },
     "identifier/court/1/first": {
       "work": {
-        "pgSharedBlocks": 74,
+        "pgSharedBlocks": 91,
         "pgStatements": 22,
         "candidatesHydrated": 1,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 1,
         "pageRowsRead": 1,
         "engineRequests": 0,
         "engineSearchRounds": 0,
@@ -47,9 +47,7 @@
         "unreachablePages": 0
       },
       "answers": 1,
-      "page": [
-        "01990000-0e01-7000-8000-000000000003"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000003"]
     },
     "identifier/court/2-3/deep": {
       "work": {
@@ -77,11 +75,11 @@
     },
     "identifier/court/2-3/first": {
       "work": {
-        "pgSharedBlocks": 152,
+        "pgSharedBlocks": 181,
         "pgStatements": 50,
         "candidatesHydrated": 3,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 3,
         "pageRowsRead": 3,
         "engineRequests": 0,
         "engineSearchRounds": 0,
@@ -129,11 +127,11 @@
     },
     "identifier/court/4-5/first": {
       "work": {
-        "pgSharedBlocks": 209,
+        "pgSharedBlocks": 244,
         "pgStatements": 74,
         "candidatesHydrated": 5,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 5,
         "pageRowsRead": 4,
         "engineRequests": 2,
         "engineSearchRounds": 1,
@@ -182,11 +180,11 @@
     },
     "identifier/courts/1/first": {
       "work": {
-        "pgSharedBlocks": 75,
+        "pgSharedBlocks": 91,
         "pgStatements": 22,
         "candidatesHydrated": 1,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 1,
         "pageRowsRead": 1,
         "engineRequests": 0,
         "engineSearchRounds": 0,
@@ -202,9 +200,7 @@
         "unreachablePages": 0
       },
       "answers": 1,
-      "page": [
-        "01990000-0e01-7000-8000-000000000003"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000003"]
     },
     "identifier/courts/2-3/deep": {
       "work": {
@@ -232,11 +228,11 @@
     },
     "identifier/courts/2-3/first": {
       "work": {
-        "pgSharedBlocks": 153,
+        "pgSharedBlocks": 181,
         "pgStatements": 50,
         "candidatesHydrated": 3,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 3,
         "pageRowsRead": 3,
         "engineRequests": 0,
         "engineSearchRounds": 0,
@@ -284,11 +280,11 @@
     },
     "identifier/courts/4-5/first": {
       "work": {
-        "pgSharedBlocks": 210,
+        "pgSharedBlocks": 244,
         "pgStatements": 74,
         "candidatesHydrated": 5,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 5,
         "pageRowsRead": 4,
         "engineRequests": 2,
         "engineSearchRounds": 1,
@@ -337,11 +333,11 @@
     },
     "identifier/none/1/first": {
       "work": {
-        "pgSharedBlocks": 40,
+        "pgSharedBlocks": 46,
         "pgStatements": 16,
         "candidatesHydrated": 1,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 1,
         "pageRowsRead": 1,
         "engineRequests": 0,
         "engineSearchRounds": 0,
@@ -357,9 +353,7 @@
         "unreachablePages": 0
       },
       "answers": 1,
-      "page": [
-        "01990000-0e01-7000-8000-000000000003"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000003"]
     },
     "identifier/none/2-3/deep": {
       "work": {
@@ -387,11 +381,11 @@
     },
     "identifier/none/2-3/first": {
       "work": {
-        "pgSharedBlocks": 118,
+        "pgSharedBlocks": 136,
         "pgStatements": 44,
         "candidatesHydrated": 3,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 3,
         "pageRowsRead": 3,
         "engineRequests": 0,
         "engineSearchRounds": 0,
@@ -439,11 +433,11 @@
     },
     "identifier/none/4-5/first": {
       "work": {
-        "pgSharedBlocks": 196,
+        "pgSharedBlocks": 226,
         "pgStatements": 72,
         "candidatesHydrated": 5,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 5,
         "pageRowsRead": 5,
         "engineRequests": 0,
         "engineSearchRounds": 0,
@@ -493,11 +487,11 @@
     },
     "identifier/other/1/first": {
       "work": {
-        "pgSharedBlocks": 40,
+        "pgSharedBlocks": 46,
         "pgStatements": 16,
         "candidatesHydrated": 1,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 1,
         "pageRowsRead": 1,
         "engineRequests": 0,
         "engineSearchRounds": 0,
@@ -513,9 +507,7 @@
         "unreachablePages": 0
       },
       "answers": 1,
-      "page": [
-        "01990000-0e01-7000-8000-000000000003"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000003"]
     },
     "identifier/other/2-3/deep": {
       "work": {
@@ -543,11 +535,11 @@
     },
     "identifier/other/2-3/first": {
       "work": {
-        "pgSharedBlocks": 118,
+        "pgSharedBlocks": 136,
         "pgStatements": 44,
         "candidatesHydrated": 3,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 3,
         "pageRowsRead": 3,
         "engineRequests": 0,
         "engineSearchRounds": 0,
@@ -595,11 +587,11 @@
     },
     "identifier/other/4-5/first": {
       "work": {
-        "pgSharedBlocks": 196,
+        "pgSharedBlocks": 226,
         "pgStatements": 72,
         "candidatesHydrated": 5,
         "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesProbed": 5,
         "pageRowsRead": 5,
         "engineRequests": 0,
         "engineSearchRounds": 0,
@@ -769,11 +761,11 @@
     },
     "phrase/court/1/deep": {
       "work": {
-        "pgSharedBlocks": 69,
+        "pgSharedBlocks": 96,
         "pgStatements": 18,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 1,
         "engineRequests": 3,
         "engineSearchRounds": 3,
@@ -789,17 +781,15 @@
         "unreachablePages": 0
       },
       "answers": 3,
-      "page": [
-        "01990000-0e01-7000-8000-000000000008"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000008"]
     },
     "phrase/court/1/first": {
       "work": {
-        "pgSharedBlocks": 84,
+        "pgSharedBlocks": 119,
         "pgStatements": 18,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 3,
         "engineRequests": 2,
         "engineSearchRounds": 2,
@@ -823,11 +813,11 @@
     },
     "phrase/court/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 127,
+        "pgSharedBlocks": 180,
         "pgStatements": 38,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 3,
         "engineRequests": 11,
         "engineSearchRounds": 7,
@@ -851,11 +841,11 @@
     },
     "phrase/court/2-3/first": {
       "work": {
-        "pgSharedBlocks": 156,
+        "pgSharedBlocks": 221,
         "pgStatements": 38,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 7,
         "engineRequests": 10,
         "engineSearchRounds": 6,
@@ -883,11 +873,11 @@
     },
     "phrase/court/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 185,
+        "pgSharedBlocks": 266,
         "pgStatements": 58,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 5,
         "engineRequests": 19,
         "engineSearchRounds": 11,
@@ -913,11 +903,11 @@
     },
     "phrase/court/4-5/first": {
       "work": {
-        "pgSharedBlocks": 230,
+        "pgSharedBlocks": 327,
         "pgStatements": 58,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 11,
         "engineRequests": 18,
         "engineSearchRounds": 10,
@@ -949,11 +939,11 @@
     },
     "phrase/courts/1/deep": {
       "work": {
-        "pgSharedBlocks": 70,
+        "pgSharedBlocks": 96,
         "pgStatements": 18,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 1,
         "engineRequests": 3,
         "engineSearchRounds": 3,
@@ -969,17 +959,15 @@
         "unreachablePages": 0
       },
       "answers": 3,
-      "page": [
-        "01990000-0e01-7000-8000-000000000008"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000008"]
     },
     "phrase/courts/1/first": {
       "work": {
-        "pgSharedBlocks": 85,
+        "pgSharedBlocks": 119,
         "pgStatements": 18,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 3,
         "engineRequests": 2,
         "engineSearchRounds": 2,
@@ -1003,11 +991,11 @@
     },
     "phrase/courts/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 133,
+        "pgSharedBlocks": 187,
         "pgStatements": 38,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 3,
         "engineRequests": 11,
         "engineSearchRounds": 7,
@@ -1031,11 +1019,11 @@
     },
     "phrase/courts/2-3/first": {
       "work": {
-        "pgSharedBlocks": 170,
+        "pgSharedBlocks": 242,
         "pgStatements": 38,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 8,
         "engineRequests": 10,
         "engineSearchRounds": 6,
@@ -1064,11 +1052,11 @@
     },
     "phrase/courts/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 191,
+        "pgSharedBlocks": 273,
         "pgStatements": 58,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 5,
         "engineRequests": 19,
         "engineSearchRounds": 11,
@@ -1094,11 +1082,11 @@
     },
     "phrase/courts/4-5/first": {
       "work": {
-        "pgSharedBlocks": 244,
+        "pgSharedBlocks": 348,
         "pgStatements": 58,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 12,
         "engineRequests": 18,
         "engineSearchRounds": 10,
@@ -1131,11 +1119,11 @@
     },
     "phrase/none/1/deep": {
       "work": {
-        "pgSharedBlocks": 40,
+        "pgSharedBlocks": 51,
         "pgStatements": 12,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 1,
         "engineRequests": 3,
         "engineSearchRounds": 3,
@@ -1151,17 +1139,15 @@
         "unreachablePages": 0
       },
       "answers": 4,
-      "page": [
-        "01990000-0e01-7000-8000-000000000008"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000008"]
     },
     "phrase/none/1/first": {
       "work": {
-        "pgSharedBlocks": 64,
+        "pgSharedBlocks": 81,
         "pgStatements": 12,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 4,
         "engineRequests": 2,
         "engineSearchRounds": 2,
@@ -1186,11 +1172,11 @@
     },
     "phrase/none/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 118,
+        "pgSharedBlocks": 151,
         "pgStatements": 32,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 3,
         "engineRequests": 11,
         "engineSearchRounds": 7,
@@ -1214,11 +1200,11 @@
     },
     "phrase/none/2-3/first": {
       "work": {
-        "pgSharedBlocks": 190,
+        "pgSharedBlocks": 241,
         "pgStatements": 32,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 12,
         "engineRequests": 10,
         "engineSearchRounds": 6,
@@ -1251,11 +1237,11 @@
     },
     "phrase/none/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 196,
+        "pgSharedBlocks": 251,
         "pgStatements": 52,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 5,
         "engineRequests": 19,
         "engineSearchRounds": 11,
@@ -1281,11 +1267,11 @@
     },
     "phrase/none/4-5/first": {
       "work": {
-        "pgSharedBlocks": 316,
+        "pgSharedBlocks": 401,
         "pgStatements": 52,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 20,
         "engineRequests": 18,
         "engineSearchRounds": 10,
@@ -1326,11 +1312,11 @@
     },
     "phrase/other/1/deep": {
       "work": {
-        "pgSharedBlocks": 35,
+        "pgSharedBlocks": 44,
         "pgStatements": 12,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 1,
         "engineRequests": 3,
         "engineSearchRounds": 3,
@@ -1346,17 +1332,15 @@
         "unreachablePages": 0
       },
       "answers": 3,
-      "page": [
-        "01990000-0e01-7000-8000-000000000010"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000010"]
     },
     "phrase/other/1/first": {
       "work": {
-        "pgSharedBlocks": 52,
+        "pgSharedBlocks": 65,
         "pgStatements": 12,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 3,
         "engineRequests": 3,
         "engineSearchRounds": 3,
@@ -1380,11 +1364,11 @@
     },
     "phrase/other/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 113,
+        "pgSharedBlocks": 144,
         "pgStatements": 32,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 3,
         "engineRequests": 11,
         "engineSearchRounds": 7,
@@ -1408,11 +1392,11 @@
     },
     "phrase/other/2-3/first": {
       "work": {
-        "pgSharedBlocks": 178,
+        "pgSharedBlocks": 225,
         "pgStatements": 32,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 11,
         "engineRequests": 11,
         "engineSearchRounds": 7,
@@ -1444,11 +1428,11 @@
     },
     "phrase/other/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 191,
+        "pgSharedBlocks": 244,
         "pgStatements": 52,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 5,
         "engineRequests": 19,
         "engineSearchRounds": 11,
@@ -1474,11 +1458,11 @@
     },
     "phrase/other/4-5/first": {
       "work": {
-        "pgSharedBlocks": 304,
+        "pgSharedBlocks": 385,
         "pgStatements": 52,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 19,
         "engineRequests": 19,
         "engineSearchRounds": 11,
@@ -1854,11 +1838,11 @@
     },
     "term/court/1/deep": {
       "work": {
-        "pgSharedBlocks": 69,
+        "pgSharedBlocks": 96,
         "pgStatements": 18,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 1,
         "engineRequests": 4,
         "engineSearchRounds": 2,
@@ -1874,17 +1858,15 @@
         "unreachablePages": 0
       },
       "answers": 3,
-      "page": [
-        "01990000-0e01-7000-8000-000000000008"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000008"]
     },
     "term/court/1/first": {
       "work": {
-        "pgSharedBlocks": 84,
+        "pgSharedBlocks": 119,
         "pgStatements": 18,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 3,
         "engineRequests": 4,
         "engineSearchRounds": 2,
@@ -1908,11 +1890,11 @@
     },
     "term/court/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 127,
+        "pgSharedBlocks": 180,
         "pgStatements": 38,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 3,
         "engineRequests": 12,
         "engineSearchRounds": 6,
@@ -1936,11 +1918,11 @@
     },
     "term/court/2-3/first": {
       "work": {
-        "pgSharedBlocks": 156,
+        "pgSharedBlocks": 221,
         "pgStatements": 38,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 7,
         "engineRequests": 12,
         "engineSearchRounds": 6,
@@ -1968,11 +1950,11 @@
     },
     "term/court/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 185,
+        "pgSharedBlocks": 266,
         "pgStatements": 58,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 5,
         "engineRequests": 20,
         "engineSearchRounds": 10,
@@ -1998,11 +1980,11 @@
     },
     "term/court/4-5/first": {
       "work": {
-        "pgSharedBlocks": 230,
+        "pgSharedBlocks": 327,
         "pgStatements": 58,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 11,
         "engineRequests": 20,
         "engineSearchRounds": 10,
@@ -2034,11 +2016,11 @@
     },
     "term/courts/1/deep": {
       "work": {
-        "pgSharedBlocks": 70,
+        "pgSharedBlocks": 96,
         "pgStatements": 18,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 1,
         "engineRequests": 4,
         "engineSearchRounds": 2,
@@ -2054,17 +2036,15 @@
         "unreachablePages": 0
       },
       "answers": 3,
-      "page": [
-        "01990000-0e01-7000-8000-000000000008"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000008"]
     },
     "term/courts/1/first": {
       "work": {
-        "pgSharedBlocks": 85,
+        "pgSharedBlocks": 119,
         "pgStatements": 18,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 3,
         "engineRequests": 4,
         "engineSearchRounds": 2,
@@ -2088,11 +2068,11 @@
     },
     "term/courts/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 133,
+        "pgSharedBlocks": 187,
         "pgStatements": 38,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 3,
         "engineRequests": 12,
         "engineSearchRounds": 6,
@@ -2116,11 +2096,11 @@
     },
     "term/courts/2-3/first": {
       "work": {
-        "pgSharedBlocks": 170,
+        "pgSharedBlocks": 242,
         "pgStatements": 38,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 8,
         "engineRequests": 12,
         "engineSearchRounds": 6,
@@ -2149,11 +2129,11 @@
     },
     "term/courts/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 191,
+        "pgSharedBlocks": 273,
         "pgStatements": 58,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 5,
         "engineRequests": 20,
         "engineSearchRounds": 10,
@@ -2179,11 +2159,11 @@
     },
     "term/courts/4-5/first": {
       "work": {
-        "pgSharedBlocks": 244,
+        "pgSharedBlocks": 348,
         "pgStatements": 58,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 12,
         "engineRequests": 20,
         "engineSearchRounds": 10,
@@ -2216,11 +2196,11 @@
     },
     "term/none/1/deep": {
       "work": {
-        "pgSharedBlocks": 40,
+        "pgSharedBlocks": 51,
         "pgStatements": 12,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 1,
         "engineRequests": 4,
         "engineSearchRounds": 2,
@@ -2236,17 +2216,15 @@
         "unreachablePages": 0
       },
       "answers": 4,
-      "page": [
-        "01990000-0e01-7000-8000-000000000008"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000008"]
     },
     "term/none/1/first": {
       "work": {
-        "pgSharedBlocks": 64,
+        "pgSharedBlocks": 81,
         "pgStatements": 12,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 4,
         "engineRequests": 4,
         "engineSearchRounds": 2,
@@ -2269,13 +2247,58 @@
         "01990000-0e01-7000-8000-000000000018"
       ]
     },
+    "term/none/1/first+broad": {
+      "work": {
+        "pgSharedBlocks": 433,
+        "pgStatements": 12,
+        "candidatesHydrated": 42,
+        "candidatesRanked": 300,
+        "candidatesProbed": 42,
+        "pageRowsRead": 20,
+        "engineRequests": 5,
+        "engineSearchRounds": 3,
+        "engineAggregations": 2,
+        "engineRequestedHits": 381,
+        "engineMaxStartOffset": 0,
+        "engineOrLeaves": 72,
+        "engineDepth": 4
+      },
+      "quality": {
+        "missedAnswers": 0,
+        "top1Misses": 0,
+        "unreachablePages": 0
+      },
+      "answers": 0,
+      "page": [
+        "01990000-0e06-7000-8000-000000000002",
+        "01990000-0e06-7000-8000-000000000012",
+        "01990000-0e06-7000-8000-000000000000",
+        "01990000-0e06-7000-8000-000000000022",
+        "01990000-0e06-7000-8000-000000000010",
+        "01990000-0e06-7000-8000-000000000007",
+        "01990000-0e06-7000-8000-000000000004",
+        "01990000-0e06-7000-8000-000000000032",
+        "01990000-0e06-7000-8000-00000000000b",
+        "01990000-0e06-7000-8000-000000000008",
+        "01990000-0e06-7000-8000-000000000020",
+        "01990000-0e06-7000-8000-000000000017",
+        "01990000-0e06-7000-8000-000000000014",
+        "01990000-0e06-7000-8000-000000000042",
+        "01990000-0e06-7000-8000-000000000018",
+        "01990000-0e06-7000-8000-00000000001b",
+        "01990000-0e06-7000-8000-000000000030",
+        "01990000-0e06-7000-8000-00000000000c",
+        "01990000-0e06-7000-8000-00000000000f",
+        "01990000-0e06-7000-8000-000000000052"
+      ]
+    },
     "term/none/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 118,
+        "pgSharedBlocks": 151,
         "pgStatements": 32,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 3,
         "engineRequests": 12,
         "engineSearchRounds": 6,
@@ -2299,11 +2322,11 @@
     },
     "term/none/2-3/first": {
       "work": {
-        "pgSharedBlocks": 190,
+        "pgSharedBlocks": 241,
         "pgStatements": 32,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 12,
         "engineRequests": 12,
         "engineSearchRounds": 6,
@@ -2336,11 +2359,11 @@
     },
     "term/none/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 196,
+        "pgSharedBlocks": 251,
         "pgStatements": 52,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 5,
         "engineRequests": 20,
         "engineSearchRounds": 10,
@@ -2366,11 +2389,11 @@
     },
     "term/none/4-5/first": {
       "work": {
-        "pgSharedBlocks": 316,
+        "pgSharedBlocks": 401,
         "pgStatements": 52,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 20,
         "engineRequests": 20,
         "engineSearchRounds": 10,
@@ -2411,11 +2434,11 @@
     },
     "term/other/1/deep": {
       "work": {
-        "pgSharedBlocks": 35,
+        "pgSharedBlocks": 44,
         "pgStatements": 12,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 1,
         "engineRequests": 4,
         "engineSearchRounds": 2,
@@ -2431,17 +2454,15 @@
         "unreachablePages": 0
       },
       "answers": 3,
-      "page": [
-        "01990000-0e01-7000-8000-000000000010"
-      ]
+      "page": ["01990000-0e01-7000-8000-000000000010"]
     },
     "term/other/1/first": {
       "work": {
-        "pgSharedBlocks": 52,
+        "pgSharedBlocks": 65,
         "pgStatements": 12,
         "candidatesHydrated": 4,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 4,
+        "candidatesProbed": 4,
         "pageRowsRead": 3,
         "engineRequests": 4,
         "engineSearchRounds": 2,
@@ -2465,11 +2486,11 @@
     },
     "term/other/2-3/deep": {
       "work": {
-        "pgSharedBlocks": 113,
+        "pgSharedBlocks": 144,
         "pgStatements": 32,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 3,
         "engineRequests": 12,
         "engineSearchRounds": 6,
@@ -2493,11 +2514,11 @@
     },
     "term/other/2-3/first": {
       "work": {
-        "pgSharedBlocks": 178,
+        "pgSharedBlocks": 225,
         "pgStatements": 32,
         "candidatesHydrated": 12,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 12,
+        "candidatesProbed": 12,
         "pageRowsRead": 11,
         "engineRequests": 12,
         "engineSearchRounds": 6,
@@ -2529,11 +2550,11 @@
     },
     "term/other/4-5/deep": {
       "work": {
-        "pgSharedBlocks": 191,
+        "pgSharedBlocks": 244,
         "pgStatements": 52,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 5,
         "engineRequests": 20,
         "engineSearchRounds": 10,
@@ -2559,11 +2580,11 @@
     },
     "term/other/4-5/first": {
       "work": {
-        "pgSharedBlocks": 304,
+        "pgSharedBlocks": 385,
         "pgStatements": 52,
         "candidatesHydrated": 20,
-        "candidatesRanked": 0,
-        "candidatesProbed": 0,
+        "candidatesRanked": 20,
+        "candidatesProbed": 20,
         "pageRowsRead": 19,
         "engineRequests": 20,
         "engineSearchRounds": 10,
