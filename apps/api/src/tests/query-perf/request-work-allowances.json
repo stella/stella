@@ -57,7 +57,7 @@
   },
   {
     "id": "GET /v1/case/decisions decisionType elsewhere",
-    "reason": "A decision type the band's next rows rarely hold, or not at all, does not fill its page from the capped listing walk (a constant number of rows), so the page is read from the type index: one ordered range per key the type admits. The ranges read keys × index descents pages: the number of descents is the same at N and 2N and each descent reads one page more at 2N, one index level deeper. The ceiling covers the budget the keys' descents exceed; it fails if the ranges read more.",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
     "ceiling": {
       "pagesAtN": 106,
       "pagesAt2N": 144
@@ -65,7 +65,7 @@
   },
   {
     "id": "GET /v1/case/decisions decisionType absent",
-    "reason": "A decision type the band's next rows rarely hold, or not at all, does not fill its page from the capped listing walk (a constant number of rows), so the page is read from the type index: one ordered range per key the type admits. The ranges read keys × index descents pages: the number of descents is the same at N and 2N and each descent reads one page more at 2N, one index level deeper. The ceiling covers the budget the keys' descents exceed; it fails if the ranges read more.",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
     "ceiling": {
       "pagesAtN": 78,
       "pagesAt2N": 102
@@ -73,7 +73,7 @@
   },
   {
     "id": "GET /v1/case/decisions decisionType rare",
-    "reason": "A decision type the band's next rows rarely hold, or not at all, does not fill its page from the capped listing walk (a constant number of rows), so the page is read from the type index: one ordered range per key the type admits. The ranges read keys × index descents pages: the number of descents is the same at N and 2N and each descent reads one page more at 2N, one index level deeper. The ceiling covers the budget the keys' descents exceed; it fails if the ranges read more.",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, is read by the capped walk plus per-key ranges: the listing walk up to its cap of four pages' worth of rows, then one ordered range of the type index per key the type admits. It grows by index depth and by rows per page within the cap: the ranges make the same index descents at N and 2N, each one index level deeper, and the capped walk reads a fixed number of rows. The ceiling holds it at its measured pages.",
     "ceiling": {
       "pagesAtN": 80,
       "pagesAt2N": 103
