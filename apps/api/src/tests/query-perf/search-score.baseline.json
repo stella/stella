@@ -759,7 +759,7 @@
         "engineRequestedHits": 904,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 35,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 1,
@@ -785,7 +785,7 @@
         "engineRequestedHits": 919,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 40,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -815,7 +815,7 @@
         "engineRequestedHits": 1506,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 57,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 1,
@@ -843,7 +843,7 @@
         "engineRequestedHits": 1535,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 68,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -925,7 +925,7 @@
         "engineRequestedHits": 904,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 42,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 2,
@@ -951,7 +951,7 @@
         "engineRequestedHits": 923,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 49,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -982,7 +982,7 @@
         "engineRequestedHits": 1506,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 68,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 2,
@@ -1010,7 +1010,7 @@
         "engineRequestedHits": 1539,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 81,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -1094,7 +1094,7 @@
         "engineRequestedHits": 904,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 35,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 6,
@@ -1120,7 +1120,7 @@
         "engineRequestedHits": 936,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 53,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -1155,7 +1155,7 @@
         "engineRequestedHits": 1506,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 57,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 10,
@@ -1183,7 +1183,7 @@
         "engineRequestedHits": 1568,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 93,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -1274,7 +1274,7 @@
         "engineRequestedHits": 904,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 210,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 5,
@@ -1300,7 +1300,7 @@
         "engineRequestedHits": 936,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 230,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -1334,7 +1334,7 @@
         "engineRequestedHits": 1506,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 332,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 9,
@@ -1362,7 +1362,7 @@
         "engineRequestedHits": 1568,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 370,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -1712,7 +1712,7 @@
         "engineRequestedHits": 301,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 11,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 1,
@@ -1734,7 +1734,7 @@
         "engineRequestedHits": 312,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 17,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -1760,7 +1760,7 @@
         "engineRequestedHits": 903,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 37,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 1,
@@ -1786,7 +1786,7 @@
         "engineRequestedHits": 928,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 49,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -1816,7 +1816,7 @@
         "engineRequestedHits": 1505,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 59,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 1,
@@ -1844,7 +1844,7 @@
         "engineRequestedHits": 1544,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 77,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -1878,7 +1878,7 @@
         "engineRequestedHits": 301,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 13,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 1,
@@ -1900,7 +1900,7 @@
         "engineRequestedHits": 312,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 19,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -1926,7 +1926,7 @@
         "engineRequestedHits": 903,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 43,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 2,
@@ -1952,7 +1952,7 @@
         "engineRequestedHits": 932,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 58,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -1983,7 +1983,7 @@
         "engineRequestedHits": 1505,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 69,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 2,
@@ -2011,7 +2011,7 @@
         "engineRequestedHits": 1548,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 90,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -2046,7 +2046,7 @@
         "engineRequestedHits": 301,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 11,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 2,
@@ -2068,7 +2068,7 @@
         "engineRequestedHits": 316,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 20,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -2095,7 +2095,7 @@
         "engineRequestedHits": 903,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 37,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 6,
@@ -2121,7 +2121,7 @@
         "engineRequestedHits": 948,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 64,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -2156,7 +2156,7 @@
         "engineRequestedHits": 1505,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 59,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 10,
@@ -2184,7 +2184,7 @@
         "engineRequestedHits": 1580,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 104,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -2227,7 +2227,7 @@
         "engineRequestedHits": 301,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 61,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 1,
@@ -2249,7 +2249,7 @@
         "engineRequestedHits": 312,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 67,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -2275,7 +2275,7 @@
         "engineRequestedHits": 903,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 187,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 5,
@@ -2301,7 +2301,7 @@
         "engineRequestedHits": 944,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 211,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
@@ -2335,7 +2335,7 @@
         "engineRequestedHits": 1505,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 309,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 9,
@@ -2363,7 +2363,7 @@
         "engineRequestedHits": 1576,
         "engineMaxStartOffset": 0,
         "engineOrLeaves": 351,
-        "engineDepth": 4
+        "engineDepth": 3
       },
       "quality": {
         "missedAnswers": 0,
