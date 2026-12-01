@@ -116,7 +116,7 @@ const CHAT_TURN_ORDINALS_MIGRATION_PATH = nodePath.join(
 );
 const CASE_LAW_DECISION_SOURCE_REDISTRIBUTION_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
-  "20261130210000_case_law_decision_source_redistribution",
+  "20261201024000_case_law_decision_source_redistribution",
   "migration.sql",
 );
 const SEARCH_HISTORY_COUNTRY_MIGRATION_PATH = nodePath.join(
