@@ -19,7 +19,18 @@ export type SsoProtocol = (typeof SSO_PROTOCOLS)[number];
 export const SSO_DOMAIN_TXT_VALUE_PREFIX = "stella-sso-verify=";
 
 /** DNS TXT verification subdomain host prefix. */
-export const SSO_DOMAIN_TXT_HOST_PREFIX = "_stella-verification.";
+const SSO_DOMAIN_TXT_HOST_PREFIX = "_stella-verification.";
+
+/** Builds the DNS TXT host and value an administrator must publish. */
+export const domainTxtInstruction = (
+  domain: string,
+  verificationToken: string,
+) => ({
+  txtHost: `${SSO_DOMAIN_TXT_HOST_PREFIX}${domain}`,
+  txtValue: verificationToken.startsWith(SSO_DOMAIN_TXT_VALUE_PREFIX)
+    ? verificationToken
+    : `${SSO_DOMAIN_TXT_VALUE_PREFIX}${verificationToken}`,
+});
 
 /** Domain verification states exposed to organization administrators. */
 export const SSO_DOMAIN_STATUSES = ["pending", "verified"] as const;

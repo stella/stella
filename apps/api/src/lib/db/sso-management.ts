@@ -4,6 +4,7 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { randomBytes } from "node:crypto";
 
 import {
+  domainTxtInstruction,
   identifySsoBrand,
   normalizeSsoDomain,
   SSO_DOMAIN_TXT_VALUE_PREFIX,
@@ -30,7 +31,6 @@ import {
   ssoProvider,
 } from "@/api/db/auth-schema";
 import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
-import { domainTxtInstruction } from "@/api/lib/auth/sso-domain-verify";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
