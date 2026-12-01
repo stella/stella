@@ -144,6 +144,36 @@ const SURFACE_DEFINITION =
   "apps/api/src/tests/query-perf/request-surface-definition.ts";
 
 /**
+ * The surfaces a definition source measures. Fails closed: a source the
+ * patterns no longer read would otherwise list no surface, and every
+ * allowance would pass as one for a surface the change starts measuring.
+ */
+const measuredSurfaceIds = (source: string | undefined, origin: string) => {
+  if (source === undefined) {
+    return panic(
+      `${SURFACE_DEFINITION} is missing at ${origin}: the surfaces it measured are unknown`,
+    );
+  }
+  const listed = (field: string) => {
+    const list = new RegExp(`${field}:\\s*\\[([^\\]]*)\\]`, "u").exec(
+      source,
+    )?.[1];
+    return list === undefined
+      ? panic(
+          `${SURFACE_DEFINITION} at ${origin} has no ${field} list this test can read`,
+        )
+      : [...list.matchAll(/"([^"]+)"/gu)].map(([, value]) => value ?? "");
+  };
+  const surfaces = [
+    ...listed("routes"),
+    ...listed("mcpTools").map((name) => `mcp:${name}`),
+  ];
+  return surfaces.length > 0
+    ? new Set(surfaces)
+    : panic(`${SURFACE_DEFINITION} at ${origin} lists no surface`);
+};
+
+/**
  * The surfaces a base commit measured, read from its definition: a surface
  * this change starts measuring may enter the ledger with its reasons, while
  * every surface the base measured keeps a ledger that only shrinks.
@@ -156,21 +186,31 @@ const surfacesMeasuredAt = (commit: string): Set<string> => {
       stderr: "pipe",
     },
   );
-  if (!shown.success) {
-    return new Set();
-  }
-  const source = shown.stdout.toString();
-  const listed = (field: string) =>
-    [
-      ...(
-        new RegExp(`${field}:\\s*\\[([^\\]]*)\\]`, "u").exec(source)?.[1] ?? ""
-      ).matchAll(/"([^"]+)"/gu),
-    ].map(([, value]) => value ?? "");
-  return new Set([
-    ...listed("routes"),
-    ...listed("mcpTools").map((name) => `mcp:${name}`),
-  ]);
+  return measuredSurfaceIds(
+    shown.success ? shown.stdout.toString() : undefined,
+    commit,
+  );
 };
+
+test("the base's measured surfaces are read or the gate fails closed", () => {
+  expect(
+    measuredSurfaceIds(
+      'routes: ["GET /v1/case/decisions"],\n  mcpTools: ["search_case_law"],',
+      "a base",
+    ),
+  ).toEqual(new Set(["GET /v1/case/decisions", "mcp:search_case_law"]));
+  // A base without the definition file admits nothing as newly measured.
+  expect(() => measuredSurfaceIds(undefined, "a base")).toThrow(
+    "is missing at a base",
+  );
+  // A definition reshaped past the patterns admits nothing either.
+  expect(() =>
+    measuredSurfaceIds("routes: ROUTE_LIST,\n  mcpTools: TOOL_LIST,", "a base"),
+  ).toThrow("has no routes list");
+  expect(() =>
+    measuredSurfaceIds("routes: [],\n  mcpTools: [],", "a base"),
+  ).toThrow("lists no surface");
+});
 
 test("allowances name measured cases and only shrink", () => {
   const keys = new Set(measuredRequests().map(requestKey));
