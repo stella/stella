@@ -430,6 +430,7 @@ export const DEVICE_STORAGE_FAMILIES = [
     restoration: "data",
   },
   { area: "session", prefix: "stella:preload-reload-at", restoration: "data" },
+  { area: "session", prefix: "stella:oauth-restart-at", restoration: "data" },
   {
     area: "session",
     prefix: "stella.devQuickStart.attempt",

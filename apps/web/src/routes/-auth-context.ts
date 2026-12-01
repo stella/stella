@@ -6,8 +6,8 @@ import { PROFESSIONAL_USE_STATUS } from "@stll/api-contract/professional-use";
 
 import { getAnalytics } from "@/lib/analytics/provider";
 import { professionalUseOptions, sessionOptions } from "@/lib/auth-queries";
+import { interruptedPathOf } from "@/lib/oauth-provider";
 import { ensureRouteQueryData } from "@/lib/react-query";
-import { returnPathOf } from "@/lib/redirect";
 
 export const loadAuthContext = async (queryClient: QueryClient) => {
   // An unauthenticated visitor is not an error here: `getSession` resolves
@@ -40,7 +40,7 @@ type AuthContext = Awaited<ReturnType<typeof loadAuthContext>>;
 type ProfessionalUseGuardArgs = {
   authContext?: AuthContext;
   queryClient: QueryClient;
-  location: { pathname: string; searchStr: string };
+  location: { hash: string; pathname: string; searchStr: string };
 };
 
 /**
@@ -69,7 +69,9 @@ export const requireProfessionalUseForSignedInRoute = async ({
     case PROFESSIONAL_USE_STATUS.required:
       redirect({
         to: "/auth/professional-use",
-        search: { redirectTo: returnPathOf(location) },
+        // An OAuth step (organization, consent) resumes its authorization
+        // once the statement is accepted.
+        search: { redirectTo: interruptedPathOf(location) },
         replace: true,
         throw: true,
       });

@@ -220,6 +220,7 @@
     "./hosted-checkout": "./src/hosted-checkout.ts",
     "./professional-use": "./src/professional-use.ts",
     "./sso": "./src/sso.ts",
+    "./oauth-signed-request": "./src/oauth-signed-request.ts",
     "./legislation-status": "./src/legislation-status.ts",
     "./legislation-publication": "./src/legislation-publication.ts",
     "./matter-activity": "./src/matter-activity.ts",
