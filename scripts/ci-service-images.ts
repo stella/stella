@@ -472,25 +472,27 @@ export const newImageFamily = (
 
 /** The base commit GitHub records for the run, never one the head names. */
 export const eventBaseSha = (eventName: string | undefined, event: unknown) => {
-  const value = (...keys: string[]) => {
-    let current = event;
-    for (const key of keys) {
-      if (
-        typeof current !== "object" ||
-        current === null ||
-        !(key in current)
-      ) {
-        return undefined;
-      }
-      current = (current as Record<string, unknown>)[key];
-    }
-    return current;
-  };
   let sha: unknown;
-  if (eventName === "pull_request") {
-    sha = value("pull_request", "base", "sha");
-  } else if (eventName === "merge_group") {
-    sha = value("merge_group", "base_sha");
+  if (typeof event !== "object" || event === null) {
+    return undefined;
+  }
+  if (eventName === "pull_request" && "pull_request" in event) {
+    const pullRequest = event.pull_request;
+    if (
+      typeof pullRequest === "object" &&
+      pullRequest !== null &&
+      "base" in pullRequest &&
+      typeof pullRequest.base === "object" &&
+      pullRequest.base !== null &&
+      "sha" in pullRequest.base
+    ) {
+      sha = pullRequest.base.sha;
+    }
+  } else if (eventName === "merge_group" && "merge_group" in event) {
+    const group = event.merge_group;
+    if (typeof group === "object" && group !== null && "base_sha" in group) {
+      sha = group.base_sha;
+    }
   }
   return typeof sha === "string" && /^[0-9a-f]{40}$/u.test(sha)
     ? sha
@@ -549,7 +551,10 @@ const readBaseInventory = async () => {
     return undefined;
   }
 };
-const readBase = () => (baseInventory ??= readBaseInventory());
+const readBase = async () => {
+  baseInventory ??= readBaseInventory();
+  return baseInventory;
+};
 
 const imageFor = (mirror: string) =>
   mirrorImages.find((image) => mirrorImageReference(image) === mirror);

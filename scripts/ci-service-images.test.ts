@@ -426,18 +426,35 @@ describe("CI image publishing boundary", () => {
   });
 });
 
-const record = (value: unknown, ...keys: string[]) => {
-  let current = value;
+const record = (value: unknown, ...keys: string[]): Record<string, unknown> => {
+  let current: unknown = value;
   for (const key of keys) {
     if (typeof current !== "object" || current === null || !(key in current)) {
       throw new TypeError(`missing ${keys.join(".")}`);
     }
-    current = (current as Record<string, unknown>)[key];
+    current = Object.fromEntries(Object.entries(current))[key];
   }
   if (typeof current !== "object" || current === null) {
     throw new TypeError(`${keys.join(".")} is not an object`);
   }
-  return current as Record<string, unknown>;
+  return Object.fromEntries(Object.entries(current));
+};
+
+const stepRun = (steps: unknown, id: string) => {
+  const list: unknown[] = Array.isArray(steps) ? steps : [];
+  for (const step of list) {
+    if (
+      typeof step === "object" &&
+      step !== null &&
+      "id" in step &&
+      step.id === id &&
+      "run" in step &&
+      typeof step.run === "string"
+    ) {
+      return step.run;
+    }
+  }
+  return undefined;
 };
 
 describe("reading a branch pin list", () => {
@@ -454,11 +471,7 @@ describe("reading a branch pin list", () => {
     "jobs",
     "mirror",
   )["steps"];
-  const script = Array.isArray(steps)
-    ? (steps as { id?: string; run?: string }[]).find(
-        (step) => step.id === "pins",
-      )?.run
-    : undefined;
+  const script = stepRun(steps, "pins");
   const read = (type: string, size: string) => {
     if (script === undefined) {
       throw new TypeError("pin list step required");
@@ -629,7 +642,9 @@ describe("CI mirror lookup", () => {
         available: async () => {
           throw new TypeError("A disabled mirror is not queried");
         },
-        disabled: (mirror) => reported.push(mirror),
+        disabled: (mirror) => {
+          reported.push(mirror);
+        },
       }),
     ).toBe(image.source);
     expect(reported).toEqual([mirrorImageReference(image)]);
