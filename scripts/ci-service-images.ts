@@ -186,7 +186,7 @@ type ResolveImageOptions = {
   enabled: boolean;
   available: (reference: string) => Promise<boolean>;
   /** Called for a mirrored image when mirroring is disabled for the run. */
-  disabled?: (mirror: string) => void;
+  disabled?: (mirror: string) => Promise<void> | void;
 };
 
 export const resolveImageReference = async ({
@@ -201,7 +201,7 @@ export const resolveImageReference = async ({
     return reference;
   }
   if (!enabled) {
-    disabled?.(mirrorImageReference(image));
+    await disabled?.(mirrorImageReference(image));
     return reference;
   }
   const mirror = mirrorImageReference(image);
@@ -393,12 +393,23 @@ export const pullRequestPins = (
   const repositories = new Map(
     main.map(({ source, name }) => [name, upstreamRepository(source)]),
   );
-  const added = images.filter(({ source }) => !reviewed.has(source));
+  const names = new Map(
+    main.map(({ source, name }) => [upstreamRepository(source), name]),
+  );
+  const changed = images.filter(({ source }) => !reviewed.has(source));
+  // A new image family (a name and a repository main has neither of) is
+  // not mirrored before review: its pull request pulls it from upstream,
+  // and the push trigger mirrors it once it is merged.
+  const added = changed.filter(
+    ({ source, name }) =>
+      repositories.has(name) || names.has(upstreamRepository(source)),
+  );
   for (const { source, name } of added) {
     const repository = repositories.get(name);
+    const existing = names.get(upstreamRepository(source));
     if (repository === undefined) {
       problems.push(
-        `Mirror name ${name} is not on main; a new image merges through review before it is mirrored`,
+        `Mirror name ${name} copies ${upstreamRepository(source)}, which main mirrors as ${existing ?? "another name"}; a renamed image merges through review first`,
       );
     } else if (upstreamRepository(source) !== repository) {
       problems.push(
@@ -444,31 +455,135 @@ export const isNewPin = (
   base !== undefined &&
   !base.some((image) => mirrorImageReference(image) === reference);
 
+/**
+ * An image a pull request introduces, under a name and from an upstream
+ * repository the base branch has neither of, cannot be in the mirror before
+ * merge; it is pulled from its pinned upstream instead. Renaming an image the
+ * base already mirrors does not qualify, and without a readable base list
+ * nothing does.
+ */
+export const newImageFamily = (
+  image: MirrorImage,
+  base: readonly MirrorImage[] | undefined,
+) =>
+  base !== undefined &&
+  !base.some(
+    (entry) =>
+      entry.name === image.name ||
+      upstreamRepository(entry.source) === upstreamRepository(image.source),
+  );
+
+/** The base commit GitHub records for the run, never one the head names. */
+export const eventBaseSha = (eventName: string | undefined, event: unknown) => {
+  const value = (...keys: string[]) => {
+    let current = event;
+    for (const key of keys) {
+      if (
+        typeof current !== "object" ||
+        current === null ||
+        !(key in current)
+      ) {
+        return undefined;
+      }
+      current = (current as Record<string, unknown>)[key];
+    }
+    return current;
+  };
+  let sha: unknown;
+  if (eventName === "pull_request") {
+    sha = value("pull_request", "base", "sha");
+  } else if (eventName === "merge_group") {
+    sha = value("merge_group", "base_sha");
+  }
+  return typeof sha === "string" && /^[0-9a-f]{40}$/u.test(sha)
+    ? sha
+    : undefined;
+};
+
+const gitShow = async (object: string) => {
+  const child = Bun.spawn(["git", "show", object], {
+    stdout: "pipe",
+    stderr: "ignore",
+  });
+  const text = await new Response(child.stdout).text();
+  return (await child.exited) === 0 ? text : undefined;
+};
+
 let baseInventory: Promise<MirrorImage[] | undefined> | undefined;
 const readBaseInventory = async () => {
-  const base = process.env["GITHUB_BASE_REF"];
-  if (!base) {
+  const sha = eventBaseSha(process.env["GITHUB_EVENT_NAME"], readEvent());
+  if (sha === undefined) {
     return undefined;
   }
-  const child = Bun.spawn(
-    ["git", "show", `origin/${base}:scripts/ci-service-images.json`],
-    { stdout: "pipe", stderr: "ignore" },
-  );
-  const text = await new Response(child.stdout).text();
-  if ((await child.exited) !== 0) {
+  const object = `${sha}:scripts/ci-service-images.json`;
+  let text = await gitShow(object);
+  if (text === undefined) {
+    // A shallow checkout may lack the base commit; fetch only that commit.
+    const fetch = Bun.spawn(
+      [
+        "bash",
+        path.join(import.meta.dir, "retry.sh"),
+        "git",
+        "fetch",
+        "--no-tags",
+        "--depth",
+        "1",
+        "origin",
+        sha,
+      ],
+      { stdout: "ignore", stderr: "inherit" },
+    );
+    if ((await fetch.exited) === 0) {
+      text = await gitShow(object);
+    }
+  }
+  if (text === undefined) {
     return undefined;
   }
-  const parsed: unknown = JSON.parse(text);
-  return Array.isArray(parsed) ? parsed.filter(isMirrorImage) : undefined;
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return Array.isArray(parsed) && parsed.every(isMirrorImage)
+      ? parsed
+      : undefined;
+  } catch {
+    return undefined;
+  }
 };
+const readBase = () => (baseInventory ??= readBaseInventory());
+
+const imageFor = (mirror: string) =>
+  mirrorImages.find((image) => mirrorImageReference(image) === mirror);
 
 const newPinWaitMilliseconds = async (reference: string) => {
   const seconds = Number(process.env["CI_MIRROR_NEW_PIN_WAIT_SECONDS"] ?? 0);
   if (!Number.isInteger(seconds) || seconds <= 0) {
     return 0;
   }
-  baseInventory ??= readBaseInventory();
-  return isNewPin(reference, await baseInventory) ? seconds * 1000 : 0;
+  const base = await readBase();
+  const image = imageFor(reference);
+  // A new image family is never mirrored before merge: nothing to wait for.
+  return isNewPin(reference, base) &&
+    image !== undefined &&
+    !newImageFamily(image, base)
+    ? seconds * 1000
+    : 0;
+};
+
+/** Whether this run may pull this image from upstream when the mirror fails. */
+const fallbackAllowed = async (mirror: string) => {
+  if (!required) {
+    return true;
+  }
+  const image = imageFor(mirror);
+  if (image === undefined || !newImageFamily(image, await readBase())) {
+    return false;
+  }
+  process.stderr.write(
+    `::warning title=ci-mirror-new-image::${annotation(
+      `${image.name} is new in this change and not in the CI mirror before merge; pulling ${image.source} by digest`,
+    )}\n`,
+  );
+  return true;
 };
 
 const inspectWithDocker = async (reference: string) => {
@@ -520,7 +635,11 @@ const mirrorAvailable = async (reference: string) => {
   if (lookup.state === "available") {
     return true;
   }
-  const fallback = mirrorFallback({ reference, lookup, required });
+  const fallback = mirrorFallback({
+    reference,
+    lookup,
+    required: !(await fallbackAllowed(reference)),
+  });
   // Stdout carries the resolved references; annotations go to stderr.
   process.stderr.write(`${fallback.message}\n`);
   if (fallback.fail) {
@@ -727,8 +846,11 @@ if (import.meta.main) {
       reference,
       enabled,
       available: mirrorAvailable,
-      disabled: (mirror) => {
-        const outcome = disabledMirror({ reference: mirror, required });
+      disabled: async (mirror) => {
+        const outcome = disabledMirror({
+          reference: mirror,
+          required: !(await fallbackAllowed(mirror)),
+        });
         process.stderr.write(`${outcome.message}\n`);
         if (outcome.fail) {
           process.exit(1);

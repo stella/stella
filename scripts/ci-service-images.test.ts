@@ -19,11 +19,13 @@ import {
   composeImageOverrides,
   disabledMirror,
   dockerfileImages,
+  eventBaseSha,
   inspectMirror,
   isNewPin,
   mirrorFallback,
   mirrorImageReference,
   mirrorRequired,
+  newImageFamily,
   PULL_REQUEST_PIN_LIMITS,
   pullRequestPins,
   resolveImageReference,
@@ -858,6 +860,103 @@ describe("CI mirror lookup", () => {
   });
 });
 
+describe("new image families", () => {
+  const base = [
+    {
+      source: `docker.io/library/postgres:18@sha256:${"1".repeat(64)}`,
+      name: "postgres",
+    },
+  ];
+  const image = (name: string, repository: string) => ({
+    name,
+    source: `${repository}:1@sha256:${"9".repeat(64)}`,
+  });
+
+  test("a merge group fails closed for an image its base commit already has", () => {
+    const pinned = mirrorImages.at(0);
+    if (!pinned) {
+      throw new TypeError("Image inventory is empty");
+    }
+    const repositoryRoot = path.join(import.meta.dir, "..");
+    const head = Bun.spawnSync({
+      cmd: ["git", "rev-parse", "HEAD"],
+      cwd: repositoryRoot,
+    })
+      .stdout.toString()
+      .trim();
+    const root = fixture({
+      "event.json": JSON.stringify({ merge_group: { base_sha: head } }),
+      "bin/docker": `#!/bin/bash\necho "ERROR: $4: not found" >&2\nexit 1\n`,
+    });
+    chmodSync(path.join(root, "bin/docker"), 0o755);
+    const result = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        path.join(import.meta.dir, "ci-service-images.ts"),
+        "--image",
+        pinned.source,
+      ],
+      cwd: repositoryRoot,
+      env: {
+        PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+        CI_IMAGE_MIRROR_ENABLED: "true",
+        GITHUB_EVENT_NAME: "merge_group",
+        GITHUB_EVENT_PATH: path.join(root, "event.json"),
+        GITHUB_REPOSITORY: "stella/stella",
+      },
+    });
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stdout.toString()).toBe("");
+    expect(result.stderr.toString()).toContain("ci-mirror-missing");
+    expect(result.stderr.toString()).not.toContain("ci-mirror-new-image");
+  });
+
+  test("only a name and repository the base has neither of may skip the mirror", () => {
+    expect(
+      newImageFamily(image("mysql", "docker.io/library/mysql"), base),
+    ).toBe(true);
+    // Renaming an image the base mirrors stays fail-closed.
+    expect(
+      newImageFamily(image("database", "docker.io/library/postgres"), base),
+    ).toBe(false);
+    // A new digest or another repository under a base name stays fail-closed.
+    expect(
+      newImageFamily(image("postgres", "docker.io/library/postgres"), base),
+    ).toBe(false);
+    expect(newImageFamily(image("postgres", "attacker.example/x"), base)).toBe(
+      false,
+    );
+    // Without the base list nothing skips the mirror.
+    expect(
+      newImageFamily(image("mysql", "docker.io/library/mysql"), undefined),
+    ).toBe(false);
+  });
+
+  test("the base list comes from the base commit GitHub records for the run", () => {
+    const baseSha = "b".repeat(40);
+    const head = "c".repeat(40);
+    expect(
+      eventBaseSha("pull_request", {
+        pull_request: { base: { sha: baseSha }, head: { sha: head } },
+      }),
+    ).toBe(baseSha);
+    expect(
+      eventBaseSha("merge_group", {
+        merge_group: { base_sha: baseSha, head_sha: head },
+      }),
+    ).toBe(baseSha);
+    for (const [eventName, event] of [
+      ["pull_request", { pull_request: { head: { sha: head } } }],
+      ["pull_request", { pull_request: { base: { sha: "main" } } }],
+      ["merge_group", { merge_group: { head_sha: head } }],
+      ["push", { before: baseSha, after: head }],
+      ["pull_request", undefined],
+    ] as const) {
+      expect(eventBaseSha(eventName, event), eventName).toBeUndefined();
+    }
+  });
+});
+
 describe("unreviewed pin lists", () => {
   const main = [
     {
@@ -882,13 +981,21 @@ describe("unreviewed pin lists", () => {
     expect(plan(main)).toEqual({ images: [], problems: [] });
   });
 
-  test("refuses a mirror name main does not have", () => {
+  test("leaves a new image family to the push trigger after review", () => {
+    expect(
+      plan([...main, pin("mysql", "docker.io/library/mysql", "3")]),
+    ).toEqual({ images: [], problems: [] });
+  });
+
+  test("refuses an image main mirrors under another name", () => {
     const { images, problems } = plan([
       ...main,
-      pin("mysql", "docker.io/library/mysql", "3"),
+      pin("database", "docker.io/library/postgres", "3"),
     ]);
     expect(images).toEqual([]);
-    expect(problems.join("\n")).toContain("Mirror name mysql is not on main");
+    expect(problems.join("\n")).toContain(
+      "copies docker.io/library/postgres, which main mirrors as postgres",
+    );
   });
 
   test("refuses another upstream repository or registry under an existing name", () => {
