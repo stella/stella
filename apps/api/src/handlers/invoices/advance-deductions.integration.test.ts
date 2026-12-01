@@ -368,6 +368,15 @@ describe("advance deductions", () => {
       await deduct(second, [{ advanceInvoiceId: advanceId, amount: 1 }]),
     ).toMatchObject({ code: 409 });
 
+    // A manual number issues the draft without a default number series.
+    expect(
+      await updateInvoice.handler(
+        contextFor(updateInvoice.handler, {
+          params: { workspaceId: ids.wsA1, invoiceId },
+          body: { invoiceNumber: `F-${invoiceId.slice(-12)}` },
+        }),
+      ),
+    ).toEqual({ id: invoiceId });
     expect(await transition(invoiceId, "finalize")).toMatchObject({
       id: invoiceId,
     });
