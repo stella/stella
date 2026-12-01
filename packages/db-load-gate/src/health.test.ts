@@ -315,6 +315,33 @@ describe("adaptive batch bounds and durable hold", () => {
     expect(result.state.stableBatches).toBe(0);
     expectLogged(result);
   });
+  test("consecutive timeouts strictly shrink to the configured minimum", () => {
+    for (const kind of ["normal", "degraded"] as const) {
+      for (const minSize of [1, 2, 3, 500]) {
+        const config = { ...defaultConfig, minSize };
+        const initialSize = Math.max(8, minSize + 1);
+        let current = { ...initialBatchState(config), size: initialSize };
+        for (let attempt = 0; attempt <= initialSize - minSize; attempt++) {
+          const result = nextBatch({
+            state: current,
+            verdict: verdict(kind),
+            lastDurationMs: null,
+            config,
+            clock,
+            outcome: "statement_timeout",
+          });
+          expect(result.size).toBeGreaterThanOrEqual(minSize);
+          if (current.size > minSize) {
+            expect(result.size).toBeLessThan(current.size);
+          } else {
+            expect(result.size).toBe(minSize);
+          }
+          current = result.state;
+        }
+        expect(current.size).toBe(minSize);
+      }
+    }
+  });
   test("holds retain the first timestamp, grow backoff to its cap, and run resets the streak", () => {
     let current = state();
     for (let index = 0; index < 10; index++) {

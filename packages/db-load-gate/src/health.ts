@@ -394,9 +394,14 @@ export const nextBatch = ({
   if (outcome === "statement_timeout") {
     ratio = verdict.kind === "degraded" ? 0.5 : 0.75;
   }
-  // ceil on shrink and floor on growth preserve the ratio even for small integer batches.
+  // A timeout must make progress toward the floor even when rounding would
+  // otherwise leave a small batch unchanged.
+  const proportionalSize =
+    ratio < 1 ? Math.ceil(state.size * ratio) : Math.floor(state.size * ratio);
   const size = clamp(
-    ratio < 1 ? Math.ceil(state.size * ratio) : Math.floor(state.size * ratio),
+    outcome === "statement_timeout"
+      ? Math.min(state.size - 1, proportionalSize)
+      : proportionalSize,
     config.minSize,
     config.maxSize,
   );
