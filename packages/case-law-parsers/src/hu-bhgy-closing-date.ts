@@ -80,7 +80,7 @@ type ReasonCounts = Partial<
     number
   >
 >;
-export type HuDecisionDateCandidate = {
+type HuDecisionDateCandidate = {
   readonly blockId: string;
   readonly visualLine: number;
   readonly text: string;
