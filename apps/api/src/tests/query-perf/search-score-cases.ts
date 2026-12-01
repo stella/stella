@@ -19,6 +19,7 @@ import {
   REQUEST_WORK_HOME,
   REQUEST_WORK_HOME_COURTS,
   REQUEST_WORK_VALUES,
+  requestWorkDecisionTypeOf,
   requestWorkDocketOf,
 } from "./request-work-seed";
 import { SEARCH_SCORE_TOPICS, searchScoreTopicOf } from "./search-score-engine";
@@ -116,7 +117,8 @@ const FILTER_CASES = {
   provision: { args: { provision: PROVISION }, keeps: () => false },
   other: {
     args: { decision_type: REQUEST_WORK_VALUES.decisionType.hit },
-    keeps: () => true,
+    keeps: (index: number) =>
+      requestWorkDecisionTypeOf(index) === REQUEST_WORK_VALUES.decisionType.hit,
   },
 } as const satisfies Record<
   SearchCallFilter,
