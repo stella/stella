@@ -12,6 +12,7 @@ import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
   DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
+  DESKTOP_RUNNER_MODEL_INPUT_LIMITS,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   DESKTOP_RUNNER_RUN_OUTCOMES,
   DESKTOP_RUNNER_RUN_SANDBOX,
@@ -440,6 +441,13 @@ export const sidecarHostMessageSchema = v.variant("type", [
       v.array(modelMessageSchema),
       v.minLength(1),
       v.maxLength(MAX_RUN_MESSAGES),
+    ),
+    /** Images and PDFs to copy into the folder and hand the model. */
+    attachments: v.optional(
+      v.pipe(
+        v.array(desktopRunnerAttachmentSchema),
+        v.maxLength(DESKTOP_RUNNER_MODEL_INPUT_LIMITS.maxFiles),
+      ),
     ),
     outputSchema: v.optional(v.record(v.string(), v.unknown())),
   }),

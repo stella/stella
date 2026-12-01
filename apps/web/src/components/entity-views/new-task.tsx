@@ -11,7 +11,6 @@ import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
 import { MatterOptionLabel } from "@/components/matter-option-label";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { usePermissions } from "@/hooks/use-permissions";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { api } from "@/lib/api";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
@@ -46,7 +45,6 @@ export const NewEntityViewTask = ({
   const t = useTranslations();
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
-  const canCreate = usePermissions({ entity: ["create"] });
   const { id: userId } = useAuthenticatedUser();
   const dataQuery = useQuery(
     workspacesNavigationOptions({ organizationId, userId }),
@@ -70,7 +68,7 @@ export const NewEntityViewTask = ({
             { workspaceId: toSafeId<"workspace">(selectedWorkspaceId) },
           ]),
           body: {
-            name: t("tasks.untitled"),
+            name: "",
             status,
             agendaKind,
             ...(assigneeUserId === undefined
@@ -116,31 +114,23 @@ export const NewEntityViewTask = ({
     pendingRef.current = false;
     setPending(false);
   };
-  if (!canCreate) {
-    return null;
-  }
+  const label = t(
+    agendaKind === "deadline" ? "tasks.newDeadline" : "tasks.newTask",
+  );
   if (workspaceId) {
     return (
       <KanbanCellAction
         disabled={pending}
         onClick={() => detached(create(workspaceId), "entity-view.create-task")}
       >
-        {t(
-          agendaKind === "deadline"
-            ? "inbox.suggestion.createDeadline"
-            : "tasks.newTask",
-        )}
+        {label}
       </KanbanCellAction>
     );
   }
   return (
     <Menu>
       <MenuTrigger render={<KanbanCellAction disabled={pending} />}>
-        {t(
-          agendaKind === "deadline"
-            ? "inbox.suggestion.createDeadline"
-            : "tasks.newTask",
-        )}
+        {label}
       </MenuTrigger>
       <MenuPopup>
         <QueryViewFeedback view={dataView} />

@@ -287,9 +287,7 @@
     "snoozeTomorrow": "Hasta mañana",
     "snoozedUntil": "Pospuesto hasta el {date}",
     "suggestion": {
-      "assign": "Asignar",
-      "createDeadline": "Crear plazo",
-      "createTask": "Crear tarea"
+      "assign": "Asignar"
     },
     "verdict": {
       "safe": "Seguro"
@@ -428,6 +426,7 @@
     "linkedEntities": "Elementos vinculados",
     "myTasksTitle": "Mis tareas",
     "myWorkTitle": "Mi trabajo",
+    "newDeadline": "Nuevo plazo",
     "newTask": "Nueva tarea",
     "noActivity": "Aún no hay actividad",
     "noAssignees": "Sin colaboradores",
@@ -904,7 +903,6 @@
       "removeMemberConfirm": "¿Eliminar a este miembro del asunto?",
       "selectMemberToAdd": "Seleccione un miembro para añadirlo."
     },
-    "newDocument": "Nuevo documento",
     "newFolder": "Nueva carpeta",
     "noDocuments": "Aún no hay documentos",
     "noGrouping": "No agrupar",

@@ -118,50 +118,73 @@ const ruleMatches = (
   evidence: SegmentEvidence,
 ) => {
   const value = ruleValue(rule);
-  const seen = fieldValue(evidence, rule.field);
-  if (seen === null || value.trim().length === 0) {
+  return (
+    value.trim().length > 0 &&
+    matchesRuleValue(rule.op, value, fieldValue(evidence, rule.field))
+  );
+};
+
+const matchesRuleValue = (
+  op: MatterRuleOp,
+  value: string,
+  seen: string | null,
+) => {
+  if (seen === null || value.length === 0) {
     return false;
   }
-  switch (rule.op) {
+  switch (op) {
     case "contains":
       return seen.includes(value);
     case "startsWith":
       return seen.startsWith(value);
     default:
-      rule.op satisfies never;
+      op satisfies never;
       return panic("Unknown matter rule operator");
   }
 };
 
-/**
- * The rule that files this evidence, among rules whose matter `isOpen`: the
- * most specific (longest value) one. Rules of the same specificity that
- * disagree file nothing, so a rule never guesses between matters.
- */
-export const matchingRule = (
+type MatterRuleMatch =
+  | { type: "none" }
+  | { type: "matched"; rule: MatterRule }
+  | { type: "conflict"; rules: readonly MatterRule[] };
+
+/** Longest normalized value wins. Equally specific rules that disagree
+ * abstain; ties within a matter retain the saved order. */
+export const prepareMatterRuleMatcher = (
   rules: readonly MatterRule[],
-  evidence: SegmentEvidence,
   isOpen: (matterId: string) => boolean,
-): MatterRule | null => {
-  let best: MatterRule[] = [];
-  let bestLength = -1;
-  for (const rule of rules) {
-    if (!isOpen(rule.matterId) || !ruleMatches(rule, evidence)) {
-      continue;
+) => {
+  const prepared = rules
+    .filter(({ matterId }) => isOpen(matterId))
+    .map((rule) => ({ rule, value: ruleValue(rule) }))
+    .filter(({ value }) => value.trim().length > 0)
+    .sort((left, right) => right.value.length - left.value.length);
+
+  return (evidence: SegmentEvidence): MatterRuleMatch => {
+    const seen = {
+      title: fieldValue(evidence, "title"),
+      documentPath: fieldValue(evidence, "documentPath"),
+      app: fieldValue(evidence, "app"),
+    };
+    const best: MatterRule[] = [];
+    let bestLength = 0;
+    for (const { rule, value } of prepared) {
+      if (value.length < bestLength) {
+        break;
+      }
+      if (matchesRuleValue(rule.op, value, seen[rule.field])) {
+        best.push(rule);
+        bestLength = value.length;
+      }
     }
-    const length = ruleValue(rule).length;
-    if (length > bestLength) {
-      best = [rule];
-      bestLength = length;
-    } else if (length === bestLength) {
-      best.push(rule);
+    const [first] = best;
+    if (first === undefined) {
+      return { type: "none" };
     }
-  }
-  const [first] = best;
-  return first !== undefined &&
-    best.every(({ matterId }) => matterId === first.matterId)
-    ? first
-    : null;
+    return best.every(({ matterId }) => matterId === first.matterId)
+      ? { type: "matched", rule: first }
+      : { type: "conflict", rules: best };
+  };
 };
 
 /** A learned weight decayed to `nowMs`; never grows with time. */

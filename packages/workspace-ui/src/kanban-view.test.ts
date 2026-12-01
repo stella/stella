@@ -108,7 +108,7 @@ describe("workspace kanban view adapter", () => {
       },
       rows: [{ id: "one", owner: "ada", status: "open" }],
       subgroup: view.subgroup,
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
     });
     const presentation = presentKanbanBoard({ matrix, state });
 
@@ -192,7 +192,7 @@ describe("workspace kanban view adapter", () => {
       resolveGroupValue: ({ row }: { row: Row }) => row.status,
       rows: [{ id: "one", owner: null, status: "blocked" }],
       subgroup: view.subgroup,
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
     });
     const presentation = presentKanbanBoard({ matrix, state: bandedState });
 
@@ -261,7 +261,7 @@ describe("workspace kanban view adapter", () => {
       },
       rows: [{ id: "one", owner: "ada", status: "open" }],
       subgroup: view.subgroup,
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
     });
     const presentation = presentKanbanBoard({
       matrix,

@@ -224,7 +224,7 @@ const RECORDS: [Record; 9] = [
       ),
       field(
         "windowTitle",
-        "The window or browser tab title, only with details on and, for a browser, only in browsers the member allowed.",
+        "The window or browser tab title without unread counts, unsaved markers or Word's own decorations, only with details on and, for a browser, only in browsers the member allowed; never a password manager's.",
         Leaves::InAiDraftRequest,
       ),
       field(
@@ -399,6 +399,21 @@ const RECORDS: [Record; 9] = [
       field(
         "intent",
         "Whether the member turned recording on, paused it or left it off.",
+        Leaves::Never,
+      ),
+      field(
+        "pause.type",
+        "Whether a pause has a deadline or needs a manual resume.",
+        Leaves::Never,
+      ),
+      field(
+        "pause.resumeAt",
+        "When a timed pause is due to end.",
+        Leaves::Never,
+      ),
+      field(
+        "pause.reason",
+        "Why a timed pause needs a manual resume.",
         Leaves::Never,
       ),
       field(

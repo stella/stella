@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { statuteGazetteEliCollection } from "@stll/api-contract/statute-gazette";
 import type { ActTitleSpec } from "@stll/legal-atlas/provision-citation-profile";
-import { PROVISION_CITATION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
+import { PROFILED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 
 import { createSafeId } from "@/api/lib/branded-types";
 import {
@@ -105,8 +105,8 @@ describe("legislationNameQueryKeys", () => {
 
 describe("declinedTitleReference", () => {
   const PROFILES = [
-    ["cze", PROVISION_CITATION_PROFILES.CZE],
-    ["svk", PROVISION_CITATION_PROFILES.SVK],
+    ["cze", PROFILED_PROVISION_PROFILES.CZE],
+    ["svk", PROFILED_PROVISION_PROFILES.SVK],
   ] as const;
 
   test("every declined short title a profile reads names its act, in any letter case", () => {

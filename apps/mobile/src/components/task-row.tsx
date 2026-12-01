@@ -5,6 +5,7 @@ import { useFormatter, useTranslations } from "use-intl";
 import { TASK_STATUS } from "@stll/api-contract/entity-options";
 import { Button } from "@stll/ui/button";
 import { Separator } from "@stll/ui/separator";
+import { TaskName } from "@stll/ui/task-name";
 import { Text } from "@stll/ui/text";
 
 import { useCan } from "@/components/role";
@@ -37,7 +38,6 @@ export const TaskRow = ({
   task: TaskSummary;
 }) => {
   const t = useTranslations("tasks");
-  const matter = useTranslations("matter");
   const format = useFormatter();
   const router = useRouter();
   const layout = useLayout();
@@ -114,13 +114,11 @@ export const TaskRow = ({
                   )}
                 </View>
                 <View className="flex-1 gap-0.5">
-                  <Text numberOfLines={2} variant="rowTitle">
-                    {task.name === null ||
-                    task.name === undefined ||
-                    task.name === ""
-                      ? matter("untitled")
-                      : task.name}
-                  </Text>
+                  <TaskName
+                    name={task.name}
+                    numberOfLines={2}
+                    variant="rowTitle"
+                  />
                   <Text numberOfLines={1} variant="caption">
                     {showMatter ? task.matterName : null}
                     {due === undefined ? null : (

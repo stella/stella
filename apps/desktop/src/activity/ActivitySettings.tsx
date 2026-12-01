@@ -70,6 +70,7 @@ import type {
 } from "./activity-types";
 import { TitlesAccessStrip } from "./ActivityCaptureDetails";
 import type { CaptureDetailsCommand } from "./ActivityCaptureDetails";
+import { ActivityRecordingControl } from "./ActivityRecordingControl";
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
 import { aiDraftsChoice } from "./billing-draft-logic";
 import { useBillingDraftSettings } from "./billing-draft-settings";
@@ -110,6 +111,7 @@ type ActivitySettingsCommand =
   | "activity_exclude_app"
   | "activity_set_calendar_source"
   | "activity_set_detect_calls"
+  | "activity_set_recording_status"
   | "activity_set_retention";
 
 type RunCommand = (
@@ -321,6 +323,12 @@ const RecordingSettings = ({ onCommand, settings }: SettingsSectionProps) => {
   const captureDetailsIds = settingsRowIds(CAPTURE_DETAILS_ROW_ID);
   return (
     <SettingsSection>
+      <ActivityRecordingControl
+        onChange={(choice) =>
+          onCommand("activity_set_recording_status", choice)
+        }
+        state={settings}
+      />
       <SettingsRow
         description={t("detectCallsDescription")}
         id="activity-detect-calls"
@@ -1164,7 +1172,7 @@ export const ActivitySettingsPane = () => {
         onExclude={(app) => setDialog({ app, type: "excludeApp" })}
         settings={settings}
       />
-      <MatterRulesSettings />
+      <MatterRulesSettings date={settings.date} />
       <HistoryDeletion
         deletionDisabled={deletionDisabled}
         onDeleteAll={() =>

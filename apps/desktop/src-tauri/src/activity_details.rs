@@ -30,6 +30,9 @@ pub enum WindowOwner {
   Browser,
   /// Its window titles name vault entries: only the app name is kept.
   PasswordManager,
+  /// Microsoft Word, which decorates its titles with its own name and the
+  /// mode an older document opens in.
+  Word,
   Other,
 }
 
@@ -39,11 +42,16 @@ impl WindowOwner {
       Self::Browser
     } else if is_password_manager(identifier) {
       Self::PasswordManager
+    } else if listed(WORD_IDENTIFIERS, identifier) {
+      Self::Word
     } else {
       Self::Other
     }
   }
 }
+
+/// Microsoft Word: its macOS bundle identifier and Windows executable.
+const WORD_IDENTIFIERS: &[&str] = &["com.microsoft.word", "winword.exe"];
 
 const BROWSER_FAMILIES: &[&str] = &[
   "safari", "chrome", "chromium", "msedge", "edge", "firefox", "brave", "arc",
@@ -228,7 +236,7 @@ fn is_private_window(owner: WindowOwner, title: &str) -> bool {
   let title = lowercase_without_controls(title);
   let browser_markers = match owner {
     WindowOwner::Browser => BROWSER_PRIVATE_WINDOW_MARKERS,
-    WindowOwner::PasswordManager | WindowOwner::Other => &[],
+    WindowOwner::PasswordManager | WindowOwner::Word | WindowOwner::Other => &[],
   };
   PRIVATE_WINDOW_MARKERS
     .iter()
@@ -272,9 +280,14 @@ pub(crate) fn sanitized_details(
   }
   WindowDetails {
     privacy: CapturedWindowPrivacy::Ordinary,
-    window_title: title
-      .as_deref()
-      .and_then(|value| foreground_app::bounded_metadata(value, MAX_DETAIL_BYTES)),
+    // Kept in the comparable form, so a changed unread count or unsaved
+    // marker neither splits the segment nor is stored.
+    window_title: title.as_deref().and_then(|value| {
+      foreground_app::bounded_metadata(
+        &crate::activity_titles::normalized_title(owner, value),
+        MAX_DETAIL_BYTES,
+      )
+    }),
     document: document
       .as_deref()
       .and_then(|value| foreground_app::bounded_metadata(value, MAX_DETAIL_BYTES)),
@@ -282,71 +295,91 @@ pub(crate) fn sanitized_details(
 }
 
 /// The focused window of process `process_id`, read within the platform's
-/// bounded calls and sanitized for `owner`. A password manager's window is
-/// not read at all.
+/// bounded calls and sanitized for `owner`; empty when the read failed. A
+/// password manager's window is not read at all.
+pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
+  read_focused_window(owner, process_id).unwrap_or_default()
+}
+
+/// [`focused_window`], or `None` when the window did not answer in time or
+/// the read failed, which says nothing about its title or document. Windows
+/// serves captions from its own cache, so a busy app still answers there.
 #[cfg_attr(
   not(any(target_os = "macos", target_os = "windows")),
   allow(unused_variables, reason = "no window details on this platform")
 )]
-pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
+#[cfg_attr(
+  not(target_os = "macos"),
+  allow(
+    clippy::unnecessary_wraps,
+    reason = "only the macOS read can fail to answer"
+  )
+)]
+fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDetails> {
   if owner == WindowOwner::PasswordManager {
-    return WindowDetails::default();
+    return Some(WindowDetails::default());
   }
   #[cfg(target_os = "macos")]
   {
+    // A process id macOS cannot have names no window.
+    let Ok(process_id) = i32::try_from(process_id) else {
+      return Some(WindowDetails::default());
+    };
     // Only a browser's identifier can name a private window, so no other
     // app's window pays for the extra read.
-    let Some(details) = i32::try_from(process_id).ok().and_then(|process_id| {
-      stella_desktop_macos::focused_window_details(
-        process_id,
-        owner == WindowOwner::Browser,
-      )
-    }) else {
-      return WindowDetails::default();
-    };
+    let details = stella_desktop_macos::focused_window_details(
+      process_id,
+      owner == WindowOwner::Browser,
+    )?;
     if details
       .window_identifier
       .as_deref()
       .is_some_and(|identifier| is_private_window_identifier(owner, identifier))
     {
-      return PRIVATE;
+      return Some(PRIVATE);
     }
-    sanitized_details(owner, details.window_title, details.document)
+    Some(sanitized_details(
+      owner,
+      details.window_title,
+      details.document,
+    ))
   }
   #[cfg(target_os = "windows")]
   {
     // A Windows window has no identifier that names a private window, and
     // UI Automation gives top-level browser windows none: the caption is
     // all there is.
-    sanitized_details(
+    Some(sanitized_details(
       owner,
       u32::try_from(process_id)
         .ok()
         .and_then(stella_desktop_macos::focused_window_title),
       None,
-    )
+    ))
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-  WindowDetails::default()
+  Some(WindowDetails::default())
 }
 
+/// The foreground app's window details; `None` when the window did not
+/// answer (see [`read_focused_window`]).
 pub fn capture(
   foreground: &ForegroundApp,
   browser_titles_enabled: bool,
-) -> WindowDetails {
+) -> Option<WindowDetails> {
   let owner = WindowOwner::of(
     foreground.identifier.as_deref().unwrap_or(""),
     &foreground.name,
   );
   if !browser_titles_enabled && owner == WindowOwner::Browser {
-    return WindowDetails::default();
+    return Some(WindowDetails::default());
   }
   #[cfg(any(target_os = "macos", target_os = "windows"))]
   {
-    focused_window(owner, i64::from(foreground.process_id))
+    read_focused_window(owner, i64::from(foreground.process_id))
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-  WindowDetails::default()
+  Some(WindowDetails::default())
 }
 
 pub fn access_status(enabled: bool) -> ActivityDetailsAccess {
@@ -474,11 +507,11 @@ mod tests {
   fn localized_browser_words_keep_other_apps_titles() {
     // The same words name ordinary documents: only a browser's window is
     // private by them.
-    for title in [
-      "Anonymní udání.docx",
-      "Anonym Vertrag.docx - Word",
-      "Inkognito (Inkognito).pages",
-      "Tryb prywatny - umowa.docx",
+    for (title, kept) in [
+      ("Anonymní udání.docx", "Anonymní udání.docx"),
+      ("Anonym Vertrag.docx - Word", "Anonym Vertrag.docx"),
+      ("Inkognito (Inkognito).pages", "Inkognito (Inkognito).pages"),
+      ("Tryb prywatny - umowa.docx", "Tryb prywatny - umowa.docx"),
     ] {
       let details = sanitized_details(
         WindowOwner::of("com.microsoft.Word", "Microsoft Word"),
@@ -486,7 +519,7 @@ mod tests {
         Some("/Matters/Anonymní udání.docx".into()),
       );
       assert_eq!(details.privacy, CapturedWindowPrivacy::Ordinary, "{title}");
-      assert_eq!(details.window_title.as_deref(), Some(title));
+      assert_eq!(details.window_title.as_deref(), Some(kept));
       assert_eq!(
         details.document.as_deref(),
         Some("/Matters/Anonymní udání.docx")

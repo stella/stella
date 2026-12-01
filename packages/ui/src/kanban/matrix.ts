@@ -75,7 +75,7 @@ export type BuildKanbanBoardMatrixParams<
   /** Terminal columns, rendered after grouping columns and empty by default. */
   destinations?: readonly KanbanBoardDestination[];
   rows: readonly TRow[];
-  uncategorizedLabel: string;
+  uncategorizedLabel: (propertyId: string) => string;
   resolveGroupValue: (
     params: ResolveKanbanGroupValueParams<TRow, TProperty, TGroupId>,
   ) => string | null;
@@ -154,20 +154,28 @@ const normalizeGroupValue = (
 
 const getRenderableGroups = <TRow, TProperty, TGroupId extends string>(
   grouping: KanbanGrouping<TRow, TProperty, TGroupId>,
-  uncategorizedLabel: string,
+  uncategorizedLabel: BuildKanbanBoardMatrixParams<
+    TRow,
+    TProperty,
+    TGroupId
+  >["uncategorizedLabel"],
 ): KanbanGroup[] => {
-  if (!isKanbanGroupingRenderable(grouping)) {
+  if (grouping.type === "none" || !isKanbanGroupingRenderable(grouping)) {
     return [];
   }
   return getKanbanGroups(
     resolveKanbanGroupOptions(grouping),
-    uncategorizedLabel,
+    uncategorizedLabel(grouping.propertyId),
   );
 };
 
 const makeLanes = <TRow, TProperty, TGroupId extends string>(
   subgroup: KanbanGrouping<TRow, TProperty, TGroupId>,
-  uncategorizedLabel: string,
+  uncategorizedLabel: BuildKanbanBoardMatrixParams<
+    TRow,
+    TProperty,
+    TGroupId
+  >["uncategorizedLabel"],
 ): KanbanBoardLane[] => {
   if (subgroup.type === "none") {
     return [{ type: "none" }];
