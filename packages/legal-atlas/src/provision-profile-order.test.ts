@@ -7,10 +7,11 @@ import {
 
 import { CZ_PROFILE } from "./cz-provision-citation-profile";
 import {
-  assertReadableProfile,
   type JurisdictionProfile,
   provisionProfileProblems,
+  readableProfile,
 } from "./provision-citation-profile";
+import { PROVISION_CITATION_PROFILES } from "./provision-citation-profiles";
 import {
   renderProvisionAnchor,
   resolveProvisionCitation,
@@ -94,15 +95,15 @@ describe("subdivision order", () => {
       letter: "b",
       point: "2",
     } as const;
-    expect(renderProvisionAnchor(CZ_PROFILE, path)).toBe(
+    expect(renderProvisionAnchor(readableProfile(CZ_PROFILE), path)).toBe(
       "par_5a-odst_1-pism_b-bod_2",
     );
     expect(
       renderProvisionAnchor(
-        {
+        readableProfile({
           ...CZ_PROFILE,
           subdivisionOrder: ["subsection", "point", "letter", "sentence"],
-        },
+        }),
         path,
       ),
     ).toBe("par_5a-odst_1-bod_2-pism_b");
@@ -165,6 +166,46 @@ describe("a profile a reader may be built from", () => {
       "sectionTerms: a blank spelling",
     ],
     [
+      "spellings a reader folds together with two units",
+      {
+        ...CZ_PROFILE,
+        sectionTerms: [
+          { text: "čl.", unit: "article" },
+          { text: "cl.", unit: "section" },
+        ],
+      },
+      'sectionTerms: "cl." means both article and section',
+    ],
+    [
+      "spellings apart only by a final period with two levels",
+      {
+        ...CZ_PROFILE,
+        subdivisionTerms: [
+          { text: "odst.", level: "subsection" },
+          { text: "odst", level: "point" },
+        ],
+      },
+      'subdivisionTerms: "odst" means both subsection and point',
+    ],
+    [
+      "a blank enumeration connector",
+      { ...CZ_PROFILE, enumerationConnectors: ["a", ""] },
+      "enumerationConnectors: a blank spelling",
+    ],
+    [
+      "a blank range connector",
+      { ...CZ_PROFILE, rangeConnectors: [" "] },
+      "rangeConnectors: a blank spelling",
+    ],
+    [
+      "a blank collection spelling",
+      {
+        ...CZ_PROFILE,
+        collections: [{ canonical: "Sb.", spellings: ["Sb.", ""] }],
+      },
+      "collections: a blank spelling",
+    ],
+    [
       "two levels sharing a kind",
       {
         ...CZ_PROFILE,
@@ -190,7 +231,7 @@ describe("a profile a reader may be built from", () => {
     "%s is a problem, and no reader is built",
     (_name, profile, problem) => {
       expect(provisionProfileProblems(profile)).toContain(problem);
-      expect(() => assertReadableProfile(profile)).toThrow(problem);
+      expect(() => readableProfile(profile)).toThrow(problem);
       expect(() =>
         resolveProvisionCitation({
           text: "§ 5 o. s. ř.",
@@ -211,5 +252,31 @@ describe("a profile a reader may be built from", () => {
       anchor: "par_5-odst_2",
       citation: "§ 5 odst. 2 99/1963 Sb.",
     });
+  });
+});
+
+describe("the registered profiles", () => {
+  test.each(Object.entries(PROVISION_CITATION_PROFILES))(
+    "%s is readable and builds a reader",
+    (_jurisdiction, profile) => {
+      expect(provisionProfileProblems(profile)).toEqual([]);
+      expect(
+        resolveProvisionCitation({ text: "§ 1", profile, citedOn: TODAY })
+          .status,
+      ).toBe("no_act");
+    },
+  );
+
+  test("a renderer takes only a checked profile", () => {
+    const path = {
+      unit: "section",
+      section: 5,
+      sectionSuffix: null,
+      subsection: "1",
+      letter: null,
+      point: null,
+    } as const;
+    // @ts-expect-error an unchecked profile is not a readable one
+    expect(renderProvisionAnchor(CZ_PROFILE, path)).toBe("par_5-odst_1");
   });
 });

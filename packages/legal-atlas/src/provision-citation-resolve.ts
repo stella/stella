@@ -10,9 +10,10 @@ import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
 import {
   type ActTitleSpec,
   ANCHORED_SUBDIVISION_LEVELS,
-  assertReadableProfile,
   formatWorkIdentifier,
   type JurisdictionProfile,
+  type ReadableProfile,
+  readableProfile,
   SECTION_UNITS,
   type SectionUnit,
   type SubdivisionLevel,
@@ -136,6 +137,8 @@ const alternation = (texts: readonly string[]) =>
   );
 
 type CompiledResolver = {
+  /** The profile the reader was built from, checked. */
+  profile: ReadableProfile;
   section: RegExp;
   /** What, right after a provision, continues it into a list or a range. */
   continuation: RegExp;
@@ -188,9 +191,10 @@ type CompiledResolver = {
   }[];
 };
 
-const compile = (profile: JurisdictionProfile): CompiledResolver => {
+const compile = (profile: ReadableProfile): CompiledResolver => {
   const sectionTerms = profile.sectionTerms.map(({ text }) => text);
   return {
+    profile,
     section: new RegExp(
       String.raw`(?:(?:ust\.?|ustanoven[íi])\s*)?(?<term>${alternation(sectionTerms)})\s*${SECTION_VALUE}`,
       "iu",
@@ -293,7 +297,7 @@ const compiled = new WeakMap<JurisdictionProfile, CompiledResolver>();
 const compiledFor = (profile: JurisdictionProfile) => {
   let resolver = compiled.get(profile);
   if (resolver === undefined) {
-    resolver = compile(assertReadableProfile(profile));
+    resolver = compile(readableProfile(profile));
     compiled.set(profile, resolver);
   }
   return resolver;
@@ -471,7 +475,7 @@ const isAnchoredLevel = (
 
 /** The anchored levels in the order the profile's publisher nests them. */
 const anchoredLevelsInOrder = (
-  profile: JurisdictionProfile,
+  profile: ReadableProfile,
 ): readonly AnchoredSubdivisionLevel[] =>
   subdivisionOrderOf(profile).filter(isAnchoredLevel);
 
@@ -480,7 +484,7 @@ const anchoredLevelsInOrder = (
  * (`odst. 2 písm. g)`): empty when the path names the whole section.
  */
 export const renderSubdivisionCitation = (
-  profile: JurisdictionProfile,
+  profile: ReadableProfile,
   path: SubdivisionPath,
 ): string => {
   const terms = profile.citationTerms;
@@ -499,7 +503,7 @@ export const renderSubdivisionCitation = (
 };
 
 const renderCitation = (
-  profile: JurisdictionProfile,
+  profile: ReadableProfile,
   provision: ProvisionPath,
   workIdentifier: string,
 ) => {
@@ -519,7 +523,7 @@ const renderCitation = (
  * segment per named level, the same anchor a resolved citation carries.
  */
 export const renderProvisionAnchor = (
-  profile: JurisdictionProfile,
+  profile: ReadableProfile,
   resolved: ProvisionPath,
 ): string => {
   const scheme = profile.anchor;
@@ -543,7 +547,7 @@ const SECTION_DESIGNATOR = /^(?<number>\d+)(?<suffix>\p{Ll}*)$/u;
  * anything else (a heading id, a reordered path) names no provision.
  */
 const parseAnchor = (
-  profile: JurisdictionProfile,
+  profile: ReadableProfile,
   anchor: string,
 ): ProvisionPath | null => {
   const scheme = profile.anchor;
@@ -900,8 +904,12 @@ export const resolveProvisionCitation = ({
   return {
     status: "resolved",
     ...resolved,
-    anchor: renderProvisionAnchor(profile, resolved),
-    citation: renderCitation(profile, resolved, resolved.workIdentifier),
+    anchor: renderProvisionAnchor(resolver.profile, resolved),
+    citation: renderCitation(
+      resolver.profile,
+      resolved,
+      resolved.workIdentifier,
+    ),
   };
 };
 

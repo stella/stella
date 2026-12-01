@@ -1,10 +1,12 @@
 import { panic } from "better-result";
+import * as v from "valibot";
 
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
 import type {
   ListedAnchorScheme,
   StatuteAnchorLevel,
 } from "@stll/legal-ast/statute-anchor-scheme";
+import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
 
 /**
  * A jurisdiction profile: what a citation reader needs to know about a legal
@@ -311,9 +313,40 @@ export const subdivisionOrderOf = (
 ): readonly SubdivisionLevel[] =>
   profile.subdivisionOrder ?? SUBDIVISION_LEVELS;
 
-const spellingKey = (text: string) => text.trim().toLowerCase();
+/**
+ * The key two spellings share when a reader cannot tell them apart: readers
+ * match a term case-insensitively with its final period optional, and look
+ * a section term up ASCII-folded, so `čl.`, `cl.` and `ČL` are one spelling.
+ */
+const spellingKey = (text: string) =>
+  foldToAscii(normalizeUnicode(text.trim(), "NFC"))
+    .toLowerCase()
+    .replace(/\.$/u, "");
 
-/** Spellings listed twice with different meanings, and blank ones. */
+/** Every list of spellings a reader compiles into a pattern. */
+const spellingLists = (
+  profile: JurisdictionProfile,
+): Readonly<Record<string, readonly string[]>> => ({
+  sectionTerms: profile.sectionTerms.map(({ text }) => text),
+  subdivisionTerms: profile.subdivisionTerms.map(({ text }) => text),
+  enumerationConnectors: profile.enumerationConnectors,
+  rangeConnectors: profile.rangeConnectors,
+  andFollowingMarkers: profile.andFollowingMarkers,
+  versionYearLeadIns: profile.versionYearLeadIns,
+  actLeadIns: profile.actLeadIns,
+  collections: profile.collections.flatMap(({ spellings }) => spellings),
+  aliases: profile.aliases.flatMap(({ spellings }) => spellings),
+  titles: profile.titles.flatMap(({ spellings }) => spellings),
+  titleHeads: profile.titleHeads.flatMap(({ forms }) => forms),
+  currentVersionMarkers: profile.versionGrammar.currentVersionMarkers,
+  amendmentPrefixes: profile.versionGrammar.amendmentPrefixes,
+  dateStatements: profile.versionGrammar.dateStatements.map(
+    ({ prefix }) => prefix,
+  ),
+  amendingClause: profile.amendingClause.openers,
+});
+
+/** Spellings one reader cannot tell apart but the profile gives two meanings. */
 const termProblems = <Term extends { text: string }>(
   list: string,
   terms: readonly Term[],
@@ -324,7 +357,6 @@ const termProblems = <Term extends { text: string }>(
   for (const term of terms) {
     const key = spellingKey(term.text);
     if (key === "") {
-      problems.push(`${list}: a blank spelling`);
       continue;
     }
     const earlier = seen.get(key);
@@ -353,6 +385,12 @@ export const provisionProfileProblems = (
   profile: JurisdictionProfile,
 ): readonly string[] => {
   const problems: string[] = [];
+  // A blank entry compiles to an empty branch, which matches everywhere.
+  for (const [list, spellings] of Object.entries(spellingLists(profile))) {
+    if (spellings.some((spelling) => spelling.trim() === "")) {
+      problems.push(`${list}: a blank spelling`);
+    }
+  }
   const order = subdivisionOrderOf(profile);
   const missing = SUBDIVISION_LEVELS.filter((level) => !order.includes(level));
   if (missing.length > 0) {
@@ -384,14 +422,29 @@ export const provisionProfileProblems = (
   return problems;
 };
 
-/** A profile a reader may be built from; panics with every problem otherwise. */
-export const assertReadableProfile = <Profile extends JurisdictionProfile>(
-  profile: Profile,
-): Profile => {
+const readableProfileSchema = v.pipe(
+  v.custom<JurisdictionProfile>(
+    (input) => typeof input === "object" && input !== null,
+  ),
+  v.check((profile) => provisionProfileProblems(profile).length === 0),
+  v.brand("ReadableProfile"),
+);
+
+/**
+ * A profile that passed `provisionProfileProblems`. Only `readableProfile`
+ * makes one, so a reader that takes it never sees an unchecked profile.
+ */
+export type ReadableProfile = v.InferOutput<typeof readableProfileSchema>;
+
+/** The profile, checked; panics naming every problem it has. */
+export const readableProfile = (
+  profile: JurisdictionProfile,
+): ReadableProfile => {
   const problems = provisionProfileProblems(profile);
-  return problems.length === 0
-    ? profile
-    : panic(
-        `Provision profile ${profile.jurisdiction} is unreadable: ${problems.join("; ")}`,
-      );
+  if (problems.length > 0) {
+    return panic(
+      `Provision profile ${profile.jurisdiction} is unreadable: ${problems.join("; ")}`,
+    );
+  }
+  return v.parse(readableProfileSchema, profile);
 };

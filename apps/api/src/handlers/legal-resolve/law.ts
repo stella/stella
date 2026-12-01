@@ -28,18 +28,19 @@ import {
 import { readStatuteQueryReferences } from "@stll/api-contract/statute-query-intent";
 import { statuteAnchorKindPrefix } from "@stll/legal-ast/statute-anchor-scheme";
 import { actIssuedFrom, pickNamedAct } from "@stll/legal-atlas/act-titles";
-import { CZ_PROFILE } from "@stll/legal-atlas/cz-provision-citation-profile";
 import {
   locateGazetteCitations,
   PROVISION_CITATION_GRAMMARS,
 } from "@stll/legal-atlas/provision-citation-grammars";
 import {
   type JurisdictionProfile,
+  type ReadableProfile,
   SECTION_UNITS,
   type SectionTermSpec,
   type SectionUnit,
   type WorkIdentifier,
 } from "@stll/legal-atlas/provision-citation-profile";
+import { PROVISION_CITATION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import {
   nominativeTitle,
   readSectionSubdivisions,
@@ -47,7 +48,6 @@ import {
   renderSubdivisionCitation,
   resolveActCitation,
 } from "@stll/legal-atlas/provision-citation-resolve";
-import { SK_PROFILE } from "@stll/legal-atlas/sk-provision-citation-profile";
 import { todayFor } from "@stll/time";
 
 import type { LawReadAdmission } from "@/api/handlers/legal-resolve/admission";
@@ -63,19 +63,19 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 type LawProfile = {
-  citation: JurisdictionProfile;
+  citation: ReadableProfile;
   queryCountry: StatuteGazetteCountry;
   gazette: (typeof PROVISION_CITATION_GRAMMARS)[JurisdictionProfile["jurisdiction"]]["gazette"];
 };
 
 const LAW_PROFILES = {
   CZE: {
-    citation: CZ_PROFILE,
+    citation: PROVISION_CITATION_PROFILES.CZE,
     queryCountry: "cze",
     gazette: PROVISION_CITATION_GRAMMARS.CZE.gazette,
   },
   SVK: {
-    citation: SK_PROFILE,
+    citation: PROVISION_CITATION_PROFILES.SVK,
     queryCountry: "svk",
     gazette: PROVISION_CITATION_GRAMMARS.SVK.gazette,
   },
@@ -257,7 +257,7 @@ type CitedProvision = {
  */
 const citedProvisions = (
   section: string,
-  profile: JurisdictionProfile,
+  profile: ReadableProfile,
 ): readonly CitedProvision[] => {
   const written = section.trim();
   const folded = written.toLocaleLowerCase(profile.language);
