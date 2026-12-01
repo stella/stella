@@ -74,13 +74,13 @@ export const createSharedKeyedReads = <
 >(): ReadSharedKeys<Value> => {
   const scopes = new Map<string, Map<string, Promise<SettledKey<Value>>>>();
 
-  /** Registers one read's keys; answers the entries it registered. */
+  /** Registers one read's keys, recording each entry in `registered` too. */
   const register = (
     entries: Map<string, Promise<SettledKey<Value>>>,
     keys: readonly string[],
     own: Promise<OwnRead<Value>>,
-  ): Map<string, Promise<SettledKey<Value>>> => {
-    const registered = new Map<string, Promise<SettledKey<Value>>>();
+    registered: Map<string, Promise<SettledKey<Value>>>,
+  ): void => {
     for (const key of keys) {
       const entry = own.then((outcome): SettledKey<Value> =>
         outcome.ok
@@ -90,7 +90,6 @@ export const createSharedKeyedReads = <
       entries.set(key, entry);
       registered.set(key, entry);
     }
-    return registered;
   };
 
   return async ({ scope, keys, read }) => {
@@ -105,24 +104,30 @@ export const createSharedKeyedReads = <
     const missing = unique.filter((key) => !entries.has(key));
     const values = new Map<string, Value>();
     if (missing.length > 0) {
-      const own = read(missing).then(
-        (ownValues): OwnRead<Value> => ({ ok: true, values: ownValues }),
-        (error: unknown): OwnRead<Value> => ({ ok: false, error }),
+      const ownRead = read(missing);
+      const registered = new Map<string, Promise<SettledKey<Value>>>();
+      register(
+        entries,
+        missing,
+        ownRead.then(
+          (ownValues): OwnRead<Value> => ({ ok: true, values: ownValues }),
+          (error: unknown): OwnRead<Value> => {
+            // Only this read's entries leave: a later caller may have
+            // registered its own read of a key already.
+            for (const [key, entry] of registered) {
+              if (entries.get(key) === entry) {
+                entries.delete(key);
+              }
+            }
+            return { ok: false, error };
+          },
+        ),
+        registered,
       );
-      const registered = register(entries, missing, own);
-      const outcome = await own;
-      if (!outcome.ok) {
-        // Only this read's entries leave: a later caller may have registered
-        // its own read of a key already.
-        for (const [key, entry] of registered) {
-          if (entries.get(key) === entry) {
-            entries.delete(key);
-          }
-        }
-        throw outcome.error;
-      }
+      // Rejects with this caller's own failure, as its read alone would.
+      const ownValues = await ownRead;
       for (const key of missing) {
-        values.set(key, valueOf(outcome.values, key));
+        values.set(key, valueOf(ownValues, key));
       }
     }
     const failed: string[] = [];
