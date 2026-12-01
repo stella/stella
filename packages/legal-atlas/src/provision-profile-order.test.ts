@@ -473,31 +473,39 @@ const stringSites = (value: unknown, path = ""): StringSite[] => {
   });
 };
 
+/** A record the walk can step into and write. */
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
 /**
  * Whether the blank check notices the string at `path` (or that record key)
  * made blank. One working copy is blanked and restored per site.
  */
-const noticesBlank = (working: unknown, { path, key }: StringSite) => {
+const noticesBlank = (
+  working: JurisdictionProfile,
+  { path, key }: StringSite,
+) => {
   const parts = path.split(".");
   const last = parts.at(-1) ?? "";
   let parent: unknown = working;
   for (const part of parts.slice(0, -1)) {
-    parent = (parent as Record<string, unknown>)[part];
+    parent = isRecord(parent) ? parent[part] : undefined;
   }
-  const record = parent as Record<string, unknown>;
-  const kept = record[last];
+  if (!isRecord(parent)) {
+    return false;
+  }
+  const kept = parent[last];
   if (key) {
-    record[""] = kept;
-    Reflect.deleteProperty(record, last);
+    parent[""] = kept;
+    Reflect.deleteProperty(parent, last);
   } else {
-    record[last] = "";
+    parent[last] = "";
   }
-  const noticed =
-    blankSpellingProblems(working as JurisdictionProfile).length > 0;
+  const noticed = blankSpellingProblems(working).length > 0;
   if (key) {
-    Reflect.deleteProperty(record, "");
+    Reflect.deleteProperty(parent, "");
   }
-  record[last] = kept;
+  parent[last] = kept;
   return noticed;
 };
 
@@ -508,7 +516,7 @@ describe("the blank check", () => {
   ] as const)(
     "covers every string the %s profile matches text against",
     (_name, profile) => {
-      const working: unknown = structuredClone(profile);
+      const working: JurisdictionProfile = structuredClone(profile);
       expect(blankSpellingProblems(profile)).toEqual([]);
       const uncovered = stringSites(profile)
         // The exemptions name values; every record key is checked.

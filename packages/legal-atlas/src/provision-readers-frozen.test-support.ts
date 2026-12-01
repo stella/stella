@@ -60,12 +60,10 @@ export const frozenOutputs = ({ jurisdiction, kind, text }: FrozenInput) => {
     }
     case "sentence": {
       const grammar = PROVISION_CITATION_GRAMMARS[jurisdiction];
-      return grammar.status === "supported"
-        ? {
-            provisions: grammar.locateAbbreviatedProvisions(text),
-            gazettes: grammar.locateGazetteCitations(text),
-          }
-        : { provisions: [], gazettes: [] };
+      return {
+        provisions: grammar.locateAbbreviatedProvisions(text),
+        gazettes: grammar.locateGazetteCitations(text),
+      };
     }
     default: {
       kind satisfies never;
