@@ -47,7 +47,9 @@ use crate::{
   dictation_fix,
   dictation_focus::{self, FocusTarget},
   dictation_gesture::{self, Claimer, DictationId, GestureDriver, GestureInputs},
-  dictation_hold_key::{self, Action, Gesture, HoldChoice, KeyMode, LockGestures},
+  dictation_hold_key::{
+    self, Action, Gesture, HoldChoice, KeyMode, LockGestures, MenuCommand,
+  },
   dictation_language::{self, Choice, LanguageSnapshot},
   dictation_media::{self, WhileDictating},
   dictation_model_download::{self, ModelSource},
@@ -778,6 +780,8 @@ pub struct TrayDictation {
   pub inferred: Vec<&'static str>,
   /// Whether there is a last dictation to type again.
   pub can_retype: bool,
+  /// Whether a dictation records now, for the start or stop item.
+  pub phase: Phase,
 }
 
 pub fn tray_state(app: &AppHandle) -> Option<DictationInTray> {
@@ -793,6 +797,7 @@ pub fn tray_state(app: &AppHandle) -> Option<DictationInTray> {
           language: inner.language.clone(),
           inferred,
           can_retype: inner.last.is_some(),
+          phase: inner.phase,
         }),
       ))
     }
@@ -1143,6 +1148,49 @@ pub fn retype_from_tray(app: &AppHandle) {
   request_retype(app, Request::Tray);
 }
 
+/// What the tray's start, stop or cancel came to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FromTray {
+  /// Handed to the key's gesture, which takes it as it takes the key.
+  Sent,
+  /// Nothing listens for dictation: it is off, turned off by the
+  /// organization, or its key could not be watched. Settings says which.
+  NotListening,
+}
+
+/// The tray's start, stop or cancel goes through the key's gesture, so a
+/// dictation the tray starts is hands-free and ends every way a locked one
+/// does: the key pressed again, Escape, a stop phrase, or the tray. A start
+/// waits for the menu to close and focus to settle on the app under it,
+/// then reaches the engine as a key press does: that app is where the text
+/// goes, and the same checks (a password field, the speech model,
+/// Accessibility, the microphone) stop it with the same notice.
+pub fn from_tray(app: &AppHandle, command: MenuCommand) -> FromTray {
+  let inputs = if available(app) {
+    gesture_inputs(app)
+  } else {
+    None
+  };
+  let Some(inputs) = inputs else {
+    return FromTray::NotListening;
+  };
+  match command {
+    MenuCommand::Stop | MenuCommand::Cancel => inputs.menu(command),
+    MenuCommand::Start => {
+      let spawned = std::thread::Builder::new()
+        .name("dictation-tray-start".to_string())
+        .spawn(move || {
+          std::thread::sleep(dictation_retype::TRAY_SETTLE);
+          inputs.menu(MenuCommand::Start);
+        });
+      if let Err(error) = spawned {
+        tracing::warn!(%error, "dictation from the tray could not start");
+      }
+    }
+  }
+  FromTray::Sent
+}
+
 /// Reads the focus as the request arrives, off the thread that delivered
 /// it (the focus lookup waits for the main thread), and only then queues
 /// it: a request that waits behind a dictation types only into the app
@@ -1175,21 +1223,30 @@ pub fn while_dictating(app: &AppHandle) -> (WhileDictating, bool) {
 /// the lock the model's removal takes, so a removal either sees the dictation
 /// and refuses, or has already marked the model missing and none is used.
 pub fn start_recording(app: &AppHandle) -> Option<PathBuf> {
-  let model = change(app, |inner| {
-    inner.phase = Phase::Recording;
-    if inner.model == ModelState::Missing {
+  let (model, flipped) = change(app, |inner| {
+    let flipped = enter_phase(inner, Phase::Recording);
+    let model = if inner.model == ModelState::Missing {
       None
     } else {
       installed_model()
-    }
+    };
+    (model, flipped)
   });
-  show_phase_in_tray(app, Phase::Recording);
+  show_phase_in_tray(app, Phase::Recording, flipped);
   model
 }
 
 pub fn set_phase(app: &AppHandle, phase: Phase) {
-  change(app, |inner| inner.phase = phase);
-  show_phase_in_tray(app, phase);
+  let flipped = change(app, |inner| enter_phase(inner, phase));
+  show_phase_in_tray(app, phase, flipped);
+}
+
+/// Moves to `phase`; whether recording started or stopped with it, which
+/// swaps the tray's start and stop items.
+fn enter_phase(inner: &mut Inner, phase: Phase) -> bool {
+  let flipped = (inner.phase == Phase::Recording) != (phase == Phase::Recording);
+  inner.phase = phase;
+  flipped
 }
 
 /// What cleanup may read about where the text goes besides the kind of app:
@@ -1224,14 +1281,18 @@ pub fn clear_failure(app: &AppHandle) {
   change(app, |inner| inner.failure = None);
 }
 
-/// The only sign of recording away from the settings window.
-fn show_phase_in_tray(app: &AppHandle, phase: Phase) {
+/// The only sign of recording away from the settings window, and the
+/// tray's start or stop item once recording started or stopped.
+fn show_phase_in_tray(app: &AppHandle, phase: Phase, flipped: bool) {
   let mark = match phase {
     Phase::Idle => None,
     Phase::Recording => Some("●"),
     Phase::Transcribing => Some("…"),
   };
   crate::tray::set_status_mark(app, mark);
+  if flipped && crate::tray::DICTATION_FROM_MENU == crate::tray::FromMenu::Offered {
+    crate::activity::refresh_tray(app);
+  }
 }
 
 fn send_command(app: &AppHandle, command: Command) {
