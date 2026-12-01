@@ -39,6 +39,7 @@
       "seatRequired": "Kérje meg a szervezet egyik rendszergazdáját, hogy rendeljen Önhöz licencet.",
       "title": "AI-szolgáltató csatlakoztatása"
     },
+    "ranOnYourComputer": "Az Ön számítógépén futott · {harness}",
     "refinePlaceholder": "Hogyan igazítsa az AI a megfogalmazást?",
     "rewriteDisabled": "Várja meg, amíg a szöveg szerkeszthető lesz.",
     "rewriteDraftChanged": "A piszkozat megváltozott, ezért az átírás nem lett alkalmazva.",

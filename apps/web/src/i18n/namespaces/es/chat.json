@@ -39,6 +39,7 @@
       "seatRequired": "Pide a un administrador de la organización que te asigne una plaza.",
       "title": "Conectar proveedor de IA"
     },
+    "ranOnYourComputer": "Ejecutado en tu ordenador · {harness}",
     "refinePlaceholder": "¿Cómo debe la IA ajustar la redacción?",
     "rewriteDisabled": "Espere a que se pueda editar el texto.",
     "rewriteDraftChanged": "El borrador cambió, por lo que no se aplicó la reescritura.",

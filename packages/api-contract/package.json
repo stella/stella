@@ -289,6 +289,7 @@
     "./chat-local-run-step-content-view": "./src/chat-local-run-step-content-view.ts",
     "./chat-local-run-step-output": "./src/chat-local-run-step-output.ts",
     "./agent-harness": "./src/agent-harness.ts",
+    "./ai-execution": "./src/ai-execution.ts",
     "./document-ocr-availability": "./src/document-ocr-availability.ts",
     "./mcp-app-messages": "./src/mcp-app-messages.json",
     "./mcp-app.fixtures": "./src/mcp-app.fixtures.ts",

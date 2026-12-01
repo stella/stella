@@ -39,6 +39,7 @@
       "seatRequired": "Paluge organisatsiooni administraatoril teile koht määrata.",
       "title": "Ühenda AI teenusepakkuja"
     },
+    "ranOnYourComputer": "Käivitati teie arvutis · {harness}",
     "refinePlaceholder": "Kuidas peaks AI sõnastust kohandama?",
     "rewriteDisabled": "Oodake, kuni teksti saab muuta.",
     "rewriteDraftChanged": "Mustand muutus, seega ümberkirjutust ei rakendatud.",

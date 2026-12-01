@@ -123,6 +123,7 @@ export const STRUCTURED_OUTPUT_ENTRY_POINTS = [
   "createVerificationCall",
   "generateAdmittedObject",
   "generateDictationAnswer",
+  "generateCustomerObject",
 ] as const;
 
 /**
@@ -134,6 +135,12 @@ export const STRUCTURED_OUTPUT_PASSTHROUGHS: Readonly<
 > = {
   "handlers/dictation/model-endpoint.ts": ["outputSchema"],
   "lib/docx/ai-field-generator.ts": ["input.outputSchema"],
+  // The AI action owner hands its caller's schema to the member's computer
+  // or to the cloud generation; its callers are the roles.
+  "lib/ai-execution/customer-completion.ts": [
+    "outputSchema",
+    "Readonly<Record<string, unknown>> | null",
+  ],
   "lib/lists/verification/model-call.ts": ["outputSchema"],
 };
 

@@ -39,6 +39,7 @@
       "seatRequired": "Ask an organization admin to assign you a seat.",
       "title": "Connect AI provider"
     },
+    "ranOnYourComputer": "Ran on your computer · {harness}",
     "refinePlaceholder": "How should the AI adjust the wording?",
     "rewriteDisabled": "Wait until the text is ready to edit.",
     "rewriteDraftChanged": "The draft changed, so the rewrite wasn't applied.",

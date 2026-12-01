@@ -39,6 +39,7 @@
       "seatRequired": "Požiadajte správcu organizácie, aby vám priradil licenciu.",
       "title": "Pripojiť poskytovateľa AI"
     },
+    "ranOnYourComputer": "Spustené na vašom počítači · {harness}",
     "refinePlaceholder": "Ako má AI upraviť znenie?",
     "rewriteDisabled": "Počkajte, kým bude možné text upraviť.",
     "rewriteDraftChanged": "Text sa zmenil, takže úprava nebola použitá.",

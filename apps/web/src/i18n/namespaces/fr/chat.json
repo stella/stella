@@ -39,6 +39,7 @@
       "seatRequired": "Demandez à un administrateur de l’organisation de vous attribuer une place.",
       "title": "Connecter un fournisseur IA"
     },
+    "ranOnYourComputer": "Exécuté sur votre ordinateur · {harness}",
     "refinePlaceholder": "Comment l’IA doit-elle ajuster la formulation ?",
     "rewriteDisabled": "Attendez que le texte puisse être modifié.",
     "rewriteDraftChanged": "Le brouillon a changé, la réécriture n’a donc pas été appliquée.",

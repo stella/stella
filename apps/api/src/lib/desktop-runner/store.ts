@@ -1574,6 +1574,25 @@ export const cancelRunsNoOneReads = async (
   );
 };
 
+/** How many completion runs of `owner` are still open, on any computer. */
+export const countOpenCompletionRuns = async (
+  db: Pick<DesktopRunnerDb, "select">,
+  owner: RunOwner,
+): Promise<number> => {
+  const [row] = await db
+    .select({ open: sql<number>`count(*)::int` })
+    .from(runs)
+    .where(
+      and(
+        eq(runs.userId, owner.userId),
+        eq(runs.organizationId, owner.organizationId),
+        eq(runs.kind, "completion"),
+        inArray(runs.state, DESKTOP_RUNNER_OPEN_RUN_STATES),
+      ),
+    );
+  return row?.open ?? 0;
+};
+
 export type PendingCommand = {
   readonly id: number;
   readonly runId: string;

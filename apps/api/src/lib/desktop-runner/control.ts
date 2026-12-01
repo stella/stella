@@ -58,6 +58,7 @@ import {
   type ChatRunForRequest,
   type ChatRunSession,
   type ChatTurnRunOptions,
+  countOpenCompletionRuns,
   type DesktopRunnerDb,
   type DesktopRunnerRunView,
   type HandedOverChatRun,
@@ -1138,6 +1139,16 @@ export const createDesktopRunnerControl = ({
     pairAppCall: async (options: Parameters<typeof pairAppCall>[1]) =>
       await Result.tryPromise({
         try: async () => await pairAppCall(db, options),
+        catch: toDatabaseError,
+      }),
+    /** How many completion runs of the member are still open. */
+    countOpenCompletionRuns: async ({
+      owner,
+    }: {
+      owner: RunOwner;
+    }): Promise<Result<number, DatabaseError>> =>
+      await Result.tryPromise({
+        try: async () => await countOpenCompletionRuns(db, owner),
         catch: toDatabaseError,
       }),
     /** The run's stored messages after `afterSeq`, in sequence order. */

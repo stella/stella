@@ -65,6 +65,7 @@
   "ai.keyRequired.permissionRequired": "Only an organization admin can connect an AI provider.",
   "ai.keyRequired.seatRequired": "Ask an organization admin to assign you a seat.",
   "ai.keyRequired.title": "Connect AI provider",
+  "ai.ranOnYourComputer": "Ran on your computer · {harness}",
   "ai.refinePlaceholder": "How should the AI adjust the wording?",
   "ai.rewriteDisabled": "Wait until the text is ready to edit.",
   "ai.rewriteDraftChanged": "The draft changed, so the rewrite wasn't applied.",

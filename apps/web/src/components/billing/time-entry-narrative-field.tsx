@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import type { AgentHarness } from "@stll/api-contract/agent-harness";
 import { compareByLocale } from "@stll/collation";
 import { displayLanguageName, LANGUAGES, toLanguageCode } from "@stll/locales";
 import {
@@ -22,6 +23,7 @@ import { AiRewriteControl } from "@/components/ai-rewrite-control";
 import { SavedTimeNarratives } from "@/components/billing/saved-time-narratives";
 import { matchesComboboxItem } from "@/components/combobox-filter.logic";
 import { useMessageLocale } from "@/i18n/message-locale";
+import { harnessName } from "@/lib/ai-execution/harness-name";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { detached } from "@/lib/detached";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
@@ -59,6 +61,9 @@ export const TimeEntryNarrativeField = ({
   const locale = useMessageLocale();
   const analytics = useAnalytics();
   const [isPolishing, setIsPolishing] = useState(false);
+  // The harness that wrote the narrative shown, when the member's computer
+  // did; cleared once the member edits it.
+  const [polishedOn, setPolishedOn] = useState<AgentHarness | null>(null);
   const getLatestValue = useLatestCallback(() => value);
   const compareLanguageLabel = compareByLocale(locale);
   const languageOptions: LanguagePick[] = LANGUAGES.map((language) => ({
@@ -117,6 +122,8 @@ export const TimeEntryNarrativeField = ({
     }
 
     onChange(requestResult.value.narrative);
+    const { ranOn } = requestResult.value;
+    setPolishedOn(ranOn?.target === "desktop" ? ranOn.harness : null);
   };
 
   return (
@@ -148,12 +155,20 @@ export const TimeEntryNarrativeField = ({
       <Textarea
         id={id}
         maxLength={10_000}
-        onChange={(event) => onChange(event.currentTarget.value)}
+        onChange={(event) => {
+          setPolishedOn(null);
+          onChange(event.currentTarget.value);
+        }}
         placeholder={tBilling("narrativePlaceholder")}
         required={required}
         rows={rows}
         value={value}
       />
+      {polishedOn === null ? null : (
+        <p className="text-muted-foreground text-2xs">
+          {tAi("ranOnYourComputer", { harness: harnessName(polishedOn) })}
+        </p>
+      )}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-language`}>{tCommon("language")}</Label>
         <Combobox<LanguagePick>
