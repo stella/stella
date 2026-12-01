@@ -352,7 +352,13 @@ describe("public read continuation over MCP", () => {
     );
 
     test("a run that spent its budget queued for engine slots is capacity, not a timeout", async () => {
-      const engine = createCorpusSearchAdmission({ slots: 1 });
+      // The queue's clock moves a minute per reading: every wait in it is
+      // longer than the whole run.
+      let queueClock = 0;
+      const engine = createCorpusSearchAdmission({
+        slots: 1,
+        now: () => (queueClock += 60_000),
+      });
       const held = await engine.acquire({
         waitLimit: new AbortController().signal,
       });
@@ -361,7 +367,7 @@ describe("public read continuation over MCP", () => {
         if (!starved) {
           return toolDataResult<Data, Data>({ ok: true });
         }
-        // The run's reads wait for a slot until their time runs out.
+        // The run's one read waits for a slot until its time runs out.
         const queued = await engine.acquire({
           waitLimit: AbortSignal.timeout(5),
         });
@@ -384,6 +390,34 @@ describe("public read continuation over MCP", () => {
         data: { ok: true },
       });
       expect(run.runs()).toBe(2);
+      if (held.type === "admitted") {
+        held.release();
+      }
+    });
+
+    test("a run that spent its time in its own reads before a short engine wait is a timeout", async () => {
+      // The queue's clock stands: the read left it after no wait at all.
+      const engine = createCorpusSearchAdmission({ slots: 1, now: () => 0 });
+      const held = await engine.acquire({
+        waitLimit: new AbortController().signal,
+      });
+      const run = harness(async () => {
+        // Its one engine read gives up at once: the run's time went to work
+        // of its own, not to the queue.
+        await engine.acquire({ waitLimit: AbortSignal.timeout(5) });
+        return structuredErrorResult({
+          code: "public_read_timeout",
+          message: "Case-law search exceeded its time budget.",
+          retryable: true,
+        });
+      });
+      const token = tokenOf(await run.call(0));
+      run.release();
+      expect(errorOf(await run.call(2000, token))).toMatchObject({
+        code: "public_read_timeout",
+        retryable: true,
+      });
+      expect(run.runs()).toBe(1);
       if (held.type === "admitted") {
         held.release();
       }

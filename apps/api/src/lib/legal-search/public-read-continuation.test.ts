@@ -1069,6 +1069,74 @@ describe("public read continuation", () => {
       ).toEqual(OPEN);
     });
 
+    test("token calls a store outage left blind end with the outage, and leave the attempts alone", async () => {
+      const fake = createFakeStore();
+      const gate = deferred();
+      const owner = observedInstance(fake.store, "a").instance;
+      const { work, runs } = timingOut("thrown", gate.promise);
+      // The owner's run holds the lease on the store.
+      await owner.attach({ work, via: "call", responseDeadlineMs: 0 });
+      const other = observedInstance(fake.store, "b", {
+        maxAttempts: 2,
+      }).instance;
+      const poll = async () =>
+        await other.attach({ work, via: "token", responseDeadlineMs: 0 });
+      fake.setAvailable(false);
+      expect((await poll()).status).toBe("running");
+      expect((await poll()).status).toBe("running");
+      // The store answers again: the outage is over for this work.
+      fake.setAvailable(true);
+      expect((await poll()).status).toBe("running");
+      fake.setAvailable(false);
+      expect((await poll()).status).toBe("running");
+      expect((await poll()).status).toBe("running");
+      // Only an outage that outlasts the attempts ends it.
+      expect(await poll()).toEqual({ status: "exhausted", token: "work-1" });
+      fake.setAvailable(true);
+      gate.resolve(undefined);
+      await until(() => fake.hasFinished("work-1"), "the run timed out");
+      // The blind calls counted no run: the repeat still runs here.
+      expect(await poll()).toEqual(OPEN);
+      expect(
+        await other.attach({ work, via: "token", responseDeadlineMs: 1000 }),
+      ).toEqual(CLOSED);
+      expect(runs()).toBe(2);
+    });
+
+    test("telling a timeout never overwrites what a newer run stored meanwhile", async () => {
+      const fake = createFakeStore();
+      const { work } = timingOut("thrown", Promise.resolve(undefined));
+      const owner = observedInstance(fake.store, "a").instance;
+      // A run that timed out, and nobody told yet.
+      await owner.attach({ work, via: "call", responseDeadlineMs: 0 });
+      await until(() => fake.hasFinished("work-1"), "the run timed out");
+      const newer = JSON.stringify({
+        type: "answer",
+        complete: true,
+        result: { query: "newer", complete: true },
+      });
+      // Between this task's read and its write, a repeat elsewhere answers.
+      const racing: ContinuationStore = {
+        ...fake.store,
+        replaceFinished: async (id, expected, finished, ttlMs) => {
+          Result.unwrap(await fake.store.writeFinished(id, newer, ttlMs));
+          return await fake.store.replaceFinished(
+            id,
+            expected,
+            finished,
+            ttlMs,
+          );
+        },
+      };
+      const other = observedInstance(racing, "b").instance;
+      expect(
+        await other.attach({ work, via: "token", responseDeadlineMs: 1000 }),
+      ).toEqual(OPEN);
+      expect(Result.unwrap(await fake.store.readFinished("work-1"))).toBe(
+        newer,
+      );
+    });
+
     test("a storm of timeouts does not evict an answer the store refused", async () => {
       const fake = createFakeStore();
       const { instance } = observedInstance(fake.store, "a");
@@ -1207,13 +1275,21 @@ describe("public read continuation", () => {
       await instance.attach({ work, via, responseDeadlineMs: 1000 });
     expect((await attempt("call")).status).toBe("running");
     expect((await attempt("call")).status).toBe("running");
-    // A token runs nothing it cannot place, but it counts.
-    expect((await attempt("token")).status).toBe("running");
+    expect((await attempt("call")).status).toBe("running");
+    expect(await attempt("call")).toEqual({
+      status: "exhausted",
+      token: "work-1",
+    });
+    expect(runs).toBe(3);
+    // A token runs nothing it cannot place; an outage that lasts ends it.
+    for (let poll = 0; poll < 3; poll += 1) {
+      expect((await attempt("token")).status).toBe("running");
+    }
     expect(await attempt("token")).toEqual({
       status: "exhausted",
       token: "work-1",
     });
-    expect(runs).toBe(2);
+    expect(runs).toBe(3);
   });
 
   test("a count another task cleared stays cleared here", async () => {
@@ -1248,7 +1324,10 @@ describe("public read continuation", () => {
     ] as const;
     type RunBehaviour = (typeof RUN_BEHAVIOURS)[number];
     const maxAttempts = 3;
-    const polls = maxAttempts + 4;
+    // Runs end within the attempts, and between two calls that reach the
+    // store at most `maxAttempts` blind token calls answer "running".
+    const window = (maxAttempts + 2) * (maxAttempts + 1);
+    const polls = window + 2;
     type Outcome = ContinuationOutcome<Answer, Progress>;
     /** Exhaustion, or a timeout with no repeat left: nothing runs after it. */
     const isFinal = (outcome: Outcome) =>
@@ -1350,10 +1429,10 @@ describe("public read continuation", () => {
             }
             outcomes.push(outcome);
           }
-          // Something other than "running" within the attempts.
+          // Something other than "running" within the bound.
           expect(
             outcomes
-              .slice(0, maxAttempts + 1)
+              .slice(0, window)
               .some(({ status }) => status !== "running"),
           ).toBe(true);
           expect(runs).toBeLessThanOrEqual(maxAttempts);

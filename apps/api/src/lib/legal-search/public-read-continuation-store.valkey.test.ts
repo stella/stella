@@ -150,6 +150,24 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       expect(unwrapped(await store.readFinishedTtl(workId()))).toBeNull();
     });
 
+    test("a finished entry is replaced only over exactly the expected value", async () => {
+      const id = workId();
+      unwrapped(await store.writeFinished(id, "timed out", 60_000));
+      expect(
+        unwrapped(await store.replaceFinished(id, "other", "told", 60_000)),
+      ).toBe(false);
+      expect(unwrapped(await store.readFinished(id))).toBe("timed out");
+      expect(
+        unwrapped(await store.replaceFinished(id, "timed out", "told", 60_000)),
+      ).toBe(true);
+      expect(unwrapped(await store.readFinished(id))).toBe("told");
+      const missing = workId();
+      expect(
+        unwrapped(await store.replaceFinished(missing, "x", "told", 60_000)),
+      ).toBe(false);
+      expect(unwrapped(await store.readFinished(missing))).toBeNull();
+    });
+
     test("only one owner holds a lease, and it expires", async () => {
       const id = workId();
       expect(unwrapped(await store.acquireLease(id, "a", 10_000))).toBe(true);
