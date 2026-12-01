@@ -43,6 +43,7 @@ import {
   parseEuProvisionReference,
   parseEuWorkIdentifier,
 } from "./eu-provision-citations";
+import type { LocatedEuProvisionCitation } from "./eu-provision-citations";
 import { formatWorkIdentifier } from "./provision-citation-profile";
 import type {
   JurisdictionProfile,
@@ -100,7 +101,10 @@ export type LocatedProvisionCitation = {
   jurisdiction: CaseLawJurisdiction;
   reference: ProvisionReference;
   start: number;
-};
+} & (
+  | Pick<LocatedEuProvisionCitation, "source" | "evidenceSpan">
+  | { source?: never; evidenceSpan?: never }
+);
 
 /** One work cited by its gazette number, located in the text. */
 export type LocatedGazetteCitation = {
@@ -934,13 +938,15 @@ export const PROVISION_CITATION_GRAMMARS = {
     },
     locateAbbreviatedProvisions: (text: string) =>
       locateEuProvisionCitations(text).map(
-        ({ act, reference, start, end }) => ({
+        ({ act, reference, start, end, source, evidenceSpan }) => ({
           abbreviation: { canonicalAbbreviation: act.celex, eli: act.eli },
           jurisdiction: "EU" as const,
           reference,
           start,
           end,
           anchor: euProvisionAnchor(reference),
+          source,
+          evidenceSpan,
         }),
       ),
   },

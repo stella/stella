@@ -23,10 +23,6 @@ type EuInstrumentLanguageProfile = {
   regulation: string;
   issuer: string;
   euIssuer: string;
-  clauseFollower: string;
-  nationalQualifier: string;
-  nationalHeading: string;
-  euHeading: string;
 };
 
 const EU_INSTRUMENT_LANGUAGE_PROFILES = {
@@ -35,80 +31,48 @@ const EU_INSTRUMENT_LANGUAGE_PROFILES = {
     regulation: String.raw`nařízen(?:í|i)`,
     issuer: String.raw`(?:Evropského parlamentu a Rady|Rady|Komise)`,
     euIssuer: String.raw`(?:Evropského parlamentu a Rady|Evropské komise|Komise Evropsk(?:é unie|ých společenství)|Rady Evropsk(?:é unie|ých společenství))`,
-    clauseFollower: String.raw`(?:kter(?:ý|á|é|ého|ému|ou|ým|ých)|stanoví|upravuje|vyplývá)`,
-    nationalQualifier: String.raw`(?:vnitrostátn\p{L}{0,8}|tuzemsk\p{L}{0,8}|obecní|místní)`,
-    nationalHeading: String.raw`(?:vnitrostátní právo|tuzemské právo)`,
-    euHeading: String.raw`(?:právo Evropské unie|právo EU|unijní právo)`,
   },
   sk: {
     directive: String.raw`smernic(?:a|e|i|ou)`,
     regulation: String.raw`nariaden(?:ie|ia|ím)`,
     issuer: String.raw`(?:Európskeho parlamentu a Rady|Rady|Komisie)`,
     euIssuer: String.raw`(?:Európskeho parlamentu a Rady|Európskej komisie|Komisie Európsk(?:ej únie|ych spoločenstiev)|Rady Európsk(?:ej únie|ych spoločenstiev))`,
-    clauseFollower: String.raw`(?:ktor(?:ý|á|é|ého|ému|ú|ým|ých|ej)|stanovuje|upravuje|vyplýva|v spojení s|ďalej vyplýva|toto právo|treba vykladať|keďže|podľa ktor(?:ého|ej)|vykladané spoločne|čo|pokiaľ ide o|\(\s{0,16}pozri|sa|rozhodla|vymenované|však|možno|ako aj|nič to|ako je|a spôsobil|vyžaduje|zakladá|dostal)`,
-    nationalQualifier: String.raw`(?:vnútroštátn\p{L}{0,8}|domác\p{L}{0,8}|obecn\p{L}{0,8}|miestn\p{L}{0,8})`,
-    nationalHeading: String.raw`(?:vnútroštátne právo|domáce právo)`,
-    euHeading: String.raw`(?:právo Európskej únie|právo EÚ)`,
   },
   pl: {
     directive: String.raw`dyrektyw(?:a|y|ą|ie)`,
     regulation: String.raw`rozporządzeni(?:e|a|em|u)`,
     issuer: String.raw`(?:Parlamentu Europejsk(?:iego|iej) i Rady|Rady|Komisji)`,
     euIssuer: String.raw`(?:Parlamentu Europejsk(?:iego|iej) i Rady|Komisji Europejskiej|Rady Unii Europejskiej|Rady Wspólnot Europejskich|Komisji Wspólnot Europejskich)`,
-    clauseFollower: String.raw`(?:któr(?:y|a|e|ego|emu|ą|ym|ych|ej)|stanowi|przewiduje|wynika|wymóg|jak i|w zw\.)`,
-    nationalQualifier: String.raw`(?:krajow\p{L}{0,8}|wewnętrzn\p{L}{0,8}|gminn\p{L}{0,8}|miejsk\p{L}{0,8})`,
-    nationalHeading: String.raw`(?:prawo krajowe|prawo wewnętrzne)`,
-    euHeading: String.raw`(?:prawo Unii Europejskiej|prawo unijne)`,
   },
   hu: {
     directive: String.raw`irányelv(?:ének|et|e|ét|ben)?`,
     regulation: String.raw`rendelet(?:ének|et|e|ét|ben)?`,
     issuer: String.raw`(?:az? )?(?:Európai Parlament és a Tanács|Tanács|Bizottság)`,
     euIssuer: String.raw`(?:az? )?(?:Európai Parlament és a Tanács|Európai Bizottság(?:ának)?|Európai Unió Tanács(?:a|ának)|Európai Közösségek Tanács(?:a|ának))`,
-    clauseFollower: String.raw`(?:amely(?:nek|et|ben)?|szerint|alapján|előírja|rendelkezik)`,
-    nationalQualifier: String.raw`(?:nemzeti|belföldi|helyi|önkormányzati)`,
-    nationalHeading: String.raw`(?:nemzeti jog|belföldi jog)`,
-    euHeading: String.raw`(?:Európai Unió joga|uniós jog)`,
   },
   en: {
     directive: String.raw`Directive`,
     regulation: String.raw`Regulation`,
     issuer: String.raw`(?:of the )?(?:European Parliament and (?:of )?the Council|Council|Commission)`,
     euIssuer: String.raw`(?:of the )?(?:European Parliament and (?:of )?the Council|European Commission|Council of the European (?:Union|Communities))`,
-    clauseFollower: String.raw`(?:which|that|provides|requires|sets|applies)`,
-    nationalQualifier: String.raw`(?:national|domestic|municipal|local)`,
-    nationalHeading: String.raw`(?:national|domestic|municipal|local) (?:law|legislation)`,
-    euHeading: String.raw`(?:European Union law|EU law)`,
   },
   de: {
     directive: String.raw`Richtlinie`,
     regulation: String.raw`Verordnung`,
     issuer: String.raw`(?:des Europäischen Parlaments und des Rates|des Rates|der Kommission)`,
     euIssuer: String.raw`(?:des Europäischen Parlaments und des Rates|der Europäischen Kommission|des Rates der Europäischen (?:Union|Gemeinschaften))`,
-    clauseFollower: String.raw`(?:welch(?:e|er|es|en|em)|bestimmt|regelt|vorsieht|gilt)`,
-    nationalQualifier: String.raw`(?:national\p{L}{0,8}|innerstaatlich\p{L}{0,8}|kommunal\p{L}{0,8})`,
-    nationalHeading: String.raw`(?:nationales Recht|innerstaatliches Recht)`,
-    euHeading: String.raw`(?:Recht der Europäischen Union|Unionsrecht)`,
   },
   fr: {
     directive: String.raw`directive`,
     regulation: String.raw`règlement`,
     issuer: String.raw`(?:du Parlement européen et du Conseil|du Conseil|de la Commission)`,
     euIssuer: String.raw`(?:du Parlement européen et du Conseil|de la Commission européenne|du Conseil (?:de l’Union européenne|des Communautés européennes))`,
-    clauseFollower: String.raw`(?:qui|que|dont|prévoit|dispose|établit)`,
-    nationalQualifier: String.raw`(?:national\p{L}{0,8}|interne|municipal\p{L}{0,8}|local\p{L}{0,8})`,
-    nationalHeading: String.raw`(?:droit national|législation nationale)`,
-    euHeading: String.raw`droit de l’Union européenne`,
   },
   it: {
     directive: String.raw`direttiva`,
     regulation: String.raw`regolamento`,
     issuer: String.raw`(?:del Parlamento europeo e del Consiglio|del Consiglio|della Commissione)`,
     euIssuer: String.raw`(?:del Parlamento europeo e del Consiglio|della Commissione europea|del Consiglio (?:dell’Unione europea|delle Comunità europee))`,
-    clauseFollower: String.raw`(?:che|quale|prevede|stabilisce)`,
-    nationalQualifier: String.raw`(?:nazional\p{L}{0,8}|intern\p{L}{0,8}|comunal\p{L}{0,8}|local\p{L}{0,8})`,
-    nationalHeading: String.raw`(?:diritto nazionale|normativa nazionale)`,
-    euHeading: String.raw`diritto dell’Unione europea`,
   },
 } as const satisfies Record<
   (typeof EU_PROVISION_CITATION_LANGUAGES)[number],
@@ -222,7 +186,7 @@ export const euProvisionSourceUrl = (
 export type LocatedEuProvisionCitation = {
   act: EuActIdentity;
   appliedVersion: AppliedProvisionVersion;
-  source: "number" | "alias" | "same-instrument-in-document";
+  source: "number" | "alias";
   end: number;
   instrumentSpan: EuCitationSpan;
   evidenceSpan: EuCitationSpan;
@@ -330,18 +294,14 @@ export type EuCitationSpan = { start: number; end: number };
 export type EuCitationOptions = {
   citedOn?: string | null;
 };
-export type EuBindingEvidence =
-  "eu-marker" | "eu-issuer" | "closed-alias" | "same-instrument-in-document";
+export type EuBindingEvidence = "eu-marker" | "eu-issuer" | "closed-alias";
 export type EuCitationUnboundReason =
   | "missing-eu-evidence"
-  | "no-prior-instrument-evidence"
-  | "unsupported-instrument-continuation"
   | "ambiguous-numbering"
   | "invalid-numbering"
   | "unsupported-path"
   | "conflicting-instruments"
-  | "contradictory-collection"
-  | "contradictory-instrument-context";
+  | "contradictory-collection";
 export type LocatedEuInstrumentReference = EuCitationSpan & {
   act: EuActIdentity;
   source: LocatedEuProvisionCitation["source"];
@@ -426,23 +386,35 @@ const numberedActIdentity = (
     );
   const first = groups["first"] ?? "";
   const second = groups["second"] ?? "";
-  const candidates = numberedActCandidates(kind, groups, maxYear).filter(
-    (act) => {
-      if (act.year >= 2015 && legacyMarker) {
-        return false;
-      }
-      // Without legacy evidence, a sole modern four-digit first component is
-      // year evidence; a label cannot rescue it as an older act's number.
-      return !(
-        kind === "regulation" &&
-        act.year < 2015 &&
-        first.length === 4 &&
-        second.length !== 4 &&
-        Number(first) >= 2015 &&
-        !legacyMarker
-      );
-    },
-  );
+  const rawCandidates = numberedActCandidates(kind, groups, maxYear);
+  const firstYear = normalizeYear(first);
+  if (
+    kind === "regulation" &&
+    !legacyMarker &&
+    first.length === 4 &&
+    firstYear >= 1950 &&
+    firstYear < 2015 &&
+    firstYear <= maxYear &&
+    rawCandidates.some((act) => act.year < 2015)
+  ) {
+    // Era rejection of year/number is not evidence for the reverse reading.
+    return { status: "unbound", reason: "ambiguous-numbering" };
+  }
+  const candidates = rawCandidates.filter((act) => {
+    if (act.year >= 2015 && legacyMarker) {
+      return false;
+    }
+    // Without legacy evidence, a sole plausible four-digit first component
+    // is year evidence; a label cannot rescue it as an older act's number.
+    return !(
+      kind === "regulation" &&
+      act.year < 2015 &&
+      first.length === 4 &&
+      second.length !== 4 &&
+      firstYear >= 1950 &&
+      !legacyMarker
+    );
+  });
   const act = candidates.at(0);
   return candidates.length === 1 && act !== undefined
     ? { status: "resolved", act }
@@ -510,33 +482,6 @@ const POST_ISSUER_END = new RegExp(
   "iu",
 );
 
-const DOCUMENT_MENTION_END = new RegExp(
-  String.raw`^${HWS}(?:$|[);:.!?]|(?:,${HWS})?(?:${Object.values(
-    EU_INSTRUMENT_LANGUAGE_PROFILES,
-  )
-    .map((profile) => flexibleSpaces(profile.clauseFollower, HSPACE))
-    .join("|")})${WORD_END}|${HUNGARIAN_REFERENCE})`,
-  "iu",
-);
-
-const NATIONAL_MODIFIER = new RegExp(
-  String.raw`(?<!\p{L})(?:${Object.values(EU_INSTRUMENT_LANGUAGE_PROFILES)
-    .map((profile) => flexibleSpaces(profile.nationalQualifier, HSPACE))
-    .join("|")})${WORD_END}${HSPACE}$`,
-  "iu",
-);
-const LAW_HEADINGS = new RegExp(
-  String.raw`(?<!\p{L})(?:(?<national>${Object.values(
-    EU_INSTRUMENT_LANGUAGE_PROFILES,
-  )
-    .map((profile) => flexibleSpaces(profile.nationalHeading, HSPACE))
-    .join("|")})|(?<eu>${Object.values(EU_INSTRUMENT_LANGUAGE_PROFILES)
-    .map((profile) => flexibleSpaces(profile.euHeading, HSPACE))
-    .join("|")}))${WORD_END}${HWS}:`,
-  "giu",
-);
-type LawScopeHeading = { start: number; scope: "national" | "eu" };
-
 const numberedInstrumentRules = (kind: EuActKind): InstrumentRule[] => {
   const rules = Object.values(EU_INSTRUMENT_LANGUAGE_PROFILES).map(
     (profile) => {
@@ -556,14 +501,6 @@ const numberedInstrumentRules = (kind: EuActKind): InstrumentRule[] => {
   );
   return [
     ...rules,
-    {
-      source: "number",
-      kind,
-      pattern: new RegExp(
-        String.raw`(?<![\p{L}\d])${YEAR_NUMBER}${HSPACE}${EU_INSTRUMENT_LANGUAGE_PROFILES.hu[kind]}${WORD_END}`,
-        "dgiu",
-      ),
-    },
     {
       source: "number",
       kind,
@@ -670,118 +607,6 @@ const bindingEvidence = (
   return null;
 };
 
-type DocumentInstrumentCandidate = {
-  keys: readonly string[];
-  closed: boolean;
-  nationalModifier: boolean;
-};
-const occurrenceKey = ({ start, end }: EuCitationSpan): string =>
-  `${start}:${end}`;
-
-/** Positive inheritance is forward-only. Later evidence can only veto it. */
-const bindSameInstrumentInDocument = (
-  references: readonly EuInstrumentReferenceAnalysis[],
-  candidates: ReadonlyMap<string, DocumentInstrumentCandidate>,
-  headings: readonly LawScopeHeading[],
-): EuInstrumentReferenceAnalysis[] => {
-  // A heading can veto an inherited identity, never establish an EU identity.
-  let headingAt = 0;
-  let scope: LawScopeHeading["scope"] | undefined;
-  const scoped = references.map((item) => {
-    while (headingAt < headings.length) {
-      const heading = headings.at(headingAt);
-      if (heading === undefined) {
-        panic("document scope sweep lost its heading");
-      }
-      if (heading.start >= item.start) {
-        break;
-      }
-      scope = heading.scope;
-      headingAt++;
-    }
-    if (
-      item.status === "unbound" &&
-      item.reason === "missing-eu-evidence" &&
-      (scope === "national" ||
-        candidates.get(occurrenceKey(item))?.nationalModifier === true)
-    ) {
-      return {
-        ...item,
-        reason: "contradictory-instrument-context",
-      } satisfies EuInstrumentReferenceAnalysis;
-    }
-    return item;
-  });
-  const declarations = new Map<
-    string,
-    Extract<EuInstrumentReferenceAnalysis, { status: "resolved" }>
-  >();
-  const blocked = new Set<string>();
-  for (const item of scoped) {
-    if (item.status === "resolved" && item.source === "number") {
-      const previous = declarations.get(item.act.celex);
-      if (previous === undefined || item.start < previous.start) {
-        declarations.set(item.act.celex, item);
-      }
-    } else if (
-      item.status === "unbound" &&
-      (item.reason === "contradictory-collection" ||
-        item.reason === "contradictory-instrument-context" ||
-        item.reason === "ambiguous-numbering" ||
-        item.reason === "invalid-numbering")
-    ) {
-      for (const key of candidates.get(occurrenceKey(item))?.keys ?? []) {
-        blocked.add(key);
-      }
-    }
-  }
-  return scoped.map((item) => {
-    if (item.status !== "unbound" || item.reason !== "missing-eu-evidence") {
-      return item;
-    }
-    const candidate = candidates.get(occurrenceKey(item));
-    if (candidate === undefined) {
-      return item;
-    }
-    const matches = candidate.keys.flatMap((key) => {
-      const declaration = declarations.get(key);
-      return declaration === undefined ? [] : [declaration];
-    });
-    if (matches.length > 1 || candidate.keys.some((key) => blocked.has(key))) {
-      return {
-        ...item,
-        reason: "conflicting-instruments",
-      } satisfies EuInstrumentReferenceAnalysis;
-    }
-    const prior = matches.at(0);
-    if (prior === undefined) {
-      return item;
-    }
-    if (prior.end > item.start) {
-      return {
-        ...item,
-        reason: "no-prior-instrument-evidence",
-      } satisfies EuInstrumentReferenceAnalysis;
-    }
-    if (!candidate.closed) {
-      return {
-        ...item,
-        reason: "unsupported-instrument-continuation",
-      } satisfies EuInstrumentReferenceAnalysis;
-    }
-    return {
-      start: item.start,
-      end: item.end,
-      status: "resolved",
-      source: "same-instrument-in-document",
-      evidence: "same-instrument-in-document",
-      evidenceSpan: { start: prior.start, end: prior.end },
-      act: prior.act,
-      appliedVersion: { type: "not_stated" },
-    } satisfies EuInstrumentReferenceAnalysis;
-  });
-};
-
 /** Inspect explicit mentions; missing EU evidence and numbering ambiguity stay typed. */
 export const inspectEuInstrumentReferences = (
   text: string,
@@ -792,25 +617,11 @@ export const inspectEuInstrumentReferences = (
     return [];
   }
   const found: EuInstrumentReferenceAnalysis[] = [];
-  const documentCandidates = new Map<string, DocumentInstrumentCandidate>();
   for (const rule of INSTRUMENT_RULES) {
     for (const match of text.matchAll(rule.pattern)) {
       const span = { start: match.index, end: match.index + match[0].length };
       const groups = match.groups ?? {};
       const evidence = bindingEvidence(rule, match, text);
-      if (rule.source === "number") {
-        documentCandidates.set(occurrenceKey(span), {
-          keys: numberedActCandidates(rule.kind, groups, maxYear).map(
-            (act) => act.celex,
-          ),
-          nationalModifier: NATIONAL_MODIFIER.test(
-            text.slice(Math.max(0, span.start - PATH_WINDOW), span.start),
-          ),
-          closed: DOCUMENT_MENTION_END.test(
-            text.slice(span.end, span.end + PATH_WINDOW),
-          ),
-        });
-      }
       if (
         CONTRADICTORY_COLLECTION.test(
           text.slice(span.end, span.end + PATH_WINDOW),
@@ -884,18 +695,7 @@ export const inspectEuInstrumentReferences = (
     ends.set(key, item.end);
     deduplicated.push(item);
   }
-  const headings = [...text.matchAll(LAW_HEADINGS)].map(
-    (match) =>
-      ({
-        start: match.index,
-        scope: match.groups?.["national"] !== undefined ? "national" : "eu",
-      }) as const satisfies LawScopeHeading,
-  );
-  return bindSameInstrumentInDocument(
-    deduplicated,
-    documentCandidates,
-    headings,
-  );
+  return deduplicated;
 };
 
 export const locateEuInstrumentReferences = (

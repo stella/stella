@@ -905,142 +905,6 @@ describe("legacy numbering and complete article qualification", () => {
   });
 });
 
-describe("same numbered instrument within one document", () => {
-  test.each([
-    [
-      "Regulation (EU) 2016/679. Article 6 of Regulation 2016/679",
-      "32016R0679",
-    ],
-    ["Directive 93/13/EWG. art. 6 ust. 1 dyrektywy 1993/13", "31993L0013"],
-    [
-      "rozporządzenia Rady (WE) nr 6/2002. art. 6 rozporządzenia Rady nr 6/2002",
-      "32002R0006",
-    ],
-    ["(EU) 2016/679 rendelet. 2016/679 rendelet 6. cikke", "32016R0679"],
-    [
-      "Regulation (EC) No 2016/99. Article 6 of Regulation 2016/99",
-      "31999R2016",
-    ],
-  ])(
-    "an earlier explicit identity determines the later identical number in %s",
-    (text, celex) => {
-      const citations = locateEuProvisionCitations(text);
-      expect(citations).toHaveLength(1);
-      const citation = citations.at(0);
-      expect(citation?.act.celex).toBe(celex);
-      expect(citation?.source).toBe("same-instrument-in-document");
-      expect(citation).toBeDefined();
-      if (citation === undefined) {
-        return;
-      }
-      expect(citation.evidenceSpan.end).toBeLessThanOrEqual(
-        citation.instrumentSpan.start,
-      );
-      expect(
-        text.slice(citation.evidenceSpan.start, citation.evidenceSpan.end),
-      ).toMatch(/EU|EC|EWG|WE/u);
-    },
-  );
-
-  test.each([
-    "Regulation (EU) 2016/679. Article 6 of Regulation 2016/678",
-    "Directive (EU) 2016/679. Article 6 of Regulation 2016/679",
-    "GDPR. Article 6 of Regulation 2016/679",
-    "Regulation (EU) 2016/679. Article 6 of Regulation 2016/679 of the Council of York",
-    "Regulation (WE) nr 12/2010. art. 6 rozporządzenia nr 12/2010 Rady Ministrów",
-    "Regulation (EU) No 12/2014. art. 5 del regolamento n. 12/2014 del Comune di Milano",
-    "Regulation (EU) No 12/2014. čl. 5 nařízení č. 12/2014 Statutárního města Brna",
-  ])(
-    "different or unresolved identities do not inherit EU evidence in %s",
-    (text) => {
-      expect(locateEuProvisionCitations(text)).toEqual([]);
-    },
-  );
-
-  test("a later explicit mention never binds an earlier bare mention", () => {
-    const text = "Article 6 of Regulation 2016/679. Regulation (EU) 2016/679";
-    expect(locateEuProvisionCitations(text)).toEqual([]);
-    expect(inspectEuProvisionCitations(text)).toContainEqual(
-      expect.objectContaining({
-        status: "unbound",
-        reason: "no-prior-instrument-evidence",
-      }),
-    );
-  });
-
-  test("later conflicting number readings veto every bare mention", () => {
-    const text =
-      "Regulation (EU) 2016/99. Article 6 of Regulation 2016/99. Regulation (EEC) No 2016/99";
-    expect(locateEuProvisionCitations(text)).toEqual([]);
-    expect(inspectEuProvisionCitations(text)).toContainEqual(
-      expect.objectContaining({
-        status: "unbound",
-        reason: "conflicting-instruments",
-      }),
-    );
-  });
-
-  test("an explicit national collection prevents inheritance for that identifier", () => {
-    const text =
-      "Regulation (EU) No 12/2010. Article 6 of Regulation 12/2010. nařízení č. 12/2010 Sb.";
-    expect(locateEuProvisionCitations(text)).toEqual([]);
-    expect(inspectEuProvisionCitations(text)).toContainEqual(
-      expect.objectContaining({
-        status: "unbound",
-        reason: "conflicting-instruments",
-      }),
-    );
-  });
-
-  test("instrument declarations never persist between documents", () => {
-    locateEuInstrumentReferences("Regulation (EU) 2016/679");
-    expect(
-      locateEuProvisionCitations("Article 6 of Regulation 2016/679"),
-    ).toEqual([]);
-  });
-});
-
-test.each([
-  "Nariadenie (EÚ) 2018/1725. článku 46 nariadenia 2018/1725, keďže prenos vyžaduje sprístupnenie údajov.",
-  "Nariadenie (EÚ) 2018/1725. článku 46 nariadenia 2018/1725 (pozri bod 101 vyššie).",
-  "Dyrektywy Rady 93/13/EWG. art. 6 ust. 1 dyrektywy 93/13 w zw. z art. 47 Karty Praw Podstawowych Unii Europejskiej.",
-])(
-  "explicit clause syntax closes a document-local numbered mention in %s",
-  (text) => {
-    expect(
-      locateEuProvisionCitations(text).some(
-        (citation) => citation.source === "same-instrument-in-document",
-      ),
-    ).toBe(true);
-  },
-);
-
-test.each([
-  "Regulation (EU) 2019/12. Domestic law: Article 2 of Regulation 2019/12.",
-  "Regulation (EU) 2019/12. National Regulation 2019/12.",
-  "Regulation (EU) 2019/12. (domestic Regulation 2019/12).",
-  "Regulation (EU) 2019/12. Domestic law:\nArticle 2 of Regulation 2019/12.",
-])("explicit national scope does not inherit an EU identity in %s", (text) => {
-  expect(locateEuProvisionCitations(text)).toEqual([]);
-  expect(
-    locateEuInstrumentReferences(text).filter(
-      (item) => item.source === "same-instrument-in-document",
-    ),
-  ).toEqual([]);
-  expect(inspectEuInstrumentReferences(text)).toContainEqual(
-    expect.objectContaining({
-      status: "unbound",
-      reason: "contradictory-instrument-context",
-    }),
-  );
-});
-
-test("a law heading cannot supply an instrument identity", () => {
-  expect(
-    locateEuProvisionCitations("EU law: Article 2 of Regulation 2019/12."),
-  ).toEqual([]);
-});
-
 test("an explicitly named historical EU issuer supplies legacy era evidence", () => {
   expect(
     locateEuProvisionCitations(
@@ -1049,22 +913,64 @@ test("an explicitly named historical EU issuer supplies legacy era evidence", ()
   ).toBe("31999R2016");
 });
 
-test.each([
-  "Regulation (EU) 2019/12. Domestic law: Article 2, Article 3 and Article 4 of Regulation 2019/12.",
-  "Regulation (EU) 2019/12. National Regulation 2019/12: Articles 2, 3 and 4.",
-])(
-  "a national same-number instrument never inherits EU identity for an article list in %s",
-  (text) => {
-    expect(locateEuProvisionCitations(text)).toEqual([]);
-    const instruments = inspectEuInstrumentReferences(text);
+describe("pre-2015 year-first pairs", () => {
+  const pairs = ["2014/12", "2013/10", "1999/14"] as const;
+  test.each([...pairs, "2014/2010"])(
+    "modern regulation %s remains ambiguous",
+    (pair) => {
+      const text = `Article 5 of Regulation (EU) ${pair}`;
+      expect(locateEuProvisionCitations(text)).toEqual([]);
+      expect(inspectEuProvisionCitations(text)).toContainEqual(
+        expect.objectContaining({
+          status: "unbound",
+          reason: "ambiguous-numbering",
+        }),
+      );
+    },
+  );
+  test.each([...pairs, "2014/2010"])(
+    "a number label cannot decide modern regulation %s",
+    (pair) => {
+      expect(
+        inspectEuProvisionCitations(`Article 5 of Regulation (EU) No ${pair}`),
+      ).toContainEqual(
+        expect.objectContaining({
+          status: "unbound",
+          reason: "ambiguous-numbering",
+        }),
+      );
+    },
+  );
+  test.each([
+    ["2014/12", "32012R2014"],
+    ["2013/10", "32010R2013"],
+    ["1999/14", "32014R1999"],
+  ])("legacy evidence decides regulation %s", (pair, celex) => {
     expect(
-      instruments.filter((item) => item.status === "resolved"),
-    ).toHaveLength(1);
-    expect(instruments).toContainEqual(
-      expect.objectContaining({
-        status: "unbound",
-        reason: "contradictory-instrument-context",
-      }),
-    );
-  },
-);
+      locateEuProvisionCitations(`Article 5 of Regulation (EC) No ${pair}`).at(
+        0,
+      )?.act.celex,
+    ).toBe(celex);
+  });
+  test.each([
+    ["2014/12", "32014L0012"],
+    ["2013/10", "32013L0010"],
+    ["1999/14", "31999L0014"],
+  ])("the directive kind decides year-first order in %s", (pair, celex) => {
+    for (const label of ["", "No "]) {
+      expect(
+        locateEuProvisionCitations(
+          `Article 5 of Directive (EU) ${label}${pair}`,
+        ).at(0)?.act.celex,
+      ).toBe(celex);
+    }
+  });
+  test.each(pairs)(
+    "unsupported decision %s produces no regulation identity",
+    (pair) => {
+      expect(
+        locateEuProvisionCitations(`Article 5 of Decision (EU) ${pair}`),
+      ).toEqual([]);
+    },
+  );
+});
