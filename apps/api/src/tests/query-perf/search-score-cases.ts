@@ -29,13 +29,6 @@ import {
 } from "./search-score-engine";
 
 /**
- * One scorecard case per call shape: the `search_case_law` arguments that make
- * a call of that shape on the request work fixture, and the decisions that
- * answer it. Built from one total record per shape dimension, so a dimension
- * value added to the shape does not compile until it has a case, and the
- * product covers every shape (`search-score.test.ts` checks both).
- */
-/**
  * A case's key: its call's shape, or the shape plus a variant after `+` for a
  * further case of a shape every scorecard already holds.
  */
@@ -46,6 +39,13 @@ export type SearchScoreCaseKey =
 export const searchScoreCaseShapeKey = (key: string): string =>
   key.split("+", 1).at(0) ?? key;
 
+/**
+ * One scorecard case per call shape: the `search_case_law` arguments that make
+ * a call of that shape on the request work fixture, and the decisions that
+ * answer it. Built from one total record per shape dimension, so a dimension
+ * value added to the shape does not compile until it has a case, and the
+ * product covers every shape (`search-score.test.ts` checks both).
+ */
 export type SearchScoreCase = {
   key: SearchScoreCaseKey;
   shape: SearchCallShape;
