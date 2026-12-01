@@ -10,6 +10,12 @@ import { runGatedTests, runTestBatches } from "./run-gated-tests";
  */
 const REQUEST_WORK_FILE = "src/tests/query-perf/request-work.test.ts";
 const REQUEST_WORK_PRELOAD = "./src/tests/query-perf/request-work-env.ts";
+/** The search scorecard measures the same search path, in shard 2. */
+const SEARCH_SCORE_FILE = "src/tests/query-perf/search-score.test.ts";
+const CORPUS_INDEX_FILES: ReadonlySet<string> = new Set([
+  REQUEST_WORK_FILE,
+  SEARCH_SCORE_FILE,
+]);
 
 const SHARD_1_ONLY_FILES = new Set([
   "src/tests/query-perf/redaction-tombstones.test.ts",
@@ -36,14 +42,14 @@ if (
       for (const { batches, preload } of [
         {
           batches: isolateSharedTableDdlTests(
-            files.filter((file) => file !== REQUEST_WORK_FILE),
+            files.filter((file) => !CORPUS_INDEX_FILES.has(file)),
           ),
           preload: undefined,
         },
         {
-          batches: files.includes(REQUEST_WORK_FILE)
-            ? [[REQUEST_WORK_FILE]]
-            : [],
+          batches: files
+            .filter((file) => CORPUS_INDEX_FILES.has(file))
+            .map((file) => [file]),
           preload: REQUEST_WORK_PRELOAD,
         },
       ]) {

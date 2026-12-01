@@ -27,13 +27,14 @@ import { measureJobStatements } from "./statement-measurement";
  * transaction as the public-law reader role under the public read guards,
  * as `publicLawReadDb` does in production.
  */
-const measuredCaseLawDb = (database: GatedTestDb) =>
+const measuredCaseLawDb = (database: GatedTestDb, onRead: () => void) =>
   asTestRaw<CaseLawPublicReadDb>(
     async <T>(
       read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
       options?: Parameters<CaseLawPublicReadDb>[1],
-    ): Promise<T> =>
-      await database.transaction(async (tx) => {
+    ): Promise<T> => {
+      onRead();
+      return await database.transaction(async (tx) => {
         await setSharedPublicLawReaderRole(tx);
         await configureReadTransaction(
           tx,
@@ -41,7 +42,8 @@ const measuredCaseLawDb = (database: GatedTestDb) =>
           EXTERNAL_PUBLIC_LAW_READ_GUARDS,
         );
         return await read(asTestRaw<CaseLawPublicReadTransaction>(tx));
-      }),
+      });
+    },
   );
 
 type RequestWorkStatement = {
@@ -70,6 +72,8 @@ type MeasureRequestWorkOptions<T> = {
    */
   processDatabase: string;
   run: (caseLawDb: CaseLawPublicReadDb) => Promise<T>;
+  /** Called as each read opens, in the context of the code that opened it. */
+  onRead?: () => void;
 };
 
 /** Sessions the process's own pools hold open on its configured database. */
@@ -99,13 +103,14 @@ export const measureRequestWork = async <T>({
   database,
   processDatabase,
   run,
+  onRead = () => undefined,
 }: MeasureRequestWorkOptions<T>): Promise<RequestWork<T>> => {
   const measured = await measureJobStatements({
     database,
     // Pages are the gate here; time is not resampled.
     overTimeAllowance: () => false,
     run: async (measuredDatabase) =>
-      await run(measuredCaseLawDb(measuredDatabase)),
+      await run(measuredCaseLawDb(measuredDatabase, onRead)),
   });
   const escaped = await processSessions(database, processDatabase);
   if (escaped > 0) {

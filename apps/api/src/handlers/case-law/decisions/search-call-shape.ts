@@ -27,7 +27,7 @@ export const SEARCH_CALL_INTENT = {
   provision: "provision",
 } as const;
 
-type SearchCallIntent =
+export type SearchCallIntent =
   (typeof SEARCH_CALL_INTENT)[keyof typeof SEARCH_CALL_INTENT];
 
 export const SEARCH_CALL_FILTER = {
@@ -39,7 +39,7 @@ export const SEARCH_CALL_FILTER = {
   other: "other",
 } as const;
 
-type SearchCallFilter =
+export type SearchCallFilter =
   (typeof SEARCH_CALL_FILTER)[keyof typeof SEARCH_CALL_FILTER];
 
 export const SEARCH_CALL_PHRASINGS = {
@@ -48,7 +48,7 @@ export const SEARCH_CALL_PHRASINGS = {
   many: "4-5",
 } as const;
 
-type SearchCallPhrasings =
+export type SearchCallPhrasings =
   (typeof SEARCH_CALL_PHRASINGS)[keyof typeof SEARCH_CALL_PHRASINGS];
 
 export const SEARCH_CALL_PAGE = {
@@ -57,7 +57,8 @@ export const SEARCH_CALL_PAGE = {
   deep: "deep",
 } as const;
 
-type SearchCallPage = (typeof SEARCH_CALL_PAGE)[keyof typeof SEARCH_CALL_PAGE];
+export type SearchCallPage =
+  (typeof SEARCH_CALL_PAGE)[keyof typeof SEARCH_CALL_PAGE];
 
 export type SearchCallShape =
   | {
@@ -74,6 +75,34 @@ export type SearchCallShape =
       phrasings: typeof SEARCH_CALL_PHRASINGS.one;
       page: SearchCallPage;
     };
+
+type ShapeKeyOf<TShape> = TShape extends {
+  intent: infer TIntent extends string;
+  filter: infer TFilter extends string;
+  phrasings: infer TPhrasings extends string;
+  page: infer TPage extends string;
+}
+  ? `${TIntent}/${TFilter}/${TPhrasings}/${TPage}`
+  : never;
+
+/** One string per shape, the key a record and a scorecard group by. */
+export type SearchCallShapeKey = ShapeKeyOf<SearchCallShape>;
+
+export const searchCallShapeKey = (
+  shape: SearchCallShape,
+): SearchCallShapeKey => {
+  switch (shape.intent) {
+    case SEARCH_CALL_INTENT.provision:
+      return `${shape.intent}/${shape.filter}/${shape.phrasings}/${shape.page}`;
+    case SEARCH_CALL_INTENT.identifier:
+    case SEARCH_CALL_INTENT.term:
+    case SEARCH_CALL_INTENT.phrase:
+      return `${shape.intent}/${shape.filter}/${shape.phrasings}/${shape.page}`;
+    default:
+      shape satisfies never;
+      return panic("Unhandled search call intent");
+  }
+};
 
 /**
  * What one input parameter says about a call's shape. Every parameter of a

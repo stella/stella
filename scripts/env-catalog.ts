@@ -2052,6 +2052,9 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_POSTGRES_TESTS",
   "QUERY_PERF_SHARD",
   "STELLA_RUN_QUERY_PERF_TESTS",
+  // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.
+  "SEARCH_SCORE_OUTPUT",
+  "SEARCH_SCORE_ONLY",
   "STELLA_RUN_VALKEY_TESTS",
   "STELLA_SEED_ID_NAMESPACE",
   "STELLA_SEED_LOCALE",
