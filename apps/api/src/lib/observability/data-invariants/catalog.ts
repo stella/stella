@@ -91,8 +91,9 @@ export const productionDataInvariants = (
       canaries: env.DATA_INVARIANT_CASE_LAW_CANARIES,
       search: searchCaseLawCanary,
     }),
+    // The owner's connection: the census compares withheld sources too.
     [DATA_INVARIANT_ID.caseLawCalendarCounts]: caseLawCalendarCountsInvariant({
-      caseLawDb: caseLawPublicReadDb,
+      db: schedulerDb,
       countries: PUBLIC_CASE_LAW_PAGE_COUNTRIES,
     }),
     [DATA_INVARIANT_ID.queryExpansionDictionaries]:

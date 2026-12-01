@@ -18,9 +18,10 @@ export const SEED_CASE_LAW_CALENDAR_COUNTS_TASK =
 /**
  * Projects every published decision written before the calendar triggers
  * existed, in load-governed bounded runs. A batch only inserts projections,
- * so a decision a writer projected first is never counted twice. Its
- * governed table is the calendar queue: the work it adds is the deltas the
- * fold drains, so a held batch waits out autovacuum on that queue.
+ * so a decision a writer projected first is never counted twice, and it folds
+ * the deltas it emitted before it commits. It is governed on the decisions it
+ * locks, as other decision maintenance is, so the maintenance admission holds
+ * it whenever the population or calendar queue is above its high water.
  */
 export const createCaseLawCalendarSeedTask = (
   options?: Parameters<typeof createCaseLawCountSeedTask>[1],
@@ -28,7 +29,7 @@ export const createCaseLawCalendarSeedTask = (
   createCaseLawCountSeedTask(
     {
       repairName: SCHEDULER_BACKFILL_IDS.calendarSeed,
-      tableName: "case_law_calendar_deltas",
+      tableName: "case_law_decisions",
       isComplete: async (db) => {
         const [state] = await db
           .select({ phase: caseLawCalendarSeedState.phase })

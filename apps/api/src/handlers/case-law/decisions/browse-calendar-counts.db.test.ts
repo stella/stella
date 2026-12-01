@@ -29,8 +29,12 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { caseLawCalendarCountsInvariant } from "@/api/lib/observability/data-invariants/case-law-calendar";
+import { logger } from "@/api/lib/observability/logger";
+import { createCaseLawCalendarSeedTask } from "@/api/lib/scheduler/tasks/case-law-calendar-seed";
+import type { SchedulerTask } from "@/api/lib/scheduler/types";
 import { isRecord } from "@/api/lib/type-guards";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   createTestPglite,
   withPublicLawReaderRole,
@@ -513,58 +517,310 @@ test(
   DB_TEST_TIMEOUT_MS,
 );
 
-// timeout: the census reads every level twice on an embedded Postgres.
+/**
+ * The owner's census connection. After each transaction's first statement
+ * it records the isolation and access the transaction actually runs under.
+ */
+const censusModes: unknown[] = [];
+const censusDb = {
+  transaction: async <T>(
+    run: (tx: { execute: typeof db.execute }) => Promise<T>,
+  ): Promise<T> =>
+    await db.transaction(async (tx) => {
+      let first = true;
+      const recording = {
+        execute: async (statement: Parameters<typeof db.execute>[0]) => {
+          const result = await tx.execute(statement);
+          if (first) {
+            first = false;
+            censusModes.push(
+              ...executedRows(
+                await tx.execute(
+                  sql`SELECT current_setting('transaction_isolation') AS isolation, current_setting('transaction_read_only') AS "readOnly"`,
+                ),
+              ),
+            );
+          }
+          return result;
+        },
+      };
+      return await run(asTestRaw(recording));
+    }),
+};
+
+const census = () =>
+  caseLawCalendarCountsInvariant({ db: censusDb, countries: [COUNTRY] });
+
+const censusAt = (hour: number) => ({
+  now: new Date(Date.UTC(2026, 11, 1, hour)),
+  signal: new AbortController().signal,
+});
+
+const publishedIn = (court: (typeof COURTS)[number], date: string) =>
+  decisionValues(createSafeId<"caseLawDecision">(), {
+    court,
+    source: "open",
+    date,
+    publication: "published",
+  });
+
+// timeout: the census reads every compared range twice on an embedded Postgres.
 test(
-  "the census holds while the counts equal the walk and names a court that drifts",
+  "the census holds on consistent counts, in one read-only repeatable-read snapshot, with the queue beyond the request window",
   async () => {
     await resetCourts();
-    await db.insert(caseLawDecisions).values(
-      COURTS.map((court) =>
-        decisionValues(createSafeId<"caseLawDecision">(), {
-          court,
-          source: "open",
-          date: "2020-06-15",
-          publication: "published",
-        }),
-      ),
-    );
+    await db
+      .insert(caseLawDecisions)
+      .values(COURTS.map((court) => publishedIn(court, "2020-06-15")));
     await foldAll();
     await answerByCalendar();
-    const invariant = caseLawCalendarCountsInvariant({
-      caseLawDb,
-      countries: [COUNTRY],
-    });
-    const context = {
-      now: new Date("2026-12-01T10:00:00.000Z"),
-      signal: new AbortController().signal,
-    };
-    expect(await invariant.check(context)).toEqual({
+    censusModes.length = 0;
+    expect(await census().check(censusAt(10))).toEqual({
       status: "held",
       checked: 3,
     });
+    expect(censusModes).toEqual([
+      { isolation: "repeatable read", readOnly: "on" },
+    ]);
 
-    // A day row no decision accounts for: the counts drift from the walk.
+    // Pending deltas, and the queue's identities far past the fold: requests
+    // fall back to the walk, the census still compares the whole queue.
+    await db
+      .insert(caseLawDecisions)
+      .values(COURTS.map((court) => publishedIn(court, "2020-06-16")));
     await db.execute(sql`
-      INSERT INTO public.case_law_calendar_counts (country, court, granularity, period, source_id, total)
-      VALUES (${COUNTRY}, ${COURTS[1]}, 'day', '2020-06-16', ${openSourceId}, 1)
+      SELECT setval(pg_get_serial_sequence('public.case_law_calendar_deltas', 'id'),
+        (SELECT last_value FROM public.case_law_calendar_deltas_id_seq) + 20000)
     `);
-    expect(await invariant.check(context)).toEqual({
-      status: "violated",
+    expect(
+      executedRows(
+        await db.execute(
+          sql`SELECT public.case_law_calendar_ready(${COUNTRY}) AS ready`,
+        ),
+      ),
+    ).toEqual([{ ready: false }]);
+    expect(await census().check(censusAt(10))).toEqual({
+      status: "held",
       checked: 3,
-      findings: [
-        {
-          target: `${COUNTRY}:${COURTS[1]}`,
-          reason: "calendar-mismatch",
-          // That month's days disagree; its month row still agrees.
-          observed: 1,
-          expected: "every compared level equal to the walk",
-        },
-      ],
+    });
+    // Two more folds: one to look, one to settle past the jump.
+    await foldAll();
+    await foldAll();
+    await db.execute(
+      sql`SELECT * FROM public.fold_case_law_calendar_counts(2048)`,
+    );
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: the census reads every compared range twice on an embedded Postgres.
+test(
+  "the census finds drift in a withheld source's counts",
+  async () => {
+    await resetCourts();
+    await db.insert(caseLawDecisions).values([
+      publishedIn(COURTS[0], "2020-06-15"),
+      decisionValues(createSafeId<"caseLawDecision">(), {
+        court: COURTS[0],
+        source: "withheld",
+        date: "2020-06-15",
+        publication: "published",
+      }),
+    ]);
+    await foldAll();
+    await answerByCalendar();
+    expect(await census().check(censusAt(10))).toMatchObject({
+      status: "held",
     });
     await db.execute(sql`
-      DELETE FROM public.case_law_calendar_counts
-      WHERE court = ${COURTS[1]} AND period = '2020-06-16'
+      UPDATE public.case_law_calendar_counts SET total = total + 1
+      WHERE court = ${COURTS[0]} AND source_id = ${withheldSourceId} AND granularity = 'day'
     `);
+    expect(await census().check(censusAt(10))).toMatchObject({
+      status: "violated",
+      findings: [
+        { target: `${COUNTRY}:${COURTS[0]}`, reason: "calendar-mismatch" },
+      ],
+    });
+    await resetCourts();
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: a day of hourly census runs on an embedded Postgres.
+test(
+  "over a day of hourly runs the census reaches drift in an older month",
+  async () => {
+    await resetCourts();
+    await db
+      .insert(caseLawDecisions)
+      .values([
+        publishedIn(COURTS[0], "2018-03-10"),
+        publishedIn(COURTS[0], "2019-03-10"),
+        publishedIn(COURTS[0], "2020-06-15"),
+      ]);
+    await foldAll();
+    await answerByCalendar();
+    await db.execute(sql`
+      UPDATE public.case_law_calendar_counts SET total = total + 1
+      WHERE court = ${COURTS[0]} AND granularity = 'month' AND period = '2018-03-01'
+    `);
+    const verdicts = [];
+    for (let hour = 0; hour < 24; hour += 1) {
+      // db-await-in-loop: one census run per hour of the day.
+      verdicts.push(await census().check(censusAt(hour)));
+    }
+    expect(verdicts.some(({ status }) => status === "violated")).toBe(true);
+    await resetCourts();
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: a seed batch and its drain on an embedded Postgres.
+test(
+  "a seed batch folds what it emitted and what was queued ahead before it commits",
+  async () => {
+    await resetCourts();
+    await db.execute(
+      sql`ALTER TABLE public.case_law_decisions DISABLE TRIGGER case_law_calendar_decision_write`,
+    );
+    await db
+      .insert(caseLawDecisions)
+      .values(
+        Array.from({ length: 200 }, (_, index) =>
+          publishedIn(
+            COURTS[index % COURTS.length] ?? panic("court"),
+            `2020-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
+          ),
+        ),
+      );
+    await db.execute(
+      sql`ALTER TABLE public.case_law_decisions ENABLE TRIGGER case_law_calendar_decision_write`,
+    );
+    // A queue ahead of the seed's own deltas, netting to nothing.
+    await db.execute(sql`
+      INSERT INTO public.case_law_calendar_deltas (country, court, granularity, period, source_id, delta)
+      SELECT ${COUNTRY}, 'Calendar Neutral Court', 'day', '2020-01-01', ${openSourceId},
+        CASE WHEN step % 2 = 0 THEN 1 ELSE -1 END
+      FROM generate_series(1, 3000) step
+    `);
+    await db
+      .update(caseLawCalendarSeedState)
+      .set({ phase: "scan", sourceId: null, cursor: null })
+      .where(eq(caseLawCalendarSeedState.slot, 0));
+    await db.execute(
+      sql`SELECT * FROM public.seed_case_law_calendar_counts(256)`,
+    );
+    expect(
+      executedRows(
+        await db.execute(
+          sql`SELECT count(*)::integer AS pending FROM public.case_law_calendar_deltas`,
+        ),
+      ),
+    ).toEqual([{ pending: 0 }]);
+    for (let round = 0; round < 32; round += 1) {
+      // db-await-in-loop: the seed's batches run one after another.
+      const row = executedRows(
+        await db.execute(
+          sql`SELECT done FROM public.seed_case_law_calendar_counts(256)`,
+        ),
+      ).at(0);
+      if (isRecord(row) && row["done"] === true) {
+        break;
+      }
+    }
+    await expectCalendarEqualsWalk();
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+test("the calendar seed is governed on the decisions it locks", async () => {
+  await db
+    .update(caseLawCalendarSeedState)
+    .set({ phase: "scan" })
+    .where(eq(caseLawCalendarSeedState.slot, 0));
+  const governed: string[] = [];
+  const task: SchedulerTask = createCaseLawCalendarSeedTask({
+    createRuntime: (options) => {
+      governed.push(options.tableName);
+      return panic("Governance recorded");
+    },
+  });
+  await rejectionOf(
+    Promise.resolve(
+      task({
+        db: asTestRaw(db),
+        logger,
+        runId: createSafeId<"schedulerJobRun">(),
+        signal: new AbortController().signal,
+        scheduleContinuation: () => {},
+        dueAt: asTestRaw({ claimedAtDate: () => new Date(0) }),
+        job: asTestRaw({}),
+        payload: null,
+      }),
+    ),
+  );
+  expect(governed).toEqual(["case_law_decisions"]);
+  await db
+    .update(caseLawCalendarSeedState)
+    .set({ phase: "complete" })
+    .where(eq(caseLawCalendarSeedState.slot, 0));
+});
+
+test("the counts answer only once the population seed is complete", async () => {
+  await answerByCalendar();
+  const ready = async () =>
+    executedRows(
+      await db.execute(
+        sql`SELECT public.case_law_calendar_ready(${COUNTRY}) AS ready`,
+      ),
+    );
+  expect(await ready()).toEqual([{ ready: true }]);
+  await db.execute(
+    sql`UPDATE public.case_law_population_seed_state SET phase = 'scan' WHERE slot = 0`,
+  );
+  expect(await ready()).toEqual([{ ready: false }]);
+  await db.execute(
+    sql`UPDATE public.case_law_population_seed_state SET phase = 'complete' WHERE slot = 0`,
+  );
+});
+
+// timeout: a handful of writes and every level read twice on an embedded Postgres.
+test(
+  "an unrelated update leaves the projection untouched, and a new id moves it",
+  async () => {
+    await resetCourts();
+    const decision = publishedIn(COURTS[0], "2020-06-15");
+    await db.insert(caseLawDecisions).values(decision);
+    const lockedBy = async (id: SafeId<"caseLawDecision">) =>
+      executedRows(
+        await db.execute(sql`
+          SELECT xmax::text AS locked_by FROM public.case_law_calendar_projections
+          WHERE decision_id = ${id}
+        `),
+      );
+    expect(await lockedBy(decision.id)).toEqual([{ locked_by: "0" }]);
+    await db
+      .update(caseLawDecisions)
+      .set({ language: "sk" })
+      .where(eq(caseLawDecisions.id, decision.id));
+    expect(await lockedBy(decision.id)).toEqual([{ locked_by: "0" }]);
+
+    const moved = createSafeId<"caseLawDecision">();
+    await db
+      .update(caseLawDecisions)
+      .set({ id: moved })
+      .where(eq(caseLawDecisions.id, decision.id));
+    expect(
+      executedRows(
+        await db.execute(sql`
+          SELECT decision_id::text AS id FROM public.case_law_calendar_projections
+          WHERE decision_id IN (${decision.id}, ${moved})
+        `),
+      ),
+    ).toEqual([{ id: moved }]);
+    await foldAll();
+    await expectCalendarEqualsWalk();
   },
   DB_TEST_TIMEOUT_MS,
 );

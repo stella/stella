@@ -402,17 +402,6 @@ export const readCalendarLevel = async (
     readPeriods(await tx.execute(levelStatement(country, level, source))),
   );
 
-/** Whether the folded counts answer for the country. */
-export const isCalendarReady = async (
-  tx: CaseLawPublicReadTransaction,
-  country: string,
-): Promise<boolean> =>
-  executedRows(
-    await tx.execute(
-      sql`SELECT public.case_law_calendar_ready(${country}) AS ready`,
-    ),
-  ).find(isRecord)?.["ready"] === true;
-
 export const readBrowseCalendarHandler = async (
   query: ReadBrowseCalendarQuery,
   caseLawDb: CaseLawPublicReadDb,

@@ -40,11 +40,15 @@ CREATE TABLE public.case_law_calendar_seed_state (
   cursor uuid,
   source_id uuid,
   phase text NOT NULL DEFAULT 'scan',
-  fold_generation integer NOT NULL DEFAULT 0,
   folded_at timestamptz,
-  -- The highest queue identity a fold has taken: the queue's identity
-  -- sequence minus this bounds the pending backlog without reading it.
+  -- Every queue identity at or below this is folded or was never committed:
+  -- the identity sequence minus this bounds the pending backlog from above.
   folded_through bigint NOT NULL DEFAULT 0,
+  -- The highest identity handed out when the fold last looked, and the first
+  -- transaction id not yet started then: once every transaction below it has
+  -- ended, no identity up to that one can still commit unseen.
+  unsettled_upto bigint,
+  unsettled_until bigint,
   CONSTRAINT case_law_calendar_seed_phase_valid CHECK (phase IN ('scan', 'fold', 'complete'))
 );--> statement-breakpoint
 INSERT INTO public.case_law_calendar_seed_state (slot) VALUES (0);--> statement-breakpoint
@@ -81,8 +85,8 @@ GRANT SELECT (id, country, court, granularity, period, source_id, delta) ON publ
 
 -- Whether the pending queue is inside the window the population counts use
 -- (16,384 deltas), read without touching the queue: identities handed out
--- minus the highest the fold has taken. A rolled-back or unfolded straggler
--- only reads the backlog as longer.
+-- minus the settled frontier. An identity an open transaction holds stays
+-- above the frontier until that transaction has ended, so it is counted.
 -- stella-migration-safety: reviewed security-definer - read-only bounded backlog assertion with fixed search path; exposes no queue rows or operational checkpoint
 CREATE FUNCTION public.case_law_calendar_fold_within_window()
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
@@ -95,16 +99,14 @@ $function$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.case_law_calendar_fold_within_window() FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.case_law_calendar_fold_within_window() TO stella_public_law_reader;--> statement-breakpoint
 
--- Folded counts plus the pending queue while it is inside its window: what
--- the census compares with the walk. Requests read the folded counts alone,
--- so no request reads the queue.
+-- Folded counts plus the whole pending queue: what the census compares with
+-- the walk. Requests read the folded counts alone and never the queue.
 CREATE VIEW public.case_law_calendar_counts_live WITH (security_invoker = true) AS
 SELECT country, court, granularity, period, source_id, sum(total)::integer AS total
 FROM (
   SELECT country, court, granularity, period, source_id, total FROM public.case_law_calendar_counts
   UNION ALL
   SELECT country, court, granularity, period, source_id, delta AS total FROM public.case_law_calendar_deltas
-  WHERE (SELECT public.case_law_calendar_fold_within_window())
 ) calendar
 GROUP BY country, court, granularity, period, source_id
 HAVING sum(total) <> 0;--> statement-breakpoint
@@ -158,7 +160,8 @@ REFERENCING OLD TABLE AS old_calendar_projections
 FOR EACH STATEMENT EXECUTE FUNCTION public.apply_case_law_calendar_projection();--> statement-breakpoint
 
 -- A published decision has one projection row with its court and date; any
--- other decision has none. Publication is the published view's predicate.
+-- other decision has none. Publication is the published view's predicate; a
+-- `-infinity` date is undated, as the walk's coalesce reads it.
 -- stella-migration-safety: reviewed security-definer - trigger-only function with fixed search path and PUBLIC execute revoked; only projects transition-table decisions in their transaction
 CREATE FUNCTION public.project_case_law_calendar_decision()
 RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER
@@ -173,19 +176,40 @@ BEGIN
     WHERE p.decision_id = ANY (ARRAY(SELECT d.id FROM old_calendar_decisions d));
     RETURN NULL;
   END IF;
-  -- Only an update can withdraw a projected decision; an insert has none yet.
-  IF TG_OP = 'UPDATE' THEN
-    DELETE FROM public.case_law_calendar_projections p
-    WHERE p.decision_id = ANY (ARRAY(
-      SELECT d.id FROM new_calendar_decisions d
-      WHERE NOT public.case_law_statute_citation_is_published(d.metadata, d.redacted_at)
-    ));
+  IF TG_OP = 'INSERT' THEN
+    INSERT INTO public.case_law_calendar_projections (decision_id, source_id, country, court, decision_date)
+    SELECT d.id, d.source_id, d.country, d.court, nullif(d.decision_date, '-infinity'::date)
+    FROM new_calendar_decisions d
+    WHERE public.case_law_statute_citation_is_published(d.metadata, d.redacted_at)
+    ORDER BY d.id
+    ON CONFLICT ON CONSTRAINT case_law_calendar_projections_pkey DO NOTHING;
+    RETURN NULL;
   END IF;
+  -- An update touches a projection only for a row whose identity, source,
+  -- country, court, date or publication changed: any other update reads the
+  -- two transition tables and writes nothing. (A column list cannot narrow a
+  -- trigger that keeps transition tables.) A row whose id changed leaves its
+  -- old projection behind, so that one goes first.
+  DELETE FROM public.case_law_calendar_projections p
+  WHERE p.decision_id = ANY (ARRAY(
+    SELECT o.id FROM old_calendar_decisions o
+    WHERE NOT EXISTS (SELECT 1 FROM new_calendar_decisions n WHERE n.id = o.id)
+    UNION ALL
+    SELECT n.id FROM new_calendar_decisions n
+    JOIN old_calendar_decisions o ON o.id = n.id
+    WHERE public.case_law_statute_citation_is_published(o.metadata, o.redacted_at)
+      AND NOT public.case_law_statute_citation_is_published(n.metadata, n.redacted_at)
+  ));
   INSERT INTO public.case_law_calendar_projections AS projection (decision_id, source_id, country, court, decision_date)
-  SELECT d.id, d.source_id, d.country, d.court, d.decision_date
-  FROM new_calendar_decisions d
-  WHERE public.case_law_statute_citation_is_published(d.metadata, d.redacted_at)
-  ORDER BY d.id
+  SELECT n.id, n.source_id, n.country, n.court, nullif(n.decision_date, '-infinity'::date)
+  FROM new_calendar_decisions n
+  LEFT JOIN old_calendar_decisions o ON o.id = n.id
+  WHERE public.case_law_statute_citation_is_published(n.metadata, n.redacted_at)
+    AND (o.id IS NULL
+      OR NOT public.case_law_statute_citation_is_published(o.metadata, o.redacted_at)
+      OR (n.source_id, n.country, n.court, nullif(n.decision_date, '-infinity'::date))
+        IS DISTINCT FROM (o.source_id, o.country, o.court, nullif(o.decision_date, '-infinity'::date)))
+  ORDER BY n.id
   ON CONFLICT ON CONSTRAINT case_law_calendar_projections_pkey DO UPDATE SET source_id = EXCLUDED.source_id, country = EXCLUDED.country, court = EXCLUDED.court, decision_date = EXCLUDED.decision_date
   WHERE (projection.source_id, projection.country, projection.court, projection.decision_date)
     IS DISTINCT FROM (EXCLUDED.source_id, EXCLUDED.country, EXCLUDED.court, EXCLUDED.decision_date);
@@ -197,34 +221,29 @@ CREATE TRIGGER case_law_calendar_decision_write
 AFTER INSERT ON public.case_law_decisions REFERENCING NEW TABLE AS new_calendar_decisions
 FOR EACH STATEMENT EXECUTE FUNCTION public.project_case_law_calendar_decision();--> statement-breakpoint
 CREATE TRIGGER case_law_calendar_decision_update
-AFTER UPDATE ON public.case_law_decisions REFERENCING NEW TABLE AS new_calendar_decisions
+AFTER UPDATE ON public.case_law_decisions REFERENCING NEW TABLE AS new_calendar_decisions OLD TABLE AS old_calendar_decisions
 FOR EACH STATEMENT EXECUTE FUNCTION public.project_case_law_calendar_decision();--> statement-breakpoint
 CREATE TRIGGER case_law_calendar_decision_delete
 AFTER DELETE ON public.case_law_decisions REFERENCING OLD TABLE AS old_calendar_decisions
 FOR EACH STATEMENT EXECUTE FUNCTION public.project_case_law_calendar_decision();--> statement-breakpoint
 
--- One fold owner orders every counter key. Selected ids are a batch, never a
--- commit watermark: uncommitted lower identities stay queued for later.
-CREATE FUNCTION public.fold_case_law_calendar_counts(batch_size integer)
+-- One fold batch, for a caller that holds the fold lock. Selected ids are a
+-- batch, never a commit watermark: an identity an open transaction holds is
+-- invisible here, so the frontier only moves past it once every transaction
+-- that could hold it has ended.
+CREATE FUNCTION public.fold_case_law_calendar_batch(batch_size integer)
 RETURNS TABLE(folded integer, done boolean)
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
 AS $function$
 DECLARE
   selected_ids bigint[];
   folded_totals jsonb;
+  state public.case_law_calendar_seed_state;
 BEGIN
   IF batch_size IS NULL OR batch_size < 1 OR batch_size > 2048 THEN RAISE EXCEPTION 'Invalid calendar fold batch size'; END IF;
-  IF NOT pg_try_advisory_xact_lock(hashtext('case-law-calendar-fold')) THEN
-    RETURN QUERY SELECT 0, false;
-    RETURN;
-  END IF;
   SELECT array_agg(id) INTO selected_ids FROM (
     SELECT id FROM public.case_law_calendar_deltas ORDER BY id LIMIT batch_size
   ) batch;
-  IF selected_ids IS NULL THEN
-    RETURN QUERY SELECT 0, true;
-    RETURN;
-  END IF;
   SELECT jsonb_agg(to_jsonb(next_total) ORDER BY country, court, granularity, period, source_id)
   INTO folded_totals
   FROM (
@@ -255,12 +274,48 @@ BEGIN
       AND counts.granularity = totals.granularity AND counts.period = totals.period
       AND counts.source_id = totals.source_id;
   END IF;
-  DELETE FROM public.case_law_calendar_deltas WHERE id = ANY(selected_ids);
+  IF selected_ids IS NOT NULL THEN
+    DELETE FROM public.case_law_calendar_deltas WHERE id = ANY(selected_ids);
+  END IF;
+  SELECT * INTO STRICT state FROM public.case_law_calendar_seed_state WHERE slot = 0 FOR UPDATE;
+  -- Settle the last look once every transaction that could hold an identity
+  -- up to it has ended: each such identity is now visible or gone.
+  IF state.unsettled_until IS NOT NULL
+    AND pg_snapshot_xmin(pg_current_snapshot())::text::bigint >= state.unsettled_until THEN
+    state.folded_through := greatest(state.folded_through, least(state.unsettled_upto,
+      coalesce((SELECT min(id) FROM public.case_law_calendar_deltas) - 1, state.unsettled_upto)));
+    state.unsettled_upto := NULL;
+    state.unsettled_until := NULL;
+  END IF;
+  -- Look again. Every writer of the queue already has a transaction id when
+  -- it draws an identity (it wrote a decision or a projection first), so the
+  -- identities read here belong to transactions below the snapshot taken next.
+  IF state.unsettled_until IS NULL THEN
+    state.unsettled_upto := coalesce(pg_sequence_last_value(pg_get_serial_sequence('public.case_law_calendar_deltas', 'id')::regclass), 0);
+    state.unsettled_until := pg_snapshot_xmax(pg_current_snapshot())::text::bigint;
+  END IF;
   UPDATE public.case_law_calendar_seed_state
-  SET fold_generation = fold_generation + 1, folded_at = clock_timestamp(),
-    folded_through = greatest(folded_through, (SELECT max(selected) FROM unnest(selected_ids) selected))
+  SET folded_at = CASE WHEN selected_ids IS NULL THEN folded_at ELSE clock_timestamp() END,
+    folded_through = state.folded_through,
+    unsettled_upto = state.unsettled_upto, unsettled_until = state.unsettled_until
   WHERE slot = 0;
-  RETURN QUERY SELECT cardinality(selected_ids), NOT EXISTS (SELECT 1 FROM public.case_law_calendar_deltas);
+  RETURN QUERY SELECT coalesce(cardinality(selected_ids), 0), NOT EXISTS (SELECT 1 FROM public.case_law_calendar_deltas);
+END
+$function$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.fold_case_law_calendar_batch(integer) FROM PUBLIC;--> statement-breakpoint
+
+-- The fold owner: one batch under the fold lock, or `busy` while another
+-- holder (a seed batch draining its own deltas) has it.
+CREATE FUNCTION public.fold_case_law_calendar_counts(batch_size integer)
+RETURNS TABLE(folded integer, done boolean, busy boolean)
+LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
+AS $function$
+BEGIN
+  IF NOT pg_try_advisory_xact_lock(hashtext('case-law-calendar-fold')) THEN
+    RETURN QUERY SELECT 0, false, true;
+    RETURN;
+  END IF;
+  RETURN QUERY SELECT batch.folded, batch.done, false FROM public.fold_case_law_calendar_batch(batch_size) batch;
 END
 $function$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.fold_case_law_calendar_counts(integer) FROM PUBLIC;--> statement-breakpoint
@@ -311,7 +366,7 @@ BEGIN
           OR l.id < (SELECT id FROM first_skipped)
       ), projected AS (
         INSERT INTO public.case_law_calendar_projections (decision_id, source_id, country, court, decision_date)
-        SELECT b.id, b.source_id, b.country, b.court, b.decision_date FROM batch b
+        SELECT b.id, b.source_id, b.country, b.court, nullif(b.decision_date, ''-infinity''::date) FROM batch b
         WHERE public.case_law_statute_citation_is_published(b.metadata, b.redacted_at)
         ORDER BY b.id
         ON CONFLICT ON CONSTRAINT case_law_calendar_projections_pkey DO NOTHING
@@ -326,7 +381,23 @@ BEGIN
       END IF;
     END IF;
   END IF;
-  SELECT result.done INTO STRICT fold_done FROM public.fold_case_law_calendar_counts(2048) result;
+  -- Drain what this batch emitted before it commits, waiting for the fold
+  -- lock rather than skipping: the seed never leaves its deltas to the queue,
+  -- so it cannot hold other decision maintenance or turn readiness off.
+  -- A batch is at most 256 decisions (about 770 deltas), and admission holds
+  -- the seed while more than 8,192 are pending, so four fold batches cover
+  -- its own deltas and everything queued ahead of them.
+  PERFORM pg_advisory_xact_lock(hashtext('case-law-calendar-fold'));
+  SELECT result.done INTO STRICT fold_done FROM public.fold_case_law_calendar_batch(2048) result;
+  IF NOT fold_done THEN
+    SELECT result.done INTO STRICT fold_done FROM public.fold_case_law_calendar_batch(2048) result;
+  END IF;
+  IF NOT fold_done THEN
+    SELECT result.done INTO STRICT fold_done FROM public.fold_case_law_calendar_batch(2048) result;
+  END IF;
+  IF NOT fold_done THEN
+    SELECT result.done INTO STRICT fold_done FROM public.fold_case_law_calendar_batch(2048) result;
+  END IF;
   IF seed.phase = 'fold' AND fold_done THEN seed.phase := 'complete'; END IF;
   UPDATE public.case_law_calendar_seed_state s
   SET cursor = seed.cursor, source_id = seed.source_id, phase = seed.phase WHERE slot = 0;
@@ -335,25 +406,38 @@ END
 $function$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.seed_case_law_calendar_counts(integer) FROM PUBLIC;--> statement-breakpoint
 
--- Whether the folded counts answer for a country: every source that publishes
--- in it is behind the seed cursor (sources are scanned in id order), and the
--- fold is no further behind than the window the population counts allow.
+-- Whether the calendar holds every published decision of a country: the
+-- population seed is complete (its country rows name every source publishing
+-- there), and every such source is behind the calendar seed cursor (sources
+-- are scanned in id order).
+-- stella-migration-safety: reviewed security-definer - read-only readiness verdict with fixed search path; returns one boolean and exposes no cursor, source or count
+CREATE FUNCTION public.case_law_calendar_seeded(country text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
+SET search_path = pg_catalog, pg_temp
+AS $function$
+  SELECT (SELECT population.phase = 'complete' FROM public.case_law_population_seed_state population WHERE population.slot = 0)
+    AND (
+      seed.phase <> 'scan'
+      OR NOT EXISTS (
+        SELECT 1 FROM public.case_law_population_counts population
+        WHERE population.kind = 'country' AND population.country = case_law_calendar_seeded.country
+          AND population.value = case_law_calendar_seeded.country
+          AND (seed.source_id IS NULL OR population.source_id >= seed.source_id)
+      )
+    )
+  FROM public.case_law_calendar_seed_state seed WHERE seed.slot = 0
+$function$;--> statement-breakpoint
+REVOKE ALL ON FUNCTION public.case_law_calendar_seeded(text) FROM PUBLIC;--> statement-breakpoint
+
+-- Whether the folded counts answer a request for a country: it is seeded,
+-- and the fold is no further behind than the population counts' window.
 -- stella-migration-safety: reviewed security-definer - read-only readiness verdict with fixed search path; returns one boolean and exposes no cursor, source or count
 CREATE FUNCTION public.case_law_calendar_ready(country text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $function$
   SELECT public.case_law_calendar_fold_within_window()
-    AND (
-      seed.phase <> 'scan'
-      OR NOT EXISTS (
-        SELECT 1 FROM public.case_law_population_counts population
-        WHERE population.kind = 'country' AND population.country = case_law_calendar_ready.country
-          AND population.value = case_law_calendar_ready.country
-          AND (seed.source_id IS NULL OR population.source_id >= seed.source_id)
-      )
-    )
-  FROM public.case_law_calendar_seed_state seed WHERE seed.slot = 0
+    AND public.case_law_calendar_seeded(case_law_calendar_ready.country)
 $function$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.case_law_calendar_ready(text) FROM PUBLIC;--> statement-breakpoint
 GRANT EXECUTE ON FUNCTION public.case_law_calendar_ready(text) TO stella_public_law_reader;

@@ -118,6 +118,12 @@ export const ENUM_COLUMN_ROLES = {
   case_law_held_decision_attachments: {
     match_basis: ATTRIBUTE,
   },
+  case_law_calendar_counts: {
+    granularity: ATTRIBUTE,
+  },
+  case_law_calendar_deltas: {
+    granularity: ATTRIBUTE,
+  },
   case_law_polarity_rules: {
     kind: ATTRIBUTE,
   },

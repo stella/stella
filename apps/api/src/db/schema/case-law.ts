@@ -4095,13 +4095,16 @@ export const caseLawCalendarSeedState = p.pgTable(
     slot: p.integer().primaryKey(),
     cursor: safeUuid<"caseLawDecision">("cursor"),
     sourceId: safeUuid<"caseLawSource">("source_id"),
-    foldGeneration: p.integer("fold_generation").notNull().default(0),
     foldedAt: timestamptz("folded_at"),
-    /** The highest queue identity a fold has taken; bounds the backlog. */
+    /** Every queue identity up to this is folded or was never committed. */
     foldedThrough: p
       .bigint("folded_through", { mode: "number" })
       .notNull()
       .default(0),
+    /** The highest queue identity handed out at the fold's last look. */
+    unsettledUpto: p.bigint("unsettled_upto", { mode: "number" }),
+    /** The first transaction id not yet started at the fold's last look. */
+    unsettledUntil: p.bigint("unsettled_until", { mode: "number" }),
     phase: p
       .text({ enum: CASE_LAW_POPULATION_SEED_PHASES })
       .notNull()

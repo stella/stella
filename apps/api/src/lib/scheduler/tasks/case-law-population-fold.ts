@@ -89,7 +89,8 @@ export const createCaseLawPopulationFoldTask =
               const row = executedRows(
                 await tx.execute(sql`
               SELECT population.folded + calendar.folded AS folded,
-                population.done AND calendar.done AS done
+                population.done AND calendar.done AS done,
+                calendar.busy AS busy
               FROM public.fold_case_law_population_counts(${size}) population,
                 public.fold_case_law_calendar_counts(${size}) calendar
             `),
@@ -97,7 +98,8 @@ export const createCaseLawPopulationFoldTask =
               if (
                 !row ||
                 typeof row["folded"] !== "number" ||
-                typeof row["done"] !== "boolean"
+                typeof row["done"] !== "boolean" ||
+                typeof row["busy"] !== "boolean"
               ) {
                 return panic("Invalid case-law population fold result");
               }
@@ -108,7 +110,11 @@ export const createCaseLawPopulationFoldTask =
               return {
                 cursor: null,
                 done: row["done"],
-                value: { folded: row["folded"], done: row["done"] },
+                value: {
+                  folded: row["folded"],
+                  done: row["done"],
+                  busy: row["busy"],
+                },
               };
             });
             logger.info("scheduler.case_law_population_folded", {
@@ -117,7 +123,10 @@ export const createCaseLawPopulationFoldTask =
             if (result.value.done) {
               return;
             }
-            if (result.value.folded === 0) {
+            // Nothing folded ends the run, unless the calendar lock was busy:
+            // a seed batch holds it while it drains its own deltas, and the
+            // queue behind it is still this owner's to fold.
+            if (result.value.folded === 0 && !result.value.busy) {
               return;
             }
             if (clock() + result.sleepMs + BATCH_START_RESERVE_MS >= deadline) {
