@@ -65,7 +65,7 @@ const sentencePattern = (sentenceText: string): RegExp | null => {
 
 const REFERENCE_PATTERN_FLAGS = "giu";
 const labelSource = (labels: readonly { pattern: string }[]): string =>
-  labels.map(({ pattern }) => pattern).join("|");
+  labels.map(({ pattern }) => String.raw`(?:${pattern})(?!\p{L})`).join("|");
 
 const EU_ARTICLE_LABEL_SOURCE = labelSource(EU_PROVISION_ARTICLE_LABELS);
 const EU_PARAGRAPH_LABEL_SOURCE = labelSource(EU_PROVISION_PARAGRAPH_LABELS);
