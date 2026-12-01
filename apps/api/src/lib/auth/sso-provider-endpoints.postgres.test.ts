@@ -55,6 +55,8 @@ const storeProvider = async (organizationId: string, domain: string) => {
   return provider;
 };
 
+const writeRefused = async (write: () => Promise<unknown>) => await write();
+
 /** Every message along an error's cause chain. */
 const messagesOf = (error: unknown): string => {
   const messages: string[] = [];
@@ -81,15 +83,20 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
     test("a configuration without its endpoints is never written", async () => {
       const fixture = await organizationFixture("write");
       try {
+        // The column refuses the value while the statement is built, which
+        // throws inside `then`; an async call turns that into a rejection.
         const inserted = await rejectionOf(
-          rootDb.insert(ssoProvider).values({
-            id: Bun.randomUUIDv7(),
-            providerId: `sso_${unique()}`,
-            organizationId: fixture.organizationId,
-            issuer: IDP_ORIGIN,
-            domain: fixture.domain,
-            oidcConfig: fixtureOidcConfig(WITHOUT_ENDPOINTS),
-          }),
+          writeRefused(
+            async () =>
+              await rootDb.insert(ssoProvider).values({
+                id: Bun.randomUUIDv7(),
+                providerId: `sso_${unique()}`,
+                organizationId: fixture.organizationId,
+                issuer: IDP_ORIGIN,
+                domain: fixture.domain,
+                oidcConfig: fixtureOidcConfig(WITHOUT_ENDPOINTS),
+              }),
+          ),
         );
         expect(messagesOf(inserted)).toContain("endpoints");
         expect(await storedProviders(fixture.organizationId)).toEqual([]);
@@ -101,10 +108,13 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         );
         for (const missing of Object.keys(WITHOUT_ENDPOINTS)) {
           const updated = await rejectionOf(
-            rootDb
-              .update(ssoProvider)
-              .set({ oidcConfig: fixtureOidcConfig({ [missing]: "" }) })
-              .where(eq(ssoProvider.id, provider.id)),
+            writeRefused(
+              async () =>
+                await rootDb
+                  .update(ssoProvider)
+                  .set({ oidcConfig: fixtureOidcConfig({ [missing]: "" }) })
+                  .where(eq(ssoProvider.id, provider.id)),
+            ),
           );
           expect(messagesOf(updated), missing).toContain("endpoints");
         }
