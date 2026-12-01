@@ -2,17 +2,22 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 
-import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
+import { waitForExternalState } from "@stll/property-testing/external-state";
+
+import {
+  BackfillFailedError,
+  createScriptBackfillRuntime,
+} from "@/api/db/backfill-runtime";
 import {
   corpusIndexGenerations,
   corpusIndexProjectionRevisions,
   databaseBackfillStates,
   schedulerJobs,
+  systemAuditRuns,
 } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import { supersededCorpusIndexProjectionRevisionsDeleteSql } from "@/api/lib/legal-search/corpus-index-projection-revision";
 import { logger } from "@/api/lib/observability/logger";
-import { getPgErrorCode } from "@/api/lib/pg-error";
 import { DueSlot } from "@/api/lib/scheduler/due-slot";
 import type { SchedulerDb } from "@/api/lib/scheduler/types";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
@@ -100,12 +105,13 @@ describe.skipIf(!enabled || !databaseUrl)(
       );
     });
 
-    test("a sweep leaves the latest committed revision and an in-flight append intact", async () => {
+    test("the latest snapshot revision and a writer committing during DELETE both survive", async () => {
       await withGatedTestClients(
         databaseUrl ?? panic("DATABASE_URL required"),
         async ({ openClient }) => {
           const { db: writer } = openClient();
-          const { db: sweeper } = openClient();
+          const { db: sweeper, sql: sweepConnection } = openClient();
+          const { sql: observer } = openClient();
           const target = {
             family: "case_law",
             generation: "case_law_v840327",
@@ -144,16 +150,36 @@ describe.skipIf(!enabled || !databaseUrl)(
             const before = await readRevisions();
             expect(before).toHaveLength(2);
             const latest = before.at(-1) ?? panic("Missing committed revision");
-            const appended = await writer.transaction(async (tx) => {
+            const oldest = before.at(0) ?? panic("Missing superseded revision");
+            const [backend] = await sweepConnection<
+              { pid: number }[]
+            >`SELECT pg_backend_pid() AS pid`;
+            const pid = backend?.pid ?? panic("Missing sweep backend");
+            const writerReady = Promise.withResolvers<undefined>();
+            const releaseWriter = Promise.withResolvers<undefined>();
+            const writerCommit = writer.transaction(async (tx) => {
+              // Force DELETE to wait after it took its statement snapshot.
+              await tx.execute(sql`
+                SELECT 1 FROM ${corpusIndexProjectionRevisions}
+                WHERE family = ${target.family} AND generation = ${target.generation}
+                  AND revision = ${oldest}
+                FOR UPDATE
+              `);
               const [row] = await tx
                 .insert(corpusIndexProjectionRevisions)
                 .values({ ...target, transactionId: 2 })
                 .returning({
                   revision: corpusIndexProjectionRevisions.revision,
                 });
-              const pending =
-                row?.revision ?? panic("The writer did not append a revision");
-              const swept = await sweepSupersededCorpusProjectionRevisions({
+              const revision =
+                row?.revision ?? panic("Missing appended revision");
+              writerReady.resolve(undefined);
+              await releaseWriter.promise;
+              return revision;
+            });
+            try {
+              await Promise.race([writerReady.promise, writerCommit]);
+              const swept = sweepSupersededCorpusProjectionRevisions({
                 ingestionDb: async (work) =>
                   await sweeper.transaction(async (sweepTx) => {
                     await sweepTx.execute(sql`SET LOCAL ROLE stella_ingestion`);
@@ -164,11 +190,32 @@ describe.skipIf(!enabled || !databaseUrl)(
                 signal: new AbortController().signal,
                 laneWaitMs: 1000,
               });
-              expect(swept.unwrap().type).toBe("deleted");
-              expect(await readRevisions()).toEqual([latest]);
-              return pending;
-            });
-            expect(await readRevisions()).toEqual([latest, appended]);
+              try {
+                await waitForExternalState({
+                  description:
+                    "revision DELETE blocked on the in-flight writer",
+                  timeoutMs: 900,
+                  read: async () => {
+                    const [row] = await observer<{ blocked: boolean }[]>`
+                      SELECT cardinality(pg_blocking_pids(${pid}::int)) > 0 AS blocked
+                    `;
+                    return row?.blocked === true;
+                  },
+                });
+              } finally {
+                releaseWriter.resolve(undefined);
+                await swept;
+              }
+              const appended = await writerCommit;
+              expect((await swept).unwrap()).toEqual({
+                type: "deleted",
+                deleted: 1,
+              });
+              expect(await readRevisions()).toEqual([latest, appended]);
+            } finally {
+              releaseWriter.resolve(undefined);
+              await writerCommit;
+            }
           } finally {
             await writer
               .update(corpusIndexGenerations)
@@ -180,12 +227,14 @@ describe.skipIf(!enabled || !databaseUrl)(
       );
     });
 
-    test("a PostgreSQL statement timeout shrinks the sweep batch and yields the scheduler run", async () => {
+    // timeout: two real PostgreSQL statement limits plus fixture and recovery checks.
+    test("delete timeouts roll back, escalate a durable streak, and reset after progress", async () => {
       await withGatedTestClients(
         databaseUrl ?? panic("DATABASE_URL required"),
         async ({ openClient }) => {
           const { db } = openClient();
-          const { db: ingestion } = openClient();
+          const { db: ingestion, sql: sweepConnection } = openClient();
+          const { sql: observer } = openClient();
           const runId = createSafeId<"schedulerJobRun">();
           const id = `corpus-revision-sweep-${runId}`;
           const [job] = await db
@@ -203,57 +252,179 @@ describe.skipIf(!enabled || !databaseUrl)(
           }
           const recording = installRecordingLogger();
           const continuations: Date[] = [];
-          let canceledCode: string | undefined;
-          let initialSize = 0;
-          try {
-            const task = createSweepCorpusProjectionRevisionsTask({
-              createRuntime: (options) => {
-                initialSize = options.initialSize;
-                return createScriptBackfillRuntime({
-                  ...options,
-                  name: id,
-                  readVerdict: async () => ({ kind: "normal", signals: [] }),
-                  slot: { tryAcquire: async () => true, release: () => {} },
-                });
-              },
-              getIngestionDb: () => async (work) =>
-                await ingestion.transaction(async (tx) => {
-                  await tx.execute(sql`SET LOCAL statement_timeout = '10ms'`);
-                  try {
-                    await tx.execute(sql`SELECT pg_sleep(1)`);
-                  } catch (error) {
-                    canceledCode = getPgErrorCode(error);
-                    throw error;
-                  }
-                  return await work(tx);
-                }),
-            });
-            const outcome = await task({
-              db: asTestRaw<SchedulerDb>(db),
-              job,
-              dueAt: DueSlot.of(job),
-              payload: null,
-              runId,
-              scheduleContinuation: (at) => {
-                continuations.push(at);
-              },
-              signal: new AbortController().signal,
-              logger,
-            });
-
-            expect(canceledCode).toBe("57014");
-            expect(outcome?.isOk()).toBe(true);
-            expect(recording.records.map(({ message }) => message)).toContain(
-              "scheduler.corpus_projection_revision_sweep_held",
-            );
-            expect(continuations).toEqual([]);
-            const [checkpoint] = await db
-              .select({
-                size: sql<number>`(${databaseBackfillStates.batch}->>'size')::int`,
-              })
+          const settings = async () =>
+            await sweepConnection<
+              {
+                pid: number;
+                seqscan: string;
+                bitmapscan: string;
+                statement_timeout: string;
+                lock_timeout: string;
+              }[]
+            >`
+            SELECT pg_backend_pid() AS pid,
+              current_setting('enable_seqscan') AS seqscan,
+              current_setting('enable_bitmapscan') AS bitmapscan,
+              current_setting('statement_timeout') AS statement_timeout,
+              current_setting('lock_timeout') AS lock_timeout
+          `;
+          const revisions = async () =>
+            (
+              await sweepConnection<{ revision: string }[]>`
+                SELECT revision FROM pg_temp.corpus_index_projection_revisions ORDER BY revision
+              `
+            ).map(({ revision }) => revision);
+          const auditRows = async () =>
+            await db
+              .select({ counts: systemAuditRuns.counts })
+              .from(systemAuditRuns)
+              .where(eq(systemAuditRuns.subject, runId));
+          const checkpoint = async () => {
+            const [row] = await db
+              .select({ batch: databaseBackfillStates.batch })
               .from(databaseBackfillStates)
               .where(eq(databaseBackfillStates.name, id));
-            expect(checkpoint?.size).toBeLessThan(initialSize);
+            return row?.batch ?? panic("Missing sweep checkpoint");
+          };
+          try {
+            await ingestion.execute(sql`
+              CREATE TEMP TABLE corpus_index_generations
+              (LIKE public.corpus_index_generations INCLUDING ALL)
+            `);
+            await ingestion.execute(sql`
+              CREATE TEMP TABLE corpus_index_projection_revisions
+              (LIKE public.corpus_index_projection_revisions INCLUDING ALL)
+            `);
+            await ingestion.execute(sql`
+              INSERT INTO pg_temp.corpus_index_generations
+                (family, generation, cluster, manifest_digest, status)
+              VALUES ('case_law', 'case_law_v840330', 'q09', repeat('a', 64), 'building')
+            `);
+            await ingestion.execute(sql`
+              INSERT INTO pg_temp.corpus_index_projection_revisions (family, generation, transaction_id)
+              SELECT 'case_law', 'case_law_v840330', n FROM generate_series(1, 4) n
+            `);
+            await ingestion.execute(sql`
+              CREATE FUNCTION pg_temp.delay_sweep_delete() RETURNS trigger
+              LANGUAGE plpgsql AS $$
+              BEGIN
+                PERFORM pg_sleep(30);
+                RETURN OLD;
+              END;
+              $$
+            `);
+            await ingestion.execute(sql`
+              CREATE TRIGGER delay_sweep_delete AFTER DELETE
+              ON pg_temp.corpus_index_projection_revisions FOR EACH ROW
+              EXECUTE FUNCTION pg_temp.delay_sweep_delete()
+            `);
+            const before = await revisions();
+            expect(before).toHaveLength(4);
+            const baselineSettings = await settings();
+            const [backend] = await sweepConnection<
+              { pid: number }[]
+            >`SELECT pg_backend_pid() AS pid`;
+            const pid = backend?.pid ?? panic("Missing sweep backend");
+            const run = async () => {
+              const task = createSweepCorpusProjectionRevisionsTask({
+                createRuntime: (options) =>
+                  createScriptBackfillRuntime({
+                    ...options,
+                    name: id,
+                    readVerdict: async () => ({ kind: "normal", signals: [] }),
+                    slot: { tryAcquire: async () => true, release: () => {} },
+                  }),
+                getIngestionDb: () => async (work) =>
+                  await ingestion.transaction(work),
+              });
+              return await task({
+                db: asTestRaw<SchedulerDb>(db),
+                job,
+                dueAt: DueSlot.of(job),
+                payload: null,
+                runId,
+                scheduleContinuation: (at) => {
+                  continuations.push(at);
+                },
+                signal: new AbortController().signal,
+                logger,
+              });
+            };
+
+            // The AFTER DELETE trigger delays a statement that already made
+            // changes. The server statement limit must roll them all back.
+            expect((await run())?.isOk()).toBe(true);
+            expect(await checkpoint()).toMatchObject({
+              size: 6,
+              consecutiveStatementTimeouts: 1,
+            });
+            expect(await revisions()).toEqual(before);
+            expect(await auditRows()).toEqual([]);
+            expect(await settings()).toEqual(baselineSettings);
+
+            const canceled = run();
+            try {
+              await waitForExternalState({
+                description: "revision DELETE in its AFTER DELETE trigger",
+                timeoutMs: 3000,
+                read: async () => {
+                  const [row] = await observer<{ sleeping: boolean }[]>`
+                    SELECT wait_event = 'PgSleep' AS sleeping
+                    FROM pg_stat_activity WHERE pid = ${pid}
+                  `;
+                  return row?.sleeping === true;
+                },
+              });
+              const [row] = await observer<{ canceled: boolean }[]>`
+                SELECT pg_cancel_backend(${pid}) AS canceled
+              `;
+              expect(row?.canceled).toBe(true);
+            } finally {
+              await canceled;
+            }
+            expect((await canceled)?.isErr()).toBe(true);
+            expect(recording.records.map(({ message }) => message)).toContain(
+              "scheduler.corpus_projection_revision_delete_operator_canceled",
+            );
+            expect(await checkpoint()).toMatchObject({
+              consecutiveStatementTimeouts: 1,
+            });
+            expect(await revisions()).toEqual(before);
+            expect(await auditRows()).toEqual([]);
+            expect(await settings()).toEqual(baselineSettings);
+
+            // Exercise the real next timeout at the bound without sleeping
+            // for the previous 28 real statement limits in this test.
+            await db.execute(sql`
+              UPDATE ${databaseBackfillStates}
+              SET batch = jsonb_set(batch, '{consecutiveStatementTimeouts}', '29')
+              WHERE name = ${id}
+            `);
+            const exhausted = await run();
+            expect(exhausted?.isErr()).toBe(true);
+            if (exhausted?.isErr()) {
+              expect(exhausted.error.cause).toBeInstanceOf(BackfillFailedError);
+            }
+            expect(await checkpoint()).toMatchObject({
+              consecutiveStatementTimeouts: 30,
+            });
+            expect(await revisions()).toEqual(before);
+            expect(await auditRows()).toEqual([]);
+            expect(await settings()).toEqual(baselineSettings);
+
+            await ingestion.execute(sql`
+              DROP TRIGGER delay_sweep_delete ON pg_temp.corpus_index_projection_revisions
+            `);
+            expect((await run())?.isOk()).toBe(true);
+            expect(await checkpoint()).not.toHaveProperty(
+              "consecutiveStatementTimeouts",
+            );
+            expect(await revisions()).toEqual(before.slice(-1));
+            expect(await auditRows()).toEqual([
+              { counts: { deletedRevisions: 3 } },
+            ]);
+            expect(await settings()).toEqual(baselineSettings);
+            expect(continuations).toEqual([]);
           } finally {
             recording.restore();
             await db
@@ -263,6 +434,6 @@ describe.skipIf(!enabled || !databaseUrl)(
           }
         },
       );
-    });
+    }, 25_000);
   },
 );

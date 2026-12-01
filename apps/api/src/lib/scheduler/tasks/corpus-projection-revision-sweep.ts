@@ -1,6 +1,8 @@
-import { panic, Result } from "better-result";
-import { sql } from "drizzle-orm";
+import { panic, Result, TaggedError } from "better-result";
+import { DrizzleQueryError, sql } from "drizzle-orm";
 import { setTimeout as sleep } from "node:timers/promises";
+
+import { declareFingerprintFields } from "@stll/errors";
 
 import {
   BackfillHeldError,
@@ -38,6 +40,40 @@ const BATCH_START_RESERVE_MS = 10_000;
 const BATCH_STATEMENT_TIMEOUT_MS = 5000;
 const BATCH_LOCK_TIMEOUT_MS = 1000;
 const INITIAL_BATCH_SIZE = 8;
+// Allow roughly 30 minutes at the normal cadence while shrinking and retrying.
+const MAX_CONSECUTIVE_DELETE_TIMEOUTS = 30;
+
+class SweepDeleteCanceledError extends TaggedError("SweepDeleteCanceledError")<{
+  message: string;
+  cause: unknown;
+  reason: "statement_timeout" | "user_request" | "unknown";
+}> {
+  static {
+    declareFingerprintFields(this, ["reason"]);
+  }
+}
+
+const deleteCancellationReason = (
+  cause: unknown,
+): SweepDeleteCanceledError["reason"] | null => {
+  if (!isPgError(cause, PG_ERROR.QUERY_CANCELED)) {
+    return null;
+  }
+  const driver = cause instanceof DrizzleQueryError ? cause.cause : cause;
+  const message = driver instanceof Error ? driver.message : undefined;
+  // Both server cancellations use 57014. Only its known timeout diagnostic
+  // qualifies; an unrecognized (including localized) message fails normally.
+  if (message === "canceling statement due to statement timeout") {
+    return "statement_timeout";
+  }
+  return message === "canceling statement due to user request"
+    ? "user_request"
+    : "unknown";
+};
+
+const isSweepDeleteTimeout = (cause: unknown): boolean =>
+  cause instanceof SweepDeleteCanceledError &&
+  cause.reason === "statement_timeout";
 
 /**
  * What one batch did. `contended`: a row it chose was locked past the lock
@@ -87,11 +123,28 @@ export const sweepSupersededCorpusProjectionRevisions = async ({
             SELECT set_config('enable_seqscan', 'off', true),
                    set_config('enable_bitmapscan', 'off', true)
           `);
-          const deleted = executedRows(
-            await tx.execute(
-              supersededCorpusIndexProjectionRevisionsDeleteSql(limit),
-            ),
-          ).find(isRecord)?.["deleted"];
+          const deletion = await Result.tryPromise({
+            try: async () =>
+              await tx.execute(
+                supersededCorpusIndexProjectionRevisionsDeleteSql(limit),
+              ),
+            catch: (cause: unknown) => {
+              const reason = deleteCancellationReason(cause);
+              return reason === null
+                ? cause
+                : new SweepDeleteCanceledError({
+                    message: "Corpus projection revision DELETE was canceled",
+                    reason,
+                    cause,
+                  });
+            },
+          });
+          if (deletion.isErr()) {
+            throw deletion.error;
+          }
+          const deleted = executedRows(deletion.value).find(isRecord)?.[
+            "deleted"
+          ];
           if (
             typeof deleted !== "number" ||
             !Number.isSafeInteger(deleted) ||
@@ -112,7 +165,7 @@ export const sweepSupersededCorpusProjectionRevisions = async ({
     catch: (cause: unknown) => cause,
   });
   if (swept.isErr()) {
-    if (isPgError(swept.error, PG_ERROR.QUERY_CANCELED)) {
+    if (isSweepDeleteTimeout(swept.error)) {
       throw swept.error;
     }
     return isPgError(swept.error, PG_ERROR.LOCK_NOT_AVAILABLE)
@@ -160,6 +213,7 @@ const runSweepCorpusProjectionRevisions = async (
   ]);
   const healthConfig = schedulerBackfillConfig();
   const maxBatchesPerRun = RUN_BUDGET_MS / healthConfig.minSleepMs;
+  const contended = new Error("Corpus projection revision sweep contended");
   const runtime = createRuntime({
     db,
     name: SCHEDULER_BACKFILL_IDS.projectionRevisions,
@@ -174,6 +228,10 @@ const runSweepCorpusProjectionRevisions = async (
     },
     observeStatus: logSchedulerBackfillStatus,
     reporting: "changes",
+    statementTimeoutPolicy: {
+      maxConsecutive: MAX_CONSECUTIVE_DELETE_TIMEOUTS,
+      isStatementTimeout: isSweepDeleteTimeout,
+    },
   });
   const outcome = await Result.tryPromise({
     try: async (): Promise<Result<void, SchedulerTaskFailure>> => {
@@ -193,23 +251,21 @@ const runSweepCorpusProjectionRevisions = async (
               signal: boundedSignal,
               laneWaitMs: Math.max(0, Math.ceil(deadline - clock())),
             });
+            if (swept.isErr()) {
+              throw swept.error;
+            }
+            if (swept.value.type === "contended") {
+              throw contended;
+            }
             return {
               cursor: null,
-              done:
-                swept.isErr() ||
-                swept.value.type === "contended" ||
-                swept.value.deleted < size,
-              value: swept,
+              done: swept.value.deleted < size,
+              value: swept.value.deleted,
             };
           });
-          if (result.value.isErr()) {
-            return Result.err(result.value.error);
-          }
-          const swept = result.value.value;
           logger.info("scheduler.corpus_projection_revisions_swept", {
-            "corpusProjectionRevisions.outcome": swept.type,
-            "corpusProjectionRevisions.deleted":
-              swept.type === "deleted" ? swept.deleted : 0,
+            "corpusProjectionRevisions.outcome": "deleted",
+            "corpusProjectionRevisions.deleted": result.value,
           });
           if (result.done) {
             return Result.ok();
@@ -230,6 +286,25 @@ const runSweepCorpusProjectionRevisions = async (
   });
   if (outcome.isOk()) {
     return outcome.value;
+  }
+  if (outcome.error === contended) {
+    logger.info("scheduler.corpus_projection_revisions_swept", {
+      "corpusProjectionRevisions.outcome": "contended",
+      "corpusProjectionRevisions.deleted": 0,
+    });
+    return Result.ok();
+  }
+  if (outcome.error instanceof SchedulerTaskFailure) {
+    const cause = outcome.error.cause;
+    if (
+      cause instanceof SweepDeleteCanceledError &&
+      cause.reason === "user_request"
+    ) {
+      logger.info(
+        "scheduler.corpus_projection_revision_delete_operator_canceled",
+      );
+    }
+    return Result.err(outcome.error);
   }
   if (outcome.error instanceof BackfillHeldError) {
     logger.info("scheduler.corpus_projection_revision_sweep_held");

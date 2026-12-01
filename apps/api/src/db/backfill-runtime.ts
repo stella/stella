@@ -93,6 +93,22 @@ export type BackfillRunStatus = ReturnType<typeof backfillHeartbeat> & {
   transitionEvent?: "backfill.yielded" | "backfill.resumed";
 };
 
+type StatementTimeoutPolicy =
+  | "defer"
+  | "fail"
+  | { maxConsecutive: number; isStatementTimeout: (cause: unknown) => boolean };
+
+const adaptiveTimeoutOptions = (policy: StatementTimeoutPolicy) =>
+  typeof policy === "object"
+    ? {
+        isStatementTimeout: policy.isStatementTimeout,
+        maxConsecutiveStatementTimeouts: policy.maxConsecutive,
+      }
+    : {
+        isStatementTimeout: (cause: unknown) =>
+          isPgError(cause, PG_ERROR.QUERY_CANCELED),
+      };
+
 type RuntimeOptions = {
   name: string;
   tableName: string;
@@ -107,7 +123,7 @@ type RuntimeOptions = {
   readEbsSignal?: (() => Promise<Signal>) | undefined;
   log?: ((record: unknown) => void) | undefined;
   reporting?: "detailed" | "changes";
-  statementTimeoutPolicy?: "defer" | "fail";
+  statementTimeoutPolicy?: StatementTimeoutPolicy;
   observeStatus?: ((record: BackfillRunStatus) => void) | undefined;
 };
 type BatchWork<BatchTransaction, Value> = (options: {
@@ -132,6 +148,7 @@ export const decodeCheckpoint = (row: unknown) => {
   const b = row["batch"];
   const cursor = row["cursor"];
   const holdCause = b["holdCause"];
+  const consecutive = b["consecutiveStatementTimeouts"];
   if (cursor !== null && typeof cursor !== "string") {
     return panic("Invalid backfill checkpoint cursor");
   }
@@ -145,7 +162,13 @@ export const decodeCheckpoint = (row: unknown) => {
       typeof b["smoothedDurationMs"] === "number"
     ) ||
     !(b["heldSince"] === null || typeof b["heldSince"] === "number") ||
-    !(b["holdUntil"] === null || typeof b["holdUntil"] === "number")
+    !(b["holdUntil"] === null || typeof b["holdUntil"] === "number") ||
+    (consecutive !== undefined &&
+      !(
+        typeof consecutive === "number" &&
+        Number.isSafeInteger(consecutive) &&
+        consecutive >= 0
+      ))
   ) {
     return panic("Invalid backfill batch state");
   }
@@ -164,6 +187,9 @@ export const decodeCheckpoint = (row: unknown) => {
       heldSince: b["heldSince"],
       holdCause: decodedCause,
       holdUntil: b["holdUntil"],
+      ...(consecutive === undefined
+        ? {}
+        : { consecutiveStatementTimeouts: consecutive }),
     },
   } satisfies BackfillCheckpoint<string | null>;
 };
@@ -354,14 +380,20 @@ type BackfillBatchResult = Awaited<ReturnType<typeof runAdaptiveBackfillBatch>>;
 type BackfillDeferralOptions = {
   name: string;
   result: BackfillBatchResult;
-  statementTimeoutPolicy: NonNullable<RuntimeOptions["statementTimeoutPolicy"]>;
+  statementTimeoutPolicy: StatementTimeoutPolicy;
 };
 const throwIfBackfillDeferred = ({
   name,
   result,
   statementTimeoutPolicy,
 }: BackfillDeferralOptions) => {
-  if (result.status === "retry" && statementTimeoutPolicy === "fail") {
+  if (
+    result.status === "retry" &&
+    (statementTimeoutPolicy === "fail" ||
+      (typeof statementTimeoutPolicy === "object" &&
+        (result.checkpoint.batch.consecutiveStatementTimeouts ?? 0) >=
+          statementTimeoutPolicy.maxConsecutive))
+  ) {
     throw new BackfillFailedError({
       message: `Backfill ${name} batch failed (statement timeout)`,
       cause: result.error,
@@ -572,7 +604,7 @@ const createRuntime = <BatchTransaction>({
       },
       needsWork: () => false,
       persistItems: () => undefined,
-      isStatementTimeout: (cause) => isPgError(cause, PG_ERROR.QUERY_CANCELED),
+      ...adaptiveTimeoutOptions(statementTimeoutPolicy),
     });
     reporter.logDecision({
       status: result.status,
