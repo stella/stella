@@ -11,6 +11,7 @@ mod activity_data_map;
 mod activity_details;
 mod activity_matter_learning;
 mod activity_matter_rules;
+mod activity_schedule;
 mod activity_settings;
 mod activity_setup;
 mod activity_store;
