@@ -5,15 +5,13 @@ import { Select as SelectPrimitive } from "@base-ui/react/select";
 import { FilterIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
+import { ViewToolbarChipSelectIcon } from "./view-toolbar-chip-icon";
 import {
   VIEW_FILTER_BUTTON,
   VIEW_FILTER_ICON_CLASS_NAME,
   VIEW_TOOLBAR_CHIP_ACTION,
 } from "./view-toolbar-classes";
-import {
-  ViewToolbarChip,
-  ViewToolbarChipSelectIcon,
-} from "./view-toolbar-shell";
+import { ViewToolbarChip } from "./view-toolbar-shell";
 
 export { ViewChromeBar, ViewToolbarChrome } from "./view-toolbar-shell";
 

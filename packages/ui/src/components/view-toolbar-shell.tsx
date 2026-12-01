@@ -1,8 +1,9 @@
 import type { ComponentProps, ReactElement, ReactNode } from "react";
 
-import { ChevronsUpDownIcon, FilterIcon } from "../icons";
+import { FilterIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { ButtonFace } from "./control-face";
+import { ViewToolbarChipSelectIcon } from "./view-toolbar-chip-icon";
 import {
   VIEW_FILTER_BUTTON,
   VIEW_FILTER_ICON_CLASS_NAME,
@@ -69,16 +70,6 @@ export const ViewToolbarChip = ({ children }: { children: ReactNode }) => (
     data-slot="view-toolbar-chip"
   >
     {children}
-  </span>
-);
-
-export const ViewToolbarChipSelectIcon = () => (
-  <span
-    aria-hidden="true"
-    className="text-muted-foreground flex"
-    data-slot="view-toolbar-chip-select-icon"
-  >
-    <ChevronsUpDownIcon />
   </span>
 );
 

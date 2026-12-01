@@ -96,17 +96,22 @@ export const useInlineOverflow = ({
           `[${INLINE_OVERFLOW_TRIGGER_ATTRIBUTE}]`,
         );
 
+        const triggerBox = trigger?.getBoundingClientRect();
+        const itemBoxes = copies.map(({ box }) => box);
+        if (triggerBox !== undefined) {
+          itemBoxes.push(triggerBox);
+        }
+        const gap = itemGap(itemBoxes);
         const reservedWidth = reservedControl
-          ? reservedControl.getBoundingClientRect().width +
-            (Number.parseFloat(getComputedStyle(row).columnGap) || 0)
+          ? reservedControl.getBoundingClientRect().width + gap
           : 0;
         emit(
           resolveInlineOverflow({
             activeIndex,
             availableWidth: row.getBoundingClientRect().width - reservedWidth,
-            gap: itemGap(copies.map(({ box }) => box)),
+            gap,
             itemWidths: keys.map((key) => boxByKey.get(key)?.width ?? 0),
-            triggerWidth: trigger?.getBoundingClientRect().width ?? 0,
+            triggerWidth: triggerBox?.width ?? 0,
           }).visibleCount,
         );
       };
