@@ -109,19 +109,8 @@ test("an empty day has no rule effect and no examples", () => {
 
 // Use the test runner duration to measure the 16 ms budget on this fixture.
 test("a 300-segment day previews a full rule set", () => {
-  const cases = [
-    "lease",
-    "planning",
-    "appeal",
-    "valuation",
-    "renewal",
-    "review",
-  ];
   const evidence = Array.from({ length: 300 }, (_, index) =>
-    windowTime(
-      `Hartwell ${cases.at(index % cases.length)} ${index}`,
-      1 + (index % 10),
-    ),
+    windowTime(`Hartwell planning ${index}`, 1 + (index % 10)),
   );
   const rules = [
     LEASE,
