@@ -711,6 +711,12 @@
         "remove": "Odobrať dátovú schránku {address}",
         "title": "Dátové schránky organizácie"
       },
+      "desktopAIActions": {
+        "adminOnly": "Toto nastavenie môže zmeniť iba správca organizácie.",
+        "description": "Akcie AI bežia na pripojenom počítači člena, keď ich môže prevziať, prostredníctvom predplatného Codex alebo Claude Code, ktoré je v ňom prihlásené, inak v cloude aplikácie stella. Patria sem aj chaty, ktoré člen spúšťa na svojom počítači. Na počítači sa to, čo akcia potrebuje, posiela danému poskytovateľovi podľa podmienok predplatného člena, nie podľa podmienok aplikácie stella. Po vypnutí nepobeží na počítačoch členov žiadna akcia AI, ani chat.",
+        "title": "Spúšťať akcie AI na počítačoch členov",
+        "updated": "Nastavenie akcií AI bolo aktualizované"
+      },
       "dictation": {
         "addCount": "{count, plural, one {Pridať # slovo} few {Pridať # slová} many {Pridať # slova} other {Pridať # slov}}",
         "addLabel": "Pridať slovo alebo meno",

@@ -95,6 +95,7 @@ test.each([false, true])(
         managedAIResidency: "eu",
         memoryExtractionEnabled: false,
         localRunMaxApprovalMode: "full_auto",
+        desktopAIActions: "preferred",
         timeMinimumUnitMinutes: 1,
         timeEditWindowDays: 30,
         timeLockedThroughMonth: null,

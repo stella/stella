@@ -711,6 +711,12 @@
         "remove": "Noņemt datu pastkasti {address}",
         "title": "Organizācijas datu pastkastes"
       },
+      "desktopAIActions": {
+        "adminOnly": "Šo iestatījumu var mainīt tikai organizācijas administrators.",
+        "description": "AI darbības tiek izpildītas dalībnieka pievienotajā datorā, ja tas var tās pārņemt, izmantojot tajā pierakstīto Codex vai Claude Code abonementu, citādi – stella mākonī. Tas attiecas arī uz tērzēšanām, ko dalībnieks palaiž savā datorā. Datorā darbībai nepieciešamais tiek nosūtīts šim pakalpojumu sniedzējam saskaņā ar dalībnieka abonementa noteikumiem, nevis stella noteikumiem. Izslēdziet, lai neviena AI darbība, arī tērzēšana, netiktu izpildīta dalībnieku datoros.",
+        "title": "Izpildīt AI darbības dalībnieku datoros",
+        "updated": "AI darbību iestatījums atjaunināts"
+      },
       "dictation": {
         "addCount": "{count, plural, zero {Pievienot # vārdus} one {Pievienot # vārdu} other {Pievienot # vārdus}}",
         "addLabel": "Pievienot vārdu vai nosaukumu",

@@ -1,0 +1,98 @@
+import { and, eq } from "drizzle-orm";
+
+import {
+  DEFAULT_DESKTOP_AI_ACTION_POLICY,
+  type DesktopAIActionPolicy,
+} from "@stll/api-contract/desktop-ai-actions";
+
+import type { SafeDb } from "@/api/db/safe-db-types";
+import { organizationSettings } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
+import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import { createSafeId } from "@/api/lib/branded-types";
+import type { SafeId } from "@/api/lib/branded-types";
+
+/** A settings row's policy; `preferred` for an organization without one. */
+export const desktopAIActionPolicyOf = (
+  row: { desktopAIActions: DesktopAIActionPolicy } | null | undefined,
+): DesktopAIActionPolicy =>
+  row?.desktopAIActions ?? DEFAULT_DESKTOP_AI_ACTION_POLICY;
+
+/**
+ * Whether the organization's AI actions may run on its members' computers,
+ * as stored now. An organization that never saved settings prefers them.
+ */
+export const readDesktopAIActionPolicy = async (
+  safeDb: SafeDb,
+  organizationId: SafeId<"organization">,
+) =>
+  (
+    await safeDb(
+      async (tx) =>
+        await tx
+          .select({ desktopAIActions: organizationSettings.desktopAIActions })
+          .from(organizationSettings)
+          .where(eq(organizationSettings.organizationId, organizationId))
+          .limit(1),
+    )
+  ).map((rows) => desktopAIActionPolicyOf(rows.at(0)));
+
+type UpdateDesktopAIActionPolicyOptions = {
+  organizationId: SafeId<"organization">;
+  policy: DesktopAIActionPolicy;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * Set the organization's policy and audit the change with the value it
+ * replaced. The write only lands on the value it read, so of two
+ * administrators saving at once the later one is told the setting changed.
+ * An action already running on a computer finishes there; the next one
+ * follows the new policy.
+ */
+export const updateDesktopAIActionPolicy = async (
+  tx: Transaction,
+  {
+    organizationId,
+    policy,
+    recordAuditEvent,
+  }: UpdateDesktopAIActionPolicyOptions,
+) => {
+  await tx
+    .insert(organizationSettings)
+    .values({ id: createSafeId<"organizationSettings">(), organizationId })
+    .onConflictDoNothing({ target: organizationSettings.organizationId });
+  const previous = desktopAIActionPolicyOf(
+    (
+      await tx
+        .select({ desktopAIActions: organizationSettings.desktopAIActions })
+        .from(organizationSettings)
+        .where(eq(organizationSettings.organizationId, organizationId))
+        .limit(1)
+    ).at(0),
+  );
+  if (previous === policy) {
+    return { type: "updated", policy } as const;
+  }
+  const written = await tx
+    .update(organizationSettings)
+    .set({ desktopAIActions: policy, updatedAt: new Date() })
+    .where(
+      and(
+        eq(organizationSettings.organizationId, organizationId),
+        eq(organizationSettings.desktopAIActions, previous),
+      ),
+    )
+    .returning({ id: organizationSettings.id });
+  if (written.length === 0) {
+    return { type: "changed" } as const;
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.ORGANIZATION_SETTINGS,
+    resourceId: organizationId,
+    changes: { desktopAIActions: { old: previous, new: policy } },
+  });
+  return { type: "updated", policy } as const;
+};

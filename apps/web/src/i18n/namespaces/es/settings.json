@@ -711,6 +711,12 @@
         "remove": "Quitar el buzón de datos {address}",
         "title": "Buzones de datos de la organización"
       },
+      "desktopAIActions": {
+        "adminOnly": "Solo un administrador de la organización puede cambiar esta configuración.",
+        "description": "Las acciones de IA se ejecutan en el ordenador conectado de un miembro cuando puede asumirlas, mediante la suscripción de Codex o Claude Code iniciada en él, y en la nube de stella en caso contrario. Esto incluye los chats que un miembro ejecuta en su ordenador. En el ordenador, lo que la acción necesita se envía a ese proveedor según las condiciones de la suscripción del miembro, no las de stella. Desactívalo para que ninguna acción de IA, tampoco los chats, se ejecute en los ordenadores de los miembros.",
+        "title": "Ejecutar acciones de IA en los ordenadores de los miembros",
+        "updated": "Configuración de acciones de IA actualizada"
+      },
       "dictation": {
         "addCount": "{count, plural, one {Añadir # palabra} many {Añadir # palabras} other {Añadir # palabras}}",
         "addLabel": "Añadir una palabra o un nombre",

@@ -1338,6 +1338,11 @@ const SEEDS = {
     "correspondence_certified_email_check",
     CORRESPONDENCE_PEC,
   ),
+  organization_settings_desktop_ai_actions_check: noRowSeed(
+    "organization_settings",
+    "organization_settings_desktop_ai_actions_check",
+    `INSERT INTO organization_settings (id, organization_id, desktop_ai_actions) VALUES ('${ID}', 'org', 'off')`,
+  ),
   organization_settings_data_box_ids_check: noRowSeed(
     "organization_settings",
     "organization_settings_data_box_ids_check",

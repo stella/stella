@@ -533,6 +533,18 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
   },
+  // An administrator decides whether AI actions may run on members'
+  // computers; the organization settings read shows the switch.
+  updateDesktopAIActions: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "POST",
+        route: "/organization-settings/desktop-ai-actions",
+      },
+    ],
+    resources: [RESOURCE_TYPE.ORGANIZATION],
+  },
   // An administrator turns the decision model on or off for verification
   // verdicts; the organization's AI configuration read shows the switch.
   saveOrganizationSsoPolicy: {
