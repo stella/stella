@@ -10,6 +10,7 @@ import {
 import type { GridColumnGeometry } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import { WorkspaceTableSkeletonRows } from "@/components/workspaces/table/workspace-table/skeleton-rows";
 import { tableSkeletonRowCount } from "@/components/workspaces/table/workspace-table/skeleton-rows.logic";
+import type { PortraitRevealRef } from "@/lib/workspaces/portrait-reveal-store";
 
 // The results table's frame and its loading face. A route's pending view draws
 // the face, the grid with its headers and waiting rows; the page's table sits
@@ -17,6 +18,15 @@ import { tableSkeletonRowCount } from "@/components/workspaces/table/workspace-t
 // On a phone held upright both sit behind the orientation gate: the face's
 // behind the gate's face, the page's behind the gate itself
 // (public-law-table.tsx).
+
+/**
+ * Every results table is one table to the phone gate: a reader who chose to
+ * see results upright sees the next search's results upright too.
+ */
+export const PUBLIC_LAW_TABLE_VIEW = {
+  workspaceId: "public-law",
+  viewId: "results",
+} as const satisfies PortraitRevealRef;
 
 /**
  * The bounded box the results table owns its scroll in, and fades in while a
@@ -89,7 +99,7 @@ export const PublicLawTableSkeleton = ({
   const filler = { gridColumn: `${String(columns.length + 1)} / -1` };
 
   return (
-    <MobileTableOrientationGateFace>
+    <MobileTableOrientationGateFace view={PUBLIC_LAW_TABLE_VIEW}>
       <PublicLawTableFrame>
         <div className="relative h-full flex-1 overflow-hidden">
           {/*
