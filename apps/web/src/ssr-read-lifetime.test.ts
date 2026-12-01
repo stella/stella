@@ -365,6 +365,30 @@ describe("server reads end with their request", () => {
     expect(query?.state.fetchStatus).toBe("idle");
   });
 
+  test("a read sleeping before its retry ends at the render deadline, not after its backoff", async () => {
+    const upstream = startUpstream("busy");
+    stops.push(upstream.stop);
+    const { entry, runs } = createLoaderEntry(statuteLoader(upstream.origin));
+
+    // Any page the server renders, with or without HTML, runs under this
+    // bounded response; its deadline ends the request the read serves.
+    const answered = await fetchBoundedSsrResponse({
+      request: new Request("https://stella.test/law/cze/statutes/fixture"),
+      fetchResponse: async (renderRequest) =>
+        await entry.fetch(renderRequest, {}),
+      reportError: () => undefined,
+      lifetimeMs: 200,
+    });
+
+    expect(answered.status).toBe(503);
+    // The busy API asked for a long wait (capped at 30 s on the server); the
+    // read ends with the deadline instead, and never asks again.
+    expect(await runs[0]?.read).toBe("stopped");
+    expect(upstream.arrivals()).toBe(1);
+    const query = runs[0]?.queryClient.getQueryCache().getAll().at(0);
+    expect(query?.state.fetchStatus).toBe("idle");
+  });
+
   test("a read a component starts while the document streams stops at the render deadline", async () => {
     const upstream = startUpstream("hold");
     stops.push(upstream.stop);
@@ -390,6 +414,19 @@ describe("server reads end with their request", () => {
 
     await upstream.callerLeft;
     expect(await read).toBe("stopped");
+  });
+
+  test("the server's query client waits at most the backoff cap before a retry, however long the API asked", () => {
+    const retryDelay =
+      createAppQueryClient().getDefaultOptions().queries?.retryDelay;
+    const longWait = new APIError({
+      status: 503,
+      message: "Busy",
+      details: { retryAfterMs: BUSY_RETRY_AFTER_MS },
+    });
+    expect(typeof retryDelay === "function" && retryDelay(0, longWait)).toBe(
+      30_000,
+    );
   });
 });
 

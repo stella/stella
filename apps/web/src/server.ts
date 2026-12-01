@@ -117,8 +117,15 @@ const serveRequest = async (request: Request, hold: HoldRenderWork) =>
               setsCookie: headers.has("Set-Cookie"),
               routeCacheControl: headers.get("Cache-Control"),
             });
-          const response = isSsrDocumentRequest(request)
-            ? await fetchBoundedSsrResponse({
+          // A shared cache may store a document; it must never end as a
+          // complete transfer after the deadline cut its render short.
+          const deadlineEnding = (rendered: Response) =>
+            cachePolicy(rendered.headers, rendered.status).shared
+              ? ("error" as const)
+              : ("close" as const);
+          const fetchPageResponse = async (): Promise<Response> => {
+            if (isSsrDocumentRequest(request)) {
+              return await fetchBoundedSsrResponse({
                 request,
                 // The slot outlives an early answer: a request cut short
                 // by its viewer or the deadline keeps it until the start
@@ -181,14 +188,24 @@ const serveRequest = async (request: Request, hold: HoldRenderWork) =>
                     ),
                   ),
                 reportError: reportSsrError,
-                // A document a shared cache may store must never end as a
-                // complete transfer after the deadline cut its render short.
-                deadlineEnding: (rendered) =>
-                  cachePolicy(rendered.headers, rendered.status).shared
-                    ? "error"
-                    : "close",
-              })
-            : await handler.fetch(request);
+                deadlineEnding,
+              });
+            }
+            if (isServerRenderRequest(request)) {
+              // A page asked for without HTML is rendered by the default
+              // start handler; it gets the same lifetime, so its reads end
+              // with it and its slot returns.
+              return await fetchBoundedSsrResponse({
+                request,
+                fetchResponse: async (renderRequest) =>
+                  await hold(Promise.resolve(handler.fetch(renderRequest))),
+                reportError: reportSsrError,
+                deadlineEnding,
+              });
+            }
+            return await handler.fetch(request);
+          };
+          const response = await fetchPageResponse();
           const headers = new Headers(response.headers);
           if (new URL(request.url).pathname === "/invoice-link") {
             headers.set("Referrer-Policy", "no-referrer");

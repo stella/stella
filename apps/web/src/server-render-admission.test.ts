@@ -1,5 +1,11 @@
 import { createElement } from "react";
 
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+} from "@tanstack/react-router";
+import type { defaultStreamHandler } from "@tanstack/react-router/ssr/server";
 import type * as StartServerExports from "@tanstack/react-start/server";
 import type { ServerEntry } from "@tanstack/react-start/server-entry";
 import { afterEach, describe, expect, jest, mock, test } from "bun:test";
@@ -12,6 +18,8 @@ import * as v from "valibot";
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { createStartRuntime } from "@stll/start-runtime";
 import { waitFor } from "@stll/test-kit";
+
+import { createAppQueryClient } from "@/lib/react-query";
 
 import {
   createSsrAdmission,
@@ -81,6 +89,11 @@ const renderPage = async (request: Request): Promise<Response> => {
   return await done.promise;
 };
 
+type RenderCallback = typeof defaultStreamHandler;
+let renderThroughCallback:
+  | ((callback: RenderCallback, request: Request) => Promise<Response>)
+  | undefined;
+
 const refusalLine = v.object({ message: v.string(), refused: v.number() });
 
 const NON_RENDER_ANSWER = "answered without rendering";
@@ -108,7 +121,13 @@ await mock.module(
   () =>
     ({
       ...startServer,
-      createStartHandler: () => renderPage,
+      // A page either finishes by hand, or, when a test sets
+      // `renderThroughCallback`, runs the server entry's own render callback.
+      createStartHandler: (handlerOrOptions) => async (request: Request) =>
+        renderThroughCallback === undefined ||
+        typeof handlerOrOptions !== "function"
+          ? await renderPage(request)
+          : await renderThroughCallback(handlerOrOptions, request),
       StartServer: () => createElement("div"),
     }) satisfies Pick<
       typeof StartServerExports,
@@ -120,6 +139,7 @@ const { createServerFetch } = await import("@/server");
 // A fresh admission, clock and refusal log for one test.
 const setup = () => {
   pages = [];
+  renderThroughCallback = undefined;
   const clock = createManualClock();
   const refusalLines: string[] = [];
   const admission = createSsrAdmission({
@@ -284,7 +304,7 @@ describe("render admission in the server entry", () => {
     expect(admission.state().running).toBe(0);
   });
 
-  test("a viewer that leaves keeps the slot taken until the page's loaders settle, then returns it", async () => {
+  test("a viewer that leaves keeps the slot taken until the start handler settles, then returns it", async () => {
     const { admission, serverFetch } = setup();
     const viewer = new AbortController();
     const response = serverFetch(
@@ -302,7 +322,7 @@ describe("render admission in the server entry", () => {
     expect(admission.state().running).toBe(0);
   });
 
-  test("a render cut off by its deadline keeps the slot until its loaders settle, then returns it", async () => {
+  test("a render cut off by its deadline keeps the slot until its start handler settles, then returns it", async () => {
     const { admission, serverFetch } = setup();
     jest.useFakeTimers();
     const response = serverFetch(document("/law/cze/statutes/fixture"));
@@ -317,6 +337,96 @@ describe("render admission in the server entry", () => {
     pages.splice(0)[0]?.finish();
     await flush();
     expect(admission.state().running).toBe(0);
+  });
+
+  test("a page asked for without HTML is cut off by the same deadline and keeps its slot until its start handler settles", async () => {
+    const { admission, serverFetch } = setup();
+    jest.useFakeTimers();
+    const response = serverFetch(
+      new Request("https://stella.test/workspaces", {
+        headers: { Accept: "*/*", cookie: "session=fixture" },
+      }),
+    );
+    await flush();
+    expect(pages).toHaveLength(1);
+    jest.advanceTimersByTime(SSR_LIFETIME_MS);
+    await flush();
+    expect((await response).status).toBe(503);
+    await (await response).text();
+    await flush();
+    expect(admission.state().running).toBe(1);
+    pages.splice(0)[0]?.finish();
+    await flush();
+    expect(admission.state().running).toBe(0);
+  });
+
+  test("a read the page's query client still runs when its render is abandoned stops at the API", async () => {
+    const { serverFetch } = setup();
+    const callerLeft = Promise.withResolvers<undefined>();
+    const arrived = Promise.withResolvers<undefined>();
+    const upstream = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async (request) => {
+        arrived.resolve(undefined);
+        const left = Promise.withResolvers<Response>();
+        request.signal.addEventListener(
+          "abort",
+          () => {
+            callerLeft.resolve(undefined);
+            left.resolve(new Response(null, { status: 499 }));
+          },
+          { once: true },
+        );
+        return await left.promise;
+      },
+    });
+    const queryClient = createAppQueryClient();
+    let read: Promise<"read" | "stopped"> | undefined;
+    renderThroughCallback = async (renderCallback, request) => {
+      const rootRoute = createRootRoute();
+      const router = createRouter({
+        routeTree: rootRoute,
+        context: { queryClient },
+        history: createMemoryHistory({
+          initialEntries: ["/law/cze/statutes/fixture"],
+        }),
+        isServer: true,
+      });
+      await router.load();
+      // A read the page started and still waits on as it renders.
+      read = queryClient
+        .query({
+          queryKey: ["law", "streamed"],
+          queryFn: async ({ signal }) =>
+            await fetch(`http://127.0.0.1:${String(upstream.port)}/`, {
+              signal,
+            }),
+        })
+        .then(() => "read" as const)
+        // swallow-ok: the test asserts how the read ended, not its error
+        .catch((_error: unknown) => "stopped" as const);
+      await arrived.promise;
+      const rendered = await renderCallback({
+        request,
+        router,
+        responseHeaders: new Headers(),
+      });
+      return rendered instanceof Response
+        ? rendered
+        : new Response(null, { status: 500 });
+    };
+    const viewer = new AbortController();
+
+    const response = await serverFetch(
+      document("/law/cze/statutes/fixture", { signal: viewer.signal }),
+    );
+    viewer.abort();
+    expect(response.status).toBe(503);
+
+    await callerLeft.promise;
+    expect(await read).toBe("stopped");
+    await upstream.stop(true);
   });
 
   test("health checks, static files, server functions and sitemaps are never queued or refused while renders are saturated", async () => {
