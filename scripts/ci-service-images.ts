@@ -232,7 +232,10 @@ export const resolveImageReference = async ({
   unlisted,
 }: ResolveImageOptions) => {
   const image = inventoryEntry(reference);
-  if (!image) {
+  // Only the entry being resolved is validated here; the whole inventory is
+  // validated by the static check. An invalid entry is not used for the
+  // mirror, and its reference passes through as on main.
+  if (!image || validateInventory([image]).length > 0) {
     unlisted?.(reference);
     return reference;
   }
@@ -254,28 +257,61 @@ type MirrorLookup = {
 // does not change on retry. Other failures are retried before falling back.
 const MIRROR_RETRY_DELAYS_MS = [2000, 5000];
 
+/**
+ * The whole lookup, retries and waits included, ends within this time, so the
+ * fallback always has the rest of the step's time.
+ */
+export const MIRROR_LOOKUP_DEADLINE_MS = 45_000;
+
+/** Removes anything credential-like from registry output before it is logged. */
+export const redactDiagnostic = (text: string) =>
+  text
+    .replaceAll(/([a-z][\w+.-]*:\/\/)[^\s/@]+@/giu, "$1***@")
+    .replaceAll(/\b(bearer|basic)\s+\S+/giu, "$1 ***")
+    .replaceAll(
+      /\b(token|password|passwd|secret|authorization|auth)(["']?\s*[:=]\s*)\S+/giu,
+      "$1$2***",
+    )
+    .replaceAll(/\b(?:gh[opsur]_|github_pat_)[\w]+/gu, "***")
+    // Long opaque strings, except digests (hexadecimal).
+    .replaceAll(/\b(?![a-f0-9]{40,}\b)[\w+/=-]{40,}\b/gu, "***");
+
 export const inspectMirror = async (
   reference: string,
-  inspect: (reference: string) => Promise<InspectResult>,
+  inspect: (reference: string, timeoutMs: number) => Promise<InspectResult>,
   wait: (milliseconds: number) => Promise<void>,
-  delays: readonly number[] = MIRROR_RETRY_DELAYS_MS,
+  {
+    delays = MIRROR_RETRY_DELAYS_MS,
+    deadlineMs = MIRROR_LOOKUP_DEADLINE_MS,
+    now = Date.now,
+  }: {
+    delays?: readonly number[];
+    deadlineMs?: number;
+    now?: () => number;
+  } = {},
 ): Promise<MirrorLookup> => {
+  const end = now() + deadlineMs;
   for (let attempt = 0; ; attempt += 1) {
-    const result = await inspect(reference);
+    const remaining = end - now();
+    if (remaining <= 0) {
+      return { state: "unreachable", detail: "mirror lookup deadline reached" };
+    }
+    const result = await inspect(reference, remaining);
     if (result.ok) {
       return { state: "available", detail: "" };
     }
-    const detail =
+    const detail = redactDiagnostic(
       result.detail
         .split("\n")
         .map((line) => line.trim())
         .findLast(Boolean)
-        ?.slice(0, 300) ?? "no registry output";
+        ?.slice(0, 300) ?? "no registry output",
+    );
     if (/\bnot found\b/iu.test(detail)) {
       return { state: "absent", detail };
     }
     const delay = delays.at(attempt);
-    if (delay === undefined) {
+    if (delay === undefined || delay >= end - now()) {
       return { state: "unreachable", detail };
     }
     await wait(delay);
@@ -431,13 +467,18 @@ const logLookup = (
   );
 };
 
-const inspectWithDocker = async (reference: string) => {
+const inspectWithDocker = async (reference: string, timeoutMs: number) => {
   const child = Bun.spawn(
     ["docker", "buildx", "imagetools", "inspect", reference],
-    { stdout: "ignore", stderr: "pipe" },
+    { stdout: "ignore", stderr: "pipe", timeout: timeoutMs },
   );
   const detail = await new Response(child.stderr).text();
-  return { ok: (await child.exited) === 0, detail };
+  const exited = await child.exited;
+  return {
+    ok: exited === 0 && child.signalCode === null,
+    detail:
+      child.signalCode === null ? detail : "mirror lookup deadline reached",
+  };
 };
 
 const mirrorAvailable = async (reference: string) => {
@@ -650,14 +691,6 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const mode = args.at(0);
   const enabled = process.env["CI_IMAGE_MIRROR_ENABLED"] === "true";
-  // Every mode reads this pin list; none resolves through an invalid one.
-  const invalid = validateInventory(mirrorImages);
-  if (invalid.length > 0) {
-    process.stderr.write(
-      `${invalid.map((problem) => `::error title=ci-mirror-inventory::${annotation(problem)}`).join("\n")}\n`,
-    );
-    process.exit(1);
-  }
   const resolve = async (reference: string) =>
     resolveImageReference({
       reference,

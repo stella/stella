@@ -13,7 +13,11 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { formatSummary, summarizeLookups } from "./ci-mirror-summary";
+import {
+  escapeField,
+  formatSummary,
+  summarizeLookups,
+} from "./ci-mirror-summary";
 import {
   BRANCH_PIN_LIMITS,
   branchPins,
@@ -26,7 +30,9 @@ import {
   fallbackWarning,
   inspectMirror,
   lookupLine,
+  MIRROR_LOOKUP_DEADLINE_MS,
   mirrorImageReference,
+  redactDiagnostic,
   repositoryIdentity,
   resolveImageReference,
   validateInventory,
@@ -536,7 +542,7 @@ describe("CI mirror lookup", () => {
       async (milliseconds) => {
         waits.push(milliseconds);
       },
-      [1, 2],
+      { delays: [1, 2] },
     );
     expect(lookup).toEqual({ state: "available", detail: "" });
     expect(waits).toEqual([1]);
@@ -551,7 +557,7 @@ describe("CI mirror lookup", () => {
         return { ok: false, detail: "resolving\nERROR: i/o timeout\n\n" };
       },
       async () => {},
-      [1, 2],
+      { delays: [1, 2] },
     );
     expect(calls).toBe(3);
     expect(lookup).toEqual({
@@ -571,10 +577,81 @@ describe("CI mirror lookup", () => {
       async () => {
         throw new TypeError("An absent digest must not be retried");
       },
-      [1, 2],
+      { delays: [1, 2] },
     );
     expect(calls).toBe(1);
     expect(lookup.state).toBe("absent");
+  });
+
+  test("the whole lookup ends within its deadline, waits included", async () => {
+    let clock = 0;
+    const timeouts: number[] = [];
+    const lookup = await inspectMirror(
+      reference,
+      async (_reference, timeoutMs) => {
+        timeouts.push(timeoutMs);
+        clock += 20_000;
+        return { ok: false, detail: "ERROR: i/o timeout" };
+      },
+      async (milliseconds) => {
+        clock += milliseconds;
+      },
+      { delays: [2000, 5000], deadlineMs: 45_000, now: () => clock },
+    );
+    expect(lookup.state).toBe("unreachable");
+    // Each attempt gets only the time left; no wait starts past the deadline.
+    expect(timeouts).toEqual([45_000, 23_000]);
+    expect(clock).toBeLessThanOrEqual(45_000 + 20_000);
+    expect(MIRROR_LOOKUP_DEADLINE_MS).toBeLessThan(180_000 / 2);
+    const exhausted = await inspectMirror(
+      reference,
+      async () => {
+        throw new TypeError("No attempt starts after the deadline");
+      },
+      async () => {},
+      { delays: [], deadlineMs: 0, now: () => 0 },
+    );
+    expect(exhausted).toEqual({
+      state: "unreachable",
+      detail: "mirror lookup deadline reached",
+    });
+  });
+
+  test("credentials are redacted from registry output before it is logged", async () => {
+    const secrets = [
+      "https://user:s3cr3t@ghcr.io/v2/x",
+      "Authorization: Bearer abcdefghijklmnop",
+      "token=ghs_abcdefghijklmnopqrstuvwxyz0123456789",
+      "password: hunter2",
+      "github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz",
+      "dGhpcyBpcyBhIGxvbmcgYmFzZTY0IGVuY29kZWQgdG9rZW4gdmFsdWU=",
+    ];
+    for (const secret of secrets) {
+      const redacted = redactDiagnostic(`ERROR: ${secret} failed`);
+      for (const part of [
+        "s3cr3t",
+        "abcdefghijklmnop",
+        "ghs_",
+        "hunter2",
+        "github_pat_",
+        "dGhpcyBp",
+      ]) {
+        expect(redacted, secret).not.toContain(part);
+      }
+    }
+    // Digests stay readable.
+    const digest = `sha256:${"a".repeat(64)}`;
+    expect(redactDiagnostic(`ERROR: x@${digest}: not found`)).toContain(digest);
+    const lookup = await inspectMirror(
+      reference,
+      async () => ({
+        ok: false,
+        detail: "GET https://u:pw@ghcr.io/v2: denied",
+      }),
+      async () => {},
+      { delays: [] },
+    );
+    expect(lookup.detail).not.toContain("u:pw@");
   });
 
   test("a fallback is a visible warning carrying the registry's answer", () => {
@@ -691,17 +768,23 @@ describe("pin list spelling", () => {
     );
   });
 
-  test("no resolution mode runs through an invalid pin list", () => {
+  test("an invalid entry is passed through and never blocks another entry", () => {
+    const valid = {
+      source: `docker.io/library/redis:8@sha256:${"2".repeat(64)}`,
+      name: "redis",
+    };
+    const invalid = `index.docker.io/library/postgres:18@${digest}`;
     const root = fixture({
       "scripts/ci-service-images.json": JSON.stringify([
-        {
-          source: `index.docker.io/library/postgres:18@${digest}`,
-          name: "database",
-        },
+        { source: invalid, name: "database" },
+        valid,
       ]),
-      Dockerfile: `FROM index.docker.io/library/postgres:18@${digest}\n`,
-      "compose.yml": `services:\n  db:\n    image: index.docker.io/library/postgres:18@${digest}\n`,
+      Dockerfile: `FROM ${invalid}\nFROM ${valid.source}\n`,
+      "compose.yml": `services:\n  db:\n    image: ${invalid}\n  cache:\n    image: ${valid.source}\n`,
+      // The mirror serves everything it is asked for.
+      "bin/docker": "#!/bin/bash\nexit 0\n",
     });
+    chmodSync(path.join(root, "bin/docker"), 0o755);
     copyFileSync(
       path.join(import.meta.dir, "ci-service-images.ts"),
       path.join(root, "scripts/ci-service-images.ts"),
@@ -710,24 +793,38 @@ describe("pin list spelling", () => {
       path.join(import.meta.dir, "../packages"),
       path.join(root, "packages"),
     );
-    for (const args of [
-      ["--image", `index.docker.io/library/postgres:18@${digest}`],
-      ["--resolve"],
-      ["--compose", path.join(root, "compose.yml")],
-      ["--build-contexts", path.join(root, "Dockerfile")],
-    ]) {
-      const result = Bun.spawnSync({
+    const run = (...args: string[]) =>
+      Bun.spawnSync({
         cmd: [
           process.execPath,
           path.join(root, "scripts/ci-service-images.ts"),
           ...args,
         ],
-        env: { ...process.env, CI_IMAGE_MIRROR_ENABLED: "false" },
+        env: {
+          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+          CI_IMAGE_MIRROR_ENABLED: "true",
+        },
       });
-      expect(result.exitCode, args.join(" ")).not.toBe(0);
-      expect(result.stdout.toString(), args.join(" ")).toBe("");
-      expect(result.stderr.toString(), args.join(" ")).toContain(
-        "ci-mirror-inventory",
+    const mirrored = `ghcr.io/stella/ci-mirror/redis:8@sha256:${"2".repeat(64)}`;
+    const resolvedValid = run("--image", valid.source);
+    expect(resolvedValid.exitCode).toBe(0);
+    expect(resolvedValid.stdout.toString()).toBe(`${mirrored}\n`);
+    const resolvedInvalid = run("--image", invalid);
+    expect(resolvedInvalid.exitCode).toBe(0);
+    expect(resolvedInvalid.stdout.toString()).toBe(`${invalid}\n`);
+    expect(resolvedInvalid.stderr.toString()).toContain(
+      '"decision":"not-in-inventory"',
+    );
+    for (const args of [
+      ["--resolve"],
+      ["--compose", path.join(root, "compose.yml")],
+      ["--build-contexts", path.join(root, "Dockerfile")],
+    ]) {
+      const result = run(...args);
+      expect(result.exitCode, args.join(" ")).toBe(0);
+      expect(result.stdout.toString(), args.join(" ")).toContain(mirrored);
+      expect(result.stdout.toString(), args.join(" ")).not.toContain(
+        "ci-mirror/database",
       );
     }
   });
@@ -834,8 +931,6 @@ type MirrorScenario =
   | "copy-failure"
   | "digest-mismatch"
   | "inventory-failure"
-  | "upstream-lookup-failure"
-  | "invalid-upstream-digest"
   | "upstream-tag-moved"
   | "already-held"
   | "tag-taken"
@@ -853,12 +948,6 @@ const runMirror = (scenario: MirrorScenario) => {
     ["docker.io/library/postgres:17", upstreamDigest],
     ["docker.io/library/redis:7", cacheDigest],
   ];
-  if (scenario === "upstream-lookup-failure") {
-    answers.push(["docker.io/library/postgres:17", "error"]);
-  }
-  if (scenario === "invalid-upstream-digest") {
-    answers.push(["docker.io/library/postgres:17", "not-a-digest"]);
-  }
   if (scenario === "upstream-tag-moved") {
     answers.push(["docker.io/library/postgres:17", otherDigest]);
   }
@@ -955,11 +1044,18 @@ const OCI_IMAGE = "application/vnd.oci.image.manifest.v1+json";
 
 type RegistryShape = {
   maxBytes: string;
+  /** The upstream tag names another digest than the pin. */
+  tagMoved?: boolean;
   top?: unknown;
   child?: unknown;
 };
 
-const runUnreviewedMirror = ({ maxBytes, top, child }: RegistryShape) => {
+const runUnreviewedMirror = ({
+  maxBytes,
+  top,
+  child,
+  tagMoved = false,
+}: RegistryShape) => {
   const digest = `sha256:${"d".repeat(64)}`;
   const childDigest = `sha256:${"e".repeat(64)}`;
   const source = `docker.io/library/postgres:19@${digest}`;
@@ -980,10 +1076,15 @@ case "$1" in
     esac
     ;;
   digest)
-    # The mirror holds nothing until a copy; the upstream tag names the pin.
+    # The mirror holds nothing until a copy; the upstream tag names the pin
+    # unless it has moved.
     if [[ "$2" == ghcr.io/* && ! -f "$MIRROR_ROOT/copied" ]]; then
       echo "MANIFEST_UNKNOWN: manifest unknown" >&2
       exit 1
+    fi
+    if [[ "$2" == docker.io/library/postgres:19 && -n "$MIRROR_TAG_MOVED" ]]; then
+      printf 'sha256:%s\\n' "$(printf 'f%.0s' {1..64})"
+      exit 0
     fi
     printf '%s\\n' '${digest}'
     ;;
@@ -1026,6 +1127,7 @@ esac
       PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? "/usr/bin:/bin"}`,
       MIRROR_COMMAND_LOG: log,
       MIRROR_ROOT: root,
+      MIRROR_TAG_MOVED: tagMoved ? "1" : "",
       CI_MIRROR_MAX_NEW_BYTES: maxBytes,
       GITHUB_STEP_SUMMARY: path.join(root, "summary.md"),
     },
@@ -1071,6 +1173,19 @@ describe("branch registry copies", () => {
     });
     expect(single.exitCode).toBe(0);
     expect(single.copied).toBe(true);
+  });
+
+  test("refuse a branch pin whose upstream tag now names another digest", () => {
+    const { exitCode, stderr, copied } = runUnreviewedMirror({
+      maxBytes: "1600",
+      tagMoved: true,
+    });
+    expect(exitCode).not.toBe(0);
+    expect(copied).toBe(false);
+    expect(stderr).toContain("::error title=ci-mirror-refused::");
+    expect(stderr).toContain(
+      "A branch dispatch mirrors only what an upstream tag",
+    );
   });
 
   test("refuse images above the size limit before copying anything", () => {
@@ -1279,17 +1394,15 @@ describe("registry copies and digest artifacts", () => {
     );
   });
 
-  test("refuses a pin whose upstream tag now names another digest", () => {
-    const { exitCode, copies, stderr, otherDigest } =
+  test("copies main's reviewed pin by digest even after its upstream tag moved", () => {
+    const { exitCode, copies, upstreamDigest } =
       runMirror("upstream-tag-moved");
 
-    expect(exitCode).not.toBe(0);
-    expect(copies).toEqual([]);
-    expect(stderr).toContain("::error title=ci-mirror-refused::");
-    expect(stderr).toContain(
-      `docker.io/library/postgres:17 names ${otherDigest} upstream`,
-    );
-    expect(stderr).toContain("must already be in the mirror");
+    expect(exitCode).toBe(0);
+    expect(copies.at(0)).toEqual([
+      `docker.io/library/postgres:17@${upstreamDigest}`,
+      "ghcr.io/stella/ci-mirror/postgres-17:17",
+    ]);
   });
 
   test("never moves a mirror tag: a taken tag gets the digest copied untagged", () => {
@@ -1330,34 +1443,26 @@ describe("registry copies and digest artifacts", () => {
     expect(summary).toBe("");
   });
 
-  test.each([
-    "inventory-failure",
-    "upstream-lookup-failure",
-    "invalid-upstream-digest",
-    "mirror-lookup-failure",
-  ] as const)("stops before copying when %s occurs", (scenario) => {
-    const { exitCode, copies, commands, digests, summary, stderr } =
-      runMirror(scenario);
+  test.each(["inventory-failure", "mirror-lookup-failure"] as const)(
+    "stops before copying when %s occurs",
+    (scenario) => {
+      const { exitCode, copies, commands, digests, summary, stderr } =
+        runMirror(scenario);
 
-    expect(exitCode).not.toBe(0);
-    expect(copies).toEqual([]);
-    expect(commands.flat().some((argument) => argument.includes("redis"))).toBe(
-      false,
-    );
-    expect(digests).toBe(
-      scenario === "inventory-failure" ? "" : "source\treference\n",
-    );
-    expect(summary).toBe("");
-    if (scenario === "invalid-upstream-digest") {
-      expect(stderr).toContain("Invalid digest");
-    }
-    if (
-      scenario !== "inventory-failure" &&
-      scenario !== "invalid-upstream-digest"
-    ) {
-      expect(stderr).toContain("Cannot resolve");
-    }
-  });
+      expect(exitCode).not.toBe(0);
+      expect(copies).toEqual([]);
+      expect(
+        commands.flat().some((argument) => argument.includes("redis")),
+      ).toBe(false);
+      expect(digests).toBe(
+        scenario === "inventory-failure" ? "" : "source\treference\n",
+      );
+      expect(summary).toBe("");
+      if (scenario === "mirror-lookup-failure") {
+        expect(stderr).toContain("Cannot resolve");
+      }
+    },
+  );
 });
 
 describe("CI image resolution boundary", () => {
@@ -1574,7 +1679,7 @@ describe("CI build and compose mapping", () => {
 
 describe("lookups at run time", () => {
   // timeout: a refused lookup is retried after 2 s and 5 s before falling back.
-  test("a merge group falls back to the pinned source when the mirror cannot serve an image", () => {
+  test("a lookup falls back to the pinned source when the mirror cannot serve an image", () => {
     const pinned = mirrorImages.at(0);
     if (!pinned) {
       throw new TypeError("Image inventory is empty");
@@ -1638,22 +1743,62 @@ describe("lookups at run time", () => {
       image: string,
       decision: Parameters<typeof lookupLine>[0]["decision"],
     ) => lookupLine({ workflow: "ci.yml", job, image, decision });
+    // Lines as `gh run view --log` prints them: job, step, timestamp, text.
     const log = [
       `e2e\tStart stack\t2026-12-01T00:00:00Z ${line("e2e", "postgres", "mirror")}`,
       `e2e\tStart stack\t2026-12-01T00:00:01Z ${line("e2e", "redis", "fallback")}`,
-      `plan\tResolve\t2026-12-01T00:00:02Z ${line("plan", "redis", "fallback")}`,
+      // A line claiming another job counts for the job the log names.
+      `e2e\tRun tests\t2026-12-01T00:00:02Z ${line("plan", "redis", "fallback")}`,
       `plan\tResolve\t2026-12-01T00:00:03Z ${line("plan", "other", "not-in-inventory")}`,
+      // Without a job column, the job is only claimed.
+      line("deploy", "node", "mirror"),
       "unrelated line",
       "ci-mirror-lookup {not json",
       'x ci-mirror-lookup {"job":"e2e","image":"postgres","decision":"unknown"}',
     ].join("\n");
     const summary = summarizeLookups(log);
     expect(Object.fromEntries(summary.jobs)).toEqual({
-      e2e: { mirror: 1, fallback: 1, disabled: 0, "not-in-inventory": 0 },
-      plan: { mirror: 0, fallback: 1, disabled: 0, "not-in-inventory": 1 },
+      e2e: { mirror: 1, fallback: 2, disabled: 0, "not-in-inventory": 0 },
+      plan: { mirror: 0, fallback: 0, disabled: 0, "not-in-inventory": 1 },
+      "deploy (claimed)": {
+        mirror: 1,
+        fallback: 0,
+        disabled: 0,
+        "not-in-inventory": 0,
+      },
     });
     expect(Object.fromEntries(summary.fallbacks)).toEqual({ redis: 2 });
-    expect(formatSummary(summary)).toContain("| e2e | 1 | 1 | 0 | 0 |");
-    expect(formatSummary(summary)).toContain("- 2 × redis");
+    const rendered = formatSummary(summary);
+    expect(rendered).toStartWith(
+      "Counts as claimed by the run's own log lines.",
+    );
+    expect(rendered).toContain("| e2e | 1 | 2 | 0 | 0 |");
+    expect(rendered).toContain("- 2 × redis");
+  });
+
+  test("the summary escapes claimed text before rendering it", () => {
+    for (const hostile of [
+      "a|b",
+      "line\nbreak",
+      "`code`",
+      "<b>x</b>",
+      "\u001b[31mred",
+      "[link](https://example.com)",
+    ]) {
+      const rendered = escapeField(hostile);
+      expect(rendered, hostile).not.toMatch(/(?<!\\)[|`<>[\]]/u);
+      expect(rendered.includes("\n"), hostile).toBe(false);
+      expect(rendered.includes("\u001b"), hostile).toBe(false);
+    }
+    const log = lookupLine({
+      workflow: "ci.yml",
+      job: "x\n| injected | 9 | 9 | 9 | 9 |",
+      image: "img",
+      decision: "fallback",
+    });
+    const rendered = formatSummary(summarizeLookups(log));
+    expect(
+      rendered.split("\n").filter((row) => row.startsWith("|")),
+    ).toHaveLength(3);
   });
 });

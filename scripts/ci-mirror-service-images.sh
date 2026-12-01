@@ -98,10 +98,10 @@ lookup_digest() {
 }
 
 # This script does not overwrite an existing tag while it is the mirror's
-# sole writer. A digest the mirror already holds is left as it is (an old
-# pin whose upstream tag has since moved is therefore fine once mirrored);
-# any other digest is copied only if its upstream tag still names it, and is
-# tagged only if its tag is free.
+# sole writer. A digest the mirror already holds is left as it is, and any
+# other digest is tagged only if its tag is free. A branch's pin list (not
+# yet reviewed) is copied only where its upstream tag still names the pinned
+# digest; main's reviewed list is copied by digest, as before.
 printf 'source\treference\n' > "$output/digests.tsv"
 while IFS=$'\t' read -r source name; do
   tagged=${source%@*}
@@ -114,10 +114,12 @@ while IFS=$'\t' read -r source name; do
     printf '%s\t%s\n' "$source" "$repository@$pinned" >> "$output/digests.tsv"
     continue
   fi
-  upstream=$(lookup_digest "$tagged")
-  if [[ "$upstream" != "$pinned" ]]; then
-    printf '::error title=ci-mirror-refused::%s names %s upstream, not the pinned %s. Only what an upstream tag currently names is mirrored; a pin whose tag has moved must already be in the mirror.\n' "$tagged" "$upstream" "$pinned" >&2
-    exit 1
+  if [[ -n "$inventory" ]]; then
+    upstream=$(lookup_digest "$tagged")
+    if [[ "$upstream" != "$pinned" ]]; then
+      printf '::error title=ci-mirror-refused::%s names %s upstream, not the pinned %s. A branch dispatch mirrors only what an upstream tag currently names.\n' "$tagged" "$upstream" "$pinned" >&2
+      exit 1
+    fi
   fi
   current=$(lookup_digest "$repository:$tag")
   if [[ "$current" == absent ]]; then

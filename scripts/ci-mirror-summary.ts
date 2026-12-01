@@ -1,10 +1,16 @@
 /**
  * Counts the CI mirror lookups of a run, per job, from the `ci-mirror-lookup`
- * lines scripts/ci-service-images.ts writes. A "fallback" pulled the image's
- * pinned source (for a Docker Hub image, against its pull limit) because the
- * mirror did not serve it.
+ * lines scripts/ci-service-images.ts writes when it resolves an image. A
+ * "fallback" resolved the image to its pinned source (for a Docker Hub image,
+ * a pull against its limit if the image is then pulled) because the mirror
+ * did not serve it.
  *
  *   gh run view <run-id> --log | bun scripts/ci-mirror-summary.ts
+ *
+ * The lines are printed by the run's own code, so the counts are claims, not
+ * evidence: a job is named by the log's own job column where there is one,
+ * and only otherwise by the line. Rendered text is escaped. This is a
+ * reading aid; it must not gate a required job.
  */
 
 const DECISIONS = [
@@ -20,6 +26,12 @@ const MARKER = "ci-mirror-lookup ";
 
 const isDecision = (value: unknown): value is Decision =>
   typeof value === "string" && DECISIONS.some((decision) => decision === value);
+
+/** Makes a claimed string safe to print in a Markdown table or a terminal. */
+export const escapeField = (value: string) =>
+  JSON.stringify(value.slice(0, 200))
+    .slice(1, -1)
+    .replaceAll(/[|`*_[\]<>#\\]/gu, (character) => `\\${character}`);
 
 export const summarizeLookups = (log: string) => {
   const jobs = new Map<string, Counts>();
@@ -43,10 +55,17 @@ export const summarizeLookups = (log: string) => {
     ) {
       continue;
     }
-    const job =
+    // `gh run view --log` starts each line with the job's name and a tab.
+    const prefix = line.slice(0, start);
+    const logJob = prefix.includes("\t") ? prefix.split("\t").at(0) : undefined;
+    const claimedJob =
       "job" in entry && typeof entry.job === "string" && entry.job !== ""
         ? entry.job
         : "unknown";
+    const job =
+      logJob !== undefined && logJob !== ""
+        ? logJob
+        : `${claimedJob} (claimed)`;
     const counts = jobs.get(job) ?? {
       mirror: 0,
       fallback: 0,
@@ -74,12 +93,14 @@ export const formatSummary = ({
     .toSorted(([left], [right]) => (left < right ? -1 : Number(left > right)))
     .map(
       ([job, counts]) =>
-        `| ${job} | ${DECISIONS.map((decision) => counts[decision]).join(" | ")} |`,
+        `| ${escapeField(job)} | ${DECISIONS.map((decision) => counts[decision]).join(" | ")} |`,
     );
   const images = [...fallbacks]
     .toSorted(([, left], [, right]) => right - left)
-    .map(([image, count]) => `- ${count} × ${image}`);
+    .map(([image, count]) => `- ${count} × ${escapeField(image)}`);
   return [
+    "Counts as claimed by the run's own log lines.",
+    "",
     `| Job | ${DECISIONS.join(" | ")} |`,
     `| --- |${" --- |".repeat(DECISIONS.length)}`,
     ...rows,
