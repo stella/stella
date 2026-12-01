@@ -27,6 +27,7 @@ import { measureRequestWork } from "./request-work";
 import allowanceLedger from "./request-work-allowances.json";
 import { installRequestWorkEngine } from "./request-work-engine";
 import {
+  type AllowanceCeiling,
   type DescentAllowance,
   type JudgedRequest,
   requestWorkViolations,
@@ -45,13 +46,21 @@ const REQUEST_WORK_TIMEOUT_MS = 600_000;
 const repoRoot = path.resolve(import.meta.dir, "../../../../..");
 const ALLOWANCE_LEDGER =
   "apps/api/src/tests/query-perf/request-work-allowances.json";
+const PagesSchema = v.pipe(v.number(), v.integer(), v.minValue(0));
+const CeilingSchema = v.strictObject({
+  pagesAtN: PagesSchema,
+  pagesAt2N: PagesSchema,
+});
+
 /**
- * A case allowed to grow names the request, or, for a statement that grows
- * only by index depth, the statement and the descents its plan makes.
+ * A case allowed to grow names the request and the pages it read when it was
+ * admitted, its ceiling; or, for a statement that grows only by index depth,
+ * the statement and the descents its plan makes.
  */
 const AllowanceEntrySchema = v.strictObject({
   id: v.string(),
   reason: v.string(),
+  ceiling: v.optional(CeilingSchema),
   statement: v.optional(
     v.strictObject({
       prefix: v.pipe(v.string(), v.minLength(40)),
@@ -65,10 +74,15 @@ const allowanceEntries = v.parse(
   v.array(AllowanceEntrySchema),
   allowanceLedger,
 );
-const allowances = new Set(
-  allowanceEntries
-    .filter(({ statement }) => statement === undefined)
-    .map(({ id }) => id),
+const allowances = new Map<string, AllowanceCeiling>(
+  allowanceEntries.flatMap(({ id, statement, ceiling }) => {
+    if (statement !== undefined) {
+      return [];
+    }
+    return [
+      [id, ceiling ?? panic(`${id}: an allowed case records its ceiling`)],
+    ] as const;
+  }),
 );
 const descentAllowances = new Map<string, DescentAllowance>(
   allowanceEntries.flatMap(({ id, statement }) =>
@@ -125,7 +139,7 @@ test("every list is measured at length one and at its schema's maximum", () => {
 test("allowances name measured cases and only shrink", () => {
   const keys = new Set(measuredRequests().map(requestKey));
   expect(
-    [...allowances, ...descentAllowances.keys()].filter(
+    [...allowances.keys(), ...descentAllowances.keys()].filter(
       (key) => !keys.has(key),
     ),
   ).toEqual([]);
@@ -139,6 +153,37 @@ test("allowances name measured cases and only shrink", () => {
       args: ["--base", treeBaseRevision({ repoRoot })],
     }),
   ).toBe(0);
+  // A ceiling only comes down: no allowed case may read more than the base let it.
+  const base = Bun.spawnSync(
+    ["git", "show", `${treeBaseRevision({ repoRoot })}:${ALLOWANCE_LEDGER}`],
+    { cwd: repoRoot, stderr: "pipe" },
+  );
+  const baseCeilings = new Map(
+    base.success
+      ? v
+          .parse(
+            v.array(
+              v.looseObject({
+                id: v.string(),
+                ceiling: v.optional(CeilingSchema),
+              }),
+            ),
+            JSON.parse(base.stdout.toString()),
+          )
+          .flatMap(({ id, ceiling }) =>
+            ceiling === undefined ? [] : [[id, ceiling] as const],
+          )
+      : [],
+  );
+  expect(
+    [...allowances].filter(([id, ceiling]) => {
+      const was = baseCeilings.get(id);
+      return (
+        was !== undefined &&
+        (ceiling.pagesAtN > was.pagesAtN || ceiling.pagesAt2N > was.pagesAt2N)
+      );
+    }),
+  ).toEqual([]);
 });
 
 const statement = (
@@ -181,7 +226,7 @@ test("the gate refuses every way a request's reads can grow", () => {
           statementsAt2N: [statement(40, "q"), statement(3, "q")],
         }),
       ],
-      allowances: new Set(),
+      allowances: new Map(),
       descentAllowances: new Map(),
     }),
   ).toEqual([]);
@@ -207,7 +252,7 @@ test("the gate refuses every way a request's reads can grow", () => {
           scales: { reason: "declared" },
         }),
       ],
-      allowances: new Set(["gone"]),
+      allowances: new Map([["gone", { pagesAtN: 1, pagesAt2N: 1 }]]),
       descentAllowances: new Map(),
     }),
   ).toEqual([
@@ -221,17 +266,41 @@ test("the gate refuses every way a request's reads can grow", () => {
     "d: a statement ran 8000 ms, over a quarter of its 30000 ms deadline",
     "max: 5 pages at length one, 8 at the maximum",
   ]);
+  const ceiling = { pagesAtN: 10, pagesAt2N: 40 };
   expect(
     requestWorkViolations({
       requests: [
-        judged({ key: "grows", statementsAt2N: [statement(40)] }),
+        judged({
+          key: "grows",
+          statementsAt2N: [statement(40)],
+          pagesAt2N: 40,
+        }),
         judged({ key: "fixed" }),
+        // An allowed case may not read more than its ceiling...
+        judged({
+          key: "worse",
+          statementsAt2N: [statement(60)],
+          pagesAt2N: 60,
+        }),
+        // ...nor change its statements.
+        judged({
+          key: "fanned",
+          statementsAt2N: [statement(40), statement(1)],
+          pagesAt2N: 41,
+        }),
       ],
-      allowances: new Set(["grows", "fixed"]),
+      allowances: new Map([
+        ["grows", ceiling],
+        ["fixed", ceiling],
+        ["worse", ceiling],
+        ["fanned", ceiling],
+      ]),
       descentAllowances: new Map(),
     }),
   ).toEqual([
     "fixed: reads the same pages at N and at 2N within budget; remove its allowance",
+    "worse: 10 → 60 pages, above its allowance's 10 → 40",
+    "fanned: issues 1 statements at N and 2 at 2N",
   ]);
 });
 
@@ -253,7 +322,7 @@ test("a descent allowance admits one page per named index descent, no more", () 
         judged({ key: "renamed" }),
         growing("unnamed", 12),
       ],
-      allowances: new Set(),
+      allowances: new Map(),
       descentAllowances: new Map([
         ["deeper", descents],
         ["over", descents],
@@ -461,7 +530,7 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
                     ],
                 },
               ],
-              allowances: new Set(),
+              allowances: new Map(),
               descentAllowances: new Map(),
             });
             expect(

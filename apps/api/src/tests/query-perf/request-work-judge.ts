@@ -50,11 +50,14 @@ const corpusGrowth = (
     statementsAt2N,
   }: Pick<JudgedRequest, "statementsAtN" | "statementsAt2N">,
   descents: DescentAllowance | undefined,
-): string[] => {
+): CorpusGrowth => {
   if (statementsAtN.length !== statementsAt2N.length) {
-    return [
-      `issues ${String(statementsAtN.length)} statements at N and ${String(statementsAt2N.length)} at 2N`,
-    ];
+    return {
+      structure: [
+        `issues ${String(statementsAtN.length)} statements at N and ${String(statementsAt2N.length)} at 2N`,
+      ],
+      pages: [],
+    };
   }
   const pagesByText = (statements: readonly JudgedStatement[]) => {
     const byText = new Map<string, number[]>();
@@ -92,28 +95,48 @@ const corpusGrowth = (
       (text) =>
         `runs a statement a different number of times: ${text.slice(0, 80)}`,
     );
-  return [
-    ...(descents === undefined ? [] : descentViolations(descents)),
-    ...vanished,
-    ...[...at2N].flatMap(([text, pages]) => {
-      const before = (atN.get(text) ?? []).toSorted((a, b) => a - b);
-      const after = pages.toSorted((a, b) => a - b);
-      if (before.length !== after.length) {
-        return [
-          `runs a statement a different number of times: ${text.slice(0, 80)}`,
-        ];
-      }
-      return after.flatMap((pagesAt2N, index) => {
-        const pagesAtN = before.at(index) ?? 0;
-        return pagesAt2N > pagesAtN + slackOf(text)
-          ? [
-              `${String(pagesAtN)} → ${String(pagesAt2N)} pages: ${text.slice(0, 80)}`,
-            ]
-          : [];
-      });
-    }),
-  ];
+  const texts = [...at2N].map(([text, pages]) => ({
+    text,
+    before: (atN.get(text) ?? []).toSorted((a, b) => a - b),
+    after: pages.toSorted((a, b) => a - b),
+  }));
+  return {
+    structure: [
+      ...(descents === undefined ? [] : descentViolations(descents)),
+      ...vanished,
+      ...texts
+        .filter(({ before, after }) => before.length !== after.length)
+        .map(
+          ({ text }) =>
+            `runs a statement a different number of times: ${text.slice(0, 80)}`,
+        ),
+    ],
+    pages: texts
+      .filter(({ before, after }) => before.length === after.length)
+      .flatMap(({ text, before, after }) =>
+        after.flatMap((pagesAt2N, index) => {
+          const pagesAtN = before.at(index) ?? 0;
+          return pagesAt2N > pagesAtN + slackOf(text)
+            ? [
+                `${String(pagesAtN)} → ${String(pagesAt2N)} pages: ${text.slice(0, 80)}`,
+              ]
+            : [];
+        }),
+      ),
+  };
 };
+
+/**
+ * Why a request's reads changed between N and 2N: its statements (their
+ * count, or their texts) or the pages one of them read.
+ */
+type CorpusGrowth = { structure: string[]; pages: string[] };
+
+/**
+ * What an allowed case read when its allowance was admitted. The case may
+ * read less, never more: a ledger change may only lower it.
+ */
+export type AllowanceCeiling = { pagesAtN: number; pagesAt2N: number };
 
 /** One measured request at both corpus sizes, as the gate judges it. */
 export type JudgedRequest = {
@@ -135,8 +158,8 @@ export type JudgedRequest = {
 
 type RequestWorkViolationOptions = {
   requests: readonly JudgedRequest[];
-  /** Cases known to grow with the corpus, each with its reason. */
-  allowances: ReadonlySet<string>;
+  /** Cases known to grow with the corpus, each with its ceiling. */
+  allowances: ReadonlyMap<string, AllowanceCeiling>;
   /** Cases whose one statement grows only by index depth, by case key. */
   descentAllowances: ReadonlyMap<string, DescentAllowance>;
 };
@@ -161,28 +184,44 @@ export const requestWorkViolations = ({
     requests.map(({ key, pagesAtN: pages }) => [key, pages]),
   );
   const measured = new Set(requests.map(({ key }) => key));
-  const violations = [...allowances, ...descentAllowances.keys()]
+  const violations = [...allowances.keys(), ...descentAllowances.keys()]
     .filter((key) => !measured.has(key))
     .map((key) => `${key}: allowed, but no measured request has this key`);
   for (const request of requests) {
     const { key } = request;
     const growth = corpusGrowth(request, descentAllowances.get(key));
-    const grows = growth.length > 0;
     const overBudget = request.pagesAt2N > request.budgetPages;
-    if (allowances.has(key)) {
-      if (!grows && !overBudget) {
-        violations.push(
-          `${key}: reads the same pages at N and at 2N within budget; remove its allowance`,
-        );
-      }
-    } else {
+    // Statements stay the same statements, allowed or not.
+    for (const reason of growth.structure) {
+      violations.push(`${key}: ${reason}`);
+    }
+    const ceiling = allowances.get(key);
+    if (ceiling === undefined) {
       if (overBudget) {
         violations.push(
           `${key}: ${String(request.pagesAt2N)} pages at 2N, budget ${String(request.budgetPages)}`,
         );
       }
-      for (const reason of growth) {
+      for (const reason of growth.pages) {
         violations.push(`${key}: ${reason}`);
+      }
+    } else {
+      if (growth.pages.length === 0 && !overBudget) {
+        violations.push(
+          `${key}: reads the same pages at N and at 2N within budget; remove its allowance`,
+        );
+      }
+      // An allowed case reads no more than when it was admitted, within the
+      // same slack per statement as any other read.
+      const margin =
+        STATEMENT_GROWTH_SLACK_PAGES * request.statementsAt2N.length;
+      if (
+        request.pagesAtN > ceiling.pagesAtN + margin ||
+        request.pagesAt2N > ceiling.pagesAt2N + margin
+      ) {
+        violations.push(
+          `${key}: ${String(request.pagesAtN)} → ${String(request.pagesAt2N)} pages, above its allowance's ${String(ceiling.pagesAtN)} → ${String(ceiling.pagesAt2N)}`,
+        );
       }
     }
     if (

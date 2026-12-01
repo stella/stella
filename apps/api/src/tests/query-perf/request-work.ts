@@ -78,7 +78,7 @@ const processSessions = async (database: GatedTestDb, name: string) =>
     v.object({ sessions: v.number() }),
     executedRows(
       await database.execute(
-        sql`SELECT count(*)::integer AS sessions FROM pg_stat_activity WHERE datname = ${name}`,
+        sql`SELECT count(*)::integer AS sessions FROM pg_stat_activity WHERE datname = ${name} AND backend_type = 'client backend'`,
       ),
     ).at(0),
   ).sessions;
