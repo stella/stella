@@ -66,6 +66,17 @@ const searchCaseLawCanary = async ({
  */
 export const productionDataInvariants = (
   schedulerDb: SchedulerDb,
+  /**
+   * Invariants that read private tables on the system connection. This
+   * module also reads through the public-law reader, so it does not import
+   * them; the scheduler task builds them and hands them in.
+   */
+  systemInvariants: {
+    [DATA_INVARIANT_ID.caseLawRedistributionMirror]: DataInvariant<
+      string,
+      typeof DATA_INVARIANT_ID.caseLawRedistributionMirror
+    >;
+  },
 ): readonly DataInvariant[] => {
   // The system connection: aggregates span tenants and return counts only.
   const db: DataInvariantReadDb = async (read) => await read(schedulerDb);
@@ -81,6 +92,7 @@ export const productionDataInvariants = (
         db,
         bands: env.DATA_INVARIANT_CASE_LAW_DAILY_BANDS,
       }),
+    ...systemInvariants,
     [DATA_INVARIANT_ID.caseLawSearchCanaries]: caseLawSearchCanariesInvariant({
       canaries: env.DATA_INVARIANT_CASE_LAW_CANARIES,
       search: searchCaseLawCanary,

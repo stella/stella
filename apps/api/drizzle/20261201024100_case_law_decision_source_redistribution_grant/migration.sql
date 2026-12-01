@@ -14,3 +14,7 @@ GRANT SELECT ON TABLE "case_law_published_decisions", "case_law_unredacted_decis
 
 GRANT SELECT ON TABLE "case_law_published_decisions", "case_law_unredacted_decisions" TO "stella_ingestion";
 -- generated case-law decision view grants: end
+
+-- The index of each source's withheld decisions, which the redistribution
+-- invariant reads, is built concurrently after deploy by its online
+-- migration entry in src/db/online-migration-entries/.

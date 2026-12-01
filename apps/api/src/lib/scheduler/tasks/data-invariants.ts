@@ -1,5 +1,7 @@
+import { caseLawRedistributionMirrorInvariant } from "@/api/lib/observability/data-invariants/case-law-redistribution";
 import { productionDataInvariants } from "@/api/lib/observability/data-invariants/catalog";
 import {
+  DATA_INVARIANT_ID,
   type DataInvariantOutcome,
   runDataInvariants,
 } from "@/api/lib/observability/data-invariants/invariant";
@@ -19,10 +21,17 @@ export const checkDataInvariants: SchedulerTask = async ({
   logger,
   signal,
 }) => {
-  const reports = await runDataInvariants(productionDataInvariants(db), {
-    now: dueAt.claimedAtDate(),
-    signal,
-  });
+  const systemInvariants = {
+    [DATA_INVARIANT_ID.caseLawRedistributionMirror]:
+      caseLawRedistributionMirrorInvariant({
+        // The system connection: counts per source, no row content.
+        db: async (read) => await read(db),
+      }),
+  };
+  const reports = await runDataInvariants(
+    productionDataInvariants(db, systemInvariants),
+    { now: dueAt.claimedAtDate(), signal },
+  );
   const count = (status: DataInvariantOutcome["status"]) =>
     reports.filter(({ outcome }) => outcome.status === status).length;
   logger.info("scheduler.data_invariants_checked", {
