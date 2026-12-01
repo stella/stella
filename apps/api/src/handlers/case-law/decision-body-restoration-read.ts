@@ -13,7 +13,9 @@ import { readCorpusText } from "@/api/lib/legal-search/corpus-storage";
 import { corpusTombstoneReaderForTx } from "@/api/lib/legal-search/corpus-tombstones";
 import { brandPersistedCaseLawDecisionId } from "@/api/lib/safe-id-boundaries";
 import {
+  restorationDigest,
   restorationIdentitySchema,
+  RestorationPlanError,
   type RestorationPlanReader,
 } from "@/api/scripts/decision-body-restoration-plan";
 
@@ -38,6 +40,43 @@ export const restorationPlanReader = ({
   rootDb,
   ingestionDb,
 }: CaseLawScriptHandles): RestorationPlanReader => ({
+  schemaRevision: async () => {
+    const rows = await rootDb.execute(sql`
+      SELECT current_database() AS database,
+        coalesce(jsonb_agg(jsonb_build_array(id::text, name, hash, created_at::text)
+          ORDER BY id), '[]'::jsonb) AS ledger
+      FROM drizzle.__drizzle_migrations
+    `);
+    const snapshot = v.parse(
+      v.object({
+        database: v.pipe(v.string(), v.minLength(1)),
+        ledger: v.array(
+          v.tuple([
+            v.string(),
+            v.nullable(v.string()),
+            v.string(),
+            v.nullable(v.string()),
+          ]),
+        ),
+      }),
+      rows.at(0),
+    );
+    if (snapshot.ledger.length === 0) {
+      throw new RestorationPlanError({
+        message:
+          "Applied migration ledger is empty; refusing an unversioned plan",
+      });
+    }
+    return {
+      type: "applied-migration-ledger",
+      database: snapshot.database,
+      ledgerSchema: "drizzle",
+      ledgerTable: "__drizzle_migrations",
+      orderedLedgerSha256: restorationDigest(JSON.stringify(snapshot.ledger)),
+      rowCount: snapshot.ledger.length,
+      lastLedgerName: snapshot.ledger.at(-1)?.[1] ?? null,
+    };
+  },
   requestIntervalMs: PUBLISHER_GATES["justice-sk"].intervalMs,
   pointerKind: (pointer) =>
     parseCorpusLocation(pointer).type === "packed" ? "packed" : "object",

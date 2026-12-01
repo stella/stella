@@ -26,6 +26,8 @@ of the text classified). The latter must match the current authoritative text.
 Other classifications and unknown fields are rejected. Current refill cost
 policy is restricted to `sk-courts`; other sources receive a typed refusal.
 
+Never run this plan during a deployment or migration. The operator runner must refuse while a deployment is in progress. Reads use independent short transactions, so this is not a migration-consistent snapshot. Every receipt and summary records `readConsistency.type: "not-migration-consistent"`, the database identity and ordered applied-migration ledger digest/count/name observed at start and end. An empty or unreadable ledger refuses the run; differing observations refuse every collected proposal as `schema-drift`. Matching observations do not prove that no migration was in progress between them. No proposal file is emitted until the ending observation is known.
+
 For each exact id the plan checks the content hash and frozen identity, discovers
 composed holders through the same selector erasure uses, reads derived-row counts
 and receipt state, and captures text digest plus first300 characters. Off-row text
@@ -37,7 +39,7 @@ row is still subject to independent review of its captured body opening; the
 plan does not certify ownership from matching metadata alone.
 
 Observation checks include a final reread of the canonical fingerprint, artifact
-counts, upload pointers, provision state, and holder ids. These detect observed
+counts, upload pointers, provision state, holder ids, and the complete companion candidate set (including a newly inserted second match). These detect observed
 changes during evidence collection, but are not an execution fence. Any future
 apply must recheck the complete reviewed plan under its owners' locks.
 

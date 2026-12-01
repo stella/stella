@@ -156,4 +156,21 @@ describe("bounded body restoration plan", () => {
     );
     expect(result.outcome).toBe("snapshot-changed");
   });
+  test("a second non-holder companion inserted during evidence collection invalidates the plan", async () => {
+    const anotherCompanionId = "00000000-0000-4000-8000-000000000005";
+    let captured = false;
+    const result = await planDecisionBodyRestoration(
+      entry,
+      reader({
+        companions: async () =>
+          captured ? [companionId, anotherCompanionId] : [companionId],
+        text: async () => {
+          captured = true;
+          return "Opening ".repeat(100);
+        },
+      }),
+    );
+    expect(result.outcome).toBe("companion-set-changed");
+    expect("pages" in result).toBe(false);
+  });
 });

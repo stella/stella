@@ -6,6 +6,7 @@ import { validateRestorationPlanLocations } from "@/api/scripts/decision-body-re
 import {
   planDecisionBodyRestoration,
   restorationDigest,
+  type RestorationManifestEntry,
   restorationManifestSchema,
   RestorationPlanError,
   type RestorationPlanReader,
@@ -41,6 +42,7 @@ export const runRestorationPlan = async ({
   );
   const manifestSha256 = restorationDigest(bytes.toString("utf-8"));
   const reader = await createReader();
+  const schemaRevisionStart = await reader.schemaRevision();
   await mkdir(outputDirectory, { mode: 0o700 });
   const outcomeCounts = new Map<string, number>();
   const plannedPages = new Map<
@@ -53,12 +55,49 @@ export const runRestorationPlan = async ({
     }
   >();
   let publisherRequests = 0;
+  const collected: {
+    entry: RestorationManifestEntry;
+    draft: Awaited<ReturnType<typeof planDecisionBodyRestoration>>;
+  }[] = [];
   for (const entry of entries) {
-    const plan = await planDecisionBodyRestoration(entry, reader);
-    const receipt = { manifestSha256, sourceDigests, ...plan };
+    collected.push({
+      entry,
+      draft: await planDecisionBodyRestoration(entry, reader),
+    });
+  }
+  const schemaRevisionEnd = await reader.schemaRevision();
+  const unchanged =
+    JSON.stringify(schemaRevisionStart) === JSON.stringify(schemaRevisionEnd);
+  const readConsistency = {
+    type: "not-migration-consistent" as const,
+    ledgerObservation: unchanged
+      ? ("unchanged" as const)
+      : ("changed" as const),
+    schemaRevisionStart,
+    schemaRevisionEnd,
+  };
+  // Publish no proposal until both ledger observations are known. No database
+  // transaction spans evidence reads or private filesystem writes.
+  for (const { entry, draft } of collected) {
+    const plan = unchanged
+      ? draft
+      : {
+          schemaVersion: 1,
+          input: entry,
+          observed: draft.observed,
+          outcome: "schema-drift" as const,
+        };
+    const receipt = { manifestSha256, sourceDigests, ...plan, readConsistency };
     await writeFile(
       path.join(outputDirectory, `${entry.decisionId}.json`),
-      JSON.stringify(receipt, null, 2),
+      JSON.stringify(
+        {
+          ...receipt,
+          receiptSha256: restorationDigest(JSON.stringify(receipt)),
+        },
+        null,
+        2,
+      ),
       { flag: "wx", mode: 0o600 },
     );
     outcomeCounts.set(plan.outcome, (outcomeCounts.get(plan.outcome) ?? 0) + 1);
@@ -93,6 +132,7 @@ export const runRestorationPlan = async ({
     mode: "plan",
     manifestSha256,
     sourceDigests,
+    readConsistency,
     entries: entries.length,
     outcomes,
     productionWrites: 0,

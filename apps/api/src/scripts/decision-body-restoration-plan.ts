@@ -63,8 +63,19 @@ export type RestorationObservation = {
   provisionState: Record<string, unknown> | null;
 };
 
+type RestorationSchemaRevision = {
+  type: "applied-migration-ledger";
+  database: string;
+  ledgerSchema: "drizzle";
+  ledgerTable: "__drizzle_migrations";
+  orderedLedgerSha256: string;
+  rowCount: number;
+  lastLedgerName: string | null;
+};
+
 /** Read capabilities only. The command never receives a withdrawal or write seam. */
 export type RestorationPlanReader = {
+  schemaRevision: () => Promise<RestorationSchemaRevision>;
   observe: (id: string) => Promise<RestorationObservation | null>;
   companions: (row: FrozenRestorationManifestEntry) => Promise<string[]>;
   holders: (id: string) => Promise<string[]>;
@@ -225,7 +236,7 @@ export const planDecisionBodyRestoration = async (
     if (
       id === entry.decisionId &&
       restorationDigest(
-        [...captured.first300Characters].slice(0, 190).join(""),
+        Array.from(captured.first300Characters).slice(0, 190).join(""),
       ) !== entry.classification.openingSha256
     ) {
       return { ...base, outcome: "classification-evidence-changed" as const };
@@ -255,6 +266,18 @@ export const planDecisionBodyRestoration = async (
   ].toSorted();
   if (JSON.stringify(currentHolders) !== JSON.stringify(holderIds)) {
     return { ...base, outcome: "holder-changed" as const };
+  }
+  const currentCompanionIds = (await reader.companions(entry)).toSorted();
+  if (
+    JSON.stringify(currentCompanionIds) !==
+    JSON.stringify(companionIds.toSorted())
+  ) {
+    return {
+      ...base,
+      companionIds,
+      currentCompanionIds,
+      outcome: "companion-set-changed" as const,
+    };
   }
   const pointers = [
     ...new Set(

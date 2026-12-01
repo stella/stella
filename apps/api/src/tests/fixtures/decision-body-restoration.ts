@@ -44,10 +44,19 @@ export const observation = (id: string): RestorationObservation => ({
 export const reader = (
   overrides: Partial<RestorationPlanReader> = {},
 ): RestorationPlanReader => ({
-  observe: async (id) => observation(id),
-  companions: async () => [companionId],
-  holders: async () => [holderId],
-  text: async () => "Opening ".repeat(100),
+  schemaRevision: async () => await Promise.resolve({
+    type: "applied-migration-ledger",
+    database: "fixture",
+    ledgerSchema: "drizzle",
+    ledgerTable: "__drizzle_migrations",
+    orderedLedgerSha256: "e".repeat(64),
+    rowCount: 1,
+    lastLedgerName: "0000_fixture",
+  }),
+  observe: async (id) => await Promise.resolve(observation(id)),
+  companions: async () => await Promise.resolve([companionId]),
+  holders: async () => await Promise.resolve([holderId]),
+  text: async () => await Promise.resolve("Opening ".repeat(100)),
   pointerKind: () => "object",
   requestIntervalMs: 500,
   ...overrides,

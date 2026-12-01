@@ -829,10 +829,8 @@ export const openCaseLawNonCoordinatingReadOnlySession = async ({
         return await fn(tx);
       }),
   };
-  if (rawPools === undefined) {
-    const { assertDatabaseLoginPosture } =
-      await import("@/api/lib/db/assert-database-login-posture");
-    await assertDatabaseLoginPosture(handles.rootDb);
-  }
+  const { assertDatabaseLoginPosture } =
+    await import("@/api/lib/db/assert-database-login-posture");
+  await assertDatabaseLoginPosture(handles.rootDb);
   return handles;
 };

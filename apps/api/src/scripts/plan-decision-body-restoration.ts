@@ -26,10 +26,12 @@ if (manifestPath === undefined || outputDirectory === undefined) {
 }
 const sourceDigestEntries = new Map<string, string>();
 for (const file of [
+  "./plan-decision-body-restoration.ts",
   "./decision-body-restoration-plan.ts",
   "./decision-body-restoration-output.ts",
   "./decision-body-restoration-paths.ts",
   "../handlers/case-law/decision-body-restoration-read.ts",
+  "../lib/case-law/maintenance-lane.ts",
   "../handlers/case-law/ingestion/supplement-holder-discovery.ts",
 ]) {
   sourceDigestEntries.set(
