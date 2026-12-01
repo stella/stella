@@ -103,7 +103,7 @@ describe("buildSesSendEmailInput", () => {
 
     const mime = new TextDecoder().decode(rawBytes);
     const headerBlock = mime.split("\r\n\r\n").at(0) ?? "";
-    const subjectMatch = /^Subject: .+?(?:\r\n .+)*/mu.exec(headerBlock);
+    const subjectMatch = /^Subject: .+(?:\r\n .+)*/mu.exec(headerBlock);
     expect(subjectMatch).not.toBeNull();
     if (subjectMatch === null) {
       return;
