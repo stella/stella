@@ -69,6 +69,7 @@ import {
   INBOX_SIGNAL_VIEW,
   inboxSignalTabId,
 } from "@/features/inbox/signal-inspector.logic";
+import { usePermissions } from "@/hooks/use-permissions";
 import type { TranslationKey } from "@/i18n/types";
 import type { WorkspaceView } from "@/lib/types";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
@@ -665,7 +666,8 @@ const TableCreateTask = ({
   onChanged,
   group,
 }: TableCreateTaskProps) => {
-  if (group?.field === ENTITY_VIEW_GROUP.AUTHOR) {
+  const canCreate = usePermissions({ entity: ["create"] });
+  if (!canCreate || group?.field === ENTITY_VIEW_GROUP.AUTHOR) {
     return null;
   }
   if (

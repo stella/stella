@@ -1,24 +1,36 @@
 import { useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
-import { useTranslations } from "use-intl";
+import { useFormatter, useTranslations } from "use-intl";
+import * as v from "valibot";
 
 import type { DesktopMatterResolution } from "@stll/api-contract/desktop-time-entries";
 import { Button } from "@stll/ui/button";
+import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 import { Form } from "@stll/ui/form";
 import { Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
+import { calendarDate, MINUTE_MS } from "./activity-logic";
 import type { MatterRule } from "./matter-learning";
 import { resolveMatters } from "./matter-resolve";
 import { useRuleLabel } from "./matter-rule-label";
+import {
+  matterRulePreviewDaySchema,
+  previewMatterRule,
+} from "./matter-rule-preview.logic";
 import { useMatterRules } from "./matter-rules-store";
+import { useMinutesLabel } from "./use-duration-label";
 
 type MatterNames =
   | { type: "loading" }
-  | { type: "failed" }
-  | { type: "ready"; resolved: readonly DesktopMatterResolution[] };
+  | { type: "failed"; request: string }
+  | {
+      type: "ready";
+      request: string;
+      resolved: readonly DesktopMatterResolution[];
+    };
 
 /** The rules' matters, read under the member's current access: a matter the
  * member lost is "unavailable", never named from the rule. */
@@ -46,13 +58,13 @@ const useRuleMatterNames = (rules: readonly MatterRule[]) => {
       )
         .then((resolved) => {
           if (current) {
-            setNames({ type: "ready", resolved });
+            setNames({ type: "ready", request, resolved });
           }
           return undefined;
         })
         .catch(() => {
           if (current) {
-            setNames({ type: "failed" });
+            setNames({ type: "failed", request });
           }
         });
     }
@@ -60,19 +72,31 @@ const useRuleMatterNames = (rules: readonly MatterRule[]) => {
       current = false;
     };
   }, [request]);
+  let currentNames: MatterNames = { type: "loading" };
+  if (ids === "") {
+    currentNames = { type: "ready", request, resolved: [] };
+  } else if (names.type !== "loading" && names.request === request) {
+    currentNames = names;
+  }
   return {
-    names: ids === "" ? { type: "ready", resolved: [] } : names,
+    names: currentNames,
     retry: () => setAttempt((count) => count + 1),
   } satisfies { names: MatterNames; retry: () => void };
 };
 
 const RuleRow = ({
   rule,
+  rules,
+  date,
+  names,
   matter,
   onSave,
   onDelete,
 }: {
   rule: MatterRule;
+  rules: readonly MatterRule[];
+  date: string;
+  names: MatterNames;
   matter: string | null;
   onSave: (value: string) => void;
   onDelete: () => void;
@@ -81,7 +105,8 @@ const RuleRow = ({
   const tClipboard = useTranslations("clipboard");
   const ruleLabel = useRuleLabel();
   const [value, setValue] = useState(rule.value);
-  const changed = value.trim().length > 0 && value !== rule.value;
+  const draftValue = value.trim();
+  const changed = draftValue.length > 0 && draftValue !== rule.value;
   return (
     <li className="flex flex-col gap-2 rounded-lg border p-3">
       <p className="text-sm text-pretty">
@@ -97,7 +122,7 @@ const RuleRow = ({
         onSubmit={(event) => {
           event.preventDefault();
           if (changed) {
-            onSave(value.trim());
+            onSave(draftValue);
           }
         }}
       >
@@ -115,13 +140,22 @@ const RuleRow = ({
           {t("matterRuleDelete")}
         </Button>
       </Form>
+      {changed ? (
+        <RulePreview
+          key={date}
+          date={date}
+          draft={{ ...rule, value: draftValue }}
+          names={names}
+          rules={rules}
+        />
+      ) : null}
     </li>
   );
 };
 
 /** The member's own matter rules: what each files, under which matter;
  * editable and deletable, kept only on this computer. */
-export const MatterRulesSettings = () => {
+export const MatterRulesSettings = ({ date }: { date: string }) => {
   const t = useTranslations("activity");
   const { state, saveFailed, update, retry } = useMatterRules();
   const rules = state.type === "ready" ? state.value : [];
@@ -188,6 +222,9 @@ export const MatterRulesSettings = () => {
           {rules.map((rule) => (
             <RuleRow
               key={`${rule.id}:${rule.value}`}
+              date={date}
+              names={names}
+              rules={rules}
               matter={matterLabel(rule.matterId)}
               onDelete={() =>
                 update((current) => current.filter(({ id }) => id !== rule.id))
@@ -213,5 +250,120 @@ export const MatterRulesSettings = () => {
         </ul>
       ) : null}
     </section>
+  );
+};
+
+type PreviewDay =
+  | { type: "loading" }
+  | { type: "failed" }
+  | { type: "ready"; day: v.InferOutput<typeof matterRulePreviewDaySchema> };
+
+const RulePreview = ({
+  date,
+  draft,
+  names,
+  rules,
+}: {
+  date: string;
+  draft: MatterRule;
+  names: MatterNames;
+  rules: readonly MatterRule[];
+}) => {
+  const t = useTranslations("activity");
+  const format = useFormatter();
+  const minutes = useMinutesLabel();
+  const [view, setView] = useState<PreviewDay>({ type: "loading" });
+  useExternalSyncEffect(() => {
+    let current = true;
+    invoke<unknown>("activity_get_matter_rule_preview_day", { date })
+      .then((response) => {
+        if (current) {
+          const day = v.safeParse(matterRulePreviewDaySchema, response);
+          setView(
+            day.success
+              ? { type: "ready", day: day.output }
+              : { type: "failed" },
+          );
+        }
+        return undefined;
+      })
+      .catch(() => {
+        if (current) {
+          setView({ type: "failed" });
+        }
+      });
+    return () => {
+      current = false;
+    };
+  }, [date]);
+
+  let content = <p>{t("matterRulePreviewLoading")}</p>;
+  if (view.type === "failed" || names.type === "failed") {
+    content = <p>{t("errorRead")}</p>;
+  } else if (view.type === "ready" && names.type === "ready") {
+    const preview = previewMatterRule({
+      day: view.day,
+      rules,
+      draft,
+      openMatterIds: new Set(
+        names.resolved.flatMap((resolution) =>
+          resolution.type === "accessible" ? [resolution.matter.id] : [],
+        ),
+      ),
+    });
+    const labels = [
+      { label: t("matterRulePreviewNew"), duration: preview.newlyAssignedMs },
+      { label: t("matterRulePreviewMoved"), duration: preview.reassignedMs },
+      { label: t("matterRulePreviewRemoved"), duration: preview.removedMs },
+      { label: t("matterRulePreviewConflict"), duration: preview.conflictMs },
+    ].filter(({ duration }) => duration > 0);
+    content = (
+      <>
+        {labels.length === 0 ? <p>{t("matterRulePreviewEmpty")}</p> : null}
+        {labels.length > 0 || preview.protectedMs > 0 ? (
+          <DetailsGrid variant="list" labelWidth="lg">
+            {labels.map(({ label, duration }) => (
+              <DetailsItem key={label} label={label}>
+                <span className="tabular-nums">
+                  {minutes(Math.floor(duration / MINUTE_MS))}
+                </span>
+              </DetailsItem>
+            ))}
+            {preview.protectedMs > 0 ? (
+              <DetailsItem label={t("matterRulePreviewProtected")}>
+                <span className="tabular-nums">
+                  {minutes(Math.floor(preview.protectedMs / MINUTE_MS))}
+                </span>
+              </DetailsItem>
+            ) : null}
+          </DetailsGrid>
+        ) : null}
+        {preview.examples.length > 0 ? (
+          <ul className="flex flex-col gap-1">
+            {preview.examples.map(([label, duration]) => (
+              <li className="flex justify-between gap-3" key={label}>
+                <bdi className="min-w-0 wrap-anywhere">{label}</bdi>
+                <span className="shrink-0 tabular-nums">
+                  {minutes(Math.floor(duration / MINUTE_MS))}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : null}
+      </>
+    );
+  }
+  return (
+    <div
+      className="text-muted-foreground flex flex-col gap-2 text-xs"
+      aria-live="polite"
+    >
+      <h4 className="text-foreground font-medium">
+        {t("matterRulePreviewTitle", {
+          date: format.dateTime(calendarDate(date), { dateStyle: "long" }),
+        })}
+      </h4>
+      {content}
+    </div>
   );
 };

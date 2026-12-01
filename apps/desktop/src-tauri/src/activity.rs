@@ -35,7 +35,7 @@ use crate::{
   activity_store::ActivityStore,
   config::APP_DATA_DIR_NAME,
   feature_gate::{DesktopFeature, FeatureGates},
-  foreground_app::{self, AppExclusion},
+  foreground_app::{self, AppExclusion, FrontWindow},
   keychain::{self, LocalDataKey, LocalDataKeyLookup},
   local_store::{self, StoreKey},
   local_window::{
@@ -330,6 +330,9 @@ pub enum Observation {
     window_title: Option<String>,
     document: Option<String>,
     privacy: CapturedWindowPrivacy,
+    /// The window details were read from, when known.
+    window: Option<FrontWindow>,
+    read: DetailsRead,
   },
   /// A known call app holds the microphone. The title is its own window's,
   /// when it was in front and details are on.
@@ -348,6 +351,17 @@ pub enum Observation {
   /// (`foreground_app::Front::Passing`): whatever is open goes on, and the
   /// next sample decides whether it did.
   Passing,
+}
+
+/// Whether a sample's window details are what the window said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetailsRead {
+  /// The window answered, or details are not recorded for the app.
+  Answered,
+  /// The window did not answer in time (an app busy saving, say) or the
+  /// read failed: nothing is known about its title or document. Its
+  /// `window`, when known, stayed in front throughout the attempt.
+  Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -412,6 +426,8 @@ struct OpenSegment {
   idle_since: Option<DateTime<Utc>>,
   partition: DayPartition,
   privacy: CapturedWindowPrivacy,
+  /// The window its details were last read from, when known.
+  window: Option<FrontWindow>,
 }
 
 /// A stretch with no input, while it lasts.
@@ -795,12 +811,19 @@ pub(crate) fn monotonic_now() -> Duration {
   MONOTONIC_EPOCH.get_or_init(Instant::now).elapsed()
 }
 
+pub(crate) struct SampleInput {
+  generation: Option<u64>,
+  pub(crate) now: DateTime<Utc>,
+  pub(crate) monotonic: Duration,
+  pub(crate) idle: Result<Duration, crate::idle_time::IdleUnknown>,
+}
+
 struct ObservationCommit {
   generation: u64,
   enabled: bool,
   now: DateTime<Utc>,
   monotonic: Duration,
-  idle: Duration,
+  idle: Option<Duration>,
   observation: Observation,
   partition: DayPartition,
 }
@@ -1693,11 +1716,17 @@ impl ActivityManager {
     if !self.accepts_observation(sample.generation, sample.enabled) {
       return None;
     }
+    // A rejected idle reading counts as a sample for clock-gap detection.
+    // Passing leaves last input, the open segment and any idle gap alone.
     Some(self.observe_at(
       sample.now,
       sample.monotonic,
-      sample.idle,
-      sample.observation,
+      sample.idle.unwrap_or_default(),
+      if sample.idle.is_some() {
+        sample.observation
+      } else {
+        Observation::Passing
+      },
       sample.partition,
     ))
   }
@@ -1809,6 +1838,15 @@ impl ActivityManager {
           .ok()
           .and_then(|idle| now.checked_sub_signed(idle))
           .unwrap_or(now);
+        // An older timestamp cannot erase input already confirmed in
+        // this segment. gap_start will also respect the recorded end.
+        let idle_since = self.open.as_ref().map_or(idle_since, |open| {
+          if idle_since <= open.segment.start && open.segment.end > open.segment.start {
+            open.segment.end
+          } else {
+            idle_since
+          }
+        });
         closed |= self.close_open(idle_since);
         if let Some(gap) = self.open_gap.as_mut() {
           gap.last_seen = now;
@@ -1878,6 +1916,7 @@ impl ActivityManager {
           idle_since: None,
           partition,
           privacy: CapturedWindowPrivacy::Ordinary,
+          window: None,
         });
       }
       Observation::Active {
@@ -1886,6 +1925,8 @@ impl ActivityManager {
         window_title,
         document,
         privacy,
+        window,
+        read,
       } => {
         let include_details = details_enabled(
           &self.settings,
@@ -1918,14 +1959,24 @@ impl ActivityManager {
         if self.is_excluded(&identifier) {
           return closed | self.close_open(now);
         }
+        // A window that did not answer keeps what it last said, but only
+        // the same window of the same process: a title never moves to
+        // another window, and an unknown window keeps nothing.
+        let unanswered_same_window = |open: &OpenSegment| {
+          read == DetailsRead::Failed && window.is_some() && open.window == window
+        };
         if let Some(open) = self.open.as_mut()
           && open.segment.app_identifier == identifier
-          && open.segment.window_title == window_title
-          && open.segment.document == document
-          && open.privacy == privacy
+          && (unanswered_same_window(open)
+            || (open.segment.window_title == window_title
+              && open.segment.document == document
+              && open.privacy == privacy))
         {
           open.segment.end = now.min(open.last_input);
           open.last_seen = now;
+          if window.is_some() {
+            open.window = window;
+          }
           return closed;
         }
         closed |= self.close_open(now);
@@ -1946,6 +1997,7 @@ impl ActivityManager {
             .then_some(last_input),
           partition,
           privacy,
+          window,
         });
       }
     }
@@ -2981,15 +3033,10 @@ impl ActivityManager {
     }
   }
 
-  pub fn day_snapshot(
+  fn day_segments_with_allowed_details(
     &self,
     date: NaiveDate,
-    now: DateTime<Utc>,
-    _caller: &ActivityCaller,
-    other_account_history_days: usize,
-    details_access: ActivityDetailsAccess,
-  ) -> ActivityDaySnapshot {
-    let today = local_date(now);
+  ) -> (Vec<ActivitySegment>, bool) {
     let (mut segments, unreadable) = self.day_segments(date);
     for segment in &mut segments {
       if !details_enabled(
@@ -3013,6 +3060,47 @@ impl ActivityManager {
         *title = crate::activity_titles::normalized_title(owner, title);
       }
     }
+    (segments, unreadable)
+  }
+
+  pub(crate) fn matter_rule_preview_day(
+    &self,
+    date: NaiveDate,
+  ) -> Result<crate::activity_matter_rules::MatterRulePreviewDay, String> {
+    let (segments, unreadable) = self.day_segments_with_allowed_details(date);
+    let (pending, pending_unreadable, _) = self.day_pending(date);
+    if unreadable || pending_unreadable {
+      return Err("activity preview day could not be read".into());
+    }
+    let assignments = self.assignments_for_day(date)?;
+    let receipts = self.drafted_for_day(date)?;
+    let ranges = assignments
+      .iter()
+      .map(|range| (&range.start, &range.end))
+      .chain(receipts.iter().map(|range| (&range.start, &range.end)))
+      .chain(
+        pending
+          .iter()
+          .flat_map(|batch| batch.ranges.iter().flatten())
+          .map(|range| (&range.start, &range.end)),
+      );
+    crate::activity_matter_rules::MatterRulePreviewDay::from_day(
+      segments,
+      ranges,
+      self.capture_details(),
+    )
+  }
+
+  pub fn day_snapshot(
+    &self,
+    date: NaiveDate,
+    now: DateTime<Utc>,
+    _caller: &ActivityCaller,
+    other_account_history_days: usize,
+    details_access: ActivityDetailsAccess,
+  ) -> ActivityDaySnapshot {
+    let today = local_date(now);
+    let (segments, unreadable) = self.day_segments_with_allowed_details(date);
     let browser_apps = self.browser_apps(&segments);
     let (drafted_entries, draft_unreadable) = match self.drafted_for_day(date) {
       Ok(entries) => (entries, false),
@@ -3647,11 +3735,18 @@ fn observe_now(
         name: &foreground.name,
       },
     );
-  let details = if include_details {
+  let (details, window) = if include_details {
+    let window = foreground_app::front_window(&foreground);
     let details = crate::activity_details::capture(
       &foreground,
       settings.records_browser_titles(&identifier),
     );
+    // A read speaks for a window only if that window stayed in front
+    // throughout it: another window of the same app may have come forward
+    // between the lookup and the read. Its details then belong to no known
+    // window, so a later failed read cannot carry them.
+    let window = window
+      .filter(|window| foreground_app::front_window(&foreground) == Some(*window));
     // The capture module verifies focused-window identity internally. Recheck
     // the owning app/process after the bounded OS call before attributing it.
     let current = match foreground_app::front(app) {
@@ -3666,9 +3761,14 @@ fn observe_now(
     if current.identifier != foreground.identifier || current.name != foreground.name {
       return Observation::Unattributed;
     }
-    Some(details)
+    (details, window)
   } else {
-    None
+    (Some(WindowDetails::default()), None)
+  };
+  let read = if details.is_some() {
+    DetailsRead::Answered
+  } else {
+    DetailsRead::Failed
   };
   let details = details.unwrap_or_default();
   Observation::Active {
@@ -3677,6 +3777,8 @@ fn observe_now(
     window_title: details.window_title,
     document: details.document,
     privacy: details.privacy,
+    window,
+    read,
   }
 }
 
@@ -3717,6 +3819,7 @@ fn sample(
   state: &ActivityAppState,
   calls: &mut CallDetector,
   trigger: SampleTrigger,
+  input: SampleInput,
 ) -> bool {
   let (generation, settings) = {
     let Ok(mut manager) = state.lock() else {
@@ -3731,12 +3834,22 @@ fn sample(
       calls.reset();
       return false;
     }
-    (manager.observation_generation, manager.settings.clone())
+    let Some(generation) = input
+      .generation
+      .filter(|&generation| generation == manager.observation_generation)
+    else {
+      return true;
+    };
+    (generation, manager.settings.clone())
   };
   // The foreground lookup hops to the main thread, so it runs without the
   // lock and commands never wait on it.
-  let now = Utc::now();
-  let monotonic = monotonic_now();
+  let SampleInput {
+    now,
+    monotonic,
+    idle,
+    ..
+  } = input;
   let call = if settings.ignore_calls {
     calls.reset();
     None
@@ -3751,14 +3864,13 @@ fn sample(
   };
   // Time on a call is never idle.
   let (idle, observation) = match call {
-    Some(call) => (Some(Duration::ZERO), call_observation(app, call, &settings)),
-    None => {
-      let idle = crate::idle_time::since_last_input();
-      let observation = idle.map_or(Observation::Unattributed, |idle| {
+    Some(call) => (Ok(Duration::ZERO), call_observation(app, call, &settings)),
+    None => (
+      idle,
+      idle.map_or(Observation::Passing, |idle| {
         observe_now(app, idle, &settings)
-      });
-      (idle, observation)
-    }
+      }),
+    ),
   };
   let matter_id = match &observation {
     Observation::Active {
@@ -3781,20 +3893,20 @@ fn sample(
   if !manager.accepts_observation(generation, permitted) {
     return permitted && manager.is_recording();
   }
-  let Some(idle) = idle else {
+  if idle == Err(crate::idle_time::IdleUnknown::Unavailable) {
     if manager.stop(now).is_err() {
       tracing::warn!("activity timeline could not be written");
     }
     drop(manager);
     emit_changed(app);
     return true;
-  };
+  }
   let Some(closed) = manager.commit_observation(ObservationCommit {
     generation,
     enabled: permitted,
     now,
     monotonic,
-    idle,
+    idle: idle.ok(),
     observation,
     partition: partition_in(&Local, now),
   }) else {
@@ -3871,6 +3983,7 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
     .spawn(move || {
       let mut last_tray_refresh = Instant::now();
       let mut calls = CallDetector::default();
+      let mut idle = crate::idle_time::IdleTracker::default();
       let mut capture = crate::activity_capture::CaptureMonitor::new(
         crate::activity_capture::CaptureRecords::in_app_data(),
       );
@@ -3886,9 +3999,23 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
         let Some(trigger) = schedule.take_due(monotonic_now()) else {
           continue;
         };
+        // A command can change the recording generation during the capture
+        // check. Bind the input and foreground lookup to the same generation.
+        let generation = state
+          .lock()
+          .ok()
+          .map(|manager| manager.observation_generation);
+        let now = Utc::now();
+        let monotonic = monotonic_now();
+        let input = SampleInput {
+          generation,
+          now,
+          monotonic,
+          idle: idle.read(monotonic),
+        };
         // The check decides what this sample may do, so it runs first.
-        capture.tick(&app, &state);
-        let recording = sample(&app, &state, &mut calls, trigger);
+        capture.tick(&app, &state, &input);
+        let recording = sample(&app, &state, &mut calls, trigger, input);
         // Listening for switches only while recording; dropping the watch
         // removes the observer or hook.
         if !recording {
@@ -3929,6 +4056,8 @@ mod tests {
       window_title: None,
       document: None,
       privacy: CapturedWindowPrivacy::Ordinary,
+      window: None,
+      read: DetailsRead::Answered,
     }
   }
 
@@ -3939,6 +4068,8 @@ mod tests {
       window_title: Some("Draft title".to_string()),
       document: Some("/private/draft.docx".to_string()),
       privacy: CapturedWindowPrivacy::Ordinary,
+      window: None,
+      read: DetailsRead::Answered,
     }
   }
 
@@ -4137,7 +4268,7 @@ mod tests {
         enabled: permitted,
         now: self.wall,
         monotonic: self.monotonic,
-        idle,
+        idle: Some(idle),
         observation: if active {
           active_observation()
         } else {
@@ -5192,6 +5323,8 @@ mod tests {
             window_title: Some(title.into()),
             document: None,
             privacy: CapturedWindowPrivacy::Ordinary,
+            window: None,
+            read: DetailsRead::Answered,
           },
         );
       }
@@ -5270,6 +5403,8 @@ mod tests {
             window_title: Some(title.into()),
             document: Some(document.into()),
             privacy: CapturedWindowPrivacy::Ordinary,
+            window: None,
+            read: DetailsRead::Answered,
           },
         );
         manager.flush(at(second)).unwrap();
@@ -5470,6 +5605,8 @@ mod tests {
                   // Ingestion must independently reject a recognized marker,
                   // even when a producer incorrectly reports ordinary privacy.
                   privacy: CapturedWindowPrivacy::Ordinary,
+                  window: None,
+                  read: DetailsRead::Answered,
                 },
               );
             }
@@ -5551,6 +5688,8 @@ mod tests {
             window_title: Some("A full sensitive caption".into()),
             document: Some(path.into()),
             privacy: CapturedWindowPrivacy::Ordinary,
+            window: None,
+            read: DetailsRead::Answered,
           },
         );
       }
@@ -5594,6 +5733,8 @@ mod tests {
         window_title: None,
         document: None,
         privacy: CapturedWindowPrivacy::Private,
+        window: None,
+        read: DetailsRead::Answered,
       },
     );
     assert_eq!(manager.open.as_ref().unwrap().segment.start, at(10));
@@ -5696,6 +5837,8 @@ mod tests {
           window_title: Some(raw.clone()),
           document: Some(raw.clone()),
           privacy: CapturedWindowPrivacy::Ordinary,
+          window: None,
+          read: DetailsRead::Answered,
         },
       );
     }
@@ -5870,6 +6013,147 @@ mod tests {
       [("word".into(), 0, 15), ("mail".into(), 15, 25)]
     );
     assert!(manager.open.is_none());
+  }
+
+  /// Word in front, its window `window` of process 7, as one sample read it:
+  /// `title` when it answered, nothing when the read failed.
+  fn word_read(window: Option<usize>, title: Option<&str>) -> Observation {
+    Observation::Active {
+      identifier: "word".into(),
+      name: "WORD".into(),
+      window_title: title.map(str::to_string),
+      document: title.map(|title| format!("/matters/{title}.docx")),
+      privacy: CapturedWindowPrivacy::Ordinary,
+      window: window.map(|window| FrontWindow::new(7, window)),
+      read: if title.is_some() {
+        DetailsRead::Answered
+      } else {
+        DetailsRead::Failed
+      },
+    }
+  }
+
+  fn titled_segments(
+    manager: &ActivityManager,
+  ) -> Vec<(Option<String>, Option<String>, i64, i64)> {
+    manager
+      .days
+      .values()
+      .flatten()
+      .map(|segment| {
+        (
+          segment.window_title.clone(),
+          segment.document.clone(),
+          (segment.start - at(0)).num_seconds(),
+          (segment.end - at(0)).num_seconds(),
+        )
+      })
+      .collect()
+  }
+
+  #[test]
+  fn a_window_that_does_not_answer_keeps_its_segment_and_document() {
+    let mut manager = recording_manager();
+    manager.observe(at(0), word_read(Some(1), Some("Lease")));
+    // Saving keeps Word from answering for two samples.
+    manager.observe(at(5), word_read(Some(1), None));
+    manager.observe(at(10), word_read(Some(1), None));
+    manager.observe(at(15), word_read(Some(1), Some("Lease")));
+    manager.observe(at(20), Observation::Unattributed);
+
+    assert_eq!(
+      titled_segments(&manager),
+      [(
+        Some("Lease".into()),
+        Some("/matters/Lease.docx".into()),
+        0,
+        20
+      )]
+    );
+  }
+
+  #[test]
+  fn a_title_never_moves_to_another_or_an_unknown_window() {
+    for failed in [word_read(Some(2), None), word_read(None, None)] {
+      let mut manager = recording_manager();
+      manager.observe(at(0), word_read(Some(1), Some("Lease")));
+      manager.observe(at(5), word_read(Some(1), Some("Lease")));
+      manager.observe(at(10), failed);
+      manager.observe(at(15), Observation::Unattributed);
+
+      assert_eq!(
+        titled_segments(&manager),
+        [
+          (
+            Some("Lease".into()),
+            Some("/matters/Lease.docx".into()),
+            0,
+            10
+          ),
+          (None, None, 10, 15),
+        ]
+      );
+    }
+  }
+
+  #[test]
+  fn a_failed_read_carries_nothing_to_another_app() {
+    let mut manager = recording_manager();
+    manager.observe(at(0), word_read(Some(1), Some("Lease")));
+    manager.observe(at(5), word_read(Some(1), Some("Lease")));
+    // Another app whose window happens to carry the same number.
+    manager.observe(
+      at(10),
+      Observation::Active {
+        identifier: "mail".into(),
+        name: "MAIL".into(),
+        window_title: None,
+        document: None,
+        privacy: CapturedWindowPrivacy::Ordinary,
+        window: Some(FrontWindow::new(7, 1)),
+        read: DetailsRead::Failed,
+      },
+    );
+    manager.observe(at(15), Observation::Unattributed);
+
+    let segments = titled_segments(&manager);
+    assert_eq!(segments[1], (None, None, 10, 15));
+    assert_eq!(
+      manager
+        .days
+        .values()
+        .flatten()
+        .nth(1)
+        .unwrap()
+        .app_identifier,
+      "mail"
+    );
+  }
+
+  #[test]
+  fn a_private_window_that_does_not_answer_stays_private() {
+    let private = |read: DetailsRead| Observation::Active {
+      identifier: "com.google.chrome".into(),
+      name: "Chrome".into(),
+      window_title: None,
+      document: None,
+      privacy: if read == DetailsRead::Answered {
+        CapturedWindowPrivacy::Private
+      } else {
+        CapturedWindowPrivacy::Ordinary
+      },
+      window: Some(FrontWindow::new(9, 4)),
+      read,
+    };
+    let mut manager = recording_manager();
+    manager.observe(at(0), private(DetailsRead::Answered));
+    manager.observe(at(5), private(DetailsRead::Failed));
+    manager.observe(at(10), private(DetailsRead::Answered));
+
+    let open = manager.open.as_ref().unwrap();
+    assert_eq!(open.privacy, CapturedWindowPrivacy::Private);
+    assert_eq!(open.segment.start, at(0));
+    assert!(manager.days.values().flatten().next().is_none());
   }
 
   #[test]
@@ -6833,19 +7117,24 @@ mod tests {
       let sampler_manager = Arc::clone(&manager);
       let sampler_enabled = Arc::clone(&enabled);
       let sampler = std::thread::spawn(move || {
-        let generation = sampler_manager.lock().unwrap().observation_generation;
-        // The OS lookup holds no manager lock and can finish after a command.
+        let input = SampleInput {
+          generation: Some(sampler_manager.lock().unwrap().observation_generation),
+          now: at(5),
+          monotonic: Duration::ZERO,
+          idle: Ok(Duration::ZERO),
+        };
+        // Input sampling and the foreground lookup can straddle a command.
         started.send(()).unwrap();
         lookup_resumed.recv().unwrap();
         sampler_manager
           .lock()
           .unwrap()
           .commit_observation(ObservationCommit {
-            generation,
+            generation: input.generation.unwrap(),
             enabled: sampler_enabled.load(Ordering::SeqCst),
-            now: at(5),
-            monotonic: Duration::ZERO,
-            idle: Duration::ZERO,
+            now: input.now,
+            monotonic: input.monotonic,
+            idle: input.idle.ok(),
             observation: active_details(if transition == "browser-titles-off" {
               "com.google.chrome"
             } else {
@@ -6955,6 +7244,87 @@ mod tests {
         }
         ActivityHistoryDisposition::Delete => assert!(segments(&manager).is_empty()),
       }
+    }
+  }
+
+  #[test]
+  fn unknown_idle_readings_preserve_confirmed_activity_without_adding_input() {
+    for (platform, outlier) in [
+      ("Windows", Duration::from_millis(4_294_897_304)),
+      ("macOS", Duration::try_from_secs_f64(512.375).unwrap()),
+    ] {
+      let mut manager = recording_manager();
+      let mut idle = crate::idle_time::IdleTracker::default();
+      for second in (0..=90).step_by(5) {
+        let clock = monotonic_at(second);
+        let raw = match second {
+          85 => outlier,
+          90 => Duration::from_secs(10),
+          _ => Duration::ZERO,
+        };
+        let reading = idle.accept(clock, Some(raw));
+        // Supply the observation the raw value would have selected. An
+        // unknown reading must suppress its effects at commit.
+        let observation = if raw >= IDLE_THRESHOLD {
+          Observation::Idle {
+            idle: raw,
+            display: GapDisplay::StayedOn,
+          }
+        } else {
+          active("word")
+        };
+        let now = at(second);
+        let committed = manager.commit_observation(ObservationCommit {
+          generation: manager.observation_generation,
+          enabled: true,
+          now,
+          monotonic: clock,
+          idle: reading.ok(),
+          observation,
+          partition: partition_in(&Local, now),
+        });
+        assert_eq!(committed, Some(false), "{platform} at {second}s");
+        assert!(manager.open_gap.is_none(), "{platform} at {second}s");
+      }
+      manager.stop(at(90)).unwrap();
+      assert_eq!(segments(&manager), [("word".into(), 0, 80)], "{platform}");
+    }
+  }
+
+  #[test]
+  fn an_idle_bound_before_the_segment_keeps_its_confirmed_prefix() {
+    for (previous_input, expected) in
+      [(false, vec![]), (true, vec![("word".to_string(), 0, 80)])]
+    {
+      let mut manager = recording_manager();
+      active_at(&mut manager, 0);
+      if previous_input {
+        for second in (5..=80).step_by(5) {
+          active_at(&mut manager, second);
+        }
+      }
+      let last_sample = if previous_input { 80 } else { 0 };
+      let second = last_sample + 5;
+      let idle = IDLE_THRESHOLD + SAMPLE_INTERVAL;
+      sample_gap_at(
+        &mut manager,
+        at(second),
+        monotonic_at(second),
+        idle,
+        Observation::Idle {
+          idle,
+          display: GapDisplay::StayedOn,
+        },
+      );
+      assert_eq!(segments(&manager), expected);
+      assert_eq!(
+        manager.open_gap.as_ref().unwrap().start,
+        if previous_input {
+          at(80)
+        } else {
+          at(second - 305)
+        },
+      );
     }
   }
 
@@ -8021,7 +8391,34 @@ mod tests {
     for second in (0..=100).step_by(5) {
       active_at(&mut manager, second);
     }
-    idle_span(&mut manager, (105, 1200), 100, |_| GapDisplay::StayedOn);
+    let mut tracker = crate::idle_time::IdleTracker::default();
+    tracker
+      .accept(monotonic_at(100), Some(Duration::ZERO))
+      .unwrap();
+    for second in (105..=1200).step_by(5) {
+      let clock = monotonic_at(second);
+      let idle = Duration::from_secs(u64::try_from(second - 100).unwrap());
+      let observation = if idle >= IDLE_THRESHOLD {
+        Observation::Idle {
+          idle,
+          display: GapDisplay::StayedOn,
+        }
+      } else {
+        active("word")
+      };
+      let now = at(second);
+      manager
+        .commit_observation(ObservationCommit {
+          generation: manager.observation_generation,
+          enabled: true,
+          now,
+          monotonic: clock,
+          idle: Some(tracker.accept(clock, Some(idle)).unwrap()),
+          observation,
+          partition: partition_in(&Local, now),
+        })
+        .unwrap();
+    }
     active_at(&mut manager, 1205);
     active_at(&mut manager, 1210);
     manager.stop(at(1210)).unwrap();

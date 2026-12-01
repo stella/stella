@@ -1164,7 +1164,7 @@ export const ActivitySettingsPane = () => {
         onExclude={(app) => setDialog({ app, type: "excludeApp" })}
         settings={settings}
       />
-      <MatterRulesSettings />
+      <MatterRulesSettings date={settings.date} />
       <HistoryDeletion
         deletionDisabled={deletionDisabled}
         onDeleteAll={() =>

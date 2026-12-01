@@ -43,6 +43,35 @@ describe("KanbanVirtualCell", () => {
     expect(cell).not.toContain("--kanban-cell-accent");
   });
 
+  test("keeps an empty drop target transparent until a drag is over it", () => {
+    const sortable = {
+      dropTarget: { id: "done", position: { column: 3, lane: 0 } },
+      getRowId: (row: string) => row,
+    };
+    const empty = { accent: "green", rows: [], sortable } satisfies Partial<
+      KanbanVirtualCellProps<string>
+    >;
+    const resting = renderCell(empty);
+    const active = renderCell({ ...empty, active: true });
+
+    expect(resting).toContain('data-kanban-cell="done"');
+    expect(resting).toContain("min-h-20");
+    expect(resting).not.toContain("bg-muted/20");
+    expect(resting).not.toContain("background-color");
+    expect(active).toContain('data-kanban-cell="done"');
+    expect(active).toContain("background-color:color-mix");
+    expect(active).toContain("box-shadow");
+  });
+
+  test("paints the neutral surface of an empty cell with an add action", () => {
+    expect(
+      renderCell({ rows: [], footer: <button type="button">Add card</button> }),
+    ).toContain("bg-muted/20");
+    expect(renderCell({ rows: [], footer: false })).not.toContain(
+      "bg-muted/20",
+    );
+  });
+
   test("keeps the generic drag-over highlight when active without an accent", () => {
     const cell = renderCell({ active: true });
 

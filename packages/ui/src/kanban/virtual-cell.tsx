@@ -228,16 +228,16 @@ export const KanbanVirtualCell = <TRow,>({
     dropTarget.setNodeRef(element);
   };
 
-  const { surface, style, hasAccent } = resolveKanbanCellAppearance({
-    accent,
-    active,
-    backgroundColor,
-  });
+  const { surface, style, hasAccent, hasContent, hasFooter } =
+    resolveKanbanCellAppearance({
+      accent,
+      active,
+      backgroundColor,
+      footer,
+      hasRows: rows.length > 0,
+    });
 
-  const hasStickyFooter =
-    footerPlacement === "sticky-start" &&
-    footer !== null &&
-    footer !== undefined;
+  const hasStickyFooter = footerPlacement === "sticky-start" && hasFooter;
 
   // A card's own pinned header rests under this action, so the cell has to say
   // how tall the action turned out: the caller controls its content, and it
@@ -279,7 +279,7 @@ export const KanbanVirtualCell = <TRow,>({
   const content = (
     <div
       className={cn(
-        KANBAN_CELL_SURFACE_CLASS,
+        hasContent && KANBAN_CELL_SURFACE_CLASS,
         "min-h-20 rounded-xl p-2",
         rows.length === 0
           ? "overflow-visible"
@@ -350,11 +350,18 @@ function resolveKanbanCellAppearance({
   accent,
   active,
   backgroundColor,
+  footer,
+  hasRows,
 }: {
   accent: OptionColor | undefined;
   active: boolean;
   backgroundColor: string | undefined;
+  footer: ReactNode;
+  hasRows: boolean;
 }) {
+  const hasFooter =
+    footer !== null && footer !== undefined && typeof footer !== "boolean";
+  const hasContent = hasRows || hasFooter;
   const accentVariants =
     active && accent !== undefined ? resolveOptionColor(accent) : undefined;
   const accentBackground =
@@ -365,7 +372,8 @@ function resolveKanbanCellAppearance({
     accentVariants !== undefined
       ? `0 0 0 2px color-mix(in srgb, var(${KANBAN_CELL_ACCENT_VAR}) ${KANBAN_CELL_ACCENT_ACTIVE_RING_ALPHA}%, transparent)`
       : undefined;
-  const surface = backgroundColor ?? accentBackground;
+  const surface =
+    (hasContent || active ? backgroundColor : undefined) ?? accentBackground;
   const style: KanbanCellStyle | undefined =
     surface === undefined
       ? undefined
@@ -380,5 +388,11 @@ function resolveKanbanCellAppearance({
             : { [KANBAN_CELL_ACCENT_VAR]: accentVariants.color }),
         };
 
-  return { surface, style, hasAccent: accentVariants !== undefined };
+  return {
+    surface,
+    style,
+    hasAccent: accentVariants !== undefined,
+    hasContent,
+    hasFooter,
+  };
 }

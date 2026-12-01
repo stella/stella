@@ -17,6 +17,7 @@ import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schem
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
 import { CZ_PROFILE } from "@stll/legal-atlas/cz-provision-citation-profile";
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
+import { PROVISION_CITATION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import {
   anchorProvisionCitation,
   renderProvisionAnchor,
@@ -229,7 +230,10 @@ const mint = (): Golden => {
           }
         : result.status;
   }
-  for (const profile of [CZ_PROFILE, SK_PROFILE]) {
+  for (const profile of [
+    PROVISION_CITATION_PROFILES.CZE,
+    PROVISION_CITATION_PROFILES.SVK,
+  ]) {
     for (const [label, provision] of RENDERED) {
       golden[`rendered ${profile.jurisdiction} ${label}`] =
         renderProvisionAnchor(profile, provision);

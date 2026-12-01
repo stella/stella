@@ -36,8 +36,8 @@ export const ORIGIN_LABEL_KEY = {
 } as const satisfies Record<SignalOrigin, TranslationKey>;
 
 export const SUGGESTION_LABEL_KEY = {
-  [SUGGESTION_KIND.CREATE_DEADLINE]: "inbox.suggestion.createDeadline",
-  [SUGGESTION_KIND.CREATE_TASK]: "inbox.suggestion.createTask",
+  [SUGGESTION_KIND.CREATE_DEADLINE]: "tasks.newDeadline",
+  [SUGGESTION_KIND.CREATE_TASK]: "tasks.newTask",
   [SUGGESTION_KIND.PROMOTE_TO_WORKSPACE]: "common.newMatter",
   [SUGGESTION_KIND.ASSIGN]: "inbox.suggestion.assign",
   [SUGGESTION_KIND.OPEN_CHAT]: "inspector.openChat",
