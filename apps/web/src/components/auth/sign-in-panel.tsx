@@ -51,12 +51,14 @@ import { GoogleIcon, MicrosoftIcon } from "./sign-in-brand-marks";
 import { socialProviderFlags } from "./sign-in-deployment.logic";
 import { SIGN_IN_MODE } from "./sign-in-mode";
 import type { SignInMode } from "./sign-in-mode";
+import { SignInOptionButton } from "./sign-in-option-button";
 import {
   SIGN_IN_CREDENTIAL_INPUT_SIZE,
   SignInEmailDivider,
   SignInHeading,
   SignInPanelPending,
   SignInPanelShell,
+  SignInStepShell,
 } from "./sign-in-panel-face.pending";
 import {
   initialPasswordEntry,
@@ -73,7 +75,8 @@ import type {
 import {
   SsoOrganizationNotice,
   SsoProviderChoice,
-  SsoSignInEntry,
+  SsoSignInButton,
+  SsoWorkEmailStep,
   useSsoEmailDetection,
   useSsoLaunch,
 } from "./sso-sign-in";
@@ -178,6 +181,11 @@ const SignInOptionsPanel = ({
   const [passwordEntry, setPasswordEntry] = useState(() =>
     initialPasswordEntry({ entryMethod, options: signInOptions }),
   );
+  // `returned`: the list is back from the single sign-on step, so its entry
+  // button takes focus again.
+  const [ssoEntry, setSsoEntry] = useState<"closed" | "open" | "returned">(
+    "closed",
+  );
   const hasCredentialOption =
     showBootstrap ||
     showLocalPassword ||
@@ -233,13 +241,29 @@ const SignInOptionsPanel = ({
     setSocialLoading(null);
   };
 
+  if (singleSignOn === "offered" && ssoEntry === "open") {
+    return (
+      <SignInStepShell className={className} heading={heading}>
+        <SsoWorkEmailStep
+          onBack={() => setSsoEntry("returned")}
+          redirectTo={redirectTo}
+        />
+      </SignInStepShell>
+    );
+  }
+
   return (
     <SignInPanelShell
       className={className}
       heading={heading}
       feedback={feedback}
       sso={
-        singleSignOn === "offered" && <SsoSignInEntry redirectTo={redirectTo} />
+        singleSignOn === "offered" && (
+          <SsoSignInButton
+            autoFocus={ssoEntry === "returned"}
+            onOpen={() => setSsoEntry("open")}
+          />
+        )
       }
       social={{
         google: showGoogle && (
@@ -776,23 +800,19 @@ const SocialButton = ({
 }) => {
   const t = useTranslations();
   return (
-    <Button
-      layout="wrap"
-      className="w-full min-w-0 shrink items-center justify-center text-center max-sm:px-2 max-sm:text-[0.95rem] max-sm:leading-tight"
+    <SignInOptionButton
       disabled={disabled}
       disabledReason={t("auth.confirmingHandoff")}
+      icon={icon}
+      label={label}
       loading={loading}
       onClick={onClick}
-      size="lg"
       variant={signInMethodVariant({
         method,
         lastUsed,
         fallback: "outline",
       })}
-    >
-      {icon}
-      <span className="min-w-0 text-center">{label}</span>
-    </Button>
+    />
   );
 };
 

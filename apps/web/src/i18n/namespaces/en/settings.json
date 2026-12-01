@@ -1044,7 +1044,7 @@
           "spValuesRail": "Copy values",
           "spValuesTitle": "Copy the stella values to the provider"
         },
-        "title": "Single sign-on",
+        "title": "Single sign-on (SSO)",
         "wizard": {
           "attributeEmail": "Email (required)",
           "attributeGivenName": "Given name",

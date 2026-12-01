@@ -36,7 +36,7 @@ const firmProvider = {
   providerId: "sso_firm_1a2b3c4d",
   displayName: "Firm Entra",
   protocol: "saml",
-  providerKind: "microsoft",
+  brand: "microsoft",
   organizationName: "Harbrook & Partners",
   organizationLogo: null,
 } satisfies PublicSsoProviderOption;
@@ -155,13 +155,14 @@ const mount = async () => {
 const mainEmailField = (ui: Awaited<ReturnType<typeof mount>>["ui"]) =>
   ui.getByRole("textbox", { name: messages.common.email });
 
-test("single sign-on is the first option under the heading and opens a work email field in place", async () => {
+test("single sign-on is the first option and opens a work email step that replaces every other option", async () => {
   const { ui, requests } = await mount();
 
   const buttons = ui.getAllByRole("button");
-  const entry = ui.getByRole("button", { name: messages.auth.sso.entry });
+  const entry = ui.getByRole("button", {
+    name: messages.auth.sso.continueWithSso,
+  });
   expect(buttons.at(0)).toBe(entry);
-  expect(entry.getAttribute("aria-expanded")).toBe("false");
   expect(
     ui.getByText(messages.auth.orSignInWithEmail, { exact: false }),
   ).toBeTruthy();
@@ -172,9 +173,18 @@ test("single sign-on is the first option under the heading and opens a work emai
     name: messages.auth.sso.workEmail,
   });
   expect(document.activeElement).toBe(workEmail);
+  // One task on screen: no entry button, providers, divider or second field.
   expect(
-    ui.queryByRole("button", { name: messages.auth.sso.entry }),
+    ui.queryByRole("button", { name: messages.auth.sso.continueWithSso }),
   ).toBeNull();
+  expect(
+    ui.queryByRole("button", { name: messages.auth.continueWithGoogle }),
+  ).toBeNull();
+  expect(
+    ui.queryByText(messages.auth.orSignInWithEmail, { exact: false }),
+  ).toBeNull();
+  expect(ui.queryByRole("textbox", { name: messages.common.email })).toBeNull();
+  expect(ui.getAllByRole("textbox")).toHaveLength(1);
 
   fireEvent.change(workEmail, {
     target: { value: "someone@other.example.test" },
@@ -184,11 +194,23 @@ test("single sign-on is the first option under the heading and opens a work emai
     await ui.findByText(messages.auth.sso.noProviderForDomain),
   ).toBeTruthy();
   expect(requests.launched).toEqual([]);
-  // The ordinary options stay below for that address.
+
+  // The one back link restores the full list and focuses the entry again.
+  fireEvent.click(
+    ui.getByRole("button", { name: messages.auth.sso.allSignInOptions }),
+  );
+  const restored = await ui.findByRole("button", {
+    name: messages.auth.sso.continueWithSso,
+  });
+  expect(document.activeElement).toBe(restored);
   expect(mainEmailField(ui)).toBeTruthy();
 
-  fireEvent.change(workEmail, { target: { value: `jana@${SSO_DOMAIN}` } });
-  fireEvent.submit(workEmail.closest("form") ?? workEmail);
+  fireEvent.click(restored);
+  const reopened = await ui.findByRole("textbox", {
+    name: messages.auth.sso.workEmail,
+  });
+  fireEvent.change(reopened, { target: { value: `jana@${SSO_DOMAIN}` } });
+  fireEvent.submit(reopened.closest("form") ?? reopened);
 
   await waitFor(() => expect(assign).toHaveBeenCalledWith(PROVIDER_URL));
   expect(requests.launched).toHaveLength(1);

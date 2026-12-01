@@ -9,7 +9,6 @@ import { isSsoCallbackErrorCode } from "@stll/api-contract/sso";
 import type {
   PublicSsoProviderOption,
   SsoCallbackErrorCode,
-  SsoProviderKind,
 } from "@stll/api-contract/sso";
 import { ORGANIZATION_LOGO_RULES } from "@stll/auth-model";
 import {
@@ -22,7 +21,12 @@ import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { Separator } from "@stll/ui/separator";
 
-import { SsoProviderMark } from "@/components/auth/sso-provider-mark";
+import { SignInOptionButton } from "@/components/auth/sign-in-option-button";
+import {
+  ssoProviderLook,
+  SsoProviderMark,
+} from "@/components/auth/sso-provider-mark";
+import type { SsoProviderLook } from "@/components/auth/sso-provider-mark";
 import { SsoProviderChoice, useSsoLaunch } from "@/components/auth/sso-sign-in";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { ssoProvidersQueryOptions } from "@/features/sso/sso-sign-in";
@@ -31,28 +35,31 @@ import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import { queryView } from "@/lib/query-view.logic";
 
-import { SsoScreenPending } from "./sso-organization-screens.pending";
+import {
+  SsoScreenHeading,
+  SsoScreenPending,
+} from "./sso-organization-screens.pending";
 
 const COMPANY_DESCRIPTION = {
   microsoft: "auth.sso.company.description.microsoft",
   google: "auth.sso.company.description.google",
   okta: "auth.sso.company.description.okta",
   generic: "auth.sso.company.description.generic",
-} as const satisfies Record<SsoProviderKind, TranslationKey>;
+} as const satisfies Record<SsoProviderLook, TranslationKey>;
 
 const PASSWORD_NOTE = {
   microsoft: "auth.sso.company.passwordNote.microsoft",
   google: "auth.sso.company.passwordNote.google",
   okta: "auth.sso.company.passwordNote.okta",
   generic: "auth.sso.company.passwordNote.generic",
-} as const satisfies Record<SsoProviderKind, TranslationKey>;
+} as const satisfies Record<SsoProviderLook, TranslationKey>;
 
 const RETRY_WITH_ANOTHER_ACCOUNT = {
   microsoft: "auth.sso.retryWithAnotherAccount.microsoft",
   google: "auth.sso.retryWithAnotherAccount.google",
   okta: "auth.sso.retryWithAnotherAccount.okta",
   generic: "auth.sso.retryWithAnotherAccount.generic",
-} as const satisfies Record<SsoProviderKind, TranslationKey>;
+} as const satisfies Record<SsoProviderLook, TranslationKey>;
 
 /** Protocol names are standards' names, the same in every language. */
 const SSO_PROTOCOL_LABELS = {
@@ -65,13 +72,13 @@ const organizationLogoSrc = (logo: string | null): string | null =>
   logo !== null && ORGANIZATION_LOGO_RULES.pattern.test(logo) ? logo : null;
 
 /** One provider's mark speaks for the screen; several fall back to words. */
-const sharedKind = (
+const sharedLook = (
   providers: readonly PublicSsoProviderOption[],
-): SsoProviderKind => {
+): SsoProviderLook => {
   const [first, ...rest] = providers;
   return first !== undefined &&
-    rest.every((provider) => provider.providerKind === first.providerKind)
-    ? first.providerKind
+    rest.every((provider) => provider.brand === first.brand)
+    ? ssoProviderLook(first)
     : "generic";
 };
 
@@ -98,11 +105,18 @@ const SsoScreenLayout = ({
 }) => (
   <div className="flex w-full max-w-md flex-col gap-7">
     <div className="flex flex-col gap-2.5">
-      {logo}
-      <p className="text-muted-foreground text-sm">{eyebrow}</p>
-      <h2 className="text-foreground text-3xl leading-tight font-light tracking-tight text-balance">
-        {title}
-      </h2>
+      <SsoScreenHeading
+        above={
+          <>
+            {logo}
+            <p className="text-muted-foreground text-sm">{eyebrow}</p>
+          </>
+        }
+      >
+        <h2 className="text-foreground text-3xl leading-tight font-light tracking-tight text-balance">
+          {title}
+        </h2>
+      </SsoScreenHeading>
       {alert}
       {description !== undefined && (
         <p className="text-muted-foreground text-pretty">{description}</p>
@@ -207,13 +221,13 @@ export const OrganizationSignIn = ({
     case "items": {
       const providers = view.items;
       const organization = organizationNameOf(providers);
-      const kind = sharedKind(providers);
+      const look = sharedLook(providers);
       return (
         <SsoScreenLayout
           description={
             source.by === "member"
               ? t("auth.sso.signInRequiredDescription")
-              : t(COMPANY_DESCRIPTION[kind])
+              : t(COMPANY_DESCRIPTION[look])
           }
           eyebrow={t("auth.sso.company.eyebrow")}
           footer={<SignInAnotherWayLink redirectTo={redirectTo} />}
@@ -228,7 +242,7 @@ export const OrganizationSignIn = ({
           <div className="flex flex-col gap-3">
             <SsoProviderChoice launcher={launcher} providers={providers} />
             <p className="text-muted-foreground text-xs">
-              {t(PASSWORD_NOTE[kind])}
+              {t(PASSWORD_NOTE[look])}
             </p>
           </div>
         </SsoScreenLayout>
@@ -378,11 +392,15 @@ export const SsoErrorScreen = ({
         {action === "signInAnotherWay" || retryProvider === undefined ? (
           <SignInAnotherWayButton redirectTo={redirectTo} />
         ) : (
-          <Button
-            className="w-full min-w-0 items-center justify-center text-center"
+          <SignInOptionButton
             disabled={launcher.pendingProviderId !== null}
             disabledReason={t("auth.confirmingHandoff")}
-            layout="wrap"
+            icon={<SsoProviderMark look={ssoProviderLook(retryProvider)} />}
+            label={
+              action === "retryWithAnotherAccount"
+                ? t(RETRY_WITH_ANOTHER_ACCOUNT[ssoProviderLook(retryProvider)])
+                : t("common.tryAgain")
+            }
             loading={launcher.pendingProviderId !== null}
             onClick={() => {
               detached(
@@ -390,16 +408,7 @@ export const SsoErrorScreen = ({
                 "sso-error.retry",
               );
             }}
-            size="lg"
-            type="button"
-          >
-            <SsoProviderMark kind={retryProvider.providerKind} />
-            <span className="min-w-0 text-center">
-              {action === "retryWithAnotherAccount"
-                ? t(RETRY_WITH_ANOTHER_ACCOUNT[retryProvider.providerKind])
-                : t("common.tryAgain")}
-            </span>
-          </Button>
+          />
         )}
         <Accordion>
           <AccordionItem>

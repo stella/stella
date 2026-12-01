@@ -87,6 +87,22 @@ export const SignInPanelShell = ({
   </div>
 );
 
+/** One sign-in step on its own: the heading and that step's single task. */
+export const SignInStepShell = ({
+  heading,
+  children,
+  className,
+}: {
+  heading?: ReactNode;
+  children: ReactNode;
+  className?: string | undefined;
+}) => (
+  <div className={cn("flex w-full max-w-md flex-col gap-3", className)}>
+    {heading}
+    {children}
+  </div>
+);
+
 export const SignInHeading = ({
   title,
   invitation,
@@ -97,7 +113,10 @@ export const SignInHeading = ({
   invitationState?: "visible" | "visible-reserved" | "hidden-reserved";
 }) => (
   <div className="mb-3 flex flex-col gap-2">
-    <h2 className="text-foreground text-3xl leading-tight font-light tracking-tight">
+    <h2
+      className="text-foreground text-3xl leading-tight font-light tracking-tight"
+      data-auth-heading=""
+    >
       {title}
     </h2>
     {invitation !== undefined && invitation !== null && (
@@ -176,7 +195,7 @@ export const SignInPanelPending = ({
             layout="wrap"
             variant="outline"
           >
-            <FaceLabelPending className="w-56" />
+            <FaceLabelPending className="w-40" />
           </ButtonFace>
         )
       }

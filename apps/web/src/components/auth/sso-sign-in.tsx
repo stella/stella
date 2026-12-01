@@ -6,9 +6,10 @@ import { useTranslations } from "use-intl";
 
 import type { PublicSsoProviderOption } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
+import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { Field, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
-import { Building2Icon } from "@stll/ui/icons";
+import { Building2Icon, ChevronLeftIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
 import {
@@ -20,8 +21,16 @@ import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 
-import { SIGN_IN_CREDENTIAL_INPUT_SIZE } from "./sign-in-panel-face.pending";
-import { SSO_CONTINUE_LABEL, SsoProviderMark } from "./sso-provider-mark";
+import { SignInOptionButton } from "./sign-in-option-button";
+import {
+  SIGN_IN_CREDENTIAL_INPUT_SIZE,
+  SignInMethodSwitch,
+} from "./sign-in-panel-face.pending";
+import {
+  SSO_CONTINUE_LABEL,
+  ssoProviderLook,
+  SsoProviderMark,
+} from "./sso-provider-mark";
 
 type SsoLaunchOptions = {
   provider: PublicSsoProviderOption;
@@ -72,21 +81,16 @@ const SsoProviderButton = ({
   const label =
     labelled === "connection" && provider.displayName !== null
       ? provider.displayName
-      : t(SSO_CONTINUE_LABEL[provider.providerKind]);
+      : t(SSO_CONTINUE_LABEL[ssoProviderLook(provider)]);
   return (
-    <Button
-      className="w-full min-w-0 items-center justify-center text-center"
+    <SignInOptionButton
       disabled={disabled}
       disabledReason={t("auth.confirmingHandoff")}
-      layout="wrap"
+      icon={<SsoProviderMark look={ssoProviderLook(provider)} />}
+      label={label}
       loading={pending}
       onClick={onLaunch}
-      size="lg"
-      type="button"
-    >
-      <SsoProviderMark kind={provider.providerKind} />
-      <span className="min-w-0 text-center">{label}</span>
-    </Button>
+    />
   );
 };
 
@@ -146,17 +150,45 @@ type EntryLookup =
   | { status: "found"; email: string; providers: PublicSsoProviderOption[] };
 
 /**
- * The first sign-in option: a button that opens, in its place, a work email
- * field. The address's organization is looked up and its provider opened;
- * an address without single sign-on gets one line pointing at the options
- * below.
+ * The first sign-in option. It opens the work email step in place of the
+ * whole list; coming back from that step focuses it again.
  */
-export const SsoSignInEntry = ({ redirectTo }: { redirectTo: string }) => {
+export const SsoSignInButton = ({
+  autoFocus,
+  onOpen,
+}: {
+  autoFocus: boolean;
+  onOpen: () => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <SignInOptionButton
+      autoFocus={autoFocus}
+      icon={<Building2Icon aria-hidden="true" />}
+      label={t("auth.sso.continueWithSso")}
+      onClick={onOpen}
+      variant="outline"
+    />
+  );
+};
+
+/**
+ * The single sign-on step: a work email whose organization is looked up and
+ * its provider opened. An address without single sign-on gets one line
+ * pointing back at the other options. It is the only task on screen; its one
+ * back link returns to the full list.
+ */
+export const SsoWorkEmailStep = ({
+  redirectTo,
+  onBack,
+}: {
+  redirectTo: string;
+  onBack: () => void;
+}) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
   const launcher = useSsoLaunch(redirectTo);
   const { launch, pendingProviderId } = launcher;
-  const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [invalid, setInvalid] = useState(false);
   const [lookup, setLookup] = useState<EntryLookup>({ status: "idle" });
@@ -192,26 +224,9 @@ export const SsoSignInEntry = ({ redirectTo }: { redirectTo: string }) => {
     }
   };
 
-  if (!open) {
-    return (
-      <Button
-        aria-expanded={false}
-        className="w-full min-w-0 items-center justify-center text-center"
-        layout="wrap"
-        onClick={() => setOpen(true)}
-        size="lg"
-        type="button"
-        variant="outline"
-      >
-        <Building2Icon aria-hidden="true" />
-        <span className="min-w-0 text-center">{t("auth.sso.entry")}</span>
-      </Button>
-    );
-  }
-
   const busy = lookup.status === "searching" || pendingProviderId !== null;
   return (
-    <div className="border-border bg-background flex flex-col gap-3 rounded-lg border p-3.5">
+    <div className="flex flex-col gap-3">
       <Form
         className="flex flex-col gap-3"
         dirty={email !== ""}
@@ -276,6 +291,12 @@ export const SsoSignInEntry = ({ redirectTo }: { redirectTo: string }) => {
           </div>
         )}
       </div>
+      <SignInMethodSwitch>
+        <Button onClick={onBack} size="sm" type="button" variant="link">
+          <DirectionalIcon icon={ChevronLeftIcon} />
+          {t("auth.sso.allSignInOptions")}
+        </Button>
+      </SignInMethodSwitch>
     </div>
   );
 };

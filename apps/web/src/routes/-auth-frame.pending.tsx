@@ -18,10 +18,13 @@ export const AuthPickersPending = () => (
  * The sign-in frame. From the `lg` breakpoint it is two columns that fill the
  * viewport without page scroll: the wordmark, the tagline and an optional
  * note on the left, the page on the right (which scrolls on its own only if
- * it outgrows a short window). The page is anchored at a fixed offset from
- * the top, so its heading stays put from one step to the next whatever each
- * step's height. Below it, one column that scrolls, with the note after the
- * page.
+ * it outgrows a short window). Both columns hang from one line,
+ * `--auth-anchor` below the row's top: the tagline's headline and the page's
+ * heading start on it, so the two read as one row and the heading stays put
+ * from one step to the next whatever each step's height. Anything a step
+ * shows above its heading (an organization's logo and eyebrow) sits in the
+ * space above the line, which is why the line never rises above 7rem. Below
+ * `lg`, one column that scrolls, with the note after the page.
  */
 export const AuthFrameShell = ({
   children,
@@ -47,8 +50,8 @@ export const AuthFrameShell = ({
         {pickers ?? <AuthPickersPending />}
       </div>
     </header>
-    <div className="flex flex-1 flex-col gap-10 py-10 lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16">
-      <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:justify-center">
+    <div className="flex flex-1 flex-col gap-10 py-10 [--auth-anchor:clamp(7rem,calc(50dvh-16rem),9rem)] lg:grid lg:min-h-0 lg:grid-cols-2 lg:grid-rows-[minmax(0,1fr)_auto] lg:gap-x-16">
+      <div className="hidden lg:col-start-1 lg:row-start-1 lg:flex lg:flex-col lg:pt-(--auth-anchor)">
         <h1 className="text-foreground max-w-xl text-[2.75rem] leading-[1.15] font-light tracking-tight">
           <PendingText barClassName="w-72" id="auth.headline" />
         </h1>
@@ -60,7 +63,7 @@ export const AuthFrameShell = ({
         axis="vertical"
         className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
       >
-        <div className="flex w-full min-w-0 justify-center lg:min-h-full lg:items-start lg:pt-8">
+        <div className="flex w-full min-w-0 justify-center lg:min-h-full lg:items-start lg:pt-(--auth-anchor)">
           {children}
         </div>
       </ScrollArea>
