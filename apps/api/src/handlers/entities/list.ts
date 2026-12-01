@@ -27,7 +27,7 @@ const readEntitiesBodySchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List a matter's documents, folders, and tasks as table rows with cursor " +

@@ -70,7 +70,7 @@ export const checkStampHandler = async function* ({
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Check whether an uploaded DOCX carries a stella document reference and, " +

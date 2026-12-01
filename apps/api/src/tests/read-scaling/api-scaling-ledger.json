@@ -31,12 +31,6 @@
       }
     },
     {
-      "id": "GET /v1/audit-logs/export",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/auth/capabilities",
       "reason": {
         "type": "awaits-read-scenario"
@@ -68,12 +62,6 @@
     },
     {
       "id": "GET /v1/case/decisions/:decisionId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/case/decisions/:decisionId/analysis",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -301,12 +289,6 @@
       }
     },
     {
-      "id": "GET /v1/clauses/export",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/clauses/template-slot-preview/:templateId",
       "reason": {
         "type": "awaits-read-scenario"
@@ -332,12 +314,6 @@
     },
     {
       "id": "GET /v1/contacts/business-registries",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/contacts/export",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -487,12 +463,6 @@
       }
     },
     {
-      "id": "GET /v1/entities/:workspaceId/zip/:entityId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/entity-views",
       "reason": {
         "type": "awaits-read-scenario"
@@ -529,43 +499,7 @@
       }
     },
     {
-      "id": "GET /v1/files/:workspaceId/ocr-export/:fieldId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/files/:workspaceId/office-citation/:entityId/:fieldId/:blockId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/files/:workspaceId/print-pdf/:fieldId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/files/:workspaceId/scrubbed/:fieldId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/files/:workspaceId/stamped/:fieldId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/files/:workspaceId/thumbnail/:fieldId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/files/:workspaceId/url/:fieldId",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -812,12 +746,6 @@
     },
     {
       "id": "GET /v1/me/data-exports/:exportId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/me/data-exports/:exportId/download",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1189,12 +1117,6 @@
       }
     },
     {
-      "id": "GET /v1/style-sets/:styleSetId/download",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/style-sets/:styleSetId/editor",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1249,12 +1171,6 @@
       }
     },
     {
-      "id": "GET /v1/templates/:templateId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/templates/:templateId/check",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1280,12 +1196,6 @@
     },
     {
       "id": "GET /v1/templates/:templateId/versions",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/templates/:templateId/versions/:versionId",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1405,24 +1315,6 @@
       }
     },
     {
-      "id": "GET /v1/user-files/:fileId/content",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/user-files/:fileId/thumbnail",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/user-files/:fileId/visual",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/vat-rates",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1442,12 +1334,6 @@
     },
     {
       "id": "GET /v1/views/:workspaceId",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/views/:workspaceId/view/:viewId/export",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1531,12 +1417,6 @@
       }
     },
     {
-      "id": "GET /v1/workspaces/:workspaceId/document-reviews/runs/:runId/export",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/workspaces/:workspaceId/document-reviews/sources",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1597,19 +1477,7 @@
       }
     },
     {
-      "id": "GET /v1/workspaces/:workspaceId/overview/activity/export",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/workspaces/:workspaceId/reports",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/workspaces/:workspaceId/reports/:exportId",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1658,12 +1526,6 @@
     },
     {
       "id": "POST /v1/case/research/answers/lookup",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "POST /v1/chat/threads/:threadId/suggested-prompts",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1735,12 +1597,6 @@
       }
     },
     {
-      "id": "POST /v1/me/delete/verify",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "POST /v1/organization-settings/ai-config/defaults-preview",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1790,12 +1646,6 @@
     },
     {
       "id": "POST /v1/style-sets/editor/preview",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "POST /v1/templates/:templateId/fill-preview",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -2319,6 +2169,158 @@
     },
     {
       "id": "DELETE /v1/workspaces/:workspaceId/members/:userId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "GET /v1/audit-logs/export",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/case/decisions/:decisionId/analysis",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "GET /v1/clauses/export",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/contacts/export",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/entities/:workspaceId/zip/:entityId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/files/:workspaceId/ocr-export/:fieldId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/files/:workspaceId/print-pdf/:fieldId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/files/:workspaceId/scrubbed/:fieldId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/files/:workspaceId/stamped/:fieldId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/files/:workspaceId/thumbnail/:fieldId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/files/:workspaceId/url/:fieldId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/me/data-exports/:exportId/download",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/style-sets/:styleSetId/download",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/templates/:templateId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/templates/:templateId/versions/:versionId",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/user-files/:fileId/content",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/user-files/:fileId/thumbnail",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/user-files/:fileId/visual",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/views/:workspaceId/view/:viewId/export",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/workspaces/:workspaceId/document-reviews/runs/:runId/export",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/workspaces/:workspaceId/overview/activity/export",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/workspaces/:workspaceId/reports/:exportId",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -2911,6 +2913,12 @@
     },
     {
       "id": "POST /v1/chat/threads/:threadId/secrets/:toolCallId",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/chat/threads/:threadId/suggested-prompts",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -3618,6 +3626,12 @@
       }
     },
     {
+      "id": "POST /v1/me/delete/verify",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
       "id": "POST /v1/me/professional-use",
       "reason": {
         "type": "awaits-write-harness"
@@ -4211,6 +4225,12 @@
     },
     {
       "id": "POST /v1/templates/:templateId/fill",
+      "reason": {
+        "type": "awaits-write-harness"
+      }
+    },
+    {
+      "id": "POST /v1/templates/:templateId/fill-preview",
       "reason": {
         "type": "awaits-write-harness"
       }

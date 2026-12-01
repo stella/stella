@@ -1,0 +1,227 @@
+import { panic } from "better-result";
+import { expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import * as v from "valibot";
+
+import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
+
+import type { RouteEntry } from "@/api/http/route";
+import { isRecord } from "@/api/lib/type-guards";
+import { PUBLIC_CORPUS_ROUTE_POLICY } from "@/api/public-corpus-policy";
+import { apiApp } from "@/api/server";
+import { MEASURED_REQUEST_SURFACES } from "@/api/tests/query-perf/request-surface-definition";
+
+import { runLedgerMembershipGuard } from "../../../../../scripts/ledger-membership.ts";
+import {
+  type OwnerReach,
+  reachOwners,
+  ROUTE_EFFECT_SOURCE_ROOT,
+} from "./route-effect-owners";
+
+/**
+ * A route's declared effect is checked, not trusted. A declared read must
+ * show no write in its config, reach no write owner, and be proven read
+ * only, or wait on the dateless shrink-only baseline of reads no check has
+ * proven yet. Everything else is a write, or `unverified` while unproven.
+ */
+
+const repoRoot = path.resolve(import.meta.dir, "../../../../..");
+const READ_ONLY_RUNS =
+  "apps/api/src/tests/read-scaling/route-effect-read-only-runs.json";
+const UNVERIFIED_READS =
+  "apps/api/src/tests/read-scaling/unverified-reads.json";
+
+const parseIdList = (text: string, label: string): string[] => {
+  const parsed = v.safeParse(v.array(v.string()), JSON.parse(text));
+  return parsed.success
+    ? parsed.output
+    : panic(`${label} must be a list of route ids`);
+};
+
+const readIdList = (relative: string) =>
+  parseIdList(readFileSync(path.join(repoRoot, relative), "utf-8"), relative);
+
+const routeId = ({ method, path: routePath }: RouteEntry) =>
+  `${method} ${routePath}`;
+
+/**
+ * Reads proven to write nothing: the declared reads route tests ran with
+ * their database read only, and the request work gate's surfaces, whose
+ * every statement runs as the public-law reader in a read-only transaction.
+ * To collect the runs, run the database tests that serve routes with
+ * `ROUTE_EFFECT_PROOF_FILE` set (see `pglite-test-db.ts`) and record each
+ * mounted read the file names.
+ */
+const provenReads = () =>
+  new Set([...readIdList(READ_ONLY_RUNS), ...MEASURED_REQUEST_SURFACES.routes]);
+
+/** What a route's config declares that only a write does. */
+const configWrites = (config: Record<string, unknown>): string[] => {
+  const delivery = config["contentDelivery"];
+  const mutation = config["aggregateMutation"];
+  return [
+    config["access"] === "write" ? "its capability declares a write" : "",
+    config["requiresUsage"] === undefined ? "" : "it meters usage",
+    config["actionAdmission"] === undefined ? "" : "it admits an action",
+    config["idempotency"] === undefined ? "" : "it replays a mutation",
+    isRecord(mutation) && mutation["type"] === "aggregate"
+      ? "it mutates an aggregate"
+      : "",
+    isRecord(delivery) && delivery["type"] === "audited"
+      ? "it records a delivery audit row"
+      : "",
+  ].filter((reason) => reason !== "");
+};
+
+/** The modules this process has loaded, by absolute path. */
+const loadedModules = createRequire(import.meta.url).cache;
+
+const mountedNonWrites = () =>
+  apiApp.routes.filter(
+    ({ definition }) => definition.config.effect !== "write",
+  );
+
+test("a route whose config writes declares a write", () => {
+  expect(
+    mountedNonWrites().flatMap((entry) =>
+      configWrites(entry.definition.config).map(
+        (reason) => `${routeId(entry)}: ${reason}`,
+      ),
+    ),
+  ).toEqual([]);
+});
+
+/**
+ * Each mounted route the owner walk reaches, with the owner kind and the
+ * path. Definitions are matched by identity to the exports of modules the
+ * server already loaded: importing any other could run its side effects.
+ */
+const routesReachingOwners = async () => {
+  const reach = reachOwners();
+  const byDefinition = new Map<object, RouteEntry>(
+    apiApp.routes.map((entry) => [entry.definition, entry]),
+  );
+  const found: { entry: RouteEntry; reached: OwnerReach }[] = [];
+  const files = new Set(
+    [...reach.keys()].map((key) => key.slice(0, key.indexOf("#"))),
+  );
+  for (const file of files) {
+    const absolute = path.join(ROUTE_EFFECT_SOURCE_ROOT, file);
+    if (loadedModules[absolute] === undefined) {
+      continue;
+    }
+    const exports: unknown = await import(absolute);
+    if (!isRecord(exports)) {
+      continue;
+    }
+    for (const [name, value] of Object.entries(exports)) {
+      const entry = isRecord(value) ? byDefinition.get(value) : undefined;
+      const reached = reach.get(`${file}#${name}`);
+      if (entry !== undefined && reached !== undefined) {
+        found.push({ entry, reached });
+      }
+    }
+  }
+  return found;
+};
+
+test("a route that reaches a metering, admission, model or account-delete owner declares a write", async () => {
+  const found = await routesReachingOwners();
+  // The walk sees the writers it must, so an empty answer below means none.
+  expect(
+    found
+      .filter(({ entry }) =>
+        [
+          "POST /v1/me/delete/verify",
+          "POST /v1/chat/threads/:threadId/suggested-prompts",
+        ].includes(routeId(entry)),
+      )
+      .map(({ entry, reached }) => `${routeId(entry)}: ${reached.kind}`)
+      .toSorted(),
+  ).toEqual([
+    "POST /v1/chat/threads/:threadId/suggested-prompts: metering",
+    "POST /v1/me/delete/verify: delete",
+  ]);
+  expect(
+    found
+      .filter(({ entry }) => entry.definition.config.effect !== "write")
+      .map(
+        ({ entry, reached }) =>
+          `${routeId(entry)}: ${reached.kind} via ${reached.path.join(" > ")}`,
+      )
+      .toSorted(),
+  ).toEqual([]);
+});
+
+test("every declared read is proven or waits on the unverified-read baseline", () => {
+  const proven = provenReads();
+  const baseline = new Set(readIdList(UNVERIFIED_READS));
+  const reads = apiApp.routes.filter(
+    ({ definition }) => definition.config.effect === "read",
+  );
+  expect(
+    reads
+      .map(routeId)
+      .filter((id) => !proven.has(id) && !baseline.has(id))
+      .map(
+        (id) =>
+          `${id}: prove it read only in a route test, or declare it unverified`,
+      ),
+  ).toEqual([]);
+});
+
+test("the unverified-read baseline holds only unproven reads and only shrinks", () => {
+  const proven = provenReads();
+  const reads = new Set(
+    apiApp.routes
+      .filter(({ definition }) => definition.config.effect === "read")
+      .map(routeId),
+  );
+  const publicRoutes = new Set(
+    Object.keys(PUBLIC_CORPUS_ROUTE_POLICY).map((key) => {
+      const space = key.indexOf(" ");
+      return `${key.slice(0, space)} /v1${key.slice(space + 1)}`;
+    }),
+  );
+  expect(
+    readIdList(UNVERIFIED_READS).flatMap((id) => {
+      if (!reads.has(id)) {
+        return [`${id}: no longer a mounted read; remove it`];
+      }
+      if (proven.has(id)) {
+        return [`${id}: proven; remove it from the baseline`];
+      }
+      // Only a public read may wait without proof whatever its method: it
+      // may not be unverified, and no route test runs it yet.
+      if (!id.startsWith("GET ") && !publicRoutes.has(id)) {
+        return [`${id}: an unproven non-GET read is declared unverified`];
+      }
+      return [];
+    }),
+  ).toEqual([]);
+  expect(
+    runLedgerMembershipGuard({
+      ledgerRel: UNVERIFIED_READS,
+      repoRoot,
+      parseLedger: parseIdList,
+      label: "unverified-reads",
+      remediation: "prove the route read only in a route test instead",
+      args: ["--base", treeBaseRevision({ repoRoot })],
+    }),
+  ).toBe(0);
+});
+
+test("every read-only run names a mounted declared read", () => {
+  const reads = new Set(
+    apiApp.routes
+      .filter(({ definition }) => definition.config.effect === "read")
+      .map(routeId),
+  );
+  expect(
+    readIdList(READ_ONLY_RUNS)
+      .filter((id) => !reads.has(id))
+      .map((id) => `${id}: not a mounted read; collect the runs again`),
+  ).toEqual([]);
+});

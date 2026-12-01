@@ -12,7 +12,7 @@ import {
 } from "./terms";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Check words before adding them to the organization's dictation list: " +

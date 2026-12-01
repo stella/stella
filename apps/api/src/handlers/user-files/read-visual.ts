@@ -29,7 +29,7 @@ const STORED_VISUAL_BYTES = 4 * 1024 * 1024;
 export const createReadUserFileVisual = (readObject = readStoredFile) =>
   createSafeRootHandler(
     {
-      effect: "read",
+      effect: "write",
       contract: "patch",
       contentDelivery: { type: "audited" },
       permissions: { chat: ["create"] },

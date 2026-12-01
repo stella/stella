@@ -37,7 +37,7 @@ import {
  * a third-party MCP client's included.
  */
 const metadataPreflight = defineEndpoint.public(
-  { effect: "read", cors: "own" },
+  { effect: "unverified", cors: "own" },
   ({ set }) => {
     for (const [key, value] of createAuthMetadataPreflightHeaders()) {
       set.headers[key] = value;
@@ -99,7 +99,7 @@ const authCapabilities = defineEndpoint.public({ effect: "read" }, async () => {
  */
 const discoverSso = defineEndpoint.public(
   {
-    effect: "read",
+    effect: "unverified",
     body: discoverSsoBodySchema,
     aggregateMutation: {
       type: "independent",

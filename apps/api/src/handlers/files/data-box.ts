@@ -6,7 +6,7 @@ import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { readDataBoxFile } from "@/api/lib/files/read-data-box-file";
 
 const config = {
-  effect: "read",
+  effect: "write",
   contract: "patch",
   contentDelivery: { type: "audited" },
   permissions: { workspace: ["read"] },

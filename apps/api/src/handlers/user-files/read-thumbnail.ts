@@ -18,7 +18,7 @@ import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 const readUserFileThumbnail = createSafeRootHandler(
   {
-    effect: "read",
+    effect: "write",
     contract: "patch",
     contentDelivery: { type: "audited" },
     permissions: { chat: ["create"] },

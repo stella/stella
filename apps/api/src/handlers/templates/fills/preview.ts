@@ -13,7 +13,7 @@ const fillPreviewParamsSchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "write",
   contract: "patch",
   contentDelivery: {
     type: "none",

@@ -70,7 +70,7 @@ const previewOrganizationSettingsHandler = async function* ({
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Preview the matter number a pattern would produce next: the pattern and " +

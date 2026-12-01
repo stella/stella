@@ -43,7 +43,7 @@ import {
 } from "@/api/lib/work-obligations/at-risk";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read a table or Kanban window across accessible matters, with the same " +

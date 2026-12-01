@@ -14,7 +14,7 @@ import { readWithdrawnCopyProjection } from "@/api/lib/case-law/withdrawn-copy-r
 import { LIMITS } from "@/api/lib/limits";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "The organization's answer cells for the decisions a client has on " +

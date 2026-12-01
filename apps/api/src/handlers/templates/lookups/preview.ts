@@ -29,7 +29,7 @@ const lookupPreviewBodySchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Preview a registry-lookup field: resolve a company number against the " +

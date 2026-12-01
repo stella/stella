@@ -2038,7 +2038,7 @@ const runSearchLegislation = async (
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Full-text search the stella legislation corpus, returning ranked results " +

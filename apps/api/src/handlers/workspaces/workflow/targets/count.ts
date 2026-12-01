@@ -9,7 +9,7 @@ import { LIMITS } from "@/api/lib/limits";
 import { countWorkflowTargetEntities } from "@/api/lib/workflow-target-queries";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Count the documents an extraction workflow would process in a matter, " +

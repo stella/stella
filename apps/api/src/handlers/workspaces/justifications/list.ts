@@ -67,7 +67,7 @@ export const readJustificationsHandler = async ({
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read the stored justifications for the current versions of up to one " +

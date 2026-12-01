@@ -994,7 +994,7 @@ export const generateAnalysis = async ({
 };
 
 const config = {
-  effect: "read",
+  effect: "write",
   contract: "patch",
   description:
     "Read the structural analysis of one court decision, starting generation " +

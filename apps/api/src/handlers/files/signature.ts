@@ -8,7 +8,7 @@ import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { readSignatureFile } from "@/api/lib/files/read-signature-file";
 
 const config = {
-  effect: "read",
+  effect: "write",
   contract: "patch",
   contentDelivery: { type: "audited" },
   permissions: { workspace: ["read"] },

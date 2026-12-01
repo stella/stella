@@ -56,7 +56,7 @@ const ScalingLedgerMembershipSchema = v.object({
 type ScalingRoute = {
   method: string;
   path: string;
-  definition: { config: { effect: "read" | "write" } };
+  definition: { config: { effect: "read" | "write" | "unverified" } };
 };
 
 /** Membership comes from the mounted router, including prefixes and plugins. */
@@ -70,8 +70,10 @@ export const apiScalingSurface = (routes: readonly ScalingRoute[]) => {
       ]),
   );
   return {
+    // An unverified route may be a read, so its growth is measured as one;
+    // only a declared write waits for the write harness.
     reads: [...effectById]
-      .filter(([, effect]) => effect === "read")
+      .filter(([, effect]) => effect !== "write")
       .map(([id]) => id)
       .toSorted(),
     writes: [...effectById]

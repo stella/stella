@@ -151,7 +151,7 @@ export const createDownloadPersonalDataExport = ({
 }: DownloadPersonalDataExportDependencies = {}) =>
   createSafeSessionHandler(
     {
-      effect: "read",
+      effect: "write",
       accountAccess: ACCOUNT_ACCESS.accountControl,
       contract: "patch",
       mcp: { type: "internal", reason: "auth_plumbing" },
