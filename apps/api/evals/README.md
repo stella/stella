@@ -16,6 +16,7 @@ cd apps/api
 bun run eval:create-document
 bun run eval:create-document -- --models claude-haiku-4-5-20251001,openrouter::google/gemini-2.5-flash --runs 3
 bun run eval:create-document -- --scenario en-nda --json /tmp/out.json --sources-dir /tmp/sources
+bun run eval:playbook-builder -- --models gpt-5.6-luna --scenario 'discovery@*'
 ```
 
 Model ids take the `provider::modelId` form or a bare id resolved through
@@ -67,9 +68,10 @@ the code under test picks its model by role, or `resolveChatModelTargets`
 the provider keys in `.env` and accept the same model ids.
 
 On the harness so far: `extraction.ts`, `suggest-changes-precision.ts`,
-`graph-tools.ts`, `template-fill.ts` and `create-document-drafting.ts`. The
-other evals still carry their own command line (`--task` instead of
-`--scenario`).
+`graph-tools.ts`, `template-fill.ts`, `create-document-drafting.ts`,
+`playbook-clause-extraction.ts`, `playbook-authoring.ts` and
+`playbook-builder.ts`. `template-authoring.ts` and `agent-orientation.ts`
+still carry their own command line (`--task` instead of `--scenario`).
 
 Outside the harness for good: the `-local` evals, which call no provider (a
 person runs the prompts through a local agent and the script scores the
@@ -120,17 +122,20 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   values, `source_id` to change a position and its absence to add one, sending
   only what changed, and recovering from a duplicate-issue refusal and a stale
   `expected_updated_at`? Calls run through the production tool pipeline over an
-  in-memory store. Run a small model beside a large one. Its behavior tier
-  (`--tier behavior`) activates the shipped `playbook-builder` skill and
-  answers `ask-user` from a script: does the model ask side, governing law,
+  in-memory store. Run a small model beside a large one. A run passes when
+  all four steps hold: accepted, saved, minimal, untouched.
+- `playbook-builder.ts`: with the shipped `playbook-builder` skill active and
+  `ask-user` answered from a script, does the model ask side, governing law,
   and language before drafting, search only matters the user named, read only
   the contracts the user confirmed, ask only where the contracts disagree,
   set `scope.perspective` only for a side that maps to one, save one
   position first and later ones in groups of at most five, and never resend
   an unchanged position? A scenario's follow-up messages run as later turns
   over the conversation so far, so a user who declines contracts and asks for
-  their matters mid-flow is scored too. Each scenario runs on two surfaces
-  (`--surface mcp|chat`): the matter reads as direct MCP tools, and as the
+  their matters mid-flow is scored too. Each scenario runs on two surfaces,
+  as `<scenario>@mcp` and `<scenario>@chat` (`--scenario 'discovery@*'` for
+  one scenario on both, `--scenario '*@chat'` for one surface): the matter
+  reads as direct MCP tools, and as the
   chat surface, where they are `external_*` functions inside the real
   `execute_typescript` and `discover_tools` tools, the reads the skill's
   frontmatter documents are stubbed up front as chat stubs them, the
@@ -149,8 +154,9 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   least one, and a scenario with nothing to pick (no contracts, or attached
   ones, which have no document id) stores none. On the chat surface the
   playbook read and the save run through chat's ref mediation, so a source is
-  a document ref there and an id on the MCP surface. The
-  behavior tier is a pass criterion on `gpt-5.6-luna` and `gpt-6-sol`;
+  a document ref there and an id on the MCP surface. A run
+  passes when it has no defects. The eval is a pass criterion on
+  `gpt-5.6-luna` and `gpt-6-sol`;
   `gpt-5.4-mini` stays in the default set to track the floor, not to gate.
 - `extraction.ts`: does the structured-extraction path (`generateWorkflowData`)
   match ground truth across text, date, int, and select fields, and does it
@@ -159,8 +165,10 @@ its own subcommands; and `recording-cleanup.ts`, which scores nothing.
   the extraction, to the verdict, does a model-graded position get the expected
   verdict from an answer that covers every term of its rules, does a term the
   contract never states come back empty rather than as prose, and does a
-  constraint position still read a number? Scored on `gpt-5.6-luna` and
-  `gpt-6-sol`.
+  constraint position still read a number? A scenario is one contract: a run
+  extracts every case of that contract in one request, as a production run
+  does, and passes when every case passes; the per-case scores are in the
+  JSON record. Scored on `gpt-5.6-luna` and `gpt-6-sol`.
 - `e2e/playbook-journey.ts`: the same path end to end, through the HTTP API of a
   running stack. It saves a playbook with a position per check kind, runs it
   from the table and from the review panel on two fixture contracts (a long
