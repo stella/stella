@@ -855,6 +855,7 @@
       "instructionsEmpty": "Nincs egyedi utasítás",
       "instructionsPlaceholder": "pl. Magyar mappaneveket használj, csoportosíts ellenfél szerint, az évszámot tedd a dátum elé.",
       "instructionsTitle": "AI utasítások",
+      "nameOnly": "{count, plural, one {# fájl csak a neve alapján értékelve, olvasása még tart} other {# fájl csak a neve alapján értékelve, olvasásuk még tart}}",
       "newClientHint": "Alkalmazáskor új kapcsolat jön létre.",
       "newMatterFromDocuments": "Új ügy dokumentumokból",
       "noChangesToApply": "Nincs rendezhető fájl vagy mappa.",

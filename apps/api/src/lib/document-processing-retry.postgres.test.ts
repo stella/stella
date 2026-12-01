@@ -2,6 +2,7 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import { rejectionOf } from "@stll/property-testing/rejection";
 
 import { organization } from "@/api/db/auth-schema";
@@ -29,8 +30,10 @@ import {
   documentProcessingRetryDelayMs,
   failDocumentProcessingAttempt,
 } from "@/api/lib/document-processing-retry";
+import type { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
 import {
   composeDocumentStructure,
+  DOCUMENT_DESCRIPTION_VERSION,
   DOCUMENT_STRUCTURE_VERSION,
   pdfReading,
 } from "@/api/lib/document-understanding/layers";
@@ -592,6 +595,76 @@ if (!databaseUrl || !runPostgresTests) {
       } finally {
         await deleteOrganizationsForTest(db, [fixture.organizationId]);
       }
+    });
+  });
+
+  /** Process one description run whose work comes to `outcome`. */
+  const processDescriptionRun = async (
+    outcome: Awaited<ReturnType<typeof executeDescriptionRun>>,
+  ) =>
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const { db } = openClient();
+      const fixture = await seedFixture(db);
+      const database = asTestRaw<typeof rootDb>(db);
+      try {
+        const runId = await fixture.insertRun({
+          kind: "description",
+          processorVersion: DOCUMENT_DESCRIPTION_VERSION,
+          requestSource: "manual",
+        });
+        const [run] = await db
+          .select()
+          .from(documentProcessingRuns)
+          .where(eq(documentProcessingRuns.id, runId));
+        await recordTextStructure(
+          database,
+          run ?? panic("The description run was inserted"),
+        );
+        await processDocumentProcessingRun(
+          database,
+          runId,
+          new AbortController().signal,
+          { executeDescriptionRun: async () => await Promise.resolve(outcome) },
+        );
+        return (
+          await db
+            .select()
+            .from(documentProcessingRuns)
+            .where(eq(documentProcessingRuns.id, runId))
+        ).at(0);
+      } finally {
+        await deleteOrganizationsForTest(db, [fixture.organizationId]);
+      }
+    });
+
+  test("a description run completes without a deadline scan", async () => {
+    const stored = await processDescriptionRun(
+      Result.ok({ type: "described" }),
+    );
+    expect(stored?.status).toBe("succeeded");
+    expect(stored?.deadlineScoutStatus).toBe("not_requested");
+  });
+
+  test("an exhausted allowance requeues a description run until the period resets", async () => {
+    const until = new Date(Date.UTC(2099, 0, 1));
+    const stored = await processDescriptionRun(
+      Result.ok({ type: "period_exhausted", until }),
+    );
+    expect(stored).toMatchObject({
+      status: "queued",
+      // The refused claim gives its attempt back.
+      attemptCount: 0,
+      claimedBy: null,
+      errorCode: ACTION_ADMISSION_CODES.periodExhausted,
+      nextAttemptAt: until,
+    });
+  });
+
+  test("a description run nobody may ask for any more is cancelled", async () => {
+    const stored = await processDescriptionRun(Result.ok({ type: "no_actor" }));
+    expect(stored).toMatchObject({
+      status: "cancelled",
+      errorCode: "no_actor",
     });
   });
 

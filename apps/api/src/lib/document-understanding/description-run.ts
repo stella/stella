@@ -11,6 +11,7 @@ import type { PermissionInput } from "@stll/permissions";
 
 import type { documentProcessingRuns } from "@/api/db/schema";
 import { documentTypes } from "@/api/db/schema";
+import type { RlsDatabase } from "@/api/db/scoped";
 import type { RootDatabase, Transaction } from "@/api/db/types";
 import { resolveCaching } from "@/api/lib/ai-config";
 import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
@@ -34,7 +35,6 @@ import {
 import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
 import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
 import { isCurrentStructureSource } from "@/api/lib/document-understanding/structure-run";
-import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
 import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
 import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
 import {
@@ -77,13 +77,16 @@ const DESCRIPTION_MAX_OUTPUT_TOKENS = 4096;
 const DESCRIPTION_GENERATION_TIMEOUT_MS = 60_000;
 
 export type DescriptionRunDependencies = {
-  admit?: typeof withActionAdmission | undefined;
+  createAdmitter: typeof createModelActionAdmitter;
   generateObject: typeof generateCustomerObject;
   completionDeps: typeof customerCompletionDeps;
   recordDescription: typeof recordDocumentDescription;
+  /** The row-security database the member's handles run on; the API's own by default. */
+  rlsDatabase?: RlsDatabase<Transaction> | undefined;
 };
 
 const DEFAULT_DEPENDENCIES: DescriptionRunDependencies = {
+  createAdmitter: createModelActionAdmitter,
   generateObject: generateCustomerObject,
   completionDeps: customerCompletionDeps,
   recordDescription: recordDocumentDescription,
@@ -144,7 +147,10 @@ export const executeDescriptionRun = async ({
   }
   const member = { organizationId: run.organizationId, userId };
   const pinned = { ...member, workspaceIds: [run.workspaceId] };
-  const inputDb = createRootMembershipScopedDb(member);
+  const inputDb = createRootMembershipScopedDb(
+    member,
+    dependencies.rlsDatabase,
+  );
   const settings = await inputDb(async (tx: Transaction) =>
     (await hasCurrentActiveWorkspaceMemberPermission({
       db: tx,
@@ -194,13 +200,13 @@ export const executeDescriptionRun = async ({
     text,
     documentTypes: types,
   });
-  const writeDb = createRootScopedDb(pinned);
-  const admitted = await createModelActionAdmitter({
+  const writeDb = createRootScopedDb(pinned, dependencies.rlsDatabase);
+  const writeSafeDb = createRootSafeDb(pinned, dependencies.rlsDatabase);
+  const admitted = await dependencies.createAdmitter({
     organizationId: run.organizationId,
     userId,
     organizationStateDb: writeDb,
     actionKind: "documents.describe",
-    ...(dependencies.admit === undefined ? {} : { admit: dependencies.admit }),
   })(
     async ({ admission }) =>
       await dependencies.generateObject(
@@ -227,7 +233,7 @@ export const executeDescriptionRun = async ({
             usageMetering: {
               actionType: "background",
               organizationId: run.organizationId,
-              safeDb: createRootSafeDb(pinned),
+              safeDb: writeSafeDb,
               serviceTier: "flex",
               userId,
               workspaceId: run.workspaceId,
@@ -245,7 +251,7 @@ export const executeDescriptionRun = async ({
           deadlineMs: DESCRIPTION_GENERATION_TIMEOUT_MS,
           outputSchema: documentDescriptionOutputSchema,
         },
-        dependencies.completionDeps(createRootSafeDb(pinned)),
+        dependencies.completionDeps(writeSafeDb),
       ),
   );
   if (Result.isError(admitted)) {

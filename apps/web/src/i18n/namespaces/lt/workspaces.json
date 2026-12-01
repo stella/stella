@@ -855,6 +855,7 @@
       "instructionsEmpty": "Nėra individualių nurodymų",
       "instructionsPlaceholder": "pvz. Naudok lietuviškus aplankų pavadinimus, grupuok pagal priešingą šalį, datas pradėk nuo metų.",
       "instructionsTitle": "DI nurodymai",
+      "nameOnly": "{count, plural, one {# failas įvertintas tik pagal pavadinimą, dar skaitomas} few {# failai įvertinti tik pagal pavadinimą, dar skaitomi} many {# failo įvertinta tik pagal pavadinimą, dar skaitoma} other {# failų įvertinta tik pagal pavadinimą, dar skaitomi}}",
       "newClientHint": "Pritaikius bus sukurtas naujas kontaktas.",
       "newMatterFromDocuments": "Nauja byla iš dokumentų",
       "noChangesToApply": "Nėra tvarkytinų failų ar aplankų.",

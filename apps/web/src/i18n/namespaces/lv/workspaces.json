@@ -855,6 +855,7 @@
       "instructionsEmpty": "Nav pielāgotu norādījumu",
       "instructionsPlaceholder": "piem., izmanto latviešu mapju nosaukumus, grupē pēc pretpuses, datumus sāc ar gadu.",
       "instructionsTitle": "AI norādījumi",
+      "nameOnly": "{count, plural, zero {# failu novērtēja tikai pēc nosaukuma, tos vēl lasa} one {# fails novērtēts tikai pēc nosaukuma, to vēl lasa} other {# faili novērtēti tikai pēc nosaukuma, tos vēl lasa}}",
       "newClientHint": "Piemērojot tiks izveidota jauna kontaktpersona.",
       "newMatterFromDocuments": "Jauna lieta no dokumentiem",
       "noChangesToApply": "Nav kārtojamu failu vai mapju.",

@@ -20,6 +20,7 @@ import {
 import { alias } from "drizzle-orm/pg-core";
 
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
+import { ACTION_ADMISSION_CODES } from "@stll/api-contract/action-admission";
 import { SCOUT_KEY } from "@stll/api-contract/signals";
 import {
   WORKSPACE_STATUS,
@@ -1289,7 +1290,7 @@ const runDescriptionAttempt = async ({
         database,
         runId: run.id,
         claimToken,
-        errorCode: "action_period_exhausted",
+        errorCode: ACTION_ADMISSION_CODES.periodExhausted,
         now: new Date(),
         until: outcome.until,
       });

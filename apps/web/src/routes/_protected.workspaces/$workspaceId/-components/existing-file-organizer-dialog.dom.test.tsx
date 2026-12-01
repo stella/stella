@@ -122,6 +122,7 @@ test("reopening the dialog on the same files shows the cached AI suggestions wit
         },
       ],
       deleteFolders: [],
+      coverage: [],
     }),
   );
   const { setOpen } = mountDialog();
@@ -201,6 +202,7 @@ test("reopening the dialog while an apply is running cannot start a second one",
             },
           ],
           deleteFolders: [],
+          coverage: [],
         })
       : await writes.promise,
   );
@@ -257,5 +259,38 @@ test("reopening the dialog while an apply is running cannot start a second one",
   await act(async () => {
     writes.resolve(Response.json({ entityId }));
     await Promise.resolve();
+  });
+});
+
+test("says in one line which files were judged by their name only", async () => {
+  serveSuggestions(() =>
+    Response.json({
+      suggestions: [
+        {
+          entityId,
+          folderPath: "Reviewed",
+          suggestedName: "reviewed.docx",
+          detectedDate: null,
+          documentType: "agreement",
+        },
+      ],
+      deleteFolders: [],
+      coverage: [{ entityId, basis: "name" }],
+    }),
+  );
+  mountDialog();
+  const generate = await waitFor(() => {
+    const button = generateButton();
+    expect(button).toBeDefined();
+    return button;
+  });
+  if (!generate) {
+    throw new Error("Expected the generate button");
+  }
+  fireEvent.click(generate);
+  await waitFor(() => {
+    expect(document.body.textContent).toContain(
+      "1 file judged by name only, still being read",
+    );
   });
 });
