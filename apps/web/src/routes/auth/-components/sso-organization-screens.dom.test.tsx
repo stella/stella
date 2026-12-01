@@ -232,7 +232,12 @@ test("a wrong account is offered another try at the same provider, with the code
   );
 
   expect(
-    await ui.findByText("Company sign-in · Harbrook & Partners"),
+    await ui.findByText(
+      messages.auth.sso.company.eyebrowWithOrganization.replace(
+        "{organization}",
+        "Harbrook & Partners",
+      ),
+    ),
   ).toBeTruthy();
   expect(ui.getByRole("alert").textContent).toBe(
     messages.auth.sso.errors.emailDomainNotAllowed.reason,

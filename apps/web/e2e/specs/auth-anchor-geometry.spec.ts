@@ -53,7 +53,7 @@ const mockSignIn = async (page: Page) => {
               displayName: null,
               protocol: "saml",
               brand: "microsoft",
-              organizationName: "Example Organization",
+              organizationName: "Harbrook & Partners",
               organizationLogo: null,
             },
           ],
@@ -130,7 +130,7 @@ for (const viewport of [
         }
 
         await mockSignIn(page);
-        await page.goto(step.href);
+        await page.goto(step.href, { waitUntil: "domcontentloaded" });
         await expect(page.locator("html")).toHaveAttribute("lang", LOCALE);
         await expect(
           page.locator("input, button").filter({ visible: true }).first(),
@@ -143,7 +143,7 @@ for (const viewport of [
       page,
     }) => {
       await mockSignIn(page);
-      await page.goto("/auth");
+      await page.goto("/auth", { waitUntil: "domcontentloaded" });
       await expect(page.locator("html")).toHaveAttribute("lang", LOCALE);
       const start = await tops(page);
 
@@ -157,7 +157,9 @@ for (const viewport of [
 
       await page.goto(
         `/auth/otp?${new URLSearchParams({ email: EMAIL, redirectTo: "/" })}`,
+        { waitUntil: "domcontentloaded" },
       );
+      await expect(page.locator("html")).toHaveAttribute("lang", LOCALE);
       await page.locator("button", { hasText: /hesl/iu }).last().click();
       await expect(page.locator('input[type="password"]')).toBeVisible();
       expectOnTheLine(await tops(page));
