@@ -1,4 +1,4 @@
-import type { BetterAuthPlugin } from "@better-auth/core";
+import type { BetterAuthOptions, BetterAuthPlugin } from "@better-auth/core";
 import { createAuthMiddleware } from "@better-auth/core/api";
 import {
   defineRequestState,
@@ -13,12 +13,13 @@ import type {
   SSOUserResolutionContext,
   SSOUserResolutionInput,
 } from "@better-auth/sso";
-import { sso } from "@better-auth/sso";
+import { needsRuntimeDiscovery, sso } from "@better-auth/sso";
 import { getSessionFromCtx } from "better-auth/api";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import * as v from "valibot";
 
 import { SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
+import { env } from "@/api/env";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import { isSessionCreatingAuthPath } from "@/api/lib/auth/session-path-classification";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -26,11 +27,12 @@ import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
- * Organization single sign-on (OIDC) through `@better-auth/sso`. Only the
- * sign-in and the provider-specific callback are mounted: provider
- * management, the shared callback, SAML and single logout are not, so a
- * provider row can only come from server code and every SSO session comes
- * back through the callback that names its provider.
+ * Organization single sign-on (OIDC and SAML) through `@better-auth/sso`.
+ * Only the sign-in, the provider-specific OIDC callback, the SAML assertion
+ * consumer and the SAML service-provider metadata are mounted: provider
+ * management, the shared callback and single logout are not, so a provider
+ * row can only come from server code and every SSO session comes back
+ * through an endpoint that names its provider.
  */
 
 /** The sign-in endpoint; it takes a provider id and nothing that searches. */
@@ -86,6 +88,7 @@ const SSO_REJECTION_CODE = {
   accountLinkUnavailable: "sso_account_link_unavailable",
   providerReplaced: "sso_provider_replaced",
   nonceMismatch: "sso_nonce_mismatch",
+  browserMismatch: "sso_browser_mismatch",
 } as const;
 
 /**
@@ -163,7 +166,7 @@ const verifiedProviderRecord = async (providerId: unknown): Promise<string> => {
 
 /**
  * Whether this request's SSO user resolution admitted a sign-in through
- * `providerId`: only an address the signed ID token verifies is admitted.
+ * `providerId`: only an address the provider verified is admitted.
  */
 export const isResolvedSsoSignIn = async (
   providerId: string | undefined,
@@ -181,19 +184,12 @@ const providerDomains = (domainList: string): ReadonlySet<string> =>
       .filter((entry) => entry !== ""),
   );
 
-const verifiedIdTokenEmail = (claims: Record<string, unknown>) => {
-  const email = claims["email"];
-  return typeof email === "string" && claims["email_verified"] === true
-    ? normalizeEmail(email)
-    : undefined;
-};
-
 /**
  * Decides who an SSO sign-in is. An identity already bound to this provider
  * (provider id and subject) signs in as its account. Otherwise it may only
  * create a new account: never link one that exists, which waits for domain
- * verification, and only for an address the ID token itself verifies (the
- * user-info response is not signed) in one of the provider's domains.
+ * verification, and only for an address the provider verified in one of the
+ * provider's domains.
  */
 const resolveSsoUser = async (
   input: SSOUserResolutionInput,
@@ -206,16 +202,14 @@ const resolveSsoUser = async (
   let email: string | undefined;
   switch (input.protocol) {
     case "oidc": {
-      // The signed ID token decides verification. With a user-info endpoint the
-      // plugin reads the profile, and its `email_verified`, from that unsigned
-      // response, which may omit the claim; only its address must match.
-      email = verifiedIdTokenEmail(input.verifiedIdTokenClaims);
-      if (
-        email === undefined ||
-        normalizeEmail(input.providerUser.email) !== email
-      ) {
+      // The plugin reads the address's verification from the provider's
+      // verified ID token (no user-info endpoint is stored), through the
+      // claim the provider's mapping names: `email_verified`, or `xms_edov`
+      // for an Entra ID tenant.
+      if (!input.providerUser.emailVerified) {
         return reject(SSO_REJECTION_CODE.emailUnverified);
       }
+      email = normalizeEmail(input.providerUser.email);
       if (!carriesStateNonce(input.verifiedIdTokenClaims)) {
         return reject(SSO_REJECTION_CODE.nonceMismatch);
       }
@@ -422,8 +416,7 @@ export const ssoAccountCreateFields = async (
 /**
  * The fields an account created by an SSO sign-in is created with, or
  * undefined on any other endpoint: its address verified, because the
- * resolver admitted the sign-in only for an address the signed ID token
- * verifies, whatever the unsigned user-info response said.
+ * resolver admitted the sign-in only for an address the provider verified.
  */
 export const ssoUserCreateFields = async (
   ctx: SsoEndpoint | null | undefined,
@@ -438,9 +431,10 @@ export const ssoUserCreateFields = async (
 
 const SSO_OPTIONS = {
   resolveUser: resolveSsoUser,
-  // The resolver admits an address only when the signed ID token verifies
-  // it; this passes the provider's own verification flag to the account.
-  // oxlint-disable-next-line typescript/no-deprecated -- the resolver never relies on the provider flag alone: it requires the signed ID token to verify the same address in one of the provider's verified domains
+  // The plugin sets the profile's `emailVerified` from the verified ID token
+  // claim the provider's mapping names (`email_verified` by default, `xms_edov`
+  // for an Entra ID tenant); the resolver admits only a verified address.
+  // oxlint-disable-next-line typescript/no-deprecated -- the flag comes from the signed ID token (providers store no user-info endpoint), and the resolver still requires an address in one of the provider's DNS-verified domains and never links an existing account
   trustEmailVerified: true,
   // Membership follows the organization's own invitation and provisioning
   // rules; the plugin never adds members by provider or by domain.
@@ -462,13 +456,84 @@ const SSO_OPTIONS = {
   },
 } satisfies SSOOptions;
 
+/** The cookie the plugin keeps a SAML sign-in's RelayState in, signed. */
+const SAML_RELAY_STATE_COOKIE = "relay_state";
+
+/**
+ * Better Auth's cookie overrides for SSO: the SAML RelayState cookie is
+ * SameSite=None, so the identity provider's form post to the assertion
+ * consumer carries it.
+ */
+export const SSO_COOKIE_OVERRIDES = {
+  [SAML_RELAY_STATE_COOKIE]: {
+    attributes: { sameSite: "none", secure: true, httpOnly: true },
+  },
+} as const satisfies NonNullable<
+  NonNullable<BetterAuthOptions["advanced"]>["cookies"]
+>;
+
+/**
+ * Accepts a post to the assertion consumer only when the signed RelayState
+ * cookie the sign-in set names the posted RelayState; otherwise returns to
+ * the web sign-in page with `sso_browser_mismatch`.
+ */
+const requireRelayStateCookie = createAuthMiddleware(async (ctx) => {
+  if (ctx.method !== "POST") {
+    return;
+  }
+  const body: unknown = ctx.body;
+  const relayState = isRecord(body) ? body["RelayState"] : undefined;
+  const bound = await ctx.getSignedCookie(
+    ctx.context.createAuthCookie(SAML_RELAY_STATE_COOKIE).name,
+    ctx.context.secret,
+  );
+  if (
+    typeof relayState === "string" &&
+    relayState !== "" &&
+    bound === relayState
+  ) {
+    return;
+  }
+  // The web app serves the sign-in page; PUBLIC_URL can be the API origin.
+  const signInPage = new URL("/auth", env.FRONTEND_URL);
+  signInPage.searchParams.set("error", SSO_REJECTION_CODE.browserMismatch);
+  throw ctx.redirect(signInPage.toString());
+});
+
 /** Sign-in fields that look a provider up instead of naming it. */
 const SSO_SIGN_IN_SEARCH_FIELDS = ["domain", "organizationSlug"] as const;
+
+/** Why an SSO sign-in could not start: the connection must be set up again. */
+const SSO_PROVIDER_RECONNECT_REQUIRED = "sso_provider_reconnect_required";
+
+const storedOidcEndpointsSchema = v.object({
+  authorizationEndpoint: v.exactOptional(v.string()),
+  tokenEndpoint: v.exactOptional(v.string()),
+  jwksEndpoint: v.exactOptional(v.string()),
+});
+
+/**
+ * Whether a stored OIDC configuration lacks the endpoints sign-in needs, as
+ * the plugin decides it. The plugin would rediscover them, and it refuses
+ * discovery from any origin outside the auth trusted origins (this app's own),
+ * so such a provider can never sign anyone in. Providers are stored with
+ * their endpoints since creation runs discovery through the SSRF-checked probe;
+ * an older row has to be recreated, never rescued by widening trusted origins.
+ */
+const lacksStoredOidcEndpoints = (oidcConfig: string): boolean => {
+  const parsed = Result.try((): unknown => JSON.parse(oidcConfig));
+  if (parsed.isErr()) {
+    return true;
+  }
+  const endpoints = v.safeParse(storedOidcEndpointsSchema, parsed.value);
+  return !endpoints.success || needsRuntimeDiscovery(endpoints.output);
+};
 
 /**
  * Holds sign-in to a provider id: looking a provider up by email domain
  * scans every provider. The email may still travel as the identity
- * provider's login hint.
+ * provider's login hint. Refuses an OIDC provider stored without its
+ * endpoints with a code that names the fix.
  */
 const ssoProviderIdGate = createAuthMiddleware(async (ctx) => {
   const body: unknown = ctx.body;
@@ -487,7 +552,23 @@ const ssoProviderIdGate = createAuthMiddleware(async (ctx) => {
       message: "Sign in with an SSO provider id.",
     });
   }
-  await Promise.resolve();
+  if (providerType === "saml") {
+    return;
+  }
+  const adapter = await getCurrentAdapter(ctx.context.adapter);
+  const provider = await adapter.findOne<{ oidcConfig: string | null }>({
+    model: "ssoProvider",
+    where: [{ field: "providerId", value: providerId }],
+    select: ["oidcConfig"],
+  });
+  const oidcConfig = provider?.oidcConfig ?? null;
+  if (oidcConfig !== null && lacksStoredOidcEndpoints(oidcConfig)) {
+    throw new APIError("BAD_REQUEST", {
+      code: SSO_PROVIDER_RECONNECT_REQUIRED,
+      message:
+        "This single sign-on connection must be set up again by an organization administrator.",
+    });
+  }
 });
 
 const authorizationRedirectSchema = v.looseObject({
@@ -553,14 +634,33 @@ const publishCallbackError = createAuthMiddleware(async (ctx) => {
 });
 
 /**
- * The SSO plugin with only its OIDC sign-in and per-provider callback
- * mounted. Its schema still declares the provider model the adapter reads.
+ * The SSO plugin with only the endpoints listed above mounted. Its schema
+ * still declares the provider model the adapter reads, and its `init` stays:
+ * it exempts the SAML assertion consumer from Better Auth's origin check,
+ * because the identity provider's form posts from the provider's own origin
+ * and a cross-site POST still carries the site's `SameSite=None` cookies.
  */
 export const createSsoSignInPlugin = () => {
   const plugin = sso(SSO_OPTIONS);
+  // The plugin defines `init` at runtime, but its published return type does
+  // not declare it: read it through the generic plugin type, which also keeps
+  // its exact type out of the whole auth type.
+  const genericPlugin: BetterAuthPlugin = plugin;
+  if (genericPlugin.hooks === undefined) {
+    return panic(
+      "The SSO plugin no longer defines hooks; review the sign-in wrapper.",
+    );
+  }
+  const { before: upstreamBefore, after: upstreamAfter } = genericPlugin.hooks;
+  if (upstreamBefore === undefined || upstreamAfter === undefined) {
+    return panic(
+      "The SSO plugin no longer defines its before and after hooks; review the sign-in wrapper.",
+    );
+  }
   return {
     id: plugin.id,
     version: plugin.version,
+    init: genericPlugin.init,
     endpoints: {
       signInSSO: plugin.endpoints.signInSSO,
       callbackSSO: plugin.endpoints.callbackSSO,
@@ -568,13 +668,21 @@ export const createSsoSignInPlugin = () => {
       spMetadata: plugin.endpoints.spMetadata,
     },
     hooks: {
+      // The plugin's own hooks run first; stella's are added after them.
       before: [
+        ...upstreamBefore,
         {
           matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
           handler: ssoProviderIdGate,
         },
+        {
+          matcher: (ctx) =>
+            ctx.path?.startsWith(SSO_SAML_ACS_PATH_PREFIX) ?? false,
+          handler: requireRelayStateCookie,
+        },
       ],
       after: [
+        ...upstreamAfter,
         {
           matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
           handler: bindAuthorizationNonce,

@@ -82,7 +82,10 @@ const OPERATIONS: readonly FolioAIEditOperation[] = [
     id: "8",
     type: "insertSignatureTable",
     blockId: BLOCK_ID,
-    parties: [{ name: "Novák a spol." }, { name: "Stavby Morava" }],
+    parties: [
+      { name: "Novák a spol.", signatories: [] },
+      { name: "Stavby Morava", signatories: [] },
+    ],
   },
   { id: "9", type: "insertTableRow", blockId: BLOCK_ID },
   { id: "10", type: "deleteTableRow", blockId: BLOCK_ID },

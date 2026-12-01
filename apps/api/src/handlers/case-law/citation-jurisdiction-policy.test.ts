@@ -6,7 +6,9 @@ import {
 } from "@stll/api-contract/case-law-jurisdictions";
 
 import {
+  CITATION_COURT_COUNTRY_HOLDINGS,
   CITATION_RESOLUTION_JURISDICTION_POLICY,
+  citationCourtCountryReachRows,
   citationResolutionPolicyRows,
   resolvableJurisdictionsFrom,
 } from "@/api/handlers/case-law/citation-jurisdiction-policy";
@@ -90,16 +92,46 @@ test("a jurisdiction never declares itself as its own supranational reach", () =
 
 test("the declared cross-jurisdiction reach is exact", () => {
   expect(CITATION_RESOLUTION_JURISDICTION_POLICY).toEqual({
-    AUT: { alsoResolvesTo: ["EU"] },
-    BRA: { alsoResolvesTo: [] },
-    CZE: { alsoResolvesTo: ["EU"] },
-    EU: { alsoResolvesTo: [] },
-    GBR: { alsoResolvesTo: ["EU"] },
-    HUN: { alsoResolvesTo: ["EU"] },
-    POL: { alsoResolvesTo: ["EU"] },
-    SVK: { alsoResolvesTo: ["EU"] },
-    USA: { alsoResolvesTo: [] },
+    AUT: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+    BRA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+    CZE: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["SVK"] },
+    EU: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
+    GBR: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+    HUN: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+    POL: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: [] },
+    SVK: { alsoResolvesTo: ["EU"], alsoResolvesToWhenNamed: ["CZE", "CSK"] },
+    USA: { alsoResolvesTo: [], alsoResolvesToWhenNamed: [] },
   });
+});
+
+test("a named state opens only a reach the declared one lacks", () => {
+  // A marker naming a state the citing jurisdiction already reaches is read
+  // anyway (it restricts); declaring it here would only read as if it opened
+  // something.
+  for (const citing of CASE_LAW_JURISDICTIONS) {
+    for (const courtCountry of CITATION_RESOLUTION_JURISDICTION_POLICY[citing]
+      .alsoResolvesToWhenNamed) {
+      expect(resolvableJurisdictionsFrom(citing)).not.toContain(
+        CITATION_COURT_COUNTRY_HOLDINGS[courtCountry].jurisdiction,
+      );
+    }
+  }
+});
+
+test("the markers each jurisdiction reads, and where they reach, are exact", () => {
+  expect(
+    citationCourtCountryReachRows().map(
+      ({ citing, courtCountry, jurisdiction, decidedBefore }) =>
+        `${citing}:${courtCountry} -> ${jurisdiction} before ${String(decidedBefore)}`,
+    ),
+  ).toEqual([
+    "CZE:CZE -> CZE before null",
+    "CZE:SVK -> SVK before null",
+    "CZE:CSK -> CZE before 1993-01-01",
+    "SVK:CZE -> CZE before null",
+    "SVK:SVK -> SVK before null",
+    "SVK:CSK -> CZE before 1993-01-01",
+  ]);
 });
 
 test("the SQL policy rows cover exactly the declared jurisdictions", () => {

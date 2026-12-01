@@ -26,6 +26,7 @@ import {
   enqueueCitationArrivals,
   reopenCitationsForDecisionIdentifiers,
 } from "@/api/handlers/case-law/citation-arrivals";
+import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
 import { runCitationGraphTransaction } from "@/api/handlers/case-law/citation-graph-transaction";
 import {
   CITATION_IDENTIFIER_MATCH_KEY_FUNCTION,
@@ -302,6 +303,8 @@ type CitationSeed = {
   status: CitationResolutionStatus;
   /** The cited decision of a `resolved` row; ignored otherwise. */
   cited: number;
+  /** The state the citing text marked the cited court as belonging to. */
+  courtCountry?: CitationCourtCountry;
 };
 
 /** Store a corpus, each decision under a source of its own. */
@@ -379,6 +382,7 @@ const storeCorpus = async (
       identifierType: seed.identifier?.type ?? null,
       normalizedIdentifierValue: seed.identifier?.normalizedValue ?? null,
       resolutionStatus: seed.status,
+      citedCourtCountry: seed.courtCountry ?? null,
       citedDecisionId: resolved ? cited.id : null,
       resolutionAttemptedAt:
         seed.status === CITATION_RESOLUTION_STATUS.PENDING
@@ -1139,4 +1143,66 @@ test("a withdrawn citation is neither revived nor counted", async () => {
     drained: 1,
     reopened: 0,
   });
+});
+
+test("a decision arriving across the border settles only the citations that named its state", async () => {
+  // Two Slovak decisions cite "29 Cdo 3317/2007" before the corpus holds it:
+  // one names the Czech Supreme Court, one prints the bare docket.
+  const { decisions, citationIds } = await storeCorpus(
+    [
+      {
+        jurisdiction: "SVK",
+        caseNumber: "III. ÚS 603/2017",
+        citationKey: "iiius/603/2017",
+        decisionDate: "2018-03-27",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "SVK",
+        caseNumber: "3 Cdo 18/2016",
+        citationKey: "3cdo/18/2016",
+        decisionDate: "2017-01-01",
+        identifiers: [],
+      },
+      {
+        jurisdiction: "CZE",
+        caseNumber: "29 Cdo 3317/2007",
+        citationKey: "29cdo/3317/2007",
+        decisionDate: "2009-06-24",
+        identifiers: [
+          { type: "case-number", normalizedValue: "29cdo/3317/2007" },
+        ],
+      },
+    ],
+    [
+      {
+        citing: 0,
+        citationKey: "29cdo/3317/2007",
+        identifier: { type: "case-number", normalizedValue: "29cdo/3317/2007" },
+        status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+        cited: 0,
+        courtCountry: "CZE",
+      },
+      {
+        citing: 1,
+        citationKey: "29cdo/3317/2007",
+        identifier: { type: "case-number", normalizedValue: "29cdo/3317/2007" },
+        status: CITATION_RESOLUTION_STATUS.UNMATCHED,
+        cited: 0,
+      },
+    ],
+  );
+  const arriving = decisions[2] ?? fail("no arriving decision");
+  const [named, bare] = citationIds;
+  expect(await enqueue(arriving)).toBe(1);
+  expect(await drainCitationArrivals(db.transaction.bind(db))).toMatchObject({
+    drained: 1,
+    reopened: 1,
+  });
+  expect(await statusOf(named ?? fail("no named citation"))).toBe(
+    CITATION_RESOLUTION_STATUS.RESOLVED,
+  );
+  expect(await statusOf(bare ?? fail("no bare citation"))).toBe(
+    CITATION_RESOLUTION_STATUS.UNMATCHED,
+  );
 });

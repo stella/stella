@@ -1096,6 +1096,12 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "scripts/generated-artifacts.ts",
     "scripts/generated-source-hash.ts",
   ],
+  holidays: [
+    "packages/portable-path/src/index.ts",
+    "packages/scripts/src/generated-artifact-format.ts",
+    "packages/sha256/src/node.ts",
+    "scripts/generated-artifacts.ts",
+  ],
   "harness-releases": [
     "packages/portable-path/src/index.ts",
     "packages/scripts/src/generated-artifact-format.ts",
@@ -2887,6 +2893,24 @@ const GENERATOR_DECLARATIONS = [
     write: ["bun", "scripts/generate-us-courts.ts", "--write"],
     check: ["bun", "scripts/generate-us-courts.ts", "--check"],
     autofix: false,
+    after: [],
+  },
+  {
+    id: "holidays",
+    outputKind: "committed",
+    outputs: ["packages/deadlines/src/holidays.generated.ts"],
+    inputs: [
+      "packages/deadlines/data/holidays/**",
+      "scripts/generate-holidays.ts",
+    ],
+    checkInputs: [
+      "bunfig.toml",
+      ".prettierrc.yml",
+      ...TRANSITIVE_GENERATOR_INPUTS.holidays,
+    ],
+    write: ["bun", "scripts/generate-holidays.ts", "--write"],
+    check: ["bun", "scripts/generate-holidays.ts", "--check"],
+    autofix: true,
     after: [],
   },
   {

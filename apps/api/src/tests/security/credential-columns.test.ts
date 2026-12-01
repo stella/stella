@@ -344,7 +344,7 @@ const handledMemberTables = async (omittedDelete?: PgTable) => {
   await removeOrganizationMemberInTransaction(asTestRaw(transaction), {
     organizationId,
     userId,
-    actorUserId: mintAuthProviderId<"user">(),
+    actor: { type: "user", userId: mintAuthProviderId<"user">() },
     memberId: mintAuthProviderIdValue(),
   });
   return handled;

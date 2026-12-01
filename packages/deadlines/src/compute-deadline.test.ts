@@ -5,7 +5,9 @@ import { Temporal } from "@stll/time";
 
 import {
   computeDeadline,
+  createDeadlineCalculator,
   createHolidayCalendar,
+  DEADLINE_RULES,
   DEADLINE_UNIT,
   DeadlineError,
   type DeadlinePeriod,
@@ -132,8 +134,10 @@ test.each([
 test.each([
   { jurisdiction: "CZ", trigger: "2015-12-31", amount: 1 },
   { jurisdiction: "SK", trigger: "2018-12-31", amount: 1 },
-  { jurisdiction: "CZ", trigger: "2027-12-31", amount: 1 },
-  { jurisdiction: "SK", trigger: "2026-12-31", amount: 1 },
+  { jurisdiction: "CZ", trigger: "2030-12-31", amount: 1 },
+  { jurisdiction: "SK", trigger: "2030-12-31", amount: 1 },
+  { jurisdiction: "US", trigger: "2019-12-31", amount: 1 },
+  { jurisdiction: "DE", trigger: "2030-12-31", amount: 1 },
 ] as const)(
   "$jurisdiction refuses unsupported trigger or nominal dates from $trigger",
   ({ jurisdiction, trigger, amount }) => {
@@ -186,4 +190,114 @@ test("invalid periods preserve the nominal validation error", () => {
   if (result.isErr()) {
     expect(result.error.reason).toBe("invalid_period_amount");
   }
+});
+
+test("subnational subdivisions apply regional public holidays to deadlines", () => {
+  // Germany: Jan 6 (Epiphany) is a holiday in Bavaria (BY) but not nationally.
+  const national = computeDeadline({
+    jurisdiction: "DE",
+    trigger: date("2026-01-05"),
+    period: { amount: 1, unit: DEADLINE_UNIT.DAY },
+  }).unwrap();
+  expect(national.end.toString()).toBe("2026-01-06");
+  expect(national.shifts).toEqual([]);
+  expect(national.rule).toEqual({
+    jurisdiction: "DE",
+    source: DEADLINE_RULES.DE.source,
+  });
+
+  const bavaria = computeDeadline({
+    jurisdiction: "DE",
+    subdivision: "BY",
+    trigger: date("2026-01-05"),
+    period: { amount: 1, unit: DEADLINE_UNIT.DAY },
+  }).unwrap();
+  expect(bavaria.nominalEnd.toString()).toBe("2026-01-06");
+  expect(bavaria.end.toString()).toBe("2026-01-07");
+  expect(bavaria.shifts).toEqual([
+    {
+      date: date("2026-01-06"),
+      reason: { type: "public-holiday", names: ["Epiphany"] },
+    },
+  ]);
+  expect(bavaria.rule).toEqual({
+    jurisdiction: "DE",
+    subdivision: "BY",
+    source: DEADLINE_RULES.DE.source,
+  });
+
+  // US California: Cesar Chavez Day (2026-03-31) shifts in CA, not federally.
+  const usFederal = computeDeadline({
+    jurisdiction: "US",
+    trigger: date("2026-03-30"),
+    period: { amount: 1, unit: DEADLINE_UNIT.DAY },
+  }).unwrap();
+  expect(usFederal.end.toString()).toBe("2026-03-31");
+
+  const usCalifornia = computeDeadline({
+    jurisdiction: "US",
+    subdivision: "CA",
+    trigger: date("2026-03-30"),
+    period: { amount: 1, unit: DEADLINE_UNIT.DAY },
+  }).unwrap();
+  expect(usCalifornia.end.toString()).toBe("2026-04-01");
+  expect(usCalifornia.shifts.map((shift) => shift.date.toString())).toEqual([
+    "2026-03-31",
+  ]);
+});
+
+test("Israel observes Friday-Saturday weekends and shifts to Sunday", () => {
+  // 2026-01-09 is Friday; 2026-01-10 is Saturday; 2026-01-11 is Sunday (working day).
+  const result = computeDeadline({
+    jurisdiction: "IL",
+    trigger: date("2026-01-08"),
+    period: { amount: 1, unit: DEADLINE_UNIT.DAY },
+  }).unwrap();
+  expect(result.nominalEnd.toString()).toBe("2026-01-09");
+  expect(result.end.toString()).toBe("2026-01-11");
+  expect(result.shifts).toEqual([
+    { date: date("2026-01-09"), reason: { type: "weekend", dayOfWeek: 5 } },
+    { date: date("2026-01-10"), reason: { type: "weekend", dayOfWeek: 6 } },
+  ]);
+});
+
+test("unsupported subdivisions fail explicitly rather than falling back to national", () => {
+  const result = computeDeadline({
+    jurisdiction: "US",
+    subdivision: "ZZ",
+    trigger: date("2026-03-30"),
+    period: { amount: 1, unit: DEADLINE_UNIT.DAY },
+  });
+  expect(result.isErr()).toBe(true);
+  if (result.isErr()) {
+    expect(result.error.reason).toBe("unsupported_subdivision");
+  }
+});
+
+test("global holiday calendar pairs with custom rules for any supported country and subdivision", () => {
+  const calculate = createDeadlineCalculator({
+    rules: {
+      BR: {
+        triggerDay: "exclude",
+        dayCounting: "calendar",
+        monthEnd: "constrain",
+        endAdjustment: "next-working-day",
+        courtHolidays: "ignore",
+        weekendDays: [6, 7],
+        limits: { maxCountingDays: 36_600, maxShiftDays: 31 },
+        source: "Art. 132 Código Civil (Brazil)",
+      },
+    },
+    calendar: createHolidayCalendar(),
+  });
+  // Brazil: Tiradentes Day (2026-04-21, Tuesday) shifts to Wednesday 2026-04-22.
+  const result = calculate({
+    jurisdiction: "BR",
+    subdivision: "SP",
+    trigger: date("2026-04-20"),
+    period: { amount: 1, unit: DEADLINE_UNIT.DAY },
+  }).unwrap();
+  expect(result.nominalEnd.toString()).toBe("2026-04-21");
+  expect(result.end.toString()).toBe("2026-04-22");
+  expect(result.rule.subdivision).toBe("SP");
 });

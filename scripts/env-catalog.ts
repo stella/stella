@@ -141,6 +141,7 @@ const INTERNAL_SERVER_KEYS = new Set([
   "PUBLIC_CORPUS_SITEMAP_GLOBAL_MAX",
   "CORPUS_INDEX_Q09_ENDPOINT",
   "CORPUS_INDEX_Q09_SEARCH_ENDPOINT",
+  "CORPUS_INDEX_Q09_INGEST_TOPOLOGY",
   "CORPUS_INDEX_S3_BUCKET",
   "CORPUS_STORAGE_ENABLED",
   "MANAGED_PROVIDER_CHECK_INTERVAL_MS",
@@ -445,6 +446,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
   PUBLIC_LAW_DATABASE_URL:
     "Local-development-only read-only Postgres URL for the shared public-law corpus. Unset uses DATABASE_URL.",
   CORPUS_INDEX_Q09_ENDPOINT: "Corpus index mutation endpoint.",
+  CORPUS_INDEX_Q09_INGEST_TOPOLOGY:
+    "How the corpus index behind CORPUS_INDEX_Q09_ENDPOINT persists an ingest: single_ingester when the router and the only ingester share one process, multi_ingester otherwise. Only under single_ingester is an engine refusal read as nothing persisted and sent again.",
   CORPUS_INDEX_Q09_SEARCH_ENDPOINT:
     "Corpus index read endpoint, accepted on a private corpus-index-v09 service host and otherwise only in local development. Unset uses CORPUS_INDEX_Q09_ENDPOINT; never used for mutations.",
   DATA_INVARIANT_CASE_LAW_CANARIES:
@@ -766,6 +769,7 @@ const CONDITIONAL_REQUIREMENT_NOTES: Record<string, string> = {
     "the database is RDS and DB_LOAD_GATE_EBS_SIGNAL is unset",
   CORPUS_INDEX_Q09_ENDPOINT:
     "LEGAL_SEARCH_PROVIDER is corpus-index and CORPUS_INDEX_Q09_SEARCH_ENDPOINT is unset",
+  CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "the process appends to the corpus index",
   CORPUS_PROJECTION_OWNER: "CORPUS_STORAGE_MODE is canonical",
   EMAIL_EVENTS_DEAD_LETTER_QUEUE_URL: "another EMAIL_EVENTS_* key is set",
   EMAIL_EVENTS_QUEUE_URL: "another EMAIL_EVENTS_* key is set",
@@ -879,6 +883,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   COMPANIES_HOUSE_API_KEY: ENV_CREDENTIAL_KIND.credential,
   CONTENT_ENCRYPTION_KEY: ENV_CREDENTIAL_KIND.credential,
   CORPUS_INDEX_Q09_ENDPOINT: ENV_CREDENTIAL_KIND.notCredential,
+  CORPUS_INDEX_Q09_INGEST_TOPOLOGY: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_INDEX_Q09_SEARCH_ENDPOINT: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_INDEX_QUERY_VARIANT: ENV_CREDENTIAL_KIND.notCredential,
   CORPUS_INDEX_RANKING_MODE: ENV_CREDENTIAL_KIND.notCredential,

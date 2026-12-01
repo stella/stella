@@ -42,6 +42,12 @@ import {
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { executeCorpusProjectionProofCycle } from "@/api/lib/legal-search/corpus-index-projection-prover";
 import {
+  CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
+  type CorpusProjectionPublicationLog,
+  createCorpusProjectionPublicationLog,
+  observeCorpusProjectionPublication,
+} from "@/api/lib/legal-search/corpus-index-projection-publication";
+import {
   CORPUS_PROJECTION_OFFLINE_INDEXER_END_MARGIN_MS,
   CORPUS_PROJECTION_OFFLINE_RECORD_MARGIN_MS,
   CORPUS_PROJECTION_OFFLINE_START_WINDOW_MS,
@@ -66,6 +72,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
+import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -245,6 +252,8 @@ type Model = {
   deliveries: Map<string, number>;
   /** Entities a step found handed to single requests, the per-row path. */
   everSingle: Set<string>;
+  /** The prover's readings of the engine's shard positions. */
+  publicationLog: CorpusProjectionPublicationLog;
 };
 
 const crashIf = (model: Model, matches: boolean, at: string) => {
@@ -282,6 +291,8 @@ const survive = async (run: () => Promise<unknown>) => {
 };
 
 const engineClient = (model: Model) => ({
+  // Offline runs publish splits of their own; no ingest shard ever lags.
+  readIngestShardPositions: caughtUpShardPositions,
   aggregate: async ({ query }: { indexId: string; query: string }) => {
     crashIf(model, model.crash.type === "census", "census");
     const buckets = Array.from(model.engine.published, ([key, count]) => ({
@@ -693,6 +704,7 @@ const applyCommand = async (model: Model, next: Command) => {
           await executeCorpusProjectionProofCycle({
             runInTransaction: transactionRunner(model),
             client: engineClient(model),
+            log: model.publicationLog,
             ...TARGET,
             scope: {
               type: "subjects",
@@ -753,6 +765,7 @@ const applyCommand = async (model: Model, next: Command) => {
               timing: {
                 type: "after_barrier",
                 censusStart: provable.censusStart,
+                publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
               },
               testNow: provedAt,
             },
@@ -1071,6 +1084,7 @@ const newModel = async (
     poison: new Set(),
     deliveries: new Map(),
     everSingle: new Set(),
+    publicationLog: createCorpusProjectionPublicationLog(),
   };
 };
 
@@ -1275,6 +1289,7 @@ const prove = async (model: Model) =>
   await executeCorpusProjectionProofCycle({
     runInTransaction: transactionRunner(model),
     client: engineClient(model),
+    log: model.publicationLog,
     ...TARGET,
     scope: {
       type: "subjects",
@@ -1900,6 +1915,7 @@ describe("offline settlement", () => {
             timing: {
               type: "after_barrier",
               censusStart: provable.censusStart,
+              publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
             },
             testNow: provedAt,
           },
@@ -1908,20 +1924,36 @@ describe("offline settlement", () => {
     expect(outcomes).toEqual([
       { status: "awaiting_publication", intentId: lease.intentId },
     ]);
-    // Without a dated census, an offline revision is never given up either.
-    const undated = await db.transaction(
+    // Ingest publication evidence covering its acceptance decides nothing
+    // offline: only a census dated after the indexer's end does.
+    const publication = await observeCorpusProjectionPublication({
+      runInTransaction: transactionRunner(model),
+      client: { readIngestShardPositions: caughtUpShardPositions },
+      log: createCorpusProjectionPublicationLog(),
+      indexId: provable.indexId,
+      testNow: provedAt,
+    });
+    expect(
+      publication.type === "published_through" &&
+        publication.through.covers(recordedAt),
+    ).toBe(true);
+    const published = await db.transaction(
       async (tx) =>
         await proveAcceptedCorpusProjectionAppendsTx(
           asTestRaw<Transaction>(tx),
           {
             indexId: provable.indexId,
             census: census.isOk() ? census.value : panic("Census failed"),
-            timing: { type: "after_barrier" },
+            timing: {
+              type: "after_barrier",
+              censusStart: provable.censusStart,
+              publication,
+            },
             testNow: provedAt,
           },
         ),
     );
-    expect(undated).toEqual([
+    expect(published).toEqual([
       { status: "awaiting_publication", intentId: lease.intentId },
     ]);
   });

@@ -15,6 +15,11 @@
     "reason": "Changelog demo video for the v0.9.88 file formats note (refreshed recording with mailbox exports), served by the landing site."
   },
   {
+    "path": "packages/deadlines/data/holidays/holidays.tsv",
+    "maxBytes": 2500000,
+    "reason": "Pinned global national and subnational public holiday snapshot exported from vacanza/holidays (247 countries, 651 subdivisions, 2020-2030 plus CZ/SK history); source for packages/deadlines/src/holidays.generated.ts."
+  },
+  {
     "path": "packages/recording-wasm/generated/recording_bg.wasm",
     "maxBytes": 2097152,
     "reason": "The desktop's recording reader (Symphonia decoders, Opus, resampler) built for the API; committed because its canonical build needs the pinned x86_64 Linux toolchain, and scan-engine-wasm-drift proves it matches its source."

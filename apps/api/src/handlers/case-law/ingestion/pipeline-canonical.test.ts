@@ -169,6 +169,8 @@ let persistedCursor: string | null | undefined;
  * cancels the statement and so proves nothing about whether it committed.
  */
 let rowWrite: "ok" | "fault" | "timeout" = "ok";
+/** The source every decision here is observed by and stored under. */
+const SOURCE_ID = createSafeId<"caseLawSource">();
 /** The row the dedup lookup finds; undefined makes this a new decision. */
 let existingDecision:
   (Record<string, unknown> & { hasStoredDocument: boolean }) | undefined;
@@ -416,7 +418,7 @@ describe("processDecision — canonical storage mode", () => {
       await processDecision({
         input: decision,
         observationOrder: 1n,
-        sourceId: createSafeId<"caseLawSource">(),
+        sourceId: SOURCE_ID,
         scopedDb,
         observedAt: new Date("2026-07-31T12:00:00.000Z"),
       })
@@ -491,7 +493,7 @@ describe("processDecision — canonical storage mode", () => {
       await processDecision({
         input: decision,
         observationOrder: 1n,
-        sourceId: createSafeId<"caseLawSource">(),
+        sourceId: SOURCE_ID,
         scopedDb,
         observedAt: new Date("2026-07-31T12:00:00.000Z"),
       })
@@ -520,6 +522,7 @@ describe("processDecision — canonical storage mode", () => {
       const decisionId = createSafeId<"caseLawDecision">();
       existingDecision = {
         id: decisionId,
+        sourceId: SOURCE_ID,
         caseNumber: decision.caseNumber,
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         ecli: "ECLI:CZ:TEST:2026:1",
@@ -555,7 +558,7 @@ describe("processDecision — canonical storage mode", () => {
             sourceRawContentType: "text/html",
           }),
           observationOrder: 2n,
-          sourceId: createSafeId<"caseLawSource">(),
+          sourceId: SOURCE_ID,
           scopedDb,
           observedAt: new Date("2026-07-31T12:00:00.000Z"),
         })
@@ -605,6 +608,7 @@ describe("processDecision — canonical storage mode", () => {
     // A transfer that failed must therefore leave those pointers alone.
     existingDecision = {
       id: createSafeId<"caseLawDecision">(),
+      sourceId: SOURCE_ID,
       caseNumber: decision.caseNumber,
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       metadata: {},
@@ -623,7 +627,7 @@ describe("processDecision — canonical storage mode", () => {
       await processDecision({
         input: decision,
         observationOrder: 1n,
-        sourceId: createSafeId<"caseLawSource">(),
+        sourceId: SOURCE_ID,
         scopedDb,
         observedAt: new Date("2026-07-31T12:00:00.000Z"),
       })
@@ -641,6 +645,7 @@ describe("processDecision — canonical storage mode", () => {
   test("retries when an expired upload intent was reclaimed", async () => {
     existingDecision = {
       id: createSafeId<"caseLawDecision">(),
+      sourceId: SOURCE_ID,
       caseNumber: decision.caseNumber,
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       metadata: {},
@@ -660,7 +665,7 @@ describe("processDecision — canonical storage mode", () => {
       await processDecision({
         input: decision,
         observationOrder: 1n,
-        sourceId: createSafeId<"caseLawSource">(),
+        sourceId: SOURCE_ID,
         scopedDb,
         observedAt: new Date("2026-07-31T12:00:00.000Z"),
       })
@@ -726,7 +731,7 @@ describe("processDecision — canonical storage mode", () => {
           await processDecision({
             input,
             observationOrder: 1n,
-            sourceId: createSafeId<"caseLawSource">(),
+            sourceId: SOURCE_ID,
             scopedDb,
             observedAt: new Date("2026-07-31T12:00:00.000Z"),
           })
@@ -775,7 +780,7 @@ describe("processDecision — canonical storage mode", () => {
         // returns for every listing row.
         input: plainTextIngestionResult({ ...decision, fulltext: undefined }),
         observationOrder: 1n,
-        sourceId: createSafeId<"caseLawSource">(),
+        sourceId: SOURCE_ID,
         scopedDb,
         observedAt: new Date("2026-07-31T12:00:00.000Z"),
       })
@@ -817,6 +822,7 @@ describe("processDecision — canonical storage mode", () => {
     const recorded = recordedCorpusWrite(decisionId);
     existingDecision = {
       id: decisionId,
+      sourceId: SOURCE_ID,
       caseNumber: decision.caseNumber,
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       metadata: {},
@@ -841,7 +847,7 @@ describe("processDecision — canonical storage mode", () => {
       await processDecision({
         input: decision,
         observationOrder: 1n,
-        sourceId: createSafeId<"caseLawSource">(),
+        sourceId: SOURCE_ID,
         scopedDb,
         observedAt: new Date("2026-07-31T12:00:00.000Z"),
       })
@@ -885,6 +891,7 @@ describe("processDecision — canonical storage mode", () => {
     const recorded = recordedCorpusWrite(decisionId);
     existingDecision = {
       id: decisionId,
+      sourceId: SOURCE_ID,
       caseNumber: decision.caseNumber,
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       metadata: {},
@@ -916,7 +923,7 @@ describe("processDecision — canonical storage mode", () => {
       await processDecision({
         input: moved,
         observationOrder: 1n,
-        sourceId: createSafeId<"caseLawSource">(),
+        sourceId: SOURCE_ID,
         scopedDb,
         observedAt: new Date("2026-07-31T12:00:00.000Z"),
       })
@@ -932,6 +939,7 @@ describe("processDecision — canonical storage mode", () => {
     const decisionId = createSafeId<"caseLawDecision">();
     existingDecision = {
       id: decisionId,
+      sourceId: SOURCE_ID,
       caseNumber: decision.caseNumber,
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       metadata: {},
@@ -956,7 +964,7 @@ describe("processDecision — canonical storage mode", () => {
       await processDecision({
         input: decision,
         observationOrder: 1n,
-        sourceId: createSafeId<"caseLawSource">(),
+        sourceId: SOURCE_ID,
         scopedDb,
         observedAt: new Date("2026-07-31T12:00:00.000Z"),
       })
@@ -986,7 +994,7 @@ describe("processDecision — canonical storage mode", () => {
       await processDecision({
         input: decision,
         observationOrder: 2n,
-        sourceId: createSafeId<"caseLawSource">(),
+        sourceId: SOURCE_ID,
         scopedDb,
         observedAt: new Date("2026-07-31T13:00:00.000Z"),
       })
@@ -1008,7 +1016,7 @@ describe("processDecision — canonical storage mode", () => {
     await processDecision({
       input: decision,
       observationOrder: 1n,
-      sourceId: createSafeId<"caseLawSource">(),
+      sourceId: SOURCE_ID,
       scopedDb,
       observedAt: new Date("2026-07-31T12:00:00.000Z"),
     }).then(
@@ -1055,6 +1063,7 @@ describe("processDecision — a refresh whose raw-source write failed", () => {
     fake.failNext({ method: "PUT", code: "AccessDenied", status: 403 });
     existingDecision = {
       id: createSafeId<"caseLawDecision">(),
+      sourceId: SOURCE_ID,
       caseNumber: decision.caseNumber,
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       metadata: {},
@@ -1080,7 +1089,7 @@ describe("processDecision — a refresh whose raw-source write failed", () => {
           sourceRaw: "<html></html>",
         }),
         observationOrder: 1n,
-        sourceId: createSafeId<"caseLawSource">(),
+        sourceId: SOURCE_ID,
         scopedDb,
         observedAt: new Date("2026-07-31T12:00:00.000Z"),
       })
@@ -1102,7 +1111,10 @@ describe("runIngestionPipeline — canonical corpus write failure", () => {
   test("holds the cursor so the next cycle retries the decision", async () => {
     failTheTransfer();
 
-    const source = caseLawSourceRow({ name: "Canonical source" });
+    const source = caseLawSourceRow({
+      id: SOURCE_ID,
+      name: "Canonical source",
+    });
 
     czNsAdapter.fetchPage = async () =>
       await Promise.resolve(
@@ -1134,6 +1146,7 @@ describe("runIngestionPipeline — canonical corpus write failure", () => {
     const recorded = recordedCorpusWrite(decisionId);
     existingDecision = {
       id: decisionId,
+      sourceId: SOURCE_ID,
       caseNumber: decision.caseNumber,
       caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
       metadata: {},
@@ -1153,7 +1166,10 @@ describe("runIngestionPipeline — canonical corpus write failure", () => {
     };
     mirrorSettlementApplied = false;
 
-    const source = caseLawSourceRow({ name: "Canonical source" });
+    const source = caseLawSourceRow({
+      id: SOURCE_ID,
+      name: "Canonical source",
+    });
 
     czNsAdapter.fetchPage = async () =>
       await Promise.resolve(
