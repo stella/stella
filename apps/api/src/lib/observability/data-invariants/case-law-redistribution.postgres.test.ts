@@ -10,8 +10,12 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import type { CorpusSourceDescriptor } from "@/api/lib/legal-search/corpus-source";
-import { caseLawRedistributionMirrorInvariant } from "@/api/lib/observability/data-invariants/case-law-redistribution";
-import type { DataInvariantReadDb } from "@/api/lib/observability/data-invariants/invariant";
+import {
+  caseLawRedistributionUnlistedInvariant,
+  caseLawRedistributionWithheldListedInvariant,
+  type RedistributionInvariantDb,
+  SOURCE_WITHHELD_INDEX,
+} from "@/api/lib/observability/data-invariants/case-law-redistribution";
 import { mirrorSourceRedistributionStep } from "@/api/lib/scheduler/tasks/case-law-source-redistribution-mirror";
 import {
   type GatedTestDb,
@@ -133,20 +137,64 @@ const isSettled = async (db: GatedTestDb, sourceId: SafeId<"caseLawSource">) =>
     ).at(0),
   ).settled;
 
-/** The invariant's findings for these sources only: the database is shared. */
+const INVARIANTS = {
+  unlisted: caseLawRedistributionUnlistedInvariant,
+  withheldListed: caseLawRedistributionWithheldListedInvariant,
+} as const;
+
+/** One transaction per check, as the scheduler task gives each. */
+const transactional =
+  (db: GatedTestDb): RedistributionInvariantDb =>
+  async (read) =>
+    await db.transaction(async (tx) => await read(tx));
+
+class RolledBackError<T> extends Error {
+  override name = "RolledBackError";
+  readonly value: T;
+  constructor(value: T) {
+    super("rolled back on purpose");
+    this.value = value;
+  }
+}
+
+type GatedTx = Parameters<Parameters<GatedTestDb["transaction"]>[0]>[0];
+
+/** Run `work` in a transaction that is always rolled back; return its value. */
+const rolledBack = async <T>(
+  db: GatedTestDb,
+  work: (tx: GatedTx) => Promise<T>,
+): Promise<T> => {
+  const outcome = await db
+    .transaction(async (tx) => {
+      throw new RolledBackError(await work(tx));
+    })
+    .catch((error: unknown) => {
+      if (error instanceof RolledBackError) {
+        // SAFETY: only `rolledBack` throws RolledBackError, with this call's value.
+        // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the sentinel carries this call's T
+        return error as RolledBackError<T>;
+      }
+      throw error;
+    });
+  return outcome.value;
+};
+
+const checkContext = () => ({
+  now: new Date(clock.now()),
+  signal: new AbortController().signal,
+});
+
+/** An invariant's findings for these sources only: the database is shared. */
 const findingsFor = async (
   db: GatedTestDb,
+  which: keyof typeof INVARIANTS,
   sources: readonly SafeId<"caseLawSource">[],
 ) => {
-  const read: DataInvariantReadDb = async (work) => await work(db);
-  const verdict = await caseLawRedistributionMirrorInvariant({
-    db: read,
-  }).check({
-    now: new Date(clock.now()),
-    signal: new AbortController().signal,
-  });
+  const verdict = await INVARIANTS[which]({ db: transactional(db) }).check(
+    checkContext(),
+  );
   if (verdict.status === "skipped") {
-    return panic("The redistribution invariant has nothing to skip");
+    return panic("The redistribution invariant skipped a ready database");
   }
   const mine = new Set<string>(sources);
   return verdict.status === "held"
@@ -168,9 +216,12 @@ describe.skipIf(!enabled)("the redistribution mirror invariant", () => {
         await mirrorUntilIdle(db);
         expect(await isSettled(db, allowedSource)).toBe(true);
         expect(await isSettled(db, withheldSource)).toBe(true);
-        expect(await findingsFor(db, [allowedSource, withheldSource])).toEqual(
-          [],
-        );
+        for (const which of ["unlisted", "withheldListed"] as const) {
+          // db-await-in-loop: two invariants, each judged on its own.
+          expect(
+            await findingsFor(db, which, [allowedSource, withheldSource]),
+          ).toEqual([]);
+        }
       });
     },
     INVARIANT_TEST_TIMEOUT_MS, // timeout: the mirror walks committed rows on the shared test database.
@@ -206,7 +257,7 @@ describe.skipIf(!enabled)("the redistribution mirror invariant", () => {
         expect(await isSettled(db, sourceId)).toBe(true);
         grantSettled.resolve(undefined);
         await writing;
-        expect(await findingsFor(db, [sourceId])).toEqual([
+        expect(await findingsFor(db, "unlisted", [sourceId])).toEqual([
           { target: sourceId, reason: "unlisted-after-grant", observed: 1 },
         ]);
       });
@@ -224,7 +275,7 @@ describe.skipIf(!enabled)("the redistribution mirror invariant", () => {
         await setPolicy(db, sourceId, false);
         // Owed a walk: in progress, not judged.
         expect(await isSettled(db, sourceId)).toBe(false);
-        expect(await findingsFor(db, [sourceId])).toEqual([]);
+        expect(await findingsFor(db, "withheldListed", [sourceId])).toEqual([]);
         // An epoch recorded without the walk: the decisions keep `allowed`.
         await db.execute(sql`
           UPDATE case_law_sources
@@ -232,15 +283,85 @@ describe.skipIf(!enabled)("the redistribution mirror invariant", () => {
           WHERE id = ${sourceId}::uuid
         `);
         expect(await isSettled(db, sourceId)).toBe(true);
-        expect(await findingsFor(db, [sourceId])).toEqual([
+        expect(await findingsFor(db, "withheldListed", [sourceId])).toEqual([
           {
             target: sourceId,
             reason: "listed-for-withheld-source",
             observed: 3,
           },
         ]);
+        // Readers still join the source's own policy: a warning.
+        expect(
+          caseLawRedistributionWithheldListedInvariant({
+            db: transactional(db),
+          }).severity,
+        ).toBe("warning");
+        expect(
+          caseLawRedistributionUnlistedInvariant({ db: transactional(db) })
+            .severity,
+        ).toBe("critical");
       });
     },
     INVARIANT_TEST_TIMEOUT_MS, // timeout: the mirror walks committed rows on the shared test database.
+  );
+
+  test(
+    "skips, not ready, while the withheld index is not built",
+    async () => {
+      await withGatedTestClients(databaseUrl(), async ({ openClient }) => {
+        const { db } = openClient({ max: 1 });
+        for (const invariant of Object.values(INVARIANTS)) {
+          // db-await-in-loop: each invariant is read in its own rolled-back transaction.
+          const verdict = await rolledBack(db, async (tx) => {
+            await tx.execute(
+              sql.raw(`DROP INDEX public.${SOURCE_WITHHELD_INDEX}`),
+            );
+            return await invariant({
+              db: async (read) => await read(tx),
+            }).check(checkContext());
+          });
+          expect(verdict).toEqual({ status: "skipped", reason: "not-ready" });
+        }
+      });
+    },
+    INVARIANT_TEST_TIMEOUT_MS, // timeout: each case drops and restores an index on the shared test database.
+  );
+
+  test(
+    "stops at its statement timeout instead of waiting on a held table",
+    async () => {
+      await withGatedTestClients(databaseUrl(), async ({ openClient }) => {
+        const { db } = openClient({ max: 1 });
+        const holder = openClient({ max: 1 }).db;
+        const locked = Promise.withResolvers<undefined>();
+        const release = Promise.withResolvers<undefined>();
+        const holding = holder.transaction(async (tx) => {
+          await tx.execute(
+            sql`LOCK TABLE case_law_sources IN ACCESS EXCLUSIVE MODE`,
+          );
+          locked.resolve(undefined);
+          await release.promise;
+        });
+        await locked.promise;
+        try {
+          const [settled] = await Promise.allSettled([
+            caseLawRedistributionUnlistedInvariant({
+              db: transactional(db),
+              statementTimeoutMs: 300,
+            }).check(checkContext()),
+          ]);
+          expect(settled?.status).toBe("rejected");
+          const reason: unknown =
+            settled?.status === "rejected" ? settled.reason : undefined;
+          expect(
+            `${String(reason)} ${String((reason as { cause?: unknown } | undefined)?.cause)}`,
+          ).toContain("statement timeout");
+        } finally {
+          release.resolve(undefined);
+          await holding;
+        }
+      });
+    },
+    INVARIANT_TEST_TIMEOUT_MS, // timeout: a second client holds a table lock until the check gives up.
   );
 });

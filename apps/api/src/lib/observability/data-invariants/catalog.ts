@@ -72,9 +72,13 @@ export const productionDataInvariants = (
    * them; the scheduler task builds them and hands them in.
    */
   systemInvariants: {
-    [DATA_INVARIANT_ID.caseLawRedistributionMirror]: DataInvariant<
+    [DATA_INVARIANT_ID.caseLawRedistributionUnlisted]: DataInvariant<
       string,
-      typeof DATA_INVARIANT_ID.caseLawRedistributionMirror
+      typeof DATA_INVARIANT_ID.caseLawRedistributionUnlisted
+    >;
+    [DATA_INVARIANT_ID.caseLawRedistributionWithheldListed]: DataInvariant<
+      string,
+      typeof DATA_INVARIANT_ID.caseLawRedistributionWithheldListed
     >;
   },
 ): readonly DataInvariant[] => {

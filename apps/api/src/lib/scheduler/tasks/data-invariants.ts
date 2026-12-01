@@ -1,4 +1,9 @@
-import { caseLawRedistributionMirrorInvariant } from "@/api/lib/observability/data-invariants/case-law-redistribution";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
+import {
+  caseLawRedistributionUnlistedInvariant,
+  caseLawRedistributionWithheldListedInvariant,
+  type RedistributionInvariantDb,
+} from "@/api/lib/observability/data-invariants/case-law-redistribution";
 import { productionDataInvariants } from "@/api/lib/observability/data-invariants/catalog";
 import {
   DATA_INVARIANT_ID,
@@ -21,12 +26,15 @@ export const checkDataInvariants: SchedulerTask = async ({
   logger,
   signal,
 }) => {
+  // The system connection, one transaction per check: counts per source,
+  // no row content.
+  const systemDb: RedistributionInvariantDb = async (read) =>
+    await withAggregateTransaction(db, async (tx) => await read(tx));
   const systemInvariants = {
-    [DATA_INVARIANT_ID.caseLawRedistributionMirror]:
-      caseLawRedistributionMirrorInvariant({
-        // The system connection: counts per source, no row content.
-        db: async (read) => await read(db),
-      }),
+    [DATA_INVARIANT_ID.caseLawRedistributionUnlisted]:
+      caseLawRedistributionUnlistedInvariant({ db: systemDb }),
+    [DATA_INVARIANT_ID.caseLawRedistributionWithheldListed]:
+      caseLawRedistributionWithheldListedInvariant({ db: systemDb }),
   };
   const reports = await runDataInvariants(
     productionDataInvariants(db, systemInvariants),
