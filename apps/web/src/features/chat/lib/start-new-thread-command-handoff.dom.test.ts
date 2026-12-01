@@ -32,6 +32,7 @@ type ThreadResponse =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200];
 
 const NEW_THREAD: ThreadResponse = {
+  access: { type: "owner" as const },
   activeSkill: null,
   activeTurnId: null,
   activeTurnSteering: "not_steerable",

@@ -1,3 +1,5 @@
+import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
+
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 
 export const DEMO_ACCOUNT_OTP_WARNING_EVENT =
@@ -39,3 +41,16 @@ export const resolveDemoAccountOtp = ({
   }
   return demoOtp;
 };
+
+/**
+ * The boot warning for a configured demo code that does not have the current
+ * emailed code length: the sign-in form cannot take it, so the configured code
+ * has to be replaced.
+ */
+export const demoAccountOtpLengthWarning = (
+  demoOtp: string | undefined,
+): typeof DEMO_ACCOUNT_OTP_WARNING_EVENT | null =>
+  demoOtp === undefined ||
+  demoOtp.length === AUTH_EMAIL_CODE_LENGTH_TRANSITION.current
+    ? null
+    : DEMO_ACCOUNT_OTP_WARNING_EVENT;

@@ -231,6 +231,41 @@ const isCompletionStart = (command: PendingCommand) =>
   command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart &&
   v.is(completionStartPayloadSchema, command.payload);
 
+/** A stored completion's files, each with the key its link is signed for. */
+const completionAttachmentsSchema = v.looseObject({
+  attachments: v.optional(
+    v.array(v.object({ path: v.string(), s3Key: v.string() })),
+  ),
+});
+
+/**
+ * A stored completion as sent: its files' links signed now, and none for a
+ * completion without files. A payload that does not read is passed on as
+ * stored, for the send check to refuse.
+ */
+const withSignedAttachments = async (
+  state: SessionState,
+  payload: unknown,
+): Promise<unknown> => {
+  const stored = v.safeParse(completionAttachmentsSchema, payload);
+  if (!stored.success || stored.output.attachments === undefined) {
+    return payload;
+  }
+  return {
+    ...stored.output,
+    attachments: await Promise.all(
+      stored.output.attachments.map(async ({ path, s3Key }) => ({
+        path,
+        url: await state.context.signAttachmentLink({
+          s3Key,
+          userId: state.binding.userId,
+          organizationId: state.binding.organizationId,
+        }),
+      })),
+    ),
+  };
+};
+
 const runStartPayloadSchema = v.looseObject({
   mcp: v.looseObject({}),
   attachments: v.optional(
@@ -362,10 +397,9 @@ const compose = async (
   command: PendingCommand,
 ): Promise<Composed> => {
   let candidate = command.payload;
-  if (
-    command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart &&
-    !isCompletionStart(command)
-  ) {
+  if (isCompletionStart(command)) {
+    candidate = await withSignedAttachments(state, command.payload);
+  } else if (command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart) {
     const stored = v.safeParse(runStartPayloadSchema, command.payload);
     if (!stored.success) {
       return { type: "unreadable", reason: "its MCP server does not read" };

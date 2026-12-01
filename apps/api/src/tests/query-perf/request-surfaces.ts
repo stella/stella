@@ -4,14 +4,28 @@ import * as v from "valibot";
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
   DECISION_LIST_SORTS,
+  DEFAULT_CASE_LAW_SEARCH_FACETS,
 } from "@stll/api-contract/search";
 
+import {
+  listBrowseCourtsHandler,
+  listBrowseCourtsQuerySchema,
+  readBrowseCalendarHandler,
+  readBrowseCalendarQuerySchema,
+} from "@/api/handlers/case-law/decisions/browse-hubs";
+import {
+  listLatestDecisionsHandler,
+  listLatestDecisionsQuerySchema,
+} from "@/api/handlers/case-law/decisions/latest";
 import {
   listDecisionsHandler,
   listDecisionsQuerySchema,
 } from "@/api/handlers/case-law/decisions/list";
 import { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
-import { searchDecisionsBodySchema } from "@/api/handlers/case-law/decisions/search-schema";
+import {
+  searchDecisionFacetsBodySchema,
+  searchDecisionsBodySchema,
+} from "@/api/handlers/case-law/decisions/search-schema";
 import { HttpStatusResponse } from "@/api/http/status";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -55,6 +69,11 @@ type RequestSurface<Input> = {
   schema: { entries: Record<string, unknown> };
   /** A request every case varies one input of. */
   base: Input;
+  /**
+   * Inputs a case of one input needs beside it, e.g. the year a month is
+   * read in: without it the case measures only the refusal.
+   */
+  companions?: (key: keyof Input) => Partial<Input>;
   dimensions: DimensionCases<Input>;
   run: (
     input: Input,
@@ -90,10 +109,14 @@ const schemaMaximumLength = (entry: unknown): number | undefined => {
 };
 
 const withInput = <Input, Key extends keyof Input>(
-  base: Input,
+  surface: Pick<RequestSurface<Input>, "base" | "companions">,
   key: Key,
   value: Input[Key],
-): Input => ({ ...base, [key]: value });
+): Input => ({
+  ...surface.base,
+  ...surface.companions?.(key),
+  [key]: value,
+});
 
 /** Every request a surface's dimension cases make, one input varied at a time. */
 const surfaceRequests = <Input>(
@@ -125,7 +148,7 @@ const surfaceRequests = <Input>(
               }
             : undefined,
         run: async (caseLawDb) =>
-          await surface.run(withInput(surface.base, key, value), caseLawDb),
+          await surface.run(withInput(surface, key, value), caseLawDb),
       });
     }
   }
@@ -139,7 +162,10 @@ const membership = <Value>(values: {
   elsewhere: Value;
   absent: Value;
   rare?: Value;
-}) => ({ type: "membership" as const, ...values });
+}) => ({
+  type: "membership" as const,
+  ...values,
+});
 
 /** Phrasings of one question, as an agent sends several. */
 const PHRASINGS = [
@@ -173,12 +199,35 @@ const outcomeOfHandler = (response: unknown): RequestOutcome => {
       : panic("A refusal carried no status");
   }
   if (isRecord(response)) {
-    const rows = response["hits"] ?? response["items"];
+    // A listing's page, a court list, a calendar's periods, a shelf's courts.
+    const rows =
+      response["hits"] ??
+      response["items"] ??
+      response["courts"] ??
+      response["periods"];
     if (isUnknownArray(rows)) {
       return { type: "answered", results: rows.length };
     }
   }
   return panic("A measured request answered neither a page nor a status");
+};
+
+/**
+ * What a measured description answered: its count of the result set, the
+ * description's own answer to how many decisions a filter keeps.
+ */
+const outcomeOfDescription = (response: unknown): RequestOutcome => {
+  if (response instanceof HttpStatusResponse || !isRecord(response)) {
+    return outcomeOfHandler(response);
+  }
+  const total = response["total"];
+  return {
+    type: "answered",
+    results:
+      isRecord(total) && typeof total["count"] === "number"
+        ? total["count"]
+        : 0,
+  };
 };
 
 type SearchCaseLawInput = v.InferInput<
@@ -256,6 +305,8 @@ const searchCaseLawToolSurface: RequestSurface<SearchCaseLawInput> = {
 export const callSearchCaseLawTool = async (
   input: Record<string, unknown>,
   caseLawDb: CaseLawPublicReadDb,
+  /** Who calls: each user is its own caller in the engine queue. */
+  userId = "user_request_work",
 ) => {
   const { safeDb, scopedDb } = createScopedDbMock({
     query: {
@@ -287,7 +338,7 @@ export const callSearchCaseLawTool = async (
         // The call waits for its own answer instead of handing a token back.
         publicReadResponseDeadlineMs: 120_000,
       },
-      userId: toSafeId<"user">("user_request_work"),
+      userId: toSafeId<"user">(userId),
       userEmail: "request-work@example.test",
     }),
     mode: "default",
@@ -342,6 +393,7 @@ const searchDecisionsSurface: RequestSurface<
       one: ["court"],
       max: [...CASE_LAW_SEARCH_FACET_NAMES],
     },
+    termDecisionCounts: { type: "values", values: [true] },
     limit: { type: "values", values: [20, LIMITS.caseLawSearchPageSizeMax] },
     cursor: { type: "values", values: ["not-a-cursor"] },
     offset: { type: "values", values: [20] },
@@ -388,14 +440,137 @@ const searchDecisionsSurface: RequestSurface<
     ),
 };
 
+const browseCalendarSurface: RequestSurface<
+  v.InferInput<typeof readBrowseCalendarQuerySchema>
+> = {
+  id: "GET /v1/case/browse/calendar",
+  budgetId: "request.caseLaw.browseCalendar",
+  schema: readBrowseCalendarQuerySchema,
+  base: { country: REQUEST_WORK_HOME, court: court.hit },
+  // A month is read within its year; alone it is refused.
+  companions: (key) => (key === "month" ? { year: "2020" } : {}),
+  dimensions: {
+    country: { type: "values", values: [REQUEST_WORK_HOME] },
+    court: membership(court),
+    // The servable decisions' year, and the rejected populations' year.
+    year: { type: "values", values: ["2020", "2025"] },
+    month: { type: "values", values: ["6"] },
+  },
+  run: async (input, caseLawDb) =>
+    outcomeOfHandler(
+      await readBrowseCalendarHandler(
+        v.parse(readBrowseCalendarQuerySchema, input),
+        caseLawDb,
+      ),
+    ),
+};
+
+const browseCourtsSurface: RequestSurface<
+  v.InferInput<typeof listBrowseCourtsQuerySchema>
+> = {
+  id: "GET /v1/case/browse/courts",
+  budgetId: "request.caseLaw.browseCourts",
+  schema: listBrowseCourtsQuerySchema,
+  base: { country: REQUEST_WORK_HOME },
+  dimensions: {
+    country: { type: "values", values: [REQUEST_WORK_HOME] },
+  },
+  run: async (input, caseLawDb) =>
+    outcomeOfHandler(
+      await listBrowseCourtsHandler(
+        v.parse(listBrowseCourtsQuerySchema, input),
+        caseLawDb,
+      ),
+    ),
+};
+
+const latestDecisionsSurface: RequestSurface<
+  v.InferInput<typeof listLatestDecisionsQuerySchema>
+> = {
+  id: "GET /v1/case/decisions/latest",
+  budgetId: "request.caseLaw.latestDecisions",
+  schema: listLatestDecisionsQuerySchema,
+  base: { country: REQUEST_WORK_HOME },
+  dimensions: {
+    country: { type: "values", values: [REQUEST_WORK_HOME] },
+    readingLanguages: { type: "values", values: ["sk,cs"] },
+  },
+  run: async (input, caseLawDb) =>
+    outcomeOfHandler(
+      await listLatestDecisionsHandler(
+        v.parse(listLatestDecisionsQuerySchema, input),
+        caseLawDb,
+      ),
+    ),
+};
+
+/**
+ * What a search's description varies by: the search's own query and
+ * filters, without what places or draws a page.
+ */
+const {
+  facets: _searchFacets,
+  termDecisionCounts: _termDecisionCounts,
+  limit: _limit,
+  cursor: _cursor,
+  offset: _offset,
+  excerpt: _excerpt,
+  ...searchDescriptionDimensions
+} = searchDecisionsSurface.dimensions;
+
+const searchDecisionFacetsSurface: RequestSurface<
+  v.InferInput<typeof searchDecisionFacetsBodySchema>
+> = {
+  id: "POST /v1/case/decisions/search/facets",
+  budgetId: "request.caseLaw.searchDecisionFacets",
+  schema: searchDecisionFacetsBodySchema,
+  base: {
+    country: REQUEST_WORK_HOME,
+    query: PHRASINGS[0],
+    facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
+  },
+  dimensions: {
+    ...searchDescriptionDimensions,
+    // A held language only. A language held elsewhere or nowhere is refused
+    // by the filter scope read before either route answers, and that read's
+    // cost is measured (and allowed) on `POST /v1/case/decisions/search`.
+    language: { type: "values", values: [language.hit] },
+    // The total alone, one facet, and every facet with the court/year matrix.
+    facets: {
+      type: "values",
+      values: [[], ["court"], [...CASE_LAW_SEARCH_FACET_NAMES]],
+    },
+  },
+  run: async (input, caseLawDb) =>
+    outcomeOfDescription(
+      await searchDecisionsHandler({
+        body: {
+          ...v.parse(searchDecisionFacetsBodySchema, input),
+          describeOnly: true,
+        },
+        caseLawDb,
+        observer: "unobserved",
+        signal: undefined,
+      }),
+    ),
+};
+
 export const REQUEST_SURFACES = [
   searchCaseLawToolSurface,
   listDecisionsSurface,
   searchDecisionsSurface,
+  browseCalendarSurface,
+  browseCourtsSurface,
+  latestDecisionsSurface,
+  searchDecisionFacetsSurface,
 ] as const;
 
 export const measuredRequests = (): MeasuredRequest[] => [
   ...surfaceRequests(searchCaseLawToolSurface),
   ...surfaceRequests(listDecisionsSurface),
   ...surfaceRequests(searchDecisionsSurface),
+  ...surfaceRequests(browseCalendarSurface),
+  ...surfaceRequests(browseCourtsSurface),
+  ...surfaceRequests(latestDecisionsSurface),
+  ...surfaceRequests(searchDecisionFacetsSurface),
 ];

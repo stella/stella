@@ -1,11 +1,14 @@
 import { afterAll, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
+import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
 import { createTestState } from "@stll/test-state";
 
-import { user } from "@/api/db/auth-schema";
+import { user, verification } from "@/api/db/auth-schema";
 import { env } from "@/api/env";
 import { createAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import { hashStoredCode } from "@/api/lib/auth/email-otp-storage";
 import { readDevOtp } from "@/api/lib/dev-otp-store";
 import { isSelfhostFirstUserRequired } from "@/api/lib/selfhost-auth";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -39,7 +42,16 @@ test("email OTP remains a sign-in method after bootstrap without any linked acco
       );
       expect(send.status).toBe(200);
       const otp = readDevOtp(email);
-      expect(otp).toMatch(/^\d{6}$/u);
+      if (otp === null) {
+        throw new Error("The sign-in code must be delivered");
+      }
+      expect(otp).toMatch(new RegExp(`^\\d{${AUTH_EMAIL_CODE_LENGTH}}$`, "u"));
+      const rows = await db
+        .select({ value: verification.value })
+        .from(verification)
+        .where(eq(verification.identifier, `sign-in-otp-${email}`));
+      expect(rows).toEqual([{ value: `${hashStoredCode(otp)}:0` }]);
+      expect(rows.at(0)?.value).not.toContain(otp);
       const signIn = await auth.handler(
         new Request(getAuthEndpointUrl("sign-in/email-otp"), {
           method: "POST",

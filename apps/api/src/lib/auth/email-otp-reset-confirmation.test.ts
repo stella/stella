@@ -1,19 +1,32 @@
 import { betterAuth, type Verification } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
-import { createAuthMiddleware } from "better-auth/api";
 import { emailOTP } from "better-auth/plugins";
-import { Result } from "better-result";
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+
+import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
 
 import { addressProof } from "@/api/lib/auth/address-proof";
 import {
   EMAIL_OTP_ALLOWED_ATTEMPTS,
   requireEmailOtpResetConfirmation,
 } from "@/api/lib/auth/email-otp-reset-confirmation";
+import {
+  EMAIL_OTP_STORAGE,
+  hashStoredCode,
+} from "@/api/lib/auth/email-otp-storage";
+import { createOtpAccountLimitPlugin } from "@/api/lib/rate-limit/otp-account-budget";
 
 const email = "account@example.test";
-const otp = "123456";
+const otp = "12345678";
+const storedOtp = hashStoredCode(otp);
 const identifier = `sign-in-otp-${email}`;
+
+const unusedCounter = {
+  increment: async () => panic("Limits are off in this fixture"),
+  decrement: async () => panic("Limits are off in this fixture"),
+  complete: async () => panic("Limits are off in this fixture"),
+};
 
 type FixtureOptions = {
   verified?: boolean;
@@ -32,7 +45,7 @@ type SweepObservation = {
 const createFixture = async ({
   verified = false,
   providers = ["microsoft"],
-  value = `${otp}:0`,
+  value = `${storedOtp}:0`,
   expiresAt = new Date(Date.now() + 60_000),
   olderValue,
 }: FixtureOptions = {}) => {
@@ -76,25 +89,19 @@ const createFixture = async ({
       verification: [],
     }),
     plugins: [
+      createOtpAccountLimitPlugin({
+        enabled: false,
+        context: unusedCounter,
+        demoAccountEmail: undefined,
+        preflight: requireEmailOtpResetConfirmation,
+      }),
       emailOTP({
-        storeOTP: "plain",
+        otpLength: AUTH_EMAIL_CODE_LENGTH,
+        storeOTP: EMAIL_OTP_STORAGE,
         allowedAttempts: EMAIL_OTP_ALLOWED_ATTEMPTS,
         sendVerificationOTP: async () => {},
       }),
     ],
-    hooks: {
-      before: createAuthMiddleware(async (ctx) => {
-        const result = await requireEmailOtpResetConfirmation({
-          path: ctx.path,
-          body: ctx.body,
-          internalAdapter: ctx.context.internalAdapter,
-          adapter: ctx.context.adapter,
-        });
-        if (Result.isError(result)) {
-          throw result.error;
-        }
-      }),
-    },
   });
   const context = await auth.$context;
   const user = await context.internalAdapter.createUser(
@@ -136,31 +143,41 @@ const createFixture = async ({
     );
   await context.internalAdapter.createVerificationValue({
     identifier: "sign-in-otp-other@example.test",
-    value: "234567:0",
+    value: `${hashStoredCode("23456789")}:0`,
     expiresAt: new Date(Date.now() - 60_000),
   });
-  const readState = async () => ({
-    verification: await context.adapter.findOne<Verification>({
+  const readState = async () => {
+    // Checking a code takes its row and puts the same code back; taking it
+    // also clears superseded rows, so the state is the current code.
+    const [current] = await context.adapter.findMany<Verification>({
       model: "verification",
       where: [{ field: "identifier", value: identifier }],
-    }),
-    allVerifications: await context.adapter.findMany<Verification>({
-      model: "verification",
-    }),
-    account: await context.internalAdapter.findUserByEmail(email, {
-      includeAccounts: true,
-    }),
-    session: await context.internalAdapter.findSession(session.token),
-  });
+      sortBy: { field: "createdAt", direction: "desc" },
+      limit: 1,
+    });
+    return {
+      verification:
+        current === undefined
+          ? null
+          : { value: current.value, expiresAt: current.expiresAt },
+      account: await context.internalAdapter.findUserByEmail(email, {
+        includeAccounts: true,
+      }),
+      session: await context.internalAdapter.findSession(session.token),
+    };
+  };
   return { signIn, readState, sweeps };
 };
 
 describe("email code access reset confirmation", () => {
   test("checks the newest proof when older values share the identifier", async () => {
-    const fixture = await createFixture({ olderValue: "654321:0" });
+    const fixture = await createFixture({
+      olderValue: `${hashStoredCode("87654321")}:0`,
+    });
     const before = await fixture.readState();
     expect((await fixture.signIn({ email, otp })).status).toBe(409);
     expect(await fixture.readState()).toEqual(before);
+    expect(before.verification?.value).toBe(`${storedOtp}:0`);
   });
   test.each([undefined, false, "true"])(
     "valid proof asks for confirmation and preserves all state (%j)",
@@ -234,13 +251,13 @@ describe("email code access reset confirmation", () => {
       const before = await fixture.readState();
       const response = await fixture.signIn({
         email,
-        otp: "654321",
+        otp: "87654321",
         confirmReset,
       });
       expect(response.status).toBe(400);
       expect(await response.json()).toMatchObject({ code: "INVALID_OTP" });
       const after = await fixture.readState();
-      expect(after.verification?.value).toBe(`${otp}:1`);
+      expect(after.verification?.value).toBe(`${storedOtp}:1`);
       expect(after.account).toEqual(before.account);
       expect(after.session).toEqual(before.session);
     },
@@ -259,7 +276,7 @@ describe("email code access reset confirmation", () => {
 
   test.each([
     {
-      value: `${otp}:${EMAIL_OTP_ALLOWED_ATTEMPTS}`,
+      value: `${storedOtp}:${EMAIL_OTP_ALLOWED_ATTEMPTS}`,
       code: "TOO_MANY_ATTEMPTS",
       status: 403,
     },

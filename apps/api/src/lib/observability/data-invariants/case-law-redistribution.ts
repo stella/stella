@@ -2,6 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { caseLawDecisions, caseLawSources } from "@/api/db/schema";
+import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
 import type { Transaction } from "@/api/db/types";
 import {
   DECISION_SOURCE_REDISTRIBUTION,
@@ -20,7 +21,7 @@ import {
 export const SOURCE_WITHHELD_INDEX = "case_law_decisions_source_withheld_idx";
 
 /** A bound on one check's statements; the counts are index ranges. */
-export const REDISTRIBUTION_INVARIANT_STATEMENT_TIMEOUT_MS = 30_000;
+const REDISTRIBUTION_INVARIANT_STATEMENT_TIMEOUT_MS = 30_000;
 
 /**
  * One transaction per check: it sets its own statement timeout before it
@@ -98,9 +99,7 @@ const mirrorInvariant =
     severity: check.severity,
     check: async () =>
       await db(async (tx) => {
-        await tx.execute(
-          sql`SELECT set_config('statement_timeout', ${`${String(statementTimeoutMs)}ms`}, true)`,
-        );
+        await setSharedStatementTimeout(tx, statementTimeoutMs);
         if (!(await withheldIndexReady(tx))) {
           return { status: "skipped", reason: "not-ready" } as const;
         }

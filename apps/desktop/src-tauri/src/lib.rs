@@ -11,9 +11,12 @@ mod activity_data_map;
 mod activity_details;
 mod activity_matter_learning;
 mod activity_matter_rules;
+mod activity_pause;
+mod activity_schedule;
 mod activity_settings;
 mod activity_setup;
 mod activity_store;
+mod activity_titles;
 mod activity_window;
 mod app_lifecycle;
 mod app_window;
@@ -488,8 +491,8 @@ pub fn run() {
               tray::MenuAction::FixDictation => {
                 dictation::fix_from_tray(&handle);
               }
-              tray::MenuAction::SetActivityRecording(status) => {
-                if activity::set_recording_from_tray(&handle, status).is_err() {
+              tray::MenuAction::SetActivityRecording(status, duration) => {
+                if activity::set_recording_from_tray(&handle, status, duration).is_err() {
                   best_effort(
                     handle.notification().builder()
                       .title(i18n::t("tray.activity"))

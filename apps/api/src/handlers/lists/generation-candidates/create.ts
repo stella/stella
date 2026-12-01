@@ -3,7 +3,10 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
-import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
+import {
+  ENTITY_NAME_MAX_LENGTH,
+  LIST_ITEM_TYPE,
+} from "@stll/api-contract/entity-options";
 import { LEGAL_LIST_SOURCE_QUOTE_MAX_LENGTH } from "@stll/api-contract/limits";
 import { spotTargetSchema } from "@stll/api-contract/spot";
 
@@ -32,7 +35,6 @@ import {
 import type { CandidateFactDetailColumns } from "@/api/lib/lists/generation/candidate-fact-details";
 import { parseLegalListSourceLocator } from "@/api/lib/lists/source-locator";
 import type { LegalListSourceLocator } from "@/api/lib/lists/types";
-import { TASK_NAME_MAX_LENGTH } from "@/api/lib/tasks/create-task-entity";
 import { includes } from "@/api/lib/type-guards";
 
 const sourceSchema = v.object({
@@ -48,7 +50,7 @@ const sourceSchema = v.object({
 const candidateSchema = v.object({
   // Accepting a candidate creates a task under this name, so it is held to
   // the task name bound here rather than failing at acceptance.
-  name: displayNameSchema({ maxLength: TASK_NAME_MAX_LENGTH }),
+  name: displayNameSchema({ maxLength: ENTITY_NAME_MAX_LENGTH }),
   description: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(10_000)))),
   itemType: v.pipe(v.string(), v.minLength(1), v.maxLength(32)),
   status: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(32)))),

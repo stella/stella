@@ -513,7 +513,7 @@ describe("kanban assignee subgroup", () => {
       group: groupingFor(getInternalPropertyId("status")),
       assigneeSubgroup: subgroup,
       rows: [shared, unassigned],
-      uncategorizedLabel: "Unassigned",
+      uncategorizedLabel: () => "Unassigned",
     });
 
     const openColumnCells = matrix.cells.filter(
@@ -624,7 +624,7 @@ describe("kanban assignee subgroup", () => {
       group: groupingFor(getInternalPropertyId("status")),
       assigneeSubgroup: subgroup,
       rows: [task, document],
-      uncategorizedLabel: "Unassigned",
+      uncategorizedLabel: () => "Unassigned",
     });
 
     const rowIds = matrix.cells.flatMap((cell) =>

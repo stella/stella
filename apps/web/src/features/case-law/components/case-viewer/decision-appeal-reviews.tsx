@@ -21,6 +21,10 @@ import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { formatDecisionDate } from "@/lib/decision-date";
 
+// A decision that no other decision reviews shows no status: the row exists
+// only for the reviews it lists.
+type ShownStatus = Exclude<DecisionReviews["status"], "none_found">;
+
 const STATUS_LABEL = {
   upheld: "caseLaw.viewer.appealReviews.upheld",
   overturned: "caseLaw.viewer.appealReviews.overturned",
@@ -28,9 +32,8 @@ const STATUS_LABEL = {
   under_review: "caseLaw.viewer.appealReviews.underReview",
   pending: "caseLaw.viewer.appealReviews.underReview",
   unknown: "caseLaw.viewer.appealReviews.unknown",
-  none_found: "caseLaw.viewer.appealReviews.noneFound",
 } as const satisfies Record<
-  DecisionReviews["status"] | DecisionReviewLink["outcome"],
+  ShownStatus | DecisionReviewLink["outcome"],
   TranslationKey
 >;
 
@@ -47,18 +50,24 @@ const STATUS_TONE = {
   under_review: "neutral",
   pending: "neutral",
   unknown: "neutral",
-  none_found: "neutral",
 } as const satisfies Record<
-  DecisionReviews["status"] | DecisionReviewLink["outcome"],
+  ShownStatus | DecisionReviewLink["outcome"],
   ReviewStatusTone
 >;
+
+/** Whether a decision is reviewed by, or itself reviews, another decision. */
+export const hasAppealReviews = (reviews: DecisionReviews): boolean =>
+  reviews.reviewedBy.length > 0 || reviews.reviews.length > 0;
 
 type DecisionAppealReviewsProps = {
   reviews: DecisionReviews;
   country: string;
 };
 
-/** Procedural review evidence stays distinct from the authority citator. */
+/**
+ * Procedural review evidence, distinct from the authority citator. It shows
+ * only the reviews found: a decision with none has no row at all.
+ */
 export const DecisionAppealReviews = ({
   reviews,
   country,
@@ -81,7 +90,7 @@ export const DecisionAppealReviews = ({
   const hasConflict = [...reviews.reviewedBy, ...reviews.reviews].some(
     ({ evidenceStatus }) => evidenceStatus === "conflict",
   );
-  if (country !== APPEAL_REVIEWS_COUNTRY) {
+  if (country !== APPEAL_REVIEWS_COUNTRY || !hasAppealReviews(reviews)) {
     return null;
   }
   return (
@@ -93,18 +102,15 @@ export const DecisionAppealReviews = ({
         <h2 className={DECISION_REVIEWS_CLASS_NAMES.heading}>
           {t("caseLaw.viewer.appealReviews.title")}
         </h2>
-        <ReviewStatusBadge tone={STATUS_TONE[reviews.status]}>
-          {t(STATUS_LABEL[reviews.status])}
-        </ReviewStatusBadge>
+        {reviews.status !== "none_found" && (
+          <ReviewStatusBadge tone={STATUS_TONE[reviews.status]}>
+            {t(STATUS_LABEL[reviews.status])}
+          </ReviewStatusBadge>
+        )}
       </div>
       {hasConflict && (
         <p className="text-warning-foreground text-xs">
           {t("caseLaw.viewer.appealReviews.conflict")}
-        </p>
-      )}
-      {reviews.status === "none_found" && (
-        <p className={DECISION_REVIEWS_CLASS_NAMES.note}>
-          {t("caseLaw.viewer.appealReviews.corpusOnly")}
         </p>
       )}
       {reviews.reviewedBy.length > 0 && (

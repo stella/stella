@@ -1309,15 +1309,17 @@ export const SEARCH_ADMISSION = {
  * What a phrasing reads about its result set. Aggregations are read over the
  * whole result set, beside the scan and from the same engine slots, so only a
  * call that names facets pays for them, on its first phrasing. The total is
- * read with those facets; a call that names none gets the hits alone.
+ * read with those facets; a call that names none gets the hits alone. Every
+ * phrasing reads its per-word decision counts, which the answer reports when
+ * few decisions hold every word.
  */
 export const phrasingResultSet = <Facet>(
   index: number,
   facets: Facet[],
-): { facets: Facet[]; describeResultSet?: false } =>
+): { facets?: Facet[]; termDecisionCounts: true } =>
   index === 0 && facets.length > 0
-    ? { facets }
-    : { facets: [], describeResultSet: false };
+    ? { facets, termDecisionCounts: true }
+    : { termDecisionCounts: true };
 
 type AnsweredPhrasingWarningsOptions = Parameters<
   typeof manyRequiredTermsWarnings

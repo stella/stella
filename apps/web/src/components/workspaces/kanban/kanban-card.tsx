@@ -11,6 +11,7 @@ import {
   registerKanbanCardDrag,
   selectKanbanCardFieldIds,
 } from "@stll/ui/kanban";
+import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -108,6 +109,9 @@ export const KanbanCard = ({
 }: KanbanCardProps) => {
   const t = useTranslations();
   const name = getEntityName(entity);
+  const taskName = useTaskDisplayName(entity.name);
+  const isTask = entity.kind === "task";
+  const dragName = isTask ? taskName.label : name;
   const file = getFirstFile(entity);
   const isActivePeek = useInspectorTabsStore((s) => {
     if (!s.activeId) {
@@ -143,7 +147,7 @@ export const KanbanCard = ({
     (items: readonly KanbanCardDragItem[]) =>
       items.length > 1
         ? t("common.dragAndDrop.selectedItems", { count: items.length })
-        : name,
+        : dragName,
   );
 
   useExternalSyncEffect(() => {
@@ -224,10 +228,11 @@ export const KanbanCard = ({
         value={rename.state.draft}
       />
     ) : (
-      <TruncatedText className="whitespace-pre">{name}</TruncatedText>
+      <TruncatedText className="whitespace-pre">
+        {isTask ? <TaskName name={entity.name} /> : name}
+      </TruncatedText>
     );
 
-  const isTask = entity.kind === "task";
   const visibleCardFields = normalizeOptionalArray(cardFields);
   const valueFields = selectKanbanCardFieldIds(visibleCardFields, {
     // The card draws these itself: as the kind icon, the badge row, or the

@@ -247,6 +247,10 @@ pub(crate) struct SidecarCompletionStart {
   pub(crate) reasoning_effort: Option<ReasoningEffort>,
   pub(crate) instructions: String,
   pub(crate) messages: Vec<JsonObject>,
+  /// Images and PDFs the holder copies into the completion's folder and
+  /// hands the model.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) attachments: Vec<RunAttachment>,
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub(crate) output_schema: Option<JsonObject>,
 }

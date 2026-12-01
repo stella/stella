@@ -407,6 +407,7 @@
     "scripts/release-health-workflow.test.ts": ["**"],
     "scripts/release-health.test.ts": ["**"],
     "scripts/release-heavy-verdict.test.ts": ["**"],
+    "scripts/release-npm-catch-up.test.ts": ["**"],
     "scripts/release-pr-retry.test.ts": ["**"],
     "scripts/release-pull-request-refresh.test.ts": ["**"],
     "scripts/release-pull-requests.test.sh": ["**"],

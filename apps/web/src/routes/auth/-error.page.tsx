@@ -164,6 +164,7 @@ export const SocialRecoveryPanel = ({
           setEmail("");
         }}
         onVerified={handleVerified}
+        passwordStep="withheld"
       />
     );
   }

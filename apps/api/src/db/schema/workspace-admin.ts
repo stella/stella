@@ -7,6 +7,10 @@ import {
   CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS,
 } from "@stll/api-contract/chat-run-target";
 import { ORGANIZATION_DATA_BOX_LIMIT } from "@stll/api-contract/data-box";
+import {
+  DEFAULT_DESKTOP_AI_ACTION_POLICY,
+  DESKTOP_AI_ACTION_POLICIES,
+} from "@stll/api-contract/desktop-ai-actions";
 import type { TimeZoneId } from "@stll/time";
 
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";
@@ -222,6 +226,15 @@ export const organizationSettings = p.pgTable(
       })
       .notNull()
       .default(CHAT_LOCAL_RUN_DEFAULT_MAX_APPROVALS),
+    /**
+     * Whether AI actions run on the acting member's connected computer when
+     * it can take them (`preferred`), or never on members' computers, chats
+     * run there included (`off`).
+     */
+    desktopAIActions: p
+      .text("desktop_ai_actions", { enum: DESKTOP_AI_ACTION_POLICIES })
+      .notNull()
+      .default(DEFAULT_DESKTOP_AI_ACTION_POLICY),
     /** Default document language for invoices; null derives it from the seller. */
     invoiceLanguage: p.text("invoice_language", { enum: INVOICE_LANGUAGES }),
     sanctionsMonitoringMode: p
@@ -461,6 +474,13 @@ export const organizationSettings = p.pgTable(
       "organization_settings_sanctions_monitoring_mode_check",
       sql`${table.sanctionsMonitoringMode} IN (${sql.join(
         SANCTIONS_MONITORING_MODES.map((mode) => sql`${mode}`),
+        sql`, `,
+      )})`,
+    ),
+    p.check(
+      "organization_settings_desktop_ai_actions_check",
+      sql`${table.desktopAIActions} IN (${sql.join(
+        DESKTOP_AI_ACTION_POLICIES.map((policy) => sql`${policy}`),
         sql`, `,
       )})`,
     ),

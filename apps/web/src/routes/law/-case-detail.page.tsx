@@ -37,7 +37,10 @@ import { MoveToSideButton } from "@/components/inspector/move-to-side-button";
 import { useInspectorView } from "@/components/inspector/use-inspector-view";
 import { OpenOriginalButton } from "@/components/legal-reader/open-original-button";
 import { DECISION_AI_MODE } from "@/features/case-law/components/case-viewer/decision-ai-mode";
-import { DecisionAppealReviews } from "@/features/case-law/components/case-viewer/decision-appeal-reviews";
+import {
+  DecisionAppealReviews,
+  hasAppealReviews,
+} from "@/features/case-law/components/case-viewer/decision-appeal-reviews";
 import { APPEAL_REVIEWS_COUNTRY } from "@/features/case-law/components/case-viewer/decision-appeal-reviews.pending";
 import { buildDecisionFacts } from "@/features/case-law/components/case-viewer/decision-facts.logic";
 import { fragmentBlockAnchor } from "@/features/case-law/components/case-viewer/decision-paragraph-landing.logic";
@@ -322,14 +325,15 @@ export function PublicDecisionViewer({
         />
       </ChromeHeaderActions>
       {fileMayHoldOthers && <PublicDecisionFileNote />}
-      {decision.country === APPEAL_REVIEWS_COUNTRY && (
-        <DecisionReviewsBand>
-          <DecisionAppealReviews
-            reviews={decision.appealReviews}
-            country={decision.country}
-          />
-        </DecisionReviewsBand>
-      )}
+      {decision.country === APPEAL_REVIEWS_COUNTRY &&
+        hasAppealReviews(decision.appealReviews) && (
+          <DecisionReviewsBand>
+            <DecisionAppealReviews
+              reviews={decision.appealReviews}
+              country={decision.country}
+            />
+          </DecisionReviewsBand>
+        )}
       {!noDocument && <InspectorFindBar find={find} />}
       <DecisionReaderContent contentRef={contentRef}>
         {noDocument && <PublicDecisionTextNotice sourceUrl={originalUrl} />}

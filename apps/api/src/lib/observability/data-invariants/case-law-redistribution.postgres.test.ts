@@ -249,14 +249,17 @@ describe.skipIf(!enabled)("the redistribution mirror invariant", () => {
           },
           { isolationLevel: "repeatable read" },
         );
-        await snapshotTaken.promise;
-        await setPolicy(db, sourceId, true);
-        // The writer holds no lock on the decisions yet, so the walk does
-        // not wait for it and settles the grant.
-        await mirrorUntilIdle(db);
-        expect(await isSettled(db, sourceId)).toBe(true);
-        grantSettled.resolve(undefined);
-        await writing;
+        try {
+          await Promise.race([snapshotTaken.promise, writing]);
+          await setPolicy(db, sourceId, true);
+          // The writer holds no lock on the decisions yet, so the walk does
+          // not wait for it and settles the grant.
+          await mirrorUntilIdle(db);
+          expect(await isSettled(db, sourceId)).toBe(true);
+        } finally {
+          grantSettled.resolve(undefined);
+          await writing;
+        }
         expect(await findingsFor(db, "unlisted", [sourceId])).toEqual([
           { target: sourceId, reason: "unlisted-after-grant", observed: 1 },
         ]);
@@ -342,20 +345,21 @@ describe.skipIf(!enabled)("the redistribution mirror invariant", () => {
           locked.resolve(undefined);
           await release.promise;
         });
-        await locked.promise;
         try {
+          await Promise.race([locked.promise, holding]);
           const [settled] = await Promise.allSettled([
             caseLawRedistributionUnlistedInvariant({
               db: transactional(db),
               statementTimeoutMs: 300,
             }).check(checkContext()),
           ]);
-          expect(settled?.status).toBe("rejected");
+          expect(settled.status).toBe("rejected");
           const reason: unknown =
-            settled?.status === "rejected" ? settled.reason : undefined;
-          expect(
-            `${String(reason)} ${String((reason as { cause?: unknown } | undefined)?.cause)}`,
-          ).toContain("statement timeout");
+            settled.status === "rejected" ? settled.reason : undefined;
+          const cause = reason instanceof Error ? reason.cause : undefined;
+          expect(`${String(reason)} ${String(cause)}`).toContain(
+            "statement timeout",
+          );
         } finally {
           release.resolve(undefined);
           await holding;

@@ -5,6 +5,7 @@ import { useTranslations } from "use-intl";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
+import { ChoiceFace } from "@stll/ui/control-face";
 import { Label } from "@stll/ui/label";
 import {
   Popover,
@@ -12,6 +13,7 @@ import {
   PopoverTitle,
   PopoverTrigger,
 } from "@stll/ui/popover";
+import { InlineSkeleton } from "@stll/ui/skeleton";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -218,3 +220,28 @@ export const FacetOptions = ({
     </ul>
   );
 };
+
+/**
+ * A facet's options while the counts that fill them are on their way: the
+ * rows `FacetOptions` draws, in the same list and label, with the choice and
+ * its value shimmering in. Nothing is selectable until the values are known.
+ */
+export const FacetOptionsPending = ({
+  groupLabel,
+  rows,
+}: {
+  groupLabel: string;
+  rows: number;
+}) => (
+  <ul aria-busy aria-label={groupLabel} className="flex flex-col">
+    {Array.from({ length: rows }, (_unused, row) => (
+      <li key={row}>
+        <ChoiceFace>
+          <InlineSkeleton className="size-3.5 shrink-0" />
+          <InlineSkeleton className="h-3 flex-1" />
+          <InlineSkeleton className="h-2.5 w-6 shrink-0" />
+        </ChoiceFace>
+      </li>
+    ))}
+  </ul>
+);

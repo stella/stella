@@ -9,6 +9,7 @@ import { OTPPage } from "./-otp.page";
 import { OTPPending } from "./-otp.pending";
 
 export const Route = createFileRoute("/auth/otp")({
+  staticData: { authFrameNote: "professionalUse" },
   validateSearch: otpSearchSchema,
   loaderDeps: ({ search }) => ({ email: search.email }),
   beforeLoad: ({ context, search }) => {

@@ -35,6 +35,7 @@ import {
   chatQueuedMessageReadScalingScenario,
   chatQueueReadScalingScenario,
 } from "./chat-queue";
+import { chatThreadShareScalingScenarios } from "./chat-thread-shares";
 import { chatPinnedThreadsScalingScenario } from "./chat-threads";
 import { citationCheckApiScalingScenario } from "./citation-check";
 import { claimCommentScalingScenarios } from "./claim-comments";
@@ -157,6 +158,7 @@ const measuredApiScenarios = [
   chatLocalRunStepContentScalingScenario,
   chatActiveRunsScalingScenario,
   chatPinnedThreadsScalingScenario,
+  ...chatThreadShareScalingScenarios,
   chatLimitReminderScalingScenario,
   chatQueueReadScalingScenario,
   chatQueuedMessageReadScalingScenario,
@@ -223,10 +225,15 @@ const measuredApiReads = [
       ),
     )
     .map(({ method, path: routePath }) => `${method} ${routePath}`),
-  // The request work gate measures these per request, every statement summed,
-  // at two corpus sizes (`tests/query-perf/request-work.test.ts`).
-  ...MEASURED_REQUEST_SURFACES.routes,
 ];
+// The request work gate measures these per request, every statement summed,
+// at two corpus sizes (`tests/query-perf/request-work.test.ts`); a route a
+// read-scaling scenario also measures counts once.
+measuredApiReads.push(
+  ...MEASURED_REQUEST_SURFACES.routes.filter(
+    (id) => !measuredApiReads.includes(id),
+  ),
+);
 
 const handlerKey = ({ file, exportName }: HandlerOwner) =>
   JSON.stringify([file, exportName]);

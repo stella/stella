@@ -29,6 +29,8 @@ const classificationWorkflow = `jobs:
         uses: actions/checkout@0000000000000000000000000000000000000000
       - name: Install
         uses: $/.github/actions/ci-install
+      - name: Pull the pinned browser image
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
       - name: Test
         run: bun test
   anchored:
@@ -67,6 +69,15 @@ test.each([
       { name: "Test", conclusion: "failure" },
     ],
     expected: "CODE",
+    name: "suites / API release image (linux/arm64)",
+  },
+  {
+    title: "a browser image pull in prepare mode is infrastructure",
+    steps: [
+      { name: "Pull the pinned browser image", conclusion: "failure" },
+      { name: "Test", conclusion: "skipped" },
+    ],
+    expected: "INFRA",
     name: "suites / API release image (linux/arm64)",
   },
   {

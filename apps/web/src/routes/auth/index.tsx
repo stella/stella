@@ -1,6 +1,8 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import * as v from "valibot";
 
+import { SSO_PROVIDER_START_VALUE } from "@stll/api-contract/sso";
+
 import { SIGN_IN_ENTRY_METHOD } from "@/components/auth/sign-in-panel.logic";
 import { getSignedOauthQuery, hasOauthPrompt } from "@/lib/oauth-provider";
 import { pageTitle } from "@/lib/page-title";
@@ -16,14 +18,21 @@ const searchSchema = routeSearchSchema({
   redirectTo: v.optional(v.pipe(v.string(), v.transform(normalizeRedirectTo))),
   // A link can open the page on the password form (`?method=password`).
   method: v.optional(v.literal(SIGN_IN_ENTRY_METHOD.password)),
-  // Direct SP-initiated SSO launch URL (`?sso=<providerId>`).
+  // An organization's own sign-in link (`?sso=<providerId>`), or
+  // `?sso=required` for the signed-in member's organization.
   sso: v.optional(v.string()),
+  // Set by the assertion consumer when the identity provider started the
+  // sign-in: the page starts that provider's sign-in without a click.
+  ssoStart: v.optional(v.literal(SSO_PROVIDER_START_VALUE)),
   // Error code returned by the SSO callback redirect.
   error: v.optional(v.string()),
 });
 
 export const Route = createFileRoute("/auth/")({
-  staticData: { presentation: routePresentation({ type: "none" }) },
+  staticData: {
+    presentation: routePresentation({ type: "none" }),
+    authFrameNote: "professionalUse",
+  },
   validateSearch: searchSchema,
   beforeLoad: ({ context, location, search }) => {
     if (context.session && !search.sso && !search.error) {

@@ -9,11 +9,7 @@ import { LIMITS } from "@/api/lib/limits";
 
 const renameEntityBodySchema = v.object({
   entityId: resourceIdSchema("entity"),
-  name: v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.maxLength(LIMITS.entityNameMaxLength),
-  ),
+  name: v.pipe(v.string(), v.maxLength(LIMITS.entityNameMaxLength)),
 });
 
 const config = {
@@ -21,7 +17,8 @@ const config = {
   description:
     "Rename one document, folder, or task in a matter. For a document the " +
     "stored file name is renamed to match, so the table's file column stays " +
-    "in step with the entity name. A read-only entity is refused.",
+    "in step with the entity name. An empty name clears a task's name. " +
+    "A read-only entity is refused.",
   permissions: { entity: ["update"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   realtime: entityRealtimeUpdates,

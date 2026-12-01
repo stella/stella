@@ -28,8 +28,6 @@ const { ConnectionsPending } =
   await import("@/routes/_protected.settings/-account.connections.pending");
 const { MemoryPending } =
   await import("@/routes/_protected.settings/-account.memory.pending");
-const { DesktopPending } =
-  await import("@/routes/_protected.settings/-account.desktop.pending");
 const { BetaPending } =
   await import("@/routes/_protected.settings/-account.beta.pending");
 const { AIConfigPending } =
@@ -130,7 +128,6 @@ describe("the account pages' pending views", () => {
   const views = {
     beta: BetaPending,
     connections: ConnectionsPending,
-    desktop: DesktopPending,
     memory: MemoryPending,
     profile: ProfilePending,
   } as const;

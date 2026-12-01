@@ -321,6 +321,24 @@ const createAdditionalBudgets = (
         return getConfiguration().RATE_LIMIT_ACCOUNT_OTP_DURATION_MS;
       },
     },
+    otpDaily: {
+      get max() {
+        return getConfiguration().RATE_LIMIT_ACCOUNT_OTP_DAILY_MAX;
+      },
+      get durationMs() {
+        return getConfiguration().RATE_LIMIT_ACCOUNT_OTP_DAILY_DURATION_MS;
+      },
+    },
+    verificationFailureAlarm: {
+      get max() {
+        return getConfiguration()
+          .RATE_LIMIT_ACCOUNT_VERIFICATION_FAILURE_ALARM_MAX;
+      },
+      get durationMs() {
+        return getConfiguration()
+          .RATE_LIMIT_ACCOUNT_VERIFICATION_FAILURE_ALARM_DURATION_MS;
+      },
+    },
     demoOtp: {
       get max() {
         return getConfiguration().RATE_LIMIT_ACCOUNT_DEMO_OTP_MAX;
@@ -441,6 +459,23 @@ const createAdditionalBudgets = (
     get existingAccountEmailMax() {
       return getConfiguration()
         .RATE_LIMIT_OTP_DELIVERY_EXISTING_ACCOUNT_EMAIL_MAX;
+    },
+    target: {
+      get max() {
+        return getConfiguration().RATE_LIMIT_OTP_DELIVERY_TARGET_MAX;
+      },
+      get durationMs() {
+        return getConfiguration().RATE_LIMIT_OTP_DELIVERY_TARGET_DURATION_MS;
+      },
+    },
+    targetDaily: {
+      get max() {
+        return getConfiguration().RATE_LIMIT_OTP_DELIVERY_TARGET_DAILY_MAX;
+      },
+      get durationMs() {
+        return getConfiguration()
+          .RATE_LIMIT_OTP_DELIVERY_TARGET_DAILY_DURATION_MS;
+      },
     },
   },
 });

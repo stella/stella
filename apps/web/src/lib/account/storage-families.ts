@@ -383,7 +383,7 @@ export const USER_STORAGE_FAMILIES: readonly UserStorageFamily[] = [
     retention: "kept-for-owner",
   },
   // A desktop app's linking challenge, held across the sign-in redirect
-  // until the desktop settings page consumes it once.
+  // until the stella desktop row in Settings → Connections consumes it once.
   {
     area: "session",
     prefix: "stella.desktop-account-link",

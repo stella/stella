@@ -302,7 +302,6 @@
         "status": "Zmeny stavu"
       },
       "noMatches": "Filtrom nezodpovedá žiadny úkon.",
-      "noStatus": "Bez stavu",
       "none": "Zatiaľ žiadne úkony",
       "reasonUnrecorded": "Dôvod nezaznamenaný: úkon prebehol skôr, než bol dôvod povinný.",
       "runButton": "História kontroly",

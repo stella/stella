@@ -31,8 +31,10 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // a document with tracked changes (keep, accept or reject) adds 353; asking
 // and answering its paragraph-role questions adds 727.
 // list_invoices filters by document type (122 characters).
+// read_case_law_decision says a paragraph is cited by its #par=N link, the
+// court's own number, never by position (70).
 // These measured limits include that shape; lower them as tools shrink.
-const TOTAL_CONNECT_CHAR_BUDGET = 147_127;
+const TOTAL_CONNECT_CHAR_BUDGET = 147_196;
 const PER_TOOL_CONNECT_CHAR_CAP = 8179;
 
 describe("MCP connect-time tool budget", () => {

@@ -19,6 +19,7 @@ import readDeepLAvailability from "@/api/handlers/organization-settings/deepl-av
 import deleteAIConfig from "@/api/handlers/organization-settings/delete-ai-config";
 import deleteDeepLKey from "@/api/handlers/organization-settings/delete-deepl-key";
 import deleteWebSearchKey from "@/api/handlers/organization-settings/delete-web-search-key";
+import updateDesktopAIActionPolicy from "@/api/handlers/organization-settings/desktop-ai-actions/update";
 import addDictationVocabulary from "@/api/handlers/organization-settings/dictation-vocabulary/add";
 import checkDictationVocabulary from "@/api/handlers/organization-settings/dictation-vocabulary/check";
 import deleteDictationVocabulary from "@/api/handlers/organization-settings/dictation-vocabulary/delete";
@@ -143,6 +144,7 @@ export const organizationSettingsRoute = mount(
       },
       "/sanctions-monitoring": { POST: updateSanctionsMonitoring },
       "/local-runs": { POST: updateLocalRunApprovalCeiling },
+      "/desktop-ai-actions": { POST: updateDesktopAIActionPolicy },
       "/practice-jurisdictions": { POST: updatePracticeJurisdictions },
       "/preview": { POST: previewOrganizationSettings },
       "/ai-availability": { GET: readAIAvailability },

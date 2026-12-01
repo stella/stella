@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   createOrganizationScimTokenResponseSchema,
   revokeOrganizationScimTokenResponseSchema,
+  SSO_PROVIDER_START_FIELD,
 } from "@stll/api-contract/sso";
 import type {
   CreateOidcSsoProviderBody,
@@ -193,6 +194,8 @@ export const startSsoSignInRedirect = async (options: {
   callbackURL: string;
   errorCallbackURL: string;
   loginHint?: string;
+  /** The page starts this sign-in on its own, after the provider started it. */
+  providerStart?: boolean;
 }): Promise<Result<string, APIError>> => {
   const response = await Result.tryPromise({
     try: async () =>
@@ -204,6 +207,9 @@ export const startSsoSignInRedirect = async (options: {
           callbackURL: options.callbackURL,
           errorCallbackURL: options.errorCallbackURL,
           ...(options.loginHint ? { loginHint: options.loginHint } : {}),
+          ...(options.providerStart === true
+            ? { [SSO_PROVIDER_START_FIELD]: true }
+            : {}),
         },
       }),
     catch: () =>

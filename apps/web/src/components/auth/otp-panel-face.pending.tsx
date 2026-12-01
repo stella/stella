@@ -13,6 +13,7 @@ import { InboxQuickJumpPending } from "@/components/auth/inbox-quick-jump-face";
 import { OTPEmailText } from "@/components/auth/otp-panel-text";
 import { PendingText, useIntlMounted } from "@/components/pending-text";
 
+import { EMAIL_CODE_LENGTH } from "./code-length.logic";
 import {
   AuthCodeActionRow,
   AuthCodeVerificationPending,
@@ -27,39 +28,52 @@ export const OTPPanelFrame = ({
   </Frame>
 );
 
+/**
+ * The professional-use statement, in the panel; with `placement="frame"` the
+ * surrounding sign-in page frame shows it instead.
+ */
 export const OTPProfessionalUseStatement = ({
   children,
-}: PropsWithChildren) => (
-  <p className="text-foreground-muted px-6 pt-6 text-xs">
-    <span className="block min-h-[3lh] @max-[22rem]/otp-panel:min-h-[4lh] @max-[18rem]/otp-panel:min-h-[5lh]">
-      {children}
-    </span>
-  </p>
-);
+  placement = "panel",
+}: PropsWithChildren<{ placement?: "panel" | "frame" }>) =>
+  placement === "panel" && (
+    <p className="text-foreground-muted px-6 pt-6 text-xs">
+      <span className="block min-h-[3lh] @max-[22rem]/otp-panel:min-h-[4lh] @max-[18rem]/otp-panel:min-h-[5lh]">
+        {children}
+      </span>
+    </p>
+  );
 
 export const OTPPanelLayout = ({
+  changeEmail,
   code,
   description,
   inbox,
   isBare,
+  password,
   resend,
 }: {
+  /** The action that goes back to the email step, under the address. */
+  changeEmail: ReactNode;
   code: ReactNode;
   description: ReactNode;
   inbox: ReactNode;
   isBare: boolean;
+  /** A password form that stands in for the code, once chosen. */
+  password?: ReactNode;
   resend: ReactNode;
 }) => {
   const header = (
     <>
       <FrameDescription>{description}</FrameDescription>
+      <div className="mt-1 text-sm">{changeEmail}</div>
       <div className="mt-2">{inbox}</div>
     </>
   );
 
   const body = (
     <>
-      {code}
+      {password ?? code}
       <AuthCodeActionRow>{resend}</AuthCodeActionRow>
     </>
   );
@@ -77,11 +91,21 @@ export const OTPPanelLayout = ({
   );
 };
 
-export const OTPPanelPendingContent = ({ email }: { email: string }) => {
+export const OTPPanelPendingContent = ({
+  email,
+  isBare = false,
+  professionalUse = "panel",
+}: {
+  email: string;
+  /** Flat, without the panel's own surfaces, as on `OTPPanelBody`. */
+  isBare?: boolean;
+  /** Where the professional-use statement shows, as on `OTPPanelBody`. */
+  professionalUse?: "panel" | "frame";
+}) => {
   const intlMounted = useIntlMounted();
   return (
     <>
-      <OTPProfessionalUseStatement>
+      <OTPProfessionalUseStatement placement={professionalUse}>
         {intlMounted ? (
           <PendingText id="auth.professionalUseStatement" />
         ) : (
@@ -99,24 +123,36 @@ export const OTPPanelPendingContent = ({ email }: { email: string }) => {
         )}
       </OTPProfessionalUseStatement>
       <OTPPanelLayout
-        code={<AuthCodeVerificationPending />}
+        code={<AuthCodeVerificationPending length={EMAIL_CODE_LENGTH} />}
         description={
-          <>
-            {intlMounted ? (
-              <OTPEmailText email={email} id="auth.weSentCodeTo" />
-            ) : (
-              <FaceLabelPending className="w-48 max-w-full align-top" />
-            )}
-            {" · "}
-            <ButtonFace size="inline" variant="link">
-              <PendingText barClassName="w-28" id="auth.useDifferentEmail" />
-            </ButtonFace>
-          </>
+          intlMounted ? (
+            <OTPEmailText
+              address="own-line"
+              email={email}
+              id="auth.weSentCodeTo"
+            />
+          ) : (
+            <span aria-hidden="true" className="grid">
+              <FaceLabelPending className="w-36 max-w-full" />
+              <FaceLabelPending className="w-48 max-w-full" />
+            </span>
+          )
+        }
+        changeEmail={
+          <ButtonFace size="inline" variant="link">
+            <PendingText barClassName="w-28" id="auth.useDifferentEmail" />
+          </ButtonFace>
         }
         inbox={<InboxQuickJumpPending email={email} />}
-        isBare={false}
+        isBare={isBare}
         resend={
-          <ButtonFace size="sm" variant="link">
+          <ButtonFace
+            // The resend link names the address, so it wraps rather than overflow.
+            className="max-w-full justify-center text-center [overflow-wrap:anywhere]"
+            layout="wrap"
+            size="sm"
+            variant="link"
+          >
             {intlMounted ? (
               <span>
                 <OTPEmailText email={email} id="auth.resendCode" />

@@ -207,6 +207,27 @@ mod windows_window;
 pub use windows_window::focused_window_title;
 
 #[cfg(target_os = "macos")]
+mod app_switch;
+#[cfg(target_os = "macos")]
+pub use app_switch::{AppSwitchWatch, watch_app_switches};
+
+#[cfg(target_os = "windows")]
+mod windows_app_switch;
+#[cfg(target_os = "windows")]
+pub use windows_app_switch::{AppSwitchWatch, watch_app_switches};
+
+#[cfg_attr(
+  not(target_os = "windows"),
+  allow(
+    dead_code,
+    reason = "the Windows shell window table is tested everywhere, used on Windows"
+  )
+)]
+mod shell_windows;
+#[cfg(target_os = "windows")]
+pub use shell_windows::is_transient_shell_window_class;
+
+#[cfg(target_os = "macos")]
 mod activation;
 #[cfg(target_os = "macos")]
 pub use activation::{ActivationReturn, return_activation};
