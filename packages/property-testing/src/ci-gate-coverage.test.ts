@@ -58,6 +58,8 @@ const LOCAL_ONLY_GATES = new Set<string>([
   // Regenerates the reviewed role and policy censuses; CI runs the read-only comparison.
   // Physical statistics are a local comparison; CI reports the synthetic profile.
   "STELLA_QUERY_PLAN_SCALE_PROFILE",
+  // Search timing records wall-clock time, which varies with the machine; it is a local measurement, never a CI gate.
+  "SEARCH_TIMING",
 ]);
 
 // Live-API smoke suites not wired into a workflow. Remove an entry once its
