@@ -10,7 +10,8 @@ export type QueryPerfProfileId =
   | "corpus"
   | "redaction"
   | "request"
-  | "search_score";
+  | "search_score"
+  | "search_timing";
 
 /**
  * A fixture database's name: the profile, then a digest of the migrated
