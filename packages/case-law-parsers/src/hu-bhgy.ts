@@ -6,7 +6,6 @@ import { panic } from "better-result";
 
 // parser-output-unchanged: uses parseIntegerToken/parseDecimalToken from @stll/agent-input/numeric-token; parsed values unchanged.
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
-import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
 /**
  * Hungarian courts (Bírósági Határozatok Gyűjteménye) decision parser.
  *
@@ -30,7 +29,7 @@ import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
  * order, and only a line it does recognise gains a heading or a role.
  */
 // parser-output-unchanged: inlines small helper/type aliases to decouple from apps/api; output unchanged.
-import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
+import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
 import {
   type BodyDocumentLine,
   createParagraphLineReader,
@@ -74,6 +73,11 @@ import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
 import { collapseSpacedLetters } from "@stll/text-normalize";
 import { restoreHungarianLetters } from "@stll/text-normalize/hungarian-letters";
 import { parsePlainDate } from "@stll/time";
+
+import { readHuClosingDateFallback } from "./hu-bhgy-closing-date";
+import type { HuDecisionDateResolution } from "./hu-bhgy-closing-date";
+
+export type { HuDecisionDateResolution } from "./hu-bhgy-closing-date";
 
 type DecisionJudgeInput = {
   role: DecisionJudgeRole;
@@ -792,12 +796,12 @@ const MONTH_NUMBERS = new Map<string, number>(
   HUNGARIAN_MONTHS.map((name, index) => [name, index + 1]),
 );
 
-// The words év/évi (year) and hó/hónap (month) are optional parts of the
+// The words év/évi (year) and hó (month) are optional parts of the
 // publisher's date formula, in both document eras.
-const DATE_SOURCE = String.raw`(?<year>\d{4})\.\s*(?:évi?\s+)?(?:(?<monthName>${MONTH_NAMES})\s*(?:hó(?:nap)?\s+)?|(?<monthNumber>\d{1,2})\.\s*)(?<day>\d{1,2})(?:\.|-(?:án|én))`;
+const DATE_SOURCE = String.raw`(?<year>\d{4})\.\s*(?:évi?\s+)?(?:(?<monthName>${MONTH_NAMES})\s*(?:hó\s+)?|(?<monthNumber>\d{1,2})\.\s*)(?<day>\d{1,2})(?:\.|-(?:án|én))`;
 const HU_DATE = new RegExp(String.raw`(?<!\d)${DATE_SOURCE}`, "iu");
 const DATE_ONLY = new RegExp(
-  String.raw`^${DATE_SOURCE}(?:\s*napján\.?)?,?$`,
+  String.raw`^${DATE_SOURCE}(?:\s*napján\.?)?$`,
   "iu",
 );
 
@@ -833,331 +837,60 @@ export const huDecisionDateFrom = (line: string): string | undefined => {
  * Requiring the visual line to end here excludes dates inside running text.
  */
 const CLOSING_LINE = new RegExp(
-  String.raw`^(?:[\p{L}\d()\-\s]{0,40},|[.…]{2,40},|helység neve)\s*${DATE_SOURCE}(?:\s*napján\.?)?,?$`,
+  String.raw`^(?:[\p{L}\d()\-\s]{0,40},|helység neve)\s*${DATE_SOURCE}(?:\s*napján\.?)?$`,
   "iu",
 );
 
-/** v34's lexical boundary is retained only to prevent replacing persisted dates.
- * Remove this comparison after retained v34 dates have been adjudicated. */
-const V34_DATE_SOURCE = String.raw`(?<year>\d{4})\.\s*(?:évi?\s+)?(?:(?<monthName>${MONTH_NAMES})\s*(?:hó\s+)?|(?<monthNumber>\d{1,2})\.\s*)(?<day>\d{1,2})(?:\.|-(?:án|én))`;
-const V34_CLOSING_LINE = new RegExp(
-  String.raw`^(?:[\p{L}\d()\-\s]{0,40},|helység neve)\s*${V34_DATE_SOURCE}(?:\s*napján\.?)?$`,
-  "iu",
-);
-const V34_DATE_ONLY = new RegExp(
-  String.raw`^${V34_DATE_SOURCE}(?:\s*napján\.?)?$`,
-  "iu",
-);
-
-export type HuDecisionDateCandidate = {
-  readonly date: string;
-  readonly text: string;
-  readonly item: number;
-  readonly visualLine: number;
-  readonly qualification:
-    | "own-closing"
-    | "other-event"
-    | "unqualified-label"
-    | "not-closing-tail"
-    | "bare-without-signature";
-};
-
-type HuDecisionDateEvidence = {
-  readonly candidates: readonly HuDecisionDateCandidate[];
-  readonly legacyV34Candidates: readonly (DateVisualLine & {
-    readonly date: string;
-    readonly form: "place-and-date" | "bare-date";
-  })[];
-  readonly proposedDate: string | null;
-  readonly listedDecisionYear: number | null;
-  readonly docketYear: number | null;
-};
-
-export type HuDecisionDateResolution = HuDecisionDateEvidence &
-  (
-    | { readonly type: "resolved"; readonly date: string }
-    | {
-        readonly type: "not-resolved";
-        readonly reason: "no-supported-closing" | "ownership-unproven";
-      }
-    | {
-        readonly type: "ambiguous";
-        readonly reason: "distinct-qualified-dates" | "legacy-date-conflict";
-      }
-    | {
-        readonly type: "contradicts-metadata";
-        readonly reason: "listing-year" | "before-docket-year";
-      }
-  );
-
-type DateVisualLine = {
-  readonly item: number;
-  readonly visualLine: number;
-  readonly text: string;
-  readonly table?: true;
-};
-const dateOfClosingLine = (text: string): string | undefined =>
-  CLOSING_LINE.test(text) || DATE_ONLY.test(text)
-    ? huDecisionDateFrom(text)
+const closingDateFrom = (text: string): string | undefined => {
+  const firstLine = text.split("\n").at(0)?.trim() ?? "";
+  return CLOSING_LINE.test(firstLine)
+    ? huDecisionDateFrom(firstLine)
     : undefined;
+};
 
-// A finality endorsement and an authenticated copy date different events.
-const dateCertification = (text: string): boolean =>
-  headingKey(text).startsWith(KIADMANY) || /^záradék\s*:?[\s]*$/iu.test(text);
-const OTHER_DATE_EVENT =
-  /első\s*fok|másod\s*fok|tárgyalás|közigazgatási|támadott|szület|határid|idézet|határozat|ítélet|végzés|kelte|ideje|dátuma/iu;
-const DATE_EVENT_LABEL =
-  /kelte|keltezés|helye és ideje|időpont|születés|határidő/iu;
-const quotedDateLine = (text: string): boolean =>
-  /[„“”«»"]|^['’]|['’]$/u.test(text);
-
-// These are signature syntax, not a whitelist for arbitrary prose after a date.
-const SIGNED_NAME = String.raw`(?:[Dd]r\.\s*)?\p{Lu}[\p{L}-]+(?:\s+(?:[Dd]r\.\s*)?\p{Lu}[\p{L}-]+){1,6}\s+s\.?\s*k\.`;
-const SIGNATURE_ROLES = [
-  ...SIGNATURE_ROLE_SUFFIXES,
-  "a tanács tagja",
-  "előadó",
-].toSorted((a, b) => b.length - a.length);
-const SIGNATURE_ROLES_SOURCE = SIGNATURE_ROLES.join("|");
-const SIGNED_LINE = new RegExp(
-  String.raw`^(?:${SIGNED_NAME}(?:\s+(?:${SIGNATURE_ROLES_SOURCE}))?[,;/\s]*)+$`,
-  "u",
-);
-const ROLE_LINE = new RegExp(
-  String.raw`^(?:(?:${SIGNATURE_ROLES_SOURCE})[,;/\s]*)+$`,
-  "iu",
-);
-const SUBSTITUTE_NAMES =
-  /^(?:\p{Lu}[\p{L}-]+(?:\s+\p{Lu}[\p{L}-]+)+(?:\s+és\s+\p{Lu}[\p{L}-]+(?:\s+\p{Lu}[\p{L}-]+)+)?)$/u;
-
-const signatureTail = (lines: readonly DateVisualLine[]): boolean => {
-  let signed = false;
-  let substitute = false;
-  for (const { text, table } of lines) {
-    if (table !== true && dateCertification(text)) {
-      return true;
+/**
+ * The date of a closing line a soft break put inside a longer paragraph.
+ *
+ * A break renders as a newline inside one line rather than ending it
+ * (`runContentVisibleText` maps `break` to "\n"), so a body paragraph built with
+ * `\line` carries the place-and-date line after its own text, where a match
+ * anchored to the paragraph's start never sees it. Each visual line after the
+ * first is read on its own, as `huDocketFrom` reads the header; the first is
+ * the paragraph's start, which the closing-line rule already reads.
+ *
+ * Inside running text a sentence can open like a closing line (`Az elsőfokú
+ * bíróság Budapest, 2021. március 3. napján kelt ítéletét`), so here the line
+ * has to be the formula and nothing more: it ends with the date.
+ */
+const closingDateAfterSoftBreak = (text: string): string | undefined => {
+  const lines = text.split("\n");
+  for (const [index, rawLine] of lines.entries()) {
+    // The certification's own place and date follow its marker; a paragraph
+    // that runs on into it has no decision date past that point.
+    if (headingKey(rawLine).includes(KIADMANY)) {
+      return undefined;
     }
-    if (table !== true && dateOfClosingLine(text) !== undefined) {
-      continue;
+    const trimmed = rawLine.trim();
+    const date =
+      index > 0 && CLOSING_LINE.test(trimmed)
+        ? huDecisionDateFrom(trimmed)
+        : undefined;
+    if (date !== undefined) {
+      return date;
     }
-    if (SIGNED_LINE.test(text)) {
-      signed = true;
-      continue;
-    }
-    if (signed && ROLE_LINE.test(text)) {
-      continue;
-    }
-    if (signed && /^az aláírásban akadályozott$/iu.test(text)) {
-      substitute = true;
-      continue;
-    }
+    const nextLine = lines.at(index + 1)?.trim();
     if (
-      substitute &&
-      (SUBSTITUTE_NAMES.test(text) || /^ülnökök helyett is\.$/iu.test(text))
+      DATE_ONLY.test(trimmed) &&
+      nextLine !== undefined &&
+      SIGNED_IN_ORIGINAL.test(nextLine)
     ) {
-      continue;
-    }
-    return false;
-  }
-  return true;
-};
-
-/** A lexical superset of every route by which v34 could return a date.
- * It deliberately includes unowned/unsigned bare dates: a compatibility
- * abstention is safer than asserting the old parser's first-wins choice.
- * v34 only read body paragraphs, first or subsequent visual closing lines,
- * and bare dates before a signature; it stopped at the copy marker. */
-const legacyV34CandidatesOf = (
-  items: readonly DocItem[],
-): HuDecisionDateEvidence["legacyV34Candidates"] => {
-  const candidates: (DateVisualLine & {
-    date: string;
-    form: "place-and-date" | "bare-date";
-  })[] = [];
-  for (const [itemIndex, item] of items.entries()) {
-    if (item.type !== "line" || item.line.kind !== "body") {
-      continue;
-    }
-    const paragraph = item.line.value.text.trim();
-    // v34 also tested an entire bare-date paragraph: its whitespace could
-    // span visual breaks inside the date before a later signature.
-    if (paragraph.includes("\n") && V34_DATE_ONLY.test(paragraph)) {
-      const date = huDecisionDateFrom(paragraph);
-      if (date !== undefined) {
-        candidates.push({
-          item: itemIndex,
-          visualLine: 0,
-          text: paragraph,
-          date,
-          form: "bare-date",
-        });
-      }
-    }
-    for (const [visualLine, raw] of item.line.value.text
-      .split("\n")
-      .entries()) {
-      const text = raw.trim();
-      if (headingKey(text).includes(KIADMANY)) {
-        return candidates;
-      }
-      const form = V34_CLOSING_LINE.test(text) ? "place-and-date" : "bare-date";
-      if (form === "bare-date" && !V34_DATE_ONLY.test(text)) {
-        continue;
-      }
-      const date = huDecisionDateFrom(text);
-      if (date !== undefined) {
-        candidates.push({ item: itemIndex, visualLine, text, date, form });
+      const signedDate = huDecisionDateFrom(trimmed);
+      if (signedDate !== undefined) {
+        return signedDate;
       }
     }
   }
-  return candidates;
-};
-
-const decisionDateLinesOf = (
-  items: readonly DocItem[],
-): readonly DateVisualLine[] => {
-  const lines: DateVisualLine[] = [];
-  for (const [itemIndex, item] of items.entries()) {
-    // Signature tables can qualify a closing tail, but cannot supply dates.
-    if (item.type === "table") {
-      for (const row of item.table.rows) {
-        for (const cell of row) {
-          for (const [visualLine, raw] of cell.value.text
-            .split("\n")
-            .entries()) {
-            const text = raw.trim();
-            if (text.length > 0) {
-              lines.push({ item: itemIndex, visualLine, text, table: true });
-            }
-          }
-        }
-      }
-      continue;
-    }
-    if (item.line.kind !== "body") {
-      continue;
-    }
-    for (const [visualLine, raw] of item.line.value.text
-      .split("\n")
-      .entries()) {
-      const text = raw.trim();
-      if (text.length > 0) {
-        lines.push({ item: itemIndex, visualLine, text });
-      }
-    }
-  }
-  const certification = lines.findIndex(
-    ({ text, table }) => table !== true && dateCertification(text),
-  );
-  const bodyLines =
-    certification === -1 ? lines : lines.slice(0, certification);
-  return bodyLines;
-};
-
-const decisionDateCandidatesOf = (
-  bodyLines: readonly DateVisualLine[],
-): readonly HuDecisionDateCandidate[] => {
-  const candidates: HuDecisionDateCandidate[] = [];
-  for (const [index, line] of bodyLines.entries()) {
-    if (line.table === true) {
-      continue;
-    }
-    const date = dateOfClosingLine(line.text);
-    if (date === undefined) {
-      continue;
-    }
-    const previous = index > 0 ? (bodyLines[index - 1]?.text ?? "") : "";
-    const next = bodyLines.at(index + 1)?.text ?? "";
-    const otherEvent =
-      OTHER_DATE_EVENT.test(line.text) ||
-      quotedDateLine(line.text) ||
-      (OTHER_DATE_EVENT.test(previous) &&
-        (previous.endsWith(":") ||
-          (DATE_EVENT_LABEL.test(previous) && previous.length < 90) ||
-          /^(?:az?\s+)?(?:első|másod)\s*fokú bíróság$/iu.test(previous)));
-    let qualification: HuDecisionDateCandidate["qualification"] = "own-closing";
-    if (otherEvent) {
-      qualification = "other-event";
-    }
-    // An explicit label may introduce another document/event even when its
-    // vocabulary is unknown. A terminal signature cannot resolve that scope.
-    else if (previous.endsWith(":")) {
-      qualification = "unqualified-label";
-    } else if (!signatureTail(bodyLines.slice(index + 1))) {
-      qualification = "not-closing-tail";
-    } else if (DATE_ONLY.test(line.text) && !SIGNED_LINE.test(next)) {
-      qualification = "bare-without-signature";
-    }
-    candidates.push({ ...line, date, qualification });
-  }
-  return candidates;
-};
-
-const decisionDateResolutionOf = (
-  items: readonly DocItem[],
-  input: ParseHuBhgyInput,
-): HuDecisionDateResolution => {
-  const candidates = decisionDateCandidatesOf(decisionDateLinesOf(items));
-  const docket = DECISION_DOCKET_GRAMMARS.HUN.parse(input.listedCaseNumber);
-  const docketYear =
-    docket === null
-      ? null
-      : parseIntegerToken(
-          /\/(\d{4})(?:\/|\.?$)/u.exec(docket.formatted)?.[1],
-        ).unwrapOr(null);
-  const legacyV34Candidates = legacyV34CandidatesOf(items);
-  const dates = [
-    ...new Set(
-      candidates
-        .filter((candidate) => candidate.qualification === "own-closing")
-        .map((candidate) => candidate.date),
-    ),
-  ];
-  const evidence: HuDecisionDateEvidence = {
-    candidates,
-    legacyV34Candidates,
-    proposedDate: dates.length === 1 ? (dates.at(0) ?? null) : null,
-    listedDecisionYear: input.listedDecisionYear ?? null,
-    docketYear,
-  };
-  if (dates.length > 1) {
-    return {
-      ...evidence,
-      type: "ambiguous",
-      reason: "distinct-qualified-dates",
-    };
-  }
-  const date = dates.at(0);
-  if (date === undefined) {
-    return {
-      ...evidence,
-      type: "not-resolved",
-      reason:
-        candidates.length === 0 ? "no-supported-closing" : "ownership-unproven",
-    };
-  }
-  const year = parseIntegerToken(date.slice(0, 4)).unwrapOr(0);
-  if (
-    input.listedDecisionYear !== undefined &&
-    year !== input.listedDecisionYear
-  ) {
-    return {
-      ...evidence,
-      type: "contradicts-metadata",
-      reason: "listing-year",
-    };
-  }
-  if (docketYear !== null && year < docketYear) {
-    return {
-      ...evidence,
-      type: "contradicts-metadata",
-      reason: "before-docket-year",
-    };
-  }
-  if (legacyV34Candidates.some((candidate) => candidate.date !== date)) {
-    return { ...evidence, type: "ambiguous", reason: "legacy-date-conflict" };
-  }
-  return { ...evidence, type: "resolved", date };
+  return undefined;
 };
 
 /**
@@ -1556,7 +1289,6 @@ type NextBodyLine = "numbered-paragraph" | "closing" | "other";
 const nextBodyLineAfter = (
   items: readonly DocItem[],
   index: number,
-  closingItem: number | undefined,
 ): NextBodyLine => {
   for (let next = index + 1; next < items.length; next += 1) {
     const item = items[next];
@@ -1573,7 +1305,7 @@ const nextBodyLineAfter = (
     if (COURT_PARAGRAPH_NUMBER.test(text)) {
       return "numbered-paragraph";
     }
-    return next === closingItem ? "closing" : "other";
+    return closingDateFrom(text) === undefined ? "other" : "closing";
   }
   return "other";
 };
@@ -1651,7 +1383,7 @@ export type ParseHuBhgyInput = {
   document: FolioDocument;
   /** The docket the listing states, which stays the decision's case number. */
   listedCaseNumber: string;
-  /** Listing year is consistency evidence, never a complete date. */
+  /** Consistency evidence for the undated-only fallback. */
   listedDecisionYear: number | undefined;
   court: string;
   sourceUrl: string;
@@ -1661,13 +1393,12 @@ export type ParseHuBhgyInput = {
   statutes: readonly string[];
 };
 
-export type ParseHuBhgyOutput = {
+type HuBhgyV34Output = {
   documentAst: DecisionDocumentAst;
   fulltext: string;
   sections: DecisionSection[];
   /** Read off the document; the listing states only the year. */
   decisionDate: string | undefined;
-  decisionDateResolution: HuDecisionDateResolution;
   /** Read off the title lines, lowercase Hungarian (rule 8). */
   decisionType: string | undefined;
   /** The full docket the document prints, where it differs from the listed one. */
@@ -1759,9 +1490,10 @@ const HEADING_ROLE_BY_LEVEL = {
   2: "section-heading",
 } as const;
 
-export const parseHuBhgyDecision = (
+/** The v34 reader is preserved as the authoritative structural parse. */
+export const parseHuBhgyDecisionV34 = (
   input: ParseHuBhgyInput,
-): ParseHuBhgyOutput => {
+): HuBhgyV34Output => {
   const items = itemsOf(
     input.document.package.document.content,
     createParagraphLineReader(input.document, lineOf),
@@ -1783,20 +1515,15 @@ export const parseHuBhgyDecision = (
    * comparison after them would still see the value narrowed before them.
    */
   const inFrontMatter = (): boolean => region === "front";
-  const decisionDateResolution = decisionDateResolutionOf(items, input);
-  const decisionDate =
-    decisionDateResolution.type === "resolved"
-      ? decisionDateResolution.date
-      : undefined;
-  // Region changes are independent of metadata resolution, but require a
-  // unique owned closing tail, never just a date-shaped first visual line.
-  const qualifiedClosings = decisionDateResolution.candidates.filter(
-    (candidate) => candidate.qualification === "own-closing",
-  );
-  const closingItem =
-    new Set(qualifiedClosings.map((candidate) => candidate.date)).size === 1
-      ? qualifiedClosings.find((candidate) => candidate.visualLine === 0)?.item
-      : undefined;
+  let decisionDate: string | undefined;
+  let dateBeforeSignature: string | undefined;
+  /**
+   * A closing line found after a soft break inside a body paragraph. Only a
+   * fallback: a closing line that opens its own paragraph is the formula
+   * itself and wins wherever it stands. Among either kind the first wins, as
+   * a later place-and-date line is the kiadmány's, not the decision's.
+   */
+  let softBreakDate: string | undefined;
   /** Lines before the first section heading, where the kind is printed. */
   const titleLines: string[] = [];
   /** The items whose bracketed number is the court's own paragraph number. */
@@ -1902,6 +1629,8 @@ export const parseHuBhgyDecision = (
   ): void => {
     const line = body.value;
     const key = headingKey(line.text);
+    const precedingDate = dateBeforeSignature;
+    dateBeforeSignature = undefined;
 
     if (region === "certification") {
       builder.paragraph({
@@ -1922,6 +1651,14 @@ export const parseHuBhgyDecision = (
       });
       return;
     }
+    if (
+      precedingDate !== undefined &&
+      SIGNED_IN_ORIGINAL.test(line.text.trim())
+    ) {
+      decisionDate ??= precedingDate;
+      region = "closing";
+    }
+
     if (region === "front") {
       titleLines.push(line.text);
       // Court numbering ends the caption even when its heading is absent.
@@ -1993,7 +1730,9 @@ export const parseHuBhgyDecision = (
     }
 
     // A closing formula ends even an unlabelled continuation of the header.
-    if (currentItem === closingItem) {
+    const closingDate = closingDateFrom(line.text);
+    if (closingDate !== undefined) {
+      decisionDate ??= closingDate;
       region = "closing";
       builder.paragraph({
         type: "paragraph",
@@ -2002,6 +1741,9 @@ export const parseHuBhgyDecision = (
         plainText: line.text,
       });
       return;
+    }
+    if (DATE_ONLY.test(line.text.trim())) {
+      dateBeforeSignature = huDecisionDateFrom(line.text);
     }
 
     // ── Header labels ──
@@ -2048,6 +1790,7 @@ export const parseHuBhgyDecision = (
     //
     // A footnote returned above, so a note's date-shaped line never dates the
     // decision; nor does the kiadmány's, which opens the closing region first.
+    softBreakDate ??= closingDateAfterSoftBreak(line.text);
     emitBodyText(line.runs, next);
   };
 
@@ -2083,9 +1826,10 @@ export const parseHuBhgyDecision = (
   for (const [index, item] of items.entries()) {
     currentItem = index;
     if (item.type === "line") {
-      emitLine(item.line, nextBodyLineAfter(items, index, closingItem));
+      emitLine(item.line, nextBodyLineAfter(items, index));
       continue;
     }
+    dateBeforeSignature = undefined;
     const rows: TableCell[][] = item.table.rows.map((row) =>
       row.map((cell) => ({
         inlines: inlinesOf(cell.value.runs),
@@ -2120,6 +1864,7 @@ export const parseHuBhgyDecision = (
     .filter((text) => text.length > 0)
     .join("\n\n");
 
+  decisionDate ??= softBreakDate;
   const documentDocket = huDocketFrom(lineTexts);
   const ast: DecisionDocumentAst = {
     version: 1,
@@ -2147,12 +1892,55 @@ export const parseHuBhgyDecision = (
     fulltext,
     sections: sectionsFromAst(blocks, "paragraph-anchor"),
     decisionDate,
-    decisionDateResolution,
     decisionType: huDecisionTypeFrom(titleLines),
     documentDocket,
     relatedProceedings,
     judges: huPanelJudgesFrom(panelLines),
     headerLabels: [...statedLabels],
     readerWarnings: arrayOrEmpty(input.document.warnings),
+  };
+};
+
+export type ParseHuBhgyOutput = HuBhgyV34Output & {
+  decisionDateResolution: HuDecisionDateResolution;
+};
+
+/** Additional closing syntax can enrich only metadata of an undated v34 read.
+ * The original date, blocks, roles, sections and full text are authoritative. */
+export const parseHuBhgyDecision = (
+  input: ParseHuBhgyInput,
+): ParseHuBhgyOutput => {
+  const legacy = parseHuBhgyDecisionV34(input);
+  if (legacy.decisionDate !== undefined) {
+    return {
+      ...legacy,
+      decisionDateResolution: {
+        type: "resolved",
+        source: "v34",
+        date: legacy.decisionDate,
+        candidates: [],
+        reasonCounts: { "v34-dated": 1 },
+      },
+    };
+  }
+  const decisionDateResolution = readHuClosingDateFallback({
+    ast: legacy.documentAst,
+    listedCaseNumber: input.listedCaseNumber,
+    listedDecisionYear: input.listedDecisionYear,
+  });
+  if (decisionDateResolution.type !== "resolved") {
+    return { ...legacy, decisionDateResolution };
+  }
+  return {
+    ...legacy,
+    decisionDate: decisionDateResolution.date,
+    documentAst: {
+      ...legacy.documentAst,
+      metadata: {
+        ...legacy.documentAst.metadata,
+        decisionDate: decisionDateResolution.date,
+      },
+    },
+    decisionDateResolution,
   };
 };
