@@ -45,6 +45,7 @@ const observeAll = async (
     read: CorpusIndexShardPositionsRead;
   }[],
   log = createCorpusProjectionPublicationLog(),
+  publishDelayMs = PUBLISH_DELAY_MS,
 ) => {
   // In order, against one log: each reading sees the ones before it.
   const observeFrom = async (
@@ -60,7 +61,7 @@ const observeAll = async (
       client: { readIngestShardPositions: async () => reading.read },
       log,
       indexId: INDEX_ID,
-      publishDelayMs: PUBLISH_DELAY_MS,
+      publishDelayMs,
       testNow: at(reading.atSeconds),
     });
     return await observeFrom(index + 1, [...results, observed]);
@@ -175,6 +176,29 @@ describe("publication evidence", () => {
       950_000 + PUBLISH_DELAY_MS / 16 + 2000,
     );
     expect(span?.spanMs).toBeLessThanOrEqual(4 * PUBLISH_DELAY_MS);
+  });
+
+  test("a generation with a short commit window keeps readings as long as the floor, so absolute publication lag still finds one", async () => {
+    // A 60 s window (publish delay 65 s), one shard publishing 400 s behind:
+    // retention by the window alone would keep 260 s and stay lagging.
+    const readings = Array.from({ length: 600 }, (_, turn) => {
+      const atSeconds = 2 * turn;
+      return {
+        atSeconds,
+        read: positions({
+          a: {
+            written: atSeconds,
+            published: atSeconds < 400 ? -1 : atSeconds - 400,
+          },
+        }),
+      };
+    });
+    const log = createCorpusProjectionPublicationLog();
+    const results = await observeAll(readings, log, 65_000);
+    expect(results.at(-1)?.type).toBe("published_through");
+    expect(log.readings.get(INDEX_ID)?.throughAgeMs).toBeLessThanOrEqual(
+      400_000 + 600_000 / 16 + 2000,
+    );
   });
 
   test("an acceptance in the same millisecond as the reading is not covered", async () => {

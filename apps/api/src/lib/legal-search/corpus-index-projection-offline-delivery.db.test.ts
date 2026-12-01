@@ -36,6 +36,7 @@ import {
   reconcileCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
+  corpusIndexAppendPublishDelayMs,
   corpusProjectionAppendIngestBudgetMs,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
@@ -1931,6 +1932,7 @@ describe("offline settlement", () => {
       client: { readIngestShardPositions: caughtUpShardPositions },
       log: createCorpusProjectionPublicationLog(),
       indexId: provable.indexId,
+      publishDelayMs: corpusIndexAppendPublishDelayMs(MANIFEST),
       testNow: provedAt,
     });
     expect(

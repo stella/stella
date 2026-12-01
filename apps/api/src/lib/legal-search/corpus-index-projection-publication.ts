@@ -110,8 +110,20 @@ const PUBLICATION_READING_SPACING_SHARE = 16;
 const PUBLICATION_READING_RETENTION_DELAYS = 4;
 
 /**
- * Readings kept per index at most: the retention over the spacing, plus the
- * newest pair, which time-spaced readings never exceed. Reaching it drops the oldest and is
+ * The shortest publish delay readings are spaced and kept by. Indexing lag
+ * and a split's publication are absolute delays that do not shrink with the
+ * commit window, so a 60 s generation keeps readings as long as a ten-minute
+ * one would; above the floor the generation's own delay rules.
+ */
+const PUBLICATION_READING_HORIZON_FLOOR_MS = 10 * 60_000;
+
+/** The publish delay readings are spaced and kept by, floored. */
+const publicationHorizonMs = (publishDelayMs: number): number =>
+  Math.max(publishDelayMs, PUBLICATION_READING_HORIZON_FLOOR_MS);
+
+/**
+ * Readings kept per index at most: the retention over the spacing (both
+ * counted from the same horizon), plus the newest pair, which time-spaced readings never exceed. Reaching it drops the oldest and is
  * reported as an overflow (`CorpusProjectionPublicationReadings`): dropping a
  * reading only makes the evidence later, never wrong.
  */
@@ -182,11 +194,12 @@ const keepReadings = ({
   publishDelayMs: number;
 }): { kept: PublicationSnapshot[]; overflowed: boolean } => {
   const nowMs = reading.takenAt.getTime();
-  const spacingMs = publishDelayMs / PUBLICATION_READING_SPACING_SHARE;
+  const horizonMs = publicationHorizonMs(publishDelayMs);
+  const spacingMs = horizonMs / PUBLICATION_READING_SPACING_SHARE;
   const retained = earlier.filter(
     ({ takenAt }) =>
       takenAt.getTime() >=
-      nowMs - publishDelayMs * PUBLICATION_READING_RETENTION_DELAYS,
+      nowMs - horizonMs * PUBLICATION_READING_RETENTION_DELAYS,
   );
   // The newest kept reading stands in for every reading after it until it
   // is a spacing behind the one before it; then it stays and this one is
@@ -313,20 +326,33 @@ const publicationFrom = ({
     isPublished(snapshot, read.positions.published),
   );
   const oldest = kept.at(0) ?? reading;
+  const spanMs = clock.at.getTime() - oldest.takenAt.getTime();
+  const throughAgeMs =
+    latest === undefined ? null : clock.at.getTime() - latest.takenAt.getTime();
   log.readings.set(indexId, {
     kept: kept.length,
-    spanMs: clock.at.getTime() - oldest.takenAt.getTime(),
-    throughAgeMs:
-      latest === undefined
-        ? null
-        : clock.at.getTime() - latest.takenAt.getTime(),
+    spanMs,
+    throughAgeMs,
     overflowed,
   });
   if (overflowed) {
     logger.warn("corpus_projection.publication_readings_overflow", {
       indexId,
       kept: kept.length,
-      spanMs: clock.at.getTime() - oldest.takenAt.getTime(),
+      spanMs,
+    });
+  }
+  // Evidence should trail by about one window plus a split's publication.
+  // Twice the horizon behind, or nothing proven although readings span that
+  // long, means it is not keeping up: absent and partial revisions on this
+  // index wait until it does.
+  const behindMs = 2 * publicationHorizonMs(publishDelayMs);
+  if (throughAgeMs === null ? spanMs >= behindMs : throughAgeMs > behindMs) {
+    logger.warn("corpus_projection.publication_evidence_behind", {
+      indexId,
+      throughAgeMs,
+      spanMs,
+      kept: kept.length,
     });
   }
   return latest === undefined
