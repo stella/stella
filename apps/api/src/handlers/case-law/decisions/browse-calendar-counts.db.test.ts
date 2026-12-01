@@ -4,6 +4,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import fc from "fast-check";
+import * as v from "valibot";
 
 import {
   assertProperty,
@@ -522,6 +523,7 @@ test(
  * it records the isolation and access the transaction actually runs under.
  */
 const censusModes: unknown[] = [];
+const censusStatements: Parameters<typeof db.execute>[0][] = [];
 const censusDb = {
   transaction: async <T>(
     run: (tx: { execute: typeof db.execute }) => Promise<T>,
@@ -530,6 +532,7 @@ const censusDb = {
       let first = true;
       const recording = {
         execute: async (statement: Parameters<typeof db.execute>[0]) => {
+          censusStatements.push(statement);
           const result = await tx.execute(statement);
           if (first) {
             first = false;
@@ -821,6 +824,88 @@ test(
     ).toEqual([{ id: moved }]);
     await foldAll();
     await expectCalendarEqualsWalk();
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+type PlanNode = { [key: string]: unknown; Plans?: PlanNode[] };
+
+const planNodes = (node: PlanNode): PlanNode[] => [
+  node,
+  ...(node.Plans ?? []).flatMap(planNodes),
+];
+
+// timeout: every census statement explained on an embedded Postgres.
+test(
+  "the census reads a court's decisions by date range from the court-date index",
+  async () => {
+    await resetCourts();
+    await db
+      .insert(caseLawDecisions)
+      .values([
+        publishedIn(COURTS[0], "2019-03-10"),
+        publishedIn(COURTS[0], "2020-06-15"),
+      ]);
+    await foldAll();
+    await answerByCalendar();
+    censusStatements.length = 0;
+    await census().check(censusAt(10));
+    // Only the court-date index stays, in a transaction that rolls back: the
+    // question is whether it can bound each read, not which index a tiny
+    // table happens to prefer.
+    const rolledBack = new Error("Explained");
+    let decisionScans: PlanNode[] = [];
+    const explained = db.transaction(async (tx) => {
+      const others = v.parse(
+        v.array(v.object({ name: v.string() })),
+        executedRows(
+          await tx.execute(sql`
+            SELECT index_class.relname AS name
+            FROM pg_index entry
+            JOIN pg_class index_class ON index_class.oid = entry.indexrelid
+            WHERE entry.indrelid = 'public.case_law_decisions'::regclass
+              AND index_class.relname <> 'case_law_decisions_country_court_date_published_idx'
+              AND NOT EXISTS (SELECT 1 FROM pg_constraint c WHERE c.conindid = entry.indexrelid)
+          `),
+        ),
+      );
+      for (const { name } of others) {
+        // db-await-in-loop: each index dropped inside the rolled-back transaction.
+        await tx.execute(sql.raw(`DROP INDEX public."${name}"`));
+      }
+      await tx.execute(sql`SET LOCAL enable_seqscan = off`);
+      const scans: PlanNode[] = [];
+      for (const statement of censusStatements.slice(1)) {
+        // db-await-in-loop: each census statement explained in turn.
+        const [row] = executedRows(
+          await tx.execute(sql`EXPLAIN (FORMAT JSON) ${statement}`),
+        );
+        const plan = (isRecord(row) ? row["QUERY PLAN"] : undefined) as
+          { Plan: PlanNode }[] | undefined;
+        scans.push(
+          ...planNodes(plan?.[0]?.Plan ?? panic("No plan")).filter(
+            (node) =>
+              node["Relation Name"] === "case_law_decisions" ||
+              String(node["Index Name"] ?? "").startsWith(
+                "case_law_decisions_",
+              ),
+          ),
+        );
+      }
+      decisionScans = scans;
+      throw rolledBack;
+    });
+    expect(await rejectionOf(explained)).toBe(rolledBack);
+    const dateConditions = decisionScans.filter((node) =>
+      String(node["Index Cond"] ?? "").includes("decision_date"),
+    );
+    expect(decisionScans.length).toBeGreaterThan(0);
+    // Every walk of the census bounds its index read by the date range.
+    expect(dateConditions.length).toBe(
+      decisionScans.filter((node) => node["Index Cond"] !== undefined).length,
+    );
+    expect(dateConditions.length).toBeGreaterThan(0);
+    await resetCourts();
   },
   DB_TEST_TIMEOUT_MS,
 );

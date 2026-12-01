@@ -104,6 +104,9 @@ const rangeMatches = async (
     `),
   );
   const date = sql`nullif(decision.decision_date, '-infinity'::date)`;
+  // The court-date indexes key on this expression: the range is read from
+  // them, never from the whole court.
+  const indexedDate = sql`coalesce(decision.decision_date, '-infinity'::date)`;
   const walk = rowsOf(
     countRow,
     await tx.execute(sql`
@@ -122,7 +125,7 @@ const rangeMatches = async (
         WHERE ${date} IS NULL
       ) bucket
       WHERE decision.country = ${country} AND decision.court = ${court}
-        AND ${dates === null ? sql`${date} IS NULL` : sql`${date} >= ${dates.from}::date AND ${date} < ${dates.until}::date`}
+        AND ${dates === null ? sql`${indexedDate} = '-infinity'::date` : sql`${indexedDate} >= ${dates.from}::date AND ${indexedDate} < ${dates.until}::date`}
         AND bucket.granularity IN (${granularityList(granularities)})
       GROUP BY bucket.source, bucket.granularity, bucket.period
     `),

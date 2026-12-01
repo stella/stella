@@ -305,7 +305,8 @@ $function$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.fold_case_law_calendar_batch(integer) FROM PUBLIC;--> statement-breakpoint
 
 -- The fold owner: one batch under the fold lock, or `busy` while another
--- holder (a seed batch draining its own deltas) has it.
+-- holder (a seed batch) has it. Lock order in every calendar path: the fold
+-- lock, then the seed state row (`fold_case_law_calendar_batch` takes it).
 CREATE FUNCTION public.fold_case_law_calendar_counts(batch_size integer)
 RETURNS TABLE(folded integer, done boolean, busy boolean)
 LANGUAGE plpgsql SET search_path = pg_catalog, public, pg_temp
@@ -336,6 +337,11 @@ DECLARE
   fold_done boolean;
 BEGIN
   IF batch_size IS NULL OR batch_size < 1 OR batch_size > 2048 THEN RAISE EXCEPTION 'Invalid calendar seed batch size'; END IF;
+  -- Lock order, the same in every calendar path: the fold lock, then the
+  -- seed state row. The fold owner takes them in that order too, so a seed
+  -- batch and a fold step never wait on each other in a cycle; while a batch
+  -- holds the fold lock, the owner's try finds it busy and comes back.
+  PERFORM pg_advisory_xact_lock(hashtext('case-law-calendar-fold'));
   SELECT * INTO STRICT seed FROM public.case_law_calendar_seed_state WHERE slot = 0 FOR UPDATE;
   IF seed.phase = 'complete' THEN RETURN QUERY SELECT seed.cursor, 0, true; RETURN; END IF;
   IF seed.phase = 'scan' THEN
@@ -386,8 +392,8 @@ BEGIN
   -- so it cannot hold other decision maintenance or turn readiness off.
   -- A batch is at most 256 decisions (about 770 deltas), and admission holds
   -- the seed while more than 8,192 are pending, so four fold batches cover
-  -- its own deltas and everything queued ahead of them.
-  PERFORM pg_advisory_xact_lock(hashtext('case-law-calendar-fold'));
+  -- its own deltas and everything queued ahead of them. The fold lock is
+  -- already held from the top of this function.
   SELECT result.done INTO STRICT fold_done FROM public.fold_case_law_calendar_batch(2048) result;
   IF NOT fold_done THEN
     SELECT result.done INTO STRICT fold_done FROM public.fold_case_law_calendar_batch(2048) result;

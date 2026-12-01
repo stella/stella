@@ -7,6 +7,8 @@ import { createScriptBackfillRuntime } from "@/api/db/backfill-runtime";
 import {
   caseLawCalendarCounts,
   caseLawCalendarDeltas,
+  caseLawCalendarSeedState,
+  caseLawDecisions,
   caseLawSources,
   schedulerJobs,
 } from "@/api/db/schema";
@@ -144,6 +146,120 @@ describe.skipIf(!enabled)("calendar fold (postgres)", () => {
       });
     });
   }, 30_000); // timeout: two connections and several committed folds on real PostgreSQL.
+
+  test("a seed batch and a fold step that meet mid-batch both finish", async () => {
+    await withGatedTestClients(databaseUrl(), async ({ openClient }) => {
+      const { db } = openClient({ max: 1 });
+      const { db: rowHolder } = openClient({ max: 1 });
+      const { db: seeder } = openClient({ max: 1 });
+      const { db: folder } = openClient({ max: 1 });
+      const typed = asTestRaw<SchedulerDb>(db);
+      await settle(typed);
+      await withSource(typed, async (sourceId, court) => {
+        const decisionId = createSafeId<"caseLawDecision">();
+        await db.insert(caseLawDecisions).values({
+          id: decisionId,
+          caseNumber: `calendar seed ${decisionId}`,
+          country: "CZE",
+          court,
+          language: "cs",
+          sourceId: asTestRaw(sourceId),
+          decisionDate: "2020-06-15",
+        });
+        // The seed scans this source next, from its first decision.
+        await db
+          .update(caseLawCalendarSeedState)
+          .set({ phase: "scan", sourceId: asTestRaw(sourceId), cursor: null })
+          .where(eq(caseLawCalendarSeedState.slot, 0));
+        const waiting = async (pids: number[]) =>
+          v.parse(
+            v.object({ waiting: v.number() }),
+            executedRows(
+              await db.execute(sql`
+                SELECT count(*)::integer AS waiting FROM pg_stat_activity
+                WHERE pid IN (${sql.join(
+                  pids.map((pid) => sql`${pid}`),
+                  sql`, `,
+                )}) AND wait_event_type = 'Lock'
+              `),
+            ).at(0),
+          ).waiting;
+        const pidOf = async (connection: Pick<SchedulerDb, "execute">) =>
+          v.parse(
+            v.object({ pid: v.number() }),
+            executedRows(
+              await connection.execute(sql`SELECT pg_backend_pid() AS pid`),
+            ).at(0),
+          ).pid;
+        const seederPid = await pidOf(seeder);
+        const folderPid = await pidOf(folder);
+        const untilWaiting = async (pids: number[], count: number) => {
+          for (let poll = 0; poll < 200; poll += 1) {
+            // db-await-in-loop: poll the lock waits until the step reaches them.
+            if ((await waiting(pids)) >= count) {
+              return true;
+            }
+            // db-await-in-loop: a short database-side pause between polls.
+            await db.execute(sql`SELECT pg_sleep(0.02)`);
+          }
+          return false;
+        };
+        const release = Promise.withResolvers<undefined>();
+        const held = Promise.withResolvers<undefined>();
+        // A writer holds the decision the seed must lock first.
+        const holding = rowHolder.transaction(async (tx) => {
+          await tx.execute(
+            sql`SELECT id FROM case_law_decisions WHERE id = ${decisionId} FOR UPDATE`,
+          );
+          held.resolve(undefined);
+          await release.promise;
+        });
+        await held.promise;
+        try {
+          const seeding = Result.tryPromise(
+            async () =>
+              await seeder.execute(
+                sql`SELECT * FROM public.seed_case_law_calendar_counts(256)`,
+              ),
+          );
+          expect(await untilWaiting([seederPid], 1)).toBe(true);
+          const folding = Result.tryPromise(
+            async () =>
+              await folder.execute(
+                sql`SELECT * FROM public.fold_case_law_calendar_counts(2048)`,
+              ),
+          );
+          // Let the fold reach whatever it waits on, then free the decision.
+          await untilWaiting([seederPid, folderPid], 2);
+          release.resolve(undefined);
+          await holding;
+          const [seeded, folded] = await Promise.all([seeding, folding]);
+          // The innermost cause: the database's own error.
+          const cause = (error: unknown): string => {
+            if (!(error instanceof Error)) {
+              return String(error);
+            }
+            return error.cause === undefined
+              ? error.message
+              : cause(error.cause);
+          };
+          const outcome = (result: typeof seeded) =>
+            result.isOk() ? "ok" : cause(result.error);
+          expect([outcome(seeded), outcome(folded)]).toEqual(["ok", "ok"]);
+        } finally {
+          release.resolve(undefined);
+          await holding;
+          await db
+            .update(caseLawCalendarSeedState)
+            .set({ phase: "complete", sourceId: null, cursor: null })
+            .where(eq(caseLawCalendarSeedState.slot, 0));
+          await db
+            .delete(caseLawDecisions)
+            .where(eq(caseLawDecisions.id, decisionId));
+        }
+      });
+    });
+  }, 30_000); // timeout: three connections meeting on row and advisory locks on real PostgreSQL.
 
   test("a fold run that finds the calendar lock held keeps folding once it is free", async () => {
     await withGatedTestClients(databaseUrl(), async ({ openClient }) => {
