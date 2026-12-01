@@ -36,6 +36,7 @@ import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
 import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
 
 import {
@@ -138,7 +139,9 @@ const AdvanceDeductionForm = ({
   const money = (amount: number) =>
     formatCurrencyAmount(amount, invoice.currency);
 
-  const save = useMutation({
+  const saveDeductions = resourceMutation({
+    mutation: "deductInvoiceAdvances",
+    queryClient,
     mutationFn: async (deductions: readonly AdvanceDeductionInput[]) =>
       await invokeCapability("invoices.update", async (request) =>
         unwrapApiResponse(
@@ -159,6 +162,9 @@ const AdvanceDeductionForm = ({
             ),
         ),
       ),
+  });
+  const save = useMutation({
+    mutationFn: saveDeductions,
     onSuccess: async () => {
       await queryClient.invalidateQueries({
         queryKey: invoicesKeys.all(workspaceId),

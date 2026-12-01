@@ -7,7 +7,7 @@ import {
 } from "@stll/money";
 
 /** A paid advance the draft can deduct, as the invoice read lists it. */
-export type DeductibleAdvance = {
+type DeductibleAdvance = {
   id: string;
   /** The most this draft may deduct: paid, less what other invoices deduct. */
   deductibleAmount: number;
