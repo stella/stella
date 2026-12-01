@@ -3,10 +3,10 @@ import { validateOnlineConstraints } from "./online-ddl";
 import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
-const INTRODUCED_BY = "20261201024000_case_law_decision_source_redistribution";
+const INTRODUCED_BY = "20261201031600_case_law_decision_source_redistribution";
 
 /**
- * The value check migration 20261201024000 adds NOT VALID. Every existing
+ * The value check migration 20261201031600 adds NOT VALID. Every existing
  * row holds the constant `allowed` default, so it already passes; there is
  * no data work, only the validation.
  */

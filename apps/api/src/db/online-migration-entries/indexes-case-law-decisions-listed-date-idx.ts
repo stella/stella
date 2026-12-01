@@ -11,7 +11,7 @@ import type {
 
 const LISTED_PREDICATE = listedCaseLawDecisionIndexPredicateSql();
 const LISTED_DEFINITION = listedCaseLawDecisionIndexDefinitionPredicateSql();
-const INTRODUCED_BY = "20261201024000_case_law_decision_source_redistribution";
+const INTRODUCED_BY = "20261201031600_case_law_decision_source_redistribution";
 
 /** One listing walk: the country, then `keys`, then the walk's sort key. */
 const listedDateIndex = (
