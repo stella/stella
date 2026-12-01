@@ -276,7 +276,8 @@ const citedProvisions = (
   const number = match?.at(1);
   const subdivisions =
     match === null ? null : readSectionSubdivisions(match.at(3) ?? "", profile);
-  if (number === undefined || subdivisions === null) {
+  const sectionNumber = parseIntegerToken(number, { sign: "unsigned" });
+  if (number === undefined || subdivisions === null || sectionNumber.isErr()) {
     return [];
   }
   const suffix = match?.at(2)?.toLowerCase() ?? null;
@@ -298,7 +299,7 @@ const citedProvisions = (
       citedAnchor: subdivided
         ? renderProvisionAnchor(profile, {
             unit,
-            section: Number.parseInt(number, 10),
+            section: sectionNumber.value,
             sectionSuffix: suffix,
             ...subdivisions,
           })
