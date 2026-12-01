@@ -2008,7 +2008,7 @@
         "$TURBO_ROOT$/apps/web/src/i18n/namespaces/en/chat.json",
         "$TURBO_ROOT$/apps/web/src/fonts.css",
         "$TURBO_ROOT$/apps/web/public/fonts/**",
-        "$TURBO_ROOT$/docs/data-export/**",
+        "$TURBO_ROOT$/apps/landing/public/schemas/**",
         "$TURBO_ROOT$/apps/desktop/src-tauri/Cargo.toml",
         "$TURBO_ROOT$/apps/desktop/src-tauri/src/http_client.rs",
         "$TURBO_ROOT$/packages/mcp-apps/src/**",

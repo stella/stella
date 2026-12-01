@@ -1129,7 +1129,7 @@ const GENERATOR_DECLARATIONS = [
   {
     id: "data-export-schema",
     outputKind: "committed",
-    outputs: ["docs/data-export/stella-data-export.v1.schema.json"],
+    outputs: ["apps/landing/public/schemas/stella-data-export.v1.schema.json"],
     inputs: [
       "apps/api/scripts/generate-data-export-schema.ts",
       "scripts/generated-artifacts.ts",
