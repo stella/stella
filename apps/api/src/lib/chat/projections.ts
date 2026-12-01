@@ -37,6 +37,7 @@ import {
   ENTITY_CHECK_UNAVAILABLE_REASONS,
 } from "@stll/business-registries/entity-checks";
 import { TEMPLATE_WARNING_CODES } from "@stll/docx-engine/template-warnings";
+import { DECISION_PARAGRAPH_NUMBERING } from "@stll/legal-ast/court-paragraph-number";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { READER_TEXT_QUOTE_ORPHAN_REASONS } from "@stll/legal-ast/reader-text-quote";
 
@@ -1867,15 +1868,26 @@ const caseLawDecisionProjection = v.strictObject({
   matches: v.optional(
     v.strictObject({
       hitCount: v.number(),
+      numbering: v.pipe(
+        v.picklist(DECISION_PARAGRAPH_NUMBERING),
+        v.description(
+          "court: paragraphs carry the court's own numbers; a paragraph that has one is labelled and linked (#par=) by it. none: no stored paragraph carries one, so cite the decision, never a position.",
+        ),
+      ),
       paragraphs: v.array(
         v.strictObject({
           position: v.pipe(
             v.number(),
             v.description(
-              "Stella 1-based passage position, independent of the publisher label.",
+              "Stella 1-based passage position, independent of the court's numbering: never a paragraph number to cite.",
             ),
           ),
-          label: v.nullable(v.string()),
+          label: v.pipe(
+            v.nullable(v.string()),
+            v.description(
+              "The court's paragraph number when the url ends #par= with it; otherwise a number the paragraph prints at its start (never a court pinpoint), or null.",
+            ),
+          ),
           headingPath: v.pipe(
             v.array(v.string()),
             v.description(

@@ -302,7 +302,6 @@
         "status": "Mudanças de status"
       },
       "noMatches": "Nenhuma ação corresponde a estes filtros.",
-      "noStatus": "Sem status",
       "none": "Nenhuma ação ainda",
       "reasonUnrecorded": "Nenhum motivo registrado: isto foi feito antes de os motivos serem obrigatórios.",
       "runButton": "Histórico da revisão",

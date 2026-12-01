@@ -3,11 +3,11 @@ import * as v from "valibot";
 
 import {
   DESKTOP_RUNNER_CLOSE,
+  DESKTOP_RUNNER_COMPLETION_PROTOCOL,
   DESKTOP_RUNNER_DESKTOP_MESSAGE,
   DESKTOP_RUNNER_FRAME_REJECTION,
   DESKTOP_RUNNER_PROTOCOL,
   DESKTOP_RUNNER_SERVER_MESSAGE,
-  DESKTOP_RUNNER_SITE_GRANTS_PROTOCOL,
   type DesktopRunnerClose,
   type DesktopRunnerDesktopMessage,
   type DesktopRunnerLimits,
@@ -222,6 +222,50 @@ type SessionState = {
   readonly intervals: Timer[];
 };
 
+/** A stored completion `run.start`: sent as stored, with no token or files. */
+const completionStartPayloadSchema = v.looseObject({
+  kind: v.literal("completion"),
+});
+
+const isCompletionStart = (command: PendingCommand) =>
+  command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart &&
+  v.is(completionStartPayloadSchema, command.payload);
+
+/** A stored completion's files, each with the key its link is signed for. */
+const completionAttachmentsSchema = v.looseObject({
+  attachments: v.optional(
+    v.array(v.object({ path: v.string(), s3Key: v.string() })),
+  ),
+});
+
+/**
+ * A stored completion as sent: its files' links signed now, and none for a
+ * completion without files. A payload that does not read is passed on as
+ * stored, for the send check to refuse.
+ */
+const withSignedAttachments = async (
+  state: SessionState,
+  payload: unknown,
+): Promise<unknown> => {
+  const stored = v.safeParse(completionAttachmentsSchema, payload);
+  if (!stored.success || stored.output.attachments === undefined) {
+    return payload;
+  }
+  return {
+    ...stored.output,
+    attachments: await Promise.all(
+      stored.output.attachments.map(async ({ path, s3Key }) => ({
+        path,
+        url: await state.context.signAttachmentLink({
+          s3Key,
+          userId: state.binding.userId,
+          organizationId: state.binding.organizationId,
+        }),
+      })),
+    ),
+  };
+};
+
 const runStartPayloadSchema = v.looseObject({
   mcp: v.looseObject({}),
   attachments: v.optional(
@@ -353,7 +397,9 @@ const compose = async (
   command: PendingCommand,
 ): Promise<Composed> => {
   let candidate = command.payload;
-  if (command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart) {
+  if (isCompletionStart(command)) {
+    candidate = await withSignedAttachments(state, command.payload);
+  } else if (command.kind === DESKTOP_RUNNER_SERVER_MESSAGE.runStart) {
     const stored = v.safeParse(runStartPayloadSchema, command.payload);
     if (!stored.success) {
       return { type: "unreadable", reason: "its MCP server does not read" };
@@ -496,8 +542,8 @@ const deliverPending = async (
  * the check and nothing of it goes out. A `run.start` whose run ended since
  * the read is skipped; one recorded as delivered that never went out (the
  * socket closed or filled up) is released, so it keeps the pickup window.
- * A command the desktop's protocol does not know is passed over: such a
- * desktop keeps the website approvals its runs started with.
+ * A command the desktop's protocol does not know is passed over: a
+ * completion run on a desktop that came back on an older protocol.
  * `full` when another page may follow.
  */
 const deliverPage = async (
@@ -524,9 +570,11 @@ const deliverPage = async (
     const resend =
       command.kind !== DESKTOP_RUNNER_SERVER_MESSAGE.runStart ||
       !held.has(command.runId);
+    // A desktop that came back on a protocol before completion runs is never
+    // sent one; the run ends once it is not accepted in time.
     const known =
-      command.kind !== DESKTOP_RUNNER_SERVER_MESSAGE.runSiteGrants ||
-      protocol >= DESKTOP_RUNNER_SITE_GRANTS_PROTOCOL;
+      !isCompletionStart(command) ||
+      protocol >= DESKTOP_RUNNER_COMPLETION_PROTOCOL;
     composed.push({
       command,
       message: resend && known ? await outgoing(state, command) : null,

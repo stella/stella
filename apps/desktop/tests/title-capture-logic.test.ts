@@ -92,6 +92,25 @@ describe("which gate keeps an app's window titles out", () => {
     expect(explainedBrowsers(nameOnly, [CHROME.identifier], NONE)).toEqual([]);
   });
 
+  test("a password manager keeps its name only on both platforms, and asks for nothing", () => {
+    const untrusted = {
+      ...SETTINGS,
+      detailsAccess: "accessibilityRequired",
+    } satisfies TitleCaptureSettings;
+    for (const identifier of ["com.1password.1password", "1Password.exe"]) {
+      expect(titleGate(SETTINGS, identifier)).toEqual({
+        type: "passwordManager",
+      });
+      // Granting Accessibility would still record no title for it.
+      expect(missingTitlesReason(untrusted, [identifier], NONE)).toEqual({
+        type: "none",
+      });
+    }
+    expect(
+      titleGate({ ...SETTINGS, captureDetails: false }, "1password.exe"),
+    ).toEqual({ type: "detailsOff" });
+  });
+
   test("missing Accessibility closes every app ahead of a browser's own consent", () => {
     const untrusted = {
       ...SETTINGS,

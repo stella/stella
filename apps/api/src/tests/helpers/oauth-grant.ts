@@ -155,9 +155,12 @@ type AuthorizationStart = {
   redirect: URL;
 };
 
-/** Start an authorization request as the signed-in browser. */
+/** A browser that holds no session, as an MCP client's first visitor arrives. */
+export const SIGNED_OUT_BROWSER = { cookieHeader: () => "" };
+
+/** Start an authorization request as the browser, signed in or not. */
 export const authorizeOAuthClient = async (
-  browser: HumanBrowser,
+  browser: Pick<HumanBrowser, "cookieHeader">,
   client: RegisteredOAuthClient,
   // `null` sends no `scope` parameter at all.
   scope: string | null = GRANTED_SCOPES.join(" "),
@@ -183,7 +186,9 @@ export const authorizeOAuthClient = async (
       new Request(authorizeUrl.href, {
         headers: {
           accept: "application/json",
-          cookie: browser.cookieHeader(),
+          ...(browser.cookieHeader() === ""
+            ? {}
+            : { cookie: browser.cookieHeader() }),
           "x-forwarded-for": address,
           [AUTH_CLIENT_ADDRESS_HEADER]: address,
         },
@@ -194,8 +199,44 @@ export const authorizeOAuthClient = async (
   return { codeVerifier, redirect: new URL(authorized.url) };
 };
 
+/**
+ * The organization step's continue call once the browser has signed in and
+ * picked its organization: the signed query travels in the body, as the web
+ * client posts it from the page's fragment. Returns the raw response.
+ */
+export const requestOAuthContinue = async ({
+  browser,
+  signedQuery,
+}: {
+  browser: Pick<HumanBrowser, "cookieHeader">;
+  signedQuery: string;
+}): Promise<Response> => {
+  const address = nextClientAddress();
+  return await getAuth().handler(
+    new Request(getAuthEndpointUrl("oauth2/continue"), {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        cookie: browser.cookieHeader(),
+        "x-forwarded-for": address,
+        [AUTH_CLIENT_ADDRESS_HEADER]: address,
+      },
+      body: JSON.stringify({
+        selected: true,
+        postLogin: true,
+        oauth_query: signedQuery,
+      }),
+    }),
+  );
+};
+
+/** The organization step's continue call; the URL it sends the browser to. */
+export const continueOAuthClient = async (
+  options: Parameters<typeof requestOAuthContinue>[0],
+): Promise<URL> => await readOAuthRedirect(await requestOAuthContinue(options));
+
 type ConsentOptions = {
-  browser: HumanBrowser;
+  browser: Pick<HumanBrowser, "cookieHeader">;
   consentPage: URL;
 };
 

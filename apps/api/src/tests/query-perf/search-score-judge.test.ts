@@ -27,6 +27,7 @@ const measurement = (
     engineRequestedHits: 300,
     engineMaxStartOffset: 0,
     engineOrLeaves: 20,
+    engineDepth: 3,
     ...overrides.work,
   },
   quality: {
@@ -100,7 +101,9 @@ describe("the scorecard verdict", () => {
     { change: "shortened", page: ["a", "b", "c"] },
     { change: "extended", page: ["a", "b", "c", "d", "e"] },
   ])("a $change page fails, however good its work", ({ page }) => {
-    const rows = judged(measurement({ page, work: { pgSharedBlocks: 99 } }));
+    const rows = judged(
+      measurement({ page: [...page], work: { pgSharedBlocks: 99 } }),
+    );
     expect(rows.filter(isFailingRow).map(({ stage }) => stage)).toEqual([
       "results",
     ]);
@@ -132,7 +135,7 @@ describe("the scorecard verdict", () => {
     expect(table).toContain(
       `| term/none/1/first | pgStatements | 10 | 11 | +1 | ${SEARCH_SCORE_VERDICT.rose} |`,
     );
-    expect(table).toContain("13 of 14 rows unchanged.");
+    expect(table).toContain("14 of 15 rows unchanged.");
   });
 });
 

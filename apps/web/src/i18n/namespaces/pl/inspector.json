@@ -302,7 +302,6 @@
         "status": "Zmiany statusu"
       },
       "noMatches": "Żadne działanie nie pasuje do tych filtrów.",
-      "noStatus": "Bez statusu",
       "none": "Brak działań",
       "reasonUnrecorded": "Nie zapisano powodu: działanie podjęto, zanim powód stał się wymagany.",
       "runButton": "Historia weryfikacji",

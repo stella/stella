@@ -1,5 +1,43 @@
 # @stll/ui
 
+## 0.97.0
+
+### Minor Changes
+
+- [#9960](https://github.com/stella/stella/pull/9960) [`b6d8c20`](https://github.com/stella/stella/commit/b6d8c204f15953cd2bd3608cd537a376bc7e099e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Support empty task names in the task command and render unnamed tasks with a localized label in the shared UI.
+
+## 0.96.0
+
+### Minor Changes
+
+- [#9959](https://github.com/stella/stella/pull/9959) [`8860e10`](https://github.com/stella/stella/commit/8860e1070f98cbeebc61f1874e7691c7a6658212) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep kanban cells neutral at rest, use a compact add-card button, and show lane column counts when the cards are collapsed. Pass `uncategorizedLabel` to `buildKanbanBoardMatrix` as a function of the grouping property ID.
+
+### Patch Changes
+
+- [#9980](https://github.com/stella/stella/pull/9980) [`bc62905`](https://github.com/stella/stella/commit/bc6290522e4a7da6a56d5d8a6adf4681a7a8e798) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Keep empty kanban cells without an add action transparent at rest while preserving their drop area and drag-over feedback.
+
+## 0.95.0
+
+### Minor Changes
+
+- [#9939](https://github.com/stella/stella/pull/9939) [`83ddfa0`](https://github.com/stella/stella/commit/83ddfa02f137a1851f0180821ae0a9d112a4ec6c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ChoiceFace` draws one row of a list of choices as `Label`'s `choice` variant does, for a pending list whose options wait on data.
+
+## 0.94.0
+
+### Minor Changes
+
+- [#9870](https://github.com/stella/stella/pull/9870) [`b29734c`](https://github.com/stella/stella/commit/b29734c175cbeb8023585d1899df5ee06184f75d) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `ListItem` takes `layout="wrap"` for a row with several actions: when the text and the actions do not fit side by side, the actions move under the text and wrap among themselves.
+
+### Patch Changes
+
+- [#9934](https://github.com/stella/stella/pull/9934) [`e443f07`](https://github.com/stella/stella/commit/e443f07f19341a79c9bc1a472498657ccae886b2) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Textarea` with `maxRows` now also keeps the lines its placeholder is written on as its minimum height (never more than `maxRows`), so a placeholder with more lines than `rows` stays inside the field.
+
+## 0.93.1
+
+### Patch Changes
+
+- [#9663](https://github.com/stella/stella/pull/9663) [`ccec094`](https://github.com/stella/stella/commit/ccec094af05d5e333ec7b6badbb7b988c0564562) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Textarea` with `maxRows` now keeps `rows` lines as its minimum height (never more than `maxRows`), so an empty field that grows with its content shows its whole placeholder.
+
 ## 0.93.0
 
 ### Minor Changes

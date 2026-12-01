@@ -302,7 +302,6 @@
         "status": "Status changes"
       },
       "noMatches": "No actions match these filters.",
-      "noStatus": "No status",
       "none": "No actions yet",
       "reasonUnrecorded": "No reason recorded: this was done before reasons were required.",
       "runButton": "Review history",

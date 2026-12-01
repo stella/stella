@@ -8,6 +8,7 @@ import { organization, user } from "@/api/db/auth-schema";
 import type { rootDb, Transaction } from "@/api/db/root";
 import {
   documentProcessingRuns,
+  documentUnderstandingRecords,
   entities,
   entityVersions,
   extractedContent,
@@ -37,6 +38,7 @@ import {
   SEARCH_INDEX_FAILURE_CODE,
 } from "@/api/lib/document-processing-queue-policy";
 import { persistManualOcrRun } from "@/api/lib/document-processing-request";
+import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { LIMITS } from "@/api/lib/limits";
 import { restoreManualOcrRunAfterProjectionLoss } from "@/api/lib/search/document-processing-manual-ocr-restore";
 import { upsertSearchDocument } from "@/api/lib/search/index-entity";
@@ -290,6 +292,26 @@ const seedFailedSearchReplay = async (
     iv: Buffer.alloc(12),
     charCount: 4,
   });
+  // The run recorded its file's structure before indexing failed: only
+  // indexing is left to replay.
+  await db
+    .insert(documentUnderstandingRecords)
+    .values({
+      entityId: source.entityId,
+      entityVersionId: source.entityVersionId,
+      fieldId: source.fieldId,
+      id: createSafeId<"documentUnderstandingRecord">(),
+      organizationId,
+      sourceFileId: source.sourceFileId,
+      sourceSha256Hex: source.sourceSha256Hex,
+      structureBuiltAt: new Date("2026-11-30T12:00:00Z"),
+      structureCiphertext: Buffer.from("sealed structure"),
+      structureIv: Buffer.alloc(12),
+      structureSource: "ocr",
+      structureVersion: DOCUMENT_STRUCTURE_VERSION,
+      workspaceId,
+    })
+    .onConflictDoNothing();
   return id;
 };
 

@@ -62,6 +62,7 @@ import {
   WrappedParagraphRun,
 } from "./document-ast-text";
 import type { TextAnchor } from "./document-ast-text";
+import { enumeratedItems } from "./enumerated-text.logic";
 import { locateExternalCjeuCitations } from "./fallback-legal-anchors";
 import { HeadnoteBlock } from "./headnote-block";
 import type { HeadnoteOrigin } from "./headnote-block";
@@ -318,6 +319,46 @@ const EditorialSupplementBody = ({
           ranges={ranges}
         />
       );
+
+      const items =
+        variant === "legal-sentence" && block.type === "paragraph"
+          ? enumeratedItems(block.text)
+          : null;
+      if (items !== null) {
+        return (
+          <p
+            className={cn(READER_PROSE_CLASS, "space-y-2")}
+            data-anchor={blockAnchorId}
+            key={block.start}
+          >
+            {items.map((item, index) => (
+              <span className="block" key={item.start}>
+                <InlineContent
+                  activeMatchIndex={activeMatchIndex}
+                  anchors={anchors}
+                  initialOffset={block.start + item.start}
+                  inlines={[
+                    {
+                      text: block.text.slice(item.start, item.end),
+                      type: "text",
+                    },
+                  ]}
+                  pieceId={pieceId}
+                  ranges={ranges}
+                />
+                {/* The publisher's separator stays in the text, unseen, so
+                    a selection's offsets still count every character. */}
+                <span className="sr-only">
+                  {block.text.slice(
+                    item.end,
+                    items[index + 1]?.start ?? item.end,
+                  )}
+                </span>
+              </span>
+            ))}
+          </p>
+        );
+      }
 
       return block.type === "heading" ? (
         <h5

@@ -318,10 +318,6 @@ export const searchCaseLawCountries = async ({
             query,
             limit,
             country,
-            // Callers read the page only: the facets and total the handler
-            // would aggregate over each country's whole result set are
-            // never read.
-            describeResultSet: false,
             ...(position.cursor === undefined
               ? {}
               : { cursor: position.cursor }),

@@ -18,8 +18,8 @@ import {
   evidenceTokens,
   learn,
   LEARNED_HALF_LIFE_MS,
-  matchingRule,
   type MatterLearning,
+  prepareMatterRuleMatcher,
   ruleProposals,
   type SegmentEvidence,
   suggestedMatterIds,
@@ -216,20 +216,18 @@ describe("member rules", () => {
       value: "C:\\Matters\\2024-017\\",
       matterId: "lease",
     } as const;
-    const isOpen = () => true;
-    expect(
-      matchingRule(
-        [rule],
-        document("c:/matters/2024-017/Draft v3.docx"),
-        isOpen,
-      ),
-    ).toBe(rule);
-    expect(
-      matchingRule([rule], document("C:/Matters/2024-018/Draft.docx"), isOpen),
-    ).toBeNull();
-    expect(
-      matchingRule([rule], document("C:/Matters/2024-017/x.docx"), () => false),
-    ).toBeNull();
+    const match = prepareMatterRuleMatcher([rule], () => true);
+    expect(match(document("c:/matters/2024-017/Draft v3.docx"))).toEqual({
+      type: "matched",
+      rule,
+    });
+    expect(match(document("C:/Matters/2024-018/Draft.docx"))).toEqual({
+      type: "none",
+    });
+    const matchClosed = prepareMatterRuleMatcher([rule], () => false);
+    expect(matchClosed(document("C:/Matters/2024-017/x.docx"))).toEqual({
+      type: "none",
+    });
   });
 
   test("the second confirmation of the same evidence proposes a rule; declining it stops the proposal", () => {

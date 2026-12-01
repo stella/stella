@@ -28,6 +28,7 @@ import {
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { COUNTRY_CODES } from "@stll/country-codes";
+import { decisionParagraphNumbering } from "@stll/legal-ast/court-paragraph-number";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import {
@@ -47,6 +48,7 @@ import {
   readsSharedPublicLawCorpus,
   STORED_ONLY_DOCUMENT_HYDRATION,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
+import { createCaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
 import { searchCallCountry } from "@/api/handlers/case-law/decisions/search-call-shape";
 import { interpretDecisionQuery } from "@/api/handlers/case-law/decisions/search-interpretation";
 import {
@@ -73,7 +75,6 @@ import {
   readDecisionReviews,
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
-import { callScopedCaseLawFilterScopeReader } from "@/api/lib/case-law/filter-country-scope";
 import { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
 import { withFacetValues } from "@/api/lib/case-law/search-warnings";
 import {
@@ -463,7 +464,7 @@ const readCaseLawDecisionArgsSchema = nullAsAbsent(
         v.string(),
         v.maxLength(LIMITS.caseLawIdentifierMaxLength),
         v.description(
-          "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, publisher label/null, verbatim enclosing headingPath and deep link. If none, matches.warnings names the words and next query. Replaces paging; no page/full.",
+          "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full.",
         ),
       ),
     ),
@@ -1881,7 +1882,7 @@ const searchCaseLawWork = async ({
     queries,
     reportProgress,
   );
-  const readFilterScope = callScopedCaseLawFilterScopeReader();
+  const callScope = createCaseLawSearchCallScope();
   const outcomes = await mapWithConcurrency({
     items: requests.map((request, lane) => ({ ...request, lane })),
     limit: LIMITS.caseLawSearchQueriesMax,
@@ -1895,7 +1896,7 @@ const searchCaseLawWork = async ({
             caseLawDb: caseLawReaderFor(context),
             observer,
             signal,
-            readFilterScope,
+            callScope,
           }),
       );
       reportFinishedPhrasing(lane, outcome);
@@ -2212,6 +2213,8 @@ const decisionTextPart = ({
       ...versioning,
       matches: {
         hitCount: found.hitCount,
+        numbering:
+          located === null ? "none" : decisionParagraphNumbering(located),
         paragraphs: found.paragraphs.map((paragraph) => ({
           position: paragraph.position,
           label: paragraph.label,

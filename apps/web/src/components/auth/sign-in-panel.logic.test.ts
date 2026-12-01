@@ -153,14 +153,39 @@ const everyOption = resolveSignInOptions({
 });
 
 describe("last-used sign-in method", () => {
-  test.each(Object.values(SIGN_IN_METHOD))(
-    "keeps %s when the page offers it",
-    (method) => {
-      expect(
-        resolveLastUsedSignInMethod({ stored: method, options: everyOption }),
-      ).toBe(method);
-    },
-  );
+  test.each(
+    Object.values(SIGN_IN_METHOD).filter(
+      (method) => method !== SIGN_IN_METHOD.password,
+    ),
+  )("keeps %s when the page offers it", (method) => {
+    expect(
+      resolveLastUsedSignInMethod({ stored: method, options: everyOption }),
+    ).toBe(method);
+  });
+
+  test("keeps a password sign-in only where the first screen has a password form", () => {
+    expect(
+      resolveLastUsedSignInMethod({
+        stored: SIGN_IN_METHOD.password,
+        options: everyOption,
+      }),
+    ).toBeNull();
+    const passwordWithoutCodes = resolveSignInOptions({
+      authCapabilities: {
+        ...authCapabilities,
+        emailOtp: false,
+        localPassword: true,
+        social: { google: true, microsoft: true, apple: true },
+      },
+      socialProviderFlags: { google: true, microsoft: true, apple: true },
+    });
+    expect(
+      resolveLastUsedSignInMethod({
+        stored: SIGN_IN_METHOD.password,
+        options: passwordWithoutCodes,
+      }),
+    ).toBe(SIGN_IN_METHOD.password);
+  });
 
   test.each([null, "", "passkey", "constructor", "GOOGLE"])(
     "ignores a missing or unknown stored value (%p)",

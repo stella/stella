@@ -177,6 +177,7 @@
       "remove": "Quitar el filtro {filter}",
       "showInCountry": "Mostrar {filter} en {country}"
     },
+    "filtersUnavailable": "No se han podido cargar los filtros.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Actualizaciones de jurisprudencia desactivadas",
@@ -345,8 +346,6 @@
       "abstract": "Resumen",
       "appealReviews": {
         "conflict": "La información sobre la revisión es incompleta o contradictoria. Es necesario verificar el resultado.",
-        "corpusOnly": "No se encontró en el corpus disponible ninguna resolución que revise esta resolución. Esto no demuestra que no exista un recurso.",
-        "noneFound": "No se encontró una resolución revisora",
         "overturned": "Revocada o modificada",
         "partly": "Revocada parcialmente",
         "reviewedBy": "Resoluciones revisoras",

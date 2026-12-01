@@ -76,7 +76,7 @@ describe("domain-schemas", () => {
         512,
       ],
       ["taskStatusFilterSchema", taskStatusFilterSchema, 1, 32],
-      ["taskNameSchema", taskNameSchema, 1, 255],
+      ["taskNameSchema", taskNameSchema, 0, 255],
       ["ianaTimeZoneIdSchema", ianaTimeZoneIdSchema, 1, 64],
       [
         "timeEntryNarrativeInputSchema",

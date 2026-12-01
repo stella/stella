@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
+
 import { backfillEntrypoints } from "./backfill-entrypoint";
 
 const after = "00000000-0000-0000-0000-000000000123";
@@ -73,6 +75,15 @@ describe("converted backfill entrypoints wire operator input to the gated runtim
         name: `legislation-version-changes:${after}//eli/cz/sb/2012/89`,
         tableName: "legislation_documents",
         initialSize: 12,
+      },
+    },
+    {
+      entrypoint: "document-structure",
+      args: [],
+      expected: {
+        name: `document-structure:v${DOCUMENT_STRUCTURE_VERSION}`,
+        tableName: "document_processing_runs",
+        initialSize: 200,
       },
     },
     {

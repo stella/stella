@@ -15,8 +15,16 @@ import type {
 } from "@better-auth/sso";
 import { sso } from "@better-auth/sso";
 import { getSessionFromCtx } from "better-auth/api";
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
+import { Extractor } from "samlify";
 import * as v from "valibot";
+
+import {
+  SSO_PROVIDER_START_FIELD,
+  SSO_PROVIDER_START_REFUSED_CODE,
+  ssoLaunchUrl,
+  ssoProviderStartUrl,
+} from "@stll/api-contract/sso";
 
 import { SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
 import { env } from "@/api/env";
@@ -464,29 +472,107 @@ const SSO_OPTIONS = {
 const SAML_RELAY_STATE_COOKIE = "relay_state";
 
 /**
- * Better Auth's cookie overrides for SSO: the SAML RelayState cookie is
- * SameSite=None, so the identity provider's form post to the assertion
- * consumer carries it.
+ * The cookie the assertion consumer leaves, signed with the provider id, when
+ * it sends a provider-started sign-in back to start here. While it lives, a
+ * second unsolicited response is not restarted again, and the web may start
+ * that provider's sign-in without a click.
+ */
+const SSO_PROVIDER_START_COOKIE = "sso_provider_start";
+const SSO_PROVIDER_START_MAX_AGE_SECONDS = 300;
+
+/**
+ * The cookie a completed SAML sign-in leaves, signed with its provider id:
+ * the person chose that provider in this browser before. Only then does an
+ * identity-provider-started sign-in start here without a click; elsewhere it
+ * lands on the provider's sign-in button, because a signed response from an
+ * identity provider proves nothing about what this browser's user wants.
+ */
+const SSO_PROVIDER_SIGNED_IN_COOKIE = "sso_provider_signed_in";
+/** Browsers cap a cookie's lifetime at 400 days. */
+const SSO_PROVIDER_SIGNED_IN_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
+
+/**
+ * Better Auth's cookie overrides for SSO: the SAML RelayState, provider start
+ * and provider signed-in cookies are SameSite=None, so the identity
+ * provider's form post to the assertion consumer carries them.
  */
 export const SSO_COOKIE_OVERRIDES = {
   [SAML_RELAY_STATE_COOKIE]: {
+    attributes: { sameSite: "none", secure: true, httpOnly: true },
+  },
+  [SSO_PROVIDER_START_COOKIE]: {
+    attributes: { sameSite: "none", secure: true, httpOnly: true },
+  },
+  [SSO_PROVIDER_SIGNED_IN_COOKIE]: {
     attributes: { sameSite: "none", secure: true, httpOnly: true },
   },
 } as const satisfies NonNullable<
   NonNullable<BetterAuthOptions["advanced"]>["cookies"]
 >;
 
+/** The plugin's error code for a response that answers no request. */
+const SAML_UNSOLICITED_RESPONSE = "unsolicited_response";
+
 /**
- * Accepts a post to the assertion consumer only when the signed RelayState
- * cookie the sign-in set names the posted RelayState; otherwise returns to
- * the web sign-in page with `sso_browser_mismatch`.
+ * Whether a posted SAML response answers a request: its root element's
+ * `InResponseTo`, read with the same samlify extractor the plugin's
+ * validation reads it with. Unverified: it only routes the post.
  */
-const requireRelayStateCookie = createAuthMiddleware(async (ctx) => {
+const postedResponseKind = (
+  samlResponse: unknown,
+): "answers_request" | "unsolicited" | "unreadable" => {
+  if (typeof samlResponse !== "string" || samlResponse.length > 262_144) {
+    return "unreadable";
+  }
+  const extracted = Result.try((): unknown =>
+    Extractor.extract(
+      // A SAML message is UTF-8; bytes that are not read as unreadable.
+      new TextDecoder("utf-8", { fatal: true }).decode(
+        Buffer.from(samlResponse.replace(/\s+/gu, ""), "base64"),
+      ),
+      [
+        {
+          key: "response",
+          localPath: ["Response"],
+          attributes: ["ID", "InResponseTo"],
+        },
+      ],
+    ),
+  );
+  if (extracted.isErr() || !isRecord(extracted.value)) {
+    return "unreadable";
+  }
+  const response = extracted.value["response"];
+  if (!isRecord(response) || typeof response["id"] !== "string") {
+    return "unreadable";
+  }
+  const inResponseTo = response["inResponseTo"];
+  return typeof inResponseTo === "string" && inResponseTo !== ""
+    ? "answers_request"
+    : "unsolicited";
+};
+
+/**
+ * Routes a post to the assertion consumer:
+ *
+ * - One whose RelayState the signed RelayState cookie this browser holds
+ *   names goes on to the plugin.
+ * - One that answers no request at all (no `InResponseTo`, the identity
+ *   provider started the sign-in) goes on to the plugin too, which verifies
+ *   it and refuses it as unsolicited: it never signs anyone in, and
+ *   {@link restartProviderStartedSignIn} sends the browser to that
+ *   provider's sign-in here instead.
+ * - Any other post (it answers a request this browser did not start, cannot
+ *   be read, or names no SAML provider) returns to the web sign-in page with
+ *   `sso_browser_mismatch`, offering a known provider's sign-in again.
+ */
+const routeAssertionConsumerPost = createAuthMiddleware(async (ctx) => {
   if (ctx.method !== "POST") {
     return;
   }
   const body: unknown = ctx.body;
-  const relayState = isRecord(body) ? body["RelayState"] : undefined;
+  const fields = isRecord(body) ? body : {};
+  const relayState = fields["RelayState"];
   const bound = await ctx.getSignedCookie(
     ctx.context.createAuthCookie(SAML_RELAY_STATE_COOKIE).name,
     ctx.context.secret,
@@ -498,10 +584,129 @@ const requireRelayStateCookie = createAuthMiddleware(async (ctx) => {
   ) {
     return;
   }
+  const providerId =
+    ssoCallbackProviderId(ctx) ??
+    panic("an assertion consumer names its provider");
+  const known = await isSamlProvider(ctx.context.adapter, providerId);
+  if (known && postedResponseKind(fields["SAMLResponse"]) === "unsolicited") {
+    return;
+  }
+  throw ctx.redirect(browserMismatchUrl(known ? providerId : null));
+});
+
+/**
+ * The web sign-in page with `sso_browser_mismatch`; with a provider, it
+ * offers that provider's sign-in again.
+ */
+const browserMismatchUrl = (providerId: string | null): string => {
   // The web app serves the sign-in page; PUBLIC_URL can be the API origin.
-  const signInPage = new URL("/auth", env.FRONTEND_URL);
+  const signInPage =
+    providerId === null
+      ? new URL("/auth", env.FRONTEND_URL)
+      : ssoLaunchUrl({ origin: env.FRONTEND_URL, providerId });
   signInPage.searchParams.set("error", SSO_REJECTION_CODE.browserMismatch);
-  throw ctx.redirect(signInPage.toString());
+  return signInPage.toString();
+};
+
+/** Whether `providerId` names a stored SAML provider. */
+const isSamlProvider = async (
+  fallbackAdapter: Parameters<typeof getCurrentAdapter>[0],
+  providerId: string,
+): Promise<boolean> => {
+  const adapter = await getCurrentAdapter(fallbackAdapter);
+  const provider = await adapter.findOne<{ samlConfig: string | null }>({
+    model: "ssoProvider",
+    where: [{ field: "providerId", value: providerId }],
+    select: ["samlConfig"],
+  });
+  return (provider?.samlConfig ?? null) !== null;
+};
+
+/**
+ * A response the identity provider started, which the plugin verified and
+ * refused as unsolicited, lands on that provider's sign-in page here instead
+ * of an error. In a browser that completed a sign-in with that provider
+ * before, the page starts the provider's sign-in at once, and the person,
+ * signed in at the identity provider, needs no prompt; anywhere else it shows
+ * the provider's sign-in button, so an identity provider cannot sign a
+ * browser into an account its user did not choose. If the provider answers
+ * the automatic start with another unsolicited response, the page shows
+ * `sso_browser_mismatch` with the button instead of starting again. The
+ * redirect only ever names this app's own sign-in page and the provider in
+ * the path. It is a 302 like every assertion consumer redirect: Better Auth
+ * keeps the endpoint's status when an after hook replaces its response, and
+ * browsers follow a 302 to a POST with a GET.
+ */
+const restartProviderStartedSignIn = createAuthMiddleware(async (ctx) => {
+  const returned: unknown = await Promise.resolve(ctx.context.returned);
+  if (!isAPIError(returned)) {
+    return;
+  }
+  const headers: unknown = returned.headers;
+  const location = headers instanceof Headers ? headers.get("location") : null;
+  if (location === null) {
+    return;
+  }
+  const providerId =
+    ssoCallbackProviderId(ctx) ??
+    panic("an assertion consumer names its provider");
+  const startCookie = ctx.context.createAuthCookie(SSO_PROVIDER_START_COOKIE, {
+    maxAge: SSO_PROVIDER_START_MAX_AGE_SECONDS,
+  });
+  const started = await ctx.getSignedCookie(
+    startCookie.name,
+    ctx.context.secret,
+  );
+  const signedInCookie = ctx.context.createAuthCookie(
+    SSO_PROVIDER_SIGNED_IN_COOKIE,
+    { maxAge: SSO_PROVIDER_SIGNED_IN_MAX_AGE_SECONDS },
+  );
+  const error = new URL(location, "https://relative.invalid").searchParams.get(
+    "error",
+  );
+  if (error !== SAML_UNSOLICITED_RESPONSE) {
+    if (error === null) {
+      // A completed sign-in: remember the provider in this browser, and let
+      // the next click on the tile start afresh.
+      await ctx.setSignedCookie(
+        signedInCookie.name,
+        providerId,
+        ctx.context.secret,
+        signedInCookie.attributes,
+      );
+      if (started !== null) {
+        ctx.setCookie(startCookie.name, "", {
+          ...startCookie.attributes,
+          maxAge: 0,
+        });
+      }
+    }
+    return;
+  }
+  const signedInBefore =
+    (await ctx.getSignedCookie(signedInCookie.name, ctx.context.secret)) ===
+    providerId;
+  if (!signedInBefore) {
+    throw ctx.redirect(
+      ssoLaunchUrl({ origin: env.FRONTEND_URL, providerId }).toString(),
+    );
+  }
+  if (started === providerId) {
+    ctx.setCookie(startCookie.name, "", {
+      ...startCookie.attributes,
+      maxAge: 0,
+    });
+    throw ctx.redirect(browserMismatchUrl(providerId));
+  }
+  await ctx.setSignedCookie(
+    startCookie.name,
+    providerId,
+    ctx.context.secret,
+    startCookie.attributes,
+  );
+  throw ctx.redirect(
+    ssoProviderStartUrl({ origin: env.FRONTEND_URL, providerId }).toString(),
+  );
 });
 
 /** Sign-in fields that look a provider up instead of naming it. */
@@ -527,10 +732,27 @@ const ssoProviderIdGate = createAuthMiddleware(async (ctx) => {
     (providerType !== undefined &&
       providerType !== "oidc" &&
       providerType !== "saml") ||
-    SSO_SIGN_IN_SEARCH_FIELDS.some((field) => fields[field] !== undefined)
+    SSO_SIGN_IN_SEARCH_FIELDS.some((field) => fields[field] !== undefined) ||
+    (fields[SSO_PROVIDER_START_FIELD] !== undefined &&
+      fields[SSO_PROVIDER_START_FIELD] !== true)
   ) {
     throw new APIError("BAD_REQUEST", {
       message: "Sign in with an SSO provider id.",
+    });
+  }
+  // A sign-in the web starts on its own is admitted only in the browser the
+  // assertion consumer just sent back for this provider, so a link from
+  // elsewhere cannot start one: it gets the plain launch link's button.
+  if (
+    fields[SSO_PROVIDER_START_FIELD] === true &&
+    (await ctx.getSignedCookie(
+      ctx.context.createAuthCookie(SSO_PROVIDER_START_COOKIE).name,
+      ctx.context.secret,
+    )) !== providerId
+  ) {
+    throw new APIError("BAD_REQUEST", {
+      code: SSO_PROVIDER_START_REFUSED_CODE,
+      message: "Start this single sign-on from its sign-in button.",
     });
   }
   if (providerType === "saml") {
@@ -602,7 +824,12 @@ const publishCallbackError = createAuthMiddleware(async (ctx) => {
   const absolute = URL.canParse(location);
   const target = new URL(location, "https://relative.invalid");
   const error = target.searchParams.get("error");
-  if (error === null) {
+  // Already public (a redirect stella's own hooks built): left as it is.
+  if (
+    error === null ||
+    (publicSsoError(error) === error &&
+      !target.searchParams.has("error_description"))
+  ) {
     return;
   }
   target.searchParams.set("error", publicSsoError(error));
@@ -659,7 +886,7 @@ export const createSsoSignInPlugin = () => {
         {
           matcher: (ctx) =>
             ctx.path?.startsWith(SSO_SAML_ACS_PATH_PREFIX) ?? false,
-          handler: requireRelayStateCookie,
+          handler: routeAssertionConsumerPost,
         },
       ],
       after: [
@@ -667,6 +894,11 @@ export const createSsoSignInPlugin = () => {
         {
           matcher: (ctx) => ctx.path === SSO_SIGN_IN_PATH,
           handler: bindAuthorizationNonce,
+        },
+        {
+          matcher: (ctx) =>
+            ctx.path?.startsWith(SSO_SAML_ACS_PATH_PREFIX) ?? false,
+          handler: restartProviderStartedSignIn,
         },
         {
           matcher: (ctx) =>

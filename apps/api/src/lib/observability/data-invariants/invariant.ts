@@ -34,6 +34,7 @@ export const DATA_INVARIANT_ID = {
   sanctionsScreeningCompleteness: "sanctions.screening_completeness",
   caseLawIngestionDailyBand: "case_law.ingestion_daily_band",
   caseLawSearchCanaries: "case_law.search_canaries",
+  caseLawCalendarCounts: "case_law.calendar_counts",
   queryExpansionDictionaries: "legal_search.expansion_dictionaries",
 } as const;
 

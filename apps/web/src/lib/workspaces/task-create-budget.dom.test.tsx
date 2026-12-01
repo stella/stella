@@ -55,8 +55,10 @@ for (const rowCount of [10, 100]) {
     });
     const originalFetch = globalThis.fetch;
     let mutationId: string | undefined;
+    let body: BodyInit | null | undefined;
     globalThis.fetch = Object.assign(
       async (_input: string | URL | Request, init?: RequestInit) => {
+        body = init?.body;
         mutationId =
           new Headers(init?.headers).get("x-stella-mutation-id") ?? undefined;
         return Response.json({ entityId: taskId });
@@ -75,6 +77,7 @@ for (const rowCount of [10, 100]) {
       await act(async () => {
         await hook.result.current.mutateAsync(workspaceId);
       });
+      expect(body).toBe(JSON.stringify({ name: "" }));
       expect(mutationId).toBeDefined();
       const event = {
         type: REALTIME_EVENT_TYPE.RESOURCE_SET_UPDATED,

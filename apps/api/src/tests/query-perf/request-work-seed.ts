@@ -249,8 +249,26 @@ const settle = async (database: GatedTestDb) => {
   });
 };
 
+/** The language group servable decision `index` and its other-language version share. */
+const languageGroupOf = (index: number) =>
+  `request-work-group-${String(index)}`;
+
+type SeedRequestWorkCorpusOptions = {
+  /**
+   * Give every servable decision a version in another language, published
+   * beside it under its own docket, so a page's language alternates are read
+   * from the database as they are for a real page. Off by default, which
+   * keeps the request-work budgets as they were measured.
+   */
+  languageAlternates?: boolean;
+};
+
 /** The servable decisions, their sources and the generation serving them. */
-export const seedRequestWorkCorpus = async (database: GatedTestDb) => {
+export const seedRequestWorkCorpus = async (
+  database: GatedTestDb,
+  options?: SeedRequestWorkCorpusOptions,
+) => {
+  const languageAlternates = options?.languageAlternates === true;
   await drainPopulation(
     database,
     sql`SELECT done FROM public.seed_case_law_population_counts(2048)`,
@@ -291,6 +309,9 @@ export const seedRequestWorkCorpus = async (database: GatedTestDb) => {
       court: filedUnder,
       country: REQUEST_WORK_HOME,
       language: language.hit,
+      ...(languageAlternates
+        ? { languageGroupKey: languageGroupOf(index) }
+        : {}),
       decisionType: requestWorkDecisionTypeOf(index),
       decisionDate:
         index === 0
@@ -301,6 +322,30 @@ export const seedRequestWorkCorpus = async (database: GatedTestDb) => {
       metadata: {},
     })),
   );
+  if (languageAlternates) {
+    // Not in the index: a version is reached only through its group.
+    await database.insert(caseLawDecisions).values(
+      REQUEST_WORK_HITS.map(({ court: filedUnder }, index) => ({
+        id: toSafeId<"caseLawDecision">(
+          `01990000-0e05-7000-8000-${index.toString(16).padStart(12, "0")}`,
+        ),
+        sourceId: SOURCES.open,
+        ...decisionDocketColumns({
+          caseNumber: `${String(21 + (index % 9))} Cdo ${String(1200 + index)}/2023`,
+          caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          country: REQUEST_WORK_HOME,
+        }),
+        court: filedUnder,
+        country: REQUEST_WORK_HOME,
+        language: language.elsewhere,
+        languageGroupKey: languageGroupOf(index),
+        decisionType: requestWorkDecisionTypeOf(index),
+        decisionDate: "2023-01-01",
+        fulltext: "Dovolací súd posúdil nárok na náhradu škody.",
+        metadata: {},
+      })),
+    );
+  }
   // The projector's own transitions are the only ones its triggers admit;
   // the fixture writes the settled rows directly, as a restore does.
   await withoutTriggers(database, async (tx) => {

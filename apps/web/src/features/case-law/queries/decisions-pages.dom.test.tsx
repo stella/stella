@@ -6,6 +6,7 @@ import {
   SEARCH_PAGE_END,
   SEARCH_PAGE_REACH,
   SEARCH_PAGINATION_COMPLETE,
+  SEARCH_TOTAL_NOT_COUNTED,
 } from "@stll/api-contract/search";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
@@ -16,10 +17,14 @@ const originalFetch = globalThis.fetch;
 const { cleanup, render, waitFor } = await import("@testing-library/react");
 const { QueryClient, QueryClientProvider, useQuery } =
   await import("@tanstack/react-query");
-const { decisionsPageOptions, usePrefetchedDecisionPage } =
-  await import("./decisions");
+const {
+  decisionsPageOptions,
+  searchDescriptionOptions,
+  usePrefetchedDecisionPage,
+} = await import("./decisions");
 const { shouldRetryAPIRequest } = await import("@/lib/errors/api");
-const { decisionFilterFacets } = await import("../decision-filter-facets");
+const { decisionFilterFacets } =
+  await import("../decision-filter-facets.logic");
 
 const PAGE_SIZE = 25;
 const RESULTS = 1000;
@@ -39,6 +44,7 @@ type SearchRequest = { offset: number | undefined; limit: unknown };
 /**
  * The search endpoint over a fixed ranking: it answers whatever slice the
  * request's offset and limit name, and records every request it was sent.
+ * Its description endpoint answers the facets given and the whole count.
  */
 const installSearch = (searchFacets: SearchFacets | null = null) => {
   const requests: SearchRequest[] = [];
@@ -53,6 +59,12 @@ const installSearch = (searchFacets: SearchFacets | null = null) => {
         address = input.url;
       }
       const url = new URL(address, "http://localhost:3000");
+      if (url.pathname.endsWith("/v1/case/decisions/search/facets")) {
+        return Response.json({
+          facets: searchFacets,
+          total: { type: "estimate", count: RESULTS },
+        });
+      }
       if (!url.pathname.endsWith("/v1/case/decisions/search")) {
         return Response.json(null, { status: 404 });
       }
@@ -92,9 +104,9 @@ const installSearch = (searchFacets: SearchFacets | null = null) => {
           citationCount: 0,
           createdAt: "2026-01-01T00:00:00.000Z",
         })),
-        facets: searchFacets,
+        facets: null,
         nextCursor: start + PAGE_SIZE < RESULTS ? "next" : null,
-        total: { type: "estimate", count: RESULTS },
+        total: SEARCH_TOTAL_NOT_COUNTED,
         queryUsed: FILTERS.search,
         warnings: [],
       });
@@ -154,7 +166,7 @@ const firstRow = (view: ReturnType<typeof render>) =>
   view.getByTestId("rows").firstElementChild?.textContent;
 
 describe("a page of case-law results", () => {
-  test("the filter rail requests and preserves every displayed search facet", async () => {
+  test("the pages ask for no description, and the description asks for every displayed facet", async () => {
     const courts = [{ value: "supreme", label: "Supreme court", count: 3 }];
     const facets = {
       court: [
@@ -181,33 +193,63 @@ describe("a page of case-law results", () => {
     } satisfies SearchFacets;
     installSearch(facets);
     const searchFetch = globalThis.fetch;
-    const requestedFacets: unknown[] = [];
+    const sent: { path: string; body: unknown }[] = [];
     globalThis.fetch = Object.assign(
       async (input: RequestInfo | URL, init?: RequestInit) => {
-        const body: unknown =
-          typeof init?.body === "string" ? JSON.parse(init.body) : null;
-        if (typeof body === "object" && body !== null && "facets" in body) {
-          requestedFacets.push(body.facets);
+        let address: string;
+        if (typeof input === "string") {
+          address = input;
+        } else if (input instanceof URL) {
+          address = input.href;
+        } else {
+          address = input.url;
         }
+        sent.push({
+          path: new URL(address, "http://localhost:3000").pathname,
+          body: typeof init?.body === "string" ? JSON.parse(init.body) : null,
+        });
         return await searchFetch(input, init);
       },
       { preconnect: () => undefined },
     );
     const client = makeClient();
-    const firstPage = await client.query(
-      decisionsPageOptions({ filters: FILTERS, page: 1, pageSize: PAGE_SIZE }),
-    );
+    const [, description] = await Promise.all([
+      client.query(
+        decisionsPageOptions({
+          filters: FILTERS,
+          page: 1,
+          pageSize: PAGE_SIZE,
+        }),
+      ),
+      client.query(searchDescriptionOptions(FILTERS)),
+    ]);
     await client.query(
       decisionsPageOptions({ filters: FILTERS, page: 2, pageSize: PAGE_SIZE }),
     );
-    expect(requestedFacets).toEqual([
-      ["court", "year", "decisionType", "language", "source"],
-      [],
+    const pages = sent.filter(({ path }) =>
+      path.endsWith("/v1/case/decisions/search"),
+    );
+    expect(pages).toHaveLength(2);
+    for (const { body } of pages) {
+      expect(body).not.toHaveProperty("facets");
+      expect(body).not.toHaveProperty("termDecisionCounts");
+    }
+    expect(
+      sent
+        .filter(({ path }) => path.endsWith("/v1/case/decisions/search/facets"))
+        .map(({ body }) => body),
+    ).toEqual([
+      {
+        query: FILTERS.search,
+        country: FILTERS.country,
+        facets: ["court", "decisionType", "source", "language", "year"],
+      },
     ]);
+    expect(description.total).toEqual({ type: "estimate", count: RESULTS });
     expect(
       decisionFilterFacets({
         browse: { country: [], court: [], year: [] },
-        search: firstPage.facets,
+        search: description.facets,
       }),
     ).toEqual({
       courtTiers: [{ tier: "supreme", courts }],

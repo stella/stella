@@ -3205,10 +3205,11 @@ jobs:
         # limit of one variable and the step cannot start.
         run: |
           # A changed test repeats in this shard, which never generates the API
-          # runtime; tests that bundle or import the API read it like their own
-          # jobs do.
+          # runtime or the web route tree and messages; tests that bundle or
+          # import them read them like their own jobs do.
           bun --cwd=packages/cli run codegen:runtime
           bun --cwd=apps/api run generate:capability-runtime
+          bun --cwd=apps/web run generate:web-sources
           cat > "$RUNNER_TEMP/changed-files.json" <<'CHANGED_FILES_JSON'
           ${{ needs.ci-plan.outputs.changed_files }}
           CHANGED_FILES_JSON
@@ -3526,7 +3527,7 @@ jobs:
           cp .env.example .env
 
       - name: Install UI browser test runtime
-        timeout-minutes: 2
+        timeout-minutes: 6
         if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
         uses: ./.github/actions/setup-playwright
         with:
@@ -5331,8 +5332,11 @@ jobs:
           fi
 
       # The recorder uses this exact setup, build artifact, seed and browser.
+      # Setup measures 106 to 135 s; one cold service-image pull alone can
+      # take over two minutes, so the deadline leaves room for that while
+      # still stopping a stack that never comes up.
       - name: Setup production browser stack
-        timeout-minutes: 3
+        timeout-minutes: 5
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:
@@ -5511,7 +5515,7 @@ jobs:
       - *ghcr_browser_image_login
 
       - name: Verify Firefox and WebKit in the pinned image
-        timeout-minutes: 4
+        timeout-minutes: 6
         uses: ./.github/actions/setup-playwright
         with:
           browsers: firefox webkit
@@ -5579,6 +5583,15 @@ jobs:
           STELLA_VERIFY: prepare
         run: bun scripts/ci-generated-sources.ts prepare
 
+      # Pull and extract the browser image while the runner is idle: once the
+      # stack and dev servers start, they compete with layer extraction for
+      # CPU and disk.
+      - *ghcr_browser_image_login
+
+      - name: Pull the pinned browser image
+        timeout-minutes: 6
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
+
       - name: Start docker stack and API server
         id: e2e-stack
         # Secrets stay scoped to the action's credential check and login
@@ -5616,10 +5629,8 @@ jobs:
         if: steps.e2e-stack.outcome == 'success'
         run: bash scripts/ci/wait-for-collab-server.sh
 
-      - *ghcr_browser_image_login
-
       - name: Install Playwright browsers
-        timeout-minutes: 3
+        timeout-minutes: 6
         if: steps.e2e-stack.outcome == 'success'
         uses: ./.github/actions/setup-playwright
 
@@ -5770,7 +5781,7 @@ jobs:
       - *ghcr_browser_image_login
 
       - name: Install Playwright browsers
-        timeout-minutes: 4
+        timeout-minutes: 6
         uses: ./.github/actions/setup-playwright
         with:
           package-directory: apps/landing

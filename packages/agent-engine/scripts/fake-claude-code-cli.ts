@@ -394,7 +394,32 @@ const devServer: FakeStep[] = [
   toolResult("call-serve", "Command running in background with ID: task-serve"),
 ];
 
+/** What `structured_answer` answers through the structured output tool. */
+export const FAKE_STRUCTURED_ANSWER = { title: "Warehouse lease renewal" };
+
 export const FAKE_SCENARIOS = {
+  /**
+   * A completion run with `--json-schema`: no MCP server is registered, and
+   * the answer comes through the structured output tool and the result.
+   */
+  structured_answer: [
+    initialize(),
+    { expectUser: true },
+    { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+    assistant("msg-1", [
+      toolUse("toolu-structured", "StructuredOutput", FAKE_STRUCTURED_ANSWER),
+    ]),
+    toolResult("toolu-structured", "Structured output provided successfully"),
+    result({ structured_output: FAKE_STRUCTURED_ANSWER }),
+  ],
+  /** A completion run without an output schema: the answer is its text. */
+  plain_answer: [
+    initialize(),
+    { expectUser: true },
+    { emit: { type: "system", subtype: "init", session_id: "from-cli" } },
+    assistant("msg-1", [{ type: "text", text: "Warehouse lease renewal" }]),
+    result(),
+  ],
   /** The local browser canary: a search, a result, a sign-in, a citation. */
   browse: [...freshTurn(), { browse: true }, result()],
   /**

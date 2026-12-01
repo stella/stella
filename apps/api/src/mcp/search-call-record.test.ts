@@ -50,6 +50,10 @@ const WORK_FIELDS = [
   "highlightRounds",
   "passagesScanned",
   "candidatesHydrated",
+  "candidatesShared",
+  "termCountsShared",
+  "candidatesRanked",
+  "candidatesProbed",
   "pageRowsRead",
   "dbReads",
   "dbMs",
@@ -67,6 +71,7 @@ const WORK_FIELDS = [
   "identityMs",
   "resolveMs",
   "pageRowsMs",
+  "pageDetailsMs",
   "alternatesMs",
   "pageWordsMs",
   "postScanMs",
@@ -120,6 +125,10 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
   const n = query.length;
   reportCaseLawSearchCompleted({
     candidatesHydrated: 10 * n,
+    candidatesShared: n,
+    termCountsShared: 0,
+    candidatesRanked: 20 * n,
+    candidatesProbed: 5 * n,
     country: "CZE",
     db: {
       reads: n,
@@ -140,6 +149,8 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
     hitDispositions: { malformed: 0, excluded: 0, drift: 0 },
     hitsReturned,
     highlightRounds: 1,
+    rankedCountsEarlyReads: 0,
+    rankedCountsStart: "none",
     indexMs: 5,
     pageRowsRead: hitsReturned,
     passagesScanned: 100 * n,
@@ -156,12 +167,10 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
         resolve: n,
         scanAndFacets: 7,
         pageRows: 2,
-        alternates: 1,
-        pageWords: n % 4,
+        pageDetails: 1 + (n % 4),
         postScan: 0,
       },
-      countsMs: 0,
-      topUpMs: 0,
+      arms: { alternatesMs: 1, pageWordsMs: n % 4, countsMs: 0, topUpMs: 0 },
       admissionWaitMs: n % 2,
       unattributedMs: 1,
     },
@@ -174,11 +183,17 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
  * of time after one engine request, `down` finds no index, `none` answers an
  * empty page, and anything else answers one hit.
  */
+/** The call scope each phrasing was handed, in call order. */
+const scopesSeen: unknown[] = [];
+
 const searchPhrasing = async ({
   body: { query },
+  callScope,
 }: {
   body: { query: string };
+  callScope?: unknown;
 }) => {
+  scopesSeen.push(callScope);
   if (query.startsWith("slow")) {
     return await runTracedCaseLawSearch({
       country: "CZE",
@@ -420,6 +435,21 @@ describe("one search_case_law call writes one call record", () => {
     expect(
       phrasingRecords().map(({ attributes }) => attributes?.["phrasingIndex"]),
     ).toEqual([1]);
+  });
+
+  test("the phrasings of one call share one call scope, and calls do not", async () => {
+    scopesSeen.length = 0;
+    await callSearch({ queries: ["náhrada škody", "odpovědnost", "škoda"] });
+    await callSearch({ queries: ["náhrada škody", "odpovědnost"] });
+    expect(scopesSeen).toHaveLength(5);
+    const [first, ...sameCall] = scopesSeen.slice(0, 3);
+    expect(first).toBeObject();
+    for (const scope of sameCall) {
+      expect(scope).toBe(first);
+    }
+    const [second, secondSibling] = scopesSeen.slice(3);
+    expect(second).toBe(secondSibling);
+    expect(second).not.toBe(first);
   });
 
   test("a call the tool refuses before searching is still one record", async () => {

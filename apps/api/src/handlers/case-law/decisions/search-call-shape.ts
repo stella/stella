@@ -133,6 +133,7 @@ export type SearchInputRoles<TInput> = Record<keyof TInput, SearchInputRole>;
 export const SEARCH_DECISIONS_INPUT_ROLES = {
   query: SEARCH_INPUT_ROLE.query,
   facets: SEARCH_INPUT_ROLE.unshaped,
+  termDecisionCounts: SEARCH_INPUT_ROLE.unshaped,
   limit: SEARCH_INPUT_ROLE.unshaped,
   cursor: SEARCH_INPUT_ROLE.page,
   offset: SEARCH_INPUT_ROLE.page,

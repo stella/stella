@@ -287,9 +287,7 @@
     "snoozeTomorrow": "Do zítřka",
     "snoozedUntil": "Odloženo do {date}",
     "suggestion": {
-      "assign": "Přiřadit",
-      "createDeadline": "Vytvořit lhůtu",
-      "createTask": "Vytvořit úkol"
+      "assign": "Přiřadit"
     },
     "verdict": {
       "safe": "Bez rizika"
@@ -428,6 +426,7 @@
     "linkedEntities": "Propojené položky",
     "myTasksTitle": "Moje úkoly",
     "myWorkTitle": "Moje práce",
+    "newDeadline": "Nová lhůta",
     "newTask": "Nový úkol",
     "noActivity": "Zatím žádná aktivita",
     "noAssignees": "Žádní spolupracovníci",
@@ -438,6 +437,7 @@
     "notFound": "Úkol nenalezen",
     "openWorkflowRun": "Otevřít běh pracovního postupu",
     "overdue": "Po termínu",
+    "overdueDueDate": "<status>Po termínu</status> · {date}",
     "owner": "Řeší",
     "priority": "Priorita",
     "priorityValues": {
@@ -903,7 +903,6 @@
       "removeMemberConfirm": "Odebrat tohoto člena ze spisu?",
       "selectMemberToAdd": "Vyberte člena, kterého chcete přidat."
     },
-    "newDocument": "Nový dokument",
     "newFolder": "Nová složka",
     "noDocuments": "Zatím žádné dokumenty",
     "noGrouping": "Neseskupovat",

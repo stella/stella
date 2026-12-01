@@ -60,6 +60,18 @@ export const DESKTOP_RUNNER_LOST_REASONS = [
 export type DesktopRunnerLostReason =
   (typeof DESKTOP_RUNNER_LOST_REASONS)[number];
 
+/**
+ * What a run is, as its `run.start` says: a chat turn, or a completion that
+ * answers the messages it was given with no tools, folder or token.
+ */
+export const DESKTOP_RUNNER_STORED_RUN_KINDS = ["chat", "completion"] as const;
+true satisfies Same<
+  (typeof DESKTOP_RUNNER_STORED_RUN_KINDS)[number],
+  NonNullable<
+    Extract<DesktopRunnerServerMessage, { type: "run.start" }>["kind"]
+  >
+>;
+
 /** States in which a run is still bound to its desktop and takes commands. */
 export const DESKTOP_RUNNER_OPEN_RUN_STATES = [
   "assigned",

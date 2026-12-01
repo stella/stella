@@ -289,7 +289,8 @@ const loadLatestDecisions = async ({
         caseLawDb,
         country,
         entries: await loadShelfCourtEntries(country),
-        readFacets: readBrowseFacets,
+        readFacets: async (jurisdiction) =>
+          await readBrowseFacets(jurisdiction, caseLawDb),
       });
       const groups = await readLatestDecisionsByCourt({
         caseLawDb,
@@ -307,6 +308,14 @@ const loadLatestDecisions = async ({
         cause,
       }),
   });
+
+/**
+ * Forget every shelf this process kept, so a test that repeats a read reads
+ * it again instead of reading the previous answer.
+ */
+export const resetLatestDecisionsForTesting = (): void => {
+  latestDecisions.clear();
+};
 
 const latestDecisions = createTtlResultCache({
   load: loadLatestDecisions,
@@ -345,7 +354,8 @@ export const listLatestDecisionsHandler = async (
   const jurisdiction = publicCountry;
   const empty: LatestDecisions = { country: jurisdiction, courts: [] };
 
-  const excludedSourceIds = await readNonRedistributableCaseLawSourceIds();
+  const excludedSourceIds =
+    await readNonRedistributableCaseLawSourceIds(caseLawDb);
   if (Result.isError(excludedSourceIds)) {
     logger.warn("case_law.latest_decisions.unavailable", {
       "error.type": errorTag(excludedSourceIds.error),

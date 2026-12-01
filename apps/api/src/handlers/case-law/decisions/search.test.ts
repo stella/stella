@@ -294,17 +294,29 @@ test.each(SERVING_TARGET_REFUSALS)(
   },
 );
 
-describe("a caller that keeps only the page", () => {
+describe("a result set is described only when the request names its facets", () => {
   afterEach(() => {
     testFetchState.restore();
   });
 
   test.each([
-    { describeResultSet: undefined, aggregations: 1 },
-    { describeResultSet: false, aggregations: 0 },
+    {
+      label: "absent",
+      facets: undefined,
+      describeOnly: false,
+      aggregations: 0,
+    },
+    { label: "total only", facets: [], describeOnly: false, aggregations: 1 },
+    { label: "court", facets: ["court"], describeOnly: false, aggregations: 1 },
+    {
+      label: "description only",
+      facets: ["court"],
+      describeOnly: true,
+      aggregations: 1,
+    },
   ] as const)(
-    "asks the engine for $aggregations result-set aggregations (describeResultSet: $describeResultSet)",
-    async ({ describeResultSet, aggregations }) => {
+    "asks the engine for $aggregations result-set aggregations (facets: $label)",
+    async ({ label, facets, describeOnly, aggregations }) => {
       const originalFetch = globalThis.fetch;
       const bodies: Record<string, unknown>[] = [];
       // The scan answers once the facet arm has sent its aggregation (or at
@@ -323,6 +335,9 @@ describe("a caller that keeps only the page", () => {
               typeof init?.body === "string" ? JSON.parse(init.body) : {};
             bodies.push(body);
             if (body["aggs"] === undefined) {
+              if (describeOnly) {
+                panic("A description alone must not scan a page");
+              }
               await aggregationSent.promise;
             } else {
               aggregationSent.resolve(undefined);
@@ -360,14 +375,15 @@ describe("a caller that keeps only the page", () => {
         caseLawPublicReadDb,
       );
 
-      await searchCorpusIndexDecisions({
+      const answer = await searchCorpusIndexDecisions({
         body: {
           // A query no other test caches an aggregation for.
-          query: `describe result set ${String(describeResultSet)}`,
+          query: `describe result set ${label}`,
           country: "CZE",
           limit: 1,
           strict: true,
-          ...(describeResultSet === undefined ? {} : { describeResultSet }),
+          ...(facets === undefined ? {} : { facets: [...facets] }),
+          ...(describeOnly ? { describeOnly: true } : {}),
         },
         caseLawDb: unreadableDb,
         observer: "unobserved",
@@ -384,7 +400,12 @@ describe("a caller that keeps only the page", () => {
           },
         },
       }).then(
-        () => panic("Expected the search to fail against a missing index"),
+        (settled) => {
+          if (!describeOnly) {
+            panic("Expected the search to fail against a missing index");
+          }
+          return settled;
+        },
         (error: unknown) => error,
       );
 
@@ -392,9 +413,19 @@ describe("a caller that keeps only the page", () => {
         aggregations,
       );
       // The facet arm's source-policy read goes with its aggregations, so
-      // none under the opt-out also proves no aggregation can follow.
+      // none without facets also proves no aggregation can follow.
       expect(registryReads).toBe(aggregations);
-      expect(bodies.some((body) => body["aggs"] === undefined)).toBe(true);
+      expect(bodies.some((body) => body["aggs"] === undefined)).toBe(
+        !describeOnly,
+      );
+      if (describeOnly) {
+        // A description the engine could not read is a refusal the reader
+        // can retry, never an empty rail.
+        expect(answer).toMatchObject({
+          code: 503,
+          response: { code: SEARCH_INDEX_UNAVAILABLE_CODE, retryable: true },
+        });
+      }
     },
   );
 });

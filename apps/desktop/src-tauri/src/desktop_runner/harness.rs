@@ -9,10 +9,10 @@ use tokio::sync::watch;
 
 use super::journal::{Recorded, SharedJournal};
 use crate::runner_protocol::{
-  ApprovalKind, DesktopMessage, FolderRestore, FolderRestoreOutcome, FolderRestored,
-  Harness, HarnessReport, JsonObject, LinkedFolderReport, MissingHarness, RejectReason,
-  RunAnswer, RunApproval, RunInput, RunOutcome, RunSiteGrants, RunStart,
-  RunTokenRefresh,
+  ApprovalKind, CompletionRunStart, DesktopMessage, FolderRestore,
+  FolderRestoreOutcome, FolderRestored, Harness, HarnessReport, JsonObject,
+  LinkedFolderReport, MissingHarness, RejectReason, RunAnswer, RunApproval, RunInput,
+  RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh,
 };
 
 /// A run command the host could not take (its harness holder is busy or
@@ -65,6 +65,15 @@ pub(crate) trait HarnessHost: Send + Sync + 'static {
   /// Take the run or refuse it. After `Ok`, everything the run produces goes
   /// through `sink`, ending with [`RunOutput::Finished`].
   fn start(&self, start: RunStart, sink: RunSink) -> Result<(), RejectReason>;
+  /// Take a completion run or refuse it, like [`HarnessHost::start`]. A host
+  /// that runs no completions refuses every one.
+  fn start_completion(
+    &self,
+    _start: CompletionRunStart,
+    _sink: RunSink,
+  ) -> Result<(), RejectReason> {
+    Err(RejectReason::HarnessUnsupported)
+  }
   fn input(&self, input: RunInput) -> Forwarded;
   fn approval(&self, approval: RunApproval) -> Forwarded;
   /// Answers to a blocking question the run asked.

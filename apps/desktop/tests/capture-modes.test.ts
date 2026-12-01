@@ -9,6 +9,7 @@ import {
   captureModeApps,
   captureModeCommands,
   effectiveCaptureMode,
+  isPasswordManagerApp,
   savedCaptureMode,
   titlesAvailable,
   undecidedBrowser,
@@ -143,6 +144,26 @@ describe("the mode Settings shows for an app", () => {
     expect(effectiveCaptureMode(managed, WORD.identifier)).toBe("titles");
     expect(titlesAvailable(managed, WORD.identifier)).toBe(true);
     expect(titlesAvailable(LISTS, SAFARI.identifier)).toBe(true);
+  });
+
+  test("a password manager never offers titles, on macOS or Windows, and can still be excluded", () => {
+    for (const identifier of [
+      "com.bitwarden.desktop",
+      "Bitwarden.exe",
+      "org.keepassxc.keepassxc",
+      "KeePassXC.exe",
+      "com.apple.Passwords",
+    ]) {
+      expect(isPasswordManagerApp(identifier)).toBe(true);
+      expect(titlesAvailable(LISTS, identifier)).toBe(false);
+      expect(effectiveCaptureMode(LISTS, identifier)).toBe("appOnly");
+      const excluded = {
+        ...LISTS,
+        excludedApps: [{ identifier: identifier.toLowerCase(), name: "Vault" }],
+      };
+      expect(effectiveCaptureMode(excluded, identifier)).toBe("nothing");
+    }
+    expect(isPasswordManagerApp(WORD.identifier)).toBe(false);
   });
 });
 

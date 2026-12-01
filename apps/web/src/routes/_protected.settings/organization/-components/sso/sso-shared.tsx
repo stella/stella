@@ -7,11 +7,6 @@ import type { SsoBrand, SsoProtocol } from "@stll/api-contract/sso";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 
-import {
-  GoogleIcon,
-  MicrosoftIcon,
-  OktaIcon,
-} from "@/components/auth/sign-in-brand-marks";
 import { CopyControl } from "@/components/copy-control";
 import { env } from "@/env";
 import type { TranslationKey } from "@/i18n/types";
@@ -64,18 +59,6 @@ export const SSO_PROTOCOL_NAMES = {
   saml: "SAML 2.0",
   oidc: "OpenID Connect",
 } as const satisfies Record<SsoProtocol, string>;
-
-const BRAND_MARKS = {
-  microsoft: MicrosoftIcon,
-  google: GoogleIcon,
-  okta: OktaIcon,
-} as const satisfies Record<SsoBrand, () => ReactNode>;
-
-/** An identity provider's own logo. */
-export const SsoBrandMark = ({ brand }: { brand: SsoBrand }) => {
-  const Mark = BRAND_MARKS[brand];
-  return <Mark />;
-};
 
 /** The origin Better Auth answers on in this deployment. */
 export const ssoAuthOrigin = (): string => browserAuthBaseUrl();

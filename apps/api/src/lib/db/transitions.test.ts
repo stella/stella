@@ -115,6 +115,12 @@ test("state-column ownership covers every scoped runtime transition", () => {
       organizationAccessState,
       // The population seed advances one singleton row through its phases.
       {
+        tableName: "caseLawCalendarSeedState",
+        key: "slot",
+        scope: [],
+        stateColumn: "phase",
+      },
+      {
         tableName: "caseLawPopulationSeedState",
         key: "slot",
         scope: [],

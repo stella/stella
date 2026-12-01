@@ -45,10 +45,6 @@ const DEFAULT_LOAD_MORE_THRESHOLD_PX = 200;
  *  derived from, so both stay in lockstep with the resolved colour token. */
 const KANBAN_CELL_ACCENT_VAR = "--kanban-cell-accent" as const;
 
-/** Faint resting wash: matches the alpha `option-color` already uses for its
- *  own subtle background token, so a tinted cell reads at the same weight as
- *  the swatch and badges that carry the same colour. */
-const KANBAN_CELL_ACCENT_RESTING_ALPHA = 12;
 /** Stronger wash while a card is dragged over an accented cell. */
 const KANBAN_CELL_ACCENT_ACTIVE_ALPHA = 22;
 /** Ring alpha for the active accent frame, well above the wash so the frame
@@ -119,11 +115,8 @@ export type KanbanVirtualCellProps<TRow> = {
   active?: boolean | undefined;
   backgroundColor?: string | undefined;
   /**
-   * Optional colour identity for the cell surface: a faint resting tint at
-   * the same alpha as `option-color`'s own subtle background, with a
-   * stronger accent-coloured wash and ring while `active` is also set. Omit
-   * for the plain neutral surface; `backgroundColor` still wins outright
-   * when both are given, since that prop is the caller's explicit override.
+   * Colour for the wash and ring while a card is dragged over the cell.
+   * An explicit `backgroundColor` still overrides the wash.
    */
   accent?: OptionColor | undefined;
   footer?: ReactNode;
@@ -235,16 +228,16 @@ export const KanbanVirtualCell = <TRow,>({
     dropTarget.setNodeRef(element);
   };
 
-  const { surface, style, hasAccent } = resolveKanbanCellAppearance({
-    accent,
-    active,
-    backgroundColor,
-  });
+  const { surface, style, hasAccent, hasContent, hasFooter } =
+    resolveKanbanCellAppearance({
+      accent,
+      active,
+      backgroundColor,
+      footer,
+      hasRows: rows.length > 0,
+    });
 
-  const hasStickyFooter =
-    footerPlacement === "sticky-start" &&
-    footer !== null &&
-    footer !== undefined;
+  const hasStickyFooter = footerPlacement === "sticky-start" && hasFooter;
 
   // A card's own pinned header rests under this action, so the cell has to say
   // how tall the action turned out: the caller controls its content, and it
@@ -286,7 +279,7 @@ export const KanbanVirtualCell = <TRow,>({
   const content = (
     <div
       className={cn(
-        KANBAN_CELL_SURFACE_CLASS,
+        hasContent && KANBAN_CELL_SURFACE_CLASS,
         "min-h-20 rounded-xl p-2",
         rows.length === 0
           ? "overflow-visible"
@@ -357,25 +350,30 @@ function resolveKanbanCellAppearance({
   accent,
   active,
   backgroundColor,
+  footer,
+  hasRows,
 }: {
   accent: OptionColor | undefined;
   active: boolean;
   backgroundColor: string | undefined;
+  footer: ReactNode;
+  hasRows: boolean;
 }) {
+  const hasFooter =
+    footer !== null && footer !== undefined && typeof footer !== "boolean";
+  const hasContent = hasRows || hasFooter;
   const accentVariants =
-    accent === undefined ? undefined : resolveOptionColor(accent);
-  const accentAlpha = active
-    ? KANBAN_CELL_ACCENT_ACTIVE_ALPHA
-    : KANBAN_CELL_ACCENT_RESTING_ALPHA;
+    active && accent !== undefined ? resolveOptionColor(accent) : undefined;
   const accentBackground =
     accentVariants === undefined
       ? undefined
-      : `color-mix(in srgb, var(${KANBAN_CELL_ACCENT_VAR}) ${accentAlpha}%, var(--background))`;
+      : `color-mix(in srgb, var(${KANBAN_CELL_ACCENT_VAR}) ${KANBAN_CELL_ACCENT_ACTIVE_ALPHA}%, var(--background))`;
   const activeAccentRing =
-    active && accentVariants !== undefined
+    accentVariants !== undefined
       ? `0 0 0 2px color-mix(in srgb, var(${KANBAN_CELL_ACCENT_VAR}) ${KANBAN_CELL_ACCENT_ACTIVE_RING_ALPHA}%, transparent)`
       : undefined;
-  const surface = backgroundColor ?? accentBackground;
+  const surface =
+    (hasContent || active ? backgroundColor : undefined) ?? accentBackground;
   const style: KanbanCellStyle | undefined =
     surface === undefined
       ? undefined
@@ -390,5 +388,11 @@ function resolveKanbanCellAppearance({
             : { [KANBAN_CELL_ACCENT_VAR]: accentVariants.color }),
         };
 
-  return { surface, style, hasAccent: accentVariants !== undefined };
+  return {
+    surface,
+    style,
+    hasAccent: accentVariants !== undefined,
+    hasContent,
+    hasFooter,
+  };
 }

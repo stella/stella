@@ -116,6 +116,7 @@ const runTimedSearch = async (
           {
             excludedGroups: new Set(),
             appliedProjections: () => new Map(),
+            scannedUpperScores: () => new Map(),
             selectAppliedCandidates: () => {
               clock += 13;
               rankings += 1;
@@ -144,6 +145,7 @@ const runTimedSearch = async (
           {
             excludedGroups: new Set(),
             appliedProjections: () => new Map(),
+            scannedUpperScores: () => new Map(),
             selectAppliedCandidates: () => {
               clock += 13;
               rankings += 1;

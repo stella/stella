@@ -14,5 +14,6 @@ desktop_presence.organization_id  safeOrganizationId  fk,not null       desktop-
 desktop_presence.desktop_id       uuid                not null          desktop-presence.ts:23
 desktop_presence.version          varchar             not null          desktop-presence.ts:24
 desktop_presence.protocol         integer             not null          desktop-presence.ts:25
-desktop_presence.last_seen_at     timestamptz         default,not null  desktop-presence.ts:26
+desktop_presence.device_name      varchar             null              desktop-presence.ts:28  The computer's name as the desktop reported it; null until a desktop that reports one connects.
+desktop_presence.last_seen_at     timestamptz         default,not null  desktop-presence.ts:29
 ```

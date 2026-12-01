@@ -276,6 +276,7 @@ export const WORKSPACE_STORAGE_REFERENCE_DISPOSITION = {
   "document_processing_runs.id": "derived-key-cleanup-request",
   "document_processing_runs.source_file_id": "field-file-alias",
   "document_translation_runs.source_file_id": "field-file-alias",
+  "document_understanding_records.source_file_id": "field-file-alias",
   "extracted_content.source_file_id": "field-file-alias",
   "fields.content": "cleanup-request",
   "fields.file_id": "reserved-no-writer",

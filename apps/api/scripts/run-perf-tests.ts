@@ -12,9 +12,13 @@ const REQUEST_WORK_FILE = "src/tests/query-perf/request-work.test.ts";
 const REQUEST_WORK_PRELOAD = "./src/tests/query-perf/request-work-env.ts";
 /** The search scorecard measures the same search path, in shard 2. */
 const SEARCH_SCORE_FILE = "src/tests/query-perf/search-score.test.ts";
+/** Engine requests per first page by caller, on the same path, in shard 2. */
+const SEARCH_SCORE_CALLERS_FILE =
+  "src/tests/query-perf/search-score-callers.test.ts";
 const CORPUS_INDEX_FILES: ReadonlySet<string> = new Set([
   REQUEST_WORK_FILE,
   SEARCH_SCORE_FILE,
+  SEARCH_SCORE_CALLERS_FILE,
 ]);
 
 const SHARD_1_ONLY_FILES = new Set([

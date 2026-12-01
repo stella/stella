@@ -208,6 +208,66 @@ struct Report<'a> {
   desktop_id: String,
   version: &'a str,
   protocol: u32,
+  /// The computer's name, so its owner can tell linked computers apart.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  device_name: Option<&'a str>,
+}
+
+/// The contract's bound (`DESKTOP_DEVICE_NAME_MAX_LENGTH`), in UTF-16 units
+/// as the API counts them.
+const DEVICE_NAME_MAX_UTF16: usize = 64;
+
+/// A name the contract accepts: control characters dropped, trimmed and cut
+/// to the bound on a character boundary; none when nothing is left.
+fn sanitize_device_name(raw: &str) -> Option<String> {
+  let cleaned: String = raw.chars().filter(|c| !c.is_control()).collect();
+  let mut name = String::new();
+  let mut units = 0;
+  for c in cleaned.trim().chars() {
+    units += c.len_utf16();
+    if units > DEVICE_NAME_MAX_UTF16 {
+      break;
+    }
+    name.push(c);
+  }
+  let name = name.trim_end().to_owned();
+  (!name.is_empty()).then_some(name)
+}
+
+/// The name the operating system shows for this computer: macOS's Computer
+/// Name (System Settings > General > Sharing), Windows' computer name.
+#[cfg_attr(
+  not(target_os = "macos"),
+  allow(
+    clippy::unused_async,
+    reason = "only macOS asks a process for the name"
+  )
+)]
+async fn device_name() -> Option<String> {
+  #[cfg(target_os = "macos")]
+  {
+    let output = tokio::time::timeout(
+      Duration::from_secs(2),
+      tokio::process::Command::new("/usr/sbin/scutil")
+        .args(["--get", "ComputerName"])
+        .output(),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if !output.status.success() {
+      return None;
+    }
+    sanitize_device_name(&String::from_utf8_lossy(&output.stdout))
+  }
+  #[cfg(target_os = "windows")]
+  {
+    sanitize_device_name(&std::env::var("COMPUTERNAME").ok()?)
+  }
+  #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+  {
+    None
+  }
 }
 
 /// The server's answer to a report: the newest release it read from the
@@ -260,6 +320,7 @@ async fn report(handle: &AppHandle) {
     return;
   };
   let version = handle.package_info().version.to_string();
+  let device_name = device_name().await;
   let Ok(request) = request(
     &client,
     &account,
@@ -267,6 +328,7 @@ async fn report(handle: &AppHandle) {
       desktop_id: id.to_string(),
       version: &version,
       protocol: crate::handoff::PROTOCOL_VERSION,
+      device_name: device_name.as_deref(),
     },
   ) else {
     tracing::warn!("desktop presence device proof unavailable");
@@ -416,7 +478,7 @@ mod tests {
       "../../../../packages/api-contract/src/desktop-presence-request.fixture.json"
     ))
     .unwrap();
-    assert_eq!(fixture.as_object().unwrap().len(), 3);
+    assert_eq!(fixture.as_object().unwrap().len(), 4);
     assert_eq!(fixture["protocol"], crate::handoff::PROTOCOL_VERSION);
     let id = Uuid::parse_str(fixture["desktopId"].as_str().unwrap()).unwrap();
     let req = request(
@@ -426,6 +488,7 @@ mod tests {
         desktop_id: id.to_string(),
         version: fixture["version"].as_str().unwrap(),
         protocol: crate::handoff::PROTOCOL_VERSION,
+        device_name: fixture["deviceName"].as_str(),
       },
     )
     .unwrap()
@@ -446,6 +509,25 @@ mod tests {
     let body: serde_json::Value =
       serde_json::from_slice(req.body().unwrap().as_bytes().unwrap()).unwrap();
     assert_eq!(body, fixture);
+  }
+
+  #[test]
+  fn device_names_are_cut_to_what_the_contract_accepts() {
+    assert_eq!(
+      sanitize_device_name("  Example Laptop\n").as_deref(),
+      Some("Example Laptop")
+    );
+    assert_eq!(
+      sanitize_device_name("Exam\u{0007}ple").as_deref(),
+      Some("Example")
+    );
+    assert_eq!(sanitize_device_name(" \t\n"), None);
+    assert_eq!(sanitize_device_name(""), None);
+    let long = sanitize_device_name(&"é".repeat(80)).unwrap();
+    assert_eq!(long.encode_utf16().count(), DEVICE_NAME_MAX_UTF16);
+    // A character outside the Basic Multilingual Plane is never split.
+    let astral = sanitize_device_name(&format!("{}😀", "a".repeat(63))).unwrap();
+    assert_eq!(astral, "a".repeat(63));
   }
 
   fn identity_test_path() -> std::path::PathBuf {

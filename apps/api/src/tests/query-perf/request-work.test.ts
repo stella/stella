@@ -7,6 +7,8 @@ import * as v from "valibot";
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
+import { resetBrowseFacetsForTesting } from "@/api/handlers/case-law/decisions/facets";
+import { resetLatestDecisionsForTesting } from "@/api/handlers/case-law/decisions/latest";
 import { resetCaseLawSearchAnswersForTesting } from "@/api/handlers/case-law/decisions/search";
 import { caseLawSearchStageInContext } from "@/api/handlers/case-law/decisions/search-telemetry";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
@@ -138,6 +140,147 @@ test("every list is measured at length one and at its schema's maximum", () => {
   }
 });
 
+const SURFACE_DEFINITION =
+  "apps/api/src/tests/query-perf/request-surface-definition.ts";
+
+/**
+ * The surfaces a definition source measures. Fails closed: a source the
+ * patterns no longer read would otherwise list no surface, and every
+ * allowance would pass as one for a surface the change starts measuring.
+ */
+const measuredSurfaceIds = (source: string | undefined, origin: string) => {
+  if (source === undefined) {
+    return panic(
+      `${SURFACE_DEFINITION} is missing at ${origin}: the surfaces it measured are unknown`,
+    );
+  }
+  // One literal list of quoted ids per field: a second match (a comment
+  // quoting the field), a spread or a bracket inside an id would read a
+  // wrong but non-empty set.
+  const listed = (field: string) => {
+    const lists = [
+      ...source.matchAll(new RegExp(`${field}:\\s*\\[([^\\]]*)\\]`, "gu")),
+    ].map(([, list]) => list ?? "");
+    const [list] = lists;
+    if (list === undefined || lists.length > 1) {
+      return panic(
+        `${SURFACE_DEFINITION} at ${origin} has no single ${field} list this test can read`,
+      );
+    }
+    return list.replaceAll(/"[^"\\]*"|[\s,]/gu, "") === ""
+      ? [...list.matchAll(/"([^"]+)"/gu)].map(([, value]) => value ?? "")
+      : panic(
+          `${SURFACE_DEFINITION} at ${origin} lists ${field} as more than quoted ids`,
+        );
+  };
+  const surfaces = [
+    ...listed("routes"),
+    ...listed("mcpTools").map((name) => `mcp:${name}`),
+  ];
+  return surfaces.length > 0
+    ? new Set(surfaces)
+    : panic(`${SURFACE_DEFINITION} at ${origin} lists no surface`);
+};
+
+/**
+ * The surfaces a base commit measured, read from its definition: a surface
+ * this change starts measuring may enter the ledger with its reasons, while
+ * every surface the base measured keeps a ledger that only shrinks.
+ */
+const surfacesMeasuredAt = (commit: string): Set<string> => {
+  const shown = Bun.spawnSync(
+    ["git", "show", `${commit}:${SURFACE_DEFINITION}`],
+    {
+      cwd: repoRoot,
+      stderr: "pipe",
+    },
+  );
+  return measuredSurfaceIds(
+    shown.success ? shown.stdout.toString() : undefined,
+    commit,
+  );
+};
+
+test("the base's measured surfaces are read or the gate fails closed", () => {
+  expect(
+    measuredSurfaceIds(
+      'routes: ["GET /v1/case/decisions"],\n  mcpTools: ["search_case_law"],',
+      "a base",
+    ),
+  ).toEqual(new Set(["GET /v1/case/decisions", "mcp:search_case_law"]));
+  // A base without the definition file admits nothing as newly measured.
+  expect(() => measuredSurfaceIds(undefined, "a base")).toThrow(
+    "is missing at a base",
+  );
+  // A definition reshaped past the patterns admits nothing either.
+  expect(() =>
+    measuredSurfaceIds("routes: ROUTE_LIST,\n  mcpTools: TOOL_LIST,", "a base"),
+  ).toThrow("has no single routes list");
+  // A list it can read only in part admits nothing either.
+  expect(() =>
+    measuredSurfaceIds(
+      'routes: [...BASE_ROUTES, "GET /x"],\n  mcpTools: ["search_case_law"],',
+      "a base",
+    ),
+  ).toThrow("lists routes as more than quoted ids");
+  expect(() =>
+    measuredSurfaceIds(
+      '/** routes: ["GET /old"] */\nroutes: ["GET /x"],\n  mcpTools: ["t"],',
+      "a base",
+    ),
+  ).toThrow("has no single routes list");
+  expect(() =>
+    measuredSurfaceIds(
+      'routes: ["GET /x[]", "GET /y"],\n  mcpTools: ["t"],',
+      "a base",
+    ),
+  ).toThrow("lists routes as more than quoted ids");
+  expect(() =>
+    measuredSurfaceIds("routes: [],\n  mcpTools: [],", "a base"),
+  ).toThrow("lists no surface");
+});
+
+/**
+ * The surfaces a change starts measuring, whose allowances may enter the
+ * ledger with their reasons. A change that also stops measuring a surface
+ * admits none: a renamed surface would read as one dropped and one new.
+ */
+const newlyMeasuredSurfaces = (
+  measured: ReadonlySet<string>,
+  current: readonly string[],
+) =>
+  [...measured].some((id) => !current.includes(id))
+    ? []
+    : current.filter((id) => !measured.has(id));
+
+test("only a change that drops no measured surface admits new surfaces' allowances", () => {
+  const base = new Set(["GET /a", "GET /b"]);
+  expect(newlyMeasuredSurfaces(base, ["GET /a", "GET /b", "GET /c"])).toEqual([
+    "GET /c",
+  ]);
+  // A rename of GET /b to GET /c is not a new surface.
+  expect(newlyMeasuredSurfaces(base, ["GET /a", "GET /c"])).toEqual([]);
+});
+
+/**
+ * Ceiling raises admitted by name, each from exactly the base ceiling it was
+ * granted against to exactly its new one, so a ceiling lowered later cannot
+ * climb back. Read-ahead moves these two cases' readings on identical code
+ * (#9917); the calendar counts (#9889) delete both entries, and this list
+ * with them.
+ */
+const ADMITTED_RAISE = {
+  from: { pagesAtN: 1548, pagesAt2N: 4588 },
+  to: { pagesAtN: 1552, pagesAt2N: 4611 },
+};
+const ADMITTED_CEILING_RAISES = new Map([
+  ["GET /v1/case/browse/calendar country value 0", ADMITTED_RAISE],
+  ["GET /v1/case/browse/calendar court hit", ADMITTED_RAISE],
+]);
+
+const sameCeiling = (left: AllowanceCeiling, right: AllowanceCeiling) =>
+  left.pagesAtN === right.pagesAtN && left.pagesAt2N === right.pagesAt2N;
+
 test("allowances name measured cases and only shrink", () => {
   const keys = new Set(measuredRequests().map(requestKey));
   expect(
@@ -150,6 +293,18 @@ test("allowances name measured cases and only shrink", () => {
       ledgerRel: ALLOWANCE_LEDGER,
       repoRoot,
       parseLedger: parseReasonedLedger,
+      normalizeBaseEntries: ({ entries, baseCommit, current }) => {
+        const added = newlyMeasuredSurfaces(
+          surfacesMeasuredAt(baseCommit),
+          requestSurfaceIds(),
+        );
+        return [
+          ...entries,
+          ...current.filter((entry) =>
+            added.some((surface) => entry.startsWith(`${surface} `)),
+          ),
+        ];
+      },
       label: "request-work-allowances",
       remediation: "bound the read instead of allowing it",
       args: ["--base", treeBaseRevision({ repoRoot })],
@@ -180,11 +335,22 @@ test("allowances name measured cases and only shrink", () => {
   expect(
     [...allowances].filter(([id, ceiling]) => {
       const was = baseCeilings.get(id);
+      const admitted = ADMITTED_CEILING_RAISES.get(id);
       return (
         was !== undefined &&
-        (ceiling.pagesAtN > was.pagesAtN || ceiling.pagesAt2N > was.pagesAt2N)
+        (ceiling.pagesAtN > was.pagesAtN ||
+          ceiling.pagesAt2N > was.pagesAt2N) &&
+        !(
+          admitted !== undefined &&
+          sameCeiling(was, admitted.from) &&
+          sameCeiling(ceiling, admitted.to)
+        )
       );
     }),
+  ).toEqual([]);
+  // An admitted raise leaves with its entry.
+  expect(
+    [...ADMITTED_CEILING_RAISES.keys()].filter((id) => !allowances.has(id)),
   ).toEqual([]);
 });
 
@@ -383,10 +549,13 @@ const measureAll = async (database: GatedTestDb, processDatabase: string) => {
     // switch to a generic plan after five runs, so their pages would depend
     // on how often the connection ran them since the last invalidation.
     resetCaseLawSearchAnswersForTesting();
+    resetBrowseFacetsForTesting();
+    resetLatestDecisionsForTesting();
     // db-await-in-loop: one reset per measured request, on its own connection.
     await database.execute(sql`DISCARD PLANS`);
     // db-await-in-loop: requests are measured one at a time; each owns its statements.
     const work = await measureRequestWork({
+      label: requestKey(request),
       database,
       processDatabase,
       run: async (caseLawDb) => {
@@ -473,6 +642,7 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
             return {
               requests: await measureAll(measuring, processDatabase),
               planted: await measureRequestWork({
+                label: PLANTED_WALK,
                 database: measuring,
                 processDatabase,
                 run: plantedWalk,
@@ -599,6 +769,7 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
                 resetCaseLawSearchAnswersForTesting();
                 // db-await-in-loop: requests run one at a time, so each read is the request's own.
                 await measureRequestWork({
+                  label: measuringKey,
                   database: measuring,
                   processDatabase,
                   onRead: noteUnstaged("read"),

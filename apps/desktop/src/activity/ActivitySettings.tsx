@@ -70,6 +70,7 @@ import type {
 } from "./activity-types";
 import { TitlesAccessStrip } from "./ActivityCaptureDetails";
 import type { CaptureDetailsCommand } from "./ActivityCaptureDetails";
+import { ActivityRecordingControl } from "./ActivityRecordingControl";
 import { ActivitySourceIcon } from "./ActivitySourceIcon";
 import { aiDraftsChoice } from "./billing-draft-logic";
 import { useBillingDraftSettings } from "./billing-draft-settings";
@@ -79,6 +80,7 @@ import {
   captureModeCommands,
   effectiveCaptureMode,
   isBrowserApp,
+  isPasswordManagerApp,
   titlesAvailable,
 } from "./capture-modes";
 import type { CaptureMode, CaptureModeCommand } from "./capture-modes";
@@ -109,6 +111,7 @@ type ActivitySettingsCommand =
   | "activity_exclude_app"
   | "activity_set_calendar_source"
   | "activity_set_detect_calls"
+  | "activity_set_recording_status"
   | "activity_set_retention";
 
 type RunCommand = (
@@ -264,6 +267,8 @@ const CAPTURE_DETAILS_ROW_ID = "activity-capture-details";
 const BROWSER_TITLES_MANAGED_ID =
   "activity-capture-modes-browser-titles-managed";
 
+const PASSWORD_MANAGER_NOTE_ID = "activity-capture-modes-password-managers";
+
 /** Why one app's titles cannot be chosen, when the list says so. */
 const titlesUnavailableNoteId = (
   settings: ActivitySettingsSnapshot,
@@ -271,6 +276,9 @@ const titlesUnavailableNoteId = (
 ): string | undefined => {
   if (!settings.captureDetails) {
     return "activity-capture-modes-details-off";
+  }
+  if (isPasswordManagerApp(identifier)) {
+    return PASSWORD_MANAGER_NOTE_ID;
   }
   return titlesAvailable(settings, identifier)
     ? undefined
@@ -315,6 +323,12 @@ const RecordingSettings = ({ onCommand, settings }: SettingsSectionProps) => {
   const captureDetailsIds = settingsRowIds(CAPTURE_DETAILS_ROW_ID);
   return (
     <SettingsSection>
+      <ActivityRecordingControl
+        onChange={(choice) =>
+          onCommand("activity_set_recording_status", choice)
+        }
+        state={settings}
+      />
       <SettingsRow
         description={t("detectCallsDescription")}
         id="activity-detect-calls"
@@ -567,6 +581,15 @@ const CaptureModeList = ({
           </p>
         </>
       ) : null}
+      {settings.captureDetails &&
+      apps.some((app) => isPasswordManagerApp(app.identifier)) ? (
+        <p
+          className="text-muted-foreground px-1 text-xs text-pretty"
+          id={PASSWORD_MANAGER_NOTE_ID}
+        >
+          {t("passwordManagerNote")}
+        </p>
+      ) : null}
       <div>
         <Button
           disabled={deletionDisabled}
@@ -617,6 +640,11 @@ const CaptureModeRow = ({
             {browser ? (
               <ListItemDescription>
                 {t("captureModeBrowser")}
+              </ListItemDescription>
+            ) : null}
+            {isPasswordManagerApp(app.identifier) ? (
+              <ListItemDescription>
+                {t("captureModePasswordManager")}
               </ListItemDescription>
             ) : null}
           </ListItemContent>
@@ -1144,7 +1172,7 @@ export const ActivitySettingsPane = () => {
         onExclude={(app) => setDialog({ app, type: "excludeApp" })}
         settings={settings}
       />
-      <MatterRulesSettings />
+      <MatterRulesSettings date={settings.date} />
       <HistoryDeletion
         deletionDisabled={deletionDisabled}
         onDeleteAll={() =>

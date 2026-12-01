@@ -27,7 +27,11 @@ import { entities, entityVersions, fields } from "./entities";
  * than an OCR boolean: future processors can share the immutable-source and
  * durable-retry contract without a schema rewrite.
  */
-export const DOCUMENT_PROCESSING_KINDS = ["native-extraction", "ocr"] as const;
+export const DOCUMENT_PROCESSING_KINDS = [
+  "native-extraction",
+  "ocr",
+  "structure",
+] as const;
 export type DocumentProcessingKind = (typeof DOCUMENT_PROCESSING_KINDS)[number];
 
 /** Durable lifecycle for one immutable processing request. */

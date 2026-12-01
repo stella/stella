@@ -61,7 +61,8 @@ use endpoint::Endpoints;
 pub(crate) use protocol::{
   BackgroundTasks, CHECKPOINT_STORE_SUFFIX, FolderRestore as SidecarFolderRestore,
   HarnessLaunchSettings, HarnessProbe, HarnessProcess, HeldRun, ProbeOutcome,
-  RestoreOutcome, SidecarRunSession, SidecarRunStart, SkillFolderRef,
+  RestoreOutcome, SidecarCompletionStart, SidecarRunSession, SidecarRunStart,
+  SkillFolderRef,
 };
 use protocol::{
   HolderSecret, HostHello, HostMessage, MAX_HELD_RUNS, MAX_LINE_BYTES, ProbeFailure,
@@ -424,6 +425,24 @@ impl HarnessSidecar {
     let run_id = start.run_id.clone();
     let harness = start.harness;
     let line = HostLine::encode(&HostMessage::RunStart(Box::new(start)))?;
+    let (outputs, receiver) = mpsc::unbounded_channel();
+    self.control(Control::StartRun {
+      run_id,
+      harness,
+      line,
+      outputs,
+    })?;
+    Ok(receiver)
+  }
+
+  /// Start a completion run on a holder; its outputs arrive like a run's.
+  pub(crate) fn start_completion(
+    &self,
+    start: SidecarCompletionStart,
+  ) -> Result<mpsc::UnboundedReceiver<SidecarDelivery>, SidecarUnavailable> {
+    let run_id = start.run_id.clone();
+    let harness = start.harness;
+    let line = HostLine::encode(&HostMessage::CompletionStart(Box::new(start)))?;
     let (outputs, receiver) = mpsc::unbounded_channel();
     self.control(Control::StartRun {
       run_id,

@@ -41,6 +41,7 @@ import {
   FAKE_RESUMED_SESSION_ID,
   FAKE_SANDBOX_HOST,
   FAKE_SANDBOX_REFUSAL,
+  FAKE_STRUCTURED_ANSWER,
   FAKE_SUBAGENT_CALL,
   FAKE_UNLISTED_DEFAULT,
   type FakeScenarioName,
@@ -1600,6 +1601,8 @@ describe("Claude Code adapter over stream-json stdio", () => {
         "image_input",
         "steer",
         "fork",
+        "completion",
+        "completion_attachments",
       ],
       approvalModes: ["plan", "ask", "auto", "full_auto"],
       // The exhausted model-specific window does not count.
@@ -1720,6 +1723,120 @@ describe("Claude Code adapter over stream-json stdio", () => {
         platform: "darwin",
       }),
     ).toThrow("CLAUDE_CONFIG_DIR must be stella's");
+  });
+});
+
+describe("Claude Code completions", () => {
+  const OUTPUT_SCHEMA = {
+    type: "object",
+    properties: { title: { type: "string" } },
+    required: ["title"],
+    additionalProperties: false,
+  };
+
+  const complete = async (
+    scenario: FakeScenarioName,
+    outputSchema: Readonly<Record<string, unknown>> | null,
+    inputFiles: HarnessTurnInput["inputFiles"] = [],
+  ) => {
+    const harness = harnessFor(scenario);
+    const startCompletion =
+      harness.adapter.startCompletion ??
+      panic("the Claude Code adapter runs completions");
+    const started = await startCompletion({
+      runId: "run-completion",
+      workspaceDir: harness.workspaceDir,
+      model: "sonnet",
+      reasoningEffort: "low",
+      instructions: "Answer with the JSON the schema describes.",
+      transcript: [
+        { role: "user", content: "Suggest a title for the lease thread." },
+      ],
+      inputFiles,
+      outputSchema,
+    });
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    const events: HarnessEvent[] = [];
+    for await (const event of started.value.events) {
+      events.push(event);
+    }
+    await started.value.dispose();
+    return { ...harness, events };
+  };
+
+  test("runs with no tools, MCP server, settings or kept session, and answers with the structured output", async () => {
+    const { events, startups, controlRequests } = await complete(
+      "structured_answer",
+      OUTPUT_SCHEMA,
+    );
+    const args = startups()[0]?.args ?? [];
+    const valueOf = (flag: string) => args[args.indexOf(flag) + 1];
+    expect(valueOf("--tools")).toBe("");
+    expect(valueOf("--setting-sources")).toBe("");
+    expect(valueOf("--permission-mode")).toBe("dontAsk");
+    expect(valueOf("--allowedTools")).toBe("StructuredOutput");
+    expect(JSON.parse(valueOf("--json-schema") ?? "null")).toEqual(
+      OUTPUT_SCHEMA,
+    );
+    expect(args).toContain("--strict-mcp-config");
+    expect(args).toContain("--no-session-persistence");
+    expect(args).toContain("--disable-slash-commands");
+    expect(args).not.toContain("--mcp-config");
+    expect(controlRequests("mcp_set_servers")).toEqual([]);
+    const answer = JSON.stringify(FAKE_STRUCTURED_ANSWER);
+    expect(
+      events.filter(
+        (event) =>
+          event.type === "text.completed" &&
+          event.messageId === "structured-output",
+      ),
+    ).toEqual([
+      { type: "text.completed", messageId: "structured-output", text: answer },
+    ]);
+    expect(terminal(events)?.type).toBe("turn.completed");
+  });
+
+  test("hands its images and PDFs to the model as blocks of its one user message", async () => {
+    const { events, received } = await complete(
+      "structured_answer",
+      OUTPUT_SCHEMA,
+      INPUT_FILES,
+    );
+    expect(terminal(events)?.type).toBe("turn.completed");
+    const messages = received()
+      .filter(({ type }) => type === "user")
+      .map(({ message }) => message);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toMatchObject({
+      role: "user",
+      content: [
+        { type: "image", source: { media_type: "image/png" } },
+        { type: "document", source: { media_type: "application/pdf" } },
+        {
+          type: "text",
+          text: expect.stringContaining(
+            "Suggest a title for the lease thread.",
+          ),
+        },
+      ],
+    });
+  });
+
+  test("takes no output schema, and then sends the turn's own text as its answer", async () => {
+    const { events, startups } = await complete("plain_answer", null);
+    const args = startups()[0]?.args ?? [];
+    expect(args).not.toContain("--json-schema");
+    expect(args).not.toContain("--allowedTools");
+    expect(
+      events.some(
+        (event) =>
+          event.type === "text.completed" &&
+          event.messageId === "structured-output",
+      ),
+    ).toBe(false);
+    expect(terminal(events)?.type).toBe("turn.completed");
   });
 });
 

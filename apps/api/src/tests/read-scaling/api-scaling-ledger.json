@@ -77,10 +77,6 @@
       "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
     },
     {
-      "id": "GET /v1/case/decisions/latest",
-      "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
-    },
-    {
       "id": "GET /v1/case/decisions/status",
       "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
     },
@@ -2416,6 +2412,10 @@
     },
     {
       "id": "POST /v1/organization-settings/deepl",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
+      "id": "POST /v1/organization-settings/desktop-ai-actions",
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
     {

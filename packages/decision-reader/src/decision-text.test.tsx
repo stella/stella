@@ -1062,11 +1062,14 @@ test("a hover preview scrolls a long provision inside a viewport-bound cap, inli
 });
 
 test("EU provisions link to EUR-Lex in every supported citation language without hosted cards", () => {
+  expect(
+    locateEuProvisionCitations("art. 6 ust. 1 lit. a) rozporządzenia 2016/679"),
+  ).toEqual([]);
   const citations = [
     "Article 6(1)(a) of Regulation (EU) 2016/679",
     "čl. 6 odst. 1 písm. a) nařízení (EU) 2016/679",
     "čl. 6 ods. 1 písm. a) nariadenia (EÚ) 2016/679",
-    "art. 6 ust. 1 lit. a) rozporządzenia 2016/679",
+    "art. 6 ust. 1 lit. a) rozporządzenia (UE) 2016/679",
     "6. cikk (1) bekezdés a) pont 2016/679/EU rendelet",
     "Artikel 6 Abs. 1 Buchst. a) der Verordnung (EU) 2016/679",
     "Article 6 paragraphe 1 lettre a) du règlement (UE) 2016/679",
@@ -1311,4 +1314,74 @@ test("collection attribution preserves every projected post, partial extent and 
   expect(footer).toContain("Retrieval date unknown");
   expect(footer).toContain("Omitted publication records: 1 of 3");
   expect(footer).not.toContain("data-anchor");
+});
+
+test("a legal sentence the publisher numbered and joined into one text shows one row per sentence, every character kept", async () => {
+  const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
+  GlobalRegistrator.register();
+  try {
+    const published =
+      "I. Nabídka služby za úplatu je obchodní praktikou.; " +
+      "II. Zpoplatnění hovoru je informací podstatnou pro spotřebitele.; " +
+      "III. Povinnost podle čl. II odst. 1 směrnice trvá.";
+    const plain =
+      "Nabídka služby za úplatu je obchodní praktikou podle čl. II.";
+    const rowsOf = (legalSentence: string) => {
+      const markup = renderToStaticMarkup(
+        <DecisionReaderProvider adapters={fakeReaderAdapters}>
+          <DecisionText
+            decision={{
+              ...decision,
+              textFields: {
+                ...decision.textFields,
+                legalSentence: {
+                  type: TEXT_FIELD_TYPE.PRESENT,
+                  text: legalSentence,
+                },
+              },
+            }}
+            decisionId={decision.id}
+            placements={{
+              anchorsByPieceId: {},
+              provisionsByAnchorId: new Map(),
+              failures: [],
+            }}
+          />
+        </DecisionReaderProvider>,
+      );
+      const page = new DOMParser().parseFromString(markup, "text/html");
+      const block = [...page.querySelectorAll("[data-anchor]")].find(
+        (element) => element.textContent.includes(legalSentence.slice(0, 20)),
+      );
+      return {
+        // The block's text, separators included: what a selection counts.
+        text: block?.textContent ?? null,
+        rows: [...(block?.querySelectorAll(":scope > span.block") ?? [])].map(
+          (row) => {
+            const visible = row.cloneNode(true);
+            if (!(visible instanceof Element)) {
+              return panic("A row is an element.");
+            }
+            for (const hidden of visible.querySelectorAll(".sr-only")) {
+              hidden.remove();
+            }
+            return visible.textContent;
+          },
+        ),
+      };
+    };
+
+    expect(rowsOf(published)).toEqual({
+      text: published,
+      rows: [
+        "I. Nabídka služby za úplatu je obchodní praktikou.",
+        "II. Zpoplatnění hovoru je informací podstatnou pro spotřebitele.",
+        "III. Povinnost podle čl. II odst. 1 směrnice trvá.",
+      ],
+    });
+    // A legal sentence that is not wholly a numbered list stays one paragraph.
+    expect(rowsOf(plain)).toEqual({ text: plain, rows: [] });
+  } finally {
+    await GlobalRegistrator.unregister();
+  }
 });

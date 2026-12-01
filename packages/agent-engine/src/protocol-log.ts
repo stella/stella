@@ -1122,6 +1122,16 @@ const SIDECAR_HOST_FIELDS: Readonly<
     skillFolders: SIZE,
     toolPath: SIZE,
   },
+  // A completion's messages and schema are the member's data: sizes only.
+  "completion.start": {
+    runId: IDENTIFIER,
+    ...SIDECAR_LAUNCH,
+    model: OPAQUE,
+    reasoningEffort: vocabulary(DESKTOP_RUNNER_REASONING_EFFORTS),
+    instructions: SIZE,
+    messages: SIZE,
+    outputSchema: SIZE,
+  },
   "run.approval": {
     runId: IDENTIFIER,
     requestId: IDENTIFIER,
