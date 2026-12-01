@@ -1310,7 +1310,8 @@
         "locked": "Uzamknuté",
         "unlock": "Odomknúť bunku"
       },
-      "portraitDescription": "Tabuľky na mobile potrebujú širšie zobrazenie. Otočte zariadenie na šírku a pokračujte.",
+      "portraitDescription": "Pre celú tabuľku otočte zariadenie na šírku, alebo si ju zobrazte aj takto.",
+      "portraitReveal": "Napriek tomu zobraziť",
       "portraitTitle": "Otočte na šírku",
       "tightContent": "Tesne",
       "wrapContent": "Zalomiť text"

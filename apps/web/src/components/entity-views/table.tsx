@@ -295,7 +295,9 @@ export const EntityViewTable = ({
 
   return (
     <CollectionRenderContext value={{ organizationId, onChanged }}>
-      <MobileTableOrientationGate>
+      <MobileTableOrientationGate
+        view={{ workspaceId: scopeId, viewId: view.id }}
+      >
         {groups === null ? (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
             <TableSection

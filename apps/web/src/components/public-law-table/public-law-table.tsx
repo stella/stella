@@ -24,6 +24,7 @@ import type {
 import { PublicLawTableFrame } from "@/components/public-law-table/public-law-table.pending";
 import { FindHighlightScope } from "@/components/workspaces/table/find-highlight";
 import type { TableFindHighlight } from "@/components/workspaces/table/find-highlight";
+import { MobileTableOrientationGate } from "@/components/workspaces/table/mobile-table-orientation-gate";
 import type { TableRowHost } from "@/components/workspaces/table/row-host";
 import { workspaceTableFeatures } from "@/components/workspaces/table/table-features";
 import { DEFAULT_TABLE_COLUMN_MIN_SIZE } from "@/components/workspaces/table/table-schema";
@@ -37,6 +38,7 @@ import { useTableState } from "@/components/workspaces/table/use-table-state";
 import type { TableSortingLayout } from "@/components/workspaces/table/use-table-state";
 import { tableSkeletonRowCount } from "@/components/workspaces/table/workspace-table/skeleton-rows.logic";
 import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/workspace-table";
+import type { TableViewRef } from "@/lib/workspaces/table-store";
 
 /** The row kinds a public-law results table draws. */
 export type PublicLawRowData = DecisionRowData | StatuteRowData;
@@ -189,41 +191,50 @@ export const PublicLawTable = <
   });
 
   return (
-    <PublicLawTableFrame isRefreshing={isRefreshing}>
-      <FindHighlightScope highlight={findHighlight}>
-        {selection !== undefined && selection.selectedIds.length > 0 && (
-          <TableSelectionToolbar
-            actions={selection.actions}
-            clearLabel={selection.clearLabel}
-            label={selection.label}
-            onClear={() => selection.onSelectedIdsChange([])}
+    <MobileTableOrientationGate view={PUBLIC_LAW_TABLE_VIEW}>
+      <PublicLawTableFrame isRefreshing={isRefreshing}>
+        <FindHighlightScope highlight={findHighlight}>
+          {selection !== undefined && selection.selectedIds.length > 0 && (
+            <TableSelectionToolbar
+              actions={selection.actions}
+              clearLabel={selection.clearLabel}
+              label={selection.label}
+              onClear={() => selection.onSelectedIdsChange([])}
+            />
+          )}
+          <WorkspaceTable
+            contentMode={layout.contentMode}
+            // Nothing matched: what to do next stands right under the
+            // headers, where the first result would have been.
+            emptyState={
+              emptyState ?? (
+                <p className="text-muted-foreground text-center text-sm">
+                  {t("common.noResults")}
+                </p>
+              )
+            }
+            // A results list is as tall as its results. The end filler has
+            // nothing to fill here and nothing to add at the end of, so it
+            // would draw as one empty bordered row under the last result.
+            fillHeight={false}
+            firstRowNumber={firstRowNumber}
+            getRowSelectionLabel={selection?.getRowLabel}
+            rowHost={rowHost}
+            selectAllLabel={selection?.selectAllLabel}
+            skeletonRowCount={
+              isWaiting ? tableSkeletonRowCount(expectedRowCount) : 0
+            }
+            table={table}
           />
-        )}
-        <WorkspaceTable
-          contentMode={layout.contentMode}
-          // Nothing matched: what to do next stands right under the
-          // headers, where the first result would have been.
-          emptyState={
-            emptyState ?? (
-              <p className="text-muted-foreground text-center text-sm">
-                {t("common.noResults")}
-              </p>
-            )
-          }
-          // A results list is as tall as its results. The end filler has
-          // nothing to fill here and nothing to add at the end of, so it
-          // would draw as one empty bordered row under the last result.
-          fillHeight={false}
-          firstRowNumber={firstRowNumber}
-          getRowSelectionLabel={selection?.getRowLabel}
-          rowHost={rowHost}
-          selectAllLabel={selection?.selectAllLabel}
-          skeletonRowCount={
-            isWaiting ? tableSkeletonRowCount(expectedRowCount) : 0
-          }
-          table={table}
-        />
-      </FindHighlightScope>
-    </PublicLawTableFrame>
+        </FindHighlightScope>
+      </PublicLawTableFrame>
+    </MobileTableOrientationGate>
   );
 };
+
+// Every results table is one table to the phone gate: a reader who chose to
+// see results upright sees the next search's results upright too.
+const PUBLIC_LAW_TABLE_VIEW = {
+  workspaceId: "public-law",
+  viewId: "results",
+} as const satisfies TableViewRef;

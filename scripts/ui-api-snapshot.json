@@ -1765,6 +1765,8 @@
     ],
     "./number-input": ["NumberInput"],
     "./option-color": ["emptyColor", "optionColors", "resolveOptionColor"],
+    "./orientation-gate": ["OrientationGate"],
+    "./orientation-gate-face": ["OrientationGateFace"],
     "./outcome-screen": ["OutcomeScreen"],
     "./outcome-screen-face": ["OutcomeScreenFace"],
     "./outline-rail": [
@@ -2347,6 +2349,8 @@
     "MenuRadioItem.appearance": ["row", "segment"],
     "MenuRadioItem.indicator": ["check", "none"],
     "MenuTrigger.appearance": ["caption", "default"],
+    "OrientationGate.fit": ["container", "free-space"],
+    "OrientationGateFace.fit": ["container", "free-space"],
     "OutcomeScreen.surface": ["embedded", "page"],
     "OutcomeScreen.tone": ["error", "success"],
     "OutlineRail.presentation": ["panel", "popover", "rail"],

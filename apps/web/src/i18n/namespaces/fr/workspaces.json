@@ -1310,7 +1310,8 @@
         "locked": "Verrouillée",
         "unlock": "Déverrouiller la cellule"
       },
-      "portraitDescription": "Les tableaux ont besoin de plus de largeur sur mobile. Tournez l’appareil pour continuer.",
+      "portraitDescription": "Tournez l’appareil pour voir le tableau en entier, ou affichez-le ici quand même.",
+      "portraitReveal": "Afficher quand même",
       "portraitTitle": "Passez en paysage",
       "tightContent": "Compact",
       "wrapContent": "Retour à la ligne"

@@ -1310,7 +1310,8 @@
         "locked": "Užrakinta",
         "unlock": "Atrakinti langelį"
       },
-      "portraitDescription": "Lentelėms telefone reikia platesnio vaizdo. Pasukite įrenginį šonu, kad tęstumėte.",
+      "portraitDescription": "Pasukite įrenginį šonu, kad matytumėte visą lentelę, arba vis tiek rodykite ją čia.",
+      "portraitReveal": "Vis tiek rodyti",
       "portraitTitle": "Pasukite į gulsčią režimą",
       "tightContent": "Kompaktiškai",
       "wrapContent": "Laužyti tekstą"

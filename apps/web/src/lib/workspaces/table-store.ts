@@ -103,6 +103,12 @@ type TableViewRecords = PersistedTableState & {
    * the way column widths do.
    */
   find: TableViewRecord<TableFindState>;
+  /**
+   * The views whose table a reader chose to see on a phone held upright
+   * rather than turning it sideways. Never persisted: the choice holds until
+   * the page reloads, and goes with the view when the view is deleted.
+   */
+  portraitRevealed: TableViewRecord<true>;
 };
 
 type TableStore = TableViewRecords & {
@@ -126,6 +132,8 @@ type TableStore = TableViewRecords & {
   /** Submit what is typed: the readers requery it, and the marks follow. */
   submitFind: (ref: TableViewRef) => void;
   setFindScope: (ref: TableViewRef, scope: TableFindSelection) => void;
+  /** Show the view's table on a phone held upright. */
+  revealPortrait: (ref: TableViewRef) => void;
   /** Drop every record of a view `workspaceId` no longer lists. */
   reconcileViews: (workspaceId: string, liveViewIds: readonly string[]) => void;
   /** Drop every record of `workspaceId`: a deleted matter never lists views again. */
@@ -151,6 +159,7 @@ export const EMPTY_TABLE_VIEW_RECORDS = {
   selectedEntities: {},
   preservableRowIds: {},
   find: {},
+  portraitRevealed: {},
 } satisfies Record<TableViewRecordKey, TableViewRecord<never>>;
 
 const keysOf = <K extends string>(record: Record<K, unknown>): K[] => {
@@ -185,6 +194,7 @@ const pruneRecords = (
     selectedEntities: prune(state.selectedEntities),
     preservableRowIds: prune(state.preservableRowIds),
     find: prune(state.find),
+    portraitRevealed: prune(state.portraitRevealed),
   } satisfies Record<TableViewRecordKey, unknown>;
   const changed = TABLE_VIEW_RECORD_KEYS.some(
     (key) => next[key] !== state[key],
@@ -296,6 +306,15 @@ export const useTableStore = create<TableStore>()(
           if (current) {
             current.scope = scope;
           }
+        });
+      },
+
+      revealPortrait: (ref) => {
+        if (getViewRecord(get().portraitRevealed, ref)) {
+          return;
+        }
+        set((state) => {
+          setViewRecord(state.portraitRevealed, ref, true);
         });
       },
 

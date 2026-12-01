@@ -1310,7 +1310,8 @@
         "locked": "Locked",
         "unlock": "Unlock cell"
       },
-      "portraitDescription": "Tables need a wider viewport on mobile. Turn your device sideways to continue.",
+      "portraitDescription": "Turn your device sideways for the full table, or show it here anyway.",
+      "portraitReveal": "Show anyway",
       "portraitTitle": "Rotate to landscape",
       "tightContent": "Tight",
       "wrapContent": "Wrap content"

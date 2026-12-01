@@ -64,12 +64,16 @@ describe("WorkspaceViewSwitcher", () => {
     // Each tab and its measuring copy reserve the action menu's room.
     expect(markup.match(/pe-6\.5/gu)).toHaveLength(VIEWS.length * 2);
     expect(markup).toContain('class="relative flex h-full items-center"');
+    // The tab actions and the add action sit on the row's centre line, with
+    // the toolbar controls beside the strip: nothing is nudged off it
+    // (orientation-gate.playwright.spec.ts in @stll/ui measures the row).
     expect(markup).toContain(
-      'class="absolute inset-e-0 top-1/2 mt-1 -translate-y-1/2"',
+      'class="absolute inset-e-0 top-1/2 -translate-y-1/2"',
     );
+    expect(markup).not.toMatch(/[\s"](?:translate-y-1|mt-1|pt-2)[\s"]/u);
     // The tabs never scroll, so the add action draws no divider of its own.
     expect(markup).toContain(
-      'class="flex shrink-0 translate-y-1 items-center"><button type="button">Add view</button>',
+      'class="flex shrink-0 items-center"><button type="button">Add view</button>',
     );
     expect(markup).not.toContain("border-s");
     // Before the row is measured every view is a tab, and nothing overflows.

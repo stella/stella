@@ -1310,7 +1310,8 @@
         "locked": "Zárolva",
         "unlock": "Cella feloldása"
       },
-      "portraitDescription": "A táblázatok mobilon szélesebb nézetet igényelnek. Fordítsa oldalra az eszközt a folytatáshoz.",
+      "portraitDescription": "Fordítsa oldalra az eszközt a teljes táblázathoz, vagy jelenítse meg itt így is.",
+      "portraitReveal": "Megjelenítés így is",
       "portraitTitle": "Fordítsa fekvő módba",
       "tightContent": "Kompakt",
       "wrapContent": "Szöveg tördelése"

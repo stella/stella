@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 
 import { cn } from "@stll/ui/utils";
 
+import { MobileTableOrientationGateFace } from "@/components/workspaces/table/mobile-table-orientation-gate.pending";
 import {
   WORKSPACE_TABLE_FRAME_CLASS,
   WORKSPACE_TABLE_GRID_CLASS,
@@ -34,17 +35,27 @@ const PENDING_TABLE_ROWS = 12;
  * order, widths and pinning, and the widths a reader dragged them to), from
  * the cached view, the matter's cached properties and the table store.
  * Without the properties there are no columns to lay out; a grouped table
- * draws its sections from the same properties.
+ * draws its sections from the same properties. On a phone held upright it
+ * draws the gate's face, so the rotate prompt is there from the first paint
+ * instead of after a table's skeleton.
  */
-export const TableViewPending = ({
-  cache,
-  view,
-  workspaceId,
-}: {
+export const TableViewPending = (props: TableViewPendingProps) => (
+  <MobileTableOrientationGateFace fit="container">
+    <TableViewPendingBody {...props} />
+  </MobileTableOrientationGateFace>
+);
+
+type TableViewPendingProps = {
   cache: QueryClient | null;
   view: WorkspaceView<"table">;
   workspaceId: string;
-}) => {
+};
+
+const TableViewPendingBody = ({
+  cache,
+  view,
+  workspaceId,
+}: TableViewPendingProps) => {
   const properties =
     cache === null ? undefined : cachedWorkspaceProperties(cache, workspaceId);
   if (properties === undefined) {
