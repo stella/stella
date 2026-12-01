@@ -38,6 +38,22 @@ export const searchScoreTopicOf = (index: number) =>
   SEARCH_SCORE_TOPICS[index % SEARCH_SCORE_TOPICS.length] ??
   SEARCH_SCORE_TOPICS[0];
 
+/**
+ * How many fixture decisions hold every planted word a query names, as a
+ * count of decisions holding all of a query's words does: a decision holds
+ * the words of its own topic only, so a query naming words of two topics
+ * has none.
+ */
+const holdersOfEvery = (queryText: string) => {
+  const folded = queryText.toLowerCase();
+  const topics = new Set(
+    SEARCH_SCORE_TOPICS.flatMap((words, topic) =>
+      words.some((word) => folded.includes(word)) ? [topic] : [],
+    ),
+  );
+  return topics.size === 1 ? answersTo(queryText).length : 0;
+};
+
 /** The fixture decisions an engine query names, in fixture order. */
 const answersTo = (queryText: string) => {
   const folded = queryText.toLowerCase();
@@ -186,7 +202,7 @@ export const installSearchScoreEngine = ({
     }
   };
   const decisionsIn = (text: string) =>
-    countByTopic ? { value: answersTo(text).length } : undefined;
+    countByTopic ? { value: holdersOfEvery(text) } : undefined;
   const calls: SearchScoreEngineCall[] = [];
   const chains = createEngineChains();
   const spies = [
