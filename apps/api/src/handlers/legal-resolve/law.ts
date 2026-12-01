@@ -270,12 +270,14 @@ const citedProvisions = (
       term = candidate;
     }
   }
-  const match = /^(\d+)\s*([a-z])?(?!\p{L})(.*)$/iu.exec(
-    written.slice(term?.text.length ?? 0).trim(),
-  );
+  const cited = written.slice(term?.text.length ?? 0).trim();
+  // The designator alone; what follows it is the subdivision path.
+  const match = /^(\d+)(?:\s?([a-z])(?!\p{L}))?/iu.exec(cited);
   const number = match?.at(1);
   const subdivisions =
-    match === null ? null : readSectionSubdivisions(match.at(3) ?? "", profile);
+    match === null
+      ? null
+      : readSectionSubdivisions(cited.slice(match[0].length), profile);
   const sectionNumber = parseIntegerToken(number, { sign: "unsigned" });
   if (number === undefined || subdivisions === null || sectionNumber.isErr()) {
     return [];
@@ -290,7 +292,7 @@ const citedProvisions = (
   const units: readonly SectionUnit[] =
     term === undefined ? SECTION_UNITS : [term.unit];
   return units.map((unit) => {
-    const cited =
+    const named =
       unit === "section"
         ? designator
         : `${profile.citationTerms.article} ${designator}`;
@@ -304,7 +306,7 @@ const citedProvisions = (
             ...subdivisions,
           })
         : undefined,
-      section: subdivided ? `${cited} ${spelledSubdivisions}` : cited,
+      section: subdivided ? `${named} ${spelledSubdivisions}` : named,
     };
   });
 };
