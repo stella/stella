@@ -795,12 +795,18 @@ pub(crate) fn monotonic_now() -> Duration {
   MONOTONIC_EPOCH.get_or_init(Instant::now).elapsed()
 }
 
+pub(crate) struct SampleInput {
+  pub(crate) now: DateTime<Utc>,
+  pub(crate) monotonic: Duration,
+  pub(crate) idle: Result<Duration, crate::idle_time::IdleUnknown>,
+}
+
 struct ObservationCommit {
   generation: u64,
   enabled: bool,
   now: DateTime<Utc>,
   monotonic: Duration,
-  idle: Duration,
+  idle: Option<Duration>,
   observation: Observation,
   partition: DayPartition,
 }
@@ -1693,11 +1699,17 @@ impl ActivityManager {
     if !self.accepts_observation(sample.generation, sample.enabled) {
       return None;
     }
+    // A rejected idle reading counts as a sample for clock-gap detection.
+    // Passing leaves last input, the open segment and any idle gap alone.
     Some(self.observe_at(
       sample.now,
       sample.monotonic,
-      sample.idle,
-      sample.observation,
+      sample.idle.unwrap_or_default(),
+      if sample.idle.is_some() {
+        sample.observation
+      } else {
+        Observation::Passing
+      },
       sample.partition,
     ))
   }
@@ -1809,6 +1821,15 @@ impl ActivityManager {
           .ok()
           .and_then(|idle| now.checked_sub_signed(idle))
           .unwrap_or(now);
+        // An older timestamp cannot erase input already confirmed in
+        // this segment. gap_start will also respect the recorded end.
+        let idle_since = self.open.as_ref().map_or(idle_since, |open| {
+          if idle_since <= open.segment.start && open.segment.end > open.segment.start {
+            open.segment.end
+          } else {
+            idle_since
+          }
+        });
         closed |= self.close_open(idle_since);
         if let Some(gap) = self.open_gap.as_mut() {
           gap.last_seen = now;
@@ -3707,6 +3728,7 @@ fn sample(
   state: &ActivityAppState,
   calls: &mut CallDetector,
   trigger: SampleTrigger,
+  input: SampleInput,
 ) -> bool {
   let (generation, settings) = {
     let Ok(mut manager) = state.lock() else {
@@ -3725,8 +3747,11 @@ fn sample(
   };
   // The foreground lookup hops to the main thread, so it runs without the
   // lock and commands never wait on it.
-  let now = Utc::now();
-  let monotonic = monotonic_now();
+  let SampleInput {
+    now,
+    monotonic,
+    idle,
+  } = input;
   let call = if settings.ignore_calls {
     calls.reset();
     None
@@ -3741,14 +3766,13 @@ fn sample(
   };
   // Time on a call is never idle.
   let (idle, observation) = match call {
-    Some(call) => (Some(Duration::ZERO), call_observation(app, call, &settings)),
-    None => {
-      let idle = crate::idle_time::since_last_input();
-      let observation = idle.map_or(Observation::Unattributed, |idle| {
+    Some(call) => (Ok(Duration::ZERO), call_observation(app, call, &settings)),
+    None => (
+      idle,
+      idle.map_or(Observation::Passing, |idle| {
         observe_now(app, idle, &settings)
-      });
-      (idle, observation)
-    }
+      }),
+    ),
   };
   let matter_id = match &observation {
     Observation::Active {
@@ -3771,20 +3795,20 @@ fn sample(
   if !manager.accepts_observation(generation, permitted) {
     return permitted && manager.is_recording();
   }
-  let Some(idle) = idle else {
+  if idle == Err(crate::idle_time::IdleUnknown::Unavailable) {
     if manager.stop(now).is_err() {
       tracing::warn!("activity timeline could not be written");
     }
     drop(manager);
     emit_changed(app);
     return true;
-  };
+  }
   let Some(closed) = manager.commit_observation(ObservationCommit {
     generation,
     enabled: permitted,
     now,
     monotonic,
-    idle,
+    idle: idle.ok(),
     observation,
     partition: partition_in(&Local, now),
   }) else {
@@ -3861,6 +3885,7 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
     .spawn(move || {
       let mut last_tray_refresh = Instant::now();
       let mut calls = CallDetector::default();
+      let mut idle = crate::idle_time::IdleTracker::default();
       let mut capture = crate::activity_capture::CaptureMonitor::new(
         crate::activity_capture::CaptureRecords::in_app_data(),
       );
@@ -3876,9 +3901,16 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
         let Some(trigger) = schedule.take_due(monotonic_now()) else {
           continue;
         };
+        let now = Utc::now();
+        let monotonic = monotonic_now();
+        let input = SampleInput {
+          now,
+          monotonic,
+          idle: idle.read(monotonic),
+        };
         // The check decides what this sample may do, so it runs first.
-        capture.tick(&app, &state);
-        let recording = sample(&app, &state, &mut calls, trigger);
+        capture.tick(&app, &state, &input);
+        let recording = sample(&app, &state, &mut calls, trigger, input);
         // Listening for switches only while recording; dropping the watch
         // removes the observer or hook.
         if !recording {
@@ -4127,7 +4159,7 @@ mod tests {
         enabled: permitted,
         now: self.wall,
         monotonic: self.monotonic,
-        idle,
+        idle: Some(idle),
         observation: if active {
           active_observation()
         } else {
@@ -6733,7 +6765,7 @@ mod tests {
             enabled: sampler_enabled.load(Ordering::SeqCst),
             now: at(5),
             monotonic: Duration::ZERO,
-            idle: Duration::ZERO,
+            idle: Some(Duration::ZERO),
             observation: active_details(if transition == "browser-titles-off" {
               "com.google.chrome"
             } else {
@@ -6843,6 +6875,87 @@ mod tests {
         }
         ActivityHistoryDisposition::Delete => assert!(segments(&manager).is_empty()),
       }
+    }
+  }
+
+  #[test]
+  fn unknown_idle_readings_preserve_confirmed_activity_without_adding_input() {
+    for (platform, outlier) in [
+      ("Windows", Duration::from_millis(4_294_897_304)),
+      ("macOS", Duration::try_from_secs_f64(512.375).unwrap()),
+    ] {
+      let mut manager = recording_manager();
+      let mut idle = crate::idle_time::IdleTracker::default();
+      for second in (0..=90).step_by(5) {
+        let clock = monotonic_at(second);
+        let raw = match second {
+          85 => outlier,
+          90 => Duration::from_secs(10),
+          _ => Duration::ZERO,
+        };
+        let reading = idle.accept(clock, Some(raw));
+        // Supply the observation the raw value would have selected. An
+        // unknown reading must suppress its effects at commit.
+        let observation = if raw >= IDLE_THRESHOLD {
+          Observation::Idle {
+            idle: raw,
+            display: GapDisplay::StayedOn,
+          }
+        } else {
+          active("word")
+        };
+        let now = at(second);
+        let committed = manager.commit_observation(ObservationCommit {
+          generation: manager.observation_generation,
+          enabled: true,
+          now,
+          monotonic: clock,
+          idle: reading.ok(),
+          observation,
+          partition: partition_in(&Local, now),
+        });
+        assert_eq!(committed, Some(false), "{platform} at {second}s");
+        assert!(manager.open_gap.is_none(), "{platform} at {second}s");
+      }
+      manager.stop(at(90)).unwrap();
+      assert_eq!(segments(&manager), [("word".into(), 0, 80)], "{platform}");
+    }
+  }
+
+  #[test]
+  fn an_idle_bound_before_the_segment_keeps_its_confirmed_prefix() {
+    for (previous_input, expected) in
+      [(false, vec![]), (true, vec![("word".to_string(), 0, 80)])]
+    {
+      let mut manager = recording_manager();
+      active_at(&mut manager, 0);
+      if previous_input {
+        for second in (5..=80).step_by(5) {
+          active_at(&mut manager, second);
+        }
+      }
+      let last_sample = if previous_input { 80 } else { 0 };
+      let second = last_sample + 5;
+      let idle = IDLE_THRESHOLD + SAMPLE_INTERVAL;
+      sample_gap_at(
+        &mut manager,
+        at(second),
+        monotonic_at(second),
+        idle,
+        Observation::Idle {
+          idle,
+          display: GapDisplay::StayedOn,
+        },
+      );
+      assert_eq!(segments(&manager), expected);
+      assert_eq!(
+        manager.open_gap.as_ref().unwrap().start,
+        if previous_input {
+          at(80)
+        } else {
+          at(second - 305)
+        },
+      );
     }
   }
 
@@ -7909,7 +8022,34 @@ mod tests {
     for second in (0..=100).step_by(5) {
       active_at(&mut manager, second);
     }
-    idle_span(&mut manager, (105, 1200), 100, |_| GapDisplay::StayedOn);
+    let mut tracker = crate::idle_time::IdleTracker::default();
+    tracker
+      .accept(monotonic_at(100), Some(Duration::ZERO))
+      .unwrap();
+    for second in (105..=1200).step_by(5) {
+      let clock = monotonic_at(second);
+      let idle = Duration::from_secs(u64::try_from(second - 100).unwrap());
+      let observation = if idle >= IDLE_THRESHOLD {
+        Observation::Idle {
+          idle,
+          display: GapDisplay::StayedOn,
+        }
+      } else {
+        active("word")
+      };
+      let now = at(second);
+      manager
+        .commit_observation(ObservationCommit {
+          generation: manager.observation_generation,
+          enabled: true,
+          now,
+          monotonic: clock,
+          idle: Some(tracker.accept(clock, Some(idle)).unwrap()),
+          observation,
+          partition: partition_in(&Local, now),
+        })
+        .unwrap();
+    }
     active_at(&mut manager, 1205);
     active_at(&mut manager, 1210);
     manager.stop(at(1210)).unwrap();

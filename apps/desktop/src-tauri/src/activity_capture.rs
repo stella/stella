@@ -660,7 +660,7 @@ pub(crate) fn stopped() -> Option<ActivityStopped> {
 pub(crate) struct CheckInput {
   pub now: DateTime<Utc>,
   pub monotonic: Duration,
-  /// Whether the member used the computer within the idle threshold.
+  /// Whether a reading confirms use within the idle threshold.
   pub active: bool,
   pub access: FeatureAccess,
   /// The gate's generation and the account the last decision was read for.
@@ -922,7 +922,7 @@ impl CaptureMonitor {
         self.backdate_from = None;
       }
     }
-    // Idle time or a sleep since the wait began is not an outage.
+    // Backdating needs confirmed use throughout the wait.
     let continuous = input.active
       && self.last_check.is_none_or(|last| {
         input.monotonic.saturating_sub(last) <= crate::activity::MAX_SAMPLE_GAP
@@ -1038,7 +1038,12 @@ impl CaptureMonitor {
     matches!(self.view, CaptureView::Stopped(_))
   }
 
-  pub(crate) fn tick(&mut self, app: &AppHandle, state: &ActivityAppState) {
+  pub(crate) fn tick(
+    &mut self,
+    app: &AppHandle,
+    state: &ActivityAppState,
+    sample: &crate::activity::SampleInput,
+  ) {
     let Some(gates) = app.try_state::<FeatureGates>() else {
       return;
     };
@@ -1046,10 +1051,11 @@ impl CaptureMonitor {
       (manager.loaded_choice(), manager.failed_store())
     });
     let input = CheckInput {
-      now: Utc::now(),
-      monotonic: crate::activity::monotonic_now(),
-      active: crate::idle_time::since_last_input()
-        .is_some_and(|idle| idle < crate::activity::IDLE_THRESHOLD),
+      now: sample.now,
+      monotonic: sample.monotonic,
+      active: sample
+        .idle
+        .is_ok_and(|idle| idle < crate::activity::IDLE_THRESHOLD),
       access: gates.access(DesktopFeature::ActivityTimeline),
       binding: gates.local_binding(),
       credential_expiry: gates.credential_expiry(),
