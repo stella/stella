@@ -71,6 +71,22 @@ type TriggerView =
  * in the cloud, or a member who may not run turns on a computer, sees the
  * model chip alone.
  */
+/**
+ * A status-row chip keeps its width and its glyph's size in a narrow row (its
+ * label truncates inside it instead), and dims while it cannot be used, as a
+ * disabled button does.
+ */
+const STATUS_CHIP_TRIGGER_CLASS =
+  "shrink-0 aria-disabled:cursor-default aria-disabled:opacity-64 [&_svg]:shrink-0";
+
+/**
+ * A chip that cannot be used yet (its choice is still loading, or the chat is
+ * not ready) stays focusable and says why in its tooltip, as a disabled
+ * `Button` with a reason does; the menu refuses to open meanwhile.
+ */
+const unavailableChip = (unavailable: boolean) =>
+  unavailable ? ({ "aria-disabled": true } as const) : {};
+
 export const ChatComposerChips = ({
   disabled = false,
   models,
@@ -208,18 +224,23 @@ const ChatRunOnChip = ({
   const name = t("chat.runOn.chipLabel", { place: view.name });
 
   return (
-    <Menu onOpenChange={setOpen} open={open}>
+    <Menu
+      onOpenChange={(next) => {
+        setOpen(next && !disabled);
+      }}
+      open={open && !disabled}
+    >
       {/* A quiet caption in the status row, as the matter picker beside
           it. In a narrow status row (a side pane) the chip shows its icon
           alone rather than shrinking with the row, so its width stays put
           while its menu is open; the aria-label and tooltip still name the
-          place. Until the stored choice is known, nothing can be picked on
-          it, and the tooltip says so. */}
+          place. */}
       <MenuTrigger
         appearance="caption"
         aria-label={name}
+        className={STATUS_CHIP_TRIGGER_CLASS}
         data-composer-chip="run-on"
-        disabled={disabled}
+        {...unavailableChip(disabled)}
         tooltip={disabled ? t("common.loading") : name}
       >
         {view.icon}
@@ -293,20 +314,24 @@ export const ChatModelSelector = ({
 
   return (
     <>
-      <Menu onOpenChange={setOpen} open={open}>
+      <Menu
+        onOpenChange={(next) => {
+          setOpen(next && !modelChipDisabled);
+        }}
+        open={open && !modelChipDisabled}
+      >
         {/* A quiet caption in the status row, as the matter picker
-            beside it; a model the member chose keeps the accent fill. Until
-            the stored choice is known, nothing can be picked on it, and the
-            tooltip says why. */}
+            beside it; a model the member chose keeps the accent fill. */}
         <MenuTrigger
           appearance="caption"
           aria-label={trigger.label}
           className={cn(
+            STATUS_CHIP_TRIGGER_CLASS,
             trigger.chosen &&
               "bg-accent text-accent-foreground hover:text-accent-foreground",
           )}
           data-composer-chip="model"
-          disabled={modelChipDisabled}
+          {...unavailableChip(modelChipDisabled)}
           onFocus={() => setDetailsRequested(true)}
           onMouseEnter={() => setDetailsRequested(true)}
           tooltip={modelChipTooltip}
