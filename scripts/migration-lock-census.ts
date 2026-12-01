@@ -281,6 +281,12 @@ export const DDL_FORMS = {
     lockMode: "NO EXISTING RELATION",
     pattern: /^CREATE TYPE\b/u,
   },
+  // PG18 CREATE SEQUENCE: https://www.postgresql.org/docs/18/sql-createsequence.html
+  "create-sequence": {
+    scope: "statement",
+    lockMode: "NO EXISTING RELATION",
+    pattern: /^CREATE SEQUENCE\b/u,
+  },
   // PG18 DROP TYPE: https://www.postgresql.org/docs/18/sql-droptype.html
   "drop-type": {
     scope: "statement",

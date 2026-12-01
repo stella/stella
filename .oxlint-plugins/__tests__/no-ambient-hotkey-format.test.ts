@@ -11,6 +11,15 @@ test("rejects ambient platform detection and display formatting imports", async 
   ).toEqual([1, 1]);
 });
 
+test("rejects the provider-platform label hook", async () => {
+  expect(
+    await lintSingleRule(
+      "no-ambient-hotkey-format",
+      'import { useFormatForDisplay } from "@tanstack/react-hotkeys";',
+    ),
+  ).toEqual([1]);
+});
+
 test("rejects namespace access to ambient hotkey APIs", async () => {
   expect(
     await lintSingleRule(
@@ -24,7 +33,7 @@ test("accepts hydration-safe platform formatting", async () => {
   expect(
     await lintSingleRule(
       "no-ambient-hotkey-format",
-      'import { formatHotkeyForPlatform } from "@/lib/hotkeys";\nimport { useHydrationSafeHotkeyPlatform } from "@/hooks/use-hydration-safe-hotkey-platform";',
+      'import { useFormatHotkey, useHydrationSafeHotkeyPlatform } from "@/hooks/use-hydration-safe-hotkey-platform";',
     ),
   ).toEqual([]);
 });

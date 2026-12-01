@@ -91,7 +91,11 @@ export const SETTINGS_DICTATION = {
   citationForm: "written",
   cloudAccess: "available",
   cloudModel: "elevenlabs-direct/scribe-v3",
-  customWords: ["Libeňská", "custom terms list", "22 Cdo 120/2026"],
+  customWords: [
+    { word: "Libeňská", misheard: ["libenska", "liben ska"] },
+    { word: "custom terms list", misheard: [] },
+    { word: "22 Cdo 120/2026", misheard: [] },
+  ],
   destination: "cloud",
   enabled: true,
   failure: null,

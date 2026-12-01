@@ -381,6 +381,7 @@ describe("notice publication outcomes", () => {
   const storedDecision = (result: IngestionResult) =>
     ({
       id: createSafeId<"caseLawDecision">(),
+      sourceId: createSafeId<"caseLawSource">(),
       caseNumber: result.caseNumber,
       caseNumberType: parsePrimaryReferenceType(result.caseNumberType),
       citationKey: null,
@@ -587,6 +588,7 @@ describe("notice publication outcomes", () => {
       const observedAt = new Date("2026-10-03T00:00:00Z");
       const outcome = await resolveExistingDecisionPolicy({
         scopedDb,
+        sourceId: existing.sourceId,
         existing,
         result: refused,
         shape,
@@ -651,6 +653,7 @@ describe("notice publication outcomes", () => {
       expect(
         await resolveExistingDecisionPolicy({
           scopedDb,
+          sourceId: partialExisting.sourceId,
           existing: partialExisting,
           result: enriched,
           shape: enrichmentShape,
@@ -682,6 +685,7 @@ describe("notice publication outcomes", () => {
         expect(
           await resolveExistingDecisionPolicy({
             scopedDb,
+            sourceId: existing.sourceId,
             existing,
             result: gone,
             shape: goneShape,

@@ -1,5 +1,10 @@
-import { useState } from "react";
-import type { RefObject } from "react";
+import { lazy, Suspense, useState } from "react";
+import type {
+  ComponentProps,
+  Dispatch,
+  RefObject,
+  SetStateAction,
+} from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -32,13 +37,16 @@ import type { AnswerEditAnchor } from "@/features/chat/answer-edit/answer-edit-a
 import { AnswerEditPanel } from "@/features/chat/answer-edit/answer-edit-panel";
 import type { AnswerSourceSelection } from "@/features/chat/answer-edit/answer-edit-selection";
 import { mapAnswerSelection } from "@/features/chat/answer-edit/answer-edit-selection";
-import {
-  AnswerFormatPanel,
-  AnswerFormattingControls,
+import type {
+  AnswerFormatEntry,
+  AnswerFormatPanelProps,
+  AnswerFormattingControls as EagerAnswerFormattingControls,
 } from "@/features/chat/answer-edit/answer-format-panel";
-import type { AnswerFormatEntry } from "@/features/chat/answer-edit/answer-format-panel";
 import { ChatSelectionActions } from "@/features/chat/answer-edit/chat-selection-actions";
+import type { AnswerFormatAvailability } from "@/features/chat/answer-edit/markdown-format.logic";
 import { useChatSelectionEvents } from "@/features/chat/answer-edit/use-chat-selection-events";
+import type { ChatSelectionReading } from "@/features/chat/answer-edit/use-chat-selection-events";
+import { detached } from "@/lib/detached";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 
 /** `ChatThreadMessages` marks every message it renders with its id. */
@@ -50,10 +58,155 @@ const EMPTY_MESSAGES: readonly ChatUIMessage[] = [];
  *  labels become the buttons' accessible names and the glyphs stay. */
 const ACTION_LABEL_CLASS = "max-sm:sr-only";
 
-type Selected = {
-  quote: string;
-  edit: ReturnType<typeof mapAnswerSelection> | { status: "unavailable" };
-} & SelectionToolbarAnchor;
+/** Formats are offered only once known to apply; working that out parses
+ * the answer, so it waits until a drag settles. */
+type FormatOffer =
+  | { status: "pending" }
+  | {
+      status: "ready";
+      availability: Record<AnswerFormatEntry, AnswerFormatAvailability>;
+    };
+
+type SelectedEdit =
+  | { status: "unavailable" }
+  | { status: "unsupported" }
+  | {
+      status: "available";
+      anchor: AnswerEditAnchor;
+      selection: AnswerSourceSelection;
+      formats: FormatOffer;
+    };
+
+type Selected = { quote: string; edit: SelectedEdit } & SelectionToolbarAnchor;
+
+type FormatOfferOptions = {
+  selection: AnswerSourceSelection;
+  previous: SelectedEdit | undefined;
+};
+
+const sameSpan = (left: AnswerSourceSelection, right: AnswerSourceSelection) =>
+  left.source === right.source &&
+  left.start === right.start &&
+  left.end === right.end;
+
+/** The offer already worked out for this span, or pending until the rules
+ * load for a settled selection (see `requestFormatOffer`). */
+const formatOffer = ({
+  selection,
+  previous,
+}: FormatOfferOptions): FormatOffer =>
+  previous?.status === "available" &&
+  previous.formats.status === "ready" &&
+  sameSpan(previous.selection, selection)
+    ? previous.formats
+    : { status: "pending" };
+
+/** The formatting rules load on demand, keeping them out of the startup
+ * bundle; the offer lands only if the selection has not moved meanwhile. */
+type FormatOfferRequest = {
+  edit: SelectedEdit;
+  reading: ChatSelectionReading;
+  setSelected: Dispatch<SetStateAction<Selected | null>>;
+};
+
+const requestFormatOffer = ({
+  edit,
+  reading,
+  setSelected,
+}: FormatOfferRequest) => {
+  if (
+    reading.type === "dragging" ||
+    edit.status !== "available" ||
+    edit.formats.status !== "pending"
+  ) {
+    return;
+  }
+  const { selection } = edit;
+  detached(
+    (async () => {
+      const { answerFormatAvailability } =
+        await import("@/features/chat/answer-edit/markdown-format.logic");
+      const availability = answerFormatAvailability(selection);
+      setSelected((current) =>
+        current?.edit.status === "available" &&
+        current.edit.formats.status === "pending" &&
+        sameSpan(current.edit.selection, selection)
+          ? {
+              ...current,
+              edit: {
+                status: "available",
+                anchor: current.edit.anchor,
+                selection: current.edit.selection,
+                formats: { status: "ready", availability },
+              },
+            }
+          : current,
+      );
+    })(),
+    "chat-selection.format-offer",
+  );
+};
+
+const LazyAnswerFormatPanel = lazy(async () => ({
+  default: (await import("@/features/chat/answer-edit/answer-format-panel"))
+    .AnswerFormatPanel,
+}));
+const LazyAnswerFormattingControls = lazy(async () => ({
+  default: (await import("@/features/chat/answer-edit/answer-format-panel"))
+    .AnswerFormattingControls,
+}));
+const AnswerFormatPanel = (props: AnswerFormatPanelProps) => (
+  <Suspense fallback={null}>
+    <LazyAnswerFormatPanel {...props} />
+  </Suspense>
+);
+const AnswerFormattingControls = (
+  props: ComponentProps<typeof EagerAnswerFormattingControls>,
+) => (
+  <Suspense fallback={null}>
+    <LazyAnswerFormattingControls {...props} />
+  </Suspense>
+);
+
+const UNAVAILABLE_EDIT: SelectedEdit = { status: "unavailable" };
+
+type SelectedEditOptions = {
+  mapped: ReturnType<typeof mapAnswerSelection>;
+  previous: SelectedEdit | undefined;
+};
+
+const selectedEdit = ({
+  mapped,
+  previous,
+}: SelectedEditOptions): SelectedEdit =>
+  mapped.status === "available"
+    ? {
+        ...mapped,
+        formats: formatOffer({ selection: mapped.selection, previous }),
+      }
+    : mapped;
+
+const aiEditDisabledReason = (editsDisabled: boolean) =>
+  editsDisabled
+    ? "chat.answerEdit.waitForAnswer"
+    : "chat.answerEdit.invalidSelection";
+
+const editAnchorOf = (edit: SelectedEdit) =>
+  edit.status === "available" ? edit.anchor : null;
+
+/** The Formatting button appears only when at least one format applies. */
+const offeredFormatsOf = (edit: SelectedEdit) =>
+  edit.status === "available" &&
+  edit.formats.status === "ready" &&
+  Object.values(edit.formats.availability).some(
+    (format) => format.status === "available",
+  )
+    ? {
+        anchor: edit.anchor,
+        selection: edit.selection,
+        availability: edit.formats.availability,
+      }
+    : null;
 
 /** The message whose prose `node` sits in. Words in a message's chrome (a
  *  tool or approval card, a step row, a footer) are not the message's own,
@@ -137,7 +290,6 @@ export const ChatSelectionToolbar = ({
   const [doc, setDoc] = useState<Document | null>(null);
   const [selected, setSelected] = useState<Selected | null>(null);
   const [editing, setEditing] = useState<AnswerEditing | null>(null);
-  const [editError, setEditError] = useState(false);
   // Formatting folds behind one button: the bar leads with what a reader does
   // with an answer (ask, quote, copy), and stays short enough not to cover
   // the text around the selection.
@@ -165,7 +317,7 @@ export const ChatSelectionToolbar = ({
   };
 
   const readSelection = useLatestCallback(
-    (ownerDoc: Document, pointer?: { x: number; y: number }) => {
+    (ownerDoc: Document, reading: ChatSelectionReading) => {
       if (editing !== null) {
         return;
       }
@@ -186,7 +338,9 @@ export const ChatSelectionToolbar = ({
       const anchor = selectionToolbarAnchor({
         range,
         root,
-        ...(pointer === undefined ? {} : { pointer }),
+        ...(reading.type === "settled" && reading.pointer !== undefined
+          ? { pointer: reading.pointer }
+          : {}),
       });
       if (anchor === null) {
         setSelected(null);
@@ -198,23 +352,24 @@ export const ChatSelectionToolbar = ({
       const message = messages.find(
         (item) => item.id === messageNode?.getAttribute(CHAT_MESSAGE_ATTRIBUTE),
       );
-      let edit: Selected["edit"] = { status: "unavailable" };
-      if (
+      const edit =
         messageNode !== null &&
         message?.role === "assistant" &&
         message.revision !== undefined &&
         onAnswerEdited !== undefined
-      ) {
-        edit = mapAnswerSelection({
-          message,
-          baseRevision: message.revision,
-          messageRoot: messageNode,
-          range,
-        });
-      }
-      setEditError(false);
+          ? selectedEdit({
+              mapped: mapAnswerSelection({
+                message,
+                baseRevision: message.revision,
+                messageRoot: messageNode,
+                range,
+              }),
+              previous: selected?.edit,
+            })
+          : UNAVAILABLE_EDIT;
       setFormatOpen(false);
       setSelected({ ...anchor, quote, edit });
+      requestFormatOffer({ edit, reading, setSelected });
     },
   );
 
@@ -329,6 +484,9 @@ export const ChatSelectionToolbar = ({
     insertPastedTextIntoThread(source.threadRef, chip);
   };
 
+  const offeredFormats = offeredFormatsOf(selected.edit);
+  const editAnchor = editAnchorOf(selected.edit);
+
   const actions = chatSelectionActions({
     quote: selected.quote,
     source,
@@ -347,7 +505,7 @@ export const ChatSelectionToolbar = ({
         {/* Wraps rather than run off a narrow screen; on a phone the
             actions go icon-only and keep their labels as accessible names. */}
         <div className="flex flex-wrap items-center gap-1">
-          {formatOpen && selected.edit.status !== "unavailable" ? (
+          {formatOpen && offeredFormats !== null ? (
             <>
               <Button
                 aria-label={t("common.back")}
@@ -359,16 +517,13 @@ export const ChatSelectionToolbar = ({
                 <DirectionalIcon icon={ChevronLeftIcon} />
               </Button>
               <AnswerFormattingControls
+                availability={offeredFormats.availability}
                 disabled={editsDisabled}
                 onSelect={(entry) => {
-                  if (selected.edit.status !== "available") {
-                    setEditError(true);
-                    return;
-                  }
                   setEditing({
                     type: "format",
-                    anchor: selected.edit.anchor,
-                    selection: selected.edit.selection,
+                    anchor: offeredFormats.anchor,
+                    selection: offeredFormats.selection,
                     entry,
                     rect: selected.rect,
                     bounds: selected.bounds,
@@ -398,13 +553,12 @@ export const ChatSelectionToolbar = ({
                         <Button
                           onMouseDown={(event) => event.preventDefault()}
                           onClick={() => {
-                            if (selected.edit.status !== "available") {
-                              setEditError(true);
+                            if (editAnchor === null) {
                               return;
                             }
                             setEditing({
                               type: "ai",
-                              anchor: selected.edit.anchor,
+                              anchor: editAnchor,
                               bounds: selected.bounds,
                               rect: selected.rect,
                             });
@@ -412,8 +566,10 @@ export const ChatSelectionToolbar = ({
                           }}
                           size="sm"
                           variant="ghost"
-                          disabled={editsDisabled}
-                          disabledReason={t("chat.answerEdit.waitForAnswer")}
+                          disabled={editsDisabled || editAnchor === null}
+                          disabledReason={t(
+                            aiEditDisabledReason(editsDisabled),
+                          )}
                           {...capabilityProps}
                         >
                           <AiActionIcon className="size-3.5" />
@@ -424,25 +580,22 @@ export const ChatSelectionToolbar = ({
                       )}
                     </CapabilityAction>
                   )}
-                  <Button
-                    aria-label={t("chat.answerEdit.formatKind")}
-                    disabled={editsDisabled}
-                    disabledReason={t("chat.answerEdit.waitForAnswer")}
-                    onClick={() => setFormatOpen(true)}
-                    onMouseDown={(event) => event.preventDefault()}
-                    size="icon-sm"
-                    variant="ghost"
-                  >
-                    <TextIcon />
-                  </Button>
+                  {offeredFormats !== null && (
+                    <Button
+                      aria-label={t("chat.answerEdit.formatKind")}
+                      disabled={editsDisabled}
+                      disabledReason={t("chat.answerEdit.waitForAnswer")}
+                      onClick={() => setFormatOpen(true)}
+                      onMouseDown={(event) => event.preventDefault()}
+                      size="icon-sm"
+                      variant="ghost"
+                    >
+                      <TextIcon />
+                    </Button>
+                  )}
                 </>
               )}
             </>
-          )}
-          {editError && (
-            <p className="w-full px-2 py-1" role="alert">
-              {t("chat.answerEdit.invalidSelection")}
-            </p>
           )}
         </div>
       </SelectionToolbar>

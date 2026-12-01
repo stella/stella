@@ -529,6 +529,16 @@ struct Capture {
   keying: Keying,
   /// The phrases that finish the dictation once it is hands-free.
   stop_phrases: Vec<String>,
+  /// The account the dictation started for, and its custom words.
+  account: Option<String>,
+  custom_words: Vec<crate::dictation_words::CustomWord>,
+}
+
+fn words_of(custom_words: &[crate::dictation_words::CustomWord]) -> Vec<String> {
+  custom_words
+    .iter()
+    .map(|custom| custom.word.clone())
+    .collect()
 }
 
 impl Capture {
@@ -601,7 +611,15 @@ fn begin(
   } = dictation::for_app(app, focus);
   let local_installed = model.is_some();
   let stop_phrases = dictation::stop_phrases(app, &language.speaker);
-  let words = crate::dictation_words::words(app);
+  // The account the dictation starts for: every pass after it uses that
+  // account's words, forms and fixes, even if another account is linked
+  // while it runs.
+  let account = crate::dictation_words::dictation_namespace(app);
+  let custom_words = account
+    .as_deref()
+    .map(crate::dictation_words::custom_words_for)
+    .unwrap_or_default();
+  let words = words_of(&custom_words);
   let vocabulary = crate::dictation_words::local_vocabulary(&words);
   let mut cloud = CloudSession::new(app.clone(), cloud_model, language.hint, words);
   if destination == Destination::Cloud {
@@ -640,6 +658,8 @@ fn begin(
     media: None,
     keying: Keying::Held,
     stop_phrases,
+    account,
+    custom_words,
   })
 }
 
@@ -687,8 +707,11 @@ fn finish(
     sounded,
     media,
     stop_phrases,
+    account,
+    custom_words,
     ..
   } = capture;
+  let words = words_of(&custom_words);
   let channels = recorder.channels;
   let rate = recorder.rate;
   let stretches = live.sent();
@@ -777,13 +800,19 @@ fn finish(
   };
   // The speaker's learned fixes go first, whether cleanup is on or off, so
   // cleanup and the custom words see the words as the speaker writes them.
-  let learned = crate::dictation_learned::apply(app, text);
+  let learned = account.as_deref().map_or_else(
+    || text.to_string(),
+    |account| crate::dictation_learned::apply_for(account, text),
+  );
+  // The forms the speaker says a custom word is misheard as are their own
+  // rewrite too, written as the word whether cleanup is on or off.
+  let learned = dictation_spelling::rewrite_misheard(&learned, &custom_words);
   let text = learned.as_str();
   // Cleanup spells the custom words itself; without it, the words the speech
   // model here missed are spelled on this computer.
   let respelled;
   let text = if transcribed_here && !cleanup_enabled {
-    respelled = dictation_spelling::respell(text, &crate::dictation_words::words(app));
+    respelled = dictation_spelling::respell(text, &words);
     respelled.as_str()
   } else {
     text
@@ -796,7 +825,6 @@ fn finish(
   let mut instruction_sent = false;
   let ((cleaned, cleanup), cleanup_took) = dictation_trace::timed(|| {
     if cleanup_enabled {
-      let words = crate::dictation_words::words(app);
       let preferences = dictation::cleanup_preferences(app);
       let asked = match spoken
         .map(|spoken| dictation_cleanup::with_spoken_instruction(&preferences, spoken))
@@ -829,7 +857,6 @@ fn finish(
     cleanup,
   }
   .log();
-  let words = crate::dictation_words::words(app);
   let joining = dictation_continuation::Joining {
     previous: continues,
     names: &words,

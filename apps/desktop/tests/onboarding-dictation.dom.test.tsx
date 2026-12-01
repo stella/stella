@@ -403,7 +403,7 @@ test("custom words start empty; an idea asks for the word and adding it stores t
   fireEvent.submit(field.closest("form") ?? field);
   await waitFor(() => {
     expect(native.calls).toContainEqual({
-      args: { words: ["Novák & Partners"] },
+      args: { words: [{ word: "Novák & Partners", misheard: [] }] },
       command: "dictation_set_custom_words",
     });
   });

@@ -762,6 +762,15 @@
       "full": "Seznam pojme nejvýše {limit, number} slov. Chcete-li přidat další, nějaké odeberte.",
       "group": "Vlastní slova",
       "input": "Přidat slovo nebo jméno",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# chybný přepis} few {# chybné přepisy} other {# chybných přepisů}}",
+        "description": "Co diktování píše místo výrazu {word}, třeba podobně znějící slovo. stella je po každém diktování nahradí výrazem {word}, i když je zapnutá úprava pomocí AI. Zůstávají jen v tomto počítači.",
+        "duplicate": "Tento výraz už v seznamu je, jako slovo nebo chybný přepis.",
+        "full": "Jedno slovo pojme nejvýše {limit, number} chybných přepisů. Chcete-li přidat další, nějaký odeberte.",
+        "input": "Přidat chybný přepis výrazu {word}",
+        "invalid": "Chybný přepis musí obsahovat písmeno nebo číslici a nesmí obsahovat znak | ani být delší než {limit, number} znaků.",
+        "title": "Chybné přepisy výrazu {word}"
+      },
       "remove": "Odebrat {word}",
       "title": "Slova a jména, která má stella psát správně",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Se znaky, které slovo nemůže obsahovat, vynechána: {count, number}",
         "listed": "Už v seznamu: {count, number}",
         "merge": "Přidat do seznamu",
+        "misheardLeftOut": "Vynechané chybné přepisy: {count, number}",
         "mode": "Způsob importu",
         "notText": "Soubor není textový soubor ani CSV.",
         "overLimit": "Nad limit {limit, number} slov, vynechána: {count, number}",

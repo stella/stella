@@ -21,12 +21,12 @@ import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
 
 import { useChatMatters } from "@/components/chat/chat-matters-context";
-import { assistantMessageFallbackText } from "@/components/chat/chat-thread-messages.logic";
 import type {
   ChatUITools,
   RegisteredChatUIToolCallPart,
 } from "@/components/chat/chat-ui-tools-types";
 import { normalizeCreateDocumentInput } from "@/components/chat/create-document-draft.logic";
+import { DraftVerificationNote } from "@/components/chat/draft-verification-note";
 import { DocumentIcon } from "@/components/document-icon";
 import { MarkdownPreview } from "@/components/markdown-preview";
 import { filterMatterPickerItems } from "@/components/matter-picker-search.logic";
@@ -191,6 +191,11 @@ export const NeedsMatterCard = ({
         )}
       </div>
 
+      {readyDraftOutput !== null &&
+      readyDraftOutput.verification !== undefined ? (
+        <DraftVerificationNote verification={readyDraftOutput.verification} />
+      ) : null}
+
       <DocumentPreview name={name} source={sourcePreview} />
 
       {isAwaitingMatter && (
@@ -232,10 +237,7 @@ const DocumentPreview = ({ name, source }: DocumentPreviewProps) => {
           </TruncatedText>
         )}
         {snippet ? (
-          <MarkdownPreview
-            className="text-muted-foreground max-h-15 overflow-hidden text-xs leading-5 wrap-break-word [&_h1]:mb-0 [&_h1]:text-xs [&_h2]:mb-0 [&_h2]:text-xs [&_h3]:mb-0 [&_h3]:text-xs [&_p]:my-0"
-            fallbackChildren={assistantMessageFallbackText(snippet)}
-          >
+          <MarkdownPreview className="text-muted-foreground max-h-15 overflow-hidden text-xs leading-5 wrap-break-word [&_h1]:mb-0 [&_h1]:text-xs [&_h2]:mb-0 [&_h2]:text-xs [&_h3]:mb-0 [&_h3]:text-xs [&_p]:my-0">
             {snippet}
           </MarkdownPreview>
         ) : (

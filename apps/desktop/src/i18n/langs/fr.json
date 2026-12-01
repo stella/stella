@@ -762,6 +762,15 @@
       "full": "La liste contient au plus {limit, number} mots. Retirez-en un pour en ajouter un autre.",
       "group": "Mots personnalisés",
       "input": "Ajouter un mot ou un nom",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# mauvaise transcription} other {# mauvaises transcriptions}}",
+        "description": "Ce que la dictée écrit à la place de {word}, par exemple un mot qui se prononce de façon proche. stella les remplace par {word} après chaque dictée, même quand la correction par IA est activée. Elles restent sur cet ordinateur.",
+        "duplicate": "Ce terme figure déjà dans la liste, comme mot ou comme mauvaise transcription.",
+        "full": "Un mot accepte au plus {limit, number} mauvaises transcriptions. Retirez-en une pour en ajouter une autre.",
+        "input": "Ajouter une mauvaise transcription de {word}",
+        "invalid": "Une mauvaise transcription doit contenir une lettre ou un chiffre, et ne peut pas contenir | ni dépasser {limit, number} caractères.",
+        "title": "Mauvaises transcriptions de {word}"
+      },
       "remove": "Retirer {word}",
       "title": "Mots et noms que stella doit écrire correctement",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Avec des caractères qu’un mot ne peut contenir, ignorés : {count, number}",
         "listed": "Déjà dans la liste : {count, number}",
         "merge": "Ajouter à la liste",
+        "misheardLeftOut": "Mauvaises transcriptions écartées : {count, number}",
         "mode": "Mode d’import",
         "notText": "Le fichier n’est ni un fichier texte ni un CSV.",
         "overLimit": "Au-delà de la limite de {limit, number} mots, ignorés : {count, number}",

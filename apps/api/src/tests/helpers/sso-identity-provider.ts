@@ -50,9 +50,12 @@ export type TokenFault = {
  * A local OIDC identity provider: generated signing keys, a JWKS document, a
  * user-info endpoint and a token endpoint that checks the PKCE verifier
  * against the authorization request's challenge and signs the ID token the
- * test asks for, with the authorization request's nonce.
+ * test asks for, with the authorization request's nonce. Its endpoints always
+ * answer at `IDP_ORIGIN`; `issuer` is the `iss` its tokens carry.
  */
-export const createIdentityProvider = async () => {
+export const createIdentityProvider = async ({
+  issuer = IDP_ORIGIN,
+}: { issuer?: string } = {}) => {
   const { privateKey, publicKey } = await generateKeyPair("RS256");
   const foreign = await generateKeyPair("RS256");
   const publicJwk = {
@@ -86,7 +89,7 @@ export const createIdentityProvider = async () => {
       ...(nonce === null ? {} : { nonce }),
     })
       .setProtectedHeader({ alg: "RS256", kid: KEY_ID })
-      .setIssuer(fault.issuer ?? IDP_ORIGIN)
+      .setIssuer(fault.issuer ?? issuer)
       .setAudience(fault.audience ?? CLIENT_ID)
       .setIssuedAt(issuedAt)
       .setExpirationTime(expiresAt)
@@ -95,6 +98,23 @@ export const createIdentityProvider = async () => {
 
   const handle = async (url: URL, body: URLSearchParams): Promise<Response> => {
     switch (url.pathname) {
+      case "/.well-known/openid-configuration":
+        return Response.json({
+          issuer,
+          authorization_endpoint: `${IDP_ORIGIN}/authorize`,
+          token_endpoint: `${IDP_ORIGIN}/token`,
+          jwks_uri: `${IDP_ORIGIN}/jwks`,
+          userinfo_endpoint: `${IDP_ORIGIN}/userinfo`,
+          token_endpoint_auth_methods_supported: [
+            "client_secret_post",
+            "private_key_jwt",
+            "client_secret_basic",
+          ],
+          response_types_supported: ["code", "id_token", "code id_token"],
+          subject_types_supported: ["pairwise"],
+          id_token_signing_alg_values_supported: ["RS256"],
+          scopes_supported: ["openid", "profile", "email", "offline_access"],
+        });
       case "/jwks":
         return Response.json({ keys: [publicJwk] });
       case "/userinfo": {
@@ -196,18 +216,24 @@ export const registerProvider = async (
   db: TestDatabase,
   organizationId: string,
   domains: readonly string[],
-  options: { providerId?: string; config?: Record<string, unknown> } = {},
+  options: {
+    providerId?: string;
+    /** The issuer the provider is configured with; its endpoints stay local. */
+    issuer?: string;
+    config?: Record<string, unknown>;
+  } = {},
 ): Promise<Provider> => {
   const provider = {
     id: Bun.randomUUIDv7(),
     providerId: options.providerId ?? `sso_${unique()}`,
   };
+  const issuer = options.issuer ?? IDP_ORIGIN;
   await db.insert(ssoProvider).values({
     ...provider,
     organizationId,
-    issuer: IDP_ORIGIN,
+    issuer,
     domain: domains.join(","),
-    oidcConfig: fixtureOidcConfig(options.config),
+    oidcConfig: fixtureOidcConfig({ issuer, ...options.config }),
   });
   return provider;
 };

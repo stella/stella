@@ -1,6 +1,6 @@
 ---
 name: conventions-ai
-description: "Apply when building or reviewing Stella AI chat, model/provider adapters, tools, prompts, streaming, message persistence, approvals, structured output, or AI-generated follow-ups. Enforces exhaustive SDK state handling, truthful capability exposure, recoverable failures, and stream-to-reload parity."
+description: "Apply when building or reviewing Stella AI chat, model/provider adapters, tools, prompts, evals, streaming, message persistence, approvals, structured output, or AI-generated follow-ups. Enforces exhaustive SDK state handling, truthful capability exposure, recoverable failures, and stream-to-reload parity."
 ---
 
 # AI Conventions
@@ -90,6 +90,12 @@ fix at one layer is incomplete if another layer can discard the same state.
 - For artifact or file surfaces that spawn chat, assert the new surface has empty
   history, a thread id distinct from its origin conversation, and a stable id
   across streaming updates and rerenders. [review]
+
+## Evals
+
+A new eval registers with the shared harness (`apps/api/evals/lib/harness.ts`)
+instead of writing its own command line, loop, or report. See
+`apps/api/evals/README.md`. [review]
 
 ## Review checklist
 

@@ -17,6 +17,8 @@ import { sql } from "drizzle-orm";
  */
 import type { SQL } from "drizzle-orm";
 
+import { CITATION_COURT_COUNTRIES } from "@/api/handlers/case-law/citation-court-country";
+import type { CitationCourtCountry } from "@/api/handlers/case-law/citation-court-country";
 import {
   CITATION_MARKER_SOURCE,
   DECISION_DATE_SOURCE,
@@ -80,6 +82,81 @@ export const detectCitationCourtHint = (
   }
   const normalized = court.replace(/\s+/gu, " ").trim();
   return fitsCitationStorageField("courtHint", normalized) ? normalized : null;
+};
+
+/**
+ * The marker after a court name that says which state the court belongs to:
+ * the republic's name in any case, or its abbreviation. Total over the
+ * states, so a state added to the vocabulary must say how it is written.
+ * The Czechoslovak forms are the names before 1993 in full ("Československé
+ * socialistické republiky") or abbreviated (`ČSSR`, `ČSFR`, and `ČSR`,
+ * which is also the Czech Socialist Republic of 1969 to 1990); all of them
+ * read as `CSK`.
+ */
+const COURT_COUNTRY_MARKERS = {
+  // Not "Československé": that is the common state, not the Czech Republic.
+  CZE: [String.raw`Česk(?!oslovensk)\p{Ll}+\s+[Rr]epublik\p{Ll}+`, "ČR"],
+  SVK: [String.raw`Slovensk\p{Ll}+\s+[Rr]epublik\p{Ll}+`, "SR"],
+  CSK: [
+    String.raw`Československ\p{Ll}+\s+(?:socialistick\p{Ll}+\s+)?[Rr]epublik\p{Ll}+`,
+    "ČSSR",
+    "ČSFR",
+    "ČSR",
+  ],
+} as const satisfies Record<CitationCourtCountry, readonly string[]>;
+
+/**
+ * Where the court is the subject of the sentence, the decision follows it as
+ * "v rozsudku", "v náleze", "ve stanovisku": "Najvyšší súd Slovenskej
+ * republiky v rozsudku sp. zn. 8Sžk/45/2020". Only these words may stand
+ * between the state marker and the number besides a date, so the marker
+ * still binds the number it introduces.
+ */
+const DECISION_IN = String.raw`\s+ve?\s+(?:rozsudku|nálezu|náleze|usnesení|uznesení|rozhodnutí|stanovisku)`;
+
+/**
+ * Slovak courts also introduce a number with "č. k." ("rozsudku Najvyššieho
+ * súdu ČR č. k. 32Cdo 3851/2007"), and after an abbreviated state with "so
+ * sp. zn." ("Najvyššieho súdu ČR so sp. zn. 29 Odo 689/2006").
+ */
+const COUNTRY_CITATION_MARKER = String.raw`(?:so\s+)?(?:${CITATION_MARKER_SOURCE}|č\.\s*k\.)`;
+
+/**
+ * A court name, its state marker, then at most a decision word, a date and
+ * the marker before the number, anchored at the number like the court
+ * phrase above.
+ */
+const COURT_COUNTRY_BEFORE_CITATION = new RegExp(
+  String.raw`${QUALIFIER}\s+${MORE_QUALIFIERS}${COURT_NOUN}\s+(?:${CITATION_COURT_COUNTRIES.map(
+    (state) => `(?<${state}>${COURT_COUNTRY_MARKERS[state].join("|")})`,
+  ).join(
+    "|",
+  )})(?![\p{L}\p{N}])(?:${DECISION_IN})?(?:${DECISION_DATE_SOURCE})?,?\s*(?:${COUNTRY_CITATION_MARKER})?\s*$`,
+  "u",
+);
+
+/**
+ * The state whose court the citation starting at `matchIndex` names, or null
+ * when the court phrase bound to it carries no state marker.
+ *
+ * A court name alone is no evidence: each country writes the other's courts
+ * in its own language ("Najvyšší súd" can be either supreme court in a
+ * Slovak text), so only the explicit marker counts. A docket listed after a
+ * marked one without a court phrase of its own carries none either; that
+ * misses a link rather than guessing one.
+ */
+export const detectCitationCourtCountry = (
+  text: string,
+  matchIndex: number,
+): CitationCourtCountry | null => {
+  const windowStart = Math.max(0, matchIndex - COURT_WINDOW_CHARS);
+  const groups = COURT_COUNTRY_BEFORE_CITATION.exec(
+    text.slice(windowStart, matchIndex),
+  )?.groups;
+  return groups === undefined
+    ? null
+    : (CITATION_COURT_COUNTRIES.find((state) => groups[state] !== undefined) ??
+        null);
 };
 
 /**

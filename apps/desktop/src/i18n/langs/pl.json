@@ -762,6 +762,15 @@
       "full": "Lista mieści najwyżej {limit, number} słów. Usuń któreś, aby dodać kolejne.",
       "group": "Własne słowa",
       "input": "Dodaj słowo lub nazwę",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# błędny zapis} few {# błędne zapisy} many {# błędnych zapisów} other {# błędnego zapisu}}",
+        "description": "To, co dyktowanie zapisuje zamiast wyrazu {word}, na przykład podobnie brzmiące słowo. stella zastępuje je wyrazem {word} po każdym dyktowaniu, także przy włączonym poprawianiu za pomocą AI. Zostają na tym komputerze.",
+        "duplicate": "To jest już na liście jako słowo lub błędny zapis.",
+        "full": "Jedno słowo mieści najwyżej {limit, number} błędnych zapisów. Usuń któryś, aby dodać kolejny.",
+        "input": "Dodaj błędny zapis wyrazu {word}",
+        "invalid": "Błędny zapis musi zawierać literę lub cyfrę i nie może zawierać znaku | ani być dłuższy niż {limit, number} znaków.",
+        "title": "Błędne zapisy wyrazu {word}"
+      },
       "remove": "Usuń {word}",
       "title": "Słowa i nazwy, które stella ma pisać poprawnie",
       "transfer": {
@@ -777,6 +786,7 @@
         "invalid": "Ze znakami, których słowo nie może zawierać, pominięte: {count, number}",
         "listed": "Już na liście: {count, number}",
         "merge": "Dodaj do listy",
+        "misheardLeftOut": "Pominięte błędne zapisy: {count, number}",
         "mode": "Sposób importu",
         "notText": "Plik nie jest plikiem tekstowym ani CSV.",
         "overLimit": "Ponad limit {limit, number} słów, pominięte: {count, number}",

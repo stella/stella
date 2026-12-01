@@ -3,8 +3,10 @@ import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
 
+import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
 import { useMountEffect } from "@stll/ui/effects";
 
+import { isCustomWords } from "../shared/custom-words";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
 import { isDictationAccess } from "../shared/dictation-access";
 import type { DictationAccess } from "../shared/dictation-access";
@@ -65,8 +67,9 @@ export type DictationSnapshot = {
   /** A model was stored but cannot be read: none is shown as chosen, and
    *  nothing goes to stella AI until the speaker picks one. */
   cloudModelUnreadable?: boolean | undefined;
-  /** Names and terms stella should spell the speaker's way. */
-  customWords: string[];
+  /** Names and terms stella should spell the speaker's way, each with the
+   *  forms it is misheard as. */
+  customWords: DictationCustomWord[];
   /** Where speech is transcribed. */
   destination: "cloud" | "local";
   enabled: boolean;
@@ -130,8 +133,7 @@ const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   typeof value["cleanup"] === "boolean" &&
   isDictationAccess(value["cloudAccess"]) &&
   (value["cloudModel"] === null || typeof value["cloudModel"] === "string") &&
-  Array.isArray(value["customWords"]) &&
-  value["customWords"].every((word) => typeof word === "string") &&
+  isCustomWords(value["customWords"]) &&
   (value["destination"] === "local" || value["destination"] === "cloud") &&
   typeof value["enabled"] === "boolean" &&
   (value["failure"] === null || typeof value["failure"] === "string") &&
@@ -182,7 +184,7 @@ export type DictationControls = {
   setShare: (piece: DictationSharedPiece, enabled: boolean) => Promise<void>;
   setLearnFromEdits: (choice: LearnFromEditsChoice) => Promise<void>;
   /** Resolves to whether the native side stored the list. */
-  setCustomWords: (words: string[]) => Promise<boolean>;
+  setCustomWords: (words: DictationCustomWord[]) => Promise<boolean>;
 };
 
 /** What cleanup may also read, each behind its own switch. */
@@ -304,7 +306,7 @@ export const useDictation = (): DictationControls => {
     );
   };
 
-  const setCustomWords = async (words: string[]) =>
+  const setCustomWords = async (words: DictationCustomWord[]) =>
     (await run(async () =>
       invoke<unknown>("dictation_set_custom_words", { words }),
     )) !== null;

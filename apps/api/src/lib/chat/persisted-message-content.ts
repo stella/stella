@@ -78,6 +78,8 @@ export type PersistedToolCallPart = {
   name: string;
   output?: ParsedToolOutput | undefined;
   providerMetadata?: PersistedToolProviderMetadata | undefined;
+  /** App data the tool or its MCP result attached to the output. */
+  resultMetadata?: PersistedJsonObject | undefined;
   state: ToolCallState;
   type: "tool-call";
 };
@@ -202,6 +204,15 @@ export const proveParsedToolOutput = (value: unknown): ParsedToolOutput => {
     panic("Cannot mark an invalid tool output as parsed");
   }
   return output;
+};
+
+export const provePersistedJsonObject = (
+  value: unknown,
+): PersistedJsonObject => {
+  if (!isPersistedJsonObject(value)) {
+    panic("Cannot persist a non-JSON chat object");
+  }
+  return value;
 };
 
 export const provePersistedJsonArray = (

@@ -496,7 +496,7 @@ describe("corpus generation operator command", () => {
     expect(dry.err).toBe("");
     expect(dry.code).toBe(0);
     expect(dry.out).toContain(
-      "checked under the fence: behind the walk's cursor: 1 pages counted again, 0 moved",
+      "checked under the fence: behind the walk's cursor: 0 states inserted since the walk began",
     );
     expect(dry.out).toContain("Dry run: nothing written");
     expect(await statusOf("case_law_v10")).toBe("building");

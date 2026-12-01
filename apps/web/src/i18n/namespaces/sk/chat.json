@@ -106,6 +106,8 @@
       "editedLabel": "Upravená odpoveď",
       "failed": "Úpravu sa nepodarilo pripraviť. Skúste to znova.",
       "formatKind": "Formátovanie",
+      "formatNoText": "Výber neobsahuje text, na ktorý možno tento formát použiť.",
+      "formatUnavailable": "Tento formát nemožno použiť na vybraný text.",
       "heading": "Nadpis {level}",
       "history": "História odpovede",
       "historyEmpty": "Žiadne staršie verzie.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Výber nemožno upraviť, vyberte súvislý text.",
       "invalidUrl": "Zadajte platnú adresu HTTP alebo HTTPS.",
       "linkAddress": "Adresa odkazu",
+      "linkSingleBlock": "Odkaz musí zostať v jednom odseku alebo položke zoznamu.",
       "orderedList": "Číslovaný zoznam",
       "proposal": "Navrhnutá úprava",
       "requesting": "Príprava úprav…",
@@ -122,11 +125,11 @@
       "revertKind": "Obnovená verzia",
       "rewriteUnavailableAnonymized": "V anonymizovanom režime nemožno odpovede preformulovať.",
       "stale": "Odpoveď sa zmenila. Vyberte text znova.",
+      "styleUnsupportedBlock": "Tento štýl textu nemožno použiť na vybrané bloky.",
       "submit": "Požiadať o úpravu",
       "textStyle": "Štýl textu",
       "unorderedList": "Zoznam s odrážkami",
-      "waitForAnswer": "Počkajte na dokončenie odpovede.",
-      "wholeBlockRequired": "Na zmenu štýlu vyberte celý odsek alebo zoznam."
+      "waitForAnswer": "Počkajte na dokončenie odpovede."
     },
     "answerNotFinished": "stella túto odpoveď nedokončila.",
     "answerQuote": {
@@ -329,7 +332,13 @@
       "pickMatterPrompt": "Vyberte spis, do ktorého sa tento dokument uloží.",
       "previewName": "Dokument: {name}",
       "previewWaiting": "Čaká sa na obsah…",
-      "savePendingReview": "Pred uložením dokumentu vyriešte návrhy AI čakajúce na revíziu."
+      "savePendingReview": "Pred uložením dokumentu vyriešte návrhy AI čakajúce na revíziu.",
+      "verification": {
+        "failed": "Automatická kontrola podľa podkladov neprebehla. Pred použitím koncept skontrolujte.",
+        "needsUser": "Skontrolované podľa podkladov. {count, plural, one {# bod čaká na vaše rozhodnutie.} few {# body čakajú na vaše rozhodnutie.} many {# bodu čaká na vaše rozhodnutie.} other {# bodov čaká na vaše rozhodnutie.}}",
+        "passed": "Skontrolované podľa podkladov",
+        "revised": "Skontrolované podľa podkladov. Opravená verzia nasleduje."
+      }
     },
     "credentialPasteAction": "Použiť súkromnú kartu",
     "credentialPasteDescription": "Tento text vyzerá ako prístupový údaj. Použite súkromnú kartu, aby sa nedostal do chatu. Keď sa karta zobrazí, vložte údaj znova do karty.",

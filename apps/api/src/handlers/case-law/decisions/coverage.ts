@@ -28,7 +28,7 @@ import {
   CASE_LAW_TOTAL_REPORTER,
   type CaseLawCountryCompleteness,
   caseLawCountryCompleteness,
-  caseLawCountryHealth,
+  caseLawCountryFreshness,
   type CaseLawCoverageHealth,
   type CaseLawSourceCompleteness,
   caseLawSourceCompleteness,
@@ -860,7 +860,7 @@ export const loadCaseLawCoverage = async ({
   )) {
     const base = {
       country,
-      health: caseLawCountryHealth(entry.sources.map(({ health }) => health)),
+      health: caseLawCountryFreshness(entry.sources).health,
       stored: { decisions: entry.stored, asOf: entry.storedAsOf },
       addedLastWeek: sumOfKnown(
         entry.sources.map(({ addedLastWeek }) => addedLastWeek),

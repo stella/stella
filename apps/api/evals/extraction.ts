@@ -35,20 +35,18 @@
  * Usage (from apps/api):
  *   bun run eval:extraction
  *   bun run eval:extraction -- --models gpt-5.6-luna,anthropic::claude-sonnet-5
- *   bun run eval:extraction -- --runs 3 --task de-lease --json out.json
+ *   bun run eval:extraction -- --runs 3 --scenario de-lease --json out.json
  *
  * Model ids use `provider::modelId` (BYOK direct) or a bare id, which
  * resolves to whichever configured provider offers it — directly, or
  * (for an OpenAI id without OPENAI_API_KEY) routed through OpenRouter.
  */
 import { panic, Result } from "better-result";
-import { writeFile } from "node:fs/promises";
 
 import type {
   AiExtractablePropertyContent,
   AIModelTool,
 } from "@/api/db/schema-validators";
-import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { admitFixtureModelDispatch } from "@/api/lib/rate-limit/model-dispatch-admission";
@@ -61,14 +59,16 @@ import type { PreparedExtractedTextFile } from "@/api/lib/workflow/generate-batc
 import type { AIBatchProperty } from "@/api/lib/workflow/get-execution-plan";
 import type { AIJustificationOutput } from "@/api/lib/workflow/parse-justifications";
 
+import { EVAL_OUTCOME, runEvalCli } from "./lib/harness";
+import type { EvalColumn, EvalRunResult } from "./lib/harness";
 import { resolveModelTargets } from "./lib/org-model-targets";
+import type { OrgModel } from "./lib/org-model-targets";
 
 // Same comment as `evals/suggest-changes-precision.ts`: a bare id resolves
 // through whichever configured provider rates it (GPT models may come from
 // OpenAI or OpenRouter); Claude ids are pinned to Anthropic so a
 // non-Anthropic default provider cannot claim them.
 const DEFAULT_MODELS = ["gpt-5.6-luna", "anthropic::claude-sonnet-5"];
-const DEFAULT_RUNS = 1;
 const MODEL_REQUEST_TIMEOUT_MS = 120_000;
 
 // --------------- Fixtures ---------------
@@ -474,52 +474,6 @@ const toAIBatchProperty = (fixture: PropertyFixture): AIBatchProperty => {
   };
 };
 
-// --------------- CLI ---------------
-
-type CliOptions = {
-  models: string[];
-  runs: number;
-  taskFilter: string | null;
-  jsonPath: string | null;
-};
-
-const parseArgs = (argv: readonly string[]): CliOptions => {
-  const options: CliOptions = {
-    models: DEFAULT_MODELS,
-    runs: DEFAULT_RUNS,
-    taskFilter: null,
-    jsonPath: null,
-  };
-  for (let index = 0; index < argv.length; index += 1) {
-    const flag = argv.at(index);
-    const value = argv.at(index + 1);
-    if (flag === undefined || value === undefined) {
-      continue;
-    }
-    switch (flag) {
-      case "--models":
-        options.models = value.split(",").map((id) => id.trim());
-        index += 1;
-        break;
-      case "--runs":
-        options.runs = Math.max(1, Number.parseInt(value, 10) || DEFAULT_RUNS);
-        index += 1;
-        break;
-      case "--task":
-        options.taskFilter = value;
-        index += 1;
-        break;
-      case "--json":
-        options.jsonPath = value;
-        index += 1;
-        break;
-      default:
-        break;
-    }
-  }
-  return options;
-};
-
 // --------------- Scoring ---------------
 
 type FieldOutcome =
@@ -664,17 +618,19 @@ const gradeField = (
   };
 };
 
-type RunScore = {
-  outcome: "pass" | "fail" | "error";
+type RunDetail = {
   correct: number;
   wrong: number;
   hallucinated: number;
   missing: number;
   schemaViolations: number;
   fields: FieldGrade[];
+  rawOutput: WorkflowDataOutput | null;
 };
 
-const summarizeFields = (fields: readonly FieldGrade[]): RunScore => {
+const summarizeFields = (
+  fields: readonly FieldGrade[],
+): Omit<RunDetail, "rawOutput"> => {
   const counts = {
     correct: 0,
     wrong: 0,
@@ -705,25 +661,7 @@ const summarizeFields = (fields: readonly FieldGrade[]): RunScore => {
       }
     }
   }
-  const outcome: RunScore["outcome"] =
-    counts.wrong +
-      counts.hallucinated +
-      counts.missing +
-      counts.schemaViolations ===
-    0
-      ? "pass"
-      : "fail";
-  return { outcome, ...counts, fields: [...fields] };
-};
-
-const ERROR_SCORE: RunScore = {
-  outcome: "error",
-  correct: 0,
-  wrong: 0,
-  hallucinated: 0,
-  missing: 0,
-  schemaViolations: 0,
-  fields: [],
+  return { ...counts, fields: [...fields] };
 };
 
 // --------------- Run ---------------
@@ -733,27 +671,17 @@ const EVAL_ORGANIZATION_ID: SafeId<"organization"> =
 const EVAL_WORKSPACE_ID: SafeId<"workspace"> =
   toSafeId<"workspace">("eval-workspace");
 
-type EvalRun = {
-  modelId: string;
-  taskId: string;
-  repeat: number;
-  score: RunScore;
-  latencyMs: number;
-  error: string | null;
-  rawOutput: WorkflowDataOutput | null;
-};
-
 const runTask = async ({
+  model: { orgAIConfig },
   modelId,
-  orgAIConfig,
-  task,
+  scenario: task,
   repeat,
 }: {
+  model: OrgModel;
   modelId: string;
-  orgAIConfig: OrgAIConfig;
-  task: EvalTask;
+  scenario: EvalTask;
   repeat: number;
-}): Promise<EvalRun> => {
+}): Promise<EvalRunResult<RunDetail>> => {
   const properties = task.properties.map(toAIBatchProperty);
   const file: PreparedExtractedTextFile = {
     kind: "extracted-text",
@@ -790,131 +718,56 @@ const runTask = async ({
 
   if (Result.isError(result)) {
     return {
-      modelId,
-      taskId: task.id,
-      repeat,
-      score: ERROR_SCORE,
+      outcome: EVAL_OUTCOME.error,
+      issues: [result.error.message],
       latencyMs,
-      error: result.error.message,
-      rawOutput: null,
+      usage: null,
+      detail: { ...summarizeFields([]), rawOutput: null },
     };
   }
 
   const output = result.value.output;
   const fields = task.properties.map((fixture) => gradeField(fixture, output));
+  const issues = fields.flatMap((field) =>
+    field.outcome === "correct" ? [] : [`${field.key}: ${field.outcome}`],
+  );
   return {
-    modelId,
-    taskId: task.id,
-    repeat,
-    score: summarizeFields(fields),
+    outcome: issues.length === 0 ? EVAL_OUTCOME.pass : EVAL_OUTCOME.fail,
+    issues,
     latencyMs,
-    error: null,
-    rawOutput: output,
+    usage: null,
+    detail: { ...summarizeFields(fields), rawOutput: output },
   };
 };
 
-// --------------- Report ---------------
+const count = (
+  header: string,
+  value: (detail: RunDetail) => number,
+): EvalColumn<RunDetail> => ({
+  header,
+  align: "right",
+  cell: (detail) => String(value(detail)),
+});
 
-const renderReport = (runs: readonly EvalRun[]): string => {
-  const lines: string[] = [];
-  const modelIds = [...new Set(runs.map((run) => run.modelId))];
-  for (const modelId of modelIds) {
-    const modelRuns = runs.filter((run) => run.modelId === modelId);
-    lines.push(`\n### ${modelId}\n`);
-    lines.push(
-      "| task | run | outcome | correct | wrong | hallucinated | missing | schema | ms |",
-      "| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |",
+await runEvalCli({
+  id: "extraction",
+  defaultModels: DEFAULT_MODELS,
+  scenarios: TASKS,
+  resolveModels: resolveModelTargets,
+  run: runTask,
+  columns: [
+    count("correct", (detail) => detail.correct),
+    count("wrong", (detail) => detail.wrong),
+    count("hallucinated", (detail) => detail.hallucinated),
+    count("missing", (detail) => detail.missing),
+    count("schema", (detail) => detail.schemaViolations),
+  ],
+  summarize: (details) => {
+    const sum = (value: (detail: RunDetail) => number) =>
+      details.reduce((total, detail) => total + value(detail), 0);
+    return (
+      `fields correct ${String(sum((detail) => detail.correct))}/${String(sum((detail) => detail.fields.length))}, ` +
+      `hallucinated ${String(sum((detail) => detail.hallucinated))}`
     );
-    for (const run of modelRuns) {
-      const { score } = run;
-      lines.push(
-        [
-          `| ${run.taskId}`,
-          String(run.repeat),
-          run.error === null
-            ? score.outcome
-            : `${score.outcome} (${run.error})`,
-          String(score.correct),
-          String(score.wrong),
-          String(score.hallucinated),
-          String(score.missing),
-          String(score.schemaViolations),
-          `${String(run.latencyMs)} |`,
-        ].join(" | "),
-      );
-    }
-    const total = modelRuns.length;
-    const passed = modelRuns.filter(
-      (run) => run.score.outcome === "pass",
-    ).length;
-    const errored = modelRuns.filter(
-      (run) => run.score.outcome === "error",
-    ).length;
-    const fields = modelRuns.reduce(
-      (sum, run) => sum + run.score.fields.length,
-      0,
-    );
-    const correct = modelRuns.reduce((sum, run) => sum + run.score.correct, 0);
-    const hallucinated = modelRuns.reduce(
-      (sum, run) => sum + run.score.hallucinated,
-      0,
-    );
-    lines.push(
-      "",
-      `passed ${String(passed)}/${String(total)}, errors ${String(errored)}, ` +
-        `fields correct ${String(correct)}/${String(fields)}, hallucinated ${String(hallucinated)}`,
-    );
-  }
-  return lines.join("\n");
-};
-
-// --------------- Main ---------------
-
-const main = async () => {
-  const options = parseArgs(process.argv.slice(2));
-  const tasks = TASKS.filter(
-    (task) => options.taskFilter === null || task.id === options.taskFilter,
-  );
-  if (tasks.length === 0) {
-    panic(`Unknown task ${String(options.taskFilter)}`);
-  }
-
-  const targets = resolveModelTargets(options.models);
-
-  const runs: EvalRun[] = [];
-  for (const target of targets) {
-    for (const task of tasks) {
-      for (let repeat = 1; repeat <= options.runs; repeat += 1) {
-        process.stderr.write(
-          `${target.id} · ${task.id} · run ${String(repeat)}\n`,
-        );
-        if (target.type === "resolution-error") {
-          runs.push({
-            modelId: target.id,
-            taskId: task.id,
-            repeat,
-            score: ERROR_SCORE,
-            latencyMs: 0,
-            error: target.message,
-            rawOutput: null,
-          });
-          continue;
-        }
-        const run = await runTask({
-          modelId: target.id,
-          orgAIConfig: target.orgAIConfig,
-          task,
-          repeat,
-        });
-        runs.push(run);
-      }
-    }
-  }
-
-  process.stdout.write(`${renderReport(runs)}\n`);
-  if (options.jsonPath !== null) {
-    await writeFile(options.jsonPath, JSON.stringify({ runs }, null, 2));
-  }
-};
-
-await main();
+  },
+});

@@ -548,6 +548,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("require-truncated-text.fixture.ts", [
     "require-truncated-text/require-truncated-text",
   ]),
+  fixtureRuleOverride("no-painted-cutout.fixture.ts", [
+    "no-painted-cutout/no-painted-cutout",
+  ]),
   fixtureRuleOverride("prefer-temporal.fixture.ts", [
     "prefer-temporal/prefer-temporal",
   ]),
@@ -2228,6 +2231,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-physical-properties.ts",
     "./.oxlint-plugins/no-layout-motion-classes.ts",
     "./.oxlint-plugins/require-truncated-text.ts",
+    "./.oxlint-plugins/no-painted-cutout.ts",
     "./.oxlint-plugins/no-body-ownership-ids.ts",
     "./.oxlint-plugins/no-raw-error-logging.ts",
     "./.oxlint-plugins/no-raw-error-output.ts",
@@ -4599,6 +4603,15 @@ const config = defineConfig({
       ],
       rules: {
         "disabled-control-needs-reason/disabled-control-needs-reason": "error",
+      },
+    },
+    {
+      // A gap between overlapping shapes is cut (a mask, a line that stops
+      // short), never painted in the page colour, which shows as a frame on
+      // any other surface.
+      files: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      rules: {
+        "no-painted-cutout/no-painted-cutout": "error",
       },
     },
     {

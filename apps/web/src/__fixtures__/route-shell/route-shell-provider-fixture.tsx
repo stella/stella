@@ -548,6 +548,8 @@ const installFixtureNetwork = () => {
           decisions: 0,
           updatedAt: null,
           health: "unknown",
+          syncedAt: null,
+          sources: [],
         } satisfies NonNullable<
           Awaited<ReturnType<typeof api.case.decisions.status.get>>["data"]
         >);

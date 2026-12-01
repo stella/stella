@@ -46,11 +46,11 @@ import { StellaWordmark } from "@/components/stella-wordmark";
 import Tooltip from "@/components/tooltip";
 import { getWorkspacePrimaryNavItems } from "@/components/workspace-primary-nav";
 import { useClientAuthStatus } from "@/hooks/use-client-auth-status";
-import { useHydrationSafeHotkeyPlatform } from "@/hooks/use-hydration-safe-hotkey-platform";
+import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { usePublicShellInboxEntryEnabled } from "@/hooks/use-inbox-preview";
 import { getAnalytics } from "@/lib/analytics/provider";
 import { AuthenticatedUserProvider } from "@/lib/authenticated-user-context";
-import { formatHotkeyForPlatform, HOTKEYS } from "@/lib/hotkeys";
+import { HOTKEYS } from "@/lib/hotkeys";
 import { isPublicKnowledgeEnabled } from "@/lib/knowledge/public-knowledge-launch";
 import { isPublicLawEnabled } from "@/lib/public-law-launch";
 import { isPublicToolsRouteEnabled } from "@/lib/public-tools-launch";
@@ -222,11 +222,8 @@ const PublicSidebar = ({
   const sidebarLayout = useSidebarLayout();
   const isCollapsed = sidebarLayout === "rail";
   const feedbackChannel = resolveFeedbackChannel(authStatus.status);
-  const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
-  const searchHotkeyLabel = formatHotkeyForPlatform(
-    HOTKEYS.SEARCH,
-    hotkeyPlatform,
-  );
+  const formatHotkey = useFormatHotkey();
+  const searchHotkeyLabel = formatHotkey(HOTKEYS.SEARCH);
   const [searchOpen, setSearchOpen] = useState(false);
   // The Inbox has no isomorphic gate of its own (a beta host must not show
   // it to every visitor), so this defers the browser toggle past mount
