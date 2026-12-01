@@ -856,11 +856,7 @@ export const SignInPanel = (props: SignInPanelProps) => {
       authCapabilities={capabilitiesView.items}
       heading={heading}
       feedback={<QueryViewFeedback view={capabilitiesView} />}
-      singleSignOn={
-        props.singleSignOn === "offered" && capabilitiesView.items.enterpriseSso
-          ? "offered"
-          : "none"
-      }
+      singleSignOn={props.singleSignOn ?? "none"}
     />
   );
 };

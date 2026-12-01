@@ -47,8 +47,7 @@ const capabilities = {
   reviewPasswordSignIn: false,
   bootstrap: false,
   social: { google: false, microsoft: false, apple: false },
-  enterpriseSso: true,
-} satisfies AuthCapabilities & { enterpriseSso: boolean };
+} satisfies AuthCapabilities;
 
 type Requests = {
   discovered: string[];
