@@ -312,11 +312,19 @@ type WorkflowStep = {
   workingDirectory: string;
 };
 
+// Each workflow is consulted once per gate declaration, so parse it once.
+const parsedWorkflows = new WeakMap<Workflow, Record<string, unknown>>();
+
 const parseWorkflow = (workflow: Workflow): Record<string, unknown> => {
+  const cached = parsedWorkflows.get(workflow);
+  if (cached) {
+    return cached;
+  }
   const parsed: unknown = Bun.YAML.parse(workflow.text);
   if (!isRecord(parsed)) {
     throw new TypeError(`${workflow.path} must contain a YAML object`);
   }
+  parsedWorkflows.set(workflow, parsed);
   return parsed;
 };
 
@@ -326,7 +334,7 @@ const isDisabledWorkflowCondition = (condition: unknown): boolean =>
     (condition.trim() === "false" ||
       /^\$\{\{\s*false\s*\}\}$/u.test(condition.trim())));
 
-const collectWorkflowSteps = (workflow: Workflow): WorkflowStep[] => {
+const readWorkflowSteps = (workflow: Workflow): WorkflowStep[] => {
   const parsed = parseWorkflow(workflow);
   const jobs = parsed["jobs"];
   if (!isRecord(jobs)) {
@@ -375,6 +383,18 @@ const collectWorkflowSteps = (workflow: Workflow): WorkflowStep[] => {
       }
     }
   }
+  return workflowSteps;
+};
+
+const workflowStepsCache = new WeakMap<Workflow, WorkflowStep[]>();
+
+const collectWorkflowSteps = (workflow: Workflow): WorkflowStep[] => {
+  const cached = workflowStepsCache.get(workflow);
+  if (cached) {
+    return cached;
+  }
+  const workflowSteps = readWorkflowSteps(workflow);
+  workflowStepsCache.set(workflow, workflowSteps);
   return workflowSteps;
 };
 
@@ -1097,6 +1117,20 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
     expect(workflowRunsPackageScript(disabledJob, runner)).toBe(false);
   });
 
+  test("parses each workflow and collects its steps once", () => {
+    const workflow = {
+      path: ".github/workflows/example.yml",
+      text: `jobs:
+  example:
+    steps:
+      - run: bun test
+        working-directory: packages/example
+`,
+    };
+    expect(parseWorkflow(workflow)).toBe(parseWorkflow(workflow));
+    expect(collectWorkflowSteps(workflow)).toBe(collectWorkflowSteps(workflow));
+  });
+
   test("keeps the package directory and invocation in one workflow step", () => {
     const runner = {
       gate: "STELLA_RUN_POSTGRES_TESTS",
@@ -1130,7 +1164,7 @@ describe.skipIf(SKIP_INDIRECT)("indirect", () => {});`,
     expect(workflowRunsPackageScript(sameUnnamedStep, runner)).toBe(true);
   });
 
-  // Measured p95: 14.4 s; this must scan all test gates, runners, and workflows.
+  // Scans every test file, runner declaration and workflow; each workflow is parsed once.
   test("every env-gated test suite has a workflow that runs it with its gate set", async () => {
     const [gateScan, workflows, runners] = await Promise.all([
       collectGates(),
