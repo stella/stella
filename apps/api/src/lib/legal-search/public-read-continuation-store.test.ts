@@ -28,6 +28,45 @@ describe("public-read continuation store", () => {
     }
   });
 
+  test("a finished entry's time left reads from PTTL, and none when it has no expiry", async () => {
+    for (const [reply, read] of [
+      [4200, 4200],
+      [-2, null],
+      [-1, null],
+      ["unexpected", null],
+    ] as const) {
+      const { commands, ready } = recordingSender(reply);
+      const store = createContinuationStore({ ready });
+      // db-await-in-loop: one stubbed reply per case.
+      expect(Result.unwrap(await store.readFinishedTtl("w1"))).toBe(read);
+      expect(commands).toEqual([
+        { command: "PTTL", args: ["public-read-continuation:{w1}:finished"] },
+      ]);
+    }
+  });
+
+  test("a finished entry is replaced only over the value it is expected to hold", async () => {
+    for (const [reply, replaced] of [
+      [1, true],
+      [0, false],
+    ] as const) {
+      const { commands, ready } = recordingSender(reply);
+      const store = createContinuationStore({ ready });
+      // db-await-in-loop: one stubbed reply per case.
+      expect(
+        Result.unwrap(await store.replaceFinished("w1", "old", "new", 900)),
+      ).toBe(replaced);
+      expect(commands.at(0)?.command).toBe("EVAL");
+      expect(commands.at(0)?.args.slice(1)).toEqual([
+        "1",
+        "public-read-continuation:{w1}:finished",
+        "old",
+        "new",
+        "900",
+      ]);
+    }
+  });
+
   test("a lease is taken only if absent, and with an expiry", async () => {
     const { commands, ready } = recordingSender("OK");
     const store = createContinuationStore({ ready });
@@ -63,12 +102,18 @@ describe("public-read continuation store", () => {
         throw new Error("connection refused");
       },
     });
-    expect(Result.isError(await store.readSpec("w1"))).toBe(true);
+    expect(await store.readSpec("w1")).toMatchObject({
+      error: { type: "unavailable" },
+    });
     expect(connects).toBe(1);
-    expect(Result.isError(await store.readFinished("w1"))).toBe(true);
+    expect(await store.readFinished("w1")).toMatchObject({
+      error: { type: "breaker_open" },
+    });
     expect(connects).toBe(1);
     clock += 6000;
-    expect(Result.isError(await store.readFinished("w1"))).toBe(true);
+    expect(await store.readFinished("w1")).toMatchObject({
+      error: { type: "unavailable" },
+    });
     expect(connects).toBe(2);
   });
 });

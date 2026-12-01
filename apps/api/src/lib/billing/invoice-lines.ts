@@ -1077,17 +1077,30 @@ export const recalculateInvoiceTotals = async (
     })
     .from(invoiceLines)
     .where(and(eq(invoiceLines.invoiceId, scope.invoiceId)));
-  const deductions = await tx
-    .select({
-      vatRateBps: invoiceAdvanceDeductions.vatRateBps,
-      vatTreatment: invoiceAdvanceDeductions.vatTreatment,
-      netAmount: invoiceAdvanceDeductions.netAmount,
-      vatAmount: invoiceAdvanceDeductions.vatAmount,
-      grossAmount: invoiceAdvanceDeductions.grossAmount,
-    })
-    .from(invoiceAdvanceDeductions)
-    .where(eq(invoiceAdvanceDeductions.invoiceId, scope.invoiceId))
-    .limit(LIMITS.invoiceLinesPerInvoice);
+  const deductionRead = await readBounded(
+    tx
+      .select({
+        vatRateBps: invoiceAdvanceDeductions.vatRateBps,
+        vatTreatment: invoiceAdvanceDeductions.vatTreatment,
+        netAmount: invoiceAdvanceDeductions.netAmount,
+        vatAmount: invoiceAdvanceDeductions.vatAmount,
+        grossAmount: invoiceAdvanceDeductions.grossAmount,
+      })
+      .from(invoiceAdvanceDeductions)
+      .where(eq(invoiceAdvanceDeductions.invoiceId, scope.invoiceId)),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  if (deductionRead.type === "overflow") {
+    return Result.err(
+      new HandlerError({
+        status: 409,
+        code: "advance_deduction_refused",
+        message: "Invoice advance deductions exceed the invoice limit",
+        hint: "Deduct fewer advances on this invoice.",
+      }),
+    );
+  }
+  const deductions = deductionRead.rows;
   // Lines can change under a deduction; one that no longer fits its rate's
   // lines is refused here rather than stored as a negative bucket.
   const calculated = calculateDocumentTotals({

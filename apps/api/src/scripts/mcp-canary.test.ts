@@ -4,9 +4,11 @@ import {
   isLegacyRequest,
   McpServer,
 } from "@modelcontextprotocol/server";
+import { panic } from "better-result";
 import { afterEach, describe, expect, jest, spyOn, test } from "bun:test";
 import * as v from "valibot";
 
+import { courtCitationGrammarOf } from "@stll/api-contract/court-citation-directory";
 import {
   DESKTOP_ACCOUNT_POLICY,
   DESKTOP_ACCOUNT_PROTOCOL_HEADER,
@@ -18,6 +20,10 @@ import { apiRoutes } from "@/api/api-routes";
 import { VerifiedDesktopDeviceProof } from "@/api/lib/business-registries/desktop/proof";
 import { bridgeOauthUiRedirect } from "@/api/lib/oauth-ui-fragment";
 import { SAMPLE_MATTERS } from "@/api/lib/review-organization/sample-data";
+import {
+  readCourtFilter,
+  storedCourtCatalog,
+} from "@/api/mcp/case-law-court-filter";
 
 import {
   AUTHENTICATED_PROBES,
@@ -31,12 +37,14 @@ import {
   evaluateCredentialExpiry,
   evaluateDesktopRedeem,
   evaluateDiscovery,
+  evaluateFilteredSearch,
   evaluateInitialize,
   evaluateRegistration,
   evaluateStreamAvailability,
   evaluateToolCall,
   evaluateToolsList,
   evaluateUnauthenticated,
+  filteredSearchArguments,
   judgeToolCallProbe,
   LOOPBACK_REDIRECTS,
   runAuthenticatedStreamProbe,
@@ -1532,6 +1540,107 @@ describe("authorization server probes", () => {
   });
 });
 
+describe("court-filtered search probe", () => {
+  const TEN_MINUTES_MS = 10 * 60 * 1000;
+  const args = filteredSearchArguments(0);
+  const answer = (payload: unknown) =>
+    evaluateFilteredSearch(
+      {
+        status: 200,
+        body: {
+          jsonrpc: "2.0",
+          result: {
+            content: [{ type: "text", text: JSON.stringify(payload) }],
+          },
+        },
+      },
+      args,
+    );
+  const search = (query: string, reason?: string) => ({
+    query,
+    paginationOutcome:
+      reason === undefined
+        ? { type: "complete" }
+        : { type: "truncated", reason },
+  });
+
+  test("runs a different court in consecutive scheduled runs and repeats none within ten minutes", () => {
+    const courts = [0, 1, 2, 3].map(
+      (slot) => filteredSearchArguments(slot * TEN_MINUTES_MS).court,
+    );
+    expect(new Set(courts.slice(0, 3)).size).toBe(3);
+    expect(courts.at(3)).toBe(courts.at(0));
+    expect(filteredSearchArguments(TEN_MINUTES_MS - 1)).toEqual(args);
+    expect(args.queries).toHaveLength(3);
+  });
+
+  test("each court it rotates through filters exactly one Czech court", () => {
+    const grammar =
+      courtCitationGrammarOf("CZE") ?? panic("No Czech court directory");
+    const catalog = storedCourtCatalog(
+      "CZE",
+      grammar.courts.map(({ name }) => name),
+    );
+    for (const slot of [0, 1, 2]) {
+      const { court } = filteredSearchArguments(slot * TEN_MINUTES_MS);
+      const reading = readCourtFilter({ court, catalog });
+      expect(reading.type, court).toBe("court");
+      expect(
+        reading.type === "court" ? reading.courts : [],
+        court,
+      ).toHaveLength(1);
+    }
+  });
+
+  test("passes only a finished answer for every phrasing", () => {
+    expect(
+      answer({ searches: args.queries.map((query) => search(query)) }),
+    ).toMatchObject({ status: "passed" });
+    expect(
+      answer({
+        status: "running",
+        continuationToken: "work",
+        retryAfterMs: 3000,
+      }),
+    ).toMatchObject({ status: "failed" });
+    expect(
+      answer({
+        searches: args.queries.map((query, index) =>
+          search(query, index === 1 ? "time_budget" : undefined),
+        ),
+      }),
+    ).toMatchObject({
+      status: "failed",
+      detail: expect.stringContaining("1 of 3 phrasings ran out of time"),
+    });
+    expect(answer({ searches: [search("one")] })).toMatchObject({
+      status: "failed",
+    });
+    expect(
+      evaluateFilteredSearch(
+        {
+          status: 200,
+          body: {
+            jsonrpc: "2.0",
+            result: {
+              isError: true,
+              content: [
+                {
+                  type: "text",
+                  text: JSON.stringify({
+                    error: { code: "public_read_timeout" },
+                  }),
+                },
+              ],
+            },
+          },
+        },
+        args,
+      ),
+    ).toMatchObject({ status: "failed" });
+  });
+});
+
 describe("tool latency budgets", () => {
   const answered = evaluateToolCall(
     {
@@ -2394,7 +2503,11 @@ describe("staging credential journeys", () => {
         });
       }
       if (url.pathname === "/mcp") {
-        const rpc: { method: unknown } = JSON.parse(body);
+        const rpc: {
+          method: unknown;
+          params?: { arguments?: { queries?: unknown } };
+        } = JSON.parse(body);
+        const queries = rpc.params?.arguments?.queries;
         switch (rpc.method) {
           case "initialize":
             return Response.json({
@@ -2412,7 +2525,21 @@ describe("staging credential journeys", () => {
           default:
             return Response.json({
               jsonrpc: "2.0",
-              result: { content: [{ type: "text", text: "ok" }] },
+              result: {
+                content: [
+                  {
+                    type: "text",
+                    text: Array.isArray(queries)
+                      ? JSON.stringify({
+                          searches: queries.map((query) => ({
+                            query,
+                            paginationOutcome: { type: "complete" },
+                          })),
+                        })
+                      : "ok",
+                  },
+                ],
+              },
             });
         }
       }

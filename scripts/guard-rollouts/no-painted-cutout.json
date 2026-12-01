@@ -1,0 +1,19 @@
+{
+  "id": "no-painted-cutout",
+  "rules": ["no-painted-cutout/no-painted-cutout"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-07T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-painted-cutout/no-painted-cutout",
+    "apps",
+    "packages"
+  ]
+}

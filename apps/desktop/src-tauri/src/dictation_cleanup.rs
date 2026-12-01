@@ -205,6 +205,7 @@ const INSTRUCTIONS_CONTROL: &str = "cleanup instructions cannot hold a control c
 const INSTRUCTIONS_TOO_LONG: &str =
   "cleanup instructions are longer than stella AI accepts";
 const MODEL_INVALID: &str = "this cleanup model cannot be chosen";
+const INSTRUCTIONS_EMPTY: &str = "a spoken cleanup instruction has no words";
 
 /// What the speaker set for cleanup beyond its form: their own instructions,
 /// style guidance the server ranks below its rules, and the model they chose
@@ -236,6 +237,28 @@ pub fn custom_instructions(raw: &str) -> Result<Option<String>, &'static str> {
     return Err(INSTRUCTIONS_TOO_LONG);
   }
   Ok(Some(text.to_string()))
+}
+
+/// The preferences for a dictation that carries a spoken instruction:
+/// after the speaker's own instructions, or in their place where both would
+/// not fit the contract's bound. Refused like stored instructions.
+pub fn with_spoken_instruction(
+  preferences: &CleanupPreferences,
+  spoken: &str,
+) -> Result<CleanupPreferences, &'static str> {
+  let spoken = custom_instructions(spoken)?.ok_or(INSTRUCTIONS_EMPTY)?;
+  let joined = preferences
+    .custom_instructions
+    .as_deref()
+    .map(|own| format!("{own}\n{spoken}"))
+    .filter(|joined| {
+      joined.chars().count() <= contract().max_custom_instructions_length
+    })
+    .unwrap_or(spoken);
+  Ok(CleanupPreferences {
+    custom_instructions: Some(joined),
+    model: preferences.model.clone(),
+  })
 }
 
 /// A chosen model as stored: a picker value within the contract's bound, or
@@ -712,12 +735,12 @@ fn fallback<'a>(status: reqwest::StatusCode, asked: &Asked<'a>) -> Option<Asked<
   })
 }
 
-/// The segments, with the form the API was asked for in the end.
-async fn send(
+/// The segments, with what the API was asked for in the end.
+async fn send<'a>(
   account: &AccountRequest,
   transcript: &str,
-  asked: &Asked<'_>,
-) -> Result<(Vec<Segment>, CleanupForm), String> {
+  asked: &Asked<'a>,
+) -> Result<(Vec<Segment>, Asked<'a>), String> {
   let mut asked = *asked;
   let mut response = post(account, transcript, &asked).await?;
   while let Some(next) = fallback(response.status(), &asked) {
@@ -741,7 +764,7 @@ async fn send(
     }
     body.extend_from_slice(&chunk);
   }
-  parse_segments(&body).map(|segments| (segments, asked.form))
+  parse_segments(&body).map(|segments| (segments, asked))
 }
 
 /// The linked account the server enabled dictation for, and no other: what
@@ -792,7 +815,7 @@ async fn request(
   context: &CleanupContext,
   form: CleanupForm,
   preferences: &CleanupPreferences,
-) -> Result<Vec<Segment>, String> {
+) -> Result<(Vec<Segment>, Cleanup), String> {
   let account = dictation_account(app).await?;
   let segments = send(
     &account,
@@ -809,9 +832,16 @@ async fn request(
   )
   .await;
   drop(account);
-  let (segments, form) = segments?;
-  if plausible(transcript, &segments, form) {
-    Ok(segments)
+  let (segments, answered) = segments?;
+  let cleanup = if preferences.custom_instructions.is_some()
+    && answered.custom_instructions.is_none()
+  {
+    Cleanup::AppliedWithoutInstructions
+  } else {
+    Cleanup::Applied
+  };
+  if plausible(transcript, &segments, answered.form) {
+    Ok((segments, cleanup))
   } else {
     Err(IMPLAUSIBLE.to_string())
   }
@@ -860,7 +890,7 @@ pub fn clean_up(
       preferences,
     ),
   ) {
-    Some(Ok(segments)) => (Some(segments), Cleanup::Applied),
+    Some(Ok((segments, cleanup))) => (Some(segments), cleanup),
     Some(Err(error)) => {
       tracing::info!(%error, "dictation cleanup skipped; typing the transcript");
       (None, Cleanup::Skipped)
@@ -1261,13 +1291,10 @@ mod tests {
       model: Some("anthropic::claude-sonnet-4-5"),
     };
     let good = AccountRequest::fixture(linked(base.clone(), "stella_dr_good")).await;
-    assert_eq!(
-      send(&good, "tučně 42", &asked).await.unwrap(),
-      (
-        parse_segments(FIXTURE.as_bytes()).unwrap(),
-        CleanupForm::default()
-      )
-    );
+    let (segments, answered) = send(&good, "tučně 42", &asked).await.unwrap();
+    assert_eq!(segments, parse_segments(FIXTURE.as_bytes()).unwrap());
+    assert_eq!(answered.form, CleanupForm::default());
+    assert_eq!(answered.custom_instructions, asked.custom_instructions);
     drop(good);
     let bad = AccountRequest::fixture(linked(base, "stella_dr_bad")).await;
     assert!(send(&bad, "tučně 42", &asked).await.is_err());
@@ -1517,5 +1544,38 @@ mod tests {
     ] {
       assert!(parse_models(body.as_bytes()).is_err(), "{body}");
     }
+  }
+
+  #[test]
+  fn a_spoken_instruction_follows_the_speakers_own_or_replaces_them_past_the_bound() {
+    let own = CleanupPreferences {
+      custom_instructions: Some("Use British spelling.".to_string()),
+      model: Some("anthropic::claude-haiku-4-5".to_string()),
+    };
+    let with_spoken = with_spoken_instruction(&own, " formálněji ").unwrap();
+    assert_eq!(
+      with_spoken.custom_instructions.as_deref(),
+      Some("Use British spelling.\nformálněji")
+    );
+    assert_eq!(with_spoken.model, own.model);
+    assert_eq!(
+      with_spoken_instruction(&CleanupPreferences::default(), "kratší věty")
+        .unwrap()
+        .custom_instructions
+        .as_deref(),
+      Some("kratší věty")
+    );
+    let full = CleanupPreferences {
+      custom_instructions: Some("x".repeat(contract().max_custom_instructions_length)),
+      model: None,
+    };
+    assert_eq!(
+      with_spoken_instruction(&full, "kratší")
+        .unwrap()
+        .custom_instructions
+        .as_deref(),
+      Some("kratší")
+    );
+    assert!(with_spoken_instruction(&CleanupPreferences::default(), "  ").is_err());
   }
 }

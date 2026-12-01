@@ -6,11 +6,11 @@ import { useTranslations } from "use-intl";
 
 import {
   DICTATION_TERM_IMPORT_MODES,
+  type DictationCustomWord,
   type DictationTermFileFormat,
   dictationTermFileFormat,
-  dictationTermFileLines,
+  dictationTermFileRows,
   dictationTermFileText,
-  type DictationTermImport,
   type DictationTermImportMode,
   planDictationTermImport,
   readDictationTermImport,
@@ -39,7 +39,7 @@ type Problem = FileFailure | "empty" | "applyFailed";
 
 type Review = {
   name: string;
-  imported: DictationTermImport;
+  rows: DictationCustomWord[];
   mode: DictationTermImportMode;
 };
 
@@ -64,16 +64,17 @@ const failureOf = (error: unknown): FileFailure => {
 };
 
 /**
- * Importing the custom words from a text or CSV file, after a review of
- * what is added, skipped and refused, and exporting the list to one.
+ * Importing the custom words and their misheard forms from a text or CSV
+ * file, after a review of what is added, skipped and refused, and
+ * exporting the list to one.
  * `onChange` resolves to whether the native side stored the new list.
  */
 export const DictationWordsTransfer = ({
   onChange,
   words,
 }: {
-  onChange: (words: string[]) => Promise<boolean>;
-  words: readonly string[];
+  onChange: (words: DictationCustomWord[]) => Promise<boolean>;
+  words: readonly DictationCustomWord[];
 }) => {
   const t = useTranslations("dictation.customWords.transfer");
   const tDialog = useTranslations("dialog");
@@ -100,9 +101,11 @@ export const DictationWordsTransfer = ({
       return;
     }
     const { name, text } = result.value;
-    const imported = readDictationTermImport(
-      dictationTermFileLines(text, dictationTermFileFormat(name, text)),
+    const rows = dictationTermFileRows(
+      text,
+      dictationTermFileFormat(name, text),
     );
+    const imported = readDictationTermImport(rows.map(({ word }) => word));
     if (
       imported.terms.length === 0 &&
       imported.tooLong === 0 &&
@@ -111,7 +114,7 @@ export const DictationWordsTransfer = ({
       setProblem("empty");
       return;
     }
-    setReview({ name, imported, mode: "merge" });
+    setReview({ name, rows, mode: "merge" });
   };
 
   const save = async (format: DictationTermFileFormat) => {
@@ -135,7 +138,7 @@ export const DictationWordsTransfer = ({
       ? null
       : planDictationTermImport({
           current: words,
-          imported: review.imported,
+          rows: review.rows,
           mode: review.mode,
           limit: MAX_TRANSCRIPTION_VOCABULARY_TERMS,
         });
@@ -145,7 +148,7 @@ export const DictationWordsTransfer = ({
       return;
     }
     setBusy(true);
-    const stored = await onChange(plan.terms);
+    const stored = await onChange(plan.words);
     setBusy(false);
     if (stored) {
       setReview(null);
@@ -264,6 +267,9 @@ export const DictationWordsTransfer = ({
             )}
             {plan.invalid > 0 && (
               <li>{t("invalid", { count: plan.invalid })}</li>
+            )}
+            {plan.misheardLeftOut > 0 && (
+              <li>{t("misheardLeftOut", { count: plan.misheardLeftOut })}</li>
             )}
             {plan.overLimit > 0 && (
               <li>

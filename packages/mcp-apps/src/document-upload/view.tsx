@@ -52,6 +52,7 @@ const Content = ({ runtime }: DocumentUploadProps) => {
       </section>
 
       <Button
+        className="w-full"
         id="upload"
         disabled={
           snapshot.uploadPhase === "active" ||

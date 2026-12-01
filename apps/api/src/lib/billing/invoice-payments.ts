@@ -653,6 +653,32 @@ export const voidInvoicePayment = async (
   }
   const { paidAmount: paidBefore, creditedAmount } =
     await readSettlementAmounts(tx, scope);
+  // Refuse before the write: the deduction guard would otherwise fail the
+  // statement itself. The advance row lock above holds the amounts.
+  if (invoice.documentType === "advance") {
+    const [target] = await tx
+      .select({ amount: invoicePayments.amount })
+      .from(invoicePayments)
+      .where(
+        and(
+          eq(invoicePayments.id, paymentId),
+          eq(invoicePayments.invoiceId, scope.invoiceId),
+          isNull(invoicePayments.voidedAt),
+        ),
+      )
+      .limit(1);
+    if (
+      target !== undefined &&
+      (await liveDeductedAmount(tx, scope.invoiceId)) >
+        paidBefore - target.amount
+    ) {
+      return Result.err(
+        advanceDeductedError(
+          "Voiding this payment would leave the advance's live deductions unpaid",
+        ),
+      );
+    }
+  }
   const [payment] = await tx
     .update(invoicePayments)
     .set({ voidedAt: scope.now, voidedBy: scope.userId })
@@ -673,16 +699,6 @@ export const voidInvoicePayment = async (
     );
   }
   const paidAfter = paidBefore - payment.amount;
-  if (
-    invoice.documentType === "advance" &&
-    (await liveDeductedAmount(tx, scope.invoiceId)) > paidAfter
-  ) {
-    return Result.err(
-      advanceDeductedError(
-        "Voiding this payment would leave the advance's live deductions unpaid",
-      ),
-    );
-  }
   await scope.recordAuditEvent(tx, {
     action: AUDIT_ACTION.UPDATE,
     resourceType: AUDIT_RESOURCE_TYPE.INVOICE,

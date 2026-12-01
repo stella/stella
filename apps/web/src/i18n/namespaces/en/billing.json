@@ -75,7 +75,10 @@
       "manageCodes": "Manage codes",
       "noCodesYet": "No billing codes yet",
       "task": "Task",
-      "taskCode": "Task code"
+      "taskCode": "Task code",
+      "teamCodeHint": "A team code. Change it in the billing settings.",
+      "teamCodes": "Team billing codes",
+      "teamCodesDescription": "Offered in every matter beside the matter's own codes."
     },
     "decimalHours": "({hours}h)",
     "deleteSelected": "Delete selected",
@@ -240,6 +243,7 @@
         "exporting": "Preparing export…",
         "isdoc": "ISDOC e-invoice (ABRA Gen and others)",
         "ksefFa3": "KSeF e-invoice FA(3) (XML)",
+        "peppolSk": "Peppol (Slovakia)",
         "spreadsheets": "Spreadsheets",
         "xlsx": "Invoices (XLSX)",
         "xlsxLines": "Invoice lines (XLSX)"
@@ -389,6 +393,7 @@
     },
     "rates": {
       "addRate": "Add rate",
+      "createRateCard": "Create rate card",
       "createRateTable": "Create rate table",
       "defaultRate": "Default rate",
       "deleteRateTable": "Delete rate table",
@@ -396,16 +401,30 @@
       "effectiveFrom": "Effective from",
       "effectiveRateRequired": "No effective rate is set for this matter, person and date. Add a rate or log this time as non-billable.",
       "effectiveTo": "Effective to",
+      "fallback": {
+        "client": "This matter has no rate table of its own. Its time is priced from the client's rate card ({clientCard}).",
+        "clientAndTeam": "This matter has no rate table of its own. Its time is priced from the client's rate card ({clientCard}), then the team's rate card ({teamCard}).",
+        "none": "This matter has no rate table, and neither its client nor the team has a rate card. Create a rate table to price its time.",
+        "team": "This matter has no rate table of its own. Its time is priced from the team's rate card ({teamCard})."
+      },
+      "firstCardIsDefault": "The first rate card is the default.",
       "firstTableIsDefault": "The matter's first rate table is its default.",
       "hourlyRate": "Hourly rate",
       "logNonBillable": "Log as non-billable",
+      "manageRateCards": "Manage rate cards",
+      "noRateCards": "No rate cards yet",
       "noRateEntries": "No rate entries yet",
       "noRateFound": "No rate configured",
       "noRateTables": "No rate tables yet",
       "ongoing": "Ongoing",
       "onlyDefaultApplies": "Rates apply only from the matter's default table.",
+      "onlyDefaultCardApplies": "Rates apply only from the default rate card.",
       "override": "Override",
       "perHour": "/hr",
+      "rateCard": "Rate card",
+      "rateCardNoLongerAvailable": "This rate card is no longer available. Go back and choose another card.",
+      "rateCardSectionDescription": "Rates for matters without a rate table of their own, and billing codes every matter can use.",
+      "rateCards": "Rate cards",
       "rateCount": "{count, plural, one {# rate} other {# rates}}",
       "rateEntries": "Rate entries",
       "rateResolved": "Rate resolved",
@@ -413,6 +432,11 @@
       "rateTables": "Rate tables",
       "rates": "Rates",
       "setAsDefault": "Set as default",
+      "source": {
+        "client": "From the client's rate card",
+        "matter": "From the matter's rate table",
+        "organization": "From the team's rate card"
+      },
       "tableNamePlaceholder": "e.g. Standard 2025"
     },
     "revertToDraft": "Revert to draft",

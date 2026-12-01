@@ -188,8 +188,11 @@ export const AlphabetIndex = ({
             >
               <TruncatedText
                 className={cn(
-                  "text-3xs rounded-full px-2.5 py-1 leading-none font-semibold shadow-sm transition-[max-width,opacity,font-size] duration-150",
-                  isHovered ? "text-2xs max-w-72 opacity-100" : "max-w-52",
+                  "text-3xs rounded-full px-2.5 py-1 font-semibold shadow-sm transition-[max-width,opacity,font-size] duration-150",
+                  // A hovered chip grows to `text-2xs` with that size's own line height.
+                  isHovered
+                    ? "text-2xs max-w-72 opacity-100"
+                    : "max-w-52 leading-none",
                   (() => {
                     if (active) {
                       return (() => {

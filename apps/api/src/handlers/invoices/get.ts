@@ -45,10 +45,12 @@ const readInvoiceById = createSafeHandler(
       "creditedById (the credit note crediting this line in full); and every " +
       "attached time entry and expense with its work item. advanceDeductions " +
       "lists the paid advances a final invoice deducts (gross amount and VAT " +
-      "buckets; totals already subtract them); on a draft final invoice " +
-      "deductibleAdvances lists the paid, not fully deducted advances it can " +
-      "deduct with each deductibleAmount, the most invoices.update " +
-      "advanceDeductions accepts; on an advance deductedBy lists the invoices " +
+      "buckets; totals already subtract them); on a draft final invoice that " +
+      "was never finalized deductibleAdvances lists the paid, not fully " +
+      "deducted advances it can deduct with each deductibleAmount, what the " +
+      "advance has paid and no other live invoice deducts (the draft's own " +
+      "lines at the advance's VAT rates bound the deduction too); on an " +
+      "advance deductedBy lists the invoices " +
       "deducting it. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +

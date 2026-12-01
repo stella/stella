@@ -78,6 +78,7 @@ delete process.env["CORPUS_MEMBER_LAYOUT"];
 delete process.env["CORPUS_STORAGE_ENABLED"];
 delete process.env["CORPUS_INDEX_Q09_ENDPOINT"];
 delete process.env["CORPUS_INDEX_Q09_SEARCH_ENDPOINT"];
+delete process.env["CORPUS_INDEX_Q09_INGEST_TOPOLOGY"];
 delete process.env["LEGAL_SEARCH_PROVIDER"];
 // A developer case-law database URL disables the local corpus-index endpoint
 // through the production invariant. Unit tests stub the index transport and
@@ -103,6 +104,9 @@ process.env["OUTLOOK_ADDIN_ORIGIN"] ??= "https://outlook.stella.example";
 // assert on the request contract.
 process.env["CORPUS_INDEX_Q09_ENDPOINT"] ??= "http://localhost:7290";
 process.env["CORPUS_INDEX_Q09_SEARCH_ENDPOINT"] ??= "http://localhost:7291";
+// The local and CI engines are one node: its router and only ingester share a
+// process. Tests of another topology set it themselves.
+process.env["CORPUS_INDEX_Q09_INGEST_TOPOLOGY"] ??= "single_ingester";
 process.env["GOTENBERG_URL"] ??= "http://localhost:3002";
 process.env["GOTENBERG_USERNAME"] ??= "test";
 process.env["GOTENBERG_PASSWORD"] ??= "test";

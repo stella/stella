@@ -128,8 +128,8 @@
       "healthDelayed": "Verzögert",
       "healthDisabled": "Deaktiviert",
       "healthSnapshot": "Fester Datenstand",
-      "healthStalled": "Stockt",
-      "healthUnknown": "Noch nie gelaufen",
+      "healthStalled": "Wird nicht aktualisiert",
+      "healthUnknown": "Noch nicht geladen",
       "inPreparation": "In Vorbereitung",
       "lastSync": "Letzte Synchronisierung",
       "notCountedYet": "Noch nicht gezählt",
@@ -176,6 +176,15 @@
       "countryMismatch": "Filter entfernt, da sie nicht zu {country} gehören: {filters}.",
       "remove": "Filter {filter} entfernen",
       "showInCountry": "{filter} in {country} anzeigen"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Aktualisierung der Rechtsprechung deaktiviert",
+      "moreSourcesBehind": "{count, plural, one {und # weitere Quelle} other {und # weitere Quellen}}",
+      "snapshot": "Rechtsprechung aus festem Datenstand",
+      "sourcesBehind": "Nicht aktuelle Quellen",
+      "unknown": "Aktualisierungszeit der Rechtsprechung unbekannt",
+      "updated": "Rechtsprechung aktualisiert {time}"
     },
     "languages": {
       "count": "{count, plural, one {# Sprache} other {# Sprachen}}",

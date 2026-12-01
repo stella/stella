@@ -29,12 +29,22 @@ const STAGE_LABELS = {
 type PreviewStage = "hidden" | keyof typeof STAGE_LABELS;
 type PreviewAnchor = "top" | "bottom";
 
+/** Mirrors `CancelPrompt` in `dictation_preview.rs`. */
+const CANCEL_PROMPTS = {
+  hidden: "hidden",
+  pressAgain: "pressAgain",
+} as const;
+
+type CancelPrompt = keyof typeof CANCEL_PROMPTS;
+
 type PreviewSnapshot = {
   stage: PreviewStage;
   text: string;
   anchor: PreviewAnchor;
   /** The key whose next press finishes a locked dictation. */
   finishKey: string | null;
+  /** A long dictation's first cancel asks for a second. */
+  cancel: CancelPrompt;
 };
 
 const HIDDEN: PreviewSnapshot = {
@@ -42,10 +52,14 @@ const HIDDEN: PreviewSnapshot = {
   text: "",
   anchor: "top",
   finishKey: null,
+  cancel: CANCEL_PROMPTS.hidden,
 };
 
 const isPreviewStage = (value: unknown): value is PreviewStage =>
   value === "hidden" || Object.keys(STAGE_LABELS).includes(String(value));
+
+const isCancelPrompt = (value: unknown): value is CancelPrompt =>
+  Object.keys(CANCEL_PROMPTS).includes(String(value));
 
 const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   typeof value === "object" &&
@@ -57,7 +71,9 @@ const isPreviewSnapshot = (value: unknown): value is PreviewSnapshot =>
   "anchor" in value &&
   (value.anchor === "top" || value.anchor === "bottom") &&
   "finishKey" in value &&
-  (value.finishKey === null || typeof value.finishKey === "string");
+  (value.finishKey === null || typeof value.finishKey === "string") &&
+  "cancel" in value &&
+  isCancelPrompt(value.cancel);
 
 /** Fixed codes only: the panel never reports what it shows. */
 const reportPreviewFailure = (code: "invokeFailed" | "invalidResponse") => {
@@ -128,10 +144,13 @@ const DictationPreviewApp = () => {
     false,
   );
 
-  const { finishKey, stage } = snapshot;
-  // A locked dictation shows how to finish before any text arrives.
+  const { cancel, finishKey, stage } = snapshot;
+  const asksToCancel = cancel === CANCEL_PROMPTS.pressAgain;
+  // A locked dictation shows how to finish before any text arrives, and a
+  // cancel to confirm shows even beside a password field.
   const visible =
-    stage !== "hidden" && (stage === "locked" || snapshot.text !== "");
+    asksToCancel ||
+    (stage !== "hidden" && (stage === "locked" || snapshot.text !== ""));
   return (
     <main
       className="dictation-preview-window flex h-dvh justify-center p-2"
@@ -143,15 +162,22 @@ const DictationPreviewApp = () => {
           aria-live="polite"
           className="bg-background/95 text-foreground w-full rounded-xl border px-3 py-2 shadow-lg backdrop-blur"
         >
-          <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
-            <span
-              aria-hidden="true"
-              className="dictation-preview-dot bg-destructive size-1.5 shrink-0 rounded-full"
-              data-stage={stage}
-            />
-            {t(STAGE_LABELS[stage])}
-          </p>
-          {stage === "locked" && finishKey !== null ? (
+          {stage === "hidden" ? null : (
+            <p className="text-muted-foreground flex items-center gap-1.5 text-xs font-medium">
+              <span
+                aria-hidden="true"
+                className="dictation-preview-dot bg-destructive size-1.5 shrink-0 rounded-full"
+                data-stage={stage}
+              />
+              {t(STAGE_LABELS[stage])}
+            </p>
+          )}
+          {asksToCancel ? (
+            <p className="text-destructive mt-0.5 text-xs font-medium">
+              {t("cancelAgain")}
+            </p>
+          ) : null}
+          {stage === "locked" && finishKey !== null && !asksToCancel ? (
             <p className="text-muted-foreground mt-0.5 text-xs">
               {t("lockedHint", { key: finishKey })}
             </p>

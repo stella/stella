@@ -1652,7 +1652,7 @@ if (!databaseUrl || !enabled) {
               organizationId: fixture.organizationId,
               memberId: fixture.memberId,
               userId: fixture.userId,
-              actorUserId: fixture.ownerId,
+              actor: { type: "user", userId: fixture.ownerId },
             }),
         );
         expect(

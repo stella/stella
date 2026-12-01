@@ -9,6 +9,7 @@ export type PublicHoliday = { names: readonly string[] };
 
 export type HolidayDateOptions = {
   jurisdiction: string;
+  subdivision?: string;
   date: Temporal.PlainDate;
 };
 
@@ -34,6 +35,7 @@ type NonWorkingDayOptions = HolidayDateOptions & {
 
 export const getNonWorkingReason = ({
   jurisdiction,
+  subdivision,
   date,
   calendar,
   rule,
@@ -48,11 +50,16 @@ export const getNonWorkingReason = ({
           "The rule requires court holidays that the calendar cannot provide.",
         reason: "unsupported_calendar_capability",
         jurisdiction,
+        ...(subdivision !== undefined ? { subdivision } : {}),
         date: date.toString(),
       }),
     );
   }
-  const holiday = calendar.getPublicHoliday({ jurisdiction, date });
+  const lookupOptions: HolidayDateOptions =
+    subdivision !== undefined
+      ? { jurisdiction, subdivision, date }
+      : { jurisdiction, date };
+  const holiday = calendar.getPublicHoliday(lookupOptions);
   if (holiday.isErr()) {
     return holiday;
   }
@@ -71,7 +78,7 @@ export const getNonWorkingReason = ({
           "Court calendar capability was checked before classification.",
         );
       }
-      const closure = calendar.courtHolidays.getHoliday({ jurisdiction, date });
+      const closure = calendar.courtHolidays.getHoliday(lookupOptions);
       if (closure.isErr()) {
         return closure;
       }

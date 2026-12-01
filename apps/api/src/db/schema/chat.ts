@@ -10,7 +10,7 @@ import {
 import type { ChatMessageRevisionEdit } from "@stll/api-contract/chat-message-revisions";
 import { CHAT_QUEUE_HOLD_REASONS } from "@stll/api-contract/chat-queue";
 import type { ChatLocalRunTarget } from "@stll/api-contract/chat-run-target";
-import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner";
+import { DESKTOP_RUNNER_APPROVAL_MODES } from "@stll/api-contract/desktop-runner-stored";
 
 import { chatContentJsonb } from "@/api/db/columns";
 import { entityFeaturePolicies } from "@/api/db/entity-feature-policies";

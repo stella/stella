@@ -17,6 +17,7 @@ import {
 import { storedObservationPrecedes } from "@/api/handlers/case-law/ingestion/pipeline/source-observation";
 import {
   DECISION_REFRESH,
+  FOREIGN_OWNER,
   RECONCILE_CONTENTION,
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import type {
@@ -25,6 +26,7 @@ import type {
 } from "@/api/handlers/case-law/ingestion/pipeline/types";
 import { unreadOutcomeOf } from "@/api/handlers/case-law/ingestion/pipeline/unread-items";
 import { shouldSkipRefresh } from "@/api/handlers/case-law/ingestion/refresh-policy";
+import type { SafeId } from "@/api/lib/branded-types";
 import type { PlainTextMetadataValue } from "@/api/lib/case-law/plain-text";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { corpusCarriesDocument } from "@/api/lib/case-law/stored-payload";
@@ -153,6 +155,7 @@ const synchronizeSettledProjection = async (
 
 type WatermarkOptions = {
   scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
   existing: ExistingDecision;
   result: IngestionResult;
   observedAt: Date;
@@ -189,6 +192,7 @@ const unchangedReadOutcomeMetadata = (
  */
 const advancePartialObservationWatermark = async ({
   scopedDb,
+  sourceId,
   existing,
   result,
   observedAt,
@@ -219,6 +223,7 @@ const advancePartialObservationWatermark = async ({
           and(
             write.setWhere,
             eq(caseLawDecisions.id, existing.id),
+            eq(caseLawDecisions.sourceId, sourceId),
             storedObservationPrecedes({ order: observationOrder }),
             isNull(caseLawDecisions.redactedAt),
             eq(
@@ -246,6 +251,7 @@ const advancePartialObservationWatermark = async ({
  */
 const advanceUnchangedObservationWatermark = async ({
   scopedDb,
+  sourceId,
   existing,
   result,
   observedAt,
@@ -277,6 +283,7 @@ const advanceUnchangedObservationWatermark = async ({
           and(
             write.setWhere,
             eq(caseLawDecisions.id, existing.id),
+            eq(caseLawDecisions.sourceId, sourceId),
             storedObservationPrecedes({ order: observationOrder }),
             isNull(caseLawDecisions.redactedAt),
             sql`${caseLawDecisions.sourceHash} IS NOT DISTINCT FROM ${existing.sourceHash}`,
@@ -305,17 +312,19 @@ const advanceUnchangedObservationWatermark = async ({
 
 type WatermarkMissOptions = {
   scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
   existing: ExistingDecision;
   observationOrder: bigint;
 };
 
 /**
- * What a watermark update that matched no row means: the row was erased, its
- * mirror is pending, a newer observation owns it, or a concurrent write moved
- * it under this one.
+ * What a watermark update that matched no row means: the row is another
+ * source's, it was erased, its mirror is pending, a newer observation owns
+ * it, or a concurrent write moved it under this one.
  */
 const watermarkMissOutcome = async ({
   scopedDb,
+  sourceId,
   existing,
   observationOrder,
 }: WatermarkMissOptions): Promise<AttemptStep> => {
@@ -324,11 +333,19 @@ const watermarkMissOutcome = async ({
       where: { id: { eq: existing.id } },
       columns: {
         corpusMirrorStatus: true,
+        sourceId: true,
         sourceObservationOrder: true,
         redactedAt: true,
       },
     }),
   );
+  if (current !== undefined && current.sourceId !== sourceId) {
+    return {
+      status: FOREIGN_OWNER,
+      decisionId: existing.id,
+      ownerSourceId: current.sourceId,
+    };
+  }
   if (current?.redactedAt) {
     return {
       status: PROCESS_DECISION_STATUS.COMPLETE,
@@ -362,6 +379,7 @@ const watermarkMissOutcome = async ({
 
 type ResolveExistingDecisionPolicyOptions = {
   scopedDb: ScopedDb;
+  sourceId: SafeId<"caseLawSource">;
   existing: ExistingDecision | undefined;
   result: IngestionResult;
   shape: ObservationShape;
@@ -379,6 +397,7 @@ type ResolveExistingDecisionPolicyOptions = {
  */
 export const resolveExistingDecisionPolicy = async ({
   scopedDb,
+  sourceId,
   existing,
   result,
   shape: {
@@ -407,6 +426,7 @@ export const resolveExistingDecisionPolicy = async ({
     // the stored payload before this source page is allowed to advance.
     const watermarkAdvanced = await advancePartialObservationWatermark({
       scopedDb,
+      sourceId,
       existing,
       result,
       observedAt,
@@ -415,6 +435,7 @@ export const resolveExistingDecisionPolicy = async ({
     if (!watermarkAdvanced) {
       return await watermarkMissOutcome({
         scopedDb,
+        sourceId,
         existing,
         observationOrder,
       });
@@ -493,6 +514,7 @@ export const resolveExistingDecisionPolicy = async ({
   ) {
     const watermarkAdvanced = await advanceUnchangedObservationWatermark({
       scopedDb,
+      sourceId,
       existing,
       result,
       observedAt,
@@ -502,6 +524,7 @@ export const resolveExistingDecisionPolicy = async ({
     if (!watermarkAdvanced) {
       return await watermarkMissOutcome({
         scopedDb,
+        sourceId,
         existing,
         observationOrder,
       });

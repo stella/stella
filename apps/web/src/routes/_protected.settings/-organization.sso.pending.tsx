@@ -1,22 +1,38 @@
 import type { ReactNode } from "react";
 
-import { Skeleton } from "@stll/ui/skeleton";
+import { List, ListGroup, ListItemSkeleton } from "@stll/ui/list-shell";
 
 import { framePendingView } from "@/routes/-pending-view.logic";
+import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SettingsPagePending } from "@/routes/_protected.settings/-components/settings-shell/settings-shell.pending";
 
+/** The SSO page's layout, in both phases: the heading over its content. */
 export const OrganizationSsoPageShell = ({
   children,
 }: {
   children: ReactNode;
-}) => <div className="space-y-6">{children}</div>;
+}) => (
+  <>
+    <SettingsPageHeaderPending
+      description="settings.organization.sso.intro"
+      title="settings.organization.sso.title"
+    />
+    {children}
+  </>
+);
+
+const ROW_KEYS = [{ key: "a" }, { key: "b" }, { key: "c" }] as const;
 
 const OrganizationSsoPendingView = () => (
   <SettingsPagePending area="organization">
     <OrganizationSsoPageShell>
-      <Skeleton className="h-32 w-full rounded-xl" />
-      <Skeleton className="h-56 w-full rounded-xl" />
-      <Skeleton className="h-44 w-full rounded-xl" />
+      <ListGroup>
+        <List aria-hidden="true">
+          {ROW_KEYS.map((row, index) => (
+            <ListItemSkeleton index={index} key={row.key} />
+          ))}
+        </List>
+      </ListGroup>
     </OrganizationSsoPageShell>
   </SettingsPagePending>
 );

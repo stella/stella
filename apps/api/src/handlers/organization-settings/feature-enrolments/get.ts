@@ -1,15 +1,15 @@
 import { panic, Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 
+import { SELF_SERVE_FEATURE_IDS } from "@stll/api-contract/feature-enrolments";
+
 import { featureEnrolments } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import { isFeatureDeployed } from "@/api/lib/feature-access/deployment";
-import {
-  FEATURE_REGISTRY,
-  SELF_SERVE_FEATURE_IDS,
-} from "@/api/lib/feature-access/registry";
+import { FEATURE_REGISTRY } from "@/api/lib/feature-access/registry";
+import { selfServePrerequisites } from "@/api/lib/feature-access/self-serve";
 import type {
   UnbackedProjectionKeys,
   UnprojectedColumns,
@@ -43,7 +43,7 @@ true satisfies UnexpectedFeatureEnrolmentColumn extends never ? true : never;
 const config = {
   contract: "patch",
   description:
-    "List the offered self-serve features and your enrolment in the active organization.",
+    "List the offered self-serve features, the features each requires, and your enrolment in the active organization.",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,
   access: "read",
@@ -82,7 +82,11 @@ export default createSafeRootHandler(
     return Result.ok({
       features: SELF_SERVE_FEATURE_IDS.filter((featureId) =>
         isFeatureDeployed(FEATURE_REGISTRY, featureId),
-      ).map((featureId) => ({ featureId, enrolled: enrolled.has(featureId) })),
+      ).map((featureId) => ({
+        featureId,
+        enrolled: enrolled.has(featureId),
+        requires: selfServePrerequisites(featureId),
+      })),
     });
   },
 );

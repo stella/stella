@@ -7,7 +7,7 @@ import {
   setDefaultTimeout,
   test,
 } from "bun:test";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
@@ -25,6 +25,7 @@ import { createSafeDb, createScopedDb } from "@/api/db/scoped";
 import createInvoice from "@/api/handlers/invoices/create";
 import getInvoice from "@/api/handlers/invoices/get";
 import createLine from "@/api/handlers/invoices/lines/create";
+import voidPayment from "@/api/handlers/invoices/payments/void";
 import transitionInvoice from "@/api/handlers/invoices/transition";
 import updateInvoice from "@/api/handlers/invoices/update";
 import type { ApiRoutePath } from "@/api/http/api-route-types";
@@ -82,16 +83,16 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (seededIds.length > 0) {
-    await testDb
-      .delete(invoiceAdvanceDeductions)
-      .where(inArray(invoiceAdvanceDeductions.invoiceId, seededIds));
-    await testDb
-      .delete(invoicePayments)
-      .where(inArray(invoicePayments.invoiceId, seededIds));
-    await testDb
-      .delete(invoiceLines)
-      .where(inArray(invoiceLines.invoiceId, seededIds));
-    await testDb.delete(invoices).where(inArray(invoices.id, seededIds));
+    // One statement, as the review reset does: an issued invoice's deductions
+    // leave only with their invoices, and an advance only with the
+    // deductions that name it. Lines and payments cascade.
+    const seeded = sql.join(
+      seededIds.map((id) => sql`${id}`),
+      sql`, `,
+    );
+    await testDb.execute(
+      sql`WITH removed AS (DELETE FROM ${invoiceAdvanceDeductions} WHERE ${invoiceAdvanceDeductions.invoiceId} IN (${seeded}) RETURNING 1) DELETE FROM ${invoices} WHERE ${invoices.id} IN (${seeded})`,
+    );
   }
   await removeIssuingSeller(testDb, sellerId);
   await releaseRlsFixture();
@@ -106,6 +107,10 @@ const ROUTES = new Map<unknown, ApiRoutePath>([
     "/v1/invoices/:workspaceId/:invoiceId/transition",
   ],
   [updateInvoice.handler, "/v1/invoices/:workspaceId/:invoiceId"],
+  [
+    voidPayment.handler,
+    "/v1/invoices/:workspaceId/:invoiceId/payments/:paymentId/void",
+  ],
 ]);
 
 const contextFor = <TContext extends SafeHandlerLogContext>(
@@ -152,7 +157,7 @@ const seedPaidAdvance = async (paid: number) => {
     workspaceId: ids.wsA1,
     clientId: workspace?.clientId ?? null,
     documentType: "advance",
-    invoiceNumber: `ZF-${id.slice(0, 8)}`,
+    invoiceNumber: `ZF-${id.slice(-12)}`,
     invoiceDate: "2026-10-01",
     currency: "USD",
     status: INVOICE_STATUS.FINALIZED,
@@ -368,6 +373,15 @@ describe("advance deductions", () => {
       await deduct(second, [{ advanceInvoiceId: advanceId, amount: 1 }]),
     ).toMatchObject({ code: 409 });
 
+    // A manual number issues the draft without a default number series.
+    expect(
+      await updateInvoice.handler(
+        contextFor(updateInvoice.handler, {
+          params: { workspaceId: ids.wsA1, invoiceId },
+          body: { invoiceNumber: `F-${invoiceId.slice(-12)}` },
+        }),
+      ),
+    ).toEqual({ id: invoiceId });
     expect(await transition(invoiceId, "finalize")).toMatchObject({
       id: invoiceId,
     });
@@ -402,5 +416,87 @@ describe("advance deductions", () => {
         }),
       ),
     ).toEqual({ id: invoiceId });
+  });
+
+  test("voiding the payment a deduction depends on is refused before the write", async () => {
+    const advanceId = await seedPaidAdvance(1210);
+    const invoiceId = await createFinalDraft();
+    await deduct(invoiceId, [{ advanceInvoiceId: advanceId, amount: 1210 }]);
+    const [payment] = await testDb
+      .select({ id: invoicePayments.id })
+      .from(invoicePayments)
+      .where(eq(invoicePayments.invoiceId, advanceId));
+    if (payment === undefined) {
+      panic("The seeded advance has a payment");
+    }
+    expect(
+      await voidPayment.handler(
+        contextFor(voidPayment.handler, {
+          params: {
+            workspaceId: ids.wsA1,
+            invoiceId: advanceId,
+            paymentId: payment.id,
+          },
+          body: {},
+        }),
+      ),
+    ).toMatchObject({ code: 409, response: { code: "advance_deducted" } });
+    const [after] = await testDb
+      .select({ voidedAt: invoicePayments.voidedAt })
+      .from(invoicePayments)
+      .where(eq(invoicePayments.id, payment.id));
+    expect(after?.voidedAt).toBeNull();
+  });
+
+  test("a payment a deduction depends on cannot move to another invoice or be deleted", async () => {
+    const advanceId = await seedPaidAdvance(1210);
+    const otherAdvanceId = await seedPaidAdvance(0);
+    const invoiceId = await createFinalDraft();
+    await deduct(invoiceId, [{ advanceInvoiceId: advanceId, amount: 1210 }]);
+    const move = async () =>
+      await testDb
+        .update(invoicePayments)
+        .set({ invoiceId: otherAdvanceId })
+        .where(eq(invoicePayments.invoiceId, advanceId));
+    expect(guardMessageOf(await rejectionOf(move()))).toContain(
+      "Deductions of an advance cannot exceed its payments",
+    );
+    const remove = async () =>
+      await testDb
+        .delete(invoicePayments)
+        .where(eq(invoicePayments.invoiceId, advanceId));
+    expect(guardMessageOf(await rejectionOf(remove()))).toContain(
+      "Deductions of an advance cannot exceed its payments",
+    );
+  });
+
+  test("an issued invoice keeps its deductions", async () => {
+    const advanceId = await seedPaidAdvance(1210);
+    const invoiceId = await createFinalDraft();
+    await deduct(invoiceId, [{ advanceInvoiceId: advanceId, amount: 1000 }]);
+    expect(
+      await updateInvoice.handler(
+        contextFor(updateInvoice.handler, {
+          params: { workspaceId: ids.wsA1, invoiceId },
+          body: { invoiceNumber: `F-${invoiceId.slice(-12)}` },
+        }),
+      ),
+    ).toEqual({ id: invoiceId });
+    expect(await transition(invoiceId, "finalize")).toMatchObject({
+      id: invoiceId,
+    });
+    const remove = async () =>
+      await testDb
+        .delete(invoiceAdvanceDeductions)
+        .where(eq(invoiceAdvanceDeductions.invoiceId, invoiceId));
+    expect(guardMessageOf(await rejectionOf(remove()))).toContain(
+      "The deductions of an issued invoice cannot be removed",
+    );
+    expect(
+      await testDb.$count(
+        invoiceAdvanceDeductions,
+        eq(invoiceAdvanceDeductions.invoiceId, invoiceId),
+      ),
+    ).toBeGreaterThan(0);
   });
 });

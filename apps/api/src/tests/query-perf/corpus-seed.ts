@@ -191,6 +191,23 @@ const withoutTriggers = async (
   write: (tx: SeedHandle) => Promise<void>,
 ) => {
   await database.transaction(async (tx) => {
+    // `ENABLE TRIGGER USER` turns every trigger back to origin-only, so the
+    // ones that fire in every session are read first and set back after.
+    const firesAlways = v.parse(
+      v.array(v.object({ relation: v.string(), name: v.string() })),
+      executedRows(
+        await tx.execute(sql`
+          SELECT trigger.tgrelid::regclass::text AS relation,
+            trigger.tgname AS name
+          FROM pg_catalog.pg_trigger trigger
+          WHERE trigger.tgrelid::regclass::text IN (${sql.join(
+            GUARDED_TABLES.map((table) => sql`${table}`),
+            sql`, `,
+          )})
+            AND trigger.tgenabled = 'A'
+        `),
+      ),
+    );
     for (const table of GUARDED_TABLES) {
       // db-await-in-loop: five fixed tables; ALTER TABLE takes one table per statement.
       await tx.execute(sql.raw(`ALTER TABLE ${table} DISABLE TRIGGER USER`));
@@ -199,6 +216,12 @@ const withoutTriggers = async (
     for (const table of GUARDED_TABLES) {
       // db-await-in-loop: five fixed tables; ALTER TABLE takes one table per statement.
       await tx.execute(sql.raw(`ALTER TABLE ${table} ENABLE TRIGGER USER`));
+    }
+    for (const { relation, name } of firesAlways) {
+      // db-await-in-loop: a handful of triggers; ALTER TABLE takes one trigger per statement.
+      await tx.execute(
+        sql.raw(`ALTER TABLE ${relation} ENABLE ALWAYS TRIGGER "${name}"`),
+      );
     }
   });
 };

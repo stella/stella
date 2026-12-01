@@ -100,6 +100,7 @@ import type {
   ProfileListLevel,
   ProfileRoleTarget,
   TemplateHealthFinding,
+  TemplatePage,
   TemplateProfile,
 } from "@/api/lib/templates/house-style/template-profile";
 import {
@@ -590,6 +591,9 @@ type Context = {
 type KeptSections = {
   ends: ReadonlyMap<string, TemplatePlanSection>;
   last: TemplatePlanSection | undefined;
+  /** The width each table set on a turned page is laid out at: the text
+   *  of that page across. */
+  tableWidths?: ReadonlyMap<string, number>;
 };
 
 const NO_KEPT_SECTIONS: KeptSections = { ends: new Map(), last: undefined };
@@ -1519,6 +1523,379 @@ const sectionsToKeep = (context: Context): KeptSections => {
     opened = sections[position + 1];
   }
   return NO_KEPT_SECTIONS;
+};
+
+/** The short lines above a turned table that go onto its pages: a
+ *  caption, a heading; not a sentence of the text above. */
+const LEAD_LINES = 3;
+const LEAD_MAX = 100;
+/** What ends a sentence, and what may close one behind it. */
+const SENTENCE_STOPS: ReadonlySet<string> = new Set([".", ";", "!", "?"]);
+const SENTENCE_CLOSERS: ReadonlySet<string> = new Set([
+  '"',
+  "\u201D",
+  "\u2019",
+  ")",
+]);
+
+/** Whether a line ends as a sentence does, closing quotes aside. */
+const endsSentence = (text: string): boolean => {
+  const line = text.trimEnd();
+  let end = line.length - 1;
+  while (end >= 0 && SENTENCE_CLOSERS.has(line.charAt(end))) {
+    end -= 1;
+  }
+  return SENTENCE_STOPS.has(line.charAt(end));
+};
+
+/** A character a word does not end or begin with: a mark or a symbol. */
+const isMark = (character: string): boolean =>
+  /^[\p{P}\p{S}]$/u.test(character);
+
+/** A word without the marks around it. */
+const bareWord = (part: string): string => {
+  let start = 0;
+  let end = part.length;
+  while (start < end && isMark(part.charAt(start))) {
+    start += 1;
+  }
+  while (end > start && isMark(part.charAt(end - 1))) {
+    end -= 1;
+  }
+  return part.slice(start, end);
+};
+
+/** A cell's space left and right of its text, as Word's default. */
+const CELL_MARGINS = 2 * 108;
+/** The longest run of characters a word of a cell can be, read as one. */
+const WORD_MAX = 40;
+/** The share of letters that makes a run of characters a word, not a
+ *  line to fill in or a number. */
+const WORD_LETTERS = 0.8;
+
+/** The longest word of a text, by its characters: a line breaks between
+ *  words, behind a hyphen or a slash, and at a soft hyphen, never
+ *  elsewhere inside a word. */
+const longestWordOf = (text: string): number => {
+  let longest = 0;
+  for (const part of text.split(
+    /[\s\u00A0\u00AD\-\u2010\u2011\u2013\u2014/]+/u,
+  )) {
+    const word = bareWord(part);
+    const letters = word.replaceAll(/\P{L}/gu, "").length;
+    if (
+      word.length <= WORD_MAX &&
+      letters >= WORD_LETTERS * word.length &&
+      word.length > longest
+    ) {
+      longest = word.length;
+    }
+  }
+  return longest;
+};
+
+/**
+ * The narrowest a table can be without a column breaking a word inside:
+ * each column as wide as its longest word, set in the template's text, and
+ * the margins of its cells. A cell that spans columns gives none of them
+ * its words.
+ */
+const narrowestWidthOf = (context: Context, table: DocxBlock): number => {
+  const cells = table.cells;
+  if (cells === undefined) {
+    return 0;
+  }
+  const columns = Math.max(0, ...cells.map(({ col }) => col + 1));
+  const size = context.profile.roles.body?.size ?? TEXT_SIZE;
+  const longest = Array.from({ length: columns }, () => 0);
+  const rows = new Map<number, NonNullable<DocxBlock["cells"]>>();
+  for (const cell of cells) {
+    const row = rows.get(cell.row);
+    if (row === undefined) {
+      rows.set(cell.row, [cell]);
+    } else {
+      row.push(cell);
+    }
+  }
+  for (const row of rows.values()) {
+    const ordered = row.toSorted((left, right) => left.col - right.col);
+    for (const [position, cell] of ordered.entries()) {
+      const span = (ordered[position + 1]?.col ?? columns) - cell.col;
+      if (span !== 1) {
+        continue;
+      }
+      const text = cell.blockIds
+        .map((id) => context.blockById.get(id)?.text ?? "")
+        .join(" ");
+      longest[cell.col] = Math.max(longest[cell.col] ?? 0, longestWordOf(text));
+    }
+  }
+  return longest.reduce(
+    (width, characters) =>
+      width +
+      Math.ceil(characters * size * 10 * CHARACTER_WIDTH) +
+      CELL_MARGINS,
+    0,
+  );
+};
+
+/** A paragraph without text: one that can close a turned table's pages. */
+const isEmptyLine = ({ kind, text }: DocxBlock): boolean =>
+  kind === "paragraph" && text.trim() === "";
+
+/** Whether a block can end a section: a paragraph placed as the source's,
+ *  in no contents and joined to no other. */
+const canEndSection = (context: Context, block: DocxBlock | undefined) =>
+  block?.kind === "paragraph" &&
+  !context.index.contentsBlockIds.has(block.id) &&
+  (context.proposalById.get(block.id)?.mergedIntoBlockId ?? null) === null;
+
+/** The landscape page of a template's page, its margins as they are. */
+const landscapeOf = (page: TemplatePage): TemplatePlanSection => ({
+  page: {
+    orientation: "landscape",
+    width: page.height,
+    height: page.width,
+    margins: page.margins,
+  },
+});
+
+/** Where the short lines right above a table begin (a caption, an
+ *  exhibit's heading): they go onto the table's pages with it. */
+const leadStartOf = (
+  topLevel: readonly DocxBlock[],
+  position: number,
+  ends: ReadonlyMap<string, TemplatePlanSection>,
+): number => {
+  let first = position;
+  for (let lead = 0; lead < LEAD_LINES; lead += 1) {
+    const line = topLevel[first - 1];
+    if (line === undefined) {
+      break;
+    }
+    if (
+      line.kind !== "paragraph" ||
+      line.text.trim().length > LEAD_MAX ||
+      endsSentence(line.text) ||
+      ends.has(line.id)
+    ) {
+      break;
+    }
+    first -= 1;
+  }
+  return first;
+};
+
+/** The text a top-level block holds, a table's cells included. */
+const textLengthOf = (context: Context, block: DocxBlock): number =>
+  block.kind === "table"
+    ? [...insideOf(block, context.blockById)].reduce(
+        (total, inner) => total + inner.text.length,
+        0,
+      )
+    : block.text.length;
+
+type TurnState = {
+  ends: Map<string, TemplatePlanSection>;
+  last: TemplatePlanSection | undefined;
+  /** Where the table turned last stands, and the end made behind it. */
+  previous: { position: number; endsAt: string | null } | null;
+};
+
+/** Where a wide table stands among the sections it would turn. */
+type TurnPlace = {
+  before: DocxBlock | undefined;
+  after: DocxBlock | undefined;
+  atEnd: boolean;
+  /** The end made behind the table turned before, which this one's pages
+   *  carry on from; null where they begin anew. */
+  continued: string | null;
+  /** The block that ends the section the table stands in; null for the
+   *  last section. */
+  end: DocxBlock | null;
+  section: TemplatePlanSection | undefined;
+  /** Only empty lines stand between the table and `end`. */
+  closes: boolean;
+};
+
+const isLandscape = (section: TemplatePlanSection | undefined): boolean =>
+  section?.page?.orientation === "landscape";
+
+/** Where a wide table stands; null where its pages cannot be turned. */
+const turnPlaceOf = (
+  context: Context,
+  state: TurnState,
+  position: number,
+): TurnPlace | null => {
+  const { topLevel } = context;
+  const { ends, previous } = state;
+  const first = leadStartOf(topLevel, position, ends);
+  const before = topLevel[first - 1];
+  const after = topLevel[position + 1];
+  const atEnd = position === topLevel.length - 1;
+  // A table with only such lines between it and the one turned before
+  // stays on that one's pages.
+  const continued =
+    previous !== null && previous.position >= first - 1
+      ? previous.endsAt
+      : null;
+  const end = topLevel.slice(position).find(({ id }) => ends.has(id)) ?? null;
+  const section = end === null ? state.last : ends.get(end.id);
+  // Where only empty lines stand between the table and the end of its
+  // section, that end closes the table's pages.
+  // A section ends with the paragraph that carries its end: that paragraph
+  // stays on the table's pages, so only an empty one closes them.
+  const closes =
+    end !== null &&
+    topLevel.slice(position + 1, topLevel.indexOf(end) + 1).every(isEmptyLine);
+  const behind =
+    atEnd ||
+    closes ||
+    (after !== undefined &&
+      isEmptyLine(after) &&
+      canEndSection(context, after) &&
+      !ends.has(after.id));
+  const inFront =
+    continued !== null ||
+    (before !== undefined &&
+      canEndSection(context, before) &&
+      // A table the source already sets on a landscape page stays there.
+      !isLandscape(section));
+  return behind && inFront
+    ? { before, after, atEnd, continued, end, section, closes }
+    : null;
+};
+
+/** Sets one wide table on landscape pages; false where it cannot be. */
+const turnTable = (
+  context: Context,
+  state: TurnState,
+  position: number,
+  landscape: TemplatePlanSection,
+): boolean => {
+  const place = turnPlaceOf(context, state, position);
+  if (place === null) {
+    return false;
+  }
+  const { before, after, atEnd, continued, end, section, closes } = place;
+  const { ends } = state;
+  // Where a section already ends right above the table's lines, the
+  // table's pages begin that section as it began.
+  const opens = before !== undefined && ends.has(before.id);
+  const start = section === undefined ? undefined : section.start;
+  const turned: TemplatePlanSection =
+    opens && start !== undefined ? { ...landscape, start } : landscape;
+  if (continued !== null) {
+    ends.delete(continued);
+  } else if (before !== undefined) {
+    // The part in front keeps the section's page and its start; the part
+    // behind begins on a new page.
+    if (!opens) {
+      ends.set(before.id, section ?? {});
+    }
+    const rest: TemplatePlanSection =
+      section?.page !== undefined ? { page: section.page } : {};
+    if (end !== null && !closes) {
+      ends.set(end.id, rest);
+    } else if (end === null && state.last !== undefined) {
+      state.last = rest;
+    }
+  }
+  const closer = closes ? end : (after ?? null);
+  if (atEnd) {
+    state.last = turned;
+  } else if (closer !== null) {
+    ends.set(closer.id, turned);
+  }
+  // Only an end made here can give way to a table turned behind it.
+  state.previous = {
+    position,
+    endsAt: atEnd || closes ? null : (after?.id ?? null),
+  };
+  return true;
+};
+
+/**
+ * Pages turned for tables too wide for the template's page. A table whose
+ * columns cannot each hold their longest word across the template's text
+ * breaks words inside, a letter or a syllable to a line. It stands in a
+ * section of its own on a landscape page instead, the page breaking before
+ * it and behind it: the section it stood in ends in front of it, as that
+ * section is, and goes on behind it on a new page. Where such tables hold
+ * most of a document that keeps no sections of its own, the whole document
+ * is set on landscape pages. Every section takes the template's headers
+ * and footers; only the first shows a first page's. A table needs a
+ * paragraph in front of it and an empty one behind it (or the end of the
+ * document) that end no section already: the paragraph that carries a
+ * section's end stands on that section's pages.
+ */
+const wideTableSections = (
+  context: Context,
+  kept: KeptSections,
+): KeptSections => {
+  const { profile, topLevel, sections } = context;
+  const page = profile.page;
+  // Where the source keeps sections of its own, a document that begins on
+  // a landscape page keeps its pages; otherwise the output's page is the
+  // template's, whatever the source's was.
+  if (
+    page === undefined ||
+    page.width >= page.height ||
+    (kept !== NO_KEPT_SECTIONS && sections.at(0)?.orientation === "landscape")
+  ) {
+    return kept;
+  }
+  const across = page.width - page.margins.left - page.margins.right;
+  const wide = topLevel.flatMap((block, position) =>
+    block.kind === "table" && narrowestWidthOf(context, block) > across
+      ? [position]
+      : [],
+  );
+  if (wide.length === 0) {
+    return kept;
+  }
+  const landscape = landscapeOf(page);
+  const all = topLevel.reduce(
+    (total, block) => total + textLengthOf(context, block),
+    0,
+  );
+  const inWide = topLevel
+    .filter((_, position) => wide.includes(position))
+    .reduce((total, block) => total + textLengthOf(context, block), 0);
+  // A turned table fills the text of its page across.
+  const turnedAcross = page.height - page.margins.left - page.margins.right;
+  if (kept === NO_KEPT_SECTIONS && 2 * inWide >= all) {
+    return {
+      ends: new Map(),
+      last: landscape,
+      tableWidths: new Map(
+        wide.flatMap((position) => {
+          const table = topLevel[position];
+          return table === undefined ? [] : [[table.id, turnedAcross]];
+        }),
+      ),
+    };
+  }
+  const state: TurnState = {
+    ends: new Map(kept.ends),
+    last: kept.last,
+    previous: null,
+  };
+  const turned = wide.filter((position) =>
+    turnTable(context, state, position, landscape),
+  );
+  return turned.length === 0
+    ? kept
+    : {
+        ends: state.ends,
+        last: state.last,
+        tableWidths: new Map(
+          turned.flatMap((position) => {
+            const table = topLevel[position];
+            return table === undefined ? [] : [[table.id, turnedAcross]];
+          }),
+        ),
+      };
 };
 
 /** Notes the section that begins after `block` when its layout does not
@@ -3803,10 +4180,12 @@ const tableItem = (
       }
     }
   }
+  const width = context.keptSections.tableWidths?.get(table.id);
   return {
     kind: "source",
     blockId: table.id,
     hash: table.hash,
+    ...(width === undefined ? {} : { width }),
     ...(nested.length === 0 ? {} : { nested }),
   };
 };
@@ -5576,7 +5955,7 @@ const buildOnce = (
   };
   takeHeaderLines(context);
 
-  context.keptSections = sectionsToKeep(context);
+  context.keptSections = wideTableSections(context, sectionsToKeep(context));
   context.pageMarks = pageMarksToDrop(context);
   const placed = placeParagraphs(context);
   const { patches, levelsByList, sourceLists } = numberPlacements({

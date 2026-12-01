@@ -18,7 +18,9 @@ import { panic, Result, TaggedError } from "better-result";
 
 import { declareFingerprintFields } from "@stll/errors";
 
+import { readOnlineIndexConfig } from "../env-online-index";
 import type { RequiredMigrationIndex } from "../lib/db/migration-history";
+import { isPgError, PG_ERROR } from "../lib/pg-error";
 import { isRecord } from "../lib/type-guards";
 import {
   DEFAULT_LOCK_RETRY_CONFIG,
@@ -55,7 +57,9 @@ export type LockTakingStatement = {
   /**
    * `beside_writers` takes SHARE UPDATE EXCLUSIVE or weaker and uses the
    * gate's watched wait. `blocks_writers` takes SHARE, SHARE ROW EXCLUSIVE,
-   * EXCLUSIVE or ACCESS EXCLUSIVE and uses bounded lock requests with retries.
+   * EXCLUSIVE or ACCESS EXCLUSIVE and uses bounded lock requests with retries,
+   * each attempt cancelled once it has run as long as the gate lets another
+   * session hold a table it starts on (`longHolderMs`).
    * Keep this discriminator stable: execution budgets depend on this class.
    */
   readonly lockQueue: "beside_writers" | "blocks_writers";
@@ -79,17 +83,20 @@ type LockTakingOptions = {
   lockQueue: LockTakingStatement["lockQueue"];
 };
 
-const setDedicatedLockTimeout = async (
+type DedicatedTimeout = "lock_timeout" | "statement_timeout";
+
+const setDedicatedTimeout = async (
   connection: Pick<OnlineMigrationConnection, "execute">,
-  lockTimeoutMs: number,
+  setting: DedicatedTimeout,
+  timeoutMs: number,
 ): Promise<void> => {
-  if (!Number.isSafeInteger(lockTimeoutMs) || lockTimeoutMs < 0) {
-    return panic("lockTimeoutMs must be a safe non-negative integer");
+  if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) {
+    return panic(`${setting} must be a safe non-negative integer`);
   }
   await connection.execute(
-    lockTimeoutMs === 0
-      ? "SET lock_timeout = '0'"
-      : `SET lock_timeout = '${lockTimeoutMs}ms'`,
+    timeoutMs === 0
+      ? `SET ${setting} = '0'`
+      : `SET ${setting} = '${timeoutMs}ms'`,
   );
 };
 
@@ -377,7 +384,9 @@ const readForcedRowSecurityTables = async (
  * transaction, so the check reads every row while no other session ever
  * observes the lifted state, and no role gains a privilege or a policy. The
  * lift takes ACCESS EXCLUSIVE on that table for the scan, so the statement is
- * writer-blocking work gated on the forced table.
+ * writer-blocking work gated on the forced table: a scan that outlasts the
+ * writer-blocking hold budget is cancelled, its transaction rolls back with
+ * FORCE in place, and the step defers.
  */
 export const validateConstraint = async (
   reader: Pick<OnlineMigrationConnection, "query">,
@@ -546,7 +555,7 @@ type GatedTableWorkOptions = GatedTableWorkRequest & {
 
 class OnlineLockRetryDeferred extends TaggedError("OnlineLockRetryDeferred")<{
   message: string;
-  reason: "exhausted" | "budget_spent";
+  reason: "exhausted" | "budget_spent" | "hold_budget_spent";
   attempts: number;
   lockTimeoutMs: number;
   cause: unknown;
@@ -560,6 +569,8 @@ type GatedTableSessionOptions = {
   connection: Pick<OnlineMigrationConnection, "execute" | "query">;
   target: GatedTableTarget;
   lockRetry: GatedTableWorkOptions["lockRetry"];
+  /** How long one writer-blocking attempt may run, its lock wait included. */
+  holdBudgetMs: number;
   onRetry: () => void;
 };
 
@@ -567,6 +578,7 @@ const sessionOn = ({
   connection,
   target: { tableName },
   lockRetry,
+  holdBudgetMs,
   onRetry,
 }: GatedTableSessionOptions): GatedTableSession => ({
   query: async (query, params) => await connection.query(query, params),
@@ -582,24 +594,69 @@ const sessionOn = ({
         await connection.execute(statement[LOCK_TAKING]);
         return undefined;
       case "blocks_writers": {
-        const outcome = await runLockRetryLadder({
-          config: lockRetry?.config ?? DEFAULT_LOCK_RETRY_CONFIG,
-          now: lockRetry?.runtime.now ?? DEFAULT_LOCK_RETRY_RUNTIME.now,
-          sleep: lockRetry?.runtime.sleep ?? DEFAULT_LOCK_RETRY_RUNTIME.sleep,
-          random:
-            lockRetry?.runtime.random ?? DEFAULT_LOCK_RETRY_RUNTIME.random,
-          attempt: async (lockTimeoutMs, attempt) => {
-            if (attempt > 1) {
-              onRetry();
-            }
-            await setDedicatedLockTimeout(connection, lockTimeoutMs);
-            try {
-              await connection.execute(statement[LOCK_TAKING]);
-            } finally {
-              await setDedicatedLockTimeout(connection, 0);
-            }
-          },
-        });
+        const now = lockRetry?.runtime.now ?? DEFAULT_LOCK_RETRY_RUNTIME.now;
+        // The ladder bounds the wait for the lock, not the work done while
+        // holding it. statement_timeout restarts with every statement, so it
+        // bounds each attempt, and a cancelled attempt rolls back whole.
+        await setDedicatedTimeout(
+          connection,
+          "statement_timeout",
+          holdBudgetMs,
+        );
+        const outcome = await (async () => {
+          try {
+            return await runLockRetryLadder({
+              config: lockRetry?.config ?? DEFAULT_LOCK_RETRY_CONFIG,
+              now,
+              sleep:
+                lockRetry?.runtime.sleep ?? DEFAULT_LOCK_RETRY_RUNTIME.sleep,
+              random:
+                lockRetry?.runtime.random ?? DEFAULT_LOCK_RETRY_RUNTIME.random,
+              attempt: async (lockTimeoutMs, attempt) => {
+                if (attempt > 1) {
+                  onRetry();
+                }
+                await setDedicatedTimeout(
+                  connection,
+                  "lock_timeout",
+                  lockTimeoutMs,
+                );
+                const startedAt = now();
+                const executed = await Result.tryPromise({
+                  try: async () => {
+                    try {
+                      await connection.execute(statement[LOCK_TAKING]);
+                    } finally {
+                      await setDedicatedTimeout(connection, "lock_timeout", 0);
+                    }
+                  },
+                  catch: (cause) => cause,
+                });
+                if (executed.isOk()) {
+                  return;
+                }
+                // A cancellation before the budget ran out came from
+                // elsewhere (the gate's watchdog), whose owner reports it.
+                if (
+                  isPgError(executed.error, PG_ERROR.QUERY_CANCELED) &&
+                  now() - startedAt >= holdBudgetMs
+                ) {
+                  throw new OnlineLockRetryDeferred({
+                    message:
+                      "Online writer-blocking statement ran past its hold budget",
+                    reason: "hold_budget_spent",
+                    attempts: attempt,
+                    lockTimeoutMs,
+                    cause: executed.error,
+                  });
+                }
+                throw executed.error;
+              },
+            });
+          } finally {
+            await setDedicatedTimeout(connection, "statement_timeout", 0);
+          }
+        })();
         if (outcome.type === "stop") {
           throw new OnlineLockRetryDeferred({
             message: "Online statement lock retry budget exhausted",
@@ -674,6 +731,7 @@ export const runGatedTableWork = async ({
                       connection: guardedConnection,
                       target,
                       lockRetry,
+                      holdBudgetMs: runtime.writerHoldBudgetMs,
                       onRetry,
                     }),
                   ),
@@ -743,7 +801,13 @@ export const createUngatedTableGateForTests = (
 ): OnlineTableGate => ({
   run: async ({ target, work }) => {
     await work(
-      sessionOn({ connection, target, lockRetry, onRetry: () => undefined }),
+      sessionOn({
+        connection,
+        target,
+        lockRetry,
+        holdBudgetMs: readOnlineIndexConfig().longHolderMs,
+        onRetry: () => undefined,
+      }),
     );
     return { type: "complete" };
   },

@@ -519,6 +519,9 @@ const DayContent = ({
         {t("stoppedNotice", {
           reason: t(STOP_REASON_KEYS[snapshot.stoppedReason]),
         })}
+        {snapshot.stoppedReason === "notAvailable"
+          ? ` ${t("notAvailableHint")}`
+          : null}
       </p>
     );
   } else if (titlesNeedAccessibility(snapshot)) {

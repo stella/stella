@@ -81,6 +81,12 @@
     "documentOpen": "Öffnen",
     "documentPreparing": "Dokument wird erstellt",
     "documentReady": "Dokument bereit",
+    "draftCheck": {
+      "failed": "Die automatische Prüfung anhand der Quellen wurde nicht ausgeführt. Prüfen Sie den Entwurf vor der Verwendung.",
+      "needsUser": "Anhand der Quellen geprüft. {count, plural, one {# Punkt erfordert Ihre Entscheidung.} other {# Punkte erfordern Ihre Entscheidung.}}",
+      "passed": "Anhand der Quellen geprüft",
+      "revised": "Anhand der Quellen geprüft. Eine korrigierte Fassung folgt."
+    },
     "edit": {
       "action": "Bearbeiten",
       "cancel": "Abbrechen",

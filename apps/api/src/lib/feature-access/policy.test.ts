@@ -76,15 +76,28 @@ test("generated views are generally available behind the deployment switch for v
   }
 });
 
-test("the activity timeline is never enabled without time billing", () => {
+test("the activity timeline is enabled by the member's own enrolment and never without time billing", () => {
   const principal = { organizationId: "org-a", userId: "user-a" } as const;
   const billingEnrolment = { ...principal, featureId: "time-billing" } as const;
+  const activityEnrolment = {
+    ...principal,
+    featureId: "activity-timeline",
+  } as const;
   for (const activityGrant of [null, memberGrant, organizationGrant]) {
-    for (const enrolments of [[], [billingEnrolment]]) {
+    const enrolmentSets: (
+      typeof billingEnrolment | typeof activityEnrolment
+    )[][] = [
+      [],
+      [billingEnrolment],
+      [activityEnrolment],
+      [billingEnrolment, activityEnrolment],
+    ];
+    for (const enrolments of enrolmentSets) {
       const decide = (featureId: string) =>
         decideFeatureAccess({
           ...principal,
           registry: FEATURE_REGISTRY,
+          // An operator grant no longer admits a self-serve feature.
           grants:
             activityGrant === null
               ? {}
@@ -95,10 +108,10 @@ test("the activity timeline is never enabled without time billing", () => {
           enrolments,
         }).status;
       expect(decide("time-billing")).toBe(
-        enrolments.length > 0 ? "enabled" : "hidden",
+        enrolments.includes(billingEnrolment) ? "enabled" : "hidden",
       );
       expect(decide("activity-timeline")).toBe(
-        activityGrant !== null && enrolments.length > 0 ? "enabled" : "hidden",
+        enrolments.length === 2 ? "enabled" : "hidden",
       );
     }
   }

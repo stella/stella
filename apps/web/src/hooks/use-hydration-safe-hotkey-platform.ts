@@ -1,9 +1,10 @@
 import { useSyncExternalStore } from "react";
 
-import { detectPlatform } from "@tanstack/react-hotkeys";
+import { detectPlatform, useFormatForDisplay } from "@tanstack/react-hotkeys";
+import type { HotkeyChord } from "@tanstack/react-hotkeys";
 
 import { resolveHydrationSafeHotkeyPlatform } from "@/lib/hotkeys";
-import type { HotkeyPlatform } from "@/lib/hotkeys";
+import type { FormatHotkey, HotkeyPlatform } from "@/lib/hotkeys";
 
 const subscribeToPlatform = (_onStoreChange: () => void) => () => undefined;
 
@@ -21,7 +22,7 @@ const getBrowserPlatform = (): HotkeyPlatform =>
 
 /**
  * Returns the canonical SSR platform through hydration, then the browser's
- * actual platform after mount. Use this for every shortcut rendered as text.
+ * actual platform after mount.
  */
 export const useHydrationSafeHotkeyPlatform = (): HotkeyPlatform =>
   useSyncExternalStore(
@@ -29,3 +30,14 @@ export const useHydrationSafeHotkeyPlatform = (): HotkeyPlatform =>
     getBrowserPlatform,
     getServerPlatform,
   );
+
+/**
+ * Formats hotkeys as labels with the hydration-safe platform and, once loaded
+ * in Chromium browsers, the user's keyboard layout. Use this for every
+ * shortcut rendered as text.
+ */
+export const useFormatHotkey = (): FormatHotkey => {
+  const platform = useHydrationSafeHotkeyPlatform();
+  const formatForDisplay = useFormatForDisplay();
+  return (hotkey: HotkeyChord) => formatForDisplay(hotkey, { platform });
+};

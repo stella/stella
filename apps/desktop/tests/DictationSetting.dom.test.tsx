@@ -49,7 +49,10 @@ const ENABLED_SNAPSHOT = {
   sounds: true,
   speakersOnly: true,
   textBeforeCursorAvailable: true,
+  learnFromEdits: "off",
+  learnFromEditsSeconds: 30,
   cleanupStyle: "polished",
+  citationForm: "written",
   translateTo: null,
   cleanupInstructions: null,
   cleanupModel: null,
@@ -61,6 +64,10 @@ const ENABLED_SNAPSHOT = {
   holdKey: "combination",
   holdKeys: ["combination"],
   holdKeyWaiting: false,
+  instructionPhrases: {
+    builtIn: ["pokyn k úpravě", "cleanup instruction"],
+    mode: "builtIn",
+  },
   keyMode: "holdOrLock",
   keyModes: ["holdOrLock", "hold"],
   keys: { code: "Space", modifiers: ["control", "alt"] },
@@ -73,6 +80,10 @@ const ENABLED_SNAPSHOT = {
   retypeShortcut: true,
   retypeShortcutTaken: false,
   shortcutTaken: false,
+  stopPhrases: {
+    builtIn: ["konec diktátu", "end dictation", "stop dictation"],
+    mode: "builtIn",
+  },
   whileDictating: "nothing",
   whileDictatingOffered: ["nothing", "lower", "pause"],
 };
@@ -266,6 +277,35 @@ test("turning cleanup off asks the native side and shows its answer", async () =
     expect(toggle.getAttribute("aria-checked")).toBe("false");
   });
   expect(calls).toEqual([{ enabled: false }]);
+});
+
+test("citations are written in citation form until the speaker turns it off, cleanup on or off", async () => {
+  const calls: unknown[] = [];
+  const { getByRole } = await renderSetting(
+    { ...ENABLED_SNAPSHOT, cleanup: false },
+    (command, payload) => {
+      if (command !== "dictation_set_citation_form") {
+        return undefined;
+      }
+      calls.push(payload);
+      return {
+        ...ENABLED_SNAPSHOT,
+        cleanup: false,
+        citationForm: "as-dictated",
+      };
+    },
+  );
+  const toggle = getByRole("switch", {
+    name: defaultMessages.dictation.citations.title,
+  });
+  expect(toggle.getAttribute("aria-checked")).toBe("true");
+
+  fireEvent.click(toggle);
+
+  await waitFor(() => {
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+  });
+  expect(calls).toEqual([{ form: "as-dictated" }]);
 });
 
 test("the speaker picks a cleanup style, and its description follows", async () => {
@@ -518,6 +558,63 @@ test.each([
     expect(calls).toEqual([{ enabled: true }]);
   },
 );
+
+test("learning from edits starts off, says what it reads, and turns on through the native side", async () => {
+  const calls: unknown[] = [];
+  const { getByRole, getByText } = await renderSetting(
+    ENABLED_SNAPSHOT,
+    (called, payload) => {
+      if (called !== "dictation_set_learn_from_edits") {
+        return undefined;
+      }
+      calls.push(payload);
+      return { ...ENABLED_SNAPSHOT, learnFromEdits: "on" };
+    },
+  );
+  const { learnFromEdits } = defaultMessages.dictation;
+  const toggle = getByRole("switch", { name: learnFromEdits.title });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(getByText(/stella reads that field again/u).textContent).toContain(
+    "30 seconds",
+  );
+
+  fireEvent.click(toggle);
+
+  await waitFor(() => {
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+  });
+  expect(calls).toEqual([{ choice: "on" }]);
+});
+
+test("learning from edits the organization turned off is shown off, disabled, with why", async () => {
+  const commands: string[] = [];
+  const { getByRole, getByText } = await renderSetting(
+    { ...ENABLED_SNAPSHOT, learnFromEdits: "turnedOffByOrganization" },
+    (command) => {
+      commands.push(command);
+      return undefined;
+    },
+  );
+  const { learnFromEdits } = defaultMessages.dictation;
+  const toggle = getByRole("switch", { name: learnFromEdits.title });
+  expect(toggle.getAttribute("aria-checked")).toBe("false");
+  expect(toggle.dataset["disabled"] !== undefined).toBe(true);
+  fireEvent.click(toggle);
+  expect(getByText(learnFromEdits.managed)).toBeTruthy();
+  expect(commands).not.toContain("dictation_set_learn_from_edits");
+});
+
+test("learning from edits is not offered where this computer cannot read the field", async () => {
+  const { queryByRole } = await renderSetting({
+    ...ENABLED_SNAPSHOT,
+    learnFromEdits: "unsupported",
+  });
+  expect(
+    queryByRole("switch", {
+      name: defaultMessages.dictation.learnFromEdits.title,
+    }),
+  ).toBeNull();
+});
 
 test("turning the sounds off asks the native side and shows its answer", async () => {
   const calls: unknown[] = [];
@@ -1502,12 +1599,23 @@ test("a dictation refused in a password field says nothing was recorded", async 
 
 const customWords = defaultMessages.dictation.customWords;
 
-const sentWords = (payload: unknown): string[] =>
+type SentWord = { word: string; misheard: string[] };
+
+const isSentWord = (value: unknown): value is SentWord =>
+  typeof value === "object" &&
+  value !== null &&
+  "word" in value &&
+  typeof value.word === "string" &&
+  "misheard" in value &&
+  Array.isArray(value.misheard) &&
+  value.misheard.every((form) => typeof form === "string");
+
+const sentWords = (payload: unknown): SentWord[] =>
   typeof payload === "object" &&
   payload !== null &&
   "words" in payload &&
   Array.isArray(payload.words)
-    ? payload.words.filter((word): word is string => typeof word === "string")
+    ? payload.words.filter(isSentWord)
     : [];
 
 test("custom words are added and removed through the native side, which answers with the stored list", async () => {
@@ -1532,7 +1640,9 @@ test("custom words are added and removed through the native side, which answers 
   const remove = await findByRole("button", {
     name: customWords.remove.replace("{word}", "custom terms list"),
   });
-  expect(calls).toEqual([{ words: ["custom terms list"] }]);
+  expect(calls).toEqual([
+    { words: [{ word: "custom terms list", misheard: [] }] },
+  ]);
   expect(input instanceof HTMLInputElement && input.value).toBe("");
   expect(input.getAttribute("maxlength")).toBe("100");
 
@@ -1546,7 +1656,7 @@ test("custom words are added and removed through the native side, which answers 
 test("a custom word already listed, whatever its case, is not sent again", async () => {
   const calls: unknown[] = [];
   const { findByRole, getByRole } = await renderSetting(
-    { ...ENABLED_SNAPSHOT, customWords: ["Libeňská"] },
+    { ...ENABLED_SNAPSHOT, customWords: [{ word: "Libeňská", misheard: [] }] },
     (command, payload) => {
       if (command === "dictation_set_custom_words") {
         calls.push(payload);
@@ -1567,7 +1677,10 @@ test("a custom word already listed, whatever its case, is not sent again", async
 });
 
 test("a full list of custom words takes no more", async () => {
-  const full = Array.from({ length: 100 }, (_unused, index) => `w${index}`);
+  const full = Array.from({ length: 100 }, (_unused, index) => ({
+    word: `w${index}`,
+    misheard: [],
+  }));
   const { getByRole } = await renderSetting({
     ...ENABLED_SNAPSHOT,
     customWords: full,
@@ -1581,6 +1694,222 @@ test("a full list of custom words takes no more", async () => {
     getByRole("button", { name: customWords.add }).getAttribute(
       "aria-disabled",
     ),
+  ).toBe("true");
+});
+
+const misheard = customWords.misheard;
+
+test("a custom word's misheard forms are added and removed in place, and one already listed is refused", async () => {
+  const calls: unknown[] = [];
+  const { findByRole, getByRole, queryByRole } = await renderSetting(
+    {
+      ...ENABLED_SNAPSHOT,
+      customWords: [
+        { word: "Dvořák", misheard: [] },
+        { word: "Libeňská", misheard: ["libenska"] },
+      ],
+    },
+    (command, payload) => {
+      if (command !== "dictation_set_custom_words") {
+        return undefined;
+      }
+      calls.push(payload);
+      return { ...ENABLED_SNAPSHOT, customWords: sentWords(payload) };
+    },
+  );
+  const chip = getByRole("button", { name: "Dvořák, 0 misheard forms" });
+  expect(chip.getAttribute("aria-expanded")).toBe("false");
+  expect(
+    getByRole("button", { name: "Libeňská, 1 misheard form" }),
+  ).toBeTruthy();
+
+  await act(async () => {
+    fireEvent.click(chip);
+  });
+  expect(chip.getAttribute("aria-expanded")).toBe("true");
+  const editor = getByRole("region", {
+    name: misheard.title.replace("{word}", "Dvořák"),
+  });
+  expect(chip.getAttribute("aria-controls")).toBe(editor.id);
+  const field = within(editor).getByRole("textbox", {
+    name: misheard.input.replace("{word}", "Dvořák"),
+  });
+  expect(document.activeElement).toBe(field);
+
+  // A form another word lists already is not sent.
+  fireEvent.change(field, { target: { value: "LIBENSKA" } });
+  await act(async () => {
+    fireEvent.click(
+      within(editor).getByRole("button", { name: customWords.add }),
+    );
+  });
+  expect((await findByRole("alert")).textContent).toBe(misheard.duplicate);
+  expect(calls).toEqual([]);
+
+  fireEvent.change(field, { target: { value: " vorzak " } });
+  await act(async () => {
+    fireEvent.click(
+      within(editor).getByRole("button", { name: customWords.add }),
+    );
+  });
+  expect(calls).toEqual([
+    {
+      words: [
+        { word: "Dvořák", misheard: ["vorzak"] },
+        { word: "Libeňská", misheard: ["libenska"] },
+      ],
+    },
+  ]);
+  expect(
+    await findByRole("button", { name: "Dvořák, 1 misheard form" }),
+  ).toBeTruthy();
+
+  await act(async () => {
+    fireEvent.click(
+      getByRole("button", {
+        name: customWords.remove.replace("{word}", "vorzak"),
+      }),
+    );
+  });
+  expect(calls.at(-1)).toEqual({
+    words: [
+      { word: "Dvořák", misheard: [] },
+      { word: "Libeňská", misheard: ["libenska"] },
+    ],
+  });
+
+  // Escape in its field closes the editor and gives focus back to the word.
+  fireEvent.keyDown(
+    within(
+      getByRole("region", {
+        name: misheard.title.replace("{word}", "Dvořák"),
+      }),
+    ).getByRole("textbox"),
+    { key: "Escape" },
+  );
+  await act(async () => {
+    await Promise.resolve();
+  });
+  expect(
+    queryByRole("region", { name: misheard.title.replace("{word}", "Dvořák") }),
+  ).toBeNull();
+  expect(document.activeElement?.getAttribute("aria-label")).toBe(
+    "Dvořák, 0 misheard forms",
+  );
+});
+
+test("a second save of the custom words waits for the first to answer", async () => {
+  const calls: unknown[] = [];
+  const answers: ((value: unknown) => void)[] = [];
+  const { getByRole } = await renderSetting(
+    { ...ENABLED_SNAPSHOT, customWords: [{ word: "Dvořák", misheard: [] }] },
+    // A native side that answers only when the test says.
+    (command, payload): unknown => {
+      if (command !== "dictation_set_custom_words") {
+        return undefined;
+      }
+      calls.push(payload);
+      return new Promise((resolve) => {
+        answers.push(resolve);
+      });
+    },
+  );
+  const input = getByRole("textbox", { name: customWords.input });
+  const submit = async (word: string) => {
+    fireEvent.change(input, { target: { value: word } });
+    await act(async () => {
+      fireEvent.submit(input.closest("form") ?? input);
+      await Promise.resolve();
+    });
+  };
+
+  await submit("Libeňská");
+  await submit("Kubernetes");
+
+  expect(calls).toHaveLength(1);
+  await act(async () => {
+    for (const answer of answers) {
+      answer({ ...ENABLED_SNAPSHOT, customWords: sentWords(calls.at(0)) });
+    }
+    await Promise.resolve();
+  });
+});
+
+test("an import waits for a pending custom words save, and a form typed meanwhile stays", async () => {
+  const calls: unknown[] = [];
+  const answers: ((value: unknown) => void)[] = [];
+  const transfer = customWords.transfer;
+  const { findByText, getByRole } = await renderSetting(
+    { ...ENABLED_SNAPSHOT, customWords: [{ word: "Dvořák", misheard: [] }] },
+    // A native side that answers a save only when the test says.
+    (command, payload): unknown => {
+      if (command === "dictation_words_open_file") {
+        return { status: "picked", name: "words.txt", text: "Kubernetes\n" };
+      }
+      if (command !== "dictation_set_custom_words") {
+        return undefined;
+      }
+      calls.push(payload);
+      return new Promise((resolve) => {
+        answers.push(resolve);
+      });
+    },
+  );
+  await act(async () => {
+    fireEvent.click(getByRole("button", { name: "Dvořák, 0 misheard forms" }));
+  });
+  const field = getByRole("textbox", {
+    name: misheard.input.replace("{word}", "Dvořák"),
+  });
+  fireEvent.change(field, { target: { value: "vorzak" } });
+  await act(async () => {
+    fireEvent.submit(field.closest("form") ?? field);
+    await Promise.resolve();
+  });
+  fireEvent.change(field, { target: { value: "dvorschak" } });
+
+  await act(async () => {
+    fireEvent.click(getByRole("button", { name: transfer.import }));
+    await new Promise<void>((resolve) => {
+      setImmediate(resolve);
+    });
+  });
+  await act(async () => {
+    fireEvent.click(getByRole("button", { name: transfer.confirm }));
+    await Promise.resolve();
+  });
+  expect(await findByText(transfer.applyFailed)).toBeTruthy();
+  expect(calls).toHaveLength(1);
+
+  await act(async () => {
+    for (const answer of answers) {
+      answer({ ...ENABLED_SNAPSHOT, customWords: sentWords(calls.at(0)) });
+    }
+    await Promise.resolve();
+  });
+  expect(field instanceof HTMLInputElement && field.value).toBe("dvorschak");
+});
+
+test("a custom word with all its misheard forms takes no more", async () => {
+  const { getByRole } = await renderSetting({
+    ...ENABLED_SNAPSHOT,
+    customWords: [{ word: "Dvořák", misheard: ["a1", "b1", "c1", "d1", "e1"] }],
+  });
+
+  await act(async () => {
+    fireEvent.click(getByRole("button", { name: "Dvořák, 5 misheard forms" }));
+  });
+  const editor = getByRole("region", {
+    name: misheard.title.replace("{word}", "Dvořák"),
+  });
+  fireEvent.change(within(editor).getByRole("textbox"), {
+    target: { value: "vorzak" },
+  });
+
+  expect(
+    within(editor)
+      .getByRole("button", { name: customWords.add })
+      .getAttribute("aria-disabled"),
   ).toBe("true");
 });
 
@@ -1841,4 +2170,200 @@ test("instructions and the model are offered only while cleanup runs", async () 
     view.queryByRole("textbox", { name: cleanupInstructions.title }),
   ).toBeNull();
   expect(view.queryByRole("combobox", { name: cleanupModel.title })).toBeNull();
+});
+
+const { instructionPhrases, stopPhrases, voicePhrases } =
+  defaultMessages.dictation;
+
+test("hands-free offers stop phrases: the built-in ones until the speaker lists their own", async () => {
+  const saved: unknown[] = [];
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
+    if (command !== "dictation_set_stop_phrases") {
+      return undefined;
+    }
+    saved.push(payload);
+    return {
+      ...ENABLED_SNAPSHOT,
+      stopPhrases: {
+        builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+        mode: "own",
+        phrases: ["hotovo, odeslat"],
+      },
+    };
+  });
+  const field = view.getByRole("textbox", { name: stopPhrases.phrases });
+  expect(field.getAttribute("placeholder")).toBe(
+    "konec diktátu\nend dictation\nstop dictation",
+  );
+
+  fireEvent.change(field, { target: { value: " hotovo, odeslat \n\n" } });
+  await act(async () => {
+    fireEvent.blur(field);
+  });
+  await waitFor(() => {
+    expect(saved).toEqual([
+      { choice: { mode: "own", phrases: ["hotovo, odeslat"] } },
+    ]);
+  });
+  const stored = view.getByRole("textbox", { name: stopPhrases.phrases });
+  expect(stored instanceof HTMLTextAreaElement && stored.value).toBe(
+    "hotovo, odeslat",
+  );
+
+  // Emptied, the field goes back to the built-in phrases.
+  fireEvent.change(stored, { target: { value: "" } });
+  await act(async () => {
+    fireEvent.blur(stored);
+  });
+  await waitFor(() => {
+    expect(saved).toEqual([
+      { choice: { mode: "own", phrases: ["hotovo, odeslat"] } },
+      { choice: { mode: "builtIn" } },
+    ]);
+  });
+});
+
+test("stop phrases can be turned off, and a list the native side refuses is said so", async () => {
+  const saved: unknown[] = [];
+  const view = await renderSetting(ENABLED_SNAPSHOT, (command, payload) => {
+    if (command !== "dictation_set_stop_phrases") {
+      return undefined;
+    }
+    saved.push(payload);
+    const choice = asked(payload, "choice");
+    if (typeof choice === "object" && choice !== null && "phrases" in choice) {
+      throw new TypeError("a phrase needs at least two words");
+    }
+    return {
+      ...ENABLED_SNAPSHOT,
+      stopPhrases: {
+        builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+        mode: "off",
+      },
+    };
+  });
+  const field = view.getByRole("textbox", { name: stopPhrases.phrases });
+  fireEvent.change(field, { target: { value: "hotovo" } });
+  await act(async () => {
+    fireEvent.blur(field);
+  });
+  expect(await view.findByText(voicePhrases.saveFailed)).toBeTruthy();
+
+  await act(async () => {
+    view.getByRole("switch", { name: stopPhrases.title }).click();
+  });
+  await waitFor(() => {
+    expect(saved.at(-1)).toEqual({ choice: { mode: "off" } });
+  });
+  await waitFor(() => {
+    expect(
+      view.queryByRole("textbox", { name: stopPhrases.phrases }),
+    ).toBeNull();
+  });
+});
+
+test("stop phrases are offered only with hands-free on", async () => {
+  const view = await renderSetting({ ...ENABLED_SNAPSHOT, keyMode: "hold" });
+
+  expect(view.queryByRole("switch", { name: stopPhrases.title })).toBeNull();
+});
+
+test("turning stop phrases on that the native side refuses says so", async () => {
+  const view = await renderSetting(
+    {
+      ...ENABLED_SNAPSHOT,
+      stopPhrases: {
+        builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+        mode: "off",
+      },
+    },
+    (command) => {
+      if (command === "dictation_set_stop_phrases") {
+        throw new TypeError("the preference could not be stored");
+      }
+      return undefined;
+    },
+  );
+  await act(async () => {
+    view.getByRole("switch", { name: stopPhrases.title }).click();
+  });
+  expect(await view.findByText(voicePhrases.saveFailed)).toBeTruthy();
+});
+
+test("an edit made while stop phrases save stays in the field", async () => {
+  let answer: (() => void) | undefined;
+  const saved = new Promise<void>((resolve) => {
+    answer = resolve;
+  });
+  // Async throughout, so it answers the reads itself.
+  const view = await renderSetting(ENABLED_SNAPSHOT, async (command) => {
+    if (command === "dictation_get_snapshot") {
+      return ENABLED_SNAPSHOT;
+    }
+    if (command === "dictation_learned_get") {
+      return { fixes: [] };
+    }
+    if (command !== "dictation_set_stop_phrases") {
+      return undefined;
+    }
+    await saved;
+    return {
+      ...ENABLED_SNAPSHOT,
+      stopPhrases: {
+        builtIn: ENABLED_SNAPSHOT.stopPhrases.builtIn,
+        mode: "own",
+        phrases: ["hotovo, odeslat"],
+      },
+    };
+  });
+  const field = view.getByRole("textbox", { name: stopPhrases.phrases });
+  fireEvent.change(field, { target: { value: "hotovo, odeslat" } });
+  await act(async () => {
+    fireEvent.blur(field);
+  });
+  fireEvent.change(field, { target: { value: "hotovo, odeslat\nkonec teď" } });
+  await act(async () => {
+    answer?.();
+    await nextMacrotask();
+  });
+  const value = view.getByRole("textbox", { name: stopPhrases.phrases });
+  expect(value instanceof HTMLTextAreaElement && value.value).toBe(
+    "hotovo, odeslat\nkonec teď",
+  );
+});
+
+test("instruction phrases are offered with cleanup off too, and saved on their own command", async () => {
+  const saved: unknown[] = [];
+  const snapshot = { ...ENABLED_SNAPSHOT, cleanup: false };
+  const view = await renderSetting(snapshot, (command, payload) => {
+    if (command !== "dictation_set_instruction_phrases") {
+      return undefined;
+    }
+    saved.push(payload);
+    return {
+      ...snapshot,
+      instructionPhrases: {
+        builtIn: snapshot.instructionPhrases.builtIn,
+        mode: "own",
+        phrases: ["uprav to takto"],
+      },
+    };
+  });
+  const field = view.getByRole("textbox", { name: instructionPhrases.phrases });
+  expect(field.getAttribute("placeholder")).toBe(
+    "pokyn k úpravě\ncleanup instruction",
+  );
+
+  fireEvent.change(field, { target: { value: "uprav to takto" } });
+  await act(async () => {
+    fireEvent.blur(field);
+  });
+  await waitFor(() => {
+    expect(saved).toEqual([
+      { choice: { mode: "own", phrases: ["uprav to takto"] } },
+    ]);
+  });
+  // Each list has its own row: the stop phrases' field is untouched.
+  const stop = view.getByRole("textbox", { name: stopPhrases.phrases });
+  expect(stop instanceof HTMLTextAreaElement && stop.value).toBe("");
 });

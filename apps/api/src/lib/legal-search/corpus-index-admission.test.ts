@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 
 import {
   createCorpusSearchAdmission,
+  noPatientCorpusReads,
   runAsCorpusSearchCaller,
   runInCorpusSearchLane,
   runWithPatientCorpusReads,
@@ -362,6 +363,73 @@ test("an unmeasured queue never refuses for its estimate", async () => {
   if (result.type === "admitted") {
     result.release();
   }
+});
+
+test("a patient run counts the reads admitted and those that left the queue unadmitted", async () => {
+  const admission = createCorpusSearchAdmission({ slots: 1 });
+  const held = await admitted(admission);
+  const reads = noPatientCorpusReads();
+  const expired = await runWithPatientCorpusReads(
+    async () => await admission.acquire({ waitLimit: AbortSignal.timeout(5) }),
+    reads,
+  );
+  expect(expired).toMatchObject({ type: "refused", reason: "expired" });
+  expect(reads).toMatchObject({ admitted: 0, leftQueued: 1 });
+  // The time a read was waiting: at least its limit.
+  expect(reads.queuedMs).toBeGreaterThanOrEqual(4);
+  expect(reads.waiting).toBe(0);
+  held();
+  const later = await runWithPatientCorpusReads(
+    async () => await admission.acquire({ waitLimit: unbounded() }),
+    reads,
+  );
+  if (later.type === "admitted") {
+    later.release();
+  }
+  expect(reads).toMatchObject({ admitted: 1, leftQueued: 1 });
+  // A read outside the run counts nowhere.
+  const outside = await admission.acquire({ waitLimit: unbounded() });
+  if (outside.type === "admitted") {
+    outside.release();
+  }
+  expect(reads).toMatchObject({ admitted: 1, leftQueued: 1 });
+});
+
+test("a patient run counts overlapping waits once, and waits one after another in full", async () => {
+  let clock = 0;
+  const admission = createCorpusSearchAdmission({ slots: 1, now: () => clock });
+  const held = await admitted(admission);
+  const reads = noPatientCorpusReads();
+  const queue = () => {
+    const limit = new AbortController();
+    const waiting = runWithPatientCorpusReads(
+      async () => await admission.acquire({ waitLimit: limit.signal }),
+      reads,
+    );
+    return { leave: () => limit.abort(), waiting };
+  };
+  // Two reads wait together for 10 s, the second 5 s longer.
+  const first = queue();
+  const second = queue();
+  clock += 10_000;
+  first.leave();
+  await first.waiting;
+  clock += 5000;
+  second.leave();
+  await second.waiting;
+  expect(reads.queuedMs).toBe(15_000);
+  // Then one more, on its own.
+  const third = queue();
+  clock += 7000;
+  third.leave();
+  await third.waiting;
+  expect(reads).toMatchObject({
+    admitted: 0,
+    leftQueued: 3,
+    queuedMs: 22_000,
+    waiting: 0,
+  });
+  held();
 });
 
 test("a patient read waits out a full queue where another is refused", async () => {

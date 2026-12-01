@@ -342,6 +342,8 @@ const updateInvoice = createSafeHandler(
       "{ advanceInvoiceId, amount } takes a gross amount in minor units, at most " +
       "what the advance has paid and not yet deducted elsewhere, from an issued " +
       "advance of the same seller, client, matter and currency; [] removes them. " +
+      "Only a draft that was never finalized can set or clear them: a reverted " +
+      "invoice keeps the deductions it was issued with. " +
       "invoices.get lists the eligible ones as deductibleAdvances. The deduction is " +
       "split across the advance's VAT rates and takes the VAT it stated, and the " +
       "invoice's totals and amount due are its lines minus the deductions; refusals " +

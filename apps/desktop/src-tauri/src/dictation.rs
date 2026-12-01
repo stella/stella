@@ -37,11 +37,13 @@ use crate::{
   config::APP_DATA_DIR_NAME,
   device_preference::DevicePreference,
   dictation_app_settings::{self, AppSetting, RecentApp},
+  dictation_citations::CitationForm,
   dictation_cleanup::{
     self, CleanupForm, CleanupModels, CleanupPreferences, CleanupStyle,
   },
   dictation_cloud::{self, CloudModels, Destination, ModelClass},
   dictation_context::{self, Sharing},
+  dictation_edits::{self, LearnFromEdits, LearnFromEditsState},
   dictation_fix,
   dictation_focus::{self, FocusTarget},
   dictation_gesture::{self, Claimer, DictationId, GestureDriver, GestureInputs},
@@ -50,6 +52,7 @@ use crate::{
   dictation_media::{self, WhileDictating},
   dictation_model_download::{self, ModelSource},
   dictation_retype::{self, LastDictation, Request},
+  dictation_voice_commands::{Phrases, PhrasesSnapshot, VoiceCommand},
   dictation_words,
   feature_gate::{DesktopFeature, FeatureAccess, FeatureGates, OffReason},
   http_client::{DesktopHttpClient, HttpClientOptions},
@@ -60,6 +63,9 @@ const PREFERENCE_FILE_NAME: &str = "dictation-enabled";
 const CLEANUP_PREFERENCE_FILE_NAME: &str = "dictation-cleanup";
 /// The cleanup style; absent or unknown: polished.
 const CLEANUP_STYLE_PREFERENCE_FILE_NAME: &str = "dictation-cleanup-style";
+/// How dictated legal citations are written; absent or unknown: in
+/// citation form.
+const CITATIONS_PREFERENCE_FILE_NAME: &str = "dictation-citations";
 /// A language the cleanup contract lists to write the text in, or `off`
 /// (and absent): the spoken language.
 const TRANSLATE_TO_PREFERENCE_FILE_NAME: &str = "dictation-translate-to";
@@ -109,6 +115,12 @@ const FIX_SHORTCUT_PREFERENCE_FILE_NAME: &str = "dictation-fix-shortcut";
 const HOLD_KEY_PREFERENCE_FILE_NAME: &str = "dictation-hold-key";
 /// How the key starts and ends a dictation; absent: hold, or lock.
 const KEY_MODE_PREFERENCE_FILE_NAME: &str = "dictation-key-mode";
+/// The phrases that finish a hands-free dictation; absent: the built-in
+/// ones for the speaker's languages.
+const STOP_PHRASES_PREFERENCE_FILE_NAME: &str = "dictation-stop-phrases";
+/// The phrases that turn the rest of a dictation into an instruction for
+/// AI cleanup; absent: the built-in ones for the speaker's languages.
+const INSTRUCTION_PHRASES_PREFERENCE_FILE_NAME: &str = "dictation-instruction-phrases";
 const MAX_MODEL_ID_BYTES: usize = 128;
 const ENABLED_VALUE: &str = "on";
 const DISABLED_VALUE: &str = "off";
@@ -261,6 +273,11 @@ pub struct DictationSnapshot {
   translate_to: Option<&'static str>,
   /// What the speaker wrote for cleanup to follow; `None` for nothing.
   cleanup_instructions: Option<String>,
+  /// The phrases after which the rest of a dictation is an instruction for
+  /// cleanup, with the built-in ones for the speaker's languages.
+  instruction_phrases: PhrasesSnapshot,
+  /// How dictated legal citations are written.
+  citation_form: CitationForm,
   /// The model the speaker chose for cleanup; `None` for automatic.
   cleanup_model: Option<String>,
   /// Whether a short sound marks the start and the end of listening.
@@ -277,13 +294,17 @@ pub struct DictationSnapshot {
   /// Whether this computer can read the text before the cursor; without it
   /// the window does not offer the switch.
   text_before_cursor_available: bool,
+  /// Whether the field a dictation went into is read again to learn from
+  /// the speaker's edits, and for how long after a dictation at most.
+  learn_from_edits: LearnFromEditsState,
+  learn_from_edits_seconds: u64,
   /// Whether a dictation's text goes to clipboard history: not while the
   /// user paused it or the organization turned it off.
   keeps_in_history: bool,
   language: LanguageSnapshot,
-  /// The speaker's custom words, kept on this computer for the dictation
-  /// account.
-  custom_words: Vec<String>,
+  /// The speaker's custom words and the forms each is misheard as, kept on
+  /// this computer for the dictation account.
+  custom_words: Vec<dictation_words::CustomWord>,
   /// Settings for one app or kind of app over the global ones, and the
   /// apps dictated into since stella started, offered for a new entry.
   app_settings: Vec<AppSetting>,
@@ -319,6 +340,9 @@ pub struct DictationSnapshot {
   key_mode: KeyMode,
   key_modes: &'static [KeyMode],
   lock_gestures: LockGestures,
+  /// The phrases that finish a hands-free dictation, with the built-in ones
+  /// for the speaker's languages.
+  stop_phrases: PhrasesSnapshot,
   /// Whether a shortcut types the last dictation again, its keys, and
   /// whether another app holds them.
   retype_shortcut: bool,
@@ -356,6 +380,7 @@ struct Inner {
   cleanup_style: CleanupStyle,
   translate_to: Option<&'static str>,
   cleanup_preferences: CleanupPreferences,
+  citation_form: CitationForm,
   app_settings: Vec<AppSetting>,
   /// Only in memory.
   recent_apps: Vec<RecentApp>,
@@ -364,6 +389,7 @@ struct Inner {
   speakers_only: bool,
   share_window_title: bool,
   share_text_before_cursor: bool,
+  learn_from_edits: LearnFromEdits,
   language: Choice,
   destination: Destination,
   cloud_model: Option<String>,
@@ -378,6 +404,8 @@ struct Inner {
   hold_key: HoldChoice,
   hold_key_waiting: bool,
   key_mode: KeyMode,
+  stop_phrases: Phrases,
+  instruction_phrases: Phrases,
   listening: Listening,
   /// Where the key's listener and the engine report to the gesture.
   gesture: Option<GestureDriver>,
@@ -416,6 +444,11 @@ impl DictationState {
       &DevicePreference::in_app_data(CLEANUP_INSTRUCTIONS_PREFERENCE_FILE_NAME),
       &DevicePreference::in_app_data(CLEANUP_MODEL_PREFERENCE_FILE_NAME),
     );
+    let citation_form = CitationForm::parse(
+      DevicePreference::in_app_data(CITATIONS_PREFERENCE_FILE_NAME)
+        .read()
+        .as_deref(),
+    );
     let sounds = DevicePreference::in_app_data(SOUNDS_PREFERENCE_FILE_NAME)
       .read()
       .as_deref()
@@ -446,6 +479,11 @@ impl DictationState {
     let share_window_title = shared(SHARE_WINDOW_TITLE_PREFERENCE_FILE_NAME);
     let share_text_before_cursor =
       shared(SHARE_TEXT_BEFORE_CURSOR_PREFERENCE_FILE_NAME);
+    let learn_from_edits = LearnFromEdits::parse(
+      DevicePreference::in_app_data(dictation_edits::PREFERENCE_FILE_NAME)
+        .read()
+        .as_deref(),
+    );
     let app_settings = dictation_app_settings::parse(
       DevicePreference::in_app_data(dictation_app_settings::PREFERENCE_FILE_NAME)
         .read()
@@ -478,12 +516,23 @@ impl DictationState {
         .read()
         .as_deref(),
     );
+    let stop_phrases = Phrases::parse(
+      DevicePreference::in_app_data(STOP_PHRASES_PREFERENCE_FILE_NAME)
+        .read()
+        .as_deref(),
+    );
+    let instruction_phrases = Phrases::parse(
+      DevicePreference::in_app_data(INSTRUCTION_PHRASES_PREFERENCE_FILE_NAME)
+        .read()
+        .as_deref(),
+    );
     Self(Mutex::new(Inner {
       enabled,
       cleanup,
       cleanup_style,
       translate_to,
       cleanup_preferences,
+      citation_form,
       app_settings,
       recent_apps: Vec::new(),
       sounds,
@@ -491,6 +540,7 @@ impl DictationState {
       speakers_only,
       share_window_title,
       share_text_before_cursor,
+      learn_from_edits,
       language,
       destination,
       cloud_model,
@@ -507,6 +557,8 @@ impl DictationState {
       hold_key,
       hold_key_waiting: false,
       key_mode,
+      stop_phrases,
+      instruction_phrases,
       listening: Listening::None,
       gesture: None,
       retype_shortcut,
@@ -529,6 +581,7 @@ impl DictationState {
   ) -> DictationSnapshot {
     let inner = self.0.lock().unwrap_or_else(|error| error.into_inner());
     let cloud_available = cloud_access == DictationAccess::Available;
+    let speaker = dictation_language::speaker_languages(&inner.language, &inferred);
     DictationSnapshot {
       access,
       enabled: inner.enabled,
@@ -536,7 +589,11 @@ impl DictationState {
       cleanup_style: inner.cleanup_style,
       translate_to: inner.translate_to,
       cleanup_instructions: inner.cleanup_preferences.custom_instructions.clone(),
+      instruction_phrases: inner
+        .instruction_phrases
+        .snapshot(VoiceCommand::Instruction, &speaker),
       cleanup_model: inner.cleanup_preferences.model.clone(),
+      citation_form: inner.citation_form,
       sounds: inner.sounds,
       while_dictating: inner.while_dictating,
       while_dictating_offered: WhileDictating::OFFERED,
@@ -545,6 +602,8 @@ impl DictationState {
       share_text_before_cursor: inner.share_text_before_cursor
         && dictation_context::TEXT_BEFORE_CURSOR_SUPPORTED,
       text_before_cursor_available: dictation_context::TEXT_BEFORE_CURSOR_SUPPORTED,
+      learn_from_edits: learn_from_edits_state(inner.learn_from_edits),
+      learn_from_edits_seconds: dictation_edits::WATCH_SECONDS,
       keeps_in_history,
       language: LanguageSnapshot::new(&inner.language, inferred),
       custom_words: Vec::new(),
@@ -569,6 +628,7 @@ impl DictationState {
       key_mode: inner.key_mode,
       key_modes: KeyMode::OFFERED,
       lock_gestures: inner.hold_key.lock_gestures(),
+      stop_phrases: inner.stop_phrases.snapshot(VoiceCommand::Stop, &speaker),
       retype_shortcut: inner.retype_shortcut,
       retype_keys: ShortcutKeys::of(&dictation_retype::shortcut()),
       retype_shortcut_taken: inner.retype_listening == ShortcutListening::Taken,
@@ -969,6 +1029,13 @@ pub fn cleanup_form(app: &AppHandle) -> CleanupForm {
   })
 }
 
+/// How dictated legal citations are written.
+pub fn citation_form(app: &AppHandle) -> CitationForm {
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.citation_form)
+}
+
 /// What the speaker wrote for cleanup to follow and the model they chose.
 pub fn cleanup_preferences(app: &AppHandle) -> CleanupPreferences {
   app
@@ -997,6 +1064,23 @@ fn stored_cleanup_preferences(
 /// Whether a short sound marks the start and the end of listening.
 pub fn sounds_enabled(app: &AppHandle) -> bool {
   app.state::<DictationState>().update(|inner| inner.sounds)
+}
+
+fn learn_from_edits_state(choice: LearnFromEdits) -> LearnFromEditsState {
+  LearnFromEditsState::of(
+    choice,
+    crate::managed_policy::current().dictation_learn_from_edits_disabled,
+  )
+}
+
+/// Whether the field a dictation went into is read to learn from the
+/// speaker's edits, now.
+pub fn learn_from_edits(app: &AppHandle) -> LearnFromEditsState {
+  learn_from_edits_state(
+    app
+      .state::<DictationState>()
+      .update(|inner| inner.learn_from_edits),
+  )
 }
 
 /// Remembers a dictation clipboard history just kept, for typing it again;
@@ -1319,14 +1403,20 @@ fn hold_key_claimer(
 }
 
 /// The Mac listener sees modifier changes only: Escape and Space are
-/// shortcuts while claimed.
+/// shortcuts while claimed, and their presses are not keys typed on the
+/// hold key.
 #[cfg(target_os = "macos")]
 fn hold_key_claimer(
   app: &AppHandle,
   choice: HoldChoice,
-  _listener: &stella_desktop_macos::HoldKeyListener,
+  listener: &stella_desktop_macos::HoldKeyListener,
 ) -> Claimer {
-  Claimer::shortcuts(app.clone(), choice)
+  let presses = listener.claimed_presses();
+  Claimer::counted_shortcuts(
+    app.clone(),
+    choice,
+    std::sync::Arc::new(move || presses.count()),
+  )
 }
 
 /// No other platform offers a hold key.
@@ -1528,7 +1618,7 @@ fn read_snapshot(app: &AppHandle, state: &DictationState) -> DictationSnapshot {
     crate::clipboard::keeps_dictations(app),
   );
   if available {
-    snapshot.custom_words = dictation_words::words(app);
+    snapshot.custom_words = dictation_words::custom_words(app);
   }
   snapshot
 }
@@ -1702,6 +1792,30 @@ pub async fn dictation_get_cleanup_models(
   dictation_cleanup::models(&app).await
 }
 
+/// How dictated legal citations are written: one of the forms the shared
+/// rules list.
+#[tauri::command]
+pub fn dictation_set_citation_form(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  form: String,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  let chosen = CitationForm::parse(Some(&form));
+  if chosen.stored() != form {
+    return Err("this citation form is not available".to_string());
+  }
+  change_preference(
+    &app,
+    CITATIONS_PREFERENCE_FILE_NAME,
+    chosen.stored(),
+    |inner| inner.citation_form = chosen,
+  )?;
+  Ok(read_snapshot(&app, &state))
+}
+
 /// Whether a short sound marks the start and the end of listening.
 #[tauri::command]
 pub fn dictation_set_sounds(
@@ -1861,6 +1975,38 @@ pub fn dictation_set_share_text_before_cursor(
   Ok(read_snapshot(&app, &state))
 }
 
+/// Whether the field a dictation went into is read again, for a short while,
+/// to learn from how the speaker corrects the dictated words. Turning it off
+/// ends a watch under way.
+#[tauri::command]
+pub fn dictation_set_learn_from_edits(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  choice: LearnFromEdits,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  if choice == LearnFromEdits::On && !dictation_edits::SUPPORTED {
+    return Err("this computer cannot learn from edits".to_string());
+  }
+  if choice == LearnFromEdits::On
+    && crate::managed_policy::current().dictation_learn_from_edits_disabled
+  {
+    return Err("the organization turned off learning from edits".to_string());
+  }
+  change_preference(
+    &app,
+    dictation_edits::PREFERENCE_FILE_NAME,
+    choice.stored(),
+    |inner| inner.learn_from_edits = choice,
+  )?;
+  if choice == LearnFromEdits::Off {
+    dictation_edits::stop();
+  }
+  Ok(read_snapshot(&app, &state))
+}
+
 #[tauri::command]
 pub fn dictation_set_language(
   app: AppHandle,
@@ -1919,14 +2065,15 @@ pub fn dictation_set_app_settings(
   Ok(read_snapshot(&app, &state))
 }
 
-/// The speaker's custom words for the dictation account, replacing the
-/// list stored before; refused whole when a word or the list is beyond what
-/// stella AI accepts.
+/// The speaker's custom words for the dictation account, with the forms
+/// each is misheard as, replacing the list stored before; refused whole
+/// when a word or the list is beyond what stella AI accepts, or a word has
+/// more forms than it may.
 #[tauri::command]
 pub fn dictation_set_custom_words(
   app: AppHandle,
   state: State<'_, DictationState>,
-  words: Vec<String>,
+  words: Vec<dictation_words::CustomWord>,
 ) -> Result<DictationSnapshot, String> {
   if !available(&app) {
     return Err("dictation is not available on this computer".to_string());
@@ -2017,6 +2164,71 @@ pub fn dictation_set_key_mode(
     relisten(&app, &state);
   }
   Ok(read_snapshot(&app, &state))
+}
+
+/// The phrases that finish a hands-free dictation: the built-in ones for
+/// the speaker's languages, the speaker's own, or none. Applies from the
+/// next press.
+#[tauri::command]
+pub fn dictation_set_stop_phrases(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  choice: Phrases,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  let choice = choice
+    .checked()
+    .map_err(|problem| problem.message().to_string())?;
+  change_preference(
+    &app,
+    STOP_PHRASES_PREFERENCE_FILE_NAME,
+    &choice.stored(),
+    |inner| inner.stop_phrases = choice,
+  )?;
+  Ok(read_snapshot(&app, &state))
+}
+
+/// The phrases a dictation in `languages` (language tags) listens for once
+/// it is hands-free.
+pub fn stop_phrases(app: &AppHandle, languages: &[&str]) -> Vec<String> {
+  app
+    .state::<DictationState>()
+    .update(|inner| inner.stop_phrases.listened(VoiceCommand::Stop, languages))
+}
+
+/// The phrases after which the rest of a dictation is an instruction for
+/// AI cleanup, never typed. Applies from the next dictation.
+#[tauri::command]
+pub fn dictation_set_instruction_phrases(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  choice: Phrases,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  let choice = choice
+    .checked()
+    .map_err(|problem| problem.message().to_string())?;
+  change_preference(
+    &app,
+    INSTRUCTION_PHRASES_PREFERENCE_FILE_NAME,
+    &choice.stored(),
+    |inner| inner.instruction_phrases = choice,
+  )?;
+  Ok(read_snapshot(&app, &state))
+}
+
+/// The phrases a dictation in `languages` (language tags) splits an
+/// instruction for AI cleanup off at.
+pub fn instruction_phrases(app: &AppHandle, languages: &[&str]) -> Vec<String> {
+  app.state::<DictationState>().update(|inner| {
+    inner
+      .instruction_phrases
+      .listened(VoiceCommand::Instruction, languages)
+  })
 }
 
 /// Replaces the key's listener and gesture after a change to either.
@@ -2333,6 +2545,7 @@ mod tests {
       cleanup_style: CleanupStyle::Polished,
       translate_to: None,
       cleanup_preferences: CleanupPreferences::default(),
+      citation_form: CitationForm::Written,
       app_settings: Vec::new(),
       recent_apps: Vec::new(),
       sounds: true,
@@ -2340,6 +2553,7 @@ mod tests {
       speakers_only: true,
       share_window_title: false,
       share_text_before_cursor: false,
+      learn_from_edits: LearnFromEdits::Off,
       language: Choice::Automatic,
       destination: Destination::parse(None),
       cloud_model: None,
@@ -2352,6 +2566,8 @@ mod tests {
       hold_key: HoldChoice::parse(None),
       hold_key_waiting: false,
       key_mode: KeyMode::parse(None),
+      stop_phrases: Phrases::BuiltIn,
+      instruction_phrases: Phrases::BuiltIn,
       listening: Listening::None,
       gesture: None,
       retype_shortcut: true,

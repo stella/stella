@@ -106,6 +106,8 @@
       "editedLabel": "Szerkesztett válasz",
       "failed": "Nem sikerült előkészíteni a módosítást. Próbálja újra.",
       "formatKind": "Formázás",
+      "formatNoText": "A kijelölés nem tartalmaz olyan szöveget, amelyre ez a formázás alkalmazható.",
+      "formatUnavailable": "Ez a formázás nem alkalmazható a kijelölt szövegre.",
       "heading": "Címsor {level}",
       "history": "Válasz előzményei",
       "historyEmpty": "Nincsenek korábbi verziók.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Ez a kijelölés nem szerkeszthető. Jelöljön ki összefüggő szöveget.",
       "invalidUrl": "Adjon meg érvényes HTTP- vagy HTTPS-címet.",
       "linkAddress": "Hivatkozás címe",
+      "linkSingleBlock": "A hivatkozásnak egyetlen bekezdésen vagy listaelemen belül kell maradnia.",
       "orderedList": "Számozott lista",
       "proposal": "Javasolt módosítás",
       "requesting": "Módosítások előkészítése…",
@@ -122,11 +125,11 @@
       "revertKind": "Visszaállított verzió",
       "rewriteUnavailableAnonymized": "Anonimizált módban a válaszok nem fogalmazhatók át.",
       "stale": "Ez a válasz megváltozott. Jelölje ki újra a szöveget.",
+      "styleUnsupportedBlock": "Ez a szövegstílus nem alkalmazható a kijelölt blokkokra.",
       "submit": "Módosítás kérése",
       "textStyle": "Szövegstílus",
       "unorderedList": "Felsorolás",
-      "waitForAnswer": "Várja meg, amíg elkészül a válasz.",
-      "wholeBlockRequired": "A stílus módosításához jelöljön ki egy teljes bekezdést vagy listát."
+      "waitForAnswer": "Várja meg, amíg elkészül a válasz."
     },
     "answerNotFinished": "A stella nem tudta befejezni ezt a választ.",
     "answerQuote": {
@@ -329,7 +332,13 @@
       "pickMatterPrompt": "Válassza ki azt az ügyet, amelybe a dokumentumot menteni szeretné.",
       "previewName": "Dokumentum: {name}",
       "previewWaiting": "Várakozás a tartalomra…",
-      "savePendingReview": "A dokumentum mentése előtt kezelje a felülvizsgálatra váró AI-javaslatokat."
+      "savePendingReview": "A dokumentum mentése előtt kezelje a felülvizsgálatra váró AI-javaslatokat.",
+      "verification": {
+        "failed": "A források alapján végzett automatikus ellenőrzés nem futott le. Használat előtt nézze át a piszkozatot.",
+        "needsUser": "A források alapján ellenőrizve. {count, plural, one {# pont az Ön döntésére vár.} other {# pont az Ön döntésére vár.}}",
+        "passed": "A források alapján ellenőrizve",
+        "revised": "A források alapján ellenőrizve. A javított változat alább következik."
+      }
     },
     "credentialPasteAction": "Privát kártya használata",
     "credentialPasteDescription": "Ez a szöveg hitelesítő adatnak tűnik. Használj privát kártyát, hogy ne kerüljön a csevegésbe. Amikor megjelenik a kártya, illeszd be újra az értéket.",

@@ -548,6 +548,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("require-truncated-text.fixture.ts", [
     "require-truncated-text/require-truncated-text",
   ]),
+  fixtureRuleOverride("no-painted-cutout.fixture.ts", [
+    "no-painted-cutout/no-painted-cutout",
+  ]),
   fixtureRuleOverride("prefer-temporal.fixture.ts", [
     "prefer-temporal/prefer-temporal",
   ]),
@@ -704,6 +707,9 @@ const fixtureRuleOverrides = [
   ]),
   fixtureRuleOverride("no-ad-hoc-chat-link.fixture.tsx", [
     "no-ad-hoc-chat-link/no-ad-hoc-chat-link",
+  ]),
+  fixtureRuleOverride("primitive-size-needs-leading.fixture.tsx", [
+    "primitive-size-needs-leading/primitive-size-needs-leading",
   ]),
   fixtureRuleOverride("no-font-utility-in-reader.fixture.tsx", [
     "no-font-utility-in-reader/no-font-utility-in-reader",
@@ -2225,6 +2231,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-physical-properties.ts",
     "./.oxlint-plugins/no-layout-motion-classes.ts",
     "./.oxlint-plugins/require-truncated-text.ts",
+    "./.oxlint-plugins/no-painted-cutout.ts",
     "./.oxlint-plugins/no-body-ownership-ids.ts",
     "./.oxlint-plugins/no-raw-error-logging.ts",
     "./.oxlint-plugins/no-raw-error-output.ts",
@@ -2467,6 +2474,8 @@ const config = defineConfig({
     "./.oxlint-plugins/no-disabled-tooltip-trigger.ts",
     "./.oxlint-plugins/disabled-control-needs-reason.ts",
     "./.oxlint-plugins/no-button-whitespace-normal.ts",
+    "./.oxlint-plugins/no-stretched-button.ts",
+    "./.oxlint-plugins/primitive-size-needs-leading.ts",
     "./.oxlint-plugins/no-dialog-trigger-menu-item.ts",
     "./.oxlint-plugins/no-decorated-search-input.ts",
     "./.oxlint-plugins/no-decorative-heading-accent.ts",
@@ -4597,6 +4606,15 @@ const config = defineConfig({
       },
     },
     {
+      // A gap between overlapping shapes is cut (a mask, a line that stops
+      // short), never painted in the page colour, which shows as a frame on
+      // any other surface.
+      files: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      rules: {
+        "no-painted-cutout/no-painted-cutout": "error",
+      },
+    },
+    {
       // Button's size variants set fixed heights; wrapped labels can overflow
       // the row and overlap the next one. The wrap layout owns its height.
       files: [
@@ -4606,6 +4624,31 @@ const config = defineConfig({
       ],
       rules: {
         "no-button-whitespace-normal/no-button-whitespace-normal": "error",
+      },
+    },
+    {
+      // A flex column or grid stretches a button across the card; a button
+      // sizes to its label unless its author states the full width.
+      files: [
+        "apps/*/src/**/*.tsx",
+        "packages/*/src/**/*.tsx",
+        ".oxlint-plugins/__fixtures__/no-stretched-button.fixture.tsx",
+      ],
+      rules: {
+        "no-stretched-button/no-stretched-button": "error",
+      },
+    },
+    {
+      // Primitives that set a leading for their own type size keep it under a
+      // caller's size (tailwind-merge 3.7.1); a caller that sets a size says
+      // the line height with it.
+      files: [
+        "apps/*/src/**/*.tsx",
+        "packages/*/src/**/*.tsx",
+        ".oxlint-plugins/__fixtures__/primitive-size-needs-leading.fixture.tsx",
+      ],
+      rules: {
+        "primitive-size-needs-leading/primitive-size-needs-leading": "error",
       },
     },
     {
@@ -6384,6 +6427,9 @@ const config = defineConfig({
               // environment before any app module loads; the web app's env
               // contract is the Vite build, not this process.
               "apps/web/src/runtime.ts",
+              // The server entry's render bound is an operational setting of
+              // the server process, read once when the entry loads.
+              "apps/web/src/ssr-admission.server.ts",
               // dispatch.ts is imported transitively by the chat tool
               // catalogue from contexts that do not run full env
               // validation (workers, scripts, tests). Reading

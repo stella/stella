@@ -311,6 +311,7 @@ testState.beforeAll(async () => {
     legalName: "Example Law Office",
     country: "CZ",
     registrationId: "12345678",
+    registerEntry: "C 12345 vedená u Městského soudu v Praze",
     addressLine1: "Example street 1",
     city: "Prague",
     postalCode: "110 00",

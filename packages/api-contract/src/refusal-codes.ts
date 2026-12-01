@@ -10,7 +10,7 @@ import type {
   SKILL_SOURCE_UNREACHABLE_CODE,
 } from "./agent-skills";
 import type { AIFailureCode } from "./ai-errors";
-import type { InvoiceIssueBlocker } from "./billing";
+import type { InvoiceIssueBlockerCode } from "./billing";
 import type { MEMBER_BILLING_ACCESS_REFUSAL_CODE } from "./billing-money";
 import type { BrowserControlErrorCode } from "./browser-control";
 import type { BROWSER_DOWNLOAD_REFUSAL_CODE } from "./browser-downloads";
@@ -71,6 +71,7 @@ import type {
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "./error";
+import type { FEATURE_ENROLMENT_REFUSAL_CODE } from "./feature-enrolments";
 import type { FOLIO_COLLAB_SEED_PREPARING_CODE } from "./folio-collab";
 import type { HOSTED_CHECKOUT_REFUSAL_CODE } from "./hosted-checkout";
 import type {
@@ -140,7 +141,7 @@ export type DomainApiRefusalCode =
   | ChatTurnFailureCode
   | DesktopRunnerFolderRestoreRefusal
   | DocumentTranslationRunErrorCode
-  | InvoiceIssueBlocker
+  | InvoiceIssueBlockerCode
   | MatterDocumentAnnotationRefusal
   | ModelRunCapCode
   | OAuthCallbackErrorCode
@@ -159,6 +160,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof CHAT_QUEUE_SEND_REFUSAL>
   | ValueOf<typeof CONFLICT_CHECK_REFUSAL_CODE>
   | ValueOf<typeof DESKTOP_BILLING_DRAFT_REFUSAL_CODE>
+  | ValueOf<typeof FEATURE_ENROLMENT_REFUSAL_CODE>
   | ValueOf<typeof HOSTED_CHECKOUT_REFUSAL_CODE>
   | ValueOf<typeof LEGAL_HOLD_ERROR_CODE>
   | ValueOf<typeof MATTER_CONTACT_CAPACITY_CODE>
@@ -263,11 +265,16 @@ export type StructuralApiRefusalCode =
   | "billing_arrangement_stale"
   | "billing_cap_below_reserved"
   | "billing_cap_exceeded"
+  | "billing_code_exists"
+  | "billing_code_limit_reached"
+  | "billing_code_not_found"
+  | "billing_code_referenced"
   | "billing_currency_mismatch"
   | "chat_limit_reminder_unavailable"
   | "chronology_too_large"
   | "claim_changed_during_recheck"
   | "claim_not_found"
+  | "client_not_found"
   | "claim_review_actions_exhausted"
   | "claim_set_aside"
   | "conflict"
@@ -450,10 +457,19 @@ export type StructuralApiRefusalCode =
   | "provider_not_found"
   | "provider_rate_limited"
   | "provider_required_to_enforce"
+  | "rate_entry_activity_code_not_found"
   | "rate_entry_invalid_range"
+  | "rate_entry_limit_reached"
   | "rate_entry_overlap"
+  | "rate_entry_selector_conflict"
+  | "rate_entry_user_not_member"
   | "rate_limited"
   | "rate_table_currency_changed"
+  | "rate_table_default_in_use"
+  | "rate_table_limit_reached"
+  | "rate_table_default_required"
+  | "rate_table_not_found"
+  | "rate_table_rate_out_of_range"
   | "recording_transcription_in_progress"
   | "recording_unsupported"
   | "registry_configuration_required"
@@ -483,6 +499,7 @@ export type StructuralApiRefusalCode =
   | "sso_oidc_invalid_document"
   | "sso_oidc_invalid_url"
   | "sso_oidc_issuer_mismatch"
+  | "sso_oidc_unsupported_issuer"
   | "sso_saml_metadata_fetch_failed"
   | "sso_saml_metadata_invalid_document"
   | "sso_saml_metadata_invalid_url"

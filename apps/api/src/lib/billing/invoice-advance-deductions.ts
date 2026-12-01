@@ -55,7 +55,7 @@ const ISSUED_STATUSES = [
 
 export const advanceDeductionsInputSchema = v.pipe(
   v.array(
-    v.object({
+    v.strictObject({
       advanceInvoiceId: resourceIdSchema("invoice"),
       /** Gross amount to deduct, in the invoice currency's minor units. */
       amount: minorUnitAmountSchema(1),
@@ -329,10 +329,9 @@ const readFinalInvoice = async (
       .limit(1)
   ).at(0);
 
-type ClearedDeductions = readonly {
+type ClearedDeductions = readonly (DeductionAmountRow & {
   advanceInvoiceId: SafeId<"invoice">;
-  grossAmount: number;
-}[];
+})[];
 
 /**
  * Removes a draft's deductions ahead of a replacement, before the invoice
@@ -349,6 +348,10 @@ const clearAdvanceDeductions = async (
     .where(eq(invoiceAdvanceDeductions.invoiceId, invoiceId))
     .returning({
       advanceInvoiceId: invoiceAdvanceDeductions.advanceInvoiceId,
+      vatRateBps: invoiceAdvanceDeductions.vatRateBps,
+      vatTreatment: invoiceAdvanceDeductions.vatTreatment,
+      netAmount: invoiceAdvanceDeductions.netAmount,
+      vatAmount: invoiceAdvanceDeductions.vatAmount,
       grossAmount: invoiceAdvanceDeductions.grossAmount,
     });
 
@@ -363,7 +366,40 @@ type InsertAdvanceDeductionsOptions = {
   recordAuditEvent: AuditRecorder;
 };
 
-type LockedAdvance = Awaited<ReturnType<typeof lockDeductedAdvances>>[number];
+/**
+ * What the checks read about the advances `lockDeductedAdvances` locked: the
+ * rows are held until commit, so these values are the ones the deduction is
+ * written against.
+ */
+const readLockedAdvances = async (
+  tx: Transaction,
+  locked: readonly { id: SafeId<"invoice"> }[],
+) =>
+  locked.length === 0
+    ? []
+    : await tx
+        .select({
+          id: invoices.id,
+          status: invoices.status,
+          documentType: invoices.documentType,
+          currency: invoices.currency,
+          sellerProfileId: invoices.sellerProfileId,
+          clientId: invoices.clientId,
+          workspaceId: invoices.workspaceId,
+          invoiceNumber: invoices.invoiceNumber,
+          invoiceDate: invoices.invoiceDate,
+        })
+        .from(invoices)
+        .where(
+          inArray(
+            invoices.id,
+            locked.map(({ id }) => id),
+          ),
+        )
+        .orderBy(asc(invoices.id))
+        .limit(locked.length);
+
+type LockedAdvance = Awaited<ReturnType<typeof readLockedAdvances>>[number];
 
 /** What the deduction checks read about each locked advance. */
 const readAdvanceLedgers = async (
@@ -380,10 +416,13 @@ const readAdvanceLedgers = async (
 ) => ({
   advances: new Map(
     (
-      await lockDeductedAdvances(tx, {
-        advanceInvoiceIds: advanceIds,
-        workspaceId,
-      })
+      await readLockedAdvances(
+        tx,
+        await lockDeductedAdvances(tx, {
+          advanceInvoiceIds: advanceIds,
+          workspaceId,
+        }),
+      )
     ).map((advance) => [advance.id, advance]),
   ),
   credited: await creditedAdvances(tx, advanceIds),
@@ -502,21 +541,29 @@ const deductionRows = ({
   );
 };
 
-/** Gross deducted per advance, in id order, as the audit trail records it. */
+/**
+ * Every deducted bucket, in a fixed order, as the audit trail records it: a
+ * replacement that moves an amount between an advance's VAT buckets changes
+ * it even when the gross per advance stays the same.
+ */
 const deductionSummary = (
-  entries: readonly { advanceInvoiceId: string; grossAmount: number }[],
-) => {
-  const sums = new Map<string, number>();
-  for (const entry of entries) {
-    sums.set(
-      entry.advanceInvoiceId,
-      (sums.get(entry.advanceInvoiceId) ?? 0) + entry.grossAmount,
+  entries: readonly (DeductionAmountRow & { advanceInvoiceId: string })[],
+) =>
+  entries
+    .map((entry) => ({
+      advanceInvoiceId: entry.advanceInvoiceId,
+      vatTreatment: entry.vatTreatment,
+      vatRateBps: entry.vatRateBps,
+      netAmount: entry.netAmount,
+      vatAmount: entry.vatAmount,
+      amount: entry.grossAmount,
+    }))
+    .toSorted(
+      (left, right) =>
+        compareCodeUnit(left.advanceInvoiceId, right.advanceInvoiceId) ||
+        compareCodeUnit(left.vatTreatment, right.vatTreatment) ||
+        left.vatRateBps - right.vatRateBps,
     );
-  }
-  return [...sums.entries()]
-    .toSorted(([left], [right]) => compareCodeUnit(left, right))
-    .map(([advanceInvoiceId, amount]) => ({ advanceInvoiceId, amount }));
-};
 
 /**
  * Writes a draft final invoice's deductions after `clearAdvanceDeductions`.
@@ -566,6 +613,14 @@ const insertAdvanceDeductions = async (
         return Result.err(parts.error);
       }
       rows.push(...parts.value);
+    }
+    // Each advance stores one row per VAT bucket; the totals read is
+    // bounded by the same limit, so refuse here rather than after writing.
+    if (rows.length > LIMITS.invoiceLinesPerInvoice) {
+      return refused(
+        "Invoice advance deductions exceed the invoice limit",
+        `Deduct fewer advances: an invoice holds at most ${LIMITS.invoiceLinesPerInvoice} deduction rows, one per VAT rate of each advance.`,
+      );
     }
     await tx.insert(invoiceAdvanceDeductions).values(rows);
   }
@@ -714,7 +769,7 @@ export const advanceDeductedError = (message: string) =>
     status: 409,
     code: "advance_deducted",
     message,
-    hint: "Void the final invoice that deducts this advance, or remove the deduction from its draft, first.",
+    hint: "Void the final invoice that deducts this advance first (a reverted one is issued again, then voided), or remove the deduction from a draft that was never issued.",
   });
 
 /**
@@ -767,10 +822,11 @@ export const readAdvanceDeductionUses = async (
 };
 
 /**
- * The paid, not fully deducted advances a draft final invoice can deduct:
- * issued by its seller to its client for its matter, in its currency, with no
- * live credit note. `deductibleAmount` excludes what this draft deducts, so
- * it is the most the draft may set.
+ * The paid, not fully deducted advances a draft final invoice that was never
+ * issued can deduct: issued by its seller to its client for its matter, in
+ * its currency, with no live credit note. `deductibleAmount` is what the
+ * advance has paid and other live invoices do not deduct; the draft's own
+ * lines at the advance's VAT rates bound the deduction separately.
  */
 export const readDeductibleAdvances = async (
   tx: Transaction,
@@ -779,6 +835,7 @@ export const readDeductibleAdvances = async (
   if (
     final.documentType !== "invoice" ||
     final.status !== INVOICE_STATUS.DRAFT ||
+    final.finalizedAt !== null ||
     final.sellerProfileId === null
   ) {
     return { type: "complete" as const, rows: [] as const };

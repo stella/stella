@@ -14,11 +14,16 @@
 //! another modifier changing while the key is held, for the caller to tell a
 //! shortcut from a dictation.
 //!
-//! The tap cannot see the C in Command-C. Instead, each time the hold key
-//! changes, the listener reads how many keys have gone down in the session
-//! so far: a count that needs no permission and names no key. If it moved
-//! while the key was held, a key was typed on it, and that is reported as
-//! another key before the release.
+//! The tap cannot see the C in Command-C. Instead, the listener reads how
+//! many keys have gone down in the session so far: a count that needs no
+//! permission and names no key. It reads it each time the hold key changes
+//! and every [`POLL_SECONDS`] while the key is down, so a shortcut typed on
+//! the key discards the dictation at once, before its start sound. If the
+//! count moved while the key was held, a key was typed on it, and that is
+//! reported as another key. Presses of the keys dictation takes
+//! through its own shortcuts while the key is down (Escape, Space) are in
+//! that count too, so the caller counts them ([`ClaimedPresses`]) and they
+//! are taken off it.
 //!
 //! macOS disables a tap that is slow to answer or that user input disables.
 //! The listener re-enables it at once and checks it every second in case a
@@ -34,7 +39,7 @@ use std::{
   ptr::NonNull,
   sync::{
     Arc,
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU32, Ordering},
   },
   thread,
   time::{Duration, Instant},
@@ -54,6 +59,8 @@ use crate::hold_key_edges::{HoldEdge, HoldKey};
 
 /// How long the run loop waits before the stop flag and the tap are checked.
 const TICK_SECONDS: f64 = 1.0;
+/// How often the count of key presses is read while the key is down.
+const POLL_SECONDS: f64 = 0.02;
 /// How long a listener without Accessibility access waits before it tries
 /// to create the tap again.
 const RETRY: Duration = Duration::from_secs(1);
@@ -118,6 +125,16 @@ impl TapHealth {
 /// down: both sides of Command, Shift, Option and Control, and fn. Caps Lock
 /// does not count.
 const MODIFIER_KEYCODES: [i64; 9] = [54, 55, 56, 58, 59, 60, 61, 62, 63];
+
+/// The keycodes of the modifiers besides fn, Caps Lock included: a
+/// `flagsChanged` event for one of them is that key changing, even when fn's
+/// flag is set, so it is never fn going down.
+const NOT_FN_KEYCODES: [i64; 9] = [54, 55, 56, 57, 58, 59, 60, 61, 62];
+
+/// `kVK_Escape` and `kVK_Space`: the keys a dictation may take through its
+/// own shortcuts while the hold key is down. While one is down, a press it
+/// added to the count may not be counted as taken yet.
+const CLAIMABLE_KEYCODES: [u16; 2] = [53, 49];
 
 /// The modifiers that make a press part of a shortcut, fn included. The hold
 /// key's own flag is taken out when it is matched.
@@ -190,9 +207,11 @@ impl Matcher {
 
   /// One `flagsChanged` event, with the session's count of key presses read
   /// as it arrived. At most two edges: another key, then the release.
-  /// - Press: the key's keycode arrives with its flag set (fn: its flag is
-  ///   set on any event). It is part of a shortcut when another modifier is
-  ///   down, the other side of the same key included.
+  /// - Press: the key's own down edge, its keycode arriving with its flag
+  ///   set (fn: its flag set on an event that is not another modifier's,
+  ///   since fn reaches some keyboards' events under other codes). It is part
+  ///   of a shortcut when another modifier is down, the other side of the
+  ///   same key included.
   /// - Release: the key's keycode arrives again, or its flag is clear on any
   ///   event while held, which also covers a missed release.
   /// - Another modifier's keycode while held is another key, and so is a
@@ -206,7 +225,8 @@ impl Matcher {
     let flag = self.key.flag();
     let flag_set = flags.contains(flag);
     if self.held {
-      let mut edges = self.typed_since_press(key_downs);
+      let mut edges: Vec<HoldEdge> =
+        self.typed_since_press(key_downs).into_iter().collect();
       // Our side went up while the other side still holds the shared flag.
       let side_released = self.key != HoldKey::Fn && keycode == self.keycode;
       if !flag_set || side_released {
@@ -220,7 +240,7 @@ impl Matcher {
       }
       return edges;
     }
-    if !flag_set || (self.key != HoldKey::Fn && keycode != self.keycode) {
+    if !flag_set || !self.goes_down_with(keycode) {
       return Vec::new();
     }
     self.held = true;
@@ -232,13 +252,36 @@ impl Matcher {
     }]
   }
 
+  /// Whether an event for `keycode` with the key's flag set is the key
+  /// going down.
+  fn goes_down_with(&self, keycode: i64) -> bool {
+    match self.key {
+      HoldKey::Fn => !NOT_FN_KEYCODES.contains(&keycode),
+      HoldKey::RightOption
+      | HoldKey::RightCommand
+      | HoldKey::RightControl
+      | HoldKey::ControlWindows => keycode == self.keycode,
+    }
+  }
+
   /// Another key, if keys went down since the press or the last report.
-  fn typed_since_press(&mut self, key_downs: u32) -> Vec<HoldEdge> {
+  fn typed_since_press(&mut self, key_downs: u32) -> Option<HoldEdge> {
     if key_downs == self.key_downs {
-      return Vec::new();
+      return None;
     }
     self.key_downs = key_downs;
-    vec![HoldEdge::OtherKey]
+    Some(HoldEdge::OtherKey)
+  }
+
+  /// Between events while the key is held, with the session's count of key
+  /// presses now: another key once one was typed since the press. Waits
+  /// while a key dictation may take is down (`claimable_down`), until its
+  /// shortcut has counted it.
+  fn poll(&mut self, key_downs: u32, claimable_down: bool) -> Option<HoldEdge> {
+    if !self.held || claimable_down {
+      return None;
+    }
+    self.typed_since_press(key_downs)
   }
 
   /// After the tap was off, from the flags, whether the key itself is down
@@ -272,10 +315,39 @@ impl Matcher {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HoldKeyUnsupported;
 
+/// How many presses dictation's own shortcuts took, counted by the caller as
+/// each one arrives. Shared with the listener thread.
+#[derive(Debug, Clone, Default)]
+pub struct ClaimedPresses(Arc<AtomicU32>);
+
+impl ClaimedPresses {
+  pub fn count(&self) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+  }
+
+  fn get(&self) -> u32 {
+    self.0.load(Ordering::SeqCst)
+  }
+}
+
+/// The session's count of key presses without those dictation's shortcuts
+/// took: what moves only when a key is typed by hand. Both counts wrap.
+const fn typed_presses(key_downs: u32, claimed: u32) -> u32 {
+  key_downs.wrapping_sub(claimed)
+}
+
 /// Listens while it lives. Dropping it stops the listener within a second;
 /// no edge is reported after the drop.
 pub struct HoldKeyListener {
   stop: Arc<AtomicBool>,
+  claimed: ClaimedPresses,
+}
+
+impl HoldKeyListener {
+  /// Where the caller counts each press its shortcuts take.
+  pub fn claimed_presses(&self) -> ClaimedPresses {
+    self.claimed.clone()
+  }
 }
 
 impl Drop for HoldKeyListener {
@@ -296,6 +368,8 @@ pub fn listen_for_hold_key(
   let keycode = key.keycode().ok_or(HoldKeyUnsupported)?;
   let stop = Arc::new(AtomicBool::new(false));
   let thread_stop = Arc::clone(&stop);
+  let claimed = ClaimedPresses::default();
+  let thread_claimed = claimed.clone();
   thread::Builder::new()
     .name("dictation-hold-key".to_string())
     .spawn(move || {
@@ -304,12 +378,13 @@ pub fn listen_for_hold_key(
         matcher: Cell::new(Matcher::new(key, keycode)),
         tap: Cell::new(None),
         stop: thread_stop,
+        claimed: thread_claimed,
         on_edge: Box::new(on_edge),
       };
       run(&context, &on_listening);
     })
     .map_err(|_spawn_failed| HoldKeyUnsupported)?;
-  Ok(HoldKeyListener { stop })
+  Ok(HoldKeyListener { stop, claimed })
 }
 
 /// The system's own setting for the globe (fn) key, `AppleFnUsageType` in
@@ -331,6 +406,7 @@ struct Context {
   /// The tap while it exists, for the callback to re-enable it.
   tap: Cell<Option<NonNull<CFMachPort>>>,
   stop: Arc<AtomicBool>,
+  claimed: ClaimedPresses,
   on_edge: Box<dyn Fn(HoldEdge)>,
 }
 
@@ -350,9 +426,27 @@ impl Context {
 
   fn feed(&self, keycode: i64, flags: CGEventFlags) {
     let mut matcher = self.matcher.get();
-    let edges = matcher.feed(keycode, flags, key_downs());
+    let edges = matcher.feed(keycode, flags, self.typed_presses());
     self.matcher.set(matcher);
     self.emit(edges);
+  }
+
+  /// Reads the count of key presses while the key is held.
+  fn poll(&self) {
+    let mut matcher = self.matcher.get();
+    if !matcher.held {
+      return;
+    }
+    let claimable_down = CLAIMABLE_KEYCODES.iter().any(|&keycode| {
+      CGEventSource::key_state(CGEventSourceStateID::CombinedSessionState, keycode)
+    });
+    let edge = matcher.poll(self.typed_presses(), claimable_down);
+    self.matcher.set(matcher);
+    self.emit(edge.into_iter().collect());
+  }
+
+  fn held(&self) -> bool {
+    self.matcher.get().held
   }
 
   /// Turns the tap back on if macOS turned it off, then reports the hold it
@@ -369,6 +463,13 @@ impl Context {
     true
   }
 
+  /// A shortcut's press reaches the window server's count before its
+  /// handler counts it, so a modifier change in between still reads as a
+  /// typed key: a dictation discarded, never text typed.
+  fn typed_presses(&self) -> u32 {
+    typed_presses(key_downs(), self.claimed.get())
+  }
+
   /// Reports the hold a tap that was off interrupted, from the key's state
   /// now.
   fn resync(&self) {
@@ -379,7 +480,7 @@ impl Context {
     let edges = matcher.resync(
       CGEventSource::flags_state(CGEventSourceStateID::CombinedSessionState),
       key_down_now,
-      key_downs(),
+      self.typed_presses(),
     );
     self.matcher.set(matcher);
     self.emit(edges);
@@ -483,7 +584,14 @@ fn serve(
   CGEvent::tap_enable(tap, true);
   let mut served = Served::Ended;
   while !context.stopped() {
-    CFRunLoop::run_in_mode(default, TICK_SECONDS, false);
+    let tick = if context.held() {
+      POLL_SECONDS
+    } else {
+      TICK_SECONDS
+    };
+    // Back after each event too, so a press starts the polling at once.
+    CFRunLoop::run_in_mode(default, tick, true);
+    context.poll();
     let on = context.ensure_enabled(tap);
     if health.check(on, started.elapsed()) == Verdict::Rebuild {
       served = Served::Replace;
@@ -690,11 +798,171 @@ mod tests {
   }
 
   #[test]
+  fn a_press_a_dictation_shortcut_took_is_not_a_typed_key() {
+    let mut fn_key = matcher(HoldKey::Fn);
+
+    fn_key.feed(63, CGEventFlags::MaskSecondaryFn, typed_presses(COUNT, 0));
+    // Escape went down and its shortcut counted it.
+    assert_eq!(
+      fn_key.feed(63, NONE, typed_presses(COUNT + 1, 1)),
+      [HoldEdge::Up]
+    );
+    fn_key.feed(
+      63,
+      CGEventFlags::MaskSecondaryFn,
+      typed_presses(COUNT + 1, 1),
+    );
+    // Escape and a typed key; both counts wrap.
+    assert_eq!(
+      fn_key.feed(63, NONE, typed_presses(COUNT + 3, 2)),
+      [HoldEdge::OtherKey, HoldEdge::Up]
+    );
+    assert_eq!(typed_presses(1, u32::MAX), 2);
+  }
+
+  #[test]
   fn a_count_that_wraps_still_moved() {
     let mut fn_key = matcher(HoldKey::Fn);
 
     fn_key.feed(63, CGEventFlags::MaskSecondaryFn, u32::MAX);
     assert_eq!(fn_key.feed(63, NONE, 0), [HoldEdge::OtherKey, HoldEdge::Up]);
+  }
+
+  #[test]
+  fn a_modifier_changing_while_the_fn_flag_is_set_is_not_an_fn_press() {
+    let mut fn_key = matcher(HoldKey::Fn);
+    let fn_and_shift = CGEventFlags::MaskSecondaryFn | CGEventFlags::MaskShift;
+
+    // fn already down when listening began, or its flag carried by another
+    // key: Shift and Caps Lock changing say nothing about fn.
+    assert_eq!(fn_key.feed(56, fn_and_shift, COUNT), []);
+    assert_eq!(fn_key.feed(56, CGEventFlags::MaskSecondaryFn, COUNT), []);
+    assert_eq!(
+      fn_key.feed(
+        57,
+        CGEventFlags::MaskSecondaryFn | CGEventFlags::MaskAlphaShift,
+        COUNT
+      ),
+      []
+    );
+    assert_eq!(fn_key.feed(63, NONE, COUNT), []);
+    // The next real press counts, also under a code other than fn's own.
+    assert_eq!(
+      fn_key.feed(179, CGEventFlags::MaskSecondaryFn, COUNT),
+      [DOWN_ALONE]
+    );
+  }
+
+  #[test]
+  fn a_key_typed_while_held_is_reported_before_the_next_modifier_change() {
+    let mut option = matcher(HoldKey::RightOption);
+
+    assert_eq!(option.poll(COUNT + 1, false), None, "not held yet");
+    option.feed(61, CGEventFlags::MaskAlternate, COUNT);
+    assert_eq!(option.poll(COUNT, false), None);
+    // Option-1: reported at the next poll, once.
+    assert_eq!(option.poll(COUNT + 1, false), Some(HoldEdge::OtherKey));
+    assert_eq!(option.poll(COUNT + 1, false), None);
+    assert_eq!(option.feed(61, NONE, COUNT + 1), [HoldEdge::Up]);
+  }
+
+  #[test]
+  fn polling_waits_while_a_key_dictation_may_take_is_down() {
+    let mut fn_key = matcher(HoldKey::Fn);
+
+    fn_key.feed(63, CGEventFlags::MaskSecondaryFn, COUNT);
+    // Escape is down, its shortcut has not counted it yet.
+    assert_eq!(fn_key.poll(COUNT + 1, true), None);
+    // Counted by the time it is up: nothing was typed.
+    assert_eq!(fn_key.poll(COUNT, false), None);
+    // Space down and never taken (no shortcut claims it): typed once up.
+    assert_eq!(fn_key.poll(COUNT + 1, true), None);
+    assert_eq!(fn_key.poll(COUNT + 1, false), Some(HoldEdge::OtherKey));
+  }
+
+  /// A seeded generator, so every run checks the same sequences.
+  struct SplitMix(u64);
+
+  impl SplitMix {
+    fn below(&mut self, bound: u64) -> u64 {
+      self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+      let mut z = self.0;
+      z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+      z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+      (z ^ (z >> 31)) % bound
+    }
+  }
+
+  /// Random `flagsChanged` events, counts and polls for every Mac key: a
+  /// press is reported only on the key's own down edge and never twice
+  /// without a release between, a release only after a press, and another
+  /// key only while held.
+  #[test]
+  fn random_modifier_changes_report_presses_only_on_real_down_edges() {
+    let keys = [
+      HoldKey::Fn,
+      HoldKey::RightOption,
+      HoldKey::RightCommand,
+      HoldKey::RightControl,
+    ];
+    let keycodes = [54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 179];
+    let flags = [
+      CGEventFlags::MaskSecondaryFn,
+      CGEventFlags::MaskAlternate,
+      CGEventFlags::MaskCommand,
+      CGEventFlags::MaskControl,
+      CGEventFlags::MaskShift,
+      CGEventFlags::MaskAlphaShift,
+    ];
+    let mut random = SplitMix(0xC4_0AD5_EED0_0002);
+    for _sequence in 0..3_000 {
+      let key = keys[random.below(keys.len() as u64) as usize];
+      let mut matcher = matcher(key);
+      let mut count = COUNT;
+      let mut held = false;
+      for _step in 0..40 {
+        count = count.wrapping_add(u32::from(random.below(4) == 0));
+        let edges = if random.below(3) == 0 {
+          matcher
+            .poll(count, random.below(2) == 0)
+            .into_iter()
+            .collect()
+        } else {
+          let keycode = keycodes[random.below(keycodes.len() as u64) as usize];
+          let set = flags
+            .iter()
+            .filter(|_| random.below(3) == 0)
+            .fold(NONE, |all, flag| all | *flag);
+          let edges = matcher.feed(keycode, set, count);
+          if edges
+            .iter()
+            .any(|edge| matches!(edge, HoldEdge::Down { .. }))
+          {
+            assert!(set.contains(key.flag()), "a press without the key's flag");
+            match key {
+              HoldKey::Fn => assert!(!NOT_FN_KEYCODES.contains(&keycode)),
+              _ => assert_eq!(Some(keycode), key.keycode()),
+            }
+          }
+          edges
+        };
+        for edge in edges {
+          match edge {
+            HoldEdge::Down { .. } => {
+              assert!(!held, "a second press without a release");
+              held = true;
+            }
+            HoldEdge::Up => {
+              assert!(held, "a release without a press");
+              held = false;
+            }
+            HoldEdge::OtherKey => assert!(held, "another key while not held"),
+            HoldEdge::Escape => panic!("the Mac listener never reports Escape"),
+          }
+        }
+        assert_eq!(held, matcher.held);
+      }
+    }
   }
 
   #[test]

@@ -243,6 +243,7 @@
     "newEntry": "Nuevo registro",
     "nextDay": "Día siguiente",
     "noMatters": "No se encontraron asuntos. Pruebe otra búsqueda.",
+    "notAvailableHint": "Para registrar, activa Actividad en stella, en Configuración › Cuenta › Funciones beta. Requiere Tiempo y facturación.",
     "openAccessibilitySettings": "Abrir ajustes de Accesibilidad",
     "otherAccountHistory": "Queda historial de otras cuentas en este dispositivo de {days, plural, one {# día} other {# días}}.",
     "outagesUnreadable": "No se pueden mostrar los periodos en que Actividad no pudo registrar.",
@@ -702,6 +703,10 @@
     "webOrigin": "Origen web"
   },
   "dictation": {
+    "citations": {
+      "description": "Las citas dictadas en checo o eslovaco se escriben como en las normas: «paragraf dva odstavec jedna písmeno a» pasa a ser «§ 2 odst. 1 písm. a)».",
+      "title": "Dar formato a las citas legales"
+    },
     "cleanup": {
       "description": "Corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo. Solo el texto, no el audio, se envía a través de stella al proveedor de IA de tu organización; stella no lo guarda.",
       "descriptionCloud": "stella IA también corrige errores de reconocimiento y el formato dictado, como «nueva línea» o «negrita», y adapta el texto a la aplicación, como el correo.",
@@ -758,6 +763,15 @@
       "full": "La lista admite como máximo {limit, number} palabras. Quite una para añadir otra.",
       "group": "Palabras propias",
       "input": "Añadir una palabra o un nombre",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# transcripción errónea} other {# transcripciones erróneas}}",
+        "description": "Lo que el dictado escribe en lugar de {word}, como una palabra que suena parecida. stella las sustituye por {word} después de cada dictado, también con la corrección con IA activada. Se quedan en este ordenador.",
+        "duplicate": "Ya está en la lista, como palabra o como transcripción errónea.",
+        "full": "Una palabra admite como máximo {limit, number} transcripciones erróneas. Quite una para añadir otra.",
+        "input": "Añadir una transcripción errónea de {word}",
+        "invalid": "Una transcripción errónea debe tener una letra o un dígito, y no puede contener | ni superar los {limit, number} caracteres.",
+        "title": "Transcripciones erróneas de {word}"
+      },
       "remove": "Quitar {word}",
       "title": "Palabras y nombres que stella debe escribir correctamente",
       "transfer": {
@@ -773,6 +787,7 @@
         "invalid": "Con caracteres que una palabra no puede contener, omitidas: {count, number}",
         "listed": "Ya en la lista: {count, number}",
         "merge": "Añadir a la lista",
+        "misheardLeftOut": "Transcripciones erróneas omitidas: {count, number}",
         "mode": "Cómo importar",
         "notText": "El archivo no es un archivo de texto ni CSV.",
         "overLimit": "Por encima del límite de {limit, number} palabras, omitidas: {count, number}",
@@ -861,6 +876,11 @@
       "unavailable": "stella no puede detectar {shortcut} en este ordenador. Elige otra tecla.",
       "waiting": "stella detecta {shortcut} en cuanto tiene acceso a Accesibilidad."
     },
+    "instructionPhrases": {
+      "description": "Al final de un dictado, diga una de estas frases y luego cómo escribir el texto, por ejemplo «más formal». La corrección la sigue solo en ese dictado. Nunca se escribe y, con la corrección desactivada, se omite.",
+      "phrases": "Frases que inician una instrucción",
+      "title": "Instrucción por voz"
+    },
     "keptInHistory": "Cada dictado también se guarda en el historial del portapapeles de este ordenador.",
     "keyMode": {
       "choices": {
@@ -877,6 +897,11 @@
       "description": "Automático usa los idiomas de la pantalla y los teclados de este ordenador. Si hay varios, cada palabra se reconoce en el idioma en que la pronuncia.",
       "noResults": "No se encontraron idiomas",
       "title": "Idioma del dictado"
+    },
+    "learnFromEdits": {
+      "description": "Desactivado salvo que lo actives. Durante un máximo de {seconds, number} segundos después de un dictado, mientras su campo mantenga el foco, stella vuelve a leer ese campo para ver cómo corriges las palabras dictadas. Nunca en un campo de contraseña ni en una ventana de stella. Lo que lee se queda en este ordenador y después se olvida; solo se guardan las palabras corregidas, junto con tus demás correcciones.",
+      "managed": "Tu organización ha desactivado el aprendizaje a partir de tus cambios.",
+      "title": "Aprender de tus cambios"
     },
     "learned": {
       "delete": "Borrar lo que aprendió stella",
@@ -917,6 +942,8 @@
       "chooseModel": "Elegir modelo…",
       "dismiss": "Cerrar",
       "inputDevice": "Entrada: {device}",
+      "instructionBody": "El texto se escribió sin ella: la corrección con IA estaba desactivada, no estaba disponible o no la aceptó.",
+      "instructionTitle": "Su instrucción hablada no se aplicó",
       "limitBody": "Se transcribió todo lo que dijo hasta entonces. Empiece un dictado nuevo para continuar.",
       "limitTitle": "El dictado alcanzó la duración máxima",
       "missingBody": "El dictado usa {device} en su lugar.",
@@ -961,6 +988,7 @@
       "title": "Ajustes para una app"
     },
     "preview": {
+      "cancelAgain": "Pulse Esc de nuevo para descartar este dictado.",
       "finishing": "Terminando…",
       "label": "Lo que ha dictado hasta ahora",
       "listening": "Escuchando…",
@@ -980,6 +1008,11 @@
       "title": "Sonidos"
     },
     "speechModel": "Modelo de voz",
+    "stopPhrases": {
+      "description": "En un dictado manos libres, diga una de estas frases y haga una pausa para terminar. La frase no se escribe.",
+      "phrases": "Frases que terminan un dictado",
+      "title": "Terminar con la voz"
+    },
     "title": "Dictado",
     "transcribeRecording": {
       "description": "Convierte en texto un archivo de dictáfono, una nota de voz o la grabación de una reunión de hasta 4 horas.",
@@ -992,11 +1025,16 @@
       "off": "Idioma en que hablas",
       "title": "Escribir en"
     },
+    "voicePhrases": {
+      "hint": "Una frase por línea. Si deja el campo vacío, se usan las frases que se muestran.",
+      "saveFailed": "No se pudieron guardar las frases. Cada frase necesita al menos 2 palabras y 6 letras y como máximo 60 caracteres, y la lista admite hasta 8 frases."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Bajar el resto del sonido",
         "nothing": "No hacer nada",
-        "pause": "Pausar Música y Spotify"
+        "pause": "Pausar Música y Spotify",
+        "pauseMedia": "Pausar lo que se reproduce"
       },
       "description": "Qué pasa con el resto del sonido mientras stella graba, para que no acabe en el texto. Vuelve cuando termina la grabación.",
       "speakersOnly": {
@@ -1062,7 +1100,7 @@
   },
   "notification": {
     "activityStoppedKeychainBody": "El llavero no ha respondido a tiempo. Actividad volverá a registrar en cuanto responda.",
-    "activityStoppedNotAvailableBody": "Actividad ya no está disponible para esta cuenta. Lo registrado se queda en este ordenador.",
+    "activityStoppedNotAvailableBody": "Actividad no está activada para esta cuenta. Actívala en stella, en Configuración › Cuenta › Funciones beta; requiere Tiempo y facturación. Lo registrado se queda en este ordenador.",
     "activityStoppedNotConfirmedBody": "No se ha podido contactar con stella desde que se abrió la aplicación. Actividad volverá a registrar en cuanto sea posible.",
     "activityStoppedPolicyBody": "Tu organización desactivó Actividad en este ordenador. Lo registrado se queda en este ordenador.",
     "activityStoppedReconnectBody": "Vuelve a conectar tu cuenta de stella para seguir registrando.",
@@ -1147,6 +1185,7 @@
     "dictationSetup": {
       "app": {
         "body": "La corrección con IA puede escribir para la aplicación en la que dicta, de modo que un correo suene a correo y un mensaje de chat a mensaje de chat.",
+        "instruction": "Para cambiar cómo se escribe un dictado, diga «{phrase}» al final y luego cómo, por ejemplo «más formal».",
         "notStored": "stella no guarda nada de ello.",
         "off": "Sin corrección, el texto se escribe tal como se transcribió y nada se envía a la corrección con IA.",
         "sentAppKind": "Se le indica el tipo de aplicación, como correo, chat o documento, no su nombre.",
@@ -1156,16 +1195,22 @@
         "body": "Opcional y desactivado hasta que lo active. Solo se lee al empezar un dictado y solo va a la corrección con IA. stella no guarda nada de ello.",
         "title": "Más contexto para la corrección"
       },
+      "learning": {
+        "body": "Cuando corrige una palabra dictada dos veces de la misma forma, stella puede escribirla a su manera a partir de entonces. Esta función seguirá desactivada salvo que la active aquí, y puede desactivarla en cualquier momento en Ajustes.",
+        "title": "Aprender de cómo corrige"
+      },
       "microphone": {
         "body": "Mantenga {shortcut} y hable, y el texto aparece donde está escribiendo. Primero, permita el micrófono para que stella pueda oírle.",
         "bodyMac": "Mantenga {shortcut} y hable, y el texto aparece donde está escribiendo. Primero, permita el micrófono para que stella pueda oírle, y Accesibilidad para que pueda escribir el texto.",
         "choose": "Micrófono para dictar",
         "handsFree": "Para un dictado largo, pulse {shortcut} dos veces seguidas y hable sin mantenerla pulsada. Púlsela otra vez para terminar.",
+        "stopPhrase": "O diga «{phrase}» y haga una pausa.",
         "title": "Que stella le oiga"
       },
       "screens": {
         "app": "Corrección",
         "context": "Contexto",
+        "learning": "Cambios",
         "microphone": "Micrófono",
         "transcription": "Transcripción",
         "words": "Palabras"
@@ -1568,7 +1613,7 @@
     "activityRecording": "Actividad: Registrando · {hours} h hoy",
     "activityResume": "Reanudar registro",
     "activityStoppedKeychain": "Actividad: Detenida · El llavero no responde",
-    "activityStoppedNotAvailable": "Actividad: Detenida · No disponible para esta cuenta",
+    "activityStoppedNotAvailable": "Actividad: Detenida · Actívala en Funciones beta de stella",
     "activityStoppedNotConfirmed": "Actividad: Detenida · Aún no se ha podido contactar con stella",
     "activityStoppedPolicy": "Actividad: Detenida · Desactivada por tu organización",
     "activityStoppedReconnect": "Actividad: Detenida · Hay que volver a conectar",

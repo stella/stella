@@ -75,7 +75,10 @@
       "manageCodes": "Kódok kezelése",
       "noCodesYet": "Még nincsenek számlázási kódok",
       "task": "Feladat",
-      "taskCode": "Feladatkód"
+      "taskCode": "Feladatkód",
+      "teamCodeHint": "A csapat kódja. A számlázási beállításokban módosítható.",
+      "teamCodes": "A csapat számlázási kódjai",
+      "teamCodesDescription": "Minden ügyben elérhetők az ügy saját kódjai mellett."
     },
     "decimalHours": "({hours} ó)",
     "deleteSelected": "Kijelöltek törlése",
@@ -240,6 +243,7 @@
         "exporting": "Export előkészítése…",
         "isdoc": "ISDOC e-számla (ABRA Gen és mások)",
         "ksefFa3": "KSeF e-számla FA(3) (XML)",
+        "peppolSk": "Peppol (Szlovákia)",
         "spreadsheets": "Táblázatok",
         "xlsx": "Számlák (XLSX)",
         "xlsxLines": "Számlatételek (XLSX)"
@@ -389,6 +393,7 @@
     },
     "rates": {
       "addRate": "Díjszabás hozzáadása",
+      "createRateCard": "Díjszabás létrehozása",
       "createRateTable": "Díjtáblázat létrehozása",
       "defaultRate": "Alapdíj",
       "deleteRateTable": "Díjtáblázat törlése",
@@ -396,16 +401,30 @@
       "effectiveFrom": "Érvényes (kezdet)",
       "effectiveRateRequired": "Ehhez az ügyhöz, személyhez és dátumhoz nincs érvényes óradíj. Adjon hozzá óradíjat, vagy rögzítse az időt nem számlázhatóként.",
       "effectiveTo": "Érvényes (vég)",
+      "fallback": {
+        "client": "Ennek az ügynek nincs saját díjtáblázata. Az idő díját az ügyfél díjszabása ({clientCard}) határozza meg.",
+        "clientAndTeam": "Ennek az ügynek nincs saját díjtáblázata. Az idő díját az ügyfél díjszabása ({clientCard}), majd a csapat díjszabása ({teamCard}) határozza meg.",
+        "none": "Ennek az ügynek nincs díjtáblázata, és sem az ügyfelének, sem a csapatnak nincs díjszabása. Az idő árazásához hozzon létre díjtáblázatot.",
+        "team": "Ennek az ügynek nincs saját díjtáblázata. Az idő díját a csapat díjszabása ({teamCard}) határozza meg."
+      },
+      "firstCardIsDefault": "Az első díjszabás az alapértelmezett.",
       "firstTableIsDefault": "Az ügy első díjtáblázata az alapértelmezett.",
       "hourlyRate": "Óradíj",
       "logNonBillable": "Rögzítés nem számlázhatóként",
+      "manageRateCards": "Díjszabások kezelése",
+      "noRateCards": "Még nincsenek díjszabások",
       "noRateEntries": "Még nincsenek díjtételek",
       "noRateFound": "Nincs beállított díjszabás",
       "noRateTables": "Még nincsenek díjtáblázatok",
       "ongoing": "Folyamatban",
       "onlyDefaultApplies": "Csak az ügy alapértelmezett díjtáblázatának díjai érvényesek.",
+      "onlyDefaultCardApplies": "Csak az alapértelmezett díjszabás díjai érvényesek.",
       "override": "Felülírás",
       "perHour": "/óra",
+      "rateCard": "Díjszabás",
+      "rateCardNoLongerAvailable": "Ez a díjszabás már nem érhető el. Lépjen vissza, és válasszon másik díjszabást.",
+      "rateCardSectionDescription": "Díjak a saját díjtáblázat nélküli ügyekhez, és számlázási kódok, amelyeket minden ügy használhat.",
+      "rateCards": "Díjszabások",
       "rateCount": "{count, plural, one {# díjtétel} other {# díjtétel}}",
       "rateEntries": "Díjtételek",
       "rateResolved": "Díjszabás meghatározva",
@@ -413,6 +432,11 @@
       "rateTables": "Díjtáblázatok",
       "rates": "Díjszabások",
       "setAsDefault": "Beállítás alapértelmezettként",
+      "source": {
+        "client": "Az ügyfél díjszabásából",
+        "matter": "Az ügy díjtáblázatából",
+        "organization": "A csapat díjszabásából"
+      },
       "tableNamePlaceholder": "pl. Standard 2025"
     },
     "revertToDraft": "Visszaállítás tervezetre",

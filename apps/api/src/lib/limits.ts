@@ -358,7 +358,7 @@ export const LIMITS = {
    *  bounded array (newest first), not cursor-paginated — see
    *  `playbooks/versions/list.ts`. */
   playbookDefinitionVersionsPerPlaybook: 50,
-  rateTablesPerWorkspace: 50,
+  rateTablesPerOwner: 50,
   rateTablesPageSizeDefault: 50,
   rateTablesPageSizeMax: 200,
   rateEntriesPerTable: 200,
@@ -375,7 +375,7 @@ export const LIMITS = {
   expensesPerWorkspace: 10_000,
   expensesPageSizeDefault: 100,
   expensesPageSizeMax: 200,
-  billingCodesPerWorkspace: 500,
+  billingCodesPerOwner: 500,
   billingCodesPageSizeDefault: 500,
   billingCodesPageSizeMax: 1000,
   overviewRecentEntities: 10,

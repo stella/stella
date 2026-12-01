@@ -287,6 +287,10 @@ export const aggregateFences = () => {
       aggregate: "expenseCapacity",
       id: { workspaceId },
     },
+    rateCardOrganization: {
+      aggregate: "rateCardOrganization",
+      id: { organizationId },
+    },
     rateTableWorkspace: {
       aggregate: "rateTableWorkspace",
       id: { workspaceId },

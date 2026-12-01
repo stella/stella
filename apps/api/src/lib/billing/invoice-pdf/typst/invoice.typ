@@ -172,7 +172,7 @@
     grid(
       columns: (1fr, auto),
       align: (start + horizon, end + horizon),
-      text(fill: white, weight: "semibold", size: 10pt, data.totals.grossLabel),
+      text(fill: white, weight: "semibold", size: 10pt, data.labels.total),
       text(fill: white, weight: "bold", size: 17pt, data.totals.gross),
     ))
 }))

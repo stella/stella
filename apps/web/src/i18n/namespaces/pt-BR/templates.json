@@ -287,7 +287,6 @@
       "startFailed": "Não foi possível iniciar o fluxo de trabalho.",
       "started": "Fluxo de trabalho iniciado",
       "starting": "Iniciando o fluxo de trabalho…",
-      "stepProgress": "Etapa {current} de {total}",
       "tooManyInputDocuments": "Selecione até {max} documentos para executar este fluxo de trabalho."
     },
     "saveFailed": "Não foi possível salvar o fluxo de trabalho.",

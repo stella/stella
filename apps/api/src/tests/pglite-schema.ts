@@ -196,6 +196,11 @@ const CORPUS_PROJECTION_REVISION_MIGRATION_PATHS = [
     "20261107183000_corpus_projection_revision_settled",
     "migration.sql",
   ),
+  nodePath.join(
+    DRIZZLE_DIR,
+    "20261129150000_corpus_projection_state_insert_order",
+    "migration.sql",
+  ),
 ] as const;
 
 type PgliteSchemaDb = {
@@ -1148,6 +1153,49 @@ export const installPgliteInvoiceLinks = async (
   }
 };
 
+const INVOICE_ADVANCE_DEDUCTIONS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261201031500_invoice_advance_deductions",
+  "migration.sql",
+);
+
+const INVOICE_ADVANCE_DEDUCTION_STATEMENT_PREFIXES = [
+  "CREATE FUNCTION public.stella_invoice_advance_deduction_guard()",
+  "REVOKE ALL ON FUNCTION public.stella_invoice_advance_deduction_guard()",
+  "CREATE TRIGGER invoice_advance_deductions_guard ",
+  "CREATE TRIGGER invoice_payments_advance_deduction_guard ",
+  "CREATE TRIGGER invoices_advance_deduction_guard ",
+  'CREATE FUNCTION "invoice_link_advance_deductions"',
+  'REVOKE ALL ON FUNCTION "invoice_link_advance_deductions"',
+  'GRANT EXECUTE ON FUNCTION "invoice_link_advance_deductions"',
+] as const;
+
+/**
+ * Install what schema push cannot say about advance deductions: the guard
+ * every writer of a deduction, a payment or an invoice goes through, and the
+ * projection an invoice link reads the deductions with. Runs after the
+ * invoice link scope it joins.
+ */
+export const installPgliteInvoiceAdvanceDeductions = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    INVOICE_ADVANCE_DEDUCTIONS_MIGRATION_PATH,
+  ).filter((statement) =>
+    INVOICE_ADVANCE_DEDUCTION_STATEMENT_PREFIXES.some((prefix) =>
+      executableSql(statement).startsWith(prefix),
+    ),
+  );
+  if (
+    statements.length !== INVOICE_ADVANCE_DEDUCTION_STATEMENT_PREFIXES.length
+  ) {
+    panic("Invoice advance deduction migration statements are missing");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** Schema push omits the scoped, owner-executed run-id collision lookup. */
 export const installPgliteChatTurnRunIdLookup = async (
   db: PgliteSchemaDb,
@@ -1283,6 +1331,7 @@ const CORPUS_PROJECTION_REVISION_STATEMENT_PREFIXES = [
   "REVOKE ALL ON FUNCTION",
   "GRANT EXECUTE ON FUNCTION",
   "CREATE TRIGGER",
+  'ALTER TABLE "corpus_index_projection_states" ENABLE ALWAYS TRIGGER',
 ] as const;
 
 /** Install the projection mutation fence omitted by declarative schema push. */

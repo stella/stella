@@ -243,6 +243,8 @@ const ContactDetailHeaderPending = ({
     actions={
       // The invoice composer shows only for a client with active matters,
       // which only the contact's read says: it is left out, before the rest.
+      // The rate card button needs a billing grant a cached role may not
+      // show, so it is left out the same way.
       <>
         {canCreateMatter && (
           <ButtonFace

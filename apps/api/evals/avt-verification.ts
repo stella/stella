@@ -807,7 +807,7 @@ const run = async (options: RunOptions): Promise<void> => {
               setId,
               item,
               document,
-              orgAIConfig: target.orgAIConfig,
+              orgAIConfig: target.model.orgAIConfig,
               maxUsd: options.maxUsd,
               seed,
               scope: `${setId}/${item.id}`,

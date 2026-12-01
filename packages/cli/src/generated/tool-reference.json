@@ -464,7 +464,7 @@
   {
     "access": "read",
     "command": ["rate", "resolve"],
-    "description": "Resolve an effective hourly rate from the matter's default table for the date: user+activity > role+activity > activity > user > role > table default. Returns integer minor-unit rate and currency, or nulls if none applies.",
+    "description": "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: user+activity > role+activity > activity > user > role > default. Returns minor-unit rate, currency, source, or nulls.",
     "name": "resolve_rate",
     "title": "Resolve billing rate"
   },
@@ -569,7 +569,7 @@
   {
     "access": "write",
     "command": ["capability", "billing-codes", "create"],
-    "description": "Add one task or activity billing code to a matter's code list. The code string must be unique within the matter for its type, so the same literal may exist once as a task code and once as an activity code; a duplicate of the same type is refused, and the matter has a fixed cap on how many codes it may hold.",
+    "description": "Add one task or activity billing code to a matter's code list. The code string must be unique within the matter for its type, so the same literal may exist once as a task code and once as an activity code; a duplicate of the same type is refused, and the matter has a fixed cap on how many codes it may hold. Firm-wide codes, usable in every matter, are added with billing-codes.firm.create.",
     "name": "capability:billing-codes.create",
     "title": "billing-codes.create"
   },
@@ -581,9 +581,37 @@
     "title": "billing-codes.delete"
   },
   {
+    "access": "write",
+    "command": ["capability", "billing-codes", "firm-create"],
+    "description": "Add one firm-wide task or activity billing code, offered in every matter beside the matter's own codes and usable by firm, client and matter rate lines. The code string is unique among the firm's codes of its type; a duplicate is refused, and the firm has a fixed cap on how many codes it may hold.",
+    "name": "capability:billing-codes.firm.create",
+    "title": "billing-codes.firm.create"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "billing-codes", "firm-delete"],
+    "description": "Permanently delete one firm-wide billing code. Time entries already recorded under it keep their stored code string. Refused while any firm, client or matter rate line names it; remove those lines first.",
+    "name": "capability:billing-codes.firm.delete",
+    "title": "billing-codes.firm.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "billing-codes", "firm-list"],
+    "description": "List the firm-wide task and activity billing codes, usable in every matter beside the matter's own, ordered by sort order then code, with cursor pagination. Filter by type and by whether the code is active.",
+    "name": "capability:billing-codes.firm.list",
+    "title": "billing-codes.firm.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "billing-codes", "firm-update"],
+    "description": "Change one firm-wide billing code's code string, label, sort order, or active flag. Only the fields you pass are written; the code string must stay unique among the firm's codes of its type, and deactivating a code stops it being offered without rewriting entries already recorded.",
+    "name": "capability:billing-codes.firm.update",
+    "title": "billing-codes.firm.update"
+  },
+  {
     "access": "read",
     "command": ["capability", "billing-codes", "list"],
-    "description": "List a matter's task and activity billing codes, ordered by sort order then code, with cursor pagination. Filter by type (task or activity) and by whether the code is still active.",
+    "description": "List the task and activity billing codes usable in a matter: its own (scope matter) and the firm's (scope organization), ordered by sort order then code, with cursor pagination. Filter by type (task or activity) and by whether the code is still active.",
     "name": "capability:billing-codes.list",
     "title": "billing-codes.list"
   },
@@ -1542,7 +1570,7 @@
   {
     "access": "read",
     "command": ["capability", "invoices", "get"],
-    "description": "Read one invoice with its full detail: its lines in order with quantity, unit price, VAT, and amounts; totals with the VAT breakdown by rate; document type, original invoice id, seller profile, buyer, dates, currency, and status; its payments with the paid and outstanding amounts; for a credit note its originalInvoice, and for an original its creditNotes; each line's creditedLineId (the original line a credited_line credits in full) and creditedById (the credit note crediting this line in full); and every attached time entry and expense with its work item. advanceDeductions lists the paid advances a final invoice deducts (gross amount and VAT buckets; totals already subtract them); on a draft final invoice deductibleAdvances lists the paid, not fully deducted advances it can deduct with each deductibleAmount, the most invoices.update advanceDeductions accepts; on an advance deductedBy lists the invoices deducting it. An invoice from before invoice lines lists no lines for its attached entries until its first line edit; its totals still count them. Use invoices.list for a paginated summary without lines.",
+    "description": "Read one invoice with its full detail: its lines in order with quantity, unit price, VAT, and amounts; totals with the VAT breakdown by rate; document type, original invoice id, seller profile, buyer, dates, currency, and status; its payments with the paid and outstanding amounts; for a credit note its originalInvoice, and for an original its creditNotes; each line's creditedLineId (the original line a credited_line credits in full) and creditedById (the credit note crediting this line in full); and every attached time entry and expense with its work item. advanceDeductions lists the paid advances a final invoice deducts (gross amount and VAT buckets; totals already subtract them); on a draft final invoice that was never finalized deductibleAdvances lists the paid, not fully deducted advances it can deduct with each deductibleAmount, what the advance has paid and no other live invoice deducts (the draft's own lines at the advance's VAT rates bound the deduction too); on an advance deductedBy lists the invoices deducting it. An invoice from before invoice lines lists no lines for its attached entries until its first line edit; its totals still count them. Use invoices.list for a paginated summary without lines.",
     "name": "capability:invoices.get",
     "title": "invoices.get"
   },
@@ -1605,7 +1633,7 @@
   {
     "access": "read",
     "command": ["capability", "invoices", "prefill"],
-    "description": "Prepare a new invoice for a matter without creating it: the matter's approved, billable, not-yet-invoiced time entries (with timekeeper names) and approved billable expenses, oldest first (a matter with more than 500 of either is refused); the proposed currency, issue date (today in the organization's zone) and payment term; the default seller profile (or sellerProfileId); the buyer copied from the matter's client; the VAT treatment and rate the lines would get, each with where it came from; and the organization's VAT rate periods, since billing fewer items can move the supply date into another rate; plus issueBlockers, what would stop invoices.transition from finalizing the new invoice (invoice_seller_profile_missing, invoice_number_series_missing; empty when it can be issued). Pass the chosen ids to invoices.create, which applies the same prefill.",
+    "description": "Prepare a new invoice for a matter without creating it: the matter's approved, billable, not-yet-invoiced time entries (with timekeeper names) and approved billable expenses, oldest first (a matter with more than 500 of either is refused); the proposed currency, issue date (today in the organization's zone) and payment term; the default seller profile (or sellerProfileId); the buyer copied from the matter's client; the VAT treatment and rate the lines would get, each with where it came from; and the organization's VAT rate periods, since billing fewer items can move the supply date into another rate; plus issueBlockers, what would stop invoices.transition from finalizing the new invoice: each names its code, the party whose record supplies it (settings, seller, buyer or invoice), the field to fill and, for a particular the seller country's law requires, the rule that requires it (empty when it can be issued); clientId is the contact the buyer is copied from. Pass the chosen ids to invoices.create, which applies the same prefill.",
     "name": "capability:invoices.prefill",
     "title": "invoices.prefill"
   },
@@ -1633,14 +1661,14 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "transition"],
-    "description": "Move an invoice through finalize, send, void, or revert_to_draft; recording payments that reach its total marks it paid. Finalize requires a seller profile on the invoice and assigns an omitted number from the document type's default series, using the issue date; without either it is refused with invoice_seller_profile_missing or invoice_number_series_missing, which invoices.prefill reports in advance as issueBlockers. Manual numbers and numbers kept after reverting to draft are preserved. A credit note must reference an eligible original and cannot exceed its total. Issuing a credit note makes the work its credited_line lines bill billable again (approved, unbilled); such a credit note can then be neither voided nor reverted (credit_note_released_work). Voiding releases attached entries; it and reverting are refused while unvoided payments remain. An advance a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the final invoice frees its deductions. Finalizing a VAT invoice in a currency other than its seller country's VAT currency (EUR for Slovakia, CZK for Czechia, PLN for Poland) records the official exchange rate for its tax point and states the VAT in that currency; it is refused when the rate cannot be resolved.",
+    "description": "Move an invoice through finalize, send, void, or revert_to_draft; recording payments that reach its total marks it paid. Finalize requires a seller profile on the invoice, the particulars the seller country's law requires of the seller, the buyer and the invoice (identifiers, addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original), and assigns an omitted number from the document type's default series, using the issue date. Otherwise it is refused with 409: code is the first blocker, issues[] lists every one by path (party.field) and code, and hint names the call that fixes it; invoices.prefill reports the same blockers in advance as issueBlockers. Manual numbers and numbers kept after reverting to draft are preserved. A credit note must reference an eligible original and cannot exceed its total. Issuing a credit note makes the work its credited_line lines bill billable again (approved, unbilled); such a credit note can then be neither voided nor reverted (credit_note_released_work). Voiding releases attached entries; it and reverting are refused while unvoided payments remain. An advance a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the final invoice frees its deductions. Finalizing a VAT invoice in a currency other than its seller country's VAT currency (EUR for Slovakia, CZK for Czechia, PLN for Poland) records the official exchange rate for its tax point and states the VAT in that currency; it is refused when the rate cannot be resolved.",
     "name": "capability:invoices.transition",
     "title": "invoices.transition"
   },
   {
     "access": "write",
     "command": ["capability", "invoices", "update"],
-    "description": "Change a draft invoice's number, issue date (invoiceDate), taxable supply date, due date, reference, notes, currency, issuing seller profile, buyer details as they should read on the document, or the advances it deducts. Omitted fields stay unchanged; null clears an optional field. Only draft invoices can be edited. Type and original invoice become immutable after the first finalize, including after reverting to draft. Credit notes require an eligible original in the same matter. Currency cannot change while the invoice has lines or attached entries. advanceDeductions replaces the paid advances a draft final invoice (documentType invoice) deducts: each { advanceInvoiceId, amount } takes a gross amount in minor units, at most what the advance has paid and not yet deducted elsewhere, from an issued advance of the same seller, client, matter and currency; [] removes them. invoices.get lists the eligible ones as deductibleAdvances. The deduction is split across the advance's VAT rates and takes the VAT it stated, and the invoice's totals and amount due are its lines minus the deductions; refusals carry advance_deduction_refused.",
+    "description": "Change a draft invoice's number, issue date (invoiceDate), taxable supply date, due date, reference, notes, currency, issuing seller profile, buyer details as they should read on the document, or the advances it deducts. Omitted fields stay unchanged; null clears an optional field. Only draft invoices can be edited. Type and original invoice become immutable after the first finalize, including after reverting to draft. Credit notes require an eligible original in the same matter. Currency cannot change while the invoice has lines or attached entries. advanceDeductions replaces the paid advances a draft final invoice (documentType invoice) deducts: each { advanceInvoiceId, amount } takes a gross amount in minor units, at most what the advance has paid and not yet deducted elsewhere, from an issued advance of the same seller, client, matter and currency; [] removes them. Only a draft that was never finalized can set or clear them: a reverted invoice keeps the deductions it was issued with. invoices.get lists the eligible ones as deductibleAdvances. The deduction is split across the advance's VAT rates and takes the VAT it stated, and the invoice's totals and amount due are its lines minus the deductions; refusals carry advance_deduction_refused.",
     "name": "capability:invoices.update",
     "title": "invoices.update"
   },
@@ -2834,8 +2862,64 @@
   },
   {
     "access": "write",
+    "command": ["capability", "rates", "cards-create"],
+    "description": "Create a rate card: a named set of hourly rates in one currency owned by the firm (owner.scope organization) or by one client (owner.scope client with clientId). Only an owner's default card prices time: a matter's default table wins, then its client's default card, then the firm's. Pass isDefault to make it the owner's default; the first card of an owner becomes the default. Add rates with rates.cards.entries.create.",
+    "name": "capability:rates.cards.create",
+    "title": "rates.cards.create"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "rates", "cards-delete"],
+    "description": "Permanently delete one firm or client rate card and every rate line it holds. An owner's default card is refused while the owner has other cards; its last card can always be deleted. Time entries already recorded keep the rate they were billed at.",
+    "name": "capability:rates.cards.delete",
+    "title": "rates.cards.delete"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "rates", "cards-entries-create"],
+    "description": "Add one rate line to a firm or client rate card: an hourly rate in integer minor currency units, naming the card currency those units use, effective from a date and optionally until another. Pass userId for a person-specific rate, role for an organization-role rate, or neither for the card fallback; optionally activityCodeId, a firm activity code. Refused when dates overlap a line for the same selector, when userId is not an organization member, or when the card is at its line limit. A stale currency is refused; call rates.cards.list and retry.",
+    "name": "capability:rates.cards.entries.create",
+    "title": "rates.cards.entries.create"
+  },
+  {
+    "access": "destructive",
+    "command": ["capability", "rates", "cards-entries-delete"],
+    "description": "Delete one person, role, or fallback rate line from a firm or client rate card, leaving the card and its other lines in place. Use rates.cards.delete to remove the whole card.",
+    "name": "capability:rates.cards.entries.delete",
+    "title": "rates.cards.entries.delete"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "rates", "cards-entries-list"],
+    "description": "List the rate lines of one firm or client rate card, earliest effective-from first, with cursor pagination. Each line carries the hourly rate in minor currency units, its effective dates, its person or organization role selector and optional firm activity code (all null for the card fallback).",
+    "name": "capability:rates.cards.entries.list",
+    "title": "rates.cards.entries.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "rates", "cards-entries-update"],
+    "description": "Change one rate line's hourly rate or effective dates on a firm or client rate card, naming the card currency its minor units use. New dates are re-checked for overlap against the other lines for the same selector; the selector itself cannot be changed here. A stale currency is refused; call rates.cards.list and retry.",
+    "name": "capability:rates.cards.entries.update",
+    "title": "rates.cards.entries.update"
+  },
+  {
+    "access": "read",
+    "command": ["capability", "rates", "cards-list"],
+    "description": "List the firm's rate cards (scope organization) or one client's (scope client with clientId), oldest first with cursor pagination: each table's name, currency, default flag and line count. A time entry's rate comes from its matter's default table, then its client's default card, then the firm's default card; rates.resolve names which one priced it.",
+    "name": "capability:rates.cards.list",
+    "title": "rates.cards.list"
+  },
+  {
+    "access": "write",
+    "command": ["capability", "rates", "cards-update"],
+    "description": "Rename a firm or client rate card, change its currency (its rates are restated in the new currency's minor units), or make it its owner's default, which clears the flag on the previous default. Unsetting the flag on the only default is refused. Rates already recorded on time entries are not rewritten.",
+    "name": "capability:rates.cards.update",
+    "title": "rates.cards.update"
+  },
+  {
+    "access": "write",
     "command": ["capability", "rates", "create"],
-    "description": "Create a rate table, a named set of hourly rates in a single currency, in a matter. Rates apply only from the matter's default table. Pass isDefault to make it the default, which clears the flag on the previous default; a table created while the matter has no default becomes the default. Matters have a fixed cap on how many rate tables they may hold. Add the rates themselves with rates.entries.create.",
+    "description": "Create a rate table, a named set of hourly rates in a single currency, in a matter. Rates apply only from the matter's default table, which takes precedence over the client's and the firm's rate cards (rates.cards.create). Pass isDefault to make it the default, which clears the flag on the previous default; a table created while the matter has no default becomes the default. Matters have a fixed cap on how many rate tables they may hold. Add the rates themselves with rates.entries.create.",
     "name": "capability:rates.create",
     "title": "rates.create"
   },
@@ -2849,7 +2933,7 @@
   {
     "access": "write",
     "command": ["capability", "rates", "entries-create"],
-    "description": "Add one rate line to a rate table: an hourly rate in integer minor currency units, naming the table currency those units use, effective from a date and optionally until another. Pass userId for a person-specific rate, role for an organization-role rate, or omit both for the table fallback. Set at most one person or role; optionally pass activityCodeId for an activity-only or person/role plus activity rate. Refused when dates overlap a line for the same selector or userId is not an organization member, or when the table is at its line limit. A stale currency is refused; call rates.list and retry with the table's current currency.",
+    "description": "Add one rate line to a rate table: an hourly rate in integer minor currency units, naming the table currency those units use, effective from a date and optionally until another. Pass userId for a person-specific rate, role for an organization-role rate, or omit both for the table fallback. Set at most one person or role; optionally pass activityCodeId (a matter or firm activity code) for an activity-only or person/role plus activity rate. Refused when dates overlap a line for the same selector or userId is not an organization member, or when the table is at its line limit. A stale currency is refused; call rates.list and retry with the table's current currency.",
     "name": "capability:rates.entries.create",
     "title": "rates.entries.create"
   },
@@ -2870,7 +2954,7 @@
   {
     "access": "write",
     "command": ["capability", "rates", "entries-update"],
-    "description": "Change one rate line's hourly rate or effective dates in a rate table, naming the table currency its minor units use. Changing the dates re-checks for overlap against the other lines for the same person, role, or table default and is refused on a conflict; the selector a line applies to cannot be changed here. A stale currency is refused; call rates.list and retry with the table's current currency.",
+    "description": "Change one rate line's hourly rate or effective dates in a rate table, naming the table currency its minor units use. Changing the dates re-checks for overlap against the other lines for the same person, role, or table default and is refused on a conflict; the selector a line applies to cannot be changed here. A stale currency is refused; list the tables and retry with the table's current currency.",
     "name": "capability:rates.entries.update",
     "title": "rates.entries.update"
   },
@@ -2884,7 +2968,7 @@
   {
     "access": "read",
     "command": ["capability", "rates", "resolve"],
-    "description": "Resolve the effective hourly rate for a user on a given date in a matter, using the default rate table: user plus activity, role plus activity, activity, user, role, then table default. Effective dates apply throughout. Returns the hourly rate in integer minor currency units (e.g. cents) and the currency, or nulls when no rate applies.",
+    "description": "Resolve the effective hourly rate for a user on a given date in a matter. Default tables are tried in order: the matter's, then its client's, then the firm's; the first with an applicable line prices it. Within a table: user plus activity, role plus activity, activity, user, role, then table default. Effective dates apply throughout. Returns the hourly rate in integer minor currency units (e.g. cents), the currency, and source (matter, client or organization: whose table priced it), or nulls when no rate applies.",
     "name": "capability:rates.resolve",
     "title": "rates.resolve"
   },

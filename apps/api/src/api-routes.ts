@@ -17,6 +17,7 @@ import {
 } from "@/api/handlers/auth/routes";
 import { authUiRoute } from "@/api/handlers/auth/ui-routes";
 import { bilingualTranslationsRoute } from "@/api/handlers/bilingual-translations/routes";
+import { firmBillingCodesRoute } from "@/api/handlers/billing-codes/firm/routes";
 import { billingCodesRoute } from "@/api/handlers/billing-codes/routes";
 import { caseLawRoute } from "@/api/handlers/case-law/routes";
 import { catalogueRoute } from "@/api/handlers/catalogue/routes";
@@ -90,6 +91,7 @@ import { playbooksRoute } from "@/api/handlers/playbooks/routes";
 import { playbookRunsRoute } from "@/api/handlers/playbooks/run-route";
 import { propertiesRoute } from "@/api/handlers/properties/routes";
 import { publicKnowledgeRoute } from "@/api/handlers/public-knowledge/routes";
+import { rateCardsRoute } from "@/api/handlers/rates/cards/routes";
 import { ratesRoute } from "@/api/handlers/rates/routes";
 import { recordingTranscriptionsRoute } from "@/api/handlers/recording-transcriptions/routes";
 import { reportsRoute } from "@/api/handlers/reports/routes";
@@ -138,7 +140,7 @@ import { workspaceEventsRoute } from "@/api/handlers/workspaces/events";
 import { workspacesRoute } from "@/api/handlers/workspaces/routes";
 import { mount, routes, servedIfLoaded } from "@/api/http/route";
 import { getAuth } from "@/api/lib/auth";
-import { AUTH_API_ROUTE } from "@/api/lib/auth/auth-paths";
+import { AUTH_API_ROUTE, AUTH_SCIM_API_ROUTE } from "@/api/lib/auth/auth-paths";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { API_RATE_LIMITS } from "@/api/lib/limits";
 import { createPublicCorpusRateLimitComposition } from "@/api/lib/rate-limit/public-corpus-rate-limit-composition";
@@ -201,6 +203,15 @@ export const apiRoutes = mount([
       wellKnownRoute,
       routes({
         [AUTH_API_ROUTE]: { GET: betterAuthHandler, POST: betterAuthHandler },
+        // The most specific pattern answers with no fallback to the mount
+        // above, so the SCIM subtree serves its reads and creates as well.
+        [AUTH_SCIM_API_ROUTE]: {
+          GET: betterAuthHandler,
+          POST: betterAuthHandler,
+          PUT: betterAuthHandler,
+          PATCH: betterAuthHandler,
+          DELETE: betterAuthHandler,
+        },
       }),
     ],
     {
@@ -342,6 +353,8 @@ export const apiRoutes = mount([
       invoicesRoute,
       clientInvoicesRoute,
       sellerProfilesRoute,
+      rateCardsRoute,
+      firmBillingCodesRoute,
       numberSeriesRoute,
       vatRateRoute,
       legislationRoute,

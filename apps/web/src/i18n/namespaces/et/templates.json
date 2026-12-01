@@ -287,7 +287,6 @@
       "startFailed": "Töövoogu ei õnnestunud käivitada.",
       "started": "Töövoog käivitatud",
       "starting": "Töövoo käivitamine…",
-      "stepProgress": "Samm {current} / {total}",
       "tooManyInputDocuments": "Valige selle töövoo käivitamiseks kuni {max} dokumenti."
     },
     "saveFailed": "Töövoogu ei õnnestunud salvestada.",

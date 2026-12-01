@@ -39,6 +39,7 @@ import {
 import { processDecision } from "./pipeline/decision";
 import { classifyObservation } from "./pipeline/decision-existing";
 import {
+  DECISION_IDENTITY_OUTCOME,
   observeDecision,
   resolveDecisionIdentityTx,
 } from "./pipeline/decision-identity";
@@ -256,7 +257,7 @@ if (!databaseUrl || !enabled) {
             input: input("standalone", "b".repeat(64)),
             sourceId,
           }).unwrap();
-          const identity = await scopedDb(
+          const resolution = await scopedDb(
             async (tx) =>
               await resolveDecisionIdentityTx(tx, {
                 ...observed,
@@ -266,6 +267,10 @@ if (!databaseUrl || !enabled) {
                 proposedDecisionId: createSafeId<"caseLawDecision">(),
               }),
           );
+          const identity =
+            resolution.type === DECISION_IDENTITY_OUTCOME.RESOLVED
+              ? resolution
+              : panic("Refresh fixture is its own source's decision");
           if (!identity.existing) {
             panic("Refresh fixture must already exist");
           }
@@ -294,7 +299,10 @@ if (!databaseUrl || !enabled) {
             panic("Refresh must produce a write plan");
           }
           prepared = {
-            ...identity,
+            existing: identity.existing,
+            composition: identity.composition,
+            persistedSourceDocumentId: identity.persistedSourceDocumentId,
+            ecliIdentity: identity.ecliIdentity,
             decisionId: standalone,
             sourceId,
             result: observed.observed,

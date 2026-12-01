@@ -114,10 +114,7 @@ export const organizationSettingsRoute = mount(
         "/scim-tokens": { POST: createOrganizationScimToken },
         "/scim-tokens/:tokenId": { DELETE: revokeOrganizationScimToken },
       },
-      {
-        prefix: "/sso",
-        deployment: { type: "flag", flag: "FEATURE_ENTERPRISE_SSO" },
-      },
+      { prefix: "/sso" },
     ),
     routes({
       "/correspondence/data-boxes": {

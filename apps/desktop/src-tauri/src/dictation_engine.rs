@@ -4,7 +4,9 @@
 //! once the key says so, or recording reaches its length limit, it waits
 //! for the last stretch, cleans up the joined text once and types it. The
 //! key's gesture (`dictation_gesture`) decides what the key did; commands
-//! wait in a channel meanwhile, so two dictations never overlap.
+//! wait in a channel meanwhile, so two dictations never overlap. A
+//! hands-free dictation also ends on a stop phrase: once the speaker said
+//! one and stayed quiet, as if the key were pressed again.
 
 use std::{
   io::{self, BufReader},
@@ -28,11 +30,12 @@ use crate::{
   clipboard,
   dictation::{self, Command, Failed, Failure, Phase, SpeakerLanguage},
   dictation_audio::to_mono,
-  dictation_cleanup,
+  dictation_citations, dictation_cleanup,
   dictation_cloud::{self, CloudSession, Destination},
   dictation_context::{self, CleanupContext, Sharing},
+  dictation_continuation,
   dictation_focus::{self, FocusTarget, Insertion},
-  dictation_format::{AppClass, Segment},
+  dictation_format::{AppClass, Segment, Stroke},
   dictation_gesture::DictationId,
   dictation_hold_key::{Action, HoldChoice},
   dictation_input,
@@ -46,6 +49,7 @@ use crate::{
   dictation_sounds::{self, Cue},
   dictation_spelling,
   dictation_trace::{self, Cleanup, GlobeKey, Line, Outcome, Trace},
+  dictation_voice_commands::{self, Instructed},
   dictation_worker::{self, Response},
 };
 
@@ -66,6 +70,9 @@ const TAIL_QUIET: Duration = Duration::from_millis(60);
 const TAIL_LONGEST: Duration = Duration::from_millis(600);
 /// How often the tail looks at the audio.
 const TAIL_POLL: Duration = Duration::from_millis(20);
+/// The quiet after a stop phrase that finishes a hands-free dictation: past
+/// the pause that cuts a stretch, so the phrase is never mid-sentence.
+const STOP_PAUSE: Duration = Duration::from_millis(800);
 #[cfg(target_os = "windows")]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 /// The speaker waits on every request, so a busy machine must not starve it.
@@ -91,6 +98,8 @@ struct Active {
   id: DictationId,
   capture: Capture,
   focus: Option<FocusTarget>,
+  /// The dictation typed before, when this one may continue it.
+  continues: Option<dictation_continuation::Previous>,
   context: CleanupContext,
   trace: Trace,
   /// How often the panel checks for a password field between results.
@@ -137,6 +146,62 @@ enum Ending {
   /// Recording cannot go on: it reached its length limit, or the
   /// microphone went away.
   Capture(CaptureEnd),
+  /// A hands-free dictation's last words were a stop phrase.
+  StopPhrase,
+}
+
+/// Whether the speaker holds the key or locked the dictation hands-free.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Keying {
+  Held,
+  Locked,
+}
+
+/// What a tick of a dictation listening for a stop phrase does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StopStep {
+  /// Nothing: held, nothing listened for, or not quiet long enough.
+  Wait,
+  /// Ask whether the text so far ends with a stop phrase.
+  Ask,
+  /// It did at the last answer, with nothing new recorded since.
+  Finish,
+}
+
+/// What a tick of a dictation knows about its stop phrases.
+#[derive(Debug, Clone, Copy)]
+struct StopSignals {
+  keying: Keying,
+  /// Whether any stop phrase is listened for.
+  listening: bool,
+  /// How long the audio has been quiet at its end.
+  quiet: Duration,
+  /// Whether the background thread answered that the text ends with one,
+  /// with no stretch queued since.
+  heard: bool,
+  /// Whether speech since the last cut is still held, without text.
+  speech_held: bool,
+}
+
+/// Only a hands-free dictation listens, so a held key never loses words
+/// the speaker chose to say before letting go; and only once the speaker
+/// stayed quiet, so a phrase that goes on is no stop.
+const fn stop_step(signals: StopSignals) -> StopStep {
+  let StopSignals {
+    keying,
+    listening,
+    quiet,
+    heard,
+    speech_held,
+  } = signals;
+  match keying {
+    Keying::Held => StopStep::Wait,
+    Keying::Locked if !listening || quiet.as_nanos() < STOP_PAUSE.as_nanos() => {
+      StopStep::Wait
+    }
+    Keying::Locked if heard && !speech_held => StopStep::Finish,
+    Keying::Locked => StopStep::Ask,
+  }
 }
 
 fn run(app: &AppHandle, commands: &Receiver<Command>) {
@@ -202,6 +267,8 @@ fn press(
   worker: &mut Option<Worker>,
 ) -> Option<Active> {
   let trace = Trace::pressed();
+  // Read first, closest to the press.
+  let continues = dictation_continuation::at_press();
   dictation::clear_failure(app);
   // The microphone belongs to the dictation, not to a test of it.
   dictation_microphone::stop_test(app);
@@ -230,6 +297,7 @@ fn press(
         id,
         capture,
         focus,
+        continues,
         context,
         trace,
         password_watch: dictation_preview::PasswordWatch::default(),
@@ -264,7 +332,16 @@ fn act(
     }
     Action::Lock => {
       active.reach_hold(app);
+      active.capture.keying = Keying::Locked;
       dictation_preview::lock(app, dictation::hold_key(app).named());
+      Some(active)
+    }
+    Action::AskCancel => {
+      dictation_preview::ask_cancel(app);
+      Some(active)
+    }
+    Action::KeepRecording => {
+      dictation_preview::keep_recording(app);
       Some(active)
     }
     Action::Finish => {
@@ -293,6 +370,11 @@ fn tick(
     complete(app, active, worker, Ending::Capture(ended));
     return None;
   }
+  if active.capture.stop_phrase_heard() {
+    dictation::ended_without_key(app, active.id);
+    complete(app, active, worker, Ending::StopPhrase);
+    return None;
+  }
   // Between transcription results too: a password field that takes focus
   // while the panel shows hides it at once.
   if active.password_watch.due(dictation_preview::showing(app))
@@ -313,6 +395,7 @@ fn complete(
   let Active {
     mut capture,
     focus,
+    continues,
     context,
     mut trace,
     ..
@@ -338,10 +421,14 @@ fn complete(
   let outcome = match finish(
     app,
     capture,
-    focus.as_ref(),
-    &context,
+    Delivery {
+      focus: focus.as_ref(),
+      continues: continues.as_ref(),
+      context: &context,
+      trace: &trace,
+      ending,
+    },
     worker,
-    &trace,
     &mut moved,
   ) {
     Ok(Delivered::Typed) => Outcome::Typed,
@@ -439,6 +526,19 @@ struct Capture {
   sounded: bool,
   /// What was done to other sound; dropping it puts that back.
   media: Option<MediaGuard>,
+  keying: Keying,
+  /// The phrases that finish the dictation once it is hands-free.
+  stop_phrases: Vec<String>,
+  /// The account the dictation started for, and its custom words.
+  account: Option<String>,
+  custom_words: Vec<crate::dictation_words::CustomWord>,
+}
+
+fn words_of(custom_words: &[crate::dictation_words::CustomWord]) -> Vec<String> {
+  custom_words
+    .iter()
+    .map(|custom| custom.word.clone())
+    .collect()
 }
 
 impl Capture {
@@ -447,6 +547,32 @@ impl Capture {
     self.recorded += mono.len();
     for stretch in self.segmenter.push(&mono) {
       self.live.send(stretch);
+    }
+  }
+
+  /// Whether a hands-free dictation's last words were a stop phrase and
+  /// the speaker stayed quiet since; asks again at each tick of the pause
+  /// until the background thread answers.
+  fn stop_phrase_heard(&mut self) -> bool {
+    let step = stop_step(StopSignals {
+      keying: self.keying,
+      listening: !self.stop_phrases.is_empty(),
+      quiet: self.segmenter.quiet_for(),
+      heard: self.live.stop_heard(),
+      speech_held: self.segmenter.holds_speech(),
+    });
+    match step {
+      StopStep::Wait => false,
+      StopStep::Ask => {
+        if let Some(stretch) = self.segmenter.cut_at_pause() {
+          self.live.send(stretch);
+        }
+        self.live.pause(Duration::from_secs_f64(
+          self.recorded as f64 / f64::from(self.recorder.rate.max(1)),
+        ));
+        false
+      }
+      StopStep::Finish => true,
     }
   }
 
@@ -484,7 +610,16 @@ fn begin(
     sharing,
   } = dictation::for_app(app, focus);
   let local_installed = model.is_some();
-  let words = crate::dictation_words::words(app);
+  let stop_phrases = dictation::stop_phrases(app, &language.speaker);
+  // The account the dictation starts for: every pass after it uses that
+  // account's words, forms and fixes, even if another account is linked
+  // while it runs.
+  let account = crate::dictation_words::dictation_namespace(app);
+  let custom_words = account
+    .as_deref()
+    .map(crate::dictation_words::custom_words_for)
+    .unwrap_or_default();
+  let words = words_of(&custom_words);
   let vocabulary = crate::dictation_words::local_vocabulary(&words);
   let mut cloud = CloudSession::new(app.clone(), cloud_model, language.hint, words);
   if destination == Destination::Cloud {
@@ -503,7 +638,8 @@ fn begin(
       focus: focus.cloned(),
     },
   };
-  let transcription = Transcription::new(engines, destination, local_installed);
+  let transcription = Transcription::new(engines, destination, local_installed)
+    .listening_for(stop_phrases.clone());
   let live =
     Live::start(transcription, recorder.rate, Arc::default()).map_err(|error| {
       tracing::warn!(%error, "dictation transcription failed to start");
@@ -520,6 +656,10 @@ fn begin(
     held: false,
     sounded: false,
     media: None,
+    keying: Keying::Held,
+    stop_phrases,
+    account,
+    custom_words,
   })
 }
 
@@ -533,15 +673,30 @@ const fn globe_key() -> GlobeKey {
   GlobeKey::Unset
 }
 
+/// Where a dictation goes and why recording stopped.
+struct Delivery<'a> {
+  focus: Option<&'a FocusTarget>,
+  /// The dictation typed before, when this one may continue it.
+  continues: Option<&'a dictation_continuation::Previous>,
+  context: &'a CleanupContext,
+  trace: &'a Trace,
+  ending: Ending,
+}
+
 fn finish(
   app: &AppHandle,
   capture: Capture,
-  focus: Option<&FocusTarget>,
-  context: &CleanupContext,
+  delivery: Delivery<'_>,
   worker: &mut Option<Worker>,
-  trace: &Trace,
   moved: &mut Option<dictation_focus::Moved>,
 ) -> Result<Delivered, Failed> {
+  let Delivery {
+    focus,
+    continues,
+    context,
+    trace,
+    ending,
+  } = delivery;
   let Capture {
     recorder,
     mut segmenter,
@@ -551,8 +706,12 @@ fn finish(
     recorded,
     sounded,
     media,
+    stop_phrases,
+    account,
+    custom_words,
     ..
   } = capture;
+  let words = words_of(&custom_words);
   let channels = recorder.channels;
   let rate = recorder.rate;
   let stretches = live.sent();
@@ -606,30 +765,80 @@ fn finish(
     Ended::Failed(failure) => return Err(failure.into()),
     Ended::Cancelled => return Ok(Delivered::Cancelled),
   };
-  let text = text.trim();
+  // The stop phrase goes first, so no later pass reads it as text.
+  let stopped;
+  let text = match ending {
+    Ending::StopPhrase => {
+      stopped = dictation_voice_commands::strip_trailing(&text, &stop_phrases);
+      stopped.as_deref().unwrap_or(text.as_str())
+    }
+    Ending::Key | Ending::Capture(_) => text.as_str(),
+  }
+  .trim();
   if text.is_empty() {
     if lost {
       return Err(Failure::Microphone.into());
     }
+    // Only the stop phrase: the speaker heard what they said.
+    if ending == Ending::StopPhrase {
+      return Ok(Delivered::Empty);
+    }
     // A hold that heard nothing is told unless it was a tap.
     return heard_nothing(held).map(|()| Delivered::Empty);
   }
+  // A spoken instruction is split off next, before any pass reads it as
+  // text: what follows its phrase is for cleanup, never typed.
+  let instructed = dictation_voice_commands::split_instruction(
+    text,
+    &dictation::instruction_phrases(app, &language.speaker),
+  );
+  let (text, spoken) = match &instructed {
+    Some(Instructed { text, instruction }) => {
+      (text.as_str(), Some(instruction.as_str()))
+    }
+    None => (text, None),
+  };
   // The speaker's learned fixes go first, whether cleanup is on or off, so
   // cleanup and the custom words see the words as the speaker writes them.
-  let learned = crate::dictation_learned::apply(app, text);
+  let learned = account.as_deref().map_or_else(
+    || text.to_string(),
+    |account| crate::dictation_learned::apply_for(account, text),
+  );
+  // The forms the speaker says a custom word is misheard as are their own
+  // rewrite too, written as the word whether cleanup is on or off.
+  let learned = dictation_spelling::rewrite_misheard(&learned, &custom_words);
   let text = learned.as_str();
   // Cleanup spells the custom words itself; without it, the words the speech
   // model here missed are spelled on this computer.
   let respelled;
   let text = if transcribed_here && !cleanup_enabled {
-    respelled = dictation_spelling::respell(text, &crate::dictation_words::words(app));
+    respelled = dictation_spelling::respell(text, &words);
     respelled.as_str()
   } else {
     text
   };
+  // Citations are written in the spoken language whether cleanup is on or
+  // off, and cleanup keeps them as written.
+  let cited =
+    dictation_citations::write(text, dictation::citation_form(app), &language.speaker);
+  let text = cited.as_str();
+  let mut instruction_sent = false;
   let ((cleaned, cleanup), cleanup_took) = dictation_trace::timed(|| {
     if cleanup_enabled {
-      let words = crate::dictation_words::words(app);
+      let preferences = dictation::cleanup_preferences(app);
+      let asked = match spoken
+        .map(|spoken| dictation_cleanup::with_spoken_instruction(&preferences, spoken))
+      {
+        Some(Ok(with_spoken)) => {
+          instruction_sent = true;
+          with_spoken
+        }
+        Some(Err(error)) => {
+          tracing::info!(error, "spoken cleanup instruction left out");
+          preferences
+        }
+        None => preferences,
+      };
       dictation_cleanup::clean_up(
         app,
         text,
@@ -637,7 +846,7 @@ fn finish(
         &words,
         context,
         dictation::cleanup_form(app),
-        &dictation::cleanup_preferences(app),
+        &asked,
       )
     } else {
       (None, Cleanup::Off)
@@ -648,8 +857,23 @@ fn finish(
     cleanup,
   }
   .log();
-  let (delivered, insert_took) =
-    dictation_trace::timed(|| deliver(app, text, cleaned.as_deref(), focus, moved));
+  let joining = dictation_continuation::Joining {
+    previous: continues,
+    names: &words,
+    language: language.speaker.first().copied().unwrap_or_default(),
+  };
+  let (delivered, insert_took) = dictation_trace::timed(|| {
+    deliver(
+      app,
+      text,
+      cleaned.as_deref(),
+      Target {
+        focus,
+        joining: &joining,
+      },
+      moved,
+    )
+  });
   let (result, focus_read, kept_in_history) = delivered;
   Line::Insert {
     duration: insert_took,
@@ -657,7 +881,20 @@ fn finish(
     kept_in_history,
   }
   .log();
+  // Told after the text, which matters more.
+  if result.is_ok()
+    && spoken.is_some()
+    && !instruction_applied(instruction_sent, cleanup)
+  {
+    crate::dictation_notice::on_instruction_not_applied(app);
+  }
   result.map(|()| typed(lost, kept_in_history))
+}
+
+/// Whether a spoken instruction reached the typed text: sent with the
+/// dictation, and cleanup applied with it.
+const fn instruction_applied(sent: bool, cleanup: Cleanup) -> bool {
+  sent && matches!(cleanup, Cleanup::Applied)
 }
 
 /// What typing came to: a microphone that stopped midway is still told.
@@ -678,21 +915,19 @@ fn deliver(
   app: &AppHandle,
   text: &str,
   cleaned: Option<&[Segment]>,
-  focus: Option<&FocusTarget>,
+  target: Target<'_>,
   moved: &mut Option<dictation_focus::Moved>,
 ) -> (Result<(), Failed>, Option<Duration>, bool) {
+  let Target { focus, joining } = target;
   // Focus may have moved to a password field meanwhile: such text is
   // neither kept nor typed.
   if dictation_focus::in_password_field(dictation_focus::current(app).as_ref()) {
     return (Err(Failure::PasswordField.into()), None, false);
   }
   let identifier = focus.and_then(|target| target.identifier.as_deref());
+  let plain = dictation_cleanup::typed_text(text, cleaned);
   // Kept before typing, so a dictation that cannot be typed is not lost.
-  let kept = clipboard::keep_dictation(
-    app,
-    &dictation_cleanup::typed_text(text, cleaned),
-    identifier,
-  );
+  let kept = clipboard::keep_dictation(app, &plain, identifier);
   let kept_in_history = kept.is_some();
   if let Some(history_id) = kept {
     dictation::remember_last(
@@ -705,8 +940,19 @@ fn deliver(
     );
   }
   let mut focus_read = None;
-  let typed = type_into_focus(app, text, cleaned, focus, &mut focus_read, moved);
-  let result = typed.map_err(|failure| Failed {
+  let typed = type_into_focus(
+    app,
+    text,
+    cleaned,
+    Target { focus, joining },
+    &mut focus_read,
+    moved,
+  );
+  if let (Ok(typed), Some(target)) = (&typed, focus) {
+    // What went into the field, joined to the dictation before.
+    crate::dictation_edits::after_typing(app, typed, target.process_id());
+  }
+  let result = typed.map(drop).map_err(|failure| Failed {
     failure,
     kept_in_history,
   });
@@ -729,15 +975,23 @@ fn retype(app: &AppHandle, asked_in: Option<&FocusTarget>) {
   // The app focused when it was asked for is the only one typed into.
   let mut focus_read = None;
   let mut moved = None;
+  let alone = dictation_continuation::Joining {
+    previous: None,
+    names: &[],
+    language: "",
+  };
   match type_into_focus(
     app,
     &last.transcript,
     last.cleaned.as_deref(),
-    asked_in,
+    Target {
+      focus: asked_in,
+      joining: &alone,
+    },
     &mut focus_read,
     &mut moved,
   ) {
-    Ok(()) => tracing::info!("dictation retype: typed"),
+    Ok(_typed) => tracing::info!("dictation retype: typed"),
     Err(failure) => tracing::info!(?failure, "dictation retype: nothing typed"),
   }
 }
@@ -787,14 +1041,42 @@ fn discard(live: Live<Engines>, worker: &mut Option<Worker>) {
   }
 }
 
+/// Where a dictation goes: the app pressed in, and the dictation before
+/// that it may continue.
+#[derive(Clone, Copy)]
+struct Target<'a> {
+  focus: Option<&'a FocusTarget>,
+  joining: &'a dictation_continuation::Joining<'a>,
+}
+
+/// Types the dictation into the app pressed in, and returns the text that
+/// went in.
 fn type_into_focus(
   app: &AppHandle,
   text: &str,
   cleaned: Option<&[Segment]>,
-  focus: Option<&FocusTarget>,
+  target: Target<'_>,
   focus_read: &mut Option<Duration>,
   moved: &mut Option<dictation_focus::Moved>,
-) -> Result<(), Failure> {
+) -> Result<String, Failure> {
+  let Target { focus, joining } = target;
+  let typed = type_checked(app, text, cleaned, target, focus_read, moved);
+  match &typed {
+    Ok(strokes) => dictation_continuation::typed(focus, strokes, joining.previous),
+    Err(_) => dictation_continuation::forget(),
+  }
+  typed.map(|strokes| dictation_continuation::typed_text(&strokes))
+}
+
+fn type_checked(
+  app: &AppHandle,
+  text: &str,
+  cleaned: Option<&[Segment]>,
+  target: Target<'_>,
+  focus_read: &mut Option<Duration>,
+  moved: &mut Option<dictation_focus::Moved>,
+) -> Result<Vec<Stroke>, Failure> {
+  let Target { focus, joining } = target;
   // A modifier still held down would turn typed text into shortcuts.
   if !dictation_input::wait_for_released_modifiers() {
     return Err(Failure::ShortcutHeld);
@@ -817,11 +1099,16 @@ fn type_into_focus(
     Insertion::FocusUnconfirmed => return Err(Failure::FocusUnconfirmed),
   }
   let class = AppClass::of(focus.and_then(|target| target.identifier.as_deref()));
-  dictation_input::send(
-    &dictation_cleanup::strokes(text, cleaned, class),
-    Pacing::of(class),
-  )
-  .map_err(|_typing| Failure::Accessibility)
+  let strokes = dictation_continuation::join(
+    dictation_cleanup::strokes(text, cleaned, class),
+    joining,
+    current.as_ref(),
+  );
+  // The field changes now: a watch of the dictation before ends unlearned.
+  crate::dictation_edits::stop();
+  dictation_input::send(&strokes, Pacing::of(class))
+    .map_err(|_typing| Failure::Accessibility)?;
+  Ok(strokes)
 }
 
 /// How one stretch becomes text: stella AI for this dictation, or the
@@ -1390,6 +1677,59 @@ where
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_spoken_instruction_counts_as_applied_only_when_cleanup_took_it() {
+    assert!(instruction_applied(true, Cleanup::Applied));
+    for cleanup in [
+      Cleanup::Off,
+      Cleanup::AppliedWithoutInstructions,
+      Cleanup::Skipped,
+      Cleanup::TimedOut,
+      Cleanup::TooLong,
+    ] {
+      assert!(!instruction_applied(true, cleanup), "{cleanup:?}");
+    }
+    assert!(!instruction_applied(false, Cleanup::Applied));
+  }
+
+  #[test]
+  fn only_a_hands_free_dictation_quiet_after_a_stop_phrase_finishes() {
+    let heard = StopSignals {
+      keying: Keying::Locked,
+      listening: true,
+      quiet: STOP_PAUSE,
+      heard: true,
+      speech_held: false,
+    };
+    assert_eq!(stop_step(heard), StopStep::Finish);
+    let held = StopSignals {
+      keying: Keying::Held,
+      ..heard
+    };
+    assert_eq!(stop_step(held), StopStep::Wait);
+    let off = StopSignals {
+      listening: false,
+      ..heard
+    };
+    assert_eq!(stop_step(off), StopStep::Wait);
+    let talking = StopSignals {
+      quiet: STOP_PAUSE - Duration::from_millis(1),
+      ..heard
+    };
+    assert_eq!(stop_step(talking), StopStep::Wait);
+    let unanswered = StopSignals {
+      heard: false,
+      ..heard
+    };
+    assert_eq!(stop_step(unanswered), StopStep::Ask);
+    // Speech after the answered text is transcribed and asked about first.
+    let more = StopSignals {
+      speech_held: true,
+      ..heard
+    };
+    assert_eq!(stop_step(more), StopStep::Ask);
+  }
 
   #[test]
   fn a_hold_that_heard_nothing_is_reported_unless_it_was_a_tap() {

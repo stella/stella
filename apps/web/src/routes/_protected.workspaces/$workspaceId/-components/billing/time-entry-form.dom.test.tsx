@@ -36,7 +36,8 @@ const WORKSPACE_ID = "00000000-0000-7000-8000-00000000b001";
 const USER_ID = "00000000-0000-7000-8000-00000000b002";
 const DATE_WORKED = "2026-10-01";
 const SUBMIT_LABEL = "Record time";
-const NO_RATE = { hourlyRate: null, currency: null };
+const MATTER_CODES = { scope: "matter", workspaceId: WORKSPACE_ID } as const;
+const NO_RATE = { hourlyRate: null, currency: null, source: null };
 const clients: InstanceType<typeof QueryClient>[] = [];
 
 afterEach(async () => {
@@ -88,13 +89,14 @@ const mount = (role: "owner" | "member" = "owner") => {
   client.setQueryData(entitySummariesOptions(WORKSPACE_ID).queryKey, [
     { id: "work-item-1", name: "Work item" },
   ]);
-  client.setQueryData(billingCodesOptions(WORKSPACE_ID, "task").queryKey, []);
-  client.setQueryData(billingCodesOptions(WORKSPACE_ID, "activity").queryKey, [
+  client.setQueryData(billingCodesOptions(MATTER_CODES, "task").queryKey, []);
+  client.setQueryData(billingCodesOptions(MATTER_CODES, "activity").queryKey, [
     {
       id: toSafeId<"billingCode">("00000000-0000-7000-8000-00000000b003"),
       type: "activity",
       code: "A1",
       label: "Review",
+      scope: "matter",
       active: true,
       sortOrder: 1,
     },
@@ -103,6 +105,7 @@ const mount = (role: "owner" | "member" = "owner") => {
       type: "activity",
       code: "A2",
       label: "Preparation",
+      scope: "matter",
       active: true,
       sortOrder: 2,
     },
@@ -110,6 +113,7 @@ const mount = (role: "owner" | "member" = "owner") => {
   client.setQueryData(rateOptions("A1").queryKey, {
     hourlyRate: 10_000,
     currency: "EUR",
+    source: "matter",
   });
   client.setQueryData(rateOptions("A2").queryKey, NO_RATE);
   render(
@@ -198,6 +202,8 @@ describe("TimeEntryForm activity pricing", () => {
   test("clears the automatic rate and currency when the next activity has no rate", async () => {
     const { submitted } = mount();
     await expectAutomaticRate();
+    // The automatic rate names whose table priced it.
+    screen.getByText(messages.billing.rates.source.matter);
     await chooseActivity("A2");
     await screen.findByText(messages.billing.rates.noRateFound);
     expect(
@@ -205,6 +211,7 @@ describe("TimeEntryForm activity pricing", () => {
         `${formatCurrencyAmount(10_000, "EUR")}${messages.billing.rates.perHour}`,
       ),
     ).toBeNull();
+    expect(screen.queryByText(messages.billing.rates.source.matter)).toBeNull();
     await submit();
     await waitFor(() => expect(submitted).toHaveLength(1));
     expect(submitted.at(0)).toMatchObject({
@@ -300,6 +307,7 @@ test("members without monetary visibility submit time independently of cached ra
   expect(client.getQueryData(rateOptions("A1").queryKey)).toEqual({
     hourlyRate: 10_000,
     currency: "EUR",
+    source: "matter",
   });
   expect(screen.queryByText(messages.billing.rates.hourlyRate)).toBeNull();
   expect(

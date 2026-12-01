@@ -258,6 +258,24 @@
     "expected": "bod jedna programu"
   },
   {
+    "name": "a written subsection alone takes its number",
+    "text": "podle odst. jedna",
+    "languages": ["cs"],
+    "expected": "podle odst.\u00a01"
+  },
+  {
+    "name": "a written form with a decomposed accent still matches",
+    "text": "zákon c\u030c. 89/2012 Sb.",
+    "languages": ["cs"],
+    "expected": "zákon č.\u00a089/2012 Sb."
+  },
+  {
+    "name": "a run of letters longer than any number word is no number",
+    "text": "paragraf aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "languages": ["cs"],
+    "expected": "paragraf aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
     "name": "text without a citation stays",
     "text": "Pošlu smlouvu zítra, odstavce upravím.",
     "languages": ["cs"],

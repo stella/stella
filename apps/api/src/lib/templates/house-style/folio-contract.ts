@@ -293,6 +293,9 @@ export type TemplateInspection = {
    *  what its run properties belong to. Absent from an inspection read
    *  before they were reported. */
   invisibleEffects?: TemplateInvisibleEffect[];
+  /** The sections of the template's main story, as a manifest reports
+   *  them. Absent from an inspection read before they were passed on. */
+  sections?: DocxSection[];
 };
 
 /** A text effect that shows nothing. It can still change how the text is
@@ -471,6 +474,10 @@ export type TemplatePlanSourceItem = {
   outlineLevel?: number;
   /** Table only: the paragraph style of its cells. */
   cellStyleId?: string;
+  /** Table only: the width the table is laid out at, in twentieths of a
+   *  point; its columns and cells are scaled to it. Left out by an engine
+   *  that does not know it. */
+  width?: number;
   /** Table only: placement of single paragraphs inside it. */
   nested?: TemplatePlanNestedParagraph[];
 };

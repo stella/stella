@@ -41,8 +41,8 @@ import {
 import { CORPUS_INDEX_APPEND_CANCEL_REASON } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { advanceCorpusProjectionDesiredStateTx } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
+  CORPUS_PROJECTION_APPEND_START_MARGIN_MS,
   corpusIndexAppendPublishDelayMs,
-  corpusProjectionAppendStartMarginMs,
   corpusProjectionRevisionsQuery,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
@@ -63,6 +63,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { logger } from "@/api/lib/observability/logger";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
+import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -77,9 +78,7 @@ import {
  * An append reservation's lease: an append starts only while its lease covers
  * the generation's start margin, so the fixtures reserve just past it.
  */
-const LEASE_MS =
-  corpusProjectionAppendStartMarginMs(CORPUS_INDEX_MANIFESTS.case_law_v5) +
-  15_000;
+const LEASE_MS = CORPUS_PROJECTION_APPEND_START_MARGIN_MS + 15_000;
 const DELETE_TASK_CREATED_AT = Temporal.Instant.from("2026-08-25T12:00:00Z");
 const LATER_DELETE_TASK_CREATED_AT = Temporal.Instant.from(
   "2026-08-25T12:05:00Z",
@@ -150,22 +149,17 @@ const appendPresenceCensus = async ({
   return census.value;
 };
 
-/** The executor's sequence after a waited request: record, then prove at once. */
-const acceptAndProveAppend = async (
+type AppendLease = {
+  intentId: SafeId<"corpusIndexProjectionIntent">;
+  indexId: string;
+  leaseToken: string;
+};
+
+const acceptAppend = async (
   tx: Transaction,
-  {
-    lease,
-    testNow,
-  }: {
-    lease: {
-      intentId: SafeId<"corpusIndexProjectionIntent">;
-      indexId: string;
-      leaseToken: string;
-    };
-    testNow?: Date;
-  },
-) => {
-  const recorded = (
+  { lease, testNow }: { lease: AppendLease; testNow?: Date | undefined },
+) =>
+  (
     await recordAcceptedCorpusProjectionAppendsTx(tx, {
       accepted: [
         {
@@ -178,20 +172,50 @@ const acceptAndProveAppend = async (
       testNow,
     })
   ).at(0);
-  if (recorded?.status !== "accepted") {
-    return recorded;
-  }
-  return (
+
+/** An exact census proving one committed revision, at `testNow`. */
+const proveAppend = async (
+  tx: Transaction,
+  { lease, testNow }: { lease: AppendLease; testNow?: Date },
+) =>
+  (
     await proveAcceptedCorpusProjectionAppendsTx(tx, {
       indexId: lease.indexId,
       census: await appendPresenceCensus(lease),
-      timing: {
-        type: "request_waited",
-        failureMessage: "projection append is not fully searchable",
-      },
+      timing: await proofTimingAt(tx, { testNow }),
       testNow,
     })
   ).at(0);
+
+const storedPublishBarrier = async (
+  tx: Transaction,
+  intentId: SafeId<"corpusIndexProjectionIntent">,
+): Promise<Date> => {
+  const row = (
+    await tx
+      .select({ barrier: corpusIndexProjectionIntents.appendPublishBarrierAt })
+      .from(corpusIndexProjectionIntents)
+      .where(eq(corpusIndexProjectionIntents.id, intentId))
+  ).at(0);
+  return row?.barrier ?? panic("Expected a stored publish barrier");
+};
+
+/**
+ * The executor's sequence and the prover's: record the engine's acceptance at
+ * `acceptedAt`, then prove the revision exactly at its stored publish barrier.
+ */
+const acceptAndProveAppend = async (
+  tx: Transaction,
+  { lease, acceptedAt }: { lease: AppendLease; acceptedAt?: Date },
+) => {
+  const recorded = await acceptAppend(tx, { lease, testNow: acceptedAt });
+  if (recorded?.status !== "accepted") {
+    return recorded;
+  }
+  return await proveAppend(tx, {
+    lease,
+    testNow: await storedPublishBarrier(tx, lease.intentId),
+  });
 };
 const POL_INDEX_ID = "case_law_v5_pol";
 const INITIAL_RUNNABLE_AT = new Date("2026-08-25T00:00:00.000Z");
@@ -1066,6 +1090,7 @@ test("unknown append cleanup starts its barrier at append start", async () => {
           leaseToken: lease.leaseToken,
           testNow: failureObservedAt,
           errorMessage: "append response was lost",
+          exit: { type: "unknown", rejection: "unknown", fault: "document" },
         }),
     ),
   ).toEqual({ status: "cleanup_pending" });
@@ -1253,6 +1278,7 @@ test("unknown append failures block after five consecutive attempts", async () =
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "append response was lost",
+      exit: { type: "unknown", rejection: "unknown", fault: "document" },
     });
   });
   expect(parked).toEqual({
@@ -1294,7 +1320,7 @@ test("alternating definite and unknown append failures share one attempt count",
         leaseToken: lease.leaseToken,
         testNow: attemptedAt,
         errorMessage: `${rejection} append failure`,
-        rejection,
+        exit: { type: "unknown", rejection, fault: "document" },
       });
     });
     if (index < outcomes.length - 1) {
@@ -1334,7 +1360,7 @@ test("repeated unknown append outcomes block after the fifth actual attempt", as
         leaseToken: lease.leaseToken,
         testNow: attemptedAt,
         errorMessage: "ingest outcome is unknown (including HTTP 404)",
-        rejection: "unknown",
+        exit: { type: "unknown", rejection: "unknown", fault: "document" },
       });
     });
     if (index < 4) {
@@ -1390,7 +1416,7 @@ test("definite append rejections block after two consecutive attempts", async ()
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "append was rejected",
-      rejection: "definite",
+      exit: { type: "unknown", rejection: "definite", fault: "document" },
     });
   });
   const [state] = await db
@@ -1436,7 +1462,7 @@ test("transient engine failures preserve revision attempts", async () => {
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "temporary service failure",
-      rejection: "transient",
+      exit: { type: "unknown", rejection: "transient", fault: "document" },
     });
   });
   const [state] = await db
@@ -1476,7 +1502,7 @@ test("transient engine failures preserve revision attempts", async () => {
       leaseToken: nextLease.leaseToken,
       testNow: beforeLimit,
       errorMessage: "temporary service failure at the retry limit",
-      rejection: "transient",
+      exit: { type: "unknown", rejection: "transient", fault: "document" },
     });
   });
   const [retrying] = await db
@@ -1512,7 +1538,7 @@ test("batch rejection keeps retries singleton until a single rejection blocks", 
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "batch was rejected",
-      rejection: "definite",
+      exit: { type: "unknown", rejection: "definite", fault: "document" },
     });
   });
   const afterBatch = await db
@@ -1543,7 +1569,7 @@ test("batch rejection keeps retries singleton until a single rejection blocks", 
       leaseToken: singleLease.leaseToken,
       testNow: new Date(attemptedAt.getTime() + 5000),
       errorMessage: "single append was rejected",
-      rejection: "definite",
+      exit: { type: "unknown", rejection: "definite", fault: "document" },
     });
   });
   const afterSingle = await db
@@ -1572,7 +1598,7 @@ test("batch rejection keeps retries singleton until a single rejection blocks", 
       leaseToken: secondSingleLease.leaseToken,
       testNow: secondSingleAt,
       errorMessage: "second single append was rejected",
-      rejection: "definite",
+      exit: { type: "unknown", rejection: "definite", fault: "document" },
     });
   });
   const [blocked] = await db
@@ -1742,6 +1768,7 @@ test("a changed desired epoch is not blocked by an old append failure", async ()
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "stale append response was lost",
+      exit: { type: "unknown", rejection: "unknown", fault: "document" },
     });
   });
   const [state] = await db
@@ -1802,6 +1829,7 @@ test("append abandonment locks projection state before its intent", async () => 
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "append response was lost",
+      exit: { type: "unknown", rejection: "unknown", fault: "document" },
     });
   });
   const stateLock = statements.findIndex(
@@ -1819,7 +1847,12 @@ test("append abandonment locks projection state before its intent", async () => 
 });
 
 test("applied census rejects an incomplete multi-document revision", async () => {
-  const appliedAt = new Date("2026-08-25T12:00:00.000Z");
+  const acceptedAt = new Date("2026-08-25T12:00:00.000Z");
+  // The proof applies the revision at its publish barrier.
+  const appliedAt = new Date(
+    acceptedAt.getTime() +
+      corpusIndexAppendPublishDelayMs(CORPUS_INDEX_MANIFESTS.case_law_v5),
+  );
   const leases = await db.transaction(
     async (tx) =>
       await reserveCorpusProjectionIntentsTx(asTestRaw<Transaction>(tx), {
@@ -1827,7 +1860,7 @@ test("applied census rejects an incomplete multi-document revision", async () =>
         generation: "case_law_v5",
         limit: 1,
         leaseMs: 5 * 60_000,
-        testNow: appliedAt,
+        testNow: acceptedAt,
         newIntentId: () => FIRST_INTENT_ID,
         newLeaseToken: () => FIRST_LEASE_TOKEN,
       }),
@@ -1839,7 +1872,7 @@ test("applied census rejects an incomplete multi-document revision", async () =>
         await startCorpusProjectionAppendTx(asTestRaw<Transaction>(tx), {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
-          testNow: appliedAt,
+          testNow: acceptedAt,
         }),
     ),
   ).toBe("started");
@@ -1848,7 +1881,7 @@ test("applied census rejects an incomplete multi-document revision", async () =>
       async (tx) =>
         await acceptAndProveAppend(asTestRaw<Transaction>(tx), {
           lease,
-          testNow: appliedAt,
+          acceptedAt,
         }),
     ),
   ).toMatchObject({ status: "applied" });
@@ -2176,12 +2209,25 @@ test("production transitions preserve PostgreSQL clock ordering under process sk
     ),
   ).toBe("started");
   expect(
+    await withDatabaseClock(async (tx) => await acceptAppend(tx, { lease })),
+  ).toMatchObject({ status: "accepted" });
+  // The barrier counts from the PostgreSQL acceptance instant, and the proof
+  // reads the same clock: the process clock, years behind, would never apply.
+  const publishedAt = new Date(
+    databaseNow.getTime() +
+      corpusIndexAppendPublishDelayMs(CORPUS_INDEX_MANIFESTS.case_law_v5),
+  );
+  expect(
     await withDatabaseClock(
-      async (tx) =>
-        await acceptAndProveAppend(tx, {
-          lease,
-        }),
+      async (tx) => await storedPublishBarrier(tx, FIRST_INTENT_ID),
     ),
+  ).toEqual(publishedAt);
+  expect(
+    await withDatabaseClock(async (tx) => await proveAppend(tx, { lease })),
+  ).toMatchObject({ status: "awaiting_publication" });
+  await setDatabaseClock(publishedAt);
+  expect(
+    await withDatabaseClock(async (tx) => await proveAppend(tx, { lease })),
   ).toMatchObject({ status: "applied" });
 
   // Drift repair is the transition that retires a served revision now.
@@ -2210,10 +2256,6 @@ test("production transitions preserve PostgreSQL clock ordering under process sk
   ).toEqual({ epoch: 2n, generationCount: 1 });
   // Cleanup deletes by query, so it starts only once the engine has
   // certainly published what it is deleting.
-  const publishedAt = new Date(
-    databaseNow.getTime() +
-      corpusIndexAppendPublishDelayMs(CORPUS_INDEX_MANIFESTS.case_law_v5),
-  );
   const cleanupNow = new Date(publishedAt.getTime() + 1000);
   await setDatabaseClock(cleanupNow);
   const cleanup = await withDatabaseClock(
@@ -2372,7 +2414,7 @@ test("production transitions preserve PostgreSQL clock ordering under process sk
       status: "cleanup_pending",
       appendStartedAt: databaseNow,
       appendCommittedAt: databaseNow,
-      appliedAt: databaseNow,
+      appliedAt: publishedAt,
       appendPublishBarrierAt: publishedAt,
       cleanupNotBefore: cleanupNow,
       cleanupStartedAt: null,
@@ -2420,6 +2462,7 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
           leaseToken: firstLease.leaseToken,
           testNow: appendStartedAt,
           errorMessage: "append response was lost",
+          exit: { type: "unknown", rejection: "unknown", fault: "document" },
         }),
     ),
   ).toEqual({ status: "cleanup_pending" });
@@ -3773,7 +3816,7 @@ test("an orphaned erasure applies only after its applied upsert settles", async 
       async (tx) =>
         await acceptAndProveAppend(asTestRaw<Transaction>(tx), {
           lease,
-          testNow: acceptedAt,
+          acceptedAt,
         }),
     ),
   ).toMatchObject({ status: "applied", entityId: DECISION_ID });

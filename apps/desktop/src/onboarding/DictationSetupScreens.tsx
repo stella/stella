@@ -26,6 +26,7 @@ import {
   DESKTOP_PLATFORM,
   useKeyboardLayout,
 } from "../shared/use-clipboard-shortcut";
+import { listenedPhrases } from "../shared/voice-phrases";
 import { DESKTOP_TELEMETRY_WINDOWS } from "../telemetry/desktop-telemetry";
 import { transcriptionChoices } from "./dictation-setup-steps";
 import type {
@@ -80,6 +81,8 @@ export const DictationSetupScreenBody = ({
       return <ContextScreen controls={controls} snapshot={snapshot} />;
     case "words":
       return <WordsScreen controls={controls} />;
+    case "learning":
+      return <LearningScreen controls={controls} snapshot={snapshot} />;
     default:
       screen satisfies never;
       return panic("Unknown dictation setup screen.");
@@ -110,6 +113,7 @@ const MicrophoneScreen = ({
   const dictationT = useTranslations("dictation");
   const shortcut = useShortcut(snapshot);
   const failure = namedDictationFailure(snapshot.failure);
+  const stopPhrase = listenedPhrases(snapshot.stopPhrases).at(0);
   return (
     <>
       <ScreenHeader
@@ -124,6 +128,9 @@ const MicrophoneScreen = ({
         {snapshot.keyMode === "holdOrLock" ? (
           <p className="text-muted-foreground text-sm leading-relaxed text-pretty">
             {t("dictationSetup.microphone.handsFree", { shortcut })}
+            {stopPhrase === undefined
+              ? null
+              : ` ${t("dictationSetup.microphone.stopPhrase", { phrase: stopPhrase })}`}
           </p>
         ) : null}
         <div className="bg-card overflow-hidden rounded-xl border empty:hidden">
@@ -418,6 +425,10 @@ const CloudModel = ({
 const AppScreen = ({ controls, snapshot }: ScreenProps) => {
   const t = useTranslations("onboarding.dictationSetup.app");
   const dictationT = useTranslations("dictation");
+  const instructionPhrase = listenedPhrases(snapshot.instructionPhrases).at(0);
+  const facts = snapshot.cleanup
+    ? [t("sentAppKind"), t("notStored")]
+    : [t("off")];
   return (
     <>
       <ScreenHeader body={t("body")} title={t("title")} />
@@ -436,7 +447,9 @@ const AppScreen = ({ controls, snapshot }: ScreenProps) => {
         />
         <Facts
           facts={
-            snapshot.cleanup ? [t("sentAppKind"), t("notStored")] : [t("off")]
+            snapshot.cleanup && instructionPhrase !== undefined
+              ? [...facts, t("instruction", { phrase: instructionPhrase })]
+              : facts
           }
         />
       </ScreenContent>
@@ -495,6 +508,30 @@ const WordsScreen = ({ controls }: Pick<ScreenProps, "controls">) => {
           onChange={controls.setCustomWords}
           showGroupTitle={false}
           words={controls.snapshot?.customWords ?? []}
+        />
+      </ScreenContent>
+    </>
+  );
+};
+
+/** 6. Learning from the speaker's edits: offered, off until they turn it
+ *  on, with what is read and what is kept. */
+const LearningScreen = ({ controls, snapshot }: ScreenProps) => {
+  const t = useTranslations("onboarding.dictationSetup.learning");
+  const dictationT = useTranslations("dictation.learnFromEdits");
+  return (
+    <>
+      <ScreenHeader body={t("body")} title={t("title")} />
+      <ScreenContent>
+        <SwitchCard
+          checked={snapshot.learnFromEdits === "on"}
+          description={dictationT("description", {
+            seconds: snapshot.learnFromEditsSeconds,
+          })}
+          onChange={(enabled) => {
+            void controls.setLearnFromEdits(enabled ? "on" : "off");
+          }}
+          title={dictationT("title")}
         />
       </ScreenContent>
     </>

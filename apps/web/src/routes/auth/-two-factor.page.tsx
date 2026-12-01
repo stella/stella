@@ -147,6 +147,7 @@ export function TwoFactorPage() {
         <Button
           aria-disabled={backupCode.length === 0 || undefined}
           className={cn(
+            "w-full",
             backupCode.length === 0 && "cursor-not-allowed opacity-64",
           )}
           disabled={verifyTwoFactor.isPending}

@@ -1,19 +1,105 @@
-import { panic, Result } from "better-result";
+import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
+import { resultTx } from "@/api/db/safe-db";
+import type { SafeDbError } from "@/api/db/safe-db-types";
 import { billingCodes, rateEntries } from "@/api/db/schema";
+import type { Transaction } from "@/api/db/types";
 import { billingCodeRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
+import { billingCodeOwnerCondition } from "@/api/lib/billing/rate-table-owner";
+import type { BillingCodeOwner } from "@/api/lib/billing/rate-table-owner";
+import type { SafeId } from "@/api/lib/branded-types";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { lockBillingCode } from "@/api/lib/db/aggregate-lock";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { PG_ERROR } from "@/api/lib/pg-error";
 
-const deleteBillingCodeBodySchema = v.object({
+export const deleteBillingCodeBodySchema = v.object({
   id: resourceIdSchema("billingCode"),
 });
+
+type DeleteBillingCodeOptions = {
+  /** A transaction; firm codes also hold the organization's rate-card lock. */
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  owner: BillingCodeOwner;
+  body: v.InferOutput<typeof deleteBillingCodeBodySchema>;
+  recordAuditEvent: AuditRecorder;
+};
+
+const REFERENCED_CODE_ERROR = {
+  status: 409,
+  code: "billing_code_referenced",
+  message: "Remove the activity rates using this code before deleting it",
+} as const;
+
+/** A delete the rate-line foreign key refused, named as a referenced code. */
+export const billingCodeDeleteFailure = <T>(
+  result: Result<T, HandlerError | SafeDbError>,
+) =>
+  result.isErr() &&
+  DatabaseError.is(result.error) &&
+  result.error.code === PG_ERROR.FOREIGN_KEY_VIOLATION
+    ? Result.err(new HandlerError(REFERENCED_CODE_ERROR))
+    : result;
+
+/** One code deletion for any owner; the matter and firm handlers share it. */
+export const deleteBillingCodeInTx = async ({
+  tx,
+  organizationId,
+  owner,
+  body,
+  recordAuditEvent,
+}: DeleteBillingCodeOptions) => {
+  const ownerCondition = billingCodeOwnerCondition(organizationId, owner);
+  const existing = await lockBillingCode(tx, {
+    id: body.id,
+    ownerCondition,
+  });
+  if (!existing) {
+    return Result.err(
+      new HandlerError({
+        status: 404,
+        code: "billing_code_not_found",
+        message: "Billing code not found",
+      }),
+    );
+  }
+  // A firm code can be named by lines in matters the caller cannot read; the
+  // foreign key refuses those deletes (billingCodeDeleteFailure).
+  const references = await tx
+    .select({ id: rateEntries.id })
+    .from(rateEntries)
+    .where(eq(rateEntries.activityCodeId, body.id))
+    .limit(1);
+  if (references.length > 0) {
+    return Result.err(new HandlerError(REFERENCED_CODE_ERROR));
+  }
+  await tx
+    .delete(billingCodes)
+    .where(and(eq(billingCodes.id, body.id), ownerCondition));
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.DELETE,
+    resourceType: AUDIT_RESOURCE_TYPE.BILLING_CODE,
+    resourceId: body.id,
+    changes: {
+      deleted: {
+        old: {
+          type: existing.type,
+          code: existing.code,
+          label: existing.label,
+        },
+        new: null,
+      },
+    },
+  });
+  return Result.ok({ deleted: true });
+};
 
 const config = {
   contract: "patch",
@@ -32,77 +118,21 @@ const config = {
 
 const deleteBillingCode = createSafeHandler(
   config,
-  async function* ({ safeDb, workspaceId, body, recordAuditEvent }) {
-    const outcome = yield* Result.await(
-      safeDb(async (tx) => {
-        const existing = await lockBillingCode(tx, {
-          id: body.id,
-          workspaceId,
-        });
-        if (!existing) {
-          return { type: "not_found" as const };
-        }
-        const references = await tx
-          .select({ id: rateEntries.id })
-          .from(rateEntries)
-          .where(
-            and(
-              eq(rateEntries.workspaceId, workspaceId),
-              eq(rateEntries.activityCodeId, body.id),
-            ),
-          )
-          .limit(1);
-        if (references.length > 0) {
-          return { type: "referenced" as const };
-        }
-        await tx
-          .delete(billingCodes)
-          .where(
-            and(
-              eq(billingCodes.id, body.id),
-              eq(billingCodes.workspaceId, workspaceId),
-            ),
-          );
-        await recordAuditEvent(tx, {
-          action: AUDIT_ACTION.DELETE,
-          resourceType: AUDIT_RESOURCE_TYPE.BILLING_CODE,
-          resourceId: body.id,
-          changes: {
-            deleted: {
-              old: {
-                type: existing.type,
-                code: existing.code,
-                label: existing.label,
-              },
-              new: null,
-            },
-          },
-        });
-        return { type: "deleted" as const };
-      }),
-    );
-    switch (outcome.type) {
-      case "not_found":
-        return Result.err(
-          new HandlerError({ status: 404, message: "Billing code not found" }),
-        );
-      case "referenced":
-        return Result.err(
-          new HandlerError({
-            status: 409,
-            message:
-              "Remove the activity rates using this code before deleting it",
+  async function* ({ safeDb, session, workspaceId, body, recordAuditEvent }) {
+    const outcome = yield* billingCodeDeleteFailure(
+      await resultTx(
+        safeDb,
+        async (tx) =>
+          await deleteBillingCodeInTx({
+            tx,
+            organizationId: session.activeOrganizationId,
+            owner: { scope: "matter", workspaceId },
+            body,
+            recordAuditEvent,
           }),
-        );
-      case "deleted":
-        break;
-      default: {
-        outcome satisfies never;
-        return panic("Unknown billing code deletion outcome");
-      }
-    }
-
-    return Result.ok({ deleted: true });
+      ),
+    );
+    return Result.ok(outcome);
   },
 );
 

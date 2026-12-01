@@ -243,6 +243,7 @@
     "newEntry": "Neuer Eintrag",
     "nextDay": "Nächster Tag",
     "noMatters": "Keine Akten gefunden. Versuchen Sie eine andere Suche.",
+    "notAvailableHint": "Um aufzuzeichnen, schalten Sie Aktivität in stella unter Einstellungen › Konto › Beta-Funktionen ein. Sie setzt Zeit & Abrechnung voraus.",
     "openAccessibilitySettings": "Einstellungen für Bedienungshilfen öffnen",
     "otherAccountHistory": "Auf diesem Gerät bleibt der Verlauf anderer Konten für {days, plural, one {# Tag} other {# Tage}} gespeichert.",
     "outagesUnreadable": "Die Zeiten, in denen Aktivität nicht aufzeichnen konnte, lassen sich nicht anzeigen.",
@@ -702,6 +703,10 @@
     "webOrigin": "Web-Origin"
   },
   "dictation": {
+    "citations": {
+      "description": "Auf Tschechisch oder Slowakisch diktierte Zitate werden wie in Rechtsvorschriften geschrieben: Aus „paragraf dva odstavec jedna písmeno a“ wird „§ 2 odst. 1 písm. a)“.",
+      "title": "Rechtszitate formatieren"
+    },
     "cleanup": {
       "description": "Korrigiert Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail. Nur der Text, nicht der Ton, wird über stella an den KI-Anbieter Ihrer Organisation gesendet; stella speichert ihn nicht.",
       "descriptionCloud": "stella KI korrigiert außerdem Erkennungsfehler und gesprochene Formatierungen wie „neue Zeile“ oder „fett“ und passt den Text an die App an, etwa an E-Mail.",
@@ -758,6 +763,15 @@
       "full": "Die Liste fasst höchstens {limit, number} Wörter. Entfernen Sie eines, um ein weiteres hinzuzufügen.",
       "group": "Eigene Wörter",
       "input": "Wort oder Namen hinzufügen",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# falsch erkannte Schreibweise} other {# falsch erkannte Schreibweisen}}",
+        "description": "Was das Diktat statt {word} schreibt, etwa ein ähnlich klingendes Wort. stella ersetzt es nach jedem Diktat durch {word}, auch wenn die Überarbeitung mit KI an ist. Die Schreibweisen bleiben auf diesem Computer.",
+        "duplicate": "Das steht schon in der Liste, als Wort oder als falsch erkannte Schreibweise.",
+        "full": "Ein Wort fasst höchstens {limit, number} falsch erkannte Schreibweisen. Entfernen Sie eine, um eine weitere hinzuzufügen.",
+        "input": "Falsch erkannte Schreibweise von {word} hinzufügen",
+        "invalid": "Eine falsch erkannte Schreibweise braucht einen Buchstaben oder eine Ziffer, darf kein | enthalten und höchstens {limit, number} Zeichen lang sein.",
+        "title": "Falsch erkannte Schreibweisen von {word}"
+      },
       "remove": "{word} entfernen",
       "title": "Wörter und Namen, die stella richtig schreiben soll",
       "transfer": {
@@ -773,6 +787,7 @@
         "invalid": "Mit Zeichen, die ein Wort nicht enthalten kann, ausgelassen: {count, number}",
         "listed": "Bereits in der Liste: {count, number}",
         "merge": "Zur Liste hinzufügen",
+        "misheardLeftOut": "Ausgelassene falsch erkannte Schreibweisen: {count, number}",
         "mode": "Art des Imports",
         "notText": "Die Datei ist weder eine Text- noch eine CSV-Datei.",
         "overLimit": "Über der Grenze von {limit, number} Wörtern, ausgelassen: {count, number}",
@@ -861,6 +876,11 @@
       "unavailable": "stella kann {shortcut} auf diesem Computer nicht erkennen. Wählen Sie eine andere Taste.",
       "waiting": "stella erkennt {shortcut}, sobald es Zugriff auf die Bedienungshilfen hat."
     },
+    "instructionPhrases": {
+      "description": "Sagen Sie gegen Ende eines Diktats einen dieser Sprachbefehle und dann, wie der Text geschrieben werden soll, etwa „förmlicher“. Die Überarbeitung folgt dem nur bei diesem Diktat. Die Anweisung wird nie eingegeben und bei ausgeschalteter Überarbeitung weggelassen.",
+      "phrases": "Sprachbefehle, mit denen eine Anweisung beginnt",
+      "title": "Anweisung per Sprache"
+    },
     "keptInHistory": "Jedes Diktat wird außerdem im Zwischenablageverlauf auf diesem Computer gespeichert.",
     "keyMode": {
       "choices": {
@@ -877,6 +897,11 @@
       "description": "Automatisch verwendet die Sprachen der Anzeige und Tastaturen dieses Computers. Sind es mehrere, wird jedes Wort in der Sprache erkannt, in der Sie es sprechen.",
       "noResults": "Keine Sprachen gefunden",
       "title": "Diktiersprache"
+    },
+    "learnFromEdits": {
+      "description": "Aus, bis Sie es einschalten. Bis zu {seconds, number} Sekunden nach einem Diktat liest stella dessen Feld erneut, solange es den Fokus behält, um zu sehen, wie Sie die diktierten Wörter korrigieren. Nie in Passwortfeldern oder Fenstern von stella. Was dabei gelesen wird, bleibt auf diesem Computer und wird danach wieder vergessen; nur die korrigierten Wörter werden behalten, zusammen mit Ihren anderen Korrekturen.",
+      "managed": "Ihre Organisation hat das Lernen aus Ihren Korrekturen deaktiviert.",
+      "title": "Aus Ihren Korrekturen lernen"
     },
     "learned": {
       "delete": "Gelerntes löschen",
@@ -917,6 +942,8 @@
       "chooseModel": "Modell wählen…",
       "dismiss": "Schließen",
       "inputDevice": "Eingang: {device}",
+      "instructionBody": "Der Text wurde ohne sie eingegeben: Die KI-Überarbeitung war aus, nicht verfügbar oder hat sie nicht übernommen.",
+      "instructionTitle": "Ihre gesprochene Anweisung wurde nicht angewendet",
       "limitBody": "Alles, was Sie bis dahin gesagt haben, wurde transkribiert. Starten Sie ein neues Diktat, um fortzufahren.",
       "limitTitle": "Das Diktat hat die Höchstlänge erreicht",
       "missingBody": "Das Diktieren verwendet stattdessen {device}.",
@@ -961,6 +988,7 @@
       "title": "Einstellungen für eine App"
     },
     "preview": {
+      "cancelAgain": "Drücken Sie erneut Esc, um dieses Diktat zu verwerfen.",
       "finishing": "Wird abgeschlossen…",
       "label": "Bisher Diktiertes",
       "listening": "Hört zu…",
@@ -980,6 +1008,11 @@
       "title": "Töne"
     },
     "speechModel": "Sprachmodell",
+    "stopPhrases": {
+      "description": "Sagen Sie beim freihändigen Diktieren einen dieser Sprachbefehle und machen Sie eine kurze Pause, um abzuschließen. Der Befehl wird nicht eingegeben.",
+      "phrases": "Sprachbefehle zum Abschließen",
+      "title": "Per Sprache abschließen"
+    },
     "title": "Diktieren",
     "transcribeRecording": {
       "description": "Wandelt eine Diktiergerätdatei, ein Sprachmemo oder eine Besprechungsaufnahme von bis zu 4 Stunden in Text um.",
@@ -992,11 +1025,16 @@
       "off": "Gesprochene Sprache",
       "title": "Schreiben auf"
     },
+    "voicePhrases": {
+      "hint": "Ein Befehl pro Zeile. Bleibt das Feld leer, gelten die angezeigten Befehle.",
+      "saveFailed": "Die Befehle konnten nicht gespeichert werden. Jeder Befehl braucht mindestens 2 Wörter und 6 Buchstaben und höchstens 60 Zeichen; die Liste fasst bis zu 8 Befehle."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Andere Töne leiser stellen",
         "nothing": "Nichts tun",
-        "pause": "Musik und Spotify pausieren"
+        "pause": "Musik und Spotify pausieren",
+        "pauseMedia": "Wiedergabe pausieren"
       },
       "description": "Was mit anderen Tönen passiert, während stella aufnimmt, damit sie nicht im Text landen. Nach der Aufnahme ist alles wie vorher.",
       "speakersOnly": {
@@ -1062,7 +1100,7 @@
   },
   "notification": {
     "activityStoppedKeychainBody": "Der Schlüsselbund hat nicht rechtzeitig geantwortet. Aktivität zeichnet wieder auf, sobald er antwortet.",
-    "activityStoppedNotAvailableBody": "Aktivität ist für dieses Konto nicht mehr verfügbar. Bisherige Aufzeichnungen bleiben auf diesem Computer.",
+    "activityStoppedNotAvailableBody": "Aktivität ist für dieses Konto nicht eingeschaltet. Schalten Sie sie in stella unter Einstellungen › Konto › Beta-Funktionen ein; sie setzt Zeit & Abrechnung voraus. Bisherige Aufzeichnungen bleiben auf diesem Computer.",
     "activityStoppedNotConfirmedBody": "Seit dem Start konnte stella nicht erreicht werden. Aktivität zeichnet wieder auf, sobald das gelingt.",
     "activityStoppedPolicyBody": "Ihre Organisation hat Aktivität auf diesem Computer deaktiviert. Bisherige Aufzeichnungen bleiben auf diesem Computer.",
     "activityStoppedReconnectBody": "Verbinden Sie Ihr stella-Konto erneut, damit die Aufzeichnung weiterläuft.",
@@ -1147,6 +1185,7 @@
     "dictationSetup": {
       "app": {
         "body": "Die KI-Überarbeitung kann für die App schreiben, in die Sie diktieren: Eine E-Mail liest sich dann wie eine E-Mail und eine Chatnachricht wie eine Chatnachricht.",
+        "instruction": "Um zu ändern, wie ein Diktat geschrieben wird, sagen Sie am Ende „{phrase}“ und dann, wie, etwa „förmlicher“.",
         "notStored": "stella speichert nichts davon.",
         "off": "Ohne Überarbeitung wird der Text so eingetippt, wie er transkribiert wurde, und nichts geht an die KI-Überarbeitung.",
         "sentAppKind": "Sie erfährt die Art der App, etwa E-Mail, Chat oder Dokument, nicht den Namen der App.",
@@ -1156,16 +1195,22 @@
         "body": "Optional und aus, bis Sie es einschalten. Es wird nur beim Start eines Diktats gelesen und geht nur an die KI-Überarbeitung. stella speichert nichts davon.",
         "title": "Mehr Kontext für die Überarbeitung"
       },
+      "learning": {
+        "body": "Wenn Sie ein diktiertes Wort zweimal gleich korrigieren, kann stella es ab dann so schreiben, wie Sie es möchten. Die Funktion bleibt aus, bis Sie sie hier einschalten, und Sie können sie jederzeit in den Einstellungen ausschalten.",
+        "title": "Lernen, wie Sie korrigieren"
+      },
       "microphone": {
         "body": "Halten Sie {shortcut} gedrückt und sprechen Sie, dann erscheint der Text dort, wo Sie schreiben. Erlauben Sie zuerst das Mikrofon, damit stella Sie hört.",
         "bodyMac": "Halten Sie {shortcut} gedrückt und sprechen Sie, dann erscheint der Text dort, wo Sie schreiben. Erlauben Sie zuerst das Mikrofon, damit stella Sie hört, und die Bedienungshilfen, damit stella den Text eintippen kann.",
         "choose": "Mikrofon zum Diktieren",
         "handsFree": "Für ein langes Diktat drücken Sie {shortcut} zweimal kurz hintereinander und sprechen, ohne die Taste zu halten. Drücken Sie sie erneut, um abzuschließen.",
+        "stopPhrase": "Oder sagen Sie „{phrase}“ und machen Sie eine kurze Pause.",
         "title": "Damit stella Sie hört"
       },
       "screens": {
         "app": "Überarbeitung",
         "context": "Kontext",
+        "learning": "Korrekturen",
         "microphone": "Mikrofon",
         "transcription": "Transkription",
         "words": "Wörter"
@@ -1568,7 +1613,7 @@
     "activityRecording": "Aktivität: Aufzeichnung · heute {hours} h",
     "activityResume": "Aufzeichnung fortsetzen",
     "activityStoppedKeychain": "Aktivität: Gestoppt · Schlüsselbund antwortet nicht",
-    "activityStoppedNotAvailable": "Aktivität: Gestoppt · Für dieses Konto nicht verfügbar",
+    "activityStoppedNotAvailable": "Aktivität: Gestoppt · In den Beta-Funktionen von stella einschalten",
     "activityStoppedNotConfirmed": "Aktivität: Gestoppt · stella noch nicht erreicht",
     "activityStoppedPolicy": "Aktivität: Gestoppt · Von Ihrer Organisation deaktiviert",
     "activityStoppedReconnect": "Aktivität: Gestoppt · Erneute Verbindung nötig",

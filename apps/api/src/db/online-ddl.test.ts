@@ -86,7 +86,7 @@ const sqlOf = async (statement: LockTakingStatement): Promise<string> => {
       await session.run(statement);
     },
   });
-  return statements.find((text) => !text.startsWith("SET lock_timeout")) ?? "";
+  return statements.find((text) => !text.startsWith("SET ")) ?? "";
 };
 
 describe("online lock-taking statements", () => {
@@ -480,6 +480,152 @@ test("exhausted statement retries report the same deferred outcome as the gate",
   });
 });
 
+test("writer-blocking work cancelled at its hold budget defers without a retry", async () => {
+  const observedAt = "2026-10-02T12:00:00.000Z";
+  const holdBudgetMs = 50;
+  const config = {
+    ...readOnlineIndexConfig({ DB_LOAD_GATE_BUSY_WINDOWS: "[]" }),
+    longHolderMs: holdBudgetMs,
+  };
+  const statements: string[] = [];
+  let now = 0;
+  const connection: OnlineMigrationConnection = {
+    execute: async (text) => {
+      statements.push(text);
+      if (text.startsWith("DO ")) {
+        now += holdBudgetMs;
+        throw Object.assign(
+          new Error("canceling statement due to statement timeout"),
+          { code: "57014" },
+        );
+      }
+    },
+    query: async (text) => {
+      if (text.includes("advisory")) {
+        return [{ acquired: true }];
+      }
+      if (text.includes("pg_backend_pid")) {
+        return [{ pid: 11, database: "test" }];
+      }
+      return [];
+    },
+    terminate: async () => undefined,
+    release: () => undefined,
+  };
+  const observer: OnlineMigrationConnection = {
+    execute: async () => undefined,
+    query: async (text) => {
+      if (text === LONG_TRANSACTION_SQL) {
+        return [{ ageMs: 0, observedAt }];
+      }
+      if (text === AUTOVACUUM_SQL) {
+        return [{ active: false, observedAt }];
+      }
+      if (text.includes('"stateAgeMs"')) {
+        return [];
+      }
+      if (text.includes("pg_backend_pid")) {
+        return [{ pid: 12, database: "test" }];
+      }
+      return [];
+    },
+    release: () => undefined,
+  };
+  const result = await runGatedTableWork({
+    connection,
+    reserveObserver: async () => observer,
+    target: { tableName: POLICY.tableName, name: POLICY.name },
+    kind: "index_repair",
+    lockRetry: {
+      config: {
+        lockTimeoutsMs: [10, 20],
+        pauseBaseMs: 1,
+        pauseCapMs: 1,
+        budgetMs: 2000,
+      },
+      runtime: {
+        now: () => now,
+        sleep: async () => undefined,
+        random: () => 0,
+      },
+    },
+    gate: {
+      config,
+      clock: () => Date.parse(observedAt),
+      log: () => undefined,
+      ebs: {
+        type: "reader",
+        read: async () => ({
+          indicator: "ebs_balance",
+          kind: "normal",
+          value: 100,
+          threshold: 70,
+          observedAt,
+          reason: "Injected reading",
+        }),
+      },
+      wait: async (_milliseconds, signal) =>
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) {
+            resolve();
+          } else {
+            signal.addEventListener("abort", () => resolve(), { once: true });
+          }
+        }),
+    },
+    work: async (session) => await session.run(createPolicy(POLICY)),
+  });
+  expect(result).toEqual({
+    type: "deferred",
+    step: POLICY.name,
+    retryAfterMs: config.retryMs,
+  });
+  const block = statements.findIndex((text) => text.startsWith("DO "));
+  expect(statements.filter((text) => text.startsWith("DO "))).toHaveLength(1);
+  expect(statements.slice(block - 2, block + 3)).toEqual([
+    "SET statement_timeout = '50ms'",
+    "SET lock_timeout = '10ms'",
+    expect.stringMatching(/^DO /u),
+    "SET lock_timeout = '0'",
+    "SET statement_timeout = '0'",
+  ]);
+});
+
+test("a writer-blocking cancellation before its hold budget is not a hold deferral", async () => {
+  const cancelled = Object.assign(
+    new Error("canceling statement due to user request"),
+    { code: "57014" },
+  );
+  const gate = createUngatedTableGateForTests(
+    {
+      execute: async (text) => {
+        if (text.startsWith("DO ")) {
+          throw cancelled;
+        }
+      },
+      query: async () => [],
+    },
+    {
+      config: {
+        lockTimeoutsMs: [10],
+        pauseBaseMs: 1,
+        pauseCapMs: 1,
+        budgetMs: 2000,
+      },
+      runtime: { now: () => 0, sleep: async () => undefined, random: () => 0 },
+    },
+  );
+  expect(
+    await rejectionOf(
+      gate.run({
+        target: { tableName: POLICY.tableName, name: POLICY.name },
+        kind: "index_repair",
+        work: async (session) => await session.run(createPolicy(POLICY)),
+      }),
+    ),
+  ).toBe(cancelled);
+});
+
 describe("online ACCESS EXCLUSIVE statements", () => {
   test("each runs atomically and declares its writer-blocking lock class", async () => {
     const created =
@@ -623,8 +769,9 @@ describe("online ACCESS EXCLUSIVE statements", () => {
       },
     });
 
-    expect(events.at(1)?.startsWith("DO ")).toBe(true);
-    expect([events.at(0), events.at(2), events.at(3)]).toEqual([
+    expect(events.at(0)?.startsWith("SET statement_timeout = '")).toBe(true);
+    expect(events.at(2)?.startsWith("DO ")).toBe(true);
+    expect([events.at(1), events.at(3), events.at(4)]).toEqual([
       "SET lock_timeout = '100ms'",
       "SET lock_timeout = '0'",
       "pause",
@@ -677,7 +824,10 @@ describe("online ACCESS EXCLUSIVE statements", () => {
       cause: lockFailure,
     });
     expect(statements.filter((text) => text.startsWith("DO "))).toHaveLength(2);
-    expect(statements.at(-1)).toBe("SET lock_timeout = '0'");
+    expect(statements.slice(-2)).toEqual([
+      "SET lock_timeout = '0'",
+      "SET statement_timeout = '0'",
+    ]);
     expect(statements.some((text) => text.startsWith("ANALYZE"))).toBe(false);
   });
 

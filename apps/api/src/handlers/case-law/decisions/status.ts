@@ -14,7 +14,7 @@ import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import { caseLawSourcePlacement } from "@/api/handlers/case-law/decisions/coverage";
 import {
   CASE_LAW_COVERAGE_HEALTH,
-  caseLawCountryHealth,
+  caseLawCountryFreshness,
   type CaseLawCoverageHealth,
   caseLawSourceHealth,
 } from "@/api/handlers/case-law/decisions/coverage-health";
@@ -30,6 +30,7 @@ import {
   isCaseLawPopulationBuilding,
   populationCountsCacheVersion,
 } from "@/api/lib/case-law/population-count-freshness";
+import { caseLawPopulationRows } from "@/api/lib/case-law/population-counts";
 import { redistributableCaseLawSource } from "@/api/lib/case-law/redistribution";
 import { type BoundedReadResult, readBounded } from "@/api/lib/db/read-bounded";
 import { errorTag } from "@/api/lib/errors/utils";
@@ -63,10 +64,27 @@ export type CaseLawCorpusStatus = {
   updatedAt: string | null;
   /**
    * The country's health as the coverage page states it: the same sources,
-   * the same windows and the same worst-of rule, so the badge and the page
-   * cannot disagree about whether the country is current.
+   * the same windows and the same decision-weighted rule, so the badge and
+   * the page cannot disagree about whether the country is current.
    */
   health: CaseLawCoverageHealth;
+  /** The instant `health` speaks for; see `CaseLawCountryFreshness`. */
+  syncedAt: string | null;
+  /**
+   * The country's sources, each with its own state, so the badge can name
+   * the ones behind the headline instead of leaving them to the coverage page.
+   */
+  sources: readonly CaseLawCorpusStatusSource[];
+};
+
+type CaseLawCorpusStatusSource = {
+  adapterKey: string;
+  /** The publisher as it names itself; never translated. */
+  name: string;
+  publicHomeUrl: string;
+  health: CaseLawCoverageHealth;
+  /** ISO 8601; null before the first sync. */
+  lastSyncAt: string | null;
 };
 
 class CorpusStatusError extends TaggedError("CorpusStatusError")<{
@@ -137,10 +155,13 @@ type CaseLawSourceHealthRow = {
   enabled: boolean;
   lastSyncAt: Date | null;
   importSnapshotDate: string | null;
+  /** Searchable decisions, as the coverage page counts them: the source's weight. */
+  publishedDecisions: number;
 };
 
 /**
- * The redistributable sources with only what their health is judged from.
+ * The redistributable sources with only what their health is judged from,
+ * and the decisions each holds from the maintained population counts.
  * The source table carries no country; the adapter's manifest places each
  * row, as it does for the coverage page. A registry past the bound is
  * reported as such: a truncated list could leave out the one stalled source.
@@ -149,8 +170,10 @@ export const readCaseLawSourceHealthQuery = definePublicLawSharedQuery(
   PUBLIC_LAW_SHARED_QUERY.caseLawSourceHealth,
   async (
     tx: CaseLawPublicReadTransaction,
-  ): Promise<BoundedReadResult<CaseLawSourceHealthRow>> =>
-    await readBounded(
+    excludedSourceIds: readonly string[],
+  ): Promise<BoundedReadResult<CaseLawSourceHealthRow>> => {
+    const population = caseLawPopulationRows(tx, excludedSourceIds);
+    return await readBounded(
       tx
         .select({
           id: caseLawSources.id,
@@ -158,12 +181,19 @@ export const readCaseLawSourceHealthQuery = definePublicLawSharedQuery(
           enabled: caseLawSources.enabled,
           lastSyncAt: caseLawSources.lastSyncAt,
           importSnapshotDate: caseLawSources.importSnapshotDate,
+          // The court partition, as the coverage page sums a source's
+          // published decisions, so the two weigh a source alike.
+          publishedDecisions: sql<number>`coalesce(sum(${population.total})
+            FILTER (WHERE ${population.kind} = 'court'), 0)::integer`,
         })
         .from(caseLawSources)
+        .leftJoin(population, eq(population.sourceId, caseLawSources.id))
         .where(redistributableCaseLawSource)
+        .groupBy(caseLawSources.id)
         .orderBy(caseLawSources.adapterKey),
       CASE_LAW_SOURCE_ROWS_BOUND,
-    ),
+    );
+  },
 );
 
 type CorpusStatusLoad = CorpusUpdatedAtRead & {
@@ -188,11 +218,18 @@ type CorpusStatusLoad = CorpusUpdatedAtRead & {
  * windows are measured from the same instant the coverage page measures them
  * from and a cached snapshot never states a verdict its window has passed.
  */
-export type CaseLawCorpusSnapshot = Omit<CaseLawCorpusStatus, "health"> & {
-  sources: readonly (Pick<CaseLawSourceHealthRow, "enabled" | "lastSyncAt"> & {
-    /** What the source's manifest declares it reads. */
-    edition: AdapterEdition;
-  })[];
+export type CaseLawCorpusSnapshot = Omit<
+  CaseLawCorpusStatus,
+  "health" | "sources" | "syncedAt"
+> & {
+  sources: readonly (Pick<
+    CaseLawSourceHealthRow,
+    "adapterKey" | "enabled" | "lastSyncAt" | "publishedDecisions"
+  > &
+    Pick<CaseLawCorpusStatusSource, "name" | "publicHomeUrl"> & {
+      /** What the source's manifest declares it reads. */
+      edition: AdapterEdition;
+    })[];
 };
 
 const corpusStatusError = (fallback: string) => (cause: unknown) =>
@@ -271,7 +308,14 @@ export const loadCaseLawCorpusSnapshot = async ({
     decisions: bucket?.count ?? 0,
     updatedAt: updatedAt.value,
     sources: sources.value.rows.flatMap(
-      ({ adapterKey, enabled, id, importSnapshotDate, lastSyncAt }) => {
+      ({
+        adapterKey,
+        enabled,
+        id,
+        importSnapshotDate,
+        lastSyncAt,
+        publishedDecisions,
+      }) => {
         // Placed the way the coverage page places it: a key no registry
         // knows, and an import with no completed run, belong to no country.
         const placement = caseLawSourcePlacement({
@@ -282,7 +326,17 @@ export const loadCaseLawCorpusSnapshot = async ({
           withheld.has(String(id)) ||
           placement.country !== country
           ? []
-          : [{ edition: placement.edition, enabled, lastSyncAt }];
+          : [
+              {
+                adapterKey,
+                edition: placement.edition,
+                enabled,
+                lastSyncAt,
+                name: placement.publisher,
+                publicHomeUrl: placement.publicHomeUrl,
+                publishedDecisions,
+              },
+            ];
       },
     ),
   });
@@ -292,16 +346,33 @@ export const loadCaseLawCorpusSnapshot = async ({
 export const caseLawCorpusStatusAt = (
   { decisions, updatedAt, sources, countsFreshness }: CaseLawCorpusSnapshot,
   now: Date,
-): CaseLawCorpusStatus => ({
-  ...(countsFreshness ? { countsFreshness } : {}),
-  decisions,
-  updatedAt,
-  health: caseLawCountryHealth(
-    sources.map(({ edition, enabled, lastSyncAt }) =>
-      caseLawSourceHealth({ edition, enabled, lastSyncAt, now }),
+): CaseLawCorpusStatus => {
+  const judged = sources.map(
+    ({ adapterKey, name, publicHomeUrl, publishedDecisions, ...source }) => ({
+      adapterKey,
+      name,
+      publicHomeUrl,
+      health: caseLawSourceHealth({ ...source, now }),
+      lastSyncAt: source.lastSyncAt?.toISOString() ?? null,
+      publishedDecisions,
+    }),
+  );
+  return {
+    ...(countsFreshness ? { countsFreshness } : {}),
+    decisions,
+    updatedAt,
+    ...caseLawCountryFreshness(judged),
+    sources: judged.map(
+      ({ adapterKey, health, lastSyncAt, name, publicHomeUrl }) => ({
+        adapterKey,
+        name,
+        publicHomeUrl,
+        health,
+        lastSyncAt,
+      }),
     ),
-  ),
-});
+  };
+};
 
 const STATUS_CACHE_TTL_MS = 5 * 60 * 1000;
 const STATUS_CACHE_MAX_ENTRIES = 16;
@@ -328,6 +399,8 @@ const EMPTY_STATUS: CaseLawCorpusStatus = {
   decisions: 0,
   updatedAt: null,
   health: CASE_LAW_COVERAGE_HEALTH.UNKNOWN,
+  syncedAt: null,
+  sources: [],
 };
 
 /** No count is stated while the seed is pending; the state says why. */
@@ -393,7 +466,11 @@ export const readCaseLawCorpusStatusHandler = async (
       await caseLawDb(
         async (tx) => await readCaseLawCorpusStatusQuery(tx, read),
       ),
-    readSources: async () => await caseLawDb(readCaseLawSourceHealthQuery),
+    readSources: async () =>
+      await caseLawDb(
+        async (tx) =>
+          await readCaseLawSourceHealthQuery(tx, excludedSourceIds.value),
+      ),
   });
   if (Result.isError(result)) {
     return unavailableCorpusStatus(result.error);

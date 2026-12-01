@@ -34,6 +34,7 @@ export const SSO_CALLBACK_ERROR_CODES = [
   "sso_account_link_unavailable",
   "sso_provider_replaced",
   "sso_nonce_mismatch",
+  "sso_browser_mismatch",
   "sso_sign_in_failed",
 ] as const;
 
@@ -157,6 +158,9 @@ export type TestOidcSsoProviderBody = v.InferOutput<
   typeof testOidcSsoProviderBodySchema
 >;
 
+/** The largest seat limit an organization's SSO policy accepts. */
+export const ORGANIZATION_SSO_SEAT_LIMIT_MAX = 100_000;
+
 export const updateOrganizationSsoPolicyBodySchema =
   /* @__PURE__ */ v.strictObject({
     requirement: v.picklist(ORGANIZATION_SSO_POLICY_REQUIREMENTS),
@@ -165,7 +169,12 @@ export const updateOrganizationSsoPolicyBodySchema =
     ),
     seatLimit: v.optional(
       v.nullable(
-        v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100_000)),
+        v.pipe(
+          v.number(),
+          v.integer(),
+          v.minValue(1),
+          v.maxValue(ORGANIZATION_SSO_SEAT_LIMIT_MAX),
+        ),
       ),
     ),
   });

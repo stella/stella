@@ -470,6 +470,58 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.ORGANIZATION, RESOURCE_TYPE.USER],
   },
+  // The team's billing codes, offered in every matter beside its own.
+  createTeamBillingCode: {
+    writes: [
+      { type: "handler-route", method: "PUT", route: "/firm-billing-codes" },
+    ],
+    resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
+  updateTeamBillingCode: {
+    writes: [
+      { type: "handler-route", method: "PATCH", route: "/firm-billing-codes" },
+    ],
+    resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
+  deleteTeamBillingCode: {
+    writes: [
+      { type: "handler-route", method: "DELETE", route: "/firm-billing-codes" },
+    ],
+    resources: [RESOURCE_TYPE.BILLING_CODE],
+  },
+  // The team's and clients' rate cards and their rate lines.
+  createRateCard: {
+    writes: [{ type: "handler-route", method: "PUT", route: "/rate-cards" }],
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  updateRateCard: {
+    writes: [{ type: "handler-route", method: "PATCH", route: "/rate-cards" }],
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  deleteRateCard: {
+    writes: [{ type: "handler-route", method: "DELETE", route: "/rate-cards" }],
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  createRateCardEntry: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "PUT",
+        route: "/rate-cards/:rateTableId/entries",
+      },
+    ],
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
+  deleteRateCardEntry: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "DELETE",
+        route: "/rate-cards/:rateTableId/entries",
+      },
+    ],
+    resources: [RESOURCE_TYPE.RATE_TABLE, RESOURCE_TYPE.RATE_ENTRY],
+  },
   // An administrator turns the decision model on or off for verification
   // verdicts; the organization's AI configuration read shows the switch.
   saveOrganizationSsoPolicy: {

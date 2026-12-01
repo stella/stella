@@ -3,6 +3,7 @@ import { panic } from "better-result";
 
 import type { OnboardingSnapshot } from "../src/onboarding/onboarding-types";
 import type { DictationSnapshot } from "../src/onboarding/use-dictation";
+import { isCustomWords } from "../src/shared/custom-words";
 import type { PermissionsSnapshot } from "../src/shared/permissions";
 
 /**
@@ -21,6 +22,10 @@ export const DICTATION_OFF = {
   enabled: false,
   failure: null,
   holdKey: "combination",
+  instructionPhrases: {
+    builtIn: ["pokyn k úpravě", "cleanup instruction"],
+    mode: "builtIn",
+  },
   keyMode: "holdOrLock",
   keys: { code: "Space", modifiers: ["control", "alt"] },
   model: { status: "missing" },
@@ -29,7 +34,13 @@ export const DICTATION_OFF = {
   shareTextBeforeCursor: false,
   shareWindowTitle: false,
   shortcutTaken: false,
+  stopPhrases: {
+    builtIn: ["konec diktátu", "end dictation", "stop dictation"],
+    mode: "builtIn",
+  },
   textBeforeCursorAvailable: true,
+  learnFromEdits: "off",
+  learnFromEditsSeconds: 30,
 } satisfies DictationSnapshot;
 
 export const DICTATION_STEP = {
@@ -136,6 +147,12 @@ const changed = (
       return { ...dictation, shareWindowTitle: enabledArgument(args) };
     case "dictation_set_share_text_before_cursor":
       return { ...dictation, shareTextBeforeCursor: enabledArgument(args) };
+    case "dictation_set_learn_from_edits": {
+      const choice = argument(args, "choice");
+      return choice === "on" || choice === "off"
+        ? { ...dictation, learnFromEdits: choice }
+        : panic("unknown learn-from-edits choice");
+    }
     case "dictation_set_destination": {
       const destination = argument(args, "destination");
       if (destination === "cloud" && dictation.cloudAccess !== "available") {
@@ -153,8 +170,7 @@ const changed = (
     }
     case "dictation_set_custom_words": {
       const words = argument(args, "words");
-      return Array.isArray(words) &&
-        words.every((word) => typeof word === "string")
+      return isCustomWords(words)
         ? { ...dictation, customWords: words }
         : panic("unknown words");
     }

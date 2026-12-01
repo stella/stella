@@ -1503,6 +1503,26 @@ const organizationKeyed = ({
   second: sql`hashtext(${id.organizationId})`,
   order: [aggregate, id.organizationId],
 });
+const organizationUserKeyed = ({
+  aggregate,
+  id,
+}: {
+  aggregate: AggregateName;
+  id: { organizationId: string; userId: string };
+}) => ({
+  second: sql`hashtext(${JSON.stringify([id.organizationId, id.userId])})`,
+  order: [aggregate, id.organizationId, id.userId],
+});
+const workspaceKeyed = ({
+  aggregate,
+  id,
+}: {
+  aggregate: AggregateName;
+  id: { workspaceId: string };
+}) => ({
+  second: sql`hashtext(${id.workspaceId})`,
+  order: [aggregate, id.workspaceId],
+});
 const advisoryResource = (options: AdvisoryIdentityOptions) => {
   switch (options.aggregate) {
     case "organizationObjectIntent":
@@ -1553,8 +1573,7 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
     case "sampleCase":
       return {
         first: sql`hashtext('lists.sample-case')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "professionalUseAcceptance":
       return {
@@ -1582,50 +1601,42 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
     case "chatToolGrants":
       return {
         first: sql`hashtext('chat.tool-grants')`,
-        second: sql`hashtext(${JSON.stringify([options.id.organizationId, options.id.userId])})`,
-        order: [
-          options.aggregate,
-          options.id.organizationId,
-          options.id.userId,
-        ],
+        ...organizationUserKeyed(options),
       };
     case "billingDraftSettings":
       return {
         first: sql`${BILLING_DRAFT_SETTINGS_LOCK_NAMESPACE}::integer`,
         ...organizationKeyed(options),
       };
-    case "desktopRunnerCapacity":
-      return {
-        first: sql`hashtext('desktop-runner-capacity')`,
-        second: sql`hashtext(${JSON.stringify([options.id.organizationId, options.id.userId])})`,
-        order: [
-          options.aggregate,
-          options.id.organizationId,
-          options.id.userId,
-        ],
-      };
     case "fileComparisonCapacity":
       return {
         first: sql`${0x0f_10_cc_b2}::integer`,
         ...organizationKeyed(options),
       };
+    case "rateCardOrganization":
+      return {
+        first: sql`${0x0f_10_cc_b9}::integer`,
+        ...organizationKeyed(options),
+      };
+    case "desktopRunnerCapacity":
+      return {
+        first: sql`hashtext('desktop-runner-capacity')`,
+        ...organizationUserKeyed(options),
+      };
     case "billingCodeCapacity":
       return {
         first: sql`hashtext('billing-code-capacity')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "expenseCapacity":
       return {
         first: sql`hashtext('expense-capacity')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "rateTableWorkspace":
       return {
         first: sql`hashtext('rate-table-workspace')`,
-        second: sql`hashtext(${options.id.workspaceId})`,
-        order: [options.aggregate, options.id.workspaceId],
+        ...workspaceKeyed(options),
       };
     case "mcpOAuthState":
       return {
@@ -3289,9 +3300,11 @@ type LockDeductedAdvancesOptions = {
 
 /**
  * Locks the advances a final invoice deducts, in id order, after the caller
- * holds the final invoice's own lock. The payment owner locks an advance's
- * row before it reads the paid sum, so a deduction and a payment void of one
- * advance are serialized and each sees the other's committed amounts.
+ * holds the final invoice's own lock, and returns the ids it locked. The
+ * payment owner locks an advance's row before it reads the paid sum, so a
+ * deduction and a payment void of one advance are serialized and each sees
+ * the other's committed amounts. The caller reads what it checks about the
+ * locked rows itself.
  */
 export const lockDeductedAdvances = async (
   tx: Transaction,
@@ -3300,17 +3313,7 @@ export const lockDeductedAdvances = async (
   advanceInvoiceIds.length === 0
     ? []
     : await tx
-        .select({
-          id: invoices.id,
-          status: invoices.status,
-          documentType: invoices.documentType,
-          currency: invoices.currency,
-          sellerProfileId: invoices.sellerProfileId,
-          clientId: invoices.clientId,
-          workspaceId: invoices.workspaceId,
-          invoiceNumber: invoices.invoiceNumber,
-          invoiceDate: invoices.invoiceDate,
-        })
+        .select({ id: invoices.id })
         .from(invoices)
         .where(
           and(
@@ -3964,13 +3967,14 @@ export const lockCaseLawFallbackIdentities = async ({
 
 type LockBillingCodeOptions = {
   id: SafeId<"billingCode">;
-  workspaceId: SafeId<"workspace">;
+  /** Selects exactly the codes of the caller's owner (firm or matter). */
+  ownerCondition: SQL;
 };
 
 /** Fence new rate references before checking whether a code may be deleted. */
 export const lockBillingCode = async (
   tx: Transaction,
-  { id, workspaceId }: LockBillingCodeOptions,
+  { id, ownerCondition }: LockBillingCodeOptions,
 ) =>
   (
     await tx
@@ -3981,9 +3985,7 @@ export const lockBillingCode = async (
         label: billingCodes.label,
       })
       .from(billingCodes)
-      .where(
-        and(eq(billingCodes.id, id), eq(billingCodes.workspaceId, workspaceId)),
-      )
+      .where(and(eq(billingCodes.id, id), ownerCondition))
       .limit(1)
       .for("update")
   ).at(0);
@@ -4631,6 +4633,12 @@ type CorpusProjectionReservationQueueOptions = {
   fullRequestsOnly?: boolean;
   /** Entities the caller will not take this time; they keep their place. */
   skipEntityIds?: readonly string[];
+  /**
+   * `claim` (a reservation) locks what it reads and skips rows another
+   * reservation holds; `peek` (a read of how far behind a route is) locks
+   * nothing, so it never makes a reservation skip a row.
+   */
+  lock?: "claim" | "peek";
 };
 
 /** One position in the reservation queue's order. */
@@ -4657,15 +4665,17 @@ export const corpusProjectionReservationQueue = (
     after = null,
     fullRequestsOnly = false,
     skipEntityIds = [],
+    lock = "claim",
   }: CorpusProjectionReservationQueueOptions,
 ) => {
   const runnableAt = sql<Date>`coalesce(
     ${corpusIndexProjectionStates.retryNotBefore},
     ${corpusIndexProjectionStates.updatedAt}
   )`;
-  return tx
+  const queue = tx
     .select({
       runnableAt: sql<string>`(${runnableAt})::text`,
+      runnableAtMs: sql<number>`(extract(epoch FROM ${runnableAt}) * 1000)::float8`,
       entityId: corpusIndexProjectionStates.entityId,
       epoch: corpusIndexProjectionStates.desiredEpoch,
       fingerprint: corpusIndexProjectionStates.desiredFingerprint,
@@ -4723,11 +4733,19 @@ export const corpusProjectionReservationQueue = (
       ),
     )
     .orderBy(asc(runnableAt), asc(corpusIndexProjectionStates.entityId))
-    .limit(limit)
-    .for("update", {
-      of: corpusIndexProjectionStates,
-      skipLocked: true,
-    });
+    .limit(limit);
+  switch (lock) {
+    case "claim":
+      return queue.for("update", {
+        of: corpusIndexProjectionStates,
+        skipLocked: true,
+      });
+    case "peek":
+      return queue;
+    default:
+      lock satisfies never;
+      return panic(`Unhandled reservation queue lock: ${String(lock)}`);
+  }
 };
 
 /**

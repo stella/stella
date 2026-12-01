@@ -324,7 +324,7 @@ jobs:
           CI_IMAGE_MIRROR_ENABLED: ${{ github.event.pull_request.head.repo.fork != true && github.token != '' }}
         run: |
           set -euo pipefail
-          POSTGRES_IMAGE="$(bun .workflow-tooling/scripts/ci-service-images.ts --image docker.io/library/postgres:18.6@sha256:e3d24f6906d0760bf4da0dae872415391ededefad23fd471c47dc53b0ddf3c42)"
+          POSTGRES_IMAGE="$(bun .workflow-tooling/scripts/ci-service-images.ts --image docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328)"
           REDIS_IMAGE="$(bun .workflow-tooling/scripts/ci-service-images.ts --image docker.io/library/redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53)"
           bash .workflow-tooling/scripts/retry.sh docker pull "$POSTGRES_IMAGE"
           bash .workflow-tooling/scripts/retry.sh docker pull "$REDIS_IMAGE"
@@ -1640,7 +1640,7 @@ jobs:
 
       - name: Mint deployment contract read token
         id: contract-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.STELLA_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
@@ -1754,6 +1754,16 @@ jobs:
             exit 0
           fi
           bash "$GH_RETRY_SCRIPT" release edit "$RELEASE_REF" --draft=false --latest=false
+      # Earlier RCs of this version and earlier releases whose promotion
+      # failed stay drafts forever otherwise. Housekeeping only: a failed
+      # deletion warns and the next stable release retries it, so it never
+      # holds back what waits on this job.
+      - name: Delete drafts this release supersedes
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}
+        run: bash scripts/prune-superseded-release-drafts.sh "$GITHUB_REPOSITORY" "$RELEASE_REF"
 
   publish-latest:
     runs-on: ubuntu-24.04
@@ -1966,7 +1976,7 @@ jobs:
           persist-credentials: false
       - name: Mint proof dispatch token
         id: app-token
-        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ vars.STELLA_RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.STELLA_RELEASE_APP_PRIVATE_KEY }}
