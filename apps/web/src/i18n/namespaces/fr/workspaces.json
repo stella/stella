@@ -438,6 +438,7 @@
     "notFound": "Tâche introuvable",
     "openWorkflowRun": "Ouvrir l'exécution du flux de travail",
     "overdue": "En retard",
+    "overdueDueDate": "<status>En retard</status> · {date}",
     "owner": "Pris en charge par",
     "priority": "Priorité",
     "priorityValues": {

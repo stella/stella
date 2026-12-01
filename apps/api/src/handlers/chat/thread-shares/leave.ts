@@ -1,0 +1,115 @@
+import { Result } from "better-result";
+import { and, eq } from "drizzle-orm";
+
+import { chatThreadsChangedRealtimeEvent } from "@stll/api-contract";
+import {
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  CHAT_THREAD_SHARE_TARGET,
+} from "@stll/api-contract/chat-thread-shares";
+
+import { abortableTx, abortTransaction } from "@/api/db/safe-db";
+import { chatThreads, chatThreadShares } from "@/api/db/schema";
+import {
+  chatThreadAccessColumns,
+  readableChatThreadPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
+import {
+  CHAT_THREAD_SHARE_EVENT,
+  memberShareOf,
+  notParticipantError,
+  shareAuditEvent,
+  threadParams,
+} from "@/api/handlers/chat/thread-shares/shared";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import type { HandlerConfig } from "@/api/lib/api-handlers";
+import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { noResourceSetUpdates } from "@/api/lib/resource-set-realtime";
+import { broadcastToUser } from "@/api/lib/sse";
+
+const config = {
+  contract: "patch",
+  permissions: { chat: ["update"] },
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  mcp: { type: "internal", reason: "chat_thread_ui" },
+  params: threadParams,
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Deletes only the share naming the caller; the delete is atomic and no other row reads or depends on it.",
+  },
+  realtime: noResourceSetUpdates(
+    "Per-person chat lists: the caller's own devices learn of it from the chat-threads.changed user event this handler sends.",
+  ),
+} satisfies HandlerConfig;
+
+/**
+ * Leave a thread shared with the caller by name. A thread the caller reads
+ * only through its matter share cannot be left: only its owner ends that.
+ */
+const leaveChatThread = createSafeRootHandler(
+  config,
+  async function* ({
+    params: { threadId },
+    recordAuditEvent,
+    safeDb,
+    session,
+    user,
+  }) {
+    const organizationId = session.activeOrganizationId;
+    const reader = { organizationId, userId: user.id };
+    yield* Result.await(
+      abortableTx(safeDb, async (tx) => {
+        // Read before the delete: the share being removed may be what makes
+        // the thread readable. A participant who has lost the thread's matter
+        // can still leave; the entry then names no matter.
+        const thread = (
+          await tx
+            .select({
+              workspaceId: chatThreads.workspaceId,
+              ...chatThreadAccessColumns(reader),
+            })
+            .from(chatThreads)
+            .where(
+              and(
+                eq(chatThreads.id, threadId),
+                readableChatThreadPredicate(reader),
+              ),
+            )
+            .limit(1)
+        ).at(0);
+        const deleted = (
+          await tx
+            .delete(chatThreadShares)
+            .where(memberShareOf({ threadId, organizationId, userId: user.id }))
+            .returning({ role: chatThreadShares.role })
+        ).at(0);
+        if (deleted === undefined) {
+          abortTransaction(
+            thread !== undefined && thread.ownerUserId !== user.id
+              ? new HandlerError({
+                  status: 409,
+                  code: CHAT_THREAD_SHARE_REFUSAL_CODE.matterShareCannotBeLeft,
+                  message:
+                    "You see this chat because it is shared with everyone in its matter. Only the person who owns it can stop sharing it.",
+                })
+              : notParticipantError(),
+          );
+        }
+        await recordAuditEvent(
+          tx,
+          shareAuditEvent({
+            threadId,
+            workspaceId: thread?.workspaceId ?? null,
+            target: { type: CHAT_THREAD_SHARE_TARGET.member, userId: user.id },
+            event: CHAT_THREAD_SHARE_EVENT.left,
+            role: { old: deleted.role, new: null },
+          }),
+        );
+      }),
+    );
+    broadcastToUser(user.id, organizationId, chatThreadsChangedRealtimeEvent());
+    return Result.ok({ left: true });
+  },
+);
+
+export default leaveChatThread;

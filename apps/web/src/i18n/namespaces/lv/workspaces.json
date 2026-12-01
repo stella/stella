@@ -438,6 +438,7 @@
     "notFound": "Uzdevums nav atrasts",
     "openWorkflowRun": "Atvērt darbplūsmas izpildi",
     "overdue": "Nokavēts",
+    "overdueDueDate": "<status>Termiņš nokavēts</status> · {date}",
     "owner": "Veic",
     "priority": "Prioritāte",
     "priorityValues": {

@@ -224,7 +224,7 @@ const RECORDS: [Record; 9] = [
       ),
       field(
         "windowTitle",
-        "The window or browser tab title, only with details on and, for a browser, only in browsers the member allowed.",
+        "The window or browser tab title without unread counts, unsaved markers or Word's own decorations, only with details on and, for a browser, only in browsers the member allowed; never a password manager's.",
         Leaves::InAiDraftRequest,
       ),
       field(

@@ -438,6 +438,7 @@
     "notFound": "Užduotis nerasta",
     "openWorkflowRun": "Atidaryti darbo eigos vykdymą",
     "overdue": "Vėluojama",
+    "overdueDueDate": "<status>Terminas praleistas</status> · {date}",
     "owner": "Vykdo",
     "priority": "Prioritetas",
     "priorityValues": {

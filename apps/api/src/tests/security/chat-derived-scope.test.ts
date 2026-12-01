@@ -27,6 +27,10 @@ const POINTER_ONLY_TABLES: ReadonlyMap<string, string> = new Map([
     "names the conversation a tool approval applies in; holds a tool name, never thread content",
   ],
   [
+    "chat_thread_shares",
+    "names who besides the owner may read a thread, and with which role; holds ids only, and the thread's own read policy applies every reader's matter and data scope",
+  ],
+  [
     "chat_limit_reminders",
     "names the conversation a usage-limit reminder is for; holds a turn id and a time, never thread content",
   ],
@@ -115,6 +119,37 @@ describe("chat-derived rows carry the thread's data scope", () => {
       .map((table) => getTableConfig(table).name);
 
     expect(unscoped).toEqual([]);
+  });
+
+  test("a write policy that reads chat threads names a thread owner comparison", () => {
+    // A thread is readable through its shares, so a join to `chat_threads`
+    // proves visibility, not ownership: every write check that relies on the
+    // join must also name the owner. This scans the policy SQL for a
+    // `ct.user_id =` comparison anywhere in the clause; it cannot prove the
+    // comparison binds the joined row. thread-shares.postgres.test.ts asserts
+    // the behavior: a participant's thread update, message insert and delete,
+    // and revision insert leave the stored rows unchanged.
+    const dialect = new PgDialect();
+    const unbound = Object.values(schemaExports)
+      .filter(isPgTable)
+      .filter((table) => table !== schema.chatThreads)
+      .flatMap((table) =>
+        getTableConfig(table)
+          .policies.filter((policy) => policy.for !== "select")
+          .flatMap((policy) =>
+            [policy.using, policy.withCheck]
+              .filter((clause) => clause !== undefined)
+              .map((clause) => dialect.sqlToQuery(clause).sql)
+              .filter(
+                (clause) =>
+                  /\bchat_threads\b/u.test(clause) &&
+                  !/\bct\.user_id\s*=/u.test(clause),
+              )
+              .map(() => `${getTableConfig(table).name}.${policy.name}`),
+          ),
+      );
+
+    expect(unbound).toEqual([]);
   });
 
   test("pointer-only exemptions name tables that still reference threads", () => {

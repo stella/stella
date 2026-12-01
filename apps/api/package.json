@@ -245,6 +245,7 @@
     "quickjs-emscripten-core": "^0.32.0",
     "react": "catalog:react19",
     "react-dom": "catalog:react19",
+    "samlify": "2.15.1",
     "saxes": "catalog:",
     "slimdom": "^4.3.5",
     "ssf": "catalog:",
@@ -278,7 +279,6 @@
     "fast-check": "catalog:",
     "openai": "7.59.0",
     "pdfjs-dist": "^6.5.438",
-    "samlify": "2.15.1",
     "tsrs": "catalog:"
   },
   "ciGateTestRunners": {
