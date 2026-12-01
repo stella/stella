@@ -511,18 +511,10 @@ const OTPStepDescription = ({
   step: "code" | "password";
 }) => {
   if (step === "password") {
-    return (
-      <OTPEmailText
-        address="own-line"
-        email={email}
-        id="auth.enterPasswordFor"
-      />
-    );
+    return <OTPEmailText email={email} id="auth.enterPasswordFor" />;
   }
   if (deliveryFailure === undefined) {
-    return (
-      <OTPEmailText address="own-line" email={email} id="auth.weSentCodeTo" />
-    );
+    return <OTPEmailText email={email} id="auth.weSentCodeTo" />;
   }
   return (
     <span className="text-destructive" role="alert">
