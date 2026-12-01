@@ -18,6 +18,12 @@ type SESTransportConfig = {
 const SES_CHARSET = "UTF-8";
 const CRLF = "\r\n";
 const MIME_BASE64_LINE_LENGTH = 76;
+// RFC 2047: each encoded-word is <= 75 chars (`=?UTF-8?B?` + base64 + `?=` = 12 + b64)
+// and each folded Subject header line is <= 76 chars.
+// First line: 9 (`Subject: `) + 12 + 52 (39 UTF-8 bytes) = 73 <= 76.
+// Continuation: 1 (` `) + 12 + 60 (45 UTF-8 bytes) = 73 <= 76.
+const FIRST_SUBJECT_WORD_MAX_BYTES = 39;
+const CONTINUATION_SUBJECT_WORD_MAX_BYTES = 45;
 
 const stripHeaderBreaks = (value: string): string =>
   value.replaceAll(/[\r\n]+/gu, " ").trim();
@@ -25,12 +31,36 @@ const stripHeaderBreaks = (value: string): string =>
 const escapeHeaderParam = (value: string): string =>
   stripHeaderBreaks(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
 
-const encodeHeaderValue = (value: string): string => {
+const formatSubjectHeader = (value: string): string => {
   const clean = stripHeaderBreaks(value);
   if (/^[\x20-\x7e]*$/u.test(clean)) {
-    return clean;
+    return `Subject: ${clean}`;
   }
-  return `=?UTF-8?B?${Buffer.from(clean, "utf-8").toString("base64")}?=`;
+
+  const words: string[] = [];
+  let chunk = "";
+  let chunkBytes = 0;
+  let maxBytes = FIRST_SUBJECT_WORD_MAX_BYTES;
+
+  for (const char of clean) {
+    const charBytes = Buffer.byteLength(char, "utf-8");
+    if (chunkBytes + charBytes > maxBytes && chunk.length > 0) {
+      words.push(
+        `=?UTF-8?B?${Buffer.from(chunk, "utf-8").toString("base64")}?=`,
+      );
+      chunk = char;
+      chunkBytes = charBytes;
+      maxBytes = CONTINUATION_SUBJECT_WORD_MAX_BYTES;
+    } else {
+      chunk += char;
+      chunkBytes += charBytes;
+    }
+  }
+  if (chunk.length > 0) {
+    words.push(`=?UTF-8?B?${Buffer.from(chunk, "utf-8").toString("base64")}?=`);
+  }
+
+  return `Subject: ${words.join(`${CRLF} `)}`;
 };
 
 const wrapBase64 = (bytes: Uint8Array): string => {
@@ -66,7 +96,7 @@ const buildRawInlineMessage = ({
     ...(replyTo === undefined
       ? []
       : [`Reply-To: ${stripHeaderBreaks(replyTo)}`]),
-    `Subject: ${encodeHeaderValue(subject)}`,
+    formatSubjectHeader(subject),
     "MIME-Version: 1.0",
     `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
   ];

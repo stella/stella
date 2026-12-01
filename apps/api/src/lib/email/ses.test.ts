@@ -77,11 +77,13 @@ describe("buildSesSendEmailInput", () => {
     expect(mime).toContain("Reply-To: support@stella.test");
   });
 
-  test("RFC 2047 encodes non-ASCII subjects in raw MIME headers", () => {
+  test("RFC 2047 encodes and folds long non-ASCII subjects within 76-char lines", () => {
+    const longSubject =
+      "Nuevo inicio de sesión en tu cuenta de stella desde un dispositivo nuevo";
     const input = buildSesSendEmailInput({
       message: {
         ...baseMessage,
-        subject: "Nové přihlášení k vašemu účtu",
+        subject: longSubject,
         inlineImages: [
           {
             contentId: "sign-in-location-map",
@@ -100,7 +102,27 @@ describe("buildSesSendEmailInput", () => {
     }
 
     const mime = new TextDecoder().decode(rawBytes);
-    const expectedSubject = `Subject: =?UTF-8?B?${Buffer.from("Nové přihlášení k vašemu účtu", "utf-8").toString("base64")}?=`;
-    expect(mime).toContain(expectedSubject);
+    const headerBlock = mime.split("\r\n\r\n").at(0) ?? "";
+    const subjectMatch = /^Subject: .+?(?:\r\n .+)*/mu.exec(headerBlock);
+    expect(subjectMatch).not.toBeNull();
+    if (subjectMatch === null) {
+      return;
+    }
+
+    const subjectLines = subjectMatch[0].split("\r\n");
+    expect(subjectLines.length).toBeGreaterThan(1);
+    for (const line of subjectLines) {
+      expect(line.length).toBeLessThanOrEqual(76);
+    }
+
+    const words = [...subjectMatch[0].matchAll(/[=]\?UTF-8\?B\?([^?]+)\?=/gu)];
+    expect(words.length).toBe(subjectLines.length);
+    for (const word of words) {
+      expect(word[0].length).toBeLessThanOrEqual(75);
+    }
+    const decoded = words
+      .map((word) => Buffer.from(word[1] ?? "", "base64").toString("utf-8"))
+      .join("");
+    expect(decoded).toBe(longSubject);
   });
 });
