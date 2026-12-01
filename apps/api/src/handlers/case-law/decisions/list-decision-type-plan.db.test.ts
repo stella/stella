@@ -3,17 +3,26 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
-import { DECISION_LIST_SORTS } from "@stll/api-contract/search";
+import {
+  DECISION_LIST_SORTS,
+  type DecisionListSort,
+} from "@stll/api-contract/search";
 
 import { caseLawSources } from "@/api/db/schema";
-import { listDecisionsPageQuery } from "@/api/handlers/case-law/decisions/list";
+import {
+  type DecisionTypeWalk,
+  listDecisionsPageQuery,
+} from "@/api/handlers/case-law/decisions/list";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
 import {
   decisionTypeFilter,
   decisionTypeKeysOf,
 } from "@/api/lib/case-law/decision-type-kind";
-import { CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX } from "@/api/lib/case-law/redistribution-sql";
+import {
+  CASE_LAW_LISTED_DATE_INDEXES,
+  CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX,
+} from "@/api/lib/case-law/redistribution-sql";
 import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
 import { planLines } from "@/api/tests/helpers/explain-plan";
 import {
@@ -129,29 +138,69 @@ const typeKeysOf = (decisionType: string): string[] => {
     : [filter.stated.toLowerCase()];
 };
 
-test.each(
-  FILTERS.flatMap((filter) =>
-    DECISION_LIST_SORTS.map((sort) => [filter, sort] as const),
-  ),
-)(
+/** The plan of one statement of a typed page, as the public reader reads it. */
+const readerPlan = async (
+  decisionType: string,
+  sort: DecisionListSort,
+  typeWalk: DecisionTypeWalk,
+): Promise<string[]> =>
+  await withPublicLawReaderRole(db, async (roleTx) => {
+    // SAFETY: the role transaction supplies the select surface the read uses.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
+    const tx = roleTx as unknown as CaseLawPublicReadTransaction;
+    const query = listDecisionsPageQuery({
+      query: { country: "CZE", decisionType },
+      sort,
+      band: "dated",
+      take: 21,
+      position: undefined,
+      typeWalk,
+      tx,
+    });
+    return planLines(
+      await roleTx.execute(sql`EXPLAIN (COSTS OFF) ${query.getSQL()}`),
+    );
+  });
+
+const FILTER_SORTS = FILTERS.flatMap((filter) =>
+  DECISION_LIST_SORTS.map((sort) => [filter, sort] as const),
+);
+
+test.each(FILTER_SORTS)(
+  "the reader's capped walk reads a %o filter's band in order and stops with the page, %s first",
+  async ({ decisionType }, sort) => {
+    const lines = await readerPlan(decisionType, sort, "capped");
+    const plan = lines.join("\n");
+    const walks = lines.flatMap((line, at) =>
+      /Index Scan(?: Backward)? using /u.test(line) &&
+      line.includes(` ${CASE_LAW_LISTED_DATE_INDEXES.country} `)
+        ? [ancestorNodes(lines, at)]
+        : [],
+    );
+    // One walk of the country's listing index, in its order up to the cap,
+    // and the type tested on the capped rows in that same order: no sort
+    // between the walk and the page's limit, so the walk stops once the page
+    // holds its rows.
+    expect(walks).toHaveLength(1);
+    const [above = []] = walks;
+    const capped = above.indexOf("Subquery Scan on capped_walk");
+    expect(capped).toBeGreaterThan(0);
+    expect(above[capped - 1]).toBe("Limit");
+    expect(above[capped + 1]).toBe("Limit");
+    expect(
+      above.slice(0, capped + 2).filter((node) => node.endsWith("Sort")),
+    ).toEqual([]);
+    expect(plan).toContain("on case_law_sources");
+    expect(plan).not.toContain(CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX);
+    expect(plan).not.toContain("Seq Scan on case_law_decisions");
+  },
+  DB_TEST_TIMEOUT_MS, // timeout: each case explains one statement as the reader.
+);
+
+test.each(FILTER_SORTS)(
   "the reader walks a %o filter as ordered ranges of the type index, %s first",
   async ({ decisionType }, sort) => {
-    const lines = await withPublicLawReaderRole(db, async (roleTx) => {
-      // SAFETY: the role transaction supplies the select surface the read uses.
-      // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
-      const tx = roleTx as unknown as CaseLawPublicReadTransaction;
-      const query = listDecisionsPageQuery({
-        query: { country: "CZE", decisionType },
-        sort,
-        band: "dated",
-        take: 21,
-        position: undefined,
-        tx,
-      });
-      return planLines(
-        await roleTx.execute(sql`EXPLAIN (COSTS OFF) ${query.getSQL()}`),
-      );
-    });
+    const lines = await readerPlan(decisionType, sort, "ranges");
     const plan = lines.join("\n");
     const ranges = typeIndexRanges(lines);
     // Every key is its own range of the type index, named in its index
@@ -168,7 +217,7 @@ test.each(
     // The leg joins the sources, whose row security is what the order works
     // around, and no leg walks the country filtering types row by row.
     expect(plan).toContain("on case_law_sources");
-    expect(plan).not.toContain("case_law_decisions_country_date_listed_idx");
+    expect(plan).not.toContain(CASE_LAW_LISTED_DATE_INDEXES.country);
     expect(plan).not.toContain("Seq Scan on case_law_decisions");
   },
   DB_TEST_TIMEOUT_MS, // timeout: each plan explains one range per key of the kind.

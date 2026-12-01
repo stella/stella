@@ -190,12 +190,19 @@ type DecisionBandWalkOptions = {
   tx: CaseLawPublicReadTransaction;
 };
 
+/**
+ * The row's own type in the capped walk: left unfiltered there, and tested on
+ * the walk's prefix instead. A sibling is still held to the requested type.
+ */
+const ANY_DECISION_TYPE = "any";
+
 type DecisionTypeRangeOptions = DecisionBandWalkOptions & {
   /**
    * One folded type the request admits: the walk reads that type's range of
-   * the decision type index instead of testing every row's kind.
+   * the decision type index instead of testing every row's kind. `any` walks
+   * the band without testing the row's type at all.
    */
-  typeKey?: SQL | undefined;
+  typeKey?: SQL | typeof ANY_DECISION_TYPE | undefined;
 };
 
 /** One band of the browse walk: the rows it lists and the order it lists them in. */
@@ -227,7 +234,14 @@ const decisionBandWalk = ({
             { ...query, decisionType: undefined },
             publishedCaseLawDecisions,
           ),
-          decisionTypeKeySql(publishedCaseLawDecisions.decisionType, typeKey),
+          ...(typeKey === ANY_DECISION_TYPE
+            ? []
+            : [
+                decisionTypeKeySql(
+                  publishedCaseLawDecisions.decisionType,
+                  typeKey,
+                ),
+              ]),
         ]),
     decisionDateBandSql(band, columns.decisionDate),
   ];
@@ -360,12 +374,88 @@ const decisionTypeRangeIds = ({
     .limit(take);
 };
 
+/**
+ * How far a typed walk's first statement reads the band, in multiples of the
+ * rows the page needs (the page, and the rows an offset skips before it).
+ * A type that holds at least a quarter of the band's next rows fills its page
+ * from the band's own walk, which reads those rows in order anyway, as many as
+ * an unfiltered page reads; a rarer type, or one the country
+ * lacks, stops there and reads its ranges instead.
+ */
+export const DECISION_TYPE_CAPPED_WALK_PAGES = 4;
+
+/**
+ * The ids of a typed walk's next `take` rows, as far as the band's own walk
+ * finds them within its first `take` × `DECISION_TYPE_CAPPED_WALK_PAGES` rows:
+ * those rows with every filter but the row's own type, in the walk's order,
+ * then the ones of the requested type. The typed rows are a subsequence of
+ * that walk, so when it holds `take` of them they are exactly the typed
+ * walk's first `take`; fewer, and the ranges answer instead. Null where the
+ * typed walk has no ranges (`decisionTypeRangeIds`).
+ */
+const cappedDecisionTypeWalkIds = ({
+  take,
+  ...walkOptions
+}: DecisionBandWalkOptions & { take: number }) => {
+  const requested = walkOptions.query.decisionType;
+  if (!requested || decisionTypeKeysSql(requested) === null) {
+    return null;
+  }
+  const { where, orderBy } = decisionBandWalk({
+    ...walkOptions,
+    typeKey: ANY_DECISION_TYPE,
+  });
+  // The walk's sort key is an output column, so the outer order is the
+  // walk's own and its limit stops the walk as soon as the page is full.
+  const capped = walkOptions.tx
+    .select({
+      id: publishedCaseLawDecisions.id,
+      dateKey: decisionDateSortKeySql(
+        publishedCaseLawDecisions.decisionDate,
+      ).as("date_key"),
+      decisionType: publishedCaseLawDecisions.decisionType,
+    })
+    .from(publishedCaseLawDecisions)
+    .innerJoin(
+      caseLawSources,
+      eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+    )
+    .where(where)
+    .orderBy(...orderBy)
+    .limit(take * DECISION_TYPE_CAPPED_WALK_PAGES)
+    .as("capped_walk");
+  const direction = DECISION_DATE_DIRECTIONS[walkOptions.sort];
+  return walkOptions.tx
+    .select({ id: capped.id })
+    .from(capped)
+    .where(decisionTypeFilterSql(capped.decisionType, requested))
+    .orderBy(direction(capped.dateKey), direction(capped.id))
+    .limit(take);
+};
+
+/**
+ * Which statement reads a typed band: the capped walk first, the ranges when
+ * it comes up short. Neither applies without ranges to name.
+ */
+export type DecisionTypeWalk = "capped" | "ranges";
+
 type ListDecisionsPageQueryOptions = DecisionBandWalkOptions & {
   /** Rows to read: a page plus one, which says whether another follows. */
   take: number;
   /** Rows of this band ahead of a page addressed by number. */
   offset?: number | undefined;
+  /** For a typed band, the statement that reads it. */
+  typeWalk?: DecisionTypeWalk | undefined;
 };
+
+/** The ids a typed band's statement reads, or null for an untyped band. */
+const decisionTypeWalkIds = (
+  typeWalk: DecisionTypeWalk,
+  options: DecisionBandWalkOptions & { take: number },
+) =>
+  typeWalk === "capped"
+    ? cappedDecisionTypeWalkIds(options)
+    : decisionTypeRangeIds(options);
 
 /**
  * One band's page of the browse walk, exposed so its access path can be
@@ -374,9 +464,13 @@ type ListDecisionsPageQueryOptions = DecisionBandWalkOptions & {
 export const listDecisionsPageQuery = ({
   take,
   offset = 0,
+  typeWalk = "ranges",
   ...walkOptions
 }: ListDecisionsPageQueryOptions) => {
-  const typed = decisionTypeRangeIds({ ...walkOptions, take: take + offset });
+  const typed = decisionTypeWalkIds(typeWalk, {
+    ...walkOptions,
+    take: take + offset,
+  });
   const { where, orderBy } =
     typed === null
       ? decisionBandWalk(walkOptions)
@@ -409,9 +503,13 @@ export const listDecisionsPageQuery = ({
  */
 const countDecisionBandRowsAhead = ({
   offset,
+  typeWalk = "ranges",
   ...walkOptions
-}: DecisionBandWalkOptions & { offset: number }) => {
-  const typed = decisionTypeRangeIds({ ...walkOptions, take: offset });
+}: DecisionBandWalkOptions & {
+  offset: number;
+  typeWalk?: DecisionTypeWalk | undefined;
+}) => {
+  const typed = decisionTypeWalkIds(typeWalk, { ...walkOptions, take: offset });
   if (typed !== null) {
     const typedAhead = typed.as("ahead");
     return walkOptions.tx
@@ -442,6 +540,49 @@ type ListDecisionsPageOptions = {
   position: DecisionDatePosition | undefined;
   offset: number;
   tx: CaseLawPublicReadTransaction;
+};
+
+/** Whether a band's typed walk names ranges, and so starts with the capped walk. */
+const walksDecisionTypeRanges = (query: ListDecisionsQuery): boolean =>
+  query.decisionType !== undefined &&
+  query.decisionType !== "" &&
+  decisionTypeKeysSql(query.decisionType) !== null;
+
+/**
+ * One band's page. A typed band reads the capped walk first; a page it does
+ * not fill (the type is rare in the walk's next rows, or the band ends) is
+ * read again from the ranges, which are exact either way. Exposed so the two
+ * statements' agreement can be checked where the page is read.
+ */
+export const readDecisionBandPage = async (
+  options: ListDecisionsPageQueryOptions,
+) => {
+  if (!walksDecisionTypeRanges(options.query)) {
+    return await listDecisionsPageQuery(options);
+  }
+  const capped = await listDecisionsPageQuery({
+    ...options,
+    typeWalk: "capped",
+  });
+  if (capped.length === options.take) {
+    return capped;
+  }
+  return await listDecisionsPageQuery({ ...options, typeWalk: "ranges" });
+};
+
+/** How many of a band's rows an offset skips; for a typed band as its page. */
+export const readDecisionBandRowsAhead = async (
+  options: DecisionBandWalkOptions & { offset: number },
+): Promise<number> => {
+  const count = async (typeWalk: DecisionTypeWalk) => {
+    const [ahead] = await countDecisionBandRowsAhead({ ...options, typeWalk });
+    return ahead?.count ?? panic("A count query returned no row");
+  };
+  if (!walksDecisionTypeRanges(options.query)) {
+    return await count("ranges");
+  }
+  const capped = await count("capped");
+  return capped === options.offset ? capped : await count("ranges");
 };
 
 /**
@@ -475,7 +616,7 @@ const readListDecisionsPage = async ({
       tx,
     };
     // db-await-in-loop: at most two bands, read in order; the second only when the first ends inside the page
-    const bandRows = await listDecisionsPageQuery({
+    const bandRows = await readDecisionBandPage({
       ...walkOptions,
       take: limit + 1 - rows.length,
       offset: skip,
@@ -491,11 +632,7 @@ const readListDecisionsPage = async ({
       continue;
     }
     // db-await-in-loop: one count per band at most, only for a page addressed past the dated band
-    const [ahead] = await countDecisionBandRowsAhead({
-      ...walkOptions,
-      offset: skip,
-    });
-    skip -= ahead?.count ?? panic("A count query returned no row");
+    skip -= await readDecisionBandRowsAhead({ ...walkOptions, offset: skip });
   }
   return rows;
 };

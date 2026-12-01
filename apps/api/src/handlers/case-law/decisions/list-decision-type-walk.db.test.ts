@@ -13,8 +13,11 @@ import { assertProperty } from "@stll/property-testing";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import {
+  DECISION_TYPE_CAPPED_WALK_PAGES,
   decisionFilterConditions,
   listDecisionsPageQuery,
+  readDecisionBandPage,
+  readDecisionBandRowsAhead,
 } from "@/api/handlers/case-law/decisions/list";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
@@ -157,6 +160,51 @@ const decisionArbitrary = fc.record({
 const ids = (rows: readonly { id: string }[]) =>
   rows.map(({ id }) => String(id));
 
+type WalkCase = {
+  tx: Tx;
+  query: Query;
+  sort: DecisionListSort;
+  band: DecisionDateBand;
+};
+
+/**
+ * One page by number, each way it can be read: both statements of a typed
+ * band and the read that picks between them. The ranges are exact; the
+ * capped walk is exact whenever it fills the page, and otherwise only says so.
+ */
+const expectOffsetPage = async (
+  { tx, query, sort, band }: WalkCase,
+  expected: readonly string[],
+  take: number,
+  offset: number,
+) => {
+  const page = expected.slice(offset, offset + take);
+  const options = { query, sort, band, take, offset, position: undefined, tx };
+  const ranges = ids(
+    await listDecisionsPageQuery({ ...options, typeWalk: "ranges" }),
+  );
+  const capped = ids(
+    await listDecisionsPageQuery({ ...options, typeWalk: "capped" }),
+  );
+  expect(ranges).toEqual(page);
+  if (capped.length === take) {
+    expect(capped).toEqual(page);
+  }
+  expect(ids(await readDecisionBandPage(options))).toEqual(page);
+  if (offset > 0) {
+    expect(
+      await readDecisionBandRowsAhead({
+        query,
+        sort,
+        band,
+        offset,
+        position: undefined,
+        tx,
+      }),
+    ).toBe(Math.min(offset, expected.length));
+  }
+};
+
 test(
   "the typed walk lists what the filtered walk lists, page by page, by cursor and by offset",
   async () => {
@@ -216,7 +264,7 @@ test(
             let position: DecisionDatePosition | undefined;
             for (let page = 0; page <= expected.length; page += 1) {
               // db-await-in-loop: pages follow one another by cursor.
-              const rows = await listDecisionsPageQuery({
+              const rows = await readDecisionBandPage({
                 query,
                 sort,
                 band,
@@ -235,20 +283,13 @@ test(
               });
             }
             expect(paged).toEqual(expected);
-            // A page addressed by number.
-            // db-await-in-loop: one offset page per band.
-            const byOffset = ids(
-              await listDecisionsPageQuery({
-                query,
-                sort,
-                band,
-                take: pageSize,
-                offset,
-                position: undefined,
-                tx,
-              }),
+            // db-await-in-loop: one page by number per band, read each way.
+            await expectOffsetPage(
+              { tx, query, sort, band },
+              expected,
+              pageSize,
+              offset,
             );
-            expect(byOffset).toEqual(expected.slice(offset, offset + pageSize));
           }
         },
       ),
@@ -256,6 +297,72 @@ test(
     );
   },
   DB_TEST_TIMEOUT_MS, // timeout: every generated corpus is written and walked page by page on the test database.
+);
+
+/**
+ * A band of newest-first judgments and orders where the page's last judgment
+ * is the `at`-th row of the band's walk.
+ */
+const seedJudgmentAt = async (take: number, at: number) => {
+  await db.execute(sql`DELETE FROM case_law_decisions`);
+  await db.execute(sql`
+    INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language, decision_type, decision_date)
+    SELECT gen_random_uuid(), ${sourceId}::uuid, i::text, 'c', 'CZE', 'cs',
+      CASE WHEN i < ${take} OR i = ${at} OR i > ${at} + 2 THEN 'Rozsudek' ELSE 'usnesení' END,
+      DATE '2020-01-01' + (1000 - i)
+    FROM generate_series(1, ${at} + 6) AS i
+  `);
+};
+
+test.each([
+  { name: "at the cap", offset: 0, past: 0, fills: true },
+  { name: "one past the cap", offset: 0, past: 1, fills: false },
+  { name: "at the cap, after an offset", offset: 2, past: 0, fills: true },
+  {
+    name: "one past the cap, after an offset",
+    offset: 2,
+    past: 1,
+    fills: false,
+  },
+])(
+  "the capped walk fills the page only when its last row lies within the cap: %o",
+  async ({ offset, past, fills }) => {
+    const take = 3;
+    const needed = take + offset;
+    await seedJudgmentAt(
+      needed,
+      needed * DECISION_TYPE_CAPPED_WALK_PAGES + past,
+    );
+    // SAFETY: the test handle supplies the select surface the read uses.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
+    const tx = db as unknown as Tx;
+    const walk = {
+      tx,
+      query: { country: "CZE", decisionType: "judgment" },
+      sort: "newest" as const,
+      band: "dated" as const,
+    };
+    const expected = ids(
+      await filteredWalkOracle(
+        tx,
+        walk.query,
+        walk.sort,
+        walk.band,
+        undefined,
+        1000,
+        0,
+      ),
+    );
+    const capped = await listDecisionsPageQuery({
+      ...walk,
+      take,
+      offset,
+      position: undefined,
+      typeWalk: "capped",
+    });
+    expect(capped.length === take).toBe(fills);
+    await expectOffsetPage(walk, expected, take, offset);
+  },
 );
 
 test("the oracle is not vacuous: a judgment filter lists judgments of every casing", async () => {
