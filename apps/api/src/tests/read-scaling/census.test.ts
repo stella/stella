@@ -386,9 +386,10 @@ const parseIdList = (text: string, label: string): string[] => {
  */
 const publicReadSurface = () => {
   const policy = new Set(
+    // A policy key is `METHOD /path` below `/v1`.
     Object.keys(PUBLIC_CORPUS_ROUTE_POLICY).map((key) => {
-      const [method, routePath] = key.split(" ");
-      return `${method} /v1${routePath}`;
+      const space = key.indexOf(" ");
+      return `${key.slice(0, space)} /v1${key.slice(space + 1)}`;
     }),
   );
   const mounted = apiApp.routes.filter(({ method, path: routePath }) =>
