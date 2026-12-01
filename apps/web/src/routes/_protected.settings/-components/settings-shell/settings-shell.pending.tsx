@@ -19,7 +19,6 @@ import {
   KeyboardIcon,
   LandmarkIcon,
   ListOrderedIcon,
-  MonitorIcon,
   PlugIcon,
   ShieldIcon,
   UserIcon,
@@ -62,11 +61,6 @@ export const ACCOUNT_SECTION = {
       to: "/settings/account/security",
       labelKey: "settings.account.security.title",
       icon: ShieldIcon,
-    },
-    {
-      to: "/settings/account/desktop",
-      labelKey: "settings.account.desktop",
-      icon: MonitorIcon,
     },
     {
       to: "/settings/account/connections",

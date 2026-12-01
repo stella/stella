@@ -12,7 +12,7 @@ pub type AppState = Arc<Mutex<SessionManager>>;
 fn stella_account_url(linked_self_host_origin: Option<&str>) -> String {
   let default_web_origin = crate::config::default_connect_target().1;
   format!(
-    "{}/settings/account/desktop",
+    "{}/settings/account/connections",
     linked_self_host_origin.unwrap_or(&default_web_origin)
   )
 }
@@ -455,11 +455,11 @@ mod tests {
   fn account_settings_url_uses_the_linked_self_host_origin() {
     assert_eq!(
       stella_account_url(Some("https://stella.example")),
-      "https://stella.example/settings/account/desktop"
+      "https://stella.example/settings/account/connections"
     );
     assert_eq!(
       stella_account_url(None),
-      "https://my.stll.app/settings/account/desktop"
+      "https://my.stll.app/settings/account/connections"
     );
   }
 }
