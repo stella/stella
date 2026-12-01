@@ -93,6 +93,7 @@
 @source "../../../ui/src/lib/positioner-sizing.ts";
 @source "../../../ui/src/lib/renders-nothing.ts";
 @source "../../../ui/src/lib/tooltip-content.ts";
+@source "../../../ui/src/lib/touch-hit-area.ts";
 @source "../../../ui/src/lib/utils.ts";
 @source "../../../ui/src/lib/week.ts";
 @source "../../../ui/src/review/review-diff-text.tsx";
