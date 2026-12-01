@@ -35,6 +35,7 @@ import {
   ROLLOUT_CASE_LAW_SOURCE_RELATION,
   ROLLOUT_CASE_LAW_WHOLE_RELATIONS,
 } from "@/api/lib/public-law-relations";
+import { isRecord } from "@/api/lib/type-guards";
 import {
   readPgliteTestSnapshotPath,
   readRouteEffectProofFile,
@@ -1074,6 +1075,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
  */
 export const createTestPglite = async (snapshot?: Blob): Promise<PGlite> => {
   const client = await openTestPglite(snapshot);
+  observeReadOnlyRefusals(client);
   readOnlyProbeClients.add(client);
   installReadOnlyRouteProbe();
   return client;
@@ -1107,6 +1109,47 @@ const provenReads = new Set<string>();
  */
 const proofFile = readRouteEffectProofFile();
 let readOnlyProbeInstalled = false;
+/**
+ * The first write refused under read only since a probed read began. Seen at
+ * the connection, so a handler that catches the refusal and answers anyway
+ * still shows it wrote.
+ */
+let refusedWrite: string | undefined;
+
+const READ_ONLY_REFUSAL = "25006";
+
+const isReadOnlyRefusal = (value: unknown) =>
+  isRecord(value) && value["code"] === READ_ONLY_REFUSAL;
+
+const noteRefusal = (refusal: unknown) => {
+  refusedWrite ??=
+    isRecord(refusal) && typeof refusal["message"] === "string"
+      ? refusal["message"]
+      : "a write refused under read only";
+};
+
+/**
+ * Every statement a PGlite client runs passes through `execProtocolStream`,
+ * which throws a refusal or, without `throwOnError`, returns it as a message.
+ */
+const observeReadOnlyRefusals = (client: PGlite) => {
+  const stream = client.execProtocolStream.bind(client);
+  client.execProtocolStream = async (message, options) => {
+    try {
+      const messages = await stream(message, options);
+      const refusal = messages.find(isReadOnlyRefusal);
+      if (refusal !== undefined) {
+        noteRefusal(refusal);
+      }
+      return messages;
+    } catch (error) {
+      if (isReadOnlyRefusal(error)) {
+        noteRefusal(error);
+      }
+      throw error;
+    }
+  };
+};
 
 const setReadOnly = async (readOnly: boolean) => {
   for (const client of readOnlyProbeClients) {
@@ -1153,10 +1196,17 @@ const installReadOnlyRouteProbe = () => {
       if (route.effect === "read" && probe.active === 1) {
         probe.owner = run;
         probe.interrupted = false;
+        refusedWrite = undefined;
         await setReadOnly(true);
       }
       try {
         const answer = await work();
+        if (probe.owner === run && refusedWrite !== undefined) {
+          // The route declares a read and wrote, whatever it answered.
+          return panic(
+            `${route.method} ${route.path} declares a read but wrote: ${refusedWrite}`,
+          );
+        }
         // Only an answered request proves its read: a write refused under
         // read only usually comes back as an error status, not a throw.
         if (probe.owner === run && !probe.interrupted && answer.status < 400) {
