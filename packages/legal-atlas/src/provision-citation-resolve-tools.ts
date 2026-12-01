@@ -8,6 +8,7 @@
  */
 export {
   nominativeTitle,
+  readAnchorCitation,
   readSectionSubdivisions,
   renderProvisionAnchor,
   renderSubdivisionCitation,
