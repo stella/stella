@@ -9,6 +9,7 @@ import {
   EU_PRIMARY_WORKS,
   euProvisionAnchor,
   euProvisionSourceUrl,
+  locateEuInstrumentReferences,
   locateEuProvisionCitations,
   parseEuWorkIdentifier,
 } from "./eu-provision-citations";
@@ -362,4 +363,205 @@ test("eu-explicit-number-marker-preserves-legacy-two-digit-years", () => {
       },
     ),
   );
+});
+
+describe("shared numbered EU instrument grammar", () => {
+  const numberedForms = [
+    [
+      "Podle čl. 7 odst. 4 směrnice Evropského parlamentu a Rady 2005/29/ES se posuzuje opomenutí.",
+      "32005L0029",
+      "čl. 7 odst. 4",
+      "směrnice Evropského parlamentu a Rady 2005/29/ES",
+    ],
+    [
+      "Podľa článku 3 ods. 1 Nariadenia Európskeho parlamentu a Rady (EÚ) 2015/848 má súd právomoc.",
+      "32015R0848",
+      "článku 3 ods. 1",
+      "Nariadenia Európskeho parlamentu a Rady (EÚ) 2015/848",
+    ],
+    [
+      "článku 11 ods. 1 nariadenia (ES) Európskeho parlamentu a Rady č. 883/2004",
+      "32004R0883",
+      "článku 11 ods. 1",
+      "nariadenia (ES) Európskeho parlamentu a Rady č. 883/2004",
+    ],
+    [
+      "art. 6 ust. 1 Dyrektywy Rady 93/13/EWG",
+      "31993L0013",
+      "art. 6 ust. 1",
+      "Dyrektywy Rady 93/13/EWG",
+    ],
+    [
+      "art 6 ust. 1 dyrektywy 93/13",
+      "31993L0013",
+      "art 6 ust. 1",
+      "dyrektywy 93/13",
+    ],
+    [
+      "art. 2 rozporządzenia Rady (EWG) nr 1408/71",
+      "31971R1408",
+      "art. 2",
+      "rozporządzenia Rady (EWG) nr 1408/71",
+    ],
+    [
+      "az (EU) 2016/679 rendelet 6. cikk (1) bekezdés c) pont",
+      "32016R0679",
+      "6. cikk (1) bekezdés c) pont",
+      "(EU) 2016/679 rendelet",
+    ],
+    [
+      "a 2016/679/EU rendelet 6. cikke",
+      "32016R0679",
+      "6. cikke",
+      "2016/679/EU rendelet",
+    ],
+    [
+      "6. cikk (1) bekezdés c) pont 2016/679/EU rendelet",
+      "32016R0679",
+      "6. cikk (1) bekezdés c) pont",
+      "2016/679/EU rendelet",
+    ],
+    [
+      "Article 5 ( 5 ) of Regulation ( EEC ) No 816/70",
+      "31970R0816",
+      "Article 5 ( 5 )",
+      "Regulation ( EEC ) No 816/70",
+    ],
+    [
+      "article 6, paragraphe 1, du règlement (UE) 2016/679",
+      "32016R0679",
+      "article 6, paragraphe 1",
+      "règlement (UE) 2016/679",
+    ],
+    [
+      "l’art. 9 del regolamento n. 659/1999",
+      "31999R0659",
+      "art. 9",
+      "regolamento n. 659/1999",
+    ],
+  ] as const;
+
+  test.each(numberedForms)(
+    "keeps identity and both spans in %s",
+    (text, celex, provision, instrument) => {
+      const citations = locateEuProvisionCitations(text, {
+        citedOn: "2025-01-08",
+      });
+      expect(citations).toHaveLength(1);
+      const citation = citations.at(0);
+      expect(citation?.act.celex).toBe(celex);
+      expect(citation?.source).toBe("number");
+      expect(citation).toBeDefined();
+      if (citation === undefined) {
+        return;
+      }
+      expect(
+        text.slice(citation.provisionSpan.start, citation.provisionSpan.end),
+      ).toBe(provision);
+      expect(
+        text.slice(citation.instrumentSpan.start, citation.instrumentSpan.end),
+      ).toBe(instrument);
+      expect(
+        locateEuInstrumentReferences(text).some(
+          (entry) =>
+            entry.act.celex === celex &&
+            entry.start === citation.instrumentSpan.start &&
+            entry.end === citation.instrumentSpan.end,
+        ),
+      ).toBe(true);
+    },
+  );
+
+  test.each([
+    "čl. 2 odst. 1 nařízení vlády č. 21/2003 Sb.",
+    "čl. 2 nařízení č. 21/2003 Sb.",
+    "čl. 2 nariadenia č. 21/2003 Z. z.",
+    "čl. 2 nariadenia č. 21/1990 Zb.",
+    "čl. 2 nariadenia č. 21/2003 Zbierky zákonov",
+    "čl. 2 nařízení č. 21/1990 Sbírky zákonů",
+    "art. 2 rozporządzenia Rady Ministrów z dnia 1 stycznia 2016 r. (Dz. U. z 2016 r. poz. 679)",
+    "art. 2 rozporządzenia Ministra Finansów nr 1/2003",
+    "§ 4 ust. 1 pkt 2 rozporządzenia Rady Ministrów nr 123/2015",
+    "art. 5 del regolamento n. 12/2010 del Comune di Milano",
+    "art. 2 rozporządzenia Prezesa Rady Ministrów 2016/679",
+    "6. cikk 2016/679 Kormányrendelet",
+    "Article 6 in Case C-679/16, ECLI:EU:C:2016:679",
+    "Article 87 EC (now Article 107 TFEU)",
+  ])(
+    "does not assign a national act, docket or historic treaty article in %s",
+    (text) => {
+      const citations = locateEuProvisionCitations(text);
+      if (text.startsWith("Article 87 EC")) {
+        expect(citations.map(({ reference }) => reference.section)).toEqual([
+          107,
+        ]);
+      } else {
+        expect(citations).toEqual([]);
+        expect(locateEuInstrumentReferences(text)).toEqual([]);
+      }
+    },
+  );
+
+  test("a national provision does not bind to later amending EU instruments", () => {
+    const text =
+      "Art. 8(1) of national Regulation No 1437/70; Commission Regulation (EEC) No 176/72 amends Regulation (EEC) No 1437/70";
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(
+      locateEuInstrumentReferences(text).map(({ act }) => act.celex),
+    ).toEqual(["31972R0176", "31970R1437"]);
+  });
+
+  test.each([
+    "(EU) 2016/679 rendelet 6. cikk 95/46/EK irányelv",
+    "GDPR 6. cikk TFEU",
+  ])("refuses two instruments claiming the same provision in %s", (text) => {
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    expect(locateEuInstrumentReferences(text)).toHaveLength(2);
+  });
+
+  test("an instrument before a different explicitly named instrument cannot take its article", () => {
+    const citations = locateEuProvisionCitations(
+      "Regulation (EU) 2016/679 Article 7 of Directive 95/46/EC",
+    );
+    expect(
+      citations.map(({ act, reference }) => [act.celex, reference.section]),
+    ).toEqual([["31995L0046", 7]]);
+    expect(
+      locateEuProvisionCitations("(EU) 2016/679 rendelet 6. cikkely"),
+    ).toEqual([]);
+  });
+
+  test("eu-instrument-and-provision-spans-are-prefix-invariant", () => {
+    assertProperty(
+      "eu-instrument-and-provision-spans-are-prefix-invariant",
+      fc.property(
+        fc.constantFrom(...numberedForms),
+        fc.string({ maxLength: 30 }),
+        ([printed, celex, provision, instrument], prefix) => {
+          const text = `${prefix} ${printed}`;
+          const citations = locateEuProvisionCitations(text, {
+            citedOn: "2025-01-08",
+          });
+          expect(citations).toHaveLength(1);
+          const citation = citations.at(0);
+          expect(citation?.act.celex).toBe(celex);
+          if (citation === undefined) {
+            return;
+          }
+          expect(
+            text.slice(
+              citation.provisionSpan.start,
+              citation.provisionSpan.end,
+            ),
+          ).toBe(provision);
+          expect(
+            text.slice(
+              citation.instrumentSpan.start,
+              citation.instrumentSpan.end,
+            ),
+          ).toBe(instrument);
+        },
+      ),
+    );
+  });
 });

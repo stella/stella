@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
 import type { ProvisionReference } from "@stll/legal-ast/provision-reference";
 import { EU_CITATION_ANCHORS } from "@stll/legal-ast/statute-anchor-scheme";
@@ -13,7 +15,60 @@ export const EU_PROVISION_CITATION_LANGUAGES = [
   "en",
   "de",
   "fr",
+  "it",
 ] as const;
+
+type EuInstrumentLanguageProfile = {
+  directive: string;
+  regulation: string;
+  issuer: string;
+};
+
+const EU_INSTRUMENT_LANGUAGE_PROFILES = {
+  cs: {
+    directive: String.raw`směrnic(?:e|i|í)`,
+    regulation: String.raw`nařízen(?:í|i)`,
+    issuer: String.raw`(?:Evropského parlamentu a Rady|Rady|Komise)`,
+  },
+  sk: {
+    directive: String.raw`smernic(?:a|e|i|ou)`,
+    regulation: String.raw`nariaden(?:ie|ia|ím)`,
+    issuer: String.raw`(?:Európskeho parlamentu a Rady|Rady|Komisie)`,
+  },
+  pl: {
+    directive: String.raw`dyrektyw(?:a|y|ą|ie)`,
+    regulation: String.raw`rozporządzeni(?:e|a|em|u)`,
+    issuer: String.raw`(?:Parlamentu Europejsk(?:iego|iej) i Rady|Rady|Komisji)`,
+  },
+  hu: {
+    directive: String.raw`irányelv(?:ének|et|e|ét|ben)?`,
+    regulation: String.raw`rendelet(?:ének|et|e|ét|ben)?`,
+    issuer: String.raw`(?:az? )?(?:Európai Parlament és a Tanács|Tanács|Bizottság)`,
+  },
+  en: {
+    directive: String.raw`Directive`,
+    regulation: String.raw`Regulation`,
+    issuer: String.raw`(?:of the )?(?:European Parliament and (?:of )?the Council|Council|Commission)`,
+  },
+  de: {
+    directive: String.raw`Richtlinie`,
+    regulation: String.raw`Verordnung`,
+    issuer: String.raw`(?:des Europäischen Parlaments und des Rates|des Rates|der Kommission)`,
+  },
+  fr: {
+    directive: String.raw`directive`,
+    regulation: String.raw`règlement`,
+    issuer: String.raw`(?:du Parlement européen et du Conseil|du Conseil|de la Commission)`,
+  },
+  it: {
+    directive: String.raw`direttiva`,
+    regulation: String.raw`regolamento`,
+    issuer: String.raw`(?:del Parlamento europeo e del Consiglio|del Consiglio|della Commissione)`,
+  },
+} as const satisfies Record<
+  (typeof EU_PROVISION_CITATION_LANGUAGES)[number],
+  EuInstrumentLanguageProfile
+>;
 
 const EU_ACT_KINDS = {
   directive: { celexLetter: "L", eliKind: "dir" },
@@ -121,6 +176,8 @@ export type LocatedEuProvisionCitation = {
   appliedVersion: AppliedProvisionVersion;
   source: "number" | "alias";
   end: number;
+  instrumentSpan: EuCitationSpan;
+  provisionSpan: EuCitationSpan;
   jurisdiction: "EU";
   reference: ProvisionReference;
   start: number;
@@ -177,6 +234,7 @@ export const EU_PROVISION_PARAGRAPH_LABELS = [
   { example: "paragraph", pattern: "paragraph" },
   { example: "para", pattern: String.raw`para\.?` },
   { example: "Abs.", pattern: String.raw`Abs\.?` },
+  { example: "n.", pattern: String.raw`n\.` },
 ] as const satisfies readonly EuProvisionLabel[];
 
 export const EU_PROVISION_POINT_LABELS = [
@@ -187,77 +245,47 @@ export const EU_PROVISION_POINT_LABELS = [
   { example: "lettre", pattern: "lettre" },
   { example: "Buchst.", pattern: String.raw`Buchst\.?` },
   { example: "pont", pattern: "pont" },
+  { example: "lett.", pattern: String.raw`lett\.?` },
 ] as const satisfies readonly EuProvisionLabel[];
 
 const labelSource = (labels: readonly EuProvisionLabel[]): string =>
   labels.map(({ pattern }) => pattern).join("|");
 
 const ARTICLE = String.raw`(?<!\p{L})(?:${labelSource(EU_PROVISION_ARTICLE_LABELS)})\s*(?<article>\d+[a-zA-Z]?)`;
-const PARAGRAPH = String.raw`(?:\s*(?:\((?<parenParagraph>\d+)\)|(?:${labelSource(EU_PROVISION_PARAGRAPH_LABELS)})\s*(?<wordParagraph>\d+)))?`;
-const POINT = String.raw`(?:\s*(?:\((?<parenthesizedPoint>[a-z])\)|(?:(?:${labelSource(EU_PROVISION_POINT_LABELS)})\s*)?(?<point>[a-z])\)))?`;
+const PARAGRAPH = String.raw`(?:\s*,?\s*(?:\(\s*(?<parenParagraph>\d+)\s*\)|(?:${labelSource(EU_PROVISION_PARAGRAPH_LABELS)})\s*(?<wordParagraph>\d+)))?`;
+const POINT = String.raw`(?:\s*,?\s*(?:\((?<parenthesizedPoint>[a-z])\)|(?:(?:${labelSource(EU_PROVISION_POINT_LABELS)})\s*)?(?<point>[a-z])\)))?`;
 // Both components are bounded by non-digits: a longer number is a different
 // (or unsupported) instrument, never a truncated prefix of one.
 const YEAR_NUMBER = String.raw`(?<!\d)(?<first>\d{1,4})\s*\/\s*(?<second>\d{1,4})(?!\d)`;
-const ACT_KIND = {
-  directive: String.raw`(?:Directive|směrnic(?:e|i)|smernic(?:a|e|i)|dyrektyw(?:a|y)|irányelv|Richtlinie|directive)`,
-  regulation: String.raw`(?:Regulation|nařízen(?:í|i)|nariaden(?:ie|ia)|rozporządzeni(?:e|a)|rendelet|Verordnung|règlement)`,
-} as const satisfies Record<EuActKind, string>;
 const EU_MARKER_SOURCE = String.raw`(?:EU|EÚ|UE|EG|EC|ES|CE|WE|EK|EEC|EHS|EWG|EGK)(?![\p{L}\p{N}])`;
-const EU_MARKER = String.raw`(?:\(${EU_MARKER_SOURCE}\)\s*)?`;
+const EU_MARKER = String.raw`(?:\(\s*${EU_MARKER_SOURCE}\s*\)\s*)?`;
+const NATIONAL_AUTHORITY_SUFFIX = String.raw`(?!(?:\s*,?\s*)(?:del Comune|della Regione|dello Stato|du maire|du conseil municipal|du gouvernement|national|domestic)(?!\p{L}))`;
+const NATIONAL_COLLECTION = String.raw`(?!(?:\s*,?\s*)(?:Sb(?:\.|írky\s+zákonů)?|Zb\.?|Zbierky\s+zákonov|Z\.?\s*z\.|Dz\.?\s*U\.?|Coll\.)(?!\p{L}))`;
+const NUMBER_MARKER = String.raw`(?<hasNumberFirst>(?:No\.?|Nr\.?|č\.?|c\.|n\.)\s*)?`;
+const LINK = String.raw`\s*,?\s*(?:of\s+(?:the\s+)?|de\s+(?:la\s+|l[’']\s*)?|du\s+|der\s+|des\s+|del(?:lo|la)?\s+|dell[’']\s*)?`;
+const HUNGARIAN_REFERENCE = String.raw`(?<![\p{L}\d])(?<article>\d+[a-zA-Z]?)\.\s*cikk(?:ének|e|ét|ben)?(?!\p{L})(?:\s*\(\s*(?<parenParagraph>\d+)\s*\)\s*bekezd(?:és(?:ét|e|ében)?)?)?(?:\s*(?<point>[a-z])\)\s*pont(?:ja|ját|ban)?)?`;
 
-const compileActPattern = (kind: EuActKind): RegExp =>
-  new RegExp(
-    String.raw`${ARTICLE}${PARAGRAPH}${POINT}\s*(?:of\s+(?:the\s+)?|de\s+(?:la\s+)?|du\s+|der\s+|des\s+|nařízení\s+|nariadenia\s+|rozporządzenia\s+)?${ACT_KIND[kind]}\s*${EU_MARKER}(?<hasNumberFirst>(?:No\.?|Nr\.?|č\.?|c\.)\s*)?${YEAR_NUMBER}(?:\s*\/${EU_MARKER_SOURCE})?`,
-    "giu",
-  );
-
-const HUNGARIAN_REFERENCE = String.raw`(?<article>\d+[a-zA-Z]?)\.\s*cikk(?:\s*\((?<parenParagraph>\d+)\)\s*bekezd(?:és)?)?(?:\s*(?<point>[a-z])\)\s*pont)?`;
-
-const compileActPatterns = (kind: EuActKind) => [
-  compileActPattern(kind),
-  new RegExp(
-    String.raw`${HUNGARIAN_REFERENCE}\s*${YEAR_NUMBER}\s*\/${EU_MARKER_SOURCE}\s*${ACT_KIND[kind]}`,
-    "giu",
-  ),
-];
-
-const ACT_PATTERNS = {
-  directive: { kind: "directive", patterns: compileActPatterns("directive") },
-  regulation: {
-    kind: "regulation",
-    patterns: compileActPatterns("regulation"),
-  },
-} as const satisfies {
-  [Kind in EuActKind]: { kind: Kind; patterns: readonly RegExp[] };
+const numberedInstrumentSources = (kind: EuActKind) => {
+  const prefixes = [
+    ...new Set(
+      Object.values(EU_INSTRUMENT_LANGUAGE_PROFILES).map(
+        (profile) =>
+          String.raw`${profile[kind]}(?!\p{L})\s*(?:${profile.issuer}\s+)?${EU_MARKER}(?:${profile.issuer}\s+)?`,
+      ),
+    ),
+  ];
+  return [
+    String.raw`(?<!\p{L})(?:${prefixes.join("|")})${NUMBER_MARKER}${YEAR_NUMBER}(?:\s*\/${EU_MARKER_SOURCE})?(?![\p{L}\d/])${NATIONAL_COLLECTION}${NATIONAL_AUTHORITY_SUFFIX}`,
+    String.raw`(?<!\d)${EU_MARKER}${YEAR_NUMBER}\s*\/${EU_MARKER_SOURCE}\s*${EU_INSTRUMENT_LANGUAGE_PROFILES.hu[kind]}(?!\p{L})`,
+    String.raw`(?<!\d)\(\s*${EU_MARKER_SOURCE}\s*\)\s*${YEAR_NUMBER}\s*${EU_INSTRUMENT_LANGUAGE_PROFILES.hu[kind]}(?!\p{L})`,
+  ];
 };
-
-const ALIAS_PATTERN = new RegExp(
-  String.raw`${ARTICLE}${PARAGRAPH}${POINT}\s*(?:of\s+|de\s+|der\s+|des\s+)?(?<alias>${Object.values(
-    EU_ACT_ALIASES,
-  )
-    .flatMap(({ patterns }) => patterns)
-    .join("|")})(?![\p{L}\p{N}])`,
-  "giu",
-);
 
 const PRIMARY_ALIASES = {
   teu: String.raw`(?:TEU|SEU|ZEÚ|EUV|EUSZ|TUE|Treaty on European Union|Smlouvy o Evropské unii|Zmluvy o Európskej únii|Traktatu o Unii Europejskiej|Vertrag(?:s)? über die Europäische Union|traité sur l’Union européenne)`,
   tfeu: String.raw`(?:TFEU|SFEU|ZFEÚ|AEUV|EUMSZ|TFUE|Treaty on the Functioning of the European Union|Smlouvy o fungování Evropské unie|Zmluvy o fungovaní Európskej únie|Traktatu o funkcjonowaniu Unii Europejskiej|Vertrag(?:s)? über die Arbeitsweise der Europäischen Union|traité sur le fonctionnement de l’Union européenne)`,
   charter: String.raw`(?:Charter of Fundamental Rights(?: of the European Union)?|Listiny základních práv Evropské unie|Charty základných práv Európskej únie|Karty praw podstawowych(?: Unii Europejskiej)?|Charta der Grundrechte(?: der Europäischen Union)?|Charte des droits fondamentaux(?: de l’Union européenne)?|Európai Unió Alapjogi Chartája|GRCh)`,
 } as const satisfies Record<keyof typeof EU_PRIMARY_WORKS, string>;
-const PRIMARY_PATTERNS = Object.values(EU_PRIMARY_WORKS).flatMap(({ kind }) => {
-  const tail = String.raw`\s*(?:of\s+(?:the\s+)?|de\s+|du\s+|der\s+|des\s+)?${PRIMARY_ALIASES[kind]}(?![\p{L}\p{N}])(?:\s*\((?<edition>2008|2010|2012|2016)\))?`;
-  return [
-    [
-      kind,
-      new RegExp(String.raw`${ARTICLE}${PARAGRAPH}${POINT}${tail}`, "giu"),
-    ] as const,
-    [
-      kind,
-      new RegExp(String.raw`${HUNGARIAN_REFERENCE}${tail}`, "giu"),
-    ] as const,
-  ];
-});
 const REFERENCE_PATTERNS = [
   new RegExp(String.raw`^${ARTICLE}${PARAGRAPH}${POINT}\s*$`, "iu"),
   new RegExp(String.raw`^${HUNGARIAN_REFERENCE}\s*$`, "iu"),
@@ -370,125 +398,209 @@ const referenceFrom = (groups: Record<string, string | undefined>) => {
   } satisfies ProvisionReference;
 };
 
-const aliasMatchers = Object.values(EU_ACT_ALIASES).map((alias) => ({
-  alias,
-  pattern: new RegExp(`^(?:${alias.patterns.join("|")})$`, "iu"),
-}));
+export type EuCitationSpan = { start: number; end: number };
 
-const locatePrimaryEuProvisionCitations = (
-  text: string,
-  maxYear: number,
-): LocatedEuProvisionCitation[] => {
-  const citations: LocatedEuProvisionCitation[] = [];
-  for (const [kind, pattern] of PRIMARY_PATTERNS) {
-    for (const match of text.matchAll(pattern)) {
-      const reference = referenceFrom(match.groups ?? {});
-      if (reference === null) {
-        continue;
-      }
-      const edition = match.groups?.["edition"];
-      if (edition !== undefined && Number(edition) > maxYear) {
-        continue;
-      }
-      const letter = { teu: "M", tfeu: "E", charter: "P" } as const;
-      citations.push({
-        act: EU_PRIMARY_WORKS[kind],
-        source: "alias",
-        appliedVersion:
-          edition === undefined
-            ? { type: "not_stated" }
-            : {
-                type: "stated_version",
-                amendmentWorkIdentifier: `1${edition}${letter[kind]}/TXT`,
-                evidence: {
-                  start: match.index,
-                  end: match.index + match[0].length,
-                  kind: "stated_version",
-                },
-              },
-        reference,
-        jurisdiction: "EU",
-        start: match.index,
-        end: match.index + match[0].length,
-      });
-    }
-  }
-  return citations;
+export type LocatedEuInstrumentReference = EuCitationSpan & {
+  act: EuActIdentity;
+  source: LocatedEuProvisionCitation["source"];
 };
+
+type EuInstrumentRule = {
+  source: LocatedEuProvisionCitation["source"];
+  pattern: string;
+  resolve: (
+    groups: Record<string, string | undefined>,
+    maxYear: number,
+  ) => EuActIdentity | null;
+};
+
+const INSTRUMENT_RULES: readonly EuInstrumentRule[] = [
+  ...Object.values(EU_ACT_KINDS).flatMap(({ celexLetter }) => {
+    const kind = celexLetter === "L" ? "directive" : "regulation";
+    return numberedInstrumentSources(kind).map((pattern) => ({
+      source: "number" as const,
+      pattern,
+      resolve: (groups: Record<string, string | undefined>, maxYear: number) =>
+        numberedActIdentity({ kind, groups, maxYear }),
+    }));
+  }),
+  ...Object.values(EU_ACT_ALIASES).map((alias) => ({
+    source: "alias" as const,
+    pattern: String.raw`(?<!\p{L})(?:${alias.patterns.join("|")})(?![\p{L}\p{N}])`,
+    resolve: (_groups: Record<string, string | undefined>, maxYear: number) =>
+      alias.year <= maxYear
+        ? actIdentity(alias.kind, alias.year, alias.number)
+        : null,
+  })),
+  ...Object.values(EU_PRIMARY_WORKS).map((act) => ({
+    source: "alias" as const,
+    pattern: String.raw`(?<!\p{L})${PRIMARY_ALIASES[act.kind]}(?![\p{L}\p{N}])(?:\s*\((?<edition>2008|2010|2012|2016)\))?`,
+    resolve: (groups: Record<string, string | undefined>, maxYear: number) =>
+      groups["edition"] === undefined || Number(groups["edition"]) <= maxYear
+        ? act
+        : null,
+  })),
+];
+
+const INSTRUMENT_MATCHERS = INSTRUMENT_RULES.map((rule) => ({
+  ...rule,
+  instrumentPattern: new RegExp(rule.pattern, "giu"),
+  citationPatterns: [
+    String.raw`${ARTICLE}${PARAGRAPH}${POINT}`,
+    HUNGARIAN_REFERENCE,
+  ].flatMap((referencePattern) => {
+    const instrument = `(?<instrument>${rule.pattern})`;
+    const provision = `(?<provision>${referencePattern})`;
+    const patterns = [String.raw`${provision}${LINK}${instrument}`];
+    if (referencePattern === HUNGARIAN_REFERENCE) {
+      patterns.push(String.raw`${instrument}\s+${provision}`);
+    }
+    return patterns.map((pattern) => new RegExp(pattern, "dgiu"));
+  }),
+}));
 
 type LocateEuProvisionCitationsOptions = {
   /** ISO decision date; an unknown date admits no future secondary-law year. */
   citedOn?: string | null;
 };
 
-/** Locate EU provision references without requiring hosted act text. */
-export const locateEuProvisionCitations = (
-  text: string,
-  { citedOn }: LocateEuProvisionCitationsOptions = {},
-): LocatedEuProvisionCitation[] => {
+const citingYear = ({ citedOn }: LocateEuProvisionCitationsOptions): number => {
   const currentYear = Temporal.Now.plainDateISO("UTC").year;
-  const maxYear =
-    citedOn === null || citedOn === undefined
-      ? currentYear
-      : Math.min(currentYear, Number(citedOn.slice(0, 4)));
+  return citedOn === null || citedOn === undefined
+    ? currentYear
+    : Math.min(currentYear, Number(citedOn.slice(0, 4)));
+};
+
+const precededByNationalQualifier = (text: string, start: number): boolean =>
+  /\b(?:national|domestic)\s+$/iu.test(text.slice(0, start));
+
+/** Explicit instrument mentions for the shared national/EU grammar boundary. */
+export const locateEuInstrumentReferences = (
+  text: string,
+  options: LocateEuProvisionCitationsOptions = {},
+): LocatedEuInstrumentReference[] => {
+  const maxYear = citingYear(options);
   if (!Number.isInteger(maxYear) || maxYear < 1950) {
     return [];
   }
-  const citations: LocatedEuProvisionCitation[] = [];
-  for (const { kind, patterns } of Object.values(ACT_PATTERNS)) {
-    for (const pattern of patterns) {
-      for (const match of text.matchAll(pattern)) {
-        const act = numberedActIdentity({
-          kind,
-          groups: match.groups ?? {},
-          maxYear,
-        });
-        const reference = referenceFrom(match.groups ?? {});
-        if (act === null || reference === null) {
-          continue;
-        }
-        citations.push({
+  const found: LocatedEuInstrumentReference[] = [];
+  for (const rule of INSTRUMENT_MATCHERS) {
+    for (const match of text.matchAll(rule.instrumentPattern)) {
+      const act = rule.resolve(match.groups ?? {}, maxYear);
+      if (act !== null && !precededByNationalQualifier(text, match.index)) {
+        found.push({
           act,
-          source: "number",
-          appliedVersion: { type: "not_stated" },
-          end: match.index + match[0].length,
-          jurisdiction: "EU",
-          reference,
+          source: rule.source,
           start: match.index,
+          end: match.index + match[0].length,
         });
       }
     }
   }
-  ALIAS_PATTERN.lastIndex = 0;
-  for (const match of text.matchAll(ALIAS_PATTERN)) {
-    const printed = match.groups?.["alias"];
-    const matches =
-      printed === undefined
-        ? []
-        : aliasMatchers.filter(({ pattern }) => pattern.test(printed));
-    const alias = matches.length === 1 ? matches.at(0)?.alias : undefined;
-    const reference = referenceFrom(match.groups ?? {});
-    if (alias === undefined || alias.year > maxYear || reference === null) {
-      continue;
-    }
-    citations.push({
-      source: "alias",
-      appliedVersion: { type: "not_stated" },
-      act: {
-        celex: alias.celex,
-        eli: alias.eli,
-        kind: alias.kind,
-        number: alias.number,
-        year: alias.year,
-      },
-      end: match.index + match[0].length,
-      jurisdiction: "EU",
-      reference,
-      start: match.index,
-    });
+  return found
+    .toSorted((a, b) => a.start - b.start)
+    .filter(
+      (entry, index, entries) =>
+        !entries
+          .slice(0, index)
+          .some(
+            (other) =>
+              other.start === entry.start &&
+              other.end === entry.end &&
+              other.act.celex === entry.act.celex,
+          ),
+    );
+};
+
+const appliedVersionFrom = (
+  match: RegExpExecArray,
+  act: EuActIdentity,
+): AppliedProvisionVersion => {
+  const edition = match.groups?.["edition"];
+  if (edition === undefined || act.number !== null) {
+    return { type: "not_stated" };
   }
-  citations.push(...locatePrimaryEuProvisionCitations(text, maxYear));
-  return citations.toSorted((left, right) => left.start - right.start);
+  const letter = { teu: "M", tfeu: "E", charter: "P" } as const;
+  return {
+    type: "stated_version",
+    amendmentWorkIdentifier: `1${edition}${letter[act.kind]}/TXT`,
+    evidence: {
+      start: match.index,
+      end: match.index + match[0].length,
+      kind: "stated_version",
+    },
+  };
+};
+
+/** Locate adjacent provision/instrument mentions without requiring hosted act text. */
+export const locateEuProvisionCitations = (
+  text: string,
+  options: LocateEuProvisionCitationsOptions = {},
+): LocatedEuProvisionCitation[] => {
+  const maxYear = citingYear(options);
+  if (!Number.isInteger(maxYear) || maxYear < 1950) {
+    return [];
+  }
+  const citations: LocatedEuProvisionCitation[] = [];
+  for (const rule of INSTRUMENT_MATCHERS) {
+    for (const pattern of rule.citationPatterns) {
+      for (const match of text.matchAll(pattern)) {
+        const act = rule.resolve(match.groups ?? {}, maxYear);
+        const reference = referenceFrom(match.groups ?? {});
+        const instrumentIndices = match.indices?.groups?.["instrument"];
+        const provisionIndices = match.indices?.groups?.["provision"];
+        if (act === null || reference === null) {
+          continue;
+        }
+        if (instrumentIndices === undefined || provisionIndices === undefined) {
+          panic("EU citation matcher did not retain occurrence spans");
+        }
+        if (precededByNationalQualifier(text, instrumentIndices[0])) {
+          continue;
+        }
+        citations.push({
+          act,
+          reference,
+          source: rule.source,
+          appliedVersion: appliedVersionFrom(match, act),
+          start: match.index,
+          end: match.index + match[0].length,
+          instrumentSpan: {
+            start: instrumentIndices[0],
+            end: instrumentIndices[1],
+          },
+          provisionSpan: {
+            start: provisionIndices[0],
+            end: provisionIndices[1],
+          },
+          jurisdiction: "EU",
+        });
+      }
+    }
+  }
+  // Two explicit instruments claiming the same printed path are ambiguous.
+  return citations
+    .filter(
+      (entry) =>
+        !citations.some(
+          (other) =>
+            other.act.celex !== entry.act.celex &&
+            other.provisionSpan.start < entry.provisionSpan.end &&
+            entry.provisionSpan.start < other.provisionSpan.end,
+        ),
+    )
+    .toSorted((a, b) => a.start - b.start)
+    .filter(
+      (entry, index, entries) =>
+        !entries
+          .slice(0, index)
+          .some(
+            (other) =>
+              other.start === entry.start &&
+              other.end === entry.end &&
+              other.act.celex === entry.act.celex,
+          ),
+    );
 };
 
 const EU_ANCHOR_SEPARATOR = EU_CITATION_ANCHORS.segmentSeparator;
