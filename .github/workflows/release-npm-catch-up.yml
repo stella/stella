@@ -21,16 +21,22 @@ on:
     workflows: ["Publish npm packages"]
     types: [completed]
 
-# One decision at a time, so a merge and a publication finishing together
-# cannot both dispatch; a queued decision sees the first one's dispatch.
+# A pull request closes once, so cancelling a superseded run never drops one.
 concurrency:
-  group: ${{ github.workflow }}
-  cancel-in-progress: false
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions: {}
 
 jobs:
   publish-cli:
+    # One decision at a time, so a merge and a publication finishing together
+    # cannot both dispatch; a queued decision sees the first one's dispatch.
+    # Job-level, so the runs whose job is skipped (every other closed pull
+    # request) never enter the group and cannot replace a pending decision.
+    concurrency:
+      group: ${{ github.workflow }}-decision
+      cancel-in-progress: false
     if: >-
       (github.event_name == 'pull_request'
       && github.event.pull_request.merged == true
@@ -116,23 +122,7 @@ jobs:
               return;
             }
             const since = new Date(Date.now() - 60_000).toISOString();
-            const { data: dispatched } = await github.rest.actions.createWorkflowDispatch({
-              ...context.repo,
-              workflow_id: "publish-npm.yml",
-              ref: "main",
-              inputs: { package: "cli", publish: "true", release_ref: tag },
-              return_run_details: true,
-            });
-            // Hold the concurrency slot until the run this dispatch names is
-            // listed, so the next queued decision sees it as a publication in
-            // flight. A run that cannot be named or seen fails this job rather
-            // than passing as a finished wait.
-            const runId = dispatched?.workflow_run_id;
-            if (!Number.isSafeInteger(runId) || runId <= 0) {
-              core.setFailed(`The @stll/cli@${state.version} publication for ${tag} was dispatched without a run id.`);
-              return;
-            }
-            for (let attempt = 0; attempt < 12; attempt += 1) {
+            const listDispatched = async () => {
               const { data } = await github.rest.actions.listWorkflowRuns({
                 ...context.repo,
                 workflow_id: "publish-npm.yml",
@@ -140,10 +130,34 @@ jobs:
                 created: `>=${since}`,
                 per_page: 100,
               });
-              if (data.workflow_runs.some((run) => run.id === runId)) {
-                core.notice(`Dispatched the @stll/cli@${state.version} publication for ${tag}: run ${runId}.`);
+              return data.workflow_runs;
+            };
+            // A run listed before the dispatch is never the dispatched one.
+            const earlier = new Set((await listDispatched()).map((run) => run.id));
+            const { data: dispatched } = await github.rest.actions.createWorkflowDispatch({
+              ...context.repo,
+              workflow_id: "publish-npm.yml",
+              ref: "main",
+              inputs: { package: "cli", publish: "true", release_ref: tag },
+              return_run_details: true,
+            });
+            // Hold the concurrency slot until the dispatched run is listed, so
+            // the next queued decision sees it as a publication in flight. The
+            // answer names that run, or may omit it; then it is the first run
+            // listed that was not there before. A run not seen in time fails
+            // this job rather than passing as a finished wait.
+            const named = dispatched?.workflow_run_id;
+            const runId = Number.isSafeInteger(named) && named > 0 ? named : undefined;
+            for (let attempt = 0; attempt < 12; attempt += 1) {
+              const runs = await listDispatched();
+              const found =
+                runId === undefined
+                  ? runs.filter((run) => !earlier.has(run.id)).sort((a, b) => a.id - b.id)[0]
+                  : runs.find((run) => run.id === runId);
+              if (found !== undefined) {
+                core.notice(`Dispatched the @stll/cli@${state.version} publication for ${tag}: run ${found.id}.`);
                 return;
               }
               await new Promise((done) => setTimeout(done, 5_000));
             }
-            core.setFailed(`Dispatched run ${runId} for ${tag} was not listed in time.`);
+            core.setFailed(`The dispatched @stll/cli@${state.version} publication for ${tag} was not listed in time.`);
