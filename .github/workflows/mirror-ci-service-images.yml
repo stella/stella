@@ -19,7 +19,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: mirror-ci-service-images
+  group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
 env:
