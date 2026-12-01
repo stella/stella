@@ -1,5 +1,13 @@
 import { Result } from "better-result";
-import { afterEach, beforeEach, describe, expect, mock, test } from "bun:test";
+import {
+  afterEach,
+  beforeEach,
+  describe,
+  expect,
+  mock,
+  spyOn,
+  test,
+} from "bun:test";
 
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
 import { observeRegistryRequest } from "@stll/business-registries/shared/request-observer";
@@ -9,6 +17,8 @@ import {
   reportMissingSearchSnippets,
 } from "@/api/handlers/case-law/decisions/search";
 import {
+  CASE_LAW_SEARCH_STAGE,
+  caseLawSearchStageInContext,
   DECISION_QUERY_CLASS,
   decisionQueryClass,
   noteCoalescedCaseLawSearchPhrasing,
@@ -170,6 +180,55 @@ describe("the completed-search record", () => {
         engineRequests: 2,
         scanSettled: false,
         dbReads: 0,
+      });
+    });
+
+    test("names the stage a search waits in, and the time no stage names is unattributed", async () => {
+      let nowMs = 1000;
+      const clock = spyOn(performance, "now").mockImplementation(() => nowMs);
+      const seen = [caseLawSearchStageInContext()];
+      try {
+        await traced(async (trace) => {
+          seen.push(caseLawSearchStageInContext());
+          await trace.stages.time(CASE_LAW_SEARCH_STAGE.resolve, async () => {
+            seen.push(caseLawSearchStageInContext());
+            nowMs += 20;
+            return await Promise.resolve();
+          });
+          const end = trace.stages.begin(CASE_LAW_SEARCH_STAGE.pageWords);
+          seen.push(caseLawSearchStageInContext());
+          nowMs += 15;
+          end();
+          seen.push(caseLawSearchStageInContext());
+          nowMs += 30;
+          throw new Error("after its stages");
+        });
+      } finally {
+        clock.mockRestore();
+      }
+
+      expect(seen).toEqual([
+        undefined,
+        "unstaged",
+        CASE_LAW_SEARCH_STAGE.resolve,
+        CASE_LAW_SEARCH_STAGE.pageWords,
+        "unstaged",
+      ]);
+      expect(recording.records.at(0)?.attributes).toMatchObject({
+        outcome: "failed",
+        filterScopeMs: 0,
+        servingTargetMs: 0,
+        provisionScopeMs: 0,
+        courtWeightsMs: 0,
+        identityMs: 0,
+        resolveMs: 20,
+        scanAndFacetsMs: 0,
+        pageRowsMs: 0,
+        alternatesMs: 0,
+        pageWordsMs: 15,
+        postScanMs: 0,
+        unattributedMs: 30,
+        totalMs: 65,
       });
     });
 
