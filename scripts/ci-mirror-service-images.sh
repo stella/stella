@@ -97,10 +97,11 @@ lookup_digest() {
   fi
 }
 
-# A mirror tag never moves. A digest the mirror already holds is left as it
-# is (an old pin whose upstream tag has since moved is therefore fine once it
-# is mirrored); any other digest is copied only if its upstream tag still
-# names it, and is tagged only if its tag is free.
+# This script does not overwrite an existing tag while it is the mirror's
+# sole writer. A digest the mirror already holds is left as it is (an old
+# pin whose upstream tag has since moved is therefore fine once mirrored);
+# any other digest is copied only if its upstream tag still names it, and is
+# tagged only if its tag is free.
 printf 'source\treference\n' > "$output/digests.tsv"
 while IFS=$'\t' read -r source name; do
   tagged=${source%@*}

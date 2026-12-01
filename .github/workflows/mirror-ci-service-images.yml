@@ -10,6 +10,14 @@ on:
   # main's code runs; the branch's pin list is read as data and limited to
   # new digests of names and repositories main already mirrors (see
   # scripts/ci-mirror-service-images.sh). No pull request event reaches it.
+  # - Any syntactically valid upstream tag is eligible if it resolves to the
+  #   requested digest when checked.
+  # - Per run: at most four top-level pins, each with up to 64 child image
+  #   manifests and their blobs, and at most 16 GiB of config and layers.
+  # - There is no cumulative bound over repeated runs; only allowlisted
+  #   upstream content can accumulate.
+  # - This workflow does not overwrite an existing tag while it is the sole
+  #   writer to the mirror.
   workflow_dispatch:
     inputs:
       pins-ref:
