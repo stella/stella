@@ -130,6 +130,12 @@ type InstallSearchScoreEngineOptions = {
    * per-word counts are read, as they are on a short real page.
    */
   countByTopic?: boolean;
+  /** Told of each call's wait for a slot, in the calling search's context. */
+  onAdmission?: (admission: {
+    method: SearchScoreEngineCall["method"];
+    waitedMs: number;
+    refused: boolean;
+  }) => void;
 };
 
 /** Long enough that no fixture read gives up waiting for a slot. */
@@ -139,11 +145,15 @@ export const installSearchScoreEngine = ({
   delayMs = 0,
   admission,
   countByTopic = false,
+  onAdmission,
 }: InstallSearchScoreEngineOptions = {}) => {
   const engine = getCorpusIndexClient(REQUEST_WORK_MANIFEST.cluster);
   // Without a delay or a gate the answer settles within microtasks, which
   // the depth relies on.
-  const served = async <T>(answer: () => T): Promise<T> => {
+  const served = async <T>(
+    method: SearchScoreEngineCall["method"],
+    answer: () => T,
+  ): Promise<T> => {
     if (admission === undefined && delayMs === 0) {
       return await Promise.resolve(answer());
     }
@@ -157,6 +167,11 @@ export const installSearchScoreEngine = ({
           });
     if (admitted !== null) {
       reportCorpusAdmissionWait(admitted.waitedMs);
+      onAdmission?.({
+        method,
+        waitedMs: admitted.waitedMs,
+        refused: admitted.type === "refused",
+      });
     }
     if (admitted?.type === "refused") {
       return panic(`A timed engine call was refused: ${admitted.reason}`);
@@ -188,7 +203,7 @@ export const installSearchScoreEngine = ({
           aggregations: 0,
           depth: chain.depth,
         });
-        const answer = await served(() =>
+        const answer = await served("scoredSearch", () =>
           Result.ok({
             numHits: answers.length,
             hits: answers.slice(from, from + size).map((hit, rank) => ({
@@ -215,7 +230,7 @@ export const installSearchScoreEngine = ({
           depth: chain.depth,
         });
         const hits = answers.slice(from, from + maxHits);
-        const answer = await served(() =>
+        const answer = await served("search", () =>
           Result.ok({
             numHits: answers.length,
             hits: hits.map(requestWorkHitFields),
@@ -239,7 +254,7 @@ export const installSearchScoreEngine = ({
         aggregations: Object.keys(aggs).length,
         depth: chain.depth,
       });
-      const answer = await served(() => {
+      const answer = await served("aggregate", () => {
         const aggregations = requestWorkAggregations(Object.keys(aggs));
         const decisions = decisionsIn(query);
         return Result.ok(

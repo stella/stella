@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
+import { AsyncLocalStorage } from "node:async_hooks";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
@@ -213,6 +214,181 @@ describe.skipIf(!enabled)(
         });
       },
       SEARCH_TIMING_TIMEOUT_MS + 60_000, // timeout: seeds the fixture and times every shape inside the fixture's own deadline.
+    );
+  },
+);
+
+/** Concurrent callers to time, e.g. `2,4,8`; none skips the run. */
+const CONCURRENT_CALLERS = (process.env["SEARCH_TIMING_CONCURRENT"] ?? "")
+  .split(",")
+  .filter((value) => value.length > 0)
+  .map(Number);
+
+/** Which of a round's concurrent calls the current code belongs to. */
+const concurrentCall = new AsyncLocalStorage<number>();
+
+type ConcurrentAdmission = {
+  call: number;
+  method: string;
+  waitedMs: number;
+  refused: boolean;
+};
+
+describe.skipIf(!enabled || CONCURRENT_CALLERS.length === 0)(
+  "concurrent single-phrasing calls of several callers under one engine queue",
+  () => {
+    test(
+      "times each caller's scan admission under one queue",
+      async () => {
+        const databaseUrl =
+          process.env["DATABASE_URL"] ??
+          panic("DATABASE_URL required for the search timing mode");
+        await withQueryPerfFixture({
+          databaseUrl,
+          profileId: "search_timing",
+          timeoutMs: SEARCH_TIMING_TIMEOUT_MS,
+          run: async (db, deadline, openClient) => {
+            const { db: reader } = openClient({
+              max: 20,
+              connection: QUERY_PERF_CONNECTION_SETTINGS,
+            });
+            await deadline.run(
+              "seed",
+              async () =>
+                await seedRequestWorkCorpus(db, { languageAlternates: true }),
+            );
+            const caseLawDb = measuredCaseLawDb(reader);
+            const round = async (callers: number) => {
+              resetCaseLawSearchAnswersForTesting();
+              resetPublicCaseLawConfigForTesting(caseLawDb);
+              const admissions: ConcurrentAdmission[] = [];
+              // One queue for the round: the process's, shared by every caller.
+              const engine = installSearchScoreEngine({
+                delayMs: ENGINE_DELAY_MS,
+                admission: createCorpusSearchAdmission({
+                  slots: LIMITS.corpusIndexSearchConcurrency,
+                }),
+                countByTopic: true,
+                onAdmission: (admission) => {
+                  admissions.push({
+                    call: concurrentCall.getStore() ?? -1,
+                    ...admission,
+                  });
+                },
+              });
+              const recording = installRecordingLogger();
+              let failed = 0;
+              try {
+                await Promise.all(
+                  Array.from({ length: callers }, async (_unused, call) => {
+                    const [phrasing] = phrasingsOf(
+                      (call % SEARCH_SCORE_TOPICS.length) + 1,
+                    ).slice(-1);
+                    const result = await concurrentCall.run(
+                      call,
+                      async () =>
+                        await callSearchCaseLawTool(
+                          {
+                            country: REQUEST_WORK_HOME,
+                            queries: [phrasing ?? panic("no phrasing")],
+                          },
+                          caseLawDb,
+                          `user_timing_${String(call)}`,
+                        ),
+                    );
+                    if (result.isError === true) {
+                      failed += 1;
+                    }
+                  }),
+                );
+              } finally {
+                recording.restore();
+                engine.restore();
+              }
+              const callMs = recording.records
+                .filter(
+                  ({ message }) => message === "case_law.search_call.completed",
+                )
+                .map((record) => numberAt(record, "totalMs"));
+              const scans = admissions.filter(
+                ({ method }) => method !== "aggregate",
+              );
+              const firstScanWaits = Array.from(
+                { length: callers },
+                (_unused, call) =>
+                  scans.find((admission) => admission.call === call)
+                    ?.waitedMs ?? 0,
+              );
+              return {
+                callers,
+                failed,
+                callMs,
+                firstScanWaits,
+                scanWaitMs: scans.reduce(
+                  (total, { waitedMs }) => total + waitedMs,
+                  0,
+                ),
+                refusals: admissions.filter(({ refused }) => refused).length,
+                scanRefusals: scans.filter(({ refused }) => refused).length,
+              };
+            };
+            const rounds: Awaited<ReturnType<typeof round>>[] = [];
+            await deadline.run("time", async () => {
+              for (const callers of CONCURRENT_CALLERS) {
+                // db-await-in-loop: rounds run one at a time; within a round
+                // the calls run together. The first is a warm-up.
+                await round(callers);
+                for (let repeat = 0; repeat < REPEATS; repeat += 1) {
+                  // db-await-in-loop: as above.
+                  rounds.push(await round(callers));
+                }
+              }
+            });
+            resetPublicCaseLawConfigForTesting();
+            const summary = CONCURRENT_CALLERS.map((callers) => {
+              const of = rounds.filter((one) => one.callers === callers);
+              return {
+                callers,
+                rounds: of.length,
+                callMs: median(of.flatMap((one) => one.callMs)),
+                firstScanWaitMs: median(
+                  of.flatMap((one) => one.firstScanWaits),
+                ),
+                firstScanWaitMaxMs: Math.max(
+                  0,
+                  ...of.flatMap((one) => one.firstScanWaits),
+                ),
+                scanWaitMsPerRound: median(of.map((one) => one.scanWaitMs)),
+                refusals: of.reduce((total, one) => total + one.refusals, 0),
+                scanRefusals: of.reduce(
+                  (total, one) => total + one.scanRefusals,
+                  0,
+                ),
+                failedCalls: of.reduce((total, one) => total + one.failed, 0),
+              };
+            });
+            console.info(
+              JSON.stringify({
+                label,
+                delayMs: ENGINE_DELAY_MS,
+                concurrent: summary,
+              }),
+            );
+            if (outputDirectory !== undefined) {
+              mkdirSync(outputDirectory, { recursive: true });
+              writeFileSync(
+                path.join(
+                  outputDirectory,
+                  `search-timing-concurrent-${label}.json`,
+                ),
+                `${JSON.stringify({ label, delayMs: ENGINE_DELAY_MS, summary, rounds }, null, 2)}\n`,
+              );
+            }
+            expect(rounds.length).toBe(CONCURRENT_CALLERS.length * REPEATS);
+          },
+        });
+      },
+      SEARCH_TIMING_TIMEOUT_MS + 60_000, // timeout: seeds the fixture and times every round inside the fixture's own deadline.
     );
   },
 );
