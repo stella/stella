@@ -32,7 +32,7 @@ import {
  * A case's key: its call's shape, or the shape plus a variant after `+` for a
  * further case of a shape every scorecard already holds.
  */
-export type SearchScoreCaseKey =
+type SearchScoreCaseKey =
   SearchCallShapeKey | `${SearchCallShapeKey}+${string}`;
 
 /** The shape a case's key names: everything before its variant. */

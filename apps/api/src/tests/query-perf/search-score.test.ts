@@ -111,10 +111,10 @@ test("each case makes a call of its own shape", () => {
         ? {}
         : { cursor: encodePaginationCursor(["first page", 1]) }),
     });
-    expect({
-      key: scoreCase.key,
-      shape: searchCallShapeKey(searchCaseLawCallProfile(args).shape),
-    }).toEqual({
+    const made: string = searchCallShapeKey(
+      searchCaseLawCallProfile(args).shape,
+    );
+    expect({ key: scoreCase.key, shape: made }).toEqual({
       key: scoreCase.key,
       shape: searchScoreCaseShapeKey(scoreCase.key),
     });

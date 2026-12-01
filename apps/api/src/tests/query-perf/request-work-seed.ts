@@ -445,13 +445,12 @@ const verifyBroadRejected = async (database: GatedTestDb) => {
   );
   for (const { id, population } of broadRejectedRows) {
     const row = stored.get(id);
-    const listingOnly = JSON.stringify(row?.metadata).includes(
-      '"isListingOnly":true',
-    );
     if (row === undefined) {
       panic(`Broad topic row ${id} is missing`);
-      continue;
     }
+    const listingOnly = JSON.stringify(row.metadata).includes(
+      '"isListingOnly":true',
+    );
     const holds =
       row.country === REQUEST_WORK_HOME &&
       row.sourceId === population.source &&
