@@ -717,6 +717,12 @@
         "remove": "Remove data box {address}",
         "title": "Organization data boxes"
       },
+      "desktopAIActions": {
+        "adminOnly": "Only an organization admin can change this setting.",
+        "description": "AI actions run on a member's connected computer when it can take them, through the Codex or Claude Code subscription signed in there, and in stella's cloud otherwise. This includes chats a member runs on their computer. On the computer, what the action needs is sent to that provider under the member's subscription terms, not stella's. Turn this off to keep every AI action, chats included, off members' computers.",
+        "title": "Run AI actions on members' computers",
+        "updated": "AI action setting updated"
+      },
       "dictation": {
         "addCount": "{count, plural, one {Add # word} other {Add # words}}",
         "addLabel": "Add a word or name",

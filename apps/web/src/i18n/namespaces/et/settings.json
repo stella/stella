@@ -717,6 +717,12 @@
         "remove": "Eemalda andmepostkast {address}",
         "title": "Organisatsiooni andmepostkastid"
       },
+      "desktopAIActions": {
+        "adminOnly": "Seda seadet saab muuta ainult organisatsiooni administraator.",
+        "description": "AI-toimingud käivituvad liikme ühendatud arvutis, kui see saab need üle võtta, sinna sisse logitud Codexi või Claude Code'i tellimuse kaudu, muul juhul stella pilves. Siia kuuluvad ka vestlused, mida liige oma arvutis käitab. Arvutis saadetakse toiminguks vajalik sellele teenusepakkujale liikme tellimuse tingimustel, mitte stella tingimustel. Lülitage see välja, et ükski AI-toiming, ka vestlus, ei käivituks liikmete arvutites.",
+        "title": "Käivita AI-toimingud liikmete arvutites",
+        "updated": "AI-toimingute seade on uuendatud"
+      },
       "dictation": {
         "addCount": "{count, plural, one {Lisa # sõna} other {Lisa # sõna}}",
         "addLabel": "Lisa sõna või nimi",

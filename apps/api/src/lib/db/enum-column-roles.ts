@@ -629,6 +629,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   organization_settings: {
     ai_billing_drafts_mode: ATTRIBUTE,
+    desktop_ai_actions: ATTRIBUTE,
     document_processing_mode: ATTRIBUTE,
     invoice_language: ATTRIBUTE,
     local_run_max_approval_mode: ATTRIBUTE,

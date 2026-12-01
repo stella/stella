@@ -568,6 +568,7 @@ export const ENUM_COLUMNS = {
   organization_data_exports: ["version_scope"],
   organization_settings: [
     "ai_billing_drafts_mode",
+    "desktop_ai_actions",
     "document_processing_mode",
     "invoice_language",
     "local_run_max_approval_mode",

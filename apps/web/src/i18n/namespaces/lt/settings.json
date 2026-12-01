@@ -717,6 +717,12 @@
         "remove": "Pašalinti duomenų dėžutę {address}",
         "title": "Organizacijos duomenų dėžutės"
       },
+      "desktopAIActions": {
+        "adminOnly": "Šį nustatymą gali pakeisti tik organizacijos administratorius.",
+        "description": "DI veiksmai vykdomi prijungtame nario kompiuteryje, kai jis gali juos perimti, per jame prisijungtą Codex arba Claude Code prenumeratą, o kitu atveju – stella debesyje. Tai apima ir pokalbius, kuriuos narys vykdo savo kompiuteryje. Kompiuteryje tai, ko reikia veiksmui, siunčiama tam teikėjui pagal nario prenumeratos sąlygas, o ne pagal stella sąlygas. Išjunkite, kad joks DI veiksmas, įskaitant pokalbius, nebūtų vykdomas narių kompiuteriuose.",
+        "title": "Vykdyti DI veiksmus narių kompiuteriuose",
+        "updated": "DI veiksmų nustatymas atnaujintas"
+      },
       "dictation": {
         "addCount": "{count, plural, one {Pridėti # žodį} few {Pridėti # žodžius} many {Pridėti # žodžio} other {Pridėti # žodžių}}",
         "addLabel": "Pridėti žodį ar pavadinimą",

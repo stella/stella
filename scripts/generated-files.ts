@@ -372,6 +372,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/lib/account-export/organization-audit-retention.ts",
     "apps/api/src/lib/account-export/store.ts",
     "apps/api/src/lib/agent-skills/*",
+    "apps/api/src/lib/ai-execution/*",
     "apps/api/src/lib/ai-generation/provenance.ts",
     "apps/api/src/lib/ai-generation/thread-title.ts",
     "apps/api/src/lib/ai-generation/token-estimate.ts",

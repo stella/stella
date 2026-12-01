@@ -717,6 +717,12 @@
         "remove": "Retirer la boîte de données {address}",
         "title": "Boîtes de données de l’organisation"
       },
+      "desktopAIActions": {
+        "adminOnly": "Seul un administrateur de l’organisation peut modifier ce paramètre.",
+        "description": "Les actions d'IA s'exécutent sur l'ordinateur connecté d'un membre lorsqu'il peut les prendre en charge, via l'abonnement Codex ou Claude Code qui y est connecté, et sinon dans le cloud de stella. Cela inclut les conversations qu'un membre exécute sur son ordinateur. Sur l'ordinateur, ce dont l'action a besoin est envoyé à ce fournisseur selon les conditions de l'abonnement du membre, et non celles de stella. Désactivez cette option pour qu'aucune action d'IA, conversations comprises, ne s'exécute sur les ordinateurs des membres.",
+        "title": "Exécuter les actions d'IA sur les ordinateurs des membres",
+        "updated": "Paramètre des actions d'IA mis à jour"
+      },
       "dictation": {
         "addCount": "{count, plural, =0 {Ajouter # mots} one {Ajouter # mot} many {Ajouter # mots} other {Ajouter # mots}}",
         "addLabel": "Ajouter un mot ou un nom",

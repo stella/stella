@@ -717,6 +717,12 @@
         "remove": "Remover a caixa de dados {address}",
         "title": "Caixas de dados da organização"
       },
+      "desktopAIActions": {
+        "adminOnly": "Somente um administrador da organização pode alterar esta configuração.",
+        "description": "Ações de IA são executadas no computador conectado de um membro quando ele pode assumi-las, pela assinatura do Codex ou do Claude Code conectada nele, e na nuvem da stella nos demais casos. Isso inclui os chats que um membro executa no próprio computador. No computador, o que a ação precisa é enviado a esse provedor nos termos da assinatura do membro, não nos da stella. Desative para que nenhuma ação de IA, chats incluídos, seja executada nos computadores dos membros.",
+        "title": "Executar ações de IA nos computadores dos membros",
+        "updated": "Configuração de ações de IA atualizada"
+      },
       "dictation": {
         "addCount": "{count, plural, =0 {Adicionar # palavras} one {Adicionar # palavra} many {Adicionar # palavras} other {Adicionar # palavras}}",
         "addLabel": "Adicionar uma palavra ou um nome",

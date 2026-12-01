@@ -717,6 +717,12 @@
         "remove": "Usuń skrzynkę danych {address}",
         "title": "Skrzynki danych organizacji"
       },
+      "desktopAIActions": {
+        "adminOnly": "Tylko administrator organizacji może zmienić to ustawienie.",
+        "description": "Działania AI są wykonywane na podłączonym komputerze członka, gdy może je przejąć, w ramach zalogowanej na nim subskrypcji Codex lub Claude Code, a w przeciwnym razie w chmurze aplikacji stella. Obejmuje to także czaty, które członek uruchamia na swoim komputerze. Na komputerze to, czego potrzebuje działanie, jest wysyłane do tego dostawcy na warunkach subskrypcji członka, a nie aplikacji stella. Wyłącz tę opcję, aby żadne działanie AI, także czat, nie było wykonywane na komputerach członków.",
+        "title": "Uruchamiaj działania AI na komputerach członków",
+        "updated": "Zaktualizowano ustawienie działań AI"
+      },
       "dictation": {
         "addCount": "{count, plural, one {Dodaj # słowo} few {Dodaj # słowa} many {Dodaj # słów} other {Dodaj # słowa}}",
         "addLabel": "Dodaj słowo lub nazwę",
