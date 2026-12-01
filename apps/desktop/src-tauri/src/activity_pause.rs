@@ -8,31 +8,30 @@ use crate::activity_capture::{CaptureRecords, StopReason};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum PauseDuration {
-  FifteenMinutes,
-  ThirtyMinutes,
-  SixtyMinutes,
+  #[serde(rename = "fifteenMinutes")]
+  Fifteen,
+  #[serde(rename = "thirtyMinutes")]
+  Thirty,
+  #[serde(rename = "sixtyMinutes")]
+  Sixty,
 }
 
 impl PauseDuration {
-  pub(crate) const ALL: [Self; 3] = [
-    Self::FifteenMinutes,
-    Self::ThirtyMinutes,
-    Self::SixtyMinutes,
-  ];
+  pub(crate) const ALL: [Self; 3] = [Self::Fifteen, Self::Thirty, Self::Sixty];
 
   pub(crate) const fn minutes(self) -> i64 {
     match self {
-      Self::FifteenMinutes => 15,
-      Self::ThirtyMinutes => 30,
-      Self::SixtyMinutes => 60,
+      Self::Fifteen => 15,
+      Self::Thirty => 30,
+      Self::Sixty => 60,
     }
   }
 
   pub(crate) const fn tray_action(self) -> &'static str {
     match self {
-      Self::FifteenMinutes => "activity-pause-15",
-      Self::ThirtyMinutes => "activity-pause-30",
-      Self::SixtyMinutes => "activity-pause-60",
+      Self::Fifteen => "activity-pause-15",
+      Self::Thirty => "activity-pause-30",
+      Self::Sixty => "activity-pause-60",
     }
   }
 

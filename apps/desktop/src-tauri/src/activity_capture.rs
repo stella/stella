@@ -354,7 +354,7 @@ pub(crate) fn capture_record_data_map_samples() -> Vec<serde_json::Value> {
   ]
   .into_iter()
   .zip([
-    crate::activity_pause::PauseDuration::FifteenMinutes.ending_at(at),
+    crate::activity_pause::PauseDuration::Fifteen.ending_at(at),
     crate::activity_pause::Pause::Manual {
       reason: StopReason::SignedOut,
     },

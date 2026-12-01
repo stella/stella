@@ -5950,7 +5950,7 @@ mod tests {
       manager
         .set_recording_choice(
           ActivityRecordingStatus::Paused,
-          Some(PauseDuration::FifteenMinutes),
+          Some(PauseDuration::Fifteen),
           at(0),
         )
         .unwrap();
@@ -5961,7 +5961,7 @@ mod tests {
 
   impl Drop for TimedPauseFixture {
     fn drop(&mut self) {
-      let _ = std::fs::remove_dir_all(&self.root);
+      drop(std::fs::remove_dir_all(&self.root));
     }
   }
 
@@ -6073,7 +6073,7 @@ mod tests {
       manager
         .set_recording_choice(
           ActivityRecordingStatus::Paused,
-          Some(PauseDuration::SixtyMinutes),
+          Some(PauseDuration::Sixty),
           at(100),
         )
         .unwrap();
@@ -6102,7 +6102,7 @@ mod tests {
       manager
         .set_recording_choice(
           ActivityRecordingStatus::Paused,
-          Some(PauseDuration::FifteenMinutes),
+          Some(PauseDuration::Fifteen),
           at(0),
         )
         .is_err()
