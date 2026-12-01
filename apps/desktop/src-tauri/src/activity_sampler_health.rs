@@ -82,6 +82,7 @@ impl SamplerHealth {
       (revision & !1).wrapping_add(2)
     };
     self.expecting_samples.store(next, Ordering::Release);
+    drop(current);
   }
 
   fn recording(&self, binding: Option<&(u64, String)>) -> Option<(u64, Recording)> {
@@ -103,7 +104,7 @@ impl SamplerHealth {
   pub(crate) fn completed(&self, now: Duration) {
     let stamp = millis(now).saturating_add(1);
     if self.stalled() {
-      let _ = self.first_recovery.compare_exchange(
+      let _already_reported = self.first_recovery.compare_exchange(
         0,
         stamp,
         Ordering::Release,
@@ -147,7 +148,8 @@ impl SamplerHealth {
     if let Some(requests) = self.restart_flush.get() {
       let (finished, pending) = oneshot::channel();
       if requests.send(finished).is_ok() {
-        let _ = tokio::time::timeout(Duration::from_secs(2), pending).await;
+        let _flush_outcome =
+          tokio::time::timeout(Duration::from_secs(2), pending).await;
       }
     }
   }
@@ -408,7 +410,7 @@ impl Episode {
     if let Some(outage) = self.outage.as_mut() {
       outage.entry.end = now.wall.max(outage.entry.end);
       if now.mono.saturating_sub(self.last_saved) >= TICK * 4 {
-        let _ = writes.send(WriteCommand::Store(outage.clone()));
+        drop(writes.send(WriteCommand::Store(outage.clone())));
         self.last_saved = now.mono;
       }
     } else {
@@ -421,7 +423,7 @@ impl Episode {
         store,
         deletions,
       };
-      let _ = writes.send(WriteCommand::Store(outage.clone()));
+      drop(writes.send(WriteCommand::Store(outage.clone())));
       self.outage = Some(outage);
       self.last_saved = now.mono;
     }
@@ -435,20 +437,25 @@ impl Episode {
   ) {
     if let Some(mut outage) = self.outage.clone() {
       outage.entry.end = now.max(outage.entry.end);
-      let _ = writes.send(WriteCommand::Store(outage));
+      drop(writes.send(WriteCommand::Store(outage)));
     }
-    let _ = writes.send(WriteCommand::Flushed(done));
+    drop(writes.send(WriteCommand::Flushed(done)));
   }
 
   fn close(&mut self, end: DateTime<Utc>, writes: &mpsc::Sender<WriteCommand>) {
     if let Some(mut outage) = self.outage.take() {
       outage.entry.end = end.max(outage.entry.end);
-      let _ = writes.send(WriteCommand::Store(outage));
+      drop(writes.send(WriteCommand::Store(outage)));
     }
   }
 }
 
 pub(crate) fn start(app: AppHandle, health: Arc<SamplerHealth>) {
+  let (flush, flush_requests) = mpsc::channel();
+  if health.restart_flush.set(flush).is_err() {
+    tracing::warn!("activity sampler watchdog is already running");
+    return;
+  }
   let action_app = app.clone();
   crate::logging::best_effort(
     app.notification().on_action(move |event| {
@@ -468,7 +475,7 @@ pub(crate) fn start(app: AppHandle, health: Arc<SamplerHealth>) {
         let write = match command {
           WriteCommand::Store(write) => write,
           WriteCommand::Flushed(done) => {
-            let _ = done.send(());
+            let _restart_still_waiting = done.send(());
             continue;
           }
         };
@@ -492,8 +499,6 @@ pub(crate) fn start(app: AppHandle, health: Arc<SamplerHealth>) {
   if writer.is_err() {
     tracing::error!("activity sampler outage writer could not start");
   }
-  let (flush, flush_requests) = mpsc::channel();
-  let _ = health.restart_flush.set(flush);
   let initial = Clock::now();
   let spawned = std::thread::Builder::new()
     .name("stella-activity-watchdog".into())

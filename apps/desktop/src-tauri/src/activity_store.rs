@@ -51,6 +51,7 @@ fn mark_outages_deleted(root: &Path) {
     .unwrap_or_else(PoisonError::into_inner);
   let generation = versions.entry(root.to_path_buf()).or_default();
   *generation = generation.wrapping_add(1);
+  drop(versions);
 }
 
 #[derive(Serialize, Deserialize)]
