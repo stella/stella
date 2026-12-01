@@ -36,7 +36,7 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
-  admitSsoOidcConfig,
+  admitNewSsoOidcConfig,
   admitSsoSamlConfig,
 } from "@/api/lib/db/sso-provider-config";
 import {
@@ -368,7 +368,7 @@ export const createOrganizationOidcProvider = async (
     );
   }
 
-  const admitted = admitSsoOidcConfig(oidcConfigJson);
+  const admitted = admitNewSsoOidcConfig(oidcConfigJson);
   if (admitted.isErr()) {
     return Result.err(
       new SsoManagementError({
