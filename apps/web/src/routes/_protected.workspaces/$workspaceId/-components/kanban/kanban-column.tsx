@@ -252,6 +252,17 @@ export const KanbanColumn = ({
       ? `0 0 0 2px color-mix(in srgb, ${color} 55%, transparent)`
       : undefined;
 
+  const taskFooterPlacement =
+    entities.length === 0 && !entitiesPending ? "start" : "end";
+  const taskFooter =
+    taskOnly && onCreate ? (
+      <div className="px-2 pb-2">
+        <KanbanCellAction onClick={() => onCreate("task")}>
+          {t("tasks.newTask")}
+        </KanbanCellAction>
+      </div>
+    ) : null;
+
   return (
     <div
       className={cn(
@@ -349,6 +360,7 @@ export const KanbanColumn = ({
           />
         }
       />
+      {taskFooterPlacement === "start" ? taskFooter : null}
       <EntityActions
         actions={
           onCreate
@@ -410,33 +422,26 @@ export const KanbanColumn = ({
           />
         </div>
       </EntityActions>
-      {taskOnly
-        ? onCreate && (
-            <div className="px-2 pb-2">
-              <KanbanCellAction onClick={() => onCreate("task")}>
-                {t("tasks.newTask")}
-              </KanbanCellAction>
-            </div>
-          )
-        : onFileUpload && (
-            <div className="border-t p-2">
-              <Button
-                className="w-full gap-1"
-                onClick={() =>
-                  openFilePicker({
-                    accept: "*/*",
-                    multiple: true,
-                    onPick: (files) => onFileUpload(files),
-                  })
-                }
-                size="xs"
-                variant="ghost"
-              >
-                <PlusIcon className="size-3" />
-                {t("workspaces.kanban.uploadDocument")}
-              </Button>
-            </div>
-          )}
+      {taskFooterPlacement === "end" ? taskFooter : null}
+      {!taskOnly && onFileUpload && (
+        <div className="border-t p-2">
+          <Button
+            className="w-full gap-1"
+            onClick={() =>
+              openFilePicker({
+                accept: "*/*",
+                multiple: true,
+                onPick: (files) => onFileUpload(files),
+              })
+            }
+            size="xs"
+            variant="ghost"
+          >
+            <PlusIcon className="size-3" />
+            {t("workspaces.kanban.uploadDocument")}
+          </Button>
+        </div>
+      )}
     </div>
   );
 };
