@@ -154,15 +154,24 @@ const measuredSurfaceIds = (source: string | undefined, origin: string) => {
       `${SURFACE_DEFINITION} is missing at ${origin}: the surfaces it measured are unknown`,
     );
   }
+  // One literal list of quoted ids per field: a second match (a comment
+  // quoting the field), a spread or a bracket inside an id would read a
+  // wrong but non-empty set.
   const listed = (field: string) => {
-    const list = new RegExp(`${field}:\\s*\\[([^\\]]*)\\]`, "u").exec(
-      source,
-    )?.[1];
-    return list === undefined
-      ? panic(
-          `${SURFACE_DEFINITION} at ${origin} has no ${field} list this test can read`,
-        )
-      : [...list.matchAll(/"([^"]+)"/gu)].map(([, value]) => value ?? "");
+    const lists = [
+      ...source.matchAll(new RegExp(`${field}:\\s*\\[([^\\]]*)\\]`, "gu")),
+    ].map(([, list]) => list ?? "");
+    const [list] = lists;
+    if (list === undefined || lists.length > 1) {
+      return panic(
+        `${SURFACE_DEFINITION} at ${origin} has no single ${field} list this test can read`,
+      );
+    }
+    return list.replaceAll(/"[^"\\]*"|[\s,]/gu, "") === ""
+      ? [...list.matchAll(/"([^"]+)"/gu)].map(([, value]) => value ?? "")
+      : panic(
+          `${SURFACE_DEFINITION} at ${origin} lists ${field} as more than quoted ids`,
+        );
   };
   const surfaces = [
     ...listed("routes"),
@@ -206,10 +215,51 @@ test("the base's measured surfaces are read or the gate fails closed", () => {
   // A definition reshaped past the patterns admits nothing either.
   expect(() =>
     measuredSurfaceIds("routes: ROUTE_LIST,\n  mcpTools: TOOL_LIST,", "a base"),
-  ).toThrow("has no routes list");
+  ).toThrow("has no single routes list");
+  // A list it can read only in part admits nothing either.
+  expect(() =>
+    measuredSurfaceIds(
+      'routes: [...BASE_ROUTES, "GET /x"],\n  mcpTools: ["search_case_law"],',
+      "a base",
+    ),
+  ).toThrow("lists routes as more than quoted ids");
+  expect(() =>
+    measuredSurfaceIds(
+      '/** routes: ["GET /old"] */\nroutes: ["GET /x"],\n  mcpTools: ["t"],',
+      "a base",
+    ),
+  ).toThrow("has no single routes list");
+  expect(() =>
+    measuredSurfaceIds(
+      'routes: ["GET /x[]", "GET /y"],\n  mcpTools: ["t"],',
+      "a base",
+    ),
+  ).toThrow("lists routes as more than quoted ids");
   expect(() =>
     measuredSurfaceIds("routes: [],\n  mcpTools: [],", "a base"),
   ).toThrow("lists no surface");
+});
+
+/**
+ * The surfaces a change starts measuring, whose allowances may enter the
+ * ledger with their reasons. A change that also stops measuring a surface
+ * admits none: a renamed surface would read as one dropped and one new.
+ */
+const newlyMeasuredSurfaces = (
+  measured: ReadonlySet<string>,
+  current: readonly string[],
+) =>
+  [...measured].some((id) => !current.includes(id))
+    ? []
+    : current.filter((id) => !measured.has(id));
+
+test("only a change that drops no measured surface admits new surfaces' allowances", () => {
+  const base = new Set(["GET /a", "GET /b"]);
+  expect(newlyMeasuredSurfaces(base, ["GET /a", "GET /b", "GET /c"])).toEqual([
+    "GET /c",
+  ]);
+  // A rename of GET /b to GET /c is not a new surface.
+  expect(newlyMeasuredSurfaces(base, ["GET /a", "GET /c"])).toEqual([]);
 });
 
 test("allowances name measured cases and only shrink", () => {
@@ -225,8 +275,10 @@ test("allowances name measured cases and only shrink", () => {
       repoRoot,
       parseLedger: parseReasonedLedger,
       normalizeBaseEntries: ({ entries, baseCommit, current }) => {
-        const measured = surfacesMeasuredAt(baseCommit);
-        const added = requestSurfaceIds().filter((id) => !measured.has(id));
+        const added = newlyMeasuredSurfaces(
+          surfacesMeasuredAt(baseCommit),
+          requestSurfaceIds(),
+        );
         return [
           ...entries,
           ...current.filter((entry) =>
