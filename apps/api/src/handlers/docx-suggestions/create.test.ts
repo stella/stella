@@ -24,6 +24,7 @@ const THREAD_ID = toSafeId<"chatThread">(
   "44444444-4444-4444-8444-444444444444",
 );
 const CREATED_AT = new Date("2026-09-15T10:00:00.000Z");
+const USER_ID = toSafeId<"user">("member-owner-of-thread");
 
 type OriginThreadRow = {
   workspaceId: SafeId<"workspace">;
@@ -108,6 +109,7 @@ describe("DOCX suggestion creation", () => {
       },
       memberRole: sessionMemberRole("owner"),
       params: { workspaceId: WORKSPACE_ID, entityId: ENTITY_ID },
+      user: { id: USER_ID },
       safeDb,
       workspaceId: WORKSPACE_ID,
     });
@@ -158,6 +160,7 @@ describe("DOCX suggestion creation", () => {
       },
       memberRole: sessionMemberRole("owner"),
       params: { workspaceId: WORKSPACE_ID, entityId: ENTITY_ID },
+      user: { id: USER_ID },
       safeDb,
       workspaceId: WORKSPACE_ID,
     });

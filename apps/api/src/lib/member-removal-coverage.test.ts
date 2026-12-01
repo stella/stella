@@ -401,6 +401,8 @@ const RETAINED_MEMBER_COLUMNS = {
     "Short-lived private input receipt in the user's own thread; current organization membership gates access and the payload expires within a day.",
   "chat_threads.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "chat_thread_shares.invited_by_user_id":
+    "The owner who shared the thread; the share is read only with the owner's thread, which current organization/matter membership gates.",
   "chat_turns.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "chat_queued_messages.user_id":
@@ -637,6 +639,8 @@ const RETAINED_MEMBER_COLUMNS = {
  * the person stays a member of the organization.
  */
 const MATTER_REMOVAL_RETAINED_COLUMNS = {
+  "chat_thread_shares.user_id":
+    "A share naming the person stays while they stay in the organization; every read re-checks access to the thread's matters, so it shows nothing until they can open them again, and organization removal deletes it.",
   "timer_activity_devices.user_id":
     "The person's own phones in the organization, which stays theirs; the Lock Screen names a matter only while the person can still reach it, and organization removal deletes the rows.",
   "billing_draft_user_settings.user_id":

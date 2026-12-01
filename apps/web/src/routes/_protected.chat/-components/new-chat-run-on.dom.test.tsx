@@ -127,6 +127,7 @@ const draftThread = ({
   webSearchAvailable: boolean;
   webSearchEnabled: boolean;
 }): ThreadResponse => ({
+  access: { type: "owner" as const },
   activeSkill: null,
   activeTurnId: null,
   activeTurnSteering: "not_steerable",
