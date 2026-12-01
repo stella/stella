@@ -6,6 +6,7 @@ import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
 
 import {
+  DEFAULT_CASE_LAW_SEARCH_FACETS,
   DEFAULT_SEARCH_EXCERPT,
   DEFAULT_SEARCH_SORT,
   SEARCH_PAGE_END,
@@ -1153,7 +1154,15 @@ test("a short strict page is topped up with new partial matches only, after the 
   const search = async (strict: boolean) => {
     scans = 0;
     const result = await searchCorpusIndexDecisions({
-      body: { country: "CZE", query: "promlčení nároku", limit: 5, strict },
+      body: {
+        country: "CZE",
+        query: "promlčení nároku",
+        limit: 5,
+        strict,
+        // This page reads its description and its word counts.
+        facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
+        termDecisionCounts: true,
+      },
       caseLawDb,
       observer: "unobserved",
       dependencies: {

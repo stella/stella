@@ -2850,9 +2850,7 @@ describe("OpenAI-compatible MCP tools", () => {
             decisionCountField: "document_id",
             excludedSourceIds: [],
             queryFor: () => body.query,
-            ...(body.facets === undefined
-              ? {}
-              : { requestedFacets: body.facets }),
+            requestedFacets: body.facets,
             totalQuery: body.query,
           });
           if (Result.isError(read)) {
@@ -2860,7 +2858,7 @@ describe("OpenAI-compatible MCP tools", () => {
           }
           return {
             facets:
-              body.facets?.length === 0
+              body.facets.length === 0
                 ? null
                 : { ...read.value.facets, courtYear: read.value.courtYear },
             hits: [],

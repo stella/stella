@@ -46,6 +46,7 @@ export type AppOnlyWriteId =
   | "organization-settings.sso.scim-tokens.post"
   | "organization-settings.sso.scim-tokens.delete"
   | "case-law.citations.check"
+  | "case-law.search.facets.read"
   | "chat.browser-site-grants.create"
   | "chat.browser-site-grants.delete"
   | "chat.browser-site-notes.delete"

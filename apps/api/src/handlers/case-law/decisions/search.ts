@@ -3364,7 +3364,11 @@ const readCaseLawSearchFacets = async ({
   | { status: "skipped" }
   | { status: "unavailable" }
 > => {
-  if (queryFor === null || !aggregationsApplyEveryFilter(body)) {
+  if (
+    queryFor === null ||
+    body.facets === undefined ||
+    !aggregationsApplyEveryFilter(body)
+  ) {
     return { status: "skipped" };
   }
   // Read ahead of the aggregations, and failing closed: source policy is an
@@ -3406,7 +3410,7 @@ const readCaseLawSearchFacets = async ({
   });
   const read = await readCorpusSearchFacets({
     aggregate: aggregates.aggregate,
-    requestedFacets: body.facets ?? [],
+    requestedFacets: body.facets,
     excludedSourceIds: registry.value.excludedSourceIds,
     // The year buckets run to one year past this one, so a decision a
     // publisher dated ahead still lands in a bucket of its own.
@@ -3435,7 +3439,7 @@ const readCaseLawSearchFacets = async ({
     courtWeights,
     perTierLimit: LIMITS.caseLawFacetLimit,
   });
-  if (body.facets?.includes("courtYear") && read.value.courtYear === null) {
+  if (body.facets.includes("courtYear") && read.value.courtYear === null) {
     logger.warn("case_law.search_court_year.unavailable", {
       reason: "unreadable_aggregation",
     });
@@ -3463,8 +3467,7 @@ const readCaseLawSearchFacets = async ({
   });
   const courtYear = presentCourtYear({
     matrix: read.value.courtYear,
-    courts:
-      body.facets?.includes("court") === false ? matrixCourts : courtFacets,
+    courts: body.facets.includes("court") ? courtFacets : matrixCourts,
     country: body.country,
     courtWeights,
   });
@@ -3472,7 +3475,7 @@ const readCaseLawSearchFacets = async ({
     status: "available",
     read: {
       facets:
-        body.facets?.length === 0
+        body.facets.length === 0
           ? null
           : {
               court: courtFacets,

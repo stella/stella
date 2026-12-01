@@ -236,8 +236,8 @@ export const FacetOptionsPending = ({
   <ul aria-busy aria-label={groupLabel} className="flex flex-col">
     {Array.from({ length: rows }, (_unused, row) => (
       <li key={row}>
-        <ChoiceFace className="text-xs">
-          <InlineSkeleton className="size-3.5 shrink-0 rounded-full" />
+        <ChoiceFace>
+          <InlineSkeleton className="size-3.5 shrink-0" />
           <InlineSkeleton className="h-3 flex-1" />
           <InlineSkeleton className="h-2.5 w-6 shrink-0" />
         </ChoiceFace>

@@ -1,4 +1,4 @@
-import { isServer, useQuery } from "@tanstack/react-query";
+import { environmentManager, useQuery } from "@tanstack/react-query";
 import type { FetchStatus, QueryClient } from "@tanstack/react-query";
 
 import {
@@ -57,7 +57,7 @@ export const prefetchSearchDescription = ({
   // once it has settled while the page still streams, and nothing waits on
   // this one, so a description read on the server could be paid for there
   // and read again at hydration.
-  if (filters.search === undefined || isServer) {
+  if (filters.search === undefined || environmentManager.isServer()) {
     return;
   }
   detached(

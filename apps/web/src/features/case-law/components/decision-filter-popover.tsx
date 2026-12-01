@@ -91,6 +91,9 @@ export const DecisionTypeFacetSection = ({
   );
 };
 
+/** The years a rail without counts offers: none, beside the date range. */
+const NO_YEAR_BUCKETS: readonly FacetSourceBucket[] = [];
+
 /**
  * The decision facets in the shared public-law filter popover: courts by
  * tier, the decision date, the type and the language. Every section shows
@@ -149,7 +152,7 @@ export const DecisionFilterPopover = ({
             link that still carries a source keeps working as a removable
             chip. */}
         <DateSection
-          buckets={facets?.year ?? []}
+          buckets={facets === null ? NO_YEAR_BUCKETS : facets.year}
           dateRange={dateRange}
           onDateRangeChange={onDateRangeChange}
           pending={rail.type === "pending"}

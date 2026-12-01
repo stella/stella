@@ -25,6 +25,7 @@ import {
   withRetryAfterDetail,
 } from "@/features/case-law/search-busy.logic";
 import { api } from "@/lib/api";
+import { invokeAppOnlyWrite } from "@/lib/capabilities/capability-request";
 import {
   APIError,
   shouldRetryAPIRequest,
@@ -252,37 +253,43 @@ export const searchDescriptionOptions = (listFilters: DecisionListFilters) => {
     queryFn:
       filters === null
         ? skipToken
-        : async ({ signal }) => {
-            const response = await api.case.decisions.search.facets.post(
-              {
-                query: filters.search,
-                // The facets the filter rail draws: every one but the court/year
-                // matrix.
-                facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
-                ...searchRequestFilters(filters),
-              },
-              {
-                fetch: {
-                  signal: AbortSignal.any([
-                    signal,
-                    AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
-                  ]),
-                },
-              },
-            );
-            return unwrapPublicLawResponse(
-              response.error === null
-                ? response
-                : {
-                    ...response,
-                    error: withRetryAfterDetail(
-                      response.error,
-                      response.headers,
-                    ),
+        : async ({ signal }) =>
+            // A read posted as a search body, like the search itself: the
+            // results page's own surface, with no automation capability.
+            await invokeAppOnlyWrite(
+              "case-law.search.facets.read",
+              async () => {
+                const response = await api.case.decisions.search.facets.post(
+                  {
+                    query: filters.search,
+                    // The facets the filter rail draws: every one but the
+                    // court/year matrix.
+                    facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
+                    ...searchRequestFilters(filters),
                   },
-              "describePublicCaseLawSearch",
-            );
-          },
+                  {
+                    fetch: {
+                      signal: AbortSignal.any([
+                        signal,
+                        AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
+                      ]),
+                    },
+                  },
+                );
+                return unwrapPublicLawResponse(
+                  response.error === null
+                    ? response
+                    : {
+                        ...response,
+                        error: withRetryAfterDetail(
+                          response.error,
+                          response.headers,
+                        ),
+                      },
+                  "describePublicCaseLawSearch",
+                );
+              },
+            ),
     staleTime: ROUTE_QUERY_STALE_TIME_MS,
     retry: shouldRetrySearch,
   });

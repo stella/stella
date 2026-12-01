@@ -8,7 +8,6 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { DecisionFilterPopover } = await import("./decision-filter-popover");
 const { default: messages } = await import("@/i18n/langs/en.json");
-const { panic } = await import("better-result");
 const { unregisterDomEnvironment } =
   await import("@stll/property-testing/dom-environment");
 
@@ -21,23 +20,25 @@ afterAll(async () => {
 
 type Rail = Parameters<typeof DecisionFilterPopover>[0]["rail"];
 
+const READY_FACETS = {
+  courtTiers: [
+    {
+      tier: "other",
+      courts: Array.from({ length: 12 }, (_, index) => ({
+        value: `Court ${index + 1}`,
+        count: 10,
+      })),
+    },
+  ],
+  year: [],
+  decisionType: [],
+  language: [],
+  source: [],
+} as const satisfies Extract<Rail, { type: "ready" }>["facets"];
+
 const READY_RAIL: Rail = {
   type: "ready",
-  facets: {
-    courtTiers: [
-      {
-        tier: "other",
-        courts: Array.from({ length: 12 }, (_, index) => ({
-          value: `Court ${index + 1}`,
-          count: 10,
-        })),
-      },
-    ],
-    year: [],
-    decisionType: [],
-    language: [],
-    source: [],
-  },
+  facets: READY_FACETS,
 };
 
 const popover = ({
@@ -168,10 +169,7 @@ test("a filter chosen with the rail open keeps the rail's state while the new co
   const date = view.getByText("Date").closest("section");
 
   // The new search's counts are on their way: the previous ones stay, dimmed.
-  view.rerenderWith({
-    type: "refreshing",
-    facets: READY_RAIL.type === "ready" ? READY_RAIL.facets : panic("ready"),
-  });
+  view.rerenderWith({ type: "refreshing", facets: READY_FACETS });
   expect(radio.isConnected).toBe(true);
   expect(radio.ownerDocument.activeElement).toBe(radio);
   expect(within(list).getAllByRole("radio")).toHaveLength(12);
