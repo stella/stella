@@ -816,6 +816,7 @@
     "sourcePlaceholder": "Chat über {title}",
     "sourcePlaceholderAction": "Chat über",
     "sources": "Quellen:",
+    "steerPrompt": "An den Agenten senden, während er arbeitet",
     "steerRefused": {
       "cannotSteer": "Dieser Agent nimmt während der Arbeit keine Nachrichten an.",
       "noRun": "Der Agent läuft gerade nicht auf Ihrem Computer.",

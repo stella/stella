@@ -2094,6 +2094,7 @@
   "chat.sourcePlaceholder": "Chat about {title}",
   "chat.sourcePlaceholderAction": "Chat about",
   "chat.sources": "Sources:",
+  "chat.steerPrompt": "Send to the agent while it works",
   "chat.steerRefused.cannotSteer": "This agent cannot take messages while it works.",
   "chat.steerRefused.noRun": "The agent is not running on your computer right now.",
   "chat.steerRefused.notPlain": "Only a text message without files, not sent anonymized, can go to the agent while it works.",

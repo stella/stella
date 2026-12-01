@@ -8,7 +8,10 @@ import type { DecisionReviews } from "@stll/api-contract/case-law-reviews";
 import { FormattingProvider } from "@/i18n/formatting-context";
 import en from "@/i18n/langs/en.json";
 
-import { DecisionAppealReviews } from "./decision-appeal-reviews";
+import {
+  DecisionAppealReviews,
+  DecisionAppealReviewsHeaderButton,
+} from "./decision-appeal-reviews";
 
 const reviews = {
   status: "unknown",
@@ -109,4 +112,43 @@ test("a decision that only reviews another shows that review, with no claim abou
   expect(html).toContain("SYN 1/2026");
   expect(html).not.toContain("reviewing decision found");
   expect(html).not.toContain("available corpus");
+});
+
+const renderHeaderButton = (
+  country: string,
+  evidence: DecisionReviews = reviews,
+) =>
+  renderToStaticMarkup(
+    <IntlProvider locale="en" messages={en} timeZone="UTC">
+      <FormattingProvider locale="en" timeZone="UTC">
+        <DecisionAppealReviewsHeaderButton
+          country={country}
+          reviews={evidence}
+        />
+      </FormattingProvider>
+    </IntlProvider>,
+  );
+
+test("the top row names the review status and keeps the section for its popover", () => {
+  const html = renderHeaderButton("CZE");
+  expect(html).toContain('aria-label="Appeal review: Outcome unknown"');
+  expect(html).toContain("Outcome unknown");
+  // The section itself opens on demand, so the page holds no band for it.
+  expect(html).not.toContain("Synthetic regional court");
+});
+
+test("the top row shows the section's name when the decision has no status of its own", () => {
+  const html = renderHeaderButton("CZE", {
+    ...reviews,
+    status: "none_found",
+    reason: "no_link_in_corpus",
+  });
+  expect(html).toContain('aria-label="Appeal review"');
+});
+
+test("the top row holds nothing for a decision without reviews or outside the corpus", () => {
+  expect(renderHeaderButton("SVK")).toBe("");
+  expect(
+    renderHeaderButton("CZE", { ...reviews, reviews: [], reviewedBy: [] }),
+  ).toBe("");
 });

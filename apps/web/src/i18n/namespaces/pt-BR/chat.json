@@ -816,6 +816,7 @@
     "sourcePlaceholder": "Conversar sobre {title}",
     "sourcePlaceholderAction": "Conversar sobre",
     "sources": "Fontes:",
+    "steerPrompt": "Enviar ao agente enquanto ele trabalha",
     "steerRefused": {
       "cannotSteer": "Este agente não aceita mensagens enquanto trabalha.",
       "noRun": "O agente não está em execução no seu computador agora.",

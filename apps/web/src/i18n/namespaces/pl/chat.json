@@ -816,6 +816,7 @@
     "sourcePlaceholder": "Czat o {title}",
     "sourcePlaceholderAction": "Czat o",
     "sources": "Źródła:",
+    "steerPrompt": "Wyślij do agenta w trakcie pracy",
     "steerRefused": {
       "cannotSteer": "Ten agent nie przyjmuje wiadomości w trakcie pracy.",
       "noRun": "Agent nie działa teraz na Twoim komputerze.",

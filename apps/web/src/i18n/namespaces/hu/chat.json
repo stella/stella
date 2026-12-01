@@ -816,6 +816,7 @@
     "sourcePlaceholder": "Csevegés erről: {title}",
     "sourcePlaceholderAction": "Csevegés erről:",
     "sources": "Források:",
+    "steerPrompt": "Küldés az ügynöknek munka közben",
     "steerRefused": {
       "cannotSteer": "Ez az ügynök munka közben nem fogad üzeneteket.",
       "noRun": "Az ügynök most nem fut a számítógépén.",
