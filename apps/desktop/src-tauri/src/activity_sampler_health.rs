@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::{AppHandle, Emitter};
 use tauri_plugin_notification::{Action, ActionType, NotificationExt};
 use tokio::sync::oneshot;
 
@@ -56,6 +56,15 @@ pub(crate) struct SamplerHealth {
   reset_sample_boundary: AtomicBool,
   restart_requested: AtomicBool,
   restart_flush: OnceLock<mpsc::Sender<oneshot::Sender<()>>>,
+}
+
+// The desktop process owns exactly one sampler. Settings commands still
+// publish into its instance through ActivityManager, and diagnostics can
+// read it without entering either Activity or session state.
+static RUNNING_SAMPLER: OnceLock<Arc<SamplerHealth>> = OnceLock::new();
+
+pub(crate) fn running() -> Option<&'static SamplerHealth> {
+  RUNNING_SAMPLER.get().map(Arc::as_ref)
 }
 
 impl SamplerHealth {
@@ -309,7 +318,7 @@ impl Watchdog {
 }
 
 pub(crate) fn stopped(app: &AppHandle) -> Option<ActivityStopped> {
-  let health = app.try_state::<Arc<SamplerHealth>>()?;
+  let health = running()?;
   (health.stalled()
     && health
       .recording(crate::activity::capture_binding(app).as_ref())
@@ -451,11 +460,12 @@ impl Episode {
 }
 
 pub(crate) fn start(app: AppHandle, health: Arc<SamplerHealth>) {
-  let (flush, flush_requests) = mpsc::channel();
-  if health.restart_flush.set(flush).is_err() {
+  if RUNNING_SAMPLER.set(Arc::clone(&health)).is_err() {
     tracing::warn!("activity sampler watchdog is already running");
     return;
   }
+  let (flush, flush_requests) = mpsc::channel();
+  health.restart_flush.get_or_init(|| flush);
   let action_app = app.clone();
   crate::logging::best_effort(
     app.notification().on_action(move |event| {

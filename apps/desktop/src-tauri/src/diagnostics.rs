@@ -12,7 +12,6 @@ pub(crate) struct DiagnosticsInput<'a> {
   pub update: DiagnosticUpdate<'a>,
   pub sessions: Vec<DiagnosticSession>,
   pub cleanup_paths_queued: usize,
-  pub activity: Option<crate::activity_sampler_health::Diagnostics>,
 }
 
 #[derive(Clone, Copy, Serialize)]
@@ -141,7 +140,8 @@ pub(crate) fn render_diagnostics(input: DiagnosticsInput<'_>) -> String {
     },
     sessions: summarize_sessions(input.sessions),
     cleanup_paths_queued: input.cleanup_paths_queued,
-    activity: input.activity,
+    activity: crate::activity_sampler_health::running()
+      .map(crate::activity_sampler_health::SamplerHealth::diagnostics),
   };
 
   serde_json::to_string_pretty(&diagnostics).unwrap_or_default()

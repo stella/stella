@@ -294,7 +294,6 @@ pub fn run() {
     .manage(feature_gate::FeatureGates::blocking(
       managed_policy::current().blocked_features(),
     ))
-    .manage(sampler_health)
     .manage::<activity::ActivityAppState>(Arc::clone(&activity_manager))
     .manage(desktop_runner::DesktopRunnerControl::default())
     .manage(crash_monitor)
@@ -371,7 +370,7 @@ pub fn run() {
       dictation_notice::listen_for_clicks(&handle);
       chatgpt_auth_commands::manage(&handle);
       claude_code_auth_commands::manage(&handle);
-      activity::start(handle.clone(), Arc::clone(&activity_manager));
+      activity::start(handle.clone(), Arc::clone(&activity_manager), Arc::clone(&sampler_health));
       transcribe_history::start_retention_sweep(handle.clone());
       {
         let manager = Arc::clone(&manager);

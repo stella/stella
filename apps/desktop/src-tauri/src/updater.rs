@@ -46,7 +46,7 @@ use base64::Engine;
 use futures_util::StreamExt;
 use minisign_verify::{PublicKey, Signature};
 use reqwest::header::{ACCEPT, HeaderValue};
-use tauri::{AppHandle, Emitter, Manager, async_runtime};
+use tauri::{AppHandle, Emitter, async_runtime};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::UpdaterExt;
 use tokio::sync::Mutex;
@@ -427,11 +427,10 @@ pub(crate) fn restart_for_activity(handle: &AppHandle) {
       return;
     };
     let host = TauriHost::new(&handle);
-    if let Ok(clearance) = clearance::ask(&host).await
+    if let Some(health) = crate::activity_sampler_health::running()
+      && let Ok(clearance) = clearance::ask(&host).await
       && crate::activity_sampler_health::stopped(&handle).is_some()
     {
-      let health =
-        handle.state::<std::sync::Arc<crate::activity_sampler_health::SamplerHealth>>();
       health.flush_for_restart().await;
       if crate::activity_sampler_health::stopped(&handle).is_none() {
         return;

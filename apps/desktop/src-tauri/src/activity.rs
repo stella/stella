@@ -3620,9 +3620,8 @@ pub fn flush_on_exit(app: &AppHandle) {
   let Some(state) = app.try_state::<ActivityAppState>() else {
     return;
   };
-  let nonblocking = app
-    .try_state::<Arc<SamplerHealth>>()
-    .is_some_and(|health| health.exit_may_be_blocked());
+  let nonblocking =
+    activity_sampler_health::running().is_some_and(SamplerHealth::exit_may_be_blocked);
   let manager = if nonblocking {
     state.try_lock().ok()
   } else {
@@ -3893,11 +3892,14 @@ fn watch_app_switches(_switched: &std::sync::mpsc::SyncSender<()>) -> Option<()>
 
 /// Starts the sampler and the hourly retention sweep. Both are cheap while
 /// the feature is off: the sampler only checks the gate.
-pub fn start(app: AppHandle, state: ActivityAppState) {
+pub(crate) fn start(
+  app: AppHandle,
+  state: ActivityAppState,
+  health: Arc<SamplerHealth>,
+) {
   if !is_supported() {
     return;
   }
-  let health = Arc::clone(&app.state::<Arc<SamplerHealth>>());
   let worker_health = Arc::clone(&health);
   let watchdog_app = app.clone();
   let sweep_app = app.clone();
