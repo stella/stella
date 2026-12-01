@@ -388,7 +388,8 @@ const chatTurnScopeCheck = sql`(
 // read its thread, so a reader can follow the running answer. The ownership
 // columns must still match the thread, and every write stays the turn
 // owner's (`chatTurnScopeCheck`). A turn carries its thread's matter, so a
-// matter share matches it on the turn row.
+// matter share matches it on the turn row; a reader through a share must
+// also reach every matter pinned to the thread, as for the thread itself.
 const chatTurnReadCheck = sql`(
   (${userCheck} OR ${chatThreadShareCheck(sql`chat_turns.thread_id`, sql`chat_turns.workspace_id`)}) AND
   ${organizationCheck} AND
@@ -402,6 +403,13 @@ const chatTurnReadCheck = sql`(
       AND (
         cardinality(ct.data_workspace_ids) = 0
         OR ${workspaceArrayCheck(sql`ct.data_workspace_ids`)}
+      )
+      AND (
+        chat_turns.user_id = (SELECT current_setting(
+          '${sql.raw(SETTING_USER_ID)}', true
+        ))
+        OR cardinality(ct.context_matter_ids) = 0
+        OR ${workspaceArrayCheck(sql`ct.context_matter_ids`)}
       )
   )
 )`;
@@ -479,7 +487,13 @@ const chatDerivedThreadReadCheck = (threadIdSql: SQL) => sql`(
         ct.user_id = (SELECT current_setting(
           '${sql.raw(SETTING_USER_ID)}', true
         ))
-        OR ${chatThreadShareCheck(sql`ct.id`, sql`ct.workspace_id`)}
+        OR (
+          ${chatThreadShareCheck(sql`ct.id`, sql`ct.workspace_id`)}
+          AND (
+            cardinality(ct.context_matter_ids) = 0
+            OR ${workspaceArrayCheck(sql`ct.context_matter_ids`)}
+          )
+        )
       )
       AND (ct.workspace_id IS NULL OR ${workspaceAccessCheck(sql`ct.workspace_id`)})
       AND (

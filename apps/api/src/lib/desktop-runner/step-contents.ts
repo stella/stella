@@ -893,8 +893,9 @@ export const copyStepContents = async (
   const ownedThread = (threadId: SafeId<"chatThread">) =>
     sql`EXISTS (SELECT 1 FROM ${chatThreads} WHERE ${chatThreads.id} = ${threadId} AND ${chatThreads.userId} = ${owner.userId} AND ${chatThreads.organizationId} = ${owner.organizationId})`;
   // The source may also be a thread shared with the member (a copy they
-  // continue on their own): one a share covers them for, whose matter and
-  // every contributing matter they reach now, as its read policy requires.
+  // continue on their own): one a share covers them for, whose matter, every
+  // contributing matter and every pinned matter they reach now, as its read
+  // policy requires.
   // sql-perf-allow: bounded by one source thread; the share probe seeks chat_thread_shares_target_key and each access check is one matter
   const readableSource = sql`EXISTS (
     SELECT 1 FROM chat_threads source_thread
@@ -902,14 +903,20 @@ export const copyStepContents = async (
       AND source_thread.organization_id = ${owner.organizationId}
       AND (
         source_thread.user_id = ${owner.userId}
-        OR EXISTS (
-          SELECT 1 FROM chat_thread_shares source_share
-          WHERE source_share.thread_id = source_thread.id
-            AND source_share.organization_id = source_thread.organization_id
-            AND (
-              (source_share.target_kind = 'member' AND source_share.user_id = ${owner.userId})
-              OR (source_share.target_kind = 'matter' AND source_share.workspace_id = source_thread.workspace_id)
-            )
+        OR (
+          EXISTS (
+            SELECT 1 FROM chat_thread_shares source_share
+            WHERE source_share.thread_id = source_thread.id
+              AND source_share.organization_id = source_thread.organization_id
+              AND (
+                (source_share.target_kind = 'member' AND source_share.user_id = ${owner.userId})
+                OR (source_share.target_kind = 'matter' AND source_share.workspace_id = source_thread.workspace_id)
+              )
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM pg_catalog.unnest(source_thread.context_matter_ids) AS pinned(workspace_id)
+            WHERE NOT ${memberReachesMatterSql(owner, sql`pinned.workspace_id`)}
+          )
         )
       )
       AND (

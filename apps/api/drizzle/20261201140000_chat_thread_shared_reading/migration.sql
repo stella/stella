@@ -70,7 +70,8 @@ ALTER POLICY "user_select" ON "user_files" USING ((
         ct.user_id = (SELECT current_setting(
           'app.user_id', true
         ))
-        OR EXISTS (
+        OR (
+          EXISTS (
   SELECT 1 FROM chat_thread_shares cts
   WHERE cts.thread_id = ct.id
     AND cts.organization_id = (SELECT current_setting(
@@ -83,6 +84,34 @@ ALTER POLICY "user_select" ON "user_files" USING ((
       OR (cts.target_kind = 'matter' AND cts.workspace_id = ct.workspace_id)
     )
 )
+          AND (
+            cardinality(ct.context_matter_ids) = 0
+            OR NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.unnest(ct.context_matter_ids) AS scoped_workspace(workspace_id)
+  WHERE scoped_workspace.workspace_id IS NULL
+    OR NOT (
+      scoped_workspace.workspace_id = ANY(
+        COALESCE(
+          NULLIF(
+            (SELECT pg_catalog.current_setting(
+              'app.workspace_ids', true
+            )),
+            ''
+          )::uuid[],
+          ARRAY[]::uuid[]
+        )
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.stella_authorized_workspaces aw
+        WHERE aw.authorized_workspace_id = scoped_workspace.workspace_id
+          AND aw.workspace_status <> 'deleting'
+      )
+    )
+)
+          )
+        )
       )
       AND (ct.workspace_id IS NULL OR CASE
   WHEN ct.workspace_id = ANY(
@@ -205,6 +234,36 @@ END) AND
     )
 )
       )
+      AND (
+        chat_turns.user_id = (SELECT current_setting(
+          'app.user_id', true
+        ))
+        OR cardinality(ct.context_matter_ids) = 0
+        OR NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.unnest(ct.context_matter_ids) AS scoped_workspace(workspace_id)
+  WHERE scoped_workspace.workspace_id IS NULL
+    OR NOT (
+      scoped_workspace.workspace_id = ANY(
+        COALESCE(
+          NULLIF(
+            (SELECT pg_catalog.current_setting(
+              'app.workspace_ids', true
+            )),
+            ''
+          )::uuid[],
+          ARRAY[]::uuid[]
+        )
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.stella_authorized_workspaces aw
+        WHERE aw.authorized_workspace_id = scoped_workspace.workspace_id
+          AND aw.workspace_status <> 'deleting'
+      )
+    )
+)
+      )
   )
 ));--> statement-breakpoint
 
@@ -220,7 +279,8 @@ ALTER POLICY "chat_local_run_step_content_select" ON "chat_local_run_step_conten
         ct.user_id = (SELECT current_setting(
           'app.user_id', true
         ))
-        OR EXISTS (
+        OR (
+          EXISTS (
   SELECT 1 FROM chat_thread_shares cts
   WHERE cts.thread_id = ct.id
     AND cts.organization_id = (SELECT current_setting(
@@ -233,6 +293,34 @@ ALTER POLICY "chat_local_run_step_content_select" ON "chat_local_run_step_conten
       OR (cts.target_kind = 'matter' AND cts.workspace_id = ct.workspace_id)
     )
 )
+          AND (
+            cardinality(ct.context_matter_ids) = 0
+            OR NOT EXISTS (
+  SELECT 1
+  FROM pg_catalog.unnest(ct.context_matter_ids) AS scoped_workspace(workspace_id)
+  WHERE scoped_workspace.workspace_id IS NULL
+    OR NOT (
+      scoped_workspace.workspace_id = ANY(
+        COALESCE(
+          NULLIF(
+            (SELECT pg_catalog.current_setting(
+              'app.workspace_ids', true
+            )),
+            ''
+          )::uuid[],
+          ARRAY[]::uuid[]
+        )
+      )
+      OR EXISTS (
+        SELECT 1
+        FROM public.stella_authorized_workspaces aw
+        WHERE aw.authorized_workspace_id = scoped_workspace.workspace_id
+          AND aw.workspace_status <> 'deleting'
+      )
+    )
+)
+          )
+        )
       )
       AND (ct.workspace_id IS NULL OR CASE
   WHEN ct.workspace_id = ANY(
