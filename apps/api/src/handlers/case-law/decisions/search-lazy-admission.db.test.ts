@@ -16,7 +16,10 @@ import {
 } from "@/api/db/schema";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
 import { searchCorpusIndexDecisions } from "@/api/handlers/case-law/decisions/search";
-import { createCaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
+import {
+  type CaseLawSearchCallScope,
+  createCaseLawSearchCallScope,
+} from "@/api/handlers/case-law/decisions/search-call-scope";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -291,6 +294,134 @@ type Page = {
 };
 
 /**
+ * The fake engine: a query is answered in the order planted for the token it
+ * names (`lazyq<seed>x`), so concurrent phrasings each read their own.
+ */
+const installEngine = (
+  orders: ReadonlyMap<string, readonly CorpusIndexHit[]>,
+) => {
+  const orderOf = (query: unknown): readonly CorpusIndexHit[] => {
+    const text = JSON.stringify(query);
+    for (const [token, order] of orders) {
+      if (text.includes(token)) {
+        return order;
+      }
+    }
+    return panic("The fake engine was asked a query it plants no order for");
+  };
+  const engine = getCorpusIndexClient(MANIFEST.cluster);
+  const spies = [
+    spyOn(engine, "scoredSearch").mockImplementation(
+      async ({ query, from, size }) => {
+        const order = orderOf(query);
+        return await Promise.resolve(
+          Result.ok({
+            numHits: order.length,
+            hits: order.slice(from, from + size).map((fields, rank) => ({
+              fields,
+              score: order.length - from - rank,
+            })),
+          }),
+        );
+      },
+    ),
+    // A scan round reads the order; a highlight round (snippet fields) is
+    // answered empty, alike under either admission.
+    spyOn(engine, "search").mockImplementation(
+      async ({ query, startOffset = 0, maxHits, snippetFields }) => {
+        const order = orderOf(query);
+        return await Promise.resolve(
+          Result.ok(
+            snippetFields !== undefined && snippetFields.length > 0
+              ? { numHits: 0, hits: [], snippets: [] }
+              : {
+                  numHits: order.length,
+                  hits: order.slice(startOffset, startOffset + maxHits),
+                  snippets: [],
+                },
+          ),
+        );
+      },
+    ),
+    spyOn(engine, "aggregate").mockImplementation(
+      async ({ aggs }) =>
+        await Promise.resolve(
+          Result.ok(
+            Object.fromEntries(
+              Object.keys(aggs).map((name) => [
+                name,
+                // Every count says each decision holds every word, so no
+                // count ends the search before its scan.
+                {
+                  value: DECISIONS,
+                  sum_other_doc_count: 0,
+                  doc_count_error_upper_bound: 0,
+                  buckets: [],
+                },
+              ]),
+            ),
+          ),
+        ),
+    ),
+  ];
+  return () => {
+    for (const spy of spies) {
+      spy.mockRestore();
+    }
+  };
+};
+
+/** One search of a call, under the given admission and call scope. */
+const runSearch = async (
+  admission: CaseLawCandidateAdmission,
+  query: string,
+  page: Page,
+  callScope: CaseLawSearchCallScope,
+) =>
+  await searchCorpusIndexDecisions({
+    body: {
+      country: "CZE",
+      query,
+      limit: page.limit,
+      strict: page.strict,
+      ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
+      ...(page.offset === undefined ? {} : { offset: page.offset }),
+    },
+    caseLawDb,
+    observer: "unobserved",
+    callScope,
+    dependencies: {
+      configuredVariant: "off",
+      candidateAdmission: admission,
+      loadCourtWeights: async () =>
+        await Promise.resolve(courtWeightMapFromSeed()),
+      readSourceRegistry: async () =>
+        await Promise.resolve(
+          Result.ok({ excludedSourceIds: [], nameById: new Map() }),
+        ),
+      readServingTarget: async () => {
+        if (resolution.type !== "ready") {
+          return panic("Expected the Czech corpus group to be ready");
+        }
+        return await Promise.resolve(
+          Result.ok({
+            ...resolution.target,
+            manifest: MANIFEST,
+            serving: {
+              family: "case_law",
+              generation: GENERATION,
+              cluster: MANIFEST.cluster,
+            },
+          }),
+        );
+      },
+    },
+  });
+
+/** The query of a phrasing whose engine order is seeded by `seed`. */
+const queryOf = (seed: number) => `lazy admission lazyq${String(seed)}x`;
+
+/**
  * One handler call under the given admission, with the engine answering in
  * `order`. Answers the page, the ids the candidate read probed, its
  * statements, and the phrasing record.
@@ -302,55 +433,9 @@ const searchUnder = async (
   page: Page,
   logs: RecordingLogger,
 ) => {
-  const engine = getCorpusIndexClient(MANIFEST.cluster);
-  const scoredSpy = spyOn(engine, "scoredSearch").mockImplementation(
-    async ({ from, size }) =>
-      await Promise.resolve(
-        Result.ok({
-          numHits: order.length,
-          hits: order.slice(from, from + size).map((fields, rank) => ({
-            fields,
-            score: order.length - from - rank,
-          })),
-        }),
-      ),
-  );
-  // A scan round reads the order; a highlight round (snippet fields) is
-  // answered empty, alike under either admission.
-  const searchSpy = spyOn(engine, "search").mockImplementation(
-    async ({ startOffset = 0, maxHits, snippetFields }) =>
-      await Promise.resolve(
-        Result.ok(
-          snippetFields !== undefined && snippetFields.length > 0
-            ? { numHits: 0, hits: [], snippets: [] }
-            : {
-                numHits: order.length,
-                hits: order.slice(startOffset, startOffset + maxHits),
-                snippets: [],
-              },
-        ),
-      ),
-  );
-  const aggregateSpy = spyOn(engine, "aggregate").mockImplementation(
-    async ({ aggs }) =>
-      await Promise.resolve(
-        Result.ok(
-          Object.fromEntries(
-            Object.keys(aggs).map((name) => [
-              name,
-              // Every count says each decision holds every word, so no
-              // count ends the search before its scan.
-              {
-                value: DECISIONS,
-                sum_other_doc_count: 0,
-                doc_count_error_upper_bound: 0,
-                buckets: [],
-              },
-            ]),
-          ),
-        ),
-      ),
-  );
+  const token =
+    /lazyq\d+x/u.exec(query)?.[0] ?? panic("A query without its token");
+  const restore = installEngine(new Map([[token, order]]));
   const callScope = createCaseLawSearchCallScope();
   const probed: string[] = [];
   let statements = 0;
@@ -367,53 +452,13 @@ const searchUnder = async (
   const recordsBefore = logs.records.length;
   resetPublicCaseLawConfigForTesting(caseLawDb);
   try {
-    const result = await searchCorpusIndexDecisions({
-      body: {
-        country: "CZE",
-        query,
-        limit: page.limit,
-        strict: page.strict,
-        ...(page.cursor === undefined ? {} : { cursor: page.cursor }),
-        ...(page.offset === undefined ? {} : { offset: page.offset }),
-      },
-      caseLawDb,
-      observer: "unobserved",
-      callScope,
-      dependencies: {
-        configuredVariant: "off",
-        candidateAdmission: admission,
-        loadCourtWeights: async () =>
-          await Promise.resolve(courtWeightMapFromSeed()),
-        readSourceRegistry: async () =>
-          await Promise.resolve(
-            Result.ok({ excludedSourceIds: [], nameById: new Map() }),
-          ),
-        readServingTarget: async () => {
-          if (resolution.type !== "ready") {
-            return panic("Expected the Czech corpus group to be ready");
-          }
-          return await Promise.resolve(
-            Result.ok({
-              ...resolution.target,
-              manifest: MANIFEST,
-              serving: {
-                family: "case_law",
-                generation: GENERATION,
-                cluster: MANIFEST.cluster,
-              },
-            }),
-          );
-        },
-      },
-    });
+    const result = await runSearch(admission, query, page, callScope);
     const record = logs.records
       .slice(recordsBefore)
       .findLast(({ message }) => message === "case_law.search.completed");
     return { result, probed, statements, record: record?.attributes ?? {} };
   } finally {
-    aggregateSpy.mockRestore();
-    scoredSpy.mockRestore();
-    searchSpy.mockRestore();
+    restore();
     resetPublicCaseLawConfigForTesting();
   }
 };
@@ -443,7 +488,7 @@ test("a search admitting its candidates lazily answers the pages an eager one do
         fc.boolean(),
         async (seed, limit, strict) => {
           const order = engineOrder(seed);
-          const query = `lazy admission ${String(seed)}`;
+          const query = queryOf(seed);
           const runs = async (page: Page) => {
             const eager = await searchUnder("eager", order, query, page, logs);
             const lazy = await searchUnder("lazy", order, query, page, logs);
@@ -491,4 +536,129 @@ test("a search admitting its candidates lazily answers the pages an eager one do
   expect(settledEarly).toBeGreaterThan(0);
   expect(offsetPages).toBeGreaterThan(0);
   expect(multiRound).toBeGreaterThan(0);
+}, 600_000);
+
+/** A failure the test injects into one shared read; never a real one. */
+class InjectedReadFailureError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "InjectedReadFailureError";
+  }
+}
+
+// timeout: each run is several concurrent handler calls plus each alone, against PGlite.
+test("phrasings of one call admitting lazily through one call scope answer as each alone, also when a sibling's shared read fails", async () => {
+  const logs = installRecordingLogger();
+  // Over the runs: candidates a sibling's read answered, and keys a phrasing
+  // read again after the read it waited on failed.
+  let sharedSeen = 0;
+  let rereadAfterFailure = 0;
+  try {
+    await assertProperty(
+      "phrasings of one call admitting lazily through one call scope answer as each alone, also when a sibling's shared read fails",
+      fc.asyncProperty(
+        fc.uniqueArray(fc.integer({ min: 1, max: 1_000_000 }), {
+          minLength: 2,
+          maxLength: 4,
+        }),
+        fc.integer({ min: 1, max: 12 }),
+        fc.boolean(),
+        async (seeds, limit, failFirstRead) => {
+          const page: Page = { limit, strict: true };
+          // Oracle: every phrasing alone, probing every candidate.
+          const alone: Awaited<ReturnType<typeof searchUnder>>[] = [];
+          for (const seed of seeds) {
+            // db-await-in-loop: the oracle runs each phrasing by itself.
+            alone.push(
+              await searchUnder(
+                "eager",
+                engineOrder(seed),
+                queryOf(seed),
+                page,
+                logs,
+              ),
+            );
+          }
+
+          const restore = installEngine(
+            new Map(
+              seeds.map((seed) => [`lazyq${String(seed)}x`, engineOrder(seed)]),
+            ),
+          );
+          const callScope = createCaseLawSearchCallScope();
+          const base = callScope.servableCopies;
+          const failedKeys = new Set<string>();
+          const injection = { failed: false };
+          callScope.servableCopies = async (request) =>
+            await base({
+              ...request,
+              read: async (keys) => {
+                if (keys.some((key) => failedKeys.has(key))) {
+                  rereadAfterFailure += 1;
+                }
+                if (failFirstRead && !injection.failed) {
+                  injection.failed = true;
+                  for (const key of keys) {
+                    failedKeys.add(key);
+                  }
+                  throw new InjectedReadFailureError(
+                    "injected shared read failure",
+                  );
+                }
+                return await request.read(keys);
+              },
+            });
+          const recordsBefore = logs.records.length;
+          resetPublicCaseLawConfigForTesting(caseLawDb);
+          let together: PromiseSettledResult<
+            Awaited<ReturnType<typeof runSearch>>
+          >[];
+          try {
+            together = await Promise.allSettled(
+              seeds.map(
+                async (seed) =>
+                  await runSearch("lazy", queryOf(seed), page, callScope),
+              ),
+            );
+          } finally {
+            restore();
+            resetPublicCaseLawConfigForTesting();
+          }
+          for (const record of logs.records.slice(recordsBefore)) {
+            const shared = record.attributes?.["candidatesShared"];
+            if (
+              record.message === "case_law.search.completed" &&
+              typeof shared === "number"
+            ) {
+              sharedSeen += shared;
+            }
+          }
+
+          // Every phrasing answers as it does alone, except the one whose
+          // own read was made to fail: exactly that one, and only when a
+          // failure was injected.
+          const differing = together.filter(
+            (settled, index) =>
+              settled.status !== "fulfilled" ||
+              !Bun.deepEquals(settled.value, alone[index]?.result),
+          );
+          expect(differing.length).toBe(injection.failed ? 1 : 0);
+          for (const settled of differing) {
+            const failure =
+              settled.status === "rejected"
+                ? settled.reason
+                : panic("A phrasing answered differently without failing");
+            expect(failure).toBeInstanceOf(InjectedReadFailureError);
+          }
+        },
+      ),
+      { numRuns: 15 },
+    );
+  } finally {
+    logs.restore();
+  }
+  // The runs reached both sharing and a sibling reading again what the
+  // failed read had owned.
+  expect(sharedSeen).toBeGreaterThan(0);
+  expect(rereadAfterFailure).toBeGreaterThan(0);
 }, 600_000);
