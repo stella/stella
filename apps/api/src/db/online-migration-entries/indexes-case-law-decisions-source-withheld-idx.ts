@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 /** A settled source's withheld decisions, for the redistribution invariant. */
 export default {
   id: "indexes-case-law-decisions-source-withheld-idx",
-  revision: 1624,
+  revision: 1628,
   lifecycle: "pending",
   type: "indexes",
   values: [
