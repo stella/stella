@@ -212,7 +212,12 @@ describe("SSR admission", () => {
         lines.push(line);
       },
     });
-    const state = { running: 4, anonymousRunning: 3, queued: 4 };
+    const state = {
+      running: 4,
+      anonymousRunning: 3,
+      queued: 4,
+      anonymousQueued: 3,
+    };
     const counted = v.object({
       message: v.literal("ssr.admission_refused"),
       refused: v.number(),
