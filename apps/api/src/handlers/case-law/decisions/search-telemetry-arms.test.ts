@@ -3,13 +3,18 @@ import fc from "fast-check";
 
 import { assertProperty } from "@stll/property-testing";
 
-import { awaitBesideInOrder, timeArm } from "./search-telemetry";
+import {
+  awaitBesideInOrder,
+  beginPageDetails,
+  CASE_LAW_SEARCH_STAGE,
+  createCaseLawSearchTrace,
+  timeArm,
+} from "./search-telemetry";
 
 type Ending = { ok: true; value: number } | { ok: false; reason: string };
 
-type Answer =
-  | { type: "values"; values: [number, number] }
-  | { type: "failed"; reason: unknown };
+type Answer<TValues = [number, number]> =
+  { type: "values"; values: TValues } | { type: "failed"; reason: unknown };
 
 const endingArbitrary: fc.Arbitrary<Ending> = fc.oneof(
   fc.record({ ok: fc.constant(true as const), value: fc.integer() }),
@@ -24,7 +29,9 @@ const settled = (ending: Ending): Promise<number> =>
     ? Promise.resolve(ending.value)
     : Promise.reject(new Error(ending.reason));
 
-const answerOf = async (read: Promise<[number, number]>): Promise<Answer> => {
+const answerOf = async <TValues>(
+  read: Promise<TValues>,
+): Promise<Answer<TValues>> => {
   try {
     return { type: "values", values: await read };
   } catch (error) {
@@ -71,8 +78,12 @@ describe("two reads beside each other", () => {
           const first = deferred(firstEnding);
           const second = deferred(secondEnding);
           let bothDoneWhenAnswered = false;
+          let stopped: AbortSignal | undefined;
           const answering = answerOf(
-            awaitBesideInOrder(first.promise, second.promise).finally(() => {
+            awaitBesideInOrder(first.promise, async (signal) => {
+              stopped = signal;
+              return await second.promise;
+            }).finally(() => {
               bothDoneWhenAnswered = first.done() && second.done();
             }),
           );
@@ -93,6 +104,8 @@ describe("two reads beside each other", () => {
           }
           // Nothing is left running once it answers.
           expect(bothDoneWhenAnswered).toBe(true);
+          // The second read is told to stop exactly when the first failed.
+          expect(stopped?.aborted).toBe(!firstEnding.ok);
         },
       ),
     );
@@ -114,12 +127,107 @@ describe("an arm's own time", () => {
       expect(await answeredArm).toBe(1);
       nowMs += 5;
       refused.settle();
-      expect(
-        await answerOf(refusedArm.then((value) => [value, value])),
-      ).toEqual({ type: "failed", reason: new Error("refused") });
+      expect(await answerOf(refusedArm)).toEqual({
+        type: "failed",
+        reason: new Error("refused"),
+      });
     } finally {
       clock.mockRestore();
     }
     expect(recorded).toEqual([12, 17]);
+  });
+});
+
+/** Lets every pending continuation run, so an arm records before the clock moves. */
+const drain = async () => {
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+  await Promise.resolve();
+};
+
+describe("a page's alternates and words, read beside each other", () => {
+  const withClock = async (
+    run: (advance: (ms: number) => void) => Promise<void>,
+  ) => {
+    let nowMs = 1000;
+    const clock = spyOn(performance, "now").mockImplementation(() => nowMs);
+    try {
+      await run((ms) => {
+        nowMs += ms;
+      });
+    } finally {
+      clock.mockRestore();
+    }
+  };
+
+  test("the stage is the slower read, each arm its own, and the alternates a database read", async () => {
+    await withClock(async (advance) => {
+      const trace = createCaseLawSearchTrace("CZE");
+      const alternates = deferred({ ok: true, value: 1 });
+      const words = deferred({ ok: true, value: 2 });
+      const details = beginPageDetails(trace);
+      expect(trace.phase).toBe("page_details");
+      expect(trace.stages.current()).toBe(CASE_LAW_SEARCH_STAGE.pageDetails);
+      const reading = details.read(
+        alternates.promise,
+        async () => await words.promise,
+      );
+      advance(10);
+      words.settle();
+      await drain();
+      advance(20);
+      alternates.settle();
+      expect(await reading).toEqual([1, 2]);
+
+      expect(trace.stages.current()).toBe("unstaged");
+      expect(trace.stages.timing().pageDetails).toBe(30);
+      expect(trace.arms).toMatchObject({ alternatesMs: 30, pageWordsMs: 10 });
+      expect(trace.dbTimer.timing().msByRead.alternates).toBe(30);
+    });
+  });
+
+  test("a failed alternates read stops the words read and is the answer, and the stage closes", async () => {
+    await withClock(async () => {
+      const trace = createCaseLawSearchTrace("CZE");
+      const alternates = deferred({ ok: false, reason: "alternates refused" });
+      let stopped: AbortSignal | undefined;
+      const reading = beginPageDetails(trace).read(
+        alternates.promise,
+        async (signal) => {
+          stopped = signal;
+          // The words read ends when it is told to stop, as the engine
+          // client does with an aborted request.
+          return await new Promise<number>((resolve) => {
+            signal.addEventListener("abort", () => resolve(0));
+          });
+        },
+      );
+      expect(stopped?.aborted).toBe(false);
+      alternates.settle();
+      expect(await answerOf(reading)).toEqual({
+        type: "failed",
+        reason: new Error("alternates refused"),
+      });
+      expect(stopped?.aborted).toBe(true);
+      expect(trace.stages.current()).toBe("unstaged");
+    });
+  });
+
+  test("a failed words read is the answer once the alternates answered", async () => {
+    await withClock(async () => {
+      const trace = createCaseLawSearchTrace("CZE");
+      const reading = beginPageDetails(trace).read(
+        Promise.resolve(1),
+        async () => await Promise.reject(new Error("words refused")),
+      );
+      expect(await answerOf(reading)).toEqual({
+        type: "failed",
+        reason: new Error("words refused"),
+      });
+      expect(trace.stages.current()).toBe("unstaged");
+    });
   });
 });

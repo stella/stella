@@ -403,12 +403,23 @@ const emptyArms = (): CaseLawSearchArms => ({
   topUpMs: 0,
 });
 
-/** One arm of a concurrent stage, its own time handed to `record` once it settles. */
+/** The arms, in the order a record lists them. */
+const CASE_LAW_SEARCH_ARMS = [
+  "alternatesMs",
+  "pageWordsMs",
+  "countsMs",
+  "topUpMs",
+] as const satisfies readonly (keyof CaseLawSearchArms)[];
+
+/**
+ * One arm of a concurrent stage: its own time, from `startedAt` (by default
+ * now) until it settles, answered or refused, handed to `record` once.
+ */
 export const timeArm = async <TValue>(
   running: Promise<TValue>,
   record: (ms: number) => void,
+  startedAt = performance.now(),
 ): Promise<TValue> => {
-  const startedAt = performance.now();
   try {
     return await running;
   } finally {
@@ -417,18 +428,24 @@ export const timeArm = async <TValue>(
 };
 
 /**
- * Two reads already running beside each other, answered once both have
- * settled and in the order they would have failed one after the other: the
- * first one's failure, else the second one's, else both values. Neither is
- * left running when the answer is a failure.
+ * Two reads beside each other, answered once both have settled and in the
+ * order they would have failed one after the other: the first one's failure,
+ * else the second one's, else both values. The second is started at once,
+ * with a signal that aborts when the first fails: its answer would be
+ * discarded, so it stops rather than run to its end. Neither is left running
+ * when the answer is given.
  */
 export const awaitBesideInOrder = async <TFirst, TSecond>(
   first: Promise<TFirst>,
-  second: Promise<TSecond>,
+  startSecond: (stopped: AbortSignal) => Promise<TSecond>,
 ): Promise<[TFirst, TSecond]> => {
+  const stop = new AbortController();
   const [firstSettled, secondSettled] = await Promise.allSettled([
-    first,
-    second,
+    first.catch(async (error: unknown) => {
+      stop.abort();
+      return await Promise.reject(error);
+    }),
+    startSecond(stop.signal),
   ]);
   if (firstSettled.status === "rejected") {
     throw firstSettled.reason;
@@ -605,7 +622,7 @@ const addPhrasingWorkToCall = (work: CaseLawSearchPhrasingWork): void => {
   for (const stage of Object.values(CASE_LAW_SEARCH_STAGE)) {
     sum.time.stages[stage] += work.time.stages[stage];
   }
-  for (const arm of Object.keys(sum.time.arms) as (keyof CaseLawSearchArms)[]) {
+  for (const arm of CASE_LAW_SEARCH_ARMS) {
     sum.time.arms[arm] += work.time.arms[arm];
   }
   sum.time.admissionWaitMs += work.time.admissionWaitMs;
@@ -658,6 +675,7 @@ type CaseLawSearchPhase =
   | "scan_and_facets"
   | "page_rows"
   | "alternates"
+  | "page_details"
   | "partial_top_up";
 
 export type CaseLawSearchTrace = {
@@ -691,6 +709,50 @@ export const caseLawSearchTimeAccount = (
     admissionWaitMs: trace.admissionWaitMs,
     totalMs,
   });
+
+/**
+ * Opens the stage a page's language alternates and its words are read in,
+ * beside each other: the alternates read is started by the caller after this
+ * (it stays a direct call there), and `read` awaits both. The stage is the
+ * slower of the two; each read's own time, counted from the stage's start, is
+ * its arm, and the alternates' is a database read as well. A failure is the
+ * alternates' before the words', and a failed alternates read stops the words
+ * read through its signal. The stage closes however the reads end.
+ */
+export const beginPageDetails = (trace: CaseLawSearchTrace) => {
+  trace.phase = "page_details";
+  const end = trace.stages.begin(CASE_LAW_SEARCH_STAGE.pageDetails);
+  const startedAt = performance.now();
+  return {
+    read: async <TAlternates, TWords>(
+      alternates: Promise<TAlternates>,
+      startPageWords: (stopped: AbortSignal) => Promise<TWords>,
+    ): Promise<[TAlternates, TWords]> => {
+      try {
+        return await awaitBesideInOrder(
+          timeArm(
+            alternates,
+            (ms) => {
+              trace.arms.alternatesMs = ms;
+              trace.dbTimer.record(CASE_LAW_SEARCH_DB_READ.alternates, ms);
+            },
+            startedAt,
+          ),
+          async (stopped) =>
+            await timeArm(
+              startPageWords(stopped),
+              (ms) => {
+                trace.arms.pageWordsMs = ms;
+              },
+              startedAt,
+            ),
+        );
+      } finally {
+        end();
+      }
+    },
+  };
+};
 
 const reportCaseLawSearchIncomplete = (
   trace: CaseLawSearchTrace,

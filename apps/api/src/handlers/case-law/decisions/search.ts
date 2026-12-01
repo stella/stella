@@ -76,7 +76,7 @@ import {
 } from "@/api/handlers/case-law/decisions/search-interpretation";
 import type { searchDecisionsBodySchema } from "@/api/handlers/case-law/decisions/search-schema";
 import {
-  awaitBesideInOrder,
+  beginPageDetails,
   CASE_LAW_SEARCH_DB_READ,
   CASE_LAW_SEARCH_STAGE,
   caseLawSearchTimeAccount,
@@ -87,7 +87,6 @@ import {
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
   searchCoalescedCaseLawPhrasing,
-  timeArm,
   timeCaseLawSearchRead,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { status } from "@/api/http/status";
@@ -4221,7 +4220,7 @@ export const searchCorpusIndexDecisions = async (
   // decisions; a passage page from the scan, reading again only a decision
   // refreshed since. Not optional and not on a sub-budget: the page states
   // every hit's words, so it is answered with them or fails as a whole.
-  const readPageWords = async () => {
+  const readPageWords = async (wordsSignal: AbortSignal) => {
     const rankedPlan = reads.plan;
     const revisionField = requireCorpusIndexManifest("case_law", generation)
       .projection.projectionRevisionField;
@@ -4248,7 +4247,7 @@ export const searchCorpusIndexDecisions = async (
       const reread = await readWordsAtCopies({
         aggregate: getCorpusIndexClient(serving.cluster).aggregate,
         observer,
-        signal,
+        signal: wordsSignal,
         indexId,
         revisionField,
         wordQueries: termQueries(checkedTerms),
@@ -4273,7 +4272,7 @@ export const searchCorpusIndexDecisions = async (
     const read = await readRankedPageWords({
       aggregate: getCorpusIndexClient(serving.cluster).aggregate,
       observer,
-      signal,
+      signal: wordsSignal,
       indexId,
       plan: rankedPlan,
       revisionField,
@@ -4291,26 +4290,19 @@ export const searchCorpusIndexDecisions = async (
   };
   // The language alternates (Postgres) and the page's words (the engine) need
   // only the page's rows, so they are read beside each other. The alternates
-  // read is timed around the call for the same reason as on the identity
-  // path. A failure is the alternates' before the words', as when the two
-  // ran one after the other.
-  trace.phase = "alternates";
-  const endPageDetails = stages.begin(CASE_LAW_SEARCH_STAGE.pageDetails);
-  const [alternatesByGroupKey, pageWordsRead] = await awaitBesideInOrder(
-    timeArm(
-      readPublicDecisionLanguageAlternatesByGroup({
-        caseLawDb,
-        languageGroupKeys: languageGroupKeysOf(pageRanked, byId),
-      }),
-      (ms) => {
-        trace.arms.alternatesMs = ms;
-        dbTimer.record(CASE_LAW_SEARCH_DB_READ.alternates, ms);
-      },
-    ),
-    timeArm(readPageWords(), (ms) => {
-      trace.arms.pageWordsMs = ms;
+  // read stays a direct call here, for the same reason as on the identity
+  // path.
+  const pageDetails = beginPageDetails(trace);
+  const [alternatesByGroupKey, pageWordsRead] = await pageDetails.read(
+    readPublicDecisionLanguageAlternatesByGroup({
+      caseLawDb,
+      languageGroupKeys: languageGroupKeysOf(pageRanked, byId),
     }),
-  ).finally(endPageDetails);
+    async (stopped) =>
+      await readPageWords(
+        signal === undefined ? stopped : AbortSignal.any([signal, stopped]),
+      ),
+  );
   trace.phase = "partial_top_up";
   if (Result.isError(pageWordsRead)) {
     return pageWordsRefusal(pageWordsRead.error);
