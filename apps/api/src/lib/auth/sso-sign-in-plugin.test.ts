@@ -42,8 +42,9 @@ describe("SSO sign-in plugin", () => {
       sourceOf(wrapped.hooks.after.slice(0, upstreamAfter.length)),
     ).toEqual(sourceOf(upstreamAfter));
     // stella adds its own after them: the provider-id gate and the
-    // assertion-consumer check before; nonce binding and error scrubbing after.
+    // assertion-consumer routing before; nonce binding, the provider-started
+    // sign-in restart and error scrubbing after.
     expect(wrapped.hooks.before.length).toBe(upstreamBefore.length + 2);
-    expect(wrapped.hooks.after.length).toBe(upstreamAfter.length + 2);
+    expect(wrapped.hooks.after.length).toBe(upstreamAfter.length + 3);
   });
 });

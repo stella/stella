@@ -526,8 +526,9 @@ const postedResponseKind = (
   }
   const extracted = Result.try((): unknown =>
     Extractor.extract(
-      Buffer.from(samlResponse.replace(/\s+/gu, ""), "base64").toString(
-        "utf-8",
+      // A SAML message is UTF-8; bytes that are not read as unreadable.
+      new TextDecoder("utf-8", { fatal: true }).decode(
+        Buffer.from(samlResponse.replace(/\s+/gu, ""), "base64"),
       ),
       [
         {
