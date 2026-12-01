@@ -197,7 +197,11 @@ const renderDialog = (threadRef: ThreadRef) => {
       organizationId: ORGANIZATION_ID,
       role: "member" as const,
       userId: member.userId,
-      user: { id: member.userId, ...member.user },
+      user: {
+        email: member.user.email,
+        id: member.userId,
+        name: member.user.name,
+      },
     })),
     name: "Dvořák & partneři",
     slug: "dvorak-partneri",
