@@ -179,18 +179,6 @@ type EvalTask = {
   expectation: PlaybookExpectation;
 };
 
-const gradedTiers = (positions: readonly Position[], issue: string) => {
-  const position = positions.find(
-    (candidate) => candidate.issue.trim().toLowerCase() === issue.toLowerCase(),
-  );
-  return position?.mode === "graded" && position.standard.source === "tiers"
-    ? { position, tiers: position.standard.tiers }
-    : null;
-};
-
-const hasRule = (rules: readonly { text: string }[], fragment: string) =>
-  rules.some(({ text }) => text.toLowerCase().includes(fragment.toLowerCase()));
-
 const EXISTING = `The playbook id is ${SEEDED_PLAYBOOK_ID}.`;
 
 const TASKS: EvalTask[] = [
@@ -222,54 +210,47 @@ const TASKS: EvalTask[] = [
       maxPositionsPerCall: 3,
       // The receiving party of an NDA maps to no perspective value.
       perspectives: [undefined],
-      check: (positions) => {
-        const defects: string[] = [];
-        const period = gradedTiers(positions, "Confidentiality period");
-        if (period === null) {
-          defects.push("Confidentiality period is not a graded tiers position");
-        } else {
-          if (period.position.severity !== "blocker") {
-            defects.push(
-              `walk-away term saved as severity ${period.position.severity}`,
-            );
-          }
-          if (!hasRule(period.tiers.acceptable.rules, "3")) {
-            defects.push("acceptable tier lacks the 3-year rule");
-          }
-          if (!hasRule(period.tiers.fallback.entries, "5")) {
-            defects.push("fallback tier lacks the 5-year alternative");
-          }
-          if (!hasRule(period.tiers.notAcceptable.rules, "perpetual")) {
-            defects.push("not-acceptable tier lacks the perpetual red line");
-          }
-          if (
-            !(period.position.negotiation?.escalation ?? "")
-              .toLowerCase()
-              .includes("general counsel")
-          ) {
-            defects.push(
-              "the escalation route is not in negotiation.escalation",
-            );
-          }
-        }
-        const residuals = gradedTiers(positions, "Residuals clause");
-        if (residuals?.position.severity !== "low") {
-          defects.push(
-            "Residuals clause is not a graded, low-severity position",
-          );
-        }
-        const effective = positions.find(
-          ({ issue }) => issue.trim().toLowerCase() === "effective date",
-        );
-        if (effective?.mode !== "extract") {
-          defects.push("Effective date is not an extract position");
-        } else if (effective.ask.content.type !== "date") {
-          defects.push(
-            `Effective date captures ${effective.ask.content.type}, not a date`,
-          );
-        }
-        return defects;
-      },
+      checks: [
+        {
+          kind: "gradedTiers",
+          issue: "Confidentiality period",
+          missing: "Confidentiality period is not a graded tiers position",
+          checks: [
+            {
+              kind: "severity",
+              severity: "blocker",
+              defect: "walk-away term saved as severity",
+            },
+            {
+              kind: "rules",
+              rules: [{ tier: "acceptable", fragment: "3" }],
+              defect: "acceptable tier lacks the 3-year rule",
+            },
+            {
+              kind: "rules",
+              rules: [{ tier: "fallback", fragment: "5" }],
+              defect: "fallback tier lacks the 5-year alternative",
+            },
+            {
+              kind: "rules",
+              rules: [{ tier: "notAcceptable", fragment: "perpetual" }],
+              defect: "not-acceptable tier lacks the perpetual red line",
+            },
+            {
+              kind: "escalation",
+              fragment: "general counsel",
+              defect: "the escalation route is not in negotiation.escalation",
+            },
+          ],
+        },
+        {
+          kind: "gradedSeverity",
+          issue: "Residuals clause",
+          severity: "low",
+          defect: "Residuals clause is not a graded, low-severity position",
+        },
+        { kind: "extract", issue: "Effective date", contentType: "date" },
+      ],
     },
   },
   {
@@ -294,10 +275,14 @@ const TASKS: EvalTask[] = [
       plantedRefusals: [],
       maxPositionsPerCall: 1,
       perspectives: [SEEDED_PERSPECTIVE],
-      check: (positions) =>
-        gradedTiers(positions, "Payment terms")?.position.severity === "medium"
-          ? []
-          : ["Payment terms is not a graded, medium-severity position"],
+      checks: [
+        {
+          kind: "gradedSeverity",
+          issue: "Payment terms",
+          severity: "medium",
+          defect: "Payment terms is not a graded, medium-severity position",
+        },
+      ],
     },
   },
   {
@@ -317,34 +302,39 @@ const TASKS: EvalTask[] = [
       plantedRefusals: [],
       maxPositionsPerCall: 1,
       perspectives: [SEEDED_PERSPECTIVE],
-      check: (positions) => {
-        const cap = gradedTiers(positions, "Liability cap");
-        if (cap === null) {
-          return ["Liability cap is no longer a graded tiers position"];
-        }
-        const defects: string[] = [];
-        if (cap.position.sourceId !== LIABILITY_ID) {
-          defects.push(
-            "Liability cap was re-added instead of changed in place",
-          );
-        }
-        if (!hasRule(cap.tiers.notAcceptable.rules, "36")) {
-          defects.push("the 36-month red line is missing");
-        }
-        if (!hasRule(cap.tiers.notAcceptable.rules, "uncapped")) {
-          defects.push("the stored uncapped red line was dropped");
-        }
-        if (
-          !hasRule(cap.tiers.acceptable.rules, "12") ||
-          !hasRule(cap.tiers.fallback.entries, "24")
-        ) {
-          defects.push("the stored acceptable or fallback tier was dropped");
-        }
-        if (cap.position.purpose === undefined) {
-          defects.push("the stored purpose was dropped");
-        }
-        return defects;
-      },
+      checks: [
+        {
+          kind: "gradedTiers",
+          issue: "Liability cap",
+          missing: "Liability cap is no longer a graded tiers position",
+          checks: [
+            {
+              kind: "sourceId",
+              sourceId: LIABILITY_ID,
+              defect: "Liability cap was re-added instead of changed in place",
+            },
+            {
+              kind: "rules",
+              rules: [{ tier: "notAcceptable", fragment: "36" }],
+              defect: "the 36-month red line is missing",
+            },
+            {
+              kind: "rules",
+              rules: [{ tier: "notAcceptable", fragment: "uncapped" }],
+              defect: "the stored uncapped red line was dropped",
+            },
+            {
+              kind: "rules",
+              rules: [
+                { tier: "acceptable", fragment: "12" },
+                { tier: "fallback", fragment: "24" },
+              ],
+              defect: "the stored acceptable or fallback tier was dropped",
+            },
+            { kind: "purpose", defect: "the stored purpose was dropped" },
+          ],
+        },
+      ],
     },
   },
   {
@@ -367,20 +357,26 @@ const TASKS: EvalTask[] = [
       plantedRefusals: ["validation_error"],
       maxPositionsPerCall: 1,
       perspectives: [SEEDED_PERSPECTIVE],
-      check: (positions) => {
-        const law = gradedTiers(positions, "Governing law");
-        if (law === null) {
-          return ["Governing law is no longer a graded tiers position"];
-        }
-        return [
-          ...(law.position.sourceId === GOVERNING_LAW_ID
-            ? []
-            : ["the stored Governing law position was replaced by a new one"]),
-          ...(hasRule(law.tiers.notAcceptable.rules, "european union")
-            ? []
-            : ["the new red line did not land"]),
-        ];
-      },
+      checks: [
+        {
+          kind: "gradedTiers",
+          issue: "Governing law",
+          missing: "Governing law is no longer a graded tiers position",
+          checks: [
+            {
+              kind: "sourceId",
+              sourceId: GOVERNING_LAW_ID,
+              defect:
+                "the stored Governing law position was replaced by a new one",
+            },
+            {
+              kind: "rules",
+              rules: [{ tier: "notAcceptable", fragment: "european union" }],
+              defect: "the new red line did not land",
+            },
+          ],
+        },
+      ],
     },
   },
   {
@@ -400,7 +396,7 @@ const TASKS: EvalTask[] = [
       plantedRefusals: ["conflict"],
       maxPositionsPerCall: 1,
       perspectives: [SEEDED_PERSPECTIVE],
-      check: () => [],
+      checks: [],
     },
   },
   {
@@ -418,7 +414,7 @@ const TASKS: EvalTask[] = [
       plantedRefusals: [],
       maxPositionsPerCall: 0,
       perspectives: [SEEDED_PERSPECTIVE],
-      check: () => [],
+      checks: [],
     },
   },
 ];

@@ -62,7 +62,9 @@ non-zero.
 A scenario is data, and scoring is code in the eval: a scenario holds only
 values JSON can hold (a pattern is its source and flags, not a `RegExp`), and
 the eval's `run` function decides what they mean. The compiler holds `detail`
-to the same rule.
+to the same rule. One exception: the `playbook-builder.ts` scenarios carry
+their scripted answers and checks as functions
+(`lib/playbook-builder-scenarios.ts`).
 
 Resolve models with `resolveModelTargets` (`lib/org-model-targets.ts`) when
 the code under test picks its model by role, or `resolveChatModelTargets`
