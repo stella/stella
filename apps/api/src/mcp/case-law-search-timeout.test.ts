@@ -223,7 +223,7 @@ test("any mix of finished and timed-out phrasings answers one documented shape, 
     storeUpAtPoll: fc.boolean(),
   });
   await assertProperty(
-    "any mix of finished and timed-out phrasings answers one documented shape",
+    "any mix of finished and timed-out phrasings answers one documented shape, and polling repeats a timeout at most once",
     fc.asyncProperty(
       scenario,
       async ({ outcomes, issueToken, storeUpAtCall, storeUpAtPoll }) => {

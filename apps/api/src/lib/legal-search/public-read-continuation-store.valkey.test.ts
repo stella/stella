@@ -257,7 +257,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       scope: "org",
       args: { query: id },
       run: async (args: Args) => Result.ok(await run(args)),
-      isOverload: () => false,
+      readFailure: () => "defect" as const,
       judge: () => ({ type: "complete" as const }),
     });
 

@@ -839,8 +839,16 @@ describe("public read continuation", () => {
       return { work, runs: () => counter.runs };
     };
 
-    const OPEN = { status: "timed_out", token: "work-1", repeat: "open" };
-    const CLOSED = {
+    type TimedOut = Extract<
+      ContinuationOutcome<Answer, Progress>,
+      { status: "timed_out" }
+    >;
+    const OPEN: Extract<TimedOut, { repeat: "open" }> = {
+      status: "timed_out",
+      token: "work-1",
+      repeat: "open",
+    };
+    const CLOSED: Extract<TimedOut, { repeat: "closed" }> = {
       status: "timed_out",
       token: "work-1",
       repeat: "closed",
@@ -1250,7 +1258,7 @@ describe("public read continuation", () => {
     const callsAgain = (outcome: Outcome) =>
       outcome.status === "running" || outcome.status === "timed_out";
     await assertProperty(
-      "a token ends within its attempts, a timeout is repeated at most once, and what is final stays final",
+      "any run outcomes and store outages end within the attempts, a timeout is repeated at most once, and what is final stays final",
       fc.asyncProperty(
         fc.array(fc.constantFrom(...RUN_BEHAVIOURS), {
           minLength: 1,
@@ -1419,7 +1427,7 @@ describe("public read continuation", () => {
           older: Math.max(...ages),
         }));
       assertProperty(
-        "retryAfterMs stays inside its bounds and backs off until the budget binds",
+        "stays inside its bounds and backs off until the budget binds",
         fc.property(
           scenario,
           ({
