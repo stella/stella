@@ -1216,6 +1216,11 @@ type FamilyProbe = {
     headers: Headers;
     body: unknown;
   }) => string | undefined;
+  /**
+   * Why a successful HTTP reply still carries no generation, with the
+   * provider's diagnostic; `undefined` when the reply generated.
+   */
+  generationFailure: (body: unknown) => string | undefined;
 };
 
 type AzureFoundryFamilyRuntime = {
@@ -1257,6 +1262,22 @@ const servedModelOf = ({
   }
   const model = isRecord(body) ? body["model"] : undefined;
   return typeof model === "string" && model.length > 0 ? model : undefined;
+};
+
+/**
+ * A Responses reply can answer HTTP 200 with `status: "failed"` and an
+ * `error` object. `incomplete` (the probe's small output limit reached) is a
+ * generation.
+ */
+const responsesGenerationFailure = (body: unknown): string | undefined => {
+  if (!isRecord(body) || body["status"] !== "failed") {
+    return undefined;
+  }
+  const error = body["error"];
+  const message = isRecord(error) ? error["message"] : undefined;
+  return typeof message === "string" && message.length > 0
+    ? message
+    : "the response failed";
 };
 
 /**
@@ -1314,6 +1335,7 @@ export const AZURE_FOUNDRY_FAMILY_RUNTIME = {
         };
       },
       servedModel: servedModelOf,
+      generationFailure: responsesGenerationFailure,
     },
     promptCaching: {
       mechanism: "implicit-prefix",
@@ -1352,6 +1374,8 @@ export const AZURE_FOUNDRY_FAMILY_RUNTIME = {
         }),
       }),
       servedModel: servedModelOf,
+      // The Messages API reports a failed generation as an HTTP error.
+      generationFailure: () => undefined,
     },
     promptCaching: {
       mechanism: "breakpoints",

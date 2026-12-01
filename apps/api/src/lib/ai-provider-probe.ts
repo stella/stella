@@ -424,11 +424,17 @@ const probeAzureFoundryDeployment = async ({
   const call = { ...options, deployment: name, family };
   const response = await callFamily(call);
   if (answered(response)) {
+    const { probe } = AZURE_FOUNDRY_FAMILY_RUNTIME[family];
+    const body = response.ok ? parseJsonBody(response) : undefined;
+    const failed = response.ok ? probe.generationFailure(body) : undefined;
+    if (failed !== undefined) {
+      return {
+        valid: false,
+        error: `Deployment "${name}": Azure AI Foundry returned no reply: ${failed}`,
+      };
+    }
     const servedModel = response.ok
-      ? AZURE_FOUNDRY_FAMILY_RUNTIME[family].probe.servedModel({
-          headers: response.headers,
-          body: parseJsonBody(response),
-        })
+      ? probe.servedModel({ headers: response.headers, body })
       : undefined;
     return {
       valid: true,

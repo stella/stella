@@ -458,6 +458,53 @@ describe("probeProvider", () => {
     });
   });
 
+  test("Azure probe refuses a Responses reply that failed, and accepts one cut at its output limit", async () => {
+    nextResponse = {
+      kind: "ok",
+      status: 200,
+      body: {
+        object: "response",
+        status: "failed",
+        error: {
+          code: "server_error",
+          message: "The model failed to respond.",
+        },
+      },
+    };
+
+    const failed = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [OPENAI_CHAT],
+    });
+
+    expect(failed).toEqual({
+      valid: false,
+      error:
+        'Deployment "chat-prod": Azure AI Foundry returned no reply: The model failed to respond.',
+    });
+
+    nextResponse = {
+      kind: "ok",
+      status: 200,
+      body: {
+        object: "response",
+        status: "incomplete",
+        incomplete_details: { reason: "max_output_tokens" },
+      },
+    };
+
+    const cut = await probeProvider({
+      provider: "azure_foundry",
+      apiKey: "azure-key",
+      endpoint: "https://example.openai.azure.com",
+      azureDeployments: [OPENAI_CHAT],
+    });
+
+    expect(cut).toEqual({ valid: true, azureDeployments: [OPENAI_CHAT] });
+  });
+
   test("Azure probe propagates outbound fetch errors", async () => {
     nextResponse = { kind: "error", message: "URL host is not allowed" };
 
