@@ -42,16 +42,15 @@ export const admitCaseLawPopulationMaintenance = async ({
           to_regclass('public.case_law_calendar_deltas') IS NOT NULL AS calendar`,
       )
     ).at(0);
-    if (
-      !isRecord(installed) ||
-      typeof installed["installed"] !== "boolean" ||
-      typeof installed["calendar"] !== "boolean"
-    ) {
+    if (!isRecord(installed) || typeof installed["installed"] !== "boolean") {
       return null;
     }
     // Earlier migrations can run repairs before the expand-only owner exists.
     if (!installed["installed"]) {
       return { type: "not_installed" } as const;
+    }
+    if (typeof installed["calendar"] !== "boolean") {
+      return null;
     }
     // Two index probes per queue at any size. The fold drains oldest-first, so
     // the identity span bounds the backlog from above; a gap only delays

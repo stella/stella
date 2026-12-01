@@ -4109,6 +4109,11 @@ export const caseLawCalendarSeedState = p.pgTable(
         sql`, `,
       )})`,
     ),
+    // Only the scan holds a position; it clears both before it moves on.
+    p.check(
+      "case_law_calendar_seed_position_in_scan",
+      sql`${t.phase} = 'scan' OR (${t.sourceId} IS NULL AND ${t.cursor} IS NULL)`,
+    ),
     p.pgPolicy("case_law_calendar_seed_owner_access", {
       for: "all",
       to: "public",

@@ -6,7 +6,7 @@ import { type SQL, sql } from "drizzle-orm";
  * read the counts as the reader before then apply it to their own database;
  * the grant migration states the same statements.
  */
-export const CALENDAR_READER_GRANTS = sql`DO $grants$ BEGIN
+const CALENDAR_READER_GRANTS = sql`DO $grants$ BEGIN
   CREATE POLICY public_law_reader_access ON public.case_law_calendar_counts FOR SELECT TO stella_public_law_reader
     USING (EXISTS (SELECT 1 FROM public.case_law_sources s WHERE s.id = source_id
       AND (s.descriptor IS NULL OR s.descriptor->>'allowsRedistribution' = 'true')));

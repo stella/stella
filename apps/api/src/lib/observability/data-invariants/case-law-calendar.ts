@@ -53,10 +53,11 @@ const HEX_DIGITS = "0123456789abcdef";
 
 const rotated = <T>(values: readonly T[], key: string): T | undefined =>
   values.at(
-    [...sha256Hex(key).slice(0, 8)].reduce(
-      (index, digit) => index * 16 + HEX_DIGITS.indexOf(digit),
-      0,
-    ) % values.length,
+    sha256Hex(key)
+      .slice(0, 8)
+      .split("")
+      .reduce((index, digit) => index * 16 + HEX_DIGITS.indexOf(digit), 0) %
+      values.length,
   );
 
 const countRow = v.object({

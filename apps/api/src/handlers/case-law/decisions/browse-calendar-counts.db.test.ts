@@ -117,7 +117,7 @@ const answerByWalk = async () => {
 const answerByCalendar = async () => {
   await db
     .update(caseLawCalendarSeedState)
-    .set({ phase: "complete" })
+    .set({ phase: "complete", sourceId: null, cursor: null })
     .where(eq(caseLawCalendarSeedState.slot, 0));
 };
 
@@ -777,7 +777,7 @@ test("the calendar seed is governed on the decisions it locks", async () => {
   expect(governed).toEqual(["case_law_decisions"]);
   await db
     .update(caseLawCalendarSeedState)
-    .set({ phase: "complete" })
+    .set({ phase: "complete", sourceId: null, cursor: null })
     .where(eq(caseLawCalendarSeedState.slot, 0));
 });
 

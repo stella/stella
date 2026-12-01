@@ -49,7 +49,9 @@ CREATE TABLE public.case_law_calendar_seed_state (
   -- ended, no identity up to that one can still commit unseen.
   unsettled_upto bigint,
   unsettled_until bigint,
-  CONSTRAINT case_law_calendar_seed_phase_valid CHECK (phase IN ('scan', 'fold', 'complete'))
+  CONSTRAINT case_law_calendar_seed_phase_valid CHECK (phase IN ('scan', 'fold', 'complete')),
+  -- Only the scan holds a position; it clears both before it moves on.
+  CONSTRAINT case_law_calendar_seed_position_in_scan CHECK (phase = 'scan' OR (source_id IS NULL AND cursor IS NULL))
 );--> statement-breakpoint
 INSERT INTO public.case_law_calendar_seed_state (slot) VALUES (0);--> statement-breakpoint
 
