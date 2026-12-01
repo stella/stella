@@ -125,20 +125,24 @@ const documentOf = (
   };
 };
 
-const parseDocument = (
+const documentInput = (
   document: FolioDocument,
   context: { listedCaseNumber?: string; listedDecisionYear?: number } = {},
-) =>
-  parseHuBhgyDecision({
-    document,
-    listedCaseNumber: context.listedCaseNumber ?? "Gfv.30091/1900/4",
-    listedDecisionYear: context.listedDecisionYear,
-    court: "Kúria",
-    sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok?azonosito=x",
-    documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/?azonosito=x",
-    documentId: "3cca08de",
-    statutes: [],
-  });
+): Parameters<typeof uncheckedParseHuBhgyDecision>[0] => ({
+  document,
+  listedCaseNumber: context.listedCaseNumber ?? "Gfv.30091/1900/4",
+  listedDecisionYear: context.listedDecisionYear,
+  court: "Kúria",
+  sourceUrl: "https://eakta.birosag.hu/anonimizalt-hatarozatok?azonosito=x",
+  documentUrl: "https://eakta.birosag.hu/hatarozat-letoltes/?azonosito=x",
+  documentId: "3cca08de",
+  statutes: [],
+});
+
+const parseDocument = (
+  document: FolioDocument,
+  context: Parameters<typeof documentInput>[1] = {},
+) => parseHuBhgyDecision(documentInput(document, context));
 
 const parse = (lines: readonly LineSpec[], footnotes?: readonly Footnote[]) =>
   parseDocument(documentOf(lines, footnotes));
@@ -492,14 +496,25 @@ const closingDocument = (line: string, boundary: "paragraph" | "soft-break") =>
 describe("Hungarian closing date shapes", () => {
   for (const shape of HUNGARIAN_CLOSING_SHAPES) {
     test.each(["paragraph", "soft-break"] as const)(
-      `${shape.name} states the decision date across a %s boundary`,
+      `${shape.name} retains a dated read or typed refusal across a %s boundary`,
       (boundary) => {
         const line = shape.render(
           spelledHungarianDate({ year: 2024, month: 6, day: 13 }),
         );
-        const parsed = parseDocument(closingDocument(line, boundary));
-        expect(parsed.decisionDate).toBe("2024-06-13");
-        expect(parsed.documentAst.metadata.decisionDate).toBe("2024-06-13");
+        const document = closingDocument(line, boundary);
+        const parsed = parseDocument(document);
+        const legacy = parseHuBhgyDecisionV34(documentInput(document));
+        const expected =
+          boundary === "soft-break" ? legacy.decisionDate : "2024-06-13";
+        expect(parsed.decisionDate).toBe(expected);
+        expect(parsed.documentAst.metadata.decisionDate).toBe(expected ?? null);
+        if (expected === undefined) {
+          expect(parsed.decisionDateResolution).toMatchObject({
+            type: "not-resolved",
+            reason: "no-qualified-closing",
+            reasonCounts: { "numbered-body": 1 },
+          });
+        }
       },
     );
   }
@@ -1161,6 +1176,7 @@ describe("closing-date ownership", () => {
     for (const boundary of ["paragraph", "soft-break"] as const) {
       const lines = [
         "..., 2019. március hónap 12.,",
+        "Dr. Példa Anna s.k. bíró",
         "..., 2019. március hónap 13.,",
         "Dr. Példa Anna s.k. bíró",
       ];
@@ -1181,6 +1197,36 @@ describe("closing-date ownership", () => {
         reason: "distinct-judicial-dates",
       });
       expect(parsed.decisionDateResolution.candidates).toHaveLength(2);
+    }
+  });
+
+  test("one unsigned date does not compete with a judicially signed closing", () => {
+    for (const boundary of ["paragraph", "soft-break"] as const) {
+      const lines = [
+        "..., 2019. március hónap 12.,",
+        "..., 2019. március hónap 13.,",
+        "Dr. Példa Anna s.k. bíró",
+      ];
+      const document =
+        boundary === "paragraph"
+          ? documentOf([
+              { text: "Indokolás" },
+              ...lines.map((text) => ({ text })),
+            ])
+          : bodyOf([
+              paragraphOf({ text: "Indokolás" }),
+              softBrokenParagraph(lines),
+            ]);
+      const parsed = parseDocument(document);
+      expect(parsed.decisionDate).toBe("2019-03-13");
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "resolved",
+        source: "closing-fallback",
+        candidates: [
+          { date: "2019-03-12", qualification: "judicial-signature-absent" },
+          { date: "2019-03-13", qualification: "qualified" },
+        ],
+      });
     }
   });
 
@@ -1334,8 +1380,19 @@ test("Hungarian decision dates are real calendar dates stated in their source", 
         for (const shape of HUNGARIAN_CLOSING_SHAPES) {
           const line = shape.render(spelledHungarianDate(parts));
           for (const boundary of ["paragraph", "soft-break"] as const) {
-            const parsed = parseDocument(closingDocument(line, boundary));
-            expect(parsed.decisionDate).toBe(expected);
+            const document = closingDocument(line, boundary);
+            const parsed = parseDocument(document);
+            const legacy = parseHuBhgyDecisionV34(documentInput(document));
+            const expectedReading =
+              boundary === "soft-break" ? legacy.decisionDate : expected;
+            expect(parsed.decisionDate).toBe(expectedReading);
+            if (expected !== undefined && expectedReading === undefined) {
+              expect(parsed.decisionDateResolution).toMatchObject({
+                type: "not-resolved",
+                reason: "no-qualified-closing",
+                reasonCounts: { "numbered-body": 1 },
+              });
+            }
             if (parsed.decisionDate !== undefined) {
               expect(sourceDates.has(parsed.decisionDate)).toBe(true);
               const [year, month, day] = parsed.decisionDate
