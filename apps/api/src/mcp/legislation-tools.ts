@@ -339,7 +339,7 @@ const LEGISLATION_TOOL_DEFINITIONS = [
       "A hit is metadata only: pass its `eli` to read_statute for the " +
       "text, the outline of anchors and the consolidated versions. " +
       "Use `url` for the stella reader when served, otherwise the publisher; `source_url` is the publisher source. " +
-      'Under load it may answer status "running": not a failure. After retryAfterMs, repeat the call with continuation_token. A run that ran out of time answers public_read_timeout instead: follow its hint.',
+      'Under load it may answer status "running": not a failure. After retryAfterMs, repeat the call with continuation_token.',
     inputSchema: searchLegislationArgsSchema,
     inputNormalization: {
       country: countryNormalization({
