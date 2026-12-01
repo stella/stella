@@ -1543,6 +1543,12 @@
       }
     },
     {
+      "id": "POST /v1/document-reviews/passages",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
       "id": "POST /v1/entities/:workspaceId/check-stamp",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1550,6 +1556,12 @@
     },
     {
       "id": "POST /v1/entities/:workspaceId/group-counts",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
+      "id": "POST /v1/entities/:workspaceId/kanban-group",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1580,6 +1592,18 @@
     },
     {
       "id": "POST /v1/legislation/corpus/search",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
+      "id": "POST /v1/lists/:workspaceId/source-documents/kinds",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
+      "id": "POST /v1/lists/:workspaceId/verifications/latest",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -1639,7 +1663,31 @@
       }
     },
     {
+      "id": "POST /v1/tasks/:workspaceId/calendar",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
+      "id": "POST /v1/templates/discover",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
       "id": "POST /v1/templates/lookup-preview",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
+      "id": "POST /v1/uploads/:workspaceId/entity-create/preflight",
+      "reason": {
+        "type": "awaits-read-scenario"
+      }
+    },
+    {
+      "id": "POST /v1/workspaces/:workspaceId/document-translations/prepare",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -3219,12 +3267,6 @@
       }
     },
     {
-      "id": "POST /v1/document-reviews/passages",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
       "id": "POST /v1/document-types",
       "reason": {
         "type": "awaits-write-harness"
@@ -3335,12 +3377,6 @@
     },
     {
       "id": "POST /v1/entities/:workspaceId/folio-collab-rooms/publish-version",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "POST /v1/entities/:workspaceId/kanban-group",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -3568,19 +3604,7 @@
       }
     },
     {
-      "id": "POST /v1/lists/:workspaceId/source-documents/kinds",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
       "id": "POST /v1/lists/:workspaceId/verifications",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "POST /v1/lists/:workspaceId/verifications/latest",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4166,12 +4190,6 @@
       }
     },
     {
-      "id": "POST /v1/tasks/:workspaceId/calendar",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
       "id": "POST /v1/tasks/:workspaceId/links",
       "reason": {
         "type": "awaits-write-harness"
@@ -4251,12 +4269,6 @@
     },
     {
       "id": "POST /v1/templates/:templateId/versions/:versionId/summarize",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "POST /v1/templates/discover",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4383,12 +4395,6 @@
     },
     {
       "id": "POST /v1/uploads/:workspaceId/:uploadId/finalize",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "POST /v1/uploads/:workspaceId/entity-create/preflight",
       "reason": {
         "type": "awaits-write-harness"
       }
@@ -4533,12 +4539,6 @@
     },
     {
       "id": "POST /v1/workspaces/:workspaceId/document-reviews/runs",
-      "reason": {
-        "type": "awaits-write-harness"
-      }
-    },
-    {
-      "id": "POST /v1/workspaces/:workspaceId/document-translations/prepare",
       "reason": {
         "type": "awaits-write-harness"
       }

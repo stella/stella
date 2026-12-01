@@ -20,7 +20,7 @@ import {
 import { SOURCE_KIND_LIMITS } from "@/api/lib/lists/source-kind";
 
 const config = {
-  effect: "write",
+  effect: "unverified",
   contract: "patch",
   featureAccess: { featureId: LIST_VERIFICATION_FEATURE_ID, type: "required" },
   description:
