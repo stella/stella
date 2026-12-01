@@ -45,20 +45,23 @@ const matrix = buildKanbanBoardMatrix({
   group,
   subgroup,
   rows: [{ id: "one", owner: "ada", status: "open" }],
-  uncategorizedLabel: "No value",
+  uncategorizedLabel: () => "No value",
   resolveGroupValue: ({ grouping, row }) =>
     grouping.type === "built-in" ? row.status : row.owner,
 });
 
-const renderBoard = (boardMatrix = matrix, expandEmptyLanes = false) =>
+const renderBoard = (
+  boardMatrix = matrix,
+  collapseLane?: (lane: { value: string | null }) => boolean,
+) =>
   renderToStaticMarkup(
     <KanbanSubgroupBoard
-      {...(expandEmptyLanes
-        ? {
-            isLaneCollapsed: () => false,
+      {...(collapseLane === undefined
+        ? {}
+        : {
+            isLaneCollapsed: collapseLane,
             onLaneCollapsedChange: () => undefined,
-          }
-        : {})}
+          })}
       matrix={boardMatrix}
       renderCell={({ cell, count, laneValue }) => (
         <span>
@@ -100,24 +103,32 @@ describe("KanbanSubgroupBoard", () => {
     expect(markup).toContain('aria-expanded="true"');
   });
 
-  test("collapses empty lanes by default and supports controlled expansion", () => {
+  test("keeps an empty lane to its header until it is expanded", () => {
     const collapsed = renderBoard();
-    const expanded = renderBoard(matrix, true);
+    const expanded = renderBoard(matrix, () => false);
 
     expect(collapsed).toContain("lane:lin:0");
     expect(collapsed).not.toContain("cell:lin:open:0");
     expect(collapsed).toContain('aria-expanded="false"');
+    expect(collapsed).not.toContain("data-kanban-lane-column-count");
     expect(expanded).toContain("cell:lin:open:0");
     expect(expanded).toContain("cell:lin:done:0");
-    // A lane's summaries stand beside its cells rather than in place of
-    // them, so an open lane carries them too: the row is pinned, and it is
-    // what tells a reader deep in a lane what each column holds.
-    expect(collapsed).toContain('data-kanban-lane-column-count="0"');
-    expect(expanded).toContain('data-kanban-lane-column-count="1"');
+    expect(expanded).not.toContain("data-kanban-lane-column-count");
+  });
+
+  test("shows the counts of hidden cards only while their lane is collapsed", () => {
+    const collapsed = renderBoard(matrix, () => true);
+
+    expect(collapsed).not.toContain("cell:ada:open:1");
+    expect(collapsed.match(/data-kanban-lane-column-count="[^"]*"/gu)).toEqual([
+      'data-kanban-lane-column-count="1"',
+      'data-kanban-lane-column-count="0"',
+      'data-kanban-lane-column-count="0"',
+    ]);
   });
 
   test("pins a lane's row on both axes and offsets its cells by it", () => {
-    const markup = renderBoard(matrix, true);
+    const markup = renderBoard(matrix, () => false);
     const laneRow =
       /<div[^>]*data-kanban-lane-row=""[^>]*>/u.exec(markup)?.[0] ?? "";
 
@@ -139,11 +150,11 @@ describe("KanbanSubgroupBoard", () => {
     expect(identity).toContain("bg-background");
     // The cells are told what the header *and* the lane row reach, or a
     // card's own pinned row would come to rest behind the lane's.
-    expect(markup).toContain(`${KANBAN_STICKY_TOP_VAR}:72px`);
+    expect(markup).toContain(`${KANBAN_STICKY_TOP_VAR}:36px`);
   });
 
   test("gives the lane toggle a finger's target on the 36px chrome row", () => {
-    const markup = renderBoard(matrix, true);
+    const markup = renderBoard(matrix, () => false);
     const toggle = /<button[^>]*aria-expanded="true"[^>]*>/u.exec(markup)?.[0];
 
     // The row is fixed at 36px, under Stella's 44px minimum, so the toggle
@@ -160,7 +171,7 @@ describe("KanbanSubgroupBoard", () => {
     expect(toggle).toContain("pointer-coarse:after:-translate-y-1/2");
   });
 
-  test("hands a lane's per-column cell to the caller's summary and action", () => {
+  test("keeps the expanded lane’s per-column action without showing summaries", () => {
     const markup = renderToStaticMarkup(
       <KanbanSubgroupBoard
         isLaneCollapsed={() => false}
@@ -191,16 +202,10 @@ describe("KanbanSubgroupBoard", () => {
       />,
     );
 
-    expect(markup).toContain("summary:ada:open:1");
+    expect(markup).not.toContain("summary:ada:open:1");
     expect(markup).toContain("add:ada:open");
-    // The caller's summary replaces the default count rather than joining it.
-    expect(markup).not.toContain(
-      '<span class="text-muted-foreground text-xs tabular-nums">1</span></div>',
-    );
-    // Summary first, the action pushed to the cell's end.
-    expect(markup.indexOf("summary:ada:open:1")).toBeLessThan(
-      markup.indexOf("add:ada:open"),
-    );
+    expect(markup).not.toContain("data-kanban-lane-column-count");
+    expect(markup).toContain(`${KANBAN_STICKY_TOP_VAR}:72px`);
     expect(markup).toContain("ms-auto");
   });
 
@@ -209,7 +214,7 @@ describe("KanbanSubgroupBoard", () => {
       group,
       subgroup: noSubgroup,
       rows: [{ id: "one", owner: "ada", status: "open" }],
-      uncategorizedLabel: "No value",
+      uncategorizedLabel: () => "No value",
       resolveGroupValue: ({ grouping, row }) =>
         grouping.type === "built-in" ? row.status : row.owner,
     });
@@ -295,7 +300,7 @@ describe("KanbanSubgroupBoard with column bands", () => {
       { id: "two", owner: "ada", status: "blocked" },
       { id: "three", owner: "ada", status: "done" },
     ],
-    uncategorizedLabel: "No value",
+    uncategorizedLabel: () => "No value",
     resolveGroupValue: ({ grouping, row }) =>
       grouping.type === "built-in" ? row.status : row.owner,
   });
@@ -452,13 +457,9 @@ describe("KanbanSubgroupBoard with column bands", () => {
     // The band's column headers and cells are gone from the flow...
     expect(markup).not.toContain("column:open:1");
     expect(markup).not.toContain("cell:ada:open:1");
-    // ...replaced by one folded slot per lane carrying both hidden cells,
-    // and by a single centred total in the lane's row, since one slot cannot
-    // carry the per-column pair the open columns show.
+    // One folded slot per lane carries the hidden cells and their count.
     expect(markup).toContain("folded:ada:todo:2:2");
-    expect(markup).toMatch(
-      /data-kanban-band-collapsed=""><div class="[^"]*justify-center[^"]*" data-kanban-lane-column-count="2"/u,
-    );
+    expect(markup).not.toContain("data-kanban-lane-column-count");
     // Columns outside the band are untouched.
     expect(markup).toContain("column:done:1");
     expect(markup).toContain("cell:ada:done:1");

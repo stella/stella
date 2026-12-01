@@ -8,6 +8,15 @@ import { KANBAN_CHROME_ROW_HEIGHT } from "./layout-tokens";
 // column headers out where the board will.
 export { KANBAN_COLUMN_WIDTH_CLASS } from "./layout-tokens";
 
+/** The existing colour dot, shared by live headers and their loading faces. */
+export const KanbanColumnColorSwatch = ({ color }: { color: string }) => (
+  <span
+    aria-hidden="true"
+    className="block size-2.5 shrink-0 rounded-full"
+    style={{ backgroundColor: color }}
+  />
+);
+
 /** The column name and its count, as one cut line of text. */
 export const KANBAN_COLUMN_NAME_CLASS =
   "flex flex-1 items-center gap-1.5 text-sm font-medium";
