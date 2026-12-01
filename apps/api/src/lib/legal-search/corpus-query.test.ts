@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import fc from "fast-check";
 
 import { flattenInlineText, type Inline } from "@stll/legal-ast/inline";
-import { PROVISION_CITATION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
+import { PROFILED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
 import { functionWordsFor } from "@stll/legal-morphology/function-words";
 import {
@@ -1134,7 +1134,7 @@ test.each([
 
 test("profile spellings form act groups with production function-word sets", () => {
   for (const jurisdiction of ["CZE", "SVK"] as const) {
-    const profile = PROVISION_CITATION_PROFILES[jurisdiction];
+    const profile = PROFILED_PROVISION_PROFILES[jurisdiction];
     const functionWords = functionWordsFor(
       jurisdiction === "CZE" ? "cs" : "sk",
     );
@@ -1237,7 +1237,7 @@ test("provision spans read the registry's profile for exactly the jurisdictions 
   for (const queryVariant of CORPUS_INDEX_QUERY_VARIANTS) {
     const { provisions } = CORPUS_QUERY_VARIANT_POLICY[queryVariant];
     for (const [jurisdiction, profile] of Object.entries(
-      PROVISION_CITATION_PROFILES,
+      PROFILED_PROVISION_PROFILES,
     )) {
       expect(partitionFor(queryVariant, jurisdiction)).toBe(
         provisions ? profile : null,

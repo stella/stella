@@ -33,14 +33,17 @@ import {
   PROVISION_CITATION_GRAMMARS,
 } from "@stll/legal-atlas/provision-citation-grammars";
 import {
-  type JurisdictionProfile,
-  type ReadableProfile,
+  type AdmittedProvisionJurisdiction,
   SECTION_UNITS,
   type SectionTermSpec,
   type SectionUnit,
   type WorkIdentifier,
 } from "@stll/legal-atlas/provision-citation-profile";
-import { PROVISION_CITATION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
+import {
+  ADMITTED_PROVISION_PROFILES,
+  type AdmittedProfile,
+  assertAdmittedProfile,
+} from "@stll/legal-atlas/provision-citation-profiles";
 import {
   nominativeTitle,
   readSectionSubdivisions,
@@ -63,23 +66,40 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 type LawProfile = {
-  citation: ReadableProfile;
+  /** Only an admitted profile: this resolver serves request paths. */
+  citation: AdmittedProfile;
   queryCountry: StatuteGazetteCountry;
-  gazette: (typeof PROVISION_CITATION_GRAMMARS)[JurisdictionProfile["jurisdiction"]]["gazette"];
+  gazette: (typeof PROVISION_CITATION_GRAMMARS)[AdmittedProvisionJurisdiction]["gazette"];
 };
 
-const LAW_PROFILES = {
+const LAW_PROFILE_ENTRIES = {
   CZE: {
-    citation: PROVISION_CITATION_PROFILES.CZE,
+    citation: ADMITTED_PROVISION_PROFILES.CZE,
     queryCountry: "cze",
     gazette: PROVISION_CITATION_GRAMMARS.CZE.gazette,
   },
   SVK: {
-    citation: PROVISION_CITATION_PROFILES.SVK,
+    citation: ADMITTED_PROVISION_PROFILES.SVK,
     queryCountry: "svk",
     gazette: PROVISION_CITATION_GRAMMARS.SVK.gazette,
   },
-} as const satisfies Record<JurisdictionProfile["jurisdiction"], LawProfile>;
+} as const satisfies Record<AdmittedProvisionJurisdiction, LawProfile>;
+
+for (const profile of Object.values(LAW_PROFILE_ENTRIES)) {
+  Object.freeze(profile);
+}
+
+/**
+ * The law resolvers' profiles, frozen with each entry: each reads with the
+ * admitted registry's own profile object, checked once below, and nothing
+ * can swap one afterwards.
+ */
+export const LAW_PROFILES = Object.freeze(LAW_PROFILE_ENTRIES);
+
+// The law resolvers read with the admitted registry's own profile objects.
+for (const { citation } of Object.values(LAW_PROFILES)) {
+  assertAdmittedProfile(citation);
+}
 
 type LawResolveInput = {
   citation?: string | undefined;
@@ -257,7 +277,7 @@ type CitedProvision = {
  */
 const citedProvisions = (
   section: string,
-  profile: ReadableProfile,
+  profile: AdmittedProfile,
 ): readonly CitedProvision[] => {
   const written = section.trim();
   const folded = written.toLocaleLowerCase(profile.language);
@@ -635,19 +655,20 @@ export const resolveSlovakLaw = createLawResolver(
 );
 export const resolveHungarianLaw = createLawResolver(HUNGARIAN_LAW_GRAMMAR);
 
-const unavailable: LawResolver = async () =>
+/** The resolver of a jurisdiction no law reader serves. */
+export const unavailableLawResolver: LawResolver = async () =>
   await Promise.resolve({ status: "country_unavailable" });
 
-const LAW_RESOLVERS = {
-  AUT: unavailable,
-  BRA: unavailable,
+export const LAW_RESOLVERS = {
+  AUT: unavailableLawResolver,
+  BRA: unavailableLawResolver,
   CZE: resolveCzechLaw,
-  EU: unavailable,
-  GBR: unavailable,
+  EU: unavailableLawResolver,
+  GBR: unavailableLawResolver,
   HUN: resolveHungarianLaw,
-  POL: unavailable,
+  POL: unavailableLawResolver,
   SVK: resolveSlovakLaw,
-  USA: unavailable,
+  USA: unavailableLawResolver,
 } as const satisfies Record<PublicCountry, LawResolver>;
 
 type ResolveLawCitationOptions = {

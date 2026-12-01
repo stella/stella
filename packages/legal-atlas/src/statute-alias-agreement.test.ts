@@ -14,7 +14,7 @@ import type {
   JurisdictionProfile,
   WorkIdentifier,
 } from "./provision-citation-profile";
-import { PROVISION_CITATION_PROFILES } from "./provision-citation-profiles";
+import { PROFILED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import { SK_PROFILE } from "./sk-provision-citation-profile";
 
 /**
@@ -28,7 +28,7 @@ const KNOWN_DIVERGENCES = [
 
 /** Read through the profile contract, where every entry may carry a window. */
 const PROFILES: readonly JurisdictionProfile[] = Object.values(
-  PROVISION_CITATION_PROFILES,
+  PROFILED_PROVISION_PROFILES,
 );
 
 const SOURCE_PROFILES: readonly JurisdictionProfile[] = [

@@ -8,15 +8,16 @@
  */
 import { panic } from "better-result";
 
-import { CZ_PROFILE } from "./cz-provision-citation-profile";
 import { PROVISION_CITATION_GRAMMARS } from "./provision-citation-grammars";
-import type { JurisdictionProfile } from "./provision-citation-profile";
+import {
+  ADMITTED_PROVISION_PROFILES,
+  type AdmittedProfile,
+} from "./provision-citation-profiles";
 import {
   anchorProvisionCitation,
   readSectionSubdivisions,
   resolveProvisionCitation,
 } from "./provision-citation-resolve";
-import { SK_PROFILE } from "./sk-provision-citation-profile";
 
 const FROZEN_CITED_ON = "2026-10-14";
 
@@ -29,9 +30,9 @@ export type FrozenInput = {
 };
 
 const PROFILES = {
-  CZE: CZ_PROFILE,
-  SVK: SK_PROFILE,
-} as const satisfies Record<FrozenJurisdiction, JurisdictionProfile>;
+  CZE: ADMITTED_PROVISION_PROFILES.CZE,
+  SVK: ADMITTED_PROVISION_PROFILES.SVK,
+} as const satisfies Record<FrozenJurisdiction, AdmittedProfile>;
 
 /** Every output a reader gives for one input, as plain JSON. */
 export const frozenOutputs = ({ jurisdiction, kind, text }: FrozenInput) => {
