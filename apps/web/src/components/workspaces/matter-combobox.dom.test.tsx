@@ -145,6 +145,7 @@ const openCombobox = (
         workspaces: chat.map(({ workspaceId, updatedAt }) => ({
           workspaceId,
           workspaceName: workspaceId,
+          workspaceColor: null,
           threads: [
             {
               context: { fileCount: 0, files: [], matterCount: 0, matters: [] },
@@ -215,15 +216,15 @@ const optionGroups = () => [
   ...document.querySelectorAll<HTMLElement>('[data-slot="combobox-group"]'),
 ];
 
+const optionLabel = (option: Element | null) =>
+  option?.querySelector("bdi")?.textContent;
+
 const groupedOptions = () =>
   optionGroups().map((group) => [
     document.querySelector(
       `[id="${group.getAttribute("aria-labelledby") ?? ""}"]`,
     )?.textContent ?? "",
-    testing
-      .within(group)
-      .getAllByRole("option")
-      .map((option) => option.textContent),
+    testing.within(group).getAllByRole("option").map(optionLabel),
   ]);
 
 describe("matter combobox rendering", () => {
@@ -318,9 +319,9 @@ describe("matter combobox groups", () => {
     await type(input, "Matter 6");
 
     await testing.waitFor(() =>
-      expect(
-        ui.getAllByRole("option").map((option) => option.textContent),
-      ).toEqual([many(6).name]),
+      expect(ui.getAllByRole("option").map(optionLabel)).toEqual([
+        many(6).name,
+      ]),
     );
     expect(optionGroups().length).toBe(0);
     expect(ui.queryByText(messages.navigation.recents)).toBeNull();
@@ -345,8 +346,9 @@ describe("matter combobox groups", () => {
 
     await testing.waitFor(() =>
       expect(
-        ui.container.ownerDocument.querySelector("[data-highlighted]")
-          ?.textContent,
+        optionLabel(
+          ui.container.ownerDocument.querySelector("[data-highlighted]"),
+        ),
       ).toBe(many(4).name),
     );
   });
@@ -378,9 +380,9 @@ describe("matter combobox", () => {
     await type(input, "NOVAK S.R.O");
 
     await testing.waitFor(() =>
-      expect(
-        ui.getAllByRole("option").map((option) => option.textContent),
-      ).toEqual([expect.stringContaining(NOVAK.name)]),
+      expect(ui.getAllByRole("option").map(optionLabel)).toEqual([
+        expect.stringContaining(NOVAK.name),
+      ]),
     );
   });
 
@@ -409,9 +411,9 @@ describe("matter combobox", () => {
             []),
         ].map((element) => element.textContent),
       ).toEqual([
-        source.name.at(0),
+        source.name.charAt(0),
         source.name,
-        ...(source.client === null ? [] : [source.client.displayName]),
+        ...(source.client ? [source.client.displayName] : []),
       ]);
     }
   });

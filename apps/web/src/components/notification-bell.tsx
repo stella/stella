@@ -436,28 +436,22 @@ const NotificationLink = ({
           {children}
         </PopoverClose>
       );
-    // A task has no route of its own: the link opens its matter, and the task
-    // opens in the inspector over it, the way the matter's own agenda opens one.
+    // A task opens in the inspector over its matter, as it does from the agenda.
     case NOTIFICATION_ENTITY_TYPE.TASK:
       return (
         <PopoverClose
-          render={
-            <Button
-              className="block w-full"
-              onClick={() => {
-                onRead();
-                openTask({ taskId: entityId, workspaceId });
-                detached(
-                  navigate({
-                    to: "/workspaces/$workspaceId",
-                    params: { workspaceId },
-                  }),
-                  "notifications.open-task",
-                );
-              }}
-              variant="plain"
-            />
-          }
+          className="block w-full"
+          onClick={() => {
+            onRead();
+            openTask({ taskId: entityId, workspaceId });
+            detached(
+              navigate({
+                to: "/workspaces/$workspaceId",
+                params: { workspaceId },
+              }),
+              "notifications.open-task",
+            );
+          }}
         >
           <span className={className}>{children}</span>
         </PopoverClose>

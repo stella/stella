@@ -1,8 +1,11 @@
+import type { ReactNode } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import type { KanbanGroup } from "@stll/ui/kanban";
 import type { MatterIdentity } from "@stll/ui/matter-icon";
+import { cn } from "@stll/ui/utils";
 
 import { MatterRef } from "@/components/matter-ref";
 import { SelectColorIcon } from "@/components/workspaces/properties/shared";
@@ -36,13 +39,19 @@ export const TableGroupHeader = ({
   const t = useTranslations();
   const count = totalCount ?? loadedCount;
 
-  const toggle = {
-    "aria-expanded": empty ? undefined : !collapsed,
-    disabled: empty,
-    disabledReason: t("workspaces.emptyGroup"),
-    onClick: empty ? undefined : onToggle,
-    variant: "plain",
-  } as const;
+  const renderToggle = (content: ReactNode) => (
+    <Button
+      aria-expanded={empty ? undefined : !collapsed}
+      aria-label={matter?.name}
+      className={cn(matter === undefined && "flex min-w-0 flex-1")}
+      disabled={empty}
+      disabledReason={t("workspaces.emptyGroup")}
+      onClick={empty ? undefined : onToggle}
+      variant="plain"
+    >
+      {content}
+    </Button>
+  );
   const line = (
     <TableGroupHeaderLine
       collapsed={collapsed}
@@ -60,26 +69,13 @@ export const TableGroupHeader = ({
       }
       empty={empty}
       label={matter ? <MatterRef matter={matter} /> : group.label}
-      renderChevron={
-        matter &&
-        ((icon) => (
-          <Button aria-label={matter.name} {...toggle}>
-            {icon}
-          </Button>
-        ))
-      }
+      renderChevron={matter ? renderToggle : undefined}
     />
   );
 
   return (
     <TableGroupHeaderBand empty={empty}>
-      {matter ? (
-        line
-      ) : (
-        <Button className="flex min-w-0 flex-1" {...toggle}>
-          {line}
-        </Button>
-      )}
+      {matter ? line : renderToggle(line)}
     </TableGroupHeaderBand>
   );
 };

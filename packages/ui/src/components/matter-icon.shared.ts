@@ -21,6 +21,16 @@ export const matterTileBackground = ({
   groundPercent: number;
 }) => `color-mix(in srgb, ${swatch}, var(${ground}) ${groundPercent}%)`;
 
+const HEX_DIGITS = "0123456789abcdef";
+
+const hexByte = (pair: string) => {
+  const lower = pair.toLowerCase();
+  return (
+    HEX_DIGITS.indexOf(lower.charAt(0)) * 16 +
+    HEX_DIGITS.indexOf(lower.charAt(1))
+  );
+};
+
 /** Native theme variables are normalized to RGB hex when resolved. */
 export const mixMatterTileBackground = ({
   swatch,
@@ -39,8 +49,8 @@ export const mixMatterTileBackground = ({
   }
   const groundWeight = groundPercent / 100;
   const channels = [1, 3, 5].map((offset) => {
-    const source = Number.parseInt(swatch.slice(offset, offset + 2), 16);
-    const neutral = Number.parseInt(ground.slice(offset, offset + 2), 16);
+    const source = hexByte(swatch.slice(offset, offset + 2));
+    const neutral = hexByte(ground.slice(offset, offset + 2));
     const mixed = Math.round(
       source * (1 - groundWeight) + neutral * groundWeight,
     );
@@ -51,12 +61,13 @@ export const mixMatterTileBackground = ({
 
 const LETTER_OR_DIGIT = /[\p{L}\p{Nd}]/u;
 
-export const firstMatterGrapheme = (
+export const matterTileLetter = (
   segments: Iterable<{ segment: string }>,
+  locale?: string,
 ) => {
   for (const { segment } of segments) {
     if (LETTER_OR_DIGIT.test(segment)) {
-      return segment;
+      return segment.toLocaleUpperCase(locale);
     }
   }
   return null;

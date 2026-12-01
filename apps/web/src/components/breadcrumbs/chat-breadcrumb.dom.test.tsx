@@ -210,11 +210,20 @@ test("the switcher lists the member's recent chats, the current one marked, then
   const { ui } = await openCrumb();
   await openSwitcher(ui);
 
-  expect(optionTexts(ui)).toEqual([
-    CURRENT.title,
-    OTHER.title,
-    `${IN_MATTER.title}${MATTER.workspaceName}`,
-    messages.chat.switcher.allChats,
+  const options = ui.getAllByRole("option");
+  const namedOptions = [
+    ui.getByRole("option", { name: CURRENT.title }),
+    ui.getByRole("option", { name: OTHER.title }),
+    ui.getByRole("option", {
+      name: (name) =>
+        name.startsWith(IN_MATTER.title) &&
+        name.slice(IN_MATTER.title.length).trim() === MATTER.workspaceName,
+    }),
+    ui.getByRole("option", { name: messages.chat.switcher.allChats }),
+  ];
+  expect(options).toHaveLength(namedOptions.length);
+  expect(namedOptions.map((option) => options.indexOf(option))).toEqual([
+    0, 1, 2, 3,
   ]);
   const current = ui
     .getAllByRole("option")

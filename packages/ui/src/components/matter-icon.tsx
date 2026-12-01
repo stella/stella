@@ -1,25 +1,38 @@
+import { createContext, useContext } from "react";
+import type { PropsWithChildren } from "react";
+
 import { LayersIcon } from "../icons";
 import { resolveMatterColor } from "../lib/matter-colors";
 import { cn } from "../lib/utils";
 import {
   ALL_MATTERS_STACK,
-  firstMatterGrapheme,
   MATTER_TILE_DARK_GROUND,
   MATTER_TILE_DARK_GROUND_PERCENT,
   MATTER_TILE_LIGHT_GROUND,
   MATTER_TILE_LIGHT_GROUND_PERCENT,
   type MatterIconContract,
   matterTileBackground,
+  matterTileLetter,
 } from "./matter-icon.shared";
 
 export type { MatterIdentity } from "./matter-icon.shared";
 
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+const MatterIconLocaleContext = createContext<string | undefined>(undefined);
+
+export const MatterIconLocaleProvider = ({
+  children,
+  locale,
+}: PropsWithChildren<{ locale: string }>) => (
+  <MatterIconLocaleContext value={locale}>{children}</MatterIconLocaleContext>
+);
 
 export const MatterIcon = (props: MatterIconProps) => {
+  const uiLocale = useContext(MatterIconLocaleContext);
   if ("matter" in props) {
-    const { matter, locale } = props;
-    const letter = firstMatterGrapheme(graphemes.segment(matter.name));
+    const { matter } = props;
+    const locale = props.locale ?? uiLocale;
+    const letter = matterTileLetter(graphemes.segment(matter.name), locale);
     const swatch = resolveMatterColor(matter.id, matter.color);
     const lightBackground = matterTileBackground({
       swatch,
@@ -58,7 +71,6 @@ export const MatterIcon = (props: MatterIconProps) => {
           />
         ) : (
           <text
-            className="uppercase"
             dominantBaseline="central"
             fill="currentColor"
             fontSize={15}

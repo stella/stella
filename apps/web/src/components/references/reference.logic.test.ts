@@ -261,7 +261,7 @@ describe("which glyph a reference gets", () => {
 
     expect(glyphOf(matter, PENDING_FACTS)).toEqual({
       type: "matter",
-      id: matter.matterId,
+      id: MATTER_ID,
       name: matter.label,
     });
     expect(glyphOf(decision, PENDING_FACTS)).toEqual({ type: "decision" });

@@ -7,12 +7,12 @@ import { useCSSVariable } from "uniwind";
 import { resolveMatterColor } from "../lib/matter-colors";
 import {
   ALL_MATTERS_STACK,
-  firstMatterGrapheme,
   MATTER_TILE_DARK_GROUND,
   MATTER_TILE_DARK_GROUND_PERCENT,
   MATTER_TILE_LIGHT_GROUND,
   MATTER_TILE_LIGHT_GROUND_PERCENT,
   type MatterIconContract,
+  matterTileLetter,
   mixMatterTileBackground,
 } from "./matter-icon.shared";
 
@@ -101,7 +101,7 @@ const MatterTile = ({
           matter.name,
         )
       : graphemeSegments(matter.name);
-  const letter = firstMatterGrapheme(segments);
+  const letter = matterTileLetter(segments, locale);
   return (
     <View
       accessibilityElementsHidden
@@ -128,7 +128,7 @@ const MatterTile = ({
             fontWeight: "600",
           }}
         >
-          {letter.toLocaleUpperCase(locale)}
+          {letter}
         </Text>
       )}
     </View>

@@ -2,11 +2,11 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
 
-import { MatterIcon } from "./matter-icon";
+import { MatterIcon, MatterIconLocaleProvider } from "./matter-icon";
 import {
-  firstMatterGrapheme,
   MATTER_TILE_DARK_GROUND_PERCENT,
   MATTER_TILE_LIGHT_GROUND_PERCENT,
+  matterTileLetter,
   mixMatterTileBackground,
 } from "./matter-icon.shared";
 
@@ -22,17 +22,18 @@ describe("MatterIcon", () => {
   ])(
     "selects the first letter or digit grapheme from $name",
     ({ name, initial }) => {
-      expect(firstMatterGrapheme(graphemes.segment(name))).toBe(initial);
+      expect(matterTileLetter(graphemes.segment(name))).toBe(initial);
     },
   );
 
   test("draws a decorative tile with caller sizing and locale casing", () => {
     const markup = renderToStaticMarkup(
-      <MatterIcon
-        className="size-3"
-        locale="tr"
-        matter={{ id: "contract", color: "--option-amber", name: "   «iş" }}
-      />,
+      <MatterIconLocaleProvider locale="tr">
+        <MatterIcon
+          className="size-3"
+          matter={{ id: "contract", color: "--option-amber", name: "   «iş" }}
+        />
+      </MatterIconLocaleProvider>,
     );
 
     expect(markup).toContain('aria-hidden="true"');
@@ -40,8 +41,7 @@ describe("MatterIcon", () => {
     expect(markup).toContain("size-3");
     expect(markup).not.toContain("size-4");
     expect(markup).toContain('lang="tr"');
-    expect(markup).toContain('class="uppercase"');
-    expect(markup).toContain(">i</text>");
+    expect(markup).toContain(">İ</text>");
     expect(markup).not.toContain("lucide-layers");
   });
 

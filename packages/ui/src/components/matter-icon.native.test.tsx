@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, mock, test } from "bun:test";
 import { graphemeSegments } from "unicode-segmenter/grapheme";
 
-import { firstMatterGrapheme } from "./matter-icon.shared";
+import { matterTileLetter } from "./matter-icon.shared";
 
 const NativeView = ({
   accessibilityElementsHidden,
@@ -91,9 +91,9 @@ describe("native matter tiles", () => {
   });
 
   test("preserves combining marks and conjuncts when Hermes supplies no Intl.Segmenter", () => {
-    expect(firstMatterGrapheme(graphemeSegments("🧑🏽‍⚖️ — C\u030cást"))).toBe(
+    expect(matterTileLetter(graphemeSegments("🧑🏽‍⚖️ — C\u030cást"))).toBe(
       "C\u030c",
     );
-    expect(firstMatterGrapheme(graphemeSegments(" … क्षति"))).toBe("क्ष");
+    expect(matterTileLetter(graphemeSegments(" … क्षति"))).toBe("क्ष");
   });
 });

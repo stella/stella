@@ -5,6 +5,8 @@ import { afterAll, afterEach, expect, expectTypeOf, test } from "bun:test";
 
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
+import messages from "@/i18n/langs/en.json";
+
 GlobalRegistrator.register({ url: "http://localhost:3000" });
 const { cleanup, fireEvent, render } = await import("@testing-library/react");
 const router = await import("@tanstack/react-router");
@@ -46,15 +48,7 @@ test("a table matter group has independent link and collapse controls", async ()
   const name = "Čapek filing";
   let toggles = 0;
   const view = await renderMatterSurface(
-    <IntlProvider
-      locale="en"
-      messages={{
-        workspaces: {
-          emptyGroup: "Empty group",
-          views: { groupItemCount: "{count} items" },
-        },
-      }}
-    >
+    <IntlProvider locale="en" messages={messages} timeZone="UTC">
       <TableGroupHeader
         collapsed={false}
         empty={false}
