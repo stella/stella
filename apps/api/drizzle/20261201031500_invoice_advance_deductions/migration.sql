@@ -62,7 +62,7 @@ CREATE POLICY "review_reset_owner_delete" ON "invoice_advance_deductions" FOR DE
 -- first, which serializes deductions and payment voids of one advance (the
 -- payment owner locks the same row before it reads the paid sum).
 -- stella-migration-safety: reviewed security-definer - Reads only the two linked invoices, their payments and deductions to refuse an inconsistent write; fixed search path and trigger-only use.
-CREATE FUNCTION public.stella_invoice_advance_deduction_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, public, pg_temp AS $$
+CREATE FUNCTION public.stella_invoice_advance_deduction_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   advance_id uuid;
   advance_row public.invoices;
