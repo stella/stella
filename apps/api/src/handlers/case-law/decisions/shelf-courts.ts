@@ -189,6 +189,44 @@ export const readAdmittedCourtPage = async ({
   };
 };
 
+/** Courts read per admitted court page while listing a whole country. */
+const ADMITTED_COURT_NAMES_PAGE = 500;
+
+/**
+ * Every court of the country a public surface may name, in court order: the
+ * admitted court pages read one after another. Each page is bounded, and the
+ * pages together are bounded by the country's courts, never by its decisions
+ * or by another country's, so the read stays the size it is however the
+ * corpus grows and whatever the planner's statistics say about the decisions
+ * table.
+ */
+export const readAdmittedCourtNames = async ({
+  caseLawDb,
+  country,
+  excludedSourceIds,
+}: Omit<AdmittedCourtPageOptions, "after" | "limit"> & {
+  caseLawDb: CaseLawPublicReadDb;
+}): Promise<string[]> => {
+  const courts: string[] = [];
+  let after: string | null = null;
+  for (;;) {
+    // db-await-in-loop: each keyset page starts after the previous one's last court.
+    const page = await readAdmittedCourtPage({
+      caseLawDb,
+      country,
+      excludedSourceIds,
+      after,
+      limit: ADMITTED_COURT_NAMES_PAGE,
+    });
+    courts.push(...page.courts);
+    const last = page.courts.at(-1);
+    if (!page.more || last === undefined) {
+      return courts;
+    }
+    after = last;
+  }
+};
+
 type CourtDocketSizesOptions = {
   /** Every court the table holds; presence on the shelf is decided here alone. */
   courts: readonly string[];

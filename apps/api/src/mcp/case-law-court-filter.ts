@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { isAbsentPlaceholder } from "@stll/agent-input";
 import { courtAbbreviation } from "@stll/api-contract/case-law-court-abbreviations";
@@ -12,8 +12,9 @@ import {
 import { createTtlFlightCache } from "@stll/concurrency/ttl-flight-cache";
 import { Temporal } from "@stll/time";
 
-import { readCourtNames } from "@/api/handlers/case-law/decisions/shelf-courts";
+import { readAdmittedCourtNames } from "@/api/handlers/case-law/decisions/shelf-courts";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import type { AgentCaseLawSearchWarning } from "@/api/lib/case-law/search-warnings";
 import {
   filterDroppedWarning,
@@ -496,17 +497,35 @@ const courtNamesCache = createTtlFlightCache<readonly string[]>({
   now: () => Temporal.Now.instant().epochMilliseconds,
 });
 
+/**
+ * The courts a filter may name: those `list_case_law_courts` lists, under the
+ * same source policy the search reads. A court only a withheld source holds is
+ * not one, so a filter naming it is dropped like any unknown court.
+ */
+const readAdmittedCourtVocabulary = async (
+  country: string,
+): Promise<readonly string[]> => {
+  const excluded = await readNonRedistributableCaseLawSourceIds();
+  if (Result.isError(excluded)) {
+    return await Promise.reject(excluded.error);
+  }
+  return await readAdmittedCourtNames({
+    caseLawDb: caseLawPublicReadDb,
+    country,
+    excludedSourceIds: excluded.value,
+  });
+};
+
 const readCachedCourtNames = async (
   country: string,
 ): Promise<readonly string[]> =>
   await courtNamesCache.read(
     country,
-    async () =>
-      await readCourtNames({ caseLawDb: caseLawPublicReadDb, country }),
+    async () => await readAdmittedCourtVocabulary(country),
   );
 
 /**
- * The country's stored courts, or null when they cannot be read in time. A
+ * The country's admitted courts, or null when they cannot be read in time. A
  * null list leaves the filter as sent, and the search reports it with a
  * `filter_unread` warning rather than waiting the list out.
  */
