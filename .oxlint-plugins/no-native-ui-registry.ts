@@ -314,6 +314,9 @@ export const NO_NATIVE_UI_REGISTRY = {
   "orientation-gate": noNative(
     "a prompt to turn a phone sideways; HTML has no element or role for it",
   ),
+  "orientation-gate-face": noNative(
+    "the orientation gate's first-paint layout for a loading view",
+  ),
   "outcome-screen-face": noNative(
     "the shared first-paint layout for a callback result",
   ),
@@ -706,6 +709,9 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "number-input": webOnly("the app enters no numbers yet"),
   "orientation-gate": webOnly(
     "the web's prompt to turn a phone for a table; the app lays its lists out for the phone",
+  ),
+  "orientation-gate-face": webOnly(
+    "the web's loading face of that prompt; the app has no such prompt",
   ),
   "outcome-screen-face": webOnly(
     "the browser renders the callback progress and result",

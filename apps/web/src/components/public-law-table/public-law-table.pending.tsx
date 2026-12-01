@@ -2,7 +2,7 @@ import type { CSSProperties, ReactNode } from "react";
 
 import { cn } from "@stll/ui/utils";
 
-import { MobileTableOrientationGate } from "@/components/workspaces/table/mobile-table-orientation-gate";
+import { MobileTableOrientationGateFace } from "@/components/workspaces/table/mobile-table-orientation-gate.pending";
 import {
   WorkspaceGridHead,
   WorkspaceGridRow,
@@ -10,18 +10,13 @@ import {
 import type { GridColumnGeometry } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import { WorkspaceTableSkeletonRows } from "@/components/workspaces/table/workspace-table/skeleton-rows";
 import { tableSkeletonRowCount } from "@/components/workspaces/table/workspace-table/skeleton-rows.logic";
-import type { TableViewRef } from "@/lib/workspaces/table-store";
 
 // The results table's frame and its loading face. A route's pending view draws
 // the face, the grid with its headers and waiting rows; the page's table sits
 // in the same frame, so the box the rows arrive in is the box that waited.
-
-// Every results table is one table to the phone gate: a reader who chose to
-// see results upright sees the next search's results upright too.
-const PUBLIC_LAW_TABLE_VIEW = {
-  workspaceId: "public-law",
-  viewId: "results",
-} as const satisfies TableViewRef;
+// On a phone held upright both sit behind the orientation gate: the face's
+// behind the gate's face, the page's behind the gate itself
+// (public-law-table.tsx).
 
 /**
  * The bounded box the results table owns its scroll in, and fades in while a
@@ -34,22 +29,20 @@ export const PublicLawTableFrame = ({
   children: ReactNode;
   isRefreshing?: boolean | undefined;
 }) => (
-  <MobileTableOrientationGate view={PUBLIC_LAW_TABLE_VIEW}>
-    <div
-      aria-busy={isRefreshing}
-      className={cn(
-        // The table owns its scroll: it claims the height the page gives it
-        // rather than growing to its rows. Without a bounded box the
-        // virtualizer's scroll element never scrolls, so every row is drawn
-        // and the frozen header has nothing to freeze against.
-        "border-border/45 bg-background/60 flex min-h-64 flex-1 flex-col overflow-hidden rounded-md border transition-opacity duration-200",
-        isRefreshing && "opacity-56",
-      )}
-      data-slot="public-law-table-frame"
-    >
-      {children}
-    </div>
-  </MobileTableOrientationGate>
+  <div
+    aria-busy={isRefreshing}
+    className={cn(
+      // The table owns its scroll: it claims the height the page gives it
+      // rather than growing to its rows. Without a bounded box the
+      // virtualizer's scroll element never scrolls, so every row is drawn
+      // and the frozen header has nothing to freeze against.
+      "border-border/45 bg-background/60 flex min-h-64 flex-1 flex-col overflow-hidden rounded-md border transition-opacity duration-200",
+      isRefreshing && "opacity-56",
+    )}
+    data-slot="public-law-table-frame"
+  >
+    {children}
+  </div>
 );
 
 /** One column of the waiting grid: its width and what its header says. */
@@ -96,45 +89,47 @@ export const PublicLawTableSkeleton = ({
   const filler = { gridColumn: `${String(columns.length + 1)} / -1` };
 
   return (
-    <PublicLawTableFrame>
-      <div className="relative h-full flex-1 overflow-hidden">
-        {/*
+    <MobileTableOrientationGateFace>
+      <PublicLawTableFrame>
+        <div className="relative h-full flex-1 overflow-hidden">
+          {/*
           A picture of the grid, not the grid: nothing in it can be read or
           reached yet, so it stays out of the accessibility tree until the
           page's table replaces it.
         */}
-        <div
-          aria-hidden="true"
-          className="relative flex min-h-full flex-col text-sm"
-          style={style}
-        >
-          <div className="bg-background z-30">
-            <WorkspaceGridRow role="presentation">
-              {columns.map((column, index) => (
+          <div
+            aria-hidden="true"
+            className="relative flex min-h-full flex-col text-sm"
+            style={style}
+          >
+            <div className="bg-background z-30">
+              <WorkspaceGridRow role="presentation">
+                {columns.map((column, index) => (
+                  <WorkspaceGridHead
+                    key={column.id}
+                    role="presentation"
+                    style={{ gridColumn: index + 1 }}
+                  >
+                    {column.header}
+                  </WorkspaceGridHead>
+                ))}
                 <WorkspaceGridHead
-                  key={column.id}
+                  className="pointer-events-none"
                   role="presentation"
-                  style={{ gridColumn: index + 1 }}
-                >
-                  {column.header}
-                </WorkspaceGridHead>
-              ))}
-              <WorkspaceGridHead
-                className="pointer-events-none"
-                role="presentation"
-                style={filler}
+                  style={filler}
+                />
+              </WorkspaceGridRow>
+            </div>
+            <div className="flex flex-1 flex-col">
+              <WorkspaceTableSkeletonRows
+                renderColumns={renderColumns}
+                rowCount={tableSkeletonRowCount(expectedRowCount)}
               />
-            </WorkspaceGridRow>
-          </div>
-          <div className="flex flex-1 flex-col">
-            <WorkspaceTableSkeletonRows
-              renderColumns={renderColumns}
-              rowCount={tableSkeletonRowCount(expectedRowCount)}
-            />
+            </div>
           </div>
         </div>
-      </div>
-    </PublicLawTableFrame>
+      </PublicLawTableFrame>
+    </MobileTableOrientationGateFace>
   );
 };
 

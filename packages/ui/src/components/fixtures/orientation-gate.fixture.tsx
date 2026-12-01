@@ -17,6 +17,7 @@ import { Button } from "../button";
 import { SelectTriggerFace } from "../control-face";
 import { MenuItem } from "../menu";
 import { OrientationGate } from "../orientation-gate";
+import { OrientationGateFace } from "../orientation-gate-face";
 import { ScrollArea } from "../scroll-area";
 import { ViewChromeBar, ViewToolbarChrome } from "../view-toolbar-shell";
 
@@ -117,59 +118,64 @@ const OrientationGateFixture = () => {
             className="flex-1"
             data-testid="view-scroll"
           >
-            <OrientationGate
-              contentLabel="Table"
-              description="Turn your device sideways for the full table, or show it here anyway."
-              fit="container"
-              onReveal={
-                // `?pending`: a loading view drawn before the app's messages.
-                pending
-                  ? null
-                  : () => {
-                      setRevealed(true);
-                    }
-              }
-              revealLabel="Show anyway"
-              revealed={revealed}
-              title="Rotate to landscape"
-            >
-              <ScrollArea className="h-auto" data-testid="table-scroll">
-                <table className="w-[1200px] text-sm" data-testid="table">
-                  <thead>
-                    <tr>
-                      {COLUMNS.map((column) => (
-                        <th
-                          className="border-b px-3 py-2 text-start"
-                          key={column}
-                        >
-                          {column}
-                        </th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {ROWS.map((row) => (
-                      <tr key={row[0]}>
-                        {row.map((cell, index) => (
-                          <td
-                            className="border-b px-3 py-2"
-                            key={COLUMNS[index]}
-                          >
-                            {cell}
-                          </td>
-                        ))}
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </ScrollArea>
-            </OrientationGate>
+            {pending ? (
+              // `?pending`: a loading view, which draws the gate's face.
+              <OrientationGateFace {...GATE_TEXT} fit="container">
+                <ResultsTable />
+              </OrientationGateFace>
+            ) : (
+              <OrientationGate
+                {...GATE_TEXT}
+                contentLabel="Table"
+                fit="container"
+                onReveal={() => {
+                  setRevealed(true);
+                }}
+                revealed={revealed}
+              >
+                <ResultsTable />
+              </OrientationGate>
+            )}
           </ScrollArea>
         </div>
       </div>
     </div>
   );
 };
+
+const GATE_TEXT = {
+  description:
+    "Turn your device sideways for the full table, or show it here anyway.",
+  revealLabel: "Show anyway",
+  title: "Rotate to landscape",
+};
+
+const ResultsTable = () => (
+  <ScrollArea className="h-auto" data-testid="table-scroll">
+    <table className="w-[1200px] text-sm" data-testid="table">
+      <thead>
+        <tr>
+          {COLUMNS.map((column) => (
+            <th className="border-b px-3 py-2 text-start" key={column}>
+              {column}
+            </th>
+          ))}
+        </tr>
+      </thead>
+      <tbody>
+        {ROWS.map((row) => (
+          <tr key={row[0]}>
+            {row.map((cell, index) => (
+              <td className="border-b px-3 py-2" key={COLUMNS[index]}>
+                {cell}
+              </td>
+            ))}
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  </ScrollArea>
+);
 
 const VIEWS = [
   { id: "table", name: "Table", kind: "table" },

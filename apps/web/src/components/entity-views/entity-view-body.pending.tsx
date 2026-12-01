@@ -20,7 +20,7 @@ import {
 } from "@/components/entity-views/pending-groups.logic";
 import { KanbanCardsPending } from "@/components/workspaces/kanban/kanban-card.pending";
 import { TableGroupHeaderPending } from "@/components/workspaces/table/group-header.pending";
-import { MobileTableOrientationGate } from "@/components/workspaces/table/mobile-table-orientation-gate";
+import { MobileTableOrientationGateFace } from "@/components/workspaces/table/mobile-table-orientation-gate.pending";
 import {
   WORKSPACE_TABLE_FRAME_CLASS,
   WORKSPACE_TABLE_GRID_CLASS,
@@ -125,15 +125,12 @@ const EntityViewTablePending = ({
   organizationId: string;
   viewId: string;
 }) => {
-  // The view as the table store knows it, the loaded table's sizing and gate
-  // included.
-  const tableView = {
-    workspaceId: entityViewSizingScope(organizationId),
-    viewId,
-  };
   const grid = entityViewPendingGrid({
     layout,
-    sizing: storedColumnSizing(tableView),
+    sizing: storedColumnSizing({
+      workspaceId: entityViewSizingScope(organizationId),
+      viewId,
+    }),
   });
   const style: TableGridStyle = {
     "--workspace-table-columns": grid.templateColumns,
@@ -143,7 +140,7 @@ const EntityViewTablePending = ({
   const groupBy = layout.groupByPropertyId ?? "";
   if (groupBy === "") {
     return (
-      <MobileTableOrientationGate view={tableView}>
+      <MobileTableOrientationGateFace>
         <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
           <div
             aria-hidden="true"
@@ -170,11 +167,11 @@ const EntityViewTablePending = ({
             </div>
           </div>
         </div>
-      </MobileTableOrientationGate>
+      </MobileTableOrientationGateFace>
     );
   }
   return (
-    <MobileTableOrientationGate view={tableView}>
+    <MobileTableOrientationGateFace>
       <div
         aria-hidden="true"
         className="min-h-0 flex-1 overflow-auto"
@@ -206,7 +203,7 @@ const EntityViewTablePending = ({
           </section>
         ))}
       </div>
-    </MobileTableOrientationGate>
+    </MobileTableOrientationGateFace>
   );
 };
 
