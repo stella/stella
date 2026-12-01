@@ -115,6 +115,25 @@ describe("runEval", () => {
     );
   });
 
+  test.each([
+    ["*s", ["passes", "fails", "throws"]],
+    ["*a*s", ["passes", "fails"]],
+    ["pass*", ["passes"]],
+    ["f*l*", ["fails"]],
+    ["fails", ["fails"]],
+  ])("the scenario filter %j selects %j", async (scenarioFilter, expected) => {
+    const records = (await run({ scenarioFilter })).unwrap();
+
+    expect(records.map((record) => record.scenarioId)).toEqual(expected);
+  });
+
+  test.each(["fail", "*x", "ss*ss", "passes*passes"])(
+    "the scenario filter %j selects nothing",
+    async (scenarioFilter) => {
+      expect((await run({ scenarioFilter })).isErr()).toBe(true);
+    },
+  );
+
   test("hands an eval the values of the flags it declares", async () => {
     const seen: (string | null | undefined)[] = [];
     await runEval({

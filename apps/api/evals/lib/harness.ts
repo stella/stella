@@ -109,6 +109,30 @@ type RunEvalArgs<
   log: (line: string) => void;
 };
 
+/** A `*` in the filter stands for any text, so `*@chat` selects a group of
+ *  scenarios; a filter without one names a single scenario. */
+const matchesScenarioFilter = (filter: string, id: string): boolean => {
+  const parts = filter.split("*");
+  if (parts.length === 1) {
+    return id === filter;
+  }
+  const first = parts.at(0) ?? "";
+  const last = parts.at(-1) ?? "";
+  const lastStart = id.length - last.length;
+  if (lastStart < first.length || !id.startsWith(first) || !id.endsWith(last)) {
+    return false;
+  }
+  let from = first.length;
+  for (const part of parts.slice(1, -1)) {
+    const at = id.indexOf(part, from);
+    if (at === -1 || at + part.length > lastStart) {
+      return false;
+    }
+    from = at + part.length;
+  }
+  return true;
+};
+
 export const runEval = async <
   TModel,
   TScenario extends { id: string },
@@ -121,15 +145,18 @@ export const runEval = async <
 }: RunEvalArgs<TModel, TScenario, TDetail, TFlag>): Promise<
   Result<EvalRunRecord<TDetail>[], EvalUsageError>
 > => {
-  const scenarios = definition.scenarios.filter(
-    (scenario) =>
-      options.scenarioFilter === null || scenario.id === options.scenarioFilter,
-  );
+  const { scenarioFilter } = options;
+  const scenarios =
+    scenarioFilter === null
+      ? definition.scenarios
+      : definition.scenarios.filter((scenario) =>
+          matchesScenarioFilter(scenarioFilter, scenario.id),
+        );
   if (scenarios.length === 0) {
     return Result.err(
       new EvalUsageError({
         message:
-          `Unknown scenario "${String(options.scenarioFilter)}" for ${definition.id}; ` +
+          `No scenario matches "${String(scenarioFilter)}" for ${definition.id}; ` +
           `known: ${definition.scenarios.map((scenario) => scenario.id).join(", ")}`,
       }),
     );
