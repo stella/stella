@@ -46,6 +46,7 @@
     "@/components/inspector/viewer-overlay-bar",
     "@/components/pending-cache",
     "@/components/pending-text",
+    "@/components/step-progress",
     "@/components/workspaces/table/mobile-table-orientation-gate",
     "@/components/workspaces/table/workspace-grid",
     "@/components/workspaces/table/workspace-table/skeleton-rows",

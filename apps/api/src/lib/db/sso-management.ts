@@ -4,11 +4,13 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { randomBytes } from "node:crypto";
 
 import {
+  identifySsoBrand,
   normalizeSsoDomain,
   SSO_DOMAIN_TXT_HOST_PREFIX,
   SSO_DOMAIN_TXT_VALUE_PREFIX,
 } from "@stll/api-contract/sso";
 import type {
+  AccountSsoSignInResponse,
   OrganizationSsoDomainSummary,
   OrganizationSsoPolicyRequirement,
   OrganizationSsoProviderSummary,
@@ -23,6 +25,7 @@ import { slugify } from "@stll/text-normalize";
 import {
   account,
   member,
+  organization,
   organizationSsoDomain,
   organizationSsoPolicy,
   ssoProvider,
@@ -57,6 +60,8 @@ const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
 
 const MAX_SSO_PROVIDERS_PER_ORG = 50;
 const MAX_SSO_DOMAINS_PER_ORG = 100;
+/** SSO identities and SSO-requiring memberships one account sign-in read holds. */
+const MAX_ACCOUNT_SSO_ROWS = 200;
 
 /** Entra ID's SAML issuer: its security token service, one per tenant. */
 const ENTRA_SAML_ISSUER =
@@ -646,7 +651,24 @@ export const updateOrganizationSsoRequirement = async (
       mode: "update",
     });
 
-    if (params.requirement === "required") {
+    const existing = await tx
+      .select({
+        organizationId: organizationSsoPolicy.organizationId,
+        requirement: organizationSsoPolicy.requirement,
+        provisioningMode: organizationSsoPolicy.provisioningMode,
+        seatLimit: organizationSsoPolicy.seatLimit,
+      })
+      .from(organizationSsoPolicy)
+      .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
+      .limit(1);
+    const current = existing.at(0);
+
+    // The preconditions guard the switch to required SSO. A policy that
+    // already requires it keeps its new-member mode and seat limit editable.
+    if (
+      params.requirement === "required" &&
+      current?.requirement !== "required"
+    ) {
       const providers = await tx
         .select({ id: ssoProvider.id })
         .from(ssoProvider)
@@ -695,17 +717,6 @@ export const updateOrganizationSsoRequirement = async (
       }
     }
 
-    const existing = await tx
-      .select({
-        organizationId: organizationSsoPolicy.organizationId,
-        provisioningMode: organizationSsoPolicy.provisioningMode,
-        seatLimit: organizationSsoPolicy.seatLimit,
-      })
-      .from(organizationSsoPolicy)
-      .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
-      .limit(1);
-
-    const current = existing.at(0);
     const nextProvisioningMode =
       params.provisioningMode ?? current?.provisioningMode ?? "invite_only";
     const nextSeatLimit =
@@ -1062,3 +1073,70 @@ export const listOrganizationSsoProvidersForMember = async (
       protocol: protocolOfProvider(provider),
     }));
   });
+
+/**
+ * How SSO shapes one account's sign-in: each SSO identity with its provider
+ * and the organization that manages it, and the organizations the account
+ * belongs to that admit only a session their own provider created.
+ */
+export const readAccountSsoSignIn = async (
+  db: SsoManagementDb,
+  params: { userId: SafeId<"user"> },
+): Promise<AccountSsoSignInResponse> => {
+  const [identityRead, requiredRead] = await withAggregateTransaction(
+    db,
+    async (tx) =>
+      await Promise.all([
+        readBounded(
+          tx
+            .select({
+              accountId: account.id,
+              providerId: ssoProvider.providerId,
+              displayName: ssoProvider.displayName,
+              issuer: ssoProvider.issuer,
+              organizationName: organization.name,
+            })
+            .from(account)
+            .innerJoin(ssoProvider, eq(ssoProvider.id, account.ssoProviderId))
+            .innerJoin(
+              organization,
+              eq(organization.id, ssoProvider.organizationId),
+            )
+            .where(eq(account.userId, params.userId))
+            .orderBy(asc(account.createdAt)),
+          MAX_ACCOUNT_SSO_ROWS,
+        ),
+        readBounded(
+          tx
+            .select({ id: organization.id, name: organization.name })
+            .from(member)
+            .innerJoin(
+              organizationSsoPolicy,
+              and(
+                eq(organizationSsoPolicy.organizationId, member.organizationId),
+                eq(organizationSsoPolicy.requirement, "required"),
+              ),
+            )
+            .innerJoin(organization, eq(organization.id, member.organizationId))
+            .where(eq(member.userId, params.userId))
+            .orderBy(asc(organization.name)),
+          MAX_ACCOUNT_SSO_ROWS,
+        ),
+      ]),
+  );
+  const identities =
+    identityRead.type === "complete"
+      ? identityRead.rows
+      : panic("Account SSO identity list exceeded bounded cap");
+  const requiredOrganizations =
+    requiredRead.type === "complete"
+      ? requiredRead.rows
+      : panic("Account SSO requirement list exceeded bounded cap");
+  return {
+    identities: identities.map(({ issuer, ...identity }) => ({
+      ...identity,
+      brand: identifySsoBrand(issuer),
+    })),
+    requiredOrganizations,
+  };
+};
