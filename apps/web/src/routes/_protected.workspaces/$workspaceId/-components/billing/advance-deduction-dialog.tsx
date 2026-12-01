@@ -142,16 +142,21 @@ const AdvanceDeductionForm = ({
   const saveDeductions = resourceMutation({
     mutation: "deductInvoiceAdvances",
     queryClient,
-    mutationFn: async (deductions: readonly AdvanceDeductionInput[]) =>
+    mutationFn: async (variables: {
+      workspaceId: string;
+      deductions: readonly AdvanceDeductionInput[];
+    }) =>
       await invokeCapability("invoices.update", async (request) =>
         unwrapApiResponse(
           await api
-            .invoices({ workspaceId: toSafeId<"workspace">(workspaceId) })({
+            .invoices({
+              workspaceId: toSafeId<"workspace">(variables.workspaceId),
+            })({
               invoiceId: toSafeId<"invoice">(invoice.id),
             })
             .patch(
               {
-                advanceDeductions: deductions.map((deduction) => ({
+                advanceDeductions: variables.deductions.map((deduction) => ({
                   advanceInvoiceId: toSafeId<"invoice">(
                     deduction.advanceInvoiceId,
                   ),
@@ -310,7 +315,7 @@ const AdvanceDeductionForm = ({
           }
           onClick={() => {
             if (result.type === "ok") {
-              save.mutate(result.deductions);
+              save.mutate({ workspaceId, deductions: result.deductions });
             }
           }}
           size="sm"
