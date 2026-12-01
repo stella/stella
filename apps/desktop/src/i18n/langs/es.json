@@ -229,6 +229,7 @@
     "matterNamesFailed": "No se pudieron cargar los nombres de los asuntos.",
     "matterRuleDelete": "Eliminar regla",
     "matterRuleFiles": "Asigna al asunto {matter}",
+    "matterRuleInvalidSite": "Introduce un dominio de hasta 253 caracteres.",
     "matterRulePreviewConflict": "Conflictos entre textos de igual longitud",
     "matterRulePreviewEmpty": "Sin cambios en las asignaciones por regla",
     "matterRulePreviewLoading": "Calculando el efecto de la regla…",

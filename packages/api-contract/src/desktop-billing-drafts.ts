@@ -68,12 +68,26 @@ const durationSchema = v.pipe(
   v.maxValue(DESKTOP_BILLING_DRAFT_LIMITS.durationMinutes),
 );
 
-/** The canonical hostname, with no URL components or surrounding whitespace. */
+/** Canonicalize a hostname, including IDNs, IPs, and an optional DNS root dot. */
+export const normalizeBrowserHost = (value: string): string | null => {
+  const input = value.trim();
+  const host = input.endsWith(".") ? input.slice(0, -1) : input;
+  if (
+    host.endsWith(".") ||
+    !/^(?:[\p{L}\p{M}\p{N}._-]+|\[[\da-f:.]+\])$/iu.test(host)
+  ) {
+    return null;
+  }
+  try {
+    const hostname = new URL(`https://${host}/`).hostname;
+    return hostname.length <= 253 ? hostname : null;
+  } catch {
+    return null;
+  }
+};
+
 export const isBrowserHost = (value: string): boolean =>
-  /^(?:[a-z0-9._-]+|\[[\da-f:.]+\])$/u.test(value) &&
-  !value.endsWith(".") &&
-  value.length <= 253 &&
-  URL.parse(`https://${value}/`)?.hostname === value;
+  normalizeBrowserHost(value) === value;
 
 export const desktopBillingDraftEvidenceSchema = v.strictObject({
   browserHosts: v.optional(

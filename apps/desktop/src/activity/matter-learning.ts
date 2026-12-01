@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { normalizeBrowserHost } from "@stll/api-contract/desktop-billing-drafts";
 import { normalizeUnicode } from "@stll/text-normalize";
 
 import { hostMatchesDomain } from "./host-matching";
@@ -120,23 +121,10 @@ const fieldValue = (evidence: SegmentEvidence, field: MatterRuleField) => {
   }
 };
 
-/** A site rule takes a bare host. URL canonicalization handles IDNs and IPs. */
-export const normalizeRuleHost = (value: string): string | null => {
-  const input = value.trim();
-  const host = input.endsWith(".") ? input.slice(0, -1) : input;
-  if (
-    host.endsWith(".") ||
-    !/^(?:[\p{L}\p{M}\p{N}._-]+|\[[\da-f:.]+\])$/iu.test(host)
-  ) {
-    return null;
-  }
-  return URL.parse(`https://${host}/`)?.hostname ?? null;
-};
-
 const ruleValue = ({ field, value }: Pick<MatterRule, "field" | "value">) => {
   switch (field) {
     case "browserHost":
-      return normalizeRuleHost(value);
+      return normalizeBrowserHost(value);
     case "documentPath":
       return normalizedPath(value);
     case "app":
@@ -153,24 +141,27 @@ const ruleMatches = (
   evidence: SegmentEvidence,
   value = ruleValue(rule),
 ) => {
-  const value = ruleValue(rule);
   return (
-    value !== null && value.trim().length > 0 &&
-    matchesRuleValue(rule.op, value, fieldValue(evidence, rule.field))
+    value !== null &&
+    value.trim().length > 0 &&
+    matchesRuleValue(rule, value, fieldValue(evidence, rule.field))
   );
 };
 
 const matchesRuleValue = (
-  op: MatterRuleOp,
+  { field, op }: Pick<MatterRule, "field" | "op">,
   value: string,
   seen: string | null,
 ) => {
   if (seen === null || value.length === 0) {
     return false;
   }
+  if (field === "browserHost") {
+    return op === "domain" && hostMatchesDomain(seen, value);
+  }
   switch (op) {
     case "domain":
-      return hostMatchesDomain(seen, value);
+      return false;
     case "contains":
       return seen.includes(value);
     case "startsWith":
@@ -195,7 +186,10 @@ export const prepareMatterRuleMatcher = (
   const prepared = rules
     .filter(({ matterId }) => isOpen(matterId))
     .map((rule) => ({ rule, value: ruleValue(rule) }))
-    .filter(({ value }) => value !== null && value.trim().length > 0)
+    .filter(
+      (entry): entry is { rule: MatterRule; value: string } =>
+        entry.value !== null && entry.value.trim().length > 0,
+    )
     .sort((left, right) => right.value.length - left.value.length);
 
   return (evidence: SegmentEvidence): MatterRuleMatch => {
@@ -211,7 +205,7 @@ export const prepareMatterRuleMatcher = (
       if (value.length < bestLength) {
         break;
       }
-      if (matchesRuleValue(rule.op, value, seen[rule.field])) {
+      if (matchesRuleValue(rule, value, seen[rule.field])) {
         best.push(rule);
         bestLength = value.length;
       }

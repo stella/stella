@@ -214,6 +214,7 @@ type BrowserPagePermission = fn(Option<&str>, Option<&str>) -> bool;
 /// before requesting the document. A failed identifier read aborts capture.
 pub fn focused_window_details(
   pid: i32,
+  read_document_metadata: bool,
   browser_allows_page: Option<BrowserPagePermission>,
 ) -> Option<FocusedWindowDetails> {
   let nothing = FocusedWindowDetails {
@@ -243,8 +244,10 @@ pub fn focused_window_details(
   } else {
     None
   };
-  let (document, browser_host) = match browser_allows_page {
-    Some(allows) if allows(window_title.as_deref(), window_identifier.as_deref()) => {
+  let (document, browser_host) = match (read_document_metadata, browser_allows_page) {
+    (true, Some(allows))
+      if allows(window_title.as_deref(), window_identifier.as_deref()) =>
+    {
       let host = string_attribute(&window, "AXDocument")
         .ok()
         .flatten()
@@ -252,14 +255,14 @@ pub fn focused_window_details(
         .and_then(page_host);
       (None, host)
     }
-    Some(_) => (None, None),
-    None => {
+    (true, None) => {
       let path = string_attribute(&window, "AXDocument")
         .ok()?
         .as_deref()
         .and_then(local_document_path);
       (path, None)
     }
+    _ => (None, None),
   };
   if Some(window) != focused_window(&application).ok()? {
     return None;

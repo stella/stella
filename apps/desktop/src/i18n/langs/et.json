@@ -229,6 +229,7 @@
     "matterNamesFailed": "Toimikute nimesid ei õnnestunud laadida.",
     "matterRuleDelete": "Kustuta reegel",
     "matterRuleFiles": "Lisab toimikusse {matter}",
+    "matterRuleInvalidSite": "Sisestage kuni 253 tähemärgiga veebisaidi domeen.",
     "matterRulePreviewConflict": "Sama pikkusega otsingutekstide konfliktid",
     "matterRulePreviewEmpty": "Reeglite alusel tehtud määrangud ei muutu",
     "matterRulePreviewLoading": "Reegli mõju arvutamine…",

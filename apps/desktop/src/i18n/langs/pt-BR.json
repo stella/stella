@@ -229,6 +229,7 @@
     "matterNamesFailed": "Não foi possível carregar os nomes dos casos.",
     "matterRuleDelete": "Excluir regra",
     "matterRuleFiles": "Lança no caso {matter}",
+    "matterRuleInvalidSite": "Insira um domínio de site com até 253 caracteres.",
     "matterRulePreviewConflict": "Conflitos entre textos de mesmo comprimento",
     "matterRulePreviewEmpty": "Sem mudanças nas atribuições por regra",
     "matterRulePreviewLoading": "Calculando o efeito da regra…",

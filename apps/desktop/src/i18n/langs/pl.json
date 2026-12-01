@@ -229,6 +229,7 @@
     "matterNamesFailed": "Nie udało się wczytać nazw spraw.",
     "matterRuleDelete": "Usuń regułę",
     "matterRuleFiles": "Przypisuje do sprawy {matter}",
+    "matterRuleInvalidSite": "Wpisz domenę witryny o długości do 253 znaków.",
     "matterRulePreviewConflict": "Konflikty tekstów o tej samej długości",
     "matterRulePreviewEmpty": "Bez zmian w przypisaniach według reguł",
     "matterRulePreviewLoading": "Obliczanie wpływu reguły…",

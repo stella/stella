@@ -229,6 +229,7 @@
     "matterNamesFailed": "Názvy spisů se nepodařilo načíst.",
     "matterRuleDelete": "Smazat pravidlo",
     "matterRuleFiles": "Zařazuje do spisu {matter}",
+    "matterRuleInvalidSite": "Zadejte doménu webu o délce nejvýše 253 znaků.",
     "matterRulePreviewConflict": "Konflikty podmínek stejné délky",
     "matterRulePreviewEmpty": "Přiřazení podle pravidel se nemění",
     "matterRulePreviewLoading": "Počítá se dopad pravidla…",

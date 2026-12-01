@@ -229,6 +229,7 @@
     "matterNamesFailed": "Az ügyek nevét nem sikerült betölteni.",
     "matterRuleDelete": "Szabály törlése",
     "matterRuleFiles": "Ügy: {matter}",
+    "matterRuleInvalidSite": "Adjon meg egy legfeljebb 253 karakterből álló domainnevet.",
     "matterRulePreviewConflict": "Azonos hosszúságú keresőszövegek ütközése",
     "matterRulePreviewEmpty": "A szabályok szerinti hozzárendelés nem változik",
     "matterRulePreviewLoading": "A szabály hatásának kiszámítása…",

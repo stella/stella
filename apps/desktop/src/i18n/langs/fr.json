@@ -229,6 +229,7 @@
     "matterNamesFailed": "Impossible de charger les noms des dossiers.",
     "matterRuleDelete": "Supprimer la règle",
     "matterRuleFiles": "Classe dans le dossier {matter}",
+    "matterRuleInvalidSite": "Saisissez un domaine de site de 253 caractères maximum.",
     "matterRulePreviewConflict": "Conflits entre textes de même longueur",
     "matterRulePreviewEmpty": "Aucun changement d’affectation par les règles",
     "matterRulePreviewLoading": "Calcul de l’effet de la règle…",

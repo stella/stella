@@ -304,16 +304,12 @@ fn browser_window_allows_page(title: Option<&str>, identifier: Option<&str>) -> 
       .is_some_and(|id| is_private_window_identifier(WindowOwner::Browser, id))
 }
 
-/// The focused window of process `process_id`, read within the platform's
-/// bounded calls and sanitized for `owner`; empty when the read failed. A
-/// password manager's window is not read at all.
+/// The title and privacy classification for consumers such as dictation.
 pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
-  read_focused_window(owner, process_id).unwrap_or_default()
+  read_window(owner, process_id, false).unwrap_or_default()
 }
 
-/// [`focused_window`], or `None` when the window did not answer in time or
-/// the read failed, which says nothing about its title or document. Windows
-/// serves captions from its own cache, so a busy app still answers there.
+/// The window within bounded platform calls, or `None` if it did not answer.
 #[cfg_attr(
   not(any(target_os = "macos", target_os = "windows")),
   allow(unused_variables, reason = "no window details on this platform")
@@ -325,7 +321,11 @@ pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetai
     reason = "only the macOS read can fail to answer"
   )
 )]
-fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDetails> {
+fn read_window(
+  owner: WindowOwner,
+  process_id: i64,
+  read_document_metadata: bool,
+) -> Option<WindowDetails> {
   if owner == WindowOwner::PasswordManager {
     return Some(WindowDetails::default());
   }
@@ -339,6 +339,7 @@ fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDeta
     // app's window pays for the extra read.
     let details = stella_desktop_macos::focused_window_details(
       process_id,
+      read_document_metadata,
       (owner == WindowOwner::Browser).then_some(browser_window_allows_page),
     )?;
     if details
@@ -363,7 +364,8 @@ fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDeta
     else {
       return Some(WindowDetails::default());
     };
-    let browser_host = (owner == WindowOwner::Browser
+    let browser_host = (read_document_metadata
+      && owner == WindowOwner::Browser
       && browser_window_allows_page(Some(&caption.title), None))
     .then(|| caption.browser_host())
     .flatten();
@@ -387,7 +389,8 @@ pub fn capture(
   if !browser_titles_enabled && owner == WindowOwner::Browser {
     return Some(WindowDetails::default());
   }
-  read_focused_window(owner, i64::from(foreground.process_id))
+  }
+  read_window(owner, i64::from(foreground.process_id), true)
 }
 
 pub fn access_status(enabled: bool) -> ActivityDetailsAccess {

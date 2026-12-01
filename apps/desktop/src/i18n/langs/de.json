@@ -229,6 +229,7 @@
     "matterNamesFailed": "Aktennamen konnten nicht geladen werden.",
     "matterRuleDelete": "Regel löschen",
     "matterRuleFiles": "Ordnet der Akte {matter} zu",
+    "matterRuleInvalidSite": "Geben Sie eine Website-Domain mit höchstens 253 Zeichen ein.",
     "matterRulePreviewConflict": "Konflikte bei gleich langem Suchtext",
     "matterRulePreviewEmpty": "Keine Änderung der Zuordnung durch Regeln",
     "matterRulePreviewLoading": "Auswirkungen der Regel werden berechnet…",

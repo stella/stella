@@ -229,6 +229,7 @@
     "matterNamesFailed": "Nepavyko įkelti bylų pavadinimų.",
     "matterRuleDelete": "Ištrinti taisyklę",
     "matterRuleFiles": "Priskiria bylai {matter}",
+    "matterRuleInvalidSite": "Įveskite ne ilgesnį kaip 253 simbolių svetainės domeną.",
     "matterRulePreviewConflict": "Vienodo ilgio paieškos tekstų konfliktai",
     "matterRulePreviewEmpty": "Priskyrimai pagal taisykles nesikeičia",
     "matterRulePreviewLoading": "Skaičiuojamas taisyklės poveikis…",

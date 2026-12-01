@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useId, useState } from "react";
 
 import { invoke } from "@tauri-apps/api/core";
 import { useFormatter, useTranslations } from "use-intl";
 import * as v from "valibot";
 
+import { normalizeBrowserHost } from "@stll/api-contract/desktop-billing-drafts";
 import type { DesktopMatterResolution } from "@stll/api-contract/desktop-time-entries";
 import { Button } from "@stll/ui/button";
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
@@ -13,7 +14,7 @@ import { Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
 import { calendarDate, MINUTE_MS } from "./activity-logic";
-import { type MatterRule, normalizeRuleHost } from "./matter-learning";
+import type { MatterRule } from "./matter-learning";
 import { resolveMatters } from "./matter-resolve";
 import { useRuleLabel } from "./matter-rule-label";
 import {
@@ -105,8 +106,10 @@ const RuleRow = ({
   const tClipboard = useTranslations("clipboard");
   const ruleLabel = useRuleLabel();
   const [value, setValue] = useState(rule.value);
+  const errorId = useId();
   const candidate =
-    rule.field === "browserHost" ? normalizeRuleHost(value) : value.trim();
+    rule.field === "browserHost" ? normalizeBrowserHost(value) : value.trim();
+  const invalidSite = rule.field === "browserHost" && candidate === null;
   const changed =
     candidate !== null && candidate.length > 0 && candidate !== rule.value;
   return (
@@ -129,6 +132,8 @@ const RuleRow = ({
         }}
       >
         <Input
+          aria-describedby={invalidSite ? errorId : undefined}
+          aria-invalid={invalidSite}
           aria-label={t("matterRuleValue")}
           className="min-w-0 flex-1"
           onChange={(event) => setValue(event.target.value)}
@@ -142,11 +147,16 @@ const RuleRow = ({
           {t("matterRuleDelete")}
         </Button>
       </Form>
+      {invalidSite ? (
+        <p className="text-destructive text-xs" id={errorId}>
+          {t("matterRuleInvalidSite")}
+        </p>
+      ) : null}
       {changed ? (
         <RulePreview
           key={date}
           date={date}
-          draft={{ ...rule, value: draftValue }}
+          draft={{ ...rule, value: candidate }}
           names={names}
           rules={rules}
         />

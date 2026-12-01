@@ -229,6 +229,7 @@
     "matterNamesFailed": "Matter names could not be loaded.",
     "matterRuleDelete": "Delete rule",
     "matterRuleFiles": "Files under {matter}",
+    "matterRuleInvalidSite": "Enter a site domain with up to 253 characters.",
     "matterRulePreviewConflict": "Equal-length conflicts",
     "matterRulePreviewEmpty": "No change to rule assignments",
     "matterRulePreviewLoading": "Calculating rule impact…",

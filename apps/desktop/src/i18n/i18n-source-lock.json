@@ -214,6 +214,7 @@
   "activity.matterNamesFailed": "Matter names could not be loaded.",
   "activity.matterRuleDelete": "Delete rule",
   "activity.matterRuleFiles": "Files under {matter}",
+  "activity.matterRuleInvalidSite": "Enter a site domain with up to 253 characters.",
   "activity.matterRulePreviewConflict": "Equal-length conflicts",
   "activity.matterRulePreviewEmpty": "No change to rule assignments",
   "activity.matterRulePreviewLoading": "Calculating rule impact…",

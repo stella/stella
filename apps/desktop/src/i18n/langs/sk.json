@@ -229,6 +229,7 @@
     "matterNamesFailed": "Názvy spisov sa nepodarilo načítať.",
     "matterRuleDelete": "Odstrániť pravidlo",
     "matterRuleFiles": "Zaraďuje do spisu {matter}",
+    "matterRuleInvalidSite": "Zadajte doménu webu s najviac 253 znakmi.",
     "matterRulePreviewConflict": "Konflikty podmienok rovnakej dĺžky",
     "matterRulePreviewEmpty": "Priradenia podľa pravidiel sa nemenia",
     "matterRulePreviewLoading": "Počíta sa vplyv pravidla…",

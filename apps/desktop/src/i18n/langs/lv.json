@@ -229,6 +229,7 @@
     "matterNamesFailed": "Neizdevās ielādēt lietu nosaukumus.",
     "matterRuleDelete": "Dzēst noteikumu",
     "matterRuleFiles": "Piesaista lietai {matter}",
+    "matterRuleInvalidSite": "Ievadiet vietnes domēnu ar ne vairāk kā 253 rakstzīmēm.",
     "matterRulePreviewConflict": "Vienāda garuma meklēšanas tekstu konflikti",
     "matterRulePreviewEmpty": "Pēc noteikumiem veiktais sadalījums nemainās",
     "matterRulePreviewLoading": "Aprēķina noteikuma ietekmi…",

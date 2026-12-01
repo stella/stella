@@ -1962,6 +1962,23 @@ impl ActivityManager {
       }
       _ => false,
     };
+    // Keep the call's site across a day partition boundary while its app
+    // stays in the background. The call arm applies this sample's gates.
+    let background_call_host = (continues_call
+      && matches!(
+        observation,
+        Observation::Call {
+          in_background: true,
+          ..
+        }
+      ))
+    .then(|| {
+      self
+        .open
+        .as_ref()
+        .and_then(|open| open.segment.browser_host.clone())
+    })
+    .flatten();
     if !continues_call && self.open.as_ref().is_some_and(|open| open.segment.call) {
       closed |= self.close_open_at_last_sample();
     }
@@ -2056,8 +2073,8 @@ impl ActivityManager {
         name,
         window_title,
         browser_host,
-        in_background,
         privacy,
+        ..
       } => {
         if self.is_excluded(&identifier) {
           return closed | self.close_open(now);
@@ -2087,13 +2104,8 @@ impl ActivityManager {
         {
           if let Some(host) = browser_host {
             crate::activity_calls::browser_call_service(&host).map(|_| host)
-          } else if continues_call && in_background {
-            self
-              .open
-              .as_ref()
-              .and_then(|open| open.segment.browser_host.clone())
           } else {
-            None
+            background_call_host
           }
         } else {
           None
@@ -8811,6 +8823,39 @@ mod tests {
       .flatten()
       .map(|segment| segment.call)
       .collect()
+  }
+
+  #[test]
+  fn a_background_browser_call_keeps_its_site_across_midnight() {
+    let midnight = Utc.with_ymd_and_hms(2026, 12, 1, 0, 0, 0).unwrap();
+    let mut manager = recording_manager();
+    let browser = "chrome.exe";
+    let before = midnight - chrono::Duration::seconds(5);
+    manager.set_capture_details(true, before).unwrap();
+    manager
+      .set_browser_title_capture(browser, browser, true, before)
+      .unwrap();
+    for (offset, host) in [(-5, Some("meet.google.com")), (0, None), (5, None)] {
+      let instant = midnight + chrono::Duration::seconds(offset);
+      manager.observe_at(
+        instant,
+        Duration::from_secs(u64::try_from(offset + 5).unwrap()),
+        Duration::ZERO,
+        Observation::Call {
+          identifier: browser.into(),
+          name: "Google Chrome".into(),
+          window_title: None,
+          browser_host: host.map(str::to_owned),
+          in_background: host.is_none(),
+          privacy: CapturedWindowPrivacy::Ordinary,
+        },
+        partition_in(&Utc, instant),
+      );
+    }
+    let (segments, _) = manager.day_segments(midnight.date_naive());
+    assert_eq!(segments.len(), 1);
+    assert_eq!(segments[0].browser_host.as_deref(), Some("meet.google.com"));
+    assert_eq!(segments[0].start, midnight);
   }
 
   #[test]

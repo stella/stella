@@ -229,6 +229,7 @@
     "matterNamesFailed": "تعذّر تحميل أسماء الملفات القانونية.",
     "matterRuleDelete": "حذف القاعدة",
     "matterRuleFiles": "يُدرج ضمن الملف القانوني {matter}",
+    "matterRuleInvalidSite": "أدخل نطاق موقع لا يتجاوز 253 حرفًا.",
     "matterRulePreviewConflict": "تعارضات بين قواعد متساوية في طول النص المطابَق",
     "matterRulePreviewEmpty": "لا تغيير في الإسناد حسب القواعد",
     "matterRulePreviewLoading": "جارٍ حساب أثر القاعدة…",
