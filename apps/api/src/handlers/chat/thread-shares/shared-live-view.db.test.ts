@@ -329,6 +329,26 @@ describe("following a running answer in a shared chat thread", () => {
       const { colleague, owner, turn, log } = fixture;
       await shareWithColleague(fixture);
 
+      // The owner, at the same moment, as the control: the turn runs.
+      const ownerProbe = await turnRequest(
+        turn,
+        "resume",
+        owner.cookieHeader(),
+      );
+      expect(ownerProbe.status).toBe(200);
+      expect(await ownerProbe.json()).toMatchObject({ type: "running" });
+      // The reader opens the thread over the same routes: its page names the
+      // running turn, which is what the live view follows.
+      const page = await server.fetch(
+        new Request(`${BASE}/chat/threads/${turn.threadId}/messages`, {
+          headers: { cookie: colleague.cookieHeader() },
+        }),
+      );
+      expect(page.status).toBe(200);
+      expect(await page.json()).toMatchObject({
+        access: { type: "participant", role: "view", via: "member" },
+        activeTurnId: turn.turnId,
+      });
       const probe = await turnRequest(turn, "resume", colleague.cookieHeader());
       expect(probe.status).toBe(200);
       expect(await probe.json()).toEqual({
