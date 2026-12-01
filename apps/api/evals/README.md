@@ -55,7 +55,9 @@ alone. An eval that needs a flag of its own declares it
 default models runs only with an explicit `--models` list. The JSON holds one
 record per run in the same shape for every eval (`evalId`, `modelId`,
 `scenarioId`, `repeat`, `outcome`, `issues`, `latencyMs`, `usage`, `detail`)
-plus a per-model summary. A run that could not be scored exits non-zero.
+plus a per-model summary. Stdout carries only the report; progress and
+anything a library logs go to stderr. A run that could not be scored exits
+non-zero.
 
 A scenario is data, and scoring is code in the eval: a scenario holds only
 values JSON can hold (a pattern is its source and flags, not a `RegExp`), and

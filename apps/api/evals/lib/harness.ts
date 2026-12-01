@@ -6,6 +6,7 @@
  */
 import type { TokenUsage } from "@tanstack/ai";
 import { panic, Result, TaggedError } from "better-result";
+import { Console } from "node:console";
 import { parseArgs } from "node:util";
 
 import type { JsonValue } from "@/api/lib/json-value";
@@ -396,7 +397,8 @@ export const parseEvalCliArgs = <TFlag extends string = never>(
 /**
  * Entry point of an eval file: parses the command line, runs the eval,
  * prints the Markdown report, and writes the full record when `--json` is
- * given. Exits non-zero when a run could not be scored, so a run that
+ * given. Only the report goes to stdout; anything a library logs goes to
+ * stderr. Exits non-zero when a run could not be scored, so a run that
  * measured nothing does not read as a result.
  */
 export const runEvalCli = async <
@@ -408,6 +410,16 @@ export const runEvalCli = async <
   definition: EvalDefinition<TModel, TScenario, TDetail, TFlag>,
 ): Promise<void> => {
   const startedAt = new Date().toISOString();
+  // Stdout is the report. The model SDK prints a warning's attached object
+  // with `console.dir`, which would otherwise land in the middle of it.
+  const stderrConsole = new Console({
+    stdout: process.stderr,
+    stderr: process.stderr,
+  });
+  console.log = stderrConsole.log.bind(stderrConsole);
+  console.info = stderrConsole.info.bind(stderrConsole);
+  console.debug = stderrConsole.debug.bind(stderrConsole);
+  console.dir = stderrConsole.dir.bind(stderrConsole);
   const outcome = await Result.gen(async function* () {
     const options = yield* parseEvalCliArgs(process.argv.slice(2), definition);
     const runs = yield* Result.await(
