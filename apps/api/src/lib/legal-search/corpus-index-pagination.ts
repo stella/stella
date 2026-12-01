@@ -1543,9 +1543,13 @@ const readWindowPage = async <TContext>({
   const pageRanked = hasMoreInWindow ? windowed.slice(0, limit) : windowed;
   // A follow-up request replays this window and can only reach deeper
   // candidates while the window's own budget is not exhausted; past it a
-  // cursor could never be satisfied and must not be advertised.
+  // cursor could never be satisfied and must not be advertised. A page with
+  // more behind it in its window continues regardless, so its budget is not
+  // asked: asking could read the whole ranking the partial one settled.
   const windowCanContinue =
-    startOffset < totalHits && scanned < (await scanBudget());
+    !hasMoreInWindow &&
+    startOffset < totalHits &&
+    scanned < (await scanBudget());
   const stop = resolveCorpusSearchCursor({
     parsedCursor,
     sort: order.type,
