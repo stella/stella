@@ -571,7 +571,10 @@ if (!databaseUrl || !runPostgresTests) {
                       mimeType: "application/pdf",
                     });
                   },
-                  readStructure: async () => Result.ok(pdfReading([true])),
+                  readStructure: async () =>
+                    Result.ok(
+                      pdfReading({ pageCount: 1, pageHasText: () => true }),
+                    ),
                   recordStructure: recordDocumentStructure,
                 },
               }),

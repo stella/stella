@@ -127,7 +127,7 @@ const recordStructureFor = async (
     {
       source: "native",
       structure: {
-        ...pdfReading([true]),
+        ...pdfReading({ pageCount: 1, pageHasText: () => true }),
         format: PDF_MIME_TYPE,
         textCharCount: 12,
         textTruncated: false,
@@ -178,7 +178,9 @@ const spyingDependencies = () => {
       mimeType: PDF_MIME_TYPE,
     }),
   );
-  const readStructure = mock(async () => Result.ok(pdfReading([true, true])));
+  const readStructure = mock(async () =>
+    Result.ok(pdfReading({ pageCount: 2, pageHasText: () => true })),
+  );
   return {
     readSource,
     readStructure,

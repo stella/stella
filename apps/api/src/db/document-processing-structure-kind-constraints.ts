@@ -4,7 +4,7 @@ import type { OnlineConstraintValidation } from "./online-ddl";
 import type { OnlineRepair } from "./online-migration-connection";
 
 /**
- * The kind check that migration 20261201124500_document_processing_structure_kind
+ * The kind check that migration 20261201064900_document_processing_structure_kind
  * replaces NOT VALID to admit `structure`: the replacement admits every kind
  * the check it replaces admitted, so every row satisfies it already and there
  * is no data work, only the validation.
@@ -13,7 +13,7 @@ export const DOCUMENT_PROCESSING_STRUCTURE_KIND_CONSTRAINTS = [
   {
     tableName: "document_processing_runs",
     constraintName: "document_processing_runs_kind_values_check",
-    introducedBy: "20261201124500_document_processing_structure_kind",
+    introducedBy: "20261201064900_document_processing_structure_kind",
   },
 ] as const satisfies readonly (OnlineConstraintValidation & {
   introducedBy: string;
