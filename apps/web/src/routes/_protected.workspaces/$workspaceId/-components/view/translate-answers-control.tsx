@@ -24,6 +24,7 @@ import { entitiesKeys } from "@/lib/workspaces/queries/entities";
 
 type TranslateAnswersControlProps = {
   workspaceId: string;
+  viewId: string;
   /** The view's visible AI columns. */
   propertyIds: readonly string[];
   /**
@@ -33,7 +34,8 @@ type TranslateAnswersControlProps = {
   entityIds: readonly string[] | undefined;
   /** The language this view's answers were last translated into. */
   language: string | undefined;
-  onLanguageChange: (language: DeepLTargetLanguageCode) => void;
+  /** Saves the language on the view that started the run. */
+  onLanguageChange: (language: DeepLTargetLanguageCode, viewId: string) => void;
 };
 
 /**
@@ -42,6 +44,7 @@ type TranslateAnswersControlProps = {
  */
 export const TranslateAnswersControl = ({
   workspaceId,
+  viewId,
   propertyIds,
   entityIds,
   language,
@@ -61,6 +64,7 @@ export const TranslateAnswersControl = ({
   );
 
   const translate = async (targetLang: DeepLTargetLanguageCode) => {
+    const startedViewId = viewId;
     setPending(true);
     const result = await Result.tryPromise({
       try: async () =>
@@ -86,7 +90,7 @@ export const TranslateAnswersControl = ({
       );
       return;
     }
-    saveLanguage(targetLang);
+    saveLanguage(targetLang, startedViewId);
     setOpen(false);
     const { translated, failed } = result.value;
     stellaToast.add(

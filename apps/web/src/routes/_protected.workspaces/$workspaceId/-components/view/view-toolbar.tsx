@@ -322,10 +322,14 @@ export const ViewToolbar = ({
                 : undefined
             }
             language={view.layout.answerLanguage}
-            onLanguageChange={(answerLanguage) =>
-              handleUpdate({ answerLanguage })
-            }
+            onLanguageChange={(answerLanguage, startedViewId) => {
+              // The toolbar may now show another view; that one keeps its own language.
+              if (startedViewId === view.id) {
+                handleUpdate({ answerLanguage });
+              }
+            }}
             propertyIds={aiProperties.map((property) => property.id)}
+            viewId={view.id}
             workspaceId={workspaceId}
           />
           <RunPlaybookControl workspaceId={workspaceId} />
