@@ -38,12 +38,13 @@ const readPdf = async (
   }
   const document = opened.value;
   try {
-    const pagesWithText: boolean[] = [];
-    for (let index = 0; index < document.pageCount; index += 1) {
-      const page = document.pageHasText(index);
-      pagesWithText.push(page.isOk() && page.value);
-    }
-    return pdfReading(pagesWithText);
+    return pdfReading({
+      pageCount: document.pageCount,
+      pageHasText: (index) => {
+        const page = document.pageHasText(index);
+        return page.isOk() && page.value;
+      },
+    });
   } finally {
     document.close();
   }

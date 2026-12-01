@@ -43,6 +43,13 @@ import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
 import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
+/** A PDF reading whose pages have the given text layers. */
+const pagesReading = (hasText: readonly boolean[]) =>
+  pdfReading({
+    pageCount: hasText.length,
+    pageHasText: (index) => hasText.at(index) === true,
+  });
+
 const entityId = toSafeId<"entity">("entity_1");
 const entityVersionId = toSafeId<"entityVersion">("entity_version_1");
 const fieldId = toSafeId<"field">("field_1");
@@ -199,7 +206,7 @@ const readStructureMock = mock(
   async (
     ..._args: Parameters<ExecuteNativeExtractionDependencies["readStructure"]>
   ): ReturnType<ExecuteNativeExtractionDependencies["readStructure"]> =>
-    Result.ok(pdfReading([true, false])),
+    Result.ok(pagesReading([true, false])),
 );
 
 const recordStructureMock = mock(
@@ -349,7 +356,7 @@ beforeEach(() => {
   recordSignatureMock.mockClear();
   readStructureMock.mockReset();
   readStructureMock.mockImplementation(async () =>
-    Result.ok(pdfReading([true, false])),
+    Result.ok(pagesReading([true, false])),
   );
   recordStructureMock.mockReset();
   recordStructureMock.mockImplementation(async () => true);
@@ -1166,7 +1173,7 @@ describe("the extraction's database", () => {
         {
           source: "native",
           structure: {
-            ...pdfReading([true, false]),
+            ...pagesReading([true, false]),
             format: PDF_MIME_TYPE,
             textCharCount: "native text".length,
             textTruncated: false,

@@ -214,7 +214,37 @@ export const linkHeadings = (
   return { headings: linked, headingsOmitted: omitted };
 };
 
-const FENCE = /^(```|~~~)/u;
+const FENCE_OPENING = /^ {0,3}(?:`{3,}|~{3,})/u;
+
+type Fence = { marker: string; length: number; info: string };
+
+/**
+ * The fence a line opens or closes, or null. A closing fence repeats the
+ * opening marker at least as long and carries no info string; a backtick
+ * fence's info string holds no backtick.
+ */
+const fenceOf = (line: string): Fence | null => {
+  const opening = FENCE_OPENING.exec(line)?.[0];
+  if (opening === undefined) {
+    return null;
+  }
+  const run = opening.trimStart();
+  const marker = run.charAt(0);
+  const info = line.slice(opening.length);
+  return marker === "`" && info.includes("`")
+    ? null
+    : { marker, length: run.length, info };
+};
+
+const closesFence = (line: string, open: Fence) => {
+  const fence = fenceOf(line);
+  return (
+    fence !== null &&
+    fence.marker === open.marker &&
+    fence.length >= open.length &&
+    fence.info.trim() === ""
+  );
+};
 
 /** An ATX heading line's level and text, or null. Linear: no backtracking. */
 const atxHeading = (line: string): { level: number; text: string } | null => {
@@ -251,13 +281,16 @@ export const markdownHeadings = (
   markdown: string,
 ): { level: number; text: string; blockId: null }[] => {
   const headings: { level: number; text: string; blockId: null }[] = [];
-  let fenced = false;
+  let open: Fence | null = null;
   for (const line of markdown.split("\n")) {
-    if (FENCE.test(line)) {
-      fenced = !fenced;
+    if (open !== null) {
+      if (closesFence(line, open)) {
+        open = null;
+      }
       continue;
     }
-    const heading = fenced ? null : atxHeading(line);
+    open = fenceOf(line);
+    const heading = open === null ? atxHeading(line) : null;
     if (heading !== null) {
       headings.push({ ...heading, blockId: null });
     }
@@ -282,19 +315,28 @@ export const fileReading = (
   blockIdsOmitted: 0,
 });
 
-/** A PDF read page by page: a page with a text layer is `text`. */
-export const pdfReading = (
-  pagesWithText: readonly boolean[],
-): DocumentStructureReading => ({
-  ...fileReading("text"),
-  ...capUnits(
-    pagesWithText.map((hasText, index): DocumentStructureUnit => ({
+/**
+ * A PDF read page by page: a page with a text layer is `text`. Only the pages
+ * the record keeps are asked; the rest are counted as omitted.
+ */
+export const pdfReading = ({
+  pageCount,
+  pageHasText,
+}: {
+  pageCount: number;
+  pageHasText: (index: number) => boolean;
+}): DocumentStructureReading => {
+  const read = Math.min(pageCount, DOCUMENT_STRUCTURE_LIMITS.units);
+  return {
+    ...fileReading("text"),
+    units: Array.from({ length: read }, (_, index): DocumentStructureUnit => ({
       kind: "page",
       number: index + 1,
-      readability: hasText ? "text" : "unreadable",
+      readability: pageHasText(index) ? "text" : "unreadable",
     })),
-  ),
-});
+    unitsOmitted: pageCount - read,
+  };
+};
 
 /** A DOCX read as folio blocks: headings carry their block id. */
 export const docxReading = (
@@ -342,7 +384,12 @@ export const sheetReading = (
     table?: { grid: readonly unknown[]; headerRows: number } | undefined;
   }[],
 ): DocumentStructureReading => {
-  type Sheet = { name: string; headerRow: number | null; rowCount: number };
+  type Sheet = {
+    name: string;
+    headerRow: number | null;
+    rowCount: number;
+    hasTable: boolean;
+  };
   const sheets: Sheet[] = [];
   let current: Sheet | null = null;
   for (const block of blocks) {
@@ -354,6 +401,7 @@ export const sheetReading = (
         ),
         headerRow: null,
         rowCount: 0,
+        hasTable: false,
       };
       sheets.push(current);
       continue;
@@ -363,12 +411,13 @@ export const sheetReading = (
     }
     if (current === null) {
       // A table before any sheet name (a CSV) is one unnamed sheet.
-      current = { name: "", headerRow: null, rowCount: 0 };
+      current = { name: "", headerRow: null, rowCount: 0, hasTable: false };
       sheets.push(current);
     }
     const headerRows = Math.max(0, Math.trunc(block.table.headerRows));
-    if (current.headerRow === null && current.rowCount === 0 && headerRows) {
-      current.headerRow = headerRows;
+    if (!current.hasTable) {
+      current.hasTable = true;
+      current.headerRow = headerRows === 0 ? null : headerRows;
     }
     current.rowCount += Math.max(0, block.table.grid.length - headerRows);
   }
@@ -429,7 +478,15 @@ export const composeDocumentStructure = ({
 }): DocumentStructure => {
   const textCharCount = text?.length ?? 0;
   const textTruncated = textCharCount >= maxChars;
-  const base = reading ?? fileReading(textReadability(text, textTruncated));
+  const readability = textReadability(text, textTruncated);
+  const base = reading ?? fileReading(readability);
+  // A whole-file reading that only says the file parsed takes its
+  // readability from the text that came out; an explicit outcome stays.
+  const units = base.units.map((unit) =>
+    unit.kind === "file" && unit.readability === "text"
+      ? { ...unit, readability }
+      : unit,
+  );
   const headings =
     base.headings.length === 0 && textIsMarkdown && text
       ? linkHeadings(markdownHeadings(text))
@@ -437,6 +494,7 @@ export const composeDocumentStructure = ({
   return {
     ...base,
     ...headings,
+    units,
     format: truncate(format, 255),
     textCharCount,
     textTruncated,

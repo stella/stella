@@ -17,6 +17,13 @@ import {
 } from "@/api/lib/document-understanding/layers";
 import { PDF_MIME_TYPE, XLSX_MIME_TYPE } from "@/api/mime-types";
 
+/** A PDF reading whose pages have the given text layers. */
+const pagesReading = (hasText: readonly boolean[]) =>
+  pdfReading({
+    pageCount: hasText.length,
+    pageHasText: (index) => hasText.at(index) === true,
+  });
+
 describe("layer state", () => {
   test("is missing without content, stale below the builder, ready at it", () => {
     expect(
@@ -94,6 +101,26 @@ describe("headings", () => {
     ]);
   });
 
+  test("close a fence only on a matching marker at least as long", () => {
+    const markdown = [
+      "````md",
+      "```",
+      "# inside the four-backtick block",
+      "~~~~",
+      "````",
+      "# After",
+      "~~~ info",
+      "``` not a close",
+      "# still inside",
+      "~~~",
+      "## Last",
+    ].join("\n");
+    expect(markdownHeadings(markdown)).toEqual([
+      { level: 1, text: "After", blockId: null },
+      { level: 2, text: "Last", blockId: null },
+    ]);
+  });
+
   test("keep the first headings and count the rest", () => {
     const many = Array.from(
       { length: DOCUMENT_STRUCTURE_LIMITS.headings + 3 },
@@ -107,11 +134,26 @@ describe("headings", () => {
 
 describe("readings", () => {
   test("a PDF page without a text layer is unreadable", () => {
-    expect(pdfReading([true, false, true]).units).toEqual([
+    expect(pagesReading([true, false, true]).units).toEqual([
       { kind: "page", number: 1, readability: "text" },
       { kind: "page", number: 2, readability: "unreadable" },
       { kind: "page", number: 3, readability: "text" },
     ]);
+  });
+
+  test("a PDF asks only the pages the record keeps", () => {
+    const asked: number[] = [];
+    const pageCount = DOCUMENT_STRUCTURE_LIMITS.units + 7;
+    const reading = pdfReading({
+      pageCount,
+      pageHasText: (index) => {
+        asked.push(index);
+        return true;
+      },
+    });
+    expect(asked).toHaveLength(DOCUMENT_STRUCTURE_LIMITS.units);
+    expect(reading.units).toHaveLength(DOCUMENT_STRUCTURE_LIMITS.units);
+    expect(reading.unitsOmitted).toBe(7);
   });
 
   test("a DOCX heading keeps its folio block id", () => {
@@ -171,6 +213,27 @@ describe("readings", () => {
       },
     ]);
   });
+
+  test("a sheet's first table names its header row, even when empty", () => {
+    const reading = sheetReading([
+      { kind: "heading", content: [{ text: "Ledger" }] },
+      { kind: "table", table: { grid: [], headerRows: 0 } },
+      {
+        kind: "table",
+        table: { grid: Array.from({ length: 3 }), headerRows: 1 },
+      },
+    ]);
+    expect(reading.units).toEqual([
+      {
+        kind: "sheet",
+        number: 1,
+        name: "Ledger",
+        headerRow: null,
+        rowCount: 2,
+        readability: "text",
+      },
+    ]);
+  });
 });
 
 describe("composed structure", () => {
@@ -178,7 +241,7 @@ describe("composed structure", () => {
     const structure = composeDocumentStructure({
       format: PDF_MIME_TYPE,
       maxChars: 1000,
-      reading: pdfReading([true]),
+      reading: pagesReading([true]),
       text: "# Judgment\n\n## Reasons\n\nThe appeal is dismissed.",
       textIsMarkdown: true,
     });
@@ -208,6 +271,25 @@ describe("composed structure", () => {
     expect(compose(null)).toEqual([
       { kind: "file", readability: "unreadable" },
     ]);
+  });
+
+  test("takes a parsed whole-file reading's readability from its text", () => {
+    const compose = (text: string | null) =>
+      composeDocumentStructure({
+        format:
+          "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        maxChars: 10,
+        reading: docxReading([]),
+        text,
+        textIsMarkdown: false,
+      }).units;
+    expect(compose(null)).toEqual([
+      { kind: "file", readability: "unreadable" },
+    ]);
+    expect(compose("0123456789")).toEqual([
+      { kind: "file", readability: "truncated" },
+    ]);
+    expect(compose("short")).toEqual([{ kind: "file", readability: "text" }]);
   });
 
   test("keeps a reading that says why the file was not read", () => {

@@ -33,6 +33,13 @@ import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
 
+/** A PDF reading whose pages have the given text layers. */
+const pagesReading = (hasText: readonly boolean[]) =>
+  pdfReading({
+    pageCount: hasText.length,
+    pageHasText: (index) => hasText.at(index) === true,
+  });
+
 let db: TestDatabase;
 const userId = mintAuthProviderId<"user">();
 const SHA = "c".repeat(64);
@@ -48,7 +55,7 @@ const structureOf = (text: string): DocumentStructure =>
   composeDocumentStructure({
     format: PDF_MIME_TYPE,
     maxChars: 10_000,
-    reading: pdfReading([true, false]),
+    reading: pagesReading([true, false]),
     text,
     textIsMarkdown: true,
   });
@@ -236,6 +243,41 @@ describe("the structure layer of a document understanding record", () => {
     });
   });
 
+  test("keeps a reading over a later unprocessed record of the same bytes", async () => {
+    await record(first.target, "none", {
+      ...structureOf(""),
+      units: [{ kind: "file", readability: "unsupported" }],
+    });
+
+    const [stored] = await readAs(first, first.target);
+    expect(stored?.structure).toMatchObject({
+      source: "ocr",
+      content: ocrStructure,
+    });
+  });
+
+  test("is refused for bytes the field does not hold in that version", async () => {
+    expect(
+      await record(
+        { ...first.target, sourceSha256Hex: OTHER_SHA },
+        "native",
+        structureOf("# Superseded"),
+      ),
+    ).toBe(false);
+    expect(
+      await record(
+        { ...first.target, entityVersionId: createSafeId<"entityVersion">() },
+        "native",
+        structureOf("# Other version"),
+      ),
+    ).toBe(false);
+
+    const [stored, ...rest] = await readAs(first, first.target);
+    expect(rest).toEqual([]);
+    expect(stored?.sourceSha256Hex).toBe(SHA);
+    expect(stored?.structure).toMatchObject({ source: "ocr" });
+  });
+
   test("clears later layers when the file's bytes change", async () => {
     await db
       .update(documentUnderstandingRecords)
@@ -257,8 +299,24 @@ describe("the structure layer of a document understanding record", () => {
       state: "stale",
     });
 
+    // The field holds new bytes (a row written in place, as a repair would).
+    const [field] = await db
+      .select({ content: fields.content })
+      .from(fields)
+      .where(eq(fields.id, first.target.fieldId));
+    await db
+      .update(fields)
+      .set({
+        content:
+          field?.content.type === "file"
+            ? { ...field.content, sha256Hex: OTHER_SHA }
+            : field?.content,
+      })
+      .where(eq(fields.id, first.target.fieldId));
     const changed = { ...first.target, sourceSha256Hex: OTHER_SHA };
-    await record(changed, "native", structureOf("# Dodatek"));
+    expect(await record(changed, "native", structureOf("# Dodatek"))).toBe(
+      true,
+    );
     const [stored] = await readAs(first, first.target);
     expect(stored?.sourceSha256Hex).toBe(OTHER_SHA);
     expect(stored?.structure).toMatchObject({ source: "native" });
