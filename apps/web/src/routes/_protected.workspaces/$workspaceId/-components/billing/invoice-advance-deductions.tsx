@@ -36,6 +36,8 @@ type DeductingInvoice = {
   id: string;
   status: InvoiceStatus;
   documentType: "invoice" | "advance" | "credit_note";
+  /** Set once issued; a reverted draft keeps it and its deductions. */
+  finalizedAt: string | null;
   currency: string;
   totalAmount: number;
   advanceDeductions: readonly DeductedAdvance[];
@@ -55,7 +57,7 @@ const listedAdvances = (listing: BoundedRows<DeductibleAdvance>) => {
   }
 };
 
-/** Opens the advance deductions of a draft final invoice. */
+/** Opens the advance deductions of a draft final invoice that was never issued. */
 export const DeductAdvanceAction = ({
   invoice,
   workspaceId,
@@ -70,6 +72,7 @@ export const DeductAdvanceAction = ({
   if (
     !canUpdateInvoice ||
     invoice.status !== "draft" ||
+    invoice.finalizedAt !== null ||
     invoice.documentType !== "invoice" ||
     (advances.length === 0 && invoice.advanceDeductions.length === 0)
   ) {
