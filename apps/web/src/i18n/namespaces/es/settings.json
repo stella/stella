@@ -445,7 +445,7 @@
         "emailCode": "Código por correo electrónico",
         "emailCodeDescription": "Siempre puedes iniciar sesión con un código enviado a tu correo electrónico.",
         "emailCodeFallback": "Siempre disponible como método alternativo de inicio de sesión",
-        "emailCodeSsoRequired": "{count, plural, one {No se puede usar en {organizations}, que exige iniciar sesión mediante SSO} other {No se puede usar en {organizations}, que exigen iniciar sesión mediante SSO}}",
+        "emailCodeSsoRequired": "{count, plural, one {No se puede usar en {organizations}, que exige iniciar sesión mediante SSO} many {No se puede usar en {organizations}, que exigen iniciar sesión mediante SSO} other {No se puede usar en {organizations}, que exigen iniciar sesión mediante SSO}}",
         "lastMethod": "Podrá desconectarla cuando conecte otra cuenta.",
         "ssoManaged": "Gestionado por su organización",
         "ssoName": "Inicio de sesión único de {organization}",

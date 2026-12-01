@@ -445,7 +445,7 @@
         "emailCode": "Code par e-mail",
         "emailCodeDescription": "Vous pouvez toujours vous connecter avec un code envoyé à votre adresse e-mail.",
         "emailCodeFallback": "Toujours disponible comme méthode de connexion de secours",
-        "emailCodeSsoRequired": "{count, plural, one {Inutilisable pour {organizations}, qui exige une connexion par SSO} other {Inutilisable pour {organizations}, qui exigent une connexion par SSO}}",
+        "emailCodeSsoRequired": "{count, plural, one {Inutilisable pour {organizations}, qui exige une connexion par SSO} many {Inutilisable pour {organizations}, qui exigent une connexion par SSO} other {Inutilisable pour {organizations}, qui exigent une connexion par SSO}}",
         "lastMethod": "Vous pourrez le déconnecter une fois un autre compte connecté.",
         "ssoManaged": "Géré par votre organisation",
         "ssoName": "Authentification unique de {organization}",

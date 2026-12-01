@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { cn } from "@stll/ui/utils";
 
-export type StepProgressStep = {
+type StepProgressStep = {
   key: string;
   label: ReactNode;
 };

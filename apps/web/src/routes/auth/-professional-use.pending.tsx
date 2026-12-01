@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement } from "react";
 
 import { framePendingView } from "@/routes/-pending-view.logic";
 
@@ -8,8 +8,11 @@ import { framePendingView } from "@/routes/-pending-view.logic";
  * in the layout's flow: the pending phase shows the layout alone and the
  * dialog opens once the statement's state is read.
  */
-export const ProfessionalUseShell = ({ dialog }: { dialog?: ReactNode }) =>
-  dialog ?? null;
+export const ProfessionalUseShell = ({
+  dialog,
+}: {
+  dialog?: ReactElement;
+}): ReactElement | null => dialog ?? null;
 
 export const ProfessionalUsePending = framePendingView(() => (
   <ProfessionalUseShell />

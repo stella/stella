@@ -445,7 +445,7 @@
         "emailCode": "Código por e-mail",
         "emailCodeDescription": "Você sempre pode entrar com um código enviado para seu e-mail.",
         "emailCodeFallback": "Sempre disponível como método alternativo de login",
-        "emailCodeSsoRequired": "{count, plural, one {Não pode ser usado em {organizations}, que exige login por SSO} other {Não pode ser usado em {organizations}, que exigem login por SSO}}",
+        "emailCodeSsoRequired": "{count, plural, one {Não pode ser usado em {organizations}, que exige login por SSO} many {Não pode ser usado em {organizations}, que exigem login por SSO} other {Não pode ser usado em {organizations}, que exigem login por SSO}}",
         "lastMethod": "Você poderá desconectar depois de conectar outra conta.",
         "ssoManaged": "Gerenciado pela sua organização",
         "ssoName": "Login único de {organization}",
