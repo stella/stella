@@ -123,8 +123,9 @@ describe.skipIf(!enabled)("calendar fold (postgres)", () => {
             return cause;
           },
         });
+        let lowerId = 0;
         try {
-          const lowerId = await lowerReady.promise;
+          lowerId = await lowerReady.promise;
           const [higher] = await db
             .insert(caseLawCalendarDeltas)
             .values(delta(sourceId, court))
@@ -137,12 +138,15 @@ describe.skipIf(!enabled)("calendar fold (postgres)", () => {
           releaseLower.resolve(undefined);
           expect((await pendingWriter).isOk()).toBe(true);
         }
-        // The writer committed: its delta is backlog until folded.
+        // The writer committed: its delta is backlog until it is folded and
+        // the frontier settles, which waits for every older transaction in
+        // the cluster; the frontier never passes an identity still pending.
         const state = await foldState(typed);
         expect(state.handedOut - state.through).toBeGreaterThan(0);
+        expect(state.through).toBeLessThan(lowerId);
         await settle(typed);
         const settled = await foldState(typed);
-        expect(settled.through).toBe(settled.handedOut);
+        expect(settled.through).toBeLessThanOrEqual(settled.handedOut);
       });
     });
   }, 30_000); // timeout: two connections and several committed folds on real PostgreSQL.

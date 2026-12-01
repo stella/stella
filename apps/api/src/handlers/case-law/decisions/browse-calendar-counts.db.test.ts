@@ -289,7 +289,7 @@ test(
   "the calendar counts answer every level as the walk does through every state change",
   async () => {
     await assertProperty(
-      "calendar counts equal the walk after publish, withdraw, rename, date correction, delete and redistribution flips",
+      "the calendar counts answer every level as the walk does through every state change",
       fc.asyncProperty(
         fc.array(stateArbitrary, { minLength: 1, maxLength: 8 }),
         fc.array(changeArbitrary, { maxLength: 8 }),
@@ -365,7 +365,7 @@ test(
   "the backfill projects earlier decisions once, while writers change them",
   async () => {
     await assertProperty(
-      "a calendar backfill interleaved with writes counts every decision exactly once",
+      "the backfill projects earlier decisions once, while writers change them",
       fc.asyncProperty(
         fc.array(stateArbitrary, { minLength: 1, maxLength: 12 }),
         fc.array(fc.tuple(fc.nat({ max: 11 }), stateArbitrary), {

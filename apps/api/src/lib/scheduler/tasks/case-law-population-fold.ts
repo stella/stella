@@ -88,7 +88,8 @@ export const createCaseLawPopulationFoldTask =
               // its own lock, in the same bounded transaction.
               const row = executedRows(
                 await tx.execute(sql`
-              SELECT population.folded + calendar.folded AS folded,
+              SELECT population.folded AS population,
+                calendar.folded AS calendar,
                 population.done AND calendar.done AS done,
                 calendar.busy AS busy
               FROM public.fold_case_law_population_counts(${size}) population,
@@ -97,7 +98,8 @@ export const createCaseLawPopulationFoldTask =
               ).find(isRecord);
               if (
                 !row ||
-                typeof row["folded"] !== "number" ||
+                typeof row["population"] !== "number" ||
+                typeof row["calendar"] !== "number" ||
                 typeof row["done"] !== "boolean" ||
                 typeof row["busy"] !== "boolean"
               ) {
@@ -105,13 +107,16 @@ export const createCaseLawPopulationFoldTask =
               }
               await recordSystemAudit(tx, "system:case-law-population-fold", {
                 subject: runId,
-                counts: { deltas: row["folded"] },
+                counts: {
+                  deltas: row["population"],
+                  calendarDeltas: row["calendar"],
+                },
               });
               return {
                 cursor: null,
                 done: row["done"],
                 value: {
-                  folded: row["folded"],
+                  folded: row["population"] + row["calendar"],
                   done: row["done"],
                   busy: row["busy"],
                 },

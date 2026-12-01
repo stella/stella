@@ -40,7 +40,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:case-law-sitemap-refresh": ["months", "shards"],
   "system:statute-sitemap-refresh": ["shards"],
   "system:case-law-coverage-refresh": ["summaries", "countries", "unreadParts"],
-  "system:case-law-population-fold": ["deltas"],
+  "system:case-law-population-fold": ["deltas", "calendarDeltas"],
   "system:corpus-projection-revision-sweep": ["deletedRevisions"],
   "system:case-law-population-seed": ["projectedDecisions"],
   "system:case-law-source-redistribution-mirror": [
