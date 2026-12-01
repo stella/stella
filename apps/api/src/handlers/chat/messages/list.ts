@@ -10,7 +10,10 @@ import {
   CHAT_TURN_STEERING,
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
-import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
+import {
+  CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_SHARING,
+} from "@stll/api-contract/chat-thread-shares";
 import { booleanFromString } from "@stll/api-contract/http-input";
 
 import type { SafeDbError } from "@/api/db/safe-db-types";
@@ -37,7 +40,6 @@ import { readLatestChatCompactionOnTx } from "@/api/handlers/chat/persistent-com
 import {
   chatThreadAccessColumns,
   chatThreadAccessOf,
-  chatThreadSharedColumn,
   readableChatThreadPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
 import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
@@ -334,7 +336,6 @@ const getMessages = createSafeRootHandler(
               parentThreadId: chatThreads.parentThreadId,
               updatedAt: chatThreads.updatedAt,
               ...chatThreadAccessColumns(reader),
-              shared: chatThreadSharedColumn(),
             })
             .from(chatThreads)
             .where(
@@ -514,7 +515,10 @@ const getMessages = createSafeRootHandler(
       if (allowMissingThread) {
         return Result.ok({
           // A draft with no row yet is the caller's own.
-          access: { type: CHAT_THREAD_ACCESS_TYPE.owner },
+          access: {
+            type: CHAT_THREAD_ACCESS_TYPE.owner,
+            sharing: CHAT_THREAD_SHARING.private,
+          },
           activeSkill: null,
           authorship: { type: "private" } as const,
           activeTurnId: null,

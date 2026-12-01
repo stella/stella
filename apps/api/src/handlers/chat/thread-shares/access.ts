@@ -1,16 +1,19 @@
 import { panic } from "better-result";
 import { and, eq, exists, ne, or, sql } from "drizzle-orm";
-import type { SQL } from "drizzle-orm";
+import type { SQL, SQLWrapper } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import {
   CHAT_THREAD_ACCESS_TYPE,
   CHAT_THREAD_SHARE_REFUSAL_CODE,
   CHAT_THREAD_SHARE_TARGET,
+  CHAT_THREAD_SHARING,
   type ChatThreadAccess,
   type ChatThreadParticipantRole,
+  type ChatThreadShareTarget,
 } from "@stll/api-contract/chat-thread-shares";
 
+import { member, user as authUser } from "@/api/db/auth-schema";
 import { chatThreads, chatThreadShares } from "@/api/db/schema";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -47,15 +50,34 @@ const coveringShares = ({ organizationId, userId }: ChatThreadReader): SQL =>
   ) ?? sql`false`;
 
 /**
- * The one place that decides the reader's role when shares cover them. Every
- * share carries the only role there is (`CHAT_THREAD_PARTICIPANT_ROLES`), so
- * any covering share answers; a second role decides here which one applies.
+ * The one place that decides which covering share applies to the reader: one
+ * naming them before the matter share, so `via` names the share they can
+ * leave. Every share carries the only role there is
+ * (`CHAT_THREAD_PARTICIPANT_ROLES`); a second role decides here too.
  */
-const effectiveShareRole = (reader: ChatThreadReader) =>
+const effectiveShare = (reader: ChatThreadReader, column: SQLWrapper) =>
   new QueryBuilder()
-    .select({ role: chatThreadShares.role })
+    .select({ value: sql`${column}`.as("value") })
     .from(chatThreadShares)
     .where(coveringShares(reader))
+    .orderBy(
+      sql`${chatThreadShares.targetKind} = ${CHAT_THREAD_SHARE_TARGET.member} DESC`,
+    )
+    .limit(1);
+
+/** One column of the thread owner's user row, while they are a member of its organization. */
+const ownerMember = (column: SQLWrapper) =>
+  new QueryBuilder()
+    .select({ value: sql`${column}`.as("value") })
+    .from(authUser)
+    .innerJoin(
+      member,
+      and(
+        eq(member.userId, authUser.id),
+        eq(member.organizationId, chatThreads.organizationId),
+      ),
+    )
+    .where(eq(authUser.id, chatThreads.userId))
     .limit(1);
 
 /**
@@ -101,11 +123,22 @@ export const sharedWithReaderPredicate = (reader: ChatThreadReader): SQL =>
 
 /**
  * Columns from which {@link chatThreadAccessOf} derives how the reader reaches
- * a thread; select them beside the thread's own columns.
+ * a thread; select them beside the thread's own columns. Each is a probe of
+ * one thread's shares or its owner's membership row inside the statement
+ * that reads the thread, and the owner's identity is read only for a thread
+ * the reader does not own.
  */
 export const chatThreadAccessColumns = (reader: ChatThreadReader) => ({
   ownerUserId: chatThreads.userId,
-  sharedRole: sql<ChatThreadParticipantRole | null>`(${effectiveShareRole(reader)})`,
+  sharedRole: sql<ChatThreadParticipantRole | null>`(${effectiveShare(reader, chatThreadShares.role)})`,
+  sharedVia: sql<ChatThreadShareTarget | null>`(${effectiveShare(reader, chatThreadShares.targetKind)})`,
+  shared: chatThreadSharedColumn(),
+  ownerName: sql<
+    string | null
+  >`CASE WHEN ${chatThreads.userId} <> ${reader.userId} THEN (${ownerMember(authUser.name)}) END`,
+  ownerImage: sql<
+    string | null
+  >`CASE WHEN ${chatThreads.userId} <> ${reader.userId} THEN (${ownerMember(authUser.image)}) END`,
 });
 
 /**
@@ -125,20 +158,43 @@ export const chatThreadSharedColumn = () =>
 type AccessRow = {
   ownerUserId: string;
   sharedRole: ChatThreadParticipantRole | null;
+  sharedVia: ChatThreadShareTarget | null;
+  shared: boolean;
+  ownerName: string | null;
+  ownerImage: string | null;
 };
 
 /** How the reader reaches a thread a readable-thread query returned. */
 export const chatThreadAccessOf = (
-  { ownerUserId, sharedRole }: AccessRow,
+  row: AccessRow,
   userId: SafeId<"user">,
 ): ChatThreadAccess => {
-  if (ownerUserId === userId) {
-    return { type: CHAT_THREAD_ACCESS_TYPE.owner };
+  if (row.ownerUserId === userId) {
+    return {
+      type: CHAT_THREAD_ACCESS_TYPE.owner,
+      sharing: row.shared
+        ? CHAT_THREAD_SHARING.shared
+        : CHAT_THREAD_SHARING.private,
+    };
   }
-  if (sharedRole === null) {
+  if (row.sharedRole === null || row.sharedVia === null) {
     return panic("A readable chat thread is neither owned nor shared");
   }
-  return { type: CHAT_THREAD_ACCESS_TYPE.participant, role: sharedRole };
+  return {
+    type: CHAT_THREAD_ACCESS_TYPE.participant,
+    role: row.sharedRole,
+    // A user's name is required, so no name is an owner who left.
+    owner:
+      row.ownerName === null
+        ? { type: "former_member", id: row.ownerUserId }
+        : {
+            type: "member",
+            id: row.ownerUserId,
+            name: row.ownerName,
+            image: row.ownerImage,
+          },
+    via: row.sharedVia,
+  };
 };
 
 /**

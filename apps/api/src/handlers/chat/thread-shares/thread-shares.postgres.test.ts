@@ -525,7 +525,15 @@ if (!databaseUrl || !runPostgresTests) {
         expect(await listOf("colleague")).toEqual([
           expect.objectContaining({
             id: thread.threadId,
-            access: { type: "participant", role: "view" },
+            access: {
+              type: "participant",
+              role: "view",
+              owner: expect.objectContaining({
+                type: "member",
+                id: fixture.people.owner,
+              }),
+              via: "member",
+            },
             pinState: "unpinned",
             // The reader's own marker: they have not read its answer yet.
             readState: "unread",
@@ -534,7 +542,7 @@ if (!databaseUrl || !runPostgresTests) {
         expect(await listOf("owner")).toEqual([
           expect.objectContaining({
             id: thread.threadId,
-            access: { type: "owner" },
+            access: { type: "owner", sharing: "shared" },
           }),
         ]);
         expect(await listOf("bystander")).toEqual([]);
@@ -623,6 +631,10 @@ if (!databaseUrl || !runPostgresTests) {
           response: {
             code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess,
             message: expect.stringContaining("Kupní smlouva Holešovice"),
+            // The same matter as data, for the client to word the refusal.
+            matters: [
+              { id: fixture.otherMatter, name: "Kupní smlouva Holešovice" },
+            ],
           },
         });
         expect(await sharesOf(fixture, thread)).toEqual([]);

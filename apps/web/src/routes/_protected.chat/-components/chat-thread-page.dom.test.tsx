@@ -82,7 +82,7 @@ const builder = { skillName: "playbook-builder" };
 type ThreadResponse =
   WebApiRoutes["chat"]["threads"][":threadId"]["messages"]["get"]["response"][200];
 const savedThread = {
-  access: { type: "owner" as const },
+  access: { type: "owner" as const, sharing: "private" as const },
   activeSkill: builder,
   activeTurnId: null,
   activeTurnSteering: "not_steerable",

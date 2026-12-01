@@ -514,7 +514,17 @@ if (!databaseUrl || !runPostgresTests) {
           // The attachment is served with its stored placeholder, so the
           // reader's page reads the owner's file row.
           expect(await readThread(fixture, "colleague", thread)).toMatchObject({
-            access: { type: "participant", role: "view" },
+            access: {
+              type: "participant",
+              role: "view",
+              owner: {
+                type: "member",
+                id: fixture.people.owner,
+                name: fixture.names.owner,
+                image: "https://avatars.example/olga.png",
+              },
+              via: via === "named" ? "member" : "matter",
+            },
             messages: [
               expect.objectContaining({
                 parts: expect.arrayContaining([
@@ -624,6 +634,7 @@ if (!databaseUrl || !runPostgresTests) {
       await withFixture(async (fixture) => {
         const thread = await seedThread(fixture);
         expect(await readThread(fixture, "owner", thread)).toMatchObject({
+          access: { type: "owner", sharing: "private" },
           authorship: { type: "private" },
         });
 
@@ -647,8 +658,21 @@ if (!databaseUrl || !runPostgresTests) {
         });
         // The owner of a shared thread sees who wrote it too.
         expect(await readThread(fixture, "owner", thread)).toMatchObject({
+          access: { type: "owner", sharing: "shared" },
           authorship: shared,
         });
+        // Named and matter-wide at once: the named share is the one that
+        // applies, since it is the one the reader can leave.
+        await SHARES.matter(fixture, thread);
+        expect(await readThread(fixture, "colleague", thread)).toMatchObject({
+          access: { type: "participant", via: "member" },
+        });
+        expect(await listed(fixture, "owner")).toEqual([
+          expect.objectContaining({
+            id: thread.threadId,
+            access: { type: "owner", sharing: "shared" },
+          }),
+        ]);
 
         // An older page names its authors the same way.
         const older = await getOlderMessages.handler(
@@ -868,7 +892,12 @@ if (!databaseUrl || !runPostgresTests) {
 
           // Never marked: the answer is unread for the reader.
           expect(await colleagueRow()).toMatchObject({
-            access: { type: "participant", role: "view" },
+            access: {
+              type: "participant",
+              role: "view",
+              owner: expect.objectContaining({ id: fixture.people.owner }),
+              via: via === "named" ? "member" : "matter",
+            },
             readState: "unread",
             pinState: "unpinned",
           });
