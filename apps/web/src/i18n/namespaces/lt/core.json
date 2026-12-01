@@ -542,6 +542,8 @@
       "skillFromChatThreadNotFound": "Šio pokalbio rasti nepavyko.",
       "skillFromChatWithdrawn": "Šio pokalbio turinys buvo atšauktas, todėl iš jo negalima sukurti įgūdžio.",
       "skillSourceUnreachable": "Nepavyko įkelti įgūdžio šaltinio. Patikrinkite, ar nuoroda veda į viešą „GitHub“ saugyklą, arba bandykite vėliau.",
+      "ssoLastProviderWhileRequired": "Ši organizacija reikalauja SSO. Prieš pašalindami paskutinį tapatybės teikėją, padarykite SSO pasirinktinį.",
+      "ssoProviderRequiredToEnforce": "SSO galima reikalauti, kai prijungtas tapatybės teikėjas ir kiekvienas narys bent kartą prisijungė per SSO.",
       "thirdPartyBoundaryRefusal": "Užklausa bandė naudoti turinį už leidžiamo darbo srities konteksto ribų.",
       "usageLimitExceeded": "Pasiektas naudojimo limitas.",
       "validationInvalid": "Lauke yra reikšmė, kurios negalima išsaugoti.",

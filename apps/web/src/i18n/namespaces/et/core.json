@@ -542,6 +542,8 @@
       "skillFromChatThreadNotFound": "Seda vestlust ei leitud.",
       "skillFromChatWithdrawn": "Selle vestluse sisu on tagasi võetud, seega ei saa sellest oskust luua.",
       "skillSourceUnreachable": "Oskuse allikat ei saanud laadida. Kontrollige, kas link viitab avalikule GitHubi hoidlale, või proovige hiljem uuesti.",
+      "ssoLastProviderWhileRequired": "See organisatsioon nõuab SSO-d. Enne viimase identiteedipakkuja eemaldamist muutke SSO valikuliseks.",
+      "ssoProviderRequiredToEnforce": "SSO-d saab nõuda siis, kui identiteedipakkuja on ühendatud ja iga liige on vähemalt korra SSO kaudu sisse loginud.",
       "thirdPartyBoundaryRefusal": "Päring üritas kasutada sisu väljaspool lubatud tööruumi konteksti.",
       "usageLimitExceeded": "Kasutuslimiit on täis.",
       "validationInvalid": "Väljal on väärtus, mida ei saa salvestada.",

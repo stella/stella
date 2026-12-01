@@ -205,6 +205,27 @@ describe("a refusal of who is asking", () => {
   });
 });
 
+describe("SSO policy refusals", () => {
+  test.each([
+    {
+      code: "provider_required_to_enforce",
+      shown: messages.errors.apiCodes.ssoProviderRequiredToEnforce,
+    },
+    {
+      code: "last_provider_while_required",
+      shown: messages.errors.apiCodes.ssoLastProviderWhileRequired,
+    },
+  ])("$code shows its own message", ({ code, shown }) => {
+    const error = toAPIError({
+      status: 400,
+      value: { code, message: "Server wording" },
+    });
+
+    expect(isDisplayableAPIError(error)).toBe(true);
+    expect(userErrorFromThrown(error, "Generic fallback")).toBe(shown);
+  });
+});
+
 describe("organization run caps", () => {
   test("a refusal reads the same wherever it surfaces, whichever feature's run was refused", () => {
     const expected = {

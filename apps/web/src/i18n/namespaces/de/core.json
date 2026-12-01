@@ -542,6 +542,8 @@
       "skillFromChatThreadNotFound": "Diese Konversation wurde nicht gefunden.",
       "skillFromChatWithdrawn": "Der Inhalt dieser Konversation wurde zurückgezogen, daher kann daraus kein Skill erstellt werden.",
       "skillSourceUnreachable": "Die Skill-Quelle konnte nicht geladen werden. Prüfen Sie, ob der Link auf ein öffentliches GitHub-Repository verweist, oder versuchen Sie es später erneut.",
+      "ssoLastProviderWhileRequired": "Diese Organisation erzwingt SSO. Stellen Sie SSO auf optional, bevor Sie den letzten Identitätsanbieter entfernen.",
+      "ssoProviderRequiredToEnforce": "SSO kann erzwungen werden, sobald ein Identitätsanbieter verbunden ist und sich jedes Mitglied mindestens einmal über SSO angemeldet hat.",
       "thirdPartyBoundaryRefusal": "Die Anfrage hat versucht, Inhalte außerhalb des erlaubten Arbeitsbereichs-Kontexts zu verwenden.",
       "usageLimitExceeded": "Nutzungslimit erreicht.",
       "validationInvalid": "Ein Feld enthält einen Wert, der nicht gespeichert werden kann.",

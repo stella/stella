@@ -542,6 +542,8 @@
       "skillFromChatThreadNotFound": "Šo sarunu neizdevās atrast.",
       "skillFromChatWithdrawn": "Šīs sarunas saturs ir atsaukts, tāpēc no tās nevar izveidot prasmi.",
       "skillSourceUnreachable": "Prasmes avotu neizdevās ielādēt. Pārbaudiet, vai saite ved uz publisku GitHub repozitoriju, vai mēģiniet vēlreiz vēlāk.",
+      "ssoLastProviderWhileRequired": "Šī organizācija pieprasa SSO. Pirms pēdējā identitātes nodrošinātāja noņemšanas padariet SSO neobligātu.",
+      "ssoProviderRequiredToEnforce": "SSO var pieprasīt, kad ir pievienots identitātes nodrošinātājs un katrs dalībnieks vismaz reizi ir pieslēdzies ar SSO.",
       "thirdPartyBoundaryRefusal": "Pieprasījums mēģināja izmantot saturu ārpus atļautā darbvietas konteksta.",
       "usageLimitExceeded": "Sasniegts lietošanas limits.",
       "validationInvalid": "Laukā ir vērtība, ko nevar saglabāt.",

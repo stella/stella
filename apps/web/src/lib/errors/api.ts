@@ -421,6 +421,8 @@ const CODE_ERROR_KEYS = {
     "errors.apiCodes.skillFromChatWithdrawn",
   [SKILL_SOURCE_UNREACHABLE_CODE]: "errors.apiCodes.skillSourceUnreachable",
   [SSO_SIGN_IN_REQUIRED_CODE]: "auth.sso.signInRequiredDescription",
+  last_provider_while_required: "errors.apiCodes.ssoLastProviderWhileRequired",
+  provider_required_to_enforce: "errors.apiCodes.ssoProviderRequiredToEnforce",
   third_party_boundary_refusal: "errors.apiCodes.thirdPartyBoundaryRefusal",
   usage_limit_exceeded: "errors.apiCodes.usageLimitExceeded",
   validation: STATUS_ERROR_KEYS.validation,

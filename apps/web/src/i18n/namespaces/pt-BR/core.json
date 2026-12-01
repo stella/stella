@@ -542,6 +542,8 @@
       "skillFromChatThreadNotFound": "Não foi possível encontrar esta conversa.",
       "skillFromChatWithdrawn": "O conteúdo desta conversa foi retirado, então não é possível criar uma habilidade a partir dela.",
       "skillSourceUnreachable": "Não foi possível carregar a origem da habilidade. Verifique se o link aponta para um repositório público do GitHub ou tente novamente mais tarde.",
+      "ssoLastProviderWhileRequired": "Esta organização exige SSO. Torne o SSO opcional antes de remover o último provedor de identidade.",
+      "ssoProviderRequiredToEnforce": "O SSO pode ser exigido depois que um provedor de identidade estiver conectado e todos os membros tiverem entrado por SSO pelo menos uma vez.",
       "thirdPartyBoundaryRefusal": "A solicitação tentou usar conteúdo fora do contexto permitido do espaço de trabalho.",
       "usageLimitExceeded": "Limite de uso atingido.",
       "validationInvalid": "Um campo tem um valor que não pode ser salvo.",

@@ -542,6 +542,8 @@
       "skillFromChatThreadNotFound": "تعذّر العثور على هذه المحادثة.",
       "skillFromChatWithdrawn": "سُحب محتوى هذه المحادثة، لذا لا يمكن إنشاء مهارة منها.",
       "skillSourceUnreachable": "تعذر تحميل مصدر المهارة. تحقق من أن الرابط يشير إلى مستودع GitHub عام، أو حاول مرة أخرى لاحقًا.",
+      "ssoLastProviderWhileRequired": "تفرض هذه المؤسسة SSO. اجعل SSO اختياريًا قبل إزالة آخر موفر هوية لديها.",
+      "ssoProviderRequiredToEnforce": "يمكن فرض SSO بعد ربط موفر هوية وتسجيل كل عضو الدخول عبر SSO مرة واحدة على الأقل.",
       "thirdPartyBoundaryRefusal": "حاول الطلب استخدام محتوى خارج سياق مساحة العمل المسموح به.",
       "usageLimitExceeded": "تم بلوغ حد الاستخدام.",
       "validationInvalid": "يحتوي حقل على قيمة لا يمكن حفظها.",

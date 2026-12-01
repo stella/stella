@@ -542,6 +542,8 @@
       "skillFromChatThreadNotFound": "Cette conversation est introuvable.",
       "skillFromChatWithdrawn": "Le contenu de cette conversation a été retiré : impossible d'en créer une compétence.",
       "skillSourceUnreachable": "La source de la compétence n’a pas pu être chargée. Vérifiez que le lien mène à un dépôt GitHub public, ou réessayez plus tard.",
+      "ssoLastProviderWhileRequired": "Cette organisation impose le SSO. Rendez le SSO facultatif avant de supprimer son dernier fournisseur d'identité.",
+      "ssoProviderRequiredToEnforce": "Le SSO peut être imposé dès qu'un fournisseur d'identité est connecté et que chaque membre s'est connecté au moins une fois via SSO.",
       "thirdPartyBoundaryRefusal": "La requête a tenté d’utiliser du contenu hors du contexte d’espace de travail autorisé.",
       "usageLimitExceeded": "Limite d’utilisation atteinte.",
       "validationInvalid": "Un champ contient une valeur qui ne peut pas être enregistrée.",

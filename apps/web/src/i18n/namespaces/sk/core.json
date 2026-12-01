@@ -542,6 +542,8 @@
       "skillFromChatThreadNotFound": "Túto konverzáciu sa nepodarilo nájsť.",
       "skillFromChatWithdrawn": "Obsah tejto konverzácie bol stiahnutý, preto z nej nemožno vytvoriť zručnosť.",
       "skillSourceUnreachable": "Zdroj zručnosti sa nepodarilo načítať. Skontrolujte, či odkaz vedie na verejný repozitár GitHub, alebo to skúste neskôr.",
+      "ssoLastProviderWhileRequired": "Táto organizácia vyžaduje SSO. Pred odstránením posledného poskytovateľa identity nastavte SSO ako možnosť.",
+      "ssoProviderRequiredToEnforce": "SSO je možné vynútiť, keď bude pripojený poskytovateľ identity a každý člen sa aspoň raz prihlási cez SSO.",
       "thirdPartyBoundaryRefusal": "Požiadavka sa pokúsila použiť obsah mimo povoleného kontextu pracovného priestoru.",
       "usageLimitExceeded": "Bol dosiahnutý limit používania.",
       "validationInvalid": "Pole obsahuje hodnotu, ktorú nemožno uložiť.",
