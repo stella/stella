@@ -13,7 +13,7 @@ test("every matter swatch has AA letter contrast in each palette and mode", asyn
     for (const dark of [false, true]) {
       await page.locator("html").evaluate(
         (root, settings) => {
-          root.className = settings.palette;
+          root.setAttribute("class", settings.palette);
           root.classList.toggle("dark", settings.dark);
         },
         { dark, palette },
