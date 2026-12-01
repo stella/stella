@@ -116,14 +116,14 @@ describe("stella desktop's shortcuts", () => {
   test("they read per platform and are never rebindable here", () => {
     for (const shortcut of desktopShortcuts) {
       expect(isRebindableShortcut(shortcut.id)).toBe(false);
-      // A stored override for one is dropped on read, as for any fixed key.
+      // A stored override for one is dropped on read, as for any fixed key:
+      // the same well-formed value is kept for a rebindable shortcut.
       expect(
-        parseUserShortcuts(
-          JSON.stringify({
-            [shortcut.id]: { type: "hotkey", hotkey: "Mod+M" },
-          }),
-        ),
+        parseUserShortcuts(JSON.stringify({ [shortcut.id]: "Mod+M" })),
       ).toEqual({});
+      expect(parseUserShortcuts(JSON.stringify({ search: "Mod+M" }))).toEqual({
+        search: { type: "hotkey", hotkey: "Mod+M" },
+      });
     }
     const clipboard = desktopShortcuts[0];
     expect(clipboard).toBeDefined();
