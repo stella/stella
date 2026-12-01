@@ -310,11 +310,20 @@ type WorkflowStep = {
   workingDirectory: string;
 };
 
+// Every gated suite is checked against every workflow, so each workflow is
+// parsed, and its steps collected, once per run rather than per suite.
+const parsedWorkflows = new WeakMap<Workflow, Record<string, unknown>>();
+
 const parseWorkflow = (workflow: Workflow): Record<string, unknown> => {
+  const cached = parsedWorkflows.get(workflow);
+  if (cached !== undefined) {
+    return cached;
+  }
   const parsed: unknown = Bun.YAML.parse(workflow.text);
   if (!isRecord(parsed)) {
     throw new TypeError(`${workflow.path} must contain a YAML object`);
   }
+  parsedWorkflows.set(workflow, parsed);
   return parsed;
 };
 
@@ -324,7 +333,7 @@ const isDisabledWorkflowCondition = (condition: unknown): boolean =>
     (condition.trim() === "false" ||
       /^\$\{\{\s*false\s*\}\}$/u.test(condition.trim())));
 
-const collectWorkflowSteps = (workflow: Workflow): WorkflowStep[] => {
+const collectUncachedWorkflowSteps = (workflow: Workflow): WorkflowStep[] => {
   const parsed = parseWorkflow(workflow);
   const jobs = parsed["jobs"];
   if (!isRecord(jobs)) {
@@ -374,6 +383,18 @@ const collectWorkflowSteps = (workflow: Workflow): WorkflowStep[] => {
     }
   }
   return workflowSteps;
+};
+
+const collectedWorkflowSteps = new WeakMap<Workflow, WorkflowStep[]>();
+
+const collectWorkflowSteps = (workflow: Workflow): WorkflowStep[] => {
+  const cached = collectedWorkflowSteps.get(workflow);
+  if (cached !== undefined) {
+    return cached;
+  }
+  const steps = collectUncachedWorkflowSteps(workflow);
+  collectedWorkflowSteps.set(workflow, steps);
+  return steps;
 };
 
 const environmentSetsGate = (
