@@ -475,7 +475,6 @@
       "aiUnknown": "La solicitud de IA ha fallado. Inténtalo de nuevo.",
       "alreadyOrganizationMember": "Esta persona ya es miembro de esta organización.",
       "browserSiteGrantLimitReached": "Puede permitir como máximo 100 sitios web. Quite primero uno en Configuración, Conexiones.",
-      "cellTranslationTooMany": "Hay demasiadas respuestas para traducirlas a la vez. Selecciona menos filas e inténtalo de nuevo.",
       "clauseDirectivesInvalid": "Una cláusula vinculada contiene directivas no válidas. Corrija la cláusula antes de rellenar la plantilla.",
       "clauseDirectivesInvalidDetails": "La cláusula {clauseName} en el campo {slotName} contiene directivas no válidas. Abra el editor de cláusulas, corrija los párrafos indicados y vuelva a rellenar la plantilla.",
       "clauseDirectivesOverrideInvalidDetails": "La sustitución de la cláusula {clauseName} en el campo {slotName} contiene directivas no válidas. Corrija la sustitución de este formulario antes de volver a rellenarlo.",

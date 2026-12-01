@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
@@ -21,6 +21,9 @@ import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
+
+/** The most row ids one request names; a longer selection goes in slices. */
+const ROW_IDS_PER_REQUEST = 500;
 
 type TranslateAnswersControlProps = {
   workspaceId: string;
@@ -57,32 +60,79 @@ export const TranslateAnswersControl = ({
   const saveLanguage = useLatestCallback(onLanguageChange);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [target, setTarget] = useState<DeepLTargetLanguageCode | null>(
+  const [progress, setProgress] = useState(0);
+  // The picked language belongs to the view it was picked on; another view
+  // opens on its own saved language.
+  const [picked, setPicked] = useState<{
+    viewId: string;
+    target: DeepLTargetLanguageCode | null;
+  } | null>(null);
+  const savedTarget =
     language !== undefined && isDocumentTranslationTargetCode(language)
       ? language
-      : null,
-  );
+      : null;
+  const target = picked?.viewId === viewId ? picked.target : savedTarget;
 
   const translate = async (targetLang: DeepLTargetLanguageCode) => {
     const startedViewId = viewId;
+    const rowSlices: (readonly string[] | undefined)[] = [];
+    if (entityIds === undefined) {
+      rowSlices.push(undefined);
+    } else {
+      for (let at = 0; at < entityIds.length; at += ROW_IDS_PER_REQUEST) {
+        rowSlices.push(entityIds.slice(at, at + ROW_IDS_PER_REQUEST));
+      }
+    }
+    const columns = [...propertyIds];
+    let translated = 0;
+    let failed = 0;
+    setProgress(0);
     setPending(true);
-    const result = await Result.tryPromise({
-      try: async () =>
-        await invokeCapability("matters.cells.translate", async (request) =>
-          unwrapApiResponse(
-            await api.workspaces({ workspaceId }).cells.translate.post(
-              {
-                targetLang,
-                propertyIds: [...propertyIds],
-                ...(entityIds !== undefined && { entityIds: [...entityIds] }),
-              },
-              request,
-            ),
+    const translateBatch = async (
+      rows: readonly string[] | undefined,
+      cursor: string | null,
+    ) =>
+      await invokeCapability("matters.cells.translate", async (request) =>
+        unwrapApiResponse(
+          await api.workspaces({ workspaceId }).cells.translate.post(
+            {
+              targetLang,
+              propertyIds: columns,
+              ...(rows !== undefined && { entityIds: [...rows] }),
+              ...(cursor !== null && { cursor }),
+            },
+            request,
           ),
         ),
+      );
+    // Each request translates one bounded batch and says where the next one
+    // starts, so a table of any size is a run of short requests.
+    const result = await Result.tryPromise({
+      try: async () => {
+        for (const rows of rowSlices) {
+          let cursor: string | null = null;
+          do {
+            const page = await translateBatch(rows, cursor);
+            translated += page.translated;
+            failed += page.failed;
+            setProgress(translated);
+            if (page.nextCursor !== null && page.nextCursor === cursor) {
+              panic("The translation cursor did not advance");
+            }
+            cursor = page.nextCursor;
+          } while (cursor !== null);
+        }
+      },
       catch: (cause) => cause,
     });
     setPending(false);
+    // Batches before a failed one are already written.
+    detached(
+      queryClient.invalidateQueries({
+        queryKey: entitiesKeys.all(workspaceId),
+      }),
+      "translate-answers.invalidate",
+    );
     if (Result.isError(result)) {
       notifyUserError(
         result.error,
@@ -92,7 +142,6 @@ export const TranslateAnswersControl = ({
     }
     saveLanguage(targetLang, startedViewId);
     setOpen(false);
-    const { translated, failed } = result.value;
     stellaToast.add(
       failed > 0
         ? {
@@ -104,9 +153,6 @@ export const TranslateAnswersControl = ({
             type: "success",
           },
     );
-    await queryClient.invalidateQueries({
-      queryKey: entitiesKeys.all(workspaceId),
-    });
   };
 
   const label = t("aiColumns.translateAnswers");
@@ -137,7 +183,9 @@ export const TranslateAnswersControl = ({
           <DocumentLanguagePicker
             id="translate-answers-target"
             label={t("translate.dialog.targetLanguage")}
-            onChange={setTarget}
+            onChange={(next) => {
+              setPicked({ viewId, target: next });
+            }}
             value={target}
           />
           <CapabilityAction action={{ capability: "ai" }} surface="control">
@@ -166,6 +214,11 @@ export const TranslateAnswersControl = ({
               </Button>
             )}
           </CapabilityAction>
+          {pending && progress > 0 && (
+            <p aria-live="polite" className="text-muted-foreground text-xs">
+              {t("aiColumns.translateDone", { count: progress })}
+            </p>
+          )}
           {entityIds === undefined && (
             <p className="text-muted-foreground text-xs">
               {t("aiColumns.translateTableScope")}

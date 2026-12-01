@@ -475,7 +475,6 @@
       "aiUnknown": "A solicitação de IA falhou. Tente novamente.",
       "alreadyOrganizationMember": "Esta pessoa já é membro desta organização.",
       "browserSiteGrantLimitReached": "Você pode permitir no máximo 100 sites. Remova um primeiro em Configurações, Conexões.",
-      "cellTranslationTooMany": "Há respostas demais para traduzir de uma vez. Selecione menos linhas e tente novamente.",
       "clauseDirectivesInvalid": "Uma cláusula vinculada contém diretivas inválidas. Corrija a cláusula antes de preencher o modelo.",
       "clauseDirectivesInvalidDetails": "A cláusula {clauseName} no campo {slotName} contém diretivas inválidas. Abra o editor de cláusulas, corrija os parágrafos indicados e preencha o modelo novamente.",
       "clauseDirectivesOverrideInvalidDetails": "O texto substituto da cláusula {clauseName} no campo {slotName} contém diretivas inválidas. Corrija o texto substituto deste preenchimento antes de tentar novamente.",

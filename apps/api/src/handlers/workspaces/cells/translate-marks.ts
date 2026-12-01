@@ -17,3 +17,27 @@ export const keepsBracketMarks = (source: string, translated: string) => {
     expected.every((mark, index) => mark === actual[index])
   );
 };
+
+const CELL_OPEN = "[[stella-translation:cell]]";
+const CELL_CLOSE = "[[/stella-translation:cell]]";
+const CONTROL_MARKER = /\[\[\/?stella-translation:/u;
+
+/**
+ * An answer as the translator reads it: inside one marker pair, the boundary
+ * its instructions tell it to keep and to translate between.
+ */
+export const cellTaggedText = (text: string) =>
+  `${CELL_OPEN}${text}${CELL_CLOSE}`;
+
+/**
+ * The translated answer from between its marker pair, or `null` when the pair
+ * did not come back intact around a non-empty text.
+ */
+export const unwrapCellTranslation = (taggedText: string) => {
+  const tagged = taggedText.trim();
+  if (!tagged.startsWith(CELL_OPEN) || !tagged.endsWith(CELL_CLOSE)) {
+    return null;
+  }
+  const value = tagged.slice(CELL_OPEN.length, -CELL_CLOSE.length);
+  return value.trim() === "" || CONTROL_MARKER.test(value) ? null : value;
+};

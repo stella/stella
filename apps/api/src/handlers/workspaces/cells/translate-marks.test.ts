@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { keepsBracketMarks } from "./translate-marks";
+import {
+  cellTaggedText,
+  keepsBracketMarks,
+  unwrapCellTranslation,
+} from "./translate-marks";
 
 describe("keepsBracketMarks", () => {
   test("accepts text without marks", () => {
@@ -34,5 +38,33 @@ describe("keepsBracketMarks", () => {
       false,
     );
     expect(keepsBracketMarks("A [pages 1, 23]", "A [Seiten 1, 23]")).toBe(true);
+  });
+});
+
+describe("unwrapCellTranslation", () => {
+  test("returns the text between an intact marker pair", () => {
+    expect(unwrapCellTranslation(cellTaggedText("Keine Strafe [S. 2]"))).toBe(
+      "Keine Strafe [S. 2]",
+    );
+    expect(
+      unwrapCellTranslation(` ${cellTaggedText("Line one\nLine two")}\n`),
+    ).toBe("Line one\nLine two");
+  });
+
+  test("rejects a reply whose marker pair is missing or broken", () => {
+    expect(unwrapCellTranslation("Keine Strafe")).toBeNull();
+    expect(
+      unwrapCellTranslation("[[stella-translation:cell]]Keine Strafe"),
+    ).toBeNull();
+    expect(
+      unwrapCellTranslation(`Note: ${cellTaggedText("Keine Strafe")}`),
+    ).toBeNull();
+  });
+
+  test("rejects an empty text and a marker inside the text", () => {
+    expect(unwrapCellTranslation(cellTaggedText("  "))).toBeNull();
+    expect(
+      unwrapCellTranslation(cellTaggedText(cellTaggedText("Keine Strafe"))),
+    ).toBeNull();
   });
 });

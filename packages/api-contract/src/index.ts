@@ -1069,7 +1069,6 @@ export {
 } from "./decision-ruling-identity";
 export {
   AI_CELL_SETTLEMENT_TYPES,
-  CELL_TRANSLATION_TOO_MANY_CODE,
   type AiCellSettlement,
 } from "./ai-cell-settlement";
 export type {

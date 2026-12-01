@@ -1,8 +1,6 @@
 import { Result } from "better-result";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, gt, inArray, or, sql } from "drizzle-orm";
 import * as v from "valibot";
-
-import { CELL_TRANSLATION_TOO_MANY_CODE } from "@stll/api-contract";
 
 import { entities, fields, properties } from "@/api/db/schema";
 import { fieldRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
@@ -15,7 +13,10 @@ import {
 } from "@/api/lib/api-handlers";
 import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 import type { BilingualAIContext } from "@/api/lib/bilingual/ai";
-import { resourceIdSchema } from "@/api/lib/custom-schema";
+import {
+  paginationCursorSchema,
+  resourceIdSchema,
+} from "@/api/lib/custom-schema";
 import { translateTaggedSegments } from "@/api/lib/document-translation/ai";
 import type { TaggedTranslationSegment } from "@/api/lib/document-translation/ai";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -23,12 +24,30 @@ import {
   FIELD_VALUE_WRITE_PERMISSIONS,
   writeFieldValue,
 } from "@/api/lib/fields/write-field";
+import {
+  decodePaginationCursor,
+  encodePaginationCursor,
+} from "@/api/lib/pagination";
 
-import { keepsBracketMarks } from "./translate-marks";
+import {
+  cellTaggedText,
+  keepsBracketMarks,
+  unwrapCellTranslation,
+} from "./translate-marks";
 
-const CELLS_MAX = 500;
-const CHUNK_SIZE = 40;
-const TIMEOUT_MS = 180_000;
+const IDS_MAX = 500;
+/** Answers one request translates: one model call, plus one retry call. */
+const BATCH_SIZE = 40;
+/**
+ * For the model calls of one request. With the batch's writes after them the
+ * response stays inside the 60 s after which the edge gives up on it.
+ */
+const TIMEOUT_MS = 45_000;
+
+const cursorPartsSchema = v.tuple([
+  resourceIdSchema("entity"),
+  resourceIdSchema("property"),
+]);
 
 const config = {
   contract: "patch",
@@ -40,8 +59,10 @@ const config = {
   description:
     "Translate the text answers of a matter's AI columns into another " +
     "language, without re-running the extraction. Narrow it to rows with " +
-    "entityIds and to columns with propertyIds. Each translated cell keeps " +
-    "the original answer and its citations as a restorable override. " +
+    "entityIds and to columns with propertyIds. One call translates a " +
+    "bounded batch of answers: while nextCursor is not null, call again " +
+    "with it as cursor and the same other inputs. Each translated cell " +
+    "keeps the original answer and its citations as a restorable override. " +
     "Consumes AI usage.",
   permissions: FIELD_VALUE_WRITE_PERMISSIONS,
   accountAccess: ACCOUNT_ACCESS.sandbox,
@@ -59,11 +80,12 @@ const config = {
       v.maxLength(16),
     ),
     entityIds: v.optional(
-      v.pipe(v.array(resourceIdSchema("entity")), v.maxLength(CELLS_MAX)),
+      v.pipe(v.array(resourceIdSchema("entity")), v.maxLength(IDS_MAX)),
     ),
     propertyIds: v.optional(
-      v.pipe(v.array(resourceIdSchema("property")), v.maxLength(CELLS_MAX)),
+      v.pipe(v.array(resourceIdSchema("property")), v.maxLength(IDS_MAX)),
     ),
+    cursor: v.optional(paginationCursorSchema()),
   }),
   requiresUsage: { actionType: "chat", modelTask: "chat" },
   aggregateMutation: {
@@ -72,6 +94,49 @@ const config = {
       "Writes each cell in its own writeFieldValue transaction, which takes the entity row and cell locks; no invariant spans cells.",
   },
 } satisfies WorkspaceHandlerConfig;
+
+type TranslatableCell = { fieldId: string; text: string };
+
+/**
+ * The accepted translations of a batch, by field id. The translator is told to
+ * translate only between marker pairs, so each answer travels inside one and
+ * is accepted only when the pair comes back with the answer's bracket marks.
+ * Answers that came back missing or changed get one more call.
+ */
+const translateCells = async (
+  cells: readonly TranslatableCell[],
+  translate: (
+    segments: TaggedTranslationSegment[],
+  ) => Promise<Map<string, string>>,
+) => {
+  const sourceById = new Map(cells.map((cell) => [cell.fieldId, cell.text]));
+  const accepted = new Map<string, string>();
+  const attempt = async (pending: readonly TranslatableCell[]) => {
+    const translated = await translate(
+      pending.map((cell) => ({
+        id: cell.fieldId,
+        taggedText: cellTaggedText(cell.text),
+      })),
+    );
+    for (const [id, taggedText] of translated) {
+      const source = sourceById.get(id);
+      const text = unwrapCellTranslation(taggedText);
+      if (
+        source !== undefined &&
+        text !== null &&
+        keepsBracketMarks(source, text)
+      ) {
+        accepted.set(id, text);
+      }
+    }
+  };
+  await attempt(cells);
+  const retry = cells.filter((cell) => !accepted.has(cell.fieldId));
+  if (retry.length > 0) {
+    await attempt(retry);
+  }
+  return accepted;
+};
 
 const cellsTranslate = createSafeHandler(
   config,
@@ -94,6 +159,25 @@ const cellsTranslate = createSafeHandler(
       return Result.err(storedAIConfigUnreadableError());
     }
 
+    const after =
+      body.cursor === undefined
+        ? undefined
+        : v.safeParse(cursorPartsSchema, decodePaginationCursor(body.cursor));
+    if (after !== undefined && !after.success) {
+      return Result.err(
+        new HandlerError({
+          status: 400,
+          code: "invalid_cursor",
+          message:
+            "Invalid cursor; call matters.cells.translate without cursor to restart",
+        }),
+      );
+    }
+
+    // Cells in a stable order of their identity: a written cell gets a new
+    // field row, so the row id cannot carry the position between calls. The
+    // walk reads the table as it is at each call, not a snapshot: an answer
+    // that appears behind the cursor waits for the next translation.
     const rows = yield* Result.await(
       safeDb((tx) =>
         tx
@@ -127,25 +211,36 @@ const cellsTranslate = createSafeHandler(
               sql`${properties.tool}->>'type' = 'ai-model'`,
               body.entityIds && inArray(entities.id, body.entityIds),
               body.propertyIds && inArray(fields.propertyId, body.propertyIds),
+              after &&
+                or(
+                  gt(entities.id, after.output[0]),
+                  and(
+                    eq(entities.id, after.output[0]),
+                    gt(fields.propertyId, after.output[1]),
+                  ),
+                ),
             ),
           )
-          .limit(CELLS_MAX + 1),
+          .orderBy(asc(entities.id), asc(fields.propertyId))
+          .limit(BATCH_SIZE + 1),
       ),
     );
+    const batch = rows.slice(0, BATCH_SIZE);
+    const last = batch.at(-1);
+    const nextCursor =
+      rows.length > BATCH_SIZE && last !== undefined
+        ? encodePaginationCursor([last.entityId, last.propertyId])
+        : null;
 
-    const cells = rows.flatMap((row) =>
-      row.tool.type === "ai-model" && row.content.type === "text"
+    const cells = batch.flatMap((row) =>
+      row.tool.type === "ai-model" &&
+      row.content.type === "text" &&
+      row.content.value.trim() !== ""
         ? [{ ...row, text: row.content.value }]
         : [],
     );
-    if (cells.length > CELLS_MAX) {
-      return Result.err(
-        new HandlerError({
-          status: 422,
-          code: CELL_TRANSLATION_TOO_MANY_CODE,
-          message: `At most ${CELLS_MAX} answers can be translated at once. Select fewer rows.`,
-        }),
-      );
+    if (cells.length === 0) {
+      return Result.ok({ translated: 0, unchanged: 0, failed: 0, nextCursor });
     }
 
     const organizationId = session.activeOrganizationId;
@@ -174,62 +269,17 @@ const cellsTranslate = createSafeHandler(
       type: "automatic-source",
       targetLang: body.targetLang,
     } as const;
-    const translate = async (segments: TaggedTranslationSegment[]) => {
-      const chunks = [];
-      for (let start = 0; start < segments.length; start += CHUNK_SIZE) {
-        chunks.push(segments.slice(start, start + CHUNK_SIZE));
-      }
-      const results = await Promise.all(
-        chunks.map(
-          async (chunk) =>
-            await translateTaggedSegments({
-              segments: chunk,
-              preceding: [],
-              languages,
-              context,
-            }),
-        ),
-      );
-      return new Map(results.flatMap((result) => [...result]));
-    };
-
-    const sourceById = new Map<string, string>(
-      cells.map((cell) => [cell.fieldId, cell.text]),
-    );
-    const accepted = (translated: Map<string, string>) =>
-      [...translated].filter(([id, text]) =>
-        keepsBracketMarks(sourceById.get(id) ?? "", text),
-      );
+    const translate = async (segments: TaggedTranslationSegment[]) =>
+      await translateTaggedSegments({
+        segments,
+        preceding: [],
+        languages,
+        context,
+      });
 
     const translated = yield* Result.await(
       Result.tryPromise({
-        try: async () => {
-          const first = new Map(
-            accepted(
-              await translate(
-                cells.map((cell) => ({
-                  id: cell.fieldId,
-                  taggedText: cell.text,
-                })),
-              ),
-            ),
-          );
-          // One retry for answers that came back missing or with a citation mark changed.
-          const retry = cells.filter((cell) => !first.has(cell.fieldId));
-          if (retry.length > 0) {
-            for (const [id, text] of accepted(
-              await translate(
-                retry.map((cell) => ({
-                  id: cell.fieldId,
-                  taggedText: cell.text,
-                })),
-              ),
-            )) {
-              first.set(id, text);
-            }
-          }
-          return first;
-        },
+        try: async () => await translateCells(cells, translate),
         catch: (cause) =>
           new HandlerError({
             status: 502,
@@ -251,27 +301,32 @@ const cellsTranslate = createSafeHandler(
         unchanged += 1;
         continue;
       }
-      const result = yield* writeFieldValue({
-        safeDb,
-        authority: memberRole,
-        workspaceId,
-        userId: user.id,
-        recordAuditEvent,
-        entityId: cell.entityId,
-        propertyId: cell.propertyId,
-        content: { version: 1, type: "text", value: text },
-        expectedFieldId: cell.fieldId,
-        flushSearchRepairs: false,
-      });
-      if (result.isOk()) {
+      // A cell that cannot be written counts as failed; the cells written
+      // before it stay written and are reported.
+      // Each answer is its own writeFieldValue transaction (entity and cell
+      // locks, override, audit); a request holds at most BATCH_SIZE of them.
+      const result = await Result.gen(() =>
+        writeFieldValue({
+          safeDb,
+          authority: memberRole,
+          workspaceId,
+          userId: user.id,
+          recordAuditEvent,
+          entityId: cell.entityId,
+          propertyId: cell.propertyId,
+          content: { version: 1, type: "text", value: text },
+          expectedFieldId: cell.fieldId,
+        }),
+      );
+      if (Result.isOk(result)) {
         written += 1;
       }
     }
-
     return Result.ok({
       translated: written,
       unchanged,
       failed: cells.length - written - unchanged,
+      nextCursor,
     });
   },
 );
