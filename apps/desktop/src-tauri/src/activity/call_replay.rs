@@ -1,6 +1,11 @@
 //! Ported from screenpipe's crates/screenpipe-meeting-eval/src/lib.rs at commit 892199f7 (MIT, see NOTICE).
 //! Ported from screenpipe's crates/screenpipe-meeting-eval/src/bin/eval_state.rs at commit 892199f7 (MIT, see NOTICE).
 
+#![expect(
+  clippy::print_stdout,
+  reason = "the replay test prints its measurement table"
+)]
+
 use super::{
   tests::{active, at, recording_manager},
   *,

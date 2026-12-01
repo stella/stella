@@ -3916,7 +3916,6 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
 }
 
 #[cfg(test)]
-#[path = "activity_call_replay.rs"]
 mod call_replay;
 
 #[cfg(test)]
