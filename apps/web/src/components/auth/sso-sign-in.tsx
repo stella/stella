@@ -242,7 +242,10 @@ export const SsoWorkEmailStep = ({
       >
         <Field invalid={invalid}>
           <FieldLabel>{t("auth.sso.workEmail")}</FieldLabel>
+          {/* Read-only while a lookup or launch runs, so its result always
+              belongs to the address on screen. */}
           <Input
+            aria-required="true"
             autoComplete="email"
             autoFocus
             onChange={(event) => {
@@ -251,6 +254,7 @@ export const SsoWorkEmailStep = ({
               setLookup({ status: "idle" });
             }}
             placeholder={t("auth.emailPlaceholder")}
+            readOnly={busy}
             size={SIGN_IN_CREDENTIAL_INPUT_SIZE}
             type="email"
             value={email}

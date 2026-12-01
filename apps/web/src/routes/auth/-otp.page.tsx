@@ -58,6 +58,7 @@ export function OTPPage() {
           )
         }
         onVerified={handleVerified}
+        passwordStep="offered"
         redirectTo={redirectTo}
       />
     </OTPRouteShell>

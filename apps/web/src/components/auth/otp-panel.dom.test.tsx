@@ -147,6 +147,7 @@ test("OTP verification refreshes the existing session before the two-factor rout
     path: "/auth/otp",
     component: () => (
       <OTPPanel
+        passwordStep="offered"
         email="member@example.test"
         initialOtp="123456"
         redirectTo="/account"
@@ -313,6 +314,7 @@ test("the panel explains its own code mail's bounce, and a code sent again start
     path: "/auth/otp",
     component: () => (
       <OTPPanel
+        passwordStep="offered"
         email="new.member@example.test"
         redirectTo="/account"
         signInAttempt={opening}
@@ -388,7 +390,11 @@ test("the code step offers a password in place of the code, for every address al
     getParentRoute: () => root,
     path: "/auth/otp",
     component: () => (
-      <OTPPanel email="new.member@example.test" redirectTo="/account" />
+      <OTPPanel
+        passwordStep="offered"
+        email="new.member@example.test"
+        redirectTo="/account"
+      />
     ),
   });
   const appRouter = router.createRouter({
@@ -436,6 +442,73 @@ test("the code step offers a password in place of the code, for every address al
   }
 });
 
+test("a caller that withholds the password keeps the code step without one", async () => {
+  const { QueryClient, QueryClientProvider } =
+    await import("@tanstack/react-query");
+  const router = await import("@tanstack/react-router");
+  const { authCapabilitiesOptions } = await import("@/lib/auth-capabilities");
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false } },
+  });
+  globalThis.fetch = Object.assign(
+    async (input: string | URL | Request) => {
+      const url = input instanceof Request ? input.url : input.toString();
+      if (url.includes("auth/capabilities")) {
+        return Response.json({
+          ...codeOnlyCapabilities,
+          reviewPasswordSignIn: true,
+        });
+      }
+      if (url.includes("email-otp/sign-in-delivery")) {
+        return Response.json({ status: "none" });
+      }
+      return Response.json(null);
+    },
+    { preconnect: () => undefined },
+  );
+  const root = router.createRootRoute({ component: router.Outlet });
+  const errorStep = router.createRoute({
+    getParentRoute: () => root,
+    path: "/auth/error",
+    component: () => (
+      <OTPPanel
+        email="new.member@example.test"
+        onVerified={() => undefined}
+        passwordStep="withheld"
+        redirectTo="/account"
+      />
+    ),
+  });
+  const appRouter = router.createRouter({
+    routeTree: root.addChildren([errorStep]),
+    history: router.createMemoryHistory({ initialEntries: ["/auth/error"] }),
+    isServer: false,
+  });
+  try {
+    await appRouter.load();
+    const ui = render(
+      <QueryClientProvider client={client}>
+        <IntlProvider locale="en" messages={messages}>
+          <router.RouterProvider router={appRouter} />
+        </IntlProvider>
+      </QueryClientProvider>,
+    );
+    await ui.findByRole("button", { name: /Send code again/u });
+    await waitFor(() => {
+      expect(
+        client.getQueryState(authCapabilitiesOptions.queryKey)?.status,
+      ).toBe("success");
+    });
+
+    expect(
+      ui.queryByRole("button", { name: messages.auth.usePassword }),
+    ).toBeNull();
+  } finally {
+    client.clear();
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("without a password capability the code step offers no password", async () => {
   const ui = withIntl(otpContent());
 
@@ -475,6 +548,7 @@ test.each([
       path: "/auth/otp",
       component: () => (
         <OTPPanel
+          passwordStep="offered"
           email="someone@example.test"
           professionalUse={professionalUse}
           redirectTo="/account"

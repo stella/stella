@@ -115,6 +115,7 @@ export const SignInDialog = ({
                 setStep({ status: "sign-in" });
               }}
               onVerified={handleVerified}
+              passwordStep="withheld"
             />
           )}
         </DialogPanel>

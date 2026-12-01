@@ -95,6 +95,14 @@ type OTPPanelProps = {
   professionalUse?: "panel" | "frame";
   onUseDifferentEmail?: () => void;
   onVerified?: () => void | Promise<void>;
+  /**
+   * `offered`: the code step offers signing in with a password instead.
+   * `withheld` where the caller's own step must follow verification (the
+   * account-linking error page connects its provider, the sign-in dialog
+   * resumes the action): a password sign-in navigates on its own and would
+   * skip that step.
+   */
+  passwordStep: "offered" | "withheld";
   linkProvider?: SocialProvider | undefined;
   /**
    * The attempt id the code request that opened this panel carried. While
@@ -140,14 +148,17 @@ export const OTPPanel = ({
 /**
  * The code step's password choice: offered when the deployment signs anyone
  * in with a password, for every address alike; once chosen, the password
- * field stands in for the code field.
+ * field stands in for the code field. Never offered where the caller
+ * withholds it (see `OTPPanelProps.passwordStep`).
  */
 const usePasswordStep = ({
   email,
   redirectTo,
+  passwordStep,
 }: {
   email: string;
   redirectTo: string;
+  passwordStep: OTPPanelProps["passwordStep"];
 }): OTPPasswordOption => {
   const capabilities = queryView(useQuery(authCapabilitiesOptions));
   const signInOptions =
@@ -158,6 +169,7 @@ const usePasswordStep = ({
         })
       : null;
   const passwordOffered =
+    passwordStep === "offered" &&
     signInOptions !== null &&
     (signInOptions.showLocalPassword || signInOptions.showReviewPasswordSignIn);
   const [method, setMethod] = useState<"code" | "password">("code");
@@ -182,6 +194,7 @@ export const OTPPanelBody = ({
   professionalUse = "panel",
   onUseDifferentEmail,
   onVerified,
+  passwordStep,
   linkProvider,
   signInAttempt: initialSignInAttempt,
   onSignInAttemptChange,
@@ -190,7 +203,11 @@ export const OTPPanelBody = ({
   const analytics = useAnalytics();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const passwordOption = usePasswordStep({ email, redirectTo });
+  const passwordOption = usePasswordStep({
+    email,
+    redirectTo,
+    passwordStep,
+  });
   const [otp, setOtp] = useState(initialOtp ?? "");
   const [signInAttempt, setSignInAttempt] = useState(() => ({
     attempt: initialSignInAttempt,
