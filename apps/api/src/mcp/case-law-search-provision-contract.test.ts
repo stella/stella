@@ -2,7 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import { locateEuProvisionCitations } from "@stll/legal-atlas/eu-provision-citations";
-import { PROVISION_CITATION_JURISDICTIONS } from "@stll/legal-atlas/provision-citation-profile";
+import { PROFILED_PROVISION_JURISDICTIONS } from "@stll/legal-atlas/provision-citation-profile";
 import { provisionCitationProfileFor } from "@stll/legal-atlas/provision-citation-profiles";
 import { resolveProvisionCitation } from "@stll/legal-atlas/provision-citation-resolve";
 
@@ -60,7 +60,7 @@ describe("the search_case_law provision description", () => {
 
   // Fails when EU extraction joins the profiles: this sentence then goes stale.
   test("says EU acts have no links while no EU profile extracts them", () => {
-    expect(PROVISION_CITATION_JURISDICTIONS).not.toContain("EU");
+    expect(PROFILED_PROVISION_JURISDICTIONS).not.toContain("EU");
     expect(description).toContain("EU acts");
     expect(description).toContain("no recorded links");
     expect(description).toContain("queries");

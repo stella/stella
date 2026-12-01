@@ -41,7 +41,47 @@ const LANES = 8;
 const searchLane = new AsyncLocalStorage<number>();
 const searchCaller = new AsyncLocalStorage<string>();
 
-const patientReads = new AsyncLocalStorage<true>();
+/**
+ * What a patient run's reads met in the queue: whether any was admitted, how
+ * many left it unadmitted because their time ran out or they were cancelled,
+ * and how long at least one of them was waiting (overlapping waits count
+ * once, waits one after another add up). A run that ends with only the
+ * second, having spent most of its time waiting, waited for capacity: its
+ * engine reads never ran.
+ */
+export type PatientCorpusReads = {
+  admitted: number;
+  leftQueued: number;
+  queuedMs: number;
+  /** Reads waiting right now, and since when one has been. */
+  waiting: number;
+  waitingSinceMs: number;
+};
+
+/** A patient run's counts before any read. */
+export const noPatientCorpusReads = (): PatientCorpusReads => ({
+  admitted: 0,
+  leftQueued: 0,
+  queuedMs: 0,
+  waiting: 0,
+  waitingSinceMs: 0,
+});
+
+const startWaiting = (reads: PatientCorpusReads, atMs: number): void => {
+  if (reads.waiting === 0) {
+    reads.waitingSinceMs = atMs;
+  }
+  reads.waiting += 1;
+};
+
+const stopWaiting = (reads: PatientCorpusReads, atMs: number): void => {
+  reads.waiting -= 1;
+  if (reads.waiting === 0) {
+    reads.queuedMs += atMs - reads.waitingSinceMs;
+  }
+};
+
+const patientReads = new AsyncLocalStorage<PatientCorpusReads>();
 
 /** How often a patient read looks again at a queue that was full. */
 const FULL_QUEUE_RETRY_MS = 250;
@@ -49,10 +89,13 @@ const FULL_QUEUE_RETRY_MS = 250;
 /**
  * Run `fn` with its reads patient: nobody is waiting on them, so a full queue
  * or a long estimate is a reason to wait, not to fail. Only a run detached from
- * its request may be patient; its own timeout still bounds every read.
+ * its request may be patient; its own timeout still bounds every read. `reads`
+ * counts what they met in the queue.
  */
-export const runWithPatientCorpusReads = <T>(fn: () => T): T =>
-  patientReads.run(true, fn);
+export const runWithPatientCorpusReads = <T>(
+  fn: () => T,
+  reads?: PatientCorpusReads,
+): T => patientReads.run(reads ?? noPatientCorpusReads(), fn);
 
 /** Reads per caller a queue's fairness tracks; only backlogged callers count. */
 type CallerFlow = {
@@ -72,6 +115,36 @@ const SERVICE_EWMA_WEIGHT = 0.2;
  */
 export const runInCorpusSearchLane = <T>(lane: number, fn: () => T): T =>
   searchLane.run(Math.min(Math.max(0, Math.trunc(lane)), LANES - 1), fn);
+
+const admissionWaitSink = new AsyncLocalStorage<(waitedMs: number) => void>();
+
+/**
+ * Run `fn` with the time each corpus read it makes waited for an engine slot
+ * reported to `sink`, so a search can say how much of its time was queueing
+ * rather than searching.
+ */
+export const runWithCorpusAdmissionWaitSink = <T>(
+  sink: (waitedMs: number) => void,
+  fn: () => T,
+): T => admissionWaitSink.run(sink, fn);
+
+/** Report one read's wait for an engine slot, admitted or refused. */
+export const reportCorpusAdmissionWait = (waitedMs: number): void => {
+  admissionWaitSink.getStore()?.(waitedMs);
+};
+
+const admissionEntrySink = new AsyncLocalStorage<() => void>();
+
+/**
+ * Run `fn` with `entered` called each time a corpus read it makes takes its
+ * place in the engine queue (before it waits for a slot), so a caller can
+ * submit a later read of its own behind it: within one caller, reads are
+ * admitted in the order they entered.
+ */
+export const runWithCorpusAdmissionEntrySink = <T>(
+  entered: () => void,
+  fn: () => T,
+): T => admissionEntrySink.run(entered, fn);
 
 /**
  * Run `fn` with the corpus reads it makes attributed to `caller`, so one
@@ -200,7 +273,8 @@ export const createCorpusSearchAdmission = ({
   }): Promise<CorpusSearchAdmission> => {
     const startedAt = now();
     const { inFlight, queued: queuedAhead } = budget.stats();
-    const patient = patientReads.getStore() === true;
+    const patientCounts = patientReads.getStore();
+    const patient = patientCounts !== undefined;
     if (
       !patient &&
       maxWaitMs !== undefined &&
@@ -220,6 +294,10 @@ export const createCorpusSearchAdmission = ({
     const waitSignal =
       signal === undefined ? waitLimit : AbortSignal.any([signal, waitLimit]);
     const request = { signal: waitSignal, rank: admissionRank(virtualStart) };
+    admissionEntrySink.getStore()?.();
+    if (patientCounts !== undefined) {
+      startWaiting(patientCounts, startedAt);
+    }
     let result = await budget.acquire(request);
     let retriedFullQueue = false;
     if (patient) {
@@ -236,7 +314,13 @@ export const createCorpusSearchAdmission = ({
     }
     leaveFlow(caller);
     const waitedMs = now() - startedAt;
+    if (patientCounts !== undefined) {
+      stopWaiting(patientCounts, startedAt + waitedMs);
+    }
     if (result.type === "admitted") {
+      if (patientCounts !== undefined) {
+        patientCounts.admitted += 1;
+      }
       virtualNow = Math.max(virtualNow, virtualStart);
       const admittedAt = now();
       return {
@@ -253,6 +337,9 @@ export const createCorpusSearchAdmission = ({
     const { queued } = budget.stats();
     if (result.reason !== "aborted") {
       return { type: "refused", reason: "busy", waitedMs, queued };
+    }
+    if (patientCounts !== undefined) {
+      patientCounts.leftQueued += 1;
     }
     return signal?.aborted === true
       ? {
@@ -271,7 +358,17 @@ export const createCorpusSearchAdmission = ({
         };
   };
 
-  return { acquire, estimatedWaitMs, stats: budget.stats };
+  /**
+   * Whether `reads` more reads would each be admitted at once, queueing
+   * behind no one: that many slots are free and nothing is waiting. Read from
+   * the queue's state, never by entering it.
+   */
+  const hasRoomFor = (reads: number): boolean => {
+    const { inFlight, queued } = budget.stats();
+    return queued === 0 && slots - inFlight >= reads;
+  };
+
+  return { acquire, estimatedWaitMs, hasRoomFor, stats: budget.stats };
 };
 
 export type CorpusSearchAdmissionGate = ReturnType<

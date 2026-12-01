@@ -53,13 +53,22 @@
  * take it first too), so a runner transaction never waits on a lock the flip
  * holds while holding one the flip wants.
  *
+ * Ranges. A pass is split into key ranges (the store), so one large route is
+ * walked by several workers at once: a worker takes the next route round
+ * robin, and in it the first range that is neither ended in the pass nor
+ * walked by another worker of the run. The run learns a pass's ranges from
+ * the pages that read it; until a pass's first page lays them out, only its
+ * first range is walked. Two runs on one route may take the same range; the
+ * slower page of it is `superseded`, never recorded twice.
+ *
  * Page size. Each route keeps its own census page size, adapted to how long
  * its census reads take (`nextCorpusIndexRouteCensusPageSize`), unless the
- * caller fixes one. A size is not part of a pass, so a run resumes a pass
- * another run walked at any size.
+ * caller fixes one.
  *
  * Paced by the caller's governor (`admit`), one unit per page and per repair,
- * and by a bounded number of routes walked at once. Engine failures and
+ * and by a bounded number of pages in flight at once (`concurrency`): set it
+ * to the process's engine search slots, since a page beyond them waits for a
+ * slot inside its census's own timeout. Engine failures and
  * transient database failures back off per route; a route the manifest no
  * longer lets anyone walk, or whose index is missing or holds documents
  * PostgreSQL does not know, is set aside and named in the report.
@@ -94,6 +103,7 @@ import {
   logCorpusIndexRoutePassRestart,
   nextCorpusIndexRouteCensusPageSize,
 } from "@/api/lib/legal-search/corpus-index-route-proof";
+import { CORPUS_INDEX_ROUTE_PROOF_RANGES_MAX } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
 import {
   type CorpusIndexGenerationRouteProofs,
   type CorpusIndexRoute,
@@ -346,6 +356,16 @@ type SetAside =
   | { type: "index_missing"; until: number }
   | { type: "unknown_documents"; documents: number; until: number };
 
+/**
+ * The ranges of a route's pass as the run last read them: the pass, how many
+ * ranges it has (null until its first page lays them out), which ended.
+ */
+type RangeLayout = {
+  passNumber: number;
+  count: number | null;
+  completed: Set<number>;
+};
+
 type CorpusIndexRouteProofRouteReport = {
   route: CorpusIndexRoute;
   /** Whether the run's latest reading of the proofs found this one current. */
@@ -364,6 +384,9 @@ type CorpusIndexRouteProofRouteReport = {
   setAside: SetAside | null;
   /** A failed or refused page waits until this instant before the next. */
   backoffUntil: number;
+  layout: RangeLayout;
+  /** Ranges a worker of this run is walking now. */
+  walking: Set<number>;
   /** The route's census page size. */
   pageSize: CorpusIndexRouteCensusPageSize;
 };
@@ -431,8 +454,16 @@ export type CorpusIndexRouteProofRunOptions = {
    * generation alone.
    */
   selection: CorpusIndexRouteProofSelection;
-  /** Routes walked at once; their transactions still run one at a time. */
+  /**
+   * Pages in flight at once, over every route and range; their transactions
+   * still run one at a time.
+   */
   concurrency: number;
+  /**
+   * How many key ranges a pass this run lays out may have at most (default
+   * one: the whole route walked by one cursor).
+   */
+  rangesPerRoute?: number;
   /** How long the fence may stay held before the run stops. */
   fencePatienceMs: number;
   /**
@@ -479,7 +510,10 @@ type Walk = {
   stop: CorpusIndexRouteProofStop | null;
   lockRefusedSince: number | null;
   next: number;
-  busy: Set<RouteReport>;
+  /** Pages in flight. */
+  inFlight: number;
+  /** Resolved, and replaced, each time a page in flight settles. */
+  pageSettled: PromiseWithResolvers<void>;
   /** When an `untilCurrent` run reads the proofs again (`now()`). */
   refreshAt: number;
   /** Readings of the proofs started, and the latest one applied. */
@@ -499,18 +533,34 @@ const dueAt = (report: RouteReport): number =>
 const heldCurrent = (walk: Walk, report: RouteReport): boolean =>
   walk.options.untilCurrent && report.current;
 
-const walkable = (walk: Walk, report: RouteReport, at: number): boolean => {
-  if (report.setAside?.type === "refused" || heldCurrent(walk, report)) {
-    return false;
+/**
+ * The first range of the route's pass that has not ended and no worker is
+ * walking, or null. Before the pass's ranges are laid out, only the first.
+ */
+const freeRange = (report: RouteReport): number | null => {
+  const { count, completed } = report.layout;
+  for (let range = 0; range < (count ?? 1); range += 1) {
+    if (!completed.has(range) && !report.walking.has(range)) {
+      return range;
+    }
   }
-  return !walk.busy.has(report) && dueAt(report) <= at;
+  return null;
 };
 
-/** The next route to walk, round robin, or how long to wait for one. */
-const takeRoute = (
+const waiting = (walk: Walk, report: RouteReport): boolean =>
+  report.setAside?.type === "refused" || heldCurrent(walk, report);
+
+/** The next route and range to walk, round robin, or how long to wait. */
+const takeRange = (
   walk: Walk,
 ):
-  | { type: "route"; report: RouteReport }
+  | { type: "range"; report: RouteReport; range: number }
+  /**
+   * Nothing to walk until a page in flight settles, which may free a range,
+   * or until `ms` from now, when a route set aside or backing off is due
+   * again (null when none is).
+   */
+  | { type: "settle"; ms: number | null }
   | { type: "wait"; ms: number }
   | { type: "none" } => {
   const at = walk.options.now();
@@ -518,36 +568,43 @@ const takeRoute = (
   for (let offset = 0; offset < reports.length; offset += 1) {
     const index = (walk.next + offset) % reports.length;
     const report = reports[index] ?? panic("Route index out of range");
-    if (walkable(walk, report, at)) {
+    const range =
+      waiting(walk, report) || dueAt(report) > at ? null : freeRange(report);
+    if (range !== null) {
       walk.next = index + 1;
-      return { type: "route", report };
+      return { type: "range", report, range };
     }
   }
   const waits = reports.flatMap((report) =>
-    report.setAside?.type === "refused" ||
-    heldCurrent(walk, report) ||
-    walk.busy.has(report)
+    waiting(walk, report) || freeRange(report) === null
       ? []
       : [dueAt(report) - at],
   );
-  if (waits.length === 0) {
-    return walk.busy.size > 0
-      ? { type: "wait", ms: IDLE_POLL_MS }
-      : { type: "none" };
+  const due = waits.length === 0 ? null : Math.max(Math.min(...waits), 0);
+  // A page in flight may lay out its pass's ranges or end its route's pass,
+  // giving a waiting worker a range at once, so the worker waits for it, or
+  // for the next route due, whichever comes first.
+  if (walk.inFlight > 0) {
+    return { type: "settle", ms: due };
   }
-  return { type: "wait", ms: Math.max(Math.min(...waits), 0) };
+  return due === null ? { type: "none" } : { type: "wait", ms: due };
 };
 
-const stepOf = async (walk: Walk, report: RouteReport): Promise<Step> => {
+const stepOf = async (
+  walk: Walk,
+  report: RouteReport,
+  range: number,
+): Promise<Step> => {
   const { options } = walk;
-  const { route } = report;
   const ran = await Result.tryPromise({
     try: async () =>
       await advanceCorpusIndexRouteProof({
         runInTransaction: walk.runInTransaction,
-        client: options.clientFor(route),
+        client: options.clientFor(report.route),
         admit: options.admit,
-        route,
+        route: report.route,
+        range,
+        ranges: options.rangesPerRoute ?? 1,
         limit: options.pageLimit ?? report.pageSize.limit,
       }),
     catch: (cause) => cause,
@@ -595,8 +652,13 @@ const settle = (
   switch (advance.type) {
     case "advanced":
     case "phase_completed":
-    case "superseded":
+    case "range_completed":
+    case "range_idle":
       report.setAside = null;
+      return false;
+    case "superseded":
+      // Another page moved the pass after this one read the engine, so this
+      // page's observation is older than whatever set the route aside.
       return false;
     case "proven":
       report.proofs += 1;
@@ -637,6 +699,51 @@ const settle = (
       advance satisfies never;
       return panic("Unhandled route proof advance");
   }
+};
+
+/** A pass the run knows only by its number: its ranges are not read yet. */
+const unknownLayout = (passNumber: number): RangeLayout => ({
+  passNumber,
+  count: null,
+  completed: new Set(),
+});
+
+/**
+ * Learn the route's ranges from what one page read. A page of a later pass
+ * replaces what the run knew, one of the same pass adds the ranges it saw
+ * ended, an older one says nothing. A page that proved the route moved it to
+ * a new pass whose ranges are not laid out yet. A page that repaired drift
+ * may or may not have moved it (a repair that changed nothing revokes
+ * nothing), so the run forgets that pass's ranges but not its number: the
+ * next page's reading, of the same pass or a later one, lays them out again.
+ * Either applies only to a page of the pass the run knows or a later one, so
+ * a page delayed past a later pass's reading moves nothing back.
+ */
+const learnLayout = (
+  report: RouteReport,
+  { advance, layout }: CorpusIndexRouteProofPage,
+): void => {
+  if (layout !== null && layout.passNumber >= report.layout.passNumber) {
+    const completed =
+      layout.passNumber === report.layout.passNumber
+        ? new Set([...report.layout.completed, ...layout.completed])
+        : new Set(layout.completed);
+    report.layout = {
+      passNumber: layout.passNumber,
+      count: layout.count,
+      completed,
+    };
+  }
+  if (advance.type !== "proven" && advance.type !== "drift_repaired") {
+    return;
+  }
+  const pagePass = layout?.passNumber ?? report.layout.passNumber;
+  if (pagePass < report.layout.passNumber) {
+    return;
+  }
+  report.layout = unknownLayout(
+    advance.type === "proven" ? pagePass + 1 : pagePass,
+  );
 };
 
 /** Adapt the route's census page size to what one page's census took. */
@@ -699,6 +806,7 @@ const applyStep = async (
       );
       return;
     case "advanced": {
+      learnLayout(report, step.page);
       const proven = settle(walk.options, report, step.page.advance);
       if (walk.options.untilCurrent && (proven || now() >= walk.refreshAt)) {
         await refreshProofs(walk);
@@ -816,17 +924,17 @@ const refreshProofs = async (walk: Walk): Promise<void> => {
 };
 
 /**
- * One turn of a worker on what `takeRoute` gave it: with no route due, read
+ * One turn of a worker on what `takeRange` gave it: with no range due, read
  * the proofs again if an `untilCurrent` run's reading is due, or else wait,
  * never past the run's end nor (`untilCurrent`) past the next reading; with
  * a route, walk one page of it and apply what the page did.
  */
 const turn = async (
   walk: Walk,
-  taken: Exclude<ReturnType<typeof takeRoute>, { type: "none" }>,
+  taken: Exclude<ReturnType<typeof takeRange>, { type: "none" }>,
 ): Promise<void> => {
   const { now, sleep, budget, untilCurrent } = walk.options;
-  if (taken.type === "wait") {
+  if (taken.type === "settle" || taken.type === "wait") {
     if (untilCurrent && now() >= walk.refreshAt) {
       await refreshProofs(walk);
       return;
@@ -834,39 +942,69 @@ const turn = async (
     const until = untilCurrent
       ? Math.min(budget.endsAt, walk.refreshAt)
       : budget.endsAt;
-    await sleep(Math.min(taken.ms, Math.max(until - now(), 0)));
+    if (taken.type === "wait") {
+      await sleep(Math.min(taken.ms, Math.max(until - now(), 0)));
+      return;
+    }
+    // A worker waiting for a page to settle still wakes when the next route
+    // is due; a reading of the proofs that falls due meanwhile is taken on
+    // its next turn, as above.
+    await (taken.ms === null
+      ? walk.pageSettled.promise
+      : Promise.race([
+          walk.pageSettled.promise,
+          sleep(Math.min(taken.ms, Math.max(until - now(), 0))),
+        ]));
     return;
   }
-  const { report } = taken;
-  walk.busy.add(report);
+  const { report, range } = taken;
+  report.walking.add(range);
+  walk.inFlight += 1;
   walk.pages += 1;
   const paced = await walk.options.pace();
   if (paced.type !== "braked" && heldCurrent(walk, report)) {
     // A reading while the brake held this worker found the route current.
-    walk.busy.delete(report);
+    report.walking.delete(range);
+    walk.inFlight -= 1;
     walk.pages -= 1;
+    settlePage(walk);
     return;
   }
   const step: Step =
-    paced.type === "braked" ? paced : await stepOf(walk, report);
-  walk.busy.delete(report);
-  await applyStep(walk, report, step);
+    paced.type === "braked" ? paced : await stepOf(walk, report, range);
+  report.walking.delete(range);
+  // The page stays in flight until what it did is applied, a reading of the
+  // proofs included, so no other worker ends the run on the page budget
+  // before that reading decides how the run stops.
+  try {
+    await applyStep(walk, report, step);
+  } finally {
+    walk.inFlight -= 1;
+    settlePage(walk);
+  }
 };
 
-/** One worker: take the next due route, walk one page, until the run stops. */
+/** Wake the workers waiting for a page to settle. */
+const settlePage = (walk: Walk): void => {
+  const settled = walk.pageSettled;
+  walk.pageSettled = Promise.withResolvers();
+  settled.resolve();
+};
+
+/** One worker: take the next due range, walk one page, until the run stops. */
 const work = async (walk: Walk): Promise<void> => {
   const { now, budget } = walk.options;
   while (walk.stop === null) {
     // A page another worker reserved may still be handed back (its route
     // found current), so the page budget is spent only once none is held.
     const pagesSpent = walk.pages >= budget.pages;
-    if (now() >= budget.endsAt || (pagesSpent && walk.busy.size === 0)) {
+    if (now() >= budget.endsAt || (pagesSpent && walk.inFlight === 0)) {
       walk.stop = { type: "budget_spent" };
       return;
     }
     const taken = pagesSpent
       ? ({ type: "wait", ms: IDLE_POLL_MS } as const)
-      : takeRoute(walk);
+      : takeRange(walk);
     if (taken.type === "none") {
       walk.stop = { type: "nothing_to_walk" };
       return;
@@ -922,6 +1060,8 @@ const routeReports = (
       failures: 0,
       setAside: null,
       backoffUntil: 0,
+      layout: unknownLayout(0),
+      walking: new Set(),
       pageSize: initialCorpusIndexRouteCensusPageSize(),
     }));
   });
@@ -1062,13 +1202,19 @@ export const runCorpusIndexRouteProofs = async (
   options: CorpusIndexRouteProofRunOptions,
 ): Promise<CorpusIndexRouteProofRun> => {
   const { budget, concurrency } = options;
+  const ranges = options.rangesPerRoute ?? 1;
   if (
+    !Number.isSafeInteger(ranges) ||
+    ranges < 1 ||
+    ranges > CORPUS_INDEX_ROUTE_PROOF_RANGES_MAX ||
     !Number.isSafeInteger(concurrency) ||
     concurrency < 1 ||
     !Number.isSafeInteger(budget.pages) ||
     budget.pages < 0
   ) {
-    return panic("Route proof runner budget or concurrency out of range");
+    return panic(
+      "Route proof runner budget, concurrency or ranges out of range",
+    );
   }
   // Pages read and write under the fence; the run's own reports only read.
   const read = options.runInTransaction;
@@ -1132,14 +1278,20 @@ export const runCorpusIndexRouteProofs = async (
     stop: untilCurrentStop(options, judged, reports),
     lockRefusedSince: null,
     next: 0,
-    busy: new Set(),
+    inFlight: 0,
+    pageSettled: Promise.withResolvers(),
     refreshAt: options.now() + CORPUS_INDEX_ROUTE_PROOF_REFRESH_MS,
     refreshes: { started: 0, applied: 0 },
   };
   if (walk.stop === null && reports.length > 0) {
     await Promise.all(
       Array.from(
-        { length: Math.min(concurrency, reports.length) },
+        {
+          length: Math.min(
+            concurrency,
+            reports.length * (options.rangesPerRoute ?? 1),
+          ),
+        },
         async () => await work(walk),
       ),
     );

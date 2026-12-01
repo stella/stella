@@ -4,7 +4,6 @@ import { eq } from "drizzle-orm";
 import { member, organization, session, user } from "@/api/db/auth-schema";
 import { syntheticSessionControl } from "@/api/db/schema";
 import type { RootDatabase } from "@/api/db/types";
-import { env } from "@/api/env";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import {
   AUDIT_ACTION,
@@ -15,7 +14,7 @@ import { revokeMonitoringSessions } from "@/api/lib/auth-artifacts";
 import { sessionCookieName } from "@/api/lib/auth/auth-cookie-name";
 import { acceptProfessionalUse } from "@/api/lib/auth/professional-use";
 import { decidePinnedSessionLifetime } from "@/api/lib/auth/session-lifetime";
-import { createSignedSessionCookieValue } from "@/api/lib/auth/signed-session-cookie";
+import { signBetterAuthSessionCookie } from "@/api/lib/auth/signing-keys";
 import { createSafeId } from "@/api/lib/branded-types";
 import { readAccountProfileForExport } from "@/api/lib/db/account-row";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
@@ -163,10 +162,7 @@ export const createSyntheticSessionStore = (
       });
       return {
         cookieName: sessionCookieName(),
-        cookieValue: createSignedSessionCookieValue(
-          token,
-          env.BETTER_AUTH_SECRET,
-        ),
+        cookieValue: signBetterAuthSessionCookie(token),
         expiresAt: lifetime.expiresAt.toISOString(),
       };
     });

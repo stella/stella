@@ -2,6 +2,7 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import type { DataTag } from "@tanstack/react-query";
 import { afterAll, afterEach, expect, spyOn, test } from "bun:test";
 
+import type { AccountSsoSignInResponse } from "@stll/api-contract/sso";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
 
 import messages from "@/i18n/langs/en.json";
@@ -18,9 +19,11 @@ const { cleanup, fireEvent, render, screen, waitFor, within } =
 const { QueryClient, QueryClientProvider } =
   await import("@tanstack/react-query");
 const { IntlProvider } = await import("use-intl");
+const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { AuthenticatedUserProvider } =
   await import("@/lib/authenticated-user-context");
-const { linkedAccountsOptions } = await import("@/lib/account/queries");
+const { accountSsoSignInOptions, linkedAccountsOptions } =
+  await import("@/lib/account/queries");
 const { authCapabilitiesOptions } = await import("@/lib/auth-capabilities");
 const { SignInMethods } = await import("./sign-in-methods");
 
@@ -52,11 +55,18 @@ const capabilities = {
   reviewPasswordSignIn: false,
   bootstrap: false,
   social: { apple: false, google: true, microsoft: false },
-  enterpriseSso: false,
   transactionalEmail: true,
 };
 
-const mount = (accounts: LinkedAccountsData, social = capabilities.social) => {
+type SsoSignInData = AccountSsoSignInResponse;
+
+const NO_SSO: SsoSignInData = { identities: [], requiredOrganizations: [] };
+
+const mount = (
+  accounts: LinkedAccountsData,
+  social = capabilities.social,
+  sso: SsoSignInData = NO_SSO,
+) => {
   const client = new QueryClient({
     defaultOptions: {
       queries: { retry: false, staleTime: Infinity },
@@ -69,23 +79,26 @@ const mount = (accounts: LinkedAccountsData, social = capabilities.social) => {
     ...capabilities,
     social,
   });
+  client.setQueryData(accountSsoSignInOptions("user").queryKey, sso);
   const view = render(
     <QueryClientProvider client={client}>
       <IntlProvider locale="en" messages={messages}>
-        <AuthenticatedUserProvider
-          user={{
-            activeOrganizationId: "organization",
-            email: "member@example.test",
-            id: "user",
-            image: null,
-            name: "Member",
-            preferredName: null,
-            timezoneId: "UTC",
-            wordEditShortcut: null,
-          }}
-        >
-          <SignInMethods />
-        </AuthenticatedUserProvider>
+        <FormattingProvider locale="en" timeZone="UTC">
+          <AuthenticatedUserProvider
+            user={{
+              activeOrganizationId: "organization",
+              email: "member@example.test",
+              id: "user",
+              image: null,
+              name: "Member",
+              preferredName: null,
+              timezoneId: "UTC",
+              wordEditShortcut: null,
+            }}
+          >
+            <SignInMethods />
+          </AuthenticatedUserProvider>
+        </FormattingProvider>
       </IntlProvider>
     </QueryClientProvider>,
   );
@@ -306,4 +319,88 @@ test("a failed account refresh does not report a committed unlink as failed", as
     invalidation.mockRestore();
     fetch.mockRestore();
   }
+});
+
+const copy = messages.settings.account.signInMethods;
+
+const linkedSsoAccount = {
+  ...linkedGoogleAccount,
+  id: "sso-account",
+  accountId: "sso-subject",
+  providerId: "sso_example_saml",
+} satisfies LinkedAccountsData[number];
+
+const rowNamed = (name: string) => {
+  const row = screen
+    .getAllByRole("listitem")
+    .find((item) => item.textContent.includes(name));
+  if (row === undefined) {
+    throw new Error(`No sign-in method row named ${name}`);
+  }
+  return row;
+};
+
+test("an SSO identity shows its provider's name and logo and is managed by the organization", () => {
+  mount([linkedSsoAccount, linkedGoogleAccount], capabilities.social, {
+    identities: [
+      {
+        accountId: "sso-account",
+        providerId: "sso_example_saml",
+        displayName: "Example Entra",
+        brand: "microsoft",
+        organizationName: "Harbrook & Partners",
+      },
+    ],
+    requiredOrganizations: [],
+  });
+
+  expect(screen.queryByText("sso_example_saml")).toBeNull();
+  const row = rowNamed("Example Entra");
+  expect(row.textContent).toContain(copy.ssoManaged);
+  expect(row.querySelector("svg")).not.toBeNull();
+  expect(
+    within(row).queryByRole("button", { name: messages.common.disconnect }),
+  ).toBeNull();
+});
+
+test("an SSO identity without a display name is named after its organization", () => {
+  mount([linkedSsoAccount, linkedGoogleAccount], capabilities.social, {
+    identities: [
+      {
+        accountId: "sso-account",
+        providerId: "sso_example_saml",
+        displayName: null,
+        brand: null,
+        organizationName: "Harbrook & Partners",
+      },
+    ],
+    requiredOrganizations: [],
+  });
+
+  const name = copy.ssoName.replace("{organization}", "Harbrook & Partners");
+  const row = rowNamed(name);
+  expect(row.textContent).toContain(copy.ssoManaged);
+  expect(
+    within(row).queryByRole("button", { name: messages.common.disconnect }),
+  ).toBeNull();
+});
+
+test("the email code is a fallback, and says which organizations refuse it", () => {
+  mount([linkedGoogleAccount]);
+  const fallback = rowNamed(copy.emailCode);
+  expect(fallback.textContent).toContain(copy.emailCodeFallback);
+  expect(fallback.textContent).not.toContain("Harbrook & Partners");
+  cleanup();
+
+  mount([linkedGoogleAccount], capabilities.social, {
+    identities: [],
+    requiredOrganizations: [
+      { id: "org-required", name: "Harbrook & Partners" },
+    ],
+  });
+  const refused = rowNamed(copy.emailCode);
+  expect(refused.textContent).toContain(copy.emailCodeFallback);
+  expect(refused.textContent).toContain(
+    "Cannot be used for Harbrook & Partners, which requires SSO sign-in",
+  );
 });

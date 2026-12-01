@@ -26,10 +26,12 @@ test("line sums, rate breakdowns, and credit note reversals agree", () => {
       (lines) => {
         const invoice = calculateDocumentTotals({
           documentType: "invoice",
+          advanceDeductions: [],
           lines,
         }).unwrap();
         const credit = calculateDocumentTotals({
           documentType: "credit_note",
+          advanceDeductions: [],
           lines,
         }).unwrap();
 

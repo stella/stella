@@ -1346,7 +1346,7 @@
         "query": {
           "type": "string",
           "maxLength": 256,
-          "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, publisher label/null, verbatim enclosing headingPath and deep link. If none, matches.warnings names the words and next query. Replaces paging; no page/full."
+          "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
         },
         "resume_after": {
           "type": "string",
@@ -10711,9 +10711,8 @@
         },
         "name": {
           "type": "string",
-          "minLength": 1,
           "maxLength": 255,
-          "description": "Task name; required when creating"
+          "description": "Task name; use an empty string when unnamed"
         },
         "status": {
           "enum": ["open", "in_progress", "in_review", "done", "cancelled"],
@@ -13730,6 +13729,13 @@
                 "additionalProperties": true
               }
             },
+            "advanceDeductions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
             "totals": {
               "type": "object",
               "properties": {
@@ -13791,6 +13797,7 @@
             "timeEntries",
             "expenses",
             "lines",
+            "advanceDeductions",
             "totals"
           ]
         }

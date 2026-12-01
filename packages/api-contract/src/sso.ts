@@ -19,7 +19,18 @@ export type SsoProtocol = (typeof SSO_PROTOCOLS)[number];
 export const SSO_DOMAIN_TXT_VALUE_PREFIX = "stella-sso-verify=";
 
 /** DNS TXT verification subdomain host prefix. */
-export const SSO_DOMAIN_TXT_HOST_PREFIX = "_stella-verification.";
+const SSO_DOMAIN_TXT_HOST_PREFIX = "_stella-verification.";
+
+/** Builds the DNS TXT host and value an administrator must publish. */
+export const domainTxtInstruction = (
+  domain: string,
+  verificationToken: string,
+) => ({
+  txtHost: `${SSO_DOMAIN_TXT_HOST_PREFIX}${domain}`,
+  txtValue: verificationToken.startsWith(SSO_DOMAIN_TXT_VALUE_PREFIX)
+    ? verificationToken
+    : `${SSO_DOMAIN_TXT_VALUE_PREFIX}${verificationToken}`,
+});
 
 /** Domain verification states exposed to organization administrators. */
 export const SSO_DOMAIN_STATUSES = ["pending", "verified"] as const;
@@ -48,7 +59,76 @@ export const isSsoCallbackErrorCode = (
   value: string,
 ): value is SsoCallbackErrorCode => SSO_CALLBACK_ERROR_CODE_SET.has(value);
 
+/**
+ * A provider's direct sign-in link: the web's `/auth` page offering that
+ * provider's sign-in button.
+ */
+export const ssoLaunchUrl = ({
+  origin,
+  providerId,
+}: {
+  origin: string;
+  providerId: string;
+}): URL => {
+  const url = new URL("/auth", origin);
+  url.searchParams.set("sso", providerId);
+  return url;
+};
+
+/**
+ * The `/auth` search parameter, and its one value, with which the API's
+ * assertion consumer sends the browser back when the identity provider
+ * started the sign-in: the page then starts that provider's sign-in at once.
+ */
+export const SSO_PROVIDER_START_PARAM = "ssoStart";
+export const SSO_PROVIDER_START_VALUE = "provider";
+
+/** Where the assertion consumer sends a provider-started sign-in. */
+export const ssoProviderStartUrl = (launch: {
+  origin: string;
+  providerId: string;
+}): URL => {
+  const url = ssoLaunchUrl(launch);
+  url.searchParams.set(SSO_PROVIDER_START_PARAM, SSO_PROVIDER_START_VALUE);
+  return url;
+};
+
+/**
+ * The sign-in request field the page sends when it starts a sign-in on its
+ * own. The API admits it only in the browser the assertion consumer just
+ * sent back, for the same provider, and otherwise refuses it with
+ * {@link SSO_PROVIDER_START_REFUSED_CODE}.
+ */
+export const SSO_PROVIDER_START_FIELD = "providerStart";
+export const SSO_PROVIDER_START_REFUSED_CODE = "sso_provider_start_refused";
+
 /** Whether an organization requires SSO for member access. */
+/**
+ * Where the web's SSO sign-in asks the identity provider's callback to send
+ * the browser: the sign-in's destination on success; on failure, back to
+ * this provider's sign-in with that destination kept, the callback appending
+ * its error code. A destination that is not a same-origin path lands on the
+ * home page.
+ */
+export const ssoSignInReturnUrls = ({
+  origin,
+  providerId,
+  redirectTo,
+}: {
+  origin: string;
+  providerId: string;
+  redirectTo: string;
+}): { callbackURL: string; errorCallbackURL: string } => {
+  const target = redirectTo.startsWith("/") ? redirectTo : "/";
+  const errorUrl = new URL("/auth", origin);
+  errorUrl.searchParams.set("sso", providerId);
+  errorUrl.searchParams.set("redirectTo", target);
+  return {
+    callbackURL: `${origin}${target}`,
+    errorCallbackURL: errorUrl.toString(),
+  };
+};
+
 export const ORGANIZATION_SSO_POLICY_REQUIREMENTS = [
   "optional",
   "required",
@@ -161,9 +241,13 @@ export type TestOidcSsoProviderBody = v.InferOutput<
 /** The largest seat limit an organization's SSO policy accepts. */
 export const ORGANIZATION_SSO_SEAT_LIMIT_MAX = 100_000;
 
-export const updateOrganizationSsoPolicyBodySchema =
-  /* @__PURE__ */ v.strictObject({
-    requirement: v.picklist(ORGANIZATION_SSO_POLICY_REQUIREMENTS),
+/**
+ * A partial update: only the settings present change, so two administrators
+ * editing different settings never overwrite each other.
+ */
+export const updateOrganizationSsoPolicyBodySchema = /* @__PURE__ */ v.pipe(
+  v.strictObject({
+    requirement: v.optional(v.picklist(ORGANIZATION_SSO_POLICY_REQUIREMENTS)),
     provisioningMode: v.optional(
       v.picklist(ORGANIZATION_SSO_PROVISIONING_MODES),
     ),
@@ -177,7 +261,15 @@ export const updateOrganizationSsoPolicyBodySchema =
         ),
       ),
     ),
-  });
+  }),
+  v.check(
+    (body) =>
+      body.requirement !== undefined ||
+      body.provisioningMode !== undefined ||
+      body.seatLimit !== undefined,
+    "Change at least one SSO policy setting",
+  ),
+);
 
 export type UpdateOrganizationSsoPolicyBody = v.InferOutput<
   typeof updateOrganizationSsoPolicyBodySchema
@@ -325,10 +417,55 @@ export type OrganizationSsoSettingsResponse = v.InferOutput<
   typeof organizationSsoSettingsResponseSchema
 >;
 
+/** The identity providers whose real logo stella ships. */
+export const SSO_BRAND = {
+  microsoft: "microsoft",
+  google: "google",
+  okta: "okta",
+} as const;
+export type SsoBrand = (typeof SSO_BRAND)[keyof typeof SSO_BRAND];
+
+const MICROSOFT_ISSUER_HOST =
+  /^(?:sts\.windows\.net|login\.microsoftonline\.com)$/u;
+const GOOGLE_ISSUER_HOST = /^accounts\.google\.com$/u;
+/** Okta's SAML issuer host and its OIDC org hosts (also preview and EMEA). */
+const OKTA_ISSUER_HOST = /(?:^|\.)(?:okta|oktapreview|okta-emea)\.com$/u;
+
+/**
+ * The identity provider an issuer belongs to, read from the issuer's host:
+ * Microsoft (`sts.windows.net`, `login.microsoftonline.com`), Google
+ * (`accounts.google.com`) or Okta (`www.okta.com` for SAML, an org's
+ * `*.okta.com` for OIDC). Any other issuer has no logo.
+ */
+export const identifySsoBrand = (issuer: string): SsoBrand | null => {
+  const host = URL.parse(issuer)?.hostname.toLowerCase();
+  if (host === undefined) {
+    return null;
+  }
+  if (MICROSOFT_ISSUER_HOST.test(host)) {
+    return SSO_BRAND.microsoft;
+  }
+  if (GOOGLE_ISSUER_HOST.test(host)) {
+    return SSO_BRAND.google;
+  }
+  if (OKTA_ISSUER_HOST.test(host)) {
+    return SSO_BRAND.okta;
+  }
+  return null;
+};
+
 export const publicSsoProviderOptionSchema = v.object({
   providerId: v.string(),
   displayName: v.nullable(v.string()),
   protocol: v.picklist(SSO_PROTOCOLS),
+  /** The provider's logo, when stella ships it. */
+  brand: v.nullable(v.picklist(Object.values(SSO_BRAND))),
+  /**
+   * The organization's name and uploaded logo (a PNG, JPEG or WebP data
+   * URL), present only when the organization has a verified domain.
+   */
+  organizationName: v.nullable(v.string()),
+  organizationLogo: v.nullable(v.string()),
 });
 
 export type PublicSsoProviderOption = v.InferOutput<
@@ -391,4 +528,34 @@ export const parseSamlMetadataResponseSchema = /* @__PURE__ */ v.object({
 
 export type ParseSamlMetadataResponse = v.InferOutput<
   typeof parseSamlMetadataResponseSchema
+>;
+
+/** One of the account's sign-ins through an organization's SSO provider. */
+export const accountSsoIdentitySchema = /* @__PURE__ */ v.object({
+  /** The linked account row, as the account list names it. */
+  accountId: v.string(),
+  providerId: v.string(),
+  displayName: v.nullable(v.string()),
+  /** The provider's logo, when stella ships it. */
+  brand: v.nullable(v.picklist(Object.values(SSO_BRAND))),
+  /** The organization that manages the provider. */
+  organizationName: v.string(),
+});
+
+export type AccountSsoIdentity = v.InferOutput<typeof accountSsoIdentitySchema>;
+
+/**
+ * How SSO shapes an account's sign-in: its SSO identities, each managed by an
+ * organization, and the organizations it belongs to that admit only their own
+ * SSO sign-in.
+ */
+export const accountSsoSignInResponseSchema = /* @__PURE__ */ v.object({
+  identities: v.array(accountSsoIdentitySchema),
+  requiredOrganizations: v.array(
+    v.object({ id: v.string(), name: v.string() }),
+  ),
+});
+
+export type AccountSsoSignInResponse = v.InferOutput<
+  typeof accountSsoSignInResponseSchema
 >;

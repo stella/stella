@@ -15,9 +15,10 @@ test.each([
       verdict: { kind: "normal", signals: [] },
       query: async (statement, parameters) => {
         if (statement.includes("to_regclass")) {
-          return [{ installed: true }];
+          return [{ installed: true, calendar: true }];
         }
         expect(statement).toContain("max(id) - min(id) + 1");
+        expect(statement).toContain("case_law_calendar_deltas");
         expect(parameters).toEqual([8193]);
         return [{ pending }];
       },
@@ -42,7 +43,7 @@ test.each(["throw", "invalid", "count-throw", "count-invalid"])(
       verdict: { kind: "normal", signals: [] },
       query: async (statement) => {
         if (failure.startsWith("count-") && statement.includes("to_regclass")) {
-          return [{ installed: true }];
+          return [{ installed: true, calendar: true }];
         }
         if (failure === "throw" || failure === "count-throw") {
           throw new TypeError("read failed");
@@ -55,12 +56,29 @@ test.each(["throw", "invalid", "count-throw", "count-invalid"])(
   },
 );
 
+test("before the calendar queue exists, only the population queue is read", async () => {
+  const statements: string[] = [];
+  const verdict = await admitCaseLawPopulationMaintenance({
+    tableName: "case_law_decisions",
+    clock: () => 0,
+    verdict: { kind: "normal", signals: [] },
+    query: async (statement) => {
+      statements.push(statement);
+      return statement.includes("to_regclass")
+        ? [{ installed: true, calendar: false }]
+        : [{ pending: 3 }];
+    },
+  });
+  expect(verdict.kind).toBe("normal");
+  expect(statements.at(1)).not.toContain("case_law_calendar_deltas");
+});
+
 test("a successful pre-migration absence preserves an injected stop verdict", async () => {
   const verdict = await admitCaseLawPopulationMaintenance({
     tableName: "case_law_decisions",
     clock: () => 0,
     verdict: { kind: "stop", signals: [] },
-    query: async () => [{ installed: false }],
+    query: async () => [{ installed: false, calendar: false }],
   });
   expect(verdict.kind).toBe("stop");
   expect(verdict.signals.at(0)?.kind).toBe("not_configured");

@@ -304,16 +304,19 @@ When a screen needs a look the components lack, add it once here and in
 | Keyboard shortcut                                                  | `Kbd keys={["mod", "K"]}` (platform spelling); `MenuShortcut`, `TooltipPopup shortcut`                                                                                                                        |
 | Menu row that navigates                                            | `MenuLinkItem` (an `<a>`)                                                                                                                                                                                     |
 | Fact with no value                                                 | `DetailsItem` with empty children (draws a dash)                                                                                                                                                              |
+| Task name in a card, table, inspector or mobile list               | `@stll/ui/task-name` renders the task name or a muted label in the viewer’s language. `useTaskDisplayName` supplies the label for titles and accessibility text.                                              |
 | Quiet disclosure line                                              | `AccordionTrigger variant="muted"`                                                                                                                                                                            |
 | Disclosure inside a dialog or card                                 | `AccordionTrigger`/`AccordionPanel` `size="sm"`                                                                                                                                                               |
 | Choice row or card around a radio                                  | `Label variant="choice"` / `"choice-card"`                                                                                                                                                                    |
 | Short label and value record                                       | `DetailsGrid variant="list"` (+ `orientation`), or `DetailsListFace` for fixed horizontal rows                                                                                                                |
+| Colour dot in a kanban column header                               | `KanbanColumnColorSwatch` (`color`)                                                                                                                                                                           |
 | Small muted caption in a filter bar or dense form                  | `Label variant="muted"`                                                                                                                                                                                       |
 | One-line or compact form                                           | `Form layout="inline"`, `density="snug" \| "compact"`                                                                                                                                                         |
 | Borderless field in a line of text                                 | `Input inline`, `Textarea inline` (one class: `INLINE_FIELD_CLASS_NAME`)                                                                                                                                      |
 | Fixed-height text area in a row or cell                            | `Textarea fieldSizing="fixed"`                                                                                                                                                                                |
 | Number with a unit; stepping number                                | `NumberInput suffix`; it reads as a spin button with its bounds                                                                                                                                               |
 | Screen a finished flow ends on (connected, signed in, declined)    | `OutcomeScreen` (`tone`, `counterpart`, `details`), with `OutcomeScreenFace` while loading                                                                                                                    |
+| Wide content (a table) on a phone held upright                     | `OrientationGate` (`fit`, `onReveal`), with `OrientationGateFace` while loading                                                                                                                               |
 | Effect, latest value, mount state, state reset on a key            | `@stll/ui/effects`: `useMountEffect`, `useExternalSyncEffect`, `useLayoutSyncEffect`, `useKeyedState`; DOM-observed state: `@stll/ui/effects-dom` (`useLayoutMeasurement`, `useIntersecting`, `useObjectUrl`) |
 | Several refs on one element                                        | `@stll/ui/effects-refs`: `useComposedRefs` (stable while its refs are; never `composeRefs` during render)                                                                                                     |
 | A small control renders small type itself; do not add `text-xs` to |
@@ -398,6 +401,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `LandingBoxPending` `box`: `composer`, `search`
 - `LandingItemText` `iconTone`: `matter`, `muted`
 - `LandingRowIcon` `tone`: `matter`, `muted`
+- `ListItem` `layout`: `inline`, `wrap`
 - `ListItemDescription` `variant`: `code`, `paragraph`, `text`
 - `ListItemMedia` `variant`: `icon`, `initial`
 - `ListItemSkeleton` `trailing`: `text`
@@ -407,6 +411,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `Loader` `size`: `lg`, `md`, `sm`
 - `Loader` `variant`: `decorative`, `status`
 - `MatterIcon` `variant`: `all`, `none`
+- `OrientationGate`, `OrientationGateFace` `fit`: `container`, `free-space`
 - `OutcomeScreen` `surface`: `embedded`, `page`
 - `OutcomeScreen` `tone`: `error`, `success`
 - `OutlineRail` `presentation`: `panel`, `popover`, `rail`
@@ -452,7 +457,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `TableChart` `xMode`: `category`, `numeric`
 - `TableHeader` `surface`: `muted`, `plain`
 - `TabsList` `variant`: `default`, `underline`
-- `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `rowTitle`, `section`, `title`
+- `TaskName`, `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `rowTitle`, `section`, `title`
 - `TextMark` `state`: `active`, `matched`, `rest`
 - `TextMark` `tone`: `destructive`, `muted`, `option-green`, `option-purple`, `option-red`, `option-sky`, `option-violet`, `option-yellow`, `success`, `warning`
 - `TextMark` `variant`: `dotted`, `fill`, `strike`, `underline`, `wavy`

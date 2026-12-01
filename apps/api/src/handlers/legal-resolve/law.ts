@@ -28,23 +28,29 @@ import {
 import { readStatuteQueryReferences } from "@stll/api-contract/statute-query-intent";
 import { statuteAnchorKindPrefix } from "@stll/legal-ast/statute-anchor-scheme";
 import { actIssuedFrom, pickNamedAct } from "@stll/legal-atlas/act-titles";
-import { CZ_PROFILE } from "@stll/legal-atlas/cz-provision-citation-profile";
 import {
   locateGazetteCitations,
   PROVISION_CITATION_GRAMMARS,
 } from "@stll/legal-atlas/provision-citation-grammars";
 import {
-  type JurisdictionProfile,
+  type AdmittedProvisionJurisdiction,
   SECTION_UNITS,
   type SectionTermSpec,
   type SectionUnit,
   type WorkIdentifier,
 } from "@stll/legal-atlas/provision-citation-profile";
 import {
+  ADMITTED_PROVISION_PROFILES,
+  type AdmittedProfile,
+  assertAdmittedProfile,
+} from "@stll/legal-atlas/provision-citation-profiles";
+import {
   nominativeTitle,
+  readSectionSubdivisions,
+  renderProvisionAnchor,
+  renderSubdivisionCitation,
   resolveActCitation,
 } from "@stll/legal-atlas/provision-citation-resolve";
-import { SK_PROFILE } from "@stll/legal-atlas/sk-provision-citation-profile";
 import { todayFor } from "@stll/time";
 
 import type { LawReadAdmission } from "@/api/handlers/legal-resolve/admission";
@@ -60,23 +66,40 @@ import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 
 type LawProfile = {
-  citation: JurisdictionProfile;
+  /** Only an admitted profile: this resolver serves request paths. */
+  citation: AdmittedProfile;
   queryCountry: StatuteGazetteCountry;
-  gazette: (typeof PROVISION_CITATION_GRAMMARS)[JurisdictionProfile["jurisdiction"]]["gazette"];
+  gazette: (typeof PROVISION_CITATION_GRAMMARS)[AdmittedProvisionJurisdiction]["gazette"];
 };
 
-const LAW_PROFILES = {
+const LAW_PROFILE_ENTRIES = {
   CZE: {
-    citation: CZ_PROFILE,
+    citation: ADMITTED_PROVISION_PROFILES.CZE,
     queryCountry: "cze",
     gazette: PROVISION_CITATION_GRAMMARS.CZE.gazette,
   },
   SVK: {
-    citation: SK_PROFILE,
+    citation: ADMITTED_PROVISION_PROFILES.SVK,
     queryCountry: "svk",
     gazette: PROVISION_CITATION_GRAMMARS.SVK.gazette,
   },
-} as const satisfies Record<JurisdictionProfile["jurisdiction"], LawProfile>;
+} as const satisfies Record<AdmittedProvisionJurisdiction, LawProfile>;
+
+for (const profile of Object.values(LAW_PROFILE_ENTRIES)) {
+  Object.freeze(profile);
+}
+
+/**
+ * The law resolvers' profiles, frozen with each entry: each reads with the
+ * admitted registry's own profile object, checked once below, and nothing
+ * can swap one afterwards.
+ */
+export const LAW_PROFILES = Object.freeze(LAW_PROFILE_ENTRIES);
+
+// The law resolvers read with the admitted registry's own profile objects.
+for (const { citation } of Object.values(LAW_PROFILES)) {
+  assertAdmittedProfile(citation);
+}
 
 type LawResolveInput = {
   citation?: string | undefined;
@@ -235,17 +258,26 @@ const readCitedAct = async ({
     : { type: "unresolved", actName: read.actName };
 };
 
-type CitedProvision = { anchor: string; section: string };
+type CitedProvision = {
+  /** The section or article the preview is read under. */
+  anchor: string;
+  /** The subdivision cited inside it (`par_52-pism_g`), if any. */
+  citedAnchor: string | undefined;
+  section: string;
+};
 
 /**
  * The provisions a cited number may name, most likely first. The words that
  * introduce a number (`§`, `čl.`, `článok`) are the profile's own; an act
  * numbers its provisions by section or by article, never both, so a bare
- * number names a section, else the article of that number.
+ * number names a section, else the article of that number. Subdivisions
+ * written after the number (`odst. 2 písm. g)`) are read by the citation
+ * profile's own grammar and name the cited unit inside the provision; any
+ * other text after the number names nothing.
  */
 const citedProvisions = (
   section: string,
-  profile: JurisdictionProfile,
+  profile: AdmittedProfile,
 ): readonly CitedProvision[] => {
   const written = section.trim();
   const folded = written.toLocaleLowerCase(profile.language);
@@ -258,23 +290,45 @@ const citedProvisions = (
       term = candidate;
     }
   }
-  const match = /^(\d+)\s*([a-z])?$/iu.exec(
-    written.slice(term?.text.length ?? 0).trim(),
-  );
+  const cited = written.slice(term?.text.length ?? 0).trim();
+  // The designator alone; what follows it is the subdivision path.
+  const match = /^(\d+)(?:\s?([a-z])(?!\p{L}))?/iu.exec(cited);
   const number = match?.at(1);
-  if (number === undefined) {
+  const subdivisions =
+    match === null
+      ? null
+      : readSectionSubdivisions(cited.slice(match[0].length), profile);
+  const sectionNumber = parseIntegerToken(number, { sign: "unsigned" });
+  if (number === undefined || subdivisions === null || sectionNumber.isErr()) {
     return [];
   }
-  const designator = `${number}${match?.at(2)?.toLowerCase() ?? ""}`;
+  const suffix = match?.at(2)?.toLowerCase() ?? null;
+  const designator = `${number}${suffix ?? ""}`;
+  const subdivided =
+    subdivisions.subsection !== null ||
+    subdivisions.letter !== null ||
+    subdivisions.point !== null;
+  const spelledSubdivisions = renderSubdivisionCitation(profile, subdivisions);
   const units: readonly SectionUnit[] =
     term === undefined ? SECTION_UNITS : [term.unit];
-  return units.map((unit) => ({
-    anchor: `${statuteAnchorKindPrefix(profile.anchor, unit)}${designator}`,
-    section:
+  return units.map((unit) => {
+    const named =
       unit === "section"
         ? designator
-        : `${profile.citationTerms.article} ${designator}`,
-  }));
+        : `${profile.citationTerms.article} ${designator}`;
+    return {
+      anchor: `${statuteAnchorKindPrefix(profile.anchor, unit)}${designator}`,
+      citedAnchor: subdivided
+        ? renderProvisionAnchor(profile, {
+            unit,
+            section: sectionNumber.value,
+            sectionSuffix: suffix,
+            ...subdivisions,
+          })
+        : undefined,
+      section: subdivided ? `${named} ${spelledSubdivisions}` : named,
+    };
+  });
 };
 
 const collectionKey = (collection: string) =>
@@ -482,10 +536,17 @@ const createLawResolver =
       const preview = await readPreview({
         documentId: expression.id,
         anchor: provision.anchor,
-        citedAnchor: undefined,
+        citedAnchor: provision.citedAnchor,
         legislationDb,
       });
-      return "blocks" in preview
+      // A preview falls back to the whole provision when the cited unit is
+      // not in it, so a cited subdivision counts only when its own block is
+      // there: `§ 52 písm. z)` never answers with all of § 52.
+      return "blocks" in preview &&
+        (provision.citedAnchor === undefined ||
+          preview.blocks.some(
+            ({ anchorId }) => anchorId === provision.citedAnchor,
+          ))
         ? { section: provision.section, preview }
         : await readCited(rest);
     };
@@ -581,6 +642,7 @@ const HUNGARIAN_LAW_GRAMMAR: LawGrammar = {
   citedProvisions: (section) =>
     readHungarianProvision(section).map(({ unit, designator }) => ({
       anchor: `${statuteAnchorKindPrefix(STATUTE_ANCHOR_SCHEMES.HUN, unit)}${designator}`,
+      citedAnchor: undefined,
       section: `${designator}. ${unit === "section" ? "§" : "cikk"}`,
     })),
 };
@@ -593,19 +655,20 @@ export const resolveSlovakLaw = createLawResolver(
 );
 export const resolveHungarianLaw = createLawResolver(HUNGARIAN_LAW_GRAMMAR);
 
-const unavailable: LawResolver = async () =>
+/** The resolver of a jurisdiction no law reader serves. */
+export const unavailableLawResolver: LawResolver = async () =>
   await Promise.resolve({ status: "country_unavailable" });
 
-const LAW_RESOLVERS = {
-  AUT: unavailable,
-  BRA: unavailable,
+export const LAW_RESOLVERS = {
+  AUT: unavailableLawResolver,
+  BRA: unavailableLawResolver,
   CZE: resolveCzechLaw,
-  EU: unavailable,
-  GBR: unavailable,
+  EU: unavailableLawResolver,
+  GBR: unavailableLawResolver,
   HUN: resolveHungarianLaw,
-  POL: unavailable,
+  POL: unavailableLawResolver,
   SVK: resolveSlovakLaw,
-  USA: unavailable,
+  USA: unavailableLawResolver,
 } as const satisfies Record<PublicCountry, LawResolver>;
 
 type ResolveLawCitationOptions = {

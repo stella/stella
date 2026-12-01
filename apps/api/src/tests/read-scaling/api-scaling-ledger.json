@@ -45,10 +45,6 @@
       "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
     },
     {
-      "id": "GET /v1/case/decisions",
-      "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
-    },
-    {
       "id": "GET /v1/case/decisions/:decisionId",
       "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
     },
@@ -78,10 +74,6 @@
     },
     {
       "id": "GET /v1/case/decisions/facets",
-      "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
-    },
-    {
-      "id": "GET /v1/case/decisions/latest",
       "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
     },
     {
@@ -1715,10 +1707,6 @@
       "reason": "New public SSO provider discovery route; pending write scaling harness coverage."
     },
     {
-      "id": "POST /v1/case/decisions/search",
-      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
-    },
-    {
       "id": "POST /v1/case/decisions/search/expand",
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
@@ -2424,6 +2412,10 @@
     },
     {
       "id": "POST /v1/organization-settings/deepl",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
+      "id": "POST /v1/organization-settings/desktop-ai-actions",
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
     {

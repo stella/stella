@@ -2821,9 +2821,9 @@ describe("OpenAI-compatible MCP tools", () => {
       const requests: { query: string; aggs: Record<string, unknown> }[] = [];
       searchDecisionsHandlerMock.mockImplementation(
         async ({ body }: Parameters<typeof searchCorpusIndexDecisions>[0]) => {
-          // The handler reads no aggregation for a body that opts out
-          // (`search-describe-result-set.test.ts` pins that side).
-          if (body.describeResultSet === false) {
+          // The handler reads no aggregation for a body that names no
+          // facets (`search.test.ts` pins that side).
+          if (body.facets === undefined) {
             return {
               facets: null,
               hits: [],
@@ -2850,9 +2850,7 @@ describe("OpenAI-compatible MCP tools", () => {
             decisionCountField: "document_id",
             excludedSourceIds: [],
             queryFor: () => body.query,
-            ...(body.facets === undefined
-              ? {}
-              : { requestedFacets: body.facets }),
+            requestedFacets: body.facets,
             totalQuery: body.query,
           });
           if (Result.isError(read)) {
@@ -2860,7 +2858,7 @@ describe("OpenAI-compatible MCP tools", () => {
           }
           return {
             facets:
-              body.facets?.length === 0
+              body.facets.length === 0
                 ? null
                 : { ...read.value.facets, courtYear: read.value.courtYear },
             hits: [],
@@ -3037,18 +3035,18 @@ describe("OpenAI-compatible MCP tools", () => {
           court: "Nejvyšší soud",
           dateFrom: "2024-01-01",
           decisionType: "judgment",
-          describeResultSet: false,
           limit: 5,
           sentenceAlignedExcerpt: true,
           headnotePresentation: "expanded",
           query: "shareholder dispute",
-          facets: [],
+          termDecisionCounts: true,
           sort: "newest",
           sourceId: "11111111-1111-4111-8111-111111111111",
         },
         caseLawDb: caseLawPublicReadDb,
         observer,
         signal: expect.any(AbortSignal),
+        callScope: expect.any(Object),
       });
 
       expect(parseToolPayload(result)).toEqual({
@@ -3381,6 +3379,20 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  /**
+   * The contract tests read every ERROR line, so the continuation runs on an
+   * in-memory store: a store the environment cannot reach in time would log
+   * its own error beside the one under test.
+   */
+  const contractContext = () =>
+    createContext({
+      testDependencies: {
+        caseLawSearchContinuation: createCaseLawContinuation({
+          store: createFakeContinuationStore().store,
+        }),
+      },
+    });
+
   test("an output with an undeclared key is stripped, returned, and logged as a defect", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
@@ -3403,7 +3415,7 @@ describe("OpenAI-compatible MCP tools", () => {
     try {
       const result = await handleMcpToolCall({
         args: { country: "CZE", queries: ["contract"] },
-        context: createContext(),
+        context: contractContext(),
         toolName: "search_case_law",
       });
 
@@ -3456,7 +3468,7 @@ describe("OpenAI-compatible MCP tools", () => {
     try {
       const result = await handleMcpToolCall({
         args: { country: "CZE", queries: ["contract"] },
-        context: createContext(),
+        context: contractContext(),
         toolName: "search_case_law",
       });
 
@@ -4110,6 +4122,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
+      callScope: expect.any(Object),
     });
   });
 
@@ -4815,7 +4828,7 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(JSON.stringify(result)).not.toContain("private read diagnostics");
     });
 
-    test("answers a continuation when every phrasing hit the deadline, however it expired", async () => {
+    test("answers a typed timeout when every phrasing hit the deadline, however it expired", async () => {
       searchDecisionsHandlerMock.mockImplementation(
         async ({ body: { query } }: { body: { query: string } }) => {
           if (query === "thrown") {
@@ -4837,8 +4850,10 @@ describe("OpenAI-compatible MCP tools", () => {
         toolName: "search_case_law",
       });
 
-      expect(result.isError).not.toBe(true);
-      expect(parseToolPayload(result)).toMatchObject({ status: "running" });
+      expect(validationEnvelope(result)).toMatchObject({
+        code: "public_read_timeout",
+        retryable: true,
+      });
       expect(JSON.stringify(result)).not.toContain("private read diagnostics");
     });
 
@@ -4898,7 +4913,7 @@ describe("OpenAI-compatible MCP tools", () => {
       );
     });
 
-    test("answers a continuation, not an error, when no phrasing finished", async () => {
+    test("answers a typed timeout, not a promise to keep running, when no phrasing finished", async () => {
       searchDecisionsHandlerMock.mockImplementation(async () => timedOut());
 
       const result = await handleMcpToolCall({
@@ -4913,10 +4928,9 @@ describe("OpenAI-compatible MCP tools", () => {
         toolName: "search_case_law",
       });
 
-      expect(result.isError).not.toBe(true);
-      expect(parseToolPayload(result)).toMatchObject({
-        status: "running",
-        phase: "not_started",
+      expect(validationEnvelope(result)).toMatchObject({
+        code: "public_read_timeout",
+        retryable: true,
       });
     });
 
@@ -5143,6 +5157,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
+      callScope: expect.any(Object),
     });
   });
 
@@ -7406,6 +7421,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
+      callScope: expect.any(Object),
     });
   });
 
@@ -8595,6 +8611,7 @@ describe("OpenAI-compatible MCP tools", () => {
       citations?: unknown;
       matches?: {
         hitCount: number;
+        numbering: "court" | "none";
         paragraphs: {
           hit?: true;
           url?: string;
@@ -8983,6 +9000,7 @@ describe("OpenAI-compatible MCP tools", () => {
               textSource: "ast",
               matches: {
                 hitCount: 1,
+                numbering: "court",
                 paragraphs: [
                   {
                     position: 3,
@@ -9196,6 +9214,8 @@ describe("OpenAI-compatible MCP tools", () => {
               textSource: "fulltext",
               matches: {
                 hitCount: 1,
+                // A printed "23." is a label, but no structure numbers it.
+                numbering: "none",
                 paragraphs: [
                   {
                     position: 1,
@@ -9717,6 +9737,8 @@ describe("OpenAI-compatible MCP tools", () => {
 
     expect(entry.decision?.matches).toEqual({
       hitCount: 1,
+      // No paragraph carries a court number: positions are not pinpoints.
+      numbering: "none",
       paragraphs: [
         {
           position: 1,

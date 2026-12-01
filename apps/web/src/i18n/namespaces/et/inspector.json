@@ -310,7 +310,6 @@
         "status": "Oleku muudatused"
       },
       "noMatches": "Ükski toiming ei vasta nendele filtritele.",
-      "noStatus": "Olek puudub",
       "none": "Toiminguid veel pole",
       "reasonUnrecorded": "Põhjust pole salvestatud: toiming tehti enne, kui põhjus muutus kohustuslikuks.",
       "runButton": "Kontrolli ajalugu",

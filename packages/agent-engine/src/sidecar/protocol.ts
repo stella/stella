@@ -10,12 +10,12 @@ import {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
   DESKTOP_RUNNER_APPROVAL_KINDS,
   DESKTOP_RUNNER_APPROVAL_MODES,
-  DESKTOP_RUNNER_FS_POLICIES,
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
   DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
-  DESKTOP_RUNNER_NETWORK_POLICIES,
+  DESKTOP_RUNNER_MODEL_INPUT_LIMITS,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   DESKTOP_RUNNER_RUN_OUTCOMES,
+  DESKTOP_RUNNER_RUN_SANDBOX,
   desktopRunnerAttachmentSchema,
   desktopRunnerQuestionAnswersSchema,
   harnessBoundarySchema,
@@ -48,7 +48,8 @@ import {
  *   is reported in `harness.process` before it is asked anything, and is
  *   used only after `harness.process_granted`. The report is sent again
  *   whenever a connection resumes a run whose process still runs.
- * - Unknown fields are ignored (objects strip them), except in `run.start`:
+ * - Unknown fields are ignored (objects strip them), except in `run.start`
+ *   and `completion.start`:
  *   its fields set what a run may read, write and reach, so one this holder
  *   does not know is refused rather than dropped, and the run never starts
  *   with fewer limits than the desktop sent. Unknown message types and
@@ -68,7 +69,7 @@ import {
  * `protocol.fixtures.json` holds valid and rejected examples of every message;
  * the desktop's serde types round-trip the same file.
  */
-export const SIDECAR_PROTOCOL = 8;
+export const SIDECAR_PROTOCOL = 9;
 
 /** How a run's turn continues the chat's native session (`run.start`). */
 export const SIDECAR_RUN_SESSION = {
@@ -96,6 +97,7 @@ export const SIDECAR_HOST_MESSAGE = {
   hello: "hello",
   harnessProbe: "harness.probe",
   runStart: "run.start",
+  completionStart: "completion.start",
   runInput: "run.input",
   runApproval: "run.approval",
   runAnswer: "run.answer",
@@ -409,8 +411,8 @@ export const sidecarHostMessageSchema = v.variant("type", [
       }),
     ]),
     policy: v.object({
-      network: v.picklist(DESKTOP_RUNNER_NETWORK_POLICIES),
-      fs: v.picklist(DESKTOP_RUNNER_FS_POLICIES),
+      network: v.literal(DESKTOP_RUNNER_RUN_SANDBOX.chat.network),
+      fs: v.literal(DESKTOP_RUNNER_RUN_SANDBOX.chat.fs),
       approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
       /** The websites the member always allows browser steps on; none when absent. */
       browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
@@ -421,6 +423,33 @@ export const sidecarHostMessageSchema = v.variant("type", [
       token: tokenSchema,
       expiresAt: instantSchema,
     }),
+  }),
+  /**
+   * A completion run (the runner protocol's `run.start` of kind
+   * `completion`): one tool-free turn over `messages` in an empty folder the
+   * holder makes and removes, with no MCP server, files or approvals. Its
+   * events and finish travel like a run's, and `run.cancel` stops it.
+   */
+  v.strictObject({
+    type: v.literal(SIDECAR_HOST_MESSAGE.completionStart),
+    runId: runIdSchema,
+    ...harnessLaunchEntries,
+    model: modelIdSchema,
+    reasoningEffort: v.nullable(v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS)),
+    instructions: v.pipe(v.string(), v.maxLength(65_536)),
+    messages: v.pipe(
+      v.array(modelMessageSchema),
+      v.minLength(1),
+      v.maxLength(MAX_RUN_MESSAGES),
+    ),
+    /** Images and PDFs to copy into the folder and hand the model. */
+    attachments: v.optional(
+      v.pipe(
+        v.array(desktopRunnerAttachmentSchema),
+        v.maxLength(DESKTOP_RUNNER_MODEL_INPUT_LIMITS.maxFiles),
+      ),
+    ),
+    outputSchema: v.optional(v.record(v.string(), v.unknown())),
   }),
   /**
    * A user message for the run's running turn, as the runner protocol's
@@ -521,6 +550,10 @@ export type SidecarHostHello = Extract<SidecarHostMessage, { type: "hello" }>;
 export type SidecarRunStart = Extract<
   SidecarHostMessage,
   { type: "run.start" }
+>;
+export type SidecarCompletionStart = Extract<
+  SidecarHostMessage,
+  { type: "completion.start" }
 >;
 export type SidecarRunInput = Extract<
   SidecarHostMessage,

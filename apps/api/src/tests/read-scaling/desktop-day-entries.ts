@@ -159,6 +159,11 @@ export const readFixtureDayEntries = async (
           organizationId: fixture.organizationId,
           userId: fixture.userId,
         },
+        {
+          featureId: "activity-timeline",
+          organizationId: fixture.organizationId,
+          userId: fixture.userId,
+        },
       ],
     }),
     consumedProof,

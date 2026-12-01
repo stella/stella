@@ -9,6 +9,12 @@ import { Temporal } from "@stll/time";
 import { envBase } from "@/api/env-base";
 import { toSafeId } from "@/api/lib/branded-types";
 import {
+  CORPUS_ENGINE_REQUEST_KIND,
+  emptyCorpusEngineTally,
+  runAsCorpusEngineRequest,
+  runWithCorpusEngineTally,
+} from "@/api/lib/legal-search/corpus-engine-answer";
+import {
   CORPUS_INDEX_CLUSTER_CONFIG,
   CORPUS_INDEX_COMMIT,
   CORPUS_INDEX_ENGINE_INGEST_MAX_BYTES,
@@ -232,11 +238,10 @@ test("q09 mutations cannot leak onto its read endpoint", async () => {
     CORPUS_INDEX_Q09_SEARCH_ENDPOINT: "http://localhost:7292",
   });
 
-  const result = await getCorpusIndexClient("q09").ingestCommittedBatch({
+  const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
     indexId: "case_law_v5_cs_sk",
     ndjson: '{"document_id":"a"}',
     observer: "unobserved",
-    commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
   });
 
   expect(result.type).toBe("committed");
@@ -680,6 +685,108 @@ test("search accepts a response without snippets", async () => {
   if (result.isOk()) {
     expect(result.value.numHits).toBe(1_197_000);
     expect(result.value.snippets).toEqual([]);
+  }
+});
+
+test("each answered search read reports the engine's own time, hits and splits under its kind", async () => {
+  const client = getCorpusIndexClient("q09");
+  const indexId = "case_law_v7_cs_sk";
+  const tally = emptyCorpusEngineTally();
+  await runWithCorpusEngineTally(tally, async () => {
+    responseBody = {
+      num_hits: 7,
+      hits: [],
+      elapsed_time_micros: 2500,
+      errors: [],
+    };
+    await runAsCorpusEngineRequest(
+      CORPUS_ENGINE_REQUEST_KIND.scan,
+      async () =>
+        await client.search({
+          observer: "unobserved",
+          indexId,
+          query: "text:smlouva",
+          maxHits: 0,
+        }),
+    );
+    responseBody = {
+      took: 12,
+      _shards: { total: 5, successful: 5, skipped: 0, failed: 0 },
+      hits: { total: { value: 3, relation: "eq" }, hits: [] },
+    };
+    await runAsCorpusEngineRequest(
+      CORPUS_ENGINE_REQUEST_KIND.scan,
+      async () =>
+        await client.scoredSearch({
+          observer: "unobserved",
+          indexId,
+          query: "text:smlouva",
+          from: 0,
+          size: 10,
+          fields: ["document_id"],
+          requiredFields: ["document_id"],
+        }),
+    );
+    responseBody = {
+      took: 4,
+      _shards: { total: 2, successful: 2, skipped: 0, failed: 0 },
+      aggregations: { decisions: { value: 3 } },
+    };
+    const counted = async () =>
+      await runAsCorpusEngineRequest(
+        CORPUS_ENGINE_REQUEST_KIND.counts,
+        async () =>
+          await client.aggregate({
+            observer: "unobserved",
+            indexId,
+            query: "text:smlouva",
+            filter: 'jurisdiction:"CZE"',
+            aggs: { decisions: { cardinality: { field: "document_id" } } },
+          }),
+      );
+    await counted();
+    // An answer the client refuses is no answer: nothing is reported.
+    responseBody = { took: 9, aggregations: [] };
+    expect((await counted()).isErr()).toBe(true);
+    // A read no caller names is counted as `other`.
+    responseBody = { num_hits: 1, hits: [], elapsed_time_micros: 1000 };
+    await client.search({
+      observer: "unobserved",
+      indexId,
+      query: "text:smlouva",
+      maxHits: 0,
+    });
+  });
+
+  expect(tally.scan).toEqual({
+    requests: 2,
+    engineMs: 14.5,
+    maxEngineMs: 12,
+    hits: 10,
+    maxHits: 7,
+    splits: 5,
+    maxSplits: 5,
+  });
+  expect(tally.counts).toEqual({
+    requests: 1,
+    engineMs: 4,
+    maxEngineMs: 4,
+    hits: 0,
+    maxHits: 0,
+    splits: 2,
+    maxSplits: 2,
+  });
+  expect(tally.other).toMatchObject({ requests: 1, engineMs: 1, hits: 1 });
+  for (const kind of [
+    "highlight",
+    "facets",
+    "pageWords",
+    "coverage",
+  ] as const) {
+    expect({ kind, requests: tally[kind].requests }).toEqual({
+      kind,
+      requests: 0,
+    });
   }
 });
 
@@ -2017,21 +2124,29 @@ const EXACT_RECEIPT_ANSWER = {
 } as const;
 
 const ingestOneDocument = async () =>
-  await getCorpusIndexClient("q09").ingestCommittedBatch({
+  await getCorpusIndexClient("q09").ingestQueuedBatch({
     indexId: "case_law_v5_cs_sk",
     ndjson: '{"document_id":"a"}',
     observer: "unobserved",
-    commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
   });
 
-test("a single ingester's refusal is sent again, and the commit counts it", async () => {
+test("a queued ingest sends a single ingester's refusal again, still without a commit wait", async () => {
   Object.assign(envBase, {
     CORPUS_INDEX_Q09_INGEST_TOPOLOGY: "single_ingester",
   });
   answerIngestsWith([NO_SHARDS_ANSWER, EXACT_RECEIPT_ANSWER]);
 
-  expect(await ingestOneDocument()).toEqual({ type: "committed", refusals: 1 });
-  expect(requests).toHaveLength(2);
+  const outcome = await getCorpusIndexClient("q09").ingestQueuedBatch({
+    indexId: "case_law_v5_cs_sk",
+    ndjson: '{"document_id":"a"}',
+    observer: "unobserved",
+  });
+
+  expect(outcome).toEqual({ type: "committed", refusals: 1 });
+  expect(requests.map(({ search }) => search)).toEqual([
+    `?commit=${CORPUS_INDEX_COMMIT.auto}`,
+    `?commit=${CORPUS_INDEX_COMMIT.auto}`,
+  ]);
 });
 
 test("behind remote ingesters the same answer is an unknown outcome, never sent again", async () => {
@@ -2076,57 +2191,21 @@ test("an ingest without a stated topology is refused before it is sent", async (
   expect(requests).toEqual([]);
 });
 
-test("final-generation ingest requires the exact committed V2 receipt", async () => {
+test("queued ingest requires the exact committed V2 receipt", async () => {
   responseBody = {
     num_docs_for_processing: 2,
     num_ingested_docs: 2,
     num_rejected_docs: 0,
   };
 
-  const result = await getCorpusIndexClient("q09").ingestCommittedBatch({
+  const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
     indexId: "case_law_v5_cs_sk",
     ndjson: '{"document_id":"a"}\n{"document_id":"b"}',
     observer: "unobserved",
-    commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
   });
 
   expect(result.type).toBe("committed");
-  expect(requests.at(0)?.search).toBe("?commit=wait_for");
-});
-
-test("the two final-generation ingests differ only in their commit mode", async () => {
-  responseBody = {
-    num_docs_for_processing: 2,
-    num_ingested_docs: 2,
-    num_rejected_docs: 0,
-  };
-  const client = getCorpusIndexClient("q09");
-  const ndjson = '{"document_id":"a"}\n{"document_id":"b"}';
-
-  expect(
-    (
-      await client.ingestCommittedBatch({
-        indexId: "case_law_v5_cs_sk",
-        ndjson,
-        observer: "unobserved",
-        commitTimeoutSecs:
-          CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
-      })
-    ).type,
-  ).toBe("committed");
-  expect(
-    (
-      await client.ingestQueuedBatch("case_law_v5_cs_sk", ndjson, "unobserved")
-    ).isOk(),
-  ).toBe(true);
-
-  // Both persist their acceptance, so both demand the exact receipt; only
-  // when that acceptance becomes visible differs, and that is the commit
-  // value. A queued call sent as `wait_for` would silently be the slow path.
-  expect(requests.map(({ search }) => search)).toEqual([
-    `?commit=${CORPUS_INDEX_COMMIT.waitFor}`,
-    `?commit=${CORPUS_INDEX_COMMIT.auto}`,
-  ]);
+  expect(requests.at(0)?.search).toBe(`?commit=${CORPUS_INDEX_COMMIT.auto}`);
 });
 
 test("queued ingest rejects a partial V2 receipt", async () => {
@@ -2136,14 +2215,14 @@ test("queued ingest rejects a partial V2 receipt", async () => {
     num_rejected_docs: 0,
   };
 
-  const result = await getCorpusIndexClient("q09").ingestQueuedBatch(
-    "case_law_v5_cs_sk",
-    '{"document_id":"a"}\n{"document_id":"b"}',
-    "unobserved",
-  );
+  const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
+    indexId: "case_law_v5_cs_sk",
+    ndjson: '{"document_id":"a"}\n{"document_id":"b"}',
+    observer: "unobserved",
+  });
 
-  expect(result.isErr()).toBe(true);
-  if (result.isErr()) {
+  expect(result.type).toBe("failed");
+  if (result.type === "failed") {
     expect(result.error.rejection).toBe("unknown");
   }
 });
@@ -2155,17 +2234,16 @@ test("an ingest receipt with zero ingested and rejected documents is definite", 
     num_rejected_docs: 2,
   };
 
-  const result = await getCorpusIndexClient("q09").ingestCommittedBatch({
+  const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
     indexId: "case_law_v5_cs_sk",
     ndjson: '{"document_id":"a"}\n{"document_id":"b"}',
     observer: "unobserved",
-    commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
   });
 
   expect(result.type === "failed" && result.error.rejection).toBe("definite");
 });
 
-test("final-generation ingest rejects missing or partial V2 counters", async () => {
+test("queued ingest rejects missing or partial V2 counters", async () => {
   for (const receipt of [
     { num_docs_for_processing: 2, num_rejected_docs: 0 },
     {
@@ -2180,11 +2258,10 @@ test("final-generation ingest rejects missing or partial V2 counters", async () 
     },
   ]) {
     responseBody = receipt;
-    const result = await getCorpusIndexClient("q09").ingestCommittedBatch({
+    const result = await getCorpusIndexClient("q09").ingestQueuedBatch({
       indexId: "case_law_v5_cs_sk",
       ndjson: '{"document_id":"a"}\n{"document_id":"b"}',
       observer: "unobserved",
-      commitTimeoutSecs: CORPUS_FINAL_INDEX_INDEXING_DEFAULT.commitTimeoutSecs,
     });
     expect(result.type).toBe("failed");
   }

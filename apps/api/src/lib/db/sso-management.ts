@@ -4,11 +4,13 @@ import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { randomBytes } from "node:crypto";
 
 import {
+  domainTxtInstruction,
+  identifySsoBrand,
   normalizeSsoDomain,
-  SSO_DOMAIN_TXT_HOST_PREFIX,
   SSO_DOMAIN_TXT_VALUE_PREFIX,
 } from "@stll/api-contract/sso";
 import type {
+  AccountSsoSignInResponse,
   OrganizationSsoDomainSummary,
   OrganizationSsoPolicyRequirement,
   OrganizationSsoProviderSummary,
@@ -17,16 +19,19 @@ import type {
   PublicSsoProviderOption,
   SsoProtocol,
 } from "@stll/api-contract/sso";
+import { ORGANIZATION_LOGO_RULES } from "@stll/auth-model";
 import { declareFingerprintFields } from "@stll/errors";
 import { slugify } from "@stll/text-normalize";
 
 import {
   account,
   member,
+  organization,
   organizationSsoDomain,
   organizationSsoPolicy,
   ssoProvider,
 } from "@/api/db/auth-schema";
+import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -35,36 +40,58 @@ import {
 } from "@/api/lib/db/aggregate-lock";
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
-  admitSsoOidcConfig,
-  admitSsoSamlConfig,
+  admitNewSsoOidcConfig,
+  admitNewSsoSamlConfig,
+  SAML_NAME_ID_FORMAT,
 } from "@/api/lib/db/sso-provider-config";
+import type { SamlNameIdFormat } from "@/api/lib/db/sso-provider-config";
 import {
   countOrganizationActiveSeats,
   listOrganizationPendingSsoMembers,
 } from "@/api/lib/db/sso-provisioning";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
-const domainTxtInstruction = (domain: string, token: string) => ({
-  txtHost: `${SSO_DOMAIN_TXT_HOST_PREFIX}.${domain}`,
-  txtValue: token.startsWith(SSO_DOMAIN_TXT_VALUE_PREFIX)
-    ? token
-    : `${SSO_DOMAIN_TXT_VALUE_PREFIX}${token}`,
-});
-
 const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
+
 const MAX_SSO_PROVIDERS_PER_ORG = 50;
+/** An organization without a policy row does not require SSO. */
+const DEFAULT_ORGANIZATION_SSO_REQUIREMENT: OrganizationSsoPolicyRequirement =
+  "optional";
 const MAX_SSO_DOMAINS_PER_ORG = 100;
+/** SSO identities and SSO-requiring memberships one account sign-in read holds. */
+const MAX_ACCOUNT_SSO_ROWS = 200;
 
 /** Entra ID's SAML issuer: its security token service, one per tenant. */
 const ENTRA_SAML_ISSUER =
   /^https:\/\/sts\.windows\.net\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/iu;
+/** Okta's SAML issuer: one per app integration. */
+const OKTA_SAML_ISSUER = /^http:\/\/www\.okta\.com\/[A-Za-z0-9]+$/u;
+/** Google Workspace's SAML issuer: one per Workspace account. */
+const GOOGLE_SAML_ISSUER =
+  /^https:\/\/accounts\.google\.com\/o\/saml2\?idpid=[A-Za-z0-9]+$/u;
+
+/** The identity provider product a SAML issuer belongs to. */
+type SamlProviderFamily = "entra" | "okta" | "google" | "other";
+
+const samlProviderFamily = (issuer: string): SamlProviderFamily => {
+  if (ENTRA_SAML_ISSUER.test(issuer)) {
+    return "entra";
+  }
+  if (OKTA_SAML_ISSUER.test(issuer)) {
+    return "okta";
+  }
+  if (GOOGLE_SAML_ISSUER.test(issuer)) {
+    return "google";
+  }
+  return "other";
+};
 
 /**
  * The plugin's SAML attribute mapping for Entra ID: the claim URIs Entra ID
- * sends by default, and keeps sending when an admin adds unnamespaced
- * claims. Other issuers keep the plugin's defaults (`email`, `givenName`,
- * `surname`, `displayName`). The email still falls back to the Name ID.
+ * sends by default. Other issuers keep the plugin's defaults (`email`,
+ * `givenName`, `surname`, `displayName`).
  */
 const ENTRA_SAML_MAPPING = {
   email: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
@@ -72,6 +99,43 @@ const ENTRA_SAML_MAPPING = {
   lastName: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
   name: "http://schemas.microsoft.com/identity/claims/displayname",
 } as const;
+
+type SamlFamilySettings = {
+  /**
+   * The Name ID format the AuthnRequest asks for and the SP metadata
+   * advertises. The Name ID is the account's key, so it must name the person
+   * for good; the email address comes from the email attribute.
+   */
+  identifierFormat: SamlNameIdFormat;
+  /** The attribute mapping; null keeps the plugin's defaults. */
+  mapping: typeof ENTRA_SAML_MAPPING | null;
+};
+
+/**
+ * What a settings-created SAML provider asks each identity provider family
+ * for, and how it reads the attributes.
+ *
+ * - Entra ID honours the requested format over the app's own Name ID setting
+ *   and, asked for `persistent`, "issues the NameID claim as a pairwise
+ *   identifier", one that "can be revoked, but is never reassigned" (single
+ *   sign-on SAML protocol). That holds with the app's default claims, whose
+ *   Name ID is the user principal name, so an admin need not change it.
+ * - Okta requires the app's Name ID format to match a requested one; its
+ *   guide sets `Persistent` with the immutable Okta user ID.
+ * - Google Workspace offers the primary email as its only built-in Name ID,
+ *   in the email-address format its guide sets.
+ * - Any other provider is asked for a persistent identifier, as its guide
+ *   says.
+ */
+const SAML_FAMILY_SETTINGS = {
+  entra: {
+    identifierFormat: SAML_NAME_ID_FORMAT.persistent,
+    mapping: ENTRA_SAML_MAPPING,
+  },
+  okta: { identifierFormat: SAML_NAME_ID_FORMAT.persistent, mapping: null },
+  google: { identifierFormat: SAML_NAME_ID_FORMAT.emailAddress, mapping: null },
+  other: { identifierFormat: SAML_NAME_ID_FORMAT.persistent, mapping: null },
+} as const satisfies Record<SamlProviderFamily, SamlFamilySettings>;
 
 export class SsoManagementError extends TaggedError("sso_management_error")<{
   message: string;
@@ -275,7 +339,7 @@ export const readOrganizationSsoSettings = async (
 
   const policy = policyRows.at(0);
   return {
-    requirement: policy?.requirement ?? "optional",
+    requirement: policy?.requirement ?? DEFAULT_ORGANIZATION_SSO_REQUIREMENT,
     provisioningMode: policy?.provisioningMode ?? "invite_only",
     seatLimit: policy?.seatLimit ?? null,
     activeSeatCount,
@@ -289,10 +353,10 @@ export type CreateOrganizationOidcProviderParams = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   displayName: string;
-  issuer: string;
+  /** What the provider's discovery document said; the provider is stored from it alone. */
+  discovery: OidcDiscovery;
   clientId: string;
   clientSecret: string;
-  discoveryEndpoint?: string;
   domains: readonly string[];
   scopes?: readonly string[];
   urls: ProviderUrlBuilders;
@@ -302,10 +366,7 @@ export const createOrganizationOidcProvider = async (
   db: SsoManagementDb,
   params: CreateOrganizationOidcProviderParams,
 ): Promise<Result<OrganizationSsoProviderSummary, SsoManagementError>> => {
-  let normalizedIssuer = params.issuer.trim();
-  while (normalizedIssuer.endsWith("/")) {
-    normalizedIssuer = normalizedIssuer.slice(0, -1);
-  }
+  const { discovery } = params;
   const normalizedDomains = [
     ...new Set(params.domains.map((domain) => normalizeSsoDomain(domain))),
   ].filter((domain) => domain.length > 0);
@@ -319,23 +380,29 @@ export const createOrganizationOidcProvider = async (
     );
   }
 
-  const discoveryEndpoint =
-    params.discoveryEndpoint !== undefined &&
-    params.discoveryEndpoint.trim() !== ""
-      ? params.discoveryEndpoint.trim()
-      : `${normalizedIssuer}/.well-known/openid-configuration`;
-
   const scopes =
     params.scopes !== undefined && params.scopes.length > 0
       ? [...new Set(params.scopes)]
       : [...DEFAULT_OIDC_SCOPES];
 
   const oidcConfigJson = serializeOidcConfig([
-    ["issuer", normalizedIssuer],
+    ["issuer", discovery.issuer],
     ["pkce", true],
     ["clientId", params.clientId.trim()],
     ["clientSecret", params.clientSecret],
-    ["discoveryEndpoint", discoveryEndpoint],
+    ["discoveryEndpoint", discovery.discoveryEndpoint],
+    ["authorizationEndpoint", discovery.authorizationEndpoint],
+    ["tokenEndpoint", discovery.tokenEndpoint],
+    ["jwksEndpoint", discovery.jwksUri],
+    // No user-info endpoint: without one the plugin reads the profile and the
+    // address's verification from the signed ID token. A user-info response
+    // is unsigned, and Entra ID's carries neither email_verified nor xms_edov.
+    ["tokenEndpointAuthentication", discovery.tokenEndpointAuthentication],
+    // The ID token claims the plugin reads, where discovery found they
+    // differ from its defaults (an Entra ID tenant's `xms_edov`).
+    ...(discovery.claimMapping === undefined
+      ? []
+      : [["mapping", discovery.claimMapping] as const]),
     ["scopes", scopes],
     ["overrideUserInfo", false],
     ["allowIdpInitiated", false],
@@ -363,7 +430,7 @@ export const createOrganizationOidcProvider = async (
     );
   }
 
-  const admitted = admitSsoOidcConfig(oidcConfigJson);
+  const admitted = admitNewSsoOidcConfig(oidcConfigJson);
   if (admitted.isErr()) {
     return Result.err(
       new SsoManagementError({
@@ -382,7 +449,7 @@ export const createOrganizationOidcProvider = async (
       providerId,
       displayName: params.displayName.trim(),
       organizationId: params.organizationId,
-      issuer: normalizedIssuer,
+      issuer: discovery.issuer,
       domain: normalizedDomains.join(","),
       oidcConfig: admitted.value,
       samlConfig: null,
@@ -437,6 +504,8 @@ export const createOrganizationSamlProvider = async (
   const providerId =
     params.providerId?.trim() || generateProviderId(params.displayName);
   const acsUrl = params.urls.acsUrlFor(providerId);
+  const family: SamlFamilySettings =
+    SAML_FAMILY_SETTINGS[samlProviderFamily(normalizedIssuer)];
   const samlConfigJson = JSON.stringify({
     issuer: normalizedIssuer,
     entryPoint: normalizedEntryPoint,
@@ -445,9 +514,8 @@ export const createOrganizationSamlProvider = async (
     wantAssertionsSigned: true,
     overrideUserInfo: false,
     allowIdpInitiated: false,
-    ...(ENTRA_SAML_ISSUER.test(normalizedIssuer)
-      ? { mapping: ENTRA_SAML_MAPPING }
-      : {}),
+    identifierFormat: family.identifierFormat,
+    ...(family.mapping === null ? {} : { mapping: family.mapping }),
     idpMetadata: {
       entityID: normalizedIssuer,
       singleSignOnService: [
@@ -463,7 +531,7 @@ export const createOrganizationSamlProvider = async (
     },
   });
 
-  const admitted = admitSsoSamlConfig(samlConfigJson);
+  const admitted = admitNewSsoSamlConfig(samlConfigJson);
   if (admitted.isErr()) {
     return Result.err(
       new SsoManagementError({
@@ -619,7 +687,7 @@ export const updateOrganizationSsoRequirement = async (
   db: SsoManagementDb,
   params: {
     organizationId: SafeId<"organization">;
-    requirement: OrganizationSsoPolicyRequirement;
+    requirement?: OrganizationSsoPolicyRequirement;
     provisioningMode?: OrganizationSsoProvisioningMode;
     seatLimit?: number | null;
   },
@@ -641,7 +709,24 @@ export const updateOrganizationSsoRequirement = async (
       mode: "update",
     });
 
-    if (params.requirement === "required") {
+    const existing = await tx
+      .select({
+        organizationId: organizationSsoPolicy.organizationId,
+        requirement: organizationSsoPolicy.requirement,
+        provisioningMode: organizationSsoPolicy.provisioningMode,
+        seatLimit: organizationSsoPolicy.seatLimit,
+      })
+      .from(organizationSsoPolicy)
+      .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
+      .limit(1);
+    const current = existing.at(0);
+
+    // The preconditions guard the switch to required SSO. A policy that
+    // already requires it keeps its new-member mode and seat limit editable.
+    if (
+      params.requirement === "required" &&
+      current?.requirement !== "required"
+    ) {
       const providers = await tx
         .select({ id: ssoProvider.id })
         .from(ssoProvider)
@@ -690,17 +775,12 @@ export const updateOrganizationSsoRequirement = async (
       }
     }
 
-    const existing = await tx
-      .select({
-        organizationId: organizationSsoPolicy.organizationId,
-        provisioningMode: organizationSsoPolicy.provisioningMode,
-        seatLimit: organizationSsoPolicy.seatLimit,
-      })
-      .from(organizationSsoPolicy)
-      .where(eq(organizationSsoPolicy.organizationId, params.organizationId))
-      .limit(1);
-
-    const current = existing.at(0);
+    // `current` was read under the organization lock: a field the caller
+    // omits keeps the value the last committed update left.
+    const nextRequirement =
+      params.requirement ??
+      current?.requirement ??
+      DEFAULT_ORGANIZATION_SSO_REQUIREMENT;
     const nextProvisioningMode =
       params.provisioningMode ?? current?.provisioningMode ?? "invite_only";
     const nextSeatLimit =
@@ -713,7 +793,7 @@ export const updateOrganizationSsoRequirement = async (
       // audit: skip - caller handler records organization settings audit event
       await tx.insert(organizationSsoPolicy).values({
         organizationId: params.organizationId,
-        requirement: params.requirement,
+        requirement: nextRequirement,
         provisioningMode: nextProvisioningMode,
         seatLimit: nextSeatLimit,
         createdAt: now,
@@ -723,7 +803,7 @@ export const updateOrganizationSsoRequirement = async (
       const write = replayWrite(
         organizationSsoPolicy,
         {
-          requirement: params.requirement,
+          requirement: nextRequirement,
           provisioningMode: nextProvisioningMode,
           seatLimit: nextSeatLimit,
         },
@@ -742,7 +822,7 @@ export const updateOrganizationSsoRequirement = async (
     }
 
     return Result.ok({
-      requirement: params.requirement,
+      requirement: nextRequirement,
       provisioningMode: nextProvisioningMode,
       seatLimit: nextSeatLimit,
     });
@@ -820,6 +900,28 @@ export const readOrganizationSsoDomain = async (
     )
     .limit(1);
   return rows.at(0) ?? null;
+};
+
+/** Whether the organization holds a DNS-verified claim on `domain`. */
+export const isOrganizationVerifiedDomain = async (
+  db: Pick<SsoManagementDb, "select">,
+  params: {
+    organizationId: SafeId<"organization">;
+    domain: string;
+  },
+): Promise<boolean> => {
+  const rows = await db
+    .select({ id: organizationSsoDomain.id })
+    .from(organizationSsoDomain)
+    .where(
+      and(
+        eq(organizationSsoDomain.organizationId, params.organizationId),
+        eq(organizationSsoDomain.domain, normalizeSsoDomain(params.domain)),
+        isNotNull(organizationSsoDomain.verifiedAt),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
 };
 
 export const recordOrganizationSsoDomainCheck = async (
@@ -929,6 +1031,63 @@ export const deleteOrganizationSsoDomain = async (
     return Result.ok(row);
   });
 
+type PublicOrganizationIdentity = Pick<
+  PublicSsoProviderOption,
+  "organizationName" | "organizationLogo"
+>;
+
+const NO_PUBLIC_ORGANIZATION_IDENTITY = {
+  organizationName: null,
+  organizationLogo: null,
+} as const satisfies PublicOrganizationIdentity;
+
+/**
+ * An uploaded logo as the sign-in screen may show it: only a raster data URL
+ * the upload rules admit, so a value stored before those rules (or an SVG)
+ * never reaches an unauthenticated page.
+ */
+const publicOrganizationLogo = (logo: string | null): string | null =>
+  logo !== null &&
+  logo.length <= ORGANIZATION_LOGO_RULES.maxLength &&
+  ORGANIZATION_LOGO_RULES.pattern.test(logo)
+    ? logo
+    : null;
+
+/**
+ * The name and logo a sign-in screen shows for an organization. Callers read
+ * it only for an organization with a verified domain (or for its own
+ * member), the same bar email-domain discovery already sets.
+ */
+const readPublicOrganizationIdentity = async (
+  db: Pick<SsoManagementDb, "select">,
+  organizationId: SafeId<"organization">,
+): Promise<PublicOrganizationIdentity> => {
+  const rows = await db
+    .select({ name: organization.name, logo: organization.logo })
+    .from(organization)
+    .where(eq(organization.id, organizationId))
+    .limit(1);
+  // The provider and domain rows reference the organization by foreign key.
+  const row =
+    rows.at(0) ?? panic("SSO organization row missing for its provider");
+  return {
+    organizationName: row.name,
+    organizationLogo: publicOrganizationLogo(row.logo),
+  };
+};
+
+const toPublicSsoProviderOption = (
+  provider: typeof ssoProvider.$inferSelect,
+  identity: PublicOrganizationIdentity,
+): PublicSsoProviderOption => ({
+  providerId: provider.providerId,
+  displayName: provider.displayName,
+  protocol: protocolOfProvider(provider),
+  brand: identifySsoBrand(provider.issuer),
+  organizationName: identity.organizationName,
+  organizationLogo: identity.organizationLogo,
+});
+
 export const discoverVerifiedSsoProvidersByDomain = async (
   db: SsoManagementDb,
   rawDomain: string,
@@ -967,13 +1126,19 @@ export const discoverVerifiedSsoProvidersByDomain = async (
       ? providersRead.rows
       : panic("SSO provider list exceeded bounded cap");
 
-  return providers
-    .filter((provider) => splitDomains(provider.domain).includes(domain))
-    .map((provider) => ({
-      providerId: provider.providerId,
-      displayName: provider.displayName,
-      protocol: protocolOfProvider(provider),
-    }));
+  const matching = providers.filter((provider) =>
+    splitDomains(provider.domain).includes(domain),
+  );
+  if (matching.length === 0) {
+    return [];
+  }
+  const identity = await readPublicOrganizationIdentity(
+    db,
+    brandPersistedOrganizationId(verifiedOrgId),
+  );
+  return matching.map((provider) =>
+    toPublicSsoProviderOption(provider, identity),
+  );
 };
 
 export const discoverSsoProviderById = async (
@@ -985,12 +1150,29 @@ export const discoverSsoProviderById = async (
     .from(ssoProvider)
     .where(eq(ssoProvider.providerId, providerId))
     .limit(1);
+  const provider = providers.at(0);
+  if (provider === undefined) {
+    return [];
+  }
 
-  return providers.map((provider) => ({
-    providerId: provider.providerId,
-    displayName: provider.displayName,
-    protocol: protocolOfProvider(provider),
-  }));
+  const verifiedDomains = await db
+    .select({ id: organizationSsoDomain.id })
+    .from(organizationSsoDomain)
+    .where(
+      and(
+        eq(organizationSsoDomain.organizationId, provider.organizationId),
+        isNotNull(organizationSsoDomain.verifiedAt),
+      ),
+    )
+    .limit(1);
+  const identity =
+    verifiedDomains.length === 0
+      ? NO_PUBLIC_ORGANIZATION_IDENTITY
+      : await readPublicOrganizationIdentity(
+          db,
+          brandPersistedOrganizationId(provider.organizationId),
+        );
+  return [toPublicSsoProviderOption(provider, identity)];
 };
 
 export const listOrganizationSsoProvidersForMember = async (
@@ -1029,9 +1211,78 @@ export const listOrganizationSsoProvidersForMember = async (
         ? providersRead.rows
         : panic("SSO provider list exceeded bounded cap");
 
-    return providers.map((provider) => ({
-      providerId: provider.providerId,
-      displayName: provider.displayName,
-      protocol: protocolOfProvider(provider),
-    }));
+    const identity = await readPublicOrganizationIdentity(
+      tx,
+      params.organizationId,
+    );
+    return providers.map((provider) =>
+      toPublicSsoProviderOption(provider, identity),
+    );
   });
+
+/**
+ * How SSO shapes one account's sign-in: each SSO identity with its provider
+ * and the organization that manages it, and the organizations the account
+ * belongs to that admit only a session their own provider created.
+ */
+export const readAccountSsoSignIn = async (
+  db: SsoManagementDb,
+  params: { userId: SafeId<"user"> },
+): Promise<AccountSsoSignInResponse> => {
+  const [identityRead, requiredRead] = await withAggregateTransaction(
+    db,
+    async (tx) =>
+      await Promise.all([
+        readBounded(
+          tx
+            .select({
+              accountId: account.id,
+              providerId: ssoProvider.providerId,
+              displayName: ssoProvider.displayName,
+              issuer: ssoProvider.issuer,
+              organizationName: organization.name,
+            })
+            .from(account)
+            .innerJoin(ssoProvider, eq(ssoProvider.id, account.ssoProviderId))
+            .innerJoin(
+              organization,
+              eq(organization.id, ssoProvider.organizationId),
+            )
+            .where(eq(account.userId, params.userId))
+            .orderBy(asc(account.createdAt)),
+          MAX_ACCOUNT_SSO_ROWS,
+        ),
+        readBounded(
+          tx
+            .select({ id: organization.id, name: organization.name })
+            .from(member)
+            .innerJoin(
+              organizationSsoPolicy,
+              and(
+                eq(organizationSsoPolicy.organizationId, member.organizationId),
+                eq(organizationSsoPolicy.requirement, "required"),
+              ),
+            )
+            .innerJoin(organization, eq(organization.id, member.organizationId))
+            .where(eq(member.userId, params.userId))
+            .orderBy(asc(organization.name)),
+          MAX_ACCOUNT_SSO_ROWS,
+        ),
+      ]),
+  );
+  const identities =
+    identityRead.type === "complete"
+      ? identityRead.rows
+      : panic("Account SSO identity list exceeded bounded cap");
+  const requiredOrganizations =
+    requiredRead.type === "complete"
+      ? requiredRead.rows
+      : panic("Account SSO requirement list exceeded bounded cap");
+  return {
+    identities: identities.map(({ issuer, ...identity }) => ({
+      ...identity,
+      brand: identifySsoBrand(issuer),
+    })),
+    requiredOrganizations,
+  };
+};

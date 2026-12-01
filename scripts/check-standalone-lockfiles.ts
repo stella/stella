@@ -447,7 +447,7 @@ const readInstallCommands = (
   });
 
 /** Package names a text `bun.lock` resolves. */
-const readLockedPackages = (lockfile: string): Set<string> =>
+export const readLockedPackages = (lockfile: string): Set<string> =>
   new Set(
     [...lockfile.matchAll(/\["((?:@[^/"]+\/)?[^@"]+)@[^"]*"/gu)].map(
       (match) => match[1] ?? "",

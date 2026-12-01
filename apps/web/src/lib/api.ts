@@ -25,6 +25,7 @@ import {
 } from "@/lib/errors/user-toast";
 import { REPLAY_CAPABLE_ROUTES } from "@/lib/idempotency/replay-routes.gen";
 import type { SafeId } from "@/lib/safe-id";
+import { readSignalFor } from "@/ssr-read-lifetime";
 
 export type { WebApiRoutes } from "@/lib/api-contract";
 
@@ -41,7 +42,8 @@ export const createWebApiFetcher =
   ) =>
     await fetcher(url, {
       ...init,
-      signal: signal ?? undefined,
+      // On the server a read also ends with the request it serves.
+      signal: readSignalFor(init.method, signal ?? undefined),
       timeout: {
         type: "total",
         ms: timeoutMs ?? WEB_API_REQUEST_TIMEOUT_MS,

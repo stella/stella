@@ -111,8 +111,11 @@ const entityRow = {
   workspace: { organizationId },
   workspaceId: toSafeId<"workspace">("ws_1"),
 };
-const findFirstMock = mock(async () => entityRow);
-let selectedEntityRow = entityRow;
+type ProjectedEntity = Omit<typeof entityRow, "kind"> & {
+  kind: "document" | "task";
+};
+const findFirstMock = mock(async (): Promise<ProjectedEntity> => entityRow);
+let selectedEntityRow: ProjectedEntity = entityRow;
 type VersionRow = {
   deletedAt: Date | null;
   id: SafeId<"entityVersion">;
@@ -240,6 +243,29 @@ test("persists an entity's semantic updated timestamp when indexing", async () =
   expect(syncWorkspaceSearchActivityMock.mock.calls.at(0)?.at(1)).toEqual({
     execute: executeMock,
   });
+});
+
+test("keeps a task's title empty while indexing its attachment name", async () => {
+  findFirstMock.mockResolvedValue({
+    ...entityRow,
+    currentVersion: {
+      ...entityRow.currentVersion,
+      fields: [currentFileField],
+    },
+    kind: "task",
+    name: "",
+  });
+  await upsertSearchDocument(entityRow.id);
+
+  const projection = executeMock.mock.calls
+    .map(([query]) => new PgDialect().sqlToQuery(query))
+    .find(({ sql }) => sql.includes("INSERT INTO search_documents"));
+  const kindIndex = projection?.params.indexOf("task") ?? -1;
+  expect(kindIndex).toBeGreaterThanOrEqual(0);
+  expect(projection?.params.slice(kindIndex + 1, kindIndex + 3)).toEqual([
+    "",
+    expect.stringContaining(currentFileField.content.fileName),
+  ]);
 });
 
 test("rejects an out-of-order projection against the authoritative entity", async () => {

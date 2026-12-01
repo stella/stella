@@ -445,7 +445,7 @@ export const selectActiveTaskAssignments = async (
       entityId: taskAssignees.entityId,
       organizationId: workspaces.organizationId,
       role: taskAssignees.role,
-      taskName: entities.displayName,
+      taskName: entities.name,
       workspaceId: taskAssignees.workspaceId,
       workspaceName: workspaces.name,
     })
@@ -805,7 +805,7 @@ export const reassignActiveTaskAssignmentsAndDropMemberships = async ({
     tx,
     scope: { type: "account" },
     userId: brandPersistedUserId(currentUserId),
-    actorUserId: brandPersistedUserId(currentUserId),
+    actor: { type: "user", userId: brandPersistedUserId(currentUserId) },
   });
 
   // Account deletion anonymizes the user row, so the assignee FK's SET NULL

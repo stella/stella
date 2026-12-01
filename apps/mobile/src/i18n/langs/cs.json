@@ -81,6 +81,12 @@
     "documentOpen": "Otevřít",
     "documentPreparing": "Vytváří se dokument",
     "documentReady": "Dokument připraven",
+    "draftCheck": {
+      "failed": "Automatická kontrola podle podkladů neproběhla. Před použitím koncept zkontrolujte.",
+      "needsUser": "Zkontrolováno podle podkladů. {count, plural, one {# bod čeká na vaše rozhodnutí.} few {# body čekají na vaše rozhodnutí.} many {# bodu čeká na vaše rozhodnutí.} other {# bodů čeká na vaše rozhodnutí.}}",
+      "passed": "Zkontrolováno podle podkladů",
+      "revised": "Zkontrolováno podle podkladů. Opravená verze následuje."
+    },
     "edit": {
       "action": "Upravit",
       "cancel": "Zrušit",
@@ -333,8 +339,8 @@
       "add_comment": "Přidávání komentáře",
       "add_matter_member": "Přidat člena spisu",
       "apply-active-docx-edits": "Příprava úprav dokumentu",
-      "ares_lookup_company": "Vyhledávání záznamů o firmě",
-      "ares_search_companies": "Vyhledávání záznamů o firmách",
+      "ares_lookup_company": "Vyhledávání záznamů o subjektu",
+      "ares_search_companies": "Vyhledávání záznamů o subjektech",
       "ask-user": "Žádost o upřesnění",
       "boe_find_related_laws": "Související normy BOE",
       "boe_get_law": "Vyhledání normy BOE",

@@ -1,10 +1,12 @@
 import { panic } from "better-result";
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, expect, spyOn, test } from "bun:test";
 
 import {
   createCorpusSearchAdmission,
+  noPatientCorpusReads,
   runAsCorpusSearchCaller,
   runInCorpusSearchLane,
+  runWithCorpusAdmissionWaitSink,
   runWithPatientCorpusReads,
 } from "@/api/lib/legal-search/corpus-index-admission";
 import {
@@ -364,6 +366,73 @@ test("an unmeasured queue never refuses for its estimate", async () => {
   }
 });
 
+test("a patient run counts the reads admitted and those that left the queue unadmitted", async () => {
+  const admission = createCorpusSearchAdmission({ slots: 1 });
+  const held = await admitted(admission);
+  const reads = noPatientCorpusReads();
+  const expired = await runWithPatientCorpusReads(
+    async () => await admission.acquire({ waitLimit: AbortSignal.timeout(5) }),
+    reads,
+  );
+  expect(expired).toMatchObject({ type: "refused", reason: "expired" });
+  expect(reads).toMatchObject({ admitted: 0, leftQueued: 1 });
+  // The time a read was waiting: at least its limit.
+  expect(reads.queuedMs).toBeGreaterThanOrEqual(4);
+  expect(reads.waiting).toBe(0);
+  held();
+  const later = await runWithPatientCorpusReads(
+    async () => await admission.acquire({ waitLimit: unbounded() }),
+    reads,
+  );
+  if (later.type === "admitted") {
+    later.release();
+  }
+  expect(reads).toMatchObject({ admitted: 1, leftQueued: 1 });
+  // A read outside the run counts nowhere.
+  const outside = await admission.acquire({ waitLimit: unbounded() });
+  if (outside.type === "admitted") {
+    outside.release();
+  }
+  expect(reads).toMatchObject({ admitted: 1, leftQueued: 1 });
+});
+
+test("a patient run counts overlapping waits once, and waits one after another in full", async () => {
+  let clock = 0;
+  const admission = createCorpusSearchAdmission({ slots: 1, now: () => clock });
+  const held = await admitted(admission);
+  const reads = noPatientCorpusReads();
+  const queue = () => {
+    const limit = new AbortController();
+    const waiting = runWithPatientCorpusReads(
+      async () => await admission.acquire({ waitLimit: limit.signal }),
+      reads,
+    );
+    return { leave: () => limit.abort(), waiting };
+  };
+  // Two reads wait together for 10 s, the second 5 s longer.
+  const first = queue();
+  const second = queue();
+  clock += 10_000;
+  first.leave();
+  await first.waiting;
+  clock += 5000;
+  second.leave();
+  await second.waiting;
+  expect(reads.queuedMs).toBe(15_000);
+  // Then one more, on its own.
+  const third = queue();
+  clock += 7000;
+  third.leave();
+  await third.waiting;
+  expect(reads).toMatchObject({
+    admitted: 0,
+    leftQueued: 3,
+    queuedMs: 22_000,
+    waiting: 0,
+  });
+  held();
+});
+
 test("a patient read waits out a full queue where another is refused", async () => {
   const admission = createCorpusSearchAdmission({ slots: 1, maxWaiters: 1 });
   const held = await admitted(admission);
@@ -387,5 +456,58 @@ test("a patient read waits out a full queue where another is refused", async () 
   expect(admittedPatient.type).toBe("admitted");
   if (admittedPatient.type === "admitted") {
     admittedPatient.release();
+  }
+});
+
+test("each search read reports its wait for an engine slot to the search it runs in", async () => {
+  let nowMs = 1000;
+  const clock = spyOn(performance, "now").mockImplementation(() => nowMs);
+  const gates: (() => void)[] = [];
+  const holding = Promise.withResolvers<undefined>();
+  let release = false;
+  testFetchState.set(
+    Object.assign(
+      async () => {
+        if (!release) {
+          const { promise, resolve } = Promise.withResolvers<undefined>();
+          gates.push(() => {
+            resolve(undefined);
+          });
+          if (gates.length === LIMITS.corpusIndexSearchConcurrency) {
+            holding.resolve(undefined);
+          }
+          await promise;
+        }
+        return Response.json({ num_hits: 0, hits: [], snippets: [] });
+      },
+      { preconnect: originalFetch.preconnect },
+    ),
+  );
+  const waitsOf = (waits: number[]) => async () =>
+    await runWithCorpusAdmissionWaitSink((waitedMs) => {
+      waits.push(waitedMs);
+    }, searchOnce);
+  try {
+    const holderWaits: number[] = [];
+    const holders = Array.from(
+      { length: LIMITS.corpusIndexSearchConcurrency },
+      waitsOf(holderWaits),
+    );
+    await holding.promise;
+    const queuedWaits: number[] = [];
+    const queued = waitsOf(queuedWaits)();
+    nowMs += 40;
+    release = true;
+    for (const open of gates) {
+      open();
+    }
+    await Promise.all([...holders, queued]);
+
+    expect(holderWaits).toEqual(
+      Array.from({ length: LIMITS.corpusIndexSearchConcurrency }, () => 0),
+    );
+    expect(queuedWaits).toEqual([40]);
+  } finally {
+    clock.mockRestore();
   }
 });

@@ -7,6 +7,7 @@ import { useTranslations } from "use-intl";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Skeleton } from "@stll/ui/skeleton";
+import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { contentDir } from "@stll/ui/use-content-dir";
 
@@ -256,7 +257,11 @@ const SearchPreviewContent = ({
               lines={2}
               render={<BidiText as="p" />}
             >
-              {hit.title || hit.id}
+              {hit.type === "task" ? (
+                <TaskName name={hit.title} />
+              ) : (
+                hit.title || hit.id
+              )}
             </TruncatedText>
             <TruncatedText
               className="text-muted-foreground mt-0.5 text-xs"

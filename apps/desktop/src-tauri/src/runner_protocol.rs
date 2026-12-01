@@ -11,7 +11,7 @@ use std::{collections::BTreeMap, num::NonZeroU32, time::Duration};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-pub(crate) const PROTOCOL: u32 = 3;
+pub(crate) const PROTOCOL: u32 = 4;
 /// Largest frame either side sends or accepts, in UTF-8 bytes.
 pub(crate) const MAX_FRAME_BYTES: usize = 4 * 1024 * 1024;
 /// Sequenced messages one run may store; the API refuses more.
@@ -146,6 +146,8 @@ wire_values!(HarnessCapability {
   ImageInput => "image_input",
   Steer => "steer",
   Fork => "fork",
+  Completion => "completion",
+  CompletionAttachments => "completion_attachments",
 });
 
 wire_values!(RejectReason {
@@ -214,9 +216,20 @@ wire_values!(RunOutcome {
   NeedsLogin => "needs_login",
 });
 
+// A chat run's sandbox: the network is open and writes stay in its folder.
 wire_values!(NetworkPolicy { Open => "open" });
 
 wire_values!(FsPolicy { Workspace => "workspace" });
+
+// A completion run's sandbox: nothing beyond its model, and no files.
+wire_values!(CompletionNetworkPolicy { Closed => "closed" });
+
+wire_values!(CompletionFsPolicy { None => "none" });
+
+// What a run is: a chat run names no kind, a completion run names its own.
+wire_values!(ChatRunKind { Chat => "chat" });
+
+wire_values!(CompletionRunKind { Completion => "completion" });
 
 // How much a run asks before it acts, from the mode that does least on its
 // own; `Ask` is every harness's default.
@@ -533,6 +546,9 @@ pub(crate) struct McpBinding {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct RunStart {
+  /// Absent in the chat runs the API sends; read for a fixture that names it.
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) kind: Option<ChatRunKind>,
   pub(crate) run_id: String,
   /// The folder the run works in; a chat's runs share one.
   pub(crate) folder_id: String,
@@ -556,6 +572,45 @@ pub(crate) struct RunStart {
   pub(crate) attachments: Vec<RunAttachment>,
   pub(crate) policy: RunPolicy,
   pub(crate) mcp: McpBinding,
+}
+
+/// A completion run's sandbox, which no other value parses as.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub(crate) struct CompletionPolicy {
+  pub(crate) network: CompletionNetworkPolicy,
+  pub(crate) fs: CompletionFsPolicy,
+}
+
+/// One non-interactive turn over `messages`, with no session, folder, files,
+/// MCP token or approvals. Its final message is the answer: JSON matching
+/// `output_schema` when one is given.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CompletionRunStart {
+  pub(crate) kind: CompletionRunKind,
+  pub(crate) run_id: String,
+  pub(crate) harness: Harness,
+  pub(crate) harness_version: String,
+  pub(crate) model: String,
+  pub(crate) reasoning_effort: Option<ReasoningEffort>,
+  pub(crate) instructions: String,
+  pub(crate) messages: Vec<JsonObject>,
+  /// Images and PDFs the model reads with the messages; sent only to a
+  /// harness that reports `completion_attachments`.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub(crate) attachments: Vec<RunAttachment>,
+  #[serde(default, skip_serializing_if = "Option::is_none")]
+  pub(crate) output_schema: Option<JsonObject>,
+  pub(crate) policy: CompletionPolicy,
+}
+
+/// A `run.start`, told apart by its `kind`: a completion run names it, a chat
+/// run does not.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub(crate) enum RunStartCommand {
+  Completion(Box<CompletionRunStart>),
+  Chat(Box<RunStart>),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -710,7 +765,7 @@ wire_union!(ServerMessage tagged "type" {
   Welcome(Welcome) => "welcome",
   UpgradeRequired(UpgradeRequired) => "upgrade_required",
   Reconnect(Reconnect) => "reconnect",
-  RunStart(Box<RunStart>) => "run.start",
+  RunStart(RunStartCommand) => "run.start",
   RunInput(RunInput) => "run.input",
   RunApproval(RunApproval) => "run.approval",
   RunAnswer(RunAnswer) => "run.answer",
@@ -848,11 +903,35 @@ mod tests {
       ),
       (
         "networkPolicies",
-        names(NetworkPolicy::ALL.iter().map(|value| value.wire_name())),
+        names(
+          NetworkPolicy::ALL
+            .iter()
+            .map(|value| value.wire_name())
+            .chain(
+              CompletionNetworkPolicy::ALL
+                .iter()
+                .map(|value| value.wire_name()),
+            ),
+        ),
       ),
       (
         "fsPolicies",
-        names(FsPolicy::ALL.iter().map(|value| value.wire_name())),
+        names(
+          FsPolicy::ALL.iter().map(|value| value.wire_name()).chain(
+            CompletionFsPolicy::ALL
+              .iter()
+              .map(|value| value.wire_name()),
+          ),
+        ),
+      ),
+      (
+        "runKinds",
+        names(
+          ChatRunKind::ALL
+            .iter()
+            .map(|value| value.wire_name())
+            .chain(CompletionRunKind::ALL.iter().map(|value| value.wire_name())),
+        ),
       ),
       (
         "approvalModes",

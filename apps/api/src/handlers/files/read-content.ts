@@ -3,20 +3,25 @@ import * as v from "valibot";
 
 import { Temporal } from "@stll/time";
 
-import { env } from "@/api/env";
+import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { TokenHandlerConfig, VerifyCaller } from "@/api/lib/api-handlers";
 import { ACCOUNT_ACCESS, createSafeTokenHandler } from "@/api/lib/api-handlers";
+import {
+  deriveSigningKey,
+  readRootSignedGrantKey,
+} from "@/api/lib/auth/signing-keys";
+import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import {
   checkFileContentGrant,
   FILE_CONTENT_GRANT_MAX_LENGTH,
+  FILE_CONTENT_GRANT_TTL_MS,
 } from "@/api/lib/files/file-content-grant";
 import {
   readFileContentHandler,
   readFilePartContentHandler,
 } from "@/api/lib/files/read-file";
-import type { TokenScopedDatabase } from "@/api/lib/root-scoped-db";
-import { tokenScopedDatabase } from "@/api/lib/root-scoped-db";
+import { createRootMembershipScopedDb } from "@/api/lib/root-scoped-db";
 
 const config = {
   contract: "patch",
@@ -24,7 +29,7 @@ const config = {
   contentDelivery: {
     type: "public",
     reason:
-      "Redeems a short-lived HMAC-bound grant that was audited when issued and rechecks version liveness before reading storage.",
+      "Redeems a short-lived HMAC-bound grant that was audited when issued, reading under the grantee's current matter access and rechecking version liveness before reading storage.",
   },
   mcp: { type: "internal", reason: "upload_mechanics" },
   params: v.object({
@@ -32,8 +37,14 @@ const config = {
   }),
 } satisfies TokenHandlerConfig;
 
+/** Opens the grantee's current matter access; the grant names the user. */
+type GranteeDatabase = (grantee: {
+  organizationId: SafeId<"organization">;
+  userId: SafeId<"user">;
+}) => ScopedDb;
+
 type ReadFileContentDependencies = {
-  database?: TokenScopedDatabase;
+  database?: GranteeDatabase;
   now?: () => number;
 };
 
@@ -44,12 +55,24 @@ type VerifiedFileContentGrant = Extract<
 
 /** The grant in the path is the caller's only credential. */
 const verifyFileContentGrant =
-  (now: () => number): VerifyCaller<VerifiedFileContentGrant> =>
+  ({
+    now,
+    startedAt,
+  }: {
+    now: () => number;
+    startedAt: number;
+  }): VerifyCaller<VerifiedFileContentGrant> =>
   ({ params }) => {
+    const checkedAt = now();
     const checked = checkFileContentGrant({
       grant: params["grant"] ?? "",
-      now: now(),
-      secret: env.BETTER_AUTH_SECRET,
+      now: checkedAt,
+      key: deriveSigningKey("fileContentGrant"),
+      rootSigned: readRootSignedGrantKey({
+        now: checkedAt,
+        startedAt,
+        grantLifetimeMs: FILE_CONTENT_GRANT_TTL_MS,
+      }),
     });
     return checked.status === "valid"
       ? Result.ok(checked.grant)
@@ -62,19 +85,27 @@ const verifyFileContentGrant =
         );
   };
 
-/** The mounted endpoint's factory; tests inject the database and clock. */
+const openGranteeDatabase: GranteeDatabase = (grantee) =>
+  createRootMembershipScopedDb(grantee);
+
+/**
+ * The mounted endpoint's factory; tests inject the database and clock. Its
+ * creation time starts the window for grants the previous release issued.
+ */
 export const createReadFileContentEndpoint = ({
-  database = tokenScopedDatabase,
+  database = openGranteeDatabase,
   now = () => Temporal.Now.instant().epochMilliseconds,
 }: ReadFileContentDependencies = {}) =>
   createSafeTokenHandler(
     config,
-    verifyFileContentGrant(now),
+    verifyFileContentGrant({ now, startedAt: now() }),
     async function* ({ caller: grant, request }) {
-      const scopedDb = database.scoped({
+      // The grant is not the only authority: its reads run under the
+      // grantee's matter access as it stands now, so a grantee who has lost
+      // the matter or the organization reads nothing.
+      const scopedDb = database({
         organizationId: grant.organizationId,
         userId: grant.userId,
-        workspaceIds: [grant.workspaceId],
       });
       if (grant.part !== null) {
         const { part } = grant;

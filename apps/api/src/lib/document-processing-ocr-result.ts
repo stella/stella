@@ -18,7 +18,8 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 import { isRecord, isUnknownArray } from "@/api/lib/type-guards";
 
-const PAGE_SEPARATOR = "\n\n\f\n\n";
+/** Between two pages of the assembled OCR text. */
+export const OCR_PAGE_SEPARATOR = "\n\n\f\n\n";
 
 export const OCR_TIMEOUT_MS = 30 * 60 * 1000;
 
@@ -212,7 +213,7 @@ export const assembleDocumentOcrResult = (
   let accumulatedChars = 0;
   let truncated = false;
   for (const [pageIndex, page] of pages.entries()) {
-    const pagePrefix = pageIndex === 0 ? "" : PAGE_SEPARATOR;
+    const pagePrefix = pageIndex === 0 ? "" : OCR_PAGE_SEPARATOR;
     const boundedPagePrefix = pagePrefix.slice(
       0,
       Math.max(0, LIMITS.extractedContentMaxChars - accumulatedChars),

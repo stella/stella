@@ -7,6 +7,7 @@ import registerPushDevice from "@/api/handlers/me/push-devices/register";
 import unregisterPushDevice from "@/api/handlers/me/push-devices/unregister";
 import readMemberRole from "@/api/handlers/me/role/get";
 import deleteAccountSendOtp from "@/api/handlers/me/send-otp";
+import readSsoSignIn from "@/api/handlers/me/sso-sign-in";
 import actOnTimer from "@/api/handlers/me/timer-activity-devices/act";
 import registerTimerActivityDevice from "@/api/handlers/me/timer-activity-devices/register";
 import unregisterTimerActivityDevice from "@/api/handlers/me/timer-activity-devices/unregister";
@@ -35,6 +36,7 @@ export const meRoute = mount(
       },
       "/oauth-connections/:consentId": { DELETE: disconnectOAuthConnection },
       "/role": { GET: readMemberRole },
+      "/sso-sign-in": { GET: readSsoSignIn },
       "/push-devices": { PUT: registerPushDevice },
       "/push-devices/:token": { DELETE: unregisterPushDevice },
       "/timer-activity-devices/:deviceId": {

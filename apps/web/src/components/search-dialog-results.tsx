@@ -21,6 +21,7 @@ import {
 import { Loader } from "@stll/ui/loader";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { MenuSection } from "@stll/ui/menu-section";
+import { TaskName } from "@stll/ui/task-name";
 import { SEARCH_HIT_DESCENDANT_MARK_CLASS } from "@stll/ui/text-mark";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -410,7 +411,11 @@ export const SearchResultItem = ({
       <SearchHitIcon hit={hit} />
       <div className="min-w-0 flex-1">
         <TruncatedText className="text-sm font-medium" render={<p />}>
-          <BidiText>{hit.title || hit.id}</BidiText>
+          {hit.type === "task" ? (
+            <TaskName name={hit.title} />
+          ) : (
+            <BidiText>{hit.title || hit.id}</BidiText>
+          )}
         </TruncatedText>
         {(meta.length > 0 || editorMeta) && (
           <div className="text-muted-foreground flex min-w-0 items-center gap-1 text-xs">

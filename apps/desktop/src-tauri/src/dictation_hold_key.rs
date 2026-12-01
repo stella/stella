@@ -18,7 +18,9 @@
 //! Hands-free ([`KeyMode::HoldOrLock`]): a second press within
 //! [`DOUBLE_TAP`] of a short tap's release, or Space while fn is down, locks
 //! the dictation. It then records with the key up until the next press of
-//! the key finishes it, or Escape cancels it.
+//! the key finishes it, or Escape cancels it. A dictation started from the
+//! tray menu ([`MenuCommand`]) is locked from the start, whatever the mode,
+//! and the menu stops or cancels it too.
 //!
 //! Recording still starts on the press, so nothing is lost to the wait; a
 //! discarded hold just throws its audio away.
@@ -170,6 +172,20 @@ pub enum Input {
   /// The dictation ended without the key: it reached the length limit, or
   /// recording could not start or go on.
   Ended,
+}
+
+/// What the tray menu asks of dictation. A dictation the menu starts is
+/// hands-free from the start, so everything that ends a locked dictation
+/// ends it too: the next press of the key, Escape, a stop phrase, or the
+/// menu again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuCommand {
+  Start,
+  /// Stop recording and transcribe.
+  Stop,
+  /// Stop recording and keep nothing. Chosen from a menu, it never asks
+  /// again the way a stray Escape on a long dictation does.
+  Cancel,
 }
 
 /// What a dictation does about an input.
@@ -334,6 +350,15 @@ impl Gesture {
     elapsed.into_iter().chain(action).collect()
   }
 
+  /// A tray menu command at `now`, after any deadline it comes after: at
+  /// most three actions, in order.
+  pub fn menu(&mut self, command: MenuCommand, now: Duration) -> Vec<Action> {
+    let elapsed = self.elapse(now);
+    let (state, actions) = self.menu_step(command, now);
+    self.state = state;
+    elapsed.into_iter().chain(actions.iter().copied()).collect()
+  }
+
   /// The keys the listener takes for dictation now.
   pub const fn claim(&self) -> Claim {
     match self.state {
@@ -465,6 +490,61 @@ impl Gesture {
         | Input::Space
         | Input::Ended,
       ) => (State::Ignoring, None),
+    }
+  }
+
+  const fn menu_step(
+    &self,
+    command: MenuCommand,
+    now: Duration,
+  ) -> (State, &'static [Action]) {
+    match (self.state, command) {
+      // Started and locked at once, recording from now; the key is up.
+      (State::Idle, MenuCommand::Start) => (
+        State::Locked {
+          key: KeyPosition::Up,
+          cancel: CancelConfirm::new(now),
+        },
+        &[Action::Start, Action::Lock],
+      ),
+      // The key is down on a press that records nothing: its release
+      // leaves the new dictation going, like the release of a lock.
+      (State::Ignoring, MenuCommand::Start) => (
+        State::Locked {
+          key: KeyPosition::Down,
+          cancel: CancelConfirm::new(now),
+        },
+        &[Action::Start, Action::Lock],
+      ),
+      // One recording at a time: the one in progress is left alone.
+      (
+        state @ (State::Pressed { .. }
+        | State::Held { .. }
+        | State::TapPending { .. }
+        | State::Locked { .. }),
+        MenuCommand::Start,
+      ) => (state, &[]),
+
+      (State::Locked { key, .. }, MenuCommand::Stop) => {
+        (Self::after_key(key), &[Action::Finish])
+      }
+      (State::Locked { key, .. }, MenuCommand::Cancel) => {
+        (Self::after_key(key), &[Action::Cancel])
+      }
+      // The key is still down: the rest of the press does nothing.
+      (State::Held { .. }, MenuCommand::Stop) => (State::Ignoring, &[Action::Finish]),
+      (State::Held { .. }, MenuCommand::Cancel) => (State::Ignoring, &[Action::Cancel]),
+      // Not a dictation yet: nothing is kept.
+      (State::Pressed { .. }, MenuCommand::Stop | MenuCommand::Cancel) => {
+        (State::Ignoring, &[Action::Discard])
+      }
+      (State::TapPending { .. }, MenuCommand::Stop | MenuCommand::Cancel) => {
+        (State::Idle, &[Action::Discard])
+      }
+      (
+        state @ (State::Idle | State::Ignoring),
+        MenuCommand::Stop | MenuCommand::Cancel,
+      ) => (state, &[]),
     }
   }
 
@@ -1095,6 +1175,191 @@ mod tests {
       }
       assert!(dictation.is_none(), "a dictation never ended: {gesture:?}");
       assert_eq!(gesture.deadline(), None);
+    }
+  }
+
+  fn menu_started(mode: KeyMode) -> Gesture {
+    let mut gesture = Gesture::new(mode, HoldChoice::Fn);
+    assert_eq!(
+      gesture.menu(MenuCommand::Start, START),
+      [Action::Start, Action::Lock]
+    );
+    gesture
+  }
+
+  #[test]
+  fn the_menu_starts_a_hands_free_dictation_the_key_finishes() {
+    for mode in KeyMode::OFFERED {
+      let mut gesture = menu_started(*mode);
+      assert_eq!(gesture.claim(), Claim::Locked);
+      assert_eq!(
+        gesture.deadline(),
+        None,
+        "hands-free waits as long as it takes"
+      );
+      assert_eq!(gesture.handle(ALONE, ms(60_000)), [Action::Finish]);
+      // The rest of the finishing press does nothing.
+      assert_eq!(gesture.handle(Input::Up, ms(60_100)), []);
+      assert_eq!(gesture.handle(ALONE, ms(61_000)), [Action::Start]);
+    }
+  }
+
+  #[test]
+  fn escape_ends_a_menu_dictation_and_asks_first_when_it_is_long() {
+    let mut short = menu_started(KeyMode::HoldOrLock);
+    assert_eq!(short.handle(Input::Escape, ms(2_000)), [Action::Cancel]);
+    assert_eq!(short.claim(), Claim::Nothing);
+
+    let mut long = menu_started(KeyMode::HoldOrLock);
+    assert_eq!(
+      long.handle(Input::Escape, START + LONG_DICTATION),
+      [Action::AskCancel]
+    );
+    assert_eq!(
+      long.handle(Input::Escape, START + LONG_DICTATION + CONFIRM_WINDOW / 3),
+      [Action::Cancel]
+    );
+  }
+
+  #[test]
+  fn the_menu_stops_or_cancels_its_dictation_at_once() {
+    let mut stopped = menu_started(KeyMode::HoldOrLock);
+    assert_eq!(
+      stopped.menu(MenuCommand::Stop, ms(30_000)),
+      [Action::Finish]
+    );
+    assert_eq!(stopped.claim(), Claim::Nothing);
+    assert_eq!(stopped.menu(MenuCommand::Stop, ms(30_100)), []);
+    assert_eq!(stopped.handle(ALONE, ms(31_000)), [Action::Start]);
+
+    // A cancel chosen from the menu is never a stray key, even on a long one.
+    let mut cancelled = menu_started(KeyMode::HoldOrLock);
+    assert_eq!(
+      cancelled.menu(MenuCommand::Cancel, START + LONG_DICTATION * 2),
+      [Action::Cancel]
+    );
+    assert_eq!(cancelled.menu(MenuCommand::Cancel, ms(30_100)), []);
+  }
+
+  #[test]
+  fn a_dictation_the_engine_ended_lets_the_menu_start_the_next() {
+    let mut gesture = menu_started(KeyMode::HoldOrLock);
+    assert_eq!(gesture.handle(Input::Ended, ms(5_000)), []);
+    assert_eq!(gesture.claim(), Claim::Nothing);
+    assert_eq!(
+      gesture.menu(MenuCommand::Start, ms(6_000)),
+      [Action::Start, Action::Lock]
+    );
+  }
+
+  #[test]
+  fn the_menu_leaves_a_recording_in_progress_alone() {
+    let mut pressed = locking(HoldChoice::Fn);
+    pressed.handle(ALONE, START);
+    let mut held = pressed;
+    after_deadline(&mut held);
+    let mut tap = pressed;
+    tap.handle(Input::Up, ms(100));
+    let locked = menu_started(KeyMode::HoldOrLock);
+    for gesture in [pressed, held, tap, locked] {
+      let mut started = gesture;
+      assert_eq!(started.menu(MenuCommand::Start, ms(200)), [], "{gesture:?}");
+      assert_eq!(started, gesture);
+    }
+  }
+
+  #[test]
+  fn the_menu_ends_a_held_dictation_and_drops_a_tap() {
+    let mut held = locking(HoldChoice::Fn);
+    held.handle(ALONE, START);
+    after_deadline(&mut held);
+    assert_eq!(held.menu(MenuCommand::Stop, ms(2_000)), [Action::Finish]);
+    // The key is still down: its release does nothing.
+    assert_eq!(held.handle(Input::Up, ms(2_100)), []);
+
+    let mut pressed = locking(HoldChoice::Fn);
+    pressed.handle(ALONE, START);
+    assert_eq!(pressed.menu(MenuCommand::Stop, ms(100)), [Action::Discard]);
+    assert_eq!(pressed.handle(Input::Up, ms(150)), []);
+
+    let mut tap = locking(HoldChoice::Fn);
+    tap.handle(ALONE, START);
+    tap.handle(Input::Up, ms(100));
+    assert_eq!(tap.menu(MenuCommand::Cancel, ms(150)), [Action::Discard]);
+    assert_eq!(tap.handle(ALONE, ms(200)), [Action::Start]);
+  }
+
+  #[test]
+  fn a_menu_start_during_an_ignored_press_goes_on_past_its_release() {
+    let mut gesture = locking(HoldChoice::Fn);
+    gesture.handle(CHORD, START);
+    assert_eq!(
+      gesture.menu(MenuCommand::Start, ms(100)),
+      [Action::Start, Action::Lock]
+    );
+    assert_eq!(gesture.handle(Input::Up, ms(200)), []);
+    assert_eq!(gesture.claim(), Claim::Locked);
+    assert_eq!(gesture.handle(ALONE, ms(5_000)), [Action::Finish]);
+  }
+
+  /// Random keys and menu commands: still one dictation at a time, each
+  /// ended once, and a menu start always leaves one recording hands-free.
+  #[test]
+  fn random_keys_and_menu_commands_keep_one_dictation_at_a_time() {
+    let mut random = SplitMix(0x5EED_D1C7_A710_0002);
+    for _sequence in 0..2_000 {
+      let mode = KeyMode::OFFERED[random.below(2) as usize];
+      let choice = CHOICES[random.below(CHOICES.len() as u64) as usize];
+      let mut gesture = Gesture::new(mode, choice);
+      let mut dictation: Option<Dictation> = None;
+      let mut now = START;
+      for _step in 0..40 {
+        now += Duration::from_millis(random.below(700));
+        if let Some(action) = gesture.elapse(now) {
+          check(&mut dictation, action, now);
+        }
+        let command = match random.below(9) {
+          0 | 1 => Some(MenuCommand::Start),
+          2 => Some(MenuCommand::Stop),
+          3 => Some(MenuCommand::Cancel),
+          _ => None,
+        };
+        let Some(command) = command else {
+          let input = match random.below(5) {
+            0 | 1 => Input::Down {
+              others_held: random.below(4) == 0,
+            },
+            2 | 3 => Input::Up,
+            _ => Input::Escape,
+          };
+          for action in gesture.handle(input, now) {
+            check(&mut dictation, action, now);
+          }
+          continue;
+        };
+        let was_recording = dictation.is_some();
+        for action in gesture.menu(command, now) {
+          match (command, action) {
+            // Chosen from the menu, a cancel never asks first.
+            (MenuCommand::Cancel, Action::Cancel) => {
+              assert!(dictation.take().is_some(), "cancelled nothing");
+            }
+            (_, action) => check(&mut dictation, action, now),
+          }
+        }
+        match command {
+          MenuCommand::Start => {
+            assert!(dictation.is_some(), "a menu start left nothing recording");
+            if !was_recording {
+              assert_eq!(gesture.claim(), Claim::Locked);
+            }
+          }
+          MenuCommand::Stop | MenuCommand::Cancel => {
+            assert!(dictation.is_none(), "the menu left a dictation going");
+            assert_eq!(gesture.claim(), Claim::Nothing);
+          }
+        }
+      }
     }
   }
 }

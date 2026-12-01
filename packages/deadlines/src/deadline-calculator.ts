@@ -30,12 +30,14 @@ export type DeadlineCalculation<Jurisdiction extends string = string> = {
   readonly shifts: readonly DeadlineShift[];
   readonly rule: {
     readonly jurisdiction: Jurisdiction;
+    readonly subdivision?: string;
     readonly source: string;
   };
 };
 
 export type DeadlineInput<Jurisdiction extends string> = {
   jurisdiction: Jurisdiction;
+  subdivision?: string;
   trigger: Temporal.PlainDate;
   period: DeadlinePeriod;
 };
@@ -106,6 +108,7 @@ const isRuleSet = (value: unknown): value is DeadlineRuleSet => {
 
 type NominalOptions = {
   jurisdiction: string;
+  subdivision?: string;
   trigger: Temporal.PlainDate;
   period: DeadlinePeriod;
   rule: DeadlineRuleSet;
@@ -119,6 +122,7 @@ type NominalResult = Result<
 
 const countWorkingDays = ({
   jurisdiction,
+  subdivision,
   trigger,
   period,
   rule,
@@ -130,6 +134,7 @@ const countWorkingDays = ({
         message: "The period exceeds the working-day counting limit.",
         reason: "counting_limit",
         jurisdiction,
+        ...(subdivision !== undefined ? { subdivision } : {}),
       }),
     );
   }
@@ -142,6 +147,7 @@ const countWorkingDays = ({
   for (let scanned = 0; scanned < rule.limits.maxCountingDays; scanned++) {
     const classification = getNonWorkingReason({
       jurisdiction,
+      ...(subdivision !== undefined ? { subdivision } : {}),
       date,
       rule,
       calendar,
@@ -170,6 +176,7 @@ const countWorkingDays = ({
         "The calendar did not yield enough working days within the counting limit.",
       reason: "counting_limit",
       jurisdiction,
+      ...(subdivision !== undefined ? { subdivision } : {}),
       date: date.toString(),
     }),
   );
@@ -189,6 +196,7 @@ export const createDeadlineCalculator =
   }: CreateDeadlineCalculatorOptions<Registry>) =>
   ({
     jurisdiction,
+    subdivision,
     trigger,
     period,
   }: DeadlineInput<Extract<keyof Registry, string>>): DeadlineResult<
@@ -200,6 +208,7 @@ export const createDeadlineCalculator =
           message: "The jurisdiction has no registered deadline rule set.",
           reason: "unsupported_jurisdiction",
           jurisdiction,
+          ...(subdivision !== undefined ? { subdivision } : {}),
         }),
       );
     }
@@ -211,6 +220,7 @@ export const createDeadlineCalculator =
             "The deadline rule has an invalid policy, source or execution limit.",
           reason: "invalid_rule",
           jurisdiction,
+          ...(subdivision !== undefined ? { subdivision } : {}),
         }),
       );
     }
@@ -220,6 +230,7 @@ export const createDeadlineCalculator =
     }
     const triggerCoverage = getNonWorkingReason({
       jurisdiction,
+      ...(subdivision !== undefined ? { subdivision } : {}),
       date: trigger,
       rule,
       calendar,
@@ -227,7 +238,14 @@ export const createDeadlineCalculator =
     if (triggerCoverage.isErr()) {
       return triggerCoverage;
     }
-    const options = { jurisdiction, trigger, period, rule, calendar };
+    const options: NominalOptions = {
+      jurisdiction,
+      ...(subdivision !== undefined ? { subdivision } : {}),
+      trigger,
+      period,
+      rule,
+      calendar,
+    };
     const nominalOptions = {
       trigger,
       period,
@@ -260,6 +278,7 @@ export const createDeadlineCalculator =
     for (;;) {
       const classification = getNonWorkingReason({
         jurisdiction,
+        ...(subdivision !== undefined ? { subdivision } : {}),
         date: end,
         rule,
         calendar,
@@ -272,7 +291,11 @@ export const createDeadlineCalculator =
           end,
           nominalEnd,
           shifts,
-          rule: { jurisdiction, source: rule.source },
+          rule: {
+            jurisdiction,
+            ...(subdivision !== undefined ? { subdivision } : {}),
+            source: rule.source,
+          },
         });
       }
       if (shifts.length === rule.limits.maxShiftDays) {
@@ -282,6 +305,7 @@ export const createDeadlineCalculator =
               "The calendar did not yield a working day within the adjustment limit.",
             reason: "adjustment_limit",
             jurisdiction,
+            ...(subdivision !== undefined ? { subdivision } : {}),
             date: end.toString(),
           }),
         );

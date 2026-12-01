@@ -2,7 +2,8 @@
 //! hand it what the key did, stamped as it happened; the thread wakes at the
 //! gesture's deadline (the minimum hold, a tap's wait for a second press),
 //! sends the engine what each dictation does, and takes the other keys a
-//! dictation claims: Escape to cancel, Space to lock.
+//! dictation claims: Escape to cancel, Space to lock. The tray menu reports
+//! here too, so a dictation it starts is one the key and Escape know.
 //!
 //! The Windows hook for a chosen hold key sees Escape itself and is told to
 //! keep it. Everywhere else (every key on a Mac, whose listener sees
@@ -26,7 +27,9 @@ use tauri_plugin_global_shortcut::{
   Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent, ShortcutState,
 };
 
-use crate::dictation_hold_key::{Action, Claim, Gesture, HoldChoice, Input};
+use crate::dictation_hold_key::{
+  Action, Claim, Gesture, HoldChoice, Input, MenuCommand,
+};
 
 /// Tells one dictation from the next, across listeners too, so the end of
 /// one never reaches the gesture of another.
@@ -47,6 +50,7 @@ impl DictationId {
 
 enum Event {
   Key(Input, Instant),
+  Menu(MenuCommand, Instant),
   /// The engine ended this dictation without the key.
   Ended(DictationId),
   Stop,
@@ -61,6 +65,11 @@ impl GestureInputs {
   /// What the key did, now.
   pub fn key(&self, input: Input) {
     self.send(Event::Key(input, Instant::now()));
+  }
+
+  /// What the tray menu asked, now.
+  pub fn menu(&self, command: MenuCommand) {
+    self.send(Event::Menu(command, Instant::now()));
   }
 
   /// The engine ended dictation `id` itself.
@@ -300,6 +309,9 @@ fn run(
     let actions = match event {
       Ok(Event::Key(input, at)) => {
         gesture.handle(input, at.saturating_duration_since(started))
+      }
+      Ok(Event::Menu(command, at)) => {
+        gesture.menu(command, at.saturating_duration_since(started))
       }
       Ok(Event::Ended(id)) if current == Some(id) => {
         current = None;

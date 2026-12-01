@@ -83,5 +83,20 @@
     "table": "desktop_runner_runs",
     "column": "outputKeyIv",
     "reason": "retired, pending its drop: the IV of outputKeyEncrypted; see desktop_runner_runs.outputKeyEncrypted. Removed with it."
+  },
+  {
+    "table": "case_law_calendar_seed_state",
+    "column": "foldedThrough",
+    "reason": "not app-code dead: maintained by the migration-owned calendar fold (the case_law_calendar_counts migration) and read by case_law_calendar_fold_within_window(), which bounds the pending queue without reading it. Migrations are excluded by design."
+  },
+  {
+    "table": "case_law_calendar_seed_state",
+    "column": "unsettledUntil",
+    "reason": "not app-code dead: maintained by the migration-owned calendar fold (the case_law_calendar_counts migration) and read by case_law_calendar_fold_within_window(), which bounds the pending queue without reading it. Migrations are excluded by design."
+  },
+  {
+    "table": "case_law_calendar_seed_state",
+    "column": "unsettledUpto",
+    "reason": "not app-code dead: maintained by the migration-owned calendar fold (the case_law_calendar_counts migration) and read by case_law_calendar_fold_within_window(), which bounds the pending queue without reading it. Migrations are excluded by design."
   }
 ]

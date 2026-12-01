@@ -69,15 +69,6 @@ const USER_ID = toSafeId<"user">("billing-drafter");
 const ORGANIZATION_ID = toSafeId<"organization">("billing-firm");
 beforeEach(() => {
   testState.setConfig("FEATURE_TIME_BILLING", true);
-  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-    "activity-timeline": [
-      {
-        type: "member",
-        organizationId: ORGANIZATION_ID,
-        email: "billing@example.test",
-      },
-    ],
-  });
 });
 const body = createDesktopBillingDraftRequest({
   matterId: MATTER_ID,
@@ -245,6 +236,11 @@ const exercise = async ({
                 organizationId: ORGANIZATION_ID,
                 userId: USER_ID,
               },
+              {
+                featureId: "activity-timeline",
+                organizationId: ORGANIZATION_ID,
+                userId: USER_ID,
+              },
             ],
       },
     },
@@ -330,6 +326,11 @@ const exercise = async ({
             : [
                 {
                   featureId: "time-billing",
+                  organizationId: ORGANIZATION_ID,
+                  userId: USER_ID,
+                },
+                {
+                  featureId: "activity-timeline",
                   organizationId: ORGANIZATION_ID,
                   userId: USER_ID,
                 },

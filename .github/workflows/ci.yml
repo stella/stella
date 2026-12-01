@@ -3205,10 +3205,11 @@ jobs:
         # limit of one variable and the step cannot start.
         run: |
           # A changed test repeats in this shard, which never generates the API
-          # runtime; tests that bundle or import the API read it like their own
-          # jobs do.
+          # runtime or the web route tree and messages; tests that bundle or
+          # import them read them like their own jobs do.
           bun --cwd=packages/cli run codegen:runtime
           bun --cwd=apps/api run generate:capability-runtime
+          bun --cwd=apps/web run generate:web-sources
           cat > "$RUNNER_TEMP/changed-files.json" <<'CHANGED_FILES_JSON'
           ${{ needs.ci-plan.outputs.changed_files }}
           CHANGED_FILES_JSON
@@ -3526,7 +3527,7 @@ jobs:
           cp .env.example .env
 
       - name: Install UI browser test runtime
-        timeout-minutes: 2
+        timeout-minutes: 6
         if: steps.desktop-browser-tests.outputs.required == 'true' || steps.ui-browser-tests.outputs.required == 'true' || steps.extension-browser-tests.outputs.required == 'true'
         uses: ./.github/actions/setup-playwright
         with:
@@ -5331,8 +5332,11 @@ jobs:
           fi
 
       # The recorder uses this exact setup, build artifact, seed and browser.
+      # Setup measures 106 to 135 s; one cold service-image pull alone can
+      # take over two minutes, so the deadline leaves room for that while
+      # still stopping a stack that never comes up.
       - name: Setup production browser stack
-        timeout-minutes: 3
+        timeout-minutes: 5
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:
@@ -5511,7 +5515,7 @@ jobs:
       - *ghcr_browser_image_login
 
       - name: Verify Firefox and WebKit in the pinned image
-        timeout-minutes: 4
+        timeout-minutes: 6
         uses: ./.github/actions/setup-playwright
         with:
           browsers: firefox webkit
@@ -5579,6 +5583,15 @@ jobs:
           STELLA_VERIFY: prepare
         run: bun scripts/ci-generated-sources.ts prepare
 
+      # Pull and extract the browser image while the runner is idle: once the
+      # stack and dev servers start, they compete with layer extraction for
+      # CPU and disk.
+      - *ghcr_browser_image_login
+
+      - name: Pull the pinned browser image
+        timeout-minutes: 6
+        run: bash "$GITHUB_WORKSPACE/.github/actions/setup-playwright/run-in-image.sh" --prepare
+
       - name: Start docker stack and API server
         id: e2e-stack
         # Secrets stay scoped to the action's credential check and login
@@ -5616,10 +5629,8 @@ jobs:
         if: steps.e2e-stack.outcome == 'success'
         run: bash scripts/ci/wait-for-collab-server.sh
 
-      - *ghcr_browser_image_login
-
       - name: Install Playwright browsers
-        timeout-minutes: 3
+        timeout-minutes: 6
         if: steps.e2e-stack.outcome == 'success'
         uses: ./.github/actions/setup-playwright
 
@@ -5770,7 +5781,7 @@ jobs:
       - *ghcr_browser_image_login
 
       - name: Install Playwright browsers
-        timeout-minutes: 4
+        timeout-minutes: 6
         uses: ./.github/actions/setup-playwright
         with:
           package-directory: apps/landing
@@ -6198,6 +6209,13 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/retry.sh cargo fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --target x86_64-pc-windows-msvc --target aarch64-pc-windows-msvc
 
+      - name: Install the Vulkan SDK
+        if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true')
+        timeout-minutes: 20
+        uses: ./.github/actions/setup-vulkan-sdk
+        with:
+          cache: use
+
       - name: Exercise Windows desktop release build
         if: github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true'
         uses: ./.github/actions/desktop-windows-build
@@ -6209,6 +6227,11 @@ jobs:
           # identical build inputs; signed releases embed their release SHA.
           release-sha: "0000000000000000000000000000000000000000"
           script-path: ${{ github.workspace }}/scripts/desktop-release-step.ts
+
+      - name: Check the executable delay-loads the Vulkan loader
+        if: matrix.target == 'x86_64-pc-windows-msvc' && (github.event_name == 'merge_group' || github.event_name == 'pull_request' || steps.receipt.outputs.reused != 'true')
+        shell: pwsh
+        run: ./scripts/ci/check-windows-delay-load.ps1 -Executable apps/desktop/src-tauri/target/x86_64-pc-windows-msvc/release/stella-desktop.exe
 
       - name: Upload successful queue dry-run receipt
         if: success() && github.event_name == 'merge_group' && steps.receipt.outcome == 'success' && steps.receipt.outputs.key != ''
@@ -6462,6 +6485,15 @@ jobs:
         timeout-minutes: 10
         run: bash scripts/retry.sh cargo fetch --manifest-path apps/desktop/src-tauri/Cargo.toml --locked --target ${{ matrix.target }}
 
+      # The Windows x64 speech engine builds its Vulkan backend against it.
+      - &desktop_vulkan_sdk
+        name: Install the Vulkan SDK
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        timeout-minutes: 20
+        uses: ./.github/actions/setup-vulkan-sdk
+        with:
+          cache: use
+
       - name: Check
         shell: pwsh
         run: cargo check --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --target ${{ matrix.target }} --frozen
@@ -6574,6 +6606,7 @@ jobs:
       - *desktop_rust_toolchain
       - *desktop_rust_cache
       - *desktop_rust_fetch
+      - *desktop_vulkan_sdk
       - name: Clippy
         shell: pwsh
         run: cargo clippy --manifest-path apps/desktop/src-tauri/Cargo.toml --workspace --all-targets --features dev-runner-stand-in --target ${{ matrix.target }} --frozen -- -D warnings
@@ -6799,8 +6832,6 @@ jobs:
           # runner; stella does not link, bundle, modify, or distribute it in
           # product artifacts. Workflow uses must remain pinned to immutable
           # commit SHAs and receive normal dependency-update review.
-          # date-holidays ships its holiday data under CC-BY-3.0, which only
-          # requires attribution.
           # Keep these exceptions package-scoped; do not add namespace/group
           # exceptions.
           allow-dependencies-licenses: >-
@@ -6851,7 +6882,6 @@ jobs:
             pkg:npm/better-result,
             pkg:npm/client-zip,
             pkg:npm/crossws,
-            pkg:npm/date-holidays,
             pkg:npm/jszip,
             pkg:npm/marked,
             pkg:npm/posthog-js,

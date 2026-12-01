@@ -229,6 +229,8 @@ export const listCaseFileDocuments = async ({
 const UNPROJECTED_CASE_FILE_COLUMNS = [
   // Source ownership scopes the court-name lookup; it is not a document label.
   "sourceId",
+  // The mirrored source policy gates listings; it is not a document label.
+  "sourceRedistribution",
   // The file parser already verified that the primary reference is a docket.
   "caseNumberType",
   // Normalized lookup key, not the publisher's reference.

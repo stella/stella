@@ -332,7 +332,8 @@ export class Holder {
       case "shutdown":
         this.stop();
         return;
-      case "run.start": {
+      case "run.start":
+      case "completion.start": {
         if (this.mode === "draining") {
           this.write(
             peer,
@@ -356,7 +357,9 @@ export class Holder {
         }
         this.journals.set(message.runId, {
           harness: message.harness,
-          threadId: message.threadId,
+          // A completion belongs to no thread: its chunks name the run.
+          threadId:
+            message.type === "run.start" ? message.threadId : message.runId,
           model: message.model,
           status: "running",
           lastSeq: 0,

@@ -1,12 +1,21 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
+import type { PublicSsoProviderOption } from "@stll/api-contract/sso";
 import { createTestClock } from "@stll/test-kit";
 
-import { account, member, organization, user } from "@/api/db/auth-schema";
+import {
+  account,
+  member,
+  organization,
+  ssoProvider,
+  user,
+} from "@/api/db/auth-schema";
 import {
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
 } from "@/api/db/schema";
+import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import {
   createOrganizationOidcProvider,
   createOrganizationSamlProvider,
@@ -39,6 +48,25 @@ const urls = {
     `https://app.example.com/api/auth/sso/saml2/sp/metadata?providerId=${providerId}`,
   launchUrlFor: (providerId: string) =>
     `https://app.example.com/auth?sso=${providerId}`,
+};
+
+/** A discovery result for an identity provider at `issuer`. */
+const discoveryOf = (issuer: string): OidcDiscovery => ({
+  issuer,
+  discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+  authorizationEndpoint: `${issuer}/authorize`,
+  tokenEndpoint: `${issuer}/token`,
+  jwksUri: `${issuer}/jwks`,
+  tokenEndpointAuthentication: "client_secret_basic",
+});
+
+/** The OIDC configuration stored for a provider row, unsealed. */
+const storedOidcConfig = async (id: string): Promise<unknown> => {
+  const [row] = await testDb
+    .select({ oidcConfig: ssoProvider.oidcConfig })
+    .from(ssoProvider)
+    .where(eq(ssoProvider.id, id));
+  return JSON.parse(row?.oidcConfig ?? "null");
 };
 
 const clock = createTestClock({
@@ -109,7 +137,10 @@ describe("sso-management", () => {
     // Cannot require SSO before configuring a provider.
     const requireBeforeProvider = await updateOrganizationSsoRequirement(
       testDb,
-      { organizationId: orgId, requirement: "required" },
+      {
+        organizationId: orgId,
+        requirement: "required",
+      },
     );
     expect(requireBeforeProvider.isErr()).toBe(true);
     if (requireBeforeProvider.isErr()) {
@@ -123,7 +154,7 @@ describe("sso-management", () => {
       organizationId: orgId,
       userId: adminId,
       displayName: "Okta Unverified",
-      issuer: "https://northwind.okta.com",
+      discovery: discoveryOf("https://northwind.okta.com"),
       clientId: "okta-client-1",
       clientSecret: "super-secret-value",
       domains: ["northwind.example.com"],
@@ -139,6 +170,9 @@ describe("sso-management", () => {
     });
     expect(claim.isOk()).toBe(true);
     if (claim.isOk()) {
+      expect(claim.value.txtHost).toBe(
+        "_stella-verification.northwind.example.com",
+      );
       const checked = await recordOrganizationSsoDomainCheck(testDb, {
         organizationId: orgId,
         domainId: claim.value.id,
@@ -153,7 +187,7 @@ describe("sso-management", () => {
       organizationId: orgId,
       userId: adminId,
       displayName: "Okta Prod",
-      issuer: "https://northwind.okta.com",
+      discovery: discoveryOf("https://northwind.okta.com"),
       clientId: "okta-client-1",
       clientSecret: "super-secret-value",
       domains: ["northwind.example.com"],
@@ -165,6 +199,18 @@ describe("sso-management", () => {
     }
 
     expect(created.value.providerId).toMatch(/^sso_okta-prod_/u);
+    // Stored with its discovered endpoints, without a user-info endpoint or
+    // a claim mapping: the plugin reads the ID token's own email_verified.
+    const config = await storedOidcConfig(created.value.id);
+    expect(config).toMatchObject({
+      issuer: "https://northwind.okta.com",
+      authorizationEndpoint: "https://northwind.okta.com/authorize",
+      tokenEndpoint: "https://northwind.okta.com/token",
+      jwksEndpoint: "https://northwind.okta.com/jwks",
+      tokenEndpointAuthentication: "client_secret_basic",
+    });
+    expect(config).not.toHaveProperty("userInfoEndpoint");
+    expect(config).not.toHaveProperty("mapping");
     expect(created.value.hasClientSecret).toBe(true);
     expect(JSON.stringify(created.value)).not.toContain("super-secret-value");
 
@@ -212,14 +258,20 @@ describe("sso-management", () => {
 
     const memberProviders = await listOrganizationSsoProvidersForMember(
       testDb,
-      { organizationId: orgId, userId: adminId },
+      {
+        organizationId: orgId,
+        userId: adminId,
+      },
     );
     expect(memberProviders).toHaveLength(1);
 
     const outsiderId = await insertUser(`${unique("out")}@other.example.com`);
     const outsiderProviders = await listOrganizationSsoProvidersForMember(
       testDb,
-      { organizationId: orgId, userId: outsiderId },
+      {
+        organizationId: orgId,
+        userId: outsiderId,
+      },
     );
     expect(outsiderProviders).toEqual([]);
 
@@ -269,7 +321,12 @@ describe("sso-management", () => {
       organizationId: orgA,
       userId: adminA,
       displayName: "Firm A Entra",
-      issuer: "https://login.microsoftonline.com/tenant-a/v2.0",
+      discovery: {
+        ...discoveryOf(
+          "https://login.microsoftonline.com/0a1b2c3d-0000-4000-8000-00000000000e/v2.0",
+        ),
+        claimMapping: { emailVerified: "xms_edov" },
+      },
       clientId: "entra-client-a",
       clientSecret: "entra-secret-a",
       domains: [domain],
@@ -279,6 +336,10 @@ describe("sso-management", () => {
     if (!provA.isOk()) {
       return;
     }
+    // The claim mapping discovery chose is stored for the plugin.
+    expect(await storedOidcConfig(provA.value.id)).toMatchObject({
+      mapping: { emailVerified: "xms_edov" },
+    });
 
     const discovered = await discoverVerifiedSsoProvidersByDomain(
       testDb,
@@ -382,5 +443,89 @@ describe("sso-management", () => {
     );
     expect(discovered).toHaveLength(1);
     expect(discovered.at(0)?.protocol).toBe("saml");
+  });
+
+  test("discovery names the organization and its provider kind only once a domain is verified", async () => {
+    const adminId = await insertUser(`${unique("brand")}@brand.example.com`);
+    const orgId = await insertOrg("Brand Org");
+    const logo = "data:image/png;base64,iVBORw0KGgo=";
+    await testDb
+      .update(organization)
+      .set({ logo })
+      .where(eq(organization.id, orgId));
+    await insertMember(orgId, adminId);
+    const domain = `${unique("brand-dom")}.example.com`;
+    const claim = await createOrganizationSsoDomain(testDb, {
+      organizationId: orgId,
+      createdBy: adminId,
+      domain,
+    });
+    if (!claim.isOk()) {
+      throw claim.error;
+    }
+    const verified = await recordOrganizationSsoDomainCheck(testDb, {
+      organizationId: orgId,
+      domainId: claim.value.id,
+      verified: true,
+      checkedAt: new Date(clock.now()),
+    });
+    expect(verified.isOk()).toBe(true);
+    const provider = await createOrganizationOidcProvider(testDb, {
+      organizationId: orgId,
+      userId: adminId,
+      displayName: "Brand Entra",
+      discovery: discoveryOf(
+        "https://login.microsoftonline.com/tenant-brand/v2.0",
+      ),
+      clientId: "brand-client",
+      clientSecret: "brand-secret",
+      domains: [domain],
+      urls,
+    });
+    if (!provider.isOk()) {
+      throw provider.error;
+    }
+    const expected: PublicSsoProviderOption = {
+      providerId: provider.value.providerId,
+      displayName: "Brand Entra",
+      protocol: "oidc",
+      brand: "microsoft",
+      organizationName: "Brand Org",
+      organizationLogo: logo,
+    };
+
+    expect(await discoverVerifiedSsoProvidersByDomain(testDb, domain)).toEqual([
+      expected,
+    ]);
+    expect(
+      await discoverSsoProviderById(testDb, provider.value.providerId),
+    ).toEqual([expected]);
+    expect(
+      await listOrganizationSsoProvidersForMember(testDb, {
+        organizationId: orgId,
+        userId: adminId,
+      }),
+    ).toEqual([expected]);
+
+    // A logo stored outside the raster upload rules never reaches the page.
+    await testDb
+      .update(organization)
+      .set({ logo: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" })
+      .where(eq(organization.id, orgId));
+    expect(
+      await discoverSsoProviderById(testDb, provider.value.providerId),
+    ).toEqual([{ ...expected, organizationLogo: null }]);
+
+    // Without a verified domain the provider link stays usable but anonymous.
+    const removed = await deleteOrganizationSsoDomain(testDb, {
+      organizationId: orgId,
+      domainId: claim.value.id,
+    });
+    expect(removed.isOk()).toBe(true);
+    expect(
+      await discoverSsoProviderById(testDb, provider.value.providerId),
+    ).toEqual([
+      { ...expected, organizationName: null, organizationLogo: null },
+    ]);
   });
 });

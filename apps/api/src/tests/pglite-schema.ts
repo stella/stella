@@ -114,6 +114,11 @@ const CHAT_TURN_ORDINALS_MIGRATION_PATH = nodePath.join(
   "20261114200000_chat_turn_ordinals",
   "migration.sql",
 );
+const CASE_LAW_DECISION_SOURCE_REDISTRIBUTION_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261201031600_case_law_decision_source_redistribution",
+  "migration.sql",
+);
 const SEARCH_HISTORY_COUNTRY_MIGRATION_PATH = nodePath.join(
   DRIZZLE_DIR,
   "20261111230200_search_history_country_expand",
@@ -250,6 +255,37 @@ export const installPgliteChatTurnOrdinal = async (db: PgliteSchemaDb) => {
     ) {
       await db.execute(sql.raw(statement));
     }
+  }
+};
+
+const CASE_LAW_SOURCE_REDISTRIBUTION_STATEMENT_PREFIXES = [
+  "CREATE FUNCTION public.derive_case_law_decision_source_redistribution",
+  "REVOKE ALL ON FUNCTION public.derive_case_law_decision_source_redistribution",
+  "CREATE TRIGGER case_law_decisions_source_redistribution",
+  "CREATE FUNCTION public.advance_case_law_source_redistribution_epoch",
+  "REVOKE ALL ON FUNCTION public.advance_case_law_source_redistribution_epoch",
+  "CREATE TRIGGER case_law_sources_redistribution_epoch",
+] as const;
+
+/** Install the triggers that keep a decision's mirrored source policy and its source's epochs. */
+export const installPgliteCaseLawSourceRedistribution = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    CASE_LAW_DECISION_SOURCE_REDISTRIBUTION_MIGRATION_PATH,
+  ).filter((statement) =>
+    CASE_LAW_SOURCE_REDISTRIBUTION_STATEMENT_PREFIXES.some((prefix) =>
+      executableSql(statement).startsWith(prefix),
+    ),
+  );
+  if (
+    statements.length !==
+    CASE_LAW_SOURCE_REDISTRIBUTION_STATEMENT_PREFIXES.length
+  ) {
+    panic("Expected the source redistribution functions and triggers");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
   }
 };
 
@@ -1147,6 +1183,49 @@ export const installPgliteInvoiceLinks = async (
   );
   if (statements.length !== INVOICE_LINK_STATEMENT_PREFIXES.length) {
     panic("Invoice link migration statements are missing");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
+const INVOICE_ADVANCE_DEDUCTIONS_MIGRATION_PATH = nodePath.join(
+  DRIZZLE_DIR,
+  "20261201031500_invoice_advance_deductions",
+  "migration.sql",
+);
+
+const INVOICE_ADVANCE_DEDUCTION_STATEMENT_PREFIXES = [
+  "CREATE FUNCTION public.stella_invoice_advance_deduction_guard()",
+  "REVOKE ALL ON FUNCTION public.stella_invoice_advance_deduction_guard()",
+  "CREATE TRIGGER invoice_advance_deductions_guard ",
+  "CREATE TRIGGER invoice_payments_advance_deduction_guard ",
+  "CREATE TRIGGER invoices_advance_deduction_guard ",
+  'CREATE FUNCTION "invoice_link_advance_deductions"',
+  'REVOKE ALL ON FUNCTION "invoice_link_advance_deductions"',
+  'GRANT EXECUTE ON FUNCTION "invoice_link_advance_deductions"',
+] as const;
+
+/**
+ * Install what schema push cannot say about advance deductions: the guard
+ * every writer of a deduction, a payment or an invoice goes through, and the
+ * projection an invoice link reads the deductions with. Runs after the
+ * invoice link scope it joins.
+ */
+export const installPgliteInvoiceAdvanceDeductions = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    INVOICE_ADVANCE_DEDUCTIONS_MIGRATION_PATH,
+  ).filter((statement) =>
+    INVOICE_ADVANCE_DEDUCTION_STATEMENT_PREFIXES.some((prefix) =>
+      executableSql(statement).startsWith(prefix),
+    ),
+  );
+  if (
+    statements.length !== INVOICE_ADVANCE_DEDUCTION_STATEMENT_PREFIXES.length
+  ) {
+    panic("Invoice advance deduction migration statements are missing");
   }
   for (const statement of statements) {
     await db.execute(sql.raw(statement));
@@ -2211,6 +2290,38 @@ export const installPgliteSharepointPolicyFence = async (
   }
 };
 
+/** Install the chat thread share inviter guard that schema push omits. */
+export const installPgliteChatThreadShareInviter = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261201130000_chat_thread_shares",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith(
+        "CREATE FUNCTION public.enforce_chat_thread_share_inviter",
+      ) ||
+      source.startsWith(
+        "REVOKE ALL ON FUNCTION public.enforce_chat_thread_share_inviter",
+      ) ||
+      source.startsWith(
+        'CREATE TRIGGER "chat_thread_shares_inviter_owns_thread"',
+      )
+    );
+  });
+  if (statements.length !== 3) {
+    panic("Expected the chat thread share inviter function, grant and trigger");
+  }
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+};
+
 /** Install the production population projection triggers omitted by schema push. */
 export const installPgliteCaseLawPopulationCounts = async (
   db: PgliteSchemaDb,
@@ -2236,6 +2347,34 @@ export const installPgliteCaseLawPopulationCounts = async (
     await db.execute(sql.raw(statement));
   }
   await db.execute(sql`SELECT public.seed_case_law_population_counts(128)`);
+  await installPgliteCaseLawCalendarCounts(db);
+};
+
+/** The calendar counts' triggers, functions and view, beside the population's. */
+const installPgliteCaseLawCalendarCounts = async (
+  db: PgliteSchemaDb,
+): Promise<void> => {
+  const statements = readMigrationStatements(
+    nodePath.join(
+      DRIZZLE_DIR,
+      "20261201195600_case_law_calendar_counts",
+      "migration.sql",
+    ),
+  ).filter((statement) => {
+    const source = executableSql(statement);
+    return (
+      source.startsWith("CREATE FUNCTION") ||
+      source.startsWith("CREATE TRIGGER") ||
+      source.startsWith("REVOKE ALL ON FUNCTION") ||
+      source.startsWith("GRANT EXECUTE ON FUNCTION") ||
+      source.startsWith("INSERT INTO public.case_law_calendar_seed_state") ||
+      source.startsWith("CREATE VIEW public.case_law_calendar_counts_live")
+    );
+  });
+  for (const statement of statements) {
+    await db.execute(sql.raw(statement));
+  }
+  await db.execute(sql`SELECT public.seed_case_law_calendar_counts(128)`);
 };
 
 /**

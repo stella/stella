@@ -17,6 +17,10 @@ import type { InvoiceStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditRecorder } from "@/api/lib/audit-log";
+import {
+  advanceDeductedError,
+  liveDeductedAmount,
+} from "@/api/lib/billing/invoice-advance-deductions";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   lockInvoiceInStatus,
@@ -649,6 +653,32 @@ export const voidInvoicePayment = async (
   }
   const { paidAmount: paidBefore, creditedAmount } =
     await readSettlementAmounts(tx, scope);
+  // Refuse before the write: the deduction guard would otherwise fail the
+  // statement itself. The advance row lock above holds the amounts.
+  if (invoice.documentType === "advance") {
+    const [target] = await tx
+      .select({ amount: invoicePayments.amount })
+      .from(invoicePayments)
+      .where(
+        and(
+          eq(invoicePayments.id, paymentId),
+          eq(invoicePayments.invoiceId, scope.invoiceId),
+          isNull(invoicePayments.voidedAt),
+        ),
+      )
+      .limit(1);
+    if (
+      target !== undefined &&
+      (await liveDeductedAmount(tx, scope.invoiceId)) >
+        paidBefore - target.amount
+    ) {
+      return Result.err(
+        advanceDeductedError(
+          "Voiding this payment would leave the advance's live deductions unpaid",
+        ),
+      );
+    }
+  }
   const [payment] = await tx
     .update(invoicePayments)
     .set({ voidedAt: scope.now, voidedBy: scope.userId })

@@ -347,7 +347,7 @@ export type ChatEditorController = {
  * Cmd/Ctrl+Enter is `queue`. A surface that offers no queue sends both
  * alike.
  */
-export type ChatComposerSubmitHandler = (
+type ChatComposerSubmitHandler = (
   action: ChatMemberSendAction,
 ) => Promise<void>;
 

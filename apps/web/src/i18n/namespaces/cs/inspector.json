@@ -310,7 +310,6 @@
         "status": "Změny stavu"
       },
       "noMatches": "Filtrům neodpovídá žádný úkon.",
-      "noStatus": "Bez stavu",
       "none": "Zatím žádné úkony",
       "reasonUnrecorded": "Důvod nezaznamenán: úkon proběhl dřív, než byl důvod povinný.",
       "runButton": "Historie kontroly",

@@ -366,6 +366,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Maximum queued and running document reviews a person started, per organization (1–100; default 2). Playbook runs over a table are not counted.",
   DOCUMENT_REVIEW_DAILY_STARTS_MAX:
     "Maximum document review starts per organization per Europe/Prague day (1–1000; default 20). Playbook runs over a table are not counted.",
+  CASE_LAW_CANDIDATE_ADMISSION:
+    'How case-law search admits the candidates it ranks: "lazy" probes them in rank order only until the page is settled, "eager" probes every one. Both give the same results; "eager" is the fallback while lazy admission is new.',
   CASE_LAW_DERIVED_AI:
     'Model calls for case-law derived layers: "on" generates a missing decision analysis when a reader opens it and refreshes its significance from the citation graph; "off" (the default) serves stored analyses only, so local, seeded and CI stacks never reach a model by serving a decision.',
   CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH:
@@ -870,6 +872,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DEPLOY_ENVIRONMENT: ENV_CREDENTIAL_KIND.notCredential,
   BETTER_AUTH_SECRET: ENV_CREDENTIAL_KIND.credential,
   BETTER_AUTH_URL: ENV_CREDENTIAL_KIND.notCredential,
+  CASE_LAW_CANDIDATE_ADMISSION: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_DERIVED_AI: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH:
     ENV_CREDENTIAL_KIND.notCredential,
@@ -1482,10 +1485,10 @@ export const MANUAL_SCHEMA_KEYS = new Set([
   "STELLA_SIDECAR_VERSION",
   "STELLA_TIMING",
   "STELLA_WEB_PORT",
-  // Web runtime only, read once at start: how many requests the server
-  // renderer handles at once before it answers 503 with Retry-After (a whole
-  // number from 2 to 1024; unset uses the default sized for a 512 MB-1 GB
-  // task). apps/web/src/ssr-admission.ts parses it.
+  // Web server only, read once at start: how many page renders run at once
+  // before further requests wait briefly or are answered 503 with Retry-After
+  // (a whole number from 2 to 1024; unset uses the default sized for a 1 GB
+  // task). apps/web/src/ssr-admission.server.ts reads it.
   "STELLA_WEB_SSR_MAX_IN_FLIGHT",
   // Set by the API for each extraction worker run, never deployed: the code
   // page a tie between readings of a ZIP archive's undeclared file names
@@ -1672,6 +1675,7 @@ export const TOOLING_ENV_KEYS = new Set([
   "SCOPE_UNKNOWN",
   // CI image resolution and smoke tooling; product defaults remain upstream.
   "CI_IMAGE_MIRROR_ENABLED",
+  "CI_MIRROR_MAX_NEW_BYTES",
   "CI_PLAYWRIGHT_IMAGE",
   "POSTGRES_IMAGE",
   "REDIS_IMAGE",
@@ -2052,6 +2056,17 @@ export const TOOLING_ENV_KEYS = new Set([
   "STELLA_RUN_POSTGRES_TESTS",
   "QUERY_PERF_SHARD",
   "STELLA_RUN_QUERY_PERF_TESTS",
+  // `bun run search:score`: where the scorecard writes its result, and which shapes it scores.
+  "SEARCH_SCORE_OUTPUT",
+  "SEARCH_SCORE_ONLY",
+  // The search timing mode (`search-timing.test.ts`): on, where it writes, its label,
+  // engine delay, repeats, and concurrent callers.
+  "SEARCH_TIMING",
+  "SEARCH_TIMING_OUTPUT",
+  "SEARCH_TIMING_LABEL",
+  "SEARCH_TIMING_DELAY_MS",
+  "SEARCH_TIMING_REPEATS",
+  "SEARCH_TIMING_CONCURRENT",
   "STELLA_RUN_VALKEY_TESTS",
   "STELLA_SEED_ID_NAMESPACE",
   "STELLA_SEED_LOCALE",
@@ -2172,6 +2187,8 @@ export const AMBIENT_ENV_KEYS = new Set([
   "CARGO_MANIFEST_DIR",
   "CARGO_PKG_VERSION",
   "CI",
+  // Windows sets it; the desktop reports it as the computer's name.
+  "COMPUTERNAME",
   // Captured by the Docker transport owner and consumed by the Docker CLI.
   "DOCKER_CONFIG",
   "DOCKER_HOST",
@@ -2196,4 +2213,7 @@ export const AMBIENT_ENV_KEYS = new Set([
   "TAURI_ENV_TARGET_TRIPLE",
   "TMPDIR",
   "TZ",
+  // The Vulkan SDK's installer sets it (scripts/ci/vulkan-sdk.sh in CI); the
+  // Windows x64 desktop build links the speech engine against its Lib.
+  "VULKAN_SDK",
 ]);

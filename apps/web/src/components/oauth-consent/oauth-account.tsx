@@ -78,7 +78,7 @@ export const OAuthAccountRow = ({
         <Button
           variant="link"
           size="xs"
-          className="-ms-2 min-h-11 self-start"
+          className="-ms-2 -mt-3 min-h-11 self-start"
           disabled={disabled}
           disabledReason={t("savingDecision")}
           onClick={onAccountSwitch}

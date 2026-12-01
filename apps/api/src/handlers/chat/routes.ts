@@ -53,6 +53,12 @@ import submitConnector from "@/api/handlers/chat/submit-connector";
 import submitSecret from "@/api/handlers/chat/submit-secret";
 import suggestThreadTitle from "@/api/handlers/chat/suggest-thread-title";
 import tableChart from "@/api/handlers/chat/table-chart";
+import leaveChatThread from "@/api/handlers/chat/thread-shares/leave";
+import listChatThreadShares from "@/api/handlers/chat/thread-shares/list";
+import removeChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-remove";
+import setChatThreadMatterShare from "@/api/handlers/chat/thread-shares/matter-share-set";
+import removeChatThreadParticipant from "@/api/handlers/chat/thread-shares/remove";
+import shareChatThread from "@/api/handlers/chat/thread-shares/share";
 import readBackgroundTasks from "@/api/handlers/chat/threads/background-tasks";
 import deleteThread from "@/api/handlers/chat/threads/delete";
 import getThreads from "@/api/handlers/chat/threads/list";
@@ -119,6 +125,18 @@ export const chatRoute = routes(
     },
     "/threads/:threadId/read-state": { PATCH: updateChatThreadReadState },
     "/threads/:threadId/pin-state": { PATCH: updateChatThreadPinState },
+    "/threads/:threadId/shares": {
+      GET: listChatThreadShares,
+      POST: shareChatThread,
+    },
+    "/threads/:threadId/shares/members/:userId": {
+      DELETE: removeChatThreadParticipant,
+    },
+    "/threads/:threadId/shares/matter": {
+      PUT: setChatThreadMatterShare,
+      DELETE: removeChatThreadMatterShare,
+    },
+    "/threads/:threadId/shares/me": { DELETE: leaveChatThread },
     "/threads/:threadId/title": { PATCH: renameThread, GET: getThreadTitle },
     "/threads/:threadId/title/suggest": { POST: suggestThreadTitle },
     "/threads/:threadId/messages": { GET: getMessages },

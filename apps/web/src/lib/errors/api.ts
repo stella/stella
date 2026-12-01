@@ -152,6 +152,18 @@ export const apiRetryDelayMs = (attemptIndex: number, error: unknown): number =>
   serviceBusyRetryAfterMs(error) ??
   Math.min(DEFAULT_RETRY_BASE_MS * 2 ** attemptIndex, DEFAULT_RETRY_MAX_MS);
 
+/**
+ * The server's retry delay: the same, but never longer than the backoff cap,
+ * however long the API asked. A server read retries for a page being
+ * rendered, which has a deadline of its own and holds a render slot while
+ * it waits.
+ */
+export const serverApiRetryDelayMs = (
+  attemptIndex: number,
+  error: unknown,
+): number =>
+  Math.min(apiRetryDelayMs(attemptIndex, error), DEFAULT_RETRY_MAX_MS);
+
 export type ToAPIErrorProps = {
   status: number;
   value: unknown;
@@ -357,6 +369,10 @@ const CODE_ERROR_KEYS = {
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   access_denied: "errors.apiCodes.accessDenied",
+  advance_deducted: "billing.invoices.deduction.advanceDeducted",
+  advance_deduction_refused: "billing.invoices.deduction.refused",
+  invoice_export_advance_deduction_unsupported:
+    "billing.invoices.deduction.exportUnsupported",
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",
   account_deletion_otp_invalid: "errors.apiCodes.accountDeletionOtpInvalid",
   [LEGAL_HOLD_ACTIVE]: "errors.apiCodes.legalHoldActive",

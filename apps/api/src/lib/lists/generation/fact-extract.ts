@@ -20,6 +20,7 @@
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { ENTITY_NAME_MAX_LENGTH } from "@stll/api-contract/entity-options";
 import { LEGAL_LIST_SOURCE_QUOTE_MAX_LENGTH } from "@stll/api-contract/limits";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { locateQuote } from "@stll/legal-ast/quote-locate";
@@ -38,7 +39,6 @@ import {
   createVerificationCall,
 } from "@/api/lib/lists/verification/model-call";
 import type { VerificationModelDeps } from "@/api/lib/lists/verification/model-call";
-import { TASK_NAME_MAX_LENGTH } from "@/api/lib/tasks/create-task-entity";
 
 /** Blocks per extraction call: small enough that the model does not skim. */
 const WINDOW_BLOCKS = 40;
@@ -167,7 +167,7 @@ const ground = (
   blocks: readonly VerificationBlock[],
   cursor: Map<string, number>,
 ): Grounding => {
-  const name = clip(raw.fact, TASK_NAME_MAX_LENGTH);
+  const name = clip(raw.fact, ENTITY_NAME_MAX_LENGTH);
   if (name.length === 0) {
     return { type: "empty" };
   }

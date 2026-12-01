@@ -91,6 +91,14 @@ const otherMatter = { workspaceId: "ws-2", viewId: "v1" };
 const findOf = ({ workspaceId, viewId }: typeof v1) =>
   useTableStore.getState().find[workspaceId]?.[viewId];
 
+// Every test starts from an empty store over empty storage, in whatever order
+// the runner shuffles them: the store is one module-wide instance, so a test
+// that seeds another matter's records would otherwise leak them into the next.
+beforeEach(() => {
+  useTableStore.setState(EMPTY_TABLE_VIEW_RECORDS);
+  stored.clear();
+});
+
 test("the persisted key is written at the current version", () => {
   useTableStore.getState().setColumnSizing(v1, { col_a: 120 });
 
@@ -269,6 +277,7 @@ const seedEveryRecord = (refs: readonly (typeof v1)[]) => {
     store.setRowSelection(ref, { row: true });
     store.setPreservableRowIds(ref, ["row"]);
     store.openFind(ref);
+    store.revealPortrait(ref);
     // Seeded directly: the setter skips an empty selection for a view with none.
     useTableStore.setState((state) => {
       (state.selectedEntities[ref.workspaceId] ??= {})[ref.viewId] = [];

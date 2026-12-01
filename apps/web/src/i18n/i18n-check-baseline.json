@@ -208,6 +208,7 @@
     "search.updatedWithin",
     "search.updatedWithinOptions.month",
     "search.updatedWithinOptions.week",
+    "settings.account.betaActivity",
     "settings.account.security.reviewPlace",
     "settings.account.title",
     "settings.account.twoFactor.enabledStatus",

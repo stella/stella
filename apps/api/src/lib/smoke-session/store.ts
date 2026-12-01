@@ -28,11 +28,10 @@ import type {
 import { member, session, user } from "@/api/db/auth-schema";
 import { rootDb } from "@/api/db/root";
 import { schedulerJobRuns, schedulerJobs } from "@/api/db/schema";
-import { env } from "@/api/env";
 import { seedDefaultSkills } from "@/api/lib/agent-skills/default-skills";
 import { sessionCookieName } from "@/api/lib/auth/auth-cookie-name";
 import { acceptProfessionalUse } from "@/api/lib/auth/professional-use";
-import { createSignedSessionCookieValue } from "@/api/lib/auth/signed-session-cookie";
+import { signBetterAuthSessionCookie } from "@/api/lib/auth/signing-keys";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { insertOrganizationWithEvaluation } from "@/api/lib/db/organization-creation";
 import { readBounded } from "@/api/lib/db/read-bounded";
@@ -233,7 +232,7 @@ export const mintSmokeSession = async (
 
   return {
     cookieName: smokeCookieName(),
-    cookieValue: createSignedSessionCookieValue(token, env.BETTER_AUTH_SECRET),
+    cookieValue: signBetterAuthSessionCookie(token),
     expiresAt: expiresAt.toISOString(),
   };
 };

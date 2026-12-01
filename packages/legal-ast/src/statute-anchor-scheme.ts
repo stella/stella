@@ -4,6 +4,7 @@
 // parser-output-unchanged: Governing wording, unnumbered segments and ancestor paths serve statute provision reads only; decision parsers still call none of this module.
 // parser-output-unchanged: Annex anchor grammars and the reading of a requested annex number serve statute reads only; decision parsers still call none of this module.
 // parser-output-unchanged: The Hungarian gazette grammar and its annex spelling serve statute reads only; decision parsers still call none of this module.
+// parser-output-unchanged: The Polish gazette grammar serves provision citations and statute reads only; decision parsers still call none of this module.
 /**
  * The grammar a publisher writes statute anchors in, and every reading of an
  * anchor's path that the readers, previews and provision reads make.
@@ -165,6 +166,34 @@ export const MAGYAR_KOZLONY_ANCHORS = {
   unnumberedAnchor: /^szoveg_\d+$/u,
   unnumberedSegment: /^szoveg_\d+$/u,
   annexAnchors: [/^mell_(?<designator>[^-]+)$/u, /^mell$/u],
+} as const satisfies StatuteAnchorScheme;
+
+const PL_SEJM_KINDS = {
+  section: "para",
+  article: "arti",
+  subsection: "pass",
+  letter: "lett",
+  point: "pint",
+} as const satisfies StatuteAnchorKinds;
+
+/**
+ * The Sejm's ELI texts (Poland): provision paths without their containers,
+ * `arti_10-pass_1-pint_2-lett_a` (a passage, a point, a letter: points nest
+ * above letters), `para_14-pass_3` (a regulation's `§` at the top), an
+ * inserted unit `pass_1a`. Wording with no number of its own is filed under
+ * its owner (`arti_5-p_1`, `-table_1`, `-cite_2`); an annex is `zal_1`; a
+ * repeated path carries `~2`.
+ */
+export const PL_SEJM_ANCHORS = {
+  type: "listed",
+  kinds: PL_SEJM_KINDS,
+  kindSeparator: "_",
+  listKinds: { [PL_SEJM_KINDS.point]: 1, [PL_SEJM_KINDS.letter]: 2 },
+  restatementSuffix: /~\d+$/u,
+  segmentSeparator: "-",
+  unnumberedAnchor: null,
+  unnumberedSegment: /^(?:p|item|formula|note|cite|table|table-text)_\d+$/u,
+  annexAnchors: [/^zal_(?<designator>[^-]+)$/u],
 } as const satisfies StatuteAnchorScheme;
 
 /**

@@ -117,6 +117,9 @@ const CONSUMERS = {
   "apps/api/src/lib/legal-search/case-law-multi-country.ts": "search",
   "apps/api/src/handlers/chat/chat-prompt.ts": "search",
   "apps/api/src/lib/observability/data-invariants/catalog.ts": "search",
+  // The calendar census compares the counts of the countries the pages serve.
+  "apps/api/src/lib/observability/data-invariants/case-law-calendar.ts":
+    "pages",
   "apps/web/src/lib/case-law-route.ts": "search",
   "apps/web/src/components/legal-citation-search.ts": "search",
   "apps/web/src/routes/law/index.tsx": "search",
@@ -132,9 +135,12 @@ const CONSUMERS = {
     "pages",
   "apps/api/src/tests/query-plans/old-sitemap-refresh-fixture.ts": "sitemap",
   "apps/api/src/tests/query-plans/registry.ts": "search",
+  "apps/api/src/tests/query-perf/request-work-seed.ts": "search",
   "apps/api/src/tests/security/public-law-search-census.ts": "search",
   // Facet snapshots feed search facets.
   "apps/api/src/lib/legal-search/legislation-facet-refresh.ts": "search",
+  // Search-call telemetry names the country a call reads, as search reads it.
+  "apps/api/src/handlers/case-law/decisions/search-call-shape.ts": "search",
   // Agent surfaces.
   "apps/api/src/mcp/stella-tools.ts": "mcp",
   "apps/api/src/mcp/legislation-tools.ts": "mcp",

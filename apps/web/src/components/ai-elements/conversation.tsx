@@ -66,7 +66,10 @@ export const ConversationContent = ({
     // scroll button can't leak above the fade/composer — see
     // `chat-thread.page.tsx`), this scrollbar stays trapped inside that
     // context exactly like the native one did: no behavior change there.
+    // The transcript's width belongs to the reader: it scrolls up and down
+    // only, and a wide table or code block scrolls inside its own box.
     <ScrollArea
+      axis="vertical"
       data-slot="conversation-scroll-area"
       scrollbarClassName="z-[60]"
       viewportRef={scrollRef}

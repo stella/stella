@@ -75,6 +75,11 @@ const matchEchoCandidate = (
         }
         break;
       }
+      // stella desktop takes the chord system-wide; the browser never binds
+      // it, so a press here is not that shortcut.
+      case "desktop": {
+        break;
+      }
       default: {
         binding satisfies never;
         return panic(`Unhandled binding: ${String(binding)}`);

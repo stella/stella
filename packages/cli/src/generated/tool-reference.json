@@ -702,35 +702,35 @@
   {
     "access": "read",
     "command": ["capability", "chat", "messages-list"],
-    "description": "Read the most recent page of one of your own chat threads, together with the thread's context matters, model and reasoning-effort settings, anonymization flag, whether web search is available and enabled, and an estimate of the model context the next send would carry. Pass matterId for a matter-scoped thread and omit it for a global one; a scope that contradicts the stored thread is rejected. With allowMissingThread, a thread that does not exist yet returns an empty draft instead of a 404. Page further back with chat.older-messages.list.",
+    "description": "Read the most recent page of a chat thread you own or that is shared with you, together with how you reach it (access: owner, or a share and its role), the thread's context matters, model and reasoning-effort settings, anonymization flag, whether web search is available and enabled, and an estimate of the model context the next send would carry. Pass matterId for a matter-scoped thread and omit it for a global one; a scope that contradicts the stored thread is rejected. With allowMissingThread, a thread that does not exist yet returns an empty draft instead of a 404. Page further back with chat.older-messages.list.",
     "name": "capability:chat.messages.list",
     "title": "chat.messages.list"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "messages-revisions-list"],
-    "description": "Read retained versions of an assistant answer in your chat thread, newest first. Each item contains the replaced content, accepted edit, beforeText and afterText for that change, and actorName when the author is still an organization member. The current answer is returned by chat.messages.list. Use nextCursor to read earlier versions.",
+    "description": "Read retained versions of an assistant answer in a chat thread you own or that is shared with you, newest first. Each item contains the replaced content, accepted edit, beforeText and afterText for that change, and actorName when the author is still an organization member. The current answer is returned by chat.messages.list. Use nextCursor to read earlier versions.",
     "name": "capability:chat.messages.revisions.list",
     "title": "chat.messages.revisions.list"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "older-messages-list"],
-    "description": "Page backwards through one of your own chat threads using the olderCursor a previous read returned. Returns only the message page and the next cursor, without the thread settings and context estimate that chat.messages.list carries. The thread must be yours and the matterId scope must match the one it was created in.",
+    "description": "Page backwards through a chat thread you own or that is shared with you, using the olderCursor a previous read returned. Returns only the message page and the next cursor, without the thread settings and context estimate that chat.messages.list carries. The matterId scope must match the one the thread was created in.",
     "name": "capability:chat.older-messages.list",
     "title": "chat.older-messages.list"
   },
   {
     "access": "destructive",
     "command": ["capability", "chat", "threads-delete"],
-    "description": "Permanently delete one of your own chat threads with its messages and the files uploaded to it; stored file objects are queued for removal in the background. Succeeds silently when the thread does not exist or belongs to someone else.",
+    "description": "Permanently delete one of your own chat threads with its messages and the files uploaded to it; stored file objects are queued for removal in the background. Succeeds silently when the thread does not exist or belongs to someone else; a thread shared with you is refused as owner-only (leave it instead).",
     "name": "capability:chat.threads.delete",
     "title": "chat.threads.delete"
   },
   {
     "access": "read",
     "command": ["capability", "chat", "threads-list"],
-    "description": "List your own chat threads, most recently active first, split into global threads and groups per matter. Threads with no messages, and threads belonging to a matter that is being deleted, are left out. Each thread carries a bounded preview of its context: the matters and files it drew on, with their total counts, and the case-law decision the chat is about, if any. Each thread also says whether you have read its latest answer (readState) and whether you pinned it (pinState). The pinState filter keeps only your pinned or only your unpinned threads, so a list can show the pinned ones first. search matches the thread title, the matter it lives in, or a matter pinned to it; matterId keeps only the threads that live in that matter (not global threads that merely pinned it) and is not found when you cannot open the matter; paginate with limit and cursor.",
+    "description": "List your own chat threads and the threads shared with you, most recently active first, split into global threads and groups per matter. Each thread says how you reach it (access: owner, or a share and its role); a thread shared with you is never pinned and reads as read. Threads with no messages, and threads belonging to a matter that is being deleted, are left out. Each thread carries a bounded preview of its context: the matters and files it drew on, with their total counts, and the case-law decision the chat is about, if any. Each thread also says whether you have read its latest answer (readState) and whether you pinned it (pinState). The pinState filter keeps only your pinned or only your unpinned threads, so a list can show the pinned ones first. search matches the thread title, the matter it lives in, or a matter pinned to it; matterId keeps only the threads that live in that matter (not global threads that merely pinned it) and is not found when you cannot open the matter; paginate with limit and cursor.",
     "name": "capability:chat.threads.list",
     "title": "chat.threads.list"
   },
@@ -1283,7 +1283,7 @@
   {
     "access": "write",
     "command": ["capability", "entities", "rename"],
-    "description": "Rename one document, folder, or task in a matter. For a document the stored file name is renamed to match, so the table's file column stays in step with the entity name. A read-only entity is refused.",
+    "description": "Rename one document, folder, or task in a matter. For a document the stored file name is renamed to match, so the table's file column stays in step with the entity name. An empty name clears a task's name. A read-only entity is refused.",
     "name": "capability:entities.rename",
     "title": "entities.rename"
   },
@@ -1570,7 +1570,7 @@
   {
     "access": "read",
     "command": ["capability", "invoices", "get"],
-    "description": "Read one invoice with its full detail: its lines in order with quantity, unit price, VAT, and amounts; totals with the VAT breakdown by rate; document type, original invoice id, seller profile, buyer, dates, currency, and status; its payments with the paid and outstanding amounts; for a credit note its originalInvoice, and for an original its creditNotes; each line's creditedLineId (the original line a credited_line credits in full) and creditedById (the credit note crediting this line in full); and every attached time entry and expense with its work item. An invoice from before invoice lines lists no lines for its attached entries until its first line edit; its totals still count them. Use invoices.list for a paginated summary without lines.",
+    "description": "Read one invoice with its full detail: its lines in order with quantity, unit price, VAT, and amounts; totals with the VAT breakdown by rate; document type, original invoice id, seller profile, buyer, dates, currency, and status; its payments with the paid and outstanding amounts; for a credit note its originalInvoice, and for an original its creditNotes; each line's creditedLineId (the original line a credited_line credits in full) and creditedById (the credit note crediting this line in full); and every attached time entry and expense with its work item. advanceDeductions lists the paid advances a final invoice deducts (gross amount and VAT buckets; totals already subtract them); on a draft final invoice that was never finalized deductibleAdvances lists the paid, not fully deducted advances it can deduct with each deductibleAmount, what the advance has paid and no other live invoice deducts (the draft's own lines at the advance's VAT rates bound the deduction too); on an advance deductedBy lists the invoices deducting it. An invoice from before invoice lines lists no lines for its attached entries until its first line edit; its totals still count them. Use invoices.list for a paginated summary without lines.",
     "name": "capability:invoices.get",
     "title": "invoices.get"
   },
@@ -1661,14 +1661,14 @@
   {
     "access": "write",
     "command": ["capability", "invoices", "transition"],
-    "description": "Move an invoice through finalize, send, void, or revert_to_draft; recording payments that reach its total marks it paid. Finalize requires a seller profile on the invoice, the particulars the seller country's law requires of the seller, the buyer and the invoice (identifiers, addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original), and assigns an omitted number from the document type's default series, using the issue date. Otherwise it is refused with 409: code is the first blocker, issues[] lists every one by path (party.field) and code, and hint names the call that fixes it; invoices.prefill reports the same blockers in advance as issueBlockers. Manual numbers and numbers kept after reverting to draft are preserved. A credit note must reference an eligible original and cannot exceed its total. Issuing a credit note makes the work its credited_line lines bill billable again (approved, unbilled); such a credit note can then be neither voided nor reverted (credit_note_released_work). Voiding releases attached entries; it and reverting are refused while unvoided payments remain. Finalizing a VAT invoice in a currency other than its seller country's VAT currency (EUR for Slovakia, CZK for Czechia, PLN for Poland) records the official exchange rate for its tax point and states the VAT in that currency; it is refused when the rate cannot be resolved.",
+    "description": "Move an invoice through finalize, send, void, or revert_to_draft; recording payments that reach its total marks it paid. Finalize requires a seller profile on the invoice, the particulars the seller country's law requires of the seller, the buyer and the invoice (identifiers, addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original), and assigns an omitted number from the document type's default series, using the issue date. Otherwise it is refused with 409: code is the first blocker, issues[] lists every one by path (party.field) and code, and hint names the call that fixes it; invoices.prefill reports the same blockers in advance as issueBlockers. Manual numbers and numbers kept after reverting to draft are preserved. A credit note must reference an eligible original and cannot exceed its total. Issuing a credit note makes the work its credited_line lines bill billable again (approved, unbilled); such a credit note can then be neither voided nor reverted (credit_note_released_work). Voiding releases attached entries; it and reverting are refused while unvoided payments remain. An advance a live invoice deducts can be neither voided nor reverted (advance_deducted); voiding the final invoice frees its deductions. Finalizing a VAT invoice in a currency other than its seller country's VAT currency (EUR for Slovakia, CZK for Czechia, PLN for Poland) records the official exchange rate for its tax point and states the VAT in that currency; it is refused when the rate cannot be resolved.",
     "name": "capability:invoices.transition",
     "title": "invoices.transition"
   },
   {
     "access": "write",
     "command": ["capability", "invoices", "update"],
-    "description": "Change a draft invoice's number, issue date (invoiceDate), taxable supply date, due date, reference, notes, currency, issuing seller profile, or buyer details as they should read on the document. Omitted fields stay unchanged; null clears an optional field. Only draft invoices can be edited. Type and original invoice become immutable after the first finalize, including after reverting to draft. Credit notes require an eligible original in the same matter. Currency cannot change while the invoice has lines or attached entries.",
+    "description": "Change a draft invoice's number, issue date (invoiceDate), taxable supply date, due date, reference, notes, currency, issuing seller profile, buyer details as they should read on the document, or the advances it deducts. Omitted fields stay unchanged; null clears an optional field. Only draft invoices can be edited. Type and original invoice become immutable after the first finalize, including after reverting to draft. Credit notes require an eligible original in the same matter. Currency cannot change while the invoice has lines or attached entries. advanceDeductions replaces the paid advances a draft final invoice (documentType invoice) deducts: each { advanceInvoiceId, amount } takes a gross amount in minor units, at most what the advance has paid and not yet deducted elsewhere, from an issued advance of the same seller, client, matter and currency; [] removes them. Only a draft that was never finalized can set or clear them: a reverted invoice keeps the deductions it was issued with. invoices.get lists the eligible ones as deductibleAdvances. The deduction is split across the advance's VAT rates and takes the VAT it stated, and the invoice's totals and amount due are its lines minus the deductions; refusals carry advance_deduction_refused.",
     "name": "capability:invoices.update",
     "title": "invoices.update"
   },
@@ -2634,7 +2634,7 @@
   {
     "access": "read",
     "command": ["capability", "organization-settings", "get"],
-    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, and localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking. declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
+    "description": "Read the organization's general settings: document processing mode, matter-number pattern, padding, and whether titles show that number, practice jurisdictions, prompt caching, organization AI instructions, memory extraction, time policy, the time zone whose calendar decides the organization's day, localRunMaxApprovalMode, the most a chat turn run on a member's computer may do without asking, and desktopAIActions, whether AI actions run on the acting member's connected computer when it can take them (preferred) or never on members' computers, chats run there included (off). declaredFeatureIds identifies policies in force; capabilities contains caller decisions; deploymentFeatures supplies legalLists and invoiceLinks deployment availability. timeZoneSource says whether the zone was chosen or derived from the primary practice jurisdiction (Europe/Prague for CZ and SK, UTC otherwise). primaryJurisdictionTimeZone is the zone the primary jurisdiction implies, regardless of an organization override. An organization that has never saved settings gets the defaults rather than an error.",
     "name": "capability:organization-settings.get",
     "title": "organization-settings.get"
   },

@@ -6,6 +6,7 @@ import {
   API_CALENDAR_DATE_CHECK,
   apiDateSchema,
 } from "@stll/api-contract/api-date";
+import { taskNameSchema } from "@stll/api-contract/domain-schemas";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
 import type { SafeDbOrTx } from "@/api/db/safe-db";
@@ -61,15 +62,10 @@ import { includes } from "@/api/lib/type-guards";
 import { createWorkObligation } from "@/api/lib/work-obligations/create-work-obligation";
 import { isWorkObligationEligible } from "@/api/lib/work-obligations/eligibility";
 
-/** Longest task name; a proposal that becomes a task is held to it too. */
-export const TASK_NAME_MAX_LENGTH = 255;
-
 export const createTaskBodySchema = v.object({
   name: v.pipe(
-    v.string(),
-    v.minLength(1),
-    v.maxLength(TASK_NAME_MAX_LENGTH),
-    v.description("Task name; required when creating"),
+    taskNameSchema,
+    v.description("Task name; pass an empty string for an unnamed task"),
   ),
   parentId: v.optional(resourceIdSchema("entity")),
   agendaKind: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32))),
@@ -393,7 +389,7 @@ export const createTaskEntityHandler = async function* ({
         kind: "task",
         listItemType,
         parentId: body.parentId ?? null,
-        name: normalizeEntityName(body.name),
+        name: normalizeEntityName(body.name, { allowEmpty: true }),
         createdBy: userId,
         agendaKind,
         status: taskStatus,

@@ -35,6 +35,9 @@ export const PUBLIC_LAW_RELATION_BY_SCHEMA_IMPORT = {
   caseLawPopulationCountsLive: "case_law_population_counts_live",
   caseLawPopulationDeltas: "case_law_population_deltas",
   caseLawPopulationCounts: "case_law_population_counts",
+  caseLawCalendarCountsLive: "case_law_calendar_counts_live",
+  caseLawCalendarDeltas: "case_law_calendar_deltas",
+  caseLawCalendarCounts: "case_law_calendar_counts",
   caseLawBrowseFacetCounts: "case_law_browse_facet_counts",
   caseLawFtsConfigs: "case_law_fts_configs",
   caseLawJudges: "case_law_judges",
@@ -283,7 +286,16 @@ const CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS = {
 // but generators must not grant a column the migrated views do not contain.
 const CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS = {
   text_state: "permitted",
+  // The listing walk reads it once a later migration grants it.
+  source_redistribution: "permitted",
 } as const;
+
+/**
+ * The decision view columns no migration grants yet. A grant generator leaves
+ * them out, and so does every harness that mirrors the migrations.
+ */
+export const CASE_LAW_DECISION_PENDING_VIEW_COLUMNS: ReadonlySet<string> =
+  new Set(Object.keys(CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS));
 
 const CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS = {
   extraction_warnings: "required",
@@ -634,6 +646,31 @@ export const PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION = {
     source_id: "required",
     value: "required",
     total: "required",
+  },
+  case_law_calendar_counts_live: {
+    country: "permitted",
+    court: "permitted",
+    granularity: "permitted",
+    period: "permitted",
+    source_id: "permitted",
+    total: "permitted",
+  },
+  case_law_calendar_deltas: {
+    id: "permitted",
+    country: "permitted",
+    court: "permitted",
+    granularity: "permitted",
+    period: "permitted",
+    source_id: "permitted",
+    delta: "permitted",
+  },
+  case_law_calendar_counts: {
+    country: "permitted",
+    court: "permitted",
+    granularity: "permitted",
+    period: "permitted",
+    source_id: "permitted",
+    total: "permitted",
   },
   case_law_statute_citation_counts: {
     source_id: "required",

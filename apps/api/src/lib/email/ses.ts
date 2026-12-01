@@ -1,10 +1,12 @@
 import {
   AttachmentContentDisposition,
+  AttachmentContentTransferEncoding,
   SendEmailCommand,
   SESv2Client,
 } from "@aws-sdk/client-sesv2";
+import type { Attachment } from "@aws-sdk/client-sesv2";
 
-import type { EmailTransport } from "@/api/lib/email/transport";
+import type { EmailTransport, InlineImage } from "@/api/lib/email/transport";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
 
 type SESTransportConfig = {
@@ -67,13 +69,7 @@ export const createSESTransport = (
               ...(inlineImages === undefined
                 ? {}
                 : {
-                    Attachments: inlineImages.map((image) => ({
-                      RawContent: image.content,
-                      FileName: image.filename,
-                      ContentType: image.contentType,
-                      ContentId: image.contentId,
-                      ContentDisposition: AttachmentContentDisposition.INLINE,
-                    })),
+                    Attachments: inlineImages.map(toSesInlineAttachment),
                   }),
             },
           },
@@ -85,3 +81,17 @@ export const createSESTransport = (
     },
   };
 };
+
+/**
+ * One inline image as an SES attachment. The transfer encoding is always
+ * stated: SES writes an attachment without one as `7bit`, and binary bytes in
+ * a 7bit part reach the recipient mangled, so the image never displays.
+ */
+export const toSesInlineAttachment = (image: InlineImage): Attachment => ({
+  RawContent: image.content,
+  FileName: image.filename,
+  ContentType: image.contentType,
+  ContentId: image.contentId,
+  ContentDisposition: AttachmentContentDisposition.INLINE,
+  ContentTransferEncoding: AttachmentContentTransferEncoding.BASE64,
+});

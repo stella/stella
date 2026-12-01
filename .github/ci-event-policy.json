@@ -262,6 +262,10 @@
     "refresh-cldr-exemplars.yml/refresh-exemplars": "pr-fast"
   },
   "pushMain": {
+    "mirror-ci-service-images.yml": {
+      "role": "publish",
+      "cancelInProgress": false
+    },
     "mobile-release-plan.yml": {
       "role": "analysis",
       "cancelInProgress": true

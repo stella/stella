@@ -332,7 +332,13 @@
       "pickMatterPrompt": "Vyberte spis, do ktorého sa tento dokument uloží.",
       "previewName": "Dokument: {name}",
       "previewWaiting": "Čaká sa na obsah…",
-      "savePendingReview": "Pred uložením dokumentu vyriešte návrhy AI čakajúce na revíziu."
+      "savePendingReview": "Pred uložením dokumentu vyriešte návrhy AI čakajúce na revíziu.",
+      "verification": {
+        "failed": "Automatická kontrola podľa podkladov neprebehla. Pred použitím koncept skontrolujte.",
+        "needsUser": "Skontrolované podľa podkladov. {count, plural, one {# bod čaká na vaše rozhodnutie.} few {# body čakajú na vaše rozhodnutie.} many {# bodu čaká na vaše rozhodnutie.} other {# bodov čaká na vaše rozhodnutie.}}",
+        "passed": "Skontrolované podľa podkladov",
+        "revised": "Skontrolované podľa podkladov. Opravená verzia nasleduje."
+      }
     },
     "credentialPasteAction": "Použiť súkromnú kartu",
     "credentialPasteDescription": "Tento text vyzerá ako prístupový údaj. Použite súkromnú kartu, aby sa nedostal do chatu. Keď sa karta zobrazí, vložte údaj znova do karty.",
@@ -810,6 +816,7 @@
     "sourcePlaceholder": "Chatovať o {title}",
     "sourcePlaceholderAction": "Chatovať o",
     "sources": "Zdroje:",
+    "steerPrompt": "Poslať agentovi počas práce",
     "steerRefused": {
       "cannotSteer": "Tento agent počas práce neprijíma správy.",
       "noRun": "Agent teraz na vašom počítači nebeží.",
@@ -879,8 +886,8 @@
       "add_comment": "Pridávanie komentára",
       "add_matter_member": "Pridať člena spisu",
       "apply-active-docx-edits": "Príprava úprav dokumentu",
-      "ares_lookup_company": "Vyhľadávanie záznamov o firme",
-      "ares_search_companies": "Vyhľadávanie záznamov o firmách",
+      "ares_lookup_company": "Vyhľadávanie záznamov o subjekte",
+      "ares_search_companies": "Vyhľadávanie záznamov o subjektoch",
       "ask-user": "Žiadosť o upresnenie",
       "boe_find_related_laws": "Súvisiace normy BOE",
       "boe_get_law": "Načítanie normy BOE",

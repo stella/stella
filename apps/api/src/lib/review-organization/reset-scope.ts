@@ -7,6 +7,7 @@ import { stella, WORKSPACE_ACCESS_MODE } from "@/api/db/rls";
 import {
   chatThreads,
   CORRESPONDENCE_REVIEW_RESET_SETTING,
+  invoiceAdvanceDeductions,
   userFiles,
   workspaces,
 } from "@/api/db/schema";
@@ -318,16 +319,42 @@ const isBillingRoot = (table: PgTable) =>
   );
 
 /**
+ * Rows that cascade from one billing document but hold a restrictive
+ * reference to another: a final invoice's advance deductions name the
+ * advance they deduct (`ON DELETE NO ACTION`). A cascade removes them only
+ * when the statement's triggers run, so the advance's reference check could
+ * still find them; the reset deletes them by name in the statement that
+ * deletes their documents. They force row security, so the billing
+ * transaction opens the owner reset fence their policies read.
+ */
+export const REVIEW_RESET_BILLING_DEPENDENTS: readonly PgTable[] = [
+  invoiceAdvanceDeductions,
+];
+
+const cascadesFromStage = (table: PgTable, stage: readonly PgTable[]) =>
+  getTableConfig(table).foreignKeys.some(
+    (key) =>
+      key.onDelete === "cascade" &&
+      stage.includes(key.reference().foreignTable),
+  );
+
+/**
  * Billing records outlive an authorized matter deletion, which refuses a
  * matter that still has them (`WORKSPACE_DELETION_RETAINED_TABLES`), so the
  * reset empties them before the matters, as the owner, stage by stage
- * (`WORKSPACE_DELETION_RETAINED_STAGES`). Only the roots are named: a
- * retained table that cascades from another goes with it.
+ * (`WORKSPACE_DELETION_RETAINED_STAGES`). Only the roots and the dependents
+ * that must leave in their statement are named: a retained table that
+ * cascades from another goes with it.
  */
-const REVIEW_RESET_BILLING_STAGES = WORKSPACE_DELETION_RETAINED_STAGES.map(
-  (stage) =>
-    stage.filter(isBillingRoot).map((table) => getTableConfig(table).name),
-);
+export const REVIEW_RESET_BILLING_STAGES =
+  WORKSPACE_DELETION_RETAINED_STAGES.map((stage) =>
+    [
+      ...REVIEW_RESET_BILLING_DEPENDENTS.filter((dependent) =>
+        cascadesFromStage(dependent, stage),
+      ),
+      ...stage.filter(isBillingRoot),
+    ].map((table) => getTableConfig(table).name),
+  );
 
 export const REVIEW_RESET_BILLING_TABLES = REVIEW_RESET_BILLING_STAGES.flat();
 
@@ -375,8 +402,11 @@ const removeOrganizationRows = async (
 /**
  * Empty the review organization's billing records while its matters still
  * stand, so the authorized matter deletion that follows can take them: one
- * statement per stage. None of these tables forces row security on its owner
- * (`reset-scope.test.ts`). Returns the rows removed per table.
+ * statement per stage. A named table that forces row security on its owner
+ * admits the owner's delete through its review reset policies, so the caller
+ * opens the owner reset fence for `organizationId` in the transaction first
+ * (the membership fence's read does; `reset-scope.test.ts`). Returns the rows
+ * removed per table.
  */
 export const clearReviewOrganizationBilling = async (
   tx: Transaction,

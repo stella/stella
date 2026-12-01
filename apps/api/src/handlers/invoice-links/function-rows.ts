@@ -6,6 +6,7 @@ import { apiDateSchema } from "@stll/api-contract/api-date";
 
 import {
   expenses,
+  invoiceAdvanceDeductions,
   invoiceLines,
   invoices,
   sellerProfiles,
@@ -13,6 +14,7 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import type { ADVANCE_DEDUCTION_COLUMNS } from "@/api/lib/billing/invoice-advance-deductions";
 import type {
   INVOICE_DOCUMENT_COLUMNS,
   INVOICE_SELLER_COLUMNS,
@@ -236,6 +238,36 @@ const originalFunctionRowSchema = v.pick(invoicesRowSchema, [
 ]);
 export const parseInvoiceLinkOriginalRow = (row: unknown) =>
   v.parse(originalFunctionRowSchema, row);
+
+const advanceDeductionsFunctionRowSchema = v.pick(
+  createSelectSchema(invoiceAdvanceDeductions, {
+    id: resourceIdSchema("invoiceAdvanceDeduction"),
+    advanceInvoiceId: (schema) =>
+      v.pipe(schema, v.transform(brandPersistedInvoiceId)),
+    netAmount: (schema) => v.pipe(schema, v.transform(cents)),
+    vatAmount: (schema) => v.pipe(schema, v.transform(cents)),
+    grossAmount: (schema) => v.pipe(schema, v.transform(cents)),
+  }),
+  [
+    "id",
+    "advanceInvoiceId",
+    "advanceNumber",
+    "advanceIssueDate",
+    "vatRateBps",
+    "vatTreatment",
+    "netAmount",
+    "vatAmount",
+    "grossAmount",
+  ],
+);
+true satisfies Exclude<
+  keyof typeof ADVANCE_DEDUCTION_COLUMNS,
+  keyof v.InferOutput<typeof advanceDeductionsFunctionRowSchema>
+> extends never
+  ? true
+  : never;
+export const parseInvoiceLinkAdvanceDeductionsRow = (row: unknown) =>
+  v.parse(advanceDeductionsFunctionRowSchema, row);
 
 const settlementAmountSchema = v.pipe(
   v.number(),

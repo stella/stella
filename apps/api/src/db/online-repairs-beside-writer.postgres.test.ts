@@ -818,6 +818,27 @@ const SEEDS = {
       );
     },
   },
+  case_law_decisions_source_redistribution_values: {
+    kind: "no-row-work",
+    tables: ["case_law_decisions"],
+    snapshot: async (client) =>
+      await snapshotRows(client, ["case_law_decisions"]),
+    seed: async (client) => {
+      await client.unsafe(
+        `INSERT INTO case_law_sources (id, adapter_key, name) VALUES ('${ID}', 'cz-regional', 'Source')`,
+      );
+      await invalidateConstraint(
+        client,
+        "case_law_decisions",
+        "case_law_decisions_source_redistribution_values",
+        async () => {
+          await client.unsafe(
+            `INSERT INTO case_law_decisions (id, source_id, case_number, court, country, language) VALUES ('${ID_2}', '${ID}', '1', 'Court', 'CZE', 'cs')`,
+          );
+        },
+      );
+    },
+  },
   agent_skills_single_binding_check: skillBindingNoRowSeed(
     "agent_skills_single_binding_check",
   ),
@@ -1317,6 +1338,11 @@ const SEEDS = {
     "correspondence_certified_email_check",
     CORRESPONDENCE_PEC,
   ),
+  organization_settings_desktop_ai_actions_check: noRowSeed(
+    "organization_settings",
+    "organization_settings_desktop_ai_actions_check",
+    `INSERT INTO organization_settings (id, organization_id, desktop_ai_actions) VALUES ('${ID}', 'org', 'off')`,
+  ),
   organization_settings_data_box_ids_check: noRowSeed(
     "organization_settings",
     "organization_settings_data_box_ids_check",
@@ -1348,6 +1374,11 @@ const SEEDS = {
     "bilingual_translation_runs_entity_workspace_fk",
     `INSERT INTO bilingual_translation_runs (id, organization_id, workspace_id, entity_id, file_field_id, entity_version_id, source_lang, target_lang, glossary) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ENTITY_ID}', '${ID_2}', '${ID_3}', 'en', 'cs', '[]')`,
     { parents: withFixtureEntity },
+  ),
+  document_processing_runs_kind_values_check: noRowSeed(
+    "document_processing_runs",
+    "document_processing_runs_kind_values_check",
+    `INSERT INTO document_processing_runs (id, organization_id, workspace_id, entity_id, entity_version_id, field_id, source_file_id, source_sha256_hex, kind, request_source, entity_feature_gate) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ENTITY_ID}', '${ID_2}', '${ID_3}', '${ID}', repeat('a', 64), 'structure', 'repair', 'open')`,
   ),
   document_review_runs_entity_workspace_fk: noRowSeed(
     "document_review_runs",

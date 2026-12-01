@@ -1754,6 +1754,16 @@ jobs:
             exit 0
           fi
           bash "$GH_RETRY_SCRIPT" release edit "$RELEASE_REF" --draft=false --latest=false
+      # Earlier RCs of this version and earlier releases whose promotion
+      # failed stay drafts forever otherwise. Housekeeping only: a failed
+      # deletion warns and the next stable release retries it, so it never
+      # holds back what waits on this job.
+      - name: Delete drafts this release supersedes
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}
+        run: bash scripts/prune-superseded-release-drafts.sh "$GITHUB_REPOSITORY" "$RELEASE_REF"
 
   publish-latest:
     runs-on: ubuntu-24.04
@@ -1923,7 +1933,9 @@ jobs:
     name: Start the post-release health window
     runs-on: ubuntu-24.04
     timeout-minutes: 10
-    needs: [resolve, promote-production]
+    # The health run reads the published release, so it starts only after
+    # publish-release has published the draft.
+    needs: [resolve, promote-production, publish-release]
     permissions:
       actions: write # dispatch release-health.yml
     steps:
@@ -1945,7 +1957,8 @@ jobs:
           RELEASE_REF: ${{ needs.resolve.outputs.release_ref }}
         run: |
           runs="$(bash scripts/gh-retry.sh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/release-health.yml/runs?event=workflow_dispatch&per_page=100")"
-          if jq -e --arg title "Release health $RELEASE_REF" 'any(.[].workflow_runs[]; .display_title == $title)' <<< "$runs" >/dev/null; then exit 0; fi
+          # A failed or cancelled run does not count: a rerun dispatches again.
+          if jq -e --arg title "Release health $RELEASE_REF" 'any(.[].workflow_runs[]; .display_title == $title and (.status != "completed" or .conclusion == "success"))' <<< "$runs" >/dev/null; then exit 0; fi
           bash scripts/gh-dispatch-workflow.sh "$GITHUB_REPOSITORY" release-health.yml main \
             "Release health $RELEASE_REF" "release_ref=$RELEASE_REF"
 

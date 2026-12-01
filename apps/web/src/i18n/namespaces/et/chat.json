@@ -332,7 +332,13 @@
       "pickMatterPrompt": "Valige toimik, kuhu see dokument salvestada.",
       "previewName": "Dokument: {name}",
       "previewWaiting": "Sisu ootamine…",
-      "savePendingReview": "Enne dokumendi salvestamist lahendage ülevaatust ootavad AI soovitused."
+      "savePendingReview": "Enne dokumendi salvestamist lahendage ülevaatust ootavad AI soovitused.",
+      "verification": {
+        "failed": "Automaatset kontrolli allikate põhjal ei tehtud. Vaadake mustand enne kasutamist üle.",
+        "needsUser": "Allikate põhjal kontrollitud. {count, plural, one {# punkt vajab teie otsust.} other {# punkti vajavad teie otsust.}}",
+        "passed": "Allikate põhjal kontrollitud",
+        "revised": "Allikate põhjal kontrollitud. Parandatud versioon järgneb."
+      }
     },
     "credentialPasteAction": "Kasuta privaatset kaarti",
     "credentialPasteDescription": "See tekst näib olevat mandaat. Kasuta privaatset kaarti, et see vestlusesse ei satuks. Kui kaart ilmub, kleebi väärtus sinna uuesti.",
@@ -810,6 +816,7 @@
     "sourcePlaceholder": "Vestle teemal {title}",
     "sourcePlaceholderAction": "Vestle teemal",
     "sources": "Allikad:",
+    "steerPrompt": "Saada agendile töö ajal",
     "steerRefused": {
       "cannotSteer": "See agent ei võta töö ajal sõnumeid vastu.",
       "noRun": "Agent ei tööta praegu teie arvutis.",

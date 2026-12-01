@@ -1217,6 +1217,145 @@ test("a patched dependency the tree does not hold fails closed", () => {
   ]);
 });
 
+type PatchedImportOptions = {
+  entry: string;
+  patch: string;
+  importLine: string;
+};
+
+/** The fixture with one patched package entry, read by adapter A's parser through `importLine`. */
+const withPatchedImport = (
+  tree: Map<string, string>,
+  { entry, patch, importLine }: PatchedImportOptions,
+): Map<string, string> => {
+  const file = `patches/${entry.replace("/", "%2F")}.patch`;
+  tree.set(
+    "package.json",
+    JSON.stringify({ patchedDependencies: { [entry]: file } }),
+  );
+  tree.set(file, patch);
+  const parserA = `${PARSERS}parser-a.ts`;
+  tree.set(parserA, [importLine, tree.get(parserA), "use();"].join("\n"));
+  return tree;
+};
+
+const READER_BOUNDARY = [
+  { specifier: "pdf-reader", reason: "fixture: output-independent entry" },
+];
+
+test("a patch change behind a package boundary needs no bump", () => {
+  const reader = (patch: string) =>
+    withPatchedImport(fixture(), {
+      entry: "pdf-reader@1.0.0",
+      patch,
+      importLine: 'import { use } from "pdf-reader";',
+    });
+
+  expect(
+    checkParserVersions({
+      base: reader("git-blob:old"),
+      head: reader("git-blob:new"),
+      packageBoundaries: READER_BOUNDARY,
+    }),
+  ).toEqual([]);
+});
+
+test("an unlisted package or another subpath of a listed one still needs a bump", () => {
+  for (const [importLine, packageBoundaries] of [
+    ['import { use } from "pdf-reader/native";', READER_BOUNDARY],
+    [
+      'import { use } from "pdf-reader";',
+      [{ specifier: "other-reader", reason: "fixture: unrelated entry" }],
+    ],
+  ] as const) {
+    const reader = (patch: string) =>
+      withPatchedImport(fixture(), {
+        entry: "pdf-reader@1.0.0",
+        patch,
+        importLine,
+      });
+
+    expect(
+      checkParserVersions({
+        base: reader("git-blob:old"),
+        head: reader("git-blob:new"),
+        packageBoundaries,
+      }),
+    ).toEqual([
+      "test-a: parser version 1 must exceed base 1; changed: patches/pdf-reader@1.0.0.patch (patches pdf-reader)",
+    ]);
+  }
+});
+
+test("a type-only reach of a patched package does not count", () => {
+  for (const importLine of [
+    'import type { Page } from "pdf-reader";\nconst use = (page?: Page) => page;',
+    'import { type Page } from "pdf-reader";\nconst use = (page?: Page) => page;',
+  ]) {
+    const reader = (patch: string) =>
+      withPatchedImport(fixture(), {
+        entry: "pdf-reader@1.0.0",
+        patch,
+        importLine,
+      });
+
+    expect(
+      checkParserVersions({
+        base: reader("git-blob:old"),
+        head: reader("git-blob:new"),
+        packageBoundaries: [],
+      }),
+    ).toEqual([]);
+  }
+});
+
+test("an ORM upgrade that re-targets its patch needs no bump unless a driver entry is reached", () => {
+  const orm = (version: string, importLine: string) =>
+    withPatchedImport(fixture(), {
+      entry: `drizzle-orm@${version}`,
+      patch: `git-blob:${version}`,
+      importLine,
+    });
+  const schemaOnly = [
+    'import { sql } from "drizzle-orm";',
+    'import { varchar } from "drizzle-orm/pg-core";',
+    "const use = () => [sql, varchar];",
+  ].join("\n");
+  const withDriver = [
+    'import { drizzle } from "drizzle-orm/bun-sql/postgres";',
+    "const use = () => drizzle;",
+  ].join("\n");
+
+  expect(
+    changed(orm("1.0.0-rc.5", schemaOnly), orm("1.0.0-rc.6", schemaOnly)),
+  ).toEqual([]);
+  expect(
+    changed(orm("1.0.0-rc.5", withDriver), orm("1.0.0-rc.6", withDriver)),
+  ).toEqual([
+    "test-a: parser version 1 must exceed base 1; changed: patches/drizzle-orm@1.0.0-rc.6.patch (patches drizzle-orm)",
+  ]);
+});
+
+test("package boundaries must be reasoned bare npm specifiers", () => {
+  expect(
+    checkParserVersions({
+      base: fixture(),
+      head: fixture(),
+      packageBoundaries: [
+        { specifier: "./local", reason: "fixture" },
+        { specifier: "node:fs", reason: "fixture" },
+        { specifier: "pdf-reader", reason: " " },
+        { specifier: "pdf-reader", reason: "fixture" },
+      ],
+    }),
+  ).toEqual([
+    "Parser package boundary is not a bare npm specifier: ./local",
+    "Parser package boundary is not a bare npm specifier: node:fs",
+    "Parser package boundary pdf-reader needs a reason",
+    "Duplicate parser package boundary: pdf-reader",
+  ]);
+});
+
 test("a version an imported module stamps on its own records is checked like an adapter's", () => {
   const withCollections = (
     tree: Map<string, string>,
@@ -1527,7 +1666,9 @@ test("a blobless clone fetches every missing source blob in one round trip", () 
     writeFileSync(
       wrapper,
       `#!/bin/sh\necho fetch >> "${log}"\nexec git upload-pack "$@"\n`,
-      { mode: 0o755 },
+      {
+        mode: 0o755,
+      },
     );
     writeFileSync(log, "");
     run(clone, "config", "remote.origin.uploadpack", wrapper);
@@ -1718,4 +1859,211 @@ test("replay declaration self-test rejects deletion, duplicates and malformed re
   expect(checkParserVersions({ base, head })).toEqual([
     "Duplicate replay declaration for test-a:2",
   ]);
+});
+
+const SCHEMA_BARREL = "apps/api/src/db/schema.ts";
+const CITATION_SCHEMA = "apps/api/src/db/schema/citations.ts";
+const SCHEMA_WIDTHS = "apps/api/src/db/schema/widths.ts";
+const STORAGE_BOUNDS = "apps/api/src/lib/case-law/storage-bounds.ts";
+
+type SchemaFixtureOptions = {
+  keyWidth?: string;
+  noteWidth?: number;
+  constantWidth?: number;
+  extraTable?: string;
+  reads?: string;
+};
+
+/** Adapter A reaches a case-law helper that reads declared column widths. */
+const withSchemaReads = (
+  tree: Map<string, string>,
+  {
+    keyWidth = "128",
+    noteWidth = 64,
+    constantWidth = 512,
+    extraTable = "",
+    reads = "getColumns(citations).citationKey.length + getColumns(citations).citationText.length",
+  }: SchemaFixtureOptions = {},
+): Map<string, string> => {
+  tree.set(SCHEMA_BARREL, 'export * from "./schema/citations";\n');
+  tree.set(
+    SCHEMA_WIDTHS,
+    `export const CITATION_TEXT_WIDTH = ${constantWidth};\n`,
+  );
+  tree.set(
+    CITATION_SCHEMA,
+    [
+      'import * as p from "drizzle-orm/pg-core";',
+      'import { CITATION_TEXT_WIDTH } from "./widths";',
+      "export const citations = p.pgTable(",
+      '  "citations",',
+      "  {",
+      '    id: p.uuid("id").primaryKey(),',
+      `    citationKey: p.varchar("citation_key", { length: ${keyWidth} }),`,
+      '    citationText: p.varchar("citation_text", { length: CITATION_TEXT_WIDTH }).notNull(),',
+      `    note: p.varchar({ length: ${String(noteWidth)} }),`,
+      '    body: p.text("body"),',
+      "  },",
+      '  (t) => [p.index("citations_key").on(t.citationKey)],',
+      ");",
+      extraTable,
+    ].join("\n"),
+  );
+  tree.set(
+    STORAGE_BOUNDS,
+    [
+      'import { getColumns } from "drizzle-orm";',
+      'import { citations } from "@/api/db/schema";',
+      `export const widths = () => ${reads};`,
+    ].join("\n"),
+  );
+  const adapter = `${ADAPTERS}adapter-a.ts`;
+  tree.set(
+    adapter,
+    [
+      'import { widths } from "@/api/lib/case-law/storage-bounds";',
+      tree.get(adapter),
+      "export const bound = widths;",
+    ].join("\n"),
+  );
+  return tree;
+};
+
+test("a declared width a parser reads demands a bump; other schema edits do not", () => {
+  const base = withSchemaReads(fixture());
+
+  expect(
+    changed(base, withSchemaReads(fixture(), { keyWidth: "256" })),
+  ).toEqual([
+    "test-a: parser version 1 must exceed base 1; changed: apps/api/src/db/schema/citations.ts (citations.citationKey width 128 -> 256)",
+  ]);
+  expect(
+    changed(base, withSchemaReads(fixture(), { constantWidth: 1024 })),
+  ).toEqual([
+    "test-a: parser version 1 must exceed base 1; changed: apps/api/src/db/schema/citations.ts (citations.citationText width 512 -> 1024)",
+  ]);
+  expect(
+    changed(
+      base,
+      withSchemaReads(fixture({ versions: { A: 2 } }), { keyWidth: "256" }),
+    ),
+  ).toEqual([]);
+  // An unread column, a new table and an index never reach parser output.
+  expect(
+    changed(
+      base,
+      withSchemaReads(fixture(), {
+        noteWidth: 100,
+        extraTable:
+          'export const other = p.pgTable("other", { name: p.varchar({ length: 8 }) });',
+      }),
+    ),
+  ).toEqual([]);
+});
+
+test("a table moved between schema modules still compares its read widths", () => {
+  const base = withSchemaReads(fixture());
+  const moved = withSchemaReads(fixture(), { keyWidth: "256" });
+  const source = moved.get(CITATION_SCHEMA) ?? "";
+  moved.delete(CITATION_SCHEMA);
+  moved.set("apps/api/src/db/schema/case-law.ts", source);
+  moved.set(SCHEMA_BARREL, 'export * from "./schema/case-law";\n');
+
+  expect(changed(base, moved)).toEqual([
+    "test-a: parser version 1 must exceed base 1; changed: apps/api/src/db/schema/case-law.ts (citations.citationKey width 128 -> 256)",
+  ]);
+});
+
+test("schema reads the guard cannot resolve fail closed", () => {
+  for (const [reads, detail] of [
+    ["citations.citationKey", "reads citations from"],
+    ["getColumns(citations).body.length", "reads citations.body.length"],
+    ["Object.keys(getColumns(citations)).length", "reads citations from"],
+    ["getColumns(citations).citationKey.length", undefined],
+  ] as const) {
+    const tree = withSchemaReads(fixture(), { reads });
+    const errors = changed(tree, new Map(tree));
+    if (detail === undefined) {
+      expect(errors).toEqual([]);
+      continue;
+    }
+    expect(errors).toContainEqual(
+      expect.stringContaining(`${STORAGE_BOUNDS} ${detail}`),
+    );
+  }
+  const namespace = withSchemaReads(fixture());
+  namespace.set(
+    STORAGE_BOUNDS,
+    'import * as schema from "@/api/db/schema"; export const widths = () => schema;',
+  );
+  expect(changed(namespace, new Map(namespace))).toContainEqual(
+    expect.stringContaining(
+      `${STORAGE_BOUNDS} imports @/api/db/schema in a form the guard cannot follow`,
+    ),
+  );
+  for (const [keyWidth, detail] of [
+    ["WIDTHS.key", "declares no literal varchar or char length"],
+    ["UNDECLARED_WIDTH", "is not a positive integer constant"],
+  ] as const) {
+    const computed = withSchemaReads(fixture(), { keyWidth });
+    expect(changed(computed, new Map(computed))).toContainEqual(
+      expect.stringContaining(detail),
+    );
+  }
+});
+
+const CORE = "packages/case-law-ingestion-core";
+const PARSER_PACKAGE = "packages/case-law-parsers";
+const LOCALES = "packages/locales";
+
+/** Adapter A imports an ingestion-core helper and a package parser. */
+const withPackageSources = (tree: Map<string, string>): Map<string, string> => {
+  tree.set(
+    `${CORE}/package.json`,
+    JSON.stringify({ exports: { "./assembly": "./src/assembly.ts" } }),
+  );
+  tree.set(`${CORE}/src/assembly.ts`, "export const assemble = () => 'base';");
+  tree.set(
+    `${PARSER_PACKAGE}/package.json`,
+    JSON.stringify({ exports: { "./parse-a": "./src/parse-a.ts" } }),
+  );
+  tree.set(
+    `${PARSER_PACKAGE}/src/parse-a.ts`,
+    'import { label } from "@stll/locales"; export const parse = () => label();',
+  );
+  tree.set(
+    `${LOCALES}/package.json`,
+    JSON.stringify({ exports: { ".": "./src/index.ts" } }),
+  );
+  tree.set(`${LOCALES}/src/index.ts`, "export const label = () => 'base';");
+  const adapter = `${ADAPTERS}adapter-a.ts`;
+  tree.set(
+    adapter,
+    [
+      'import { assemble } from "@stll/case-law-ingestion-core/assembly";',
+      'import { parse } from "@stll/case-law-parsers/parse-a";',
+      tree.get(adapter),
+      "export const output = () => [assemble(), parse()];",
+    ].join("\n"),
+  );
+  return tree;
+};
+
+test("output-shaping package sources count for every adapter reaching them", () => {
+  const base = withPackageSources(fixture());
+  for (const file of [
+    `${CORE}/src/assembly.ts`,
+    `${PARSER_PACKAGE}/src/parse-a.ts`,
+    // A package parser's whole closure counts, as a parsers/ module's does.
+    `${LOCALES}/src/index.ts`,
+  ]) {
+    const head = withPackageSources(fixture());
+    head.set(file, `${head.get(file) ?? ""}\nexport const output = 'changed';`);
+    expect(changed(base, head)).toEqual([
+      `test-a: parser version 1 must exceed base 1; changed: ${file}`,
+    ]);
+    const bumped = withPackageSources(fixture({ versions: { A: 2 } }));
+    bumped.set(file, head.get(file) ?? "");
+    expect(changed(base, bumped)).toEqual([]);
+  }
 });

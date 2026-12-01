@@ -57,6 +57,20 @@
   );
 }
 
+/* The canvas continues the frame. What a phone shows past the frame's last
+ * pixel (under the browser toolbar, in the bottom safe area) is the colour
+ * the gradient ends on, so the page has no edge. The document does not
+ * rubber-band either: a bounce at the top would show that same end colour
+ * above the frame's start. */
+html:has(.auth-gradient) {
+  background-color: var(--auth-gradient-end);
+  overscroll-behavior-y: none;
+}
+
+html:has(.auth-gradient) body {
+  background-color: transparent;
+}
+
 .pele {
   --pele-bg: var(--background);
   --pele-fg: var(--foreground);

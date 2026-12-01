@@ -22,6 +22,8 @@ import type { ScopedDb } from "@/api/db/safe-db";
 import * as schema from "@/api/db/schema";
 import type { AnyDrizzle } from "@/api/db/scoped";
 import {
+  CASE_LAW_DECISION_PENDING_VIEW_COLUMNS,
+  CASE_LAW_DECISION_VIEWS,
   caseLawDecisionViewGrantStatement,
   CITATION_POLARITY_EVIDENCE_COLUMN_GRANTS_BY_RELATION,
   PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION,
@@ -47,10 +49,12 @@ import {
   installPgliteCaseLawPopulationCounts,
   installPgliteCaseLawRankingSignalChanges,
   installPgliteCaseLawSitemapChanges,
+  installPgliteCaseLawSourceRedistribution,
   installPgliteChatMessageRevisionsRls,
   installPgliteChatRunLogRls,
   installPgliteChatSecretRls,
   installPgliteChatStoredContentEgress,
+  installPgliteChatThreadShareInviter,
   installPgliteChatTurnOrdinal,
   installPgliteChatTurnRunIdLookup,
   installPgliteCitationDoctrineRls,
@@ -69,6 +73,7 @@ import {
   installPgliteFileObjectReconciliationFill,
   installPgliteFindingDecisionHistory,
   installPgliteFlowTransitions,
+  installPgliteInvoiceAdvanceDeductions,
   installPgliteInvoiceLinks,
   installPgliteInvoiceObjects,
   installPgliteLegalHoldDeleteBackstop,
@@ -412,7 +417,13 @@ export const grantedPublicLawColumns = (
         }
         break;
       case "permitted":
-        if (!installedColumns?.has(column)) {
+        // A pending decision view column waits for the migration that
+        // grants it, as the view grant generator does.
+        if (
+          !installedColumns?.has(column) ||
+          (CASE_LAW_DECISION_VIEWS.some((view) => view === relation) &&
+            CASE_LAW_DECISION_PENDING_VIEW_COLUMNS.has(column))
+        ) {
           return [];
         }
         break;
@@ -432,6 +443,13 @@ export const grantedPublicLawColumns = (
 export const availableSchemaRelationNames = new Set(
   installedSchemaColumns.keys(),
 );
+
+const READER_GRANTS_IN_A_LATER_RELEASE = new Set([
+  getTableName(schema.caseLawDecisionAliases),
+  getTableName(schema.caseLawCalendarCounts),
+  getTableName(schema.caseLawCalendarDeltas),
+  getViewConfig(schema.caseLawCalendarCountsLive).name,
+]);
 
 /**
  * Role grants the harness runs after `stella`'s table privileges are set from
@@ -776,11 +794,12 @@ export const ROLE_GRANT_STATEMENTS = [
   `
     GRANT USAGE ON SCHEMA public TO stella_public_law_reader
   `,
-  // Alias reader grants land only after the release declaring them optional.
+  // Alias and calendar reader grants land only after the release declaring
+  // them optional; a suite that reads them as the reader grants them itself.
   ...Object.entries(PUBLIC_LAW_COLUMN_GRANTS_BY_RELATION)
     .filter(
       ([relation, columns]) =>
-        relation !== getTableName(schema.caseLawDecisionAliases) &&
+        !READER_GRANTS_IN_A_LATER_RELEASE.has(relation) &&
         grantedPublicLawColumns(
           relation,
           columns,
@@ -985,6 +1004,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteAgentSkillRevisionTrigger(db);
   await installPgliteSyntheticMembershipTrigger(db);
   await installPgliteSharepointPolicyFence(db);
+  await installPgliteChatThreadShareInviter(db);
   await installPgliteUserFileOrganizationKeyGuard(db);
   await installPgliteConflictCheckRoutines(db);
   await installPgliteAiMemoryActiveUserGuard(db);
@@ -1010,6 +1030,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteCorpusIndexSeedingLifecycle(db);
   await installPglitePdfSigningTokenScopes(db);
   await installPgliteInvoiceLinks(db);
+  await installPgliteInvoiceAdvanceDeductions(db);
   await installPgliteDesktopPresenceRls(db);
   await installPgliteChatTurnRunIdLookup(db);
   await installPgliteOrganizationMemberCapacity(db);
@@ -1037,6 +1058,7 @@ export const buildFullTestPglite = async (): Promise<PGlite> => {
   await installPgliteSanctionsMonitoringTriggers(db);
   await installPgliteSearchHistoryClearFence(db);
   await installPgliteChatTurnOrdinal(db);
+  await installPgliteCaseLawSourceRedistribution(db);
   await installPglitePlaybookDocumentTypeKey(db);
   await installPgliteFindingDecisionHistory(db);
   await db.transaction(async (tx) => {

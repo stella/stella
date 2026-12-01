@@ -310,7 +310,6 @@
         "status": "Állapotváltozások"
       },
       "noMatches": "Egy művelet sem felel meg ezeknek a szűrőknek.",
-      "noStatus": "Nincs állapot",
       "none": "Még nincs művelet",
       "reasonUnrecorded": "Nincs rögzített indok: a művelet még azelőtt történt, hogy az indok kötelező lett.",
       "runButton": "Ellenőrzési előzmények",

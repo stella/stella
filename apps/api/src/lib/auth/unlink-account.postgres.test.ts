@@ -9,6 +9,7 @@ import { rootDb } from "@/api/db/root";
 import { accountAuditLogs } from "@/api/db/schema";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthEndpointUrl } from "@/api/lib/auth/auth-paths";
+import { hashStoredCode } from "@/api/lib/auth/email-otp-storage";
 import { createSignedSessionCookieValue } from "@/api/lib/auth/signed-session-cookie";
 import { createConfirmedAccountUnlinker } from "@/api/lib/auth/unlink-account";
 import {
@@ -181,7 +182,8 @@ if (!databaseUrl || !runPostgresTests) {
             .from(verification)
             .where(eq(verification.identifier, `${PURPOSE}:${fixture.email}`));
           expect(issued).toHaveLength(1);
-          expect(issued.at(0)?.value).toMatch(/^\d{6}$/u);
+          // Only the base64url SHA-256 of the emailed code is stored.
+          expect(issued.at(0)?.value).toMatch(/^[\w-]{43}$/u);
         } finally {
           await fixture.cleanUp();
         }
@@ -490,7 +492,7 @@ if (!databaseUrl || !runPostgresTests) {
           await db.insert(verification).values({
             id: mintAuthProviderIdValue(),
             identifier: `${PURPOSE}:${fixture.email}`,
-            value: secondOtp,
+            value: hashStoredCode(secondOtp),
             expiresAt: new Date(Date.now() + 300_000),
           });
           requests.push(

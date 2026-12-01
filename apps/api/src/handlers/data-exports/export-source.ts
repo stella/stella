@@ -39,6 +39,7 @@ import {
   entityVersions,
   expenses,
   fields,
+  invoiceAdvanceDeductions,
   invoiceLines,
   invoicePayments,
   invoices,
@@ -77,6 +78,7 @@ import {
   CONTACT_RELATIONSHIP_COLUMNS,
   EXPENSE_COLUMNS,
   exportedColumnNames,
+  INVOICE_ADVANCE_DEDUCTION_COLUMNS,
   INVOICE_COLUMNS,
   INVOICE_LINE_COLUMNS,
   INVOICE_PAYMENT_COLUMNS,
@@ -600,7 +602,23 @@ const readInvoiceRecords = async (
             ),
       ),
   );
-  return { invoiceRows, lineRows, paymentRows };
+  const deductionRows = await readForParents(
+    invoiceRows.map((row) => row.id),
+    async (invoiceIds) =>
+      await db(
+        async (tx) =>
+          await tx
+            .select()
+            .from(invoiceAdvanceDeductions)
+            .where(
+              and(
+                eq(invoiceAdvanceDeductions.organizationId, organizationId),
+                inArray(invoiceAdvanceDeductions.invoiceId, invoiceIds),
+              ),
+            ),
+      ),
+  );
+  return { invoiceRows, lineRows, paymentRows, deductionRows };
 };
 
 const invoiceRecords = (
@@ -614,12 +632,20 @@ const invoiceRecords = (
     records.paymentRows.toSorted((a, b) => compareCodeUnit(a.id, b.id)),
     (row) => row.invoiceId,
   );
+  const deductions = groupBy(
+    records.deductionRows.toSorted((a, b) => compareCodeUnit(a.id, b.id)),
+    (row) => row.invoiceId,
+  );
   return table(INVOICE_COLUMNS, records.invoiceRows, (row) => ({
     lines: arrayOrEmpty(lines.get(String(row["id"]))).map((line) =>
       projectRecord(line, INVOICE_LINE_COLUMNS),
     ),
     payments: arrayOrEmpty(payments.get(String(row["id"]))).map((payment) =>
       projectRecord(payment, INVOICE_PAYMENT_COLUMNS),
+    ),
+    advanceDeductions: arrayOrEmpty(deductions.get(String(row["id"]))).map(
+      (deduction) =>
+        projectRecord(deduction, INVOICE_ADVANCE_DEDUCTION_COLUMNS),
     ),
   }));
 };
@@ -1037,7 +1063,7 @@ const measureRecords = async (
         dataExportRecordScope(invoices, null),
       ),
     ],
-    ...[invoiceLines, invoicePayments].map(
+    ...[invoiceLines, invoicePayments, invoiceAdvanceDeductions].map(
       (child) =>
         [
           child,
@@ -1113,7 +1139,7 @@ const measureRecords = async (
         async (tx) =>
           await tx.execute(
             sql`SELECT workspace_id::text AS workspace_id, COALESCE(SUM(bytes), 0)::bigint::text AS bytes FROM (${perRow} UNION ALL ${sql.join(
-              [invoiceLines, invoicePayments].map(
+              [invoiceLines, invoicePayments, invoiceAdvanceDeductions].map(
                 (child) =>
                   sql`SELECT ${invoices.workspaceId} AS workspace_id, ${expandedTextBytes(child)} AS bytes FROM ${child} INNER JOIN ${invoices} ON ${invoices.id} = ${child.invoiceId} WHERE ${inArray(invoices.workspaceId, ids)} AND ${child.organizationId} = ${organizationId}`,
               ),

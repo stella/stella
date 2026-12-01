@@ -28,12 +28,18 @@ test("presence distinguishes never reported, fresh supported, fresh outdated and
       "not_connected",
     ],
   ] as const) {
-    const row = { version: "0.9.48", protocol, lastSeenAt };
+    const row = {
+      version: "0.9.48",
+      protocol,
+      deviceName: "Example Laptop",
+      lastSeenAt,
+    };
     expect(classifyDesktopPresence(row, now)).toEqual({
       type,
       desktop: {
         version: row.version,
         protocol,
+        deviceName: row.deviceName,
         lastSeenAt: lastSeenAt.toISOString(),
       },
     });

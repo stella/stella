@@ -81,6 +81,12 @@
     "documentOpen": "Atvērt",
     "documentPreparing": "Dokuments tiek veidots",
     "documentReady": "Dokuments gatavs",
+    "draftCheck": {
+      "failed": "Automātiskā pārbaude pēc avotiem netika veikta. Pirms melnraksta izmantošanas pārskatiet to.",
+      "needsUser": "Pārbaudīts pēc avotiem. {count, plural, zero {# punktu gaida jūsu lēmumu.} one {# punkts gaida jūsu lēmumu.} other {# punkti gaida jūsu lēmumu.}}",
+      "passed": "Pārbaudīts pēc avotiem",
+      "revised": "Pārbaudīts pēc avotiem. Tālāk seko labotā versija."
+    },
     "edit": {
       "action": "Rediģēt",
       "cancel": "Atcelt",

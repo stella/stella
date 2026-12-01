@@ -51,8 +51,8 @@ export type ChatThreadSendState =
 
 /**
  * What the member did: `send` is the composer's plain send (Enter, the send
- * button); `queue` is the explicit action that holds a message until the
- * turn ends (Cmd/Ctrl+Enter, the queue button).
+ * button, the send shown while a turn runs); `queue` is the explicit action
+ * that holds a message until the turn ends (Cmd/Ctrl+Enter).
  */
 export const CHAT_MEMBER_SEND_ACTION = {
   send: "send",
@@ -137,9 +137,10 @@ export const chatSendIntent = (
 };
 
 /**
- * Whether the explicit queue action is offered in this state: only where it
- * does something a plain send does not.
+ * Whether a plain send steers the running turn in this state, which is
+ * exactly where the explicit queue action does something a plain send does
+ * not. The composer names its send by it.
  */
-export const isChatQueueOffered = (state: ChatThreadSendState): boolean =>
-  chatSendIntent(state, CHAT_MEMBER_SEND_ACTION.queue) !==
-  chatSendIntent(state, CHAT_MEMBER_SEND_ACTION.send);
+export const isChatSendSteering = (state: ChatThreadSendState): boolean =>
+  chatSendIntent(state, CHAT_MEMBER_SEND_ACTION.send) ===
+  CHAT_SEND_INTENT.steer;

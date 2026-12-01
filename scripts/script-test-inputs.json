@@ -372,6 +372,10 @@
     "scripts/promote-desktop-release.test.sh": ["**"],
     "scripts/promote-dispatch.test.ts": ["**"],
     "scripts/proof-run-titles.test.ts": ["**"],
+    "scripts/prune-superseded-release-drafts.test.ts": [
+      ".github/workflows/release.yml",
+      "scripts/prune-superseded-release-drafts.sh"
+    ],
     "scripts/public-law-surface-consumers.test.ts": ["**"],
     "scripts/publish-declarations.test.ts": ["**"],
     "scripts/publish-manifest.test.ts": ["**"],
@@ -403,6 +407,7 @@
     "scripts/release-health-workflow.test.ts": ["**"],
     "scripts/release-health.test.ts": ["**"],
     "scripts/release-heavy-verdict.test.ts": ["**"],
+    "scripts/release-npm-catch-up.test.ts": ["**"],
     "scripts/release-pr-retry.test.ts": ["**"],
     "scripts/release-pull-request-refresh.test.ts": ["**"],
     "scripts/release-pull-requests.test.sh": ["**"],

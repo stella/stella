@@ -24,8 +24,10 @@ import { CopyValueField, useGuideRichText } from "./sso-shared";
  * What each provider's guide says on each step. The texts name the
  * identity provider's own screens and fields in bold, as its admin console
  * shows them; the attribute names are the ones stella reads from a SAML
- * assertion (`email`, falling back to the Name ID, then `givenName` and
- * `surname`).
+ * assertion: Entra ID's default claims for Entra ID, `email`, `givenName` and
+ * `surname` for the others. The Name ID is the account's key, so each guide
+ * asks for one that never changes (Entra ID: stella asks for it, see
+ * `SAML_FAMILY_SETTINGS` in the API).
  */
 
 type GuideStepLabels = { rail: TranslationKey; title: TranslationKey };
@@ -218,6 +220,7 @@ const CREATE_APP = {
       "settings.organization.sso.oidc.createApp2",
       "settings.organization.sso.oidc.createApp3",
       "settings.organization.sso.oidc.createApp4",
+      "settings.organization.sso.oidc.createApp5",
     ],
   },
 } as const satisfies Record<SsoSetupKind, InstructionList>;
@@ -387,12 +390,12 @@ const ATTRIBUTES = {
     rows: [
       {
         stella: "settings.organization.sso.wizard.attributeEmail",
-        name: "email",
+        name: "emailaddress",
         source: "user.mail",
       },
       {
         stella: "settings.organization.sso.wizard.attributeGivenName",
-        name: "givenName",
+        name: "givenname",
         source: "user.givenname",
       },
       {

@@ -332,7 +332,13 @@
       "pickMatterPrompt": "Choose a matter to save this document into.",
       "previewName": "Document: {name}",
       "previewWaiting": "Waiting for content…",
-      "savePendingReview": "Resolve the pending AI suggestions before saving the document."
+      "savePendingReview": "Resolve the pending AI suggestions before saving the document.",
+      "verification": {
+        "failed": "The automatic check against the sources did not run. Review the draft before using it.",
+        "needsUser": "Checked against the sources. {count, plural, one {# point needs your decision.} other {# points need your decision.}}",
+        "passed": "Checked against the sources",
+        "revised": "Checked against the sources. A corrected version follows."
+      }
     },
     "credentialPasteAction": "Use a private card",
     "credentialPasteDescription": "This text resembles a credential. Use a private card to keep it out of chat. Paste it again in the card when it appears.",
@@ -810,6 +816,7 @@
     "sourcePlaceholder": "Chat about {title}",
     "sourcePlaceholderAction": "Chat about",
     "sources": "Sources:",
+    "steerPrompt": "Send to the agent while it works",
     "steerRefused": {
       "cannotSteer": "This agent cannot take messages while it works.",
       "noRun": "The agent is not running on your computer right now.",

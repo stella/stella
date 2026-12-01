@@ -79,7 +79,7 @@ import {
  */
 
 /** The arm a request without `strict` ranks with; the evaluation may move it. */
-const CASE_LAW_RANKED_DEFAULT_ARM: DecisionRankingArm = "any";
+const CASE_LAW_RANKED_DEFAULT_ARM: DecisionRankingArm = "half";
 
 /** Weight of a word in the publisher's keywords or headnote over the text. */
 const CASE_LAW_RANKED_PUBLISHER_BOOST = 2;
@@ -418,9 +418,32 @@ export type RankedPageWords = {
 };
 
 /**
+ * The decision-field words and the cut mark, split out of the one read that
+ * asked for both: the mark is the query after the last word.
+ */
+const splitCutMark = (
+  read: WordsRead,
+  wordCount: number,
+): { decisionField: WordsRead; cutIds: ReadonlySet<string> } => ({
+  decisionField: new Map(
+    [...read].map(([id, { revision, held }]) => [
+      id,
+      {
+        revision,
+        held: new Set([...held].filter((index) => index < wordCount)),
+      },
+    ]),
+  ),
+  cutIds: new Set(
+    [...read].flatMap(([id, { held }]) => (held.has(wordCount) ? [id] : [])),
+  ),
+});
+
+/**
  * The page's words, bounded by the page: one aggregation per word on the
- * decision field, one for which decisions are cut, and, only when one is, one
- * per word over those decisions' passages.
+ * decision field and one for which decisions are cut, sent as one batch since
+ * neither needs the other, and, only when a decision is cut, one per word
+ * over those decisions' passages.
  */
 export const readRankedPageWords = async ({
   plan,
@@ -429,30 +452,24 @@ export const readRankedPageWords = async ({
 }: ReadRankedPageWordsOptions): Promise<
   Result<RankedPageWords, HandlerError<400 | 502 | 503>>
 > => {
-  const decisionField = await readWordsAtCopies({
+  const fieldAndMark = await readWordsAtCopies({
     ...read,
     copies,
-    wordQueries: plan.words.map((_, index) => plan.wordQuery(index, "")),
+    wordQueries: [
+      ...plan.words.map((_, index) => plan.wordQuery(index, "")),
+      plan.partialQuery,
+    ],
   });
-  if (Result.isError(decisionField)) {
-    return decisionField;
+  if (Result.isError(fieldAndMark)) {
+    return fieldAndMark;
   }
-  const marked = await readWordsAtCopies({
-    ...read,
-    copies,
-    wordQueries: [plan.partialQuery],
-  });
-  if (Result.isError(marked)) {
-    return marked;
-  }
-  const cut = copies.filter(
-    ({ id }) => marked.value.get(id)?.held.has(0) === true,
+  const { decisionField, cutIds } = splitCutMark(
+    fieldAndMark.value,
+    plan.words.length,
   );
+  const cut = copies.filter(({ id }) => cutIds.has(id));
   if (cut.length === 0) {
-    return Result.ok({
-      decisionField: decisionField.value,
-      cutDecisions: new Map(),
-    });
+    return Result.ok({ decisionField, cutDecisions: new Map() });
   }
   const cutDecisions = await readWordsAtCopies({
     ...read,
@@ -460,7 +477,7 @@ export const readRankedPageWords = async ({
     wordQueries: plan.words.map((_, index) => plan.passageWordQuery(index)),
   });
   return cutDecisions.map((passages) => ({
-    decisionField: decisionField.value,
+    decisionField,
     cutDecisions: passages,
   }));
 };

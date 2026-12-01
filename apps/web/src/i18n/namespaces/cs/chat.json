@@ -332,7 +332,13 @@
       "pickMatterPrompt": "Vyberte spis, do kterého se tento dokument uloží.",
       "previewName": "Dokument: {name}",
       "previewWaiting": "Čeká se na obsah…",
-      "savePendingReview": "Před uložením dokumentu vyřešte návrhy AI čekající na revizi."
+      "savePendingReview": "Před uložením dokumentu vyřešte návrhy AI čekající na revizi.",
+      "verification": {
+        "failed": "Automatická kontrola podle podkladů neproběhla. Před použitím koncept zkontrolujte.",
+        "needsUser": "Zkontrolováno podle podkladů. {count, plural, one {# bod čeká na vaše rozhodnutí.} few {# body čekají na vaše rozhodnutí.} many {# bodu čeká na vaše rozhodnutí.} other {# bodů čeká na vaše rozhodnutí.}}",
+        "passed": "Zkontrolováno podle podkladů",
+        "revised": "Zkontrolováno podle podkladů. Opravená verze následuje."
+      }
     },
     "credentialPasteAction": "Použít soukromou kartu",
     "credentialPasteDescription": "Tento text vypadá jako přístupový údaj. Použijte soukromou kartu, aby se nedostal do chatu. Až se zobrazí, vložte údaj znovu do karty.",
@@ -810,6 +816,7 @@
     "sourcePlaceholder": "Chatovat o {title}",
     "sourcePlaceholderAction": "Chatovat o",
     "sources": "Zdroje:",
+    "steerPrompt": "Poslat agentovi během práce",
     "steerRefused": {
       "cannotSteer": "Tento agent během práce nepřijímá zprávy.",
       "noRun": "Agent teď na vašem počítači neběží.",
@@ -879,8 +886,8 @@
       "add_comment": "Přidávání komentáře",
       "add_matter_member": "Přidat člena spisu",
       "apply-active-docx-edits": "Příprava úprav dokumentu",
-      "ares_lookup_company": "Vyhledávání záznamů o firmě",
-      "ares_search_companies": "Vyhledávání záznamů o firmách",
+      "ares_lookup_company": "Vyhledávání záznamů o subjektu",
+      "ares_search_companies": "Vyhledávání záznamů o subjektech",
       "ask-user": "Žádost o upřesnění",
       "boe_find_related_laws": "Související normy BOE",
       "boe_get_law": "Vyhledání normy BOE",

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
+import { InvoiceExportUnsupportedError } from "@stll/invoicing";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
@@ -110,6 +111,9 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
             (error) =>
               new HandlerError({
                 status: 409,
+                ...(InvoiceExportUnsupportedError.is(error)
+                  ? { code: "invoice_export_advance_deduction_unsupported" }
+                  : {}),
                 message: error.message,
                 hint: "Choose another format, or export the invoices this format cannot hold separately.",
               }),

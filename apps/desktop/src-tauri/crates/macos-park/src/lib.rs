@@ -62,6 +62,11 @@ mod idle_sleep;
 pub use idle_sleep::{IdleSleepAssertion, on_battery_power, prevent_idle_sleep};
 
 #[cfg(target_os = "windows")]
+mod windows_vulkan;
+#[cfg(target_os = "windows")]
+pub use windows_vulkan::{VulkanVersion, vulkan_loader_version};
+
+#[cfg(target_os = "windows")]
 mod windows_idle_sleep;
 #[cfg(target_os = "windows")]
 pub use windows_idle_sleep::{
@@ -200,6 +205,27 @@ pub use windows_selection::{WatchedField, selected_text, watch_focused_field};
 mod windows_window;
 #[cfg(target_os = "windows")]
 pub use windows_window::focused_window_title;
+
+#[cfg(target_os = "macos")]
+mod app_switch;
+#[cfg(target_os = "macos")]
+pub use app_switch::{AppSwitchWatch, watch_app_switches};
+
+#[cfg(target_os = "windows")]
+mod windows_app_switch;
+#[cfg(target_os = "windows")]
+pub use windows_app_switch::{AppSwitchWatch, watch_app_switches};
+
+#[cfg_attr(
+  not(target_os = "windows"),
+  allow(
+    dead_code,
+    reason = "the Windows shell window table is tested everywhere, used on Windows"
+  )
+)]
+mod shell_windows;
+#[cfg(target_os = "windows")]
+pub use shell_windows::is_transient_shell_window_class;
 
 #[cfg(target_os = "macos")]
 mod activation;

@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
+import { CORRESPONDENCE_REVIEW_RESET_SETTING } from "@/api/db/schema";
 import { createSafeId } from "@/api/lib/branded-types";
 import {
   clearReviewOrganizationBilling,
@@ -191,6 +192,11 @@ describe.skipIf(!enabled)("review reset policy census", () => {
         const swept = await db.transaction(async (tx) => {
           await tx.execute(
             sql`SELECT set_config('role', ${owner}, true), set_config('app.enabled_features', '[]', true)`,
+          );
+          // The reset's billing transaction opens the owner reset fence in its
+          // membership read before it deletes.
+          await tx.execute(
+            sql`SELECT set_config(${CORRESPONDENCE_REVIEW_RESET_SETTING.organizationId}, ${organizationId}, true)`,
           );
           const billing = await clearReviewOrganizationBilling(
             tx,

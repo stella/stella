@@ -301,6 +301,11 @@ export const ResultMessageSchema = v.object({
   subtype: v.string(),
   is_error: v.boolean(),
   result: v.optional(v.string()),
+  /**
+   * What the turn answered through the CLI's structured output tool, when
+   * the CLI ran with `--json-schema`; the turn's text does not hold it.
+   */
+  structured_output: v.optional(v.unknown()),
   errors: v.optional(v.array(v.string())),
   api_error_status: v.nullish(v.number()),
   usage: v.optional(MessageUsageSchema),

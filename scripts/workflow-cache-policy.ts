@@ -34,6 +34,8 @@ const REVIEWED_LOCAL_ACTIONS: Record<string, string> = {
   "./.github/actions/provenance":
     "subject validation and pinned attestation actions only; no cache",
   "./.github/actions/desktop-windows-build": DESKTOP_WINDOWS_BUILD_CACHE_USE,
+  "./.github/actions/setup-vulkan-sdk":
+    "restores and saves the installed Vulkan SDK only when its cache input is `use`; release builds pass `none` and install the checksum-pinned SDK afresh",
   "./.github/actions/ci-install":
     "exact scoped store restore; save only after a successful frozen install on main",
   // release-desktop restores the same action from the workflow revision

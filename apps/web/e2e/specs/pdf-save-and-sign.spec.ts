@@ -75,6 +75,7 @@ const currentDesktop = {
   desktop: {
     version: "1.0.0",
     protocol: 1,
+    deviceName: null,
     lastSeenAt: "2026-01-01T00:00:00.000Z",
   },
 };

@@ -211,6 +211,10 @@ const PER_HANDLER_WAIVERS: Record<string, Record<string, WaiverReason>> = {
     "improve-prompt": WAIVER_REASON.noTenantReadSurface,
     // Plans a chart from the table in the request body; reads no stored record.
     "table-chart": WAIVER_REASON.noTenantReadSurface,
+    // Deletes only the share row naming the caller and answers no record:
+    // another firm's thread and the caller's own thread both read as "not
+    // shared with you", so a matrix case would compare two equal refusals.
+    "thread-shares/leave": WAIVER_REASON.noTenantReadSurface,
   },
 };
 

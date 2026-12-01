@@ -37,6 +37,7 @@ use crate::{
   dictation_focus::{self, FocusTarget, Insertion},
   dictation_format::{AppClass, Segment, Stroke},
   dictation_gesture::DictationId,
+  dictation_gpu::{self, Backend as GpuBackend, Settled},
   dictation_hold_key::{Action, HoldChoice},
   dictation_input,
   dictation_live::{Ended, Live, Transcribe, Transcription},
@@ -107,14 +108,26 @@ struct Active {
 }
 
 impl Active {
-  /// Once the press is a dictation, not a tap: the start sound when the
-  /// speaker wants sounds, then whatever the speaker chose for other sound,
-  /// after the start sound so it is heard in full.
-  fn reach_hold(&mut self, app: &AppHandle) {
-    if self.capture.held {
-      return;
+  /// Moves the press on towards a dictation that began, and begins it the
+  /// one time the opening gets there.
+  fn open(&mut self, app: &AppHandle, event: OpeningEvent) {
+    let before = self.capture.opening;
+    let audio = if self.capture.recorder.delivered() {
+      FirstAudio::Arrived
+    } else {
+      FirstAudio::Pending
+    };
+    let after = next_opening(before, event, audio, CUE_TIMING);
+    self.capture.opening = after;
+    if before != Opening::Begun && after == Opening::Begun {
+      self.sound_start(app);
     }
-    self.capture.held = true;
+  }
+
+  /// Once the dictation began: the start sound when the speaker wants
+  /// sounds, then whatever the speaker chose for other sound, after the
+  /// start sound so it is heard in full.
+  fn sound_start(&mut self, app: &AppHandle) {
     let delay = if dictation::sounds_enabled(app) {
       self.capture.sounded = true;
       dictation_sounds::play(Cue::Start);
@@ -124,6 +137,87 @@ impl Active {
     };
     let (choice, speakers_only) = dictation::while_dictating(app);
     self.capture.media = dictation_media::begin(choice, speakers_only, delay);
+  }
+}
+
+/// When the start sound may open its output.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CueTiming {
+  /// As soon as the press is a dictation.
+  AtHold,
+  /// Once the microphone also delivered its first audio. On macOS an
+  /// output opened while a cold input starts (a Bluetooth headset that
+  /// switches profile above all) holds back the input's first audio, and
+  /// with it the speaker's first word.
+  AfterFirstAudio,
+}
+
+const CUE_TIMING: CueTiming = if cfg!(target_os = "macos") {
+  CueTiming::AfterFirstAudio
+} else {
+  CueTiming::AtHold
+};
+
+/// How often a dictation that waits for the microphone's first audio
+/// looks for it, so the start sound follows close behind.
+const FIRST_AUDIO_POLL: Duration = Duration::from_millis(10);
+
+/// How far a press came towards a dictation that began.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Opening {
+  /// The key is down, not long enough yet to be a dictation.
+  Pressed,
+  /// A dictation whose start sound waits for the microphone's first audio.
+  AwaitingAudio,
+  /// The dictation began: the start sound played when wanted, and other
+  /// sound was dealt with.
+  Begun,
+}
+
+/// What moves an opening on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum OpeningEvent {
+  /// The press became a dictation: held long enough, or locked.
+  HoldReached,
+  /// A tick looked at the microphone.
+  Listened,
+}
+
+/// Whether the microphone delivered any audio yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FirstAudio {
+  Pending,
+  Arrived,
+}
+
+/// The opening after `event`. Only a press that became a dictation
+/// begins, and with [`CueTiming::AfterFirstAudio`] only once the
+/// microphone delivered audio too; a dictation that began stays begun.
+const fn next_opening(
+  opening: Opening,
+  event: OpeningEvent,
+  audio: FirstAudio,
+  timing: CueTiming,
+) -> Opening {
+  match (opening, event) {
+    (Opening::Begun, _) => Opening::Begun,
+    (Opening::Pressed, OpeningEvent::Listened) => Opening::Pressed,
+    (Opening::Pressed, OpeningEvent::HoldReached) | (Opening::AwaitingAudio, _) => {
+      match (timing, audio) {
+        (CueTiming::AtHold, _) | (CueTiming::AfterFirstAudio, FirstAudio::Arrived) => {
+          Opening::Begun
+        }
+        (CueTiming::AfterFirstAudio, FirstAudio::Pending) => Opening::AwaitingAudio,
+      }
+    }
+  }
+}
+
+/// How long the dictation thread waits for a command before it ticks.
+const fn listen_every(opening: Opening) -> Duration {
+  match opening {
+    Opening::AwaitingAudio => FIRST_AUDIO_POLL,
+    Opening::Pressed | Opening::Begun => LISTEN,
   }
 }
 
@@ -208,11 +302,9 @@ fn run(app: &AppHandle, commands: &Receiver<Command>) {
   let mut worker = None;
   let mut active: Option<Active> = None;
   loop {
-    let wait = if active.is_some() {
-      LISTEN
-    } else {
-      WORKER_IDLE
-    };
+    let wait = active
+      .as_ref()
+      .map_or(WORKER_IDLE, |current| listen_every(current.capture.opening));
     match commands.recv_timeout(wait) {
       Ok(Command::Key(id, action)) => {
         active = match active.take() {
@@ -327,11 +419,11 @@ fn act(
     // A repeated start of this dictation.
     Action::Start => Some(active),
     Action::Confirm => {
-      active.reach_hold(app);
+      active.open(app, OpeningEvent::HoldReached);
       Some(active)
     }
     Action::Lock => {
-      active.reach_hold(app);
+      active.open(app, OpeningEvent::HoldReached);
       active.capture.keying = Keying::Locked;
       dictation_preview::lock(app, dictation::hold_key(app).named());
       Some(active)
@@ -363,6 +455,7 @@ fn tick(
   mut active: Active,
   worker: &mut Option<Worker>,
 ) -> Option<Active> {
+  active.open(app, OpeningEvent::Listened);
   active.capture.listen();
   if let Some(ended) = active.capture.recorder.ended() {
     // The key's gesture forgets it first, so the next press starts anew.
@@ -520,9 +613,9 @@ struct Capture {
   sharing: Sharing,
   /// Mono samples taken so far, for the local log.
   recorded: usize,
-  /// Whether the hold became a dictation, and whether the start sound
-  /// played then, so the stop sound plays too.
-  held: bool,
+  /// How far the press came towards a dictation that began, and whether
+  /// the start sound played then, so the stop sound plays too.
+  opening: Opening,
   sounded: bool,
   /// What was done to other sound; dropping it puts that back.
   media: Option<MediaGuard>,
@@ -653,7 +746,7 @@ fn begin(
     cleanup,
     sharing,
     recorded: 0,
-    held: false,
+    opening: Opening::Pressed,
     sounded: false,
     media: None,
     keying: Keying::Held,
@@ -1177,41 +1270,76 @@ fn focused_on_password(app: &AppHandle, pressed: Option<&FocusTarget>) -> bool {
   dictation_focus::in_password_field(now.as_ref().or(pressed))
 }
 
+/// Transcribes on the worker, starting one as needed. A worker whose first
+/// request on the graphics card died or brought no text failed to start
+/// there (`dictation_gpu`): the same audio goes to a new worker on the
+/// processor.
 fn transcribe(
   worker: &mut Option<Worker>,
   model: &Path,
   samples: &[f32],
   run: dictation_worker::Run<'_>,
 ) -> Option<String> {
-  if worker.is_none() {
-    *worker = match Worker::start() {
-      Ok(started) => Some(started),
-      Err(error) => {
-        tracing::warn!(%error, "dictation worker failed to start");
-        None
+  loop {
+    if worker.is_none() {
+      *worker = match Worker::start(dictation_gpu::backend()) {
+        Ok(started) => Some(started),
+        Err(error) => {
+          tracing::warn!(%error, "dictation worker failed to start");
+          None
+        }
+      };
+    }
+    let current = worker.as_mut()?;
+    let first_on_gpu =
+      current.backend == GpuBackend::Gpu && current.answered == Answered::Nothing;
+    if first_on_gpu {
+      dictation_gpu::before_start();
+    }
+    let reply = current
+      .transcribe(model, samples, run)
+      .inspect_err(|error| tracing::warn!(%error, "dictation worker stopped"))
+      .map(|response| match response {
+        Response::Text(text) => Some(text),
+        Response::Failed => None,
+      });
+    match dictation_gpu::settle(first_on_gpu, reply) {
+      Settled::Answer(text) => {
+        if first_on_gpu {
+          dictation_gpu::started();
+        }
+        return text;
       }
-    };
-  }
-  match worker.as_mut()?.transcribe(model, samples, run) {
-    Ok(Response::Text(text)) => Some(text),
-    Ok(Response::Failed) => None,
-    Err(error) => {
-      tracing::warn!(%error, "dictation worker stopped");
-      *worker = None;
-      None
+      Settled::RetryOnProcessor => {
+        *worker = None;
+        dictation_gpu::failed_start();
+      }
+      Settled::Stopped => {
+        *worker = None;
+        return None;
+      }
     }
   }
+}
+
+/// Whether a worker answered a request yet.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Answered {
+  Nothing,
+  Once,
 }
 
 struct Worker {
   child: Child,
   stdin: ChildStdin,
   stdout: BufReader<ChildStdout>,
+  backend: GpuBackend,
+  answered: Answered,
   backend_logged: bool,
 }
 
 impl Worker {
-  fn start() -> io::Result<Self> {
+  fn start(backend: GpuBackend) -> io::Result<Self> {
     let mut process = Process::new(std::env::current_exe()?);
     process
       .arg(dictation_worker::WORKER_ARG)
@@ -1224,6 +1352,8 @@ impl Worker {
       &mut process,
       CREATE_NO_WINDOW | ABOVE_NORMAL_PRIORITY_CLASS,
     );
+    #[cfg(target_os = "windows")]
+    dictation_gpu::configure_worker(&mut process, backend);
     let mut child = process.spawn()?;
     let stdin = child.stdin.take().ok_or(io::ErrorKind::BrokenPipe)?;
     let stdout = child.stdout.take().ok_or(io::ErrorKind::BrokenPipe)?;
@@ -1231,6 +1361,8 @@ impl Worker {
       child,
       stdin,
       stdout: BufReader::new(stdout),
+      backend,
+      answered: Answered::Nothing,
       backend_logged: false,
     })
   }
@@ -1243,6 +1375,7 @@ impl Worker {
   ) -> io::Result<Response> {
     dictation_worker::write_request(&mut self.stdin, model, samples, run)?;
     let reply = dictation_worker::read_response(&mut self.stdout)?;
+    self.answered = Answered::Once;
     // Once per worker: which compute backend the model resolved to.
     if !self.backend_logged
       && let Some(backend) = reply.backend.as_deref()
@@ -1360,6 +1493,12 @@ impl Recorder {
       device,
       missing,
     })
+  }
+
+  /// Whether the stream delivered any audio yet, taken or not.
+  fn delivered(&self) -> bool {
+    let tape = lock(&self.tape);
+    tape.taken + tape.samples.len() > 0
   }
 
   /// Why recording cannot go on, once it cannot.
@@ -1691,6 +1830,134 @@ mod tests {
       assert!(!instruction_applied(true, cleanup), "{cleanup:?}");
     }
     assert!(!instruction_applied(false, Cleanup::Applied));
+  }
+
+  /// The openings a press goes through, one per step.
+  fn openings(timing: CueTiming, steps: &[(OpeningEvent, FirstAudio)]) -> Vec<Opening> {
+    let mut opening = Opening::Pressed;
+    steps
+      .iter()
+      .map(|&(event, audio)| {
+        opening = next_opening(opening, event, audio, timing);
+        opening
+      })
+      .collect()
+  }
+
+  const HOLD: OpeningEvent = OpeningEvent::HoldReached;
+  const TICK: OpeningEvent = OpeningEvent::Listened;
+  const SILENT: FirstAudio = FirstAudio::Pending;
+  const AUDIO: FirstAudio = FirstAudio::Arrived;
+
+  #[test]
+  fn a_cold_microphone_holds_the_start_sound_until_its_first_audio() {
+    assert_eq!(
+      openings(
+        CueTiming::AfterFirstAudio,
+        &[
+          (TICK, SILENT),
+          (HOLD, SILENT),
+          (TICK, SILENT),
+          (TICK, AUDIO)
+        ],
+      ),
+      [
+        Opening::Pressed,
+        Opening::AwaitingAudio,
+        Opening::AwaitingAudio,
+        Opening::Begun,
+      ],
+    );
+  }
+
+  #[test]
+  fn a_microphone_already_delivering_sounds_at_the_hold() {
+    assert_eq!(
+      openings(CueTiming::AfterFirstAudio, &[(TICK, AUDIO), (HOLD, AUDIO)]),
+      [Opening::Pressed, Opening::Begun],
+    );
+  }
+
+  #[test]
+  fn audio_before_the_hold_never_begins_a_tap() {
+    assert_eq!(
+      openings(
+        CueTiming::AfterFirstAudio,
+        &[(TICK, SILENT), (TICK, AUDIO), (TICK, AUDIO)],
+      ),
+      [Opening::Pressed; 3],
+    );
+  }
+
+  #[test]
+  fn elsewhere_the_start_sound_keeps_to_the_hold() {
+    assert_eq!(
+      openings(CueTiming::AtHold, &[(TICK, SILENT), (HOLD, SILENT)]),
+      [Opening::Pressed, Opening::Begun],
+    );
+  }
+
+  /// Every sequence of up to `length` steps.
+  fn every_sequence(length: usize) -> Vec<Vec<(OpeningEvent, FirstAudio)>> {
+    let steps = [(HOLD, SILENT), (HOLD, AUDIO), (TICK, SILENT), (TICK, AUDIO)];
+    let mut sequences = vec![Vec::new()];
+    let mut all = Vec::new();
+    for _ in 0..length {
+      sequences = sequences
+        .iter()
+        .flat_map(|sequence: &Vec<_>| {
+          steps.iter().map(move |&step| {
+            let mut longer = sequence.clone();
+            longer.push(step);
+            longer
+          })
+        })
+        .collect();
+      all.extend(sequences.iter().cloned());
+    }
+    all
+  }
+
+  #[test]
+  fn a_dictation_begins_once_and_only_after_its_hold_and_first_audio() {
+    for steps in every_sequence(6) {
+      for timing in [CueTiming::AtHold, CueTiming::AfterFirstAudio] {
+        let seen = openings(timing, &steps);
+        let mut before = Opening::Pressed;
+        let mut begun = 0;
+        for (index, &opening) in seen.iter().enumerate() {
+          if before != Opening::Begun && opening == Opening::Begun {
+            begun += 1;
+            let so_far = &steps[..=index];
+            assert!(so_far.iter().any(|&(event, _)| event == HOLD), "{steps:?}");
+            if timing == CueTiming::AfterFirstAudio {
+              assert_eq!(steps[index].1, AUDIO, "{steps:?}");
+            }
+          }
+          before = opening;
+        }
+        assert!(begun <= 1, "{timing:?} {steps:?}");
+        // A press held long enough with audio delivered always began.
+        let ready = steps
+          .iter()
+          .position(|&(event, _)| event == HOLD)
+          .is_some_and(|held| {
+            timing == CueTiming::AtHold
+              || steps[held..].iter().any(|&(_, audio)| audio == AUDIO)
+          });
+        assert_eq!(
+          seen.last() == Some(&Opening::Begun),
+          ready,
+          "{timing:?} {steps:?}"
+        );
+      }
+    }
+  }
+
+  #[test]
+  fn a_dictation_waiting_for_audio_looks_for_it_often() {
+    assert!(listen_every(Opening::AwaitingAudio) < listen_every(Opening::Pressed));
+    assert_eq!(listen_every(Opening::Begun), LISTEN);
   }
 
   #[test]
