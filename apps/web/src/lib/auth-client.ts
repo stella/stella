@@ -11,6 +11,7 @@ import { createAuthClient } from "better-auth/react";
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { mcpHandoffSessionsSchema } from "@stll/api-contract/mcp-web-handoff";
 import { BILLING_ACCESS_MEMBER_FIELDS } from "@stll/auth-model";
 import { fetchWithTimeout } from "@stll/fetch";
@@ -145,7 +146,10 @@ const restartRefusedOauthRequest = (error: unknown): boolean => {
     authBaseUrl: `${browserAuthBaseUrl()}/api/auth`,
     hash: window.location.hash,
     searchStr: window.location.search,
-    lastRestartAt: recorded === null ? null : Number(recorded),
+    lastRestartAt:
+      recorded === null
+        ? null
+        : parseIntegerToken(recorded, { sign: "unsigned" }).unwrapOr(null),
     now,
   });
   if (

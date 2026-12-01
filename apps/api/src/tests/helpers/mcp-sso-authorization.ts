@@ -50,7 +50,7 @@ export type SignedOutMcpAuthorization = {
 };
 
 /** The organization step's address carrying a signed request in its fragment. */
-export const organizationStepFor = (signedQuery: string): string =>
+const organizationStepFor = (signedQuery: string): string =>
   `${OAUTH_ORGANIZATION_PAGE_PATH}#${new URLSearchParams({ oauth_query: signedQuery }).toString()}`;
 
 /**
