@@ -3,9 +3,21 @@ import path from "node:path";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
+// A package whose `src` holds no TypeScript has nothing to lint: a glob for
+// it would match no file.
+const hasTypeScriptSource = (directory: string): boolean => {
+  const source = path.join(ROOT, "packages", directory, "src");
+  return (
+    existsSync(source) &&
+    readdirSync(source, { recursive: true }).some(
+      (file) => typeof file === "string" && /\.tsx?$/u.test(file),
+    )
+  );
+};
+
 const isPrivatePackage = (directory: string): boolean => {
   const manifest = path.join(ROOT, "packages", directory, "package.json");
-  if (!existsSync(manifest)) {
+  if (!existsSync(manifest) || !hasTypeScriptSource(directory)) {
     return false;
   }
   const parsed: unknown = JSON.parse(readFileSync(manifest, "utf-8"));
