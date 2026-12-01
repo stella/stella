@@ -2,7 +2,6 @@ import { panic } from "better-result";
 
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
-import { errorFingerprint } from "@/api/lib/errors/utils";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type {
   CorpusIndexClient,
@@ -37,7 +36,9 @@ import {
   resolveUnknownCorpusProjectionAppendsTx,
   type UnknownCorpusProjectionAppendResolution,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
+import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
 
 type ProjectionTransactionRunner = IngestionTransactionRunner<Transaction>;
@@ -143,7 +144,7 @@ type ExecuteCorpusProjectionProofCycleOptions<Family extends CorpusFamily> = {
 };
 
 /** What censuses of unknown ingest revisions did, by resolution. */
-export type CorpusProjectionUnknownResolutionCounts = Record<
+type CorpusProjectionUnknownResolutionCounts = Record<
   UnknownCorpusProjectionAppendResolution["status"],
   number
 >;
@@ -155,6 +156,12 @@ const emptyUnknownResolutionCounts =
     waiting: 0,
     superseded: 0,
   });
+
+/** A census of unknown revisions the engine did not answer; they wait. */
+const UNKNOWN_APPEND_CENSUS_FAILURE = failureSink({
+  event: "corpus_projection.unknown_append_census_failed",
+  expected: [],
+});
 
 /** One page of unknown revisions, with the instant its read started. */
 type UnknownPage = Awaited<
@@ -197,10 +204,9 @@ const resolveUnknownCorpusProjectionPage = async ({
     revisions: [...revisions],
   });
   if (census.isErr()) {
-    logger.warn("corpus_projection.unknown_append_census_failed", {
-      indexId,
-      revisions: revisions.length,
-      ...errorFingerprint(census.error),
+    observeFailure(census.error, {
+      sink: UNKNOWN_APPEND_CENSUS_FAILURE,
+      ctx: { route: indexId },
     });
     return {
       type: "census_failed",

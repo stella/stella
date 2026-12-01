@@ -1553,6 +1553,22 @@ test("one drain censuses every index holding unknown appends, though no index ho
   await loseAppend(V10, 7, revision(102));
   held.set(revision(101), 0);
   held.set(revision(102), 0);
+  // One revision on each route, so the drain has two indexes to walk.
+  expect(
+    (
+      await db
+        .select({ indexId: corpusIndexProjectionIntents.indexId })
+        .from(corpusIndexProjectionIntents)
+        .where(
+          inArray(corpusIndexProjectionIntents.id, [
+            revision(101),
+            revision(102),
+          ]),
+        )
+    )
+      .map(({ indexId }) => indexId)
+      .toSorted(),
+  ).toEqual([routeOf(V10), otherRoute].toSorted());
   const barriers = await Promise.all(
     [revision(101), revision(102)].map(
       async (id) =>
@@ -1574,6 +1590,7 @@ test("one drain censuses every index holding unknown appends, though no index ho
     testNow: pastBarriers,
   });
   expect(drained.claimed).toBe(0);
+  expect(drained.passes).toBeGreaterThanOrEqual(2);
   expect(drained.unknown).toMatchObject({ withdrawn: 2, waiting: 0 });
   for (const id of [revision(101), revision(102)]) {
     expect((await intentOf(id)).status).toBe("withdrawn");

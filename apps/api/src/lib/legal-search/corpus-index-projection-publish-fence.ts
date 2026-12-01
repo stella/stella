@@ -235,9 +235,19 @@ export const corpusProjectionUnknownAppendCleanupNotBefore = (
   corpusProjectionWithdrawalIsSafe(manifest)
     ? new Date(
         appendPublishBarrierAt.getTime() +
-          2 * corpusIndexAppendPublishDelayMs(manifest),
+          corpusProjectionUnknownAppendCensusWindowMs(manifest),
       )
     : appendPublishBarrierAt;
+
+/**
+ * How long after its barrier an unknown ingest revision may be censused
+ * where it may be withdrawn: two publish delays, the gap between its barrier
+ * and its cleanup instant (`corpusProjectionUnknownAppendCleanupNotBefore`).
+ * A revision whose barrier is further back is due for cleanup.
+ */
+export const corpusProjectionUnknownAppendCensusWindowMs = (
+  manifest: CorpusIndexManifest,
+): number => 2 * corpusIndexAppendPublishDelayMs(manifest);
 
 /**
  * An accepted revision's barrier: the one its acceptance stored, or, for a

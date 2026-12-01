@@ -30,6 +30,11 @@ import {
   lockCorpusProjectionIntentsById,
   lockCorpusProjectionOfflineRequest,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  defineTransitions,
+  transition as transitionLifecycleRow,
+  transitionBatch,
+} from "@/api/lib/db/transitions";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import { unattestedCorpusIndexIdsTx } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
@@ -40,6 +45,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   CORPUS_INDEX_APPEND_CANCEL_REASON,
+  CORPUS_INDEX_INTENT_TRANSITIONS,
   CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
   CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
   type CorpusIndexAppendFault,
@@ -73,6 +79,7 @@ import {
   corpusProjectionOfflineIndexerEndedAt,
   corpusProjectionOfflineRequestLeaseFloor,
   corpusProjectionReplacedCopyCleanupNotBefore,
+  corpusProjectionUnknownAppendCensusWindowMs,
   corpusProjectionUnknownAppendCleanupNotBefore,
   corpusProjectionUnrecordedAppendCleanupFence,
   corpusProjectionWithdrawalIsSafe,
@@ -1681,7 +1688,6 @@ export const leaveFailedCorpusProjectionAppendTx = async (
     exit,
   }: FailedAppendStartOptions,
 ): Promise<CorpusProjectionAppendAbandonResult> => {
-  // audit: skip - append bookkeeping on the derived public corpus projection
   const identities = await tx
     .select({
       family: corpusIndexProjectionIntents.family,
@@ -1759,17 +1765,29 @@ export const leaveFailedCorpusProjectionAppendTx = async (
           `Only an ingest request is refused by the engine: ${intent.id}`,
         );
       }
-      await tx
-        .update(corpusIndexProjectionIntents)
-        .set({
-          status: "withdrawn",
-          leaseToken: null,
-          leaseExpiresAt: null,
-          appendPublishBarrierAt: transitionAt,
-          lastError: errorMessage.slice(0, 2048),
-          updatedAt: transitionAt,
-        })
-        .where(eq(corpusIndexProjectionIntents.id, intentId));
+      if (
+        (
+          await transitionLifecycleRow({
+            tx,
+            spec: CORPUS_INDEX_INTENT_LIFECYCLE,
+            id: intentId,
+            options: {
+              from: ["append_started"],
+              to: WITHDRAWN_STATUS,
+              set: {
+                leaseToken: null,
+                leaseExpiresAt: null,
+                appendPublishBarrierAt: transitionAt,
+                lastError: errorMessage.slice(0, 2048),
+                updatedAt: transitionAt,
+              },
+            },
+            recordTransitionAuditEvent: unauditedProjectionMove,
+          })
+        ).type === "stale"
+      ) {
+        return panic(`Locked append start moved under its lock: ${intentId}`);
+      }
       // A refusal says nothing of the documents: no one is charged.
       charged = {
         left: { status: "withdrawn" },
@@ -1940,6 +1958,25 @@ export const unparkCorpusProjectionAppendTx = async (
 const ACCEPTED_STATUS = "append_committed" satisfies CorpusIndexIntentStatus;
 const APPLIED_STATUS = "applied" satisfies CorpusIndexIntentStatus;
 const WITHDRAWN_STATUS = "withdrawn" satisfies CorpusIndexIntentStatus;
+
+/**
+ * The intent lifecycle on the transition owner: the table the database guard
+ * is generated from (`CORPUS_INDEX_INTENT_TRANSITIONS`). Moves written
+ * through it are compare-and-set on their source status.
+ */
+const CORPUS_INDEX_INTENT_LIFECYCLE = defineTransitions(
+  corpusIndexProjectionIntents,
+  CORPUS_INDEX_INTENT_TRANSITIONS,
+  { terminal: ["cancelled"] },
+);
+
+/**
+ * Bookkeeping on the derived public corpus projection: the corpus write it
+ * follows was audited where it happened, so its moves record no event.
+ */
+const unauditedProjectionMove = async (): Promise<void> => {
+  await Promise.resolve();
+};
 const CLEANUP_PENDING_STATUS =
   "cleanup_pending" satisfies CorpusIndexIntentStatus;
 const STALE_ACCEPTED_APPEND_MESSAGE =
@@ -2923,7 +2960,8 @@ export const unknownCorpusProjectionAppendIndexQuery = (
 
 /**
  * One index's unresolved unknown ingest revisions, oldest barrier first: a
- * range of the index's barriers, its cleanup instant checked in the index.
+ * range of the index's barriers no older than the census window, its cleanup
+ * instant checked in the index.
  * Within a generation the cleanup instant is the barrier plus a fixed delay
  * (`corpusProjectionUnknownAppendCleanupNotBefore`), so this is also the
  * order their cleanups fall due.
@@ -2943,6 +2981,14 @@ export const unresolvedUnknownCorpusProjectionAppendPageQuery = (
         unknownCorpusProjectionAppendScope(options),
         eq(corpusIndexProjectionIntents.indexId, options.indexId),
         unresolvedUnknownIngestRevision(options.now),
+        // The range's lower end: a revision whose barrier is further back
+        // than the census window is due for cleanup, so it is not walked.
+        sql`${corpusIndexProjectionIntents.appendPublishBarrierAt} > ${new Date(
+          options.now.getTime() -
+            corpusProjectionUnknownAppendCensusWindowMs(
+              requireCorpusIndexManifest(options.family, options.generation),
+            ),
+        )}::timestamptz`,
       ),
     )
     .orderBy(
@@ -3179,7 +3225,6 @@ export const resolveUnknownCorpusProjectionAppendsTx = async (
     testNow,
   }: ResolveUnknownCorpusProjectionAppendsOptions,
 ): Promise<UnknownCorpusProjectionAppendResolution[]> => {
-  // audit: skip - append bookkeeping on the derived public corpus projection
   const intentIds = counts.map(({ revision }) => revision);
   validateAcceptedBatch(intentIds);
   const identity = (
@@ -3250,32 +3295,36 @@ export const resolveUnknownCorpusProjectionAppendsTx = async (
     );
   const withdrawn = withStatus("withdrawn");
   if (withdrawn.length > 0) {
-    await tx
-      .update(corpusIndexProjectionIntents)
-      .set({
-        status: WITHDRAWN_STATUS,
-        cleanupNotBefore: null,
-        lastError: WITHDRAWN_UNKNOWN_APPEND_MESSAGE,
-        updatedAt: transitionAt,
-      })
-      .where(
-        and(
-          inArray(corpusIndexProjectionIntents.id, withdrawn),
-          eq(corpusIndexProjectionIntents.status, CLEANUP_PENDING_STATUS),
-        ),
-      );
+    await transitionBatch({
+      tx,
+      spec: CORPUS_INDEX_INTENT_LIFECYCLE,
+      ids: withdrawn,
+      options: {
+        from: [CLEANUP_PENDING_STATUS],
+        to: WITHDRAWN_STATUS,
+        set: {
+          cleanupNotBefore: null,
+          lastError: WITHDRAWN_UNKNOWN_APPEND_MESSAGE,
+          updatedAt: transitionAt,
+        },
+      },
+      recordTransitionAuditEvent: unauditedProjectionMove,
+    });
   }
+  // Found present: its cleanup is brought forward, in the same status.
   const due = withStatus("cleanup_due");
   if (due.length > 0) {
-    await tx
-      .update(corpusIndexProjectionIntents)
-      .set({ cleanupNotBefore: transitionAt, updatedAt: transitionAt })
-      .where(
-        and(
-          inArray(corpusIndexProjectionIntents.id, due),
-          eq(corpusIndexProjectionIntents.status, CLEANUP_PENDING_STATUS),
-        ),
-      );
+    await transitionBatch({
+      tx,
+      spec: CORPUS_INDEX_INTENT_LIFECYCLE,
+      ids: due,
+      options: {
+        from: [CLEANUP_PENDING_STATUS],
+        to: CLEANUP_PENDING_STATUS,
+        set: { cleanupNotBefore: transitionAt, updatedAt: transitionAt },
+      },
+      recordTransitionAuditEvent: unauditedProjectionMove,
+    });
   }
   return decided;
 };

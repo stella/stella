@@ -57,7 +57,8 @@ const id = (group: string, prefix: string, offset: string) =>
 /**
  * Cleanup-queued revisions of one index. `unknown` ones never committed and
  * were never tried: what the census resolves once past their barrier;
- * `early` ones are not past it yet, as an incident leaves them. The others
+ * `early` ones are not past it yet, as an incident leaves them, and `due`
+ * ones are past their cleanup instant with no claim taken yet. The others
  * committed and wait for their cleanup after the census's instant but before
  * every unknown one, so the cleanup queue's own index reaches them first.
  */
@@ -67,15 +68,27 @@ const seed = async ({
   first,
   count,
   unknown,
-  early = false,
+  timing = "resolvable",
 }: {
   indexId: string;
   prefix: string;
   first: number;
   count: number;
   unknown: boolean;
-  early?: boolean;
+  timing?: "resolvable" | "early" | "due";
 }) => {
+  // Barriers and cleanup instants relative to NOW: resolvable unknowns sit
+  // inside the census window, early ones after NOW, due ones long past it.
+  const barrier = {
+    resolvable: unknown ? "2026-07-31T23:59:30Z" : "2026-07-01",
+    early: "2026-08-01T00:01:00Z",
+    due: "2026-07-01",
+  }[timing];
+  const cleanupFrom = {
+    resolvable: unknown ? "2026-08-02" : "2026-08-01",
+    early: "2026-08-02",
+    due: "2026-07-15",
+  }[timing];
   const committedAt = unknown
     ? "NULL::timestamptz"
     : "'2026-07-01'::timestamptz";
@@ -90,8 +103,8 @@ const seed = async ({
         ${id("4001", prefix, "i")}, 1, lpad(to_hex(i), 64, '0'), '${indexId}',
         'cleanup_pending', ${unknown ? "NULL" : "3"},
         '2026-07-01'::timestamptz, ${committedAt},
-        '${early ? "2026-08-01T00:01:00Z" : "2026-07-01"}'::timestamptz,
-        ('${unknown ? "2026-08-02" : "2026-08-01"}'::timestamptz + (i || ' seconds')::interval),
+        '${barrier}'::timestamptz,
+        ('${cleanupFrom}'::timestamptz + (i || ' seconds')::interval),
         ${unknown ? "'projection append lease expired with unknown outcome'" : "NULL"},
         '2026-07-01'::timestamptz, '2026-07-01'::timestamptz
       FROM generate_series(${first}, ${first + count - 1}) AS i
@@ -212,20 +225,24 @@ test("the unknown-outcome census reads its own revisions, however long the clean
   expect(large.page.buffers).toBeLessThanOrEqual(small.page.buffers);
 
   // Unknown revisions not yet past their barrier, as an incident leaves
-  // them: an index holding only those, and more behind the second index's
-  // page. The walk descends to the middle index, finds nothing to resolve
-  // there in one page probe, and descends again; nothing reads them one by
-  // one.
+  // them, and unknown ones past their cleanup instant that no claim has
+  // taken yet: an index holding only those, and more around the second
+  // index's page (the due ones before it in barrier order, the early ones
+  // after it). The walk descends to the middle index, finds nothing to
+  // resolve there in one page probe, and descends again; the page range
+  // starts at the census window, so nothing reads them one by one.
   const seedEarly = async (first: number) => {
     for (const indexId of [MIDDLE_INDEX, SECOND_INDEX]) {
-      await seed({
-        indexId,
-        prefix: indexId === MIDDLE_INDEX ? "e000" : "f000",
-        first,
-        count: QUEUED,
-        unknown: true,
-        early: true,
-      });
+      for (const timing of ["early", "due"] as const) {
+        await seed({
+          indexId,
+          prefix: `${indexId === MIDDLE_INDEX ? "e" : "f"}${timing === "early" ? "0" : "1"}00`,
+          first,
+          count: QUEUED,
+          unknown: true,
+          timing,
+        });
+      }
     }
     await analyze();
     return {
@@ -247,7 +264,7 @@ test("the unknown-outcome census reads its own revisions, however long the clean
     expect(run.probe.rows).toBe(0);
     expect(run.after.rows).toBe(1);
   }
-  // Doubling them may deepen the index by one level, which every descent
+  // Doubling both may deepen the index by one level, which every descent
   // pays once; reading them one by one would cost thousands of pages.
   for (const read of ["next", "page", "probe", "after"] as const) {
     expect(twice[read].buffers).toBeLessThanOrEqual(early[read].buffers + 1);

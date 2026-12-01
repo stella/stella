@@ -2370,17 +2370,18 @@ describe("offline delivery guards", () => {
     const guarded = new Set(
       [...branch.matchAll(/'([a-z_]+)'/gu)].map(([, status]) => status),
     );
+    // Widened, so a status added to the table later is compared too.
+    const neverAccepted = (
+      from: CorpusIndexIntentStatus,
+    ): readonly CorpusIndexIntentStatus[] =>
+      CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS[from];
     const fromTable = CORPUS_INDEX_INTENT_STATUSES.filter((from) =>
-      CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS[from].some(
-        (to) => to === "withdrawn",
-      ),
+      neverAccepted(from).includes("withdrawn"),
     );
     expect(guarded).toEqual(new Set([...fromTable, "append_started"]));
     expect(
       CORPUS_INDEX_INTENT_STATUSES.flatMap((from) =>
-        CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS[from].filter(
-          (to) => to !== "withdrawn",
-        ),
+        neverAccepted(from).filter((to) => to !== "withdrawn"),
       ),
     ).toEqual([]);
 
