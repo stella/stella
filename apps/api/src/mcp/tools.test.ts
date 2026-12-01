@@ -3382,6 +3382,20 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  /**
+   * The contract tests read every ERROR line, so the continuation runs on an
+   * in-memory store: a store the environment cannot reach in time would log
+   * its own error beside the one under test.
+   */
+  const contractContext = () =>
+    createContext({
+      testDependencies: {
+        caseLawSearchContinuation: createCaseLawContinuation({
+          store: createFakeContinuationStore().store,
+        }),
+      },
+    });
+
   test("an output with an undeclared key is stripped, returned, and logged as a defect", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
@@ -3404,7 +3418,7 @@ describe("OpenAI-compatible MCP tools", () => {
     try {
       const result = await handleMcpToolCall({
         args: { country: "CZE", queries: ["contract"] },
-        context: createContext(),
+        context: contractContext(),
         toolName: "search_case_law",
       });
 
@@ -3457,7 +3471,7 @@ describe("OpenAI-compatible MCP tools", () => {
     try {
       const result = await handleMcpToolCall({
         args: { country: "CZE", queries: ["contract"] },
-        context: createContext(),
+        context: contractContext(),
         toolName: "search_case_law",
       });
 
