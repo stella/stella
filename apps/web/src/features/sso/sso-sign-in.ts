@@ -1,6 +1,7 @@
 import { queryOptions } from "@tanstack/react-query";
 import { panic } from "better-result";
 
+import { ssoSignInReturnUrls } from "@stll/api-contract/sso";
 import type { PublicSsoProviderOption } from "@stll/api-contract/sso";
 
 import { resourceQueryOptions } from "@/lib/workspace-realtime";
@@ -10,7 +11,6 @@ import {
   lookupSsoProviders,
   startSsoSignInRedirect,
 } from "./sso-api";
-import { ssoSignInUrls } from "./sso-sign-in.logic";
 import type { SsoProviderSource } from "./sso-sign-in.logic";
 
 const SSO_LOOKUP_STALE_MS = 5 * 60_000;
@@ -68,7 +68,7 @@ export const startSsoSignIn = async ({
   await startSsoSignInRedirect({
     providerId: provider.providerId,
     protocol: provider.protocol,
-    ...ssoSignInUrls({
+    ...ssoSignInReturnUrls({
       origin: window.location.origin,
       providerId: provider.providerId,
       redirectTo,

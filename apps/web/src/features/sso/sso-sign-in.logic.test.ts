@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
-import { ssoLookupEmail, ssoSignInUrls } from "./sso-sign-in.logic";
+import { ssoSignInReturnUrls } from "@stll/api-contract/sso";
+
+import { ssoLookupEmail } from "./sso-sign-in.logic";
 
 describe("ssoLookupEmail", () => {
   test.each([
@@ -24,9 +26,9 @@ describe("ssoLookupEmail", () => {
   });
 });
 
-describe("ssoSignInUrls", () => {
+describe("ssoSignInReturnUrls", () => {
   test("a failed callback returns to the same provider's screen with the original target", () => {
-    const urls = ssoSignInUrls({
+    const urls = ssoSignInReturnUrls({
       origin: "https://app.example.test",
       providerId: "sso_firm_1a2b3c4d",
       redirectTo: "/matters?tab=open",
@@ -41,7 +43,7 @@ describe("ssoSignInUrls", () => {
   });
 
   test("a target that is not a path falls back to the start page", () => {
-    const urls = ssoSignInUrls({
+    const urls = ssoSignInReturnUrls({
       origin: "https://app.example.test",
       providerId: "sso_firm_1a2b3c4d",
       redirectTo: "https://elsewhere.example.test/",

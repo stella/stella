@@ -23,29 +23,3 @@ export const ssoLookupEmail = (typed: string): string | null => {
   const email = typed.trim().toLowerCase();
   return WORK_EMAIL_PATTERN.test(email) ? email : null;
 };
-
-type SsoSignInUrlsOptions = {
-  origin: string;
-  providerId: string;
-  redirectTo: string;
-};
-
-/**
- * Where the provider's callback lands: the requested page on success, and
- * this provider's sign-in screen on failure, so the error names the
- * organization and offers the same provider again.
- */
-export const ssoSignInUrls = ({
-  origin,
-  providerId,
-  redirectTo,
-}: SsoSignInUrlsOptions) => {
-  const target = redirectTo.startsWith("/") ? redirectTo : "/";
-  const errorUrl = new URL("/auth", origin);
-  errorUrl.searchParams.set(SSO_SEARCH_PARAM, providerId);
-  errorUrl.searchParams.set("redirectTo", target);
-  return {
-    callbackURL: `${origin}${target}`,
-    errorCallbackURL: errorUrl.toString(),
-  };
-};
