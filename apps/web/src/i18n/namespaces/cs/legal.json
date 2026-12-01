@@ -345,8 +345,6 @@
       "abstract": "Abstrakt",
       "appealReviews": {
         "conflict": "Podklady k přezkumu jsou neúplné nebo rozporné. Výsledek přezkumu je třeba ověřit.",
-        "corpusOnly": "V dostupném korpusu nebylo nalezeno rozhodnutí přezkoumávající toto rozhodnutí. To neznamená, že opravný prostředek neexistuje.",
-        "noneFound": "Přezkumné rozhodnutí nenalezeno",
         "overturned": "Zrušeno nebo změněno",
         "partly": "Částečně zrušeno",
         "reviewedBy": "Přezkoumávající rozhodnutí",

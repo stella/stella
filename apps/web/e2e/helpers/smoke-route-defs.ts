@@ -61,7 +61,9 @@ export const SMOKE_ROUTE_DEFS: readonly SmokeRouteDef[] = [
   }),
   staticRoute("/settings/account/beta", { expectation: { kind: "settles" } }),
   staticRoute("/settings/account/connections"),
-  staticRoute("/settings/account/desktop"),
+  staticRoute("/settings/account/desktop", {
+    expectation: { kind: "redirectsTo", to: "/settings/account/connections" },
+  }),
   staticRoute("/settings/account/memory", {
     expectation: { kind: "redirectsTo", to: "/settings/account/profile" },
   }),

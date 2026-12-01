@@ -22,7 +22,10 @@ const cases = {
     route: "/settings/organization/ai",
   },
   ocr: { reason: "ocrUnavailable", route: "/settings/organization/ai" },
-  desktop: { reason: "desktopUnavailable", route: "/settings/account/desktop" },
+  desktop: {
+    reason: "desktopUnavailable",
+    route: "/settings/account/connections",
+  },
   verification: {
     reason: "featureUnavailable",
     route: "/settings/account/beta",
