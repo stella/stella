@@ -18,7 +18,10 @@ import {
   workspaces,
 } from "@/api/db/schema";
 import { createMembershipSafeDb, markRlsDatabase } from "@/api/db/scoped";
-import { toPersistedChatMessageContentV3 } from "@/api/handlers/chat/chat-message-parts";
+import {
+  createChatAttachmentPart,
+  toPersistedChatMessageContentV3,
+} from "@/api/handlers/chat/chat-message-parts";
 import { createForkThread } from "@/api/handlers/chat/fork/create";
 import { createLocalRunStepContent } from "@/api/handlers/chat/local-run-step-content";
 import getMessages from "@/api/handlers/chat/messages/list";
@@ -33,6 +36,7 @@ import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createUserFileKey } from "@/api/lib/files/utils";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { toUserFileUrl } from "@/api/lib/user-files/types";
 import { memberReachableMatterIds } from "@/api/lib/workspaces/authorized-workspace-ids";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
@@ -202,12 +206,11 @@ const seedThread = async (fixture: Fixture) => {
       content: toPersistedChatMessageContentV3({
         data: [
           { type: "text", content: "Jaká je promlčecí lhůta u vady díla?" },
-          {
-            type: "file",
-            url: `stella://file::${fileId}`,
+          createChatAttachmentPart({
+            url: toUserFileUrl(fileId),
             mimeType: "image/png",
             filename: "predavaci-protokol.png",
-          },
+          }),
         ],
       }),
       createdAt,
@@ -722,7 +725,12 @@ if (!databaseUrl || !runPostgresTests) {
         const thread = await seedThread(fixture);
         await fixture.db
           .update(chatTurns)
-          .set({ status: "awaiting-user", settledAt: null })
+          .set({
+            status: "awaiting-user",
+            settledAt: null,
+            interactionType: "approval",
+            interactionToolCallId: "call-web-search-1",
+          })
           .where(eq(chatTurns.id, thread.turnId));
         await SHARES.named(fixture, thread);
         // The reader sees the turn's row: the fixture reaches the boundary.

@@ -99,9 +99,7 @@ const turnRequest = async (
   await server.fetch(
     new Request(
       `${BASE}/chat/threads/${turn.threadId}/turns/${turn.turnId}/${action}${
-        action === "cancel"
-          ? ""
-          : `?runId=${turn.runId}&workspaceId=${turn.workspaceId}`
+        action === "cancel" ? "" : `?runId=${turn.runId}`
       }`,
       { headers: { cookie }, method: action === "cancel" ? "POST" : "GET" },
     ),
@@ -125,8 +123,8 @@ type Fixture = {
   log: ReturnType<typeof createChatRunLog>;
 };
 
-/** An owner and a colleague on one matter, and a running turn in the owner's
- *  matter chat with part of its answer, and an approval prompt, logged. */
+/** An owner and a colleague on one matter, and a running turn in an owner's
+ *  chat drawing on that matter, with part of its answer, and an approval prompt, logged. */
 const createRunningTurn = async (): Promise<Fixture> => {
   const auth = getAuth();
   const owner = await signInHuman(
@@ -177,14 +175,16 @@ const createRunningTurn = async (): Promise<Fixture> => {
     organizationId,
     title: "Nájem: doba trvání",
     userId: ownerId,
-    workspaceId,
+    // A chat outside any matter that draws on one: the reader must reach
+    // that matter to read it.
+    workspaceId: null,
     dataWorkspaceIds: [workspaceId],
   });
   await testDb.insert(chatMessages).values({
     id: userMessageId,
     threadId,
     userId: ownerId,
-    workspaceId,
+    workspaceId: null,
     role: "user",
     content: toPersistedChatMessageContentV3({
       data: [{ content: "Do kdy trvá nájem?", type: "text" }],
@@ -200,7 +200,7 @@ const createRunningTurn = async (): Promise<Fixture> => {
     threadId,
     userId: ownerId,
     userMessageId,
-    workspaceId,
+    workspaceId: null,
   });
   unwrap(
     await withChatRunPings(
@@ -221,7 +221,7 @@ const createRunningTurn = async (): Promise<Fixture> => {
         safeDb,
         threadId,
         userId: ownerId,
-        workspaceId,
+        workspaceId: null,
       }),
     ) ?? panic("Expected the turn to be claimed");
   const runId = Bun.randomUUIDv7();

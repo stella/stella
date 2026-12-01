@@ -10,6 +10,7 @@ import { defaultDatabaseRetry } from "@/api/db/safe-db";
 import { chatThreads } from "@/api/db/schema";
 import { resolveChatScope } from "@/api/handlers/chat/chat-scope";
 import {
+  missingWhenThreadGone,
   readerThreadNotFoundError,
   readerThreadPredicate,
   sharedReaderThreadPredicate,
@@ -160,7 +161,7 @@ const updateChatThreadPinState = createSafeRootHandler(
           await recordAuditEvent(tx, pinAuditEvent);
         }
         return shared;
-      }, defaultDatabaseRetry),
+      }, defaultDatabaseRetry).then(missingWhenThreadGone),
     );
 
     if (written === "missing") {

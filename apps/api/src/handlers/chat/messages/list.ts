@@ -419,13 +419,16 @@ const getMessages = createSafeRootHandler(
         const page = unwrapTxRead(
           await loadChatMessagePage({ tx, threadId, userId: ownerUserId }),
         );
-        const authorship = await readChatThreadAuthorshipOnTx({
-          tx,
-          organizationId: session.activeOrganizationId,
-          shared: thread.shared,
-          ownerUserId,
-          authors: page.authors,
-        });
+        // A private thread names no one, so its page pays for no lookup.
+        const authorship = thread.shared
+          ? await readChatThreadAuthorshipOnTx({
+              tx,
+              organizationId: session.activeOrganizationId,
+              threadId,
+              ownerUserId,
+              messageIds: page.messages.map((message) => message.id),
+            })
+          : ({ type: "private" } as const);
         const attachedFiles = await readChatThreadAttachedFiles({
           threadId,
           tx,

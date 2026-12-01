@@ -3,6 +3,7 @@ import type { StreamChunk, StreamDurability } from "@tanstack/ai";
 import { panic } from "better-result";
 
 import type { ClientMessage } from "@/api/handlers/chat/message-page";
+import type { ChatMessageMetadata } from "@/api/handlers/chat/persisted-chat-types";
 
 // What a reader a thread is shared with sees of it, beside what its owner
 // sees: the same messages and the same answer as it forms, without anything
@@ -60,8 +61,18 @@ const READER_STREAM_EVENT = {
   [EventType.CUSTOM]: "drop",
 } as const satisfies Record<StreamChunk["type"], "pass" | "strip" | "drop">;
 
-/** One event of a running answer as a reader receives it, or null. */
+/**
+ * One event of a running answer as a reader receives it, or null. The map
+ * above is an allow-list: a kind reaches a reader only when its entry passes
+ * or strips it, a new SDK kind fails to compile until it has an entry, and a
+ * kind the map does not hold at run time (a log written by a newer producer)
+ * is dropped.
+ */
 export const readerStreamChunk = (chunk: StreamChunk): StreamChunk | null => {
+  const kind: string = chunk.type;
+  if (!Object.hasOwn(READER_STREAM_EVENT, kind)) {
+    return null;
+  }
   const decision = READER_STREAM_EVENT[chunk.type];
   switch (decision) {
     case "drop":
@@ -121,21 +132,82 @@ export const readerRunReplay = (
 });
 
 /**
- * A page's messages as a reader sees them: without the resume state a turn
- * awaiting its owner stores on its answer (the approvals it waits on), which
- * only the owner can answer. Settlement stores it on the message alone; no
- * stream event carries it.
+ * The message metadata a reader sees, picked by name. What the answer says
+ * and how it was made is shown; what only the owner acts on or that describes
+ * the owner's own session or computer stays the owner's: the resume state of
+ * a turn awaiting them (the approvals it waits on), their draft binding and
+ * edit preferences, their spend and usage, and what their computer asked,
+ * noticed, kept back, filled or undid.
+ */
+const READER_SHOWN_METADATA = [
+  "answerQuotes",
+  "anonRestorations",
+  "contextNotice",
+  "localRunModel",
+  "mentions",
+  "refContext",
+  "refEncoding",
+  "serverProvenance",
+  "sourceDocuments",
+  "turnModel",
+  "turnOutcome",
+  "turnTiming",
+] as const satisfies readonly (keyof ChatMessageMetadata)[];
+
+const OWNER_ONLY_METADATA = [
+  "activeDraftContext",
+  "docxEditPreferences",
+  "localFilesUndone",
+  "localRunContext",
+  "localRunFilesNotShared",
+  "localRunNotices",
+  "localRunRequests",
+  "resumeSnapshot",
+  "turnSpend",
+  "usage",
+] as const satisfies readonly (keyof ChatMessageMetadata)[];
+
+// Every metadata key is decided: a new one fails to compile until it is
+// listed above, so nothing reaches a reader by default.
+type DecidedMetadata =
+  (typeof READER_SHOWN_METADATA)[number] | (typeof OWNER_ONLY_METADATA)[number];
+true satisfies Exclude<keyof ChatMessageMetadata, DecidedMetadata> extends never
+  ? true
+  : never;
+
+const copyMetadata = <K extends keyof ChatMessageMetadata>(
+  target: ChatMessageMetadata,
+  source: ChatMessageMetadata,
+  key: K,
+): void => {
+  if (source[key] !== undefined) {
+    target[key] = source[key];
+  }
+};
+
+const readerMetadata = (source: ChatMessageMetadata): ChatMessageMetadata => {
+  const picked: ChatMessageMetadata = {};
+  for (const key of READER_SHOWN_METADATA) {
+    copyMetadata(picked, source, key);
+  }
+  return picked;
+};
+
+/**
+ * A page's messages as a reader sees them, each field picked: the message
+ * itself, and of its metadata only {@link READER_SHOWN_METADATA}.
  */
 export const readerVisibleMessages = (
   messages: readonly ClientMessage[],
 ): ClientMessage[] =>
-  messages.map((message) => {
-    if (
-      message.metadata === undefined ||
-      message.metadata.resumeSnapshot === undefined
-    ) {
-      return message;
-    }
-    const { resumeSnapshot: _ownerResumeState, ...metadata } = message.metadata;
-    return { ...message, metadata };
-  });
+  messages.map((message) => ({
+    createdAt: message.createdAt,
+    edited: message.edited,
+    id: message.id,
+    ...(message.metadata === undefined
+      ? {}
+      : { metadata: readerMetadata(message.metadata) }),
+    parts: message.parts,
+    revision: message.revision,
+    role: message.role,
+  }));

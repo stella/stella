@@ -304,7 +304,7 @@ const createResumeHandler = (
 };
 
 /** The rejoin probe and stream, with their dependencies (tests pass their own). */
-export const createChatTurnResume = (
+const createChatTurnResume = (
   dependencies: ResumeDependencies = DEFAULT_RESUME_DEPENDENCIES,
 ) => ({
   probe: createSafeRootHandler(

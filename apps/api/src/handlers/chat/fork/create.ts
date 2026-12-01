@@ -788,13 +788,15 @@ export const createForkThread = ({
        * source cannot adopt an unrelated fork as its own.
        */
       // A request that names no boundary keeps whatever its first attempt
-      // resolved, so the source alone identifies its copy.
+      // resolved, so the source alone identifies its copy; a thread that is
+      // no fork at all is never one.
       const matchesForkIdentity = (fork: {
         forkedFromMessageId: SafeId<"chatMessage"> | null;
         parentThreadId: SafeId<"chatThread"> | null;
       }): boolean =>
-        (upToMessageId === undefined ||
-          fork.forkedFromMessageId === upToMessageId) &&
+        (upToMessageId === undefined
+          ? fork.forkedFromMessageId !== null
+          : fork.forkedFromMessageId === upToMessageId) &&
         (fork.parentThreadId === null ||
           fork.parentThreadId === params.threadId);
       const reader = {

@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
@@ -21,7 +21,8 @@ import { sharedWithReaderPredicate } from "@/api/handlers/chat/thread-shares/acc
 import type { SafeId } from "@/api/lib/branded-types";
 import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import type { ChatTurnStatus } from "@/api/lib/chat/turn-status";
-import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
+import { PG_ERROR } from "@/api/lib/pg-error";
 
 // A chat's per-reader states (read or unread, pinned or not), as the chats
 // list derives them and as the reader's own writes change them.
@@ -148,7 +149,9 @@ export const writeSharedReaderState = async ({
       if (read !== current.unread) {
         return "unchanged";
       }
-      const lastReadAt = read ? sql<Date>`now()` : null;
+      // The write's own clock, not the transaction's start: it is later than
+      // every answer the probe above saw settle.
+      const lastReadAt = read ? sql<Date>`clock_timestamp()` : null;
       // audit: skip - per-reader read marker written on every open; no content, scope or access changes
       await tx
         .insert(chatThreadReaderStates)
@@ -232,6 +235,20 @@ export const sharedReaderThreadPredicate = ({
  * requested state: the request succeeds, writes nothing and tells no device.
  */
 export type ReaderStateWrite = "changed" | "missing" | "unchanged";
+
+/**
+ * A shared thread deleted between a reader-state write's probe and its
+ * insert fails the row's foreign key: that thread is missing, exactly as if
+ * the probe had not found it, and nothing was written.
+ */
+export const missingWhenThreadGone = <E>(
+  written: Result<ReaderStateWrite, E>,
+): Result<ReaderStateWrite, E> =>
+  Result.isError(written) &&
+  DatabaseError.is(written.error) &&
+  written.error.code === PG_ERROR.FOREIGN_KEY_VIOLATION
+    ? Result.ok("missing")
+    : written;
 
 /**
  * Run a reader-state transition that is conditional on the state it replaces,

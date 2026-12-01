@@ -508,8 +508,10 @@ const userFileScopeCheck = sql`(
   ${chatDerivedThreadScopeCheck(sql`user_files.thread_id`)}
 )`;
 
-// A chat file is read with its thread: by its uploader, the thread's owner,
-// and by whoever a share of the thread covers. Every write stays the owner's.
+// A chat file is read with its thread: by the thread's owner and by whoever a
+// share of the thread covers. Only the owner uploads to a thread
+// (`user_insert` requires the writer to own it), so no clause names an
+// uploader. Every write stays the owner's.
 const userFileReadCheck = chatDerivedThreadReadCheck(sql`user_files.thread_id`);
 
 type EntityFeaturePolicyOptions = {

@@ -134,9 +134,9 @@ const getOlderMessages = createSafeRootHandler(
               await readChatThreadAuthorshipOnTx({
                 tx,
                 organizationId: session.activeOrganizationId,
-                shared: true,
+                threadId,
                 ownerUserId,
-                authors: page.authors,
+                messageIds: page.messages.map((message) => message.id),
               }),
           ),
         )

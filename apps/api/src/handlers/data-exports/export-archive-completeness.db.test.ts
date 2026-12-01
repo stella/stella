@@ -249,6 +249,7 @@ const TABLE_CLASSIFICATIONS = {
   chatThreadNames: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchDocuments: FORMAT_SCOPE_EXCLUSION,
   chatThreadSearchPreviewPassages: FORMAT_SCOPE_EXCLUSION,
+  chatThreadReaderStates: FORMAT_SCOPE_EXCLUSION,
   chatThreadShares: FORMAT_SCOPE_EXCLUSION,
   chatThreads: FORMAT_SCOPE_EXCLUSION,
   chatToolGrants: FORMAT_SCOPE_EXCLUSION,
