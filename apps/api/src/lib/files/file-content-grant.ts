@@ -132,14 +132,12 @@ type CheckFileContentGrantOptions = {
 const verificationKey = (
   version: string,
   { key, rootSigned }: Pick<CheckFileContentGrantOptions, "key" | "rootSigned">,
-): { key: Uint8Array | string; latestExpiry: number } | null => {
+): Uint8Array | string | null => {
   switch (version) {
     case FILE_CONTENT_GRANT_VERSION.purposeKey:
-      return { key, latestExpiry: Number.POSITIVE_INFINITY };
+      return key;
     case FILE_CONTENT_GRANT_VERSION.rootSigned:
-      return rootSigned === null
-        ? null
-        : { key: rootSigned.secret, latestExpiry: rootSigned.acceptedUntil };
+      return rootSigned?.secret ?? null;
     default:
       return null;
   }
@@ -161,7 +159,7 @@ export const checkFileContentGrant = ({
   if (verifying === null) {
     return { status: "invalid" };
   }
-  const expected = signedGrant({ key: verifying.key, payload, version });
+  const expected = signedGrant({ key: verifying, payload, version });
   if (
     expected.length !== grant.length ||
     !timingSafeEqual(Buffer.from(grant), Buffer.from(expected))
@@ -196,8 +194,7 @@ export const checkFileContentGrant = ({
     !isFileContentPurpose(purpose) ||
     typeof userId !== "string" ||
     typeof workspaceId !== "string" ||
-    expiresAt > now + FILE_CONTENT_GRANT_TTL_MS ||
-    expiresAt > verifying.latestExpiry
+    expiresAt > now + FILE_CONTENT_GRANT_TTL_MS
   ) {
     return { status: "invalid" };
   }

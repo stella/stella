@@ -176,8 +176,7 @@ describe("file content grants", () => {
   });
 
   describe("grants the previous release signed with the auth secret", () => {
-    const acceptedUntil = NOW + FILE_CONTENT_GRANT_TTL_MS;
-    const rootSigned = { secret: ROOT_SECRET, acceptedUntil };
+    const rootSigned = { secret: ROOT_SECRET };
     const issuedBefore = signed({
       key: ROOT_SECRET,
       version: "fc1",
@@ -206,21 +205,21 @@ describe("file content grants", () => {
       ).toEqual({ status: "invalid" });
     });
 
-    test("are refused when they would outlive the window", () => {
-      const outliving = signed({
+    test("issued after the window opened stay redeemable while it is open", () => {
+      const issuedAfterStart = signed({
         key: ROOT_SECRET,
         version: "fc1",
-        expiresAt: acceptedUntil + 1,
+        expiresAt: NOW + FILE_CONTENT_GRANT_TTL_MS,
       });
 
       expect(
         checkFileContentGrant({
-          grant: outliving,
+          grant: issuedAfterStart,
           now: NOW + 1000,
           key: KEY,
           rootSigned,
         }),
-      ).toEqual({ status: "invalid" });
+      ).toMatchObject({ status: "valid" });
     });
 
     test("never verify a current-format grant with the auth secret", () => {

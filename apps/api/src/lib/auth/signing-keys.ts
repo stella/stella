@@ -58,15 +58,16 @@ export const scimCredentialHashSecret = (): string =>
 
 /**
  * File grants issued before per-purpose keys were signed with the auth secret
- * itself. One issued by the previous release is redeemable while it can still
- * be live: within one grant lifetime of this process starting, and never after
- * the retirement date, when this and its caller's legacy branch are removed.
+ * itself. One issued by the previous release is redeemable until its own
+ * expiry or the window's end, whichever comes first: the window lasts one grant
+ * lifetime from this process starting and never passes the retirement date,
+ * when this and its caller's legacy branch are removed.
  */
 const ROOT_SIGNED_GRANT_RETIREMENT_MS = Temporal.Instant.from(
   "2026-12-14T00:00:00Z",
 ).epochMilliseconds;
 
-export type RootSignedGrantKey = { secret: string; acceptedUntil: number };
+export type RootSignedGrantKey = { secret: string };
 
 export const readRootSignedGrantKey = ({
   now,
@@ -81,7 +82,5 @@ export const readRootSignedGrantKey = ({
     startedAt + grantLifetimeMs,
     ROOT_SIGNED_GRANT_RETIREMENT_MS,
   );
-  return now > acceptedUntil
-    ? null
-    : { secret: env.BETTER_AUTH_SECRET, acceptedUntil };
+  return now > acceptedUntil ? null : { secret: env.BETTER_AUTH_SECRET };
 };

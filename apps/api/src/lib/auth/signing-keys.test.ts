@@ -213,10 +213,7 @@ describe("the window for grants signed with the auth secret", () => {
         startedAt,
         grantLifetimeMs: FILE_CONTENT_GRANT_TTL_MS,
       }),
-    ).toEqual({
-      secret: ROOT_SECRET,
-      acceptedUntil: startedAt + FILE_CONTENT_GRANT_TTL_MS,
-    });
+    ).toEqual({ secret: ROOT_SECRET });
     expect(
       readRootSignedGrantKey({
         now: startedAt + FILE_CONTENT_GRANT_TTL_MS + 1,
