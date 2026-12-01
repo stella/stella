@@ -39,6 +39,7 @@ objc2-app-kit = { version = "0.3", default-features = false, features = [
   "NSRunningApplication",
   "NSView",
   "NSWindow",
+  "NSWorkspace",
   "libc",
 ] }
 objc2-avf-audio = { version = "0.3", default-features = false, features = [
@@ -53,8 +54,11 @@ objc2-core-graphics = { version = "0.3", default-features = false, features = ["
 objc2-foundation = { version = "0.3", default-features = false, features = [
   "NSBundle",
   "NSError",
+  "NSNotification",
+  "NSOperation",
   "NSString",
   "NSURL",
+  "block2",
 ] }
 objc2-service-management = { version = "0.3", default-features = false, features = ["SMAppService", "objc2", "objc2-foundation", "std"] }
 objc2-user-notifications = { version = "0.3", default-features = false, features = ["UNNotificationSettings", "UNUserNotificationCenter", "block2"] }

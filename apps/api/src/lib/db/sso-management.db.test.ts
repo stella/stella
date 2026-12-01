@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import type { PublicSsoProviderOption } from "@stll/api-contract/sso";
 import { createTestClock } from "@stll/test-kit";
 
 import {
@@ -136,7 +137,10 @@ describe("sso-management", () => {
     // Cannot require SSO before configuring a provider.
     const requireBeforeProvider = await updateOrganizationSsoRequirement(
       testDb,
-      { organizationId: orgId, requirement: "required" },
+      {
+        organizationId: orgId,
+        requirement: "required",
+      },
     );
     expect(requireBeforeProvider.isErr()).toBe(true);
     if (requireBeforeProvider.isErr()) {
@@ -251,14 +255,20 @@ describe("sso-management", () => {
 
     const memberProviders = await listOrganizationSsoProvidersForMember(
       testDb,
-      { organizationId: orgId, userId: adminId },
+      {
+        organizationId: orgId,
+        userId: adminId,
+      },
     );
     expect(memberProviders).toHaveLength(1);
 
     const outsiderId = await insertUser(`${unique("out")}@other.example.com`);
     const outsiderProviders = await listOrganizationSsoProvidersForMember(
       testDb,
-      { organizationId: orgId, userId: outsiderId },
+      {
+        organizationId: orgId,
+        userId: outsiderId,
+      },
     );
     expect(outsiderProviders).toEqual([]);
 
@@ -430,5 +440,89 @@ describe("sso-management", () => {
     );
     expect(discovered).toHaveLength(1);
     expect(discovered.at(0)?.protocol).toBe("saml");
+  });
+
+  test("discovery names the organization and its provider kind only once a domain is verified", async () => {
+    const adminId = await insertUser(`${unique("brand")}@brand.example.com`);
+    const orgId = await insertOrg("Brand Org");
+    const logo = "data:image/png;base64,iVBORw0KGgo=";
+    await testDb
+      .update(organization)
+      .set({ logo })
+      .where(eq(organization.id, orgId));
+    await insertMember(orgId, adminId);
+    const domain = `${unique("brand-dom")}.example.com`;
+    const claim = await createOrganizationSsoDomain(testDb, {
+      organizationId: orgId,
+      createdBy: adminId,
+      domain,
+    });
+    if (!claim.isOk()) {
+      throw claim.error;
+    }
+    const verified = await recordOrganizationSsoDomainCheck(testDb, {
+      organizationId: orgId,
+      domainId: claim.value.id,
+      verified: true,
+      checkedAt: new Date(clock.now()),
+    });
+    expect(verified.isOk()).toBe(true);
+    const provider = await createOrganizationOidcProvider(testDb, {
+      organizationId: orgId,
+      userId: adminId,
+      displayName: "Brand Entra",
+      discovery: discoveryOf(
+        "https://login.microsoftonline.com/tenant-brand/v2.0",
+      ),
+      clientId: "brand-client",
+      clientSecret: "brand-secret",
+      domains: [domain],
+      urls,
+    });
+    if (!provider.isOk()) {
+      throw provider.error;
+    }
+    const expected: PublicSsoProviderOption = {
+      providerId: provider.value.providerId,
+      displayName: "Brand Entra",
+      protocol: "oidc",
+      brand: "microsoft",
+      organizationName: "Brand Org",
+      organizationLogo: logo,
+    };
+
+    expect(await discoverVerifiedSsoProvidersByDomain(testDb, domain)).toEqual([
+      expected,
+    ]);
+    expect(
+      await discoverSsoProviderById(testDb, provider.value.providerId),
+    ).toEqual([expected]);
+    expect(
+      await listOrganizationSsoProvidersForMember(testDb, {
+        organizationId: orgId,
+        userId: adminId,
+      }),
+    ).toEqual([expected]);
+
+    // A logo stored outside the raster upload rules never reaches the page.
+    await testDb
+      .update(organization)
+      .set({ logo: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" })
+      .where(eq(organization.id, orgId));
+    expect(
+      await discoverSsoProviderById(testDb, provider.value.providerId),
+    ).toEqual([{ ...expected, organizationLogo: null }]);
+
+    // Without a verified domain the provider link stays usable but anonymous.
+    const removed = await deleteOrganizationSsoDomain(testDb, {
+      organizationId: orgId,
+      domainId: claim.value.id,
+    });
+    expect(removed.isOk()).toBe(true);
+    expect(
+      await discoverSsoProviderById(testDb, provider.value.providerId),
+    ).toEqual([
+      { ...expected, organizationName: null, organizationLogo: null },
+    ]);
   });
 });

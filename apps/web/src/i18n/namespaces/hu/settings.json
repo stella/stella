@@ -711,6 +711,12 @@
         "remove": "{address} adatfiók eltávolítása",
         "title": "A szervezet adatfiókjai"
       },
+      "desktopAIActions": {
+        "adminOnly": "Ezt a beállítást csak szervezeti rendszergazda módosíthatja.",
+        "description": "Az AI-műveletek a tag csatlakoztatott számítógépén futnak, ha az át tudja venni őket, az ott bejelentkezett Codex- vagy Claude Code-előfizetéssel, egyébként a stella alkalmazás felhőjében. Ide tartoznak a tag által a saját számítógépén futtatott csevegések is. A számítógépen a művelethez szükséges adatok a tag előfizetésének feltételei szerint jutnak el az adott szolgáltatóhoz, nem a stella alkalmazás feltételei szerint. Kapcsolja ki, ha a tagok számítógépein egyetlen AI-művelet, csevegés sem futhat.",
+        "title": "AI-műveletek futtatása a tagok számítógépein",
+        "updated": "Az AI-műveletek beállítása frissült"
+      },
       "dictation": {
         "addCount": "{count, plural, one {# szó hozzáadása} other {# szó hozzáadása}}",
         "addLabel": "Szó vagy név hozzáadása",
@@ -903,7 +909,7 @@
           "assign3": "A hozzá nem rendelt felhasználók nem jelentkezhetnek be SSO-val a stella alkalmazásba.",
           "assignRail": "Felhasználók hozzárendelése",
           "assignTitle": "Adja meg, ki jelentkezhet be",
-          "attributesIntro": "Az Entrában kattintson az <b>Attributes & Claims</b> alatti <b>Edit</b> gombra. Állítsa a <b>Unique User Identifier (Name ID)</b> mezőt <b>user.mail</b> értékre <b>Email address</b> formátumban, és adja hozzá az alábbi jogcímeket üres <b>Namespace</b> mezővel.",
+          "attributesIntro": "Az Entrában nyissa meg az <b>Attributes & Claims</b> részt, és hagyja meg az alábbi alapértelmezett jogcímeket: a stella alkalmazás ezeket olvassa. A <b>Unique User Identifier (Name ID)</b> mezőt ne módosítsa: a stella alkalmazás állandó, soha nem változó azonosítót kér az Entrától.",
           "attributesRail": "Attribútumok ellenőrzése",
           "attributesTitle": "Ellenőrizze az attribútumokat",
           "connectIntro": "Az Entrában másolja ki az <b>App Federation Metadata Url</b> értékét a <b>SAML Certificates</b> szakaszból. A többi adatot a stella alkalmazás ebből olvassa ki.",
@@ -981,7 +987,7 @@
           "createApp4": "Adja az alkalmazásnak a <b>stella</b> nevet, és kattintson a <b>Next</b> gombra.",
           "createAppRail": "Alkalmazás létrehozása az Oktában",
           "createAppTitle": "Hozzon létre alkalmazást a stella számára az Oktában",
-          "spValuesAfter": "Állítsa a <b>Name ID format</b> mezőt <b>EmailAddress</b>, az <b>Application username</b> mezőt pedig <b>Email</b> értékre.",
+          "spValuesAfter": "Állítsa a <b>Name ID format</b> mezőt <b>Persistent</b>, az <b>Application username</b> mezőt pedig <b>Custom</b> értékre a <b>user.getInternalProperty(\"id\")</b> kifejezéssel: ez az Okta-felhasználó soha nem változó azonosítója.",
           "spValuesIntro": "A <b>Configure SAML</b> lépésben adja meg ezeket az értékeket. A <b>Use this for Recipient URL and Destination URL</b> beállítás maradjon bejelölve.",
           "spValuesRail": "Értékek másolása az Oktába",
           "spValuesTitle": "Másolja át a stella értékeit az Oktába"
@@ -1022,7 +1028,7 @@
           "assign1": "Rendelje hozzá az alkalmazást azokhoz a felhasználókhoz vagy csoportokhoz, akiknek be kell jelentkezniük a stella alkalmazásba.",
           "assignRail": "Felhasználók hozzárendelése",
           "assignTitle": "Adja meg, ki jelentkezhet be",
-          "attributesIntro": "Küldje el ezeket az attribútumokat a SAML-állításban. Ha az e-mail attribútum hiányzik, a stella alkalmazás a Name ID-t használja.",
+          "attributesIntro": "Küldje el ezeket az attribútumokat a SAML-állításban. Az e-mail attribútum kötelező.",
           "attributesRail": "Attribútumok beállítása",
           "attributesTitle": "Állítsa be az attribútumokat",
           "connectIntro": "Adja meg az identitásszolgáltató metaadatainak URL-címét, vagy töltse fel a metaadatokat XML-fájlként.",
@@ -1033,7 +1039,7 @@
           "createAppTitle": "Hozzon létre SAML-alkalmazást a stella számára",
           "entityIdLabel": "Entity ID (Audience URI)",
           "signInUrlLabel": "Bejelentkezési URL",
-          "spValuesAfter": "<b>Name ID</b>-ként az e-mail-címet használja. A szolgáltatónak alá kell írnia a SAML-állításait.",
+          "spValuesAfter": "<b>Name ID</b>-ként olyan állandó azonosítót küldjön, amely soha nem változik, és soha nem kerül újrafelhasználásra. A szolgáltatónak alá kell írnia a SAML-állításait.",
           "spValuesIntro": "Adja meg ezeket az értékeket az alkalmazás SAML-beállításaiban.",
           "spValuesRail": "Értékek másolása",
           "spValuesTitle": "Másolja át a stella értékeit a szolgáltatóhoz"

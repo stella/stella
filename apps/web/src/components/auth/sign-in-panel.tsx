@@ -1,10 +1,11 @@
-import { useId, useState } from "react";
+import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { useForm, useSelector } from "@tanstack/react-form";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Result } from "better-result";
+import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 import * as v from "valibot";
 
@@ -19,11 +20,11 @@ import { Button } from "@stll/ui/button";
 import { Field, FieldError } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
-import { TextSeparator } from "@stll/ui/separator";
-import { cn } from "@stll/ui/utils";
 
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import { env } from "@/env";
+import { ssoEmailProvidersQueryOptions } from "@/features/sso/sso-sign-in";
+import { ssoLookupEmail } from "@/features/sso/sso-sign-in.logic";
 import { useInvalidateSession } from "@/hooks/use-invalidate-session";
 import { useAnalytics } from "@/lib/analytics/provider";
 import { browserAuthBaseUrl } from "@/lib/api-url";
@@ -38,12 +39,7 @@ import { emailSchema, schemaFormOptions, toFormErrors } from "@/lib/schema";
 
 import type { SocialProvider } from "./access-reset.logic";
 import { newSignInAttempt, signInAttemptHeaders } from "./email-delivery.logic";
-import {
-  LAST_USED_BADGE_PILL_CLASS_NAME,
-  LAST_USED_BADGE_POSITION_CLASS_NAME,
-  LastUsedFieldBadge,
-  readLastUsedLoginMethod,
-} from "./last-used-sign-in";
+import { readLastUsedLoginMethod } from "./last-used-sign-in";
 import {
   EmailCredentialField,
   getOrganizationCallbackUrl,
@@ -55,13 +51,14 @@ import { GoogleIcon, MicrosoftIcon } from "./sign-in-brand-marks";
 import { socialProviderFlags } from "./sign-in-deployment.logic";
 import { SIGN_IN_MODE } from "./sign-in-mode";
 import type { SignInMode } from "./sign-in-mode";
+import { SignInOptionButton } from "./sign-in-option-button";
 import {
   SIGN_IN_CREDENTIAL_INPUT_SIZE,
   SignInEmailDivider,
   SignInHeading,
-  SignInMethodSwitch,
   SignInPanelPending,
   SignInPanelShell,
+  SignInStepShell,
 } from "./sign-in-panel-face.pending";
 import {
   initialPasswordEntry,
@@ -75,6 +72,14 @@ import type {
   SignInEntryMethod,
   SignInMethod,
 } from "./sign-in-panel.logic";
+import {
+  SsoOrganizationNotice,
+  SsoProviderChoice,
+  SsoSignInButton,
+  SsoWorkEmailStep,
+  useSsoEmailDetection,
+  useSsoLaunch,
+} from "./sso-sign-in";
 
 type SignInPanelProps = {
   mode?: SignInMode;
@@ -84,6 +89,18 @@ type SignInPanelProps = {
   redirectTo: string;
   reserveInvitationHint?: boolean;
   showHeading?: boolean;
+  /**
+   * `offered`: the panel leads with the single sign-on entry and sends a work
+   * email whose domain signs in through its organization to that provider.
+   * Required: every surface that signs someone in states whether it offers
+   * single sign-on, so none drops it by omission.
+   */
+  singleSignOn: "offered" | "none";
+  /**
+   * Where the professional-use statement shows: in the panel, or in the
+   * surrounding page frame (the full sign-in page).
+   */
+  professionalUse?: "panel" | "frame";
   onOtpSent?: (payload: {
     email: string;
     redirectTo: string;
@@ -131,10 +148,13 @@ const SignInOptionsPanel = ({
   mode = SIGN_IN_MODE.signIn,
   onOtpSent,
   authCapabilities,
+  singleSignOn,
+  professionalUse = "panel",
 }: SignInPanelProps & {
   authCapabilities: AuthCapabilities;
   heading: ReactNode;
   feedback: ReactNode;
+  singleSignOn: "offered" | "none";
 }) => {
   const t = useTranslations();
   const analytics = useAnalytics();
@@ -151,7 +171,6 @@ const SignInOptionsPanel = ({
     showEmailOtp,
     showLocalPassword,
     showBootstrap,
-    showReviewPasswordSignIn,
     showGoogle,
     showMicrosoft,
     showApple,
@@ -164,13 +183,16 @@ const SignInOptionsPanel = ({
   const [passwordEntry, setPasswordEntry] = useState(() =>
     initialPasswordEntry({ entryMethod, options: signInOptions }),
   );
+  // `returned`: the list is back from the single sign-on step, so its entry
+  // button takes focus again.
+  const [ssoEntry, setSsoEntry] = useState<"closed" | "open" | "returned">(
+    "closed",
+  );
   const hasCredentialOption =
     showBootstrap ||
     showLocalPassword ||
     showEmailOtp ||
     passwordEntry.type === "open";
-  const openPasswordEntry = (email: string) =>
-    setPasswordEntry({ type: "open", email });
 
   const handleOtpSent = async (email: string, signInAttempt: string) => {
     if (onOtpSent) {
@@ -221,11 +243,30 @@ const SignInOptionsPanel = ({
     setSocialLoading(null);
   };
 
+  if (singleSignOn === "offered" && ssoEntry === "open") {
+    return (
+      <SignInStepShell className={className} heading={heading}>
+        <SsoWorkEmailStep
+          onBack={() => setSsoEntry("returned")}
+          redirectTo={redirectTo}
+        />
+      </SignInStepShell>
+    );
+  }
+
   return (
     <SignInPanelShell
       className={className}
       heading={heading}
       feedback={feedback}
+      sso={
+        singleSignOn === "offered" && (
+          <SsoSignInButton
+            autoFocus={ssoEntry === "returned"}
+            onOpen={() => setSsoEntry("open")}
+          />
+        )
+      }
       social={{
         google: showGoogle && (
           <SocialButton
@@ -308,9 +349,7 @@ const SignInOptionsPanel = ({
           <SignInEmailDivider>
             {showBootstrap
               ? t("auth.createFirstAccount")
-              : !showLocalPassword &&
-                showEmailOtp &&
-                showSocialProviders &&
+              : (showSocialProviders || singleSignOn === "offered") &&
                 t("auth.orSignInWithEmail")}
           </SignInEmailDivider>
         )
@@ -324,20 +363,16 @@ const SignInOptionsPanel = ({
         )
       }
       credentials={
+        // With email codes, a password is chosen at the code step instead.
         showLocalPassword &&
+        !showEmailOtp &&
         !showBootstrap && (
           <PasswordSignInForm
             autoFocus={!showSocialProviders}
-            defaultEmail=""
+            email={{ type: "typed", initial: "" }}
             lastUsed={lastUsed}
             redirectTo={redirectTo}
           />
-        )
-      }
-      separator={
-        showLocalPassword &&
-        showEmailOtp && (
-          <TextSeparator>{t("auth.orSignInWithEmail")}</TextSeparator>
         )
       }
       alternate={
@@ -354,20 +389,18 @@ const SignInOptionsPanel = ({
         ) : (
           showEmailOtp && (
             <EmailCodeSignInForm
-              autoFocus={!showSocialProviders && !showLocalPassword}
+              autoFocus={!showSocialProviders && singleSignOn === "none"}
               lastUsed={lastUsed}
               onCodeSent={handleOtpSent}
-              onPasswordRequired={openPasswordEntry}
-              onUsePassword={
-                showReviewPasswordSignIn ? openPasswordEntry : undefined
-              }
+              redirectTo={redirectTo}
+              singleSignOn={singleSignOn}
             />
           )
         )
       }
       terms={t.rich("onboarding.termsNotice", { terms: renderTermsLink })}
       professionalUse={
-        accountCreation === "offered"
+        accountCreation === "offered" && professionalUse === "panel"
           ? t("auth.professionalUseStatement")
           : undefined
       }
@@ -375,31 +408,77 @@ const SignInOptionsPanel = ({
   );
 };
 
-/** The email step of code sign-in: asks the server to send the code. */
+/** How long typing pauses before a work email is looked up for single sign-on. */
+const SSO_DETECTION_DEBOUNCE_MS = 350;
+
+/**
+ * The email step: an address whose organization signs in through single
+ * sign-on continues at that provider; any other address goes on to the code
+ * step. The step answers every address the same way, so it never tells
+ * whether an account (or a password) exists for it.
+ */
 const EmailCodeSignInForm = ({
   autoFocus,
   lastUsed,
   onCodeSent,
-  onPasswordRequired,
-  onUsePassword,
+  redirectTo,
+  singleSignOn,
 }: {
   autoFocus: boolean;
   lastUsed: SignInMethod | null;
   /** The code was requested under `signInAttempt`. */
   onCodeSent: (email: string, signInAttempt: string) => Promise<void>;
-  /** The server sends this address no code: it signs in with a password. */
-  onPasswordRequired: (email: string) => void;
-  /** Opens the password form with the address typed so far, where offered. */
-  onUsePassword: ((email: string) => void) | undefined;
+  redirectTo: string;
+  singleSignOn: "offered" | "none";
 }) => {
   const t = useTranslations();
   const analytics = useAnalytics();
+  const queryClient = useQueryClient();
+  const ssoLauncher = useSsoLaunch(redirectTo);
+
+  const findSsoProviders = async (email: string) => {
+    const lookupEmail = ssoLookupEmail(email);
+    if (singleSignOn === "none" || lookupEmail === null) {
+      return [];
+    }
+    const providers = await Result.tryPromise(
+      async () =>
+        await queryClient.query(ssoEmailProvidersQueryOptions(lookupEmail)),
+    );
+    if (providers.isErr()) {
+      // The code step still signs the address in; an organization that
+      // requires single sign-on refuses that session server-side.
+      analytics.captureError(providers.error, {
+        fingerprintKey: "EmailCodeSignInForm.ssoLookup:failure",
+        scope: {
+          type: "handler",
+          handlerId: "EmailCodeSignInForm.ssoLookup:failure",
+        },
+      });
+      return [];
+    }
+    return providers.value;
+  };
+
   const form = useForm(
     schemaFormOptions({
       schema: formSchema(t("validation.invalidEmail")),
       defaultValues: { email: "" },
       submitValues: "schema-output",
       onSubmit: async ({ value }) => {
+        const ssoProviders = await findSsoProviders(value.email);
+        const [only, ...others] = ssoProviders;
+        if (only !== undefined) {
+          // Several connections: the detected choice below the field asks.
+          if (others.length === 0) {
+            await ssoLauncher.launch({
+              provider: only,
+              loginHint: value.email,
+            });
+          }
+          return;
+        }
+
         const signInAttempt = newSignInAttempt();
         const { error } = await authClient.emailOtp.sendVerificationOtp({
           email: value.email,
@@ -407,11 +486,9 @@ const EmailCodeSignInForm = ({
           fetchOptions: { headers: signInAttemptHeaders(signInAttempt) },
         });
 
-        if (error?.code === AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE) {
-          onPasswordRequired(value.email);
-          return;
-        }
-        if (error) {
+        // An address that signs in only with a password gets the same next
+        // step as every other; its password is one choice away there.
+        if (error && error.code !== AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE) {
           analytics.captureError(toAuthClientError(error), {
             fingerprintKey: "EmailCodeSignInForm.onSubmit:failure",
             scope: {
@@ -430,47 +507,70 @@ const EmailCodeSignInForm = ({
     }),
   );
 
-  const { formErrors, dirty } = useSelector(form.store, (s) => ({
+  const { formErrors, dirty, email } = useSelector(form.store, (s) => ({
     formErrors: toFormErrors(s.fieldMeta),
     dirty: !s.isDefaultValue,
+    email: s.values.email,
   }));
+  const [debouncedEmail] = useDebounce(
+    singleSignOn === "offered" ? email : "",
+    SSO_DETECTION_DEBOUNCE_MS,
+  );
+  const detection = useSsoEmailDetection(debouncedEmail);
+  const detectedProviders =
+    detection.lookupEmail !== null &&
+    detection.lookupEmail === ssoLookupEmail(email)
+      ? detection.providers
+      : [];
 
   return (
-    <>
-      <Form
-        dirty={dirty}
-        onDiscard={() => form.reset()}
-        errors={formErrors}
-        onSubmit={(e) => {
-          e.preventDefault();
-          detached(form.handleSubmit(), "sign-in-panel.submit");
-        }}
-      >
-        <form.Field name="email">
-          {(field) => (
-            <Field className="relative" name={field.name}>
-              <Input
-                autoFocus={autoFocus}
-                onBlur={field.handleBlur}
-                onChange={(e) => field.handleChange(e.target.value)}
-                placeholder={t("auth.emailPlaceholder")}
-                size={SIGN_IN_CREDENTIAL_INPUT_SIZE}
-                type="email"
-                value={field.state.value}
-              />
-              {lastUsed === SIGN_IN_METHOD.emailOtp && <LastUsedFieldBadge />}
-              <FieldError />
-            </Field>
-          )}
-        </form.Field>
+    <Form
+      density="snug"
+      dirty={dirty}
+      onDiscard={() => form.reset()}
+      errors={formErrors}
+      onSubmit={(e) => {
+        e.preventDefault();
+        detached(form.handleSubmit(), "sign-in-panel.submit");
+      }}
+    >
+      <form.Field name="email">
+        {(field) => (
+          <Field name={field.name}>
+            <Input
+              aria-label={t("common.email")}
+              autoComplete="email"
+              autoFocus={autoFocus}
+              onBlur={field.handleBlur}
+              onChange={(e) => field.handleChange(e.target.value)}
+              placeholder={t("auth.emailPlaceholder")}
+              size={SIGN_IN_CREDENTIAL_INPUT_SIZE}
+              type="email"
+              value={field.state.value}
+            />
+            <FieldError />
+          </Field>
+        )}
+      </form.Field>
+      <div aria-live="polite" className="empty:hidden">
+        {detectedProviders.length > 0 && (
+          <SsoOrganizationNotice providers={detectedProviders} />
+        )}
+      </div>
+      {detectedProviders.length > 0 ? (
+        <SsoProviderChoice
+          launcher={ssoLauncher}
+          loginHint={email.trim()}
+          providers={detectedProviders}
+        />
+      ) : (
         <form.Subscribe
           selector={(s) => ({
             isSubmitting: s.isSubmitting,
             canSubmit: s.canSubmit,
-            email: s.values.email,
           })}
         >
-          {({ isSubmitting, canSubmit, email }) => (
+          {({ isSubmitting, canSubmit }) => (
             <Button
               className="w-full"
               disabled={!canSubmit || email.trim().length === 0}
@@ -479,7 +579,8 @@ const EmailCodeSignInForm = ({
                   ? t("auth.sendingCode")
                   : t("validation.invalidEmail")
               }
-              loading={isSubmitting}
+              loading={isSubmitting || ssoLauncher.pendingProviderId !== null}
+              size="lg"
               type="submit"
               variant={signInMethodVariant({
                 method: SIGN_IN_METHOD.emailOtp,
@@ -491,20 +592,8 @@ const EmailCodeSignInForm = ({
             </Button>
           )}
         </form.Subscribe>
-      </Form>
-      {onUsePassword && (
-        <SignInMethodSwitch>
-          <Button
-            onClick={() => onUsePassword(form.state.values.email)}
-            size="sm"
-            type="button"
-            variant="link"
-          >
-            {t("auth.usePassword")}
-          </Button>
-        </SignInMethodSwitch>
       )}
-    </>
+    </Form>
   );
 };
 
@@ -581,11 +670,7 @@ const BootstrapSignUpForm = ({
     >
       <form.Field name="email">
         {(field) => (
-          <EmailCredentialField
-            autoFocus={!hasSocialProviders}
-            field={field}
-            lastUsed={false}
-          />
+          <EmailCredentialField autoFocus={!hasSocialProviders} field={field} />
         )}
       </form.Field>
       <form.Field name="password">
@@ -698,39 +783,6 @@ const signUpWithSelfhostBootstrap = async (
   };
 };
 
-/**
- * Wraps a one-click sign-in action (a social provider button) and, when it
- * is the last-used method, pins a "Last used" badge to its corner and links
- * it as the action's description. Methods typed into a form mark their email
- * field with `LastUsedFieldBadge` instead; a submit button never carries it.
- */
-const LastUsedSignInFrame = ({
-  lastUsed,
-  children,
-}: {
-  lastUsed: boolean;
-  children: (describedBy: string | undefined) => ReactNode;
-}) => {
-  const t = useTranslations();
-  const badgeId = useId();
-  return (
-    <div className="relative">
-      {children(lastUsed ? badgeId : undefined)}
-      {lastUsed && (
-        <span
-          className={cn(
-            LAST_USED_BADGE_POSITION_CLASS_NAME,
-            LAST_USED_BADGE_PILL_CLASS_NAME,
-          )}
-          id={badgeId}
-        >
-          {t("auth.lastUsed")}
-        </span>
-      )}
-    </div>
-  );
-};
-
 const SocialButton = ({
   icon,
   label,
@@ -750,28 +802,19 @@ const SocialButton = ({
 }) => {
   const t = useTranslations();
   return (
-    <LastUsedSignInFrame lastUsed={lastUsed === method}>
-      {(describedBy) => (
-        <Button
-          aria-describedby={describedBy}
-          layout="wrap"
-          className="w-full min-w-0 shrink items-center justify-center text-center max-sm:px-2 max-sm:text-[0.95rem] max-sm:leading-tight"
-          disabled={disabled}
-          disabledReason={t("auth.confirmingHandoff")}
-          loading={loading}
-          onClick={onClick}
-          size="lg"
-          variant={signInMethodVariant({
-            method,
-            lastUsed,
-            fallback: "outline",
-          })}
-        >
-          {icon}
-          <span className="min-w-0 text-center">{label}</span>
-        </Button>
-      )}
-    </LastUsedSignInFrame>
+    <SignInOptionButton
+      disabled={disabled}
+      disabledReason={t("auth.confirmingHandoff")}
+      icon={icon}
+      label={label}
+      loading={loading}
+      onClick={onClick}
+      variant={signInMethodVariant({
+        method,
+        lastUsed,
+        fallback: "outline",
+      })}
+    />
   );
 };
 
@@ -805,6 +848,8 @@ export const SignInPanel = (props: SignInPanelProps) => {
           redirectTo={props.redirectTo}
           reserveInvitationHint={props.reserveInvitationHint}
           showHeading={props.showHeading ?? true}
+          singleSignOn={props.singleSignOn}
+          professionalUse={props.professionalUse ?? "panel"}
         />
       </>
     );

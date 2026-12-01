@@ -71,6 +71,7 @@ export type AppOnlyWriteId =
   | "folio-collaboration.join"
   | "folio-collaboration.refresh-token"
   | "folio-collaboration.seed.acknowledge"
+  | "organization-settings.desktop-ai-actions.update"
   | "organization-settings.local-runs.update"
   | "organization-settings.verification-decision-model.update"
   | "organizations.audit-export.create"

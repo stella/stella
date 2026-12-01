@@ -24,6 +24,7 @@ import {
 } from "@/api/db/rls";
 import {
   admitNewSsoOidcConfig,
+  admitNewSsoSamlConfig,
   admitSsoOidcConfig,
   admitSsoSamlConfig,
 } from "@/api/lib/db/sso-provider-config";
@@ -460,6 +461,7 @@ export const ssoProvider = pgTable(
     /** The plugin's SAML 2.0 configuration JSON, IdP certificate included, sealed. */
     samlConfig: sealedText("stella:sealed-text:v1:sso_provider.saml_config", {
       admit: admitSsoSamlConfig,
+      admitWrite: admitNewSsoSamlConfig,
     })("saml_config"),
     /** The account that registered the provider, as the plugin records it. */
     userId: text("user_id").references(() => user.id, {

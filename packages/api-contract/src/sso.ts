@@ -363,10 +363,55 @@ export type OrganizationSsoSettingsResponse = v.InferOutput<
   typeof organizationSsoSettingsResponseSchema
 >;
 
+/** The identity providers whose real logo stella ships. */
+export const SSO_BRAND = {
+  microsoft: "microsoft",
+  google: "google",
+  okta: "okta",
+} as const;
+export type SsoBrand = (typeof SSO_BRAND)[keyof typeof SSO_BRAND];
+
+const MICROSOFT_ISSUER_HOST =
+  /^(?:sts\.windows\.net|login\.microsoftonline\.com)$/u;
+const GOOGLE_ISSUER_HOST = /^accounts\.google\.com$/u;
+/** Okta's SAML issuer host and its OIDC org hosts (also preview and EMEA). */
+const OKTA_ISSUER_HOST = /(?:^|\.)(?:okta|oktapreview|okta-emea)\.com$/u;
+
+/**
+ * The identity provider an issuer belongs to, read from the issuer's host:
+ * Microsoft (`sts.windows.net`, `login.microsoftonline.com`), Google
+ * (`accounts.google.com`) or Okta (`www.okta.com` for SAML, an org's
+ * `*.okta.com` for OIDC). Any other issuer has no logo.
+ */
+export const identifySsoBrand = (issuer: string): SsoBrand | null => {
+  const host = URL.parse(issuer)?.hostname.toLowerCase();
+  if (host === undefined) {
+    return null;
+  }
+  if (MICROSOFT_ISSUER_HOST.test(host)) {
+    return SSO_BRAND.microsoft;
+  }
+  if (GOOGLE_ISSUER_HOST.test(host)) {
+    return SSO_BRAND.google;
+  }
+  if (OKTA_ISSUER_HOST.test(host)) {
+    return SSO_BRAND.okta;
+  }
+  return null;
+};
+
 export const publicSsoProviderOptionSchema = v.object({
   providerId: v.string(),
   displayName: v.nullable(v.string()),
   protocol: v.picklist(SSO_PROTOCOLS),
+  /** The provider's logo, when stella ships it. */
+  brand: v.nullable(v.picklist(Object.values(SSO_BRAND))),
+  /**
+   * The organization's name and uploaded logo (a PNG, JPEG or WebP data
+   * URL), present only when the organization has a verified domain.
+   */
+  organizationName: v.nullable(v.string()),
+  organizationLogo: v.nullable(v.string()),
 });
 
 export type PublicSsoProviderOption = v.InferOutput<
@@ -430,43 +475,6 @@ export const parseSamlMetadataResponseSchema = /* @__PURE__ */ v.object({
 export type ParseSamlMetadataResponse = v.InferOutput<
   typeof parseSamlMetadataResponseSchema
 >;
-
-/** The identity providers whose real logo stella ships. */
-export const SSO_BRAND = {
-  microsoft: "microsoft",
-  google: "google",
-  okta: "okta",
-} as const;
-export type SsoBrand = (typeof SSO_BRAND)[keyof typeof SSO_BRAND];
-
-const MICROSOFT_ISSUER_HOST =
-  /^(?:sts\.windows\.net|login\.microsoftonline\.com)$/u;
-const GOOGLE_ISSUER_HOST = /^accounts\.google\.com$/u;
-/** Okta's SAML issuer host and its OIDC org hosts (also preview and EMEA). */
-const OKTA_ISSUER_HOST = /(?:^|\.)(?:okta|oktapreview|okta-emea)\.com$/u;
-
-/**
- * The identity provider an issuer belongs to, read from the issuer's host:
- * Microsoft (`sts.windows.net`, `login.microsoftonline.com`), Google
- * (`accounts.google.com`) or Okta (`www.okta.com` for SAML, an org's
- * `*.okta.com` for OIDC). Any other issuer has no logo.
- */
-export const identifySsoBrand = (issuer: string): SsoBrand | null => {
-  const host = URL.parse(issuer)?.hostname.toLowerCase();
-  if (host === undefined) {
-    return null;
-  }
-  if (MICROSOFT_ISSUER_HOST.test(host)) {
-    return SSO_BRAND.microsoft;
-  }
-  if (GOOGLE_ISSUER_HOST.test(host)) {
-    return SSO_BRAND.google;
-  }
-  if (OKTA_ISSUER_HOST.test(host)) {
-    return SSO_BRAND.okta;
-  }
-  return null;
-};
 
 /** One of the account's sign-ins through an organization's SSO provider. */
 export const accountSsoIdentitySchema = /* @__PURE__ */ v.object({

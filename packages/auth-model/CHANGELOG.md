@@ -1,5 +1,11 @@
 # @stll/auth-model
 
+## 0.11.0
+
+### Minor Changes
+
+- [#9860](https://github.com/stella/stella/pull/9860) [`0d3a394`](https://github.com/stella/stella/commit/0d3a394a5815fc7d1cdeee30e8b6dbafebb249fa) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Export `AUTH_EMAIL_CODE_LENGTH`, the digit count of emailed sign-in, verification and reset codes, and `AUTH_EMAIL_CODE_LENGTH_TRANSITION`, the current and previous lengths a configured fixed sign-in code may have.
+
 ## 0.10.1
 
 ### Patch Changes

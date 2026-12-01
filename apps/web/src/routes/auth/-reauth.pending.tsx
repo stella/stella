@@ -32,6 +32,7 @@ const ReauthenticatePendingView = () => {
     >
       <SignInPanelPending
         redirectTo={typeof redirectTo === "string" ? redirectTo : "/"}
+        singleSignOn="offered"
       />
     </ReauthenticateShell>
   );

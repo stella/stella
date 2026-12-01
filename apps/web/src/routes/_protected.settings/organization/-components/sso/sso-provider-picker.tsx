@@ -18,6 +18,7 @@ import {
 } from "@stll/ui/list";
 import { SearchField } from "@stll/ui/search-field";
 
+import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { CopyControl } from "@/components/copy-control";
 import type { TranslationKey } from "@/i18n/types";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
@@ -28,11 +29,7 @@ import {
 import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import { providerPickerView } from "./sso-setup.logic";
-import {
-  SSO_NAMED_PROVIDERS,
-  SSO_PROTOCOL_NAMES,
-  SsoBrandMark,
-} from "./sso-shared";
+import { SSO_NAMED_PROVIDERS, SSO_PROTOCOL_NAMES } from "./sso-shared";
 
 /** The guides for providers stella has no logo for, by protocol. */
 const GENERIC_PROVIDERS = [

@@ -2,12 +2,16 @@ import { panic } from "better-result";
 import { inflateRawSync } from "node:zlib";
 import { SamlLib } from "samlify";
 
+import { sha256Base64 } from "@stll/sha256/bun";
+
 import { createSelfSignedCertificate } from "@/api/tests/helpers/self-signed-certificate";
 
 /**
  * A SAML 2.0 identity provider for sign-in tests: a generated signing key and
  * certificate, and signed `<samlp:Response>` documents built the way Entra ID
- * builds them, so a test can post one to the assertion consumer service.
+ * builds them, so a test can post one to the assertion consumer service. The
+ * Name ID is the one Entra ID issues for the AuthnRequest's `NameIDPolicy`,
+ * never one the test picks.
  */
 
 /** Entra ID's issuer and sign-in URL shapes, for a fixture tenant. */
@@ -18,7 +22,37 @@ export const SAML_IDP_SIGN_IN_URL = `https://login.microsoftonline.com/${TENANT_
 export const NAME_ID_FORMAT = {
   emailAddress: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
   persistent: "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
+  unspecified: "urn:oasis:names:tc:SAML:1.1:nameid-format:unspecified",
+  transient: "urn:oasis:names:tc:SAML:2.0:nameid-format:transient",
 } as const;
+
+type NameIdFormat = (typeof NAME_ID_FORMAT)[keyof typeof NAME_ID_FORMAT];
+
+/** A user in the identity provider's directory. */
+export type DirectoryUser = {
+  objectId: string;
+  userPrincipalName: string;
+  /** Entra ID leaves it empty for a user without a mailbox. */
+  mail: string | null;
+  givenName: string;
+  surname: string;
+  displayName: string;
+};
+
+/**
+ * The app's Unique User Identifier (Name ID) setting: the directory
+ * attribute it takes and the format it sends it in.
+ */
+export type NameIdClaim = {
+  source: "userPrincipalName" | "mail" | "objectId";
+  format: NameIdFormat;
+};
+
+/** A new enterprise app's Name ID in Entra ID: the user principal name. */
+export const ENTRA_DEFAULT_NAME_ID: NameIdClaim = {
+  source: "userPrincipalName",
+  format: NAME_ID_FORMAT.emailAddress,
+};
 
 /** The claim names Entra ID and AD FS send unless an admin renames them. */
 export const ENTRA_DEFAULT_CLAIM = {
@@ -36,14 +70,24 @@ export const ENTRA_DEFAULT_CLAIM = {
 type SamlSigning = "assertion" | "response" | "both";
 
 export type SamlAssertion = {
-  nameId: string;
-  nameIdFormat: string;
+  /** Whom the assertion is about; the Name ID is derived from them. */
+  user: DirectoryUser;
+  /** The claims the app sends. */
   attributes: Readonly<Record<string, string>>;
 };
 
+/** What the identity provider reads from a redirect-binding AuthnRequest. */
+export type AuthnRequest = {
+  id: string;
+  /** The service provider's entity ID. */
+  issuer: string;
+  /** The `NameIDPolicy` format asked for; null when none is. */
+  nameIdFormat: string | null;
+};
+
 export type SamlResponseOptions = {
-  /** The AuthnRequest ID the response answers. */
-  inResponseTo: string;
+  /** The AuthnRequest the response answers. */
+  request: AuthnRequest;
   /** The service provider's entity ID, the assertion's audience. */
   audience: string;
   /** The assertion consumer service URL, the response's destination. */
@@ -89,26 +133,96 @@ const RESPONSE_XPATH = "/*[local-name(.)='Response']";
 const ASSERTION_XPATH = `${RESPONSE_XPATH}/*[local-name(.)='Assertion']`;
 const RSA_SHA256 = "http://www.w3.org/2001/04/xmldsig-more#rsa-sha256";
 
-/** The AuthnRequest ID a redirect-binding sign-in URL carries. */
-export const authnRequestIdOf = (signInUrl: URL): string => {
+/** The AuthnRequest a redirect-binding sign-in URL carries. */
+export const authnRequestOf = (signInUrl: URL): AuthnRequest => {
   const encoded =
     signInUrl.searchParams.get("SAMLRequest") ??
     panic("the sign-in URL carried no SAMLRequest");
   const xml = inflateRawSync(Buffer.from(encoded, "base64")).toString("utf-8");
-  return (
-    /<(?:\w+:)?AuthnRequest\b[^>]*\sID="(?<id>[^"]+)"/u.exec(xml)?.groups?.[
-      "id"
-    ] ?? panic("the AuthnRequest carried no ID")
-  );
+  const policy = /<(?:\w+:)?NameIDPolicy\b(?<attributes>[^>]*)\/?>/u.exec(xml)
+    ?.groups?.["attributes"];
+  return {
+    id:
+      /<(?:\w+:)?AuthnRequest\b[^>]*\sID="(?<id>[^"]+)"/u.exec(xml)?.groups?.[
+        "id"
+      ] ?? panic("the AuthnRequest carried no ID"),
+    issuer:
+      /<(?:\w+:)?Issuer\b[^>]*>(?<issuer>[^<]+)<\//u.exec(xml)?.groups?.[
+        "issuer"
+      ] ?? panic("the AuthnRequest carried no Issuer"),
+    nameIdFormat:
+      policy === undefined
+        ? null
+        : (/\sFormat="(?<format>[^"]+)"/u.exec(policy)?.groups?.["format"] ??
+          null),
+  };
+};
+
+/**
+ * The pairwise identifier for `user` at the service provider
+ * `serviceProvider`: opaque, the same on every sign-in, never reassigned.
+ */
+export const pairwiseNameIdOf = (
+  user: DirectoryUser,
+  serviceProvider: string,
+): string => sha256Base64(`${user.objectId}|${serviceProvider}`);
+
+const directoryValue = (
+  user: DirectoryUser,
+  source: NameIdClaim["source"],
+): string =>
+  (source === "mail" ? user.mail : user[source]) ??
+  panic(`the directory user has no ${source}`);
+
+/**
+ * The Name ID Entra ID issues for `request` (single sign-on SAML protocol,
+ * NameIDPolicy): a requested format wins over the app's setting; persistent
+ * and unspecified get a pairwise identifier, emailAddress an address,
+ * transient a one-off value; without a requested format the app's own
+ * setting applies. Any other format is an error.
+ */
+const issueNameId = (
+  request: AuthnRequest,
+  user: DirectoryUser,
+  claim: NameIdClaim,
+): { value: string; format: NameIdFormat } => {
+  switch (request.nameIdFormat) {
+    case null:
+      return {
+        value: directoryValue(user, claim.source),
+        format: claim.format,
+      };
+    case NAME_ID_FORMAT.persistent:
+    case NAME_ID_FORMAT.unspecified:
+      return {
+        value: pairwiseNameIdOf(user, request.issuer),
+        format: NAME_ID_FORMAT.persistent,
+      };
+    case NAME_ID_FORMAT.emailAddress:
+      return {
+        value: user.userPrincipalName,
+        format: NAME_ID_FORMAT.emailAddress,
+      };
+    case NAME_ID_FORMAT.transient:
+      return { value: samlId(), format: NAME_ID_FORMAT.transient };
+    default:
+      return panic(
+        `the identity provider refuses NameIDPolicy Format ${request.nameIdFormat}`,
+      );
+  }
 };
 
 /** A SAML issuer that is not Entra ID's, for the plugin's default mapping. */
 export const OTHER_SAML_IDP_ISSUER = "https://idp.example.test/saml2";
 
-/** `issuer` names the identity provider in its responses. */
+/**
+ * `issuer` names the identity provider in its responses; `nameIdClaim` is the
+ * app's Name ID setting, Entra ID's default unless an admin changed it.
+ */
 export const createSamlIdentityProvider = async ({
   issuer = SAML_IDP_ISSUER,
-}: { issuer?: string } = {}) => {
+  nameIdClaim = ENTRA_DEFAULT_NAME_ID,
+}: { issuer?: string; nameIdClaim?: NameIdClaim } = {}) => {
   const signing = await createSigningKey();
   const foreign = await createSigningKey();
 
@@ -151,6 +265,8 @@ export const createSamlIdentityProvider = async ({
     const notOnOrAfter = issuedAt + 60 * 60_000;
     const iso = (ms: number) => new Date(ms).toISOString();
     const assertionId = samlId();
+    const inResponseTo = options.request.id;
+    const nameId = issueNameId(options.request, assertion.user, nameIdClaim);
     const attributes = Object.entries(assertion.attributes)
       .map(
         ([name, value]) =>
@@ -158,13 +274,13 @@ export const createSamlIdentityProvider = async ({
       )
       .join("");
     const xml =
-      `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="${samlId()}" Version="2.0" IssueInstant="${iso(issuedAt)}" Destination="${escapeXml(options.acsUrl)}" InResponseTo="${escapeXml(options.inResponseTo)}">` +
+      `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="${samlId()}" Version="2.0" IssueInstant="${iso(issuedAt)}" Destination="${escapeXml(options.acsUrl)}" InResponseTo="${escapeXml(inResponseTo)}">` +
       `<Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">${escapeXml(issuer)}</Issuer>` +
       `<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>` +
       `<Assertion xmlns="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" IssueInstant="${iso(issuedAt)}" Version="2.0">` +
       `<Issuer>${escapeXml(issuer)}</Issuer>` +
-      `<Subject><NameID Format="${assertion.nameIdFormat}">${escapeXml(assertion.nameId)}</NameID>` +
-      `<SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><SubjectConfirmationData InResponseTo="${escapeXml(options.inResponseTo)}" NotOnOrAfter="${iso(notOnOrAfter)}" Recipient="${escapeXml(options.acsUrl)}"/></SubjectConfirmation></Subject>` +
+      `<Subject><NameID Format="${nameId.format}">${escapeXml(nameId.value)}</NameID>` +
+      `<SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><SubjectConfirmationData InResponseTo="${escapeXml(inResponseTo)}" NotOnOrAfter="${iso(notOnOrAfter)}" Recipient="${escapeXml(options.acsUrl)}"/></SubjectConfirmation></Subject>` +
       `<Conditions NotBefore="${iso(notBefore)}" NotOnOrAfter="${iso(notOnOrAfter)}"><AudienceRestriction><Audience>${escapeXml(options.audience)}</Audience></AudienceRestriction></Conditions>` +
       `<AttributeStatement>${attributes}</AttributeStatement>` +
       `<AuthnStatement AuthnInstant="${iso(issuedAt)}" SessionIndex="${assertionId}"><AuthnContext><AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password</AuthnContextClassRef></AuthnContext></AuthnStatement>` +
