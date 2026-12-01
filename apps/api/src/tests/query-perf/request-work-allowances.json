@@ -16,6 +16,14 @@
     }
   },
   {
+    "id": "GET /v1/case/decisions decisionType elsewhere",
+    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's published decisions newest first through every row of a withheld source and every other type."
+  },
+  {
+    "id": "GET /v1/case/decisions decisionType absent",
+    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's published decisions newest first through every row of a withheld source and every other type."
+  },
+  {
     "id": "GET /v1/case/decisions language elsewhere",
     "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts.",
     "ceiling": {
