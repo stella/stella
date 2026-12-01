@@ -1874,7 +1874,7 @@
   },
   {
     "file": "apps/api/src/lib/auth.ts",
-    "fingerprint": "af292a4848b1eee87119c9cf70e1cb6110bb553c917485b12bb3f3c0af9ed6f2",
+    "fingerprint": "357dc67c217ed8c2107bf3fbb7f6643abf7833ad43431ce9f828054c2386a9a8",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/auth.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },

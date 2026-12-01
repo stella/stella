@@ -248,6 +248,13 @@ const visualLoaders = {
       };
     },
   },
+  "chat-wide-blocks": {
+    load: async () => {
+      const { ChatWideBlocksPlayground } =
+        await import("./-components/chat-wide-blocks-playground");
+      return { default: ChatWideBlocksPlayground };
+    },
+  },
   "chat-link-icons": {
     load: async () => {
       const { ChatLinkIconsPlayground } =

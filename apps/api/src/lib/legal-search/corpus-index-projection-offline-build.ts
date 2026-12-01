@@ -42,7 +42,6 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
-  corpusIndexAppendPublishDelayMs,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
@@ -73,6 +72,7 @@ import {
   executeCorpusProjectionProofCycle,
   proveCorpusProjectionRevisions,
 } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
   CORPUS_PROJECTION_OFFLINE_INDEXER_END_MARGIN_MS,
   CORPUS_PROJECTION_OFFLINE_START_WINDOW_MS,
@@ -342,7 +342,10 @@ export type CorpusProjectionOfflineBuildOptions<Family extends CorpusFamily> = {
    * Census client of an engine endpoint that reads the route's index; it also
    * counts the route's published splits once the run ends.
    */
-  client: Pick<CorpusIndexClient, "aggregate" | "readPublishedSplitCounts">;
+  client: Pick<
+    CorpusIndexClient,
+    "aggregate" | "readIngestShardPositions" | "readPublishedSplitCounts"
+  >;
   family: Family;
   generation: string;
   indexId: string;
@@ -902,6 +905,8 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
   readonly #hold: CorpusProjectionOfflineBuildLockHold;
   readonly #progress: CorpusProjectionOfflineBuildProgress;
   readonly #pending = new Map<ProjectionRevision, PendingProof>();
+  /** Written positions this run has read, for its recovery proofs. */
+  readonly #publicationLog = createCorpusProjectionPublicationLog();
   /**
    * Built blocks waiting for a shard of their class, in reservation order.
    * A page is reserved only while this is empty, and the next shards serve
@@ -1181,23 +1186,21 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
    * an outstanding revision of the route certainly becomes decidable: a
    * start once its lease has ended (the sweep then moves it), an offline
    * commit once its barrier has passed and its indexer has certainly ended,
-   * an ingest commit at its proof deadline. A commit that still holds its
+   * an ingest commit at its barrier (an inexact one may wait longer, until
+   * the engine's positions prove it final). A commit that still holds its
    * lease has no barrier, but exists only inside the one transaction that
    * applies it, so no other transaction sees it. Null when none lies ahead.
    */
   async #nextDecidableAtMs(nowMs: number): Promise<number | null> {
     const t = corpusIndexProjectionIntents;
     const endedAfter = sql.raw(String(this.#plan.endedAfterMs));
-    const publishDelay = sql.raw(
-      String(corpusIndexAppendPublishDelayMs(this.#manifest)),
-    );
     const decidableAt = sql<string>`(CASE
       WHEN ${t.status} = 'append_started' THEN ${t.leaseExpiresAt}
       WHEN ${t.appendDelivery} = 'offline_indexer' THEN greatest(
         ${t.appendPublishBarrierAt},
         ${t.appendStartedAt} + ${endedAfter} * interval '1 millisecond'
       )
-      ELSE ${t.appendPublishBarrierAt} + ${publishDelay} * interval '1 millisecond'
+      ELSE ${t.appendPublishBarrierAt}
     END)`;
     const after = new Date(nowMs).toISOString();
     const [row] = await this.#options.runInTransaction(
@@ -1454,6 +1457,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
           await executeCorpusProjectionProofCycle({
             runInTransaction,
             client,
+            log: this.#publicationLog,
             family,
             generation,
             // One route holds one index, so there is nothing to rotate over.

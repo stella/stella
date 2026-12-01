@@ -42,11 +42,17 @@ const definition: EvalDefinition<string, { id: string }, Detail> = {
 };
 
 const run = async (
-  options: Partial<Parameters<typeof runEval>[0]["options"]> = {},
+  options: { models?: string[]; runs?: number; scenarioFilter?: string } = {},
 ) =>
   await runEval({
     definition,
-    options: { models: ["model-a"], runs: 1, scenarioFilter: null, ...options },
+    options: {
+      models: ["model-a"],
+      runs: 1,
+      scenarioFilter: null,
+      flags: new Map<never, string | null>(),
+      ...options,
+    },
     log: () => {},
   });
 
@@ -107,6 +113,40 @@ describe("runEval", () => {
     expect(result.isErr() && result.error.message).toContain(
       "known: passes, fails, throws",
     );
+  });
+
+  test("hands an eval the values of the flags it declares", async () => {
+    const seen: (string | null | undefined)[] = [];
+    await runEval({
+      definition: {
+        id: "flagged",
+        defaultModels: [],
+        scenarios: [{ id: "passes" }],
+        resolveModels: (specs) =>
+          specs.map((id) => ({ type: "resolved", id, model: id })),
+        columns: [],
+        flags: ["out-dir"],
+        run: async ({ flags }) => {
+          seen.push(flags.get("out-dir"));
+          return await Promise.resolve({
+            outcome: EVAL_OUTCOME.pass,
+            issues: [],
+            latencyMs: 0,
+            usage: null,
+            detail: null,
+          });
+        },
+      },
+      options: {
+        models: ["model-a"],
+        runs: 1,
+        scenarioFilter: null,
+        flags: new Map([["out-dir", "/tmp/out"]]),
+      },
+      log: () => {},
+    });
+
+    expect(seen).toEqual(["/tmp/out"]);
   });
 });
 
@@ -169,11 +209,14 @@ describe("renderEvalReport", () => {
 
 describe("parseEvalCliArgs", () => {
   test("defaults to the eval's models and one run", () => {
-    expect(parseEvalCliArgs([], ["model-a"]).unwrap()).toEqual({
+    expect(
+      parseEvalCliArgs([], { defaultModels: ["model-a"] }).unwrap(),
+    ).toEqual({
       models: ["model-a"],
       runs: 1,
       scenarioFilter: null,
       jsonPath: null,
+      flags: new Map<never, string | null>(),
     });
   });
 
@@ -190,14 +233,40 @@ describe("parseEvalCliArgs", () => {
           "--json",
           "/tmp/out.json",
         ],
-        ["model-a"],
+        { defaultModels: ["model-a"] },
       ).unwrap(),
     ).toEqual({
       models: ["a", "openrouter::b/c"],
       runs: 3,
       scenarioFilter: "fails",
       jsonPath: "/tmp/out.json",
+      flags: new Map<never, string | null>(),
     });
+  });
+
+  test("reads a flag the eval declares and leaves an omitted one null", () => {
+    const parse = (argv: readonly string[]) =>
+      parseEvalCliArgs(argv, {
+        defaultModels: ["model-a"],
+        flags: ["out-dir", "variant"],
+      }).unwrap().flags;
+
+    expect(parse(["--out-dir", "/tmp/out"])).toEqual(
+      new Map([
+        ["out-dir", "/tmp/out"],
+        ["variant", null],
+      ]),
+    );
+  });
+
+  test("an eval with no default models needs --models", () => {
+    expect(parseEvalCliArgs([], { defaultModels: [] }).isErr()).toBe(true);
+  });
+
+  test("an eval cannot redeclare a shared flag", () => {
+    expect(() =>
+      parseEvalCliArgs([], { defaultModels: ["model-a"], flags: ["runs"] }),
+    ).toThrow("shared flag");
   });
 
   test.each([
@@ -206,7 +275,10 @@ describe("parseEvalCliArgs", () => {
     [["--runs", "two"]],
     [["--models", " , "]],
     [["--task", "fails"]],
+    [["--out-dir", "/tmp/out"]],
   ])("rejects %j", (argv) => {
-    expect(parseEvalCliArgs(argv, ["model-a"]).isErr()).toBe(true);
+    expect(parseEvalCliArgs(argv, { defaultModels: ["model-a"] }).isErr()).toBe(
+      true,
+    );
   });
 });

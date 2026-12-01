@@ -81,6 +81,12 @@
     "documentOpen": "Atidaryti",
     "documentPreparing": "Kuriamas dokumentas",
     "documentReady": "Dokumentas paruoštas",
+    "draftCheck": {
+      "failed": "Automatinis patikrinimas pagal šaltinius nebuvo atliktas. Prieš naudodami juodraštį, jį peržiūrėkite.",
+      "needsUser": "Patikrinta pagal šaltinius. {count, plural, one {# punktas laukia jūsų sprendimo.} few {# punktai laukia jūsų sprendimo.} many {# punkto laukia jūsų sprendimo.} other {# punktų laukia jūsų sprendimo.}}",
+      "passed": "Patikrinta pagal šaltinius",
+      "revised": "Patikrinta pagal šaltinius. Toliau pateikiama pataisyta versija."
+    },
     "edit": {
       "action": "Redaguoti",
       "cancel": "Atšaukti",

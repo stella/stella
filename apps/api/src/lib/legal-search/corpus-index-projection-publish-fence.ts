@@ -196,22 +196,58 @@ const publishBarrier = (manifest: CorpusIndexManifest): SQL =>
   );
 
 /**
- * When a committed revision that is still not exactly present counts as
- * unpublished: its stored barrier plus one more publish delay. A census that
- * finds it absent, partial or in excess before then retries on a later pass,
- * so an engine that publishes up to one window late is proven, not cleaned
- * up. Derived here and never stored.
+/**
+ * Whether a revision nothing of which was found may leave without a delete:
+ * only where readers address the copy a state names (`stored` retrieval), so
+ * documents of a withdrawn revision that appear later, against the engine's
+ * word or after a census, are never served beside its successor. The absent
+ * census reopens such a revision's cleanup when it sees them.
  */
-export const corpusProjectionAcceptedAppendProofDeadline = (
+export const corpusProjectionWithdrawalIsSafe = (
+  manifest: CorpusIndexManifest,
+): boolean => {
+  const retrieval = corpusIndexRevisionRetrieval(manifest);
+  switch (retrieval.type) {
+    case "stored":
+      return true;
+    case "query_only":
+      return false;
+    default:
+      retrieval satisfies never;
+      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
+};
+
+/**
+ * The earliest cleanup claim of an ingest revision whose request never
+ * answered. Where it may be withdrawn (`corpusProjectionWithdrawalIsSafe`):
+ * its barrier plus two publish delays. Until then each proof drain censuses
+ * it and withdraws it only when the engine's positions prove publication
+ * final past its barrier and the census finds it empty; a census that finds
+ * any of it moves this instant to the present. Time never withdraws: when
+ * no drain could prove it in that window, it is cleaned up with a delete.
+ * Elsewhere it is cleaned up from its barrier.
+ */
+export const corpusProjectionUnknownAppendCleanupNotBefore = (
   appendPublishBarrierAt: Date,
   manifest: CorpusIndexManifest,
-): Date => {
-  const barrierMs = appendPublishBarrierAt.getTime();
-  if (!Number.isFinite(barrierMs)) {
-    return panic("Corpus projection proof deadline contract is invalid");
-  }
-  return new Date(barrierMs + corpusIndexAppendPublishDelayMs(manifest));
-};
+): Date =>
+  corpusProjectionWithdrawalIsSafe(manifest)
+    ? new Date(
+        appendPublishBarrierAt.getTime() +
+          corpusProjectionUnknownAppendCensusWindowMs(manifest),
+      )
+    : appendPublishBarrierAt;
+
+/**
+ * How long after its barrier an unknown ingest revision may be censused
+ * where it may be withdrawn: two publish delays, the gap between its barrier
+ * and its cleanup instant (`corpusProjectionUnknownAppendCleanupNotBefore`).
+ * A revision whose barrier is further back is due for cleanup.
+ */
+export const corpusProjectionUnknownAppendCensusWindowMs = (
+  manifest: CorpusIndexManifest,
+): number => 2 * corpusIndexAppendPublishDelayMs(manifest);
 
 /**
  * An accepted revision's barrier: the one its acceptance stored, or, for a

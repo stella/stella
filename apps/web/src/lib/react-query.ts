@@ -21,6 +21,7 @@ import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
 import { apiRetryDelayMs, shouldRetryAPIRequest } from "@/lib/errors/api";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
+import { endReadsWithRequest } from "@/ssr-read-lifetime";
 
 /**
  * Typed input shape for query option factories.
@@ -374,9 +375,12 @@ export const ensureRouteInfiniteQueryData = async <
 export const shouldDehydrateServerQuery = (query: Query): boolean =>
   defaultShouldDehydrateQuery(query);
 
-/** The app's query cache, with the defaults every read shares. */
-export const createAppQueryClient = () =>
-  new QueryClient({
+/**
+ * The app's query cache, with the defaults every read shares. On the server
+ * each client serves one request, and its reads end with that request.
+ */
+export const createAppQueryClient = () => {
+  const queryClient = new QueryClient({
     // Covers every mutation, also those that show no failure of their own.
     mutationCache: new MutationCache({
       onError: (error) => {
@@ -402,3 +406,6 @@ export const createAppQueryClient = () =>
       },
     },
   });
+  endReadsWithRequest(queryClient);
+  return queryClient;
+};

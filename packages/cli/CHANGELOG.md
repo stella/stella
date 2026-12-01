@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 8.9.1
+
+### Patch Changes
+
+- [#9845](https://github.com/stella/stella/pull/9845) [`f1737ec`](https://github.com/stella/stella/commit/f1737ec93e2e707379cfd2724c781b6cb159e787) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `overlap-stack` (with `overlap-stack-<n>`) lays out overlapping round items cut out of each other by a mask, so the gap holds on any surface. The outline rail's faces use it, and the outcome screen's badge is cut out of its tile and connector instead of ringed in the page colour.
+
 ## 8.9.0
 
 ### Minor Changes

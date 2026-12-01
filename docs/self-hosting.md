@@ -53,7 +53,10 @@ Unknown feature IDs are dropped at startup and emit the count-only ERROR event
 `feature_access.unknown_grant`. Invalid JSON or malformed grant shapes remain
 fatal configuration errors.
 
-Organization invitation grants use the same parameter as `activity-timeline`:
+Self-serve features (`time-billing`, `activity-timeline`, `local-agents`)
+ignore grants: each member turns them on under Settings › Account › Beta
+Features. Organization invitation grants use the same parameter as member
+grants:
 
 ```json
 { "invoice-links": [{ "type": "organization", "organizationId": "org-id" }] }

@@ -1,5 +1,9 @@
 // parser-output-unchanged: tracks exception capture ownership in async context only; parser values are unchanged.
-import type { ExceptionScope, RequestExceptionScope } from "@stll/errors";
+import type {
+  ExceptionScope,
+  HandlerExceptionScope,
+  RequestExceptionScope,
+} from "@stll/errors";
 import { getExceptionScopes as getInheritedExceptionScopes } from "@stll/errors/exception-scope-context";
 
 import { getMountedRequestRoute } from "@/api/lib/observability/request-context";
@@ -36,3 +40,23 @@ const isRequestScope = (
  */
 export const getRequestRouteScope = (): RequestExceptionScope | undefined =>
   getRequestExceptionScopes().findLast(isRequestScope);
+
+const isHandlerScope = (
+  scope: ExceptionScope,
+): scope is HandlerExceptionScope => scope.type === "handler";
+
+/**
+ * Where the work in flight came from, as log attributes: the request's route
+ * and the innermost handler (an MCP tool call is `mcp.tool.<mode>.<tool>`).
+ * Work that outlives its request keeps the scopes it started under, so a
+ * detached read still names the call that started it.
+ */
+export const requestOriginAttributes = () => {
+  const scopes = getRequestExceptionScopes();
+  const route = scopes.findLast(isRequestScope);
+  return {
+    "http.method": route?.method ?? "none",
+    "http.route": route?.routeTemplate ?? "unmounted",
+    "handler.id": scopes.findLast(isHandlerScope)?.handlerId ?? "none",
+  };
+};

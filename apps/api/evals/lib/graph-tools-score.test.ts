@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
+import type { JsonValue } from "@/api/lib/json-value";
+
 import { GRAPH_EVAL_TASKS } from "./graph-tools-case";
 import type { GraphEvalTask } from "./graph-tools-case";
 import { GRAPH_TOOL_NAMES, scoreGraphRun } from "./graph-tools-score";
@@ -16,9 +18,9 @@ const CLAIM = "a2222222-2222-4222-8222-222222222222";
 
 const call = (
   name: string,
-  input: unknown,
-  returnedIds: readonly string[] = [],
-  rejected: readonly string[] | null = null,
+  input: JsonValue,
+  returnedIds: string[] = [],
+  rejected: string[] | null = null,
 ): GraphToolCall => ({ name, input, returnedIds, rejected });
 
 describe("graph tools eval scoring", () => {

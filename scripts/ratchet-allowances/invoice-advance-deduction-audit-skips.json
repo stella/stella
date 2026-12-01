@@ -1,0 +1,5 @@
+{
+  "metric": "audit-skip-directives",
+  "delta": 3,
+  "reason": "The invoice update writes its row, flips line signs and clears advance deductions through small helpers; the update handler and insertAdvanceDeductions record those changes in the same transaction, so each helper write carries a skip directive naming that recorder."
+}

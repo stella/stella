@@ -332,7 +332,13 @@
       "pickMatterPrompt": "Vyberte spis, do ktorého sa tento dokument uloží.",
       "previewName": "Dokument: {name}",
       "previewWaiting": "Čaká sa na obsah…",
-      "savePendingReview": "Pred uložením dokumentu vyriešte návrhy AI čakajúce na revíziu."
+      "savePendingReview": "Pred uložením dokumentu vyriešte návrhy AI čakajúce na revíziu.",
+      "verification": {
+        "failed": "Automatická kontrola podľa podkladov neprebehla. Pred použitím koncept skontrolujte.",
+        "needsUser": "Skontrolované podľa podkladov. {count, plural, one {# bod čaká na vaše rozhodnutie.} few {# body čakajú na vaše rozhodnutie.} many {# bodu čaká na vaše rozhodnutie.} other {# bodov čaká na vaše rozhodnutie.}}",
+        "passed": "Skontrolované podľa podkladov",
+        "revised": "Skontrolované podľa podkladov. Opravená verzia nasleduje."
+      }
     },
     "credentialPasteAction": "Použiť súkromnú kartu",
     "credentialPasteDescription": "Tento text vyzerá ako prístupový údaj. Použite súkromnú kartu, aby sa nedostal do chatu. Keď sa karta zobrazí, vložte údaj znova do karty.",

@@ -106,7 +106,7 @@ describe.skipIf(!runPostgres)("outbound action offboarding", () => {
             organizationId,
             userId,
             memberId,
-            actorUserId,
+            actor: { type: "user", userId: actorUserId },
           });
         });
         const remaining = await db

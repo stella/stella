@@ -1,6 +1,7 @@
 import {
   billingCodes,
   expenses,
+  invoiceAdvanceDeductions,
   invoiceLines,
   invoicePayments,
   invoices,
@@ -213,6 +214,7 @@ export const relations = defineRelations(
     invoiceLines,
     invoiceSends,
     invoicePayments,
+    invoiceAdvanceDeductions,
     matterCounters,
     documentCounters,
     documentReferenceCounters,
@@ -1096,6 +1098,28 @@ export const relations = defineRelations(
       payments: r.many.invoicePayments({
         from: r.invoices.id,
         to: r.invoicePayments.invoiceId,
+      }),
+      advanceDeductions: r.many.invoiceAdvanceDeductions({
+        from: r.invoices.id,
+        to: r.invoiceAdvanceDeductions.invoiceId,
+        alias: "final_invoice_deductions",
+      }),
+      deductedBy: r.many.invoiceAdvanceDeductions({
+        from: r.invoices.id,
+        to: r.invoiceAdvanceDeductions.advanceInvoiceId,
+        alias: "advance_invoice_deductions",
+      }),
+    },
+    invoiceAdvanceDeductions: {
+      invoice: r.one.invoices({
+        from: r.invoiceAdvanceDeductions.invoiceId,
+        to: r.invoices.id,
+        alias: "final_invoice_deductions",
+      }),
+      advance: r.one.invoices({
+        from: r.invoiceAdvanceDeductions.advanceInvoiceId,
+        to: r.invoices.id,
+        alias: "advance_invoice_deductions",
       }),
     },
     invoicePayments: {
