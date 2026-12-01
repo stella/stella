@@ -100,7 +100,9 @@ describe("the scorecard verdict", () => {
     { change: "shortened", page: ["a", "b", "c"] },
     { change: "extended", page: ["a", "b", "c", "d", "e"] },
   ])("a $change page fails, however good its work", ({ page }) => {
-    const rows = judged(measurement({ page, work: { pgSharedBlocks: 99 } }));
+    const rows = judged(
+      measurement({ page: [...page], work: { pgSharedBlocks: 99 } }),
+    );
     expect(rows.filter(isFailingRow).map(({ stage }) => stage)).toEqual([
       "results",
     ]);
