@@ -115,11 +115,14 @@ import { startDocumentOcrWorkerReadiness } from "@/api/lib/document-processing-r
 import { createReconciliationProgress } from "@/api/lib/document-processing-reconciliation-progress";
 import {
   claimDocumentProcessingAttempt,
+  deferDocumentProcessingAttempt,
   DOCUMENT_PROCESSING_MAX_ATTEMPTS,
   documentProcessingSleepMs,
   failDocumentProcessingAttempt,
   failExhaustedQueuedRun,
 } from "@/api/lib/document-processing-retry";
+import { descriptionRunBell } from "@/api/lib/document-understanding/description-bell";
+import { executeDescriptionRun } from "@/api/lib/document-understanding/description-run";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
 import { DocumentStructureMissingError } from "@/api/lib/document-understanding/record-structure";
@@ -494,7 +497,11 @@ const markRunCancelled = async (
   runId: SafeId<"documentProcessingRun">,
   claimToken: string,
   cancellationCode:
-    "policy_disabled" | "source_superseded" | "workspace_unavailable",
+    | "ai_unavailable"
+    | "no_actor"
+    | "policy_disabled"
+    | "source_superseded"
+    | "workspace_unavailable",
 ): Promise<boolean> => {
   const cancelled = await database
     .update(documentProcessingRuns)
@@ -1013,9 +1020,11 @@ const completeDocumentProcessingRun = async ({
   database: typeof rootDb;
   run: typeof documentProcessingRuns.$inferSelect;
 }): Promise<boolean> => {
-  // A structure run only records what the file already holds: it changes no
-  // text, so it starts no scan, no naming and no visible update.
-  const recordsStructureOnly = run.kind === "structure";
+  // A structure or description run only records what the file already
+  // holds: it changes no text, so it starts no scan, no naming and no
+  // visible update.
+  const recordsStructureOnly =
+    run.kind === "structure" || run.kind === "description";
   const shouldDispatchDeadlineScout =
     !recordsStructureOnly &&
     documentScoutsEnabled(
@@ -1241,6 +1250,57 @@ const runNativeExtractionAttempt = async ({
   return;
 };
 
+/**
+ * One description attempt: describe the file for the member who asked and
+ * complete the run, or settle it without a description. Every settled run
+ * rings the description bell, so a request waiting for it reads at once.
+ */
+const runDescriptionAttempt = async ({
+  attemptSignal,
+  claimToken,
+  database,
+  executeDescription,
+  run,
+  source,
+}: {
+  attemptSignal: AbortSignal;
+  claimToken: string;
+  database: typeof rootDb;
+  executeDescription: typeof executeDescriptionRun;
+  run: typeof documentProcessingRuns.$inferSelect;
+  source: Awaited<ReturnType<typeof readCurrentDocumentSource>>;
+}): Promise<void> => {
+  const outcome = (await executeDescription({ database, run, source })).unwrap(
+    "A description run fails its attempt when its generation fails",
+  );
+  switch (outcome.type) {
+    case "current":
+    case "described":
+      attemptSignal.throwIfAborted();
+      await completeDocumentProcessingRun({ claimToken, database, run });
+      break;
+    case "source_superseded":
+    case "no_actor":
+    case "ai_unavailable":
+      await markRunCancelled(database, run.id, claimToken, outcome.type);
+      break;
+    case "period_exhausted":
+      await deferDocumentProcessingAttempt({
+        database,
+        runId: run.id,
+        claimToken,
+        errorCode: "action_period_exhausted",
+        now: new Date(),
+        until: outcome.until,
+      });
+      break;
+    default:
+      outcome satisfies never;
+      panic("Unhandled description run outcome");
+  }
+  descriptionRunBell().ring(run.id);
+};
+
 export const processDocumentProcessingRun = async (
   database: typeof rootDb,
   runId: SafeId<"documentProcessingRun">,
@@ -1248,6 +1308,7 @@ export const processDocumentProcessingRun = async (
   dependencies: {
     executeNativeExtraction?: typeof executeNativeExtraction;
     executeStructureRun?: typeof executeStructureRun;
+    executeDescriptionRun?: typeof executeDescriptionRun;
   } = {},
 ): Promise<void> => {
   lifecycleSignal.throwIfAborted();
@@ -1467,6 +1528,17 @@ export const processDocumentProcessingRun = async (
           await completeDocumentProcessingRun({ claimToken, database, run });
           return;
         }
+        case "description":
+          await runDescriptionAttempt({
+            attemptSignal,
+            claimToken,
+            database,
+            executeDescription:
+              dependencies.executeDescriptionRun ?? executeDescriptionRun,
+            run,
+            source,
+          });
+          return;
         case "ocr":
           break;
         default:
@@ -1683,6 +1755,7 @@ export const markRunFailed = async ({
     retryable: (owned) =>
       owned.kind === "native-extraction" ||
       owned.kind === "structure" ||
+      owned.kind === "description" ||
       isRetryableAutomaticOcrFailure({
         attemptCount: owned.attemptCount,
         errorCode: failureCode,
@@ -2547,7 +2620,7 @@ const updateQueuedRunSchedule = async ({
 };
 
 type DocumentProcessingDispatchSelection = {
-  kind: "native-extraction" | "ocr" | "structure" | "any";
+  kind: "native-extraction" | "ocr" | "structure" | "description" | "any";
   scheduledRetriesOnly: boolean;
 };
 
@@ -2617,7 +2690,8 @@ export const dispatchQueuedDocumentProcessingRuns = async ({
       case "enqueued":
         if (
           attempt.kind === "native-extraction" ||
-          attempt.kind === "structure"
+          attempt.kind === "structure" ||
+          attempt.kind === "description"
         ) {
           enqueuedNativeExtractionIds.push(attempt.runId);
         } else {

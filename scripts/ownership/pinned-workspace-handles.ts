@@ -69,6 +69,11 @@ export default {
         reason: "Scheduled organization automation.",
       },
       {
+        path: "apps/api/src/lib/document-understanding/description-run.ts",
+        reason:
+          "Background description of a file, admitted and metered as the member who asked for it.",
+      },
+      {
         path: "apps/api/src/lib/scouts/document-deadlines.ts",
         reason: "Scheduled organization automation.",
       },

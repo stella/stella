@@ -115,6 +115,12 @@ export const KILL_SWITCHES = {
     offHint:
       "Deadline scanning is turned off. Do not retry until it is turned back on.",
   },
+  "document-descriptions": {
+    default: KILL_SWITCH_STATE.on,
+    owner: "apps/api/src/lib/document-understanding",
+    offHint:
+      "Document descriptions are turned off. Do not retry until they are turned back on.",
+  },
   "document-naming": {
     default: KILL_SWITCH_STATE.on,
     owner: "apps/api/src/lib/uploads/document-naming",
@@ -248,6 +254,7 @@ export const ACTION_KIND_KILL_SWITCH = {
   "case-law.search-expand": "case-law-research",
   "case-law.research-answers": "case-law-research",
   "documents.bounding-boxes": "bounding-boxes",
+  "documents.describe": "document-descriptions",
   "documents.scan-deadlines": "deadline-scan",
   "documents.suggest-name": "document-naming",
   "document-reviews.parties": "document-reviews",

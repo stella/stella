@@ -1,0 +1,277 @@
+/**
+ * The work of a `description` processing run: describe one processed file
+ * for the member who asked, from its stored text and structure, through the
+ * AI action owner (the member's connected computer when it can take the
+ * action, the cloud otherwise). It never reads the source file.
+ */
+import { Result } from "better-result";
+import { asc, eq } from "drizzle-orm";
+
+import type { PermissionInput } from "@stll/permissions";
+
+import type { documentProcessingRuns } from "@/api/db/schema";
+import { documentTypes } from "@/api/db/schema";
+import type { RootDatabase, Transaction } from "@/api/db/types";
+import { resolveCaching } from "@/api/lib/ai-config";
+import { loadOrgAISettings } from "@/api/lib/ai-config-loader";
+import {
+  customerCompletionDeps,
+  generateCustomerObject,
+} from "@/api/lib/ai-execution/customer-completion";
+import { createTanStackAIAnalyticsCallbacks } from "@/api/lib/analytics/tanstack-ai";
+import type { SafeId } from "@/api/lib/branded-types";
+import { hasCurrentActiveWorkspaceMemberPermission } from "@/api/lib/db/member-authority";
+import { loadStructureSourceProjection } from "@/api/lib/document-content-provenance";
+import type { CurrentDocumentSource } from "@/api/lib/document-processing-queue-policy";
+import {
+  describeDocumentPrompt,
+  DOCUMENT_DESCRIPTION_LIMITS,
+  DOCUMENT_DESCRIPTION_SYSTEM_PROMPT,
+  type DocumentDescription,
+  documentDescriptionOf,
+  documentDescriptionOutputSchema,
+} from "@/api/lib/document-understanding/description-layer";
+import { readDocumentUnderstandingRecords } from "@/api/lib/document-understanding/read-record";
+import { recordDocumentDescription } from "@/api/lib/document-understanding/record-description";
+import { isCurrentStructureSource } from "@/api/lib/document-understanding/structure-run";
+import type { withActionAdmission } from "@/api/lib/rate-limit/action-admission";
+import { ActionAdmissionError } from "@/api/lib/rate-limit/action-admission";
+import { createModelActionAdmitter } from "@/api/lib/rate-limit/model-action-admission";
+import {
+  createRootMembershipScopedDb,
+  createRootSafeDb,
+  createRootScopedDb,
+} from "@/api/lib/root-scoped-db";
+
+type DescriptionRun = Pick<
+  typeof documentProcessingRuns.$inferSelect,
+  | "entityId"
+  | "entityVersionId"
+  | "fieldId"
+  | "organizationId"
+  | "requestedBy"
+  | "sourceFileId"
+  | "sourceSha256Hex"
+  | "workspaceId"
+>;
+
+export type DescriptionRunOutcome =
+  /** The record already held the current description; nothing ran. */
+  | { type: "current" }
+  | { type: "described" }
+  /** The run's source is no longer the entity's current file. */
+  | { type: "source_superseded" }
+  /** No member asked, or the member who asked can no longer read the file. */
+  | { type: "no_actor" }
+  /** The organization's AI settings do not let this member use AI now. */
+  | { type: "ai_unavailable" }
+  /** The action allowance's period is exhausted until `until`. */
+  | { type: "period_exhausted"; until: Date };
+
+const DESCRIPTION_PERMISSIONS = {
+  workspace: ["read"],
+} as const satisfies PermissionInput;
+
+/** A description answers in a few hundred tokens; this leaves room. */
+const DESCRIPTION_MAX_OUTPUT_TOKENS = 4096;
+const DESCRIPTION_GENERATION_TIMEOUT_MS = 60_000;
+
+export type DescriptionRunDependencies = {
+  admit?: typeof withActionAdmission | undefined;
+  generateObject: typeof generateCustomerObject;
+  completionDeps: typeof customerCompletionDeps;
+  recordDescription: typeof recordDocumentDescription;
+};
+
+const DEFAULT_DEPENDENCIES: DescriptionRunDependencies = {
+  generateObject: generateCustomerObject,
+  completionDeps: customerCompletionDeps,
+  recordDescription: recordDocumentDescription,
+};
+
+/** The organization's document types, the only list a match may name. */
+const readDocumentTypes = async (
+  database: Pick<RootDatabase, "select">,
+  organizationId: SafeId<"organization">,
+) =>
+  await database
+    .select({ key: documentTypes.key, label: documentTypes.label })
+    .from(documentTypes)
+    .where(eq(documentTypes.organizationId, organizationId))
+    .orderBy(asc(documentTypes.sortOrder), asc(documentTypes.key))
+    .limit(DOCUMENT_DESCRIPTION_LIMITS.documentTypes);
+
+/** A file with no stored text: described as unread, with no model call. */
+const unreadDescription = (textChars: number): DocumentDescription => ({
+  summary: "",
+  sections: [],
+  documentType: null,
+  input: { textChars, readChars: 0, textTruncated: false, headingsOmitted: 0 },
+  execution: null,
+});
+
+export const executeDescriptionRun = async ({
+  database,
+  dependencies = DEFAULT_DEPENDENCIES,
+  run,
+  source,
+}: {
+  database: RootDatabase;
+  dependencies?: DescriptionRunDependencies;
+  run: DescriptionRun;
+  source: CurrentDocumentSource | null;
+}): Promise<Result<DescriptionRunOutcome, unknown>> => {
+  if (!isCurrentStructureSource(run, source)) {
+    return Result.ok({ type: "source_superseded" });
+  }
+  const record = (
+    await readDocumentUnderstandingRecords({
+      entityVersionId: run.entityVersionId,
+      tx: database,
+      workspaceId: run.workspaceId,
+    })
+  ).find(
+    (candidate) =>
+      candidate.fieldId === run.fieldId &&
+      candidate.sourceSha256Hex === run.sourceSha256Hex,
+  );
+  if (record?.description.state === "ready") {
+    return Result.ok({ type: "current" });
+  }
+  const userId = run.requestedBy;
+  if (userId === null) {
+    return Result.ok({ type: "no_actor" });
+  }
+  const member = { organizationId: run.organizationId, userId };
+  const pinned = { ...member, workspaceIds: [run.workspaceId] };
+  const inputDb = createRootMembershipScopedDb(member);
+  const settings = await inputDb(async (tx: Transaction) =>
+    (await hasCurrentActiveWorkspaceMemberPermission({
+      db: tx,
+      organizationId: run.organizationId,
+      userId,
+      workspaceId: run.workspaceId,
+      permissions: DESCRIPTION_PERMISSIONS,
+    }))
+      ? await loadOrgAISettings(tx, member)
+      : null,
+  );
+  if (settings === null) {
+    return Result.ok({ type: "no_actor" });
+  }
+  if (Result.isError(settings)) {
+    return Result.ok({ type: "ai_unavailable" });
+  }
+  const { orgAIConfig, managedAIResidency } = settings.value;
+  const target = {
+    entityVersionId: run.entityVersionId,
+    fieldId: run.fieldId,
+    organizationId: run.organizationId,
+    sourceSha256Hex: run.sourceSha256Hex,
+  };
+
+  const projection = await loadStructureSourceProjection(
+    database,
+    "document-description",
+    run,
+  );
+  const text = projection === null ? "" : await projection.readText();
+  if (text.trim().length === 0) {
+    await dependencies.recordDescription(database, {
+      description: unreadDescription(text.length),
+      target,
+    });
+    return Result.ok({ type: "described" });
+  }
+
+  const types = await readDocumentTypes(database, run.organizationId);
+  const { prompt, input } = describeDocumentPrompt({
+    fileName: source.content.fileName,
+    structure:
+      record === undefined || record.structure.state === "missing"
+        ? null
+        : record.structure.content,
+    text,
+    documentTypes: types,
+  });
+  const writeDb = createRootScopedDb(pinned);
+  const admitted = await createModelActionAdmitter({
+    organizationId: run.organizationId,
+    userId,
+    organizationStateDb: writeDb,
+    actionKind: "documents.describe",
+    ...(dependencies.admit === undefined ? {} : { admit: dependencies.admit }),
+  })(
+    async ({ admission }) =>
+      await dependencies.generateObject(
+        {
+          userId: admission.userId,
+          dataClass: "customer",
+          task: "chat",
+          organizationId: run.organizationId,
+          admission,
+          tenantWorkspaceIds: [run.workspaceId],
+          orgAIConfig,
+          managedAIResidency,
+          analytics: createTanStackAIAnalyticsCallbacks({
+            dataClass: "customer",
+            feature: "documents.describe",
+            modelTask: "chat",
+            orgAIConfig,
+            modelTier: admission.modelTier,
+            properties: {
+              organization_id: run.organizationId,
+              workspace_id: run.workspaceId,
+            },
+            traceId: Bun.randomUUIDv7(),
+            usageMetering: {
+              actionType: "background",
+              organizationId: run.organizationId,
+              safeDb: createRootSafeDb(pinned),
+              serviceTier: "flex",
+              userId,
+              workspaceId: run.workspaceId,
+            },
+          }),
+          system: DOCUMENT_DESCRIPTION_SYSTEM_PROMPT,
+          prompt,
+          maxOutputTokens: DESCRIPTION_MAX_OUTPUT_TOKENS,
+          caching: resolveCaching({
+            promptCachingEnabled: false,
+            task: "chat",
+            scopeKey: run.organizationId,
+          }),
+          serviceTier: "flex",
+          deadlineMs: DESCRIPTION_GENERATION_TIMEOUT_MS,
+          outputSchema: documentDescriptionOutputSchema,
+        },
+        dependencies.completionDeps(createRootSafeDb(pinned)),
+      ),
+  );
+  if (Result.isError(admitted)) {
+    const { error } = admitted;
+    if (
+      ActionAdmissionError.is(error) &&
+      error.reason === "period_exhausted" &&
+      error.retryAtMs !== undefined
+    ) {
+      return Result.ok({
+        type: "period_exhausted",
+        until: new Date(error.retryAtMs),
+      });
+    }
+    // Any other refusal or a failed generation fails the attempt, which
+    // retries like any other failure.
+    return Result.err(error);
+  }
+  await dependencies.recordDescription(database, {
+    description: documentDescriptionOf({
+      output: admitted.value.object,
+      input,
+      documentTypes: types,
+      execution: admitted.value.execution,
+    }),
+    target,
+  });
+  return Result.ok({ type: "described" });
+};

@@ -16,6 +16,7 @@ import { captureError } from "@/api/lib/analytics/capture";
 import type { SafeId } from "@/api/lib/branded-types";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import { encryptContent } from "@/api/lib/content-encryption";
+import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
 import { lockForWrite } from "@/api/lib/db/lock-for-write";
 import { requestAutomaticDocumentOcr } from "@/api/lib/document-processing-automatic-request";
 import { DOCUMENT_NATIVE_EXTRACTION_PROCESSOR_VERSION } from "@/api/lib/document-processing-contract";
@@ -28,6 +29,10 @@ import {
 } from "@/api/lib/document-understanding/layers";
 import { recordNativeDocumentStructure } from "@/api/lib/document-understanding/native-structure";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
+import {
+  type DescriptionRunRequest,
+  requestDocumentDescriptionRuns,
+} from "@/api/lib/document-understanding/request-description";
 import { enqueueUploadedMailFiling } from "@/api/lib/email/inbound/upload-enqueue";
 import type { FileKey } from "@/api/lib/file-key";
 import type { ScannedFile } from "@/api/lib/file-scan/scanned-file";
@@ -962,6 +967,25 @@ export const requestNativeExtractionRuns = async ({
   };
   await insertFrom();
   return insertedRunIds;
+};
+
+/**
+ * Request descriptions for a member on the owner connection: a scoped
+ * session may insert only native extraction requests. The runs are handed
+ * to the processing queue once their transaction commits.
+ */
+export const requestDocumentDescriptionRunsAsOwner = async (
+  requests: readonly DescriptionRunRequest[],
+  enqueueRun: (
+    runId: SafeId<"documentProcessingRun">,
+  ) => Promise<void> = enqueueDocumentProcessingRun,
+): Promise<SafeId<"documentProcessingRun">[]> => {
+  const requested = await withAggregateTransaction(
+    extractionOwnerDb,
+    async (tx) => await requestDocumentDescriptionRuns({ requests, tx }),
+  );
+  await Promise.all(requested.queuedRunIds.map(enqueueRun));
+  return requested.runIds;
 };
 
 /** Insert an operator repair page without exposing the owner transaction. */
