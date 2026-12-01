@@ -1090,6 +1090,7 @@ test("unknown append cleanup starts its barrier at append start", async () => {
           leaseToken: lease.leaseToken,
           testNow: failureObservedAt,
           errorMessage: "append response was lost",
+          exit: { type: "unknown", rejection: "unknown", fault: "document" },
         }),
     ),
   ).toEqual({ status: "cleanup_pending" });
@@ -1277,6 +1278,7 @@ test("unknown append failures block after five consecutive attempts", async () =
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "append response was lost",
+      exit: { type: "unknown", rejection: "unknown", fault: "document" },
     });
   });
   expect(parked).toEqual({
@@ -1318,7 +1320,7 @@ test("alternating definite and unknown append failures share one attempt count",
         leaseToken: lease.leaseToken,
         testNow: attemptedAt,
         errorMessage: `${rejection} append failure`,
-        rejection,
+        exit: { type: "unknown", rejection, fault: "document" },
       });
     });
     if (index < outcomes.length - 1) {
@@ -1358,7 +1360,7 @@ test("repeated unknown append outcomes block after the fifth actual attempt", as
         leaseToken: lease.leaseToken,
         testNow: attemptedAt,
         errorMessage: "ingest outcome is unknown (including HTTP 404)",
-        rejection: "unknown",
+        exit: { type: "unknown", rejection: "unknown", fault: "document" },
       });
     });
     if (index < 4) {
@@ -1414,7 +1416,7 @@ test("definite append rejections block after two consecutive attempts", async ()
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "append was rejected",
-      rejection: "definite",
+      exit: { type: "unknown", rejection: "definite", fault: "document" },
     });
   });
   const [state] = await db
@@ -1460,7 +1462,7 @@ test("transient engine failures preserve revision attempts", async () => {
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "temporary service failure",
-      rejection: "transient",
+      exit: { type: "unknown", rejection: "transient", fault: "document" },
     });
   });
   const [state] = await db
@@ -1500,7 +1502,7 @@ test("transient engine failures preserve revision attempts", async () => {
       leaseToken: nextLease.leaseToken,
       testNow: beforeLimit,
       errorMessage: "temporary service failure at the retry limit",
-      rejection: "transient",
+      exit: { type: "unknown", rejection: "transient", fault: "document" },
     });
   });
   const [retrying] = await db
@@ -1536,7 +1538,7 @@ test("batch rejection keeps retries singleton until a single rejection blocks", 
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "batch was rejected",
-      rejection: "definite",
+      exit: { type: "unknown", rejection: "definite", fault: "document" },
     });
   });
   const afterBatch = await db
@@ -1567,7 +1569,7 @@ test("batch rejection keeps retries singleton until a single rejection blocks", 
       leaseToken: singleLease.leaseToken,
       testNow: new Date(attemptedAt.getTime() + 5000),
       errorMessage: "single append was rejected",
-      rejection: "definite",
+      exit: { type: "unknown", rejection: "definite", fault: "document" },
     });
   });
   const afterSingle = await db
@@ -1596,7 +1598,7 @@ test("batch rejection keeps retries singleton until a single rejection blocks", 
       leaseToken: secondSingleLease.leaseToken,
       testNow: secondSingleAt,
       errorMessage: "second single append was rejected",
-      rejection: "definite",
+      exit: { type: "unknown", rejection: "definite", fault: "document" },
     });
   });
   const [blocked] = await db
@@ -1766,6 +1768,7 @@ test("a changed desired epoch is not blocked by an old append failure", async ()
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "stale append response was lost",
+      exit: { type: "unknown", rejection: "unknown", fault: "document" },
     });
   });
   const [state] = await db
@@ -1826,6 +1829,7 @@ test("append abandonment locks projection state before its intent", async () => 
       leaseToken: lease.leaseToken,
       testNow: attemptedAt,
       errorMessage: "append response was lost",
+      exit: { type: "unknown", rejection: "unknown", fault: "document" },
     });
   });
   const stateLock = statements.findIndex(
@@ -2458,6 +2462,7 @@ test("a settled same-epoch attempt reopens after its retry is applied", async ()
           leaseToken: firstLease.leaseToken,
           testNow: appendStartedAt,
           errorMessage: "append response was lost",
+          exit: { type: "unknown", rejection: "unknown", fault: "document" },
         }),
     ),
   ).toEqual({ status: "cleanup_pending" });

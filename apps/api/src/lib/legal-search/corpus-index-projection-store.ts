@@ -30,6 +30,11 @@ import {
   lockCorpusProjectionIntentsById,
   lockCorpusProjectionOfflineRequest,
 } from "@/api/lib/db/aggregate-lock";
+import {
+  defineTransitions,
+  transition as transitionLifecycleRow,
+  transitionBatch,
+} from "@/api/lib/db/transitions";
 import type { CorpusFamily } from "@/api/lib/legal-search/corpus-generation-contract";
 import type { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
 import { unattestedCorpusIndexIdsTx } from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
@@ -40,6 +45,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   CORPUS_INDEX_APPEND_CANCEL_REASON,
+  CORPUS_INDEX_INTENT_TRANSITIONS,
   CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
   CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
   type CorpusIndexAppendFault,
@@ -73,7 +79,10 @@ import {
   corpusProjectionOfflineIndexerEndedAt,
   corpusProjectionOfflineRequestLeaseFloor,
   corpusProjectionReplacedCopyCleanupNotBefore,
+  corpusProjectionUnknownAppendCensusWindowMs,
+  corpusProjectionUnknownAppendCleanupNotBefore,
   corpusProjectionUnrecordedAppendCleanupFence,
+  corpusProjectionWithdrawalIsSafe,
 } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
   lockCorpusIndexProjectionMutationsTx,
@@ -1455,17 +1464,10 @@ export const continueCorpusProjectionAppendPartTx = async (
 
 type CorpusProjectionAppendFailureFault = "document" | "engine";
 
-type AbandonCorpusProjectionAppendOptions = {
-  intentId: ProjectionIntentId;
-  leaseToken: string;
-  testNow?: Date;
-  errorMessage: string;
-  rejection?: CorpusIndexError["rejection"];
-  fault?: CorpusProjectionAppendFailureFault;
-};
-
 export type CorpusProjectionAppendAbandonResult =
   | { status: "cleanup_pending" }
+  /** Refused before the engine persisted it: no delete owed. */
+  | { status: "withdrawn" }
   | {
       status: "blocked";
       entityId: string;
@@ -1622,7 +1624,51 @@ const sharedAppendFailureRequestCap = ({
     ? 1
     : corpusIndexProjectionHalvedAppendRequestCap({ sharedWith, current });
 
-/** Failed append outcomes are assumed written and cleaned exactly before retry. */
+/**
+ * How a started ingest revision whose request did not commit leaves
+ * `append_started`.
+ *
+ * - `unknown`: the request may have written anything up to its end. The
+ *   revision goes to cleanup behind the barrier counted from its start, and
+ *   its cleanup waits past its proof deadline
+ *   (`corpusProjectionUnknownAppendCleanupNotBefore`), so the proof cycle's
+ *   census can withdraw it first when nothing of it was published.
+ * - `refused`: the engine answered that it persisted nothing
+ *   (`classifyCorpusIndexIngestAnswer`). In a generation whose hits carry
+ *   their revision the revision is withdrawn at once, with its barrier at
+ *   the withdrawal, and no delete is owed; the absent census still covers it,
+ *   so documents that appear against the engine's word reopen its cleanup,
+ *   and readers, given only the copy the state names, never see them. A
+ *   `query_only` generation cannot keep such documents from its readers once
+ *   a newer revision is appended beside them, so there a refusal still goes
+ *   to cleanup (`corpusProjectionWithdrawalIsSafe`).
+ */
+export type CorpusProjectionFailedAppendExit =
+  | {
+      type: "unknown";
+      rejection: CorpusIndexError["rejection"];
+      fault: CorpusProjectionAppendFailureFault;
+    }
+  | { type: "refused" };
+
+type FailedAppendStartOptions = {
+  intentId: ProjectionIntentId;
+  leaseToken: string;
+  testNow?: Date | undefined;
+  errorMessage: string;
+  exit: CorpusProjectionFailedAppendExit;
+};
+
+/** What leaving `append_started` wrote, and what its entity is charged as. */
+type ExitedAppendStart = {
+  left: Extract<
+    CorpusProjectionAppendAbandonResult,
+    { status: "cleanup_pending" | "withdrawn" }
+  >;
+  rejection: CorpusIndexError["rejection"];
+  fault: CorpusProjectionAppendFailureFault;
+};
+
 export const abandonCorpusProjectionAppendTx = async (
   tx: Transaction,
   {
@@ -1630,9 +1676,8 @@ export const abandonCorpusProjectionAppendTx = async (
     leaseToken,
     testNow,
     errorMessage,
-    rejection = "unknown",
-    fault = "document",
-  }: AbandonCorpusProjectionAppendOptions,
+    exit,
+  }: FailedAppendStartOptions,
 ): Promise<CorpusProjectionAppendAbandonResult> => {
   const identities = await tx
     .select({
@@ -1671,32 +1716,89 @@ export const abandonCorpusProjectionAppendTx = async (
   if (intent.appendStartedAt === null) {
     return panic(`Started projection intent has no start time: ${intent.id}`);
   }
-  const barrier = corpusProjectionAppendPublishBarrier(
-    { type: "unknown", appendStartedAt: intent.appendStartedAt },
-    manifest,
-  );
   const transitionAt = testNow ?? (await readPostgresClock(tx));
-  await tx
-    .update(corpusIndexProjectionIntents)
-    .set({
-      status: "cleanup_pending",
-      leaseToken: null,
-      leaseExpiresAt: null,
-      appendPublishBarrierAt: barrier,
-      cleanupNotBefore: barrier,
-      lastError: errorMessage.slice(0, 2048),
-      updatedAt: transitionAt,
-    })
-    .where(eq(corpusIndexProjectionIntents.id, intentId));
+  const leaving: CorpusProjectionFailedAppendExit =
+    exit.type === "refused" && !corpusProjectionWithdrawalIsSafe(manifest)
+      ? { type: "unknown", rejection: "transient", fault: "engine" }
+      : exit;
+  let charged: ExitedAppendStart;
+  switch (leaving.type) {
+    case "unknown": {
+      const barrier = corpusProjectionAppendPublishBarrier(
+        { type: "unknown", appendStartedAt: intent.appendStartedAt },
+        manifest,
+      );
+      await tx
+        .update(corpusIndexProjectionIntents)
+        .set({
+          status: "cleanup_pending",
+          leaseToken: null,
+          leaseExpiresAt: null,
+          appendPublishBarrierAt: barrier,
+          cleanupNotBefore: corpusProjectionUnknownAppendCleanupNotBefore(
+            barrier,
+            manifest,
+          ),
+          lastError: errorMessage.slice(0, 2048),
+          updatedAt: transitionAt,
+        })
+        .where(eq(corpusIndexProjectionIntents.id, intentId));
+      charged = {
+        left: { status: "cleanup_pending" },
+        rejection: leaving.rejection,
+        fault: leaving.fault,
+      };
+      break;
+    }
+    case "refused":
+      if (intent.appendDelivery !== "ingest_api") {
+        return panic(
+          `Only an ingest request is refused by the engine: ${intent.id}`,
+        );
+      }
+      if (
+        (
+          await transitionLifecycleRow({
+            tx,
+            spec: CORPUS_INDEX_INTENT_LIFECYCLE,
+            id: intentId,
+            options: {
+              from: ["append_started"],
+              to: WITHDRAWN_STATUS,
+              set: {
+                leaseToken: null,
+                leaseExpiresAt: null,
+                appendPublishBarrierAt: transitionAt,
+                lastError: errorMessage.slice(0, 2048),
+                updatedAt: transitionAt,
+              },
+            },
+            recordTransitionAuditEvent: unauditedProjectionMove,
+          })
+        ).type === "stale"
+      ) {
+        return panic(`Locked append start moved under its lock: ${intentId}`);
+      }
+      // A refusal says nothing of the documents: no one is charged.
+      charged = {
+        left: { status: "withdrawn" },
+        rejection: "transient",
+        fault: "engine",
+      };
+      break;
+    default:
+      leaving satisfies never;
+      return panic(`Unhandled failed append exit: ${String(leaving)}`);
+  }
   if (!isStillDesiredProjection(state, intent)) {
-    return { status: "cleanup_pending" };
+    return charged.left;
   }
   const charge = appendFailureCharge({
     state,
     appendRequestRevisionCount: await deliveredTogetherTx(tx, intent),
     transitionAt,
-    rejection,
-    fault,
+    rejection: charged.rejection,
+    fault: charged.fault,
   });
   const updated = await tx
     .update(corpusIndexProjectionStates)
@@ -1734,7 +1836,7 @@ export const abandonCorpusProjectionAppendTx = async (
         kind: charge.kind,
         attempts: charge.failureAttempts,
       }
-    : { status: "cleanup_pending" };
+    : charged.left;
 };
 
 export type UnparkCorpusProjectionAppendOptions = {
@@ -1830,6 +1932,25 @@ export const unparkCorpusProjectionAppendTx = async (
 const ACCEPTED_STATUS = "append_committed" satisfies CorpusIndexIntentStatus;
 const APPLIED_STATUS = "applied" satisfies CorpusIndexIntentStatus;
 const WITHDRAWN_STATUS = "withdrawn" satisfies CorpusIndexIntentStatus;
+
+/**
+ * The intent lifecycle on the transition owner: the table the database guard
+ * is generated from (`CORPUS_INDEX_INTENT_TRANSITIONS`). Moves written
+ * through it are compare-and-set on their source status.
+ */
+const CORPUS_INDEX_INTENT_LIFECYCLE = defineTransitions(
+  corpusIndexProjectionIntents,
+  CORPUS_INDEX_INTENT_TRANSITIONS,
+  { terminal: ["cancelled"] },
+);
+
+/**
+ * Bookkeeping on the derived public corpus projection: the corpus write it
+ * follows was audited where it happened, so its moves record no event.
+ */
+const unauditedProjectionMove = async (): Promise<void> => {
+  await Promise.resolve();
+};
 const CLEANUP_PENDING_STATUS =
   "cleanup_pending" satisfies CorpusIndexIntentStatus;
 const STALE_ACCEPTED_APPEND_MESSAGE =
@@ -2728,6 +2849,459 @@ type ProvableScope<Family extends CorpusFamily> =
     generation: string;
     testNow?: Date | undefined;
   };
+
+/**
+ * An ingest revision whose request never answered and no cleanup claim has
+ * tried: the rows `corpus_index_projection_intents_unknown_ingest_idx` holds.
+ */
+const unknownIngestRevision = and(
+  eq(corpusIndexProjectionIntents.status, "cleanup_pending"),
+  eq(corpusIndexProjectionIntents.appendDelivery, "ingest_api"),
+  isNull(corpusIndexProjectionIntents.appendCommittedAt),
+  eq(corpusIndexProjectionIntents.cleanupAttempts, 0),
+);
+
+/** One the census may resolve now: past its barrier, its cleanup not yet due. */
+const unresolvedUnknownIngestRevision = (now: Date | SQL) =>
+  and(
+    unknownIngestRevision,
+    sql`${corpusIndexProjectionIntents.appendPublishBarrierAt} <= ${now}::timestamptz`,
+    sql`${corpusIndexProjectionIntents.cleanupNotBefore} > ${now}::timestamptz`,
+  );
+
+type UnresolvedUnknownCorpusProjectionAppends = {
+  indexId: string;
+  revisions: ProjectionIntentId[];
+  /** Read before the revisions, so before any census of them. */
+  censusStart: CorpusProjectionCensusStart;
+};
+
+type UnknownCorpusProjectionAppendQueryOptions = {
+  family: CorpusFamily;
+  generation: string;
+  scopedEntityIds: readonly string[] | null;
+};
+
+type UnresolvedUnknownCorpusProjectionAppendQueryOptions =
+  UnknownCorpusProjectionAppendQueryOptions & { now: Date };
+
+const unknownCorpusProjectionAppendScope = ({
+  family,
+  generation,
+  scopedEntityIds,
+}: UnknownCorpusProjectionAppendQueryOptions) =>
+  and(
+    eq(corpusIndexProjectionIntents.family, family),
+    eq(corpusIndexProjectionIntents.generation, generation),
+    scopedEntityIds === null
+      ? undefined
+      : inArray(corpusIndexProjectionIntents.entityId, [...scopedEntityIds]),
+  );
+
+/**
+ * The first index in index order after `after` (or within `scopedIndexId`)
+ * holding any unknown ingest revision, resolvable now or not: one descent of
+ * `corpus_index_projection_intents_unknown_ingest_idx`. Whether it holds one
+ * the census may resolve now is a page read of that index
+ * (`unresolvedUnknownCorpusProjectionAppendPageQuery`), so revisions still
+ * before their barrier are never walked one by one, however many an incident
+ * leaves.
+ */
+export const unknownCorpusProjectionAppendIndexQuery = (
+  tx: Transaction,
+  options: UnknownCorpusProjectionAppendQueryOptions & {
+    scopedIndexId: string | null;
+    after: string | null;
+  },
+) =>
+  tx
+    .select({ indexId: corpusIndexProjectionIntents.indexId })
+    .from(corpusIndexProjectionIntents)
+    .where(
+      and(
+        unknownCorpusProjectionAppendScope(options),
+        unknownIngestRevision,
+        options.scopedIndexId === null
+          ? undefined
+          : eq(corpusIndexProjectionIntents.indexId, options.scopedIndexId),
+        options.after === null
+          ? undefined
+          : gt(corpusIndexProjectionIntents.indexId, options.after),
+      ),
+    )
+    .orderBy(asc(corpusIndexProjectionIntents.indexId))
+    .limit(1);
+
+/**
+ * One index's unresolved unknown ingest revisions, oldest barrier first: a
+ * range of the index's barriers no older than the census window, its cleanup
+ * instant checked in the index.
+ * Within a generation the cleanup instant is the barrier plus a fixed delay
+ * (`corpusProjectionUnknownAppendCleanupNotBefore`), so this is also the
+ * order their cleanups fall due.
+ */
+export const unresolvedUnknownCorpusProjectionAppendPageQuery = (
+  tx: Transaction,
+  options: UnresolvedUnknownCorpusProjectionAppendQueryOptions & {
+    indexId: string;
+    limit: number;
+  },
+) =>
+  tx
+    .select({ revision: corpusIndexProjectionIntents.id })
+    .from(corpusIndexProjectionIntents)
+    .where(
+      and(
+        unknownCorpusProjectionAppendScope(options),
+        eq(corpusIndexProjectionIntents.indexId, options.indexId),
+        unresolvedUnknownIngestRevision(options.now),
+        // The range's lower end: a revision whose barrier is further back
+        // than the census window is due for cleanup, so it is not walked.
+        sql`${corpusIndexProjectionIntents.appendPublishBarrierAt} > ${new Date(
+          options.now.getTime() -
+            corpusProjectionUnknownAppendCensusWindowMs(
+              requireCorpusIndexManifest(options.family, options.generation),
+            ),
+        )}::timestamptz`,
+      ),
+    )
+    .orderBy(
+      asc(corpusIndexProjectionIntents.appendPublishBarrierAt),
+      asc(corpusIndexProjectionIntents.cleanupNotBefore),
+      asc(corpusIndexProjectionIntents.id),
+    )
+    .limit(options.limit);
+
+/**
+ * The first index after `after` (or the scoped one) holding an unknown
+ * ingest revision the census may resolve now: one descent per index holding
+ * any, and one page probe of each.
+ */
+const firstUnresolvedUnknownIndexAfter = async (
+  tx: Transaction,
+  options: UnresolvedUnknownCorpusProjectionAppendQueryOptions & {
+    scopedIndexId: string | null;
+    after: string | null;
+  },
+): Promise<string | undefined> => {
+  const candidate = (
+    await unknownCorpusProjectionAppendIndexQuery(tx, options)
+  ).at(0)?.indexId;
+  if (candidate === undefined) {
+    return undefined;
+  }
+  const resolvable = await unresolvedUnknownCorpusProjectionAppendPageQuery(
+    tx,
+    { ...options, indexId: candidate, limit: 1 },
+  );
+  return resolvable.length > 0
+    ? candidate
+    : await firstUnresolvedUnknownIndexAfter(tx, {
+        ...options,
+        after: candidate,
+      });
+};
+
+/**
+ * Ingest revisions of one index whose request never answered, whose barrier
+ * has passed and whose cleanup is not due yet: what one census may resolve
+ * (`resolveUnknownCorpusProjectionAppendsTx`), oldest barrier first. The
+ * index is the first in index order after `afterIndexId` that holds such a
+ * revision (`firstUnresolvedUnknownIndexAfter`), wrapping to the first, so passes rotate over the indexes in scope
+ * like the proof pass. Plain reads: the resolving transaction re-checks each
+ * revision under its lock.
+ */
+export const readUnresolvedUnknownCorpusProjectionAppendsTx = async <
+  Family extends CorpusFamily,
+>(
+  tx: Transaction,
+  {
+    family,
+    generation,
+    scope = CORPUS_PROJECTION_GENERATION_SCOPE,
+    afterIndexId,
+    limit: requestedLimit,
+    testNow,
+  }: CorpusProjectionAppendScopedWorkOptions<Family> & {
+    generation: string;
+    /** The index the previous pass took; this pass takes the next one. */
+    afterIndexId: string | null;
+    limit: number;
+    testNow?: Date | undefined;
+  },
+): Promise<UnresolvedUnknownCorpusProjectionAppends | null> => {
+  const limit = validateBatchSize(requestedLimit);
+  const manifest = requireCorpusIndexManifest(family, generation);
+  // A `query_only` generation keeps the delete (`corpusProjectionWithdrawalIsSafe`).
+  if (!corpusProjectionWithdrawalIsSafe(manifest)) {
+    return null;
+  }
+  const censusStart = new CorpusProjectionCensusStart(
+    CENSUS_START_CONSTRUCTION,
+    testNow ?? (await readPostgresClock(tx)),
+  );
+  const options = {
+    family,
+    generation,
+    scopedEntityIds: entityIdsForCorpusProjectionWorkScope(scope),
+    now: censusStart.at,
+  };
+  const scopedIndexId = indexIdForCorpusProjectionWorkScope(scope, manifest);
+  const firstIndexAfter = async (after: string | null) =>
+    await firstUnresolvedUnknownIndexAfter(tx, {
+      ...options,
+      scopedIndexId,
+      after,
+    });
+  const next =
+    (await firstIndexAfter(afterIndexId)) ??
+    (afterIndexId === null ? undefined : await firstIndexAfter(null));
+  if (next === undefined) {
+    return null;
+  }
+  const rows = await unresolvedUnknownCorpusProjectionAppendPageQuery(tx, {
+    ...options,
+    indexId: next,
+    limit,
+  });
+  return {
+    indexId: next,
+    revisions: rows.map(({ revision }) => revision),
+    censusStart,
+  };
+};
+
+type UnresolvedUnknownScope<Family extends CorpusFamily> =
+  CorpusProjectionAppendScopedWorkOptions<Family> & {
+    generation: string;
+    testNow?: Date | undefined;
+  };
+
+/**
+ * Every index in scope holding an unresolved unknown ingest revision, in
+ * index order: one descent of the unknown-ingest index and one page probe per
+ * index holding any (`firstUnresolvedUnknownIndexAfter`). None
+ * in a generation where withdrawal is unsafe: there they keep their delete.
+ */
+export const readUnresolvedUnknownCorpusProjectionIndexIdsTx = async <
+  Family extends CorpusFamily,
+>(
+  tx: Transaction,
+  {
+    family,
+    generation,
+    scope = CORPUS_PROJECTION_GENERATION_SCOPE,
+    testNow,
+  }: UnresolvedUnknownScope<Family>,
+): Promise<string[]> => {
+  const manifest = requireCorpusIndexManifest(family, generation);
+  if (!corpusProjectionWithdrawalIsSafe(manifest)) {
+    return [];
+  }
+  const options = {
+    family,
+    generation,
+    scopedEntityIds: entityIdsForCorpusProjectionWorkScope(scope),
+    now: testNow ?? (await readPostgresClock(tx)),
+    scopedIndexId: indexIdForCorpusProjectionWorkScope(scope, manifest),
+  };
+  const walk = async (
+    after: string | null,
+    found: readonly string[],
+  ): Promise<string[]> => {
+    const next = await firstUnresolvedUnknownIndexAfter(tx, {
+      ...options,
+      after,
+    });
+    return next === undefined ? [...found] : await walk(next, [...found, next]);
+  };
+  return await walk(null, []);
+};
+
+/**
+ * One page of one index's unresolved unknown ingest revisions, cleanup
+ * soonest first, with the instant the read started: what one census may
+ * resolve (`resolveUnknownCorpusProjectionAppendsTx`).
+ */
+export const readUnresolvedUnknownCorpusProjectionAppendPageTx = async <
+  Family extends CorpusFamily,
+>(
+  tx: Transaction,
+  {
+    family,
+    generation,
+    scope = CORPUS_PROJECTION_GENERATION_SCOPE,
+    indexId,
+    limit,
+    testNow,
+  }: UnresolvedUnknownScope<Family> & { indexId: string; limit: number },
+): Promise<Omit<UnresolvedUnknownCorpusProjectionAppends, "indexId">> => {
+  const censusStart = new CorpusProjectionCensusStart(
+    CENSUS_START_CONSTRUCTION,
+    testNow ?? (await readPostgresClock(tx)),
+  );
+  const rows = await unresolvedUnknownCorpusProjectionAppendPageQuery(tx, {
+    family,
+    generation,
+    scopedEntityIds: entityIdsForCorpusProjectionWorkScope(scope),
+    now: censusStart.at,
+    indexId,
+    limit: validateBatchSize(limit),
+  });
+  return { revisions: rows.map(({ revision }) => revision), censusStart };
+};
+
+const WITHDRAWN_UNKNOWN_APPEND_MESSAGE =
+  "projection append with an unknown outcome was absent once the engine had published past it";
+
+/**
+ * What one census did to an unresolved unknown revision.
+ *
+ * - `withdrawn`: absent in a census taken after the engine's positions
+ *   proved every acceptance before its barrier final; no delete is owed,
+ *   and the absent census keeps watching it.
+ * - `cleanup_due`: the census found some of it, so it is cleaned up now
+ *   instead of at its scheduled instant.
+ * - `waiting`: absent without that proof; a later census decides, or its
+ *   cleanup comes when due.
+ * - `superseded`: a cleanup claim or another census acted on it first.
+ */
+export type UnknownCorpusProjectionAppendResolution = {
+  intentId: ProjectionIntentId;
+  status: "withdrawn" | "cleanup_due" | "waiting" | "superseded";
+};
+
+type ResolveUnknownCorpusProjectionAppendsOptions = {
+  indexId: string;
+  /** Each censused revision with the documents the census found. */
+  counts: readonly { revision: ProjectionIntentId; documentCount: number }[];
+  censusStart: CorpusProjectionCensusStart;
+  /** The engine's positions, observed before the census. */
+  publication: CorpusProjectionPublication;
+  testNow?: Date | undefined;
+};
+
+/**
+ * Resolve unknown ingest revisions by one exact census of them. An empty
+ * count withdraws a revision only when the publication evidence, observed
+ * before the census, covers its barrier: the request was accepted, if at
+ * all, before its budget ran out, and the barrier is later still. Any count
+ * brings its cleanup forward. Each transition is a compare-and-set on the revision still being
+ * unresolved, under its lock, so a cleanup claim that took it first wins.
+ */
+export const resolveUnknownCorpusProjectionAppendsTx = async (
+  tx: Transaction,
+  {
+    indexId,
+    counts,
+    censusStart,
+    publication,
+    testNow,
+  }: ResolveUnknownCorpusProjectionAppendsOptions,
+): Promise<UnknownCorpusProjectionAppendResolution[]> => {
+  const intentIds = counts.map(({ revision }) => revision);
+  validateAcceptedBatch(intentIds);
+  const identity = (
+    await tx
+      .select({
+        family: corpusIndexProjectionIntents.family,
+        generation: corpusIndexProjectionIntents.generation,
+      })
+      .from(corpusIndexProjectionIntents)
+      .where(inArray(corpusIndexProjectionIntents.id, intentIds))
+      .limit(1)
+  ).at(0);
+  if (identity === undefined) {
+    return intentIds.map((intentId) => ({ intentId, status: "superseded" }));
+  }
+  await lockCorpusIndexProjectionMutationsTx(tx, [identity]);
+  await lockRegisteredCorpusProjectionManifestForMutation(
+    tx,
+    identity.family,
+    identity.generation,
+  );
+  await lockCorpusProjectionIntentsById(tx, intentIds);
+  const transitionAt = testNow ?? (await readPostgresClock(tx));
+  const rows = new Map(
+    (
+      await tx
+        .select({
+          id: corpusIndexProjectionIntents.id,
+          appendPublishBarrierAt:
+            corpusIndexProjectionIntents.appendPublishBarrierAt,
+        })
+        .from(corpusIndexProjectionIntents)
+        .where(
+          and(
+            inArray(corpusIndexProjectionIntents.id, intentIds),
+            eq(corpusIndexProjectionIntents.family, identity.family),
+            eq(corpusIndexProjectionIntents.generation, identity.generation),
+            eq(corpusIndexProjectionIntents.indexId, indexId),
+            unresolvedUnknownIngestRevision(censusStart.at),
+          ),
+        )
+    ).map((row) => [row.id, row]),
+  );
+  const decided = counts.map(
+    ({ revision, documentCount }): UnknownCorpusProjectionAppendResolution => {
+      const row = rows.get(revision);
+      if (row === undefined) {
+        return { intentId: revision, status: "superseded" };
+      }
+      if (documentCount > 0) {
+        return { intentId: revision, status: "cleanup_due" };
+      }
+      const barrier =
+        row.appendPublishBarrierAt ??
+        panic(`Unresolved unknown revision has no barrier: ${revision}`);
+      return publication.type === "published_through" &&
+        publication.through.indexId === indexId &&
+        publication.through.covers(barrier)
+        ? { intentId: revision, status: "withdrawn" }
+        : { intentId: revision, status: "waiting" };
+    },
+  );
+  const withStatus = (
+    status: UnknownCorpusProjectionAppendResolution["status"],
+  ) =>
+    decided.flatMap((decision) =>
+      decision.status === status ? [decision.intentId] : [],
+    );
+  const withdrawn = withStatus("withdrawn");
+  if (withdrawn.length > 0) {
+    await transitionBatch({
+      tx,
+      spec: CORPUS_INDEX_INTENT_LIFECYCLE,
+      ids: withdrawn,
+      options: {
+        from: [CLEANUP_PENDING_STATUS],
+        to: WITHDRAWN_STATUS,
+        set: {
+          cleanupNotBefore: null,
+          lastError: WITHDRAWN_UNKNOWN_APPEND_MESSAGE,
+          updatedAt: transitionAt,
+        },
+      },
+      recordTransitionAuditEvent: unauditedProjectionMove,
+    });
+  }
+  // Found present: its cleanup is brought forward, in the same status.
+  const due = withStatus("cleanup_due");
+  if (due.length > 0) {
+    await transitionBatch({
+      tx,
+      spec: CORPUS_INDEX_INTENT_LIFECYCLE,
+      ids: due,
+      options: {
+        from: [CLEANUP_PENDING_STATUS],
+        to: CLEANUP_PENDING_STATUS,
+        set: { cleanupNotBefore: transitionAt, updatedAt: transitionAt },
+      },
+      recordTransitionAuditEvent: unauditedProjectionMove,
+    });
+  }
+  return decided;
+};
 
 /**
  * Committed revisions in scope a census may decide now, of one index or of
