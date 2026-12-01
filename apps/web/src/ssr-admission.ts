@@ -317,15 +317,13 @@ export const createSsrAdmission = ({
         return refusedResponse();
       }
       const slot = openSlot(anonymous);
-      const rendered = await Result.tryPromise({
-        try: async () => await render(slot.hold),
-        catch: (error) => error,
-      });
-      if (rendered.isErr()) {
+      const rendering = render(slot.hold);
+      // A render that rejects has no body to hold its slot; awaiting it below
+      // still hands the rejection to the server, which answers 500.
+      rendering.catch((_renderError: unknown) => {
         slot.drop();
-        throw rendered.error;
-      }
-      return releaseWithBody(rendered.value, request.signal, slot.drop);
+      });
+      return releaseWithBody(await rendering, request.signal, slot.drop);
     },
   };
 };
