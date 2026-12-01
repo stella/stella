@@ -30,6 +30,7 @@ import {
   inspectMirror,
   mirrorFallback,
   mirrorImageReference,
+  mirrorLoginPresent,
   mirrorRequired,
   newImageFamily,
   repositoryIdentity,
@@ -773,41 +774,69 @@ describe("merge-group fallback by declared upstream", () => {
   };
   const base = [hub];
 
-  test("only a Docker Hub entry, or one without a declared upstream, fails closed", () => {
-    expect(fallbackPolicy({ image: hub, required: true, base })).toBe("fail");
-    const undeclared = { source: hub.source, name: hub.name };
-    expect(fallbackPolicy({ image: undeclared, required: true, base })).toBe(
-      "fail",
+  test("a merge group fails only for undeclared entries and authenticated Docker Hub lookups", () => {
+    const policy = (
+      image: Parameters<typeof fallbackPolicy>[0]["image"],
+      options: { required?: boolean; loginPresent?: boolean } = {},
+    ) =>
+      fallbackPolicy({
+        image,
+        required: options.required ?? true,
+        loginPresent: options.loginPresent ?? true,
+        base,
+      });
+    expect(policy(hub)).toBe("fail");
+    expect(policy(hub, { loginPresent: false })).toBe(
+      "unauthenticated-fallback",
     );
+    expect(policy(hub, { required: false })).toBe("fallback");
+    expect(policy(undefined)).toBe("fail");
+    // No declaration: no exception, not even for a new family or host.
+    for (const source of [
+      hub.source,
+      `docker.io/library/mysql:9@${digest}`,
+      `registry.example.com/team/tool:1@${digest}`,
+    ]) {
+      for (const loginPresent of [true, false]) {
+        expect(
+          policy({ source, name: "image" }, { loginPresent }),
+          source,
+        ).toBe("fail");
+      }
+    }
     for (const [upstream, source] of [
       ["mcr", `mcr.microsoft.com/playwright:v1-noble@${digest}`],
       ["ghcr", `ghcr.io/stella/quickwit:main@${digest}`],
     ] as const) {
-      expect(
-        fallbackPolicy({
-          image: { source, name: upstream, upstream },
-          required: true,
-          base,
-        }),
-      ).toBe("upstream-fallback");
+      expect(policy({ source, name: upstream, upstream })).toBe(
+        "upstream-fallback",
+      );
     }
-    expect(fallbackPolicy({ image: undefined, required: true, base })).toBe(
-      "fail",
-    );
-    expect(fallbackPolicy({ image: hub, required: false, base })).toBe(
-      "fallback",
-    );
     expect(
-      fallbackPolicy({
-        image: {
-          source: `docker.io/library/mysql:9@${digest}`,
-          name: "mysql",
-          upstream: "docker-hub",
-        },
-        required: true,
-        base,
+      policy({
+        source: `docker.io/library/mysql:9@${digest}`,
+        name: "mysql",
+        upstream: "docker-hub",
       }),
     ).toBe("new-family");
+  });
+
+  test("a mirror login is read from the Docker configuration", () => {
+    expect(mirrorLoginPresent({ auths: { "ghcr.io": {} } })).toBe(true);
+    expect(
+      mirrorLoginPresent({ auths: { "https://ghcr.io": { auth: "x" } } }),
+    ).toBe(true);
+    expect(mirrorLoginPresent({ credHelpers: { "ghcr.io": "gh" } })).toBe(true);
+    for (const config of [
+      undefined,
+      {},
+      { auths: {} },
+      { auths: { "docker.io": {} } },
+      { credsStore: "desktop" },
+      "ghcr.io",
+    ]) {
+      expect(mirrorLoginPresent(config), JSON.stringify(config)).toBe(false);
+    }
   });
 
   test("a declared upstream must match the source's registry", () => {
@@ -853,6 +882,7 @@ describe("merge-group fallback by declared upstream", () => {
         CI_IMAGE_MIRROR_ENABLED: "true",
         GITHUB_EVENT_NAME: "merge_group",
         GITHUB_EVENT_PATH: path.join(root, "event.json"),
+        DOCKER_CONFIG: root,
       },
     });
     expect(result.exitCode).toBe(0);
@@ -873,10 +903,12 @@ describe("new image families", () => {
     source: `${repository}:1@sha256:${"9".repeat(64)}`,
   });
 
-  test("a merge group fails closed for an image its base commit already has", () => {
-    const pinned = mirrorImages.at(0);
+  test("a merge group fails closed for a Docker Hub image its base has only when logged in to the mirror", () => {
+    const pinned = mirrorImages.find(
+      ({ upstream }) => upstream === "docker-hub",
+    );
     if (!pinned) {
-      throw new TypeError("Image inventory is empty");
+      throw new TypeError("A Docker Hub entry is required");
     }
     const repositoryRoot = path.join(import.meta.dir, "..");
     const head = Bun.spawnSync({
@@ -885,31 +917,45 @@ describe("new image families", () => {
     })
       .stdout.toString()
       .trim();
-    const root = fixture({
-      "event.json": JSON.stringify({ merge_group: { base_sha: head } }),
-      "bin/docker": `#!/bin/bash\necho "ERROR: $4: not found" >&2\nexit 1\n`,
-    });
-    chmodSync(path.join(root, "bin/docker"), 0o755);
-    const result = Bun.spawnSync({
-      cmd: [
-        process.execPath,
-        path.join(import.meta.dir, "ci-service-images.ts"),
-        "--image",
-        pinned.source,
-      ],
-      cwd: repositoryRoot,
-      env: {
-        PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
-        CI_IMAGE_MIRROR_ENABLED: "true",
-        GITHUB_EVENT_NAME: "merge_group",
-        GITHUB_EVENT_PATH: path.join(root, "event.json"),
-        GITHUB_REPOSITORY: "stella/stella",
-      },
-    });
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stdout.toString()).toBe("");
-    expect(result.stderr.toString()).toContain("ci-mirror-missing");
-    expect(result.stderr.toString()).not.toContain("ci-mirror-new-image");
+    const run = (loggedIn: boolean) => {
+      const root = fixture({
+        "event.json": JSON.stringify({ merge_group: { base_sha: head } }),
+        "bin/docker": `#!/bin/bash\necho "ERROR: $4: not found" >&2\nexit 1\n`,
+        "config.json": JSON.stringify(
+          loggedIn ? { auths: { "ghcr.io": {} } } : { auths: {} },
+        ),
+      });
+      chmodSync(path.join(root, "bin/docker"), 0o755);
+      return Bun.spawnSync({
+        cmd: [
+          process.execPath,
+          path.join(import.meta.dir, "ci-service-images.ts"),
+          "--image",
+          pinned.source,
+        ],
+        cwd: repositoryRoot,
+        env: {
+          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+          CI_IMAGE_MIRROR_ENABLED: "true",
+          GITHUB_EVENT_NAME: "merge_group",
+          GITHUB_EVENT_PATH: path.join(root, "event.json"),
+          GITHUB_REPOSITORY: "stella/stella",
+          DOCKER_CONFIG: root,
+        },
+      });
+    };
+    const authenticated = run(true);
+    expect(authenticated.exitCode).not.toBe(0);
+    expect(authenticated.stdout.toString()).toBe("");
+    expect(authenticated.stderr.toString()).toContain("ci-mirror-missing");
+    expect(authenticated.stderr.toString()).toContain('"decision":"fail"');
+    // Without a login the lookup proves nothing: the pinned source is used.
+    const anonymous = run(false);
+    expect(anonymous.exitCode).toBe(0);
+    expect(anonymous.stdout.toString()).toBe(`${pinned.source}\n`);
+    expect(anonymous.stderr.toString()).toContain(
+      "ci-mirror-unauthenticated-fallback",
+    );
   });
 
   test("only a name and repository the base has neither of may skip the mirror", () => {
@@ -1798,7 +1844,7 @@ describe("CI build and compose mapping", () => {
 });
 
 describe("CI mirror lookup callers", () => {
-  const { rows, mergeGroupRows } = discoverMirrorCallers();
+  const rows = discoverMirrorCallers();
 
   test("every caller of the CI mirror lookup is in the reviewed table", () => {
     // A new, moved or changed caller fails here. Review its login and its
@@ -1813,25 +1859,23 @@ describe("CI mirror lookup callers", () => {
     );
   });
 
-  test("no merge-group caller resolves a Docker Hub image without a registry login", () => {
-    // A merge group fails closed only for Docker Hub entries (and entries
-    // without a declared upstream), so those lookups need a login.
-    expect(mergeGroupRows.length).toBeGreaterThan(0);
-    for (const row of mergeGroupRows) {
-      expect(row.withoutLogin, row.caller).not.toMatch(
-        /docker-hub|undeclared|unresolved/u,
-      );
+  test("follows shell scripts and records conditional logins", () => {
+    const row = (caller: string) =>
+      rows.find((entry) => entry.caller === caller);
+    for (const script of [
+      "scripts/rehearse-migration-upgrade.sh",
+      "scripts/ci/build-sandbox-image.sh",
+    ]) {
+      expect(row(script)?.upstreams, script).toContain("docker-hub");
     }
-  });
-
-  test("the table records the production browser path that resolves the browser image without a login", () => {
-    // The merge-group failure this table was built for: the browser image
-    // comes from mcr, so it falls back instead of failing closed.
-    const production = rows.find(
-      (row) =>
-        row.caller ===
-        ".github/workflows/ci.yml > e2e-production-shard > Setup production browser stack",
-    );
-    expect(production?.withoutLogin).toBe("mcr");
+    expect(
+      row(
+        ".github/workflows/ci.yml > migration-upgrade-rehearsal > Rehearse the upgrade from the promoted release at scale",
+      ),
+    ).toMatchObject({ login: "no", mergeGroup: true });
+    // The planner's login may be skipped or may fail.
+    expect(
+      row(".github/workflows/ci.yml > ci-plan > Resolve available CI images"),
+    ).toMatchObject({ login: "conditional", mergeGroup: true });
   });
 });

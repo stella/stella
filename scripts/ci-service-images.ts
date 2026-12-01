@@ -578,59 +578,123 @@ const imageFor = (mirror: string) =>
   mirrorImages.find((image) => mirrorImageReference(image) === mirror);
 
 /**
+ * Whether this runner is logged in to the mirror's registry. docker login
+ * records a registry under "auths" (even when a credential store holds the
+ * secret) or names a helper for it; docker logout removes it.
+ */
+export const mirrorLoginPresent = (config: unknown) => {
+  if (typeof config !== "object" || config === null) {
+    return false;
+  }
+  const registries = (key: string) => {
+    const value =
+      key in config
+        ? Object.entries(config).find(([name]) => name === key)?.[1]
+        : undefined;
+    return typeof value === "object" && value !== null
+      ? Object.keys(value)
+      : [];
+  };
+  return [...registries("auths"), ...registries("credHelpers")].some(
+    (registry) => registry === "ghcr.io" || registry === "https://ghcr.io",
+  );
+};
+
+const readDockerConfig = (): unknown => {
+  const directory =
+    process.env["DOCKER_CONFIG"] ??
+    path.join(process.env["HOME"] ?? "", ".docker");
+  try {
+    return JSON.parse(
+      readFileSync(path.join(directory, "config.json"), "utf-8"),
+    );
+  } catch {
+    return undefined;
+  }
+};
+
+/**
  * What a run does when the mirror cannot serve an image. Only a merge group
- * requires the mirror, and only for an image whose declared upstream is
- * Docker Hub: its pull limit is what every shard falling back at once
- * exhausts. An entry without a declared upstream is treated the same way. A
- * new image family falls back with its own warning; images from other
- * upstreams fall back with a typed warning. Every fallback pulls the entry's
- * own pinned source by digest.
+ * requires the mirror, and only where the mirror's answer is authoritative:
+ * - an entry that declares no upstream fails, with no exception;
+ * - an entry from another upstream than Docker Hub falls back;
+ * - a Docker Hub entry fails only when the runner is logged in to the
+ *   mirror, so that "not found" and lookup errors are real answers; without
+ *   a login the lookup proves nothing and the entry falls back, as it did
+ *   before the mirror was required;
+ * - a Docker Hub image family new to the base branch falls back.
+ * Every fallback pulls the entry's own pinned source by digest.
  */
 export const fallbackPolicy = ({
   image,
   required: mirrorIsRequired,
+  loginPresent,
   base,
 }: {
   image: MirrorImage | undefined;
   required: boolean;
+  loginPresent: boolean;
   base: readonly MirrorImage[] | undefined;
-}): "fallback" | "upstream-fallback" | "new-family" | "fail" => {
+}):
+  | "fallback"
+  | "upstream-fallback"
+  | "unauthenticated-fallback"
+  | "new-family"
+  | "fail" => {
   if (!mirrorIsRequired) {
     return "fallback";
   }
-  if (image === undefined) {
+  if (image?.upstream === undefined) {
     return "fail";
   }
-  if (image.upstream !== undefined && image.upstream !== "docker-hub") {
+  if (image.upstream !== "docker-hub") {
     return "upstream-fallback";
+  }
+  if (!loginPresent) {
+    return "unauthenticated-fallback";
   }
   return newImageFamily(image, base) ? "new-family" : "fail";
 };
 
+const FALLBACK_WARNINGS = {
+  "new-family": "ci-mirror-new-image",
+  "upstream-fallback": "ci-mirror-upstream-fallback",
+  "unauthenticated-fallback": "ci-mirror-unauthenticated-fallback",
+} as const;
+
+/**
+ * One line per lookup, so a run's lookups can be checked against the
+ * reviewed caller table (scripts/ci-mirror-callers.json).
+ */
+const logLookup = (mirror: string, login: boolean, decision: string) => {
+  const image = imageFor(mirror);
+  process.stderr.write(
+    `ci-mirror-lookup ${JSON.stringify({
+      workflow: process.env["GITHUB_WORKFLOW_REF"] ?? "",
+      job: process.env["GITHUB_JOB"] ?? "",
+      image: image?.name ?? mirror,
+      upstream: image?.upstream ?? "undeclared",
+      login,
+      decision,
+    })}\n`,
+  );
+};
+
 /** Whether this run may pull this image from upstream when the mirror fails. */
 const fallbackAllowed = async (mirror: string) => {
-  if (!required) {
-    return true;
-  }
   const image = imageFor(mirror);
-  // Only a Docker Hub entry's decision depends on the base list.
-  const declared = image?.upstream;
+  const loginPresent = mirrorLoginPresent(readDockerConfig());
+  // Only an authenticated Docker Hub decision depends on the base list.
   const base =
-    declared !== undefined && declared !== "docker-hub"
-      ? undefined
-      : await readBase();
-  const policy = fallbackPolicy({ image, required, base });
-  if (policy === "new-family" && image !== undefined) {
+    required && loginPresent && image?.upstream === "docker-hub"
+      ? await readBase()
+      : undefined;
+  const policy = fallbackPolicy({ image, required, loginPresent, base });
+  logLookup(mirror, loginPresent, policy);
+  if (image !== undefined && policy !== "fail" && policy !== "fallback") {
     process.stderr.write(
-      `::warning title=ci-mirror-new-image::${annotation(
-        `${image.name} is new in this change and not in the CI mirror before merge; pulling ${image.source} by digest`,
-      )}\n`,
-    );
-  }
-  if (policy === "upstream-fallback" && image !== undefined) {
-    process.stderr.write(
-      `::warning title=ci-mirror-upstream-fallback::${annotation(
-        `${image.name} comes from ${image.upstream}, not Docker Hub; this merge group pulls ${image.source} by digest`,
+      `::warning title=${FALLBACK_WARNINGS[policy]}::${annotation(
+        `${image.name} (${image.upstream}) is not served by the CI mirror in this merge group (${policy}); pulling ${image.source} by digest`,
       )}\n`,
     );
   }
@@ -663,6 +727,7 @@ const required = mirrorRequired(process.env["GITHUB_EVENT_NAME"]);
 const mirrorAvailable = async (reference: string) => {
   const lookup = await inspectMirror(reference, inspectWithDocker, Bun.sleep);
   if (lookup.state === "available") {
+    logLookup(reference, mirrorLoginPresent(readDockerConfig()), "mirror");
     return true;
   }
   const fallback = mirrorFallback({
