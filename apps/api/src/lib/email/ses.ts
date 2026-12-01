@@ -1,7 +1,6 @@
 import { SendEmailCommand, SESv2Client } from "@aws-sdk/client-sesv2";
 import type { SendEmailCommandInput } from "@aws-sdk/client-sesv2";
-import { panic } from "better-result";
-import { createTransport } from "nodemailer";
+import { randomBytes } from "node:crypto";
 
 import type { EmailTransport, InlineImage } from "@/api/lib/email/transport";
 import { ConfigurationError } from "@/api/lib/errors/tagged-errors";
@@ -17,6 +16,31 @@ type SESTransportConfig = {
 
 // oxlint-disable-next-line unicorn/text-encoding-identifier-case -- IANA-standard name required by AWS SES API
 const SES_CHARSET = "UTF-8";
+const CRLF = "\r\n";
+const MIME_BASE64_LINE_LENGTH = 76;
+
+const stripHeaderBreaks = (value: string): string =>
+  value.replaceAll(/[\r\n]+/gu, " ").trim();
+
+const escapeHeaderParam = (value: string): string =>
+  stripHeaderBreaks(value).replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+
+const encodeHeaderValue = (value: string): string => {
+  const clean = stripHeaderBreaks(value);
+  if (/^[\x20-\x7e]*$/u.test(clean)) {
+    return clean;
+  }
+  return `=?UTF-8?B?${Buffer.from(clean, "utf-8").toString("base64")}?=`;
+};
+
+const wrapBase64 = (bytes: Uint8Array): string => {
+  const encoded = Buffer.from(bytes).toString("base64");
+  const lines: string[] = [];
+  for (let i = 0; i < encoded.length; i += MIME_BASE64_LINE_LENGTH) {
+    lines.push(encoded.slice(i, i + MIME_BASE64_LINE_LENGTH));
+  }
+  return lines.join(CRLF);
+};
 
 type SESMessageInput = Parameters<EmailTransport["send"]>[0];
 
@@ -24,7 +48,7 @@ type BuildRawInlineMessageOptions = Omit<SESMessageInput, "inlineImages"> & {
   inlineImages: readonly InlineImage[];
 };
 
-const buildRawInlineMessage = async ({
+const buildRawInlineMessage = ({
   from,
   to,
   subject,
@@ -32,31 +56,62 @@ const buildRawInlineMessage = async ({
   text,
   replyTo,
   inlineImages,
-}: BuildRawInlineMessageOptions): Promise<Uint8Array> => {
-  const transporter = createTransport({
-    streamTransport: true,
-    buffer: true,
-    newline: "windows",
+}: BuildRawInlineMessageOptions): Uint8Array => {
+  const altBoundary = `----stella-alt-${randomBytes(16).toString("hex")}`;
+  const relBoundary = `----stella-rel-${randomBytes(16).toString("hex")}`;
+
+  const headers = [
+    `From: ${stripHeaderBreaks(from)}`,
+    `To: ${stripHeaderBreaks(to)}`,
+    ...(replyTo === undefined
+      ? []
+      : [`Reply-To: ${stripHeaderBreaks(replyTo)}`]),
+    `Subject: ${encodeHeaderValue(subject)}`,
+    "MIME-Version: 1.0",
+    `Content-Type: multipart/alternative; boundary="${altBoundary}"`,
+  ];
+
+  const inlineParts = inlineImages.map((image) => {
+    const filename = escapeHeaderParam(image.filename);
+    const contentId = stripHeaderBreaks(image.contentId).replaceAll(
+      /[<>]/gu,
+      "",
+    );
+    const contentType = stripHeaderBreaks(image.contentType);
+    return [
+      `--${relBoundary}`,
+      `Content-Type: ${contentType}; name="${filename}"`,
+      `Content-ID: <${contentId}>`,
+      "Content-Transfer-Encoding: base64",
+      `Content-Disposition: inline; filename="${filename}"`,
+      "",
+      wrapBase64(image.content),
+    ].join(CRLF);
   });
-  const info = await transporter.sendMail({
-    from,
-    to,
-    subject,
-    html,
-    text,
-    ...(replyTo === undefined ? {} : { replyTo }),
-    attachments: inlineImages.map((image) => ({
-      cid: image.contentId,
-      filename: image.filename,
-      contentType: image.contentType,
-      contentDisposition: "inline" as const,
-      content: Buffer.from(image.content),
-    })),
-  });
-  if (!(info.message instanceof Uint8Array)) {
-    return panic("Expected buffered MIME message from streamTransport");
-  }
-  return info.message;
+
+  const mime = [
+    ...headers,
+    "",
+    `--${altBoundary}`,
+    "Content-Type: text/plain; charset=utf-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    wrapBase64(Buffer.from(text, "utf-8")),
+    `--${altBoundary}`,
+    `Content-Type: multipart/related; type="text/html"; boundary="${relBoundary}"`,
+    "",
+    `--${relBoundary}`,
+    "Content-Type: text/html; charset=utf-8",
+    "Content-Transfer-Encoding: base64",
+    "",
+    wrapBase64(Buffer.from(html, "utf-8")),
+    ...inlineParts,
+    `--${relBoundary}--`,
+    `--${altBoundary}--`,
+    "",
+  ].join(CRLF);
+
+  return Buffer.from(mime, "utf-8");
 };
 
 type BuildSesSendEmailInputOptions = {
@@ -64,10 +119,10 @@ type BuildSesSendEmailInputOptions = {
   configurationSetName?: string;
 };
 
-export const buildSesSendEmailInput = async ({
+export const buildSesSendEmailInput = ({
   message,
   configurationSetName,
-}: BuildSesSendEmailInputOptions): Promise<SendEmailCommandInput> => {
+}: BuildSesSendEmailInputOptions): SendEmailCommandInput => {
   const { from, to, subject, html, text, replyTo, inlineImages } = message;
   const hasInlineImages = inlineImages !== undefined && inlineImages.length > 0;
 
@@ -76,7 +131,7 @@ export const buildSesSendEmailInput = async ({
     // multipart/mixed sibling of multipart/alternative, causing Apple Mail to
     // render the image both at its cid: reference and again below the body.
     // Raw MIME nests inline parts inside multipart/related with text/html.
-    const rawData = await buildRawInlineMessage({
+    const rawData = buildRawInlineMessage({
       from,
       to,
       subject,
@@ -148,7 +203,7 @@ export const createSESTransport = (
 
   return {
     async send(message) {
-      const input = await buildSesSendEmailInput({
+      const input = buildSesSendEmailInput({
         message,
         ...(config.configurationSetName === undefined
           ? {}

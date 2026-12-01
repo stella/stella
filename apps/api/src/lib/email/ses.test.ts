@@ -16,8 +16,8 @@ const baseMessage = {
 };
 
 describe("buildSesSendEmailInput", () => {
-  test("uses Content.Simple when there are no inline images", async () => {
-    const input = await buildSesSendEmailInput({
+  test("uses Content.Simple when there are no inline images", () => {
+    const input = buildSesSendEmailInput({
       message: {
         ...baseMessage,
         replyTo: "support@stella.test",
@@ -33,8 +33,8 @@ describe("buildSesSendEmailInput", () => {
     expect(input.Content?.Raw).toBeUndefined();
   });
 
-  test("uses Content.Raw with multipart/related, base64 encoding, and no multipart/mixed for inline images", async () => {
-    const input = await buildSesSendEmailInput({
+  test("uses Content.Raw with multipart/related, base64 encoding, and no multipart/mixed for inline images", () => {
+    const input = buildSesSendEmailInput({
       message: {
         ...baseMessage,
         replyTo: "support@stella.test",
@@ -71,9 +71,36 @@ describe("buildSesSendEmailInput", () => {
     expect(mime).toContain("Content-ID: <sign-in-location-map>");
     expect(mime).toContain("Content-Transfer-Encoding: base64");
     expect(mime).toContain(
-      "Content-Disposition: inline; filename=sign-in-location.png",
+      'Content-Disposition: inline; filename="sign-in-location.png"',
     );
     expect(mime).toContain("iVBORw0KGgo=");
     expect(mime).toContain("Reply-To: support@stella.test");
+  });
+
+  test("RFC 2047 encodes non-ASCII subjects in raw MIME headers", () => {
+    const input = buildSesSendEmailInput({
+      message: {
+        ...baseMessage,
+        subject: "Nové přihlášení k vašemu účtu",
+        inlineImages: [
+          {
+            contentId: "sign-in-location-map",
+            filename: "sign-in-location.png",
+            contentType: "image/png",
+            content: PNG_SIGNATURE,
+          },
+        ],
+      },
+    });
+
+    const rawBytes = input.Content?.Raw?.Data;
+    expect(rawBytes).toBeInstanceOf(Uint8Array);
+    if (!(rawBytes instanceof Uint8Array)) {
+      return;
+    }
+
+    const mime = new TextDecoder().decode(rawBytes);
+    const expectedSubject = `Subject: =?UTF-8?B?${Buffer.from("Nové přihlášení k vašemu účtu", "utf-8").toString("base64")}?=`;
+    expect(mime).toContain(expectedSubject);
   });
 });
