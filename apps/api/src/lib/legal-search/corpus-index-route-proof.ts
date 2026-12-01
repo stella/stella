@@ -572,7 +572,7 @@ const censusPage = async (
       return done(started, null);
     case "range_idle":
       if (started.restarted !== null) {
-        logPassRestart({
+        logCorpusIndexRoutePassRestart({
           route,
           pass: started.pass,
           restarted: started.restarted,
