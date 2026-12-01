@@ -123,6 +123,12 @@ export const measureRequestWork = async <T>({
     database,
     // Pages are the gate here; time is not resampled.
     overTimeAllowance: () => false,
+    // A parallel plan's page count depends on timing: each participant that
+    // gets outer rows builds its own copy of an unshared hash, so the calendar
+    // walk read 4522, 4545 or 4568 pages on identical code as one, two or
+    // three of them did. The gate compares pages at N and 2N, so it plans
+    // serially; production planning keeps its workers.
+    plannerOverrides: { max_parallel_workers_per_gather: "0" },
     run: async (measuredDatabase) =>
       await run(measuredCaseLawDb(measuredDatabase, onRead)),
   });
