@@ -14,6 +14,7 @@ import {
 import { PROVISION_CITATION_PROFILES } from "./provision-citation-profiles";
 import {
   renderProvisionAnchor,
+  renderSubdivisionCitation,
   resolveProvisionCitation,
 } from "./provision-citation-resolve";
 import { SK_PROFILE } from "./sk-provision-citation-profile";
@@ -198,6 +199,14 @@ describe("a profile a reader may be built from", () => {
       "rangeConnectors: a blank spelling",
     ],
     [
+      "a blank month name",
+      {
+        ...CZ_PROFILE,
+        versionGrammar: { ...CZ_PROFILE.versionGrammar, monthNames: { "": 1 } },
+      },
+      "monthNames: a blank spelling",
+    ],
+    [
       "a blank collection spelling",
       {
         ...CZ_PROFILE,
@@ -277,6 +286,113 @@ describe("the registered profiles", () => {
       point: null,
     } as const;
     // @ts-expect-error an unchecked profile is not a readable one
-    expect(renderProvisionAnchor(CZ_PROFILE, path)).toBe("par_5-odst_1");
+    expect(() => renderProvisionAnchor(CZ_PROFILE, path)).not.toThrow();
+    const copy = {
+      ...PROVISION_CITATION_PROFILES.CZE,
+      subdivisionOrder: [],
+    };
+    expect(() => renderProvisionAnchor(copy, path)).toThrow(
+      "must pass readableProfile",
+    );
+    expect(() => renderSubdivisionCitation(copy, path)).toThrow(
+      "must pass readableProfile",
+    );
   });
+
+  test("a checked profile cannot be changed", () => {
+    const profile = PROVISION_CITATION_PROFILES.CZE;
+    expect(() => {
+      // @ts-expect-error a checked profile is read-only
+      profile.subdivisionOrder = [];
+    }).toThrow(TypeError);
+    expect(() => {
+      // @ts-expect-error a checked profile is read-only all the way down
+      profile.sectionTerms[0] = { text: "x", unit: "section" };
+    }).toThrow(TypeError);
+    expect(profile.subdivisionOrder).toBeUndefined();
+  });
+});
+
+/**
+ * Strings in a profile that no reader matches text against: names, codes,
+ * stored identities, enum values and dates. Every other string must be in
+ * a list the blank check covers.
+ */
+const NOT_MATCHED = [
+  /^jurisdiction$/u,
+  /^language$/u,
+  /^anchor\./u,
+  /\.identifier\.collection$/u,
+  /^collections\.\d+\.canonical$/u,
+  /\.unit$/u,
+  /^subdivisionTerms\.\d+\.level$/u,
+  /^versionGrammar\.dateStatements\.\d+\.relation$/u,
+  /\.cited(?:From|Until)$/u,
+  /^titleHeads\.\d+\.nominative$/u,
+  /^ordinalWords\.[^.]+$/u,
+  // Named numbers, not records keyed by a spelling.
+  /\.identifier\.(?:number|year)$/u,
+  /^(?:earliestYear|maxActGapChars|twoDigitYearPivot)$/u,
+];
+
+type StringSite = { path: string; key: boolean };
+
+/** Every string a profile holds, values and record keys, by path. */
+const stringSites = (value: unknown, path = ""): StringSite[] => {
+  if (typeof value === "string") {
+    return [{ path, key: false }];
+  }
+  if (typeof value !== "object" || value === null || value instanceof RegExp) {
+    return [];
+  }
+  return Object.entries(value).flatMap(([name, child]) => {
+    const at = path === "" ? name : `${path}.${name}`;
+    const keySite =
+      Array.isArray(value) || typeof child !== "number"
+        ? []
+        : [{ path: at, key: true }];
+    return [...keySite, ...stringSites(child, at)];
+  });
+};
+
+/** A copy of the profile with the string at `path` (or that record key) blank. */
+const blanked = (profile: JurisdictionProfile, { path, key }: StringSite) => {
+  const copy: unknown = structuredClone(profile);
+  const parts = path.split(".");
+  const last = parts.at(-1) ?? "";
+  let parent: unknown = copy;
+  for (const part of parts.slice(0, -1)) {
+    parent = (parent as Record<string, unknown>)[part];
+  }
+  const record = parent as Record<string, unknown>;
+  if (key) {
+    record[""] = record[last];
+    Reflect.deleteProperty(record, last);
+  } else {
+    record[last] = "";
+  }
+  return copy as JurisdictionProfile;
+};
+
+describe("the blank check", () => {
+  test.each([
+    ["Czech", CZ_PROFILE],
+    ["Slovak", SK_PROFILE],
+  ] as const)(
+    "covers every string the %s profile matches text against",
+    (_name, profile) => {
+      const uncovered = stringSites(profile)
+        .filter(
+          ({ path }) => !NOT_MATCHED.some((pattern) => pattern.test(path)),
+        )
+        .filter(
+          (site) =>
+            !provisionProfileProblems(blanked(profile, site)).some((problem) =>
+              problem.endsWith("a blank spelling"),
+            ),
+        )
+        .map(({ path, key }) => (key ? `${path} (key)` : path));
+      expect(uncovered).toEqual([]);
+    },
+  );
 });

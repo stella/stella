@@ -11,6 +11,7 @@ import {
   type ActTitleSpec,
   ANCHORED_SUBDIVISION_LEVELS,
   formatWorkIdentifier,
+  isReadableProfile,
   type JurisdictionProfile,
   type ReadableProfile,
   readableProfile,
@@ -466,6 +467,16 @@ type ProvisionPath = Pick<
   "unit" | "section" | "sectionSuffix" | "subsection" | "letter" | "point"
 >;
 
+/**
+ * Refuse a profile no check registered: a copy of a checked one keeps its
+ * type but not its check.
+ */
+const checked = (profile: ReadableProfile): void => {
+  if (!isReadableProfile(profile)) {
+    panic("A provision profile must pass readableProfile before it is read");
+  }
+};
+
 type AnchoredSubdivisionLevel = (typeof ANCHORED_SUBDIVISION_LEVELS)[number];
 
 const isAnchoredLevel = (
@@ -487,6 +498,7 @@ export const renderSubdivisionCitation = (
   profile: ReadableProfile,
   path: SubdivisionPath,
 ): string => {
+  checked(profile);
   const terms = profile.citationTerms;
   const parts: string[] = [];
   for (const level of anchoredLevelsInOrder(profile)) {
@@ -526,6 +538,7 @@ export const renderProvisionAnchor = (
   profile: ReadableProfile,
   resolved: ProvisionPath,
 ): string => {
+  checked(profile);
   const scheme = profile.anchor;
   const segments = [
     `${statuteAnchorKindPrefix(scheme, resolved.unit)}${String(resolved.section)}${resolved.sectionSuffix ?? ""}`,
@@ -550,6 +563,7 @@ const parseAnchor = (
   profile: ReadableProfile,
   anchor: string,
 ): ProvisionPath | null => {
+  checked(profile);
   const scheme = profile.anchor;
   const [head, ...rest] = anchor.split(scheme.segmentSeparator);
   const unit = SECTION_UNITS.find((candidate) =>

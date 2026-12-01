@@ -323,8 +323,12 @@ const spellingKey = (text: string) =>
     .toLowerCase()
     .replace(/\.$/u, "");
 
-/** Every list of spellings a reader compiles into a pattern. */
-const spellingLists = (
+/**
+ * Every list of spellings a reader compiles into a pattern or matches text
+ * against, by name. Exported for the test that walks a profile's strings, so
+ * a new list cannot be left out of the blank check.
+ */
+export const spellingLists = (
   profile: JurisdictionProfile,
 ): Readonly<Record<string, readonly string[]>> => ({
   sectionTerms: profile.sectionTerms.map(({ text }) => text),
@@ -343,7 +347,12 @@ const spellingLists = (
   dateStatements: profile.versionGrammar.dateStatements.map(
     ({ prefix }) => prefix,
   ),
-  amendingClause: profile.amendingClause.openers,
+  amendingClauseOpeners: profile.amendingClause.openers,
+  amendedActStems: profile.amendingClause.amendedActStems,
+  monthNames: Object.keys(profile.versionGrammar.monthNames),
+  ordinalWords: Object.keys(profile.ordinalWords),
+  citationTerms: Object.values(profile.citationTerms),
+  sentenceAbbreviations: profile.sentenceAbbreviations,
 });
 
 /** Spellings one reader cannot tell apart but the profile gives two meanings. */
@@ -422,29 +431,69 @@ export const provisionProfileProblems = (
   return problems;
 };
 
+/** A type every part of which is read-only; a pattern stays a pattern. */
+export type DeepReadonly<T> = T extends RegExp
+  ? T
+  : T extends readonly (infer Item)[]
+    ? readonly DeepReadonly<Item>[]
+    : T extends object
+      ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
+      : T;
+
+/** The profiles `readableProfile` checked, by identity. */
+const READABLE = new WeakSet<object>();
+
+/** Freeze every plain object and array a profile holds, in place. */
+const deepFreeze = (value: unknown): void => {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    value instanceof RegExp ||
+    Object.isFrozen(value)
+  ) {
+    return;
+  }
+  Object.freeze(value);
+  for (const child of Object.values(value)) {
+    deepFreeze(child);
+  }
+};
+
 const readableProfileSchema = v.pipe(
-  v.custom<JurisdictionProfile>(
-    (input) => typeof input === "object" && input !== null,
+  v.custom<DeepReadonly<JurisdictionProfile>>(
+    (input) =>
+      typeof input === "object" && input !== null && READABLE.has(input),
   ),
-  v.check((profile) => provisionProfileProblems(profile).length === 0),
   v.brand("ReadableProfile"),
 );
 
 /**
- * A profile that passed `provisionProfileProblems`. Only `readableProfile`
- * makes one, so a reader that takes it never sees an unchecked profile.
+ * A profile `readableProfile` checked and froze. The check is a runtime fact:
+ * a copy (a spread with another order) is a new object no check registered,
+ * and readers that take this type refuse it.
  */
 export type ReadableProfile = v.InferOutput<typeof readableProfileSchema>;
 
-/** The profile, checked; panics naming every problem it has. */
+/** Whether `profile` is one `readableProfile` checked: one identity lookup. */
+export const isReadableProfile = (profile: object): boolean =>
+  READABLE.has(profile);
+
+/**
+ * The profile, checked and deep-frozen in place; panics naming every
+ * problem it has.
+ */
 export const readableProfile = (
   profile: JurisdictionProfile,
 ): ReadableProfile => {
-  const problems = provisionProfileProblems(profile);
-  if (problems.length > 0) {
-    return panic(
-      `Provision profile ${profile.jurisdiction} is unreadable: ${problems.join("; ")}`,
-    );
+  if (!READABLE.has(profile)) {
+    const problems = provisionProfileProblems(profile);
+    if (problems.length > 0) {
+      return panic(
+        `Provision profile ${profile.jurisdiction} is unreadable: ${problems.join("; ")}`,
+      );
+    }
+    deepFreeze(profile);
+    READABLE.add(profile);
   }
   return v.parse(readableProfileSchema, profile);
 };
