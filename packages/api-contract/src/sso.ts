@@ -48,6 +48,49 @@ export const isSsoCallbackErrorCode = (
   value: string,
 ): value is SsoCallbackErrorCode => SSO_CALLBACK_ERROR_CODE_SET.has(value);
 
+/**
+ * A provider's direct sign-in link: the web's `/auth` page offering that
+ * provider's sign-in button.
+ */
+export const ssoLaunchUrl = ({
+  origin,
+  providerId,
+}: {
+  origin: string;
+  providerId: string;
+}): URL => {
+  const url = new URL("/auth", origin);
+  url.searchParams.set("sso", providerId);
+  return url;
+};
+
+/**
+ * The `/auth` search parameter, and its one value, with which the API's
+ * assertion consumer sends the browser back when the identity provider
+ * started the sign-in: the page then starts that provider's sign-in at once.
+ */
+export const SSO_PROVIDER_START_PARAM = "ssoStart";
+export const SSO_PROVIDER_START_VALUE = "provider";
+
+/** Where the assertion consumer sends a provider-started sign-in. */
+export const ssoProviderStartUrl = (launch: {
+  origin: string;
+  providerId: string;
+}): URL => {
+  const url = ssoLaunchUrl(launch);
+  url.searchParams.set(SSO_PROVIDER_START_PARAM, SSO_PROVIDER_START_VALUE);
+  return url;
+};
+
+/**
+ * The sign-in request field the page sends when it starts a sign-in on its
+ * own. The API admits it only in the browser the assertion consumer just
+ * sent back, for the same provider, and otherwise refuses it with
+ * {@link SSO_PROVIDER_START_REFUSED_CODE}.
+ */
+export const SSO_PROVIDER_START_FIELD = "providerStart";
+export const SSO_PROVIDER_START_REFUSED_CODE = "sso_provider_start_refused";
+
 /** Whether an organization requires SSO for member access. */
 /**
  * Where the web's SSO sign-in asks the identity provider's callback to send

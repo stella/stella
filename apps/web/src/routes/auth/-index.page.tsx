@@ -26,6 +26,9 @@ export function SignInPage() {
   const entryMethod = route.useSearch({ select: (s) => s.method });
   const ssoProviderId = route.useSearch({ select: (s) => s.sso });
   const ssoError = route.useSearch({ select: (s) => s.error });
+  const ssoProviderStart = route.useSearch({
+    select: (s) => s.ssoStart !== undefined,
+  });
   const location = useLocation({
     select: ({ hash, searchStr }) => ({ hash, searchStr }),
   });
@@ -42,6 +45,7 @@ export function SignInPage() {
         redirectTo={redirectTo}
         ssoError={ssoError}
         ssoProviderId={ssoProviderId}
+        ssoProviderStart={ssoProviderStart}
       />
       {DevQuickStartButton === null ? null : (
         <Suspense fallback={null}>

@@ -916,7 +916,7 @@
           "createAppRail": "Rakenduse loomine Entras",
           "createAppTitle": "Looge Entras rakendus stella jaoks",
           "entityIdNote": "Asendage vaikeväärtus, kui see on olemas",
-          "signOnNote": "Paani jaoks rakenduses Microsoft My Apps",
+          "signOnNote": "Võib jätta tühjaks: paan rakenduses Microsoft My Apps töötab mõlemal juhul",
           "spValuesIntro": "Klõpsake Entras jaotises <b>Basic SAML Configuration</b> nuppu <b>Edit</b> ja sisestage need väärtused. Jätke muud väljad tühjaks.",
           "spValuesRail": "Väärtuste kopeerimine Entrasse",
           "spValuesTitle": "Kopeerige rakenduse stella väärtused Entrasse"

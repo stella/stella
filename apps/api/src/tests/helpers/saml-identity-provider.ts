@@ -86,8 +86,11 @@ export type AuthnRequest = {
 };
 
 export type SamlResponseOptions = {
-  /** The AuthnRequest the response answers. */
-  request: AuthnRequest;
+  /**
+   * The AuthnRequest the response answers; null when the identity provider
+   * starts the sign-in itself (a click on the app's tile), answering none.
+   */
+  request: AuthnRequest | null;
   /** The service provider's entity ID, the assertion's audience. */
   audience: string;
   /** The assertion consumer service URL, the response's destination. */
@@ -182,10 +185,13 @@ const directoryValue = (
  * setting applies. Any other format is an error.
  */
 const issueNameId = (
-  request: AuthnRequest,
+  request: AuthnRequest | null,
   user: DirectoryUser,
   claim: NameIdClaim,
 ): { value: string; format: NameIdFormat } => {
+  if (request === null) {
+    return { value: directoryValue(user, claim.source), format: claim.format };
+  }
   switch (request.nameIdFormat) {
     case null:
       return {
@@ -265,7 +271,11 @@ export const createSamlIdentityProvider = async ({
     const notOnOrAfter = issuedAt + 60 * 60_000;
     const iso = (ms: number) => new Date(ms).toISOString();
     const assertionId = samlId();
-    const inResponseTo = options.request.id;
+    // An unsolicited response carries no InResponseTo at all.
+    const inResponseTo =
+      options.request === null
+        ? ""
+        : ` InResponseTo="${escapeXml(options.request.id)}"`;
     const nameId = issueNameId(options.request, assertion.user, nameIdClaim);
     const attributes = Object.entries(assertion.attributes)
       .map(
@@ -274,13 +284,13 @@ export const createSamlIdentityProvider = async ({
       )
       .join("");
     const xml =
-      `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="${samlId()}" Version="2.0" IssueInstant="${iso(issuedAt)}" Destination="${escapeXml(options.acsUrl)}" InResponseTo="${escapeXml(inResponseTo)}">` +
+      `<samlp:Response xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol" ID="${samlId()}" Version="2.0" IssueInstant="${iso(issuedAt)}" Destination="${escapeXml(options.acsUrl)}"${inResponseTo}>` +
       `<Issuer xmlns="urn:oasis:names:tc:SAML:2.0:assertion">${escapeXml(issuer)}</Issuer>` +
       `<samlp:Status><samlp:StatusCode Value="urn:oasis:names:tc:SAML:2.0:status:Success"/></samlp:Status>` +
       `<Assertion xmlns="urn:oasis:names:tc:SAML:2.0:assertion" ID="${assertionId}" IssueInstant="${iso(issuedAt)}" Version="2.0">` +
       `<Issuer>${escapeXml(issuer)}</Issuer>` +
       `<Subject><NameID Format="${nameId.format}">${escapeXml(nameId.value)}</NameID>` +
-      `<SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><SubjectConfirmationData InResponseTo="${escapeXml(inResponseTo)}" NotOnOrAfter="${iso(notOnOrAfter)}" Recipient="${escapeXml(options.acsUrl)}"/></SubjectConfirmation></Subject>` +
+      `<SubjectConfirmation Method="urn:oasis:names:tc:SAML:2.0:cm:bearer"><SubjectConfirmationData${inResponseTo} NotOnOrAfter="${iso(notOnOrAfter)}" Recipient="${escapeXml(options.acsUrl)}"/></SubjectConfirmation></Subject>` +
       `<Conditions NotBefore="${iso(notBefore)}" NotOnOrAfter="${iso(notOnOrAfter)}"><AudienceRestriction><Audience>${escapeXml(options.audience)}</Audience></AudienceRestriction></Conditions>` +
       `<AttributeStatement>${attributes}</AttributeStatement>` +
       `<AuthnStatement AuthnInstant="${iso(issuedAt)}" SessionIndex="${assertionId}"><AuthnContext><AuthnContextClassRef>urn:oasis:names:tc:SAML:2.0:ac:classes:Password</AuthnContextClassRef></AuthnContext></AuthnStatement>` +

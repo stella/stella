@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
 import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
@@ -6,6 +6,7 @@ import { useTranslations } from "use-intl";
 
 import {
   isSsoCallbackErrorCode,
+  SSO_PROVIDER_START_REFUSED_CODE,
   ssoSignInReturnUrls,
 } from "@stll/api-contract/sso";
 import type {
@@ -13,6 +14,7 @@ import type {
   SsoCallbackErrorCode,
 } from "@stll/api-contract/sso";
 import { Button } from "@stll/ui/button";
+import { useMountEffect } from "@stll/ui/effects";
 import { Field, FieldError } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { Input } from "@stll/ui/input";
@@ -45,12 +47,32 @@ type SsoSignInSectionProps = {
   redirectTo: string;
   ssoProviderId?: string | undefined;
   ssoError?: string | undefined;
+  /**
+   * The identity provider started this sign-in: start the provider's sign-in
+   * without waiting for a click. The API admits that only in the browser its
+   * assertion consumer just sent here; anywhere else the button stays.
+   */
+  ssoProviderStart?: boolean | undefined;
+};
+
+/** Starts a provider-started sign-in once, when it mounts. */
+const StartProviderSignIn = ({ start }: { start: () => void }) => {
+  const started = useRef(false);
+  useMountEffect(() => {
+    if (started.current) {
+      return;
+    }
+    started.current = true;
+    start();
+  });
+  return null;
 };
 
 export const SsoSignInSection = ({
   redirectTo,
   ssoProviderId,
   ssoError,
+  ssoProviderStart = false,
 }: SsoSignInSectionProps) => {
   const t = useTranslations();
   const capabilitiesQuery = useQuery(
@@ -75,6 +97,7 @@ export const SsoSignInSection = ({
   const [lookupError, setLookupError] = useState<string | null>(null);
   const [discovered, setDiscovered] = useState<PublicSsoProviderOption[]>([]);
   const [busy, setBusy] = useState(false);
+  const [providerStart, setProviderStart] = useState(ssoProviderStart);
 
   const directProviderQuery = useQuery(
     resourceQueryOptions(
@@ -112,6 +135,7 @@ export const SsoSignInSection = ({
   const launchProvider = async (
     provider: Pick<PublicSsoProviderOption, "providerId" | "protocol">,
     loginHint?: string,
+    startedByProvider = false,
   ) => {
     setBusy(true);
     setLookupError(null);
@@ -124,9 +148,16 @@ export const SsoSignInSection = ({
         redirectTo,
       }),
       ...(loginHint !== undefined ? { loginHint } : {}),
+      ...(startedByProvider ? { providerStart: true } : {}),
     });
     if (result.isErr()) {
       setBusy(false);
+      setProviderStart(false);
+      // Not the browser the provider-started sign-in came back to: the
+      // button below starts it as from the plain launch link.
+      if (result.error.code === SSO_PROVIDER_START_REFUSED_CODE) {
+        return;
+      }
       notifyUserError(result.error, t("auth.sso.errors.signInFailed"));
       return;
     }
@@ -215,6 +246,17 @@ export const SsoSignInSection = ({
             </Button>
           ))}
         </div>
+      )}
+
+      {directProvider !== undefined && providerStart && (
+        <StartProviderSignIn
+          start={() => {
+            detached(
+              launchProvider(directProvider, undefined, true),
+              "sso-sign-in.launch-provider-started",
+            );
+          }}
+        />
       )}
 
       {directProvider !== undefined && (

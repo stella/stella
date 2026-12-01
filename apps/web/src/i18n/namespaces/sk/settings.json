@@ -916,7 +916,7 @@
           "createAppRail": "Vytvoriť aplikáciu v Entra",
           "createAppTitle": "Vytvorte aplikáciu stella v Entra",
           "entityIdNote": "Nahraďte prípadnú predvolenú hodnotu",
-          "signOnNote": "Pre dlaždicu v Microsoft My Apps",
+          "signOnNote": "Môže zostať prázdne: dlaždica v Microsoft My Apps funguje aj tak",
           "spValuesIntro": "V Entra kliknite v časti <b>Basic SAML Configuration</b> na <b>Edit</b> a zadajte tieto hodnoty. Ostatné polia nechajte prázdne.",
           "spValuesRail": "Skopírovať hodnoty do Entra",
           "spValuesTitle": "Skopírujte hodnoty z aplikácie stella do Entra"

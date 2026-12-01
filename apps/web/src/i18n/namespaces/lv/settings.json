@@ -916,7 +916,7 @@
           "createAppRail": "Lietotnes izveide pakalpojumā Entra",
           "createAppTitle": "Izveidojiet lietotni stella pakalpojumā Entra",
           "entityIdNote": "Aizstājiet noklusējuma vērtību, ja tāda ir",
-          "signOnNote": "Elementam pakalpojumā Microsoft My Apps",
+          "signOnNote": "Var atstāt tukšu: elements pakalpojumā Microsoft My Apps darbojas jebkurā gadījumā",
           "spValuesIntro": "Pakalpojumā Entra sadaļā <b>Basic SAML Configuration</b> noklikšķiniet uz <b>Edit</b> un ievadiet šīs vērtības. Pārējos laukus atstājiet tukšus.",
           "spValuesRail": "Vērtību kopēšana uz Entra",
           "spValuesTitle": "Nokopējiet lietotnes stella vērtības pakalpojumā Entra"

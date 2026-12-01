@@ -916,7 +916,7 @@
           "createAppRail": "Utwórz aplikację w Entra",
           "createAppTitle": "Utwórz aplikację stella w Entra",
           "entityIdNote": "Zastąp ewentualną wartość domyślną",
-          "signOnNote": "Dla kafelka w Microsoft My Apps",
+          "signOnNote": "Można pozostawić puste: kafelek w Microsoft My Apps działa w obu przypadkach",
           "spValuesIntro": "W Entra kliknij <b>Edit</b> w sekcji <b>Basic SAML Configuration</b> i wprowadź te wartości. Pozostałe pola pozostaw puste.",
           "spValuesRail": "Skopiuj wartości do Entra",
           "spValuesTitle": "Skopiuj wartości z aplikacji stella do Entra"

@@ -916,7 +916,7 @@
           "createAppRail": "Criar o aplicativo no Entra",
           "createAppTitle": "Crie um aplicativo para o stella no Entra",
           "entityIdNote": "Substitua qualquer valor padrão",
-          "signOnNote": "Para o bloco no Microsoft My Apps",
+          "signOnNote": "Pode ficar em branco: o bloco no Microsoft My Apps funciona de qualquer forma",
           "spValuesIntro": "No Entra, clique em <b>Edit</b> em <b>Basic SAML Configuration</b> e insira estes valores. Deixe os demais campos vazios.",
           "spValuesRail": "Copiar valores para o Entra",
           "spValuesTitle": "Copie os valores do stella para o Entra"

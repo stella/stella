@@ -916,7 +916,7 @@
           "createAppRail": "إنشاء التطبيق في Entra",
           "createAppTitle": "أنشئ تطبيقا لـ stella في Entra",
           "entityIdNote": "استبدل أي قيمة افتراضية",
-          "signOnNote": "للمربع في Microsoft My Apps",
+          "signOnNote": "يمكن تركه فارغًا: يعمل المربع في Microsoft My Apps في كلتا الحالتين",
           "spValuesIntro": "في Entra، انقر على <b>Edit</b> ضمن <b>Basic SAML Configuration</b> وأدخل هذه القيم. اترك الحقول الأخرى فارغة.",
           "spValuesRail": "نسخ القيم إلى Entra",
           "spValuesTitle": "انسخ قيم stella إلى Entra"

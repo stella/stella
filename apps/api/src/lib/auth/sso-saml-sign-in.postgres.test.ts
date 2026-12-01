@@ -4,7 +4,12 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { OrganizationSsoProvisioningMode } from "@stll/api-contract/sso";
-import { ssoSignInReturnUrls } from "@stll/api-contract/sso";
+import {
+  SSO_PROVIDER_START_FIELD,
+  SSO_PROVIDER_START_REFUSED_CODE,
+  ssoProviderStartUrl,
+  ssoSignInReturnUrls,
+} from "@stll/api-contract/sso";
 
 import {
   account,
@@ -159,6 +164,12 @@ const SIGN_IN_PAGE_RETURN: SamlReturn = {
 const startSamlSignIn = async (
   { provider }: SamlProviderFixture,
   returnTo: SamlReturn = SIGN_IN_PAGE_RETURN,
+  browser: {
+    /** The cookies this browser holds for the API. */
+    cookieHeader?: string;
+    /** The page starts the sign-in on its own. */
+    providerStart?: boolean;
+  } = {},
 ) => {
   const address = `203.0.113.${String(Math.floor(Math.random() * 254) + 1)}`;
   const started = await getAuth().handler(
@@ -168,10 +179,16 @@ const startSamlSignIn = async (
         "content-type": "application/json",
         origin: new URL(env.FRONTEND_URL).origin,
         [AUTH_CLIENT_ADDRESS_HEADER]: address,
+        ...(browser.cookieHeader === undefined
+          ? {}
+          : { cookie: browser.cookieHeader }),
       },
       body: JSON.stringify({
         providerId: provider.providerId,
         providerType: "saml",
+        ...(browser.providerStart === true
+          ? { [SSO_PROVIDER_START_FIELD]: true }
+          : {}),
         callbackURL: returnTo.callbackURL,
         errorCallbackURL: returnTo.errorCallbackURL,
         ...(returnTo.oauthQuery === undefined
@@ -248,6 +265,7 @@ const postToAcs = async (
     .join("; ");
   return {
     browser: browserJar(consumed),
+    setCookies: consumed.headers.getSetCookie(),
     status: consumed.status,
     location: new URL(consumed.headers.get("location") ?? "", env.FRONTEND_URL),
     current: cookieHeader === "" ? null : await sessionOf(cookieHeader),
@@ -779,6 +797,222 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           });
           expect(withCookie.location.searchParams.get("error")).toBeNull();
           expect(withCookie.current?.user.email).toBe(email);
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+    });
+
+    // A click on the app's tile in the identity provider's portal posts a
+    // response that answers no request. It never signs anyone in: the browser
+    // is sent to start that provider's sign-in here, which completes without
+    // a prompt because the person is signed in at the identity provider.
+    describe("a sign-in the identity provider starts", () => {
+      /** The identity provider's response to no request. */
+      const unsolicitedResponse = (
+        { provider, idp }: SamlProviderFixture,
+        assertion: SamlAssertion,
+        options: { foreignKey?: boolean } = {},
+      ) =>
+        idp.respond(assertion, {
+          ...options,
+          request: null,
+          audience:
+            provider.spMetadataUrl ?? panic("a SAML provider has an entity ID"),
+          acsUrl: provider.acsUrl ?? panic("a SAML provider has an ACS URL"),
+        });
+
+      /**
+       * A browser posting a response to an ACS URL cross-site, with no
+       * RelayState, carrying `cookieHeader`.
+       */
+      const postUnsolicited = async (
+        acsUrl: string,
+        samlResponse: string,
+        cookieHeader = "",
+      ) => {
+        const response = await getAuth().handler(
+          new Request(acsUrl, {
+            method: "POST",
+            headers: {
+              "content-type": "application/x-www-form-urlencoded",
+              origin: "https://login.microsoftonline.com",
+              "sec-fetch-site": "cross-site",
+              [AUTH_CLIENT_ADDRESS_HEADER]: `198.51.100.${String(Math.floor(Math.random() * 254) + 1)}`,
+              ...(cookieHeader === "" ? {} : { cookie: cookieHeader }),
+            },
+            body: new URLSearchParams({
+              SAMLResponse: samlResponse,
+            }).toString(),
+          }),
+        );
+        const sessionCookies = cookiePairs(response)
+          .map(([cookieName, value]) => `${cookieName}=${value}`)
+          .join("; ");
+        return {
+          status: response.status,
+          location: new URL(
+            response.headers.get("location") ?? "",
+            env.FRONTEND_URL,
+          ),
+          /** The cookies the browser's next cross-site post carries. */
+          cookieHeader: crossSiteCookieHeader(response),
+          current:
+            sessionCookies === "" ? null : await sessionOf(sessionCookies),
+        };
+      };
+
+      const acsUrlOf = ({ provider }: SamlProviderFixture) =>
+        provider.acsUrl ?? panic("a SAML provider has an ACS URL");
+
+      /** The SSO identities the fixture's provider holds. */
+      const providerAccounts = async ({ provider }: SamlProviderFixture) =>
+        await rootDb
+          .select({ id: account.id })
+          .from(account)
+          .where(eq(account.providerId, provider.providerId));
+
+      test("the response is sent back to start here, and the round trip signs the person in", async () => {
+        const fixture = await samlFixture("idp-start", "jit_active");
+        try {
+          const person = directoryUser(`ada-${unique()}@${fixture.domain}`);
+          const unsolicited = await postUnsolicited(
+            acsUrlOf(fixture),
+            unsolicitedResponse(fixture, entraAssertion(person)),
+          );
+          expect(unsolicited.status).toBe(303);
+          expect(unsolicited.location.href).toBe(
+            ssoProviderStartUrl({
+              origin: env.FRONTEND_URL,
+              providerId: fixture.provider.providerId,
+            }).href,
+          );
+          // The unsolicited assertion itself signed no one in.
+          expect(unsolicited.current).toBeNull();
+          expect(await userByEmail(person.mail ?? "")).toBeNull();
+          expect(await providerAccounts(fixture)).toEqual([]);
+
+          // The page starts the provider's sign-in without a click.
+          const started = await startSamlSignIn(fixture, SIGN_IN_PAGE_RETURN, {
+            cookieHeader: unsolicited.cookieHeader,
+            providerStart: true,
+          });
+          const signedIn = await postToAcs(fixture, {
+            samlResponse: respondTo(fixture, started, entraAssertion(person)),
+            relayState: started.relayState,
+            cookieHeader: [unsolicited.cookieHeader, started.cookieHeader].join(
+              "; ",
+            ),
+            address: started.address,
+          });
+          expect(signedIn.location.searchParams.get("error")).toBeNull();
+          expect(signedIn.current?.user.email).toBe(person.mail ?? "");
+          expect(await providerAccounts(fixture)).toHaveLength(1);
+          // The start marker is gone: the next click on the tile starts afresh.
+          expect(
+            signedIn.setCookies.some((cookie) =>
+              /^(?:__Secure-)?[^=]*\.sso_provider_start=;/u.test(cookie),
+            ),
+          ).toBe(true);
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("a second unsolicited response shows the message instead of starting again", async () => {
+        const fixture = await samlFixture("idp-start-loop", "jit_active");
+        try {
+          const person = directoryUser(`ada-${unique()}@${fixture.domain}`);
+          const first = await postUnsolicited(
+            acsUrlOf(fixture),
+            unsolicitedResponse(fixture, entraAssertion(person)),
+          );
+          expect(first.location.searchParams.get("ssoStart")).toBe("provider");
+          const second = await postUnsolicited(
+            acsUrlOf(fixture),
+            unsolicitedResponse(fixture, entraAssertion(person)),
+            first.cookieHeader,
+          );
+          expect(second.status).toBe(303);
+          expect(second.location.origin).toBe(new URL(env.FRONTEND_URL).origin);
+          expect(second.location.pathname).toBe("/auth");
+          expect(Object.fromEntries(second.location.searchParams)).toEqual({
+            sso: fixture.provider.providerId,
+            error: "sso_browser_mismatch",
+          });
+          expect(second.current).toBeNull();
+          expect(await providerAccounts(fixture)).toEqual([]);
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("a sign-in the page starts on its own is refused outside the browser that was sent back", async () => {
+        const fixture = await samlFixture("idp-start-link", "jit_active");
+        try {
+          const refused = await getAuth().handler(
+            new Request(getAuthEndpointUrl("sign-in/sso"), {
+              method: "POST",
+              headers: {
+                "content-type": "application/json",
+                origin: new URL(env.FRONTEND_URL).origin,
+                [AUTH_CLIENT_ADDRESS_HEADER]: "203.0.113.77",
+              },
+              body: JSON.stringify({
+                providerId: fixture.provider.providerId,
+                providerType: "saml",
+                ...SIGN_IN_PAGE_RETURN,
+                [SSO_PROVIDER_START_FIELD]: true,
+              }),
+            }),
+          );
+          expect(refused.status).toBe(400);
+          const body: unknown = await refused.json();
+          expect(isRecord(body) ? body["code"] : undefined).toBe(
+            SSO_PROVIDER_START_REFUSED_CODE,
+          );
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("a response the provider did not sign starts nothing", async () => {
+        const fixture = await samlFixture("idp-start-forged", "jit_active");
+        try {
+          const forged = await postUnsolicited(
+            acsUrlOf(fixture),
+            unsolicitedResponse(
+              fixture,
+              entraSignIn(`ada-${unique()}@${fixture.domain}`),
+              { foreignKey: true },
+            ),
+          );
+          expect(forged.location.searchParams.get("ssoStart")).toBeNull();
+          expect(forged.location.searchParams.get("error")).toBe(
+            "sso_sign_in_failed",
+          );
+          expect(forged.cookieHeader).not.toContain("sso_provider_start");
+          expect(forged.current).toBeNull();
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("a response for a provider that does not exist keeps the existing error", async () => {
+        const fixture = await samlFixture("idp-start-unknown", "jit_active");
+        try {
+          const missing = await postUnsolicited(
+            ssoProviderUrls.acsUrlFor(`sso_missing_${unique()}`),
+            unsolicitedResponse(
+              fixture,
+              entraSignIn(`ada-${unique()}@${fixture.domain}`),
+            ),
+          );
+          expect(missing.location.pathname).toBe("/auth");
+          expect(Object.fromEntries(missing.location.searchParams)).toEqual({
+            error: "sso_browser_mismatch",
+          });
+          expect(missing.cookieHeader).not.toContain("sso_provider_start");
         } finally {
           await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
         }
