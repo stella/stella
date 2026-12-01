@@ -151,6 +151,18 @@ export const apiRetryDelayMs = (attemptIndex: number, error: unknown): number =>
   serviceBusyRetryAfterMs(error) ??
   Math.min(DEFAULT_RETRY_BASE_MS * 2 ** attemptIndex, DEFAULT_RETRY_MAX_MS);
 
+/**
+ * The server's retry delay: the same, but never longer than the backoff cap,
+ * however long the API asked. A server read retries for a page being
+ * rendered, which has a deadline of its own and holds a render slot while
+ * it waits.
+ */
+export const serverApiRetryDelayMs = (
+  attemptIndex: number,
+  error: unknown,
+): number =>
+  Math.min(apiRetryDelayMs(attemptIndex, error), DEFAULT_RETRY_MAX_MS);
+
 export type ToAPIErrorProps = {
   status: number;
   value: unknown;

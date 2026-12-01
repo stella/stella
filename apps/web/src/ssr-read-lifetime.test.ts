@@ -391,6 +391,19 @@ describe("server reads end with their request", () => {
     await upstream.callerLeft;
     expect(await read).toBe("stopped");
   });
+
+  test("the server's query client waits at most the backoff cap before a retry, however long the API asked", () => {
+    const retryDelay =
+      createAppQueryClient().getDefaultOptions().queries?.retryDelay;
+    const longWait = new APIError({
+      status: 503,
+      message: "Busy",
+      details: { retryAfterMs: BUSY_RETRY_AFTER_MS },
+    });
+    expect(typeof retryDelay === "function" && retryDelay(0, longWait)).toBe(
+      30_000,
+    );
+  });
 });
 
 const waitForFailure = async (queryClient: QueryClient | undefined) => {
