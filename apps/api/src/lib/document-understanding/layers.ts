@@ -113,7 +113,7 @@ const unitSchema = v.variant("kind", [
     readability: readabilitySchema,
   }),
 ]);
-export type DocumentStructureUnit = v.InferOutput<typeof unitSchema>;
+type DocumentStructureUnit = v.InferOutput<typeof unitSchema>;
 
 const headingSchema = v.strictObject({
   /** One-based heading depth. */
