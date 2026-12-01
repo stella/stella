@@ -39,6 +39,7 @@ import * as v from "valibot";
 import { createDetached } from "@stll/errors";
 
 import {
+  FAKE_COMPLETION_VERSION,
   FAKE_CONTEXT_WINDOW,
   FAKE_FORK_BOUNDARY,
   FAKE_FORKED_THREAD_ID,
@@ -1720,6 +1721,22 @@ describe("Codex adapter over a stdio app-server", () => {
     ).toEqual({
       cursor: "page-2",
     });
+  });
+
+  test("a probe reports completions only from the release they were verified on", async () => {
+    const capabilitiesOf = async (scenario: FakeScenario) => {
+      const probed = await harnessFor(scenario).adapter.probe();
+      if (Result.isError(probed)) {
+        throw probed.error;
+      }
+      return probed.value;
+    };
+    const older = await capabilitiesOf("probe");
+    expect(older.version).not.toBe(FAKE_COMPLETION_VERSION);
+    expect(older.capabilities).not.toContain("completion");
+    const verified = await capabilitiesOf("probe_completion_release");
+    expect(verified.version).toBe(FAKE_COMPLETION_VERSION);
+    expect(verified.capabilities).toContain("completion");
   });
 
   test("a probe of a Codex out of usage reports when its plan's limit resets", async () => {
