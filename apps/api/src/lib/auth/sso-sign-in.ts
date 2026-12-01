@@ -20,10 +20,12 @@ import * as v from "valibot";
 
 import { SSO_PROVIDER_ID_PATTERN } from "@/api/db/auth-schema";
 import { env } from "@/api/env";
+import { rememberProviderProof } from "@/api/lib/auth/address-proof";
 import type { DatabaseHookContext } from "@/api/lib/auth/database-hook-context";
 import { isSessionCreatingAuthPath } from "@/api/lib/auth/session-path-classification";
 import type { SafeId } from "@/api/lib/branded-types";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
+import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
 import { isRecord } from "@/api/lib/type-guards";
 
 /**
@@ -199,7 +201,7 @@ const resolveSsoUser = async (
   if (source.type !== "persisted") {
     return reject(SSO_REJECTION_CODE.unavailable);
   }
-  let email: string | undefined;
+  let email: NormalizedEmail | undefined;
   switch (input.protocol) {
     case "oidc": {
       // The plugin reads the address's verification from the provider's
@@ -274,6 +276,7 @@ const resolveSsoUser = async (
     providerId: input.providerId,
     recordId: source.recordId,
   });
+  await rememberProviderProof({ email, providerId: input.providerId });
   return { action: "continue" };
 };
 

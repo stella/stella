@@ -69,6 +69,7 @@ type PendingTextMessageKey =
   | "appearance.weekStart"
   | "auth.chooseOrganization"
   | "auth.continueWithEmail"
+  | "auth.emailConfirmation.title"
   | "auth.emailPlaceholder"
   | "auth.error.generic"
   | "auth.error.providerUnavailable"

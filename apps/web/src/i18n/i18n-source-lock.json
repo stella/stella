@@ -129,6 +129,8 @@
   "auth.createFreeAccount": "Create free account",
   "auth.createOrganization": "Create an organization",
   "auth.createOrganizationButton": "Create organization",
+  "auth.emailConfirmation.description": "This sign-in didn't confirm your email address. Enter it to get a sign-in code.",
+  "auth.emailConfirmation.title": "Confirm your email with a code",
   "auth.emailDelivery.mailboxMissing": "We can't deliver email to <email>{emailAddress}</email>: the mail server says this mailbox doesn't exist. Check the address, or use a different email address.",
   "auth.emailDelivery.mailboxUnavailable": "We can't deliver email to <email>{emailAddress}</email> right now: the mailbox is full or temporarily unavailable. Try again later, or use a different email address.",
   "auth.emailDelivery.other": "We couldn't deliver email to <email>{emailAddress}</email>. Try again later, or use a different email address.",

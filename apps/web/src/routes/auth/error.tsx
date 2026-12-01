@@ -10,6 +10,7 @@ import {
   NO_SOCIAL_LINK_HINT,
 } from "@/routes/auth/-components/social-link-hint";
 
+import { isCodeRecoveryError } from "./-error.logic";
 import { AuthErrorPage } from "./-error.page";
 import { AuthErrorPending } from "./-error.pending";
 
@@ -23,7 +24,7 @@ export const Route = createFileRoute("/auth/error")({
   validateSearch: searchSchema,
   loaderDeps: ({ search }) => ({ error: search.error }),
   loader: async ({ deps, context }) => {
-    if (context.session || deps.error !== "account_not_linked") {
+    if (context.session || !isCodeRecoveryError(deps.error)) {
       return NO_SOCIAL_LINK_HINT;
     }
     return await loadSocialLinkHint((error) =>

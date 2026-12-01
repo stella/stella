@@ -20,26 +20,29 @@ const reporters = () => ({
   ),
 });
 
-test("account_not_linked reports without a generic toast", () => {
-  const { report, reportWithoutToast } = reporters();
+test.each(["account_not_linked", "email_confirmation_required"])(
+  "%s reports without a generic toast",
+  (errorCode) => {
+    const { report, reportWithoutToast } = reporters();
 
-  reportOAuthCallbackError({
-    errorCode: "account_not_linked",
-    fallback: "Sign-in failed",
-    report,
-    reportWithoutToast,
-  });
+    reportOAuthCallbackError({
+      errorCode,
+      fallback: "Sign-in failed",
+      report,
+      reportWithoutToast,
+    });
 
-  expect(report).not.toHaveBeenCalled();
-  expect(reportWithoutToast).toHaveBeenCalledTimes(1);
-  const [error, feature, routeTemplate] =
-    reportWithoutToast.mock.calls.at(0) ?? [];
-  expect(capturedExceptionIdentity(error).fields).toEqual({
-    "cause0.OAuthCallbackError.reason": "account_not_linked",
-  });
-  expect(feature).toBe("auth");
-  expect(routeTemplate).toBe("/auth/error");
-});
+    expect(report).not.toHaveBeenCalled();
+    expect(reportWithoutToast).toHaveBeenCalledTimes(1);
+    const [error, feature, routeTemplate] =
+      reportWithoutToast.mock.calls.at(0) ?? [];
+    expect(capturedExceptionIdentity(error).fields).toEqual({
+      "cause0.OAuthCallbackError.reason": errorCode,
+    });
+    expect(feature).toBe("auth");
+    expect(routeTemplate).toBe("/auth/error");
+  },
+);
 
 test("another auth error reports with a toast", () => {
   const { report, reportWithoutToast } = reporters();
