@@ -238,6 +238,7 @@
     "matterRulePreviewProtected": "Esami priskyrimai ir laiko įrašai nesikeičia",
     "matterRulePreviewRemoved": "Laikas, kurio ši taisyklė nebepriskiria",
     "matterRulePreviewTitle": "Peržiūra: {date}",
+    "matterRuleReview": "Šioje taisyklėje yra slaptažodis, prieigos raktas, sąskaitos ar kortelės numeris arba asmens kodas, kurių stella nebeįrašo, todėl ji nieko nebepriskiria. Pakeiskite arba ištrinkite ją.",
     "matterRuleValue": "Ieškomas tekstas",
     "matterRulesDescription": "Jūsų priimtos taisyklės priskiria atitinkamą veiklą bylai. Jos ir tai, ką stella išmoksta iš jūsų patvirtintų įrašų, lieka šiame kompiuteryje.",
     "matterRulesEmpty": "Taisyklių dar nėra. Kai tą patį langą ar aplanką dukart patvirtinsite vienai bylai, stella pasiūlys taisyklę.",

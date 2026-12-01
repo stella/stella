@@ -29,6 +29,7 @@ use crate::activity::{
 };
 use crate::activity_capture::CaptureOutage;
 use crate::activity_matter_learning::StoredMatterLearning;
+use crate::activity_scrub::SCRUB_VERSION;
 use crate::keychain::{self, LocalDataKey, LocalDataKeyLookup};
 use crate::local_store::{EncryptedJsonFile, EncryptedReadError, create_private_dir};
 
@@ -67,8 +68,37 @@ struct ActivityDayFile {
   /// Files written before gaps were kept have none.
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   gaps: Vec<ActivityGap>,
+  /// The scrub detectors the segments passed (`activity_scrub`); files
+  /// written before scrubbing have 0.
+  #[serde(default)]
+  scrub_version: u32,
   #[serde(flatten)]
   extra: BTreeMap<String, serde_json::Value>,
+}
+
+impl ActivityDayFile {
+  fn empty() -> Self {
+    Self {
+      segments: Vec::new(),
+      drafted_entries: Vec::new(),
+      manual_assignments: Vec::new(),
+      pending_batch: None,
+      gaps: Vec::new(),
+      scrub_version: SCRUB_VERSION,
+      extra: BTreeMap::new(),
+    }
+  }
+
+  /// Scrubs segments kept before the current detectors. Only segments hold
+  /// titles and documents; assignments, drafted entries and the pending
+  /// batch name stretches by time and stay exactly as they are.
+  fn bring_current(&mut self) {
+    if self.scrub_version < SCRUB_VERSION {
+      self.segments =
+        crate::activity_scrub::scrubbed_segments(std::mem::take(&mut self.segments));
+      self.scrub_version = SCRUB_VERSION;
+    }
+  }
 }
 
 /// A day file holding the given records and a pending batch, as stored,
@@ -93,6 +123,7 @@ pub(crate) fn day_file_data_map_samples(
       }]],
     }),
     gaps,
+    scrub_version: SCRUB_VERSION,
     extra: BTreeMap::new(),
   };
   vec![serde_json::to_value(day).expect("a day file serializes")]
@@ -263,10 +294,16 @@ impl ActivityStore {
       .with_associated_data("activity:matter-learning")
   }
 
+  /// The learning, without anything learned from what is scrubbed now.
   pub fn load_matter_learning_checked(
     &self,
   ) -> Result<Option<StoredMatterLearning>, EncryptedReadError> {
-    self.matter_learning_file().load_checked()
+    Ok(
+      self
+        .matter_learning_file()
+        .load_checked::<StoredMatterLearning>()?
+        .map(StoredMatterLearning::brought_current),
+    )
   }
 
   pub fn save_matter_learning(
@@ -448,7 +485,10 @@ impl ActivityStore {
       self
         .day_file(date)
         .load_checked::<ActivityDayFile>()?
-        .map(|day| day.segments)
+        .map(|mut day| {
+          day.bring_current();
+          day.segments
+        })
         .unwrap_or_default(),
     )
   }
@@ -459,18 +499,11 @@ impl ActivityStore {
     pending: PendingMutation<'_>,
     update: impl FnOnce(&mut ActivityDayFile),
   ) -> Result<(), String> {
-    let mut day =
-      self
-        .day_file(date)
-        .load::<ActivityDayFile>()?
-        .unwrap_or(ActivityDayFile {
-          segments: Vec::new(),
-          drafted_entries: Vec::new(),
-          manual_assignments: Vec::new(),
-          pending_batch: None,
-          gaps: Vec::new(),
-          extra: BTreeMap::new(),
-        });
+    let mut day = self
+      .day_file(date)
+      .load::<ActivityDayFile>()?
+      .unwrap_or_else(ActivityDayFile::empty);
+    day.bring_current();
     let saved_pending = day.pending_batch.clone();
     update(&mut day);
     day.pending_batch = match pending {
@@ -720,6 +753,43 @@ impl ActivityStore {
       days.push((entry.path(), date));
     }
     Ok(days)
+  }
+
+  /// Rewrites every readable day and the learning kept below
+  /// [`SCRUB_VERSION`], scrubbed; a file that cannot be read stays as it is
+  /// until it can. Returns how many files were rewritten.
+  pub fn scrub_history(&self) -> Result<usize, String> {
+    let mut rewritten = 0;
+    for date in self.day_dates()? {
+      match self.day_file(date).load_checked::<ActivityDayFile>() {
+        Ok(Some(day)) if day.scrub_version < SCRUB_VERSION => {
+          self.mutate_day(date, PendingMutation::Preserve, |_| {})?;
+          rewritten += 1;
+        }
+        Ok(_)
+        | Err(
+          EncryptedReadError::Unreadable(_) | EncryptedReadError::Incompatible(_),
+        ) => {}
+        Err(EncryptedReadError::Unavailable(message)) => return Err(message),
+      }
+    }
+    match self
+      .matter_learning_file()
+      .load_checked::<StoredMatterLearning>()
+    {
+      Ok(Some(stored)) if stored.scrub_version < SCRUB_VERSION => {
+        let mut stored = stored.brought_current();
+        // Another window's next save rereads it first.
+        stored.revision += 1;
+        self.save_matter_learning(&stored)?;
+        rewritten += 1;
+      }
+      Ok(_)
+      | Err(EncryptedReadError::Unreadable(_) | EncryptedReadError::Incompatible(_)) => {
+      }
+      Err(EncryptedReadError::Unavailable(message)) => return Err(message),
+    }
+    Ok(rewritten)
   }
 
   /// Retention preserves unresolved batches; only settled days expire.
@@ -1379,6 +1449,136 @@ mod tests {
     );
     store.delete_all_days().unwrap();
     assert_eq!(store.load_matter_learning_checked().unwrap(), None);
+    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
+  fn days_kept_before_scrubbing_read_scrubbed_and_the_sweep_rewrites_them() {
+    let (store, root) = store();
+    let first = ActivitySegment {
+      window_title: Some("Platba kartou 4000 0000 0000 0002 – Outlook".into()),
+      document: Some("/Spisy/2024-017/Výpis 4000000000000002.pdf".into()),
+      ..segment("com.microsoft.Outlook")
+    };
+    let second = ActivitySegment {
+      window_title: Some("Platba kartou 5500 0000 0000 0004 – Outlook".into()),
+      document: Some("/Spisy/2024-017/Výpis 5500000000000004.pdf".into()),
+      start: first.end,
+      end: first.end + chrono::Duration::minutes(10),
+      ..first.clone()
+    };
+    let saved = serde_json::json!({
+      "segments": [first, second],
+      "draftedEntries": [{
+        "start": first.start.to_rfc3339(),
+        "end": first.end.to_rfc3339(),
+        "entryId": "entry",
+      }],
+      "manualAssignments": [{
+        "start": second.start.to_rfc3339(),
+        "end": second.end.to_rfc3339(),
+        "matterId": "matter",
+      }],
+      "pendingBatch": pending(),
+      "gaps": [],
+      "optionalDay": {"mode": "future"},
+    });
+    store.day_file(date(1)).persist(&saved).unwrap();
+    let raw = |store: &ActivityStore| {
+      store
+        .day_file(date(1))
+        .load::<serde_json::Value>()
+        .unwrap()
+        .unwrap()
+    };
+    // A read scrubs, and the two stretches that now read alike are one.
+    let expected = vec![ActivitySegment {
+      window_title: Some("Platba kartou [redacted] – Outlook".into()),
+      document: Some("/Spisy/2024-017/Výpis [redacted].pdf".into()),
+      end: second.end,
+      ..first.clone()
+    }];
+    assert_eq!(store.load_day(date(1)).unwrap(), expected);
+    assert_eq!(raw(&store)["segments"], saved["segments"]);
+    // The sweep rewrites the file once; nothing else in it changes.
+    assert_eq!(store.scrub_history().unwrap(), 1);
+    let rewritten = raw(&store);
+    assert_eq!(rewritten["scrubVersion"], SCRUB_VERSION);
+    assert_eq!(
+      rewritten["segments"],
+      serde_json::to_value(&expected).unwrap()
+    );
+    for kept in [
+      "draftedEntries",
+      "manualAssignments",
+      "pendingBatch",
+      "optionalDay",
+    ] {
+      assert_eq!(rewritten[kept], saved[kept], "{kept}");
+    }
+    assert_eq!(store.scrub_history().unwrap(), 0);
+    assert_eq!(store.load_day(date(1)).unwrap(), expected);
+    ActivityStore::remove(&root).unwrap();
+  }
+
+  #[test]
+  fn learning_kept_before_scrubbing_forgets_scrubbed_words_and_keeps_rules() {
+    let (store, root) = store();
+    let rule = serde_json::json!({
+      "id": "rule",
+      "field": "title",
+      "op": "contains",
+      "value": "Platba CZ65 0800 0000 1920 0014 5399",
+      "matterId": "matter",
+    });
+    let association = |token: &str| {
+      serde_json::json!({
+        "token": token, "matterId": "matter", "weight": 2.0, "atMs": 1.0,
+      })
+    };
+    let tally = |field: &str, value: &str| {
+      serde_json::json!({
+        "field": field, "op": "contains", "value": value,
+        "matterId": "matter", "count": 1, "status": "counting",
+      })
+    };
+    store
+      .matter_learning_file()
+      .persist(&serde_json::json!({
+        "revision": 3,
+        "learning": {
+          "rules": [rule],
+          "learned": [
+            association("dvořáková"),
+            association("cz6508000000192000145399"),
+            association("4000000000000002"),
+            association("redacted"),
+          ],
+          "tallies": [
+            tally("title", "Platba CZ6508000000192000145399"),
+            tally("documentPath", "/Spisy/2024-017/"),
+          ],
+        },
+      }))
+      .unwrap();
+    let read = store.load_matter_learning_checked().unwrap().unwrap();
+    assert_eq!(read.revision, 3);
+    assert_eq!(store.scrub_history().unwrap(), 1);
+    let stored = store.load_matter_learning_checked().unwrap().unwrap();
+    assert_eq!(stored.revision, 4);
+    assert_eq!(stored.learning, read.learning);
+    let learning = serde_json::to_value(&stored.learning).unwrap();
+    assert_eq!(learning["rules"], serde_json::json!([rule]));
+    assert_eq!(
+      learning["learned"],
+      serde_json::json!([association("dvořáková")])
+    );
+    assert_eq!(
+      learning["tallies"],
+      serde_json::json!([tally("documentPath", "/Spisy/2024-017/")])
+    );
+    assert_eq!(stored.learning.rules_to_review(), ["rule"]);
+    assert_eq!(store.scrub_history().unwrap(), 0);
     ActivityStore::remove(&root).unwrap();
   }
 

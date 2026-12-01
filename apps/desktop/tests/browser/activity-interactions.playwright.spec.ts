@@ -302,6 +302,7 @@ const installNativeBoundary = async ({
           type: "stored",
           revision: 0,
           rules: [],
+          reviewRuleIds: [],
         }),
         // The native settings read: the day's settings and deletion state
         // with the names of its apps, longest first, never its segments.

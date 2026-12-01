@@ -37,14 +37,29 @@ struct ErrorBody {
   code: Option<String>,
 }
 
-/// Names the user already sees as evidence; present only when titles are recorded.
+/// Names the user already sees as evidence; present only when titles are
+/// recorded. Scrubbed as they are read, whichever day they come from, so no
+/// credential or account number kept before scrubbing leaves the computer.
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DraftEvidence {
   #[serde(default, skip_serializing_if = "Vec::is_empty")]
   browser_hosts: Vec<String>,
+  #[serde(deserialize_with = "scrubbed_names")]
   document_names: Vec<String>,
+  #[serde(deserialize_with = "scrubbed_names")]
   window_titles: Vec<String>,
+}
+
+fn scrubbed_names<'de, D: serde::Deserializer<'de>>(
+  deserializer: D,
+) -> Result<Vec<String>, D::Error> {
+  Ok(
+    Vec::<String>::deserialize(deserializer)?
+      .iter()
+      .map(|name| crate::activity_scrub::title(name).into_owned())
+      .collect(),
+  )
 }
 
 #[derive(Deserialize, Serialize)]
@@ -374,6 +389,25 @@ mod tests {
         .extend(extra.as_object().unwrap().clone());
       assert!(serde_json::from_value::<DraftRequest>(top_level).is_err());
     }
+  }
+
+  #[test]
+  fn draft_evidence_leaves_without_credentials_or_account_numbers() {
+    let mut with_evidence = entry();
+    with_evidence["evidence"] = serde_json::json!({
+      "documentNames": ["Výpis CZ6508000000192000145399.pdf", "Smlouva o dílo.docx"],
+      "windowTitles": ["RČ 855210/1239 – podklady", "15 C 123/2024 - rozsudek"],
+    });
+    let request: DraftRequest =
+      serde_json::from_value(serde_json::json!({ "entries": [with_evidence] }))
+        .unwrap();
+    assert_eq!(
+      serde_json::to_value(&request).unwrap()["entries"][0]["evidence"],
+      serde_json::json!({
+        "documentNames": ["Výpis [redacted].pdf", "Smlouva o dílo.docx"],
+        "windowTitles": ["RČ [redacted] – podklady", "15 C 123/2024 - rozsudek"],
+      })
+    );
   }
 
   /// The webview builds these requests; the shared fixture keeps both sides

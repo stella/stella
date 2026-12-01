@@ -8,6 +8,7 @@ import type {
 import { assertProperty } from "@stll/property-testing";
 
 import { timedSegments } from "../src/activity/activity-logic";
+import activityScrub from "../src/activity/activity-scrub.json" with { type: "json" };
 import { matchDay } from "../src/activity/day-review-logic";
 import {
   acceptProposal,
@@ -18,6 +19,7 @@ import {
   evidenceTokens,
   learn,
   LEARNED_HALF_LIFE_MS,
+  matchTokens,
   type MatterLearning,
   prepareMatterRuleMatcher,
   ruleProposals,
@@ -253,6 +255,32 @@ describe("learned weights", () => {
       nowMs: NOW_MS,
     });
     expect(withoutDetails.segments.at(0)?.matter).toBeNull();
+  });
+
+  test("what stands for a scrubbed account number is never learned as a word", () => {
+    const [placeholderWord] = matchTokens(activityScrub.placeholder);
+    // The placeholder is long enough to be learned but for the stopword.
+    expect(placeholderWord?.length).toBeGreaterThanOrEqual(3);
+    const evidence = [
+      windowTitle(`Platba ${activityScrub.placeholder} Dvořáková`),
+      document(`/Spisy/Dvořáková/Výpis ${activityScrub.placeholder}.pdf`),
+    ];
+    expect(evidenceTokens(evidence)).toEqual([
+      "platba",
+      "dvořáková",
+      "spisy",
+      "výpis",
+      "pdf",
+    ]);
+    const learning = learn(EMPTY_MATTER_LEARNING, {
+      evidence,
+      matterId: "lease",
+      suggestedMatterId: null,
+      nowMs: NOW_MS,
+    });
+    expect(learning.learned.map(({ token }) => token)).not.toContain(
+      placeholderWord,
+    );
   });
 });
 

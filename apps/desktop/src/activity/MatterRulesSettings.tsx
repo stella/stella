@@ -91,6 +91,7 @@ const RuleRow = ({
   date,
   names,
   matter,
+  review,
   onSave,
   onDelete,
 }: {
@@ -99,6 +100,9 @@ const RuleRow = ({
   date: string;
   names: MatterNames;
   matter: string | null;
+  /** The rule names a credential or account number, which recorded details
+   * no longer show: it is never changed for the member, only flagged. */
+  review: boolean;
   onSave: (value: string) => void;
   onDelete: () => void;
 }) => {
@@ -122,6 +126,11 @@ const RuleRow = ({
           {t("matterRuleFiles", { matter })}
         </p>
       )}
+      {review ? (
+        <p className="text-destructive text-xs text-pretty">
+          {t("matterRuleReview")}
+        </p>
+      ) : null}
       <Form
         className="flex flex-wrap items-center gap-2"
         onSubmit={(event) => {
@@ -170,7 +179,10 @@ const RuleRow = ({
 export const MatterRulesSettings = ({ date }: { date: string }) => {
   const t = useTranslations("activity");
   const { state, saveFailed, update, retry } = useMatterRules();
-  const rules = state.type === "ready" ? state.value : [];
+  const rules = state.type === "ready" ? state.value.rules : [];
+  const reviewRuleIds = new Set(
+    state.type === "ready" ? state.value.reviewRuleIds : [],
+  );
   const { names, retry: retryNames } = useRuleMatterNames(rules);
   const matterLabel = (matterId: string) => {
     if (names.type !== "ready") {
@@ -239,11 +251,15 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
               rules={rules}
               matter={matterLabel(rule.matterId)}
               onDelete={() =>
-                update((current) => current.filter(({ id }) => id !== rule.id))
+                update((current) => ({
+                  ...current,
+                  rules: current.rules.filter(({ id }) => id !== rule.id),
+                }))
               }
               onSave={(value) =>
-                update((current) =>
-                  current.map((saved) =>
+                update((current) => ({
+                  ...current,
+                  rules: current.rules.map((saved) =>
                     saved.id === rule.id
                       ? {
                           id: saved.id,
@@ -254,8 +270,9 @@ export const MatterRulesSettings = ({ date }: { date: string }) => {
                         }
                       : saved,
                   ),
-                )
+                }))
               }
+              review={reviewRuleIds.has(rule.id)}
               rule={rule}
             />
           ))}
