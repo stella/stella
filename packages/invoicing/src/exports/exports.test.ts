@@ -470,6 +470,8 @@ describe("final invoices after paid advances", () => {
     const [file] = buildIsdocFiles([FINAL]).unwrap();
     const xml = file?.content ?? "";
     expect(between(xml, "TaxableAmount")).toEqual(["100000.00"]);
+    // The document's tax total is the sum of its bands' tax.
+    expect(between(xml, "TaxAmount")).toEqual(["21000.00", "21000.00"]);
     expect(between(xml, "AlreadyClaimedTaxableAmount")).toEqual(["40000.00"]);
     expect(between(xml, "AlreadyClaimedTaxAmount")).toEqual(["8400.00"]);
     expect(between(xml, "DifferenceTaxableAmount")).toEqual(["60000.00"]);

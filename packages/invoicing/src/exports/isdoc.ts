@@ -235,7 +235,9 @@ const document = (record: InvoiceExportRecord): string => {
     el("InvoiceLines", lines),
     el("TaxTotal", [
       ...subtotals,
-      mandatoryText("TaxAmount", amount(totals.vatAmountMinor)),
+      // The sum of the bands' tax; the deducted share sits in their
+      // AlreadyClaimed and Difference amounts.
+      mandatoryText("TaxAmount", amount(full.vatAmountMinor)),
     ]),
     el("LegalMonetaryTotal", [
       mandatoryText("TaxExclusiveAmount", amount(full.netAmountMinor)),
