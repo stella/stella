@@ -150,7 +150,18 @@ export const collectImageReferences = async (
   return [...sources].filter((source) => !localImages.has(source)).toSorted();
 };
 
-type MirrorImage = { source: string; name: string };
+type MirrorImage = { source: string; name: string; upstream?: string };
+
+/**
+ * The registry each declared upstream names. An entry declares which one its
+ * source comes from; validation checks the declaration against the source,
+ * and the merge-group fallback decision reads only the declaration.
+ */
+const UPSTREAM_REGISTRIES = new Map([
+  ["docker-hub", "docker.io"],
+  ["mcr", "mcr.microsoft.com"],
+  ["ghcr", "ghcr.io"],
+]);
 
 // A pinned source: a registry host, a lowercase repository path, a tag AND a
 // digest. Docker Hub's other host names are refused, so one repository has
@@ -185,7 +196,8 @@ const isMirrorImage = (entry: unknown): entry is MirrorImage =>
   "source" in entry &&
   typeof entry.source === "string" &&
   "name" in entry &&
-  typeof entry.name === "string";
+  typeof entry.name === "string" &&
+  (!("upstream" in entry) || typeof entry.upstream === "string");
 
 export const mirrorImageReference = ({ source, name }: MirrorImage) => {
   const separator = source.indexOf("@");
@@ -376,7 +388,9 @@ export const branchPins = (
   if (inventory.length > limits.entries) {
     return refuse(`The pin list has more than ${limits.entries} entries`);
   }
-  const images = inventory.map(({ source, name }) => ({ source, name }));
+  const images = inventory.map(({ source, name, upstream }) =>
+    upstream === undefined ? { source, name } : { source, name, upstream },
+  );
   const problems = compareMirrorImages(
     images.map(({ source }) => source),
     images,
@@ -556,8 +570,42 @@ const readBase = async () => {
   return baseInventory;
 };
 
+/** The inventory entry a pinned reference names, in any accepted spelling. */
+export const inventoryEntry = (reference: string) =>
+  mirrorImages.find(({ source }) => source === canonicalImage(reference));
+
 const imageFor = (mirror: string) =>
   mirrorImages.find((image) => mirrorImageReference(image) === mirror);
+
+/**
+ * What a run does when the mirror cannot serve an image. Only a merge group
+ * requires the mirror, and only for an image whose declared upstream is
+ * Docker Hub: its pull limit is what every shard falling back at once
+ * exhausts. An entry without a declared upstream is treated the same way. A
+ * new image family falls back with its own warning; images from other
+ * upstreams fall back with a typed warning. Every fallback pulls the entry's
+ * own pinned source by digest.
+ */
+export const fallbackPolicy = ({
+  image,
+  required: mirrorIsRequired,
+  base,
+}: {
+  image: MirrorImage | undefined;
+  required: boolean;
+  base: readonly MirrorImage[] | undefined;
+}): "fallback" | "upstream-fallback" | "new-family" | "fail" => {
+  if (!mirrorIsRequired) {
+    return "fallback";
+  }
+  if (image === undefined) {
+    return "fail";
+  }
+  if (image.upstream !== undefined && image.upstream !== "docker-hub") {
+    return "upstream-fallback";
+  }
+  return newImageFamily(image, base) ? "new-family" : "fail";
+};
 
 /** Whether this run may pull this image from upstream when the mirror fails. */
 const fallbackAllowed = async (mirror: string) => {
@@ -565,15 +613,28 @@ const fallbackAllowed = async (mirror: string) => {
     return true;
   }
   const image = imageFor(mirror);
-  if (image === undefined || !newImageFamily(image, await readBase())) {
-    return false;
+  // Only a Docker Hub entry's decision depends on the base list.
+  const declared = image?.upstream;
+  const base =
+    declared !== undefined && declared !== "docker-hub"
+      ? undefined
+      : await readBase();
+  const policy = fallbackPolicy({ image, required, base });
+  if (policy === "new-family" && image !== undefined) {
+    process.stderr.write(
+      `::warning title=ci-mirror-new-image::${annotation(
+        `${image.name} is new in this change and not in the CI mirror before merge; pulling ${image.source} by digest`,
+      )}\n`,
+    );
   }
-  process.stderr.write(
-    `::warning title=ci-mirror-new-image::${annotation(
-      `${image.name} is new in this change and not in the CI mirror before merge; pulling ${image.source} by digest`,
-    )}\n`,
-  );
-  return true;
+  if (policy === "upstream-fallback" && image !== undefined) {
+    process.stderr.write(
+      `::warning title=ci-mirror-upstream-fallback::${annotation(
+        `${image.name} comes from ${image.upstream}, not Docker Hub; this merge group pulls ${image.source} by digest`,
+      )}\n`,
+    );
+  }
+  return policy !== "fail";
 };
 
 const inspectWithDocker = async (reference: string) => {
@@ -702,7 +763,16 @@ export const compareMirrorImages = (
   const problems: string[] = [];
   const sources = new Set<string>();
   const names = new Set<string>();
-  for (const { source, name } of images) {
+  for (const { source, name, upstream } of images) {
+    if (
+      upstream !== undefined &&
+      UPSTREAM_REGISTRIES.get(upstream) !==
+        repositoryIdentity(source)?.split("/").at(0)
+    ) {
+      problems.push(
+        `Mirror source ${source} is not from its declared upstream ${upstream}`,
+      );
+    }
     if (
       !SOURCE_PATTERN.test(source) ||
       DOCKER_HUB_ALIASES.has(source.slice(0, source.indexOf("/"))) ||

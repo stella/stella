@@ -1,50 +1,62 @@
 [
   {
     "source": "docker.io/library/postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328",
-    "name": "postgres"
+    "name": "postgres",
+    "upstream": "docker-hub"
   },
   {
     "source": "docker.io/library/redis:8@sha256:1f88291b4c57bdf249f02eb085a8669889b2d2954e91d4de5118a5da6b78dd53",
-    "name": "redis"
+    "name": "redis",
+    "upstream": "docker-hub"
   },
   {
     "source": "docker.io/valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b",
-    "name": "valkey"
+    "name": "valkey",
+    "upstream": "docker-hub"
   },
   {
     "source": "ghcr.io/stella/quickwit:main-5f83b0bfaf7ed2a67a29de3cd09995ab828e711b@sha256:c87f789f5867360b8958fb38ab74b6dc61afd26c029d5c3b424494091b5917ed",
-    "name": "quickwit"
+    "name": "quickwit",
+    "upstream": "ghcr"
   },
   {
     "source": "docker.io/rustfs/rustfs:1.0.4@sha256:ed9210d6411d77ffceb70d94b964a3cb7d225983368bc25bebe01e995293dcc2",
-    "name": "rustfs"
+    "name": "rustfs",
+    "upstream": "docker-hub"
   },
   {
     "source": "docker.io/amazon/aws-cli:2.39.7@sha256:bba262340b0bc7cbf3a8a48612531263b56f4b280c4f036a07816af1b271bda0",
-    "name": "aws-cli"
+    "name": "aws-cli",
+    "upstream": "docker-hub"
   },
   {
     "source": "docker.io/gotenberg/gotenberg:8.40.0@sha256:53073e798c8ef39ea2187e44cb67bab77894ea2509100b94c4fe3b461f7b2996",
-    "name": "gotenberg"
+    "name": "gotenberg",
+    "upstream": "docker-hub"
   },
   {
     "source": "docker.io/oven/bun:1.4.5-slim@sha256:b780593f3e10918cbdaec3d5a08d52224b9198069a65eb47812085c2ec007643",
-    "name": "bun"
+    "name": "bun",
+    "upstream": "docker-hub"
   },
   {
     "source": "docker.io/library/node:26.13.1-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5",
-    "name": "node"
+    "name": "node",
+    "upstream": "docker-hub"
   },
   {
     "source": "mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579",
-    "name": "playwright"
+    "name": "playwright",
+    "upstream": "mcr"
   },
   {
     "source": "docker.io/library/node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9",
-    "name": "node-26-bookworm"
+    "name": "node-26-bookworm",
+    "upstream": "docker-hub"
   },
   {
     "source": "docker.io/library/rust:1.100.0-bookworm@sha256:75d26c23c24cc6ea1cdabf0714a6bff8fd7bf3248716043fd7ae86dac7f41b94",
-    "name": "rust"
+    "name": "rust",
+    "upstream": "docker-hub"
   }
 ]
