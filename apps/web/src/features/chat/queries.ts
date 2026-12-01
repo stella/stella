@@ -999,6 +999,19 @@ export const chatContextCapabilityFingerprint = (
     .join(",");
 };
 
+/**
+ * When a thread read refetches as its tab comes back: always for a thread
+ * shared with the reader, whatever its freshness; otherwise once stale.
+ */
+const refetchReaderThreadOnFocus = ({
+  state,
+}: {
+  state: { data: ChatThreadFetched | undefined };
+}): boolean | "always" =>
+  state.data?.access.type === CHAT_THREAD_ACCESS_TYPE.participant
+    ? "always"
+    : true;
+
 export const chatThreadOptions = ({
   activeOrganizationId,
   key,
@@ -1012,10 +1025,7 @@ export const chatThreadOptions = ({
     // back, however fresh: a turn running by then is rejoined from the read
     // (`acquireChatRuntime`), and a share that ended lands as a missing
     // thread. The owner's page keeps the usual staleness.
-    refetchOnWindowFocus: (query) =>
-      query.state.data?.access.type === CHAT_THREAD_ACCESS_TYPE.participant
-        ? "always"
-        : true,
+    refetchOnWindowFocus: refetchReaderThreadOnFocus,
     // This query fetches PURE thread data — messages, cursor, matter ids,
     // web-search flags, context estimate — and nothing else. It never
     // builds a `ChatRuntime`, on purpose: a route loader can call
