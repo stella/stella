@@ -1,29 +1,31 @@
 import { describe, expect, test } from "bun:test";
 
-import { PUBLIC_COUNTRY_CAPABILITIES } from "@stll/api-contract/public-country-capability";
+import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 
-import { PROVISION_CITATION_JURISDICTIONS } from "./provision-citation-profile";
+import {
+  ADMITTED_PROVISION_JURISDICTIONS,
+  PROVISION_CITATION_ADMISSION,
+  PROVISION_CITATION_JURISDICTIONS,
+} from "./provision-citation-profile";
 import {
   admittedProfileIn,
   extractionProfileFor,
   extractionProfileIn,
-  PROVISION_CITATION_ADMISSION,
   PROVISION_CITATION_PROFILES,
   provisionCitationProfileFor,
 } from "./provision-citation-profiles";
 
 describe("provision citation admission", () => {
-  test("states every public country, and only those", () => {
+  test("states every case-law jurisdiction, and only those", () => {
     expect(Object.keys(PROVISION_CITATION_ADMISSION).toSorted()).toEqual(
-      Object.keys(PUBLIC_COUNTRY_CAPABILITIES).toSorted(),
+      [...CASE_LAW_JURISDICTIONS].toSorted(),
     );
   });
 
-  test("gives a profile exactly to the countries not stated as no-profile", () => {
-    const profiled = Object.entries(PROVISION_CITATION_ADMISSION)
-      .filter(([, admission]) => admission.state !== "no-profile")
-      .map(([country]) => country);
-    expect(profiled.toSorted()).toEqual(
+  test("derives the profiled and admitted lists from the map", () => {
+    expect(PROVISION_CITATION_JURISDICTIONS).toEqual(["CZE", "SVK"]);
+    expect(ADMITTED_PROVISION_JURISDICTIONS).toEqual(["CZE", "SVK"]);
+    expect(Object.keys(PROVISION_CITATION_PROFILES).toSorted()).toEqual(
       [...PROVISION_CITATION_JURISDICTIONS].toSorted(),
     );
   });
@@ -37,21 +39,19 @@ describe("provision citation admission", () => {
     );
   });
 
-  test("serves no profile for a country without one", () => {
-    for (const country of ["HUN", "POL", "EU", "USA", "XXX", "cze", ""]) {
-      expect(provisionCitationProfileFor(country)).toBeNull();
-      expect(extractionProfileFor(country)).toBeNull();
+  test("serves no profile for a jurisdiction without one", () => {
+    for (const jurisdiction of ["HUN", "POL", "EU", "USA", "XXX", "cze", ""]) {
+      expect(provisionCitationProfileFor(jurisdiction)).toBeNull();
+      expect(extractionProfileFor(jurisdiction)).toBeNull();
     }
   });
 
   test("keeps a profile that only parses away from the live readers, not from the extractor", () => {
     const registry = {
-      admission: {
-        CZE: { state: "admitted" },
-        SVK: { state: "parses", reason: "measured, not launched" },
-      },
+      profiled: ["CZE", "SVK"],
+      admitted: ["CZE"],
       profiles: PROVISION_CITATION_PROFILES,
-    } as const;
+    };
     expect(admittedProfileIn(registry, "SVK")).toBeNull();
     expect(extractionProfileIn(registry, "SVK")).toBe(
       PROVISION_CITATION_PROFILES.SVK,
