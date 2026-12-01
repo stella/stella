@@ -185,6 +185,89 @@ export const REQUEST_WORK_HITS: readonly RequestWorkHit[] = Array.from(
   }),
 );
 
+/**
+ * A decision of the broad topic, as the engine stores it: its applied copy
+ * and the ranking signals on its passage.
+ */
+export type RequestWorkBroadHit = RequestWorkHit & {
+  authorityBucket: number;
+  languageGroupKey: string;
+  languageGroupShared: boolean;
+};
+
+/**
+ * Servable decisions of the broad topic: more than one scan round reaches,
+ * so a ranking that probes only what its page needs leaves most of them
+ * unprobed. The first ones are pairs of language versions of one judgment.
+ */
+const REQUEST_WORK_BROAD_DECISIONS = 320;
+const REQUEST_WORK_BROAD_PAIRS = 60;
+/** Every this many ranks the broad topic answers with a rejected decision. */
+const REQUEST_WORK_BROAD_REJECTED_EVERY = 13;
+const REQUEST_WORK_BROAD_REJECTED = 24;
+
+// Keys sort after every other fixture group's, so their index pages are
+// appended rather than split among the other topics'.
+const broadGroupOf = (index: number) =>
+  index < 2 * REQUEST_WORK_BROAD_PAIRS
+    ? `request-work-zbroad-group-${String(Math.floor(index / 2))}`
+    : `request-work-zbroad-${String(index)}`;
+
+const broadServable: RequestWorkBroadHit[] = Array.from(
+  { length: REQUEST_WORK_BROAD_DECISIONS },
+  (_unused, index) => ({
+    id: `01990000-0e06-7000-8000-${index.toString(16).padStart(12, "0")}`,
+    revision: `01990000-0e07-7000-8000-${index.toString(16).padStart(12, "0")}`,
+    court:
+      REQUEST_WORK_HOME_COURTS.at(index % REQUEST_WORK_HOME_COURTS.length) ??
+      panic("A broad decision has no home court"),
+    authorityBucket: index % 4,
+    languageGroupKey: broadGroupOf(index),
+    languageGroupShared: index < 2 * REQUEST_WORK_BROAD_PAIRS,
+  }),
+);
+
+/**
+ * Rejected decisions the broad topic also answers with: from the first step
+ * of the withheld, listing-only and redacted populations at home, each with
+ * an applied copy, so only their publication refuses them.
+ */
+const broadRejected: RequestWorkBroadHit[] = Array.from(
+  { length: REQUEST_WORK_BROAD_REJECTED },
+  (_unused, offset) => {
+    // Even indexes are filed under a home court, and the residue modulo five
+    // names the population (`growRejectedPopulations`): 10, 2 and 6 modulo
+    // ten are a withheld, a redacted and a listing-only row.
+    const index =
+      10 * Math.floor(offset / 3) +
+      ([10, 2, 6].at(offset % 3) ?? panic("No rejected residue"));
+    return {
+      id: `01990000-0e03-7000-8000-${index.toString(16).padStart(12, "0")}`,
+      revision: `01990000-0e08-7000-8000-${index.toString(16).padStart(12, "0")}`,
+      court:
+        REQUEST_WORK_HOME_COURTS.at(
+          Math.floor(index / 2) % REQUEST_WORK_HOME_COURTS.length,
+        ) ?? panic("A rejected decision has no home court"),
+      authorityBucket: 3,
+      languageGroupKey: `request-work-zbroad-rejected-${String(index)}`,
+      languageGroupShared: false,
+    };
+  },
+);
+
+/**
+ * What the engine answers the broad topic with, in rank order: the servable
+ * decisions with a rejected one at every thirteenth rank.
+ */
+export const REQUEST_WORK_BROAD_HITS: readonly RequestWorkBroadHit[] =
+  broadServable.flatMap((hit, index) => {
+    const rejected =
+      index % REQUEST_WORK_BROAD_REJECTED_EVERY === 0
+        ? broadRejected.at(index / REQUEST_WORK_BROAD_REJECTED_EVERY)
+        : undefined;
+    return rejected === undefined ? [hit] : [rejected, hit];
+  });
+
 /** The decision type of servable decision `index`: the first is the rare one. */
 export const requestWorkDecisionTypeOf = (index: number) =>
   index === 0
@@ -261,6 +344,12 @@ type SeedRequestWorkCorpusOptions = {
    * keeps the request-work budgets as they were measured.
    */
   languageAlternates?: boolean;
+  /**
+   * Plant the broad topic (`REQUEST_WORK_BROAD_HITS`): servable decisions
+   * no other topic answers, more than one scan round of them, plus rejected
+   * decisions with an applied copy. Scorecard only; off by default.
+   */
+  broadTopic?: boolean;
 };
 
 /** The servable decisions, their sources and the generation serving them. */
@@ -269,6 +358,7 @@ export const seedRequestWorkCorpus = async (
   options?: SeedRequestWorkCorpusOptions,
 ) => {
   const languageAlternates = options?.languageAlternates === true;
+  const broadTopic = options?.broadTopic === true;
   await drainPopulation(
     database,
     sql`SELECT done FROM public.seed_case_law_population_counts(2048)`,
@@ -402,6 +492,72 @@ export const seedRequestWorkCorpus = async (
     );
   });
   await growRejectedPopulations(database, 1);
+  if (broadTopic) {
+    await seedBroadTopic(database);
+    // Its rows are folded, clustered and vacuumed like every other step's,
+    // so the other shapes read the same steady state.
+    await foldPopulation(database);
+  }
+};
+
+/** The broad topic's decisions and the applied copies of all it answers with. */
+const seedBroadTopic = async (database: GatedTestDb) => {
+  const { language } = REQUEST_WORK_VALUES;
+  await database.insert(caseLawDecisions).values(
+    broadServable.map(({ id, court: filedUnder, languageGroupKey }, index) => ({
+      id: toSafeId<"caseLawDecision">(id),
+      sourceId: SOURCES.open,
+      ...decisionDocketColumns({
+        caseNumber: `${String(31 + (index % 9))} Cdo ${String(4000 + index)}/2021`,
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        country: REQUEST_WORK_HOME,
+      }),
+      court: filedUnder,
+      country: REQUEST_WORK_HOME,
+      language: language.hit,
+      languageGroupKey,
+      decisionType: REQUEST_WORK_VALUES.decisionType.hit,
+      decisionDate: `2021-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
+      fulltext: "Dovolací soud posoudil odpovědnost za škodu.",
+      metadata: {},
+    })),
+  );
+  await withoutTriggers(database, async (tx) => {
+    const answered = [...broadServable, ...broadRejected];
+    await tx.insert(corpusIndexProjectionIntents).values(
+      answered.map(({ id, revision }) => ({
+        id: toSafeId<"corpusIndexProjectionIntent">(revision),
+        family: "case_law" as const,
+        generation: REQUEST_WORK_MANIFEST.generation,
+        entityId: toSafeId<"caseLawDecision">(id),
+        epoch: 1n,
+        fingerprint: APPLIED_FINGERPRINT,
+        indexId: REQUEST_WORK_INDEX_ID,
+        status: "applied" as const,
+        appendStartedAt: APPLIED_AT,
+        appendCommittedAt: APPLIED_AT,
+        expectedDocumentCount: 1,
+        appliedAt: APPLIED_AT,
+      })),
+    );
+    await tx.insert(corpusIndexProjectionStates).values(
+      answered.map(({ id, revision }) => ({
+        family: "case_law" as const,
+        generation: REQUEST_WORK_MANIFEST.generation,
+        entityId: toSafeId<"caseLawDecision">(id),
+        desiredAction: "upsert" as const,
+        desiredEpoch: 1n,
+        desiredFingerprint: APPLIED_FINGERPRINT,
+        desiredIndexId: REQUEST_WORK_INDEX_ID,
+        appliedAction: "upsert" as const,
+        appliedEpoch: 1n,
+        appliedRevision: toSafeId<"corpusIndexProjectionIntent">(revision),
+        appliedFingerprint: APPLIED_FINGERPRINT,
+        appliedIndexId: REQUEST_WORK_INDEX_ID,
+        appliedAt: APPLIED_AT,
+      })),
+    );
+  });
 };
 
 /** What makes each rejected population one a home request must reject. */
