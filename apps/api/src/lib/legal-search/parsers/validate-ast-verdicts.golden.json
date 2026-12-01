@@ -1598,6 +1598,188 @@
     }
   },
   {
+    "name": "parsers/cz-nss-5-as-1-2011.html.gz#current",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 80266,
+        "astLength": 80176,
+        "retainedPct": 99.9,
+        "blockCount": 152,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "heading": 4,
+          "paragraph-opening-formula": 1,
+          "paragraph-intro": 2,
+          "paragraph-holding": 2,
+          "paragraph": 140,
+          "paragraph-closing": 1,
+          "paragraph-signature": 2
+        },
+        "tinyBlocks": 0,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 304,
+          "textCharacters": 160364,
+          "ancestorChecks": 303
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/cz-nss-5-as-1-2011.html.gz#dropped-paragraph",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 80266,
+        "astLength": 79647,
+        "retainedPct": 99.2,
+        "blockCount": 151,
+        "missingWords": [
+          "tolik",
+          "nesprávné",
+          "jazykové",
+          "výkladové",
+          "metody",
+          "představit",
+          "důležitý",
+          "pohyb",
+          "pobyt",
+          "nahráván"
+        ],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "heading": 4,
+          "paragraph-opening-formula": 1,
+          "paragraph-intro": 2,
+          "paragraph-holding": 2,
+          "paragraph": 139,
+          "paragraph-closing": 1,
+          "paragraph-signature": 2
+        },
+        "tinyBlocks": 0,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 304,
+          "textCharacters": 160364,
+          "ancestorChecks": 303
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/cz-nss-5-as-1-2011.html.gz#duplicated-paragraph",
+    "result": {
+      "ok": true,
+      "issues": [
+        {
+          "code": "DUPLICATE_BLOCKS",
+          "message": "1 consecutive duplicate blocks",
+          "severity": "warning"
+        }
+      ],
+      "stats": {
+        "originalLength": 80266,
+        "astLength": 80705,
+        "retainedPct": 100.5,
+        "blockCount": 153,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "heading": 4,
+          "paragraph-opening-formula": 1,
+          "paragraph-intro": 2,
+          "paragraph-holding": 2,
+          "paragraph": 141,
+          "paragraph-closing": 1,
+          "paragraph-signature": 2
+        },
+        "tinyBlocks": 0,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 1,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 304,
+          "textCharacters": 160364,
+          "ancestorChecks": 303
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/cz-nss-5-as-1-2011.html.gz#merged-words",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 80266,
+        "astLength": 80175,
+        "retainedPct": 99.9,
+        "blockCount": 152,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "heading": 4,
+          "paragraph-opening-formula": 1,
+          "paragraph-intro": 2,
+          "paragraph-holding": 2,
+          "paragraph": 140,
+          "paragraph-closing": 1,
+          "paragraph-signature": 2
+        },
+        "tinyBlocks": 0,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 304,
+          "textCharacters": 160364,
+          "ancestorChecks": 303
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/cz-nss-5-as-1-2011.html.gz#reordered-blocks",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 80266,
+        "astLength": 80176,
+        "retainedPct": 99.9,
+        "blockCount": 152,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "heading": 4,
+          "paragraph-opening-formula": 1,
+          "paragraph-intro": 2,
+          "paragraph-holding": 2,
+          "paragraph": 140,
+          "paragraph-closing": 1,
+          "paragraph-signature": 2
+        },
+        "tinyBlocks": 0,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 304,
+          "textCharacters": 160364,
+          "ancestorChecks": 303
+        }
+      }
+    }
+  },
+  {
     "name": "parsers/cz-nss-52-a-35-2012.html.gz#current",
     "result": {
       "ok": true,
@@ -1968,6 +2150,222 @@
           "textComputations": 71,
           "textCharacters": 54226,
           "ancestorChecks": 115
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/cz-nss-6-ads-21-2026.html.gz#current",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 28117,
+        "astLength": 27910,
+        "retainedPct": 99.3,
+        "blockCount": 54,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "heading": 6,
+          "paragraph-opening-formula": 1,
+          "paragraph-intro": 2,
+          "paragraph-holding": 3,
+          "paragraph": 39,
+          "paragraph-closing": 1,
+          "paragraph-signature": 2
+        },
+        "tinyBlocks": 0,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 70,
+          "textCharacters": 56143,
+          "ancestorChecks": 72
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/cz-nss-6-ads-21-2026.html.gz#dropped-paragraph",
+    "result": {
+      "ok": false,
+      "issues": [
+        {
+          "code": "MISSING_WORDS",
+          "message": "38 meaningful words missing: katastrálním, jihomoravský, kraj, uznala, vinným, účinném, trojím, zveřejnil, vkladovou, listinu",
+          "severity": "error"
+        }
+      ],
+      "stats": {
+        "originalLength": 28117,
+        "astLength": 26449,
+        "retainedPct": 94.1,
+        "blockCount": 53,
+        "missingWords": [
+          "katastrálním",
+          "jihomoravský",
+          "kraj",
+          "uznala",
+          "vinným",
+          "účinném",
+          "trojím",
+          "zveřejnil",
+          "vkladovou",
+          "listinu",
+          "neanonymizované",
+          "návrh",
+          "vklad",
+          "zaměstnancům",
+          "též",
+          "kteří",
+          "listinami",
+          "nebyli",
+          "oprávněni",
+          "nakládat",
+          "konečně",
+          "tytéž",
+          "dokumenty",
+          "odeslal",
+          "dvě",
+          "mimo",
+          "zaviněně",
+          "porušil",
+          "kázeň",
+          "nedodržel",
+          "vyplývající",
+          "závazných",
+          "právních",
+          "vnitřních",
+          "žalobci",
+          "uloženo",
+          "tří",
+          "měsíců"
+        ],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "heading": 6,
+          "paragraph-opening-formula": 1,
+          "paragraph-intro": 2,
+          "paragraph-holding": 3,
+          "paragraph": 38,
+          "paragraph-closing": 1,
+          "paragraph-signature": 2
+        },
+        "tinyBlocks": 0,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 70,
+          "textCharacters": 56143,
+          "ancestorChecks": 72
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/cz-nss-6-ads-21-2026.html.gz#duplicated-paragraph",
+    "result": {
+      "ok": true,
+      "issues": [
+        {
+          "code": "DUPLICATE_BLOCKS",
+          "message": "1 consecutive duplicate blocks",
+          "severity": "warning"
+        }
+      ],
+      "stats": {
+        "originalLength": 28117,
+        "astLength": 29371,
+        "retainedPct": 104.5,
+        "blockCount": 55,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "heading": 6,
+          "paragraph-opening-formula": 1,
+          "paragraph-intro": 2,
+          "paragraph-holding": 3,
+          "paragraph": 40,
+          "paragraph-closing": 1,
+          "paragraph-signature": 2
+        },
+        "tinyBlocks": 0,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 1,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 70,
+          "textCharacters": 56143,
+          "ancestorChecks": 72
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/cz-nss-6-ads-21-2026.html.gz#merged-words",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 28117,
+        "astLength": 27909,
+        "retainedPct": 99.3,
+        "blockCount": 54,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "heading": 6,
+          "paragraph-opening-formula": 1,
+          "paragraph-intro": 2,
+          "paragraph-holding": 3,
+          "paragraph": 39,
+          "paragraph-closing": 1,
+          "paragraph-signature": 2
+        },
+        "tinyBlocks": 0,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 70,
+          "textCharacters": 56143,
+          "ancestorChecks": 72
+        }
+      }
+    }
+  },
+  {
+    "name": "parsers/cz-nss-6-ads-21-2026.html.gz#reordered-blocks",
+    "result": {
+      "ok": true,
+      "issues": [],
+      "stats": {
+        "originalLength": 28117,
+        "astLength": 27910,
+        "retainedPct": 99.3,
+        "blockCount": 54,
+        "missingWords": [],
+        "boundaryWhitespaceWords": [],
+        "blockTypeCounts": {
+          "heading": 6,
+          "paragraph-opening-formula": 1,
+          "paragraph-intro": 2,
+          "paragraph-holding": 3,
+          "paragraph": 39,
+          "paragraph-closing": 1,
+          "paragraph-signature": 2
+        },
+        "tinyBlocks": 0,
+        "hugeBlocks": 0,
+        "duplicateBlocks": 0,
+        "markupResidue": [],
+        "work": {
+          "textComputations": 70,
+          "textCharacters": 56143,
+          "ancestorChecks": 72
         }
       }
     }
