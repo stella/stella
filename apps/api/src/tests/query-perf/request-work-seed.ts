@@ -1,5 +1,5 @@
 import { panic } from "better-result";
-import { sql } from "drizzle-orm";
+import { inArray, sql } from "drizzle-orm";
 import * as v from "valibot";
 
 import { PUBLIC_CASE_LAW_COUNTRIES } from "@stll/api-contract/case-law-launch-readiness";
@@ -261,6 +261,12 @@ type SeedRequestWorkCorpusOptions = {
    * keeps the request-work budgets as they were measured.
    */
   languageAlternates?: boolean;
+  /**
+   * Plant the broad topic (`REQUEST_WORK_BROAD_HITS`): servable decisions
+   * no other topic answers, more than one scan round of them, plus rejected
+   * decisions with an applied copy. Scorecard only; off by default.
+   */
+  broadTopic?: boolean;
 };
 
 /** The servable decisions, their sources and the generation serving them. */
@@ -269,6 +275,7 @@ export const seedRequestWorkCorpus = async (
   options?: SeedRequestWorkCorpusOptions,
 ) => {
   const languageAlternates = options?.languageAlternates === true;
+  const broadTopic = options?.broadTopic === true;
   await drainPopulation(
     database,
     sql`SELECT done FROM public.seed_case_law_population_counts(2048)`,
@@ -402,6 +409,120 @@ export const seedRequestWorkCorpus = async (
     );
   });
   await growRejectedPopulations(database, 1);
+  if (broadTopic) {
+    await seedBroadTopic(database);
+    // Its rows are folded, clustered and vacuumed like every other step's,
+    // so the other shapes read the same steady state.
+    await foldPopulation(database);
+  }
+};
+
+/**
+ * Reads the broad topic's rejected rows back: each must exist at home with
+ * the population it was chosen for, or a change to the rejected populations
+ * would leave the broad topic answering with servable, absent or other rows
+ * without a word.
+ */
+const verifyBroadRejected = async (database: GatedTestDb) => {
+  const stored = new Map(
+    (
+      await database
+        .select({
+          id: caseLawDecisions.id,
+          sourceId: caseLawDecisions.sourceId,
+          country: caseLawDecisions.country,
+          redactedAt: caseLawDecisions.redactedAt,
+          metadata: caseLawDecisions.metadata,
+        })
+        .from(caseLawDecisions)
+        .where(
+          inArray(
+            caseLawDecisions.id,
+            broadRejectedRows.map(({ id }) => toSafeId<"caseLawDecision">(id)),
+          ),
+        )
+    ).map((row) => [String(row.id), row]),
+  );
+  for (const { id, population } of broadRejectedRows) {
+    const row = stored.get(id);
+    if (row === undefined) {
+      panic(`Broad topic row ${id} is missing`);
+    }
+    const listingOnly = JSON.stringify(row.metadata).includes(
+      '"isListingOnly":true',
+    );
+    const holds =
+      row.country === REQUEST_WORK_HOME &&
+      row.sourceId === population.source &&
+      (population.publication === "redacted") === (row.redactedAt !== null) &&
+      (population.publication === "listing-only") === listingOnly;
+    if (!holds) {
+      panic(
+        `Broad topic row ${id} is not the ${population.publication} row it names`,
+      );
+    }
+  }
+};
+
+/** The broad topic's decisions and the applied copies of all it answers with. */
+const seedBroadTopic = async (database: GatedTestDb) => {
+  await verifyBroadRejected(database);
+  const { language } = REQUEST_WORK_VALUES;
+  await database.insert(caseLawDecisions).values(
+    broadServable.map(({ id, court: filedUnder, languageGroupKey }, index) => ({
+      id: toSafeId<"caseLawDecision">(id),
+      sourceId: SOURCES.open,
+      ...decisionDocketColumns({
+        caseNumber: `${String(31 + (index % 9))} Cdo ${String(4000 + index)}/2021`,
+        caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+        country: REQUEST_WORK_HOME,
+      }),
+      court: filedUnder,
+      country: REQUEST_WORK_HOME,
+      language: language.hit,
+      languageGroupKey,
+      decisionType: REQUEST_WORK_VALUES.decisionType.hit,
+      decisionDate: `2021-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
+      fulltext: "Dovolací soud posoudil odpovědnost za škodu.",
+      metadata: {},
+    })),
+  );
+  await withoutTriggers(database, async (tx) => {
+    const answered = [...broadServable, ...broadRejected];
+    await tx.insert(corpusIndexProjectionIntents).values(
+      answered.map(({ id, revision }) => ({
+        id: toSafeId<"corpusIndexProjectionIntent">(revision),
+        family: "case_law" as const,
+        generation: REQUEST_WORK_MANIFEST.generation,
+        entityId: toSafeId<"caseLawDecision">(id),
+        epoch: 1n,
+        fingerprint: APPLIED_FINGERPRINT,
+        indexId: REQUEST_WORK_INDEX_ID,
+        status: "applied" as const,
+        appendStartedAt: APPLIED_AT,
+        appendCommittedAt: APPLIED_AT,
+        expectedDocumentCount: 1,
+        appliedAt: APPLIED_AT,
+      })),
+    );
+    await tx.insert(corpusIndexProjectionStates).values(
+      answered.map(({ id, revision }) => ({
+        family: "case_law" as const,
+        generation: REQUEST_WORK_MANIFEST.generation,
+        entityId: toSafeId<"caseLawDecision">(id),
+        desiredAction: "upsert" as const,
+        desiredEpoch: 1n,
+        desiredFingerprint: APPLIED_FINGERPRINT,
+        desiredIndexId: REQUEST_WORK_INDEX_ID,
+        appliedAction: "upsert" as const,
+        appliedEpoch: 1n,
+        appliedRevision: toSafeId<"corpusIndexProjectionIntent">(revision),
+        appliedFingerprint: APPLIED_FINGERPRINT,
+        appliedIndexId: REQUEST_WORK_INDEX_ID,
+        appliedAt: APPLIED_AT,
+      })),
+    );
+  });
 };
 
 /** What makes each rejected population one a home request must reject. */
@@ -426,6 +547,134 @@ const REJECTED_POPULATIONS = [
 ] as const;
 
 /**
+ * Rejected decision `index` of `growRejectedPopulations`: its id, the
+ * population its residue names, whether it carries the requested values
+ * (even indexes), and the court it is filed under.
+ */
+const rejectedDecisionAt = (index: number) => {
+  const held = index % 2 === 0;
+  const courts = held
+    ? REQUEST_WORK_HOME_COURTS
+    : REQUEST_WORK_ELSEWHERE_COURTS;
+  return {
+    id: `01990000-0e03-7000-8000-${index.toString(16).padStart(12, "0")}`,
+    population:
+      REJECTED_POPULATIONS.at(index % REJECTED_POPULATIONS.length) ??
+      panic("A rejected decision has no population"),
+    held,
+    court:
+      courts.at(Math.floor(index / 2) % courts.length) ??
+      panic("A rejected decision has no court"),
+  };
+};
+
+/**
+ * A decision of the broad topic, as the engine stores it: its applied copy
+ * and the ranking signals on its passage.
+ */
+export type RequestWorkBroadHit = RequestWorkHit & {
+  authorityBucket: number;
+  languageGroupKey: string;
+  languageGroupShared: boolean;
+};
+
+/**
+ * Servable decisions of the broad topic: more than one scan round reaches,
+ * so a ranking that probes only what its page needs leaves most of them
+ * unprobed. The first ones are pairs of language versions of one judgment.
+ */
+const REQUEST_WORK_BROAD_DECISIONS = 320;
+const REQUEST_WORK_BROAD_PAIRS = 60;
+/** Every this many ranks the broad topic answers with a rejected decision. */
+const REQUEST_WORK_BROAD_REJECTED_EVERY = 13;
+const REQUEST_WORK_BROAD_REJECTED = 24;
+
+// Keys sort after every other fixture group's, so their index pages are
+// appended rather than split among the other topics'.
+const broadGroupOf = (index: number) =>
+  index < 2 * REQUEST_WORK_BROAD_PAIRS
+    ? `request-work-zbroad-group-${String(Math.floor(index / 2))}`
+    : `request-work-zbroad-${String(index)}`;
+
+const broadServable: RequestWorkBroadHit[] = Array.from(
+  { length: REQUEST_WORK_BROAD_DECISIONS },
+  (_unused, index) => ({
+    id: `01990000-0e06-7000-8000-${index.toString(16).padStart(12, "0")}`,
+    revision: `01990000-0e07-7000-8000-${index.toString(16).padStart(12, "0")}`,
+    court:
+      REQUEST_WORK_HOME_COURTS.at(index % REQUEST_WORK_HOME_COURTS.length) ??
+      panic("A broad decision has no home court"),
+    authorityBucket: index % 4,
+    languageGroupKey: broadGroupOf(index),
+    languageGroupShared: index < 2 * REQUEST_WORK_BROAD_PAIRS,
+  }),
+);
+
+/** The rejected populations the broad topic answers with, by publication. */
+const BROAD_REJECTED_PUBLICATIONS = [
+  "published",
+  "redacted",
+  "listing-only",
+] as const;
+
+/**
+ * Rejected decisions the broad topic also answers with: the first rows of
+ * the withheld, redacted and listing-only populations filed at home, taken
+ * in turn from `growRejectedPopulations`' own first step. Each gets an
+ * applied copy, so only its publication refuses it.
+ */
+const broadRejectedRows = (() => {
+  const rows: (ReturnType<typeof rejectedDecisionAt> & { index: number })[] =
+    [];
+  for (
+    let index = 1;
+    rows.length < REQUEST_WORK_BROAD_REJECTED &&
+    index <= REQUEST_WORK_REJECTED_STEP;
+    index += 1
+  ) {
+    const row = rejectedDecisionAt(index);
+    const wanted = BROAD_REJECTED_PUBLICATIONS.at(
+      rows.length % BROAD_REJECTED_PUBLICATIONS.length,
+    );
+    if (
+      row.held &&
+      row.population.country === REQUEST_WORK_HOME &&
+      row.population.publication === wanted &&
+      (wanted !== "published" || row.population.source === SOURCES.withheld)
+    ) {
+      rows.push({ ...row, index });
+    }
+  }
+  return rows.length === REQUEST_WORK_BROAD_REJECTED
+    ? rows
+    : panic("The rejected populations hold too few rows for the broad topic");
+})();
+
+const broadRejected: RequestWorkBroadHit[] = broadRejectedRows.map(
+  ({ id, court, index }) => ({
+    id,
+    revision: `01990000-0e08-7000-8000-${index.toString(16).padStart(12, "0")}`,
+    court,
+    authorityBucket: 3,
+    languageGroupKey: `request-work-zbroad-rejected-${String(index)}`,
+    languageGroupShared: false,
+  }),
+);
+
+/**
+ * What the engine answers the broad topic with, in rank order: the servable
+ * decisions with a rejected one at every thirteenth rank.
+ */
+export const REQUEST_WORK_BROAD_HITS: readonly RequestWorkBroadHit[] =
+  broadServable.flatMap((hit, index) => {
+    const rejected =
+      index % REQUEST_WORK_BROAD_REJECTED_EVERY === 0
+        ? broadRejected.at(index / REQUEST_WORK_BROAD_REJECTED_EVERY)
+        : undefined;
+    return rejected === undefined ? [hit] : [rejected, hit];
+  });
+
+/**
  * One more step of every rejected population, `step` counted from one.
  * Values cycle through a fixed vocabulary, so the population counts keep
  * their size and only the decision rows grow.
@@ -443,17 +692,9 @@ export const growRejectedPopulations = async (
   // rows, so a filter on it meets rejected rows wherever it looks.
   const rows = Array.from({ length: last - first + 1 }, (_unused, offset) => {
     const index = first + offset;
-    const held = index % 2 === 0;
-    const courts = held
-      ? REQUEST_WORK_HOME_COURTS
-      : REQUEST_WORK_ELSEWHERE_COURTS;
-    const population =
-      REJECTED_POPULATIONS.at(index % REJECTED_POPULATIONS.length) ??
-      panic("A rejected decision has no population");
+    const { id, population, held, court } = rejectedDecisionAt(index);
     return {
-      id: toSafeId<"caseLawDecision">(
-        `01990000-0e03-7000-8000-${index.toString(16).padStart(12, "0")}`,
-      ),
+      id: toSafeId<"caseLawDecision">(id),
       sourceId: population.source,
       ...decisionDocketColumns({
         caseNumber: `${String(index % 97)} Cdo ${String(index)}/2025`,
@@ -461,9 +702,7 @@ export const growRejectedPopulations = async (
         country: population.country,
       }),
       country: population.country,
-      court:
-        courts.at(Math.floor(index / 2) % courts.length) ??
-        panic("A rejected decision has no court"),
+      court,
       language: held ? language.hit : language.elsewhere,
       decisionType: held ? decisionType.hit : decisionType.elsewhere,
       decisionDate: Temporal.PlainDate.from("2025-01-01")
