@@ -577,13 +577,14 @@ export const searchCoalescedCaseLawPhrasing = async <TAnswer>(
   search: (run: (signal: AbortSignal) => Promise<TAnswer>) => Promise<TAnswer>,
   run: (signal: AbortSignal) => Promise<TAnswer>,
 ): Promise<TAnswer> => {
-  let ran = false;
+  // Set by the phrasing's own run, which the coalescer may never start.
+  const own = { ran: false };
   const running = search(async (signal) => {
-    ran = true;
+    own.ran = true;
     return await run(signal);
   });
   await settle(running);
-  if (!ran) {
+  if (!own.ran) {
     noteCoalescedCaseLawSearchPhrasing();
   }
   // Rejects with the original failure.

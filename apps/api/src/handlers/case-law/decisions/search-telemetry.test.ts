@@ -196,7 +196,7 @@ describe("the completed-search record", () => {
           await trace.stages.time(CASE_LAW_SEARCH_STAGE.resolve, async () => {
             seen.push(caseLawSearchStageInContext());
             nowMs += 20;
-            return await Promise.resolve();
+            return await Promise.resolve("resolved");
           });
           const end = trace.stages.begin(CASE_LAW_SEARCH_STAGE.pageWords);
           seen.push(caseLawSearchStageInContext());
