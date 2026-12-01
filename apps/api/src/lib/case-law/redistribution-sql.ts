@@ -65,6 +65,13 @@ export const CASE_LAW_LISTED_DATE_INDEXES = {
   language: "case_law_decisions_country_language_date_listed_idx",
 } as const;
 
+/**
+ * The listing's walk for a decision type: one ordered range per folded type,
+ * so a kind filter reads only its own spellings' rows.
+ */
+export const CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX =
+  "case_law_decisions_country_decision_type_date_listed_idx";
+
 /** The listing gate, unqualified for a case-law index predicate. */
 export const listedCaseLawDecisionIndexPredicateSql = (): string =>
   `(${publishedCaseLawDecisionIndexPredicateSql()} AND ${LISTED_SOURCE_REDISTRIBUTION_SQL})`;

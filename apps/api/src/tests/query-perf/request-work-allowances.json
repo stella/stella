@@ -16,6 +16,10 @@
     }
   },
   {
+    "id": "GET /v1/case/decisions decisionType hit",
+    "reason": "Under the harness's injected statistics profile, the public reader plans each decision type range of the listing as a walk of the country's listing index with the type tested per row, while real statistics plan it as an ordered range of the type index (list-decision-type-plan.db.test.ts). Remove once the profile carries statistics for expression indexes."
+  },
+  {
     "id": "GET /v1/case/decisions decisionType elsewhere",
     "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's listable decisions newest first through every row of every other type.",
     "ceiling": {

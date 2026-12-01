@@ -120,6 +120,7 @@ import {
 } from "@/api/lib/case-law/published-decisions-sql";
 import {
   CASE_LAW_LISTED_DATE_INDEXES,
+  CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX,
   DECISION_SOURCE_REDISTRIBUTION,
   type DecisionSourceRedistribution,
   listedCaseLawDecisionFor,
@@ -811,6 +812,7 @@ const sourceWithheldIndex = (t: {
 
 const listedDateIndexes = (
   t: PublishedCourtDateColumns & {
+    decisionType: PgColumn;
     language: PgColumn;
     sourceRedistribution: PgColumn;
   },
@@ -838,6 +840,23 @@ const listedDateIndexes = (
     )
     .where(listedCaseLawDecisionFor(t)),
 ];
+
+/** The listing's walk for a decision type: one ordered range per folded type. */
+const listedDecisionTypeDateIndex = (
+  t: PublishedCourtDateColumns & {
+    decisionType: PgColumn;
+    sourceRedistribution: PgColumn;
+  },
+) =>
+  p
+    .index(CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX)
+    .on(
+      t.country,
+      sql`lower(${t.decisionType})`,
+      sql`coalesce(${t.decisionDate}, '-infinity'::date)`,
+      t.id,
+    )
+    .where(listedCaseLawDecisionFor(t));
 
 /**
  * The resolver's candidate lookup, answered entirely from the index. The key
@@ -1490,6 +1509,7 @@ export const caseLawDecisions = p.pgTable(
     ...caseLawAnalysisWriterPolicies(),
     ...caseLawAnalysisReaderDecisionPolicies(),
     ...corpusSampleReaderDecisionPolicies(),
+    listedDecisionTypeDateIndex(t),
   ],
 );
 

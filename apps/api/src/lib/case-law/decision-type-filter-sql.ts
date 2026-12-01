@@ -7,6 +7,7 @@ import { DECISION_TYPE_KIND_OTHER } from "@stll/api-contract/case-law-decision-t
 import {
   DECISION_TYPE_KIND_BY_KEY,
   decisionTypeFilter,
+  decisionTypeKeysOf,
 } from "@/api/lib/case-law/decision-type-kind";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
@@ -46,3 +47,29 @@ export const decisionTypeFilterSql = (
       return panic(`Unhandled decision type filter: ${String(filter)}`);
   }
 };
+
+/**
+ * The `lower()` values a request's `decisionType` admits, each one ordered
+ * range of an index on `lower(decision_type)`: a kind's keys, or the stated
+ * value. Together they admit exactly the rows `decisionTypeFilterSql` does.
+ * Null for the catch-all kind, which admits every value no kind claims and so
+ * has no ranges to name.
+ */
+export const decisionTypeKeysSql = (requested: string): SQL[] | null => {
+  const filter = decisionTypeFilter(requested);
+  switch (filter.type) {
+    case "kind":
+      return filter.kind === DECISION_TYPE_KIND_OTHER
+        ? null
+        : decisionTypeKeysOf(filter.kind).map((key) => sql`${key}::text`);
+    case "stated":
+      return [sql`lower(${filter.stated})`];
+    default:
+      filter satisfies never;
+      return panic(`Unhandled decision type filter: ${String(filter)}`);
+  }
+};
+
+/** Rows whose decision type folds to one admitted key. */
+export const decisionTypeKeySql = (column: SQLWrapper, key: SQL): SQL =>
+  sql`lower(${column}) = ${key}`;

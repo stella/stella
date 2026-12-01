@@ -1,7 +1,7 @@
 import { panic } from "better-result";
 import { and, eq, not, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { alias, unionAll } from "drizzle-orm/pg-core";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import * as v from "valibot";
 
@@ -48,7 +48,11 @@ import {
   decisionPageRequestRefusal,
 } from "@/api/lib/case-law/decision-page-offset";
 import { publicDecisionRowColumns } from "@/api/lib/case-law/decision-row-columns";
-import { decisionTypeFilterSql } from "@/api/lib/case-law/decision-type-filter-sql";
+import {
+  decisionTypeFilterSql,
+  decisionTypeKeySql,
+  decisionTypeKeysSql,
+} from "@/api/lib/case-law/decision-type-filter-sql";
 import { classifiedDecisionTypeKind } from "@/api/lib/case-law/decision-type-kind";
 import {
   CASE_LAW_FILTER_SCOPE_BASIS,
@@ -184,6 +188,14 @@ type DecisionBandWalkOptions = {
   tx: CaseLawPublicReadTransaction;
 };
 
+type DecisionTypeRangeOptions = DecisionBandWalkOptions & {
+  /**
+   * One folded type the request admits: the walk reads that type's range of
+   * the decision type index instead of testing every row's kind.
+   */
+  typeKey?: SQL | undefined;
+};
+
 /** One band of the browse walk: the rows it lists and the order it lists them in. */
 const decisionBandWalk = ({
   query,
@@ -191,7 +203,8 @@ const decisionBandWalk = ({
   band,
   position,
   tx,
-}: DecisionBandWalkOptions) => {
+  typeKey,
+}: DecisionTypeRangeOptions) => {
   const columns = {
     decisionDate: publishedCaseLawDecisions.decisionDate,
     id: publishedCaseLawDecisions.id,
@@ -205,7 +218,15 @@ const decisionBandWalk = ({
       DECISION_SOURCE_REDISTRIBUTION.allowed,
     ),
     redistributableCaseLawSource,
-    ...decisionFilterConditions(query, publishedCaseLawDecisions),
+    ...(typeKey === undefined
+      ? decisionFilterConditions(query, publishedCaseLawDecisions)
+      : [
+          ...decisionFilterConditions(
+            { ...query, decisionType: undefined },
+            publishedCaseLawDecisions,
+          ),
+          decisionTypeKeySql(publishedCaseLawDecisions.decisionType, typeKey),
+        ]),
     decisionDateBandSql(band, columns.decisionDate),
   ];
   if (position !== undefined) {
@@ -267,6 +288,61 @@ const decisionBandWalk = ({
   };
 };
 
+/**
+ * The ids of a typed walk's next `take` rows: one ordered range per folded
+ * type the request admits, each cut at `take`, merged in the walk's order.
+ * A kind's keys are bounded by the vocabulary (`DECISION_TYPE_KIND_KEY_BUDGET`),
+ * so the ranges read are too, however rare the kind is in the country. Null
+ * without a type filter, and for the catch-all kind, which admits every value
+ * no kind claims and so has no ranges to name: those walk the band itself.
+ */
+const decisionTypeRangeIds = ({
+  take,
+  ...walkOptions
+}: DecisionBandWalkOptions & { take: number }) => {
+  const requested = walkOptions.query.decisionType;
+  const keys = requested ? decisionTypeKeysSql(requested) : null;
+  if (keys === null) {
+    return null;
+  }
+  // A kind with no key admits no row; one range that matches none says so.
+  const ranges = (keys.length === 0 ? [sql`NULL::text`] : keys).map(
+    (typeKey) => {
+      const { where, orderBy } = decisionBandWalk({ ...walkOptions, typeKey });
+      return walkOptions.tx
+        .select({
+          id: publishedCaseLawDecisions.id,
+          decisionDate: publishedCaseLawDecisions.decisionDate,
+        })
+        .from(publishedCaseLawDecisions)
+        .innerJoin(
+          caseLawSources,
+          eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
+        )
+        .where(where)
+        .orderBy(...orderBy)
+        .limit(take);
+    },
+  );
+  const [first, second, ...rest] = ranges;
+  if (first === undefined) {
+    return panic("A typed walk has no range");
+  }
+  const merged = (
+    second === undefined ? first : unionAll(first, second, ...rest)
+  ).as("typed_walk");
+  return walkOptions.tx
+    .select({ id: merged.id })
+    .from(merged)
+    .orderBy(
+      ...decisionDateBandOrderBySql(walkOptions.sort, {
+        decisionDate: merged.decisionDate,
+        id: merged.id,
+      }),
+    )
+    .limit(take);
+};
+
 type ListDecisionsPageQueryOptions = DecisionBandWalkOptions & {
   /** Rows to read: a page plus one, which says whether another follows. */
   take: number;
@@ -283,7 +359,19 @@ export const listDecisionsPageQuery = ({
   offset = 0,
   ...walkOptions
 }: ListDecisionsPageQueryOptions) => {
-  const { where, orderBy } = decisionBandWalk(walkOptions);
+  const typed = decisionTypeRangeIds({ ...walkOptions, take: take + offset });
+  const { where, orderBy } =
+    typed === null
+      ? decisionBandWalk(walkOptions)
+      : {
+          // The ids as one array the statement computes first: the page is
+          // then read by primary key, never joined against the table.
+          where: sql`${publishedCaseLawDecisions.id} = ANY(ARRAY(${typed}))`,
+          orderBy: decisionDateBandOrderBySql(walkOptions.sort, {
+            decisionDate: publishedCaseLawDecisions.decisionDate,
+            id: publishedCaseLawDecisions.id,
+          }),
+        };
   return walkOptions.tx
     .select(publicDecisionRowColumns())
     .from(publishedCaseLawDecisions)
@@ -306,6 +394,13 @@ const countDecisionBandRowsAhead = ({
   offset,
   ...walkOptions
 }: DecisionBandWalkOptions & { offset: number }) => {
+  const typed = decisionTypeRangeIds({ ...walkOptions, take: offset });
+  if (typed !== null) {
+    const typedAhead = typed.as("ahead");
+    return walkOptions.tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(typedAhead);
+  }
   const { where, orderBy } = decisionBandWalk(walkOptions);
   const ahead = walkOptions.tx
     .select({ id: publishedCaseLawDecisions.id })
