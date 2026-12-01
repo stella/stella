@@ -11,6 +11,7 @@ import { cn } from "@stll/ui/utils";
 
 import {
   CHIP_HEIGHT_CLASS,
+  CHIP_LINE_CLEARANCE_CLASS,
   CHIP_TOUCH_TARGET_CLASS,
 } from "@/components/chip-scale";
 import Tooltip from "@/components/tooltip";
@@ -80,9 +81,11 @@ const TONE_INTERACTIVE: Record<InlinePillTone, string> = {
 };
 
 // A chip takes its height from the chip scale it shares with every
-// attachment chip; an inherit pill follows the line it sits in.
+// attachment chip; an inherit pill follows the line it sits in. The touch
+// target belongs to the button around a pill that has one, never to the
+// painted surface, so a pill stays its drawn size under a finger.
 const SIZE: Record<InlinePillSize, string> = {
-  chip: cn("text-xs font-medium", CHIP_HEIGHT_CLASS, CHIP_TOUCH_TARGET_CLASS),
+  chip: cn("text-xs font-medium", CHIP_HEIGHT_CLASS),
   inherit: "font-[inherit] text-[inherit] leading-[inherit] py-0.5",
 };
 
@@ -158,6 +161,8 @@ export const InlinePill = ({
       className={cn(
         "inline-flex max-w-full min-w-0",
         size === "inherit" ? "align-baseline" : "align-middle",
+        size === "chip" &&
+          cn(CHIP_TOUCH_TARGET_CLASS, CHIP_LINE_CLEARANCE_CLASS),
         truncate && "max-w-[min(14rem,calc(100%-1ch))]",
         // Annotation-only pills (no click handler) signal "this is
         // informational, hover to see more" rather than "click to

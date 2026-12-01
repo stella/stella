@@ -7,6 +7,8 @@
  * it is measured under `ar` (RTL) as well.
  */
 
+import type { Locator, Page } from "@playwright/test";
+
 import { composerReferenceStates } from "../../src/routes/dev/-visual-metadata";
 import { findControlsOverText } from "../helpers/control-over-text";
 import {
@@ -238,16 +240,69 @@ for (const source of ["skill", "prompt"] as const) {
   });
 }
 
-test("hint-bearing chips keep a full coarse-pointer target", async ({
-  browser,
-  baseURL,
-}) => {
-  const context = await newWatchedContext(browser, {
+/** The chip scale's height; a finger's target never grows the drawing. */
+const CHIP_HEIGHT_PX = 20;
+/** The touch target a chip control gets: WCAG 2.5.8's minimum, centred. */
+const TOUCH_TARGET_PX = 24;
+/** Inside a target's edge but outside a 20px chip's drawing. */
+const NEAR_EDGE_PX = TOUCH_TARGET_PX / 2 - 1;
+
+const newPhoneContext = async (
+  browser: Parameters<typeof newWatchedContext>[0],
+  baseURL: string | undefined,
+) =>
+  await newWatchedContext(browser, {
     ...(baseURL === undefined ? {} : { baseURL }),
     hasTouch: true,
+    isMobile: true,
     viewport: { width: 390, height: 844 },
     reducedMotion: "reduce",
   });
+
+type Point = { x: number; y: number };
+type Box = { x: number; y: number; width: number; height: number };
+
+/**
+ * Which of the named controls the browser hits at each point: the name of
+ * the control the topmost element at that point belongs to, or `null`.
+ */
+const ownersAt = async (
+  page: Page,
+  controls: Record<string, Locator>,
+  points: Point[],
+): Promise<(string | null)[]> => {
+  const handles = await Promise.all(
+    Object.entries(controls).map(
+      async ([name, locator]) => [name, await locator.elementHandle()] as const,
+    ),
+  );
+  return await page.evaluate(
+    ({ named, at }) =>
+      at.map(({ x, y }) => {
+        const hit = document.elementFromPoint(x, y);
+        const owner = named.find(
+          ([, element]) =>
+            element !== null && hit !== null && element.contains(hit),
+        );
+        return owner === undefined ? null : owner[0];
+      }),
+    { named: handles, at: points },
+  );
+};
+
+const centreOf = async (
+  page: Page,
+  locator: Locator,
+): Promise<Point & { box: Box }> => {
+  const box = await stableBoundingBox(page, locator);
+  return { x: box.x + box.width / 2, y: box.y + box.height / 2, box };
+};
+
+test("stacked hint-bearing chips each own their target and the gap between them", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await newPhoneContext(browser, baseURL);
   try {
     const page = await context.newPage();
     await page.goto("/dev?visual=chat-composer-reference", {
@@ -256,22 +311,209 @@ test("hint-bearing chips keep a full coarse-pointer target", async ({
     const section = page.locator(
       '[data-playground-section="inline-pill-hints"]',
     );
-    const trigger = section.getByRole("button", {
+    const title = section.getByRole("button", {
       name: "Title fallback",
       exact: true,
     });
-    await expect(trigger).toBeVisible();
+    const rich = section.getByRole("button", {
+      name: "Rich hint",
+      exact: true,
+    });
+    await expect(rich).toBeVisible();
     expect(
       await page.evaluate(() => matchMedia("(pointer: coarse)").matches),
     ).toBe(true);
-    const box = await stableBoundingBox(page, trigger);
+    // Hit testing and taps read the viewport, so the bench must be in it.
+    await section.scrollIntoViewIfNeeded();
+    await waitForStableGeometry(page, section);
     const paintedReference = await stableBoundingBox(
       page,
       section.getByRole("group"),
     );
-    expect(box.height).toBe(paintedReference.height);
-    expect(box.height).toBeGreaterThanOrEqual(44);
-    expect(box.width).toBeGreaterThanOrEqual(44);
+    const upper = await centreOf(page, title);
+    const lower = await centreOf(page, rich);
+    // Drawn at the chip scale, as the static pill beside them is.
+    expect(upper.box.height).toBe(paintedReference.height);
+    expect(upper.box.height).toBe(CHIP_HEIGHT_PX);
+    expect(lower.box.height).toBe(CHIP_HEIGHT_PX);
+
+    const gapMiddle = (upper.box.y + upper.box.height + lower.box.y) / 2;
+    expect(
+      await ownersAt(page, { title, rich }, [
+        { x: upper.x, y: upper.y },
+        { x: upper.x, y: upper.y - NEAR_EDGE_PX },
+        { x: upper.x, y: upper.y + NEAR_EDGE_PX },
+        { x: lower.x, y: lower.y - NEAR_EDGE_PX },
+        { x: lower.x, y: lower.y },
+        { x: lower.x, y: lower.y + NEAR_EDGE_PX },
+        { x: lower.x, y: gapMiddle },
+      ]),
+    ).toEqual(["title", "title", "title", "rich", "rich", "rich", null]);
+
+    // A tap just below the upper pill's drawing stays with it; one just above
+    // the lower pill's drawing activates the lower pill.
+    const activations = page.getByTestId("hint-activations");
+    await expect(activations).toHaveText("0");
+    await page.touchscreen.tap(upper.x, upper.y + NEAR_EDGE_PX);
+    await expect(activations).toHaveText("0");
+    await page.touchscreen.tap(lower.x, lower.y - NEAR_EDGE_PX);
+    await expect(activations).toHaveText("1");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a wrapped attachment tray gives every title, Expand and Remove its own target", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await newPhoneContext(browser, baseURL);
+  try {
+    const page = await context.newPage();
+    await page.goto("/dev?visual=chat-composer-reference", {
+      waitUntil: "domcontentloaded",
+    });
+    const section = page.locator(
+      '[data-playground-section="attachment-chip-targets"]',
+    );
+    const chips = section.locator('[data-chip-kind="pasted_text"]');
+    await expect(chips).toHaveCount(3);
+    await expect(chips.nth(0).getByRole("button")).toHaveCount(3);
+    await section.scrollIntoViewIfNeeded();
+    await waitForStableGeometry(page, section);
+
+    // By position, as the chip lays them out (the names are translated under
+    // `ar`): the title, then Expand, then Remove.
+    const controlsOf = (index: number) => {
+      const controls = chips.nth(index).getByRole("button");
+      return {
+        title: controls.nth(0),
+        expand: controls.nth(1),
+        remove: controls.nth(2),
+      };
+    };
+    const first = controlsOf(0);
+    const second = controlsOf(1);
+    const firstChip = await centreOf(page, chips.nth(0));
+    const secondChip = await centreOf(page, chips.nth(1));
+    // The tray is narrower than two chips: the second starts a new row.
+    expect(secondChip.box.y).toBeGreaterThan(
+      firstChip.box.y + firstChip.box.height,
+    );
+    for (const chip of [firstChip, secondChip]) {
+      expect(chip.box.height).toBe(CHIP_HEIGHT_PX);
+    }
+
+    const expand = await centreOf(page, first.expand);
+    const remove = await centreOf(page, first.remove);
+    const title = await centreOf(page, first.title);
+    const between = (expand.x + remove.x) / 2;
+    // One pixel either side of the midpoint, in reading order (RTL too).
+    const towardExpand = between + Math.sign(expand.x - remove.x);
+    const towardRemove = between - Math.sign(expand.x - remove.x);
+    // The title's last pixel before the actions, at whichever side they sit.
+    const titleEnd =
+      expand.x > title.x ? title.box.x + title.box.width - 1 : title.box.x + 1;
+    const rowsMiddle =
+      (firstChip.box.y + firstChip.box.height + secondChip.box.y) / 2;
+    expect(
+      await ownersAt(
+        page,
+        {
+          "first title": first.title,
+          "first expand": first.expand,
+          "first remove": first.remove,
+          "second title": second.title,
+          "second expand": second.expand,
+          "second remove": second.remove,
+        },
+        [
+          { x: expand.x, y: expand.y },
+          { x: remove.x, y: remove.y },
+          // Either side of the midpoint between Expand and Remove.
+          { x: towardExpand, y: expand.y },
+          { x: towardRemove, y: expand.y },
+          // Inside each target's top and bottom edges, outside the drawing.
+          { x: expand.x, y: expand.y - NEAR_EDGE_PX },
+          { x: remove.x, y: remove.y + NEAR_EDGE_PX },
+          // The title's last pixel stays the title's.
+          { x: titleEnd, y: title.y },
+          // Between the wrapped rows, no control answers.
+          { x: expand.x, y: rowsMiddle },
+        ],
+      ),
+    ).toEqual([
+      "first expand",
+      "first remove",
+      "first expand",
+      "first remove",
+      "first expand",
+      "first remove",
+      "first title",
+      null,
+    ]);
+
+    const lastAction = page.getByTestId("chip-action");
+    await page.touchscreen.tap(towardExpand, expand.y);
+    await expect(lastAction).toHaveText("expand:first");
+    await page.touchscreen.tap(towardRemove, expand.y);
+    await expect(lastAction).toHaveText("remove:first");
+    await page.touchscreen.tap(expand.x, expand.y - NEAR_EDGE_PX);
+    await expect(lastAction).toHaveText("expand:first");
+    const secondExpand = await centreOf(page, second.expand);
+    await page.touchscreen.tap(secondExpand.x, secondExpand.y - NEAR_EDGE_PX);
+    await expect(lastAction).toHaveText("expand:second");
+  } finally {
+    await context.close();
+  }
+});
+
+test("a history row's context chips keep their height and never overlap on a phone", async ({
+  browser,
+  baseURL,
+}) => {
+  const context = await newPhoneContext(browser, baseURL);
+  try {
+    const page = await context.newPage();
+    await page.goto("/dev?visual=chat-composer-reference", {
+      waitUntil: "domcontentloaded",
+    });
+    const section = page.locator(
+      '[data-playground-section="history-context-line"]',
+    );
+    await expect(section.locator(CHIP)).toHaveCount(3);
+    await waitForStableGeometry(page, section);
+    const geometry = await section.evaluate((line, chipSelector) => {
+      const lineBox = line.getBoundingClientRect();
+      return {
+        line: { left: lineBox.left, right: lineBox.right },
+        chips: [...line.querySelectorAll(chipSelector)].map((chip) => {
+          const box = chip.getBoundingClientRect();
+          return {
+            text: chip.textContent,
+            left: box.left,
+            right: box.right,
+            height: box.height,
+          };
+        }),
+      };
+    }, CHIP);
+
+    const chips = geometry.chips.toSorted((a, b) => a.left - b.left);
+    for (const chip of chips) {
+      expect(chip.height, `${chip.text} grew past the chip scale`).toBe(
+        CHIP_HEIGHT_PX,
+      );
+      expect(chip.right).toBeLessThanOrEqual(geometry.line.right + EPSILON_PX);
+      expect(chip.left).toBeGreaterThanOrEqual(geometry.line.left - EPSILON_PX);
+    }
+    for (const [index, chip] of chips.slice(1).entries()) {
+      const before = chips[index];
+      expect(
+        before === undefined ? 0 : before.right,
+        `${before?.text} runs into ${chip.text}`,
+      ).toBeLessThanOrEqual(chip.left + EPSILON_PX);
+    }
   } finally {
     await context.close();
   }

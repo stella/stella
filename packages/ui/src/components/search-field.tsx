@@ -3,6 +3,7 @@
 import type * as React from "react";
 
 import { XIcon } from "../icons";
+import { CONTROL_SIZE } from "../lib/control-size";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { InputGroup, InputGroupAddon, InputGroupInput } from "./input-group";
@@ -25,6 +26,10 @@ type SearchFieldProps = Omit<
  * a query, and Escape clears before it blurs. The caller owns the query state
  * and the matching; keep matching local and instant for lists under a few
  * hundred rows.
+ *
+ * On a phone a field that stands on its own grows to a finger's 44px. A
+ * `size="sm"` field sits in a toolbar row beside `xs` buttons, so it keeps its
+ * compact height there: at 44px it would fill the row from border to border.
  */
 const SearchField = ({
   value,
@@ -34,14 +39,24 @@ const SearchField = ({
   groupClassName,
   className,
   onKeyDown,
+  size = CONTROL_SIZE.default,
   ...props
 }: SearchFieldProps) => (
-  <InputGroup className={cn("min-h-11 sm:min-h-0", groupClassName)}>
+  <InputGroup
+    className={cn(
+      size !== CONTROL_SIZE.sm && "min-h-11 sm:min-h-0",
+      groupClassName,
+    )}
+  >
     <InputGroupInput
       autoComplete="off"
       spellCheck={false}
       {...props}
-      className={cn("max-sm:h-11 max-sm:leading-11", className)}
+      className={cn(
+        size !== CONTROL_SIZE.sm && "max-sm:h-11 max-sm:leading-11",
+        className,
+      )}
+      size={size}
       onChange={(event) => {
         onValueChange(event.target.value);
       }}
