@@ -489,7 +489,7 @@ test("a history row's context chips keep their height and never overlap on a pho
         chips: [...line.querySelectorAll(chipSelector)].map((chip) => {
           const box = chip.getBoundingClientRect();
           return {
-            text: chip.textContent,
+            text: chip.textContent ?? "",
             left: box.left,
             right: box.right,
             height: box.height,
@@ -506,12 +506,16 @@ test("a history row's context chips keep their height and never overlap on a pho
       expect(chip.right).toBeLessThanOrEqual(geometry.line.right + EPSILON_PX);
       expect(chip.left).toBeGreaterThanOrEqual(geometry.line.left - EPSILON_PX);
     }
-    for (const [index, chip] of chips.slice(1).entries()) {
-      const before = chips[index];
-      expect(
-        before === undefined ? 0 : before.right,
-        `${before?.text} runs into ${chip.text}`,
-      ).toBeLessThanOrEqual(chip.left + EPSILON_PX);
+    // Each chip ends before the next one starts.
+    let before: (typeof chips)[number] | undefined;
+    for (const chip of chips) {
+      if (before !== undefined) {
+        expect(
+          before.right,
+          `${before.text} runs into ${chip.text}`,
+        ).toBeLessThanOrEqual(chip.left + EPSILON_PX);
+      }
+      before = chip;
     }
   } finally {
     await context.close();
