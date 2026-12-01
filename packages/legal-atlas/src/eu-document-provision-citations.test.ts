@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import type { Block, DecisionDocumentAst } from "@stll/legal-ast/document-ast";
+import type {
+  Block,
+  DecisionDocumentAst,
+  ParagraphBlock,
+} from "@stll/legal-ast/document-ast";
 
 import { inspectDocumentEuProvisionCitations } from "./eu-document-provision-citations.js";
 import { locateEuProvisionCitations } from "./eu-provision-citations.js";
@@ -9,7 +13,7 @@ const paragraph = (
   text: string,
   id = "body",
   role: "argumentation" | "quote" | "summary" = "argumentation",
-): Block => ({
+): ParagraphBlock => ({
   type: "paragraph",
   id,
   anchorId: id,
@@ -98,7 +102,7 @@ describe("closed-world EU numbered document evidence", () => {
       "32016R0679",
     ],
     ["(EU) 2016/679 rendelet.", "a 2016/679 rendelet 6. cikke.", "32016R0679"],
-  ]) {
+  ] as const) {
     test(`shared language profile: ${positive}`, () => {
       const row = resolved([paragraph(`${positive} ${reference}`)]).at(0);
       expect(row?.status === "resolved" ? row.citation.act.celex : null).toBe(
