@@ -24,7 +24,7 @@ export const CHAT_COMPOSER_COLUMN_CLASS_NAME = "mx-auto w-full max-w-3xl px-2";
  * above an answer. Answers outside the thread do not set it, so their blocks
  * stay at their text's width (`WIDE_ANSWER_BLOCKS_CLASS_NAME`).
  */
-export const CHAT_WIDE_BLOCK_MEASURE_CLASS_NAME =
+const CHAT_WIDE_BLOCK_MEASURE_CLASS_NAME =
   "[--chat-wide-block-measure:min(var(--container-5xl),calc(100cqw_-_2rem))]";
 
 /**
