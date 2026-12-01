@@ -44,8 +44,11 @@ const measurementSchema = v.strictObject({
   quality: qualitySchema,
   /** How many planted answers the call has, the recall denominator. */
   answers: count,
-  /** The first ten decision ids of the measured page, in order. */
-  top10: v.array(v.string()),
+  /**
+   * The measured page's decision ids, in order: what the caller is given,
+   * pinned. A hit carries no score on the wire, so its rank is its place.
+   */
+  page: v.array(v.string()),
 });
 
 export type SearchScoreMeasurement = v.InferOutput<typeof measurementSchema>;
@@ -65,7 +68,7 @@ export type SearchScoreBaseline = v.InferOutput<
  */
 export const SEARCH_SCORE_LOCK_IN_RATIO = 0.95;
 
-/** Rank-biased overlap's persistence: the top ten carry about 65 % of it. */
+/** Rank-biased overlap's persistence: the first ten ranks carry about 65 % of it. */
 const RBO_PERSISTENCE = 0.9;
 
 export const SEARCH_SCORE_VERDICT = {
@@ -75,7 +78,7 @@ export const SEARCH_SCORE_VERDICT = {
   improved: "improved",
   noBaseline: "FAIL no baseline",
   staleBaseline: "FAIL stale baseline",
-  reordered: "reordered",
+  resultsChanged: "FAIL results changed",
 } as const;
 
 type SearchScoreVerdict =
@@ -83,7 +86,7 @@ type SearchScoreVerdict =
 
 export type SearchScoreRow = {
   shape: string;
-  stage: ScoreStage | "rbo@10" | "shape";
+  stage: ScoreStage | "results" | "shape";
   base: number | null;
   branch: number | null;
   verdict: SearchScoreVerdict;
@@ -94,6 +97,7 @@ const FAILING: ReadonlySet<SearchScoreVerdict> = new Set([
   SEARCH_SCORE_VERDICT.lockIn,
   SEARCH_SCORE_VERDICT.noBaseline,
   SEARCH_SCORE_VERDICT.staleBaseline,
+  SEARCH_SCORE_VERDICT.resultsChanged,
 ]);
 
 export const isFailingRow = ({ verdict }: SearchScoreRow) =>
@@ -154,12 +158,18 @@ const stageVerdict = (base: number, branch: number): SearchScoreVerdict => {
     : SEARCH_SCORE_VERDICT.ok;
 };
 
+const samePage = (base: readonly string[], branch: readonly string[]) =>
+  base.length === branch.length &&
+  base.every((id, rank) => branch[rank] === id);
+
 /**
  * Every shape and stage against the baseline. Pass or fail is lexicographic,
  * never a weighted sum: the rows are ordered quality first, then work, then
- * rank stability, and any failing row fails the score. No stage has a
- * tolerance: every count is deterministic on the fixture. Rank stability is
- * reported and never fails: a better ranking is a change too.
+ * results, and any failing row fails the score. No stage has a tolerance:
+ * every count is deterministic on the fixture. The results are pinned: a page
+ * whose ids or order differ from the baseline's fails, a better ranking too,
+ * until the baseline is rewritten with the reason; the row's value is the
+ * rank-biased overlap, so the size of the change shows.
  */
 export const judgeSearchScore = ({
   measured,
@@ -170,7 +180,7 @@ export const judgeSearchScore = ({
 }): SearchScoreRow[] => {
   const quality: SearchScoreRow[] = [];
   const work: SearchScoreRow[] = [];
-  const stability: SearchScoreRow[] = [];
+  const results: SearchScoreRow[] = [];
   for (const [shape, branch] of measured) {
     const base = baseline.shapes[shape];
     if (base === undefined) {
@@ -201,14 +211,15 @@ export const judgeSearchScore = ({
         verdict: stageVerdict(base.work[stage], branch.work[stage]),
       });
     }
-    const rbo = rankBiasedOverlap(base.top10, branch.top10);
-    stability.push({
+    results.push({
       shape,
-      stage: "rbo@10",
+      stage: "results",
       base: 1,
-      branch: Math.round(rbo * 1000) / 1000,
-      verdict:
-        rbo === 1 ? SEARCH_SCORE_VERDICT.ok : SEARCH_SCORE_VERDICT.reordered,
+      branch:
+        Math.round(rankBiasedOverlap(base.page, branch.page) * 1000) / 1000,
+      verdict: samePage(base.page, branch.page)
+        ? SEARCH_SCORE_VERDICT.ok
+        : SEARCH_SCORE_VERDICT.resultsChanged,
     });
   }
   for (const shape of Object.keys(baseline.shapes)) {
@@ -222,7 +233,7 @@ export const judgeSearchScore = ({
       });
     }
   }
-  return [...quality, ...work, ...stability];
+  return [...quality, ...work, ...results];
 };
 
 const cell = (value: number | null) => (value === null ? "" : String(value));

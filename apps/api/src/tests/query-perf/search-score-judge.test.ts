@@ -13,7 +13,7 @@ const measurement = (
   overrides: {
     work?: Partial<SearchScoreMeasurement["work"]>;
     quality?: Partial<SearchScoreMeasurement["quality"]>;
-    top10?: string[];
+    page?: string[];
   } = {},
 ): SearchScoreMeasurement => ({
   work: {
@@ -36,7 +36,7 @@ const measurement = (
     ...overrides.quality,
   },
   answers: 4,
-  top10: overrides.top10 ?? ["a", "b", "c", "d"],
+  page: overrides.page ?? ["a", "b", "c", "d"],
 });
 
 const judged = (
@@ -94,10 +94,19 @@ describe("the scorecard verdict", () => {
     );
   });
 
-  test("a reordered page is reported and never fails", () => {
-    const rows = judged(measurement({ top10: ["b", "a", "c", "d"] }));
-    expect(verdictOf(rows, "rbo@10")).toBe(SEARCH_SCORE_VERDICT.reordered);
-    expect(rows.filter(isFailingRow)).toEqual([]);
+  test.each([
+    { change: "reordered", page: ["b", "a", "c", "d"] },
+    { change: "swapped", page: ["a", "b", "c", "e"] },
+    { change: "shortened", page: ["a", "b", "c"] },
+    { change: "extended", page: ["a", "b", "c", "d", "e"] },
+  ])("a $change page fails, however good its work", ({ page }) => {
+    const rows = judged(measurement({ page, work: { pgSharedBlocks: 99 } }));
+    expect(rows.filter(isFailingRow).map(({ stage }) => stage)).toEqual([
+      "results",
+    ]);
+    expect(verdictOf(rows, "results")).toBe(
+      SEARCH_SCORE_VERDICT.resultsChanged,
+    );
   });
 
   test("a shape without a baseline and a baseline without a shape both fail", () => {

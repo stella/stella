@@ -81,6 +81,18 @@ test("the scorecard has exactly one case per call shape", () => {
   expect(new Set<string>(keys)).toEqual(everyShapeKey());
 });
 
+// Runs without a database, so a missing or shrunk baseline fails every run,
+// not only the query-perf job that reads it.
+test("the committed baseline holds every case, and nothing else", () => {
+  const baseline = v.parse(
+    searchScoreBaselineSchema,
+    JSON.parse(readFileSync(BASELINE_PATH, "utf-8")),
+  );
+  expect(new Set(Object.keys(baseline.shapes))).toEqual(
+    new Set(searchScoreCases().map(({ key }) => key)),
+  );
+});
+
 test("each case makes a call of its own shape", () => {
   for (const scoreCase of searchScoreCases()) {
     const args = v.parse(searchCaseLawArgs, {
@@ -193,7 +205,7 @@ const scoreCase = async (
         unreachablePages: unreachable ? 1 : 0,
       },
       answers: answers.length,
-      top10: page.slice(0, 10),
+      page,
     };
   } finally {
     recording.restore();
