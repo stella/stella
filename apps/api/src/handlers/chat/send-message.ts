@@ -300,6 +300,7 @@ import type { ModelOfferedSkills } from "@/api/lib/agent-skills/invocation";
 import type { OrgAIConfig } from "@/api/lib/ai-config";
 import { ORG_AI_CONFIG_STATUS } from "@/api/lib/ai-config-loader-core";
 import { storedAIConfigUnreadableError } from "@/api/lib/ai-config-response";
+import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
 import { captureError, detached } from "@/api/lib/analytics/capture";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import {
@@ -3046,6 +3047,11 @@ export const createSendMessage = (
             }),
             readApprovalCeiling: async () =>
               await readLocalRunApprovalCeiling(
+                safeDb,
+                session.activeOrganizationId,
+              ),
+            readDesktopAIActionPolicy: async () =>
+              await readDesktopAIActionPolicy(
                 safeDb,
                 session.activeOrganizationId,
               ),
