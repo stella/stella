@@ -448,7 +448,7 @@
         "emailCodeSsoRequired": "{count, plural, one {Negalima naudoti organizacijoje {organizations}, nes ji reikalauja prisijungti per SSO} few {Negalima naudoti organizacijose {organizations}, nes jos reikalauja prisijungti per SSO} many {Negalima naudoti organizacijose {organizations}, nes jos reikalauja prisijungti per SSO} other {Negalima naudoti organizacijose {organizations}, nes jos reikalauja prisijungti per SSO}}",
         "lastMethod": "Atjungti galėsite, kai prijungsite kitą paskyrą.",
         "ssoManaged": "Tvarko jūsų organizacija",
-        "ssoName": "Organizacijos {organization} bendrasis prisijungimas",
+        "ssoName": "Organizacijos {organization} bendroji autentifikacija",
         "title": "Prisijungimo būdai",
         "unavailable": "Norint atsieti prisijungimo būdus, turi būti sukonfigūruotas el. laiškų siuntimas."
       },
