@@ -3631,13 +3631,12 @@ fn observe_now(
       &foreground,
       settings.records_browser_titles(&identifier),
     );
-    // A failed read speaks for a window only if that window stayed in front
-    // throughout it.
-    let window = match details {
-      Some(_) => window,
-      None => window
-        .filter(|window| foreground_app::front_window(&foreground) == Some(*window)),
-    };
+    // A read speaks for a window only if that window stayed in front
+    // throughout it: another window of the same app may have come forward
+    // between the lookup and the read. Its details then belong to no known
+    // window, so a later failed read cannot carry them.
+    let window = window
+      .filter(|window| foreground_app::front_window(&foreground) == Some(*window));
     // The capture module verifies focused-window identity internally. Recheck
     // the owning app/process after the bounded OS call before attributing it.
     let Some(current) = foreground_app::current(app) else {
