@@ -64,8 +64,10 @@ type OwnRead<Value extends KeyedValue> =
  *
  * A failed read is never shared: its keys leave the record, and a caller
  * that was waiting on them reads them itself, so it fails only where its
- * own read would have. A caller's own read failing fails that caller, as it
- * did before anything was shared.
+ * own read would have. That read starts only once the failed one settled,
+ * so it runs on whatever time the caller's budget has left; alone it would
+ * have run beside the failed one. A caller's own read failing fails that
+ * caller, as it did before anything was shared.
  */
 export const createSharedKeyedReads = <
   Value extends KeyedValue,

@@ -629,6 +629,12 @@ const rankPhrasing = async (
   const countShared = (count: number) => {
     shared += count;
   };
+  // The database reads this phrasing's timer records.
+  let timedReads = 0;
+  const timeDbRead = async <TRead>(run: () => Promise<TRead>) => {
+    timedReads += 1;
+    return await run();
+  };
   const firstRound = candidates.slice(
     0,
     rounds === 2 ? Math.ceil(candidates.length / 2) : candidates.length,
@@ -646,6 +652,7 @@ const rankPhrasing = async (
       generation: GENERATION,
       hydrated,
       hitDispositions,
+      timeDbRead,
       indexed: {
         appliedProjections,
         servable,
@@ -668,6 +675,7 @@ const rankPhrasing = async (
     hydratedIds: new Set(hydrated.keys()),
     dispositions: hitDispositions.snapshot(),
     shared,
+    timedReads,
   };
 };
 
@@ -725,8 +733,16 @@ test("phrasings sharing one call's reader rank as each would alone, and probe ea
         );
 
         for (const [index, own] of alone.entries()) {
-          const { shared, ...answer } = together[index] ?? panic("Missing");
-          const { shared: aloneShared, ...expected } = own;
+          const {
+            shared,
+            timedReads: _togetherReads,
+            ...answer
+          } = together[index] ?? panic("Missing");
+          const {
+            shared: aloneShared,
+            timedReads: _aloneReads,
+            ...expected
+          } = own;
           expect(aloneShared).toBe(0);
           expect(answer).toEqual(expected);
         }
@@ -743,6 +759,11 @@ test("phrasings sharing one call's reader rank as each would alone, and probe ea
           sharedSeen += phrasing.shared;
           excludedSeen += phrasing.dispositions.excluded;
         }
+        // A phrasing's timer records its own statements and nothing a
+        // sibling's read answered.
+        expect(
+          together.reduce((total, phrasing) => total + phrasing.timedReads, 0),
+        ).toBe(probed.length);
         // Everything a phrasing did not probe itself came from a sibling.
         const asked = together.reduce(
           (total, phrasing) => total + phrasing.servable.size,

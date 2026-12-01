@@ -2358,32 +2358,33 @@ const readIndexedCandidateRows = async ({
     .filter((candidate) => !servable.has(candidate.id))
     .map((candidate) => toSafeId<"caseLawDecision">(candidate.id));
   if (unread.length > 0) {
-    // Waiting on a sibling phrasing's read is waiting on Postgres too, so it
-    // stays inside this read's timer and counts as this phrasing's read.
-    const read = await timeDbRead(
-      async () =>
-        await readServableCopies({
-          scope: servableCopyScope(body, generation),
-          keys: unread,
-          read: async (ids) => {
-            const own = await caseLawDb(
+    // Only this phrasing's own statements are its database reads: a round a
+    // sibling's read answered sends nothing, so it adds no read and no
+    // database time here, and `candidatesShared` says which ids it took.
+    const read = await readServableCopies({
+      scope: servableCopyScope(body, generation),
+      keys: unread,
+      read: async (ids) => {
+        const own = await timeDbRead(
+          async () =>
+            await caseLawDb(
               async (tx) =>
                 await servableCandidateRevisionsQuery(tx, {
                   body,
                   generation,
                   ids: ids.map((id) => toSafeId<"caseLawDecision">(id)),
                 }),
-            );
-            const copies = new Map<string, ServableCaseLawCopy | null>(
-              ids.map((id) => [id, null]),
-            );
-            for (const copy of own.rows) {
-              copies.set(String(copy.id), copy);
-            }
-            return copies;
-          },
-        }),
-    );
+            ),
+        );
+        const copies = new Map<string, ServableCaseLawCopy | null>(
+          ids.map((id) => [id, null]),
+        );
+        for (const copy of own.rows) {
+          copies.set(String(copy.id), copy);
+        }
+        return copies;
+      },
+    });
     countShared(read.shared);
     // Excluded is what the keyed read did not return: the same disposition
     // whichever phrasing's read answered it.
