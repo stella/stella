@@ -42,6 +42,7 @@ import {
 import {
   ADMITTED_PROVISION_PROFILES,
   type AdmittedProfile,
+  assertAdmittedProfile,
 } from "@stll/legal-atlas/provision-citation-profiles";
 import {
   nominativeTitle,
@@ -83,6 +84,11 @@ export const LAW_PROFILES = {
     gazette: PROVISION_CITATION_GRAMMARS.SVK.gazette,
   },
 } as const satisfies Record<AdmittedProvisionJurisdiction, LawProfile>;
+
+// The law resolvers read with the admitted registry's own profile objects.
+for (const { citation } of Object.values(LAW_PROFILES)) {
+  assertAdmittedProfile(citation);
+}
 
 type LawResolveInput = {
   citation?: string | undefined;
@@ -638,19 +644,20 @@ export const resolveSlovakLaw = createLawResolver(
 );
 export const resolveHungarianLaw = createLawResolver(HUNGARIAN_LAW_GRAMMAR);
 
-const unavailable: LawResolver = async () =>
+/** The resolver of a jurisdiction no law reader serves. */
+export const unavailableLawResolver: LawResolver = async () =>
   await Promise.resolve({ status: "country_unavailable" });
 
 export const LAW_RESOLVERS = {
-  AUT: unavailable,
-  BRA: unavailable,
+  AUT: unavailableLawResolver,
+  BRA: unavailableLawResolver,
   CZE: resolveCzechLaw,
-  EU: unavailable,
-  GBR: unavailable,
+  EU: unavailableLawResolver,
+  GBR: unavailableLawResolver,
   HUN: resolveHungarianLaw,
-  POL: unavailable,
+  POL: unavailableLawResolver,
   SVK: resolveSlovakLaw,
-  USA: unavailable,
+  USA: unavailableLawResolver,
 } as const satisfies Record<PublicCountry, LawResolver>;
 
 type ResolveLawCitationOptions = {

@@ -11,8 +11,8 @@ import {
   nominativeTitle,
   resolveActCitation,
   resolveProvisionCitation,
-  resolveProvisionCitationWithProfile,
 } from "./provision-citation-resolve";
+import { resolveProvisionCitationWithProfile } from "./provision-citation-resolve-tools";
 import { SK_PROFILE } from "./sk-provision-citation-profile";
 
 const TODAY = "2026-10-14";

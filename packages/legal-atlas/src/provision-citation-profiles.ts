@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { CZ_PROFILE } from "./cz-provision-citation-profile";
 import {
   ADMITTED_PROVISION_JURISDICTIONS,
@@ -21,33 +23,72 @@ export const PROFILED_PROVISION_PROFILES = {
   SVK: readableProfile(SK_PROFILE),
 } as const satisfies Record<ProfiledProvisionJurisdiction, ReadableProfile>;
 
+// Each registered profile names the jurisdiction it is registered under: a
+// profile filed under another key would read one country's text with
+// another's grammar.
+for (const [key, profile] of Object.entries(PROFILED_PROVISION_PROFILES)) {
+  if (profile.jurisdiction !== key) {
+    panic(`provision profile registered as ${key} is ${profile.jurisdiction}`);
+  }
+}
+
 declare const ADMITTED: unique symbol;
 
 /**
- * A profile the admission map admits. Only this module makes one, from
- * `PROVISION_CITATION_ADMISSION`; every request-path entry point (the
- * provision citation resolver, the law resolver, the case-law provision
- * filter) and every writer takes this type, so a profile that only parses
- * cannot reach them, whatever list a caller picks it from.
+ * A profile the admission map admits. The type only says so; the runtime
+ * fact is the module-private set below, which holds exactly the objects of
+ * `ADMITTED_PROVISION_PROFILES`. A spread or a copy is a new object outside
+ * it, so `resolveProvisionCitation` refuses it whatever its type says.
  */
 export type AdmittedProfile = ReadableProfile & { readonly [ADMITTED]: true };
 
-const admitted = (profile: ReadableProfile): AdmittedProfile =>
-  // The one place the brand is given: from the admitted list below.
-  profile as AdmittedProfile;
+const ADMITTED_OBJECTS = new WeakSet<object>();
+
+const admitted = (profile: ReadableProfile): AdmittedProfile => {
+  ADMITTED_OBJECTS.add(profile);
+  // The one place the brand is given: to the objects registered above.
+  return profile as AdmittedProfile;
+};
 
 /**
  * The profiles every live reader and every writer may use: exactly the
- * admitted jurisdictions. A profile that only parses is not in it.
+ * admitted jurisdictions, built once from the admission map. The private
+ * worker's writers (the legacy walk, the state writer, relinks) key their
+ * scope by `ADMITTED_PROVISION_JURISDICTIONS` and read profiles from here,
+ * never from `PROFILED_PROVISION_PROFILES`.
  */
 export const ADMITTED_PROVISION_PROFILES: Readonly<
   Record<AdmittedProvisionJurisdiction, AdmittedProfile>
-> = Object.fromEntries(
-  ADMITTED_PROVISION_JURISDICTIONS.map((jurisdiction) => [
-    jurisdiction,
-    admitted(PROFILED_PROVISION_PROFILES[jurisdiction]),
-  ]),
-) as Record<AdmittedProvisionJurisdiction, AdmittedProfile>;
+> = Object.freeze(
+  Object.fromEntries(
+    ADMITTED_PROVISION_JURISDICTIONS.map((jurisdiction) => [
+      jurisdiction,
+      admitted(PROFILED_PROVISION_PROFILES[jurisdiction]),
+    ]),
+  ) as Record<AdmittedProvisionJurisdiction, AdmittedProfile>,
+);
+
+/** Whether `profile` is one of the admitted registry's own objects. */
+export const isAdmittedProfile = (
+  profile: unknown,
+): profile is AdmittedProfile =>
+  typeof profile === "object" &&
+  profile !== null &&
+  ADMITTED_OBJECTS.has(profile);
+
+/**
+ * Refuses, loudly, a profile that is not one of the admitted registry's own
+ * objects: a request path or a writer handed anything else is a bug, never
+ * a reading to attempt.
+ */
+export const assertAdmittedProfile = (profile: AdmittedProfile): void => {
+  const { jurisdiction } = profile;
+  if (!isAdmittedProfile(profile)) {
+    panic(
+      `provision profile ${jurisdiction} is not an admitted registry profile`,
+    );
+  }
+};
 
 const isAdmitted = (
   jurisdiction: string,

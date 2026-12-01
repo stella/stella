@@ -6,6 +6,7 @@ import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdiction
 import {
   ADMITTED_PROVISION_JURISDICTIONS,
   type AdmittedIn,
+  type AdmittedProvisionJurisdiction,
   PROFILED_PROVISION_JURISDICTIONS,
   type ProfiledIn,
   PROVISION_CITATION_ADMISSION,
@@ -15,9 +16,11 @@ import {
   ADMITTED_PROVISION_PROFILES,
   type AdmittedProfile,
   extractionProfileFor,
+  isAdmittedProfile,
   PROFILED_PROVISION_PROFILES,
   provisionCitationProfileFor,
 } from "./provision-citation-profiles";
+import { resolveProvisionCitation } from "./provision-citation-resolve";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/u;
 
@@ -100,5 +103,38 @@ describe("the types keep a profile that only parses away from live readers and w
     // @ts-expect-error an extraction profile is not an admitted one
     expect(writer(extracted)).toBe("CZE");
     expect(writer(ADMITTED_PROVISION_PROFILES.CZE)).toBe("CZE");
+  });
+});
+
+describe("admission is a runtime fact, not only a type", () => {
+  test("the resolver refuses a copy of an admitted profile", () => {
+    const read = (profile: AdmittedProfile) =>
+      resolveProvisionCitation({
+        text: "§ 1 OZ",
+        profile,
+        citedOn: "2026-01-01",
+      });
+    expect(() => read(ADMITTED_PROVISION_PROFILES.CZE)).not.toThrow();
+    // A spread keeps the type, but it is a new object outside the registry.
+    const copy: AdmittedProfile = { ...ADMITTED_PROVISION_PROFILES.CZE };
+    expect(isAdmittedProfile(copy)).toBe(false);
+    expect(() => read(copy)).toThrow(/not an admitted registry profile/u);
+  });
+
+  test("every registered profile names the jurisdiction it is filed under", () => {
+    for (const [key, profile] of Object.entries(PROFILED_PROVISION_PROFILES)) {
+      expect(profile.jurisdiction as string).toBe(key);
+    }
+  });
+
+  test("a writer keyed by the admitted type takes ADMITTED_PROVISION_PROFILES, not the profiled record", () => {
+    const writerProfiles: Readonly<
+      Record<AdmittedProvisionJurisdiction, AdmittedProfile>
+    > = ADMITTED_PROVISION_PROFILES;
+    // @ts-expect-error the profiled record holds profiles that are not admitted
+    const wrong: Readonly<
+      Record<AdmittedProvisionJurisdiction, AdmittedProfile>
+    > = PROFILED_PROVISION_PROFILES;
+    expect([writerProfiles, wrong]).toHaveLength(2);
   });
 });
