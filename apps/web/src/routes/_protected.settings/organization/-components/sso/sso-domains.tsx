@@ -120,7 +120,7 @@ export const SsoDomains = ({ domains, header, onChanged }: SsoDomainsProps) => {
                       disabled={deleteDomainMutation.isPending}
                       disabledReason={t("common.deleting")}
                       onClick={() => setPendingDelete(domain)}
-                      size="xs"
+                      size="sm"
                       type="button"
                       variant="muted-destructive"
                     >

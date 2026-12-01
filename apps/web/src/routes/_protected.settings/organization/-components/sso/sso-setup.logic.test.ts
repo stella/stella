@@ -23,6 +23,7 @@ import {
   INITIAL_SAML_METADATA_DRAFT,
   oidcDiscoveryTarget,
   parseSeatLimitInput,
+  parseSetupContinuation,
   providerPickerView,
   resolveGuideConnection,
   resolveGuideStep,
@@ -536,5 +537,42 @@ describe("after the connect step saved", () => {
         }),
       ).toBe("none");
     }
+  });
+});
+
+describe("continuing a setup another administrator sent", () => {
+  test("a whole setup link opens that provider's guide with its connection", () => {
+    expect(
+      parseSetupContinuation(
+        " https://app.example.test/settings/organization/sso?setup=entra&connection=sso_saml_ab12cd34&step=3 ",
+      ),
+    ).toEqual({ type: "link", kind: "entra", connection: "sso_saml_ab12cd34" });
+  });
+
+  test("a bare connection id, or a link without a guide, waits for the provider", () => {
+    expect(parseSetupContinuation("sso_saml_ab12cd34")).toEqual({
+      type: "id",
+      connection: "sso_saml_ab12cd34",
+    });
+    expect(
+      parseSetupContinuation(
+        "https://app.example.test/settings/organization/sso?connection=sso_saml_ab12cd34",
+      ),
+    ).toEqual({ type: "id", connection: "sso_saml_ab12cd34" });
+  });
+
+  test("anything else is refused rather than guessed", () => {
+    expect(parseSetupContinuation("")).toEqual({ type: "empty" });
+    expect(parseSetupContinuation("ab12cd34")).toEqual({ type: "invalid" });
+    expect(
+      parseSetupContinuation(
+        "https://app.example.test/settings/organization/sso?setup=entra",
+      ),
+    ).toEqual({ type: "invalid" });
+    expect(
+      parseSetupContinuation(
+        "https://app.example.test/?setup=entra&connection=../../x",
+      ),
+    ).toEqual({ type: "invalid" });
   });
 });

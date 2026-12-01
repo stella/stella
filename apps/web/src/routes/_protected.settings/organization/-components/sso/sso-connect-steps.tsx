@@ -40,7 +40,11 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import { SsoDomains } from "./sso-domains";
-import { CONNECT_INTRO, GuideIntro } from "./sso-guide-content";
+import {
+  CONNECT_INTRO,
+  GuideIntro,
+  SamlConnectionCheck,
+} from "./sso-guide-content";
 import { namedProvider } from "./sso-providers";
 import {
   coveredSsoDomains,
@@ -55,6 +59,7 @@ import type {
   OidcDiscoveryTarget,
   SamlIdpDetails,
   SamlMetadataDraft,
+  SamlServiceProviderUrls,
 } from "./sso-setup.logic";
 import { WizardStep } from "./sso-shared";
 
@@ -275,6 +280,8 @@ type SamlConnectStepProps = {
   kind: Exclude<SsoSetupKind, "oidc">;
   /** The draft id the identity provider was configured with. */
   providerId: string;
+  /** The service-provider values built from that id. */
+  serviceProviderUrls: SamlServiceProviderUrls;
   /** Every domain of the organization, for verifying one in place. */
   domains: readonly OrganizationSsoDomainSummary[];
   verifiedDomains: readonly string[];
@@ -351,6 +358,7 @@ export const SamlConnectStep = ({
   onChanged,
   onSaved,
   providerId,
+  serviceProviderUrls,
   verifiedDomains,
 }: SamlConnectStepProps) => {
   const t = useTranslations();
@@ -518,6 +526,11 @@ export const SamlConnectStep = ({
       }
     >
       <GuideIntro messageKey={CONNECT_INTRO[kind]} />
+      <SamlConnectionCheck
+        kind={kind}
+        providerId={providerId}
+        urls={serviceProviderUrls}
+      />
       {/* The domains below verify through their own forms, so this form
           holds the provider's values only; Save submits it from the step's
           action row. */}

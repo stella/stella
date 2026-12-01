@@ -362,6 +362,7 @@ const WizardStepBody = ({
           onChanged={onChanged}
           onSaved={onSavedAt}
           providerId={providerId}
+          serviceProviderUrls={spUrlsFor(provider, providerId)}
           verifiedDomains={verifiedDomains}
         />
       );

@@ -3,6 +3,10 @@ import { panic } from "better-result";
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import type { SsoProtocol } from "@stll/api-contract/sso";
 
+import {
+  SSO_CONNECTION_ID_PATTERN,
+  SSO_SETUP_KIND,
+} from "@/routes/_protected.settings/-organization.sso-search.logic";
 import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 /*
@@ -443,4 +447,41 @@ export const afterGuideSave = ({
     connected: false,
   });
   return at === savedAt ? "advance" : "keepConnection";
+};
+
+/**
+ * A setup another administrator sent, pasted into the picker: their whole
+ * setup link (a provider's guide and the connection id agreed with the
+ * identity provider), or the connection id alone, which the provider chosen
+ * next carries.
+ */
+export type SetupContinuation =
+  | { type: "empty" }
+  | { type: "link"; kind: SsoSetupKind; connection: string }
+  | { type: "id"; connection: string }
+  | { type: "invalid" };
+
+const isSetupKind = (value: string): value is SsoSetupKind =>
+  Object.values<string>(SSO_SETUP_KIND).includes(value);
+
+export const parseSetupContinuation = (input: string): SetupContinuation => {
+  const text = input.trim();
+  if (text === "") {
+    return { type: "empty" };
+  }
+  if (SSO_CONNECTION_ID_PATTERN.test(text)) {
+    return { type: "id", connection: text };
+  }
+  if (!URL.canParse(text)) {
+    return { type: "invalid" };
+  }
+  const params = new URL(text).searchParams;
+  const connection = params.get("connection");
+  if (connection === null || !SSO_CONNECTION_ID_PATTERN.test(connection)) {
+    return { type: "invalid" };
+  }
+  const setup = params.get("setup");
+  return setup !== null && isSetupKind(setup)
+    ? { type: "link", kind: setup, connection }
+    : { type: "id", connection };
 };

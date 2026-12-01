@@ -588,3 +588,45 @@ export const CONNECT_INTRO = {
   saml: "settings.organization.sso.saml.connectIntro",
   oidc: "settings.organization.sso.oidc.connectIntro",
 } as const satisfies Record<SsoSetupKind, TranslationKey>;
+
+/**
+ * The id a SAML connection saves under and the values built from it, at the
+ * step that saves: what the identity provider was given must match them, and
+ * a setup continued from another administrator's link keeps that link's id.
+ */
+export const SamlConnectionCheck = ({
+  kind,
+  providerId,
+  urls,
+}: {
+  kind: Exclude<SsoSetupKind, "oidc">;
+  providerId: string;
+  urls: SamlServiceProviderUrls;
+}) => {
+  const t = useTranslations();
+  const checked = SP_VALUES[kind].fields.filter(
+    (field) => field.value === "entityId" || field.value === "acsUrl",
+  );
+  return (
+    <section className="flex flex-col gap-4">
+      <p className="text-muted-foreground text-sm">
+        {t("settings.organization.sso.connect.connectionCheck")}
+      </p>
+      <CopyValueField
+        label={t("settings.organization.sso.connect.connectionIdLabel")}
+        value={providerId}
+      />
+      {checked.map((field) => (
+        <CopyValueField
+          key={field.value}
+          label={
+            field.label.type === "console"
+              ? field.label.text
+              : t(field.label.key)
+          }
+          value={urls[field.value]}
+        />
+      ))}
+    </section>
+  );
+};

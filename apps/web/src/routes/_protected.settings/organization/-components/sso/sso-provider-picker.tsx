@@ -1,12 +1,15 @@
 import { useState } from "react";
 
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
 import { filterBySearchQuery } from "@stll/text-normalize/search-query-matcher";
 import { Button } from "@stll/ui/button";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
+import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
+import { Form } from "@stll/ui/form";
 import { ArrowLeftIcon, ChevronRightIcon } from "@stll/ui/icons";
+import { Input } from "@stll/ui/input";
 import {
   List,
   ListGroup,
@@ -20,15 +23,17 @@ import { SearchField } from "@stll/ui/search-field";
 
 import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { CopyControl } from "@/components/copy-control";
+import { detached } from "@/lib/detached";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
 import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
+import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import {
   SSO_GENERIC_PROVIDERS,
   SSO_NAMED_PROVIDERS,
   SSO_PROTOCOL_NAMES,
 } from "./sso-providers";
-import { providerPickerView } from "./sso-setup.logic";
+import { parseSetupContinuation, providerPickerView } from "./sso-setup.logic";
 import { SsoOrganizationLine } from "./sso-shared";
 
 /** The shareable address of this picker, for another administrator. */
@@ -46,6 +51,83 @@ const RowChevron = () => (
   />
 );
 
+/**
+ * Continuing a setup another administrator sent: their link opens its guide
+ * with the connection id the identity provider was given; an id alone rides
+ * on the provider chosen below, so the picker never makes a new id for a
+ * setup that already has one.
+ */
+const ContinueSetup = ({
+  connection,
+  input,
+  onInput,
+}: {
+  input: string;
+  onInput: (value: string) => void;
+  /** The id a pasted value carries, for the provider rows below. */
+  connection: string | undefined;
+}) => {
+  const t = useTranslations();
+  const navigate = useNavigate();
+  const parsed = parseSetupContinuation(input);
+  return (
+    <Form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (parsed.type === "link") {
+          detached(
+            navigate({
+              to: "/settings/organization/sso",
+              search: { setup: parsed.kind, connection: parsed.connection },
+            }),
+            "sso-setup.continue-link",
+          );
+        }
+      }}
+    >
+      <Field className="w-full">
+        <FieldLabel>
+          {t("settings.organization.sso.picker.continueLabel")}
+        </FieldLabel>
+        <div className="flex w-full flex-wrap gap-2">
+          <Input
+            className="min-w-48 flex-1"
+            dir="ltr"
+            onChange={(event) => onInput(event.target.value)}
+            value={input}
+          />
+          <Button
+            disabled={parsed.type !== "link"}
+            disabledReason={
+              parsed.type === "id"
+                ? t("settings.organization.sso.picker.continueWithId", {
+                    connection: parsed.connection,
+                  })
+                : t("settings.organization.sso.picker.continueInvalid")
+            }
+            type="submit"
+            variant="outline"
+          >
+            {t("settings.organization.sso.picker.continueAction")}
+          </Button>
+        </div>
+        {connection !== undefined && (
+          <FieldDescription>
+            {t("settings.organization.sso.picker.continueWithId", {
+              connection,
+            })}
+          </FieldDescription>
+        )}
+        {parsed.type === "invalid" && (
+          <FieldDescription>
+            {t("settings.organization.sso.picker.continueInvalid")}
+          </FieldDescription>
+        )}
+      </Field>
+    </Form>
+  );
+};
+
 /** Step 2 of the setup: which identity provider the organization uses. */
 export const SsoProviderPicker = ({
   organizationName,
@@ -55,6 +137,13 @@ export const SsoProviderPicker = ({
 }) => {
   const t = useTranslations();
   const [query, setQuery] = useState("");
+  const [continueInput, setContinueInput] = useState("");
+  const continuation = parseSetupContinuation(continueInput);
+  // An id pasted alone rides on whichever provider is chosen next.
+  const connection =
+    continuation.type === "id" ? continuation.connection : undefined;
+  const guideSearch = (kind: SsoSetupKind) =>
+    connection === undefined ? { setup: kind } : { setup: kind, connection };
   const named = filterBySearchQuery({
     items: SSO_NAMED_PROVIDERS,
     fields: (provider) => [provider.name, t(provider.hint)],
@@ -89,6 +178,11 @@ export const SsoProviderPicker = ({
         </span>
       </div>
       <SsoOrganizationLine organizationName={organizationName} />
+      <ContinueSetup
+        connection={connection}
+        input={continueInput}
+        onInput={setContinueInput}
+      />
       <SettingsPageHeader
         description={t("settings.organization.sso.picker.description")}
         title={t("settings.organization.sso.picker.title")}
@@ -109,7 +203,7 @@ export const SsoProviderPicker = ({
                   key={provider.kind}
                   render={
                     <Link
-                      search={{ setup: provider.kind }}
+                      search={guideSearch(provider.kind)}
                       to="/settings/organization/sso"
                     />
                   }
@@ -145,7 +239,7 @@ export const SsoProviderPicker = ({
               key={provider.kind}
               render={
                 <Link
-                  search={{ setup: provider.kind }}
+                  search={guideSearch(provider.kind)}
                   to="/settings/organization/sso"
                 />
               }

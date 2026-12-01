@@ -10,6 +10,14 @@ import { CopyControl } from "@/components/copy-control";
 import { env } from "@/env";
 import { browserAuthBaseUrl } from "@/lib/api-url";
 
+/*
+ * Button sizes on the SSO pages follow the other settings pages, one size per
+ * role: a form's or a step's own action (Save, Next, Load beside its field)
+ * at the default size; a section's header action and a row's actions (Add
+ * provider, Set up SCIM, Test sign-in, Remove, Approve) at `sm`; a value's
+ * Copy at `xs`; a link inside running text at `inline`.
+ */
+
 /** The query the SSO settings page reads and every mutation refreshes. */
 export const SSO_SETTINGS_QUERY_KEY = ["org-sso-settings"] as const;
 

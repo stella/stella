@@ -218,3 +218,20 @@ test("with no verified domain, the guide offers verifying one in place and its s
   const manual = screen.getByRole("button", { name: copy.connect.manual });
   expect(upload.parentElement).toBe(manual.parentElement);
 });
+
+test("the save step shows the connection id it saves under, before saving", async () => {
+  await mount({
+    connectionId: "sso_saml_agreed01",
+    settings: settingsWith([]),
+    step: CONNECT_STEP,
+  });
+
+  const copy = messages.settings.organization.sso.connect;
+  await screen.findByText(copy.connectionCheck);
+  expect(screen.getByText(copy.connectionIdLabel)).toBeDefined();
+  expect(screen.getByText("sso_saml_agreed01")).toBeDefined();
+  // The identity provider's Reply URL is built from that same id.
+  expect(
+    screen.getAllByText(/sso_saml_agreed01/u, { selector: "code" }).length,
+  ).toBeGreaterThan(1);
+});
