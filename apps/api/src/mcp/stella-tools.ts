@@ -47,7 +47,12 @@ import {
   readsSharedPublicLawCorpus,
   STORED_ONLY_DOCUMENT_HYDRATION,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
+import { searchCallCountry } from "@/api/handlers/case-law/decisions/search-call-shape";
 import { interpretDecisionQuery } from "@/api/handlers/case-law/decisions/search-interpretation";
+import {
+  recordCaseLawSearchCall,
+  SEARCH_CALL_SURFACE,
+} from "@/api/handlers/case-law/decisions/search-telemetry";
 import { dateOfBirthFromColumns } from "@/api/handlers/contacts/person-details";
 import {
   identifyOrganizationJurisdictions,
@@ -249,6 +254,8 @@ import {
   SEARCH_CASE_LAW_TEXTS,
   type SearchCaseLawArgs,
   searchCaseLawArgs,
+  searchCaseLawCallOutcome,
+  searchCaseLawCallShape,
   type SearchCaseLawData,
   type SearchCaseLawPartial,
   type SearchProvisionArgRead,
@@ -1679,8 +1686,22 @@ const handleSearchCaseLawTool: TypedMcpToolHandler<SearchCaseLawData> = async ({
     args: searchArgs,
     continuationToken,
     context,
+    // One record per run of the work, which a continuation token reattaches
+    // to rather than repeats.
     execute: async (workArgs, run) =>
-      await searchCaseLawWork({ args: workArgs, context, observer, ...run }),
+      await recordCaseLawSearchCall({
+        surface: SEARCH_CALL_SURFACE.mcp,
+        shape: searchCaseLawCallShape(workArgs),
+        country: searchCallCountry(workArgs.country),
+        outcomeOf: searchCaseLawCallOutcome,
+        run: async () =>
+          await searchCaseLawWork({
+            args: workArgs,
+            context,
+            observer,
+            ...run,
+          }),
+      }),
     finish: async (response) => await withOnboardingNextStep(response, context),
   });
 };

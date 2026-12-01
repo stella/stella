@@ -14,6 +14,7 @@ import {
 } from "@/api/lib/case-law/decision-page-offset";
 import { LIMITS } from "@/api/lib/limits";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
+import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 
 const server = serveForTest(
@@ -109,6 +110,47 @@ describe("public case-law routes", () => {
       expect(await response.json()).toEqual({
         message: DECISION_PAGE_BEYOND_DEPTH_MESSAGE,
       });
+    });
+
+    test("a refused search is still one call record, and carries no query text", async () => {
+      const recording = installRecordingLogger();
+      try {
+        await search({ limit: 25, offset: lastPageOffset + 1 });
+
+        const calls = recording.records.filter(
+          ({ message }) => message === "case_law.search_call.completed",
+        );
+        expect(calls).toHaveLength(1);
+        const attributes = calls.at(0)?.attributes ?? {};
+        expect(attributes).toMatchObject({
+          surface: "http",
+          shape: "term/none/1/deep",
+          outcome: "refused",
+          country: "CZE",
+          phrasingRecords: 0,
+        });
+        for (const value of Object.values(attributes)) {
+          expect(String(value)).not.toContain("náhrada");
+        }
+      } finally {
+        recording.restore();
+      }
+    });
+
+    test("a call record names an admitted country or none, never the caller's text", async () => {
+      const recording = installRecordingLogger();
+      try {
+        await search({ country: "Freedonia" });
+
+        const call = recording.records.find(
+          ({ message }) => message === "case_law.search_call.completed",
+        );
+        expect(call?.attributes).toMatchObject({ outcome: "refused" });
+        expect(call?.attributes).not.toHaveProperty("country");
+        expect(JSON.stringify(call)).not.toContain("Freedonia");
+      } finally {
+        recording.restore();
+      }
     });
 
     test("a browse page past the deepest result is refused before any read", async () => {

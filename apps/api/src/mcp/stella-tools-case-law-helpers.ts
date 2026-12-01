@@ -27,6 +27,20 @@ import {
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
+import {
+  SEARCH_INPUT_ROLE,
+  searchCallCountry,
+  type SearchCallShape,
+  searchCallShapeOf,
+  type SearchInputRoles,
+  searchPhrasingClass,
+} from "@/api/handlers/case-law/decisions/search-call-shape";
+import {
+  SEARCH_CALL_OUTCOME,
+  type SearchCallOutcome,
+  type SearchCallSettlement,
+  timeCaseLawSearchPhrasing,
+} from "@/api/handlers/case-law/decisions/search-telemetry";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { normalizePublicDecisionLanguage } from "@/api/lib/case-law/decision-language";
 import {
@@ -49,6 +63,7 @@ import { projectCaseLawCourt } from "@/api/lib/chat/case-law-court-projection";
 import { SEARCH_CASE_LAW_PROJECTION } from "@/api/lib/chat/projections";
 import { runInCorpusSearchLane } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
+import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
 import { runBeforeRequestDeadline } from "@/api/lib/load/request-latency-budget";
 import {
   decodePaginationCursor,
@@ -86,6 +101,7 @@ import type {
 } from "@/api/mcp/tool-types";
 import {
   buildCaseLawDecisionAppUrl,
+  caseLawSearchFailureOutcome,
   caseLawSearchTimeoutResult,
   DEFAULT_SEARCH_LIMIT,
   handlerResultMessage,
@@ -982,7 +998,16 @@ type ListSearchCaseLawProvisionOptions = {
  * page at a time, in the same result shape a search returns. The cursor is
  * the list's own, passed through unchanged.
  */
-export const listSearchCaseLawProvision = async ({
+/** A provision list is the one phrasing of its call. */
+export const listSearchCaseLawProvision = async (
+  options: ListSearchCaseLawProvisionOptions,
+): Promise<InternalToolResult<FinishedSearchCaseLawData>> =>
+  await timeCaseLawSearchPhrasing(
+    async () => await listCaseLawProvisionPage(options),
+    (response) => response.status === "success",
+  );
+
+const listCaseLawProvisionPage = async ({
   args,
   context,
   country,
@@ -1226,16 +1251,20 @@ export const runCaseLawPhrasing = async (
   if (subCursor === null) {
     return { type: "exhausted" };
   }
-  const run = runInCorpusSearchLane(
-    lane,
+  const run = timeCaseLawSearchPhrasing(
     async () =>
-      await runBeforeRequestDeadline(
-        {
-          label: "search_case_law.phrasing",
-          reserveMs: CASE_LAW_PHRASING_ANSWER_RESERVE_MS,
-        },
-        start,
+      await runInCorpusSearchLane(
+        lane,
+        async () =>
+          await runBeforeRequestDeadline(
+            {
+              label: "search_case_law.phrasing",
+              reserveMs: CASE_LAW_PHRASING_ANSWER_RESERVE_MS,
+            },
+            start,
+          ),
       ),
+    isSearchCaseLawSuccess,
   );
   const answered = await Result.tryPromise({
     try: async () => await run,
@@ -1308,6 +1337,86 @@ export const answeredPhrasingWarnings = ({
 ];
 
 export type SearchCaseLawArgs = v.InferOutput<typeof searchCaseLawArgs>;
+
+/**
+ * Every `search_case_law` parameter's part in a call's shape. The country is
+ * reported beside the shape; a continuation token resumes the same call.
+ */
+const SEARCH_CASE_LAW_INPUT_ROLES = {
+  facets: SEARCH_INPUT_ROLE.unshaped,
+  queries: SEARCH_INPUT_ROLE.query,
+  limit: SEARCH_INPUT_ROLE.unshaped,
+  cursor: SEARCH_INPUT_ROLE.page,
+  continuation_token: SEARCH_INPUT_ROLE.unshaped,
+  court: SEARCH_INPUT_ROLE.court,
+  courts: SEARCH_INPUT_ROLE.courts,
+  category: SEARCH_INPUT_ROLE.filter,
+  docket_registers: SEARCH_INPUT_ROLE.filter,
+  senate: SEARCH_INPUT_ROLE.filter,
+  provision: SEARCH_INPUT_ROLE.provision,
+  has_legal_sentence: SEARCH_INPUT_ROLE.filter,
+  country: SEARCH_INPUT_ROLE.unshaped,
+  language: SEARCH_INPUT_ROLE.filter,
+  preferred_language: SEARCH_INPUT_ROLE.unshaped,
+  decision_type: SEARCH_INPUT_ROLE.filter,
+  source_id: SEARCH_INPUT_ROLE.filter,
+  date_from: SEARCH_INPUT_ROLE.filter,
+  date_to: SEARCH_INPUT_ROLE.filter,
+  sort: SEARCH_INPUT_ROLE.unshaped,
+  strict: SEARCH_INPUT_ROLE.unshaped,
+} as const satisfies SearchInputRoles<SearchCaseLawArgs>;
+
+/** The shape of a validated `search_case_law` call. */
+export const searchCaseLawCallShape = (
+  args: SearchCaseLawArgs,
+): SearchCallShape => {
+  const country = searchCallCountry(args.country);
+  return searchCallShapeOf({
+    input: args,
+    roles: SEARCH_CASE_LAW_INPUT_ROLES,
+    phrasingClasses:
+      args.queries?.map((query) => searchPhrasingClass(query, country)) ?? null,
+  });
+};
+
+/** How a `search_case_law` call ended, from the result its caller is given. */
+export const searchCaseLawCallOutcome = (
+  settled: SearchCallSettlement<InternalToolResult<FinishedSearchCaseLawData>>,
+): SearchCallOutcome => {
+  if (settled.type === "thrown") {
+    return caseLawSearchFailureOutcome(settled.error);
+  }
+  const response = settled.answer;
+  if (response.status === "error") {
+    if (response.error.type !== "structured") {
+      return SEARCH_CALL_OUTCOME.failed;
+    }
+    // Every other code is the caller's to fix.
+    const { code } = response.error;
+    if (code === "public_read_timeout") {
+      return SEARCH_CALL_OUTCOME.timeout;
+    }
+    if (
+      code === SEARCH_INDEX_UNAVAILABLE_CODE ||
+      code === "upstream_unavailable"
+    ) {
+      return SEARCH_CALL_OUTCOME.capacity;
+    }
+    return code === "internal_error"
+      ? SEARCH_CALL_OUTCOME.failed
+      : SEARCH_CALL_OUTCOME.refused;
+  }
+  // The answer for a country whose search is not available.
+  if (!("results" in response.data)) {
+    return SEARCH_CALL_OUTCOME.refused;
+  }
+  if (response.data.paginationOutcome?.type === "truncated") {
+    return SEARCH_CALL_OUTCOME.partial;
+  }
+  return response.data.results.length === 0
+    ? SEARCH_CALL_OUTCOME.miss
+    : SEARCH_CALL_OUTCOME.hit;
+};
 export type SearchCaseLawData = v.InferInput<typeof SEARCH_CASE_LAW_PROJECTION>;
 export type SearchCaseLawPartial = NonNullable<
   Extract<SearchCaseLawData, { status: "running" }>["partial"]
