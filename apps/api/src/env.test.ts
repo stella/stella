@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
+import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
+
 import { DEMO_ACCOUNT_OTP_WARNING_EVENT } from "@/api/lib/auth/demo-account-otp-policy";
-import { DEMO_ACCOUNT_OTP_LENGTH_TRANSITION } from "@/api/lib/demo-account-otp-length";
 
 const baseEnv = {
   DEPLOY_ENVIRONMENT: "development",
@@ -270,14 +271,14 @@ describe("API environment", () => {
         DEMO_ACCOUNT_OTP: code,
       });
     for (const length of [
-      DEMO_ACCOUNT_OTP_LENGTH_TRANSITION.current,
-      DEMO_ACCOUNT_OTP_LENGTH_TRANSITION.previous,
+      AUTH_EMAIL_CODE_LENGTH_TRANSITION.current,
+      AUTH_EMAIL_CODE_LENGTH_TRANSITION.previous,
     ]) {
       const accepted = boot("7".repeat(length));
       expect(accepted.exitCode, accepted.stderr.toString()).toBe(0);
     }
     const refused = boot(
-      "7".repeat(DEMO_ACCOUNT_OTP_LENGTH_TRANSITION.previous + 1),
+      "7".repeat(AUTH_EMAIL_CODE_LENGTH_TRANSITION.previous + 1),
     );
     expect(refused.exitCode).not.toBe(0);
     expect(refused.stderr.toString()).toContain(

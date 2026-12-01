@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
+import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
 import {
   NODE_ENV,
   type NodeEnvLabel,
@@ -21,7 +22,6 @@ import {
   ORIGIN_VERIFY_HEADER,
   SIGNUP_RATE_LIMIT_IP_SOURCE,
 } from "@/api/lib/client-ip-config";
-import { isAcceptedDemoAccountOtpLength } from "@/api/lib/demo-account-otp-length";
 import {
   type EmailEventsInput,
   resolveEmailEvents,
@@ -482,7 +482,9 @@ export const envApiServerSchema = {
       v.string(),
       v.digits(),
       v.check(
-        isAcceptedDemoAccountOtpLength,
+        (code) =>
+          code.length === AUTH_EMAIL_CODE_LENGTH_TRANSITION.current ||
+          code.length === AUTH_EMAIL_CODE_LENGTH_TRANSITION.previous,
         "DEMO_ACCOUNT_OTP must have the current or the previous sign-in code length",
       ),
     ),

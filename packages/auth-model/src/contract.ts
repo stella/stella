@@ -24,6 +24,15 @@ export const AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE =
   "sign_in_code_unavailable";
 /** Digits in an emailed sign-in, verification or reset code. */
 export const AUTH_EMAIL_CODE_LENGTH = 8;
+/**
+ * Lengths a configured fixed sign-in code may have while deployments move to
+ * the current emailed code length: `current` is the emailed code length,
+ * `previous` the length existing configuration may still carry.
+ */
+export const AUTH_EMAIL_CODE_LENGTH_TRANSITION = {
+  current: AUTH_EMAIL_CODE_LENGTH,
+  previous: 6,
+} as const;
 
 export const ORGANIZATION_ROLE_NAMES = [
   "owner",

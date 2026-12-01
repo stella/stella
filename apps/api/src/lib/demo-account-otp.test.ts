@@ -1,6 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import fc from "fast-check";
 
+import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
 import { assertProperty } from "@stll/property-testing";
 
 import {
@@ -8,7 +9,6 @@ import {
   demoAccountOtpLengthWarning,
   resolveDemoAccountOtp,
 } from "@/api/lib/auth/demo-account-otp-policy";
-import { DEMO_ACCOUNT_OTP_LENGTH_TRANSITION } from "@/api/lib/demo-account-otp-length";
 
 const CONFIGURED = {
   demoEmail: "demo@example.com",
@@ -112,12 +112,12 @@ describe("configured sign-in codes", () => {
   it("reports a configured code that does not have the current length", () => {
     expect(
       demoAccountOtpLengthWarning(
-        "1".repeat(DEMO_ACCOUNT_OTP_LENGTH_TRANSITION.previous),
+        "1".repeat(AUTH_EMAIL_CODE_LENGTH_TRANSITION.previous),
       ),
     ).toBe(DEMO_ACCOUNT_OTP_WARNING_EVENT);
     expect(
       demoAccountOtpLengthWarning(
-        "1".repeat(DEMO_ACCOUNT_OTP_LENGTH_TRANSITION.current),
+        "1".repeat(AUTH_EMAIL_CODE_LENGTH_TRANSITION.current),
       ),
     ).toBeNull();
     expect(demoAccountOtpLengthWarning(undefined)).toBeNull();
