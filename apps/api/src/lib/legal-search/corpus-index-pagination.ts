@@ -1311,7 +1311,7 @@ const scanBudgetDecision = (scanned: number, budget: number): string =>
   )}`;
 
 /** Logged when a ranker's partial ranking did not settle its page. */
-export const CORPUS_LAZY_RANKING_UNSETTLED_EVENT =
+const CORPUS_LAZY_RANKING_UNSETTLED_EVENT =
   "corpus_index.search.lazy_ranking_unsettled";
 
 /**
