@@ -40,7 +40,10 @@ const PENDING_TABLE_ROWS = 12;
  * prompt is there from the first paint instead of after a table's skeleton.
  */
 export const TableViewPending = (props: TableViewPendingProps) => (
-  <MobileTableOrientationGate fit="container" viewKey={props.view.id}>
+  <MobileTableOrientationGate
+    fit="container"
+    view={{ workspaceId: props.workspaceId, viewId: props.view.id }}
+  >
     <TableViewPendingBody {...props} />
   </MobileTableOrientationGate>
 );

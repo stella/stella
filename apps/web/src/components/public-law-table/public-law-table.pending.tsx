@@ -10,6 +10,7 @@ import {
 import type { GridColumnGeometry } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import { WorkspaceTableSkeletonRows } from "@/components/workspaces/table/workspace-table/skeleton-rows";
 import { tableSkeletonRowCount } from "@/components/workspaces/table/workspace-table/skeleton-rows.logic";
+import type { TableViewRef } from "@/lib/workspaces/table-store";
 
 // The results table's frame and its loading face. A route's pending view draws
 // the face, the grid with its headers and waiting rows; the page's table sits
@@ -17,7 +18,10 @@ import { tableSkeletonRowCount } from "@/components/workspaces/table/workspace-t
 
 // Every results table is one table to the phone gate: a reader who chose to
 // see results upright sees the next search's results upright too.
-const PUBLIC_LAW_TABLE_VIEW_KEY = "public-law-results";
+const PUBLIC_LAW_TABLE_VIEW = {
+  workspaceId: "public-law",
+  viewId: "results",
+} as const satisfies TableViewRef;
 
 /**
  * The bounded box the results table owns its scroll in, and fades in while a
@@ -30,7 +34,7 @@ export const PublicLawTableFrame = ({
   children: ReactNode;
   isRefreshing?: boolean | undefined;
 }) => (
-  <MobileTableOrientationGate viewKey={PUBLIC_LAW_TABLE_VIEW_KEY}>
+  <MobileTableOrientationGate view={PUBLIC_LAW_TABLE_VIEW}>
     <div
       aria-busy={isRefreshing}
       className={cn(

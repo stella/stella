@@ -155,17 +155,10 @@ const REVEAL_BUTTON = { size: "sm", variant: "outline" } as const;
  * and opacity only. Under reduced motion it is a still picture of the upright
  * phone in its arrow, which says the same thing.
  */
-export const RotateToLandscapeGlyph = ({
-  className,
-}: {
-  className?: string | undefined;
-}) => (
+const RotateToLandscapeGlyph = () => (
   <span
     aria-hidden="true"
-    className={cn(
-      "text-muted-foreground relative flex size-14 shrink-0 items-center justify-center",
-      className,
-    )}
+    className="text-muted-foreground relative flex size-14 shrink-0 items-center justify-center"
     data-slot="rotate-to-landscape-glyph"
   >
     <RotateCwIcon

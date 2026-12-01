@@ -269,6 +269,7 @@ const seedEveryRecord = (refs: readonly (typeof v1)[]) => {
     store.setRowSelection(ref, { row: true });
     store.setPreservableRowIds(ref, ["row"]);
     store.openFind(ref);
+    store.revealPortrait(ref);
     // Seeded directly: the setter skips an empty selection for a view with none.
     useTableStore.setState((state) => {
       (state.selectedEntities[ref.workspaceId] ??= {})[ref.viewId] = [];
