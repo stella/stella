@@ -359,16 +359,20 @@ describe("a customer completion on the member's computer", () => {
       answers: [{ type: "silent" }],
     });
     const abort = new AbortController();
-    const listen = deps.runBell.listen;
-    deps.runBell.listen = (runId) => {
-      const listener = listen(runId);
-      return {
-        ...listener,
-        wait: async (options) => {
-          abort.abort();
-          await listener.wait(options);
-        },
-      };
+    const bell = deps.runBell;
+    // The action is cancelled while it waits for the run's first ring.
+    const runBell: typeof bell = {
+      ...bell,
+      listen: (runId: string) => {
+        const listener = bell.listen(runId);
+        return {
+          ...listener,
+          wait: async (options: Parameters<typeof listener.wait>[0]) => {
+            abort.abort();
+            await listener.wait(options);
+          },
+        };
+      },
     };
     const cancelRun = deps.control.cancelRun;
     let attempts = 0;
@@ -379,7 +383,9 @@ describe("a customer completion on the member's computer", () => {
         : await cancelRun(input);
     };
     expect(
-      await rejectionOf(generateCustomerText(textOptions(abort.signal), deps)),
+      await rejectionOf(
+        generateCustomerText(textOptions(abort.signal), { ...deps, runBell }),
+      ),
     ).toBeInstanceOf(CompletionCancelledError);
     expect(attempts).toBe(2);
     expect(cancelled).toEqual(["run-1"]);
