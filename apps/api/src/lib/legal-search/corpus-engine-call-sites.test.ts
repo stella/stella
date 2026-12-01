@@ -17,12 +17,16 @@ const SOURCES = {
 } as const;
 
 type TaggedRead = {
-  within: string | undefined;
+  /** The call the read is handed to, or the function that makes it directly. */
+  site: string | undefined;
   kind: string | undefined;
   method: string | undefined;
 };
 
 const FUNCTION_START = /^\s*(?:export )?const (\w+) = (?:async|<)/u;
+const HANDED_TO = /([A-Za-z_][\w.]*)\(\{\s*$/u;
+/** How far above a read the call it is handed to may open. */
+const HANDED_TO_REACH = 8;
 
 /** Each `corpusEngineReads` read in source order: where, which kind, which method. */
 const taggedReads = (file: string): TaggedRead[] => {
@@ -36,12 +40,19 @@ const taggedReads = (file: string): TaggedRead[] => {
       continue;
     }
     const call = lines.slice(index, index + 4).join("\n");
+    const handedTo = lines
+      .slice(Math.max(0, index - HANDED_TO_REACH), index)
+      .toReversed()
+      .map((earlier) => HANDED_TO.exec(earlier)?.[1])
+      .find((name) => name !== undefined);
     reads.push({
-      within: lines
-        .slice(0, index + 1)
-        .toReversed()
-        .map((earlier) => FUNCTION_START.exec(earlier)?.[1])
-        .find((name) => name !== undefined),
+      site:
+        handedTo ??
+        lines
+          .slice(0, index + 1)
+          .toReversed()
+          .map((earlier) => FUNCTION_START.exec(earlier)?.[1])
+          .find((name) => name !== undefined),
       kind: /CORPUS_ENGINE_REQUEST_KIND\.(\w+)/u.exec(call)?.[1],
       method: /\)\.(search|scoredSearch|aggregate)\b/u.exec(call)?.[1],
     });
@@ -52,24 +63,28 @@ const taggedReads = (file: string): TaggedRead[] => {
 describe("the kind of each engine read a search makes", () => {
   test("the scan, highlight and scored reads of a page", () => {
     expect(taggedReads(SOURCES.pagination)).toEqual([
-      { within: "search", kind: "highlight", method: "search" },
-      { within: "readScanRound", kind: "scan", method: "search" },
-      { within: "readScoredScanRound", kind: "scan", method: "scoredSearch" },
+      { site: "search", kind: "highlight", method: "search" },
+      { site: "readScanRound", kind: "scan", method: "search" },
+      { site: "readScoredScanRound", kind: "scan", method: "scoredSearch" },
     ]);
   });
 
   test("the facet, word, coverage and count reads of a search", () => {
     expect(taggedReads(SOURCES.search)).toEqual([
       {
-        within: "readCaseLawSearchFacets",
+        site: "caseLawFacetAggregateCache.reader",
         kind: "facets",
         method: "aggregate",
       },
-      { within: "readPageWords", kind: "pageWords", method: "aggregate" },
-      { within: "readPageWords", kind: "pageWords", method: "aggregate" },
-      { within: "readWords", kind: "coverage", method: "aggregate" },
-      { within: "readCounts", kind: "counts", method: "aggregate" },
-      { within: "readCounts", kind: "counts", method: "aggregate" },
+      {
+        site: "readRankedTermDecisionCounts",
+        kind: "counts",
+        method: "aggregate",
+      },
+      { site: "readWordsAtCopies", kind: "pageWords", method: "aggregate" },
+      { site: "readRankedPageWords", kind: "pageWords", method: "aggregate" },
+      { site: "readWordsAtCopies", kind: "coverage", method: "aggregate" },
+      { site: "readTermDecisionCounts", kind: "counts", method: "aggregate" },
     ]);
   });
 
