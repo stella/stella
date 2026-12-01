@@ -1,6 +1,7 @@
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
 import type { DecisionDocumentAst } from "@stll/legal-ast/document-ast";
+import { collapseSpacedLetters } from "@stll/text-normalize";
 import { parsePlainDate } from "@stll/time";
 
 const MONTHS = [
@@ -35,6 +36,8 @@ const FOREIGN_SECTION = /^(?:az?\s+)?(?:első|másod)\s*fokú(?:\s|:|$)/iu;
 const ANNEX =
   /^(?:(?:melléklet|függelék|záradék)(?:\s|:|$)|(?:(?:ez\s+)?a\s+)?kiadmány(?:\s|:|$))/iu;
 const OWN_SECTION = /^(?:indokolás|zárórész):?$/iu;
+const SUBSTITUTION_NOTE = /^az aláírásban akadályozott.{0,150}helyett is:?$/iu;
+
 const isEventLabelLine = (text: string): boolean =>
   text.length <= 180 &&
   (text.endsWith(":") ||
@@ -44,6 +47,11 @@ const isEventLabelLine = (text: string): boolean =>
 
 const REASONS = [
   "quoted",
+  "indented-quotation",
+  "judicial-signature-absent",
+  "substantive-after-signature",
+  "numbered-body",
+  "table-context",
   "other-event",
   "unresolved-label",
   "after-annex",
@@ -58,7 +66,8 @@ type ReasonCounts = Partial<
     | "contradicts-metadata"
     | "v34-dated"
     | "qualified"
-    | "no-supported-closing",
+    | "no-supported-closing"
+    | "unbalanced-quotation",
     number
   >
 >;
@@ -70,6 +79,11 @@ export type HuDecisionDateCandidate = {
   readonly qualification: "qualified" | Rejection;
   readonly quoted: boolean;
   readonly eventLabel: string | null;
+  readonly judicialSignature: readonly {
+    readonly blockId: string;
+    readonly visualLine: number;
+    readonly text: string;
+  }[];
 };
 type Evidence = {
   readonly candidates: readonly HuDecisionDateCandidate[];
@@ -93,11 +107,14 @@ export type HuDecisionDateResolution =
     })
   | (FallbackEvidence & {
       readonly type: "not-resolved";
-      readonly reason: "no-supported-closing" | "no-qualified-closing";
+      readonly reason:
+        | "no-supported-closing"
+        | "no-qualified-closing"
+        | "unbalanced-quotation";
     })
   | (FallbackEvidence & {
       readonly type: "ambiguous";
-      readonly reason: "distinct-qualified-dates";
+      readonly reason: "distinct-judicial-dates";
     })
   | (FallbackEvidence & {
       readonly type: "contradicts-metadata";
@@ -109,6 +126,8 @@ type Line = {
   readonly visualLine: number;
   readonly text: string;
   readonly table: boolean;
+  readonly numbered: boolean;
+  readonly indented: boolean;
   readonly quoted: boolean;
   readonly afterAnnex: boolean;
   readonly eventLabel: string | null;
@@ -119,6 +138,7 @@ const QUOTE_OPENERS = new Map<string, readonly string[]>([
   ["„", ["“", "”"]],
   ["“", ["”"]],
   ["«", ["»"]],
+  ["»", ["«"]],
   ["‘", ["’"]],
   ["‚", ["‘", "’"]],
 ]);
@@ -126,7 +146,8 @@ const QUOTE_MARK = /["'„“”«»‘’‚]/u;
 const advanceQuoteScope = (
   text: string,
   stack: (readonly string[])[],
-): void => {
+): boolean => {
+  let unmatched = false;
   const characters = [...text];
   for (const [index, character] of characters.entries()) {
     // Apostrophes within names/words do not open or close a quotation.
@@ -144,21 +165,33 @@ const advanceQuoteScope = (
     const closes = QUOTE_OPENERS.get(character);
     if (closes !== undefined) {
       stack.push(closes);
+    } else if (/[”’]/u.test(character)) {
+      unmatched = true;
     }
   }
+  return unmatched;
 };
 
 /** Read the v34 AST without changing its blocks or assigning new roles. */
-const linesOf = (ast: DecisionDocumentAst): readonly Line[] => {
+const linesOf = (
+  ast: DecisionDocumentAst,
+  indentedLines: ReadonlySet<string>,
+): { lines: readonly Line[]; unclosed: boolean } => {
   const lines: Line[] = [];
   const quotes: (readonly string[])[] = [];
+  const noteQuotes = new Map<string, (readonly string[])[]>();
+  let unmatchedQuote = false;
   let afterAnnex = false;
   let eventLabel: string | null = null;
   const append = (
     blockId: string,
     text: string,
     table: boolean,
-    options: { certification?: boolean; heading?: boolean } = {},
+    options: {
+      certification?: boolean;
+      heading?: boolean;
+      numbered?: boolean;
+    } = {},
   ): void => {
     // An undated v34 closing/signature region belongs to certification or
     // finality; that existing boundary is authoritative too.
@@ -180,7 +213,11 @@ const linesOf = (ast: DecisionDocumentAst): readonly Line[] => {
         OWN_SECTION.test(line.replace(/\s+/gu, ""))
       ) {
         eventLabel = null;
-      } else if (!quoted && isEventLabelLine(line)) {
+      } else if (
+        !quoted &&
+        !SUBSTITUTION_NOTE.test(collapseSpacedLetters(line)) &&
+        isEventLabelLine(line)
+      ) {
         // Unknown labels cannot be reset by a generic Kelt/Keltezés label.
         eventLabel = eventLabel === null ? line : `${eventLabel}\n${line}`;
       }
@@ -189,15 +226,22 @@ const linesOf = (ast: DecisionDocumentAst): readonly Line[] => {
         visualLine,
         text: line,
         table,
+        numbered: options.numbered === true || /^\[\d+\]/u.test(line),
+        indented: indentedLines.has(line),
         quoted,
         afterAnnex,
         eventLabel,
       });
-      advanceQuoteScope(line, quotes);
+      unmatchedQuote = advanceQuoteScope(line, quotes) || unmatchedQuote;
     }
   };
   for (const block of ast.blocks) {
     if (block.type === "paragraph" && block.role === "apparatus") {
+      const key = block.note?.noteId ?? block.id;
+      const stack = noteQuotes.get(key) ?? [];
+      unmatchedQuote =
+        advanceQuoteScope(block.plainText, stack) || unmatchedQuote;
+      noteQuotes.set(key, stack);
       continue;
     }
     if (block.type === "table") {
@@ -213,9 +257,16 @@ const linesOf = (ast: DecisionDocumentAst): readonly Line[] => {
         block.type === "paragraph" &&
         (block.role === "closing" || block.role === "signature"),
       heading: block.type === "heading",
+      numbered: block.type === "paragraph" && block.number !== undefined,
     });
   }
-  return lines;
+  return {
+    lines,
+    unclosed:
+      unmatchedQuote ||
+      quotes.length > 0 ||
+      [...noteQuotes.values()].some((stack) => stack.length > 0),
+  };
 };
 
 const calendarDateOf = (text: string): string | undefined => {
@@ -241,44 +292,142 @@ const ROLES = [
   "a tanács elnöke",
   "a tanács tagja",
   "tanácselnök",
+  "tanácselnöke",
   "előadó bíró",
   "bíró",
+  "ülnök",
 ].join("|");
-const CONTINUATION_ROLES = `${ROLES}|előadó`;
-const NAME = String.raw`(?:[Dd]r\.\s*)?\p{Lu}[\p{L}-]+(?:\s+(?:[Dd]r\.\s*)?\p{Lu}[\p{L}-]+){1,6}`;
-const SIGNED = new RegExp(
-  String.raw`^(?:${NAME}\s+s\.?\s*k\.(?:\s+(?:${CONTINUATION_ROLES}))?[,;/\s]*)+$`,
+const NAME = String.raw`(?:(?:[Dd]r\.\s*)?\p{Lu}[\p{L}-]+(?:\s+(?:[Dd]r\.\s*)?\p{Lu}[\p{L}-]+){1,6}|[.…]{2,40})`;
+const MARK = String.raw`[sS]\.?\s*[kK]\.?`;
+const NAMED = new RegExp(
+  String.raw`^(?:${NAME}(?:\s*${MARK})?[,;/\s]*)+$`,
   "u",
 );
-const NAMED_ROLE = new RegExp(String.raw`^${NAME}\s+(?:${ROLES})$`, "u");
-const ROLE = new RegExp(
-  String.raw`^(?:(?:${CONTINUATION_ROLES})[,;/\s]*)+$`,
+const ROLE = new RegExp(String.raw`^(?:(?:${ROLES})[,;/\s]*)+$`, "iu");
+const SAME_LINE_ROLE = new RegExp(
+  String.raw`^(?:${NAME}(?:\s*${MARK})?\s+(?:${ROLES})(?:\s*${MARK})?[,;/\s]*)+$`,
+  "u",
+);
+const signatureText = (line: Line): string =>
+  collapseSpacedLetters(line.text).trim();
+type JudicialSignature = {
+  readonly end: number;
+  readonly evidence: readonly Line[];
+};
+
+/** A name/mark alone is not a bench: the same or adjacent line states its role. */
+const judicialAt = (
+  lines: readonly Line[],
+  index: number,
+): JudicialSignature | undefined => {
+  const line = lines[index];
+  if (line === undefined) {
+    return undefined;
+  }
+  const text = signatureText(line);
+  if (SAME_LINE_ROLE.test(text)) {
+    return { end: index, evidence: [line] };
+  }
+  const next = lines[index + 1];
+  if (next === undefined) {
+    return undefined;
+  }
+  const nextText = signatureText(next);
+  if (
+    (NAMED.test(text) && ROLE.test(nextText)) ||
+    (ROLE.test(text) && NAMED.test(nextText))
+  ) {
+    return { end: index + 1, evidence: [line, next] };
+  }
+  return undefined;
+};
+const signatureAfter = (
+  lines: readonly Line[],
+  index: number,
+): JudicialSignature | undefined => {
+  const next = lines[index + 1];
+  const offset =
+    next !== undefined && SUBSTITUTION_NOTE.test(signatureText(next)) ? 2 : 1;
+  return judicialAt(lines, index + offset);
+};
+const matterMarker = (
+  line: Line,
+): "copy" | "finality" | "annex" | undefined => {
+  const text = collapseSpacedLetters(line.text).trim();
+  if (/^(?:(?:ez\s+)?a\s+)?kiadmány hiteléül\s*:?$/iu.test(text)) {
+    return "copy";
+  }
+  if (/^záradék\s*:?$/iu.test(text)) {
+    return "finality";
+  }
+  if (/^(?:melléklet|függelék)\s*:?$/iu.test(text)) {
+    return "annex";
+  }
+  return undefined;
+};
+const COPY_STAFF =
+  /^[.…\s-]*(?:kiadó|tisztviselő|írnok|bírósági ügyintéző)\.?$|^[.…]+$/iu;
+const FINALITY = new RegExp(
+  String.raw`^Az ítélet a kihirdetés napján azaz\s+${DATE}\s+joger[őõ]s\.?$`,
   "iu",
 );
+const FINALITY_CONTINUATION =
+  /^és a szabadságvesztés kivételével végrehajtható\.?$/iu;
 
-/** A tail must contain positive bench signature evidence; EOF is not evidence. */
-const signatureTailOf = (lines: readonly Line[]): "qualified" | Rejection => {
-  let signatures = 0;
-  for (const line of lines) {
-    if (line.afterAnnex) {
-      break;
-    }
-    if (line.quoted || line.eventLabel !== null) {
-      return "continued-body";
-    }
-    if (!line.table && calendarDateOf(line.text) !== undefined) {
+/** A boundary does not hide later substantive reasoning. Check through EOF. */
+const judicialTailToEnd = (
+  lines: readonly Line[],
+  signature: JudicialSignature,
+): boolean => {
+  let matter: "copy" | "finality" | "annex" | undefined;
+  for (let index = signature.end + 1; index < lines.length; index += 1) {
+    const line = lines[index];
+    if (line === undefined) {
       continue;
     }
-    if (SIGNED.test(line.text) || NAMED_ROLE.test(line.text)) {
-      signatures += 1;
+    if (
+      line.numbered ||
+      line.quoted ||
+      /^(?:indokolás|rendelkező rész)\s*:?$/iu.test(line.text)
+    ) {
+      return false;
+    }
+    const marker = matterMarker(line);
+    if (marker !== undefined) {
+      matter = marker;
       continue;
     }
-    if (signatures > 0 && ROLE.test(line.text)) {
+    const nextSignature = judicialAt(lines, index);
+    if (nextSignature !== undefined) {
+      index = nextSignature.end;
       continue;
     }
-    return "continued-body";
+    const dated = calendarDateOf(line.text);
+    if (dated !== undefined) {
+      const following = signatureAfter(lines, index);
+      if (following !== undefined) {
+        index = following.end;
+        continue;
+      }
+      if (matter !== undefined) {
+        continue;
+      }
+    }
+    if (SUBSTITUTION_NOTE.test(signatureText(line))) {
+      continue;
+    }
+    if (matter === "copy" && COPY_STAFF.test(signatureText(line))) {
+      continue;
+    }
+    if (
+      matter === "finality" &&
+      (FINALITY.test(line.text) || FINALITY_CONTINUATION.test(line.text))
+    ) {
+      continue;
+    }
+    return false;
   }
-  return signatures > 0 ? "qualified" : "signature-tail-absent";
+  return true;
 };
 
 const candidatesOf = (
@@ -286,18 +435,24 @@ const candidatesOf = (
 ): readonly HuDecisionDateCandidate[] => {
   const candidates: HuDecisionDateCandidate[] = [];
   for (const [index, line] of lines.entries()) {
-    if (line.table) {
-      continue;
-    }
     const date = calendarDateOf(line.text);
     if (date === undefined) {
       continue;
     }
+    // Collect local judicial evidence even for later rejected/annex closings.
+    // Distinct dates are adjudicated before any whole-tail preference.
+    const signature = signatureAfter(lines, index);
     let qualification: HuDecisionDateCandidate["qualification"];
-    if (line.afterAnnex) {
+    if (line.table) {
+      qualification = "table-context";
+    } else if (line.afterAnnex) {
       qualification = "after-annex";
     } else if (line.quoted) {
       qualification = "quoted";
+    } else if (line.indented) {
+      qualification = "indented-quotation";
+    } else if (line.numbered) {
+      qualification = "numbered-body";
     } else if (
       OTHER_EVENT.test(line.text) ||
       (line.eventLabel !== null && OTHER_EVENT.test(line.eventLabel))
@@ -305,8 +460,12 @@ const candidatesOf = (
       qualification = "other-event";
     } else if (line.eventLabel !== null) {
       qualification = "unresolved-label";
+    } else if (signature === undefined) {
+      qualification = "judicial-signature-absent";
+    } else if (!judicialTailToEnd(lines, signature)) {
+      qualification = "substantive-after-signature";
     } else {
-      qualification = signatureTailOf(lines.slice(index + 1));
+      qualification = "qualified";
     }
     candidates.push({
       blockId: line.blockId,
@@ -316,6 +475,12 @@ const candidatesOf = (
       qualification,
       quoted: line.quoted,
       eventLabel: line.eventLabel,
+      judicialSignature:
+        signature?.evidence.map((value) => ({
+          blockId: value.blockId,
+          visualLine: value.visualLine,
+          text: value.text,
+        })) ?? [],
     });
   }
   return candidates;
@@ -323,18 +488,21 @@ const candidatesOf = (
 
 export const readHuClosingDateFallback = ({
   ast,
+  indentedLines,
   listedCaseNumber,
   listedDecisionYear,
 }: {
   ast: DecisionDocumentAst;
+  indentedLines: ReadonlySet<string>;
   listedCaseNumber: string;
   listedDecisionYear: number | undefined;
 }): HuDecisionDateResolution => {
-  const candidates = candidatesOf(linesOf(ast));
+  const source = linesOf(ast, indentedLines);
+  const candidates = candidatesOf(source.lines);
   const dates = [
     ...new Set(
       candidates
-        .filter((value) => value.qualification === "qualified")
+        .filter((value) => value.judicialSignature.length > 0)
         .map((value) => value.date),
     ),
   ];
@@ -363,15 +531,29 @@ export const readHuClosingDateFallback = ({
     listedDecisionYear: listedDecisionYear ?? null,
     docketYear,
   };
+  if (source.unclosed) {
+    return {
+      ...evidence,
+      type: "not-resolved",
+      reason: "unbalanced-quotation",
+      reasonCounts: {
+        ...reasonCounts,
+        "unbalanced-quotation": 1,
+        ...(dates.length > 1 ? { ambiguous: 1 } : {}),
+      },
+    };
+  }
   if (dates.length > 1) {
     return {
       ...evidence,
       reasonCounts: { ...reasonCounts, ambiguous: 1 },
       type: "ambiguous",
-      reason: "distinct-qualified-dates",
+      reason: "distinct-judicial-dates",
     };
   }
-  const date = dates.at(0);
+  const date = candidates.find(
+    (value) => value.qualification === "qualified",
+  )?.date;
   if (date === undefined) {
     return {
       ...evidence,

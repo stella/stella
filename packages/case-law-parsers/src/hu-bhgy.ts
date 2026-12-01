@@ -1905,6 +1905,41 @@ export type ParseHuBhgyOutput = HuBhgyV34Output & {
   decisionDateResolution: HuDecisionDateResolution;
 };
 
+/** Formatting is consulted only after the authoritative reader is undated. */
+const fallbackIndentedLinesOf = (
+  document: FolioDocument,
+): ReadonlySet<string> => {
+  const indented = new WeakSet<DocLineData>();
+  const items = itemsOf(
+    document.package.document.content,
+    createParagraphLineReader(document, (paragraph) => {
+      const line = lineOf(paragraph);
+      const formatting = paragraph.formatting;
+      if (
+        (formatting?.indentLeft ?? 0) > 0 ||
+        (formatting?.indentRight ?? 0) > 0 ||
+        /quote|citation|idézet/iu.test(formatting?.styleId ?? "") ||
+        /^[\t \u00a0]{2,}|^\t/u.test(line.text)
+      ) {
+        indented.add(line);
+      }
+      return line;
+    }),
+  );
+  const result = new Set<string>();
+  for (const item of items) {
+    if (item.type !== "line" || item.line.kind !== "body") {
+      continue;
+    }
+    for (const line of item.line.value.text.split("\n")) {
+      if (indented.has(item.line.value) || /^[\t \u00a0]{2,}|^\t/u.test(line)) {
+        result.add(line.trim());
+      }
+    }
+  }
+  return result;
+};
+
 /** Additional closing syntax can enrich only metadata of an undated v34 read.
  * The original date, blocks, roles, sections and full text are authoritative. */
 export const parseHuBhgyDecision = (
@@ -1925,6 +1960,7 @@ export const parseHuBhgyDecision = (
   }
   const decisionDateResolution = readHuClosingDateFallback({
     ast: legacy.documentAst,
+    indentedLines: fallbackIndentedLinesOf(input.document),
     listedCaseNumber: input.listedCaseNumber,
     listedDecisionYear: input.listedDecisionYear,
   });
