@@ -382,7 +382,7 @@ const createStreamingServer = (
       olderCursor: null,
       reasoningEffort: null,
       activeSkill: null,
-      access: { type: "owner" as const },
+      access: { type: "owner" as const, sharing: "private" as const },
       threadExists: false,
       threadRevision: "revision-0",
       usedAnonymization: false,

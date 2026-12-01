@@ -9,9 +9,12 @@ import type { ChatThreadParticipantRole } from "@stll/api-contract/chat-thread-s
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
-import { invalidateGroupedChatThreads } from "@/features/chat/queries";
+import {
+  invalidateChatThreadAcrossScopes,
+  invalidateGroupedChatThreads,
+  matchesChatThreadAcrossScopes,
+} from "@/features/chat/queries";
 import { api } from "@/lib/api";
-import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { STALE_TIME } from "@/lib/consts";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
@@ -93,24 +96,48 @@ const applyShareChange = async (
 };
 
 /**
- * Changes whom one thread is shared with, then re-reads the share list and
- * the owner's chat lists, which say whether a thread is shared. A refusal is
- * left to the caller: the dialog shows it beside the control that caused it.
+ * Changes whom one thread is shared with, then re-reads what says so: the
+ * thread's own reads (its share list, and its page, whose access says
+ * whether it is shared) and the owner's chat lists. A refusal is left to the
+ * caller: the dialog shows it beside the control that caused it.
  */
 export const useChangeChatThreadShares = (threadRef: ChatThreadRef) => {
   const queryClient = useQueryClient();
-  const { activeOrganizationId } = useAuthenticatedUser();
   return useMutation({
     mutationFn: async (change: ChatThreadShareChange) => {
       await applyShareChange(threadRef, change);
     },
     onSettled: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({
-          queryKey: chatKeys.shares(activeOrganizationId, threadRef),
+        invalidateChatThreadAcrossScopes({
+          queryClient,
+          refetchType: "active",
+          threadId: threadRef.threadId,
         }),
         invalidateGroupedChatThreads(queryClient),
       ]);
+    },
+  });
+};
+
+/**
+ * Leaves a thread shared with the reader by name. The reader's lists drop it
+ * and the thread's cached reads go, since the reader can no longer open it.
+ */
+export const useLeaveChatThread = () => {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (threadRef: ChatThreadRef) => {
+      unwrapApiResponse(await shareRoutes(threadRef).me.delete());
+    },
+    onSuccess: (_left, threadRef) => {
+      queryClient.removeQueries({
+        predicate: (query) =>
+          matchesChatThreadAcrossScopes(query.queryKey, threadRef.threadId),
+      });
+    },
+    onSettled: async () => {
+      await invalidateGroupedChatThreads(queryClient);
     },
   });
 };

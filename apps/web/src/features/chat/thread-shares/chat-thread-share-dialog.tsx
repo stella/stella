@@ -29,6 +29,7 @@ import { MATTER_INFO_ICON_SLOT_CLASS } from "@/components/workspaces/matter-info
 import type { ChatThreadRef } from "@/features/chat/chat-thread-ref-types";
 import {
   isPrivateThread,
+  refusedMatterNames,
   type ShareAccessRow,
   shareAccessRows,
   shareCandidates,
@@ -40,6 +41,7 @@ import {
   useChangeChatThreadShares,
 } from "@/features/chat/thread-shares/thread-shares-queries";
 import { useSingleFlight } from "@/hooks/use-single-flight";
+import { useFormatter } from "@/i18n/formatting-context";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { TOOLBAR_ROW_HEIGHT } from "@/lib/consts";
 import { detached } from "@/lib/detached";
@@ -86,6 +88,7 @@ const ChatThreadShareDialogBody = ({
   threadRef: ChatThreadRef;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
   const user = useAuthenticatedUser();
   const organizationView = queryView(
     useQuery(organizationOptions(user.activeOrganizationId)),
@@ -140,7 +143,17 @@ const ChatThreadShareDialogBody = ({
           },
           onError: (error) => {
             setPendingFirstShare(null);
-            setRefusal(userErrorFromThrown(error, t("errors.actionFailed")));
+            // The refusal names the matters the colleague cannot open; the
+            // sentence names them and the colleague, in the reader's words.
+            const matters = refusedMatterNames(error);
+            setRefusal(
+              matters !== null && change.type === "member"
+                ? t("chat.share.refusalLacksMatterAccess", {
+                    name: change.name,
+                    matters: format.list(matters),
+                  })
+                : userErrorFromThrown(error, t("errors.actionFailed")),
+            );
           },
         });
       }),

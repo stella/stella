@@ -2,10 +2,13 @@ import { panic } from "better-result";
 
 import {
   CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  CHAT_THREAD_SHARING,
   type ChatThreadAccess,
 } from "@stll/api-contract/chat-thread-shares";
 
 import type { MemberOption } from "@/components/member-combobox";
+import { APIError } from "@/lib/errors/api";
 import type { QueryView } from "@/lib/query-view.logic";
 
 type OrganizationMember = {
@@ -132,8 +135,10 @@ export const shareAccessRows = (
 };
 
 export const THREAD_SHARE_ENTRY = {
-  /** The reader can open the share dialog: they own the thread. */
+  /** The owner can share the thread; nobody else sees it yet. */
   share: "share",
+  /** The owner shared the thread; the control says so and opens the dialog. */
+  shared: "shared",
   /** The reader reads someone else's thread, so they cannot share it. */
   none: "none",
 } as const;
@@ -143,8 +148,7 @@ export type ThreadShareEntry =
 
 /**
  * The thread header's share control, from how the reader reaches the thread.
- * The one place that decides it: when thread reads say whether the owner's
- * thread is shared, this is where the header learns to show that.
+ * The one place that decides it, so the header and the chat list agree.
  */
 export const threadShareEntry = (
   access: ChatThreadAccess,
@@ -153,11 +157,42 @@ export const threadShareEntry = (
   switch (access.type) {
     case CHAT_THREAD_ACCESS_TYPE.owner:
       // A draft with no row yet has nothing to share.
-      return threadExists ? THREAD_SHARE_ENTRY.share : THREAD_SHARE_ENTRY.none;
+      if (!threadExists) {
+        return THREAD_SHARE_ENTRY.none;
+      }
+      return access.sharing === CHAT_THREAD_SHARING.shared
+        ? THREAD_SHARE_ENTRY.shared
+        : THREAD_SHARE_ENTRY.share;
     case CHAT_THREAD_ACCESS_TYPE.participant:
       return THREAD_SHARE_ENTRY.none;
     default:
       access satisfies never;
       return panic("Unhandled chat thread access");
   }
+};
+
+/**
+ * The matters a refused share names, when the colleague cannot open some of
+ * the matters the chat draws on; null for any other refusal.
+ */
+export const refusedMatterNames = (error: unknown): string[] | null => {
+  if (
+    !APIError.is(error) ||
+    error.code !== CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess
+  ) {
+    return null;
+  }
+  const matters = error.details?.["matters"];
+  if (!Array.isArray(matters)) {
+    return null;
+  }
+  const names = matters.flatMap((matter: unknown) =>
+    typeof matter === "object" &&
+    matter !== null &&
+    "name" in matter &&
+    typeof matter.name === "string"
+      ? [matter.name]
+      : [],
+  );
+  return names.length === 0 ? null : names;
 };

@@ -893,3 +893,65 @@ describe("chat history page", () => {
     );
   });
 });
+
+describe("chats shared with the reader", () => {
+  test("list in their own group, name who shared them and offer nothing only the owner can do", async () => {
+    const shared: ThreadSlice = {
+      ...thread(
+        "00000000-0000-7000-8000-000000000009",
+        "Due diligence findings for the share deal",
+        "2026-10-11T08:00:00.000Z",
+      ),
+      access: {
+        type: "participant",
+        role: "view",
+        owner: {
+          type: "member",
+          id: "00000000-0000-7000-8000-0000000000b1",
+          name: "Klára Dvořáková",
+          image: null,
+        },
+        via: "matter",
+      },
+    };
+    const server = fullServer();
+    server.global.push(shared);
+    serve(server);
+    const { ui } = await openHistory();
+
+    await testing.waitFor(() =>
+      expect(groupTitles(ui)).toEqual([
+        messages.chat.share.sharedWithMe,
+        messages.common.today,
+        messages.chat.history.previous7Days,
+        messages.chat.history.older,
+      ]),
+    );
+    const sharedGroup =
+      ui
+        .getAllByRole("heading", { level: 2 })
+        .find(
+          (heading) => heading.textContent === messages.chat.share.sharedWithMe,
+        )
+        ?.closest("section") ?? null;
+    if (!(sharedGroup instanceof HTMLElement)) {
+      throw new TypeError("Expected the shared group's section");
+    }
+    expect(
+      testing
+        .within(sharedGroup)
+        .getAllByRole("link")
+        .map((link) => link.getAttribute("href")),
+    ).toEqual([`/chat/${shared.id}`]);
+    expect(sharedGroup.textContent).toContain(
+      messages.chat.share.sharedBy.replace("{name}", () => "Klára Dvořáková"),
+    );
+    // Deleting is the owner's; a matter-wide share is not the reader's to leave.
+    expect(
+      testing
+        .within(sharedGroup)
+        .queryAllByRole("button", { name: messages.chat.deleteThread }).length,
+    ).toBe(0);
+    expect(unexpected).toEqual([]);
+  });
+});

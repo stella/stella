@@ -351,8 +351,15 @@ const draftPrompt = (text: string) => {
     .insertInlineContent(getChatThreadKey(threadRef), [{ type: "text", text }]);
 };
 
-/** The mounted thread page after its availability read settles. */
-const openThreadPage = async (client: InstanceType<typeof QueryClient>) => {
+/**
+ * The mounted thread page after its availability read settles. The owner's
+ * page is ready once its composer shows; a reader's, once the line that
+ * stands in for the composer does.
+ */
+const openThreadPage = async (
+  client: InstanceType<typeof QueryClient>,
+  { ready = "composer" }: { ready?: "composer" | "reader" } = {},
+) => {
   const root = router.createRootRoute({ component: router.Outlet });
   const protectedRoute = router.createRoute({
     getParentRoute: () => root,
@@ -396,7 +403,15 @@ const openThreadPage = async (client: InstanceType<typeof QueryClient>) => {
       </QueryClientProvider>
     </AnalyticsContext>,
   );
-  await ui.findByRole("textbox");
+  if (ready === "composer") {
+    await ui.findByRole("textbox");
+  } else {
+    await testing.waitFor(() =>
+      expect(
+        ui.container.querySelector("[data-chat-reader-footer]") !== null,
+      ).toBe(true),
+    );
+  }
   await testing.waitFor(() =>
     expect(
       client.getQueryState(
@@ -638,5 +653,106 @@ test("the chat header has no history button of its own: the title's switcher rea
       name: messages.common.history,
     }).length,
   ).toBe(0);
+  expect(unexpected).toEqual([]);
+});
+
+const OWNER_PERSON = {
+  type: "member" as const,
+  id: "00000000-0000-7000-8000-0000000000b1",
+  name: "Klára Dvořáková",
+  image: null,
+};
+
+/** The chat as someone it was shared with reads it: a question and its answer. */
+const sharedThread = (via: "member" | "matter") =>
+  ({
+    ...savedThread,
+    access: {
+      type: "participant" as const,
+      role: "view" as const,
+      owner: OWNER_PERSON,
+      via,
+    },
+    activeSkill: null,
+    // A shared thread names its owner and who asked each question.
+    authorship: {
+      type: "shared" as const,
+      owner: OWNER_PERSON,
+      authors: [
+        {
+          messageId: "00000000-0000-7000-8000-0000000000c1",
+          author: OWNER_PERSON,
+        },
+        {
+          messageId: "00000000-0000-7000-8000-0000000000c2",
+          author: OWNER_PERSON,
+        },
+      ],
+    },
+    lastActivityAt: "2026-10-10T12:00:01.000Z",
+    messages: [
+      {
+        createdAt: "2026-10-10T12:00:00.000Z",
+        id: "00000000-0000-7000-8000-0000000000c1",
+        parts: [
+          { content: "Which clauses does the lease cover?", type: "text" },
+        ],
+        role: "user",
+      },
+      {
+        createdAt: "2026-10-10T12:00:01.000Z",
+        id: "00000000-0000-7000-8000-0000000000c2",
+        parts: [{ content: ANSWER, type: "text" }],
+        role: "assistant",
+      },
+    ],
+  }) satisfies ThreadResponse;
+
+/** Every control on the page that would change the chat, by its name. */
+const OWNER_ONLY_CONTROLS = [
+  messages.chat.sendPrompt,
+  messages.chat.stopResponse,
+  messages.chat.editMessage,
+  messages.common.retry,
+  messages.chat.share.action,
+  messages.chat.share.shared,
+];
+
+test("a reader of a shared chat reads it with no control that would change it", async () => {
+  serveSavedBuilder({ thread: sharedThread("member") });
+  const ui = await openThreadPage(createClient(), { ready: "reader" });
+  await ui.findByText(ANSWER);
+
+  expect(ui.queryAllByRole("textbox").length).toBe(0);
+  const offered = OWNER_ONLY_CONTROLS.filter(
+    (name) => ui.queryAllByRole("button", { name }).length > 0,
+  );
+  expect(offered).toEqual([]);
+  expect(ui.container.textContent).toContain(
+    messages.chat.share.readerFooter.replace("{name}", () => OWNER_PERSON.name),
+  );
+  const header = ui.container.querySelector("header");
+  if (header === null) {
+    throw new Error("Expected the shell header to render");
+  }
+  expect(header.textContent).toContain(messages.folio.viewOnly);
+  expect(
+    testing.within(header).queryAllByRole("button", {
+      name: messages.chat.share.leave,
+    }).length,
+  ).toBe(1);
+  expect(sends).toEqual([]);
+  expect(unexpected).toEqual([]);
+});
+
+test("a reader through the chat's matter cannot leave it", async () => {
+  serveSavedBuilder({ thread: sharedThread("matter") });
+  const ui = await openThreadPage(createClient(), { ready: "reader" });
+  await ui.findByText(ANSWER);
+
+  expect(
+    ui.queryAllByRole("button", { name: messages.chat.share.leave }).length,
+  ).toBe(0);
+  expect(ui.queryAllByRole("textbox").length).toBe(0);
   expect(unexpected).toEqual([]);
 });

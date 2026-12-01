@@ -540,6 +540,7 @@ export const ChatThreadMessages = ({
   onOpenCreateDocumentDraft,
   onOpenCreatedDocument,
   onOpenPlaybook,
+  readOnly = false,
   showToolCallDetails,
   showToolCalls,
   stickyUserMessages = false,
@@ -557,9 +558,11 @@ export const ChatThreadMessages = ({
   // carry the same id, so React would render it twice. Collapse by id before
   // any downstream read.
   const messages = useMemo(() => dedupeById(rawMessages), [rawMessages]);
+  // A reader of a shared chat answers and approves nothing: no card waits on
+  // them, so each shows its settled face.
   const awaitedAssistantMessageId = useMemo(
-    () => getAwaitedAssistantMessageId(messages),
-    [messages],
+    () => (readOnly ? null : getAwaitedAssistantMessageId(messages)),
+    [messages, readOnly],
   );
   const generationActive = error === undefined && isGenerating;
   const retryableAssistantMessageId = useMemo(
@@ -591,7 +594,8 @@ export const ChatThreadMessages = ({
     if (showsNothing(message, index === messages.length - 1)) {
       return null;
     }
-    const canFork = answerCanFork({ generationActive, message, messages });
+    const canFork =
+      !readOnly && answerCanFork({ generationActive, message, messages });
     const turnRunning = activeTurnMessageIds.has(message.id);
     return (
       <ChatRenderErrorBoundary
@@ -652,6 +656,7 @@ export const ChatThreadMessages = ({
                             }
                             onOpenCreatedDocument={onOpenCreatedDocument}
                             onOpenPlaybook={onOpenPlaybook}
+                            readOnly={readOnly}
                             turnStatus={turnRunning ? "running" : "finished"}
                             shouldShowToolCalls={shouldShowToolCalls}
                             streamdownComponents={streamdownComponents}
@@ -687,7 +692,9 @@ export const ChatThreadMessages = ({
                             <AssistantAnswerMetadata
                               message={message}
                               workspaceId={workspaceId}
-                              threadId={threadRef?.threadId}
+                              threadId={
+                                readOnly ? undefined : threadRef?.threadId
+                              }
                               disabled={
                                 generationActive || !!awaitedAssistantMessageId
                               }
@@ -1978,6 +1985,14 @@ type ChatThreadMessagesProps = {
   /** The thread being rendered. Enables the per-message export action; omitted
    *  on embedded surfaces that don't offer export. */
   threadRef?: ChatThreadRef | undefined;
+  /**
+   * The reader can only read this chat (it was shared with them): no card
+   * waits on them, no answer offers branching or restoring a revision, and
+   * a draft shows without its filing choices. The caller also leaves out
+   * every callback that would change the thread (resend, edit, follow-ups,
+   * queue, continue).
+   */
+  readOnly?: boolean | undefined;
   /** Editing the user's sent messages; omitted, no message offers it. */
   userMessageEdit?: UserMessageEditActions | undefined;
   workspaceId?: string | undefined;
@@ -2173,6 +2188,8 @@ type AssistantMessagePartsProps = Pick<
   | "workspaceId"
 > & {
   activeOrganizationId: string;
+  /** See `ChatThreadMessagesProps.readOnly`. */
+  readOnly: boolean;
   assistantTextDensity: "compact" | "default";
   /** Whether the conversation still waits on this message's cards; see
    *  `getAwaitedAssistantMessageId`. */
@@ -2752,6 +2769,7 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
     onOpenCreateDocumentDraft,
     onOpenCreatedDocument,
     onOpenPlaybook,
+    readOnly,
     shouldShowToolCalls,
     streamdownComponents,
     turnStatus,
@@ -2934,8 +2952,8 @@ const AssistantMessageParts = (props: AssistantMessagePartsProps) => {
         <NeedsMatterCard
           key={part.id}
           onOpenCreated={onOpenCreatedDocument}
-          onOpenDraft={onOpenCreateDocumentDraft}
-          onResolve={onCreateDocumentResolve}
+          onOpenDraft={readOnly ? undefined : onOpenCreateDocumentDraft}
+          onResolve={readOnly ? undefined : onCreateDocumentResolve}
           part={part}
         />
       );

@@ -7,6 +7,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/chat", width: 1280 });
 
 const THREAD_ID = "00000000-0000-7000-8000-00000000c0a1";
 const MATTER_ID = "00000000-0000-7000-8000-00000000d0a1";
+const OTHER_MATTER_ID = "00000000-0000-7000-8000-00000000d0a2";
 const ORGANIZATION_ID = "00000000-0000-7000-8000-00000000e0a1";
 const OWNER = {
   userId: "00000000-0000-7000-8000-0000000000a1",
@@ -61,7 +62,12 @@ const participantOf = (member: typeof ASSOCIATE): Participant => ({
   createdAt: CREATED_AT,
 });
 
-type Refusal = { status: number; code: string; message: string };
+type Refusal = {
+  status: number;
+  code: string;
+  message: string;
+  matters?: { id: string; name: string }[];
+};
 
 /** The API's state for one thread, and every write the dialog sent it. */
 const server: {
@@ -102,7 +108,13 @@ globalThis.fetch = Object.assign(
       if (refusal !== null) {
         server.refuseNextShare = null;
         return Response.json(
-          { code: refusal.code, message: refusal.message },
+          {
+            code: refusal.code,
+            message: refusal.message,
+            ...(refusal.matters === undefined
+              ? {}
+              : { matters: refusal.matters }),
+          },
           { status: refusal.status },
         );
       }
@@ -320,12 +332,16 @@ describe("sharing a private chat", () => {
 });
 
 describe("refusals", () => {
-  test("a colleague who cannot open the chat's matter is told why, beside the picker", async () => {
+  test("a colleague who cannot open the chat's matters is told which, beside the picker", async () => {
     server.shares.participants = [participantOf(PARALEGAL)];
     server.refuseNextShare = {
       status: 400,
       code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess,
       message: "English text from the server",
+      matters: [
+        { id: MATTER_ID, name: "Nájem kanceláří Vinohrady" },
+        { id: OTHER_MATTER_ID, name: "Spor o kupní cenu Hradec" },
+      ],
     };
     renderDialog(MATTER_THREAD);
     await pickColleague(ASSOCIATE.user.name);
@@ -333,9 +349,31 @@ describe("refusals", () => {
 
     const alert = await testing.screen.findByRole("alert");
     expect(alert.textContent).toBe(
-      messages.errors.apiCodes.chatShareInviteeLacksMatterAccess,
+      share.refusalLacksMatterAccess
+        .replace("{name}", () => ASSOCIATE.user.name)
+        .replace(
+          "{matters}",
+          () => "Nájem kanceláří Vinohrady and Spor o kupní cenu Hradec",
+        ),
     );
     expect(dialogText()).not.toContain("English text from the server");
+  });
+
+  test("any other refusal reads as its own localized sentence", async () => {
+    server.shares.participants = [participantOf(PARALEGAL)];
+    server.refuseNextShare = {
+      status: 409,
+      code: CHAT_THREAD_SHARE_REFUSAL_CODE.limitReached,
+      message: "English text from the server",
+    };
+    renderDialog(GLOBAL_THREAD);
+    await pickColleague(ASSOCIATE.user.name);
+    await click(share.action);
+
+    const alert = await testing.screen.findByRole("alert");
+    expect(alert.textContent).toBe(
+      messages.errors.apiCodes.chatShareLimitReached,
+    );
   });
 });
 

@@ -36,32 +36,39 @@ export const ChatThreadShareButton = ({
   const t = useTranslations();
   const [open, setOpen] = useState(false);
   const entry = threadShareEntry(access, threadExists);
+  let label: string;
   switch (entry) {
     case THREAD_SHARE_ENTRY.none:
       return null;
     case THREAD_SHARE_ENTRY.share:
-      return (
-        <ChatThreadShareDialog
-          onOpenChange={setOpen}
-          open={open}
-          threadRef={threadRef}
-        >
-          <DialogTrigger
-            render={
-              <Button
-                size="sm"
-                tooltip={t("chat.share.title")}
-                variant="ghost"
-              />
-            }
-          >
-            <UsersIcon />
-            <span className={labelClassName}>{t("chat.share.action")}</span>
-          </DialogTrigger>
-        </ChatThreadShareDialog>
-      );
+      label = t("chat.share.action");
+      break;
+    case THREAD_SHARE_ENTRY.shared:
+      label = t("chat.share.shared");
+      break;
     default:
       entry satisfies never;
       return panic("Unhandled thread share entry");
   }
+  return (
+    <ChatThreadShareDialog
+      onOpenChange={setOpen}
+      open={open}
+      threadRef={threadRef}
+    >
+      <DialogTrigger
+        render={
+          <Button
+            data-thread-share={entry}
+            size="sm"
+            tooltip={t("chat.share.title")}
+            variant="ghost"
+          />
+        }
+      >
+        <UsersIcon />
+        <span className={labelClassName}>{label}</span>
+      </DialogTrigger>
+    </ChatThreadShareDialog>
+  );
 };

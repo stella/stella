@@ -1,15 +1,23 @@
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { describe, expect, test } from "bun:test";
 
-import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
+import {
+  CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_SHARE_REFUSAL_CODE,
+  CHAT_THREAD_SHARE_TARGET,
+  CHAT_THREAD_SHARING,
+  type ChatThreadAccess,
+} from "@stll/api-contract/chat-thread-shares";
 
 import {
   isPrivateThread,
+  refusedMatterNames,
   shareAccessRows,
   shareCandidates,
   THREAD_SHARE_ENTRY,
   threadShareEntry,
 } from "@/features/chat/thread-shares/thread-share-dialog.logic";
+import { APIError } from "@/lib/errors/api";
 import { queryView } from "@/lib/query-view.logic";
 
 const OWNER = {
@@ -189,14 +197,72 @@ describe("access rows", () => {
 });
 
 describe("header share entry", () => {
-  test("only the owner of a saved thread can share it", () => {
-    const owner = { type: CHAT_THREAD_ACCESS_TYPE.owner };
-    const reader = {
+  test("only the owner of a saved thread can share it, and sees whether it is shared", () => {
+    const privateThread: ChatThreadAccess = {
+      type: CHAT_THREAD_ACCESS_TYPE.owner,
+      sharing: CHAT_THREAD_SHARING.private,
+    };
+    const sharedThread: ChatThreadAccess = {
+      type: CHAT_THREAD_ACCESS_TYPE.owner,
+      sharing: CHAT_THREAD_SHARING.shared,
+    };
+    const reader: ChatThreadAccess = {
       type: CHAT_THREAD_ACCESS_TYPE.participant,
       role: "view",
-    } as const;
-    expect(threadShareEntry(owner, true)).toBe(THREAD_SHARE_ENTRY.share);
-    expect(threadShareEntry(owner, false)).toBe(THREAD_SHARE_ENTRY.none);
+      owner: {
+        type: "member",
+        id: OWNER.userId,
+        name: OWNER.user.name,
+        image: null,
+      },
+      via: CHAT_THREAD_SHARE_TARGET.member,
+    };
+    expect(threadShareEntry(privateThread, true)).toBe(
+      THREAD_SHARE_ENTRY.share,
+    );
+    expect(threadShareEntry(sharedThread, true)).toBe(
+      THREAD_SHARE_ENTRY.shared,
+    );
+    expect(threadShareEntry(sharedThread, false)).toBe(THREAD_SHARE_ENTRY.none);
     expect(threadShareEntry(reader, true)).toBe(THREAD_SHARE_ENTRY.none);
+  });
+});
+
+describe("refused matters", () => {
+  const lacksAccess = (details: Record<string, unknown> | undefined) =>
+    new APIError({
+      code: CHAT_THREAD_SHARE_REFUSAL_CODE.inviteeLacksMatterAccess,
+      details,
+      message: "Refused",
+      status: 400,
+    });
+
+  test("names the matters a refused colleague cannot open", () => {
+    expect(
+      refusedMatterNames(
+        lacksAccess({
+          matters: [
+            { id: "matter-1", name: "Nájem kanceláří Vinohrady" },
+            { id: "matter-2", name: "Spor o kupní cenu Hradec" },
+          ],
+        }),
+      ),
+    ).toEqual(["Nájem kanceláří Vinohrady", "Spor o kupní cenu Hradec"]);
+  });
+
+  test("names nothing for another refusal or a refusal without matters", () => {
+    expect(refusedMatterNames(lacksAccess(undefined))).toBeNull();
+    expect(refusedMatterNames(lacksAccess({ matters: [] }))).toBeNull();
+    expect(
+      refusedMatterNames(
+        new APIError({
+          code: CHAT_THREAD_SHARE_REFUSAL_CODE.limitReached,
+          details: { matters: [{ id: "matter-1", name: "Nájem" }] },
+          message: "Refused",
+          status: 409,
+        }),
+      ),
+    ).toBeNull();
+    expect(refusedMatterNames(new Error("Network down"))).toBeNull();
   });
 });

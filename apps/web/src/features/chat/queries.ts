@@ -21,6 +21,7 @@ import {
 } from "@stll/api-contract/chat-send-intent";
 import {
   CHAT_THREAD_ACCESS_TYPE,
+  CHAT_THREAD_SHARING,
   type ChatThreadAccess,
 } from "@stll/api-contract/chat-thread-shares";
 
@@ -170,9 +171,14 @@ const EMPTY_ATTACHED_FILES: ChatThreadAttachedFiles = {
   files: [],
 };
 
-/** A thread the reader holds as its owner: a draft not saved yet, or their own. */
+/**
+ * The caller's own thread where the read says nothing of its shares: a draft
+ * not saved yet (shared with nobody), or a file thread seeded from its
+ * document, whose surface shows no sharing.
+ */
 const OWN_THREAD_ACCESS: ChatThreadAccess = {
   type: CHAT_THREAD_ACCESS_TYPE.owner,
+  sharing: CHAT_THREAD_SHARING.private,
 };
 
 type ThreadFetch = {
