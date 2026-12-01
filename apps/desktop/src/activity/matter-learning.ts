@@ -139,8 +139,8 @@ const ruleValue = ({ field, value }: Pick<MatterRule, "field" | "value">) => {
 const ruleMatches = (
   rule: Pick<MatterRule, "field" | "op" | "value">,
   evidence: SegmentEvidence,
-  value = ruleValue(rule),
 ) => {
+  const value = ruleValue(rule);
   return (
     value !== null &&
     value.trim().length > 0 &&
