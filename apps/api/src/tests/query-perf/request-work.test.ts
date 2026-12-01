@@ -440,18 +440,6 @@ const judge = (
   });
 };
 
-/**
- * Every engine call takes this long in the timing test, so the stages that
- * wait on the engine carry real time.
- */
-const SEARCH_ENGINE_DELAY_MS = 20;
-/**
- * A backstop on wall time, which a loaded runner stretches: the computation
- * between stages (ranking, folding, projecting a fixture page) stays well
- * under it. The gate is the deterministic check beside it: no read and no
- * engine call a search makes is outside a stage.
- */
-const SEARCH_UNATTRIBUTED_BOUND_MS = 250;
 const SEARCH_PHRASING_RECORDS: ReadonlySet<string> = new Set([
   "case_law.search.completed",
   "case_law.search.incomplete",
@@ -601,7 +589,6 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
             }
           };
           const restoreEngine = installRequestWorkEngine({
-            delayMs: SEARCH_ENGINE_DELAY_MS,
             onCall: noteUnstaged("engine call"),
           });
           const recording = installRecordingLogger();
@@ -630,6 +617,7 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
           const phrasings = recording.records.filter(({ message }) =>
             SEARCH_PHRASING_RECORDS.has(message),
           );
+          // Reported, never gated: wall time is the runner's, not the code's.
           log({
             event: "search_time_account",
             phrasings: phrasings.length,
@@ -639,17 +627,9 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
           });
           expect(phrasings.length).toBeGreaterThan(0);
           expect(unstaged).toEqual([]);
-          expect(
-            phrasings.flatMap(({ message, attributes = {} }) =>
-              Number(attributes["unattributedMs"]) <=
-              SEARCH_UNATTRIBUTED_BOUND_MS
-                ? []
-                : [`${message} ${JSON.stringify(attributes)}`],
-            ),
-          ).toEqual([]);
         },
       });
     },
-    REQUEST_WORK_TIMEOUT_MS + 60_000, // timeout: seeds one corpus size and runs every measured request once with a delayed engine.
+    REQUEST_WORK_TIMEOUT_MS + 60_000, // timeout: seeds one corpus size and runs every measured request once.
   );
 });

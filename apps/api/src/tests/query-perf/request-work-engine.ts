@@ -1,8 +1,6 @@
 import { Result } from "better-result";
 import { spyOn } from "bun:test";
 
-import { sleep } from "@stll/concurrency/sleep";
-
 import { CASE_LAW_RANKING_SIGNAL_FIELDS } from "@/api/lib/legal-search/case-law-ranking-signals";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 
@@ -78,26 +76,17 @@ export const requestWorkAggregations = (
   Object.fromEntries(names.map((name) => [name, aggregation(name)]));
 
 type InstallRequestWorkEngineOptions = {
-  /**
-   * How long every engine call takes. Zero for the work measurements; a
-   * delay makes each call visible in the time a search accounts for.
-   */
-  delayMs?: number;
   /** Called as each engine call starts, in the context of its caller. */
   onCall?: () => void;
 };
 
 export const installRequestWorkEngine = ({
-  delayMs = 0,
   onCall = () => undefined,
 }: InstallRequestWorkEngineOptions = {}) => {
   const engine = getCorpusIndexClient(REQUEST_WORK_MANIFEST.cluster);
   const answer = async <T>(value: T): Promise<T> => {
     onCall();
-    if (delayMs > 0) {
-      await sleep(delayMs);
-    }
-    return value;
+    return await Promise.resolve(value);
   };
   const spies = [
     spyOn(engine, "scoredSearch").mockImplementation(
