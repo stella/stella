@@ -31,9 +31,10 @@ import {
 } from "./corpus-projection-revision-sweep";
 
 const databaseUrl = process.env["DATABASE_URL"];
-const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+const runPostgresSweepTests =
+  process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 
-describe.skipIf(!enabled || !databaseUrl)(
+describe.skipIf(!runPostgresSweepTests)(
   "corpus revision sweep (postgres)",
   () => {
     test("a sparse revision heap uses ordered key scans and direct tuple deletes", async () => {
