@@ -302,6 +302,7 @@
       "notAvailable": "Not available for this account",
       "notConfirmed": "stella not reached yet",
       "reconnectNeeded": "Account needs reconnecting",
+      "samplerStalled": "Activity stopped responding",
       "signedOut": "Signed out",
       "storeKeyUnavailable": "History key unavailable",
       "storeUnreadable": "Saved activity unreadable"
@@ -1113,6 +1114,7 @@
     "activityStoppedNotConfirmedBody": "stella could not be reached since the app started. Activity records again as soon as it can.",
     "activityStoppedPolicyBody": "Your organization turned off Activity on this computer. What was recorded stays on this computer.",
     "activityStoppedReconnectBody": "Reconnect to your stella account to keep recording.",
+    "activityStoppedSamplerStalledBody": "Activity stopped recording. Restart stella to resume recording.",
     "activityStoppedSignedOutBody": "Sign in to your stella account again to keep recording.",
     "activityStoppedStoreKeyBody": "The keychain did not give stella the key to saved activity. Open Activity to see what you can do.",
     "activityStoppedStoreUnreadableBody": "Saved activity on this computer cannot be read. Open Activity to see what you can do.",
@@ -1620,6 +1622,7 @@
     "activityPause": "Pause recording",
     "activityPaused": "Activity: Paused · {hours} h today",
     "activityRecording": "Activity: Recording · {hours} h today",
+    "activityRestart": "Restart stella",
     "activityResume": "Resume recording",
     "activityStoppedKeychain": "Activity: Stopped · Keychain not responding",
     "activityStoppedNotAvailable": "Activity: Stopped · Turn it on in stella Beta Features",

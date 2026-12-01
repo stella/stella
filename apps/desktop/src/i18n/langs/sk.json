@@ -302,6 +302,7 @@
       "notAvailable": "Pre tento účet nie je k dispozícii",
       "notConfirmed": "Aplikácia stella zatiaľ nie je dostupná",
       "reconnectNeeded": "Je potrebné znova pripojiť účet",
+      "samplerStalled": "Aktivita prestala reagovať",
       "signedOut": "Odhlásené",
       "storeKeyUnavailable": "Kľúč k uloženej aktivite nie je dostupný",
       "storeUnreadable": "Uloženú aktivitu nemožno prečítať"
@@ -1113,6 +1114,7 @@
     "activityStoppedNotConfirmedBody": "Od spustenia sa nepodarilo spojiť s aplikáciou stella. Aktivita znova začne zaznamenávať, hneď ako to bude možné.",
     "activityStoppedPolicyBody": "Vaša organizácia vypla Aktivitu na tomto počítači. Čo sa zaznamenalo, zostáva na tomto počítači.",
     "activityStoppedReconnectBody": "Znova sa pripojte k svojmu účtu stella, aby záznam pokračoval.",
+    "activityStoppedSamplerStalledBody": "Zaznamenávanie aktivity sa zastavilo. Ak chcete pokračovať, reštartujte aplikáciu stella.",
     "activityStoppedSignedOutBody": "Znova sa prihláste k svojmu účtu stella, aby záznam pokračoval.",
     "activityStoppedStoreKeyBody": "Kľúčenka nevydala aplikácii stella kľúč k uloženej aktivite. Otvorte Aktivitu a pozrite sa, čo môžete urobiť.",
     "activityStoppedStoreUnreadableBody": "Uloženú aktivitu na tomto počítači nemožno prečítať. Otvorte Aktivitu a pozrite sa, čo môžete urobiť.",
@@ -1620,6 +1622,7 @@
     "activityPause": "Pozastaviť záznam",
     "activityPaused": "Aktivita: Pozastavené · dnes {hours} h",
     "activityRecording": "Aktivita: Záznam · dnes {hours} h",
+    "activityRestart": "Reštartovať aplikáciu stella",
     "activityResume": "Pokračovať v zázname",
     "activityStoppedKeychain": "Aktivita: Zastavené · Kľúčenka neodpovedá",
     "activityStoppedNotAvailable": "Aktivita: Zastavené · Zapnite ju v Beta funkciách aplikácie stella",

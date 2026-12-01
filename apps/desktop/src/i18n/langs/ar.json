@@ -302,6 +302,7 @@
       "notAvailable": "غير متاح لهذا الحساب",
       "notConfirmed": "لم يتم الوصول إلى stella بعد",
       "reconnectNeeded": "يلزم إعادة الاتصال",
+      "samplerStalled": "توقف النشاط عن الاستجابة",
       "signedOut": "تم تسجيل الخروج",
       "storeKeyUnavailable": "مفتاح النشاط المحفوظ غير متاح",
       "storeUnreadable": "تتعذر قراءة النشاط المحفوظ"
@@ -1113,6 +1114,7 @@
     "activityStoppedNotConfirmedBody": "تعذّر الوصول إلى stella منذ بدء تشغيل التطبيق. سيستأنف النشاط التسجيل فور الإمكان.",
     "activityStoppedPolicyBody": "أوقفت مؤسستك النشاط على هذا الكمبيوتر. يبقى ما تم تسجيله على هذا الكمبيوتر.",
     "activityStoppedReconnectBody": "أعد الاتصال بحساب stella لمواصلة التسجيل.",
+    "activityStoppedSamplerStalledBody": "توقف تسجيل النشاط. أعد تشغيل stella لاستئناف التسجيل.",
     "activityStoppedSignedOutBody": "سجّل الدخول إلى حساب stella مجددًا لمواصلة التسجيل.",
     "activityStoppedStoreKeyBody": "لم تمنح سلسلة المفاتيح stella مفتاح النشاط المحفوظ. افتح النشاط لمعرفة ما يمكنك فعله.",
     "activityStoppedStoreUnreadableBody": "تتعذر قراءة النشاط المحفوظ على هذا الكمبيوتر. افتح النشاط لمعرفة ما يمكنك فعله.",
@@ -1620,6 +1622,7 @@
     "activityPause": "إيقاف التسجيل مؤقتًا",
     "activityPaused": "النشاط: متوقف مؤقتًا · {hours} س اليوم",
     "activityRecording": "النشاط: جارٍ التسجيل · {hours} س اليوم",
+    "activityRestart": "إعادة تشغيل stella",
     "activityResume": "استئناف التسجيل",
     "activityStoppedKeychain": "النشاط: توقف التسجيل · سلسلة المفاتيح لا تستجيب",
     "activityStoppedNotAvailable": "النشاط: توقف التسجيل · شغّله من الميزات التجريبية في stella",

@@ -82,6 +82,8 @@ pub enum StopReason {
   /// The store's key was read, but its files cannot be read or were written
   /// by a newer version.
   StoreUnreadable,
+  /// The independent watchdog observed no progress while recording.
+  SamplerStalled,
 }
 
 impl StopReason {
@@ -95,6 +97,7 @@ impl StopReason {
     Self::StoreKeyUnavailable,
     Self::KeychainNotAnswering,
     Self::StoreUnreadable,
+    Self::SamplerStalled,
   ];
 
   pub const fn tray_key(self) -> &'static str {
@@ -107,10 +110,11 @@ impl StopReason {
       Self::StoreKeyUnavailable => "tray.activityStoppedStoreKey",
       Self::KeychainNotAnswering => "tray.activityStoppedKeychain",
       Self::StoreUnreadable => "tray.activityStoppedStoreUnreadable",
+      Self::SamplerStalled => "activity.stopReason.samplerStalled",
     }
   }
 
-  const fn notification_key(self) -> &'static str {
+  pub(crate) const fn notification_key(self) -> &'static str {
     match self {
       Self::ReconnectNeeded => "notification.activityStoppedReconnectBody",
       Self::NotAvailable => "notification.activityStoppedNotAvailableBody",
@@ -120,6 +124,7 @@ impl StopReason {
       Self::StoreKeyUnavailable => "notification.activityStoppedStoreKeyBody",
       Self::KeychainNotAnswering => "notification.activityStoppedKeychainBody",
       Self::StoreUnreadable => "notification.activityStoppedStoreUnreadableBody",
+      Self::SamplerStalled => "notification.activityStoppedSamplerStalledBody",
     }
   }
 
@@ -132,7 +137,8 @@ impl StopReason {
       | Self::NotConfirmed
       | Self::StoreKeyUnavailable
       | Self::KeychainNotAnswering
-      | Self::StoreUnreadable => false,
+      | Self::StoreUnreadable
+      | Self::SamplerStalled => false,
     }
   }
 
@@ -148,7 +154,8 @@ impl StopReason {
       | Self::NotConfirmed
       | Self::StoreKeyUnavailable
       | Self::KeychainNotAnswering
-      | Self::StoreUnreadable => true,
+      | Self::StoreUnreadable
+      | Self::SamplerStalled => true,
       Self::ReconnectNeeded | Self::SignedOut | Self::BlockedByPolicy => false,
     }
   }
@@ -349,6 +356,30 @@ pub struct CaptureOutage {
   pub start: DateTime<Utc>,
   pub end: DateTime<Utc>,
   pub reason: StopReason,
+}
+
+/// Upserts an episode under the same deletion guard and retention rules
+/// for both the capture monitor and the independent watchdog.
+pub(crate) fn save_outage(
+  store: &crate::activity_store::ActivityStore,
+  deletions: u64,
+  entry: CaptureOutage,
+  now: DateTime<Utc>,
+) -> Result<bool, String> {
+  store.update_outages(deletions, |list| {
+    match list
+      .iter()
+      .position(|outage| outage.start == entry.start && outage.reason == entry.reason)
+    {
+      Some(index) => list[index].end = entry.end,
+      None => list.push(entry),
+    }
+    list.retain(|outage| outage.end >= now - OUTAGE_RETENTION);
+    if list.len() > MAX_OUTAGES {
+      let excess = list.len() - MAX_OUTAGES;
+      list.drain(..excess);
+    }
+  })
 }
 
 /// Record files are read, changed and written whole; one writer at a time.
@@ -813,19 +844,7 @@ impl CaptureMonitor {
     else {
       return;
     };
-    let written = store.update_outages(open.deletions, |list| {
-      match list.iter().position(|outage| {
-        outage.start == open.outage.start && outage.reason == open.outage.reason
-      }) {
-        Some(index) => list[index].end = open.outage.end,
-        None => list.push(open.outage),
-      }
-      list.retain(|outage| outage.end >= now - OUTAGE_RETENTION);
-      if list.len() > MAX_OUTAGES {
-        let excess = list.len() - MAX_OUTAGES;
-        list.drain(..excess);
-      }
-    });
+    let written = save_outage(&store, open.deletions, open.outage, now);
     match written {
       Ok(true) => {
         self.unreadable_outages = None;
@@ -969,7 +988,8 @@ impl CaptureMonitor {
           | StopReason::SignedOut
           | StopReason::StoreKeyUnavailable
           | StopReason::KeychainNotAnswering
-          | StopReason::StoreUnreadable => input.now,
+          | StopReason::StoreUnreadable
+          | StopReason::SamplerStalled => input.now,
         };
         Some((namespace.clone(), reason, start))
       }
@@ -1493,7 +1513,8 @@ mod tests {
         | StopReason::NotConfirmed
         | StopReason::StoreKeyUnavailable
         | StopReason::KeychainNotAnswering
-        | StopReason::StoreUnreadable => true,
+        | StopReason::StoreUnreadable
+        | StopReason::SamplerStalled => true,
         StopReason::ReconnectNeeded
         | StopReason::SignedOut
         | StopReason::BlockedByPolicy => false,
@@ -1709,8 +1730,9 @@ mod tests {
       StopReason::StoreKeyUnavailable => 5,
       StopReason::KeychainNotAnswering => 6,
       StopReason::StoreUnreadable => 7,
+      StopReason::SamplerStalled => 8,
     };
-    assert_eq!(StopReason::ALL.len(), 8);
+    assert_eq!(StopReason::ALL.len(), 9);
     for (index, reason) in StopReason::ALL.iter().enumerate() {
       assert_eq!(place(*reason), index, "{reason:?}");
     }
@@ -1753,13 +1775,17 @@ mod tests {
         vec![store(StoreFailure::KeychainNotAnswering)]
       }
       StopReason::StoreUnreadable => vec![store(StoreFailure::Unreadable)],
+      StopReason::SamplerStalled => Vec::new(),
     }
   }
 
   #[test]
-  fn every_stop_reason_shows_in_the_tray_and_notifies_once() {
+  fn capture_monitor_stop_reasons_show_in_the_tray_and_notify_once() {
     crate::i18n::init_en();
-    for reason in StopReason::ALL {
+    for reason in StopReason::ALL
+      .iter()
+      .filter(|reason| **reason != StopReason::SamplerStalled)
+    {
       let records = records();
       let dir = records.dir.clone();
       let mut monitor = CaptureMonitor::new(Some(records));

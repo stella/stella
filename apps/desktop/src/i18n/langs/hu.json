@@ -302,6 +302,7 @@
       "notAvailable": "Ehhez a fiókhoz nem érhető el",
       "notConfirmed": "A stella még nem érhető el",
       "reconnectNeeded": "Újracsatlakozás szükséges",
+      "samplerStalled": "A Tevékenység nem válaszol",
       "signedOut": "Kijelentkezett",
       "storeKeyUnavailable": "A mentett tevékenység kulcsa nem érhető el",
       "storeUnreadable": "A mentett tevékenység nem olvasható"
@@ -1113,6 +1114,7 @@
     "activityStoppedNotConfirmedBody": "Az alkalmazás indulása óta a stella nem volt elérhető. A Tevékenység újra rögzít, amint lehetséges.",
     "activityStoppedPolicyBody": "A szervezete kikapcsolta a Tevékenységet ezen a számítógépen. Ami eddig rögzítésre került, ezen a számítógépen marad.",
     "activityStoppedReconnectBody": "Csatlakozzon újra a stella-fiókjához a rögzítés folytatásához.",
+    "activityStoppedSamplerStalledBody": "A tevékenység rögzítése leállt. A folytatáshoz indítsa újra a stella alkalmazást.",
     "activityStoppedSignedOutBody": "Jelentkezzen be újra a stella-fiókjába a rögzítés folytatásához.",
     "activityStoppedStoreKeyBody": "A kulcskarika nem adta át a stella alkalmazásnak a mentett tevékenység kulcsát. Nyissa meg a Tevékenységet, és nézze meg, mit tehet.",
     "activityStoppedStoreUnreadableBody": "A mentett tevékenység ezen a számítógépen nem olvasható. Nyissa meg a Tevékenységet, és nézze meg, mit tehet.",
@@ -1620,6 +1622,7 @@
     "activityPause": "Rögzítés szüneteltetése",
     "activityPaused": "Tevékenység: Szünetel · ma {hours} ó",
     "activityRecording": "Tevékenység: Rögzítés · ma {hours} ó",
+    "activityRestart": "A stella újraindítása",
     "activityResume": "Rögzítés folytatása",
     "activityStoppedKeychain": "Tevékenység: Leállt · A kulcskarika nem válaszol",
     "activityStoppedNotAvailable": "Tevékenység: Leállt · Kapcsolja be a stella alkalmazás Béta funkciói között",

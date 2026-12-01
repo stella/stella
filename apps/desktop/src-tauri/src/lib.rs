@@ -11,6 +11,7 @@ mod activity_data_map;
 mod activity_details;
 mod activity_matter_learning;
 mod activity_matter_rules;
+mod activity_sampler_health;
 mod activity_schedule;
 mod activity_settings;
 mod activity_setup;
@@ -222,8 +223,10 @@ pub fn run() {
   };
   let account = Arc::new(Mutex::new(account::AccountStore::default()));
   let clipboard_manager = Arc::new(std::sync::Mutex::new(ClipboardManager::new()));
+  let activity = activity::ActivityManager::new();
+  let sampler_health = activity.sampler_health();
   let activity_manager: activity::ActivityAppState =
-    Arc::new(std::sync::Mutex::new(activity::ActivityManager::new()));
+    Arc::new(std::sync::Mutex::new(activity));
   let launch_args = std::env::args().collect::<Vec<_>>();
   #[cfg(target_os = "macos")]
   let manager_for_single_instance = Arc::clone(&manager);
@@ -291,6 +294,7 @@ pub fn run() {
     .manage(feature_gate::FeatureGates::blocking(
       managed_policy::current().blocked_features(),
     ))
+    .manage(sampler_health)
     .manage::<activity::ActivityAppState>(Arc::clone(&activity_manager))
     .manage(desktop_runner::DesktopRunnerControl::default())
     .manage(crash_monitor)
@@ -488,6 +492,9 @@ pub fn run() {
               }
               tray::MenuAction::FixDictation => {
                 dictation::fix_from_tray(&handle);
+              }
+              tray::MenuAction::RestartActivity => {
+                activity_sampler_health::restart(&handle);
               }
               tray::MenuAction::SetActivityRecording(status) => {
                 if activity::set_recording_from_tray(&handle, status).is_err() {

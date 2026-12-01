@@ -46,7 +46,7 @@ use base64::Engine;
 use futures_util::StreamExt;
 use minisign_verify::{PublicKey, Signature};
 use reqwest::header::{ACCEPT, HeaderValue};
-use tauri::{AppHandle, Emitter, async_runtime};
+use tauri::{AppHandle, Emitter, Manager, async_runtime};
 use tauri_plugin_notification::NotificationExt;
 use tauri_plugin_updater::UpdaterExt;
 use tokio::sync::Mutex;
@@ -419,6 +419,40 @@ pub async fn install_from_settings(handle: &AppHandle) -> UpdaterSnapshot {
   UPDATER.snapshot()
 }
 
+/// A user-requested Activity restart shares the app's relaunch protections.
+pub(crate) fn restart_for_activity(handle: &AppHandle) {
+  let handle = handle.clone();
+  tauri::async_runtime::spawn(async move {
+    let Ok(operation) = UPDATER.operation.try_lock() else {
+      return;
+    };
+    let host = TauriHost::new(&handle);
+    if let Ok(clearance) = clearance::ask(&host).await
+      && crate::activity_sampler_health::stopped(&handle).is_some()
+    {
+      let health =
+        handle.state::<std::sync::Arc<crate::activity_sampler_health::SamplerHealth>>();
+      health.flush_for_restart().await;
+      if crate::activity_sampler_health::stopped(&handle).is_none() {
+        return;
+      }
+      health.mark_restart_requested(true);
+      match relaunch::request(&handle, &clearance, relaunch::Cause::Activity) {
+        Ok(()) => {
+          // The platform restarts asynchronously. Keep both gates closed
+          // until the process exits.
+          std::mem::forget(clearance);
+          std::mem::forget(operation);
+        }
+        Err(error) => {
+          health.mark_restart_requested(false);
+          tracing::warn!(%error, "activity restart could not be started");
+        }
+      }
+    }
+  });
+}
+
 mod clearance {
   use super::{Handoffs, RelaunchBlocker, UpdaterHost};
 
@@ -694,7 +728,7 @@ impl UpdaterHost for TauriHost<'_> {
   fn relaunch(&self, clearance: &RelaunchClearance<'_>) -> Result<(), String> {
     // On Windows the plugin has already handed off to the installer and
     // exited; this only runs where the bundle was swapped in place.
-    relaunch::after_update(self.handle, clearance)
+    relaunch::request(self.handle, clearance, relaunch::Cause::Update)
   }
 
   fn record_check(&self) {

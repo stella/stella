@@ -831,6 +831,15 @@ fn build_dictation_language_menu(
 fn stopped_activity_items(
   stopped: ActivityStopped,
 ) -> (&'static str, Option<(&'static str, &'static str)>) {
+  if stopped.reason == crate::activity_capture::StopReason::SamplerStalled {
+    return (
+      stopped.reason.tray_key(),
+      Some((
+        crate::activity_sampler_health::RESTART_ACTION,
+        crate::activity_sampler_health::RESTART_LABEL,
+      )),
+    );
+  }
   (
     stopped.reason.tray_key(),
     stopped
@@ -947,6 +956,9 @@ pub fn handle_menu_action(action: &str) -> MenuAction {
   if action == FIX_DICTATION_ACTION {
     return MenuAction::FixDictation;
   }
+  if action == crate::activity_sampler_health::RESTART_ACTION {
+    return MenuAction::RestartActivity;
+  }
   if action == PAUSE_ACTIVITY_ACTION {
     return MenuAction::SetActivityRecording(ActivityRecordingStatus::Paused);
   }
@@ -984,6 +996,7 @@ pub enum MenuAction {
   Dictate(MenuCommand),
   RetypeDictation,
   FixDictation,
+  RestartActivity,
   SetActivityRecording(ActivityRecordingStatus),
   /// The stored dictation language choice the quick switch picked.
   SetDictationLanguage(String),
@@ -1121,6 +1134,10 @@ mod tests {
         | StopReason::StoreKeyUnavailable
         | StopReason::KeychainNotAnswering
         | StopReason::StoreUnreadable => None,
+        StopReason::SamplerStalled => Some((
+          crate::activity_sampler_health::RESTART_ACTION,
+          crate::activity_sampler_health::RESTART_LABEL,
+        )),
       };
       assert_eq!(action, expected, "{reason:?}");
     }
@@ -1543,6 +1560,7 @@ mod tests {
       "tray.activityNow",
       "tray.activityPause",
       "tray.activityResume",
+      crate::activity_sampler_health::RESTART_LABEL,
     ] {
       assert!(
         crate::i18n::locales_missing(key).is_empty(),

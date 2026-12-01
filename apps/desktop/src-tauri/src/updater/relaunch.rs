@@ -1,4 +1,4 @@
-// Relaunch after an in-place update.
+// Relaunch after an in-place update or a user-requested Activity restart.
 //
 // `AppHandle::restart` spawns the new binary as a child in the current
 // process group and exits. When the app was started by its login launch
@@ -15,16 +15,28 @@
 // It is private to the updater and asks for the clearance the updater's one
 // relaunch check hands out, so nothing relaunches past a blocker.
 
+pub(super) enum Cause {
+  Update,
+  Activity,
+}
+
 #[cfg(target_os = "macos")]
-pub(super) use macos::after_update;
+pub(super) use macos::request;
 
 #[cfg(not(target_os = "macos"))]
-pub(super) fn after_update(
+pub(super) fn request(
   handle: &tauri::AppHandle,
   _clearance: &super::RelaunchClearance<'_>,
+  cause: Cause,
 ) -> Result<(), String> {
   crate::desktop_crash::clean_exit(handle);
-  handle.restart()
+  match cause {
+    Cause::Update => handle.restart(),
+    Cause::Activity => {
+      handle.request_restart();
+      Ok(())
+    }
+  }
 }
 
 #[cfg(target_os = "macos")]
@@ -58,8 +70,10 @@ mod macos {
   // process that only names the app in its arguments does not count.
   const RELAUNCH_SCRIPT: &str = r#"
 fallback() {
-  logger -t stella-relaunch "update installed, relaunch failed: $1"
-  osascript -e 'display notification "Quit and reopen stella desktop to finish updating." with title "stella update installed"' >/dev/null 2>&1
+  logger -t stella-relaunch "relaunch failed: $1"
+  if [ "${STELLA_ACTIVITY_RESTART:-}" != "1" ]; then
+    osascript -e 'display notification "Quit and reopen stella desktop to finish updating." with title "stella update installed"' >/dev/null 2>&1
+  fi
   exit 1
 }
 running() {
@@ -100,9 +114,10 @@ done
   // The helper resolves its tools through this PATH only.
   const RELAUNCH_PATH: &str = "/usr/bin:/bin";
 
-  pub(in crate::updater) fn after_update(
+  pub(in crate::updater) fn request(
     handle: &AppHandle,
     _clearance: &crate::updater::RelaunchClearance<'_>,
+    cause: super::Cause,
   ) -> Result<(), String> {
     let env = handle.env();
     let binary = tauri::process::current_binary(&env)
@@ -113,14 +128,18 @@ done
       .file_name()
       .ok_or_else(|| format!("{} has no file name", binary.display()))?;
 
-    relaunch_command(RelaunchTarget {
+    let mut command = relaunch_command(RelaunchTarget {
       pid: std::process::id(),
       bundle: &bundle,
       executable,
       args: relaunch_arguments(env.args_os.iter().skip(1).cloned()),
-    })
-    .spawn()
-    .map_err(|err| format!("relaunch helper could not be spawned: {err}"))?;
+    });
+    if matches!(cause, super::Cause::Activity) {
+      command.env("STELLA_ACTIVITY_RESTART", "1");
+    }
+    command
+      .spawn()
+      .map_err(|err| format!("relaunch helper could not be spawned: {err}"))?;
 
     handle.exit(0);
     Ok(())

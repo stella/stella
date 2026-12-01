@@ -302,6 +302,7 @@
       "notAvailable": "Šiai paskyrai nepasiekiama",
       "notConfirmed": "stella dar nepasiekiama",
       "reconnectNeeded": "Reikia prisijungti iš naujo",
+      "samplerStalled": "Veikla nebeatsako",
       "signedOut": "Atsijungta",
       "storeKeyUnavailable": "Įrašytos veiklos raktas nepasiekiamas",
       "storeUnreadable": "Įrašytos veiklos negalima perskaityti"
@@ -1113,6 +1114,7 @@
     "activityStoppedNotConfirmedBody": "Nuo programos paleidimo nepavyko pasiekti stella. Veikla vėl įrašys, kai tik bus galima.",
     "activityStoppedPolicyBody": "Jūsų organizacija išjungė Veiklą šiame kompiuteryje. Tai, kas įrašyta, lieka šiame kompiuteryje.",
     "activityStoppedReconnectBody": "Iš naujo prisijunkite prie savo stella paskyros, kad įrašymas tęstųsi.",
+    "activityStoppedSamplerStalledBody": "Veiklos įrašymas sustojo. Norėdami tęsti įrašymą, paleiskite programą stella iš naujo.",
     "activityStoppedSignedOutBody": "Vėl prisijunkite prie savo stella paskyros, kad įrašymas tęstųsi.",
     "activityStoppedStoreKeyBody": "Raktinė nepateikė programai stella įrašytos veiklos rakto. Atidarykite Veiklą ir pažiūrėkite, ką galite padaryti.",
     "activityStoppedStoreUnreadableBody": "Įrašytos veiklos šiame kompiuteryje negalima perskaityti. Atidarykite Veiklą ir pažiūrėkite, ką galite padaryti.",
@@ -1620,6 +1622,7 @@
     "activityPause": "Pristabdyti įrašymą",
     "activityPaused": "Veikla: Pristabdyta · šiandien {hours} val.",
     "activityRecording": "Veikla: Įrašoma · šiandien {hours} val.",
+    "activityRestart": "Paleisti programą stella iš naujo",
     "activityResume": "Tęsti įrašymą",
     "activityStoppedKeychain": "Veikla: Sustabdyta · Raktinė neatsako",
     "activityStoppedNotAvailable": "Veikla: Sustabdyta · Įjunkite programos stella Beta funkcijose",

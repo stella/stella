@@ -302,6 +302,7 @@
       "notAvailable": "Šim kontam nav pieejama",
       "notConfirmed": "stella vēl nav sasniedzama",
       "reconnectNeeded": "Nepieciešams atkārtots savienojums",
+      "samplerStalled": "Darbība vairs nereaģē",
       "signedOut": "Izrakstīts",
       "storeKeyUnavailable": "Saglabātās darbības atslēga nav pieejama",
       "storeUnreadable": "Saglabāto darbību nevar nolasīt"
@@ -1113,6 +1114,7 @@
     "activityStoppedNotConfirmedBody": "Kopš lietotnes palaišanas stella nav bijusi sasniedzama. Darbība atsāks ierakstīšanu, tiklīdz tas būs iespējams.",
     "activityStoppedPolicyBody": "Jūsu organizācija izslēdza Darbību šajā datorā. Ierakstītais paliek šajā datorā.",
     "activityStoppedReconnectBody": "Atkārtoti pieslēdzieties savam stella kontam, lai turpinātu ierakstīšanu.",
+    "activityStoppedSamplerStalledBody": "Darbību reģistrēšana ir pārtraukta. Lai to atsāktu, restartējiet lietotni stella.",
     "activityStoppedSignedOutBody": "Vēlreiz pierakstieties savā stella kontā, lai turpinātu ierakstīšanu.",
     "activityStoppedStoreKeyBody": "Atslēgu saišķis nenodeva lietotnei stella saglabātās darbības atslēgu. Atveriet Darbību, lai redzētu, ko varat darīt.",
     "activityStoppedStoreUnreadableBody": "Saglabāto darbību šajā datorā nevar nolasīt. Atveriet Darbību, lai redzētu, ko varat darīt.",
@@ -1620,6 +1622,7 @@
     "activityPause": "Apturēt ierakstīšanu",
     "activityPaused": "Darbība: Apturēta · šodien {hours} st.",
     "activityRecording": "Darbība: Ierakstīšana · šodien {hours} st.",
+    "activityRestart": "Restartēt lietotni stella",
     "activityResume": "Atsākt ierakstīšanu",
     "activityStoppedKeychain": "Darbība: Pārtraukta · Atslēgu saišķis neatbild",
     "activityStoppedNotAvailable": "Darbība: Pārtraukta · Ieslēdziet lietotnes stella Beta funkcijās",

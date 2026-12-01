@@ -302,6 +302,7 @@
       "notAvailable": "Selle konto jaoks pole saadaval",
       "notConfirmed": "Rakendusega stella pole veel ühendust",
       "reconnectNeeded": "Vaja uuesti ühendada",
+      "samplerStalled": "Tegevus ei reageeri enam",
       "signedOut": "Välja logitud",
       "storeKeyUnavailable": "Salvestatud tegevuse võti pole saadaval",
       "storeUnreadable": "Salvestatud tegevust ei saa lugeda"
@@ -1113,6 +1114,7 @@
     "activityStoppedNotConfirmedBody": "Rakenduse käivitamisest saati pole rakendusega stella ühendust saadud. Tegevus jätkab salvestamist, kui ühendus tekib.",
     "activityStoppedPolicyBody": "Teie organisatsioon lülitas Tegevuse selles arvutis välja. Salvestatu jääb sellesse arvutisse.",
     "activityStoppedReconnectBody": "Salvestamise jätkamiseks ühendage uuesti oma stella konto.",
+    "activityStoppedSamplerStalledBody": "Tegevuse salvestamine peatus. Salvestamise jätkamiseks taaskäivitage stella.",
     "activityStoppedSignedOutBody": "Salvestamise jätkamiseks logige uuesti oma stella kontole sisse.",
     "activityStoppedStoreKeyBody": "Võtmehoidja ei andnud rakendusele stella salvestatud tegevuse võtit. Avage Tegevus, et näha, mida saate teha.",
     "activityStoppedStoreUnreadableBody": "Selles arvutis salvestatud tegevust ei saa lugeda. Avage Tegevus, et näha, mida saate teha.",
@@ -1620,6 +1622,7 @@
     "activityPause": "Peata salvestamine",
     "activityPaused": "Tegevus: Peatatud · täna {hours} h",
     "activityRecording": "Tegevus: Salvestamine · täna {hours} h",
+    "activityRestart": "Taaskäivita stella",
     "activityResume": "Jätka salvestamist",
     "activityStoppedKeychain": "Tegevus: Seiskunud · Võtmehoidja ei vasta",
     "activityStoppedNotAvailable": "Tegevus: Seiskunud · Lülita sisse rakenduse stella beetafunktsioonides",

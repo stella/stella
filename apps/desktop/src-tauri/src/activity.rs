@@ -31,6 +31,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use crate::{
   activity_calls::{Call, CallDetector},
   activity_details::{CapturedWindowPrivacy, WindowDetails},
+  activity_sampler_health::{self, Phase, SamplerHealth},
   activity_schedule::{SampleSchedule, SampleTrigger},
   activity_store::ActivityStore,
   config::APP_DATA_DIR_NAME,
@@ -45,7 +46,7 @@ use crate::{
   logging::with_cause_logged,
 };
 
-const CHANGED_EVENT: &str = "activity-timeline-changed";
+pub(crate) const CHANGED_EVENT: &str = "activity-timeline-changed";
 const SAMPLE_INTERVAL: Duration = Duration::from_secs(5);
 /// A sample later than this after the previous one means the machine slept
 /// or the sampler stalled; the open segment ends at the last sample.
@@ -655,9 +656,8 @@ static PREVIEW_APPS: std::sync::LazyLock<Vec<PreviewApp>> =
 
 impl ActivityDaySnapshot {
   /// Adds why Activity cannot record now, while it cannot.
-  pub(crate) fn add_capture(&mut self) {
-    self.stopped_reason =
-      crate::activity_capture::stopped().map(|stopped| stopped.reason);
+  pub(crate) fn add_capture(&mut self, app: &AppHandle) {
+    self.stopped_reason = activity_stopped(app).map(|stopped| stopped.reason);
   }
   pub(crate) fn resolve_app_visuals(&mut self) {
     self.source_app_visuals = crate::foreground_app_visual::cached_app_visuals(
@@ -806,6 +806,7 @@ struct ObservationCommit {
 }
 
 pub struct ActivityManager {
+  sampler_health: Arc<SamplerHealth>,
   initialization: Arc<Mutex<()>>,
   settings: ActivitySettings,
   persistence: ActivityPersistence,
@@ -1175,6 +1176,7 @@ struct UnreadableRecoveryOptions {
 impl ActivityManager {
   pub fn new() -> Self {
     Self {
+      sampler_health: Arc::default(),
       initialization: Arc::new(Mutex::new(())),
       settings: ActivitySettings::default(),
       persistence: ActivityPersistence::Initializing,
@@ -1195,6 +1197,25 @@ impl ActivityManager {
       namespace: None,
       account_generation: None,
     }
+  }
+
+  pub(crate) fn sampler_health(&self) -> Arc<SamplerHealth> {
+    Arc::clone(&self.sampler_health)
+  }
+
+  fn publish_recording_intent(&self) {
+    let store = match &self.persistence {
+      ActivityPersistence::Encrypted(store) => Some(store),
+      _ => None,
+    };
+    self.sampler_health.set_recording(
+      self
+        .account_generation
+        .as_ref()
+        .zip(self.namespace.as_ref()),
+      store,
+      self.is_recording(),
+    );
   }
 
   fn is_initialized(&self) -> bool {
@@ -1292,6 +1313,7 @@ impl ActivityManager {
     self.last_sample = None;
     self.wall_floor = wall_floor;
     self.observation_generation = self.observation_generation.wrapping_add(1);
+    self.publish_recording_intent();
   }
 
   fn install_account(
@@ -1301,12 +1323,13 @@ impl ActivityManager {
     settings: ActivitySettings,
     now: DateTime<Utc>,
   ) {
-    self.install(persistence, settings, now);
     self.account_generation = Some(binding.0);
     self.namespace = Some(binding.1);
+    self.install(persistence, settings, now);
   }
 
   fn unload_account(&mut self, now: DateTime<Utc>) -> Result<(), String> {
+    self.sampler_health.set_recording(None, None, false);
     let result = self.stop(now);
     self.install(
       ActivityPersistence::Initializing,
@@ -1392,6 +1415,9 @@ impl ActivityManager {
     if let Err(error) = self.persist_settings() {
       self.settings = previous;
       return Err(error);
+    }
+    if self.settings.recording_status != previous.recording_status {
+      self.publish_recording_intent();
     }
     self.observation_generation = self.observation_generation.wrapping_add(1);
     Ok(())
@@ -2472,6 +2498,7 @@ impl ActivityManager {
     if let Some(error) = incompatible_file {
       self.cached_pending_dates = Err(error.to_string());
       self.persistence = ActivityPersistence::Incompatible(store.root().to_path_buf());
+      self.publish_recording_intent();
       self.observation_generation = self.observation_generation.wrapping_add(1);
       return Err(ActivityDeletionError::Incompatible);
     }
@@ -3424,11 +3451,16 @@ pub(crate) fn refresh_tray(app: &AppHandle) {
   });
 }
 
+fn activity_stopped(
+  app: &AppHandle,
+) -> Option<crate::activity_capture::ActivityStopped> {
+  activity_sampler_health::stopped(app).or_else(crate::activity_capture::stopped)
+}
+
 /// The tray's Activity entry; `None` when there is nothing to show.
 pub fn tray_activity(app: &AppHandle) -> Option<TrayActivity> {
-  // The last check's stop comes first: Activity can be enabled for an
-  // account whose store cannot open.
-  let Some(stopped) = crate::activity_capture::stopped() else {
+  // Activity can be enabled for an account whose store cannot open.
+  let Some(stopped) = activity_stopped(app) else {
     return capture_binding(app).map(|_| TrayActivity::Live(tray_snapshot(app)));
   };
   Some(TrayActivity::Stopped(
@@ -3444,7 +3476,7 @@ pub fn tray_activity(app: &AppHandle) -> Option<TrayActivity> {
 fn tray_snapshot(app: &AppHandle) -> Option<TrayActivitySnapshot> {
   let binding = capture_binding(app)?;
   let state = app.try_state::<ActivityAppState>()?;
-  let manager = state.lock().ok()?;
+  let manager = state.try_lock().ok()?;
   manager.require_account_binding(&binding).ok()?;
   let snapshot = manager.tray_snapshot(Utc::now())?;
   drop(manager);
@@ -3585,8 +3617,18 @@ pub fn apply_feature_gate(app: &AppHandle, enabled: bool) {
 
 /// Writes pending activity before the process exits.
 pub fn flush_on_exit(app: &AppHandle) {
-  if let Some(state) = app.try_state::<ActivityAppState>()
-    && let Ok(mut manager) = state.lock()
+  let Some(state) = app.try_state::<ActivityAppState>() else {
+    return;
+  };
+  let nonblocking = app
+    .try_state::<Arc<SamplerHealth>>()
+    .is_some_and(|health| health.exit_may_be_blocked());
+  let manager = if nonblocking {
+    state.try_lock().ok()
+  } else {
+    state.lock().ok()
+  };
+  if let Some(mut manager) = manager
     && manager.stop(Utc::now()).is_err()
   {
     tracing::warn!("activity timeline could not be written on exit");
@@ -3707,8 +3749,10 @@ fn sample(
   state: &ActivityAppState,
   calls: &mut CallDetector,
   trigger: SampleTrigger,
+  health: &SamplerHealth,
 ) -> bool {
-  let (generation, settings) = {
+  health.phase(Phase::ManagerLock);
+  let (mut generation, settings) = {
     let Ok(mut manager) = state.lock() else {
       return false;
     };
@@ -3723,6 +3767,7 @@ fn sample(
     }
     (manager.observation_generation, manager.settings.clone())
   };
+  health.phase(Phase::Reading);
   // The foreground lookup hops to the main thread, so it runs without the
   // lock and commands never wait on it.
   let now = Utc::now();
@@ -3764,12 +3809,28 @@ fn sample(
       }),
     _ => None,
   };
+  health.phase(Phase::ManagerLock);
   let Ok(mut manager) = state.lock() else {
     return true;
   };
+  health.phase(Phase::Committing);
   let permitted = capture_permitted(app, &manager);
   if !manager.accepts_observation(generation, permitted) {
     return permitted && manager.is_recording();
+  }
+  // A read that returns after a stall cannot stand in for all the missed
+  // samples. End the old segment at its last observation and sample again.
+  let discard =
+    health.stalled() || monotonic_now().saturating_sub(monotonic) > MAX_SAMPLE_GAP;
+  if health.take_sample_boundary() || discard {
+    manager.last_sample = None;
+    if manager.stop(Utc::now()).is_err() {
+      tracing::warn!("activity timeline could not be written");
+    }
+    if discard {
+      return true;
+    }
+    generation = manager.observation_generation;
   }
   let Some(idle) = idle else {
     if manager.stop(now).is_err() {
@@ -3779,6 +3840,7 @@ fn sample(
     emit_changed(app);
     return true;
   };
+  health.observing(monotonic);
   let Some(closed) = manager.commit_observation(ObservationCommit {
     generation,
     enabled: permitted,
@@ -3835,6 +3897,9 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
   if !is_supported() {
     return;
   }
+  let health = Arc::clone(&app.state::<Arc<SamplerHealth>>());
+  let worker_health = Arc::clone(&health);
+  let watchdog_app = app.clone();
   let sweep_app = app.clone();
   let sweep_state = Arc::clone(&state);
   tauri::async_runtime::spawn(async move {
@@ -3877,8 +3942,10 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
           continue;
         };
         // The check decides what this sample may do, so it runs first.
+        worker_health.phase(Phase::CaptureCheck);
         capture.tick(&app, &state);
-        let recording = sample(&app, &state, &mut calls, trigger);
+        let recording = sample(&app, &state, &mut calls, trigger, &worker_health);
+        worker_health.phase(Phase::Refreshing);
         // Listening for switches only while recording; dropping the watch
         // removes the observer or hook.
         if !recording {
@@ -3890,11 +3957,13 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
           refresh_tray(&app);
           last_tray_refresh = Instant::now();
         }
+        worker_health.completed(monotonic_now());
       }
     });
   if spawned.is_err() {
     tracing::error!("activity sampler could not start");
   }
+  activity_sampler_health::start(watchdog_app, health);
 }
 
 #[cfg(test)]

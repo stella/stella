@@ -11,7 +11,7 @@ use std::io::{Cursor, ErrorKind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
@@ -2806,6 +2806,13 @@ impl SessionManager {
         })
         .collect(),
       cleanup_paths_queued: self.cleanup_paths.len(),
+      activity: self
+        .app_handle
+        .as_ref()
+        .and_then(|app| {
+          app.try_state::<Arc<crate::activity_sampler_health::SamplerHealth>>()
+        })
+        .map(|health| health.diagnostics()),
     })
   }
 }
