@@ -269,8 +269,9 @@ const settle = async <TAnswer>(
  * The stages a search spends its time in, each bracketed where it runs on the
  * critical path, so a record can say where the time went and how much went
  * nowhere it names (`unattributedMs`). Stages never overlap one another; the
- * arms of a concurrent stage (`facetMs`, `countsMs`, `topUpMs`) and the
- * engine queue (`admissionWaitMs`) are reported beside them, never added.
+ * arms of a concurrent stage (`facetMs`, `alternatesMs`, `pageWordsMs`,
+ * `countsMs`, `topUpMs`) and the engine queue (`admissionWaitMs`) are
+ * reported beside them, never added.
  */
 export const CASE_LAW_SEARCH_STAGE = {
   /** The filters' country-scope probe, before the search starts. */
@@ -291,9 +292,12 @@ export const CASE_LAW_SEARCH_STAGE = {
    */
   scanAndFacets: "scanAndFacets",
   pageRows: "pageRows",
-  alternates: "alternates",
-  /** Which of the entry's words each hit on the page holds. */
-  pageWords: "pageWords",
+  /**
+   * The page's language alternates and which of the entry's words each hit
+   * holds, read beside each other: the slower of the two. An identifier's
+   * page reads only its alternates here.
+   */
+  pageDetails: "pageDetails",
   /** The partial-match top-up and the per-word decision counts, together. */
   postScan: "postScan",
 } as const;
@@ -311,8 +315,7 @@ const STAGE_ATTRIBUTE = {
   resolve: "resolveMs",
   scanAndFacets: "scanAndFacetsMs",
   pageRows: "pageRowsMs",
-  alternates: "alternatesMs",
-  pageWords: "pageWordsMs",
+  pageDetails: "pageDetailsMs",
   postScan: "postScanMs",
 } as const satisfies Record<CaseLawSearchStage, string>;
 
@@ -327,8 +330,7 @@ const emptyStageTiming = (): CaseLawSearchStageTiming => ({
   resolve: 0,
   scanAndFacets: 0,
   pageRows: 0,
-  alternates: 0,
-  pageWords: 0,
+  pageDetails: 0,
   postScan: 0,
 });
 
@@ -386,8 +388,56 @@ export const caseLawSearchStageInContext = ():
   CaseLawSearchStage | "unstaged" | undefined =>
   searchStageStore.getStore()?.current();
 
-/** The arms of the post-scan stage, which run beside each other. */
-type CaseLawSearchPostScanArms = { countsMs: number; topUpMs: number };
+/** The arms of the concurrent stages, each read's own time. */
+type CaseLawSearchArms = {
+  alternatesMs: number;
+  pageWordsMs: number;
+  countsMs: number;
+  topUpMs: number;
+};
+
+const emptyArms = (): CaseLawSearchArms => ({
+  alternatesMs: 0,
+  pageWordsMs: 0,
+  countsMs: 0,
+  topUpMs: 0,
+});
+
+/** One arm of a concurrent stage, its own time handed to `record` once it settles. */
+export const timeArm = async <TValue>(
+  running: Promise<TValue>,
+  record: (ms: number) => void,
+): Promise<TValue> => {
+  const startedAt = performance.now();
+  try {
+    return await running;
+  } finally {
+    record(performance.now() - startedAt);
+  }
+};
+
+/**
+ * Two reads already running beside each other, answered once both have
+ * settled and in the order they would have failed one after the other: the
+ * first one's failure, else the second one's, else both values. Neither is
+ * left running when the answer is a failure.
+ */
+export const awaitBesideInOrder = async <TFirst, TSecond>(
+  first: Promise<TFirst>,
+  second: Promise<TSecond>,
+): Promise<[TFirst, TSecond]> => {
+  const [firstSettled, secondSettled] = await Promise.allSettled([
+    first,
+    second,
+  ]);
+  if (firstSettled.status === "rejected") {
+    throw firstSettled.reason;
+  }
+  if (secondSettled.status === "rejected") {
+    throw secondSettled.reason;
+  }
+  return [firstSettled.value, secondSettled.value];
+};
 
 /**
  * The time a phrasing record accounts for, as it logs it: every stage, the
@@ -395,8 +445,7 @@ type CaseLawSearchPostScanArms = { countsMs: number; topUpMs: number };
  */
 type CaseLawSearchTimeAccount = {
   stages: CaseLawSearchStageTiming;
-  countsMs: number;
-  topUpMs: number;
+  arms: CaseLawSearchArms;
   admissionWaitMs: number;
   unattributedMs: number;
 };
@@ -408,7 +457,7 @@ const timeAccount = ({
   totalMs,
 }: {
   stages: CaseLawSearchStageTiming;
-  arms: CaseLawSearchPostScanArms;
+  arms: CaseLawSearchArms;
   admissionWaitMs: number;
   totalMs: number;
 }): CaseLawSearchTimeAccount => {
@@ -420,8 +469,12 @@ const timeAccount = ({
   }
   return {
     stages: rounded,
-    countsMs: Math.round(arms.countsMs),
-    topUpMs: Math.round(arms.topUpMs),
+    arms: {
+      alternatesMs: Math.round(arms.alternatesMs),
+      pageWordsMs: Math.round(arms.pageWordsMs),
+      countsMs: Math.round(arms.countsMs),
+      topUpMs: Math.round(arms.topUpMs),
+    },
     admissionWaitMs: Math.round(admissionWaitMs),
     unattributedMs: Math.round(totalMs - attributed),
   };
@@ -436,8 +489,7 @@ const timeAttributes = (
   }
   return {
     ...Object.fromEntries(msByAttribute),
-    countsMs: account.countsMs,
-    topUpMs: account.topUpMs,
+    ...account.arms,
     admissionWaitMs: account.admissionWaitMs,
     unattributedMs: account.unattributedMs,
   };
@@ -445,8 +497,7 @@ const timeAttributes = (
 
 const emptyTimeAccount = (): CaseLawSearchTimeAccount => ({
   stages: emptyStageTiming(),
-  countsMs: 0,
-  topUpMs: 0,
+  arms: emptyArms(),
   admissionWaitMs: 0,
   unattributedMs: 0,
 });
@@ -554,8 +605,9 @@ const addPhrasingWorkToCall = (work: CaseLawSearchPhrasingWork): void => {
   for (const stage of Object.values(CASE_LAW_SEARCH_STAGE)) {
     sum.time.stages[stage] += work.time.stages[stage];
   }
-  sum.time.countsMs += work.time.countsMs;
-  sum.time.topUpMs += work.time.topUpMs;
+  for (const arm of Object.keys(sum.time.arms) as (keyof CaseLawSearchArms)[]) {
+    sum.time.arms[arm] += work.time.arms[arm];
+  }
   sum.time.admissionWaitMs += work.time.admissionWaitMs;
   sum.time.unattributedMs += work.time.unattributedMs;
 };
@@ -622,7 +674,7 @@ export type CaseLawSearchTrace = {
   admissionWaitMs: number;
   /** Zero until the facet read settles. */
   facetMs: number;
-  readonly postScanArms: CaseLawSearchPostScanArms;
+  readonly arms: CaseLawSearchArms;
   scanSettled: boolean;
   /** Set once the completed record is written; nothing further is owed. */
   reported: boolean;
@@ -635,7 +687,7 @@ export const caseLawSearchTimeAccount = (
 ): CaseLawSearchTimeAccount =>
   timeAccount({
     stages: trace.stages.timing(),
-    arms: trace.postScanArms,
+    arms: trace.arms,
     admissionWaitMs: trace.admissionWaitMs,
     totalMs,
   });
@@ -726,7 +778,7 @@ export const createCaseLawSearchTrace = (
   engineRequests: 0,
   admissionWaitMs: 0,
   facetMs: 0,
-  postScanArms: { countsMs: 0, topUpMs: 0 },
+  arms: emptyArms(),
   scanSettled: false,
   reported: false,
 });
