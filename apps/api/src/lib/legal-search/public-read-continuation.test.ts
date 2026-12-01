@@ -1050,9 +1050,7 @@ describe("public read continuation", () => {
       gate.resolve(undefined);
       await until(() => fake.hasFinished("work-1"), "the run timed out");
       fake.setAvailable(false);
-      const other = observedInstance(fake.store, "b", {
-        maxAttempts: 2,
-      }).instance;
+      const { instance: other, pass } = observedInstance(fake.store, "b");
       const poll = async () =>
         await other.attach({ work, via: "token", responseDeadlineMs: 1000 });
       expect(await poll()).toMatchObject({
@@ -1060,7 +1058,8 @@ describe("public read continuation", () => {
         phase: "not_started",
       });
       expect(await poll()).toMatchObject({ status: "running" });
-      // An outage still ends: each such call counts.
+      // An outage still ends, once it outlasts any run another task had.
+      pass(limits.runBudgetMs + 1001);
       expect(await poll()).toEqual({ status: "exhausted", token: "work-1" });
       expect(runs()).toBe(1);
       // The task that ran it still answers from what it kept.
@@ -1076,21 +1075,27 @@ describe("public read continuation", () => {
       const { work, runs } = timingOut("thrown", gate.promise);
       // The owner's run holds the lease on the store.
       await owner.attach({ work, via: "call", responseDeadlineMs: 0 });
-      const other = observedInstance(fake.store, "b", {
+      const { instance: other, pass } = observedInstance(fake.store, "b", {
         maxAttempts: 2,
-      }).instance;
+      });
       const poll = async () =>
         await other.attach({ work, via: "token", responseDeadlineMs: 0 });
       fake.setAvailable(false);
-      expect((await poll()).status).toBe("running");
-      expect((await poll()).status).toBe("running");
+      // Many quick calls inside a short outage are only told to wait.
+      for (let call = 0; call < 10; call += 1) {
+        expect((await poll()).status).toBe("running");
+        pass(100);
+      }
+      pass(limits.runBudgetMs);
       // The store answers again: the outage is over for this work.
       fake.setAvailable(true);
       expect((await poll()).status).toBe("running");
       fake.setAvailable(false);
       expect((await poll()).status).toBe("running");
+      pass(limits.runBudgetMs);
       expect((await poll()).status).toBe("running");
-      // Only an outage that outlasts the attempts ends it.
+      // Only an outage longer than any run ends it.
+      pass(1001);
       expect(await poll()).toEqual({ status: "exhausted", token: "work-1" });
       fake.setAvailable(true);
       gate.resolve(undefined);
@@ -1262,7 +1267,15 @@ describe("public read continuation", () => {
   test("with the store down, a run without capacity still gives up after its attempts", async () => {
     const { store, setAvailable } = createFakeStore();
     setAvailable(false);
-    const instance = createInstance(store, "a", { maxAttempts: 3 });
+    let clock = 0;
+    const instance = createPublicReadContinuation<Args, Answer, Progress>({
+      codec,
+      store,
+      ownerId: "a",
+      limits: { ...limits, maxAttempts: 3 },
+      now: () => clock,
+      sleep: neverElapses,
+    });
     let runs = 0;
     const work = workFor({
       readFailure: () => "capacity",
@@ -1284,7 +1297,10 @@ describe("public read continuation", () => {
     // A token runs nothing it cannot place; an outage that lasts ends it.
     for (let poll = 0; poll < 3; poll += 1) {
       expect((await attempt("token")).status).toBe("running");
+      clock += limits.runBudgetMs / 2;
     }
+    // Blind for longer than a run and its grace.
+    clock += 1001;
     expect(await attempt("token")).toEqual({
       status: "exhausted",
       token: "work-1",
@@ -1324,9 +1340,13 @@ describe("public read continuation", () => {
     ] as const;
     type RunBehaviour = (typeof RUN_BEHAVIOURS)[number];
     const maxAttempts = 3;
+    // Each call moves the clock this far.
+    const callMs = 1000;
+    // Blind token calls answer "running" for one run budget and its grace.
+    const blindCalls = Math.ceil((limits.runBudgetMs + 1000) / callMs) + 1;
     // Runs end within the attempts, and between two calls that reach the
-    // store at most `maxAttempts` blind token calls answer "running".
-    const window = (maxAttempts + 2) * (maxAttempts + 1);
+    // store at most `blindCalls` blind token calls answer "running".
+    const window = (blindCalls + 1) * (maxAttempts + 2);
     const polls = window + 2;
     type Outcome = ContinuationOutcome<Answer, Progress>;
     /** Exhaustion, or a timeout with no repeat left: nothing runs after it. */
@@ -1346,7 +1366,17 @@ describe("public read continuation", () => {
         fc.array(fc.boolean(), { minLength: polls + 1, maxLength: polls + 1 }),
         async (behaviours, storeUp) => {
           const { store, setAvailable } = createFakeStore();
-          const instance = createInstance(store, "a", { maxAttempts });
+          let clock = 0;
+          const instance = createPublicReadContinuation<Args, Answer, Progress>(
+            {
+              codec,
+              store,
+              ownerId: "a",
+              limits: { ...limits, maxAttempts },
+              now: () => clock,
+              sleep: neverElapses,
+            },
+          );
           let runs = 0;
           let timedOutRuns = 0;
           const behaviourOf = (run: number): RunBehaviour =>
@@ -1406,6 +1436,7 @@ describe("public read continuation", () => {
               break;
             }
             setAvailable(up);
+            clock += callMs;
             const runsBefore = runs;
             const outcome = await instance.attach({
               work,

@@ -1314,9 +1314,10 @@ const createFollower = <A, R, P>({
 
 /**
  * Token calls this task could not place while the store was unreachable, per
- * work. Apart from the attempts: nothing ran, and the count ends as soon as
- * the store answers for the work again, so an outage that passes leaves
- * neither a token told "exhausted" nor fewer runs for later.
+ * work: when the first of an unbroken run of them came. Apart from the
+ * attempts, since nothing ran, and broken as soon as the store answers for
+ * the work again, so an outage that passes leaves neither a token told the
+ * work is unfinished nor fewer runs for later.
  */
 const createBlindPolls = ({
   limits,
@@ -1325,54 +1326,51 @@ const createBlindPolls = ({
   limits: PublicReadContinuationLimits;
   now: () => number;
 }) => {
-  const polls = new Map<string, { count: number; expiresAtMs: number }>();
+  const since = new Map<string, number>();
   return {
-    count: (workId: string): number => {
-      const entry = polls.get(workId);
-      const live =
-        entry !== undefined && entry.expiresAtMs > now()
-          ? entry
-          : { count: 0, expiresAtMs: now() + limits.retentionMs };
-      polls.delete(workId);
-      polls.set(workId, { ...live, count: live.count + 1 });
-      if (polls.size > LOCAL_ATTEMPTS_MAX) {
-        const oldest = polls.keys().next();
+    /** How long this work's token calls have been blind, this one included. */
+    blindForMs: (workId: string): number => {
+      const first = since.get(workId) ?? now();
+      since.delete(workId);
+      since.set(workId, first);
+      if (since.size > LOCAL_ATTEMPTS_MAX) {
+        const oldest = since.keys().next();
         if (!oldest.done) {
-          polls.delete(oldest.value);
+          since.delete(oldest.value);
         }
       }
-      return live.count + 1;
+      return now() - first;
     },
     clear: (workId: string): void => {
-      polls.delete(workId);
+      since.delete(workId);
     },
+    /** Past this, any run another task had going has settled. */
+    limitMs: limits.runBudgetMs + ABORT_GRACE_MS,
   };
 };
 
 /**
  * A token whose work this task knows nothing of, while the store cannot say:
- * running it could repeat a timeout another task holds, so nothing runs. An
- * outage that does not pass still ends: after `maxAttempts` such calls the
- * token is told the work is unfinished.
+ * running it could repeat a timeout another task holds, so nothing runs. It
+ * is told the work is unfinished only once its calls have been blind for
+ * longer than any run lasts: by then a run on another task has ended, and
+ * its answer is out of reach until the store is back.
  */
 const blindTokenAnswer = async <A, R, P>({
   work,
   blindPolls,
-  limits,
   running,
 }: {
   work: ContinuationWork<A, R, P>;
   blindPolls: ReturnType<typeof createBlindPolls>;
-  limits: PublicReadContinuationLimits;
   running: ReturnType<typeof createRunningAnswer<A, R, P>>;
 }): Promise<ContinuationOutcome<R, P>> =>
-  blindPolls.count(work.workId) > limits.maxAttempts
+  blindPolls.blindForMs(work.workId) > blindPolls.limitMs
     ? { status: "exhausted", token: work.workId }
     : await running(work, "not_started", null);
 
 type AnswererOptions<A, R, P> = {
   jobs: Map<string, Job<R, P>>;
-  limits: PublicReadContinuationLimits;
   blindPolls: ReturnType<typeof createBlindPolls>;
   readFinished: (workId: string) => Promise<FinishedRead<R>>;
   awaitJob: ReturnType<typeof createJobAwaiter<A, R, P>>;
@@ -1388,7 +1386,6 @@ type AnswererOptions<A, R, P> = {
 const createAnswerer =
   <A, R, P>({
     jobs,
-    limits,
     blindPolls,
     readFinished,
     awaitJob,
@@ -1417,7 +1414,7 @@ const createAnswerer =
     switch (read.type) {
       case "unknown":
         return via === "token"
-          ? await blindTokenAnswer({ work, blindPolls, limits, running })
+          ? await blindTokenAnswer({ work, blindPolls, running })
           : await startOrFollow(work, via, deadlineAtMs, null);
       case "absent":
         return await startOrFollow(work, via, deadlineAtMs, null);
@@ -1582,7 +1579,6 @@ export const createPublicReadContinuation = <A, R, P>({
 
   const answer = createAnswerer<A, R, P>({
     jobs,
-    limits,
     blindPolls: createBlindPolls({ limits, now }),
     readFinished,
     awaitJob,

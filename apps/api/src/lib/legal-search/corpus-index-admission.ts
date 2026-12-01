@@ -44,22 +44,42 @@ const searchCaller = new AsyncLocalStorage<string>();
 /**
  * What a patient run's reads met in the queue: whether any was admitted, how
  * many left it unadmitted because their time ran out or they were cancelled,
- * and the longest such wait. A run that ends with only the second, having
- * spent most of its time in that wait, waited for capacity: its engine reads
- * never ran.
+ * and how long at least one of them was waiting (overlapping waits count
+ * once, waits one after another add up). A run that ends with only the
+ * second, having spent most of its time waiting, waited for capacity: its
+ * engine reads never ran.
  */
 export type PatientCorpusReads = {
   admitted: number;
   leftQueued: number;
-  longestQueuedMs: number;
+  queuedMs: number;
+  /** Reads waiting right now, and since when one has been. */
+  waiting: number;
+  waitingSinceMs: number;
 };
 
 /** A patient run's counts before any read. */
 export const noPatientCorpusReads = (): PatientCorpusReads => ({
   admitted: 0,
   leftQueued: 0,
-  longestQueuedMs: 0,
+  queuedMs: 0,
+  waiting: 0,
+  waitingSinceMs: 0,
 });
+
+const startWaiting = (reads: PatientCorpusReads, atMs: number): void => {
+  if (reads.waiting === 0) {
+    reads.waitingSinceMs = atMs;
+  }
+  reads.waiting += 1;
+};
+
+const stopWaiting = (reads: PatientCorpusReads, atMs: number): void => {
+  reads.waiting -= 1;
+  if (reads.waiting === 0) {
+    reads.queuedMs += atMs - reads.waitingSinceMs;
+  }
+};
 
 const patientReads = new AsyncLocalStorage<PatientCorpusReads>();
 
@@ -244,6 +264,9 @@ export const createCorpusSearchAdmission = ({
     const waitSignal =
       signal === undefined ? waitLimit : AbortSignal.any([signal, waitLimit]);
     const request = { signal: waitSignal, rank: admissionRank(virtualStart) };
+    if (patientCounts !== undefined) {
+      startWaiting(patientCounts, startedAt);
+    }
     let result = await budget.acquire(request);
     let retriedFullQueue = false;
     if (patient) {
@@ -260,6 +283,9 @@ export const createCorpusSearchAdmission = ({
     }
     leaveFlow(caller);
     const waitedMs = now() - startedAt;
+    if (patientCounts !== undefined) {
+      stopWaiting(patientCounts, startedAt + waitedMs);
+    }
     if (result.type === "admitted") {
       if (patientCounts !== undefined) {
         patientCounts.admitted += 1;
@@ -283,10 +309,6 @@ export const createCorpusSearchAdmission = ({
     }
     if (patientCounts !== undefined) {
       patientCounts.leftQueued += 1;
-      patientCounts.longestQueuedMs = Math.max(
-        patientCounts.longestQueuedMs,
-        waitedMs,
-      );
     }
     return signal?.aborted === true
       ? {

@@ -560,7 +560,10 @@ const continuedWork = <TArgs, TData, P>({
     // every read inside it, and its budget would end the run with the call.
     run: async (runArgs, run) => {
       const engineReads = noPatientCorpusReads();
-      const startedAtMs = performance.now();
+      const runClock =
+        context.testDependencies?.publicReadRunClock ??
+        (() => performance.now());
+      const startedAtMs = runClock();
       const read = await runOutsideQueryCounter(
         async () =>
           await runOutsidePublicReadScope(
@@ -595,7 +598,7 @@ const continuedWork = <TArgs, TData, P>({
         read,
         signal: run.signal,
         engineReads,
-        runMs: performance.now() - startedAtMs,
+        runMs: runClock() - startedAtMs,
       })
         ? Result.err(
             new EngineQueueStarvedError({
@@ -608,17 +611,17 @@ const continuedWork = <TArgs, TData, P>({
 };
 
 /**
- * The share of a run one unadmitted engine wait must fill before the run
- * counts as capacity: below it, the run spent its time in work of its own
- * (database statements before or beside the engine read), and that is a
- * timeout like any other.
+ * The share of a run its engine reads must have spent waiting (at least one
+ * of them at any moment) before the run counts as capacity: below it, the
+ * run spent its time in work of its own (database statements before or
+ * beside the engine reads), and that is a timeout like any other.
  */
 const QUEUED_SHARE_OF_RUN_FOR_CAPACITY = 0.8;
 
 /**
  * Whether a run that ended as a timeout spent it waiting for engine slots:
- * no read was ever admitted, and one left the queue unadmitted after waiting
- * for most of the run.
+ * no read was ever admitted, one left the queue unadmitted, and its reads
+ * were waiting for most of the run.
  */
 const endedQueuedForEngine = <TData>({
   read,
@@ -634,7 +637,7 @@ const endedQueuedForEngine = <TData>({
   if (
     engineReads.admitted > 0 ||
     engineReads.leftQueued === 0 ||
-    engineReads.longestQueuedMs < runMs * QUEUED_SHARE_OF_RUN_FOR_CAPACITY
+    engineReads.queuedMs < runMs * QUEUED_SHARE_OF_RUN_FOR_CAPACITY
   ) {
     return false;
   }
