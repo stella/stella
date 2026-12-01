@@ -374,7 +374,12 @@ pub fn capture(
   if !browser_titles_enabled && owner == WindowOwner::Browser {
     return Some(WindowDetails::default());
   }
-  read_focused_window(owner, i64::from(foreground.process_id))
+  #[cfg(any(target_os = "macos", target_os = "windows"))]
+  {
+    read_focused_window(owner, i64::from(foreground.process_id))
+  }
+  #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+  Some(WindowDetails::default())
 }
 
 pub fn access_status(enabled: bool) -> ActivityDetailsAccess {
