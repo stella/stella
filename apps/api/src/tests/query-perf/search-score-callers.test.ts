@@ -146,6 +146,7 @@ describe.skipIf(!enabled)("engine requests per first page, by caller", () => {
               engine.take();
               await deadline.run(shape, async () => {
                 await measureRequestWork({
+                  label: shape,
                   database: measuring,
                   processDatabase,
                   run: async (caseLawDb) => {

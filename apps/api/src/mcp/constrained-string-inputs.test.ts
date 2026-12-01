@@ -83,6 +83,18 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
     "POST /v1/case/decisions/search.body.provision.point",
     "provision path value bounded in size; the filter canonicalises case and leading zeros",
   ],
+  [
+    "POST /v1/case/decisions/search/facets.body.provision.subsection",
+    "provision path value bounded in size; the filter canonicalises case and leading zeros",
+  ],
+  [
+    "POST /v1/case/decisions/search/facets.body.provision.letter",
+    "provision path value bounded in size; the filter canonicalises case and leading zeros",
+  ],
+  [
+    "POST /v1/case/decisions/search/facets.body.provision.point",
+    "provision path value bounded in size; the filter canonicalises case and leading zeros",
+  ],
   // A BCP-47 language tag bounded at 8 characters instead of bound to the
   // locale kind, so `cs_CZ` and `Czech` are rejected before it runs.
   ["read_statute.language", "language tag length-bounded, not the locale kind"],
@@ -121,6 +133,10 @@ const HAND_CONSTRAINED_STRING_INPUTS: ReadonlyMap<
   ],
   [
     "POST /v1/case/decisions/search.body.language",
+    "language tag length-bounded, not the locale kind",
+  ],
+  [
+    "POST /v1/case/decisions/search/facets.body.language",
     "language tag length-bounded, not the locale kind",
   ],
   [

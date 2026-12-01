@@ -4,6 +4,7 @@ import * as v from "valibot";
 import {
   CASE_LAW_SEARCH_FACET_NAMES,
   DECISION_LIST_SORTS,
+  DEFAULT_CASE_LAW_SEARCH_FACETS,
 } from "@stll/api-contract/search";
 
 import {
@@ -21,7 +22,10 @@ import {
   listDecisionsQuerySchema,
 } from "@/api/handlers/case-law/decisions/list";
 import { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
-import { searchDecisionsBodySchema } from "@/api/handlers/case-law/decisions/search-schema";
+import {
+  searchDecisionFacetsBodySchema,
+  searchDecisionsBodySchema,
+} from "@/api/handlers/case-law/decisions/search-schema";
 import { HttpStatusResponse } from "@/api/http/status";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -206,6 +210,24 @@ const outcomeOfHandler = (response: unknown): RequestOutcome => {
     }
   }
   return panic("A measured request answered neither a page nor a status");
+};
+
+/**
+ * What a measured description answered: its count of the result set, the
+ * description's own answer to how many decisions a filter keeps.
+ */
+const outcomeOfDescription = (response: unknown): RequestOutcome => {
+  if (response instanceof HttpStatusResponse || !isRecord(response)) {
+    return outcomeOfHandler(response);
+  }
+  const total = response["total"];
+  return {
+    type: "answered",
+    results:
+      isRecord(total) && typeof total["count"] === "number"
+        ? total["count"]
+        : 0,
+  };
 };
 
 type SearchCaseLawInput = v.InferInput<
@@ -480,6 +502,57 @@ const latestDecisionsSurface: RequestSurface<
     ),
 };
 
+/**
+ * What a search's description varies by: the search's own query and
+ * filters, without what places or draws a page.
+ */
+const {
+  facets: _searchFacets,
+  termDecisionCounts: _termDecisionCounts,
+  limit: _limit,
+  cursor: _cursor,
+  offset: _offset,
+  excerpt: _excerpt,
+  ...searchDescriptionDimensions
+} = searchDecisionsSurface.dimensions;
+
+const searchDecisionFacetsSurface: RequestSurface<
+  v.InferInput<typeof searchDecisionFacetsBodySchema>
+> = {
+  id: "POST /v1/case/decisions/search/facets",
+  budgetId: "request.caseLaw.searchDecisionFacets",
+  schema: searchDecisionFacetsBodySchema,
+  base: {
+    country: REQUEST_WORK_HOME,
+    query: PHRASINGS[0],
+    facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
+  },
+  dimensions: {
+    ...searchDescriptionDimensions,
+    // A held language only. A language held elsewhere or nowhere is refused
+    // by the filter scope read before either route answers, and that read's
+    // cost is measured (and allowed) on `POST /v1/case/decisions/search`.
+    language: { type: "values", values: [language.hit] },
+    // The total alone, one facet, and every facet with the court/year matrix.
+    facets: {
+      type: "values",
+      values: [[], ["court"], [...CASE_LAW_SEARCH_FACET_NAMES]],
+    },
+  },
+  run: async (input, caseLawDb) =>
+    outcomeOfDescription(
+      await searchDecisionsHandler({
+        body: {
+          ...v.parse(searchDecisionFacetsBodySchema, input),
+          describeOnly: true,
+        },
+        caseLawDb,
+        observer: "unobserved",
+        signal: undefined,
+      }),
+    ),
+};
+
 export const REQUEST_SURFACES = [
   searchCaseLawToolSurface,
   listDecisionsSurface,
@@ -487,6 +560,7 @@ export const REQUEST_SURFACES = [
   browseCalendarSurface,
   browseCourtsSurface,
   latestDecisionsSurface,
+  searchDecisionFacetsSurface,
 ] as const;
 
 export const measuredRequests = (): MeasuredRequest[] => [
@@ -496,4 +570,5 @@ export const measuredRequests = (): MeasuredRequest[] => [
   ...surfaceRequests(browseCalendarSurface),
   ...surfaceRequests(browseCourtsSurface),
   ...surfaceRequests(latestDecisionsSurface),
+  ...surfaceRequests(searchDecisionFacetsSurface),
 ];

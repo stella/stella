@@ -1494,10 +1494,17 @@ export const searchPostgresDecisions = async (
   // reads them, and only for a request that names its facets; a page reached
   // by cursor or by offset goes without.
   const describedFacets = describedFacetsOf(body, isFirstPage);
+  const describesOnly = body.describeOnly === true;
   const onDescribedPage = async (
     read: (tx: CaseLawPublicReadTransaction) => Promise<RawRows>,
   ): Promise<RawRows> =>
     describedFacets === null ? [] : await caseLawDb(read);
+
+  // A description alone reads no page.
+  const readPageHits = async (): Promise<RawRows> =>
+    describesOnly
+      ? []
+      : await caseLawDb(async (tx) => await readCaseLawSearchHits(tx, plan));
 
   const readRequestedFacet = async (
     facet: CaseLawSearchFacet,
@@ -1521,7 +1528,7 @@ export const searchPostgresDecisions = async (
     sourceResultRaw,
     languageResultRaw,
   ] = await Promise.all([
-    caseLawDb(async (tx) => await readCaseLawSearchHits(tx, plan)),
+    readPageHits(),
     onDescribedPage(async (tx) => await readCaseLawSearchTotal(tx, plan)),
     readRequestedFacet("court"),
     readRequestedFacet("year"),
@@ -1536,6 +1543,7 @@ export const searchPostgresDecisions = async (
     interpretation.functionWords,
   ).required;
   const relaxed =
+    !describesOnly &&
     strictHitsResult.length === 0 &&
     shouldRelaxCaseLawSearch({
       body,
