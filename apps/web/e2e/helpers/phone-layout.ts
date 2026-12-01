@@ -522,7 +522,7 @@ const collectPhoneLayoutProblems = (): string[] => {
       ? getComputedStyle(document.body).backgroundColor
       : rootColor,
   );
-  if (canvasColor !== null && canvasColor.alpha === 255) {
+  if (canvasColor?.alpha === 255) {
     // The outermost columns: the composer stack's controls may sit on the
     // bottom edge in the middle, the surface they float over reaches the sides.
     for (const x of [1, window.innerWidth - 2]) {

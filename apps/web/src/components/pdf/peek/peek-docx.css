@@ -1,5 +1,5 @@
-.document-preview-surface,
-.folio-docx-preview {
+/* Declared on the body too, so the page can take the surface's colour. */
+:where(body, .document-preview-surface, .folio-docx-preview) {
   --pdf-redaction-fill: var(--color-black);
   --document-preview-page: var(--untinted-background);
   --document-preview-surface: color-mix(
@@ -7,8 +7,21 @@
     var(--background) 92%,
     var(--foreground)
   );
+}
 
+.document-preview-surface,
+.folio-docx-preview {
   background-color: var(--document-preview-surface) !important;
+}
+
+/* A file viewer ends on its preview surface. Safari on a phone paints the
+   strip under its floating toolbar, below the page, in the page's background
+   colour, so the page takes the surface's colour; the strip then continues
+   the surface instead of starting a different band at a hard line. */
+body:has(
+  [data-file-viewer-ai] :is(.document-preview-surface, .folio-docx-preview)
+) {
+  background-color: var(--document-preview-surface);
 }
 
 .folio-docx-preview {
@@ -22,8 +35,7 @@
   --doc-page: var(--untinted-background);
 }
 
-.dark .document-preview-surface,
-.dark .folio-docx-preview {
+.dark :where(body, .document-preview-surface, .folio-docx-preview) {
   --document-preview-page: var(--color-black);
   --document-preview-surface: color-mix(
     in srgb,
