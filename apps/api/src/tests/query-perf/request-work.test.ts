@@ -265,13 +265,13 @@ test("only a change that drops no measured surface admits new surfaces' allowanc
 /**
  * Ceiling raises admitted by name, each from exactly the base ceiling it was
  * granted against to exactly its new one, so a ceiling lowered later cannot
- * climb back. Read-ahead moves these two cases' 2N reading in 23-page steps on
- * identical code (#9917); the calendar counts (#9889) delete both entries, and
- * this list with them.
+ * climb back. Read-ahead moves these two cases' readings on identical code
+ * (#9917); the calendar counts (#9889) delete both entries, and this list
+ * with them.
  */
 const ADMITTED_RAISE = {
-  from: { pagesAtN: 1548, pagesAt2N: 4542 },
-  to: { pagesAtN: 1548, pagesAt2N: 4588 },
+  from: { pagesAtN: 1548, pagesAt2N: 4588 },
+  to: { pagesAtN: 1552, pagesAt2N: 4611 },
 };
 const ADMITTED_CEILING_RAISES = new Map([
   ["GET /v1/case/browse/calendar country value 0", ADMITTED_RAISE],
