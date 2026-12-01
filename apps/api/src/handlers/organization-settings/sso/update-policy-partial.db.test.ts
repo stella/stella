@@ -9,7 +9,16 @@ import {
 } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import {
+  PROFESSIONAL_USE_STATEMENT_VERSION,
+  PROFESSIONAL_USE_TERMS_VERSION,
+} from "@stll/api-contract/professional-use";
+
 import { member, organizationSsoPolicy } from "@/api/db/auth-schema";
+import {
+  PROFESSIONAL_USE_ACCEPTANCE_SOURCE,
+  userProfessionalUseAcceptances,
+} from "@/api/db/schema";
 import { organizationSettingsRoute } from "@/api/handlers/organization-settings/routes";
 import { createHumanSession } from "@/api/tests/helpers/human-session";
 import type { HumanBrowser } from "@/api/tests/helpers/human-session";
@@ -77,6 +86,12 @@ const twoSsoAdmins = async () => {
       userId: admin.userId,
       role: "admin",
       createdAt: new Date(0),
+    });
+    await db.insert(userProfessionalUseAcceptances).values({
+      userId: admin.userId,
+      statementVersion: PROFESSIONAL_USE_STATEMENT_VERSION,
+      termsVersion: PROFESSIONAL_USE_TERMS_VERSION,
+      source: PROFESSIONAL_USE_ACCEPTANCE_SOURCE.interactive,
     });
     await admin.setActiveOrganization(owner.organizationId);
     admins.push(admin);
@@ -165,7 +180,7 @@ describe("SSO policy updates change only the settings they carry", () => {
     await using api = serveRoutesForTest(organizationSettingsRoute);
 
     const response = await putPolicy(api, first.cookieHeader(), {});
-    expect(response.status).toBe(400);
+    expect(response.status).toBe(422);
     expect(await savedPolicy(organizationId)).toEqual([
       {
         requirement: "required",
