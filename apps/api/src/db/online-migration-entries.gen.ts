@@ -22,6 +22,7 @@ export { default as constraints_data_box_constraints } from "./online-migration-
 export { default as constraints_decision_date_ceiling_constraints } from "./online-migration-entries/constraints-decision-date-ceiling-constraints";
 export { default as constraints_desktop_runner_question_answers_constraints } from "./online-migration-entries/constraints-desktop-runner-question-answers-constraints";
 export { default as constraints_document_derivative_run_ownership_constraints } from "./online-migration-entries/constraints-document-derivative-run-ownership-constraints";
+export { default as constraints_document_processing_structure_kind_constraints } from "./online-migration-entries/constraints-document-processing-structure-kind-constraints";
 export { default as constraints_document_review_run_error_code_constraints } from "./online-migration-entries/constraints-document-review-run-error-code-constraints";
 export { default as constraints_email_undeliverable_constraints } from "./online-migration-entries/constraints-email-undeliverable-constraints";
 export { default as constraints_feature_enrolment_local_agents_constraints } from "./online-migration-entries/constraints-feature-enrolment-local-agents-constraints";
@@ -222,6 +223,7 @@ export { default as repairs_decision_date_ceiling_repair } from "./online-migrat
 export { default as repairs_deleted_account_row_repair } from "./online-migration-entries/repairs-deleted-account-row-repair";
 export { default as repairs_desktop_runner_question_answers_constraint_validations } from "./online-migration-entries/repairs-desktop-runner-question-answers-constraint-validations";
 export { default as repairs_document_derivative_run_ownership_repairs } from "./online-migration-entries/repairs-document-derivative-run-ownership-repairs";
+export { default as repairs_document_processing_structure_kind_constraint_validations } from "./online-migration-entries/repairs-document-processing-structure-kind-constraint-validations";
 export { default as repairs_document_review_finding_decision_backfill } from "./online-migration-entries/repairs-document-review-finding-decision-backfill";
 export { default as repairs_document_review_run_error_code_constraint_validations } from "./online-migration-entries/repairs-document-review-run-error-code-constraint-validations";
 export { default as repairs_email_undeliverable_constraint_validation } from "./online-migration-entries/repairs-email-undeliverable-constraint-validation";
