@@ -1,5 +1,6 @@
 import { panic } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
   statuteGazetteAbbreviation,
   statuteGazetteEliCollection,
@@ -22,6 +23,13 @@ import {
   type WorkIdentifier,
 } from "./provision-citation-profile";
 import { provisionCitationProfileFor } from "./provision-citation-profiles";
+
+/**
+ * A run of ASCII digits the grammar matched, as a number; NaN where there is
+ * none, which every caller already treats as no number.
+ */
+const digitsOf = (digits: string | undefined): number =>
+  parseIntegerToken(digits, { sign: "unsigned" }).unwrapOr(Number.NaN);
 
 /**
  * The provision a caller asks about, read from how a lawyer types it:
@@ -349,8 +357,8 @@ const readGazetteActs = (
   for (const match of rest.matchAll(
     new RegExp(resolver.gazette.source, "giu"),
   )) {
-    const number = Number(match.groups?.["number"]);
-    const year = Number(match.groups?.["year"]);
+    const number = digitsOf(match.groups?.["number"]);
+    const year = digitsOf(match.groups?.["year"]);
     if (
       !Number.isSafeInteger(number) ||
       number < 1 ||
@@ -590,7 +598,7 @@ const parseAnchor = (
   );
   const path: ProvisionPath = {
     unit,
-    section: Number(designator["number"]),
+    section: digitsOf(designator["number"]),
     sectionSuffix:
       designator["suffix"] === undefined || designator["suffix"] === ""
         ? null
@@ -917,7 +925,7 @@ export const resolveProvisionCitationWithProfile = ({
     work: act.work,
     workIdentifier,
     unit,
-    section: Number.parseInt(number, 10),
+    section: digitsOf(number),
     sectionSuffix: suffix === undefined ? null : suffix.toLowerCase(),
     ...path,
   };
