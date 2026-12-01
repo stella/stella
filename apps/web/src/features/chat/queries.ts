@@ -1012,6 +1012,13 @@ const refetchReaderThreadOnFocus = ({
     ? "always"
     : true;
 
+/** What a thread read last held, for its next read to compare against. */
+const heldChatThreadRead = (
+  client: QueryClient,
+  args: ChatThreadOptionsArgs,
+): ChatThreadFetched | undefined =>
+  client.getQueryData(chatThreadOptions(args).queryKey);
+
 export const chatThreadOptions = ({
   activeOrganizationId,
   key,
@@ -1050,15 +1057,18 @@ export const chatThreadOptions = ({
     // costs nothing since nothing here is expensive to diff.
     structuralSharing: false,
     queryKey: chatThreadCacheKey({ activeOrganizationId, context, key }),
-    queryFn: async ({ client, queryKey }): Promise<ChatThreadFetched> => {
+    queryFn: async ({ client }): Promise<ChatThreadFetched> => {
       const fetched = await fetchThreadMessages(key, {
         allowMissingThread: context.allowMissingThread,
       });
       // A chat the reader read through a share and can no longer find was
       // not an empty draft of theirs: the share ended. The read keeps the
       // access it was last reached through, so the page can say so.
-      // oxlint-disable-next-line require-query-options-key/require-query-options-key -- this query reads its own entry inside its producer, where the tagged options key cannot be named yet
-      const previous = client.getQueryData<ChatThreadFetched>(queryKey);
+      const previous = heldChatThreadRead(client, {
+        activeOrganizationId,
+        context,
+        key,
+      });
       const sharedAccess =
         !fetched.threadExists &&
         previous?.access.type === CHAT_THREAD_ACCESS_TYPE.participant

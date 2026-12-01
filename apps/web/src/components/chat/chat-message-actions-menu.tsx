@@ -81,6 +81,39 @@ const FORK_DESTINATION_ICONS = {
   main: () => <GitBranchIcon aria-hidden="true" />,
 } as const satisfies Record<ForkDestination, () => ReactNode>;
 
+/**
+ * Copies a chat into a new private chat of the caller's own: up to one answer,
+ * or the whole chat when no answer bounds it. The one place the web forks a
+ * chat, for a message's "Continue from here" and a shared chat's reader.
+ */
+export const forkChatThread = async ({
+  newThreadId,
+  threadRef,
+  upToMessageId,
+}: {
+  newThreadId: ChatThreadId;
+  threadRef: ChatThreadRef;
+  upToMessageId?: string | undefined;
+}) => {
+  const response = await api.chat
+    .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
+    .fork.post(
+      {
+        newThreadId,
+        ...(upToMessageId === undefined
+          ? {}
+          : { upToMessageId: toSafeId<"chatMessage">(upToMessageId) }),
+      },
+      {
+        query:
+          threadRef.scope === "workspace"
+            ? { workspaceId: toSafeId<"workspace">(threadRef.workspaceId) }
+            : {},
+      },
+    );
+  return unwrapApiResponse(response);
+};
+
 /** No matters beyond the thread's own: the fork keeps just that scope. */
 const NO_EXTRA_CONTEXT_MATTERS: readonly string[] = [];
 
@@ -122,20 +155,11 @@ const ChatMessageActions = ({
       if (pendingForkThreadId.current === null) {
         pendingForkThreadId.current = createChatThreadId();
       }
-      const response = await api.chat
-        .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
-        .fork.post(
-          {
-            newThreadId: pendingForkThreadId.current,
-            upToMessageId: toSafeId<"chatMessage">(message.id),
-          },
-          {
-            query: workspaceId
-              ? { workspaceId: toSafeId<"workspace">(workspaceId) }
-              : {},
-          },
-        );
-      return unwrapApiResponse(response);
+      return await forkChatThread({
+        newThreadId: pendingForkThreadId.current,
+        threadRef,
+        upToMessageId: message.id,
+      });
     },
     onMutate: (destination) => {
       if (destination === "inspector") {

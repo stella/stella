@@ -4,15 +4,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { forkChatThread } from "@/components/chat/chat-message-actions-menu";
 import { invalidateChatThreadLists } from "@/features/chat/queries";
 import { getAnalytics } from "@/lib/analytics/provider";
-import { api } from "@/lib/api";
 import type { ChatThreadId, ChatThreadRef } from "@/lib/chat-thread-ref";
 import { chatThreadRoute, createChatThreadId } from "@/lib/chat-thread-ref";
-import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentMutation } from "@/lib/idempotency/use-idempotent-mutation";
-import { toSafeId } from "@/lib/safe-id";
 
 /**
  * Copies a chat shared with the reader, whole, into a private chat of their
@@ -34,17 +32,10 @@ export const useContinueInOwnChat = (threadRef: ChatThreadRef) => {
       if (pendingThreadId.current === null) {
         pendingThreadId.current = createChatThreadId();
       }
-      const response = await api.chat
-        .threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })
-        .fork.post(
-          { newThreadId: pendingThreadId.current },
-          {
-            query: workspaceId
-              ? { workspaceId: toSafeId<"workspace">(workspaceId) }
-              : {},
-          },
-        );
-      return unwrapApiResponse(response);
+      return await forkChatThread({
+        newThreadId: pendingThreadId.current,
+        threadRef,
+      });
     },
     onSuccess: async ({ threadId }) => {
       pendingThreadId.current = null;
