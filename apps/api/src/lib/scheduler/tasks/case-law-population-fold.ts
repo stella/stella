@@ -32,7 +32,10 @@ type PopulationFoldOptions = {
   clock?: () => number;
 };
 
-/** Writers append deltas; this owner folds bounded batches in separate transactions. */
+/**
+ * Writers append population and calendar deltas; this owner folds bounded
+ * batches of both in separate transactions.
+ */
 export const createCaseLawPopulationFoldTask =
   ({
     createRuntime = createScriptBackfillRuntime,
@@ -81,9 +84,14 @@ export const createCaseLawPopulationFoldTask =
             boundedSignal.throwIfAborted();
             const result = await runtime.step(async ({ tx, size }) => {
               boundedSignal.throwIfAborted();
+              // The calendar queue is folded beside the population queue, by
+              // its own lock, in the same bounded transaction.
               const row = executedRows(
                 await tx.execute(sql`
-              SELECT folded, done FROM public.fold_case_law_population_counts(${size})
+              SELECT population.folded + calendar.folded AS folded,
+                population.done AND calendar.done AS done
+              FROM public.fold_case_law_population_counts(${size}) population,
+                public.fold_case_law_calendar_counts(${size}) calendar
             `),
               ).find(isRecord);
               if (

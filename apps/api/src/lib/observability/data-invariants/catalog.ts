@@ -1,4 +1,7 @@
-import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readiness";
+import {
+  PUBLIC_CASE_LAW_PAGE_COUNTRIES,
+  publicCaseLawCountry,
+} from "@stll/api-contract/case-law-launch-readiness";
 
 import { env } from "@/api/env";
 import { envBase } from "@/api/env-base";
@@ -10,6 +13,7 @@ import {
 } from "@/api/lib/legal-search/expansion";
 import { isSearchIndexUnavailable } from "@/api/lib/legal-search/search-index-unavailable";
 import { readSanctionsFreshness } from "@/api/lib/lists/sanctions/freshness";
+import { caseLawCalendarCountsInvariant } from "@/api/lib/observability/data-invariants/case-law-calendar";
 import {
   type CaseLawCanaryAnswer,
   caseLawSearchCanariesInvariant,
@@ -75,7 +79,9 @@ export const productionDataInvariants = (
         await readSanctionsFreshness({ db: getCaseLawIngestionDb(), now }),
     }),
     [DATA_INVARIANT_ID.sanctionsScreeningCompleteness]:
-      sanctionsScreeningCompletenessInvariant({ db }),
+      sanctionsScreeningCompletenessInvariant({
+        db,
+      }),
     [DATA_INVARIANT_ID.caseLawIngestionDailyBand]:
       caseLawIngestionDailyBandInvariant({
         db,
@@ -84,6 +90,10 @@ export const productionDataInvariants = (
     [DATA_INVARIANT_ID.caseLawSearchCanaries]: caseLawSearchCanariesInvariant({
       canaries: env.DATA_INVARIANT_CASE_LAW_CANARIES,
       search: searchCaseLawCanary,
+    }),
+    [DATA_INVARIANT_ID.caseLawCalendarCounts]: caseLawCalendarCountsInvariant({
+      caseLawDb: caseLawPublicReadDb,
+      countries: PUBLIC_CASE_LAW_PAGE_COUNTRIES,
     }),
     [DATA_INVARIANT_ID.queryExpansionDictionaries]:
       queryExpansionDictionariesInvariant({

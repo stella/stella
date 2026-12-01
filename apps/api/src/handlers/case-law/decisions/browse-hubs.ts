@@ -11,7 +11,10 @@ import { Temporal } from "@stll/time";
 
 import { readAdmittedCourtPage } from "@/api/handlers/case-law/decisions/shelf-courts";
 import { status } from "@/api/http/status";
-import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -239,6 +242,125 @@ const readPeriods = (result: unknown): BrowseCalendarPeriod[] =>
         : [];
     });
 
+/**
+ * The same years from the calendar counts: one range of the court's year
+ * rows and one point for its undated decisions, under the reader's source
+ * policy. The walk above stays the answer until the country is ready.
+ */
+const calendarYearsStatement = (country: string, court: string) => sql`
+  SELECT extract(year FROM calendar.period)::int AS value, 0 AS count
+  FROM case_law_calendar_counts_live calendar
+  WHERE calendar.country = ${country}
+    AND calendar.court = ${court}
+    AND calendar.granularity = 'year'
+  GROUP BY calendar.period
+  HAVING sum(calendar.total) > 0
+  UNION ALL
+  SELECT -1 AS value,
+    least(coalesce(sum(undated.total), 0), ${COUNT_CAP})::int AS count
+  FROM case_law_calendar_counts_live undated
+  WHERE undated.country = ${country}
+    AND undated.court = ${court}
+    AND undated.granularity = 'undated'
+`;
+
+/**
+ * A year's months or a month's days from the court's day rows: one range of
+ * at most a year's days per source, summed per sub-period and capped.
+ */
+const calendarPeriodCountsStatement = (
+  country: string,
+  court: string,
+  { start, parts, unit }: PeriodRange,
+) => {
+  const step =
+    unit === "month" ? sql`interval '1 month'` : sql`interval '1 day'`;
+  const part =
+    unit === "month"
+      ? sql`extract(month FROM calendar.period)::int`
+      : sql`extract(day FROM calendar.period)::int`;
+  return sql`
+  SELECT ${part} AS value, least(sum(calendar.total), ${COUNT_CAP})::int AS count
+  FROM case_law_calendar_counts_live calendar
+  WHERE calendar.country = ${country}
+    AND calendar.court = ${court}
+    AND calendar.granularity = 'day'
+    AND calendar.period >= ${start}::date
+    AND calendar.period < (${start}::date + ${parts}::int * ${step})::date
+  GROUP BY 1
+  HAVING sum(calendar.total) > 0
+  ORDER BY 1
+`;
+};
+
+const calendarReadySql = (country: string) =>
+  sql`SELECT public.case_law_calendar_ready(${country}) AS ready`;
+
+const readCalendarReady = (result: unknown): boolean =>
+  executedRows(result).find(isRecord)?.["ready"] === true;
+
+type CalendarLevel = { court: string; year?: number; month?: number };
+
+/** Where a level's answer comes from: the maintained counts or the walk. */
+export type CalendarSource = "counts" | "walk";
+
+/**
+ * One level of a court's calendar, read from the named source. The census
+ * reads both and compares; a request reads the counts once its country is
+ * ready (`readCourtCalendar`).
+ */
+export const readCalendarLevel = async (
+  tx: CaseLawPublicReadTransaction,
+  country: string,
+  { court, year, month }: CalendarLevel,
+  source: CalendarSource,
+): Promise<BrowseCalendar> => {
+  if (year === undefined) {
+    const rows = readPeriods(
+      await tx.execute(
+        source === "counts"
+          ? calendarYearsStatement(country, court)
+          : courtYearsStatement(country, court),
+      ),
+    );
+    return {
+      level: "years",
+      // A UNION ALL keeps no order: name the years in calendar order.
+      periods: rows
+        .filter((row) => row.value >= 0)
+        .toSorted((left, right) => left.value - right.value),
+      undated: rows.find((row) => row.value < 0)?.count ?? 0,
+    };
+  }
+  const paddedYear = String(year).padStart(4, "0");
+  const range: PeriodRange =
+    month === undefined
+      ? { start: `${paddedYear}-01-01`, parts: 12, unit: "month" }
+      : {
+          start: `${paddedYear}-${String(month).padStart(2, "0")}-01`,
+          parts: daysInMonth(year, month),
+          unit: "day",
+        };
+  return {
+    level: month === undefined ? "months" : "days",
+    periods: readPeriods(
+      await tx.execute(
+        source === "counts"
+          ? calendarPeriodCountsStatement(country, court, range)
+          : periodCountsStatement(country, court, range),
+      ),
+    ),
+    undated: 0,
+  };
+};
+
+/** Whether the calendar counts answer for the country exactly. */
+export const isCalendarReady = async (
+  tx: CaseLawPublicReadTransaction,
+  country: string,
+): Promise<boolean> =>
+  readCalendarReady(await tx.execute(calendarReadySql(country)));
+
 export const readBrowseCalendarHandler = async (
   query: ReadBrowseCalendarQuery,
   caseLawDb: CaseLawPublicReadDb,
@@ -252,41 +374,13 @@ export const readBrowseCalendarHandler = async (
   if (month !== undefined && year === undefined) {
     return status(400, { message: "A month needs its year" });
   }
-
-  if (year === undefined) {
-    const rows = readPeriods(
-      await caseLawDb(
-        async (tx) => await tx.execute(courtYearsStatement(country, court)),
+  return await caseLawDb(
+    async (tx): Promise<BrowseCalendar> =>
+      await readCalendarLevel(
+        tx,
+        country,
+        { court, year, month },
+        (await isCalendarReady(tx, country)) ? "counts" : "walk",
       ),
-    );
-    return {
-      level: "years",
-      // A UNION ALL keeps no order: name the years in calendar order.
-      periods: rows
-        .filter((row) => row.value >= 0)
-        .toSorted((left, right) => left.value - right.value),
-      undated: rows.find((row) => row.value < 0)?.count ?? 0,
-    } satisfies BrowseCalendar;
-  }
-
-  const paddedYear = String(year).padStart(4, "0");
-  const range: PeriodRange =
-    month === undefined
-      ? { start: `${paddedYear}-01-01`, parts: 12, unit: "month" }
-      : {
-          start: `${paddedYear}-${String(month).padStart(2, "0")}-01`,
-          parts: daysInMonth(year, month),
-          unit: "day",
-        };
-  const periods = readPeriods(
-    await caseLawDb(
-      async (tx) =>
-        await tx.execute(periodCountsStatement(country, court, range)),
-    ),
   );
-  return {
-    level: month === undefined ? "months" : "days",
-    periods,
-    undated: 0,
-  } satisfies BrowseCalendar;
 };

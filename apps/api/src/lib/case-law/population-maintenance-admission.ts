@@ -38,22 +38,34 @@ export const admitCaseLawPopulationMaintenance = async ({
   const reading = await Result.tryPromise(async () => {
     const installed = (
       await query(
-        "SELECT to_regclass('public.case_law_population_deltas') IS NOT NULL AS installed",
+        `SELECT to_regclass('public.case_law_population_deltas') IS NOT NULL AS installed,
+          to_regclass('public.case_law_calendar_deltas') IS NOT NULL AS calendar`,
       )
     ).at(0);
-    if (!isRecord(installed) || typeof installed["installed"] !== "boolean") {
+    if (
+      !isRecord(installed) ||
+      typeof installed["installed"] !== "boolean" ||
+      typeof installed["calendar"] !== "boolean"
+    ) {
       return null;
     }
     // Earlier migrations can run repairs before the expand-only owner exists.
     if (!installed["installed"]) {
       return { type: "not_installed" } as const;
     }
-    // Two index probes at any queue size. The fold drains oldest-first, so the
-    // identity span bounds the backlog from above; a gap only delays maintenance.
+    // Two index probes per queue at any size. The fold drains oldest-first, so
+    // the identity span bounds the backlog from above; a gap only delays
+    // maintenance. A decision write feeds the calendar queue too, once installed.
     const row = (
       await query(
-        `SELECT least(coalesce(max(id) - min(id) + 1, 0), $1::bigint)::integer AS pending
-        FROM public.case_law_population_deltas`,
+        `SELECT least(greatest(
+            (SELECT coalesce(max(id) - min(id) + 1, 0) FROM public.case_law_population_deltas),
+            ${
+              installed["calendar"]
+                ? "(SELECT coalesce(max(id) - min(id) + 1, 0) FROM public.case_law_calendar_deltas)"
+                : "0"
+            }
+          ), $1::bigint)::integer AS pending`,
         [CASE_LAW_POPULATION_MAINTENANCE_HIGH_WATER + 1],
       )
     ).at(0);

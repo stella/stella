@@ -1,0 +1,545 @@
+import type { PGlite } from "@electric-sql/pglite";
+import { panic } from "better-result";
+import { afterAll, beforeAll, expect, test } from "bun:test";
+import { eq, inArray, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
+
+import {
+  assertProperty,
+  propertyConfig,
+  propertyTestTimeout,
+} from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import {
+  caseLawCalendarSeedState,
+  caseLawDecisions,
+  caseLawSources,
+} from "@/api/db/schema";
+import { readBrowseCalendarHandler } from "@/api/handlers/case-law/decisions/browse-hubs";
+import { HttpStatusResponse } from "@/api/http/status";
+import { createSafeId, type SafeId } from "@/api/lib/branded-types";
+import type {
+  CaseLawPublicReadDb,
+  CaseLawPublicReadTransaction,
+} from "@/api/lib/case-law-public-read-db";
+import { executedRows } from "@/api/lib/db/executed-rows";
+import { caseLawCalendarCountsInvariant } from "@/api/lib/observability/data-invariants/case-law-calendar";
+import { isRecord } from "@/api/lib/type-guards";
+import { caseLawSourceRow } from "@/api/tests/helpers/case-law-source-row";
+import {
+  createTestPglite,
+  withPublicLawReaderRole,
+} from "@/api/tests/pglite-test-db";
+
+/**
+ * The calendar counts answer every browse calendar level exactly as the walk
+ * over the published decisions does, through every state change a decision or
+ * its source goes through, and never show a withheld source to the reader.
+ */
+
+const DB_TEST_TIMEOUT_MS = 120_000;
+const COUNTRY = "CZE";
+const COURTS = ["Calendar Court A", "Calendar Court B"] as const;
+/** Never changed: keeps the country's population row, so readiness is decided by the seed state. */
+const ANCHOR_COURT = "Calendar Anchor Court";
+const DATES = [
+  "2019-12-31",
+  "2020-01-01",
+  "2020-02-29",
+  "2020-06-15",
+  "2021-06-15",
+  null,
+] as const;
+const LISTING_ONLY = { _stellaPartialObservation: { isListingOnly: true } };
+const REDACTED_AT = new Date("2026-01-01T00:00:00.000Z");
+
+const openSourceId = createSafeId<"caseLawSource">();
+const withheldSourceId = createSafeId<"caseLawSource">();
+const withheldDescriptor = (allowsRedistribution: boolean) => ({
+  allowsDerivedAi: false,
+  allowsRedistribution,
+  attribution: null,
+  license: "restricted",
+});
+
+let client: PGlite;
+let db: ReturnType<typeof drizzle>;
+let caseLawDb: CaseLawPublicReadDb;
+
+const readerDb = async <T>(
+  fn: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+) =>
+  await withPublicLawReaderRole(db, async (roleTx) => {
+    // SAFETY: the role transaction supplies the select surface the read uses.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test handle stands in for a transaction
+    const tx = roleTx as unknown as CaseLawPublicReadTransaction;
+    return await fn(tx);
+  });
+
+const foldAll = async () => {
+  for (let round = 0; round < 64; round += 1) {
+    // db-await-in-loop: each fold batch must commit before the next reads the queue.
+    const row = executedRows(
+      await db.execute(
+        sql`SELECT population.done AND calendar.done AS done
+          FROM public.fold_case_law_population_counts(2048) population,
+            public.fold_case_law_calendar_counts(2048) calendar`,
+      ),
+    ).at(0);
+    if (isRecord(row) && row["done"] === true) {
+      return;
+    }
+  }
+  panic("The fold did not drain");
+};
+
+/** Readiness off: the seed has not passed the country's sources. */
+const answerByWalk = async () => {
+  await db
+    .update(caseLawCalendarSeedState)
+    .set({ phase: "scan", sourceId: null, cursor: null })
+    .where(eq(caseLawCalendarSeedState.slot, 0));
+};
+
+const answerByCalendar = async () => {
+  await db
+    .update(caseLawCalendarSeedState)
+    .set({ phase: "complete" })
+    .where(eq(caseLawCalendarSeedState.slot, 0));
+};
+
+type Level = { court: string; year?: number; month?: number };
+
+const calendarAt = async (level: Level) => {
+  const answer = await readBrowseCalendarHandler(
+    { country: COUNTRY, ...level },
+    caseLawDb,
+  );
+  return answer instanceof HttpStatusResponse
+    ? panic(`The calendar refused ${JSON.stringify(level)}`)
+    : answer;
+};
+
+/** Every level a reader can reach for the courts, walked from the years down. */
+const everyLevel = async () => {
+  const levels: { level: Level; answer: unknown }[] = [];
+  for (const court of COURTS) {
+    // db-await-in-loop: one court's levels at a time, each read on its own transaction.
+    const years = await calendarAt({ court });
+    levels.push({ level: { court }, answer: years });
+    for (const { value: year } of years.periods) {
+      // db-await-in-loop: the months of each year the years level names.
+      const months = await calendarAt({ court, year });
+      levels.push({ level: { court, year }, answer: months });
+      for (const { value: month } of months.periods) {
+        // db-await-in-loop: the days of each month the months level names.
+        levels.push({
+          level: { court, year, month },
+          answer: await calendarAt({ court, year, month }),
+        });
+      }
+    }
+  }
+  return levels;
+};
+
+const expectCalendarEqualsWalk = async () => {
+  await answerByWalk();
+  const walked = await everyLevel();
+  await answerByCalendar();
+  const counted = await everyLevel();
+  expect(counted).toEqual(walked);
+};
+
+const resetCourts = async () => {
+  await db
+    .delete(caseLawDecisions)
+    .where(inArray(caseLawDecisions.court, [...COURTS]));
+  await db
+    .update(caseLawSources)
+    .set({ descriptor: withheldDescriptor(false) })
+    .where(eq(caseLawSources.id, withheldSourceId));
+  await foldAll();
+};
+
+type DecisionState = {
+  court: (typeof COURTS)[number];
+  source: "open" | "withheld";
+  date: (typeof DATES)[number];
+  publication: "published" | "redacted" | "listing";
+};
+
+const decisionValues = (
+  id: SafeId<"caseLawDecision">,
+  state: DecisionState,
+) => ({
+  id,
+  caseNumber: `calendar ${id}`,
+  country: COUNTRY,
+  court: state.court,
+  language: "cs",
+  sourceId: state.source === "open" ? openSourceId : withheldSourceId,
+  decisionDate: state.date,
+  redactedAt: state.publication === "redacted" ? REDACTED_AT : null,
+  metadata: state.publication === "listing" ? LISTING_ONLY : {},
+});
+
+const stateArbitrary: fc.Arbitrary<DecisionState> = fc.record({
+  court: fc.constantFrom(...COURTS),
+  source: fc.constantFrom("open", "withheld"),
+  date: fc.constantFrom(...DATES),
+  publication: fc.constantFrom("published", "redacted", "listing"),
+});
+
+/**
+ * A state change: rewrite one decision (publish, withdraw, court rename or
+ * merge, date correction to and from undated, source move), delete one, or
+ * flip the withheld source's redistribution.
+ */
+type Change =
+  | { type: "rewrite"; index: number; to: Partial<DecisionState> }
+  | { type: "delete"; index: number }
+  | { type: "flip" };
+
+const changeArbitrary: fc.Arbitrary<Change> = fc.oneof(
+  fc.record({
+    type: fc.constant("rewrite" as const),
+    index: fc.nat({ max: 7 }),
+    to: fc.record(
+      {
+        court: fc.constantFrom(...COURTS),
+        source: fc.constantFrom("open", "withheld"),
+        date: fc.constantFrom(...DATES),
+        publication: fc.constantFrom("published", "redacted", "listing"),
+      },
+      { requiredKeys: [] },
+    ),
+  }),
+  fc.record({
+    type: fc.constant("delete" as const),
+    index: fc.nat({ max: 7 }),
+  }),
+  fc.record({ type: fc.constant("flip" as const) }),
+);
+
+// timeout: an embedded Postgres pushes the whole schema before the seed.
+beforeAll(
+  async () => {
+    client = await createTestPglite();
+    db = drizzle({ client });
+    // SAFETY: brand-only wrapper; the read never inspects the marker.
+    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- the branded handle carries no behaviour
+    caseLawDb = readerDb as unknown as CaseLawPublicReadDb;
+    await db.insert(caseLawSources).values([
+      caseLawSourceRow({ adapterKey: "open", id: openSourceId, name: "open" }),
+      caseLawSourceRow({
+        adapterKey: "withheld",
+        descriptor: withheldDescriptor(false),
+        id: withheldSourceId,
+        name: "withheld",
+      }),
+    ]);
+    await db.insert(caseLawDecisions).values({
+      caseNumber: "anchor",
+      country: COUNTRY,
+      court: ANCHOR_COURT,
+      language: "cs",
+      sourceId: openSourceId,
+      decisionDate: "2020-01-01",
+    });
+    await foldAll();
+  },
+  { timeout: DB_TEST_TIMEOUT_MS },
+);
+
+afterAll(async () => {
+  await client.close();
+});
+
+test(
+  "the calendar counts answer every level as the walk does through every state change",
+  async () => {
+    await assertProperty(
+      "calendar counts equal the walk after publish, withdraw, rename, date correction, delete and redistribution flips",
+      fc.asyncProperty(
+        fc.array(stateArbitrary, { minLength: 1, maxLength: 8 }),
+        fc.array(changeArbitrary, { maxLength: 8 }),
+        fc.boolean(),
+        async (initial, changes, foldBeforeReading) => {
+          await resetCourts();
+          const ids = initial.map(() => createSafeId<"caseLawDecision">());
+          const states = new Map(
+            initial.map((state, index) => [ids[index], state]),
+          );
+          await db
+            .insert(caseLawDecisions)
+            .values(
+              initial.map((state, index) =>
+                decisionValues(ids[index] ?? panic("id"), state),
+              ),
+            );
+          let withheldAllowed = false;
+          for (const change of changes) {
+            const id =
+              "index" in change ? ids[change.index % ids.length] : undefined;
+            const state = id === undefined ? undefined : states.get(id);
+            switch (change.type) {
+              case "flip":
+                withheldAllowed = !withheldAllowed;
+                // db-await-in-loop: each change commits before the next applies.
+                await db
+                  .update(caseLawSources)
+                  .set({ descriptor: withheldDescriptor(withheldAllowed) })
+                  .where(eq(caseLawSources.id, withheldSourceId));
+                break;
+              case "delete":
+                if (id !== undefined && state !== undefined) {
+                  states.delete(id);
+                  // db-await-in-loop: each change commits before the next applies.
+                  await db
+                    .delete(caseLawDecisions)
+                    .where(eq(caseLawDecisions.id, id));
+                }
+                break;
+              case "rewrite":
+                if (id !== undefined && state !== undefined) {
+                  const next = { ...state, ...change.to };
+                  states.set(id, next);
+                  const { id: _id, ...values } = decisionValues(id, next);
+                  // db-await-in-loop: each change commits before the next applies.
+                  await db
+                    .update(caseLawDecisions)
+                    .set(values)
+                    .where(eq(caseLawDecisions.id, id));
+                }
+                break;
+              default:
+                change satisfies never;
+            }
+          }
+          if (foldBeforeReading) {
+            await foldAll();
+          }
+          // Pending deltas or folded, the live view answers the same.
+          await expectCalendarEqualsWalk();
+        },
+      ),
+      propertyConfig({ numRuns: 12 }),
+    );
+  },
+  propertyTestTimeout(240_000),
+);
+
+test(
+  "the backfill projects earlier decisions once, while writers change them",
+  async () => {
+    await assertProperty(
+      "a calendar backfill interleaved with writes counts every decision exactly once",
+      fc.asyncProperty(
+        fc.array(stateArbitrary, { minLength: 1, maxLength: 12 }),
+        fc.array(fc.tuple(fc.nat({ max: 11 }), stateArbitrary), {
+          maxLength: 6,
+        }),
+        fc.integer({ min: 1, max: 4 }),
+        async (initial, writes, batchSize) => {
+          await resetCourts();
+          // Decisions written before the calendar existed: no projection.
+          await db.execute(
+            sql`ALTER TABLE public.case_law_decisions DISABLE TRIGGER case_law_calendar_decision_write`,
+          );
+          const ids = initial.map(() => createSafeId<"caseLawDecision">());
+          await db
+            .insert(caseLawDecisions)
+            .values(
+              initial.map((state, index) =>
+                decisionValues(ids[index] ?? panic("id"), state),
+              ),
+            );
+          await db.execute(
+            sql`ALTER TABLE public.case_law_decisions ENABLE TRIGGER case_law_calendar_decision_write`,
+          );
+          await db
+            .update(caseLawCalendarSeedState)
+            .set({ phase: "scan", sourceId: null, cursor: null })
+            .where(eq(caseLawCalendarSeedState.slot, 0));
+          // Seed batches and writes interleave until the seed completes.
+          let pending = [...writes];
+          for (let round = 0; round < 512; round += 1) {
+            const write = pending.at(0);
+            if (write !== undefined) {
+              pending = pending.slice(1);
+              const [index, state] = write;
+              const id = ids[index % ids.length] ?? panic("id");
+              const { id: _id, ...values } = decisionValues(id, state);
+              // db-await-in-loop: a write commits between two seed batches.
+              await db
+                .update(caseLawDecisions)
+                .set(values)
+                .where(eq(caseLawDecisions.id, id));
+            }
+            // db-await-in-loop: one bounded seed batch per round, as the scheduler runs it.
+            const seeded = executedRows(
+              await db.execute(
+                sql`SELECT done FROM public.seed_case_law_calendar_counts(${batchSize})`,
+              ),
+            ).at(0);
+            if (
+              isRecord(seeded) &&
+              seeded["done"] === true &&
+              pending.length === 0
+            ) {
+              break;
+            }
+          }
+          await foldAll();
+          await expectCalendarEqualsWalk();
+        },
+      ),
+      propertyConfig({ numRuns: 10 }),
+    );
+  },
+  propertyTestTimeout(240_000),
+);
+
+/** What the reader role sees of the withheld source, directly and live. */
+const withheldRowsSeenByReader = async () =>
+  await readerDb(async (tx) => {
+    const count = async (relation: string) => {
+      const row = executedRows(
+        await tx.execute(
+          sql`SELECT count(*)::int AS rows FROM ${sql.raw(relation)} WHERE source_id = ${withheldSourceId}`,
+        ),
+      ).at(0);
+      return isRecord(row) && typeof row["rows"] === "number"
+        ? row["rows"]
+        : panic(`No count for ${relation}`);
+    };
+    return {
+      counts: await count("public.case_law_calendar_counts"),
+      deltas: await count("public.case_law_calendar_deltas"),
+      live: await count("public.case_law_calendar_counts_live"),
+    };
+  });
+
+// timeout: four flips, each read three ways, on an embedded Postgres.
+test(
+  "the reader never sees a withheld source's calendar rows, before or after a redistribution flip",
+  async () => {
+    await resetCourts();
+    await db.insert(caseLawDecisions).values(
+      decisionValues(createSafeId<"caseLawDecision">(), {
+        court: COURTS[0],
+        source: "withheld",
+        date: "2020-06-15",
+        publication: "published",
+      }),
+    );
+    const flip = async (allowed: boolean) => {
+      await db
+        .update(caseLawSources)
+        .set({ descriptor: withheldDescriptor(allowed) })
+        .where(eq(caseLawSources.id, withheldSourceId));
+    };
+    const none = { counts: 0, deltas: 0, live: 0 };
+
+    // Pending: the withheld rows are queued, not folded.
+    expect(await withheldRowsSeenByReader()).toEqual(none);
+    await flip(true);
+    expect(await withheldRowsSeenByReader()).toEqual({
+      counts: 0,
+      deltas: 2,
+      live: 2,
+    });
+    await flip(false);
+    expect(await withheldRowsSeenByReader()).toEqual(none);
+
+    // Folded: the same rows, now counted.
+    await foldAll();
+    expect(await withheldRowsSeenByReader()).toEqual(none);
+    await flip(true);
+    expect(await withheldRowsSeenByReader()).toEqual({
+      counts: 2,
+      deltas: 0,
+      live: 2,
+    });
+    await flip(false);
+    expect(await withheldRowsSeenByReader()).toEqual(none);
+
+    // The projections are not the reader's to read at all.
+    const projections = await rejectionOf(
+      readerDb(
+        async (tx) =>
+          await tx.execute(
+            sql`SELECT count(*) FROM public.case_law_calendar_projections`,
+          ),
+      ),
+    );
+    expect(projections).toMatchObject({
+      cause: {
+        message: "permission denied for table case_law_calendar_projections",
+      },
+    });
+    await answerByCalendar();
+    const answer = await calendarAt({ court: COURTS[0] });
+    expect(answer.periods).toEqual([]);
+  },
+  DB_TEST_TIMEOUT_MS,
+);
+
+// timeout: the census reads every level twice on an embedded Postgres.
+test(
+  "the census holds while the counts equal the walk and names a court that drifts",
+  async () => {
+    await resetCourts();
+    await db.insert(caseLawDecisions).values(
+      COURTS.map((court) =>
+        decisionValues(createSafeId<"caseLawDecision">(), {
+          court,
+          source: "open",
+          date: "2020-06-15",
+          publication: "published",
+        }),
+      ),
+    );
+    await foldAll();
+    await answerByCalendar();
+    const invariant = caseLawCalendarCountsInvariant({
+      caseLawDb,
+      countries: [COUNTRY],
+    });
+    const context = {
+      now: new Date("2026-12-01T10:00:00.000Z"),
+      signal: new AbortController().signal,
+    };
+    expect(await invariant.check(context)).toEqual({
+      status: "held",
+      checked: 3,
+    });
+
+    // A day row no decision accounts for: the counts drift from the walk.
+    await db.execute(sql`
+      INSERT INTO public.case_law_calendar_counts (country, court, granularity, period, source_id, total)
+      VALUES (${COUNTRY}, ${COURTS[1]}, 'day', '2020-06-16', ${openSourceId}, 1)
+    `);
+    expect(await invariant.check(context)).toEqual({
+      status: "violated",
+      checked: 3,
+      findings: [
+        {
+          target: `${COUNTRY}:${COURTS[1]}`,
+          reason: "calendar-mismatch",
+          // The year's months and that month's days both disagree.
+          observed: 2,
+          expected: "every compared level equal to the walk",
+        },
+      ],
+    });
+    await db.execute(sql`
+      DELETE FROM public.case_law_calendar_counts
+      WHERE court = ${COURTS[1]} AND period = '2020-06-16'
+    `);
+  },
+  DB_TEST_TIMEOUT_MS,
+);

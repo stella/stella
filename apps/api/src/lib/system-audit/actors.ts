@@ -47,6 +47,7 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
     "rewrittenDecisions",
     "mirroredSources",
   ],
+  "system:case-law-calendar-seed": ["projectedDecisions"],
   "system:legislation-facet-refresh": ["buckets"],
   "system:legislation-version-changes": ["summaries"],
   "system:case-law-source-arrivals-refresh": ["sources"],
