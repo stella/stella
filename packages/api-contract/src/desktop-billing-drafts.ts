@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import * as v from "valibot";
 
 import { apiDateSchema } from "./api-date";
@@ -78,12 +79,8 @@ export const normalizeBrowserHost = (value: string): string | null => {
   ) {
     return null;
   }
-  try {
-    const hostname = new URL(`https://${host}/`).hostname;
-    return hostname.length <= 253 ? hostname : null;
-  } catch {
-    return null;
-  }
+  const parsed = Result.try(() => new URL(`https://${host}/`).hostname);
+  return parsed.isOk() && parsed.value.length <= 253 ? parsed.value : null;
 };
 
 export const isBrowserHost = (value: string): boolean =>

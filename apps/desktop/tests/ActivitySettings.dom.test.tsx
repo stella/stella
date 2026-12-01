@@ -101,6 +101,7 @@ const renderPane = async (native: {
                 app: "Microsoft Word",
                 title: "Hartwell lease renewal",
                 documentPath: null,
+                browserHost: null,
                 durationMs: 600_000,
               },
             ],

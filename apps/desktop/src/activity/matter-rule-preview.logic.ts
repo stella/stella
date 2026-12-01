@@ -48,7 +48,8 @@ export const previewMatterRule = ({
   for (const evidence of day.evidence) {
     const { app, title, documentPath, browserHost, durationMs } = evidence;
     if (matchesDraft(evidence).type === "matched") {
-      const label = { title, documentPath, browserHost, app }[draft.field] ?? app;
+      const label =
+        { title, documentPath, browserHost, app: title }[draft.field] ?? app;
       examples.set(label, (examples.get(label) ?? 0) + durationMs);
     }
     const previous = before(evidence);

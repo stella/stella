@@ -389,7 +389,6 @@ pub fn capture(
   if !browser_titles_enabled && owner == WindowOwner::Browser {
     return Some(WindowDetails::default());
   }
-  }
   read_window(owner, i64::from(foreground.process_id), true)
 }
 

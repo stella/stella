@@ -1976,7 +1976,9 @@ impl ActivityManager {
       self
         .open
         .as_ref()
-        .and_then(|open| open.segment.browser_host.clone())
+        .and_then(|open| open.segment.browser_host.as_ref())
+        .filter(|host| crate::activity_calls::browser_call_service(host).is_some())
+        .cloned()
     })
     .flatten();
     if !continues_call && self.open.as_ref().is_some_and(|open| open.segment.call) {
@@ -2102,11 +2104,7 @@ impl ActivityManager {
           && ordinary
           && crate::activity_details::is_browser(&identifier, &name)
         {
-          if let Some(host) = browser_host {
-            crate::activity_calls::browser_call_service(&host).map(|_| host)
-          } else {
-            background_call_host
-          }
+          browser_host.or(background_call_host)
         } else {
           None
         };
@@ -8899,6 +8897,10 @@ mod tests {
         .collect::<Vec<_>>()
     };
     assert_eq!(names(&snapshot), ["Google Meet", "Google Chrome"]);
+    assert_eq!(
+      snapshot.segments[1].browser_host.as_deref(),
+      Some("other.meet.google.com")
+    );
     manager
       .set_browser_title_capture(browser, browser, false, at(15))
       .unwrap();
