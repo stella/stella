@@ -2,6 +2,7 @@
 
 import { Collapsible as CollapsiblePrimitive } from "@base-ui/react/collapsible";
 
+import { TOUCH_HIT_AREA_CLASS_NAME } from "../lib/touch-hit-area";
 import { cn } from "../lib/utils";
 
 /**
@@ -26,10 +27,7 @@ const CollapsibleTrigger = ({
   ...props
 }: CollapsiblePrimitive.Trigger.Props) => (
   <CollapsiblePrimitive.Trigger
-    className={cn(
-      "relative pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11",
-      className,
-    )}
+    className={cn("relative", TOUCH_HIT_AREA_CLASS_NAME, className)}
     data-slot="collapsible-trigger"
     {...props}
   />

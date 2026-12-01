@@ -35,6 +35,7 @@ import {
 } from "../effects/effects";
 import { ChevronRightIcon as ChevronRight } from "../icons";
 import { DOCUMENT_PANEL_SAFE_BOTTOM } from "../lib/panel-inset";
+import { TOUCH_HIT_AREA_CLASS_NAME } from "../lib/touch-hit-area";
 import { cn } from "../lib/utils";
 import { ReviewAuthorAvatar } from "../review/review-author-avatar";
 import { DirectionalIcon } from "./directional-icon";
@@ -122,8 +123,7 @@ export type OutlineRailProps = {
 type TreeNode = { item: OutlineItem; index: number; children: TreeNode[] };
 
 export const OUTLINE_CONTROL_MIN_SIZE = 32;
-const OUTLINE_CONTROL_TARGET_CLASS =
-  "relative pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11";
+const OUTLINE_CONTROL_TARGET_CLASS = `relative ${TOUCH_HIT_AREA_CLASS_NAME}`;
 const RAIL_WIDTH = OUTLINE_CONTROL_MIN_SIZE;
 const PANEL_GAP = 6;
 const TICK_BASE_WIDTH = 6;

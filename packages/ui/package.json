@@ -133,6 +133,8 @@
     "./outline-rail": "./src/components/outline-rail.tsx",
     "./overlay-layer": "./src/lib/overlay-layer.ts",
     "./scroll-edge-fade": "./src/lib/scroll-edge-fade.ts",
+    "./sideways-scroller": "./src/lib/sideways-scroller.ts",
+    "./touch-hit-area": "./src/lib/touch-hit-area.ts",
     "./panel-inset": "./src/lib/panel-inset.ts",
     "./pagination": "./src/components/pagination.tsx",
     "./popover": "./src/components/popover.tsx",

@@ -5,6 +5,7 @@
 
 import { TOOLBAR_ROW_HEIGHT } from "../inspector/layout-tokens";
 import { MENU_ROW_CLASS_NAME } from "../lib/list-row-metric";
+import { TOUCH_HIT_AREA_CLASS_NAME } from "../lib/touch-hit-area";
 import {
   BUTTON_VARIANT_TOKENS,
   type ButtonSize,
@@ -15,8 +16,7 @@ import {
 export type ButtonFaceSize = ButtonSize;
 
 /** The box every sized button shares: layout, border, type, focus ring. */
-export const BUTTON_BASE_CLASS =
-  "focus-visible:ring-ring focus-visible:ring-offset-background relative inline-flex max-w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border text-base font-medium whitespace-nowrap outline-none select-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] focus-visible:ring-2 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-64 sm:text-sm pointer-coarse:after:absolute pointer-coarse:after:size-full pointer-coarse:after:min-h-11 pointer-coarse:after:min-w-11 [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4";
+export const BUTTON_BASE_CLASS = `focus-visible:ring-ring focus-visible:ring-offset-background relative inline-flex max-w-full shrink-0 cursor-pointer items-center justify-center gap-2 rounded-lg border text-base font-medium whitespace-nowrap outline-none select-none before:pointer-events-none before:absolute before:inset-0 before:rounded-[calc(var(--radius-lg)-1px)] focus-visible:ring-2 focus-visible:ring-offset-1 disabled:pointer-events-none disabled:opacity-64 sm:text-sm [&_svg]:pointer-events-none [&_svg]:-mx-0.5 [&_svg]:shrink-0 [&_svg:not([class*='opacity-'])]:opacity-80 [&_svg:not([class*='size-'])]:size-4.5 sm:[&_svg:not([class*='size-'])]:size-4 ${TOUCH_HIT_AREA_CLASS_NAME}`;
 
 export const BUTTON_DEFAULT_SIZE = "default";
 
