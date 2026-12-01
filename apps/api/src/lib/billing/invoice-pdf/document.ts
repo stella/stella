@@ -179,6 +179,7 @@ export const invoiceDocumentRenderOptions = (
         };
       }),
     },
+    advanceDeductions: loaded.invoice.advanceDeductions,
     totals: amounts.totals,
   };
 };

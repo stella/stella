@@ -12,6 +12,7 @@ describe("invoice document totals", () => {
   test("calculates Czech 21%, 12%, and 0% VAT rates", () => {
     const result = calculateDocumentTotals({
       documentType: "invoice",
+      advanceDeductions: [],
       lines: [
         {
           description: "21%",
@@ -45,6 +46,7 @@ describe("invoice document totals", () => {
   test("rounds VAT on each line before summing by rate", () => {
     const result = calculateDocumentTotals({
       documentType: "invoice",
+      advanceDeductions: [],
       lines: [
         {
           description: "First",
@@ -80,6 +82,7 @@ describe("invoice document totals", () => {
   test("does not add VAT for reverse charge lines", () => {
     const result = calculateDocumentTotals({
       documentType: "invoice",
+      advanceDeductions: [],
       lines: [
         {
           description: "Service",
@@ -97,6 +100,7 @@ describe("invoice document totals", () => {
   test("accepts zero lines and accumulates per-line rounding across many lines", () => {
     const result = calculateDocumentTotals({
       documentType: "invoice",
+      advanceDeductions: [],
       lines: [
         {
           description: "Zero",
@@ -167,6 +171,7 @@ describe("invoice document totals", () => {
     expect(() =>
       calculateDocumentTotals({
         documentType: "invoice",
+        advanceDeductions: [],
         lines: [
           {
             description: "Large",

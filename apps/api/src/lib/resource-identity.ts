@@ -226,6 +226,7 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
   invoiceLine: { type: "non_resource", reason: "subresource" },
   invoiceSend: { type: "non_resource", reason: "subresource" },
   invoicePayment: { type: "non_resource", reason: "subresource" },
+  invoiceAdvanceDeduction: { type: "non_resource", reason: "subresource" },
   justification: { type: "non_resource", reason: "subresource" },
   legislationDocument: {
     type: "resource",

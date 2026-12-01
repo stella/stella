@@ -3293,6 +3293,38 @@ export const lockOriginalInvoice = async (
     .limit(1)
     .for("update");
 
+type LockDeductedAdvancesOptions = {
+  advanceInvoiceIds: readonly SafeId<"invoice">[];
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * Locks the advances a final invoice deducts, in id order, after the caller
+ * holds the final invoice's own lock, and returns the ids it locked. The
+ * payment owner locks an advance's row before it reads the paid sum, so a
+ * deduction and a payment void of one advance are serialized and each sees
+ * the other's committed amounts. The caller reads what it checks about the
+ * locked rows itself.
+ */
+export const lockDeductedAdvances = async (
+  tx: Transaction,
+  { advanceInvoiceIds, workspaceId }: LockDeductedAdvancesOptions,
+) =>
+  advanceInvoiceIds.length === 0
+    ? []
+    : await tx
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(
+          and(
+            inArray(invoices.id, [...advanceInvoiceIds]),
+            invoiceInMatter(invoices, workspaceId),
+          ),
+        )
+        .orderBy(asc(invoices.id))
+        .limit(advanceInvoiceIds.length)
+        .for("update");
+
 type StaleDataExportRunLockOptions = {
   tx: Transaction;
   exportId: SafeId<"dataExport">;

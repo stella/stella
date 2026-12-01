@@ -306,6 +306,7 @@ export const buildSlovakFirmSeed = (now: Date) => {
     }
     const priced = calculateDocumentTotals({
       documentType: "invoice",
+      advanceDeductions: [],
       lines: [
         {
           description: entry.narrative,

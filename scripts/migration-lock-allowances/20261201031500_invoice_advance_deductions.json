@@ -1,0 +1,6 @@
+{
+  "create-table-references": "A new, empty invoice_advance_deductions table whose foreign keys reference organization and invoices; the SHARE ROW EXCLUSIVE lock on the referenced tables is catalog-only under 1s lock_timeout and 5s statement_timeout.",
+  "row-level-security": "Enables and forces row security on the new, empty invoice_advance_deductions table only; catalog-only under 1s lock_timeout and 5s statement_timeout.",
+  "create-policy": "Policies on the new, empty invoice_advance_deductions table only; catalog-only under 1s lock_timeout and 5s statement_timeout.",
+  "create-trigger": "Adds the advance deduction guard trigger to invoice_advance_deductions, invoice_payments and invoices; a catalog change that scans no row, under 1s lock_timeout and 5s statement_timeout."
+}

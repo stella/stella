@@ -165,6 +165,7 @@ describe("invoice lines", () => {
     const detail = await runGet(invoiceId);
     const expected = calculateDocumentTotals({
       documentType: "invoice",
+      advanceDeductions: [],
       lines: [
         {
           description: "a",
