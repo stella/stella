@@ -209,6 +209,23 @@ impl FeatureGates {
       })
   }
 
+  /// Keep an account or policy transition from racing a timed resume.
+  pub(crate) fn with_access_at<T>(
+    &self,
+    feature: DesktopFeature,
+    now: DateTime<Utc>,
+    apply: impl FnOnce(FeatureAccess, Option<(u64, String)>) -> T,
+  ) -> Option<T> {
+    let state = self.0.read().ok()?;
+    if state.phase != AccountPhase::Ready {
+      return None;
+    }
+    let binding = state
+      .namespace()
+      .map(|name| (state.generation, name.clone()));
+    Some(apply(state.access(feature, now), binding))
+  }
+
   pub fn access(&self, feature: DesktopFeature) -> FeatureAccess {
     self.access_at(feature, Utc::now())
   }
@@ -253,19 +270,20 @@ impl FeatureGates {
   }
 
   /// Closing access and superseding in-flight requests is one atomic change.
-  pub fn invalidate(&self) {
-    if let Ok(mut state) = self.0.write() {
-      let pending = match state.phase {
-        AccountPhase::Ready => NonZeroUsize::MIN,
-        AccountPhase::Changing { pending } => pending
-          .checked_add(1)
-          .expect("account unload count is representable"),
-      };
-      state.phase = AccountPhase::Changing { pending };
-      state.generation = state.generation.wrapping_add(1);
-      state.decision = Decision::Undecided;
-      state.applied.clear();
-    }
+  pub fn invalidate(&self) -> Option<String> {
+    let mut state = self.0.write().ok()?;
+    let namespace = state.namespace().cloned();
+    let pending = match state.phase {
+      AccountPhase::Ready => NonZeroUsize::MIN,
+      AccountPhase::Changing { pending } => pending
+        .checked_add(1)
+        .expect("account unload count is representable"),
+    };
+    state.phase = AccountPhase::Changing { pending };
+    state.generation = state.generation.wrapping_add(1);
+    state.decision = Decision::Undecided;
+    state.applied.clear();
+    namespace
   }
 
   /// New-account decisions remain closed until readable feature state has
@@ -353,7 +371,7 @@ mod tests {
     for pending in 2..=4 {
       let gates = FeatureGates::default();
       for _ in 0..pending {
-        gates.invalidate();
+        let _ = gates.invalidate();
       }
       let generation = gates.generation().unwrap();
       let activity = || HashSet::from([DesktopFeature::ActivityTimeline]);
@@ -508,7 +526,7 @@ mod tests {
         "{answer:?}"
       );
     }
-    gates.invalidate();
+    let _ = gates.invalidate();
     assert_eq!(gates.local_binding(), None);
   }
 
@@ -615,7 +633,7 @@ mod tests {
         delayed.await.unwrap();
         stale_gates.install(generation_a, answered("a", activity()))
       });
-      gates.invalidate();
+      let _ = gates.invalidate();
       assert!(!gates.is_enabled(DesktopFeature::ActivityTimeline));
       assert!(
         gates

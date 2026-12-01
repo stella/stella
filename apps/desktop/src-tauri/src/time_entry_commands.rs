@@ -396,7 +396,7 @@ mod tests {
     let mut other = account.clone();
     other.identity.user_id = "other_user".into();
     assert!(require_account(&caller, &gates, &other).is_err());
-    gates.invalidate();
+    let _ = gates.invalidate();
     assert!(require_account(&caller, &gates, &account).is_err());
     gates.finish_account_change();
     gates

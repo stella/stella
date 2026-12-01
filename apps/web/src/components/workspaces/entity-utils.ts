@@ -81,9 +81,9 @@ export const getFieldValue = (field: WorkspaceField | undefined) => {
 };
 
 export const getEntityName = (entity: WorkspaceEntity): string => {
-  // Entity-level name takes priority (used by folders)
-  if (entity.name) {
-    return entity.name;
+  // Tasks only take their name from the entity, even when it is empty.
+  if (entity.kind === "task" || entity.name) {
+    return entity.name ?? "";
   }
 
   const fields = Object.values(entity.fields).filter(
@@ -104,9 +104,6 @@ export const getEntityName = (entity: WorkspaceEntity): string => {
   return (() => {
     if (entity.kind === "folder") {
       return "Untitled Folder";
-    }
-    if (entity.kind === "task") {
-      return "Untitled Task";
     }
     return "Untitled";
   })();

@@ -177,6 +177,7 @@
       "remove": "Noņemt filtru {filter}",
       "showInCountry": "Rādīt {filter} valstī {country}"
     },
+    "filtersUnavailable": "Neizdevās ielādēt filtrus.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Tiesu prakses atjaunināšana izslēgta",

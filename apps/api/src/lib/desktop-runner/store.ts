@@ -1908,7 +1908,8 @@ type InsertRunOptions = {
    */
   run:
     | { kind: "chat"; approvals: DesktopRunnerApprovalMode }
-    | { kind: "completion" };
+    /** With files, its harness must also take a completion's files. */
+    | { kind: "completion"; attachments: boolean };
   workspaceIds: readonly SafeId<"workspace">[];
   /** The folder linked on the computer the run works in, if any. */
   linkedFolderId: string | null;
@@ -2013,7 +2014,9 @@ export const insertAssignedRun = async (
     if (
       run.kind === "completion" &&
       (target.protocol < DESKTOP_RUNNER_COMPLETION_PROTOCOL ||
-        !report.capabilities.includes("completion"))
+        !report.capabilities.includes("completion") ||
+        (run.attachments &&
+          !report.capabilities.includes("completion_attachments")))
     ) {
       return { type: "harness_unavailable", report };
     }

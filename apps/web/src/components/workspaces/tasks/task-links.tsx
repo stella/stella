@@ -1,6 +1,7 @@
 import { useTranslations } from "use-intl";
 
 import { LinkIcon } from "@stll/ui/icons";
+import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
 import { getEntityLinkResource } from "@/components/workspaces/tasks/task-links.logic";
@@ -20,7 +21,6 @@ type LinksSectionProps = {
 
 export const LinksSection = ({ linkedFrom, linkedTo }: LinksSectionProps) => {
   const t = useTranslations("tasks");
-  const tWorkspaces = useTranslations("workspaces");
 
   if (linkedFrom.length === 0 && linkedTo.length === 0) {
     return null;
@@ -36,14 +36,14 @@ export const LinksSection = ({ linkedFrom, linkedTo }: LinksSectionProps) => {
           <LinkedEntityRow
             key={getEntityLinkResource(link.targetEntity).id}
             kind={link.targetEntity.kind}
-            name={link.targetEntity.name ?? tWorkspaces("defaultName")}
+            name={link.targetEntity.name}
           />
         ))}
         {linkedTo.map((link) => (
           <LinkedEntityRow
             key={getEntityLinkResource(link.sourceEntity).id}
             kind={link.sourceEntity.kind}
-            name={link.sourceEntity.name ?? tWorkspaces("defaultName")}
+            name={link.sourceEntity.name}
           />
         ))}
       </div>
@@ -53,10 +53,25 @@ export const LinksSection = ({ linkedFrom, linkedTo }: LinksSectionProps) => {
 
 // -- Linked entity row --
 
-const LinkedEntityRow = ({ name, kind }: { name: string; kind: string }) => (
-  <div className="flex items-center gap-2 rounded-sm px-1 py-0.5 text-sm">
-    <LinkIcon className="text-muted-foreground size-3" />
-    <TruncatedText>{name}</TruncatedText>
-    <span className="text-muted-foreground text-xs">{kind}</span>
-  </div>
-);
+const LinkedEntityRow = ({
+  name,
+  kind,
+}: {
+  name: string | null;
+  kind: string;
+}) => {
+  const t = useTranslations("workspaces");
+  return (
+    <div className="flex items-center gap-2 rounded-sm px-1 py-0.5 text-sm">
+      <LinkIcon className="text-muted-foreground size-3" />
+      <TruncatedText>
+        {kind === "task" ? (
+          <TaskName name={name} />
+        ) : (
+          (name ?? t("defaultName"))
+        )}
+      </TruncatedText>
+      <span className="text-muted-foreground text-xs">{kind}</span>
+    </div>
+  );
+};

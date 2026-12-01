@@ -140,6 +140,9 @@ const CODEX_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   // A read-only thread with `outputSchema` on `turn/start`, from the release
   // that schema was verified on (`CODEX_COMPLETION_RANGE`).
   completion: true,
+  // A PDF stays a path for Codex, so a completion's files are never sent to
+  // it: it would answer without reading them.
+  completion_attachments: false,
 };
 
 /**
@@ -856,7 +859,7 @@ const startCompletion = async (
   const { threadId, continuation } = opened.value;
   const started = await client.request("turn/start", {
     threadId,
-    input: turnInputItems([], prompt.value),
+    input: turnInputItems(input.inputFiles, prompt.value),
     ...(input.reasoningEffort === null
       ? {}
       : { effort: input.reasoningEffort }),

@@ -211,6 +211,12 @@ type StartCompletionRunInput = {
   reasoningEffort: DesktopRunnerReasoningEffort | null;
   instructions: string;
   messages: CompletionRunStart["messages"];
+  /**
+   * Images and PDFs the model reads with the messages, each within
+   * `DESKTOP_RUNNER_MODEL_INPUT_LIMITS`; the computer's harness must report
+   * `completion_attachments`. Each link is signed on every send.
+   */
+  attachments?: readonly LocalRunAttachment[];
   outputSchema?: CompletionRunStart["outputSchema"];
 };
 
@@ -515,6 +521,11 @@ const startCompletionRun = async (
   input: StartCompletionRunInput,
 ): Promise<Result<StartCompletionRunOutcome, DesktopRunnerControlError>> => {
   const runId = Bun.randomUUIDv7();
+  // A completion without files sends no attachment list at all.
+  const attachments =
+    input.attachments === undefined || input.attachments.length === 0
+      ? null
+      : input.attachments;
   const message = {
     type: DESKTOP_RUNNER_SERVER_MESSAGE.runStart,
     kind: "completion",
@@ -525,12 +536,28 @@ const startCompletionRun = async (
     reasoningEffort: input.reasoningEffort,
     instructions: input.instructions,
     messages: input.messages,
+    // Stored with each file's key; its link is signed when it is sent.
+    ...(attachments === null
+      ? {}
+      : {
+          attachments: attachments.map(({ path, s3Key }) => ({ path, s3Key })),
+        }),
     ...(input.outputSchema === undefined
       ? {}
       : { outputSchema: input.outputSchema }),
     policy: DESKTOP_RUNNER_RUN_SANDBOX.completion,
   } as const;
-  const checked = v.safeParse(desktopRunnerServerMessageSchema, message);
+  const checked = v.safeParse(desktopRunnerServerMessageSchema, {
+    ...message,
+    ...(attachments === null
+      ? {}
+      : {
+          attachments: attachments.map(({ path }) => ({
+            path,
+            url: ATTACHMENT_LINK_SHAPE,
+          })),
+        }),
+  });
   if (!checked.success) {
     return Result.err(invalid(message.type, checked.issues));
   }
@@ -547,7 +574,7 @@ const startCompletionRun = async (
         harnessVersion: input.harnessVersion,
         model: input.model,
         reasoningEffort: input.reasoningEffort,
-        run: { kind: "completion" },
+        run: { kind: "completion", attachments: attachments !== null },
         // No MCP token reaches a completion run, so it reaches no workspace.
         workspaceIds: [],
         linkedFolderId: null,

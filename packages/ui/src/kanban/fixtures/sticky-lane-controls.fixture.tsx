@@ -60,7 +60,7 @@ const matrix = buildKanbanBoardMatrix({
   group: resolveKanbanGrouping({ groupBy: "_status", schema }),
   subgroup: resolveKanbanGrouping({ groupBy: "owner", schema }),
   rows,
-  uncategorizedLabel: "No value",
+  uncategorizedLabel: () => "No value",
   resolveGroupValue: ({ grouping, row }) =>
     grouping.type === "built-in" ? row.status : row.owner,
 });

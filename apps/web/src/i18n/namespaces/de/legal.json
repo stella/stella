@@ -177,6 +177,7 @@
       "remove": "Filter {filter} entfernen",
       "showInCountry": "{filter} in {country} anzeigen"
     },
+    "filtersUnavailable": "Die Filter konnten nicht geladen werden.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Aktualisierung der Rechtsprechung deaktiviert",

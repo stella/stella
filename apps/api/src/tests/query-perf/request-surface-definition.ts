@@ -120,6 +120,7 @@ export const MEASURED_REQUEST_SURFACES = {
     "GET /v1/case/browse/calendar",
     "GET /v1/case/browse/courts",
     "GET /v1/case/decisions/latest",
+    "POST /v1/case/decisions/search/facets",
   ],
   mcpTools: ["search_case_law"],
 } as const;

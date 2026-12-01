@@ -57,6 +57,8 @@ type StartSsoSignInOptions = {
   provider: Pick<PublicSsoProviderOption, "providerId" | "protocol">;
   redirectTo: string;
   loginHint?: string | undefined;
+  /** The page starts this sign-in on its own, after the provider started it. */
+  providerStart?: boolean | undefined;
 };
 
 /** Asks the API for the provider's sign-in URL; the caller navigates to it. */
@@ -64,6 +66,7 @@ export const startSsoSignIn = async ({
   provider,
   redirectTo,
   loginHint,
+  providerStart,
 }: StartSsoSignInOptions) =>
   await startSsoSignInRedirect({
     providerId: provider.providerId,
@@ -74,4 +77,5 @@ export const startSsoSignIn = async ({
       redirectTo,
     }),
     ...(loginHint === undefined ? {} : { loginHint }),
+    ...(providerStart === true ? { providerStart } : {}),
   });

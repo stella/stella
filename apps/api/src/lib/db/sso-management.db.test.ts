@@ -170,6 +170,9 @@ describe("sso-management", () => {
     });
     expect(claim.isOk()).toBe(true);
     if (claim.isOk()) {
+      expect(claim.value.txtHost).toBe(
+        "_stella-verification.northwind.example.com",
+      );
       const checked = await recordOrganizationSsoDomainCheck(testDb, {
         organizationId: orgId,
         domainId: claim.value.id,

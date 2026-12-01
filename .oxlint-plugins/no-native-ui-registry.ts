@@ -430,6 +430,7 @@ export const NO_NATIVE_UI_REGISTRY = {
   tabs: native("Tabs from @stll/ui/tabs", {
     roles: ["tablist", "tab", "tabpanel"],
   }),
+  "task-name": noNative("renders a task's name through BidiText"),
   text: noNative(
     "text in one of the design system's roles; a <span> or <p> is ordinary " +
       "markup on the web",
@@ -763,6 +764,7 @@ export const NO_NATIVE_UI_REACT_NATIVE = {
   "table-chart": webOnly("the app draws no charts"),
   "table-shell": webOnly("a phone lists records in rows, not a table"),
   tabs: webOnly("a phone switches sections with the platform's tab bar"),
+  "task-name": renderer("TaskName from @stll/ui/task-name", []),
   text: renderer("Text from @stll/ui/text", ["Text"]),
   "text-mark": webOnly("the app highlights no text"),
   textarea: renderer("Textarea from @stll/ui/textarea", [

@@ -260,6 +260,20 @@ export const publicFixtureResponse = (
       } satisfies NonNullable<
         Awaited<ReturnType<typeof api.case.decisions.get>>["data"]
       >);
+    case "/v1/case/decisions/search/facets":
+      return Response.json({
+        facets: {
+          court: [],
+          courtYear: null,
+          year: [],
+          decisionType: [],
+          source: [],
+          language: [],
+        },
+        total: { type: "estimate", count: 366 },
+      } satisfies NonNullable<
+        Awaited<ReturnType<typeof api.case.decisions.search.facets.post>>["data"]
+      >);
     case "/v1/case/decisions/facets":
       return Response.json({
         country: [],

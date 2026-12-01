@@ -3,6 +3,7 @@ import type {
   ActivityCaptureSettings,
   ActivityDaySnapshot,
 } from "./activity-types";
+import passwordManagers from "./password-managers.json" with { type: "json" };
 
 /**
  * What the recorder keeps for one app, in the words Settings shows:
@@ -30,6 +31,17 @@ const isListed = (
   identifier: string,
 ): boolean => apps.some((app) => appKey(app.identifier) === appKey(identifier));
 
+const PASSWORD_MANAGER_KEYS: ReadonlySet<string> = new Set(
+  passwordManagers.flatMap((manager) => manager.identifiers.map(appKey)),
+);
+
+/**
+ * Whether this app is a password manager, by the catalogue the native
+ * recorder reads: it records the app's name only, whatever the lists say.
+ */
+export const isPasswordManagerApp = (identifier: string) =>
+  PASSWORD_MANAGER_KEYS.has(appKey(identifier));
+
 /**
  * The mode the saved lists give one app, whether or not details are on:
  * an excluded app records nothing; an app set to its name records only
@@ -55,11 +67,13 @@ export const savedCaptureMode = (
 };
 
 /**
- * Whether titles can be chosen for one app: details are on, and for a
- * browser, managed policy leaves browser titles to the member.
+ * Whether titles can be chosen for one app: details are on, the app is no
+ * password manager, and for a browser, managed policy leaves browser titles
+ * to the member.
  */
 export const titlesAvailable = (lists: CaptureLists, identifier: string) =>
   lists.captureDetails &&
+  !isPasswordManagerApp(identifier) &&
   !(lists.browserTitlesManaged && isListed(lists.browserApps, identifier));
 
 /**

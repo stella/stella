@@ -26,6 +26,11 @@ export type CorpusEngineRequestKind =
  * it (native `elapsed_time_micros`, ES-compatible `took`), the hits it
  * matched, and the splits it searched (the ES-compatible `_shards.total`).
  * Null where the answer does not carry the value.
+ *
+ * Resolution differs by endpoint: `took` is whole milliseconds, so the time
+ * of an ES-compatible answer (facets, page words, counts, coverage, a scored
+ * scan) is floored by up to a millisecond, while a native answer's is exact
+ * to the microsecond. Only an ES-compatible answer carries a split count.
  */
 export type CorpusEngineAnswer = {
   engineMs: number | null;
@@ -59,7 +64,9 @@ export const corpusEngineAnswerOf = (response: unknown): CorpusEngineAnswer => {
 /**
  * One kind's answered requests: how many, and the sum and the largest of the
  * engine time, hits and splits they reported. A request whose answer lacks a
- * value counts in `requests` and adds nothing to that value.
+ * value counts in `requests` and adds nothing to that value, so a kind that
+ * mixes answers with and without it (`scan`: native rounds carry no split
+ * count, scored rounds do) has no mean: `splits / requests` is not one.
  */
 type CorpusEngineKindTally = {
   requests: number;

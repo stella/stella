@@ -922,7 +922,7 @@
           "createAppRail": "App in Entra erstellen",
           "createAppTitle": "App für stella in Entra erstellen",
           "entityIdNote": "Ersetzen Sie einen eventuell vorhandenen Standardwert",
-          "signOnNote": "Für die Kachel in Microsoft My Apps",
+          "signOnNote": "Kann leer bleiben: Die Kachel in Microsoft My Apps funktioniert in beiden Fällen",
           "spValuesIntro": "Klicken Sie in Entra unter <b>Basic SAML Configuration</b> auf <b>Edit</b> und geben Sie diese Werte ein. Lassen Sie die übrigen Felder leer.",
           "spValuesRail": "Werte in Entra übernehmen",
           "spValuesTitle": "Werte von stella in Entra übernehmen"

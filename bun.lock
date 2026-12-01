@@ -195,6 +195,7 @@
         "quickjs-emscripten-core": "^0.32.0",
         "react": "catalog:react19",
         "react-dom": "catalog:react19",
+        "samlify": "2.15.1",
         "saxes": "catalog:",
         "slimdom": "^4.3.5",
         "ssf": "catalog:",
@@ -228,7 +229,6 @@
         "fast-check": "catalog:",
         "openai": "7.59.0",
         "pdfjs-dist": "^6.5.438",
-        "samlify": "2.15.1",
         "tsrs": "catalog:",
       },
     },
@@ -1071,7 +1071,7 @@
     },
     "packages/chat": {
       "name": "@stll/chat",
-      "version": "0.6.20",
+      "version": "0.6.23",
       "dependencies": {
         "@ag-ui/core": "1.0.5",
         "@stll/ai-catalog": "workspace:^",
@@ -1120,7 +1120,7 @@
     },
     "packages/cli": {
       "name": "@stll/cli",
-      "version": "8.9.2",
+      "version": "8.9.4",
       "bin": {
         "stella": "./dist/cli.js",
       },
@@ -1942,7 +1942,7 @@
     },
     "packages/ui": {
       "name": "@stll/ui",
-      "version": "0.94.0",
+      "version": "0.97.0",
       "dependencies": {
         "better-result": "catalog:",
         "class-variance-authority": "^0.7.1",
@@ -1976,6 +1976,7 @@
         "tailwindcss": "catalog:",
         "tsdown": "catalog:",
         "tsrs": "catalog:",
+        "use-intl": "catalog:",
         "vite": "catalog:",
       },
       "peerDependencies": {
@@ -1995,6 +1996,7 @@
         "react-native-svg": ">=15.16.0",
         "tailwindcss": "^4.3.0",
         "uniwind": ">=1.13.0",
+        "use-intl": "^4.0.0",
       },
       "optionalPeers": [
         "@playwright/test",
@@ -2004,6 +2006,7 @@
         "react-native",
         "react-native-svg",
         "uniwind",
+        "use-intl",
       ],
     },
     "packages/user-agent": {
@@ -2042,7 +2045,7 @@
     },
     "packages/workspace-ui": {
       "name": "@stll/workspace-ui",
-      "version": "0.24.10",
+      "version": "0.25.0",
       "dependencies": {
         "@stll/calculations": "workspace:^",
         "@stll/conditions": "workspace:^",
@@ -2129,6 +2132,7 @@
     "adm-zip": "0.6.1",
     "body-parser": "2.4.0",
     "brace-expansion": "5.0.12",
+    "cross-spawn": "7.1.0",
     "dompurify": "3.4.18",
     "expo-constants": "58.0.16",
     "expo-modules-core": "58.1.0",
@@ -4570,7 +4574,7 @@
 
     "cross-fetch": ["cross-fetch@3.2.0", "", { "dependencies": { "node-fetch": "^2.7.0" } }, "sha512-Q+xVJLoGOeIMXZmbUK4HYk+69cQH6LudR0Vu/pRm2YlU/hDV9CiS0gKUMaWY5f2NeUH9C1nV3bsTlCo0FsTV1Q=="],
 
-    "cross-spawn": ["cross-spawn@7.0.6", "", { "dependencies": { "path-key": "^3.1.0", "shebang-command": "^2.0.0", "which": "^2.0.1" } }, "sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA=="],
+    "cross-spawn": ["cross-spawn@7.1.0", "", { "dependencies": { "path-key": "^3.1.0", "shebang-command": "^2.0.0", "which": "^2.0.1" } }, "sha512-/PHUIV1x/hZLpJN8KmyV2aYkT8pll4RjQ59TmhwkL/9B4HdOtlBQ2pos6iB2cfVRzpGHk3HXlRa8sdVYrPjIYw=="],
 
     "crossws": ["crossws@0.4.17", "", { "peerDependencies": { "srvx": ">=0.11.5" }, "optionalPeers": ["srvx"] }, "sha512-YG2kyfafNXKmu7e6k64yrj6whrw7m5sBIsOSXOlJ/72X3TQWRQuw8DhvXFDcBk8HF77PnTSygnm7xpYCTnFpow=="],
 

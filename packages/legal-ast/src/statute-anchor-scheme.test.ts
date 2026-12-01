@@ -12,6 +12,7 @@ import {
   annexDesignator,
   E_SBIRKA_ANCHORS,
   MAGYAR_KOZLONY_ANCHORS,
+  PL_SEJM_ANCHORS,
   requestedAnnexDesignator,
   SLOV_LEX_ANCHORS,
   US_CODE_ANCHORS,
@@ -285,6 +286,40 @@ describe("Magyar Közlöny anchors", () => {
         "sz_9-pont_b",
       ].map((anchor) => wordingOwnerAnchor(MAGYAR_KOZLONY_ANCHORS, anchor)),
     ).toEqual(["sz_9", "sz_12-bek_2-pont_b", "mell_1", null, null]);
+  });
+});
+
+describe("Sejm ELI anchors", () => {
+  test("a subdivision sits under every path step before it, and nowhere else", () => {
+    const rows: Relation[] = [
+      {
+        ancestor: "arti_10",
+        anchor: "arti_10-pass_1-pint_2-lett_a",
+        within: true,
+      },
+      {
+        ancestor: "arti_10-pass_1",
+        anchor: "arti_10-pass_1-pint_2",
+        within: true,
+      },
+      { ancestor: "arti_10-pass_1", anchor: "arti_10-pass_1a", within: false },
+      { ancestor: "arti_1", anchor: "arti_10-pass_1", within: false },
+      { ancestor: "para_14", anchor: "para_14-pass_3-pint_2", within: true },
+      { ancestor: "arti_5", anchor: "arti_5-table_1", within: true },
+    ];
+    expect(relations(PL_SEJM_ANCHORS, rows)).toEqual(rows);
+  });
+
+  test("a point opens one level and a letter in it a second", () => {
+    expect(
+      depths(PL_SEJM_ANCHORS, [
+        "arti_10-pass_1-pint_2",
+        "arti_10-pass_1-pint_2-lett_a",
+      ]),
+    ).toEqual({
+      "arti_10-pass_1-pint_2": 1,
+      "arti_10-pass_1-pint_2-lett_a": 2,
+    });
   });
 });
 

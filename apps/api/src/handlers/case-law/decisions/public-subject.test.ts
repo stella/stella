@@ -42,6 +42,8 @@ const SUBJECT_FREE_ROUTES = [
   "GET /case/sitemap/decisions/shard",
   "GET /case/sitemap/shards",
   "POST /case/decisions/search",
+  // Counts over the same result set the search admits, never a decision.
+  "POST /case/decisions/search/facets",
 ] as const;
 
 const routeId = (route: { method: string; path: string }) =>

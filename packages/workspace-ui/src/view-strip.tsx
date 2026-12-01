@@ -12,6 +12,7 @@ import { cn } from "@stll/ui/utils";
 export type WorkspaceViewSwitcherItem = {
   id: string;
   name: string;
+  namePlaceholder?: string | undefined;
 };
 
 export type WorkspaceViewStripProps = {

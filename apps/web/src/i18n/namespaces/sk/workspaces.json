@@ -287,9 +287,7 @@
     "snoozeTomorrow": "Do zajtra",
     "snoozedUntil": "Odložené do {date}",
     "suggestion": {
-      "assign": "Priradiť",
-      "createDeadline": "Vytvoriť lehotu",
-      "createTask": "Vytvoriť úlohu"
+      "assign": "Priradiť"
     },
     "verdict": {
       "safe": "Bez rizika"
@@ -428,6 +426,7 @@
     "linkedEntities": "Prepojené položky",
     "myTasksTitle": "Moje úlohy",
     "myWorkTitle": "Moja práca",
+    "newDeadline": "Nová lehota",
     "newTask": "Nová úloha",
     "noActivity": "Zatiaľ žiadna aktivita",
     "noAssignees": "Žiadni spolupracovníci",
@@ -438,6 +437,7 @@
     "notFound": "Úloha sa nenašla",
     "openWorkflowRun": "Otvoriť spustenie pracovného postupu",
     "overdue": "Po termíne",
+    "overdueDueDate": "<status>Po termíne</status> · {date}",
     "owner": "Rieši",
     "priority": "Priorita",
     "priorityValues": {
@@ -903,7 +903,6 @@
       "removeMemberConfirm": "Odstrániť tohto člena zo spisu?",
       "selectMemberToAdd": "Vyberte člena, ktorého chcete pridať."
     },
-    "newDocument": "Nový dokument",
     "newFolder": "Nový priečinok",
     "noDocuments": "Zatiaľ žiadne dokumenty",
     "noGrouping": "Nezoskupovať",

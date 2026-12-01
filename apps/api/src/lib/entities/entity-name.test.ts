@@ -20,4 +20,11 @@ describe("normalizeEntityName", () => {
   test("never produces an empty name from format characters alone", () => {
     expect(String(normalizeEntityName("\u202E\u200F"))).toBe("Untitled");
   });
+
+  test.each(["", "  ", "\u202E\u200F"])(
+    "keeps an unnamed task empty when the input is %j",
+    (name) => {
+      expect(String(normalizeEntityName(name, { allowEmpty: true }))).toBe("");
+    },
+  );
 });

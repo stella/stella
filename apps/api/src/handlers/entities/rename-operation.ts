@@ -42,8 +42,6 @@ export const createRenameEntityHandler = ({
     recordAuditEvent,
     body,
   }: RenameEntityHandlerProps) {
-    // Plain string: the brand proves the write, and stays out of the response.
-    const name: string = normalizeEntityName(body.name);
     const txResult = yield* Result.await(
       safeDb(async (tx) => {
         const entityRows = await tx
@@ -88,6 +86,16 @@ export const createRenameEntityHandler = ({
           };
         }
 
+        const allowEmpty = entity.kind === "task";
+        if (!allowEmpty && body.name === "") {
+          return {
+            ok: false as const,
+            status: 400 as const,
+            message: "Entity name is required",
+          };
+        }
+        // Plain string: the brand proves the write, and stays out of the response.
+        const name: string = normalizeEntityName(body.name, { allowEmpty });
         await tx
           .update(entities)
           .set({ name, updatedAt: new Date() })
@@ -146,7 +154,7 @@ export const createRenameEntityHandler = ({
 
         const renamedFileName = sanitizeFilename(name);
         const file =
-          fileField?.content.type === "file"
+          name !== "" && fileField?.content.type === "file"
             ? { fieldId: fileField.id, fileName: renamedFileName }
             : null;
 

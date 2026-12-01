@@ -287,9 +287,7 @@
     "snoozeTomorrow": "Jusqu'à demain",
     "snoozedUntil": "Reporté jusqu'au {date}",
     "suggestion": {
-      "assign": "Attribuer",
-      "createDeadline": "Créer une échéance",
-      "createTask": "Créer une tâche"
+      "assign": "Attribuer"
     },
     "verdict": {
       "safe": "Sans risque"
@@ -428,6 +426,7 @@
     "linkedEntities": "Éléments liés",
     "myTasksTitle": "Mes tâches",
     "myWorkTitle": "Mon travail",
+    "newDeadline": "Nouvelle échéance",
     "newTask": "Nouvelle tâche",
     "noActivity": "Aucune activité pour le moment",
     "noAssignees": "Aucun collaborateur",
@@ -438,6 +437,7 @@
     "notFound": "Tâche introuvable",
     "openWorkflowRun": "Ouvrir l'exécution du flux de travail",
     "overdue": "En retard",
+    "overdueDueDate": "<status>En retard</status> · {date}",
     "owner": "Pris en charge par",
     "priority": "Priorité",
     "priorityValues": {
@@ -903,7 +903,6 @@
       "removeMemberConfirm": "Retirer ce membre du dossier ?",
       "selectMemberToAdd": "Sélectionnez un membre à ajouter."
     },
-    "newDocument": "Nouveau document",
     "newFolder": "Nouveau dossier",
     "noDocuments": "Aucun document",
     "noGrouping": "Ne pas regrouper",

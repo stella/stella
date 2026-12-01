@@ -407,9 +407,11 @@ export type ViewTemplateProperty = v.InferOutput<
   typeof tViewTemplatePropertySchema
 >;
 
+const workspaceViewNameSchema = displayNameSchema({ allowEmpty: true });
+
 export const tCreateViewInputSchema = v.strictObject({
   id: resourceIdSchema("workspaceView"),
-  name: displayNameSchema(),
+  name: workspaceViewNameSchema,
   layout: tViewLayoutSchema,
   templateProperties: v.optional(
     v.pipe(v.array(tViewTemplatePropertySchema), v.maxLength(500)),
@@ -417,7 +419,7 @@ export const tCreateViewInputSchema = v.strictObject({
 });
 
 export const tUpdateViewBodySchema = v.strictObject({
-  name: v.optional(displayNameSchema()),
+  name: v.optional(workspaceViewNameSchema),
   layout: v.optional(tViewLayoutSchema),
   templateProperties: v.optional(
     v.pipe(v.array(tViewTemplatePropertySchema), v.maxLength(500)),

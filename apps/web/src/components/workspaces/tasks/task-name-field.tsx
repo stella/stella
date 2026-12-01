@@ -1,8 +1,7 @@
-import { useTranslations } from "use-intl";
-
 import { ENTITY_NAME_MAX_LENGTH } from "@stll/api-contract";
 import { useMountEffect } from "@stll/ui/effects";
 import { InlineRenameInput } from "@stll/ui/inline-rename";
+import { TaskName, useTaskDisplayName } from "@stll/ui/task-name";
 
 import { InspectorTitle } from "@/components/inspector/inspector-title";
 import { useInlineRename } from "@/hooks/use-inline-rename";
@@ -24,10 +23,11 @@ export const TaskNameField = ({
   name,
   onRename,
 }: TaskNameFieldProps) => {
-  const t = useTranslations("tasks");
+  const placeholder = useTaskDisplayName("").label;
   const format = useFormatter();
   const rename = useInlineRename({
     initial: name,
+    validate: () => null,
     onCommit: (nextName, { setError }) => onRename(nextName, setError),
   });
   useMountEffect(() => {
@@ -42,7 +42,7 @@ export const TaskNameField = ({
         isEmpty={name === ""}
         onEdit={() => rename.startEditing()}
       >
-        {name === "" ? t("untitled") : name}
+        <TaskName name={name} />
       </InspectorTitle>
     );
   }
@@ -56,7 +56,7 @@ export const TaskNameField = ({
         onCancel={rename.cancel}
         onCommit={() => detached(rename.commit(), "task-name-field.rename")}
         onValueChange={rename.setDraft}
-        placeholder={t("untitled")}
+        placeholder={placeholder}
         value={draft}
       />
       {draft.length >= ENTITY_NAME_MAX_LENGTH - LENGTH_COUNTER_MARGIN && (

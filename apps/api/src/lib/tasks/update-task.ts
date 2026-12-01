@@ -4,6 +4,7 @@ import { isDeepStrictEqual } from "node:util";
 import * as v from "valibot";
 
 import { apiDateSchema } from "@stll/api-contract/api-date";
+import { taskNameSchema } from "@stll/api-contract/domain-schemas";
 import { LIST_ITEM_TYPE } from "@stll/api-contract/entity-options";
 
 import { abortableTx } from "@/api/db/safe-db";
@@ -19,6 +20,7 @@ import {
 } from "@/api/db/schema";
 import type { ListItemType, WorkObligationStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { detached } from "@/api/lib/analytics/capture";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type {
   AuditAction,
@@ -42,7 +44,10 @@ import {
   decideGateForTask,
   gateDecisionForTaskStatus,
 } from "@/api/lib/flows/review-gate-task";
+import { afterCommit } from "@/api/lib/idempotency/commit-effects";
 import { writeFactSourceEdges } from "@/api/lib/lists/graph/fact-source-edges";
+import { flushEntitySearchRepairs } from "@/api/lib/search/projection-repair-flush";
+import { enqueueEntitySearchRepairs } from "@/api/lib/search/projection-repair-queue";
 import {
   agendaFieldsBodySchema,
   validateAgendaFields,
@@ -69,7 +74,7 @@ import type { WorkObligationTransitionAction } from "@/api/lib/work-obligations/
 
 export const updateTaskBodySchema = v.object({
   taskId: resourceIdSchema("entity"),
-  name: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(255))),
+  name: v.optional(taskNameSchema),
   agendaKind: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32))),
   status: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(32))),
   priority: v.optional(v.pipe(v.string(), v.minLength(1), v.maxLength(16))),
@@ -196,7 +201,9 @@ const taskUpdateValues = ({
   body,
   listItemType,
 }: TaskUpdateValuesOptions) => ({
-  ...(body.name !== undefined && { name: normalizeEntityName(body.name) }),
+  ...(body.name !== undefined && {
+    name: normalizeEntityName(body.name, { allowEmpty: true }),
+  }),
   ...(agendaKind !== null && { agendaKind }),
   ...(body.status !== undefined && { status: body.status }),
   ...(body.priority !== undefined && { priority: body.priority }),
@@ -251,6 +258,37 @@ const taskFieldDiffs = (
     }
   }
   return Object.fromEntries(changes);
+};
+
+type TaskNameSearchUpdate = {
+  taskId: SafeId<"entity">;
+  before: { name: string } | undefined;
+  nextName: string | undefined;
+};
+
+const markTaskNameForSearch = async (
+  tx: Transaction,
+  { taskId, before, nextName }: TaskNameSearchUpdate,
+): Promise<boolean> => {
+  if (nextName === undefined || nextName === before?.name) {
+    return false;
+  }
+  await enqueueEntitySearchRepairs(tx, [taskId]);
+  return true;
+};
+
+const flushTaskNameAfterCommit = (
+  taskId: SafeId<"entity">,
+  searchNameChanged: boolean,
+) => {
+  if (searchNameChanged) {
+    afterCommit(() => {
+      detached(
+        async () => await flushEntitySearchRepairs([taskId]),
+        "update-task.flush-entity-search-repairs",
+      );
+    });
+  }
 };
 
 type LockedWorkObligation = NonNullable<
@@ -808,6 +846,7 @@ const applyTaskUpdate = async function* ({
         )
         .returning({ id: entities.id });
 
+      let searchNameChanged = false;
       if (rows.length > 0) {
         if (workflow && workflowEvents.length > 0) {
           const workflowRows = await tx
@@ -856,9 +895,14 @@ const applyTaskUpdate = async function* ({
           changes: before === undefined ? null : taskFieldDiffs(before, values),
           metadata: { kind: "task" },
         });
+        searchNameChanged = await markTaskNameForSearch(tx, {
+          taskId: body.taskId,
+          before,
+          nextName: values.name,
+        });
       }
 
-      return { type: "updated" as const, rows };
+      return { type: "updated" as const, rows, searchNameChanged };
     }),
   );
 
@@ -901,6 +945,7 @@ const applyTaskUpdate = async function* ({
     );
   }
 
+  flushTaskNameAfterCommit(body.taskId, txResult.searchNameChanged);
   return Result.ok(applyTaskUpdateOutcome({ type: "updated" }));
 };
 
