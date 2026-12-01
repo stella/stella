@@ -2094,7 +2094,7 @@
   },
   {
     "file": "apps/api/src/lib/confirmation-otp.ts",
-    "fingerprint": "9b33dce73b04603dfab29eb2fa9119276c4c6410a9613e5e9c63fc2135cacc84",
+    "fingerprint": "5af193b0566223362b875d993b153855632e847de1e4ba4e585b60dc11bfdc29",
     "count": 1,
     "reason": "transaction-boundary in apps/api/src/lib/confirmation-otp.ts: Existing root transaction runner on rootDb; opens the owning database transaction for this module."
   },
