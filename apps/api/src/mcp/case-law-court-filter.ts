@@ -12,7 +12,10 @@ import {
 import { createTtlFlightCache } from "@stll/concurrency/ttl-flight-cache";
 import { Temporal } from "@stll/time";
 
-import { readCountedCourtVocabulary } from "@/api/handlers/case-law/decisions/shelf-courts";
+import {
+  type CountedCourtVocabulary,
+  readCountedCourtVocabulary,
+} from "@/api/handlers/case-law/decisions/shelf-courts";
 import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import type { AgentCaseLawSearchWarning } from "@/api/lib/case-law/search-warnings";
@@ -511,48 +514,50 @@ class CourtVocabularyNotCurrent extends TaggedError(
   status: "stale" | "building";
 }> {}
 
-/**
- * The courts a filter may name: those `list_case_law_courts` lists, under the
- * same source policy the search reads, from counts current to the read. A
- * court only a withheld source holds is not one, so a filter naming it is
- * dropped like any court the country does not hold.
- */
-const readAdmittedCourtVocabulary = async (
+/** The counted vocabulary under the same source policy the search reads. */
+const readPublicCountedCourtVocabulary = async (
   country: string,
-): Promise<readonly string[]> => {
+): Promise<CountedCourtVocabulary> => {
   const excluded = await readNonRedistributableCaseLawSourceIds();
   if (Result.isError(excluded)) {
     return await Promise.reject(excluded.error);
   }
-  const vocabulary = await readCountedCourtVocabulary({
+  return await readCountedCourtVocabulary({
     caseLawDb: caseLawPublicReadDb,
     country,
     excludedSourceIds: excluded.value,
   });
-  switch (vocabulary.status) {
-    case "current":
-      return vocabulary.courts;
-    case "stale":
-    case "building":
-      return await Promise.reject(
-        new CourtVocabularyNotCurrent({
-          message: `The court counts are ${vocabulary.status}`,
-          status: vocabulary.status,
-        }),
-      );
-    default:
-      vocabulary satisfies never;
-      return panic("Unhandled court vocabulary status");
-  }
 };
 
+/**
+ * The courts a filter may name: those `list_case_law_courts` lists, under the
+ * same source policy the search reads, from counts current to the read. A
+ * court only a withheld source holds is not one, so a filter naming it is
+ * dropped like any court the country does not hold. Only a current answer is
+ * cached: a rejection never is.
+ */
 const readCachedCourtNames = async (
   country: string,
+  readVocabulary: (country: string) => Promise<CountedCourtVocabulary>,
 ): Promise<readonly string[]> =>
-  await courtNamesCache.read(
-    country,
-    async () => await readAdmittedCourtVocabulary(country),
-  );
+  await courtNamesCache.read(country, async () => {
+    const vocabulary = await readVocabulary(country);
+    switch (vocabulary.status) {
+      case "current":
+        return vocabulary.courts;
+      case "stale":
+      case "building":
+        return await Promise.reject(
+          new CourtVocabularyNotCurrent({
+            message: `The court counts are ${vocabulary.status}`,
+            status: vocabulary.status,
+          }),
+        );
+      default:
+        vocabulary satisfies never;
+        return panic("Unhandled court vocabulary status");
+    }
+  });
 
 /**
  * The country's admitted courts, or null when they cannot be read in time. A
@@ -563,8 +568,13 @@ const loadCaseLawCourtNames = async (
   context: McpRequestContext,
   country: string,
 ): Promise<readonly string[] | null> => {
+  const readVocabulary =
+    context.testDependencies?.readCountedCaseLawCourtVocabulary ??
+    readPublicCountedCourtVocabulary;
   const read =
-    context.testDependencies?.readCaseLawCourtNames ?? readCachedCourtNames;
+    context.testDependencies?.readCaseLawCourtNames ??
+    (async (named: string) =>
+      await readCachedCourtNames(named, readVocabulary));
   const courts = await runBoundedRequestStep(async () => await read(country), {
     label: "case-law-court-filter-vocabulary",
     budgetMs: COURT_NAMES_READ_BUDGET_MS,
