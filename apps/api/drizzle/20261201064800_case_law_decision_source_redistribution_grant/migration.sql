@@ -1,4 +1,4 @@
--- requires: 20261201024000_case_law_decision_source_redistribution
+-- requires: 20261201031600_case_law_decision_source_redistribution
 SET LOCAL lock_timeout = '5s';--> statement-breakpoint
 SET LOCAL statement_timeout = '30s';--> statement-breakpoint
 
