@@ -10,6 +10,9 @@ import type { ReadBudgetId } from "@/api/lib/db/read-budgets";
  *   rejects (another country, an unpublished or redacted row, a withheld
  *   source); `absent` is held by no row. A `LIMIT 1` existence probe is
  *   unbounded exactly on the last two, so they are the cases that bite.
+ *   `rare`, when given, is held in the requested scope by a few servable rows
+ *   among many servable rows holding other values: a walk that tests the
+ *   filter row by row reads all of those before it finds them.
  * - `membershipList`: a list of filter values, at length one (a held value)
  *   and at the schema's maximum three times: every value held, every value
  *   held only elsewhere, and every value held nowhere.
@@ -20,7 +23,13 @@ import type { ReadBudgetId } from "@/api/lib/db/read-budgets";
  * - `values`: any other input; each value is measured.
  */
 export type DimensionCase<Value> =
-  | { type: "membership"; hit: Value; elsewhere: Value; absent: Value }
+  | {
+      type: "membership";
+      hit: Value;
+      elsewhere: Value;
+      absent: Value;
+      rare?: Value;
+    }
   | {
       type: "membershipList";
       one: Value;
@@ -50,6 +59,7 @@ export type DimensionCaseName =
   | "hit"
   | "elsewhere"
   | "absent"
+  | "rare"
   | "one"
   | "max"
   | "max elsewhere"
@@ -72,6 +82,9 @@ export const dimensionCaseValues = <Value>(
         { name: "hit", value: dimension.hit },
         { name: "elsewhere", value: dimension.elsewhere },
         { name: "absent", value: dimension.absent },
+        ...(dimension.rare === undefined
+          ? []
+          : [{ name: "rare" as const, value: dimension.rare }]),
       ];
     case "membershipList":
       return [

@@ -138,6 +138,7 @@ const membership = <Value>(values: {
   hit: Value;
   elsewhere: Value;
   absent: Value;
+  rare?: Value;
 }) => ({ type: "membership" as const, ...values });
 
 /** Phrasings of one question, as an agent sends several. */

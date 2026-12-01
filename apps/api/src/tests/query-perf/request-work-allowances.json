@@ -82,5 +82,9 @@
       "prefix": "select \"id\" from \"case_law_published_decisions\" where ((\"case_law_published_decisions\".\"id\" in (((select \"id\" from \"case_law_published_decisions\" where regexp_replace(",
       "indexDescents": 3
     }
+  },
+  {
+    "id": "GET /v1/case/decisions decisionType rare",
+    "reason": "The listing walks the country's published decisions newest first and tests the decision type row by row, so a type held only by a decision older than every listable decision of other types is reached after reading all of them: the walk grows with the listable decisions. Bounding it needs an index the walk can range over by type, which the planner takes under real statistics."
   }
 ]

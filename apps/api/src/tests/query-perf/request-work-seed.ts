@@ -128,6 +128,9 @@ export const REQUEST_WORK_VALUES = {
     hit: "rozsudek",
     elsewhere: "usnesení",
     absent: "stanovisko",
+    // One servable decision, older than every listable decision of another
+    // type: a walk that tests the type row by row passes all of them first.
+    rare: "rozhodnutí",
   },
   sourceId: {
     hit: SOURCES.open,
@@ -145,6 +148,18 @@ const REQUEST_WORK_SERVABLE_DECISIONS = 2 * REQUEST_WORK_HOME_COURTS.length;
 // Large enough that a walk over any one rejected population, index pages
 // alone, grows by many times the judge's per-statement slack.
 const REQUEST_WORK_REJECTED_STEP = 30_000;
+/**
+ * Listable decisions per size step: servable rows at home, of a type no
+ * filter value names, older than the servable hits and newer than the rare
+ * one, so a filter tested row by row on a listing walk reads them all before
+ * it reaches the rare type. Each step is older than the one before and is
+ * written newest first, so the newest listable rows sit together on the
+ * same heap pages at every size.
+ */
+const REQUEST_WORK_LISTABLE_STEP = 6000;
+const REQUEST_WORK_LISTABLE_DECISION_TYPE = "nález";
+/** Older than every listable decision at every size step. */
+const REQUEST_WORK_RARE_DATE = "1990-01-01";
 
 const decisionId = (index: number) =>
   toSafeId<"caseLawDecision">(
@@ -266,8 +281,11 @@ export const seedRequestWorkCorpus = async (database: GatedTestDb) => {
       court: filedUnder,
       country: REQUEST_WORK_HOME,
       language: language.hit,
-      decisionType: decisionType.hit,
-      decisionDate: `2020-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
+      decisionType: index === 0 ? decisionType.rare : decisionType.hit,
+      decisionDate:
+        index === 0
+          ? REQUEST_WORK_RARE_DATE
+          : `2020-${String(1 + (index % 12)).padStart(2, "0")}-${String(1 + (index % 28)).padStart(2, "0")}`,
       fulltext:
         "Dovolací soud posoudil nárok na náhradu škody podle občanského zákoníku.",
       metadata: {},
@@ -403,17 +421,53 @@ export const growRejectedPopulations = async (
       redactedAt: population.publication === "redacted" ? REDACTED_AT : null,
     };
   });
-  for (let start = 0; start < rows.length; start += REJECTED_INSERT_CHUNK) {
-    // db-await-in-loop: a size step inserts in bounded chunks, one at a time.
-    await database
-      .insert(caseLawDecisions)
-      .values(rows.slice(start, start + REJECTED_INSERT_CHUNK));
+  const firstListable = (step - 1) * REQUEST_WORK_LISTABLE_STEP + 1;
+  const listable = Array.from(
+    { length: REQUEST_WORK_LISTABLE_STEP },
+    (_unused, offset) => {
+      const index = firstListable + offset;
+      return {
+        id: toSafeId<"caseLawDecision">(
+          `01990000-0e04-7000-8000-${index.toString(16).padStart(12, "0")}`,
+        ),
+        sourceId: SOURCES.open,
+        ...decisionDocketColumns({
+          caseNumber: `${String(index % 97)} Cdo ${String(index)}/2024`,
+          caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+          country: REQUEST_WORK_HOME,
+        }),
+        country: REQUEST_WORK_HOME,
+        court:
+          REQUEST_WORK_HOME_COURTS.at(
+            index % REQUEST_WORK_HOME_COURTS.length,
+          ) ?? panic("A listable decision has no court"),
+        language: language.hit,
+        decisionType: REQUEST_WORK_LISTABLE_DECISION_TYPE,
+        // Ten a day, newest first, ending before the servable hits.
+        decisionDate: Temporal.PlainDate.from("2019-12-31")
+          .subtract({ days: Math.floor((index - 1) / 10) })
+          .toString(),
+        metadata: {},
+      };
+    },
+  );
+  for (const population of [rows, listable]) {
+    for (
+      let start = 0;
+      start < population.length;
+      start += REJECTED_INSERT_CHUNK
+    ) {
+      // db-await-in-loop: a size step inserts in bounded chunks, one at a time.
+      await database
+        .insert(caseLawDecisions)
+        .values(population.slice(start, start + REJECTED_INSERT_CHUNK));
+    }
   }
   await foldPopulation(database);
   await settle(database);
 };
 
-/** Rows of each rejected population, to prove a size step grew every one. */
+/** Rows of each growing population, to prove a size step grew every one. */
 export const rejectedPopulationSizes = async (database: GatedTestDb) =>
   v.parse(
     v.object({
@@ -422,6 +476,7 @@ export const rejectedPopulationSizes = async (database: GatedTestDb) =>
       redacted: v.number(),
       abroad: v.number(),
       outside: v.number(),
+      listable: v.number(),
     }),
     executedRows(
       await database.execute(sql`
@@ -430,7 +485,8 @@ export const rejectedPopulationSizes = async (database: GatedTestDb) =>
           count(*) FILTER (WHERE metadata ? '_stellaPartialObservation')::integer AS "listingOnly",
           count(*) FILTER (WHERE redacted_at IS NOT NULL)::integer AS redacted,
           count(*) FILTER (WHERE country = ${REQUEST_WORK_ABROAD})::integer AS abroad,
-          count(*) FILTER (WHERE country = ${OUTSIDE})::integer AS outside
+          count(*) FILTER (WHERE country = ${OUTSIDE})::integer AS outside,
+          count(*) FILTER (WHERE decision_type = ${REQUEST_WORK_LISTABLE_DECISION_TYPE})::integer AS listable
         FROM case_law_decisions
       `),
     ).at(0),
