@@ -158,7 +158,7 @@ const isCourtTier = (value: string): value is CourtTier =>
  * is folded into the catch-all rather than dropped: a court the reader cannot
  * see is a court they cannot filter by.
  */
-export const orderCourtTiers = (
+const orderCourtTiers = (
   tiers: readonly { tierLabel: string; courts: readonly FacetSourceBucket[] }[],
 ): CourtTierBuckets[] => {
   // A bucket per tier up front, so every tier has a list to collect into and
@@ -199,7 +199,7 @@ const byYearDescending = (
   return left.value < right.value ? 1 : -1;
 };
 
-export const yearsNewestFirst = (
+const yearsNewestFirst = (
   years: readonly FacetSourceBucket[],
 ): FacetSourceBucket[] => years.toSorted(byYearDescending);
 
@@ -208,7 +208,7 @@ export const yearsNewestFirst = (
  * courts and reports no types or languages, so the popover shows the two
  * sections it can fill rather than four, two of them empty.
  */
-export const decisionFilterFacetsFromBrowse = (browse: {
+const decisionFilterFacetsFromBrowse = (browse: {
   court: readonly FacetSourceBucket[];
   year: readonly FacetSourceBucket[];
 }): DecisionFilterFacets => ({

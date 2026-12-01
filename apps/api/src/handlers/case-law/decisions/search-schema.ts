@@ -434,7 +434,7 @@ export const searchDecisionFacetsBodySchema = v.object({
   facets: searchFacetNamesSchema,
 });
 
-export const searchDecisionFacetsSuccessResponseSchema = v.object({
+const searchDecisionFacetsSuccessResponseSchema = v.object({
   facets: searchResultSetFacetsSchema,
   total: searchTotalSchema,
 });
