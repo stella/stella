@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { lintSingleRule } from "./lint-single-rule";
+import { lintSingleRule } from "./lint-single-rule.ts";
 
 const lint = async (source: string, sourcePath = "source.tsx") =>
   lintSingleRule("no-persisted-name-placeholders", source, { sourcePath });

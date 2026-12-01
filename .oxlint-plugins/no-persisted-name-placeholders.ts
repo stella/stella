@@ -1,6 +1,6 @@
 import { eslintCompatPlugin, type ESTree } from "@oxlint/plugins";
 
-import { isIdentifierReference, resolveVariable } from "./utils";
+import { isIdentifierReference, resolveVariable } from "./utils.ts";
 
 const NAME_PLACEHOLDER_KEYS = new Set([
   "common.newMatter",

@@ -51,7 +51,7 @@ test("clears a task name and queues the new title for search", async () => {
     }),
     update: () => ({
       set: (values: Record<string, unknown>) => {
-        writtenNames.push(values.name);
+        writtenNames.push(values["name"]);
         return {
           where: () => ({ returning: async () => [{ id: taskId }] }),
         };

@@ -280,7 +280,7 @@ describe("createTaskHandler validation", () => {
             assigneeRows.push(...(Array.isArray(values) ? values : [values]));
           }
           if (table === entities && !Array.isArray(values)) {
-            storedNames.push(values.name);
+            storedNames.push(values["name"]);
           }
           return table === entityVersions
             ? entityVersionInsertResult(values)
