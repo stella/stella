@@ -13,11 +13,13 @@ import {
 import { cn } from "@stll/ui/utils";
 
 import { declaredBreadcrumbs } from "@/components/breadcrumbs/app-breadcrumbs.logic";
+import type { DeclaredBreadcrumb } from "@/components/breadcrumbs/app-breadcrumbs.logic";
 import { ChatBreadcrumb } from "@/components/breadcrumbs/chat-breadcrumb";
 import { ClausesBreadcrumb } from "@/components/breadcrumbs/clauses-breadcrumb";
 import { ContactBreadcrumb } from "@/components/breadcrumbs/contact-breadcrumb";
 import { PdfBreadcrumb } from "@/components/breadcrumbs/pdf-breadcrumb";
 import { PlaybooksBreadcrumb } from "@/components/breadcrumbs/playbooks-breadcrumb";
+import { SearchViewBreadcrumb } from "@/components/breadcrumbs/search-view-breadcrumb";
 import { BreadcrumbLink } from "@/components/breadcrumbs/shared";
 import {
   SkillBreadcrumb,
@@ -26,7 +28,6 @@ import {
 import { TemplatesBreadcrumb } from "@/components/breadcrumbs/templates-breadcrumb";
 import { WorkspaceBreadcrumb } from "@/components/breadcrumbs/workspace-breadcrumb";
 import { getTranslator } from "@/i18n/i18n-store";
-import type { RouteBreadcrumb } from "@/routes/-route-presentation";
 
 /*
  * On a phone the header actions leave the trail too little room, so every
@@ -58,15 +59,19 @@ export const AppBreadcrumbs = () => {
   const t = getTranslator();
   const matches = useMatches();
 
-  const breadcrumbs = declaredBreadcrumbs(matches).map(
-    ({ decision, key }) =>
+  const declared = declaredBreadcrumbs(matches);
+  const breadcrumbs = declared.map(
+    ({ decision, key }, index) =>
       [
         key,
-        renderBreadcrumb(
+        renderBreadcrumb({
           decision,
-          matches.at(-1)?.params ?? {},
-          decision.type === "label" ? t(decision.labelKey) : undefined,
-        ),
+          params: matches.at(-1)?.params ?? {},
+          translatedLabel:
+            decision.type === "label" ? t(decision.labelKey) : undefined,
+          beforeSearchView:
+            declared.at(index + 1)?.decision.type === "search-view",
+        }),
       ] as const,
   );
 
@@ -88,13 +93,27 @@ export const AppBreadcrumbs = () => {
   );
 };
 
-function renderBreadcrumb(
-  decision: Exclude<RouteBreadcrumb, { type: "inherit" } | { type: "none" }>,
-  params: Record<string, string | undefined>,
-  translatedLabel: string | undefined,
-) {
+function renderBreadcrumb({
+  beforeSearchView,
+  decision,
+  params,
+  translatedLabel,
+}: {
+  decision: DeclaredBreadcrumb;
+  params: Record<string, string | undefined>;
+  translatedLabel: string | undefined;
+  /** The next crumb is a view this route's search opened. */
+  beforeSearchView: boolean;
+}) {
   if (decision.type === "label") {
-    return <BreadcrumbLink to={decision.to}>{translatedLabel}</BreadcrumbLink>;
+    return (
+      <BreadcrumbLink activeWithoutSearch={beforeSearchView} to={decision.to}>
+        {translatedLabel}
+      </BreadcrumbLink>
+    );
+  }
+  if (decision.type === "search-view") {
+    return <SearchViewBreadcrumb view={decision.view} />;
   }
   if (decision.type === "entity") {
     if (decision.entity === "pdf") {

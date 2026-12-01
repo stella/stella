@@ -68,12 +68,9 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import { SsoDomains } from "./sso-domains";
+import { SSO_PROTOCOL_NAMES } from "./sso-providers";
 import { parseSeatLimitInput, scimBaseUrl } from "./sso-setup.logic";
-import {
-  CopyValueField,
-  SSO_PROTOCOL_NAMES,
-  ssoAuthOrigin,
-} from "./sso-shared";
+import { CopyValueField, ssoAuthOrigin } from "./sso-shared";
 
 type Refresh = () => Promise<void>;
 

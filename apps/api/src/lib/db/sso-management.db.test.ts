@@ -144,9 +144,7 @@ describe("sso-management", () => {
     );
     expect(requireBeforeProvider.isErr()).toBe(true);
     if (requireBeforeProvider.isErr()) {
-      expect(requireBeforeProvider.error.reason).toBe(
-        "provider_required_to_enforce",
-      );
+      expect(requireBeforeProvider.error.reason).toBe("sso_provider_required");
     }
 
     // Unverified domains are rejected before persisting a provider.
@@ -220,6 +218,16 @@ describe("sso-management", () => {
       requirement: "required",
     });
     expect(blockedUnbound.isErr()).toBe(true);
+    if (blockedUnbound.isErr()) {
+      expect(blockedUnbound.error.reason).toBe("sso_members_not_signed_in");
+    }
+    const beforeBinding = await readOrganizationSsoSettings(
+      testDb,
+      orgId,
+      urls,
+    );
+    expect(beforeBinding.organizationName).toBe("Northwind");
+    expect(beforeBinding.membersWithoutSsoCount).toBe(1);
 
     // Bind the existing member to the SSO provider -> now required succeeds.
     await testDb.insert(account).values({
@@ -253,6 +261,7 @@ describe("sso-management", () => {
     // Read settings returns masked summary and member listing works only for members.
     const settings = await readOrganizationSsoSettings(testDb, orgId, urls);
     expect(settings.requirement).toBe("required");
+    expect(settings.membersWithoutSsoCount).toBe(0);
     expect(settings.providers).toHaveLength(1);
     expect(JSON.stringify(settings)).not.toContain("super-secret-value");
 

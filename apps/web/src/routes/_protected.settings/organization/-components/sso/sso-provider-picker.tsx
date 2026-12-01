@@ -20,34 +20,15 @@ import { SearchField } from "@stll/ui/search-field";
 
 import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { CopyControl } from "@/components/copy-control";
-import type { TranslationKey } from "@/i18n/types";
 import { SettingsPageHeader } from "@/routes/_protected.settings/-components/settings-page-header.pending";
+import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
+
 import {
-  SSO_SETUP_KIND,
-  SSO_SETUP_PICKER,
-} from "@/routes/_protected.settings/-organization.sso-search.logic";
-import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
-
+  SSO_GENERIC_PROVIDERS,
+  SSO_NAMED_PROVIDERS,
+  SSO_PROTOCOL_NAMES,
+} from "./sso-providers";
 import { providerPickerView } from "./sso-setup.logic";
-import { SSO_NAMED_PROVIDERS, SSO_PROTOCOL_NAMES } from "./sso-shared";
-
-/** The guides for providers stella has no logo for, by protocol. */
-const GENERIC_PROVIDERS = [
-  {
-    kind: SSO_SETUP_KIND.saml,
-    title: "settings.organization.sso.picker.otherSaml",
-    hint: "settings.organization.sso.picker.otherSamlHint",
-  },
-  {
-    kind: SSO_SETUP_KIND.oidc,
-    title: "settings.organization.sso.picker.otherOidc",
-    hint: "settings.organization.sso.picker.otherOidcHint",
-  },
-] as const satisfies readonly {
-  kind: SsoSetupKind;
-  title: TranslationKey;
-  hint: TranslationKey;
-}[];
 
 /** The shareable address of this picker, for another administrator. */
 const pickerLink = (): string => {
@@ -76,11 +57,11 @@ export const SsoProviderPicker = () => {
   const genericView = providerPickerView({
     namedMatches: named.length,
     genericMatches: filterBySearchQuery({
-      items: GENERIC_PROVIDERS,
+      items: SSO_GENERIC_PROVIDERS,
       fields: (provider) => [t(provider.title), t(provider.hint)],
       query,
     }),
-    generic: GENERIC_PROVIDERS,
+    generic: SSO_GENERIC_PROVIDERS,
   });
 
   return (

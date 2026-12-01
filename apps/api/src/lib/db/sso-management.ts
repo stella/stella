@@ -1,5 +1,14 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  notExists,
+  sql,
+} from "drizzle-orm";
 import type { PgAsyncDatabase, PgQueryResultHKT } from "drizzle-orm/pg-core";
 import { randomBytes } from "node:crypto";
 
@@ -143,7 +152,8 @@ export class SsoManagementError extends TaggedError("sso_management_error")<{
     | "invalid_config"
     | "provider_not_found"
     | "last_provider_while_required"
-    | "provider_required_to_enforce"
+    | "sso_provider_required"
+    | "sso_members_not_signed_in"
     | "domain_already_exists"
     | "domain_not_found"
     | "domain_verified_elsewhere";
@@ -284,6 +294,38 @@ const toDomainSummary = (
   };
 };
 
+/**
+ * How many of the organization's members have no account bound to any of its
+ * identity providers yet: each must sign in through SSO once before the
+ * organization can require it. With no provider, every member counts.
+ */
+export const countMembersWithoutSsoAccount = async (
+  db: Pick<SsoManagementDb, "select">,
+  organizationId: SafeId<"organization">,
+): Promise<number> => {
+  const rows = await db
+    .select({ total: count() })
+    .from(member)
+    .where(
+      and(
+        eq(member.organizationId, organizationId),
+        notExists(
+          db
+            .select({ bound: sql`1` })
+            .from(account)
+            .innerJoin(ssoProvider, eq(account.ssoProviderId, ssoProvider.id))
+            .where(
+              and(
+                eq(account.userId, member.userId),
+                eq(ssoProvider.organizationId, organizationId),
+              ),
+            ),
+        ),
+      ),
+    );
+  return rows.at(0)?.total ?? 0;
+};
+
 export const readOrganizationSsoSettings = async (
   db: SsoManagementDb,
   organizationId: SafeId<"organization">,
@@ -295,6 +337,8 @@ export const readOrganizationSsoSettings = async (
     domainRead,
     activeSeatCount,
     pendingMembers,
+    membersWithoutSsoCount,
+    organizationRows,
   ] = await withAggregateTransaction(
     db,
     async (tx) =>
@@ -326,6 +370,12 @@ export const readOrganizationSsoSettings = async (
         ),
         countOrganizationActiveSeats(tx, organizationId),
         listOrganizationPendingSsoMembers(tx, organizationId),
+        countMembersWithoutSsoAccount(tx, organizationId),
+        tx
+          .select({ name: organization.name })
+          .from(organization)
+          .where(eq(organization.id, organizationId))
+          .limit(1),
       ]),
   );
   const providerRows =
@@ -342,7 +392,11 @@ export const readOrganizationSsoSettings = async (
     requirement: policy?.requirement ?? DEFAULT_ORGANIZATION_SSO_REQUIREMENT,
     provisioningMode: policy?.provisioningMode ?? "invite_only",
     seatLimit: policy?.seatLimit ?? null,
+    organizationName:
+      organizationRows.at(0)?.name ??
+      panic("SSO settings read for an organization that does not exist"),
     activeSeatCount,
+    membersWithoutSsoCount,
     providers: providerRows.map((row) => toProviderSummary(row, urls)),
     domains: domainRows.map(toDomainSummary),
     pendingMembers,
@@ -736,42 +790,22 @@ export const updateOrganizationSsoRequirement = async (
           new SsoManagementError({
             message:
               "Configure at least one SSO identity provider before requiring SSO",
-            reason: "provider_required_to_enforce",
+            reason: "sso_provider_required",
           }),
         );
       }
-      const orgMembers = await tx
-        .select({ userId: member.userId })
-        .from(member)
-        .where(eq(member.organizationId, params.organizationId));
-      if (orgMembers.length > 0) {
-        const providerIds = providers.map((row) => row.id);
-        const boundAccounts = await tx
-          .select({ userId: account.userId })
-          .from(account)
-          .where(
-            and(
-              inArray(account.ssoProviderId, providerIds),
-              inArray(
-                account.userId,
-                orgMembers.map((row) => row.userId),
-              ),
-            ),
-          )
-          .limit(orgMembers.length);
-        const boundUserIds = new Set(boundAccounts.map((row) => row.userId));
-        const unboundCount = orgMembers.filter(
-          (row) => !boundUserIds.has(row.userId),
-        ).length;
-        if (unboundCount > 0) {
-          return Result.err(
-            new SsoManagementError({
-              message:
-                "All existing organization members must have a bound SSO account before requiring SSO",
-              reason: "provider_required_to_enforce",
-            }),
-          );
-        }
+      const withoutSso = await countMembersWithoutSsoAccount(
+        tx,
+        params.organizationId,
+      );
+      if (withoutSso > 0) {
+        return Result.err(
+          new SsoManagementError({
+            message:
+              "All existing organization members must have a bound SSO account before requiring SSO",
+            reason: "sso_members_not_signed_in",
+          }),
+        );
       }
     }
 
