@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 8.9.4
+
+### Patch Changes
+
+- [#9960](https://github.com/stella/stella/pull/9960) [`b6d8c20`](https://github.com/stella/stella/commit/b6d8c204f15953cd2bd3608cd537a376bc7e099e) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Support empty task names in the task command and render unnamed tasks with a localized label in the shared UI.
+
 ## 8.9.3
 
 ### Patch Changes
