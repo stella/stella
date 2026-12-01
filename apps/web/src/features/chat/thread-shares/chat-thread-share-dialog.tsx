@@ -115,9 +115,7 @@ const ChatThreadShareDialogBody = ({
 
   const shares = sharesView.type === "items" ? sharesView.items : null;
   const organizationMembers =
-    organizationView.type === "items" && organizationView.items !== null
-      ? organizationView.items.members
-      : [];
+    organizationView.type === "items" ? organizationView.items.members : [];
   const isMatterChat = threadRef.scope === "workspace";
 
   const share = (change: PendingFirstShare) => {
