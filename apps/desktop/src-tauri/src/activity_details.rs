@@ -295,71 +295,86 @@ pub(crate) fn sanitized_details(
 }
 
 /// The focused window of process `process_id`, read within the platform's
-/// bounded calls and sanitized for `owner`. A password manager's window is
-/// not read at all.
+/// bounded calls and sanitized for `owner`; empty when the read failed. A
+/// password manager's window is not read at all.
+pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
+  read_focused_window(owner, process_id).unwrap_or_default()
+}
+
+/// [`focused_window`], or `None` when the window did not answer in time or
+/// the read failed, which says nothing about its title or document. Windows
+/// serves captions from its own cache, so a busy app still answers there.
 #[cfg_attr(
   not(any(target_os = "macos", target_os = "windows")),
   allow(unused_variables, reason = "no window details on this platform")
 )]
-pub(crate) fn focused_window(owner: WindowOwner, process_id: i64) -> WindowDetails {
+#[cfg_attr(
+  not(target_os = "macos"),
+  allow(
+    clippy::unnecessary_wraps,
+    reason = "only the macOS read can fail to answer"
+  )
+)]
+fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDetails> {
   if owner == WindowOwner::PasswordManager {
-    return WindowDetails::default();
+    return Some(WindowDetails::default());
   }
   #[cfg(target_os = "macos")]
   {
+    // A process id macOS cannot have names no window.
+    let Ok(process_id) = i32::try_from(process_id) else {
+      return Some(WindowDetails::default());
+    };
     // Only a browser's identifier can name a private window, so no other
     // app's window pays for the extra read.
-    let Some(details) = i32::try_from(process_id).ok().and_then(|process_id| {
-      stella_desktop_macos::focused_window_details(
-        process_id,
-        owner == WindowOwner::Browser,
-      )
-    }) else {
-      return WindowDetails::default();
-    };
+    let details = stella_desktop_macos::focused_window_details(
+      process_id,
+      owner == WindowOwner::Browser,
+    )?;
     if details
       .window_identifier
       .as_deref()
       .is_some_and(|identifier| is_private_window_identifier(owner, identifier))
     {
-      return PRIVATE;
+      return Some(PRIVATE);
     }
-    sanitized_details(owner, details.window_title, details.document)
+    Some(sanitized_details(
+      owner,
+      details.window_title,
+      details.document,
+    ))
   }
   #[cfg(target_os = "windows")]
   {
     // A Windows window has no identifier that names a private window, and
     // UI Automation gives top-level browser windows none: the caption is
     // all there is.
-    sanitized_details(
+    Some(sanitized_details(
       owner,
       u32::try_from(process_id)
         .ok()
         .and_then(stella_desktop_macos::focused_window_title),
       None,
-    )
+    ))
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-  WindowDetails::default()
+  Some(WindowDetails::default())
 }
 
+/// The foreground app's window details; `None` when the window did not
+/// answer (see [`read_focused_window`]).
 pub fn capture(
   foreground: &ForegroundApp,
   browser_titles_enabled: bool,
-) -> WindowDetails {
+) -> Option<WindowDetails> {
   let owner = WindowOwner::of(
     foreground.identifier.as_deref().unwrap_or(""),
     &foreground.name,
   );
   if !browser_titles_enabled && owner == WindowOwner::Browser {
-    return WindowDetails::default();
+    return Some(WindowDetails::default());
   }
-  #[cfg(any(target_os = "macos", target_os = "windows"))]
-  {
-    focused_window(owner, i64::from(foreground.process_id))
-  }
-  #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-  WindowDetails::default()
+  read_focused_window(owner, i64::from(foreground.process_id))
 }
 
 pub fn access_status(enabled: bool) -> ActivityDetailsAccess {
