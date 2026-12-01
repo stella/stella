@@ -820,6 +820,7 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/web/src/env-schema.ts",
     "packages/api-contract/src/api-date.ts",
     "packages/api-contract/src/outlook-client.ts",
+    "packages/api-contract/src/public-site.ts",
     "packages/api-contract/src/safe-id.ts",
     "packages/api-contract/src/visual-preview.ts",
     "packages/auth-model/src/contract.ts",
