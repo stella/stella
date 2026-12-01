@@ -21,11 +21,7 @@ import {
   subdivisionOrderOf,
   type WorkIdentifier,
 } from "./provision-citation-profile";
-import {
-  type AdmittedProfile,
-  assertAdmittedProfile,
-  provisionCitationProfileFor,
-} from "./provision-citation-profiles";
+import { provisionCitationProfileFor } from "./provision-citation-profiles";
 
 /**
  * The provision a caller asks about, read from how a lawyer types it:
@@ -67,11 +63,6 @@ export type ProvisionCitationResolution =
       candidates: readonly { work: WorkIdentifier; workIdentifier: string }[];
     }
   | { status: "unit_mismatch"; work: WorkIdentifier; workIdentifier: string };
-
-type ResolveOptions = ResolveWithProfileOptions & {
-  /** Only an admitted profile: this resolver serves request paths. */
-  profile: AdmittedProfile;
-};
 
 type ResolveWithProfileOptions = {
   text: string;
@@ -471,7 +462,7 @@ const readNamedAct = (
     : { kind: "works", works, units };
 };
 
-type ProvisionPath = Pick<
+export type ProvisionPath = Pick<
   ResolvedProvisionCitation,
   "unit" | "section" | "sectionSuffix" | "subsection" | "letter" | "point"
 >;
@@ -866,22 +857,10 @@ const resolveAct = (
  * identity the corpus links decisions to.
  */
 /**
- * Read one provision citation for a request: the case-law provision filter,
- * the law resolver, anything a user's input reaches. It takes only an
- * admitted profile, so a jurisdiction whose profile only parses cannot be
- * resolved on a request path.
- */
-export const resolveProvisionCitation = (
-  options: ResolveOptions,
-): ProvisionCitationResolution => {
-  assertAdmittedProfile(options.profile);
-  return resolveProvisionCitationWithProfile(options);
-};
-
-/**
  * The same reader over any profile, admitted or not: for tools, tests and
  * offline measurement only, through the `provision-citation-resolve-tools`
- * entry. No shipped workspace imports that entry; a test scans for it.
+ * entry; request paths read through `provision-citation-resolve`, which
+ * admits only the admitted registry's own profiles.
  */
 export const resolveProvisionCitationWithProfile = ({
   text,
@@ -1032,7 +1011,7 @@ export const resolveActCitation = ({
   text,
   profile,
   citedOn,
-}: ResolveOptions): ActCitationResolution => {
+}: ResolveWithProfileOptions): ActCitationResolution => {
   const resolver = compiledFor(profile);
   const normalized = normalize(text);
   const section = resolver.section.exec(normalized);

@@ -20,6 +20,7 @@ import {
   PROFILED_PROVISION_PROFILES,
   provisionCitationProfileFor,
 } from "./provision-citation-profiles";
+import * as facade from "./provision-citation-resolve";
 import { resolveProvisionCitation } from "./provision-citation-resolve";
 
 const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/u;
@@ -137,4 +138,68 @@ describe("admission is a runtime fact, not only a type", () => {
     > = PROFILED_PROVISION_PROFILES;
     expect([writerProfiles, wrong]).toHaveLength(2);
   });
+});
+
+describe("every profile-taking reader of the public entry refuses an unregistered profile", () => {
+  const copy: AdmittedProfile = { ...ADMITTED_PROVISION_PROFILES.CZE };
+  const real = ADMITTED_PROVISION_PROFILES.CZE;
+  const path = {
+    unit: "section",
+    section: 1,
+    sectionSuffix: null,
+    subsection: null,
+    letter: null,
+    point: null,
+  } as const;
+  const subdivision = {
+    subsection: "1",
+    letter: null,
+    point: null,
+  } as const;
+
+  // One call per function the public entry exports, with the profile it is
+  // given. A new export fails the coverage check below until it is listed
+  // here, or named as taking no profile.
+  const CALLS = {
+    resolveProvisionCitation: (profile: AdmittedProfile) =>
+      facade.resolveProvisionCitation({
+        text: "§ 1 OZ",
+        profile,
+        citedOn: "2026-01-01",
+      }),
+    resolveActCitation: (profile: AdmittedProfile) =>
+      facade.resolveActCitation({
+        text: "zákon č. 89/2012 Sb.",
+        profile,
+        citedOn: "2026-01-01",
+      }),
+    readSectionSubdivisions: (profile: AdmittedProfile) =>
+      facade.readSectionSubdivisions("odst. 1", profile),
+    renderProvisionAnchor: (profile: AdmittedProfile) =>
+      facade.renderProvisionAnchor(profile, path),
+    renderSubdivisionCitation: (profile: AdmittedProfile) =>
+      facade.renderSubdivisionCitation(profile, subdivision),
+    nominativeTitle: (profile: AdmittedProfile) =>
+      facade.nominativeTitle("zákona o obcích", profile),
+  } as const;
+  /** Takes a jurisdiction code and reads the admitted lookup itself. */
+  const TAKES_NO_PROFILE = ["anchorProvisionCitation"];
+
+  test("lists every exported function", () => {
+    const exported = Object.entries(facade)
+      .filter(([, value]) => typeof value === "function")
+      .map(([name]) => name)
+      .toSorted();
+    expect(exported).toEqual(
+      [...Object.keys(CALLS), ...TAKES_NO_PROFILE].toSorted(),
+    );
+  });
+
+  test.each(Object.entries(CALLS))(
+    "%s refuses a copy and reads the registered one",
+    (_name, call) => {
+      expect(() => call(copy)).toThrow(/not an admitted registry profile/u);
+      expect(() => call(real)).not.toThrow();
+    },
+  );
 });

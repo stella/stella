@@ -72,7 +72,7 @@ type LawProfile = {
   gazette: (typeof PROVISION_CITATION_GRAMMARS)[AdmittedProvisionJurisdiction]["gazette"];
 };
 
-export const LAW_PROFILES = {
+const LAW_PROFILE_ENTRIES = {
   CZE: {
     citation: ADMITTED_PROVISION_PROFILES.CZE,
     queryCountry: "cze",
@@ -84,6 +84,22 @@ export const LAW_PROFILES = {
     gazette: PROVISION_CITATION_GRAMMARS.SVK.gazette,
   },
 } as const satisfies Record<AdmittedProvisionJurisdiction, LawProfile>;
+
+/**
+ * The law resolvers' profiles, frozen: each entry reads with the admitted
+ * registry's own profile object, checked once here, and nothing can swap one
+ * afterwards.
+ */
+export const LAW_PROFILES: Readonly<
+  Record<AdmittedProvisionJurisdiction, Readonly<LawProfile>>
+> = Object.freeze(
+  Object.fromEntries(
+    Object.entries(LAW_PROFILE_ENTRIES).map(([jurisdiction, profile]) => [
+      jurisdiction,
+      Object.freeze({ ...profile }),
+    ]),
+  ) as Record<AdmittedProvisionJurisdiction, Readonly<LawProfile>>,
+);
 
 // The law resolvers read with the admitted registry's own profile objects.
 for (const { citation } of Object.values(LAW_PROFILES)) {

@@ -18,7 +18,7 @@ import { ADMITTED_PROVISION_PROFILES } from "./provision-citation-profiles";
 import {
   nominativeTitle,
   resolveActCitation,
-} from "./provision-citation-resolve";
+} from "./provision-citation-resolve-tools";
 
 const CITED_ON = "2026-10-06";
 

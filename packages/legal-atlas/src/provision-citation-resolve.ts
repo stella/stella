@@ -1,18 +1,82 @@
 /**
- * The provision citation readers request paths use. Every reader here that
- * takes a profile to resolve a citation takes an admitted one; the reader
- * over any profile lives in `provision-citation-resolve-tools`, for tests,
- * tools and offline measurement, and no shipped code imports it.
+ * The provision citation readers request paths and writers use. Every
+ * reader here that takes a profile admits it first, in one place
+ * (`admitted`): a profile that is not one of the admitted registry's own
+ * objects is refused before any reader is compiled for it. The readers over
+ * any profile live in `provision-citation-resolve-tools`, for tests, tools
+ * and offline measurement; the ownership lint keeps shipped modules off
+ * that entry and off the core.
  */
-export {
-  anchorProvisionCitation,
-  nominativeTitle,
-  type ProvisionCitationResolution,
-  readSectionSubdivisions,
-  renderProvisionAnchor,
-  renderSubdivisionCitation,
-  resolveActCitation,
-  type ResolvedProvisionCitation,
-  resolveProvisionCitation,
+import {
+  type AdmittedProfile,
+  assertAdmittedProfile,
+} from "./provision-citation-profiles";
+import {
+  nominativeTitle as nominativeTitleWithProfile,
+  type ProvisionPath,
+  readSectionSubdivisions as readSectionSubdivisionsWithProfile,
+  renderProvisionAnchor as renderProvisionAnchorWithProfile,
+  renderSubdivisionCitation as renderSubdivisionCitationWithProfile,
+  resolveActCitation as resolveActCitationWithProfile,
+  resolveProvisionCitationWithProfile,
   type SubdivisionPath,
 } from "./provision-citation-resolve-core";
+
+export {
+  anchorProvisionCitation,
+  type ProvisionCitationResolution,
+  type ResolvedProvisionCitation,
+  type SubdivisionPath,
+} from "./provision-citation-resolve-core";
+
+/** The one gate every profile-taking reader below passes through. */
+const admitted = (profile: AdmittedProfile): AdmittedProfile => {
+  assertAdmittedProfile(profile);
+  return profile;
+};
+
+type ReadOptions = {
+  text: string;
+  profile: AdmittedProfile;
+  /** The date the citation is read for (ISO). */
+  citedOn: string;
+};
+
+/** One provision citation, read with an admitted profile. */
+export const resolveProvisionCitation = (options: ReadOptions) =>
+  resolveProvisionCitationWithProfile({
+    ...options,
+    profile: admitted(options.profile),
+  });
+
+/** One act citation, read with an admitted profile. */
+export const resolveActCitation = (options: ReadOptions) =>
+  resolveActCitationWithProfile({
+    ...options,
+    profile: admitted(options.profile),
+  });
+
+/** The subdivisions after a section number, read with an admitted profile. */
+export const readSectionSubdivisions = (
+  text: string,
+  profile: AdmittedProfile,
+): SubdivisionPath | null =>
+  readSectionSubdivisionsWithProfile(text, admitted(profile));
+
+/** A provision path as its publisher's anchor, by an admitted profile. */
+export const renderProvisionAnchor = (
+  profile: AdmittedProfile,
+  path: ProvisionPath,
+): string => renderProvisionAnchorWithProfile(admitted(profile), path);
+
+/** A subdivision path as printed, by an admitted profile. */
+export const renderSubdivisionCitation = (
+  profile: AdmittedProfile,
+  path: SubdivisionPath,
+): string => renderSubdivisionCitationWithProfile(admitted(profile), path);
+
+/** A declined title back in the nominative, by an admitted profile. */
+export const nominativeTitle = (
+  name: string,
+  profile: AdmittedProfile,
+): string | null => nominativeTitleWithProfile(name, admitted(profile));

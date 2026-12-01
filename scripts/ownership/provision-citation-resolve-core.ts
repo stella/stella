@@ -1,0 +1,30 @@
+import type { OwnershipEntry } from "../ownership-types.ts";
+
+export default {
+  id: "provision-citation-resolve-core",
+  capability:
+    "The provision citation reader's implementation behind its entries",
+  owner: ["packages/legal-atlas/src/provision-citation-resolve-core.ts"],
+  summary:
+    "The reader's implementation is read only through its two entries: the " +
+    "admitted `provision-citation-resolve` and the tools-only " +
+    "`provision-citation-resolve-tools`. The package's export map does not " +
+    "list the core.",
+  enforcement: {
+    kind: "import",
+    specifiers: [
+      "@stll/legal-atlas/provision-citation-resolve-core",
+      "packages/legal-atlas/src/provision-citation-resolve-core",
+    ],
+    allowed: [
+      {
+        path: "packages/legal-atlas/src/provision-citation-resolve.ts",
+        reason: "The admitted entry re-exports the gated readers.",
+      },
+      {
+        path: "packages/legal-atlas/src/provision-citation-resolve-tools.ts",
+        reason: "The tools entry re-exports the reader over any profile.",
+      },
+    ],
+  },
+} as const satisfies OwnershipEntry;

@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
 
 import { CASE_LAW_JURISDICTIONS } from "@stll/api-contract/case-law-jurisdictions";
 import { PROVISION_LINK_CAPABILITIES } from "@stll/api-contract/provision-link-capability";
@@ -152,44 +151,4 @@ const NAMED_NOT_COMPARED = [
 
 test("the inventory of places not compared is stated", () => {
   expect(NAMED_NOT_COMPARED).toHaveLength(4);
-});
-
-/**
- * The reader over any profile lives in its own entry,
- * `@stll/legal-atlas/provision-citation-resolve-tools`, over the package's
- * private `provision-citation-resolve-core`. No shipped source in any
- * workspace may import either, by any specifier: a re-export or an alias
- * would have to name one of them, so the scan reads import specifiers, not
- * identifiers. Only the two entry files themselves read the core.
- */
-const UNGATED_SPECIFIER =
-  /(?:^|\/)provision-citation-resolve-(?:tools|core)(?:\.ts)?$/u;
-const ENTRY_FILES = new Set([
-  "packages/legal-atlas/src/provision-citation-resolve.ts",
-  "packages/legal-atlas/src/provision-citation-resolve-tools.ts",
-]);
-const SPECIFIER =
-  /(?:from\s*|import\s*\(\s*|require\s*\(\s*|import\s+)["'](?<specifier>[^"']+)["']/gu;
-const NOT_SHIPPED =
-  /\.(?:test|spec)\.[cm]?[jt]sx?$|test-support|__fixtures__|\/fixtures?\//u;
-
-test("no shipped source in any workspace imports the ungated provision reader", () => {
-  const root = `${import.meta.dir}/../../../../..`;
-  const listed = Bun.spawnSync(["git", "ls-files", "--", "apps", "packages"], {
-    cwd: root,
-  });
-  expect(listed.exitCode).toBe(0);
-  const offenders = listed.stdout
-    .toString()
-    .split("\n")
-    .filter((path) => /\.[cm]?[jt]sx?$/u.test(path))
-    .filter((path) => !NOT_SHIPPED.test(path) && !ENTRY_FILES.has(path))
-    .flatMap((path) => {
-      const source = readFileSync(`${root}/${path}`, "utf-8");
-      return [...source.matchAll(SPECIFIER)]
-        .map((match) => match.groups?.["specifier"] ?? "")
-        .filter((specifier) => UNGATED_SPECIFIER.test(specifier))
-        .map((specifier) => `${path}: ${specifier}`);
-    });
-  expect(offenders).toEqual([]);
 });
