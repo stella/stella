@@ -287,9 +287,7 @@
     "snoozeTomorrow": "حتى الغد",
     "snoozedUntil": "مؤجل حتى {date}",
     "suggestion": {
-      "assign": "إسناد",
-      "createDeadline": "إنشاء موعد نهائي",
-      "createTask": "إنشاء مهمة"
+      "assign": "إسناد"
     },
     "verdict": {
       "safe": "آمن"
@@ -428,6 +426,7 @@
     "linkedEntities": "العناصر المرتبطة",
     "myTasksTitle": "مهامي",
     "myWorkTitle": "عملي",
+    "newDeadline": "موعد نهائي جديد",
     "newTask": "مهمة جديدة",
     "noActivity": "لا يوجد نشاط بعد",
     "noAssignees": "لا يوجد متعاونون",

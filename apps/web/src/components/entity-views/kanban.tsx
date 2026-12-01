@@ -85,6 +85,7 @@ export const EntityViewKanban = ({
     });
   });
   const canUpdate = usePermissions({ entity: ["update"] });
+  const canCreate = usePermissions({ entity: ["create"] });
   const pendingRef = useRef(new Set<string>());
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
   const sourceSchema = useEntityViewGroupingSchema(rows);
@@ -207,7 +208,11 @@ export const EntityViewKanban = ({
     laneValue: string | null,
   ) => {
     const { column } = cell.coordinate;
-    if (column.type !== "group" || subgroupId === ENTITY_VIEW_GROUP.AUTHOR) {
+    if (
+      !canCreate ||
+      column.type !== "group" ||
+      subgroupId === ENTITY_VIEW_GROUP.AUTHOR
+    ) {
       return null;
     }
     if (

@@ -287,9 +287,7 @@
     "snoozeTomorrow": "Até amanhã",
     "snoozedUntil": "Adiado até {date}",
     "suggestion": {
-      "assign": "Atribuir",
-      "createDeadline": "Criar prazo",
-      "createTask": "Criar tarefa"
+      "assign": "Atribuir"
     },
     "verdict": {
       "safe": "Seguro"
@@ -428,6 +426,7 @@
     "linkedEntities": "Itens vinculados",
     "myTasksTitle": "Minhas tarefas",
     "myWorkTitle": "Meu trabalho",
+    "newDeadline": "Novo prazo",
     "newTask": "Nova tarefa",
     "noActivity": "Ainda não há atividade",
     "noAssignees": "Sem colaboradores",
