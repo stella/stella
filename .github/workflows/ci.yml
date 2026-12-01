@@ -5332,8 +5332,11 @@ jobs:
           fi
 
       # The recorder uses this exact setup, build artifact, seed and browser.
+      # Setup measures 106 to 135 s; one cold service-image pull alone can
+      # take over two minutes, so the deadline leaves room for that while
+      # still stopping a stack that never comes up.
       - name: Setup production browser stack
-        timeout-minutes: 3
+        timeout-minutes: 5
         id: e2e-stack
         uses: ./.github/actions/setup-production-e2e
         with:
