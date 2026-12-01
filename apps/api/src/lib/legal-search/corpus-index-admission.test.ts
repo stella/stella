@@ -364,6 +364,33 @@ test("an unmeasured queue never refuses for its estimate", async () => {
   }
 });
 
+test("a patient run counts the reads admitted and those that left the queue unadmitted", async () => {
+  const admission = createCorpusSearchAdmission({ slots: 1 });
+  const held = await admitted(admission);
+  const reads = { admitted: 0, leftQueued: 0 };
+  const expired = await runWithPatientCorpusReads(
+    async () => await admission.acquire({ waitLimit: AbortSignal.timeout(5) }),
+    reads,
+  );
+  expect(expired).toMatchObject({ type: "refused", reason: "expired" });
+  expect(reads).toEqual({ admitted: 0, leftQueued: 1 });
+  held();
+  const later = await runWithPatientCorpusReads(
+    async () => await admission.acquire({ waitLimit: unbounded() }),
+    reads,
+  );
+  if (later.type === "admitted") {
+    later.release();
+  }
+  expect(reads).toEqual({ admitted: 1, leftQueued: 1 });
+  // A read outside the run counts nowhere.
+  const outside = await admission.acquire({ waitLimit: unbounded() });
+  if (outside.type === "admitted") {
+    outside.release();
+  }
+  expect(reads).toEqual({ admitted: 1, leftQueued: 1 });
+});
+
 test("a patient read waits out a full queue where another is refused", async () => {
   const admission = createCorpusSearchAdmission({ slots: 1, maxWaiters: 1 });
   const held = await admitted(admission);

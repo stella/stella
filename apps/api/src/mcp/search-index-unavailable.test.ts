@@ -638,16 +638,13 @@ describe("a search the tool's latency budget ends is a timeout", () => {
         toolName: tool.toolName,
       });
 
-      if (CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)) {
-        expect(result.isError).not.toBe(true);
-        expect(payloadOf(result)).toMatchObject(continuedAnswer(tool.toolName));
-        return;
-      }
       expect(result.isError).toBe(true);
-      // search_case_law answers its own timeouts with a case-law-specific hint.
+      // A continued read and search_case_law answer their own timeouts with
+      // a hint of their own: the one repeat, then the narrowing.
       expect(payloadOf(result)).toMatchObject({
         error:
-          tool.toolName === "search_case_law"
+          tool.toolName === "search_case_law" ||
+          CONTINUABLE_PUBLIC_READ_TOOLS.has(tool.toolName)
             ? { code: "public_read_timeout", retryable: true }
             : {
                 code: "public_read_timeout",
@@ -980,7 +977,7 @@ describe("public corpus statement budgets", () => {
     expect(result.isError).not.toBe(true);
   });
 
-  test("a cancelled corpus search answers cut short, without a defect", async () => {
+  test("a cancelled corpus search answers a typed timeout, without a defect", async () => {
     const analytics = installRecordingAnalytics();
     const logs = installRecordingLogger();
     resetFailureObservationsForTesting();
@@ -1014,9 +1011,10 @@ describe("public corpus statement budgets", () => {
           },
         },
       });
-      expect(result.isError).not.toBe(true);
+      // Every read ran out of time: the typed timeout, never an empty page.
+      expect(result.isError).toBe(true);
       expect(payloadOf(result)).toMatchObject({
-        paginationOutcome: SEARCH_PAGINATION_TRUNCATED_TIME_BUDGET,
+        error: { code: "public_read_timeout", retryable: true },
       });
       expect(analytics.exceptions()).toEqual([]);
       flushFailureObservations();

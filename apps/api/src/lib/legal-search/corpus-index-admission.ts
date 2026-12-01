@@ -41,7 +41,15 @@ const LANES = 8;
 const searchLane = new AsyncLocalStorage<number>();
 const searchCaller = new AsyncLocalStorage<string>();
 
-const patientReads = new AsyncLocalStorage<true>();
+/**
+ * What a patient run's reads met in the queue: whether any was admitted, and
+ * how many left it unadmitted because their time ran out or they were
+ * cancelled. A run whose budget ends with only the second has waited for
+ * capacity; it never read anything.
+ */
+export type PatientCorpusReads = { admitted: number; leftQueued: number };
+
+const patientReads = new AsyncLocalStorage<PatientCorpusReads>();
 
 /** How often a patient read looks again at a queue that was full. */
 const FULL_QUEUE_RETRY_MS = 250;
@@ -49,10 +57,13 @@ const FULL_QUEUE_RETRY_MS = 250;
 /**
  * Run `fn` with its reads patient: nobody is waiting on them, so a full queue
  * or a long estimate is a reason to wait, not to fail. Only a run detached from
- * its request may be patient; its own timeout still bounds every read.
+ * its request may be patient; its own timeout still bounds every read. `reads`
+ * counts what they met in the queue.
  */
-export const runWithPatientCorpusReads = <T>(fn: () => T): T =>
-  patientReads.run(true, fn);
+export const runWithPatientCorpusReads = <T>(
+  fn: () => T,
+  reads?: PatientCorpusReads,
+): T => patientReads.run(reads ?? { admitted: 0, leftQueued: 0 }, fn);
 
 /** Reads per caller a queue's fairness tracks; only backlogged callers count. */
 type CallerFlow = {
@@ -200,7 +211,8 @@ export const createCorpusSearchAdmission = ({
   }): Promise<CorpusSearchAdmission> => {
     const startedAt = now();
     const { inFlight, queued: queuedAhead } = budget.stats();
-    const patient = patientReads.getStore() === true;
+    const patientCounts = patientReads.getStore();
+    const patient = patientCounts !== undefined;
     if (
       !patient &&
       maxWaitMs !== undefined &&
@@ -237,6 +249,9 @@ export const createCorpusSearchAdmission = ({
     leaveFlow(caller);
     const waitedMs = now() - startedAt;
     if (result.type === "admitted") {
+      if (patientCounts !== undefined) {
+        patientCounts.admitted += 1;
+      }
       virtualNow = Math.max(virtualNow, virtualStart);
       const admittedAt = now();
       return {
@@ -253,6 +268,9 @@ export const createCorpusSearchAdmission = ({
     const { queued } = budget.stats();
     if (result.reason !== "aborted") {
       return { type: "refused", reason: "busy", waitedMs, queued };
+    }
+    if (patientCounts !== undefined) {
+      patientCounts.leftQueued += 1;
     }
     return signal?.aborted === true
       ? {

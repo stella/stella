@@ -144,6 +144,10 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
         expect(remaining).toBeGreaterThan(0);
         expect(remaining).toBeLessThanOrEqual(45_000);
       });
+      const left = unwrapped(await store.readFinishedTtl(id));
+      expect(left).toBeGreaterThan(0);
+      expect(left).toBeLessThanOrEqual(45_000);
+      expect(unwrapped(await store.readFinishedTtl(workId()))).toBeNull();
     });
 
     test("only one owner holds a lease, and it expires", async () => {
@@ -253,7 +257,7 @@ if (!runValkeyTests || !process.env["REDIS_URL"]) {
       scope: "org",
       args: { query: id },
       run: async (args: Args) => Result.ok(await run(args)),
-      isOverload: () => false,
+      readFailure: () => "defect" as const,
       judge: () => ({ type: "complete" as const }),
     });
 

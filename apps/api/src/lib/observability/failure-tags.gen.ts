@@ -251,6 +251,7 @@ export const FAILURE_TAGS = [
   "EmailParseError",
   "EmptiedDocumentBatchError",
   "EmptiedDocumentRepairArgumentsError",
+  "EngineQueueStarvedError",
   "EntityCheckCancelledError",
   "EntityCheckInputError",
   "EntityCheckUnavailableError",
