@@ -91,6 +91,13 @@ pub(crate) fn sanitized_details(
 /// The app's window details; `None` when the window did not answer in time
 /// or the read failed, which says nothing about its title or document.
 /// Windows serves captions from its own cache, so a busy app still answers.
+#[cfg_attr(
+  not(target_os = "macos"),
+  allow(
+    clippy::unnecessary_wraps,
+    reason = "only the macOS read can fail to answer"
+  )
+)]
 pub fn capture(
   foreground: &ForegroundApp,
   browser_titles_enabled: bool,

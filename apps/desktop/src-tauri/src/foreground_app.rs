@@ -262,8 +262,6 @@ pub fn front_window(foreground: &ForegroundApp) -> Option<FrontWindow> {
 
 #[cfg(target_os = "windows")]
 pub fn front_window(foreground: &ForegroundApp) -> Option<FrontWindow> {
-  use winsafe::prelude::Handle;
-
   let window = winsafe::HWND::GetForegroundWindow()?;
   let (_, process_id) = window.GetWindowThreadProcessId();
   (process_id == foreground.process_id).then(|| FrontWindow {
