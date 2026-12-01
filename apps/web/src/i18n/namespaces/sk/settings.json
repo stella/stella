@@ -448,7 +448,7 @@
         "emailCodeSsoRequired": "{count, plural, one {Nedá sa použiť pre organizáciu {organizations}, ktorá vyžaduje prihlásenie cez SSO} few {Nedá sa použiť pre organizácie {organizations}, ktoré vyžadujú prihlásenie cez SSO} many {Nedá sa použiť pre organizácie {organizations}, ktoré vyžadujú prihlásenie cez SSO} other {Nedá sa použiť pre organizácie {organizations}, ktoré vyžadujú prihlásenie cez SSO}}",
         "lastMethod": "Odpojiť pôjde, až prepojíte ďalší účet.",
         "ssoManaged": "Spravuje vaša organizácia",
-        "ssoName": "Jednotné prihlásenie organizácie {organization}",
+        "ssoName": "Jediné prihlásenie organizácie {organization}",
         "title": "Spôsoby prihlásenia",
         "unavailable": "Aby bolo možné odpojiť spôsoby prihlásenia, musí byť nakonfigurované doručovanie e-mailov."
       },
@@ -1043,7 +1043,7 @@
           "spValuesRail": "Skopírovať hodnoty",
           "spValuesTitle": "Skopírujte hodnoty z aplikácie stella k poskytovateľovi"
         },
-        "title": "Jednotné prihlásenie (SSO)",
+        "title": "Jediné prihlásenie (SSO)",
         "wizard": {
           "attributeEmail": "E-mail (povinný)",
           "attributeGivenName": "Meno",

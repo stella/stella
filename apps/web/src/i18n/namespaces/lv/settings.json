@@ -448,7 +448,7 @@
         "emailCodeSsoRequired": "{count, plural, zero {Nevar izmantot organizācijās {organizations}, jo tās pieprasa pieteikšanos ar SSO} one {Nevar izmantot organizācijā {organizations}, jo tā pieprasa pieteikšanos ar SSO} other {Nevar izmantot organizācijās {organizations}, jo tās pieprasa pieteikšanos ar SSO}}",
         "lastMethod": "To varēs atvienot, kad būsiet savienojis vēl vienu kontu.",
         "ssoManaged": "Pārvalda jūsu organizācija",
-        "ssoName": "Organizācijas {organization} vienotā pieteikšanās",
+        "ssoName": "Organizācijas {organization} vienotā pierakstīšanās",
         "title": "Pierakstīšanās veidi",
         "unavailable": "Lai atsaistītu pierakstīšanās veidus, jābūt konfigurētai e-pasta piegādei."
       },
@@ -1043,7 +1043,7 @@
           "spValuesRail": "Vērtību kopēšana",
           "spValuesTitle": "Nokopējiet lietotnes stella vērtības nodrošinātājam"
         },
-        "title": "Vienotā pieteikšanās (SSO)",
+        "title": "Vienotā pierakstīšanās (SSO)",
         "wizard": {
           "attributeEmail": "E-pasts (obligāts)",
           "attributeGivenName": "Vārds",
