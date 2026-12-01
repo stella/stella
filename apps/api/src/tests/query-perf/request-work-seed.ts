@@ -185,6 +185,16 @@ export const REQUEST_WORK_HITS: readonly RequestWorkHit[] = Array.from(
   }),
 );
 
+/** The decision type of servable decision `index`: the first is the rare one. */
+export const requestWorkDecisionTypeOf = (index: number) =>
+  index === 0
+    ? REQUEST_WORK_VALUES.decisionType.rare
+    : REQUEST_WORK_VALUES.decisionType.hit;
+
+/** The docket servable decision `index` is filed under. */
+export const requestWorkDocketOf = (index: number) =>
+  `${String(21 + (index % 9))} Cdo ${String(1200 + index)}/2020`;
+
 const APPLIED_FINGERPRINT = "a".repeat(64);
 const REDACTED_AT = new Date("2026-01-01T00:00:00.000Z");
 const REJECTED_INSERT_CHUNK = 2000;
@@ -268,20 +278,20 @@ export const seedRequestWorkCorpus = async (database: GatedTestDb) => {
       },
     }),
   ]);
-  const { language, decisionType } = REQUEST_WORK_VALUES;
+  const { language } = REQUEST_WORK_VALUES;
   await database.insert(caseLawDecisions).values(
     REQUEST_WORK_HITS.map(({ id, court: filedUnder }, index) => ({
       id: toSafeId<"caseLawDecision">(id),
       sourceId: SOURCES.open,
       ...decisionDocketColumns({
-        caseNumber: `${String(21 + (index % 9))} Cdo ${String(1200 + index)}/2020`,
+        caseNumber: requestWorkDocketOf(index),
         caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
         country: REQUEST_WORK_HOME,
       }),
       court: filedUnder,
       country: REQUEST_WORK_HOME,
       language: language.hit,
-      decisionType: index === 0 ? decisionType.rare : decisionType.hit,
+      decisionType: requestWorkDecisionTypeOf(index),
       decisionDate:
         index === 0
           ? REQUEST_WORK_RARE_DATE

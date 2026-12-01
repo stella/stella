@@ -51,6 +51,9 @@ const WORK_FIELDS = [
   "passagesScanned",
   "candidatesHydrated",
   "candidatesShared",
+  "termCountsShared",
+  "candidatesRanked",
+  "candidatesProbed",
   "pageRowsRead",
   "dbReads",
   "dbMs",
@@ -123,6 +126,9 @@ const reportAnsweredPhrasing = (query: string, hitsReturned: number) => {
   reportCaseLawSearchCompleted({
     candidatesHydrated: 10 * n,
     candidatesShared: n,
+    termCountsShared: 0,
+    candidatesRanked: 20 * n,
+    candidatesProbed: 5 * n,
     country: "CZE",
     db: {
       reads: n,

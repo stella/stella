@@ -455,6 +455,7 @@ export const ENUM_COLUMNS = {
     "output",
   ],
   document_translation_units: ["entity_feature_gate"],
+  document_understanding_records: ["entity_feature_gate", "structure_source"],
   docx_suggestions: ["applied_mode", "entity_feature_gate", "severity"],
   email_delivery_failures: ["reason"],
   entities: [

@@ -36,7 +36,10 @@ import {
 } from "@/api/lib/auth/review-account-token-subjects";
 import type { SafeId } from "@/api/lib/branded-types";
 import { ACCOUNT_ATTEMPT_RATE_LIMITS } from "@/api/lib/rate-limit/budget-config";
-import type { createAccountAttemptBudget } from "@/api/lib/rate-limit/otp-account-budget";
+import {
+  type createAccountAttemptBudget,
+  isAccountAttemptReservation,
+} from "@/api/lib/rate-limit/otp-account-budget";
 import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
@@ -553,11 +556,14 @@ export const createReviewAccountPlugin = ({
         {
           matcher: ({ path }) => configured && path === SIGN_IN_EMAIL_PATH,
           handler: createAuthMiddleware(async (ctx) => {
-            const key: unknown = Reflect.get(ctx.context, BUDGET_CONTEXT_KEY);
-            if (typeof key !== "string" || !signInBudget) {
+            const keys: unknown = Reflect.get(ctx.context, BUDGET_CONTEXT_KEY);
+            if (!isAccountAttemptReservation(keys) || !signInBudget) {
               return undefined;
             }
-            await signInBudget.complete(key, !isAPIError(ctx.context.returned));
+            await signInBudget.complete(
+              keys,
+              !isAPIError(ctx.context.returned),
+            );
             return undefined;
           }),
         },

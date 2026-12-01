@@ -6,6 +6,14 @@ import type { RegistryRequestObservation } from "@stll/business-registries/share
 
 import type { SearchCallProfile } from "@/api/handlers/case-law/decisions/search-call-shape";
 import type { CorpusAggregateCacheOutcome } from "@/api/lib/legal-search/corpus-aggregate-cache";
+import {
+  CORPUS_ENGINE_REQUEST_KIND,
+  type CorpusEngineRequestKind,
+  type CorpusEngineTally,
+  corpusEngineTallyInContext,
+  emptyCorpusEngineTally,
+  runWithCorpusEngineTally,
+} from "@/api/lib/legal-search/corpus-engine-answer";
 import type { CorpusHitDispositionCounts } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import { runWithCorpusAdmissionWaitSink } from "@/api/lib/legal-search/corpus-index-admission";
 import { tokenizeCorpusFreeText } from "@/api/lib/legal-search/corpus-query";
@@ -494,6 +502,41 @@ const timeAccount = ({
   };
 };
 
+/** Total over the kinds, so a kind added without an attribute prefix does not compile. */
+const ENGINE_ATTRIBUTE_PREFIX = {
+  scan: "scan",
+  highlight: "highlight",
+  facets: "facets",
+  pageWords: "pageWords",
+  counts: "counts",
+  coverage: "coverage",
+  other: "other",
+} as const satisfies Record<CorpusEngineRequestKind, string>;
+
+/**
+ * Per kind of engine request: how many the engine answered, the time it
+ * reports spending on them (sum and largest), the hits they matched and the
+ * splits they searched (sum and largest). Every kind is present, at zero when
+ * the search made none of it. Beside the stages, never added to them: the
+ * engine's time is part of the wall time of the stage that waited on it,
+ * along with the queue wait and the network.
+ */
+const engineAttributes = (tally: CorpusEngineTally): LoggerAttributes => {
+  const values = new Map<string, number>();
+  for (const kind of Object.values(CORPUS_ENGINE_REQUEST_KIND)) {
+    const prefix = ENGINE_ATTRIBUTE_PREFIX[kind];
+    const counted = tally[kind];
+    values.set(`${prefix}EngineRequests`, counted.requests);
+    values.set(`${prefix}EngineMs`, Math.round(counted.engineMs));
+    values.set(`${prefix}EngineMaxMs`, Math.round(counted.maxEngineMs));
+    values.set(`${prefix}EngineHits`, counted.hits);
+    values.set(`${prefix}EngineMaxHits`, counted.maxHits);
+    values.set(`${prefix}EngineSplits`, counted.splits);
+    values.set(`${prefix}EngineMaxSplits`, counted.maxSplits);
+  }
+  return Object.fromEntries(values);
+};
+
 const timeAttributes = (
   account: CaseLawSearchTimeAccount,
 ): LoggerAttributes => {
@@ -527,6 +570,9 @@ type CaseLawSearchPhrasingWork = {
   passagesScanned: number;
   candidatesHydrated: number;
   candidatesShared: number;
+  termCountsShared: number;
+  candidatesRanked: number;
+  candidatesProbed: number;
   pageRowsRead: number;
   db: CaseLawSearchDbTiming;
   time: CaseLawSearchTimeAccount;
@@ -539,6 +585,9 @@ const emptyPhrasingWork = (): CaseLawSearchPhrasingWork => ({
   passagesScanned: 0,
   candidatesHydrated: 0,
   candidatesShared: 0,
+  termCountsShared: 0,
+  candidatesRanked: 0,
+  candidatesProbed: 0,
   pageRowsRead: 0,
   db: {
     reads: 0,
@@ -614,6 +663,9 @@ const addPhrasingWorkToCall = (work: CaseLawSearchPhrasingWork): void => {
   sum.passagesScanned += work.passagesScanned;
   sum.candidatesHydrated += work.candidatesHydrated;
   sum.candidatesShared += work.candidatesShared;
+  sum.termCountsShared += work.termCountsShared;
+  sum.candidatesRanked += work.candidatesRanked;
+  sum.candidatesProbed += work.candidatesProbed;
   sum.pageRowsRead += work.pageRowsRead;
   sum.db.reads += work.db.reads;
   for (const read of Object.values(CASE_LAW_SEARCH_DB_READ)) {
@@ -690,6 +742,8 @@ export type CaseLawSearchTrace = {
   engineRequests: number;
   /** Time the corpus reads waited for an engine slot, summed. */
   admissionWaitMs: number;
+  /** What the engine reported about each request it answered, per kind. */
+  readonly engine: CorpusEngineTally;
   /** Zero until the facet read settles. */
   facetMs: number;
   readonly arms: CaseLawSearchArms;
@@ -784,6 +838,7 @@ const reportCaseLawSearchIncomplete = (
     scanSettled: trace.scanSettled,
     facetMs: Math.round(trace.facetMs),
     ...timeAttributes(time),
+    ...engineAttributes(trace.engine),
     totalMs: Math.round(totalMs),
     ...(remainingBudgetMs === undefined
       ? {}
@@ -839,6 +894,7 @@ export const createCaseLawSearchTrace = (
   queryClass: null,
   engineRequests: 0,
   admissionWaitMs: 0,
+  engine: emptyCorpusEngineTally(),
   facetMs: 0,
   arms: emptyArms(),
   scanSettled: false,
@@ -877,9 +933,13 @@ export const runTracedCaseLawSearch = async <TAnswer>({
         trace.admissionWaitMs += waitedMs;
       },
       async () =>
-        await searchStageStore.run(
-          trace.stages,
-          async () => await run(trace, counted),
+        await runWithCorpusEngineTally(
+          trace.engine,
+          async () =>
+            await searchStageStore.run(
+              trace.stages,
+              async () => await run(trace, counted),
+            ),
         ),
     );
     settled = true;
@@ -903,6 +963,20 @@ type CaseLawSearchCompletedEvent = {
    * call read: answered without a probe of this search's own.
    */
   candidatesShared: number;
+  /**
+   * Term decision counts another phrasing of the same call read: the same
+   * query under the same filters, answered without a read of this search's
+   * own.
+   */
+  termCountsShared: number;
+  /** Candidates the scan offered for ranking, probed or not. */
+  candidatesRanked: number;
+  /**
+   * Candidates whose servability the search learned, by its own read or a
+   * sibling's. Ranking lazily probes only as many as the page needs, so
+   * `excluded / candidatesProbed` is the share refused among those probed.
+   */
+  candidatesProbed: number;
   country: string | undefined;
   /** This request's Postgres reads, per read. The total is their sum. */
   db: CaseLawSearchDbTiming;
@@ -956,6 +1030,8 @@ export const reportCaseLawSearchCompleted = ({
   hitDispositions,
   candidatesHydrated,
   candidatesShared,
+  candidatesRanked,
+  candidatesProbed,
   country,
   db,
   earlyStopped,
@@ -970,6 +1046,7 @@ export const reportCaseLawSearchCompleted = ({
   roundCapHit,
   rounds,
   highlightRounds,
+  termCountsShared,
   time,
   totalMs,
 }: CaseLawSearchCompletedEvent): void => {
@@ -980,6 +1057,9 @@ export const reportCaseLawSearchCompleted = ({
     passagesScanned,
     candidatesHydrated,
     candidatesShared,
+    termCountsShared,
+    candidatesRanked,
+    candidatesProbed,
     pageRowsRead,
     db: roundedDbTiming(db),
     time,
@@ -995,6 +1075,9 @@ export const reportCaseLawSearchCompleted = ({
     passagesScanned,
     candidatesHydrated,
     candidatesShared,
+    termCountsShared,
+    candidatesRanked,
+    candidatesProbed,
     pageRowsRead,
     hitsReturned,
     indexMs: Math.round(indexMs),
@@ -1003,6 +1086,9 @@ export const reportCaseLawSearchCompleted = ({
     facetCacheMisses: facetCache.misses,
     facetCacheSharedFlights: facetCache.sharedFlights,
     ...timeAttributes(time),
+    ...engineAttributes(
+      corpusEngineTallyInContext() ?? emptyCorpusEngineTally(),
+    ),
     ...dbAttributes(db),
     totalMs: Math.round(totalMs),
     roundCapHit,
@@ -1152,6 +1238,9 @@ const reportCaseLawSearchCall = ({
     passagesScanned: work.passagesScanned,
     candidatesHydrated: work.candidatesHydrated,
     candidatesShared: work.candidatesShared,
+    termCountsShared: work.termCountsShared,
+    candidatesRanked: work.candidatesRanked,
+    candidatesProbed: work.candidatesProbed,
     pageRowsRead: work.pageRowsRead,
     ...timeAttributes(work.time),
     ...dbAttributes(work.db),

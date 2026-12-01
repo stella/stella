@@ -1,3 +1,4 @@
+import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
@@ -341,7 +342,7 @@ describe("application throttle keying", () => {
   test("account attempts normalize equal identities and isolate different accounts at the configured limit", async () => {
     const owner = createAccountAttemptBudget(createCounterContext(), {
       counterPrefix: "otp-account",
-      budgetFor: () => OTP_ACCOUNT_BUDGET,
+      budgetsFor: () => [OTP_ACCOUNT_BUDGET],
     });
 
     for (let attempt = 0; attempt < OTP_ACCOUNT_BUDGET.max; attempt += 1) {
@@ -406,16 +407,24 @@ describe("application throttle keying", () => {
           decrement: async () => undefined,
           complete: async () => undefined,
         },
-        { counterPrefix, budgetFor: () => rule },
+        { counterPrefix, budgetsFor: () => [rule] },
       );
-      const first = (await owner.reserve(" Account@Example.Test ")).unwrap();
-      const sameAccount = (
-        await owner.reserve("account@example.test")
-      ).unwrap();
-      const otherAccount = (await owner.reserve("other@example.test")).unwrap();
+      const onlyKey = (keys: readonly string[]) => {
+        expect(keys).toHaveLength(1);
+        return keys.at(0) ?? panic("One window holds one key");
+      };
+      const first = onlyKey(
+        (await owner.reserve(" Account@Example.Test ")).unwrap(),
+      );
+      const sameAccount = onlyKey(
+        (await owner.reserve("account@example.test")).unwrap(),
+      );
+      const otherAccount = onlyKey(
+        (await owner.reserve("other@example.test")).unwrap(),
+      );
       expect(capturedKeys).toEqual([first, sameAccount, otherAccount]);
       const canonicalPrefix = createRedisRateLimitRequestKey({
-        counterKey: `${counterPrefix}:${sha256Hex("account@example.test")}`,
+        counterKey: `${counterPrefix}:${rule.durationMs}:${sha256Hex("account@example.test")}`,
         requestId: "",
       });
       for (const key of [first, sameAccount]) {
@@ -431,7 +440,7 @@ describe("application throttle keying", () => {
       expect(first).not.toBe(sameAccount);
       expect(otherAccount.startsWith(canonicalPrefix)).toBe(false);
       const otherPrefix = createRedisRateLimitRequestKey({
-        counterKey: `${counterPrefix}:${sha256Hex("other@example.test")}`,
+        counterKey: `${counterPrefix}:${rule.durationMs}:${sha256Hex("other@example.test")}`,
         requestId: "",
       });
       expect(otherAccount.startsWith(otherPrefix)).toBe(true);
@@ -440,7 +449,7 @@ describe("application throttle keying", () => {
           continue;
         }
         const unrelatedPrefix = createRedisRateLimitRequestKey({
-          counterKey: `${prefix}:${sha256Hex("account@example.test")}`,
+          counterKey: `${prefix}:${rule.durationMs}:${sha256Hex("account@example.test")}`,
           requestId: "",
         });
         expect(first.startsWith(unrelatedPrefix)).toBe(false);

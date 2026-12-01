@@ -4,12 +4,14 @@ import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
 import type { OrganizationSsoProvisioningMode } from "@stll/api-contract/sso";
+import { ssoSignInReturnUrls } from "@stll/api-contract/sso";
 
 import {
   account,
   member,
   organizationSsoDomain,
   organizationSsoPendingMember,
+  organizationSsoPolicy,
   session,
   ssoProvider,
   user,
@@ -24,6 +26,10 @@ import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 import { signInHuman } from "@/api/tests/helpers/human-session";
+import {
+  finishMcpAuthorization,
+  startSignedOutMcpAuthorization,
+} from "@/api/tests/helpers/mcp-sso-authorization";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
   authnRequestOf,
@@ -44,6 +50,7 @@ import type {
   SamlResponseOptions,
 } from "@/api/tests/helpers/saml-identity-provider";
 import {
+  browserJar,
   createOrganization,
   sessionOf,
   unique,
@@ -135,8 +142,24 @@ type SamlProviderFixture = {
   idp: SamlIdentityProvider;
 };
 
+type SamlReturn = {
+  callbackURL: string;
+  errorCallbackURL: string;
+  /** The signed OAuth request the web client adds from the page's fragment. */
+  oauthQuery?: string;
+};
+
+/** Where a sign-in started from the bare sign-in page returns. */
+const SIGN_IN_PAGE_RETURN: SamlReturn = {
+  callbackURL: "/",
+  errorCallbackURL: "/auth",
+};
+
 /** The web starting an SP-initiated sign-in, as one browser. */
-const startSamlSignIn = async ({ provider }: SamlProviderFixture) => {
+const startSamlSignIn = async (
+  { provider }: SamlProviderFixture,
+  returnTo: SamlReturn = SIGN_IN_PAGE_RETURN,
+) => {
   const address = `203.0.113.${String(Math.floor(Math.random() * 254) + 1)}`;
   const started = await getAuth().handler(
     new Request(getAuthEndpointUrl("sign-in/sso"), {
@@ -149,8 +172,11 @@ const startSamlSignIn = async ({ provider }: SamlProviderFixture) => {
       body: JSON.stringify({
         providerId: provider.providerId,
         providerType: "saml",
-        callbackURL: "/",
-        errorCallbackURL: "/auth",
+        callbackURL: returnTo.callbackURL,
+        errorCallbackURL: returnTo.errorCallbackURL,
+        ...(returnTo.oauthQuery === undefined
+          ? {}
+          : { oauth_query: returnTo.oauthQuery }),
       }),
     }),
   );
@@ -221,6 +247,7 @@ const postToAcs = async (
     .map(([cookieName, value]) => `${cookieName}=${value}`)
     .join("; ");
   return {
+    browser: browserJar(consumed),
     status: consumed.status,
     location: new URL(consumed.headers.get("location") ?? "", env.FRONTEND_URL),
     current: cookieHeader === "" ? null : await sessionOf(cookieHeader),
@@ -236,8 +263,9 @@ const signInWithSaml = async (
   fixture: SamlProviderFixture,
   assertion: SamlAssertion,
   options: Omit<SamlResponseOptions, "request" | "audience" | "acsUrl"> = {},
+  returnTo?: SamlReturn,
 ) => {
-  const started = await startSamlSignIn(fixture);
+  const started = await startSamlSignIn(fixture, returnTo);
   return await postToAcs(fixture, {
     samlResponse: respondTo(fixture, started, assertion, options),
     relayState: started.relayState,
@@ -865,6 +893,155 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
               .from(account)
               .where(eq(account.userId, existing.userId)),
           ).not.toContainEqual({ providerId: fixture.provider.providerId });
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+    });
+
+    describe("an MCP client's authorization whose first stella sign-in is SSO", () => {
+      const requirements = ["optional", "required"] as const;
+      for (const requirement of requirements) {
+        test(`SSO ${requirement}: a new identity from the verified domain joins and the grant is scoped to the organization`, async () => {
+          const fixture = await samlFixture(
+            `mcp-new-${requirement}`,
+            "jit_active",
+          );
+          try {
+            // Written directly: the fixture's owner signed in by email code,
+            // so the settings handler would refuse to require SSO.
+            await rootDb
+              .update(organizationSsoPolicy)
+              .set({ requirement })
+              .where(
+                eq(
+                  organizationSsoPolicy.organizationId,
+                  fixture.organizationId,
+                ),
+              );
+            const authorization = await startSignedOutMcpAuthorization(
+              fixture.provider.providerId,
+            );
+            const email = `ada-${unique()}@${fixture.domain}`;
+            const signedIn = await signInWithSaml(
+              fixture,
+              entraSignIn(email),
+              {},
+              {
+                callbackURL: authorization.callbackURL,
+                errorCallbackURL: authorization.errorCallbackURL,
+                oauthQuery: authorization.signedQuery,
+              },
+            );
+            expect(signedIn.status).toBe(302);
+            // The fragment carries the request on to the organization step.
+            expect(signedIn.location.href).toBe(authorization.callbackURL);
+            const userId =
+              signedIn.current?.user.id ?? panic("the sign-in kept no session");
+            expect(await membershipOf(fixture.organizationId, userId)).toEqual({
+              members: [{ role: "member" }],
+              pending: [],
+            });
+            expect(
+              await finishMcpAuthorization({
+                authorization,
+                browser: signedIn.browser,
+                organizationStep: signedIn.location,
+                organizationId: fixture.organizationId,
+              }),
+            ).toBe(fixture.organizationId);
+          } finally {
+            await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+          }
+        });
+      }
+
+      test("an existing member signs in through SSO and the grant is scoped to the organization", async () => {
+        const fixture = await samlFixture("mcp-existing", "jit_active");
+        try {
+          const person = directoryUser(`ada-${unique()}@${fixture.domain}`);
+          const first = await signInWithSaml(fixture, entraAssertion(person));
+          const authorization = await startSignedOutMcpAuthorization(
+            fixture.provider.providerId,
+          );
+          const signedIn = await signInWithSaml(
+            fixture,
+            entraAssertion(person),
+            {},
+            {
+              callbackURL: authorization.callbackURL,
+              errorCallbackURL: authorization.errorCallbackURL,
+              oauthQuery: authorization.signedQuery,
+            },
+          );
+          expect(signedIn.current?.user.id).toBe(
+            first.current?.user.id ??
+              panic("the first sign-in kept no session"),
+          );
+          expect(signedIn.location.href).toBe(authorization.callbackURL);
+          expect(
+            await finishMcpAuthorization({
+              authorization,
+              browser: signedIn.browser,
+              organizationStep: signedIn.location,
+              organizationId: fixture.organizationId,
+            }),
+          ).toBe(fixture.organizationId);
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("a refused SSO sign-in returns to sign-in with the authorization kept, and a retry from there resumes it", async () => {
+        const fixture = await samlFixture("mcp-retry", "jit_active");
+        try {
+          const authorization = await startSignedOutMcpAuthorization(
+            fixture.provider.providerId,
+          );
+          const refused = await signInWithSaml(
+            fixture,
+            entraSignIn(`ada-${unique()}@elsewhere-${unique()}.example.test`),
+            {},
+            {
+              callbackURL: authorization.callbackURL,
+              errorCallbackURL: authorization.errorCallbackURL,
+              oauthQuery: authorization.signedQuery,
+            },
+          );
+          expect(refused.current).toBeNull();
+          expect(refused.location.pathname).toBe("/auth");
+          expect(refused.location.searchParams.get("error")).toBe(
+            "sso_email_domain_not_allowed",
+          );
+          // Back to this provider's sign-in, the destination kept.
+          expect(refused.location.searchParams.get("sso")).toBe(
+            fixture.provider.providerId,
+          );
+          const redirectTo = refused.location.searchParams.get("redirectTo");
+          expect(redirectTo).toBe(authorization.redirectTo);
+
+          // The sign-in page the error returned to has no fragment: its
+          // destination alone carries the request into the retry.
+          const signedIn = await signInWithSaml(
+            fixture,
+            entraSignIn(`ada-${unique()}@${fixture.domain}`),
+            {},
+            ssoSignInReturnUrls({
+              origin: new URL(env.FRONTEND_URL).origin,
+              providerId: fixture.provider.providerId,
+              redirectTo:
+                redirectTo ?? panic("the error return kept no destination"),
+            }),
+          );
+          expect(signedIn.location.href).toBe(authorization.callbackURL);
+          expect(
+            await finishMcpAuthorization({
+              authorization,
+              browser: signedIn.browser,
+              organizationStep: signedIn.location,
+              organizationId: fixture.organizationId,
+            }),
+          ).toBe(fixture.organizationId);
         } finally {
           await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
         }

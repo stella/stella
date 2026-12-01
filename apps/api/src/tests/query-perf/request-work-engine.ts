@@ -19,7 +19,11 @@ import {
  * candidates the request then reads; holding them fixed holds the database
  * work a request must do fixed, at every corpus size.
  */
-const hitFields = ({ id, revision, court }: RequestWorkHit) => ({
+export const requestWorkHitFields = ({
+  id,
+  revision,
+  court,
+}: RequestWorkHit) => ({
   document_id: id,
   projection_revision: revision,
   anchor_id: `${id}-p1`,
@@ -66,19 +70,32 @@ const aggregation = (name: string): unknown => {
   }
 };
 
-const aggregations = (names: readonly string[]): Record<string, unknown> =>
+export const requestWorkAggregations = (
+  names: readonly string[],
+): Record<string, unknown> =>
   Object.fromEntries(names.map((name) => [name, aggregation(name)]));
 
-export const installRequestWorkEngine = () => {
+type InstallRequestWorkEngineOptions = {
+  /** Called as each engine call starts, in the context of its caller. */
+  onCall?: () => void;
+};
+
+export const installRequestWorkEngine = ({
+  onCall = () => undefined,
+}: InstallRequestWorkEngineOptions = {}) => {
   const engine = getCorpusIndexClient(REQUEST_WORK_MANIFEST.cluster);
+  const answer = async <T>(value: T): Promise<T> => {
+    onCall();
+    return await Promise.resolve(value);
+  };
   const spies = [
     spyOn(engine, "scoredSearch").mockImplementation(
       async ({ from, size }) =>
-        await Promise.resolve(
+        await answer(
           Result.ok({
             numHits: REQUEST_WORK_HITS.length,
             hits: page(from, size).map((hit) => ({
-              fields: hitFields(hit),
+              fields: requestWorkHitFields(hit),
               score: 1,
             })),
           }),
@@ -87,10 +104,10 @@ export const installRequestWorkEngine = () => {
     spyOn(engine, "search").mockImplementation(
       async ({ maxHits, startOffset, snippetFields }) => {
         const hits = page(startOffset ?? 0, maxHits);
-        return await Promise.resolve(
+        return await answer(
           Result.ok({
             numHits: REQUEST_WORK_HITS.length,
-            hits: hits.map(hitFields),
+            hits: hits.map(requestWorkHitFields),
             snippets:
               snippetFields === undefined
                 ? []
@@ -101,7 +118,7 @@ export const installRequestWorkEngine = () => {
     ),
     spyOn(engine, "aggregate").mockImplementation(
       async ({ aggs }) =>
-        await Promise.resolve(Result.ok(aggregations(Object.keys(aggs)))),
+        await answer(Result.ok(requestWorkAggregations(Object.keys(aggs)))),
     ),
   ];
   return () => {

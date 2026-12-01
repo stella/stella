@@ -137,9 +137,17 @@ const CODEX_CAPABILITIES: Readonly<Record<HarnessCapability, boolean>> = {
   steer: true,
   // `thread/fork` with `lastTurnId` copies the thread through one turn.
   fork: true,
-  // Completion runs are not wired to this harness yet.
-  completion: false,
+  // A read-only thread with `outputSchema` on `turn/start`, from the release
+  // that schema was verified on (`CODEX_COMPLETION_RANGE`).
+  completion: true,
 };
+
+/**
+ * The Codex releases a completion runs on: `turn/start`'s `outputSchema` was
+ * verified against 0.172.0's app-server bindings. An older release keeps
+ * completions off.
+ */
+const CODEX_COMPLETION_RANGE = ">=0.172.0";
 
 /** Codex takes images as input; a PDF stays a path the agent opens. */
 const CODEX_INPUT_FILE_TYPES = [
@@ -167,9 +175,15 @@ const turnInputItems = (
   { type: "text", text, text_elements: [] },
 ];
 
-const capabilities = (): HarnessCapability[] =>
+/** What this Codex release does, by its reported version. */
+const capabilities = (version: string): HarnessCapability[] =>
   Object.entries(CODEX_CAPABILITIES).flatMap(([capability, supported]) =>
-    supported && isCapability(capability) ? [capability] : [],
+    supported &&
+    isCapability(capability) &&
+    (capability !== "completion" ||
+      Bun.semver.satisfies(version, CODEX_COMPLETION_RANGE))
+      ? [capability]
+      : [],
   );
 
 const isCapability = (value: string): value is HarnessCapability =>
@@ -464,7 +478,7 @@ const probe = async (
       version,
       auth,
       models,
-      capabilities: capabilities(),
+      capabilities: capabilities(version),
       // Codex sandboxes every command at each of its levels.
       approvalModes: [...CODEX_APPROVAL_MODES],
       usageLimit,

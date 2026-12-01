@@ -32,6 +32,11 @@ import {
   timeCaseLawSearchRead,
 } from "@/api/handlers/case-law/decisions/search-telemetry";
 import { HttpStatusResponse } from "@/api/http/status";
+import {
+  CORPUS_ENGINE_REQUEST_KIND,
+  reportCorpusEngineAnswer,
+  runAsCorpusEngineRequest,
+} from "@/api/lib/legal-search/corpus-engine-answer";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import { createPublicSearchCoalescer } from "@/api/lib/legal-search/public-search-coalescer";
 import type { RecordingLogger } from "@/api/tests/helpers/recording-telemetry";
@@ -62,6 +67,44 @@ const timeWith = (
   admissionWaitMs: 0,
   unattributedMs,
 });
+
+/** Every kind of engine request, named here rather than read from the code. */
+const ENGINE_KINDS = [
+  "scan",
+  "highlight",
+  "facets",
+  "pageWords",
+  "counts",
+  "coverage",
+  "other",
+] as const;
+const ENGINE_FIELDS = [
+  "Requests",
+  "Ms",
+  "MaxMs",
+  "Hits",
+  "MaxHits",
+  "Splits",
+  "MaxSplits",
+] as const;
+
+/** The engine attributes of a record: zero but for `by`. */
+const engineAttributesWith = (
+  by: Partial<
+    Record<
+      (typeof ENGINE_KINDS)[number],
+      Partial<Record<(typeof ENGINE_FIELDS)[number], number>>
+    >
+  > = {},
+) =>
+  Object.fromEntries(
+    ENGINE_KINDS.flatMap((kind) =>
+      ENGINE_FIELDS.map((field) => [
+        `${kind}Engine${field}`,
+        by[kind]?.[field] ?? 0,
+      ]),
+    ),
+  );
 
 describe("what a search reports about the entry", () => {
   test("a docket and an ECLI are identifier entries", () => {
@@ -108,6 +151,9 @@ describe("the completed-search record", () => {
   const searchEvent = {
     candidatesHydrated: 42,
     candidatesShared: 5,
+    termCountsShared: 0,
+    candidatesRanked: 300,
+    candidatesProbed: 48,
     country: "cz" as string | undefined,
     db: {
       reads: 6,
@@ -274,6 +320,78 @@ describe("the completed-search record", () => {
       });
     });
 
+    test("reports what the engine said about each request, per kind, on the record it writes", async () => {
+      await traced(async () => {
+        runAsCorpusEngineRequest(CORPUS_ENGINE_REQUEST_KIND.scan, () => {
+          reportCorpusEngineAnswer({ engineMs: 40.4, numHits: 900, splits: 6 });
+          reportCorpusEngineAnswer({ engineMs: 12.2, numHits: 300, splits: 4 });
+        });
+        runAsCorpusEngineRequest(CORPUS_ENGINE_REQUEST_KIND.counts, () => {
+          reportCorpusEngineAnswer({ engineMs: 3, numHits: null, splits: 2 });
+        });
+        // An answer that carries none of the three still counts as a request.
+        reportCorpusEngineAnswer({
+          engineMs: null,
+          numHits: null,
+          splits: null,
+        });
+        throw new Error("after its engine reads");
+      });
+
+      expect(recording.records.at(0)?.attributes).toMatchObject(
+        engineAttributesWith({
+          scan: {
+            Requests: 2,
+            Ms: 53,
+            MaxMs: 40,
+            Hits: 1200,
+            MaxHits: 900,
+            Splits: 10,
+            MaxSplits: 6,
+          },
+          counts: { Requests: 1, Ms: 3, MaxMs: 3, Splits: 2, MaxSplits: 2 },
+          other: { Requests: 1 },
+        }),
+      );
+    });
+
+    test("the completed record carries the engine answers of the search it ran in", async () => {
+      await traced(async () => {
+        runAsCorpusEngineRequest(CORPUS_ENGINE_REQUEST_KIND.highlight, () => {
+          reportCorpusEngineAnswer({ engineMs: 7.6, numHits: 20, splits: 3 });
+        });
+        reportCaseLawSearchCompleted(searchEvent);
+        return await Promise.resolve("answer");
+      });
+
+      expect(recording.records).toHaveLength(1);
+      expect(recording.records.at(0)).toMatchObject({
+        message: "case_law.search.completed",
+        attributes: engineAttributesWith({
+          highlight: {
+            Requests: 1,
+            Ms: 8,
+            MaxMs: 8,
+            Hits: 20,
+            MaxHits: 20,
+            Splits: 3,
+            MaxSplits: 3,
+          },
+        }),
+      });
+    });
+
+    test("an engine answer outside a search is counted nowhere", async () => {
+      reportCorpusEngineAnswer({ engineMs: 5, numHits: 1, splits: 1 });
+      await traced(async () => {
+        throw new Error("before any engine read");
+      });
+
+      expect(recording.records.at(0)?.attributes).toMatchObject(
+        engineAttributesWith(),
+      );
+    });
+
     test("counts an answer that says the budget ran out", async () => {
       await traced(
         async () =>
@@ -340,6 +458,9 @@ describe("the completed-search record", () => {
       passagesScanned: 300,
       candidatesHydrated: 42,
       candidatesShared: 5,
+      termCountsShared: 0,
+      candidatesRanked: 300,
+      candidatesProbed: 48,
       pageRowsRead: 20,
       hitsReturned: 20,
       indexMs: 89,
@@ -363,6 +484,7 @@ describe("the completed-search record", () => {
       topUpMs: 0,
       admissionWaitMs: 0,
       unattributedMs: 33,
+      ...engineAttributesWith(),
       dbReads: 6,
       dbMs: 20,
       dbAlternatesMs: 3,
@@ -687,6 +809,9 @@ describe("the search-call record", () => {
     reportCaseLawSearchCompleted({
       candidatesHydrated: 1,
       candidatesShared: 0,
+      termCountsShared: 0,
+      candidatesRanked: 1,
+      candidatesProbed: 1,
       country: "CZE",
       db: {
         reads: 0,

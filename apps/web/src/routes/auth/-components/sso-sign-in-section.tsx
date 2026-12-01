@@ -4,7 +4,10 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { isSsoCallbackErrorCode } from "@stll/api-contract/sso";
+import {
+  isSsoCallbackErrorCode,
+  ssoSignInReturnUrls,
+} from "@stll/api-contract/sso";
 import type {
   PublicSsoProviderOption,
   SsoCallbackErrorCode,
@@ -112,14 +115,14 @@ export const SsoSignInSection = ({
   ) => {
     setBusy(true);
     setLookupError(null);
-    const origin = window.location.origin;
-    const callbackURL = `${origin}${redirectTo.startsWith("/") ? redirectTo : "/"}`;
-    const errorCallbackURL = `${origin}/auth?redirectTo=${encodeURIComponent(redirectTo)}`;
     const result = await startSsoSignInRedirect({
       providerId: provider.providerId,
       protocol: provider.protocol,
-      callbackURL,
-      errorCallbackURL,
+      ...ssoSignInReturnUrls({
+        origin: window.location.origin,
+        providerId: provider.providerId,
+        redirectTo,
+      }),
       ...(loginHint !== undefined ? { loginHint } : {}),
     });
     if (result.isErr()) {

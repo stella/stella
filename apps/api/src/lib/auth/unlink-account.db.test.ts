@@ -4,6 +4,7 @@ import { eq, sql } from "drizzle-orm";
 
 import { account, user, verification } from "@/api/db/auth-schema";
 import { accountAuditLogs } from "@/api/db/schema";
+import { hashStoredCode } from "@/api/lib/auth/email-otp-storage";
 import { createConfirmedAccountUnlinker } from "@/api/lib/auth/unlink-account";
 import { consumeConfirmationOtp } from "@/api/lib/confirmation-otp";
 import {
@@ -43,7 +44,7 @@ const createFixture = async (db: TestDatabase, methodCount = 2) => {
       await db.insert(verification).values({
         id: mintAuthProviderIdValue(),
         identifier: `${purpose}:${email}`,
-        value: OTP,
+        value: hashStoredCode(OTP),
         expiresAt: new Date(Date.now() + 300_000),
       });
       return OTP;

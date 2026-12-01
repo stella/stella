@@ -207,6 +207,122 @@ describe("law citation resolution", () => {
     });
   });
 
+  describe("cited subdivisions", () => {
+    const blocksOf = (...anchorIds: string[]) =>
+      projectProvisionPreview({
+        country: "CZE",
+        url: "https://example.test/preview",
+        documentId,
+        language: "cs",
+        anchorId: "par_52",
+        citedAnchorId: null,
+        headings: [],
+        heading: null,
+        blocks: anchorIds.map((anchorId, index) => ({
+          id: `b${String(index)}`,
+          anchorId,
+          text: anchorId,
+        })),
+      });
+    const readSection = (
+      asked: { anchor: string; citedAnchor: string | undefined }[],
+    ) =>
+      (async (input) => {
+        asked.push({ anchor: input.anchor, citedAnchor: input.citedAnchor });
+        if (
+          input.citedAnchor === "par_52-pism_g" ||
+          input.citedAnchor === "par_316-odst_2-pism_a"
+        ) {
+          return blocksOf(input.citedAnchor);
+        }
+        // The preview falls back to the whole section when the cited unit
+        // is not in it.
+        return blocksOf("par_52-frag_1", "par_52-pism_g", "par_52-pism_h");
+      }) satisfies typeof readProvisionPreviewHandler;
+
+    test.each([
+      ["§ 52 písm. g)", "par_52", "par_52-pism_g", "52 písm. g)"],
+      ["52 písm. g", "par_52", "par_52-pism_g", "52 písm. g)"],
+      [
+        "§ 316 odst. 2 písm. a)",
+        "par_316",
+        "par_316-odst_2-pism_a",
+        "316 odst. 2 písm. a)",
+      ],
+      [
+        "§ 316/2 písm. a)",
+        "par_316",
+        "par_316-odst_2-pism_a",
+        "316 odst. 2 písm. a)",
+      ],
+    ])(
+      "reads %s as the cited subdivision of its section",
+      async (section, anchor, citedAnchor, echoed) => {
+        const asked: { anchor: string; citedAnchor: string | undefined }[] = [];
+        const result = await resolveCzechLaw(
+          { collection: "sb", year: "2006", number: "262", section },
+          { ...dependencies(), readPreview: readSection(asked) },
+        );
+        expect(asked).toEqual([{ anchor, citedAnchor }]);
+        expect(result).toMatchObject({
+          status: "resolved",
+          document: {
+            section: echoed,
+            blocks: [{ anchorId: citedAnchor }],
+          },
+        });
+      },
+    );
+
+    test("does not answer a missing subdivision with its whole section", async () => {
+      const asked: { anchor: string; citedAnchor: string | undefined }[] = [];
+      expect(
+        await resolveCzechLaw(
+          {
+            collection: "sb",
+            year: "2006",
+            number: "262",
+            section: "§ 52 písm. z)",
+          },
+          { ...dependencies(), readPreview: readSection(asked) },
+        ),
+      ).toEqual({ status: "not_found", reason: "unknown_section" });
+      expect(asked).toEqual([
+        { anchor: "par_52", citedAnchor: "par_52-pism_z" },
+      ]);
+    });
+
+    test.each(["§ 52 písm. g) a h)", "§ 52 odst. 1, odst. 2", "§ 52 věty"])(
+      "names no single provision in %s",
+      async (section) => {
+        const asked: { anchor: string; citedAnchor: string | undefined }[] = [];
+        expect(
+          await resolveCzechLaw(
+            { collection: "sb", year: "2006", number: "262", section },
+            { ...dependencies(), readPreview: readSection(asked) },
+          ),
+        ).toEqual({ status: "not_found", reason: "unknown_section" });
+        expect(asked).toEqual([]);
+      },
+    );
+
+    test("reads a Slovak subdivision in the Slovak anchor grammar", async () => {
+      const asked: { anchor: string; citedAnchor: string | undefined }[] = [];
+      await resolveSlovakLaw(
+        {
+          collection: "Z. z.",
+          year: "2005",
+          number: "300",
+          section: "§ 19 ods. 2 písm. l)",
+        },
+        { ...dependencies(), readPreview: readSection(asked) },
+      );
+      expect(asked).toEqual([
+        { anchor: "paragraf-19", citedAnchor: "paragraf-19.odsek-2.pismeno-l" },
+      ]);
+    });
+  });
+
   test("reads a Slovak article in the Slovak anchor grammar", async () => {
     expect(
       await resolveSlovakLaw(

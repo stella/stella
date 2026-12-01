@@ -5,7 +5,11 @@ export const QUERY_PERF_PROFILES = ["small", "growth"] as const;
 export type QueryPerfTenantProfileId = (typeof QUERY_PERF_PROFILES)[number];
 /** Independent clone names isolate the corpus and redaction measurement suites. */
 export type QueryPerfProfileId =
-  QueryPerfTenantProfileId | "corpus" | "redaction" | "request";
+  | QueryPerfTenantProfileId
+  | "corpus"
+  | "redaction"
+  | "request"
+  | "search_score";
 
 /**
  * A fixture database's name: the profile, then a digest of the migrated
