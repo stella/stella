@@ -52,6 +52,7 @@ const buildThreadData = (
   lastActivityAt: null,
   threadRevision: null,
   activeSkill: null,
+  access: { type: "owner" as const },
   threadExists: true,
   usedAnonymization: false,
   webSearchAvailable: false,

@@ -248,6 +248,7 @@ const createServer = ({
         model: null,
         olderCursor: null,
         reasoningEffort: null,
+        access: { type: "owner" as const },
         threadExists: true,
         threadRevision: `revision-${String(stored.length)}`,
         usedAnonymization: false,

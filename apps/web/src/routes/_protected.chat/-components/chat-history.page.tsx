@@ -37,6 +37,7 @@ import {
   PinIcon,
   PinOffIcon,
   TrashIcon,
+  UsersIcon,
 } from "@stll/ui/icons";
 import { Label } from "@stll/ui/label";
 import {
@@ -86,6 +87,11 @@ import {
   useSetChatThreadPinState,
   useSetChatThreadReadState,
 } from "@/features/chat/thread-reader-state";
+import { ChatThreadShareDialog } from "@/features/chat/thread-shares/chat-thread-share-dialog";
+import {
+  THREAD_SHARE_ENTRY,
+  threadShareEntry,
+} from "@/features/chat/thread-shares/thread-share-dialog.logic";
 import { useFormatter, useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { api } from "@/lib/api";
@@ -207,6 +213,10 @@ export const ChatHistoryPage = ({
     },
     SEARCH_DEBOUNCE_MS,
   );
+  const [shareDialog, setShareDialog] = useState<{
+    open: boolean;
+    thread: ChatHistoryItem | null;
+  }>({ open: false, thread: null });
   const [deleteDialog, setDeleteDialog] = useState<DeleteDialog>({
     type: "closed",
   });
@@ -343,6 +353,7 @@ export const ChatHistoryPage = ({
             )}
             onClearFilters={clearFilters}
             onDelete={(thread) => setDeleteDialog({ type: "confirm", thread })}
+            onShare={(thread) => setShareDialog({ open: true, thread })}
             pinnedItems={listChatHistoryItems(
               mergeGroupedChatThreadPages(pinnedThreadsView.items.pages),
             )}
@@ -393,6 +404,16 @@ export const ChatHistoryPage = ({
           }
         }}
       />
+      {/* Keeps the last chat while closed, so the dialog closes in place. */}
+      {shareDialog.thread === null ? null : (
+        <ChatThreadShareDialog
+          onOpenChange={(open) => {
+            setShareDialog((dialog) => ({ ...dialog, open }));
+          }}
+          open={shareDialog.open}
+          threadRef={chatHistoryThreadRef(shareDialog.thread)}
+        />
+      )}
     </ScrollArea>
   );
 };
@@ -418,6 +439,7 @@ type ChatHistoryResultsProps = {
   items: ChatHistoryItem[];
   onClearFilters: () => void;
   onDelete: (thread: ChatHistoryItem) => void;
+  onShare: (thread: ChatHistoryItem) => void;
   /** The reader's pinned chats, listed above the rest. */
   pinnedItems: ChatHistoryItem[];
 };
@@ -428,6 +450,7 @@ function ChatHistoryResults({
   items,
   onClearFilters,
   onDelete,
+  onShare,
   pinnedItems,
 }: ChatHistoryResultsProps) {
   const t = useTranslations();
@@ -473,6 +496,7 @@ function ChatHistoryResults({
                 accessibleMatterCount={accessibleMatterCount}
                 key={thread.id}
                 onDelete={() => onDelete(thread)}
+                onShare={() => onShare(thread)}
                 thread={thread}
               />
             ))}
@@ -492,6 +516,7 @@ function ChatHistoryResults({
                 accessibleMatterCount={accessibleMatterCount}
                 key={thread.id}
                 onDelete={() => onDelete(thread)}
+                onShare={() => onShare(thread)}
                 thread={thread}
               />
             ))}
@@ -505,6 +530,7 @@ function ChatHistoryResults({
 type ChatHistoryRowProps = {
   accessibleMatterCount: number | undefined;
   onDelete: () => void;
+  onShare: () => void;
   thread: ChatHistoryItem;
 };
 
@@ -519,6 +545,7 @@ type ChatHistoryRowProps = {
 function ChatHistoryRow({
   accessibleMatterCount,
   onDelete,
+  onShare,
   thread,
 }: ChatHistoryRowProps) {
   const t = useTranslations();
@@ -595,6 +622,15 @@ function ChatHistoryRow({
               threadRef,
             }),
         },
+    ...(threadShareEntry(thread.access, true) === THREAD_SHARE_ENTRY.share
+      ? [
+          {
+            icon: <UsersIcon />,
+            label: t("chat.share.action"),
+            onClick: onShare,
+          },
+        ]
+      : []),
     {
       icon: <TrashIcon />,
       label: t("chat.deleteThread"),

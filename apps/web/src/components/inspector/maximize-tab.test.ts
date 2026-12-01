@@ -41,6 +41,7 @@ const unsentThread = (): ChatThreadFetched => ({
   lastActivityAt: null,
   threadRevision: null,
   activeSkill: null,
+  access: { type: "owner" as const },
   threadExists: false,
   usedAnonymization: false,
   webSearchAvailable: false,

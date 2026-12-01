@@ -1,0 +1,202 @@
+import { QueryClient, QueryObserver } from "@tanstack/react-query";
+import { describe, expect, test } from "bun:test";
+
+import { CHAT_THREAD_ACCESS_TYPE } from "@stll/api-contract/chat-thread-shares";
+
+import {
+  isPrivateThread,
+  shareAccessRows,
+  shareCandidates,
+  THREAD_SHARE_ENTRY,
+  threadShareEntry,
+} from "@/features/chat/thread-shares/thread-share-dialog.logic";
+import { queryView } from "@/lib/query-view.logic";
+
+const OWNER = {
+  userId: "user-owner",
+  user: {
+    email: "klara.dvorakova@dvorak-advokati.cz",
+    image: null,
+    name: "Klára Dvořáková",
+  },
+};
+const ASSOCIATE = {
+  userId: "user-associate",
+  user: {
+    email: "tomas.benes@dvorak-advokati.cz",
+    image: "https://cdn.stll.test/avatars/tomas-benes.png",
+    name: "Tomáš Beneš",
+  },
+};
+const PARALEGAL = {
+  userId: "user-paralegal",
+  user: {
+    email: "eva.kratochvilova@dvorak-advokati.cz",
+    image: null,
+    name: "Eva Kratochvílová",
+  },
+};
+
+type Organization = { members: (typeof ASSOCIATE)[] } | null;
+type Shares = {
+  participants: { userId: string; name: string; email: string }[];
+  matterShare: { workspaceId: string } | null;
+};
+
+const NO_SHARES: Shares = { participants: [], matterShare: null };
+const SHARED_WITH_ASSOCIATE: Shares = {
+  participants: [
+    {
+      userId: ASSOCIATE.userId,
+      name: ASSOCIATE.user.name,
+      email: ASSOCIATE.user.email,
+    },
+  ],
+  matterShare: null,
+};
+
+// Views come from a real query cache, so each state is one TanStack reaches.
+const client = new QueryClient({
+  defaultOptions: { queries: { retry: false } },
+});
+let reads = 0;
+const nextKey = () => {
+  reads += 1;
+  return ["read", String(reads)];
+};
+const viewOf = <T>(queryKey: string[]) =>
+  queryView(
+    new QueryObserver<T, Error>(client, {
+      queryKey,
+      enabled: false,
+    }).getCurrentResult(),
+  );
+const loaded = <T>(value: T) => {
+  const queryKey = nextKey();
+  client.setQueryData(queryKey, value);
+  return viewOf<T>(queryKey);
+};
+const loading = <T>() => viewOf<T>(nextKey());
+const failed = async <T>() => {
+  const queryKey = nextKey();
+  await client
+    .fetchQuery<T, Error>({
+      queryKey,
+      queryFn: async () => {
+        throw new Error("Read unavailable");
+      },
+    })
+    // swallow-ok: the failed read is the state this view is built from
+    .catch(() => undefined);
+  return viewOf<T>(queryKey);
+};
+
+describe("share candidates", () => {
+  test("offers every colleague but the owner and marks who already has access", () => {
+    const candidates = shareCandidates({
+      organization: loaded<Organization>({
+        members: [OWNER, ASSOCIATE, PARALEGAL],
+      }),
+      shares: loaded(SHARED_WITH_ASSOCIATE),
+      ownerUserId: OWNER.userId,
+    });
+    if (candidates.type !== "items") {
+      throw new Error(`Expected candidates, got ${candidates.type}`);
+    }
+    expect(candidates.members.map(({ userId }) => userId)).toEqual([
+      ASSOCIATE.userId,
+      PARALEGAL.userId,
+    ]);
+    expect([...candidates.sharedUserIds]).toEqual([ASSOCIATE.userId]);
+  });
+
+  test("is empty once everyone but the owner has access", () => {
+    expect(
+      shareCandidates({
+        organization: loaded<Organization>({ members: [OWNER, ASSOCIATE] }),
+        shares: loaded(SHARED_WITH_ASSOCIATE),
+        ownerUserId: OWNER.userId,
+      }),
+    ).toEqual({ type: "empty" });
+  });
+
+  test("waits for both reads and fails when either fails", async () => {
+    const organization = loaded<Organization>({ members: [OWNER, ASSOCIATE] });
+    expect(
+      shareCandidates({
+        organization,
+        shares: loading<Shares>(),
+        ownerUserId: OWNER.userId,
+      }).type,
+    ).toBe("pending");
+    expect(
+      shareCandidates({
+        organization: loading<Organization>(),
+        shares: await failed<Shares>(),
+        ownerUserId: OWNER.userId,
+      }).type,
+    ).toBe("error");
+  });
+});
+
+describe("first share", () => {
+  test("a thread with no named or matter share is private", () => {
+    expect(isPrivateThread(NO_SHARES)).toBe(true);
+    expect(isPrivateThread(SHARED_WITH_ASSOCIATE)).toBe(false);
+    expect(
+      isPrivateThread({
+        participants: [],
+        matterShare: { workspaceId: "matter-1" },
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("access rows", () => {
+  test("lists the matter share first and takes pictures from the member list", () => {
+    const rows = shareAccessRows(
+      {
+        participants: [
+          ...SHARED_WITH_ASSOCIATE.participants,
+          {
+            userId: PARALEGAL.userId,
+            name: PARALEGAL.user.name,
+            email: PARALEGAL.user.email,
+          },
+        ],
+        matterShare: { workspaceId: "matter-1" },
+      },
+      [OWNER, ASSOCIATE, PARALEGAL],
+    );
+    expect(rows).toEqual([
+      { type: "matter", workspaceId: "matter-1" },
+      {
+        type: "member",
+        userId: ASSOCIATE.userId,
+        name: ASSOCIATE.user.name,
+        email: ASSOCIATE.user.email,
+        image: ASSOCIATE.user.image,
+      },
+      {
+        type: "member",
+        userId: PARALEGAL.userId,
+        name: PARALEGAL.user.name,
+        email: PARALEGAL.user.email,
+        image: null,
+      },
+    ]);
+  });
+});
+
+describe("header share entry", () => {
+  test("only the owner of a saved thread can share it", () => {
+    const owner = { type: CHAT_THREAD_ACCESS_TYPE.owner };
+    const reader = {
+      type: CHAT_THREAD_ACCESS_TYPE.participant,
+      role: "view",
+    } as const;
+    expect(threadShareEntry(owner, true)).toBe(THREAD_SHARE_ENTRY.share);
+    expect(threadShareEntry(owner, false)).toBe(THREAD_SHARE_ENTRY.none);
+    expect(threadShareEntry(reader, true)).toBe(THREAD_SHARE_ENTRY.none);
+  });
+});

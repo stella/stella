@@ -92,6 +92,7 @@ import {
   useThreadActiveSkill,
 } from "@/features/chat/thread-active-skill-store";
 import { useMarkChatThreadReadWhileOpen } from "@/features/chat/thread-reader-state";
+import { ChatThreadShareButton } from "@/features/chat/thread-shares/chat-thread-share-button";
 import {
   useMakeSkillFromChat,
   useSaveDraftedSkill,
@@ -762,6 +763,12 @@ export const ChatThreadPage = ({
                   <MoveToSideButton
                     className={CHAT_THREAD_MOVE_TO_SIDE_CLASS}
                     onClick={moveToSide}
+                  />
+                  <ChatThreadShareButton
+                    access={data.access}
+                    labelClassName={CHAT_THREAD_NEW_CHAT_LABEL_CLASS}
+                    threadExists={data.threadExists}
+                    threadRef={threadRef}
                   />
                   <NewChatButton
                     hasMessages={messages.length > 0}

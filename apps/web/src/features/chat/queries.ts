@@ -19,6 +19,10 @@ import {
   CHAT_TURN_STEERING,
   type ChatTurnSteering,
 } from "@stll/api-contract/chat-send-intent";
+import {
+  CHAT_THREAD_ACCESS_TYPE,
+  type ChatThreadAccess,
+} from "@stll/api-contract/chat-thread-shares";
 
 import type { ChatContextUsage } from "@/components/chat/chat-context-meter";
 import type { PersistedChatMessage } from "@/components/chat/chat-ui-tools";
@@ -166,7 +170,13 @@ const EMPTY_ATTACHED_FILES: ChatThreadAttachedFiles = {
   files: [],
 };
 
+/** A thread the reader holds as its owner: a draft not saved yet, or their own. */
+const OWN_THREAD_ACCESS: ChatThreadAccess = {
+  type: CHAT_THREAD_ACCESS_TYPE.owner,
+};
+
 type ThreadFetch = {
+  access: ChatThreadAccess;
   activeSkill: ActiveSkillChatContext | null;
   /** The thread's turn not yet settled; null when every turn has settled. */
   activeTurnId: SafeId<"chatTurn"> | null;
@@ -242,6 +252,7 @@ const fetchThreadMessages = async (
 
   if (response.error && allowMissingThread && response.error.status === 404) {
     return {
+      access: OWN_THREAD_ACCESS,
       activeSkill: null,
       activeTurnId: null,
       activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
@@ -264,6 +275,7 @@ const fetchThreadMessages = async (
 
   const data = unwrapApiResponse(response);
   return {
+    access: data.access,
     activeSkill: data.activeSkill,
     activeTurnId: data.activeTurnId,
     activeTurnSteering: data.activeTurnSteering,
@@ -534,6 +546,8 @@ export const listChatHistoryItems = (
 };
 
 export type ChatThreadFetched = {
+  /** How the reader reaches the thread: as its owner, or through a share. */
+  access: ChatThreadAccess;
   activeSkill: ActiveSkillChatContext | null;
   /**
    * The thread's turn not yet settled when this page was read, which the
@@ -696,6 +710,8 @@ const seedFileThreadMessageCache = ({
       // A file thread is opened from its document, never forked: the fork
       // action is only offered on the main chat surface.
       forkProvenance: { type: "none" } as const,
+      // The file-thread endpoint opens the caller's own thread.
+      access: OWN_THREAD_ACCESS,
       activeTurnId: fetched.activeTurnId,
       attachedFiles: fetched.attachedFiles,
       messages: sanitizeRunningToolCalls(fetched.messages),

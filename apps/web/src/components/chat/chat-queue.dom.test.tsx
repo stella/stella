@@ -226,6 +226,7 @@ const serve = ({ waiting }: { waiting: boolean }) => {
         model: null,
         olderCursor: null,
         reasoningEffort: null,
+        access: { type: "owner" as const },
         threadExists: true,
         threadRevision: "revision-1",
         usedAnonymization: false,

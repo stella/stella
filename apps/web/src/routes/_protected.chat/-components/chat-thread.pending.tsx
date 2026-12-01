@@ -2,7 +2,12 @@ import type { DragEvent, ReactNode, Ref } from "react";
 
 import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
-import { HistoryIcon, MoveToSideIcon, NewChatIcon } from "@stll/ui/icons";
+import {
+  HistoryIcon,
+  MoveToSideIcon,
+  NewChatIcon,
+  UsersIcon,
+} from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { ConversationPending } from "@/components/ai-elements/conversation.pending";
@@ -33,7 +38,10 @@ export const CHAT_THREAD_TRANSCRIPT_CLASS = cn(
 /** The header's "move to side" control, which narrow screens leave out. */
 export const CHAT_THREAD_MOVE_TO_SIDE_CLASS = "hidden md:inline-flex";
 
-/** The header's "new chat" label: read aloud on narrow screens, shown on wide. */
+/**
+ * The label of a labelled header button ("share", "new chat"): read aloud on
+ * narrow screens, shown on wide.
+ */
 export const CHAT_THREAD_NEW_CHAT_LABEL_CLASS = "sr-only md:not-sr-only";
 
 type ChatThreadShellProps = {
@@ -151,6 +159,12 @@ const ChatThreadHeaderActionsPending = () => (
     </ButtonFace>
     <ButtonFace size="icon-sm" variant="ghost">
       <HistoryIcon className="size-4" />
+    </ButtonFace>
+    <ButtonFace size="sm" variant="ghost">
+      <UsersIcon />
+      <span className={CHAT_THREAD_NEW_CHAT_LABEL_CLASS}>
+        <PendingText barClassName="w-10" id="chat.share.action" />
+      </span>
     </ButtonFace>
     <ButtonFace size="sm" variant="ghost">
       <NewChatIcon />
