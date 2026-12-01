@@ -16,19 +16,27 @@ import { isSsrDocumentRequest } from "@/ssr-request";
  * others wait for its bytes, and for a few seconds after it completes a
  * request for the same document is answered from them.
  *
- * Only what a shared cache may already store is shared. A request joins only
- * when it has no cookie and no authorization header, is a GET for a document
- * on a public path, and matches the flight's host, address, language and
- * render variant. A response reaches a waiter only when it has no
- * `Set-Cookie` and no `Vary` on anything the key leaves out, and is either a
- * complete 200 with the anonymous shared-cache policy (which also answers the
- * same request for a few seconds) or any other answer below 500 except a 304
- * (the same answer for every viewer, given to this render's waiters only).
+ * A request joins only when it has no cookie and no authorization header, is
+ * a GET for a document on a public path, and matches the flight's host,
+ * address, language and render variant. A response reaches a waiter only
+ * when it has no `Set-Cookie` and no `Vary` on anything the key leaves out,
+ * and is one of two kinds:
+ *
+ * - A complete 200 with the anonymous shared-cache policy: what a shared
+ *   cache may already store. Its waiters receive it, and it answers the same
+ *   request for a few seconds. Any other 2xx, a private or no-store 200
+ *   included, is never shared.
+ * - A redirect or client error that depends only on the address (301, 302,
+ *   303, 307, 308, 400, 404, 410). Only this render's concurrent waiters
+ *   receive it, and it is never kept. The server marks every answer that is
+ *   not a 2xx private and no-store; that is about edge caching, not about the
+ *   viewer, so it does not stop these from reaching the waiters.
+ *
  * Otherwise the waiters are answered 503 with Retry-After at once: a render
- * that failed, was cut short or ran over the
- * byte cap would fail the same way again, and repeating it for every waiter
- * is what overload must never do. A request that arrives after the flight
- * ended leads a new one.
+ * that failed, was cut short, ran over the byte cap or answered something
+ * else would answer the same way again, and repeating it for every waiter is
+ * what overload must never do. A request that arrives after the flight ended
+ * leads a new one.
  */
 
 export type SingleFlightLimits = {
@@ -74,19 +82,21 @@ const shareKeyFor = (request: Request): string | null => {
 
 /**
  * How a response may reach other viewers of its key: `keep` (a complete
- * shareable 200, which its waiters receive and which answers the same
- * request for a few seconds), `waiters` (any other answer below 500 but a
- * 304, the same for everyone, which only the waiters of this render
- * receive), or `none`.
+ * shared-cacheable 200, which its waiters receive and which answers the same
+ * request for a few seconds), `waiters` (an allowlisted redirect or client
+ * error, which only the waiters of this render receive), or `none`.
  */
 type ResponseSharing = "keep" | "waiters" | "none";
 
-// A 304 answers the request's own conditional headers, which the key leaves
-// out; every other answer below 500 is the same for every viewer of the key.
-const NOT_MODIFIED_STATUS = 304;
-const FIRST_FAILURE_STATUS = 500;
-const isWaiterAnswer = (status: number) =>
-  status < FIRST_FAILURE_STATUS && status !== NOT_MODIFIED_STATUS;
+// The answers that depend only on the address, never on the request's own
+// conditions or on how busy anything is: permanent and temporary redirects,
+// a malformed address, a missing or removed document. A 304, 206, 412 or 416
+// answers the request's conditional or range headers, a 429 is a refusal
+// that a waiter did not earn, and a 499 is about the leader's connection;
+// none of them, nor any status not listed, is shared.
+const WAITER_STATUSES: readonly number[] = [
+  301, 302, 303, 307, 308, 400, 404, 410,
+];
 
 const responseSharing = (response: Response): ResponseSharing => {
   const vary = response.headers.get("vary");
@@ -106,7 +116,7 @@ const responseSharing = (response: Response): ResponseSharing => {
   ) {
     return "keep";
   }
-  return isWaiterAnswer(response.status) ? "waiters" : "none";
+  return WAITER_STATUSES.includes(response.status) ? "waiters" : "none";
 };
 
 type SharedDocument = {
