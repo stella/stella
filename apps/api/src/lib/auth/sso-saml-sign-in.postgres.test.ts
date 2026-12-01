@@ -874,6 +874,27 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           .from(account)
           .where(eq(account.providerId, provider.providerId));
 
+      /**
+       * The cookies a browser holds after `headers` in order, as a jar keeps
+       * them: a later value replaces an earlier one, an emptied one is gone.
+       */
+      const jarOf = (...headers: string[]): string => {
+        const jar = new Map<string, string>();
+        for (const pair of headers.flatMap((header) => header.split("; "))) {
+          const separator = pair.indexOf("=");
+          if (separator <= 0) {
+            continue;
+          }
+          const value = pair.slice(separator + 1);
+          if (value === "") {
+            jar.delete(pair.slice(0, separator));
+          } else {
+            jar.set(pair.slice(0, separator), value);
+          }
+        }
+        return [...jar].map(([name, value]) => `${name}=${value}`).join("; ");
+      };
+
       /** One SP-initiated sign-in as `person`, started from the button. */
       const signInFromButton = async (
         fixture: SamlProviderFixture,
@@ -930,7 +951,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           const unsolicited = await postUnsolicited(
             acsUrlOf(fixture),
             unsolicitedResponse(fixture, entraAssertion(person)),
-            before.crossSiteCookies,
+            jarOf(before.crossSiteCookies),
           );
           expect(unsolicited.status).toBe(302);
           expect(unsolicited.location.href).toBe(
@@ -949,9 +970,10 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           ).toEqual(sessionsBefore);
 
           // The page starts the provider's sign-in without a click.
-          const browser = [before.crossSiteCookies, unsolicited.cookieHeader]
-            .filter((cookies) => cookies !== "")
-            .join("; ");
+          const browser = jarOf(
+            before.crossSiteCookies,
+            unsolicited.cookieHeader,
+          );
           const started = await startSamlSignIn(fixture, SIGN_IN_PAGE_RETURN, {
             cookieHeader: browser,
             providerStart: true,
@@ -959,7 +981,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           const signedIn = await postToAcs(fixture, {
             samlResponse: respondTo(fixture, started, entraAssertion(person)),
             relayState: started.relayState,
-            cookieHeader: [browser, started.cookieHeader].join("; "),
+            cookieHeader: jarOf(browser, started.cookieHeader),
             address: started.address,
           });
           expect(signedIn.location.searchParams.get("error")).toBeNull();
@@ -984,13 +1006,13 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           const first = await postUnsolicited(
             acsUrlOf(fixture),
             unsolicitedResponse(fixture, entraAssertion(person)),
-            before.crossSiteCookies,
+            jarOf(before.crossSiteCookies),
           );
           expect(first.location.searchParams.get("ssoStart")).toBe("provider");
           const second = await postUnsolicited(
             acsUrlOf(fixture),
             unsolicitedResponse(fixture, entraAssertion(person)),
-            [before.crossSiteCookies, first.cookieHeader].join("; "),
+            jarOf(before.crossSiteCookies, first.cookieHeader),
           );
           expect(second.status).toBe(302);
           expect(second.location.origin).toBe(new URL(env.FRONTEND_URL).origin);
