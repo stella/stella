@@ -18,9 +18,9 @@ import {
 } from "./provision-citation-resolve";
 import { SK_PROFILE } from "./sk-provision-citation-profile";
 
-export const FROZEN_CITED_ON = "2026-10-14";
+const FROZEN_CITED_ON = "2026-10-14";
 
-export type FrozenJurisdiction = "CZE" | "SVK";
+type FrozenJurisdiction = "CZE" | "SVK";
 
 export type FrozenInput = {
   jurisdiction: FrozenJurisdiction;
