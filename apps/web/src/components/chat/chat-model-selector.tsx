@@ -10,7 +10,6 @@ import type {
 } from "@stll/api-contract/chat-run-target";
 import { modelSelectionLabel } from "@stll/chat/model-selector";
 import { BidiText } from "@stll/ui/bidi-text";
-import { Button } from "@stll/ui/button";
 import { CloudIcon, LaptopIcon } from "@stll/ui/icons";
 import { Menu, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -210,23 +209,18 @@ const ChatRunOnChip = ({
 
   return (
     <Menu onOpenChange={setOpen} open={open}>
+      {/* A quiet caption in the status row, as the matter picker beside
+          it. In a narrow status row (a side pane) the chip shows its icon
+          alone rather than shrinking with the row, so its width stays put
+          while its menu is open; the aria-label and tooltip still name the
+          place. Until the stored choice is known, nothing can be picked on
+          it, and the tooltip says so. */}
       <MenuTrigger
-        render={
-          <Button
-            aria-label={name}
-            // In a narrow status row (a side pane) the chip shows its icon
-            // alone rather than shrinking with the row, so its width stays
-            // put while its menu is open. The aria-label and tooltip still
-            // name the place.
-            data-composer-chip="run-on"
-            // Until the stored choice is known, nothing can be picked on it.
-            disabled={disabled}
-            disabledReason={t("common.loading")}
-            size="caption"
-            variant="muted"
-          />
-        }
-        tooltip={name}
+        appearance="caption"
+        aria-label={name}
+        data-composer-chip="run-on"
+        disabled={disabled}
+        tooltip={disabled ? t("common.loading") : name}
       >
         {view.icon}
         <TruncatedText
@@ -289,33 +283,33 @@ export const ChatModelSelector = ({
     );
   }
 
+  const modelChipDisabled = disabled || models.state === "loading";
+  let modelChipTooltip: string = trigger.label;
+  if (models.state === "loading") {
+    modelChipTooltip = t("common.loading");
+  } else if (disabled) {
+    modelChipTooltip = t("chat.composer.waitForChat");
+  }
+
   return (
     <>
       <Menu onOpenChange={setOpen} open={open}>
+        {/* A quiet caption in the status row, as the matter picker
+            beside it; a model the member chose keeps the accent fill. Until
+            the stored choice is known, nothing can be picked on it, and the
+            tooltip says why. */}
         <MenuTrigger
-          render={
-            <Button
-              aria-label={trigger.label}
-              className={cn(
-                trigger.chosen
-                  ? "bg-accent text-accent-foreground hover:text-accent-foreground gap-1.5"
-                  : "text-muted-foreground hover:text-foreground gap-1.5",
-              )}
-              data-composer-chip="model"
-              // Until the stored choice is known, nothing can be picked on it.
-              disabled={disabled || models.state === "loading"}
-              disabledReason={
-                models.state === "loading"
-                  ? t("common.loading")
-                  : t("chat.composer.waitForChat")
-              }
-              onFocus={() => setDetailsRequested(true)}
-              onMouseEnter={() => setDetailsRequested(true)}
-              size="caption"
-              variant="ghost"
-            />
-          }
-          tooltip={trigger.label}
+          appearance="caption"
+          aria-label={trigger.label}
+          className={cn(
+            trigger.chosen &&
+              "bg-accent text-accent-foreground hover:text-accent-foreground",
+          )}
+          data-composer-chip="model"
+          disabled={modelChipDisabled}
+          onFocus={() => setDetailsRequested(true)}
+          onMouseEnter={() => setDetailsRequested(true)}
+          tooltip={modelChipTooltip}
         >
           {trigger.icon}
           {/* A fixed cap, narrower in a narrow status row (a side pane),

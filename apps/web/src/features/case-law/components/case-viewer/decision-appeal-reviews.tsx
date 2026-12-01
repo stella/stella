@@ -60,7 +60,7 @@ const STATUS_TONE = {
 >;
 
 /** Whether a decision is reviewed by, or itself reviews, another decision. */
-export const hasAppealReviews = (reviews: DecisionReviews): boolean =>
+const hasAppealReviews = (reviews: DecisionReviews): boolean =>
   reviews.reviewedBy.length > 0 || reviews.reviews.length > 0;
 
 type DecisionAppealReviewsProps = {

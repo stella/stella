@@ -72,8 +72,6 @@ export type ButtonVariant = ButtonTokenVariant | typeof BUTTON_PLAIN_VARIANT;
 
 /** Every size a button comes in, on every platform. */
 export const BUTTON_SIZES = [
-  // A quiet control in a composer's status row, in the row's caption type.
-  "caption",
   "chip",
   "default",
   "icon",

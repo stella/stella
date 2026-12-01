@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 
-import { COMPOSER_STATUS_ROW_CENTERED_CLASS } from "@stll/ui/composer-tokens";
+import {
+  COMPOSER_PICKER_TRIGGER_CLASS,
+  COMPOSER_STATUS_ROW_CENTERED_CLASS,
+} from "@stll/ui/composer-tokens";
 import { buttonFaceClassName, FaceLabelPending } from "@stll/ui/control-face";
 import { GlobeIcon, ShieldIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
@@ -40,16 +43,13 @@ const DockToggleFace = ({ icon }: { icon: ReactNode }) => (
 
 /**
  * The model chip while the choice it shows is not known yet: the chip's box
- * (the `caption` ghost button, muted, as the chip restyles it) with a bar where
- * its label goes, never a label it may have to take back.
+ * (the status row's caption trigger, as the matter picker draws it) with a bar
+ * where its label goes, never a label it may have to take back.
  */
 export const ChatComposerChipsPending = () => (
   <span
     aria-hidden="true"
-    className={cn(
-      buttonFaceClassName({ size: "caption", variant: "ghost" }),
-      "text-muted-foreground hover:text-foreground gap-1.5",
-    )}
+    className={COMPOSER_PICKER_TRIGGER_CLASS}
     data-composer-chip="pending"
   >
     <FaceLabelPending className="w-7" />

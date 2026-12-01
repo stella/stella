@@ -18,11 +18,6 @@ const CONTROL = "items-center justify-center border";
  * smaller control keeps its look and reaches the target through `slop`.
  */
 const SIZES = {
-  caption: {
-    box: `${CONTROL} min-h-6 gap-1 rounded-md px-1.5`,
-    label: "text-2xs",
-    slop: 10,
-  },
   chip: {
     box: `${CONTROL} min-h-7 gap-1.5 rounded-full px-2.5`,
     label: "text-xs",

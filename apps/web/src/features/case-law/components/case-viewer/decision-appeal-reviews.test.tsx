@@ -138,7 +138,11 @@ test("the top row names the review status and keeps the section for its popover"
 });
 
 test("the top row shows the section's name when the decision has no status of its own", () => {
-  const html = renderHeaderButton("CZE", { ...reviews, status: "none_found" });
+  const html = renderHeaderButton("CZE", {
+    ...reviews,
+    status: "none_found",
+    reason: "no_link_in_corpus",
+  });
   expect(html).toContain('aria-label="Appeal review"');
 });
 
