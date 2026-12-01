@@ -2,7 +2,7 @@ import { useTranslations } from "use-intl";
 
 import { CHAT_REFERENCE_CATEGORIES } from "@stll/api-contract";
 import {
-  Building2Icon,
+  BusinessRegistryIcon,
   LandmarkIcon,
   LibraryIcon,
   PlugIcon,
@@ -71,7 +71,7 @@ export const MentionIcon = ({ mention }: { mention: ChatMentionOption }) => {
 
   if (mention.category === "registry") {
     return (
-      <Building2Icon className="text-muted-foreground size-3.5 shrink-0" />
+      <BusinessRegistryIcon className="text-muted-foreground size-3.5 shrink-0" />
     );
   }
 

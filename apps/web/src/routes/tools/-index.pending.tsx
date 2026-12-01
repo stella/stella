@@ -4,7 +4,7 @@ import { useSearch } from "@tanstack/react-router";
 
 import { ButtonFace, InputFace } from "@stll/ui/control-face";
 import {
-  Building2Icon,
+  BusinessRegistryIcon,
   CaseLawIcon,
   FileOutputIcon,
   FileSearchIcon,
@@ -38,7 +38,7 @@ const TASK_ICON = {
   "protect-client-data": ShieldCheckIcon,
   "research-precedents": CaseLawIcon,
   "review-agreements": FileSearchIcon,
-  "verify-organizations": Building2Icon,
+  "verify-organizations": BusinessRegistryIcon,
 } as const satisfies Record<PublicToolTask, LucideIcon>;
 
 const GROUP_LABEL_KEY = {

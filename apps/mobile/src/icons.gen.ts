@@ -67,6 +67,20 @@ export { CopyIcon as CopyFromMenuIcon } from "lucide-react-native";
 // sharedOnPurpose: CopyFromMenuIcon, as above.
 export { CopyIcon as DuplicateIcon } from "lucide-react-native";
 
+// Single sign-on: signing in through the organization's own identity
+// provider, so it reads as the organization's building. The sign-in button,
+// the settings entry and a member's SSO sign-in method draw it.
+export { Building2Icon as SsoIcon } from "lucide-react-native";
+// A note, mark or annotation the whole organization sees, as opposed to the
+// lock of a private one.
+// sharedOnPurpose: SsoIcon, both stand for the organization itself.
+export { Building2Icon as SharedWithOrganizationIcon } from "lucide-react-native";
+// A public business registry and what is looked up in it (companies,
+// registered organizations).
+// sharedOnPurpose: SsoIcon, a registered organization is drawn as the same building.
+// sharedOnPurpose: SharedWithOrganizationIcon, as above.
+export { Building2Icon as BusinessRegistryIcon } from "lucide-react-native";
+
 // Dictating a message: speech that becomes text in the message box. The
 // mobile composer's round button shows it while there is nothing to send.
 export { MicIcon as DictateIcon } from "lucide-react-native";
@@ -150,7 +164,6 @@ export {
   BookmarkPlusIcon,
   BracesIcon,
   BrainIcon,
-  Building2Icon,
   BuildingIcon,
   CableIcon,
   CalendarClockIcon,

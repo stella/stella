@@ -9,7 +9,7 @@ import { RESOURCE_TYPE } from "@stll/api-contract";
 import { referenceFromHref } from "@stll/api-contract/chat-reference-href";
 import type { ChatReference } from "@stll/api-contract/chat-reference-href";
 import {
-  Building2Icon,
+  BusinessRegistryIcon,
   LandmarkIcon,
   LibraryIcon,
   PlugIcon,
@@ -268,7 +268,7 @@ const ReferenceGlyphIcon = ({
         <LibraryIcon className={GLYPH_CLASS} />
       );
     case "registry":
-      return <Building2Icon className={GLYPH_CLASS} />;
+      return <BusinessRegistryIcon className={GLYPH_CLASS} />;
     case "connector":
       return <PlugIcon className={GLYPH_CLASS} />;
     case "user":

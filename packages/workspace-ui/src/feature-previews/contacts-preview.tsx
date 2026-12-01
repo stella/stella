@@ -1,5 +1,5 @@
 import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
-import { Building2Icon, ShieldCheckIcon } from "@stll/ui/icons";
+import { BuildingIcon, ShieldCheckIcon } from "@stll/ui/icons";
 import { MatterIcon } from "@stll/ui/matter-icon";
 import { TruncatedText } from "@stll/ui/truncated-text";
 
@@ -43,7 +43,7 @@ export const ContactsPreview = ({
 }: FeaturePreviewProps<ContactsPreviewLabels, ContactsPreviewData>) => (
   <FeaturePreviewSurface
     className={className}
-    icon={<Building2Icon className="text-muted-foreground size-4 shrink-0" />}
+    icon={<BuildingIcon className="text-muted-foreground size-4 shrink-0" />}
     title={company.name}
   >
     <div className="flex h-full min-h-0 flex-col gap-4 p-4">

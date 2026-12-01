@@ -55,7 +55,7 @@ import { Form } from "@stll/ui/form";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
-  Building2Icon,
+  BusinessRegistryIcon,
   ChevronsUpDownIcon,
   CircleHelpIcon,
   ClipboardIcon,
@@ -279,7 +279,7 @@ const CLIPBOARD_NO_GROUP_DROP_ID = "__no_group__";
 // the icon is the affordance for the arrow keys that switch it.
 const CLIPBOARD_SCOPE_PRESENTATION = {
   clips: { icon: ClipboardIcon, label: "clips" },
-  registry: { icon: Building2Icon, label: "externalRegistry" },
+  registry: { icon: BusinessRegistryIcon, label: "externalRegistry" },
 } as const satisfies Record<
   ClipboardSearchScope,
   { icon: LucideIcon; label: "clips" | "externalRegistry" }
@@ -3161,7 +3161,10 @@ const ClipboardApp = () => {
                           applyScope({ next: "registry", focusSearch: true })
                         }
                       >
-                        <Building2Icon aria-hidden="true" className="size-4" />
+                        <BusinessRegistryIcon
+                          aria-hidden="true"
+                          className="size-4"
+                        />
                         <span className="min-w-0 wrap-break-word">
                           {t("noResultsSearchRegistries", {
                             query: filterQuery,

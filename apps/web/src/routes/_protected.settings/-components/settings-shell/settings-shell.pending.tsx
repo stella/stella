@@ -21,6 +21,7 @@ import {
   ListOrderedIcon,
   PlugIcon,
   ShieldIcon,
+  SsoIcon,
   UserIcon,
   UsersIcon,
   WrenchIcon,
@@ -103,7 +104,7 @@ export const ORGANIZATION_SECTIONS = [
       {
         to: "/settings/organization/sso",
         labelKey: "settings.organization.sso.title",
-        icon: ShieldIcon,
+        icon: SsoIcon,
       },
       {
         to: "/settings/organization/usage",

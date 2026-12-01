@@ -6,7 +6,7 @@ import { ButtonFace } from "@stll/ui/control-face";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import {
   ArrowRightIcon,
-  Building2Icon,
+  BusinessRegistryIcon,
   CaseLawIcon,
   CircleHelpIcon,
   FileSearchIcon,
@@ -132,7 +132,7 @@ export function PublicToolsFeaturedFace({
         <OutcomeToolCard
           body={<PendingText id="publicTools.discovery.aresBody" />}
           entry={ares}
-          icon={Building2Icon}
+          icon={BusinessRegistryIcon}
           renderLink={renderLink}
           renderTruncated={renderTruncated}
           task="verify-organizations"
