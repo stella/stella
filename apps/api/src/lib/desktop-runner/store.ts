@@ -1574,6 +1574,9 @@ export const cancelRunsNoOneReads = async (
   );
 };
 
+/** Completions one member may have open on their computers at once. */
+export const MAX_OPEN_COMPLETIONS_PER_MEMBER = 3;
+
 /** How many completion runs of `owner` are still open, on any computer. */
 export const countOpenCompletionRuns = async (
   db: Pick<DesktopRunnerDb, "select">,
@@ -1933,6 +1936,7 @@ export type RunHolder = {
 
 export type InsertedRun =
   | { type: "assigned"; holder: RunHolder }
+  | { type: "completion_busy" }
   | { type: "no_computer" }
   | {
       type: "harness_unavailable";
@@ -1948,6 +1952,29 @@ export type InsertedRun =
    * member has not let runs work in it.
    */
   | { type: "folder_unavailable" };
+
+const runKindRefusal = (
+  run: InsertRunOptions["run"],
+  protocol: number,
+  report: Extract<DesktopRunnerHarnessReport, { state: "ready" }>,
+): Extract<
+  InsertedRun,
+  { type: "harness_unavailable" | "approvals_unavailable" }
+> | null => {
+  if (
+    run.kind === "completion" &&
+    (protocol < DESKTOP_RUNNER_COMPLETION_PROTOCOL ||
+      !report.capabilities.includes("completion") ||
+      (run.attachments &&
+        !report.capabilities.includes("completion_attachments")))
+  ) {
+    return { type: "harness_unavailable", report };
+  }
+  if (run.kind === "chat" && !report.approvalModes.includes(run.approvals)) {
+    return { type: "approvals_unavailable" };
+  }
+  return null;
+};
 
 /**
  * Bind a new run to a connected runner and queue its `run.start`, both or
@@ -1968,6 +1995,13 @@ export const insertAssignedRun = async (
       id: { organizationId: owner.organizationId, userId: owner.userId },
       tx,
     });
+    if (
+      options.run.kind === "completion" &&
+      (await countOpenCompletionRuns(tx, owner)) >=
+        MAX_OPEN_COMPLETIONS_PER_MEMBER
+    ) {
+      return { type: "completion_busy" };
+    }
     const [target] = await tx
       .select({
         deviceJkt: runner.deviceJkt,
@@ -2011,17 +2045,9 @@ export const insertAssignedRun = async (
       return { type: "reasoning_effort_unavailable" };
     }
     const { run } = options;
-    if (
-      run.kind === "completion" &&
-      (target.protocol < DESKTOP_RUNNER_COMPLETION_PROTOCOL ||
-        !report.capabilities.includes("completion") ||
-        (run.attachments &&
-          !report.capabilities.includes("completion_attachments")))
-    ) {
-      return { type: "harness_unavailable", report };
-    }
-    if (run.kind === "chat" && !report.approvalModes.includes(run.approvals)) {
-      return { type: "approvals_unavailable" };
+    const refusal = runKindRefusal(run, target.protocol, report);
+    if (refusal !== null) {
+      return refusal;
     }
     const { linkedFolderId } = options;
     if (

@@ -220,12 +220,14 @@ type StartCompletionRunInput = {
   outputSchema?: CompletionRunStart["outputSchema"];
 };
 
-type StartCompletionRunOutcome = Exclude<
-  StartLocalRunOutcome,
-  {
-    type: "approvals_unavailable" | "folder_busy" | "folder_unavailable";
-  }
->;
+type StartCompletionRunOutcome =
+  | Exclude<
+      StartLocalRunOutcome,
+      {
+        type: "approvals_unavailable" | "folder_busy" | "folder_unavailable";
+      }
+    >
+  | { type: "completion_busy" };
 
 export type QueueCommandOutcome =
   | { type: "queued" }
@@ -513,6 +515,9 @@ const startRun = async (
     deps.doorbell.ring(outcome.holder);
     return Result.ok({ type: "assigned", runId });
   }
+  if (outcome.type === "completion_busy") {
+    return panic("A chat run does not take a completion slot");
+  }
   return Result.ok(outcome);
 };
 
@@ -594,6 +599,7 @@ const startCompletionRun = async (
     case "assigned":
       deps.doorbell.ring(outcome.holder);
       return Result.ok({ type: "assigned", runId });
+    case "completion_busy":
     case "no_computer":
     case "harness_unavailable":
     case "model_unavailable":

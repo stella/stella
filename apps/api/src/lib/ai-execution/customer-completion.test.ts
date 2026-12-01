@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
+import { rejectionOf } from "@stll/property-testing/rejection";
 
 import {
   chooseCompletionTarget,
@@ -12,13 +13,14 @@ import {
   type CustomerTextDeps,
   generateCustomerObject,
   generateCustomerText,
-  MAX_OPEN_COMPLETIONS_PER_MEMBER,
 } from "@/api/lib/ai-execution/customer-completion";
 import type { SafeId } from "@/api/lib/branded-types";
-import type {
-  DesktopRunnerRunView,
-  MemberRunner,
+import {
+  type DesktopRunnerRunView,
+  MAX_OPEN_COMPLETIONS_PER_MEMBER,
+  type MemberRunner,
 } from "@/api/lib/desktop-runner/store";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const USER = asTestRaw<SafeId<"user">>("user-1");
@@ -250,8 +252,8 @@ const fakeDeps = ({
     runBell: {
       ring: () => undefined,
       listen: () => ({
-        wait: async () => {
-          clock += 1000;
+        wait: async ({ timeoutMs }) => {
+          clock += timeoutMs;
           await Promise.resolve();
         },
         close: () => undefined,
@@ -340,22 +342,111 @@ describe("a customer completion on the member's computer", () => {
     expect(cancelled).toEqual(["run-1"]);
   });
 
-  test("cancels the run when the action is cancelled", async () => {
+  test("does not start a run after the action is cancelled", async () => {
+    const { deps, started, cancelled, cloudCalls } = fakeDeps({ answers: [] });
+    const abort = new AbortController();
+    abort.abort();
+    expect(
+      await rejectionOf(generateCustomerText(textOptions(abort.signal), deps)),
+    ).toBeInstanceOf(CompletionCancelledError);
+    expect(started).toEqual([]);
+    expect(cancelled).toEqual([]);
+    expect(cloudCalls).toEqual([]);
+  });
+
+  test("retries a store failure cancelling a run when the action is cancelled", async () => {
     const { deps, cancelled, cloudCalls } = fakeDeps({
       answers: [{ type: "silent" }],
     });
     const abort = new AbortController();
-    abort.abort();
-    const failure: unknown = await generateCustomerText(
-      textOptions(abort.signal),
-      deps,
-    ).then(
-      () => null,
-      (error: unknown) => error,
-    );
-    expect(failure).toBeInstanceOf(CompletionCancelledError);
+    const listen = deps.runBell.listen;
+    deps.runBell.listen = (runId) => {
+      const listener = listen(runId);
+      return {
+        ...listener,
+        wait: async (options) => {
+          abort.abort();
+          await listener.wait(options);
+        },
+      };
+    };
+    const cancelRun = deps.control.cancelRun;
+    let attempts = 0;
+    deps.control.cancelRun = async (input) => {
+      attempts += 1;
+      return attempts === 1
+        ? Result.err(new DatabaseError({ message: "Store unavailable" }))
+        : await cancelRun(input);
+    };
+    expect(
+      await rejectionOf(generateCustomerText(textOptions(abort.signal), deps)),
+    ).toBeInstanceOf(CompletionCancelledError);
+    expect(attempts).toBe(2);
     expect(cancelled).toEqual(["run-1"]);
     expect(cloudCalls).toEqual([]);
+  });
+
+  test("does not retry cancellation of an ended run", async () => {
+    const { deps } = fakeDeps({ answers: [{ type: "silent" }] });
+    let attempts = 0;
+    deps.control.cancelRun = async () => {
+      attempts += 1;
+      return await Promise.resolve(
+        Result.ok({ type: "run_ended", state: "finished" }),
+      );
+    };
+    await generateCustomerText(textOptions(), deps);
+    expect(attempts).toBe(1);
+  });
+
+  test("falls back to the cloud after a blank text answer", async () => {
+    const { deps } = fakeDeps({ answers: [{ type: "text", text: "   " }] });
+    expect(
+      (await generateCustomerText(textOptions(), deps)).execution,
+    ).toMatchObject({
+      target: "cloud",
+      fallbackReason: "invalid_result",
+    });
+  });
+
+  test("uses half the original deadline at most and gives the rest to cloud", async () => {
+    const { deps, cancelled } = fakeDeps({ answers: [{ type: "silent" }] });
+    const now = deps.now;
+    let selectionMs = 0;
+    deps.readPolicy = async () => {
+      selectionMs = 300;
+      return await Promise.resolve("preferred");
+    };
+    deps.now = () => now() + selectionMs;
+    deps.generateText = async ({ deadlineMs }) => {
+      expect(deps.now()).toBe(2000);
+      expect(deadlineMs).toBe(2000);
+      return await Promise.resolve("cloud text");
+    };
+    expect(
+      (await generateCustomerText({ ...textOptions(), deadlineMs: 4000 }, deps))
+        .text,
+    ).toBe("cloud text");
+    expect(cancelled).toEqual(["run-1"]);
+  });
+
+  test("skips the desktop when less than two seconds remain", async () => {
+    const { deps, started, cloudCalls } = fakeDeps({ answers: [] });
+    await generateCustomerText({ ...textOptions(), deadlineMs: 1999 }, deps);
+    expect(started).toEqual([]);
+    expect(cloudCalls).toEqual(["text"]);
+  });
+
+  test("reports a completion slot lost during desktop assignment as busy", async () => {
+    const { deps } = fakeDeps({ answers: [] });
+    deps.control.startCompletionRun = async () =>
+      await Promise.resolve(Result.ok({ type: "completion_busy" }));
+    expect(
+      (await generateCustomerText(textOptions(), deps)).execution,
+    ).toMatchObject({
+      target: "cloud",
+      fallbackReason: "desktop_busy",
+    });
   });
 });
 
@@ -386,6 +477,44 @@ describe("a structured customer completion", () => {
     });
     expect(started[1]?.messages).toHaveLength(3);
     expect(cloudCalls).toEqual([]);
+  });
+
+  test.each(["   ", "not json"])(
+    "repairs a blank or malformed answer even when the schema accepts undefined (%j)",
+    async (text) => {
+      const { deps, started } = fakeDeps({
+        answers: [
+          { type: "text", text },
+          { type: "text", text: '{"title":"Repaired"}' },
+        ],
+      });
+      const result = await generateCustomerObject(
+        { ...objectOptions(), outputSchema: v.optional(schema) },
+        deps,
+      );
+      expect(result.object).toEqual({ title: "Repaired" });
+      expect(started).toHaveLength(2);
+    },
+  );
+
+  test("does not reset the desktop budget for the repair turn", async () => {
+    const { deps, started } = fakeDeps({
+      answers: [{ type: "text", text: "not json" }],
+    });
+    let readingMs = 0;
+    const now = deps.now;
+    deps.now = () => now() + readingMs;
+    const readEvents = deps.control.readEvents;
+    deps.control.readEvents = async (input) => {
+      readingMs = 3000;
+      return await readEvents(input);
+    };
+    const result = await generateCustomerObject(
+      { ...objectOptions(), deadlineMs: 6000 },
+      deps,
+    );
+    expect(result.execution.target).toBe("cloud");
+    expect(started).toHaveLength(1);
   });
 
   test("answers from the cloud after two invalid answers", async () => {

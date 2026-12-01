@@ -8,6 +8,7 @@ import {
 } from "@stll/api-contract/agent-harness";
 import type { DesktopAIActionPolicy } from "@stll/api-contract/desktop-ai-actions";
 import type { DesktopRunnerHarnessReport } from "@stll/api-contract/desktop-runner";
+import { TimeoutError, withTimeout } from "@stll/concurrency/with-timeout";
 
 import type { SafeDb } from "@/api/db/safe-db-types";
 import { readDesktopAIActionPolicy } from "@/api/lib/ai-execution/desktop-ai-actions";
@@ -15,7 +16,13 @@ import type { SafeId } from "@/api/lib/branded-types";
 import type { DesktopRunnerControl } from "@/api/lib/desktop-runner/control";
 import type { DesktopRunnerRunBell } from "@/api/lib/desktop-runner/doorbell";
 import { getDesktopRunnerControl } from "@/api/lib/desktop-runner/runtime";
-import type { MemberRunner, RunOwner } from "@/api/lib/desktop-runner/store";
+import {
+  MAX_OPEN_COMPLETIONS_PER_MEMBER,
+  type MemberRunner,
+  type RunOwner,
+} from "@/api/lib/desktop-runner/store";
+import { ModelDeadlineExceededError } from "@/api/lib/errors/provider-call-error";
+import { DatabaseError } from "@/api/lib/errors/tagged-errors";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
 import {
@@ -23,9 +30,10 @@ import {
   type AIExecutionRecord,
 } from "@/api/lib/rate-limit/action-desktop-paths";
 import type { ActionKind } from "@/api/lib/rate-limit/action-kinds";
-import type {
-  generateTanStackObjectForTask,
-  generateTanStackTextForTask,
+import {
+  type generateTanStackObjectForTask,
+  type generateTanStackTextForTask,
+  withGenerationDeadline,
 } from "@/api/lib/tanstack-ai-generate";
 import { toTanStackValibotSchema } from "@/api/lib/tanstack-ai-schema";
 
@@ -44,11 +52,11 @@ type FallbackReason = Extract<
   { target: "cloud" }
 >["fallbackReason"];
 
-/** Completions one member may have open on their computers at once. */
-export const MAX_OPEN_COMPLETIONS_PER_MEMBER = 3;
-
 /** How long a completion's answer is awaited once started, accepted or not. */
 const COMPLETION_ANSWER_MS = 90_000;
+const MIN_DESKTOP_REMAINING_MS = 2000;
+const CANCEL_BUDGET_MS = 250;
+const DESKTOP_DEADLINE_LABEL = "Desktop completion";
 
 /** Between reads of a run when no ring arrives (a missed ring, another task). */
 const COMPLETION_POLL_MS = 1000;
@@ -249,6 +257,7 @@ type RunAnswerOptions = {
   messages: readonly ModelMessage[];
   outputSchema: Readonly<Record<string, unknown>> | null;
   signal: AbortSignal;
+  desktopDeadline: number;
 };
 
 /** Why a finished or refused run is answered from the cloud. */
@@ -348,7 +357,7 @@ const storedMessages = async (
 /**
  * Start one completion on the chosen computer and wait for its answer: the
  * run's bell wakes the wait on whichever API task stored its messages. A run
- * that is not answered within `answerMs` is cancelled, and so is one whose
+ * that is not answered by the desktop deadline is cancelled, and so is one whose
  * admission is cancelled, which rejects with `CompletionCancelledError`.
  */
 const runOnDesktop = async ({
@@ -359,7 +368,11 @@ const runOnDesktop = async ({
   messages,
   outputSchema,
   signal,
+  desktopDeadline,
 }: RunAnswerOptions): Promise<DesktopAnswer> => {
+  if (signal.aborted) {
+    throw new CompletionCancelledError();
+  }
   const startedAt = deps.now();
   const started = await deps.control.startCompletionRun({
     owner,
@@ -387,17 +400,34 @@ const runOnDesktop = async ({
       return { type: "fallback", reason: "harness_unavailable" };
     case "too_large":
       return { type: "fallback", reason: "desktop_refused" };
+    case "completion_busy":
+      return { type: "fallback", reason: "desktop_busy" };
     default:
       outcome satisfies never;
       return panic("Unknown completion run start outcome");
   }
   const { runId } = outcome;
   const cancel = async () => {
-    const cancelled = await deps.control.cancelRun({ owner, runId });
-    // A cancel that does not reach the computer is not retried: the run's
-    // lease ends it, and nothing waits for its answer any more.
-    if (cancelled.isErr()) {
-      observeFailure(cancelled.error, {
+    const cancelled = await Result.tryPromise({
+      try: async () =>
+        await withTimeout(
+          async (retrySignal) => {
+            const first = await deps.control.cancelRun({ owner, runId });
+            // The run ID makes the cancel idempotent. Retry a store failure
+            // once while there is time, never an explicit terminal outcome.
+            return first.isErr() &&
+              DatabaseError.is(first.error) &&
+              !retrySignal.aborted
+              ? await deps.control.cancelRun({ owner, runId })
+              : first;
+          },
+          { label: "Cancel desktop completion", timeoutMs: CANCEL_BUDGET_MS },
+        ),
+      catch: (error: unknown) => error,
+    });
+    const result = cancelled.isOk() ? cancelled.value : cancelled;
+    if (result.isErr()) {
+      observeFailure(result.error, {
         sink: CANCEL_FAILED_SINK,
         ctx: { runId },
       });
@@ -405,11 +435,14 @@ const runOnDesktop = async ({
   };
   const listener = deps.runBell.listen(runId);
   try {
-    const deadline = startedAt + deps.answerMs;
     for (;;) {
       if (signal.aborted) {
         await cancel();
         throw new CompletionCancelledError();
+      }
+      if (desktopDeadline <= deps.now()) {
+        await cancel();
+        return { type: "fallback", reason: "desktop_refused" };
       }
       const read = await deps.control.readRun({ owner, runId });
       const run = read.isOk() ? read.value : null;
@@ -427,7 +460,7 @@ const runOnDesktop = async ({
           return { type: "fallback", reason: "desktop_refused" };
         }
         const text = finalText(stored.value).trim();
-        return text.length === 0
+        return text.length === 0 && outputSchema === null
           ? { type: "fallback", reason: "invalid_result" }
           : {
               type: "answer",
@@ -436,15 +469,13 @@ const runOnDesktop = async ({
               runId,
             };
       }
-      const remaining = deadline - deps.now();
-      if (remaining <= 0) {
-        await cancel();
-        return { type: "fallback", reason: "desktop_refused" };
+      const remaining = desktopDeadline - deps.now();
+      if (remaining > 0) {
+        await listener.wait({
+          timeoutMs: Math.min(deps.pollMs, remaining),
+          signal,
+        });
       }
-      await listener.wait({
-        timeoutMs: Math.min(deps.pollMs, remaining),
-        signal,
-      });
     }
   } finally {
     listener.close();
@@ -527,6 +558,33 @@ const decide = async (
     : { type: "cloud", reason: choice.reason };
 };
 
+/** Both desktop attempts share one budget, including target selection. */
+const completionBudget = (
+  deps: CustomerCompletionDeps,
+  deadlineMs: number | undefined,
+) => {
+  const start = deps.now();
+  const wholeDeadline =
+    deadlineMs === undefined ? Infinity : start + deadlineMs;
+  const desktopDeadline =
+    start + Math.min(deps.answerMs, (deadlineMs ?? Infinity) / 2);
+  return {
+    desktopDeadline,
+    canStartDesktop: () =>
+      wholeDeadline - deps.now() >= MIN_DESKTOP_REMAINING_MS,
+    cloudDeadline: () => {
+      if (deadlineMs === undefined) {
+        return undefined;
+      }
+      const remaining = Math.floor(wholeDeadline - deps.now());
+      if (remaining <= 0) {
+        throw new ModelDeadlineExceededError({ deadlineMs });
+      }
+      return remaining;
+    },
+  };
+};
+
 const desktopRecord = (
   actionKind: ActionKind,
   choice: Extract<DesktopChoice, { type: "desktop" }>,
@@ -570,14 +628,19 @@ export const generateCustomerText = async (
   options: Parameters<typeof generateTanStackTextForTask>[0] & OwnedOptions,
   deps: CustomerTextDeps,
 ): Promise<CustomerTextResult> => {
-  const decided = await decide(deps, options);
+  const budget = completionBudget(deps, options.deadlineMs);
+  const decided = await withGenerationDeadline(
+    { deadlineMs: budget.cloudDeadline() },
+    async () => await decide(deps, options),
+  );
   if (decided.type === "desktop") {
-    const answered = await runOnDesktopWithRecord(
+    const answered = await runOnDesktopWithRecord({
       deps,
       options,
-      decided.choice,
-      null,
-    );
+      choice: decided.choice,
+      outputSchema: null,
+      budget,
+    });
     if (answered.type === "answer") {
       return {
         text: answered.result.value,
@@ -589,12 +652,18 @@ export const generateCustomerText = async (
       };
     }
     return {
-      text: await deps.generateText(options),
+      text: await deps.generateText({
+        ...options,
+        deadlineMs: budget.cloudDeadline(),
+      }),
       execution: cloudRecord(options, answered.reason),
     };
   }
   return {
-    text: await deps.generateText(options),
+    text: await deps.generateText({
+      ...options,
+      deadlineMs: budget.cloudDeadline(),
+    }),
     execution: cloudRecord(options, decided.reason),
   };
 };
@@ -621,18 +690,12 @@ const unfenced = (text: string): string => {
 };
 
 /** A model's answer read as JSON, with a fence around it tolerated. */
-const parseAnswer = (text: string): unknown => {
-  const body = unfenced(text);
-  const parsed = Result.try((): unknown => JSON.parse(body));
-  return parsed.isOk() ? parsed.value : undefined;
-};
+const parseAnswer = (text: string) =>
+  Result.try((): unknown => JSON.parse(unfenced(text)));
 
 /** The note a computer gets when its answer did not match the schema. */
-const repairNote = (issues: readonly v.BaseIssue<unknown>[]) =>
-  `That answer does not match the required JSON schema (${issues
-    .slice(0, 5)
-    .map((issue) => issue.message)
-    .join("; ")}). Answer again with only the JSON the schema describes.`;
+const repairNote = (problem: string) =>
+  `${problem} Answer again with only the JSON the schema describes.`;
 
 /**
  * Generate a customer action's structured answer: on the member's computer
@@ -644,10 +707,17 @@ export const generateCustomerObject = async <TSchema extends v.GenericSchema>(
     OwnedOptions,
   deps: CustomerObjectDeps,
 ): Promise<CustomerObjectResult<v.InferOutput<TSchema>>> => {
-  const decided = await decide(deps, options);
+  const budget = completionBudget(deps, options.deadlineMs);
+  const decided = await withGenerationDeadline(
+    { deadlineMs: budget.cloudDeadline() },
+    async () => await decide(deps, options),
+  );
   if (decided.type === "cloud") {
     return {
-      object: await deps.generateObject(options),
+      object: await deps.generateObject({
+        ...options,
+        deadlineMs: budget.cloudDeadline(),
+      }),
       execution: cloudRecord(options, decided.reason),
     };
   }
@@ -656,28 +726,38 @@ export const generateCustomerObject = async <TSchema extends v.GenericSchema>(
   ].jsonSchema.input({ target: "draft-07" });
   type Attempt =
     | { type: "valid"; object: v.InferOutput<TSchema>; runId: string }
-    | { type: "invalid"; text: string; issues: v.BaseIssue<unknown>[] }
+    | { type: "invalid"; text: string; problem: string }
     | { type: "fallback"; reason: FallbackReason };
   const attempt = async (messages: ModelMessage[]): Promise<Attempt> => {
-    const answered = await runOnDesktopWithRecord(
+    const answered = await runOnDesktopWithRecord({
       deps,
-      { ...options, messages },
-      decided.choice,
-      jsonSchema,
-    );
+      options: { ...options, messages },
+      choice: decided.choice,
+      outputSchema: jsonSchema,
+      budget,
+    });
     if (answered.type === "fallback") {
       return answered;
     }
-    const checked = v.safeParse(
-      options.outputSchema,
-      parseAnswer(answered.result.value),
-    );
+    const text = answered.result.value;
+    const parsed = parseAnswer(text);
+    if (parsed.isErr()) {
+      return {
+        type: "invalid",
+        text,
+        problem: "That answer is not valid JSON.",
+      };
+    }
+    const checked = v.safeParse(options.outputSchema, parsed.value);
     return checked.success
       ? { type: "valid", object: checked.output, runId: answered.result.runId }
       : {
           type: "invalid",
-          text: answered.result.value,
-          issues: checked.issues,
+          text,
+          problem: `That answer does not match the required JSON schema (${checked.issues
+            .slice(0, 5)
+            .map((issue) => issue.message)
+            .join("; ")}).`,
         };
   };
   const asked = completionMessages(options);
@@ -687,8 +767,10 @@ export const generateCustomerObject = async <TSchema extends v.GenericSchema>(
     first.type === "invalid"
       ? await attempt([
           ...asked,
-          { role: "assistant", content: first.text },
-          { role: "user", content: repairNote(first.issues) },
+          ...(first.text === ""
+            ? []
+            : [{ role: "assistant" as const, content: first.text }]),
+          { role: "user", content: repairNote(first.problem) },
         ])
       : first;
   switch (settled.type) {
@@ -703,7 +785,10 @@ export const generateCustomerObject = async <TSchema extends v.GenericSchema>(
       };
     case "fallback":
       return {
-        object: await deps.generateObject(options),
+        object: await deps.generateObject({
+          ...options,
+          deadlineMs: budget.cloudDeadline(),
+        }),
         execution: cloudRecord(options, settled.reason),
       };
     case "invalid":
@@ -713,7 +798,10 @@ export const generateCustomerObject = async <TSchema extends v.GenericSchema>(
       return panic("Unknown structured completion attempt");
   }
   return {
-    object: await deps.generateObject(options),
+    object: await deps.generateObject({
+      ...options,
+      deadlineMs: budget.cloudDeadline(),
+    }),
     execution: cloudRecord(options, "invalid_result"),
   };
 };
@@ -722,12 +810,19 @@ type RecordedAnswer =
   | { type: "answer"; result: DesktopResult<string> }
   | { type: "fallback"; reason: FallbackReason };
 
-const runOnDesktopWithRecord = async (
-  deps: CustomerCompletionDeps,
-  options: OwnedOptions,
-  choice: Extract<DesktopChoice, { type: "desktop" }>,
-  outputSchema: Readonly<Record<string, unknown>> | null,
-): Promise<RecordedAnswer> => {
+const runOnDesktopWithRecord = async ({
+  deps,
+  options,
+  choice,
+  outputSchema,
+  budget,
+}: {
+  deps: CustomerCompletionDeps;
+  options: OwnedOptions;
+  choice: Extract<DesktopChoice, { type: "desktop" }>;
+  outputSchema: Readonly<Record<string, unknown>> | null;
+  budget: ReturnType<typeof completionBudget>;
+}): Promise<RecordedAnswer> => {
   const { admission } = options;
   if (admission.userId === null) {
     return { type: "fallback", reason: "no_acting_member" };
@@ -736,14 +831,34 @@ const runOnDesktopWithRecord = async (
     userId: admission.userId,
     organizationId: admission.organizationId,
   };
-  const answered = await runOnDesktop({
-    deps,
-    owner,
-    choice,
-    instructions: options.system ?? "",
-    messages: completionMessages(options),
-    outputSchema,
-    signal: admission.signal,
+  if (admission.signal.aborted) {
+    throw new CompletionCancelledError();
+  }
+  const timeoutMs = Math.floor(budget.desktopDeadline - deps.now());
+  if (timeoutMs <= 0 || !budget.canStartDesktop()) {
+    return { type: "fallback", reason: "desktop_refused" };
+  }
+  const answered = await withTimeout(
+    async (signal) =>
+      await runOnDesktop({
+        deps,
+        owner,
+        choice,
+        instructions: options.system ?? "",
+        messages: completionMessages(options),
+        outputSchema,
+        signal: AbortSignal.any([admission.signal, signal]),
+        desktopDeadline: budget.desktopDeadline,
+      }),
+    { label: DESKTOP_DEADLINE_LABEL, timeoutMs },
+  ).catch((error: unknown): DesktopAnswer => {
+    if (admission.signal.aborted) {
+      throw new CompletionCancelledError();
+    }
+    if (TimeoutError.is(error) && error.label === DESKTOP_DEADLINE_LABEL) {
+      return { type: "fallback", reason: "desktop_refused" };
+    }
+    throw error;
   });
   if (answered.type === "fallback") {
     return answered;

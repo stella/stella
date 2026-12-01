@@ -135,6 +135,7 @@ export const TimeEntryNarrativeField = ({
             narrative={value}
             narrativeLanguage={narrativeLanguage}
             onSelect={(selectedNarrative, language) => {
+              setPolishedOn(null);
               onChange(selectedNarrative);
               onLanguageChange(language);
             }}
