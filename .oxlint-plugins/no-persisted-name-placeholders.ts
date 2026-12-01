@@ -10,7 +10,7 @@ const NAME_PLACEHOLDER_KEYS = new Set([
   "workspaces.newFolder",
   "workspaces.views.newView",
 ]);
-const NAME_FIELDS = new Set(["initialName", "name", "title"]);
+const NAME_FIELDS = new Set(["initialName", "name"]);
 // These flows generate actual archive path segments or DOCX filenames.
 const FILENAME_DEFAULT_OWNERS = new Map([
   ["workspaces.newFolder", /\/(?:add-entity-menu|row-actions)\.tsx$/u],
@@ -46,12 +46,27 @@ const isTaskTranslatorFactory = (node: ESTree.Node | null | undefined) =>
   literalText(node.arguments.at(0)) === "tasks";
 
 const isNameValue = (node: ESTree.Node) => {
-  for (let parent = node.parent; parent !== null; parent = parent.parent) {
+  let value = node;
+  while (value.parent !== null) {
+    const parent = value.parent;
     if (parent.type === "Property") {
       return NAME_FIELDS.has(identifierText(parent.key) ?? "");
     }
     if (parent.type === "VariableDeclarator") {
       return NAME_FIELDS.has(identifierText(parent.id) ?? "");
+    }
+    if (parent.type === "AssignmentExpression") {
+      if (value !== parent.right) {
+        return false;
+      }
+      const { left } = parent;
+      if (left.type !== "MemberExpression") {
+        return NAME_FIELDS.has(identifierText(left) ?? "");
+      }
+      const field = left.computed
+        ? literalText(left.property)
+        : identifierText(left.property);
+      return NAME_FIELDS.has(field ?? "");
     }
     if (parent.type === "JSXAttribute") {
       return identifierText(parent.name) === "initialName";
@@ -63,6 +78,7 @@ const isNameValue = (node: ESTree.Node) => {
     ) {
       return false;
     }
+    value = parent;
   }
   return false;
 };

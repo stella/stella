@@ -10,6 +10,7 @@ import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogFooter,
   DialogFormState,
   DialogHeader,
@@ -298,12 +299,9 @@ export const UploadDocumentDialog = ({
           )}
         </DialogPanel>
         <DialogFooter>
-          <Button
-            onClick={() => detached(cancel(), "upload-document.cancel")}
-            variant="ghost"
-          >
+          <DialogClose render={<Button variant="ghost" />}>
             {t("common.cancel")}
-          </Button>
+          </DialogClose>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

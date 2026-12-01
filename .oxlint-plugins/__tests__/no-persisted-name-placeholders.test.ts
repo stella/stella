@@ -13,6 +13,9 @@ test.each([
   'const taskText = useTranslations("tasks"); taskText.rich("untitled");',
   'createEntities.mutate({ name: t("workspaces.newFolder"), kind: "folder" });',
   'const name = t("common.newMatter"); createWorkspace.mutateAsync({ name });',
+  'let name = ""; name = t("common.newMatter"); createWorkspace.mutateAsync({ name });',
+  'draft.name = t("workspaces.views.newView"); createView.mutate(draft);',
+  'draft["initialName"] = t("styleSets.untitledDocument");',
   '<NewDocument initialName={t("styleSets.untitledDocument")} />;',
   'createView.mutate({ name: t("workspaces.views.layouts.table") });',
 ])("reports a placeholder outside its display owner: %s", async (source) => {
@@ -22,9 +25,11 @@ test.each([
 test.each([
   'api.tasks({ workspaceId }).put({ name: "" });',
   "updateTask({ name: input.trim() });",
+  "name = input.trim(); draft.name = name;",
   "<TaskName name={entity.name} />;",
   '<Input placeholder={t("workspaces.newFolder")} />;',
-  '<CreateNamedItemDialog title={t("workspaces.newFolder")} />;',
+  '<Dialog title={t("workspaces.newFolder")} />;',
+  'showDialog({ title: t("common.newMatter") });',
   'createView.mutate({ name: t("workspaces.views.layouts.avt") });',
   'const t = useTranslations("chat"); t("untitled");',
   'const t = useTranslations("tasks"); function chat() { const t = useTranslations("chat"); return t("untitled"); }',

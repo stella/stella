@@ -384,10 +384,13 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                               { ...view, id: `draft:${createUuid()}` },
                               (savedView) => {
                                 if (canUpdateView) {
-                                  setEditing({
-                                    id: savedView.id,
-                                    name: savedView.name,
-                                  });
+                                  setEditing(
+                                    (current) =>
+                                      current ?? {
+                                        id: savedView.id,
+                                        name: savedView.name,
+                                      },
+                                  );
                                 }
                               },
                             )
