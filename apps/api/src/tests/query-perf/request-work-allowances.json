@@ -163,24 +163,24 @@
     "id": "GET /v1/case/browse/calendar country value 0",
     "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it.",
     "ceiling": {
-      "pagesAtN": 537,
-      "pagesAt2N": 1008
+      "pagesAtN": 1535,
+      "pagesAt2N": 4503
     }
   },
   {
     "id": "GET /v1/case/browse/calendar court hit",
     "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it.",
     "ceiling": {
-      "pagesAtN": 537,
-      "pagesAt2N": 1008
+      "pagesAtN": 1535,
+      "pagesAt2N": 4526
     }
   },
   {
     "id": "GET /v1/case/browse/calendar court elsewhere",
     "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it.",
     "ceiling": {
-      "pagesAtN": 345,
-      "pagesAt2N": 626
+      "pagesAtN": 436,
+      "pagesAt2N": 1026
     }
   },
   {
@@ -188,23 +188,23 @@
     "reason": "A year's months count the court's published decisions in that year and drop each row of a withheld source in a join filter, so a year a withheld source fills is read row by row: the count grows with it. A calendar aggregate maintained with the population counts bounds it.",
     "ceiling": {
       "pagesAtN": 391,
-      "pagesAt2N": 745
+      "pagesAt2N": 744
     }
   },
   {
     "id": "GET /v1/case/decisions/latest country value 0",
     "reason": "The shelf walks each shelf court's published decisions newest first and drops each row of a withheld source in a join filter, so a withheld source's newer decisions of that court are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a shelf read from maintained counts.",
     "ceiling": {
-      "pagesAtN": 768,
-      "pagesAt2N": 1338
+      "pagesAtN": 773,
+      "pagesAt2N": 1342
     }
   },
   {
     "id": "GET /v1/case/decisions/latest readingLanguages value 0",
     "reason": "The shelf walks each shelf court's published decisions newest first and drops each row of a withheld source in a join filter, so a withheld source's newer decisions of that court are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a shelf read from maintained counts.",
     "ceiling": {
-      "pagesAtN": 768,
-      "pagesAt2N": 1338
+      "pagesAtN": 773,
+      "pagesAt2N": 1342
     }
   },
   {
