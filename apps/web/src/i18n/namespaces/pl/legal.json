@@ -177,6 +177,7 @@
       "remove": "Usuń filtr {filter}",
       "showInCountry": "Pokaż {filter} dla kraju {country}"
     },
+    "filtersUnavailable": "Nie udało się wczytać filtrów.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Aktualizacje orzecznictwa wyłączone",

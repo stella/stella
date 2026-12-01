@@ -177,6 +177,7 @@
       "remove": "A(z) {filter} szűrő eltávolítása",
       "showInCountry": "{filter} megjelenítése ebben az országban: {country}"
     },
+    "filtersUnavailable": "A szűrőket nem sikerült betölteni.",
     "freshness": {
       "accessibleName": "{freshness}. {health}",
       "disabled": "Az ítélkezési gyakorlat frissítése kikapcsolva",

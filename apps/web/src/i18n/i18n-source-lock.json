@@ -1240,6 +1240,7 @@
   "caseLaw.filters.countryMismatch": "Filters removed because they do not belong to {country}: {filters}.",
   "caseLaw.filters.remove": "Remove filter {filter}",
   "caseLaw.filters.showInCountry": "Show {filter} in {country}",
+  "caseLaw.filtersUnavailable": "The filters could not be loaded.",
   "caseLaw.freshness.accessibleName": "{freshness}. {health}",
   "caseLaw.freshness.disabled": "Case law updates switched off",
   "caseLaw.freshness.moreSourcesBehind": "{count, plural, one {and # more source} other {and # more sources}}",

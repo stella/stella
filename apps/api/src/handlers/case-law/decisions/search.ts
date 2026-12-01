@@ -466,12 +466,11 @@ type SearchDecisionsBody = v.InferOutput<typeof searchDecisionsBodySchema> & {
    */
   provisionScope?: CaseLawProvisionScope;
   /**
-   * Internal: `false` when the caller keeps only the page and drops the
-   * facets and the total (an agent search's later phrasings, the
-   * OpenAI-compatible search). The aggregations behind them scan the whole
-   * result set, so a caller that discards them should not pay for them.
+   * Internal: answer the first page's description (`facets`, `total`) and
+   * no page. `POST /case/decisions/search/facets` asks this, so a reader
+   * draws the hits from one request and the rail from another.
    */
-  describeResultSet?: false;
+  describeOnly?: true;
 };
 
 type PostgresSearchBody = Omit<
@@ -1206,6 +1205,17 @@ type PresentPostgresSearchPageOptions = {
   languageResultRaw: RawRows;
 };
 
+/**
+ * The facets a page describes its result set by, or null when it describes
+ * nothing: only a first page describes, and only for a request that names
+ * its facets (`[]` asks for the total alone).
+ */
+const describedFacetsOf = (
+  body: Pick<PostgresSearchBody, "facets">,
+  isFirstPage: boolean,
+): Readonly<NonNullable<PostgresSearchBody["facets"]>> | null =>
+  isFirstPage ? (body.facets ?? null) : null;
+
 /** The cursor a page ends with: the position of its last row in `sort`. */
 const searchCursorAfterRow = (
   sort: SearchSort,
@@ -1255,6 +1265,7 @@ const presentPostgresSearchPage = async ({
   queryTerms,
 }: PresentPostgresSearchPageOptions) => {
   const countResult = arrayOrEmpty(countResultRaw);
+  const describedFacets = describedFacetsOf(body, isFirstPage);
 
   const lastRaw = resultRows.at(-1);
   const nextCursor =
@@ -1331,16 +1342,17 @@ const presentPostgresSearchPage = async ({
     };
   });
 
-  const total = isFirstPage
-    ? countedSearchTotal(
-        SEARCH_TOTAL_TYPE.EXACT,
-        Number(countResult.at(0)?.["total"]) || 0,
-      )
-    : SEARCH_TOTAL_NOT_COUNTED;
+  const total =
+    describedFacets !== null
+      ? countedSearchTotal(
+          SEARCH_TOTAL_TYPE.EXACT,
+          Number(countResult.at(0)?.["total"]) || 0,
+        )
+      : SEARCH_TOTAL_NOT_COUNTED;
 
   const sourceBuckets = cappedSourceFacetBuckets(facetBuckets(sourceResultRaw));
   const facets: DecisionSearchFacets | null =
-    !isFirstPage || body.facets?.length === 0
+    describedFacets === null || describedFacets.length === 0
       ? null
       : {
           courtYear: null,
@@ -1479,18 +1491,25 @@ export const searchPostgresDecisions = async (
   });
 
   // The total and the facets describe the result set, so only its first page
-  // reads them; a page reached by cursor or by offset goes without.
-  const onFirstPage = async (
+  // reads them, and only for a request that names its facets; a page reached
+  // by cursor or by offset goes without.
+  const describedFacets = describedFacetsOf(body, isFirstPage);
+  const describesOnly = body.describeOnly === true;
+  const onDescribedPage = async (
     read: (tx: CaseLawPublicReadTransaction) => Promise<RawRows>,
-  ): Promise<RawRows> => (isFirstPage ? await caseLawDb(read) : []);
+  ): Promise<RawRows> =>
+    describedFacets === null ? [] : await caseLawDb(read);
+
+  // A description alone reads no page.
+  const readPageHits = async (): Promise<RawRows> =>
+    describesOnly
+      ? []
+      : await caseLawDb(async (tx) => await readCaseLawSearchHits(tx, plan));
 
   const readRequestedFacet = async (
     facet: CaseLawSearchFacet,
   ): Promise<RawRows> => {
-    if (
-      !isFirstPage ||
-      (body.facets !== undefined && !body.facets.includes(facet))
-    ) {
+    if (describedFacets === null || !describedFacets.includes(facet)) {
       return [];
     }
     return await caseLawDb(
@@ -1509,8 +1528,8 @@ export const searchPostgresDecisions = async (
     sourceResultRaw,
     languageResultRaw,
   ] = await Promise.all([
-    caseLawDb(async (tx) => await readCaseLawSearchHits(tx, plan)),
-    onFirstPage(async (tx) => await readCaseLawSearchTotal(tx, plan)),
+    readPageHits(),
+    onDescribedPage(async (tx) => await readCaseLawSearchTotal(tx, plan)),
     readRequestedFacet("court"),
     readRequestedFacet("year"),
     readRequestedFacet("decisionType"),
@@ -1524,6 +1543,7 @@ export const searchPostgresDecisions = async (
     interpretation.functionWords,
   ).required;
   const relaxed =
+    !describesOnly &&
     strictHitsResult.length === 0 &&
     shouldRelaxCaseLawSearch({
       body,
@@ -3344,7 +3364,11 @@ const readCaseLawSearchFacets = async ({
   | { status: "skipped" }
   | { status: "unavailable" }
 > => {
-  if (queryFor === null || !aggregationsApplyEveryFilter(body)) {
+  if (
+    queryFor === null ||
+    body.facets === undefined ||
+    !aggregationsApplyEveryFilter(body)
+  ) {
     return { status: "skipped" };
   }
   // Read ahead of the aggregations, and failing closed: source policy is an
@@ -3386,7 +3410,7 @@ const readCaseLawSearchFacets = async ({
   });
   const read = await readCorpusSearchFacets({
     aggregate: aggregates.aggregate,
-    ...(body.facets === undefined ? {} : { requestedFacets: body.facets }),
+    requestedFacets: body.facets,
     excludedSourceIds: registry.value.excludedSourceIds,
     // The year buckets run to one year past this one, so a decision a
     // publisher dated ahead still lands in a bucket of its own.
@@ -3415,7 +3439,7 @@ const readCaseLawSearchFacets = async ({
     courtWeights,
     perTierLimit: LIMITS.caseLawFacetLimit,
   });
-  if (body.facets?.includes("courtYear") && read.value.courtYear === null) {
+  if (body.facets.includes("courtYear") && read.value.courtYear === null) {
     logger.warn("case_law.search_court_year.unavailable", {
       reason: "unreadable_aggregation",
     });
@@ -3443,8 +3467,7 @@ const readCaseLawSearchFacets = async ({
   });
   const courtYear = presentCourtYear({
     matrix: read.value.courtYear,
-    courts:
-      body.facets?.includes("court") === false ? matrixCourts : courtFacets,
+    courts: body.facets.includes("court") ? courtFacets : matrixCourts,
     country: body.country,
     courtWeights,
   });
@@ -3452,7 +3475,7 @@ const readCaseLawSearchFacets = async ({
     status: "available",
     read: {
       facets:
-        body.facets?.length === 0
+        body.facets.length === 0
           ? null
           : {
               court: courtFacets,
@@ -3565,12 +3588,10 @@ const cursorMatchesCorpusReadTarget = (
 ): boolean => cursor === null || cursor.target === target;
 
 /**
- * Whether a page reads the facets and total: only a first page describes its
- * result set, and only for a caller that keeps the description.
- */
-/**
  * The plan a search reads its ranked counts with: on a ranked first page of
- * two or more words whose filters the engine applies, none otherwise.
+ * two or more words whose filters the engine applies, for a caller that
+ * reads the counts (`termDecisionCounts`), none otherwise. Nothing starts a
+ * count early for a caller that does not read it.
  */
 const rankedCountsPlanOf = (
   plan: RankedSearchPlan | null,
@@ -3578,6 +3599,7 @@ const rankedCountsPlanOf = (
   isFirstPage: boolean,
 ): RankedSearchPlan | null =>
   plan !== null &&
+  body.termDecisionCounts === true &&
   isFirstPage &&
   plan.words.length >= 2 &&
   aggregationsApplyEveryFilter(body)
@@ -3688,10 +3710,14 @@ const settledOrStopped = async (
   signal.throwIfAborted();
 };
 
+/**
+ * Whether a page reads the facets and total: only a first page describes its
+ * result set, and only for a request that names its facets.
+ */
 const readsResultSetDescription = (
   body: SearchDecisionsBody,
   isFirstPage: boolean,
-): boolean => isFirstPage && body.describeResultSet !== false;
+): boolean => describedFacetsOf(body, isFirstPage) !== null;
 
 type SearchCorpusIndexDecisionsOptions = {
   signal?: AbortSignal | undefined;
@@ -4547,6 +4573,73 @@ export const searchCorpusIndexDecisions = async (
             };
       },
     });
+  // The result set's description, when the request names its facets.
+  // Stamped where it resolves rather than after the phase: the reader waits on
+  // the slower arm, and which arm that was is the whole point of the pair.
+  const readDescription = async (armStartedAt: number) => {
+    const outcome = await readCaseLawSearchFacets({
+      signal,
+      observer,
+      body,
+      serving,
+      courtWeights,
+      decisionCountField,
+      indexId,
+      aggregationFilter: route.aggregationFilter,
+      queryFor: reads.facetQueryFor,
+      readSourceRegistry,
+      recordCacheOutcome: (cacheOutcome) => {
+        facetCache = cacheOutcome;
+      },
+      timeDbRead: async (run) =>
+        await dbTimer.time(CASE_LAW_SEARCH_DB_READ.sourceRegistry, run),
+      totalQuery: reads.totalQuery,
+    });
+    facetMs = performance.now() - armStartedAt;
+    trace.facetMs = facetMs;
+    return outcome;
+  };
+
+  // The description alone: no page is scanned. A description the engine
+  // could not read is a refusal here, not an empty rail, so the reader is
+  // told it can retry rather than shown no filters.
+  const answerDescriptionOnly = async () => {
+    trace.phase = "scan_and_facets";
+    const outcome = readsResultSetDescription(body, isFirstPage)
+      ? await stages.time(
+          CASE_LAW_SEARCH_STAGE.scanAndFacets,
+          async () => await readDescription(performance.now()),
+        )
+      : ({ status: "skipped" } as const);
+    if (outcome.status === "unavailable") {
+      return searchIndexUnavailableResponse(
+        new Error("Case-law search description unavailable"),
+      );
+    }
+    report(0, emptyCorpusIndexScan());
+    const read = outcome.status === "available" ? outcome.read : null;
+    return projectCaseLawSearchResponse(
+      {
+        hits: [],
+        facets: read?.facets ?? null,
+        total: read?.total ?? SEARCH_TOTAL_NOT_COUNTED,
+        nextCursor: null,
+        phases: LOOKUP_PHASES,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+        ...searchAnswer({
+          body,
+          interpretation,
+          hitCount: 0,
+          countsResultSet: false,
+        }),
+      },
+      decisionHeadnoteMaxChars(body.headnotePresentation),
+    );
+  };
+  if (body.describeOnly === true) {
+    return await answerDescriptionOnly();
+  }
+
   // Both reads start inside the stage, so every call they make is in it.
   trace.phase = "scan_and_facets";
   const [searchPage, facetsAndTotal] = await stages.time(
@@ -4563,31 +4656,10 @@ export const searchCorpusIndexDecisions = async (
         trace.scanSettled = true;
         return read;
       });
-      // Stamped where it resolves rather than after the phase: the reader waits on
-      // the slower arm, and which arm that was is the whole point of the pair.
       const facetRead = readsResultSetDescription(body, isFirstPage)
-        ? readCaseLawSearchFacets({
-            signal,
-            observer,
-            body,
-            serving,
-            courtWeights,
-            decisionCountField,
-            indexId,
-            aggregationFilter: route.aggregationFilter,
-            queryFor: reads.facetQueryFor,
-            readSourceRegistry,
-            recordCacheOutcome: (outcome) => {
-              facetCache = outcome;
-            },
-            timeDbRead: async (run) =>
-              await dbTimer.time(CASE_LAW_SEARCH_DB_READ.sourceRegistry, run),
-            totalQuery: reads.totalQuery,
-          }).then((outcome) => {
-            facetMs = performance.now() - concurrentStartedAt;
-            trace.facetMs = facetMs;
-            return outcome.status === "available" ? outcome.read : null;
-          })
+        ? readDescription(concurrentStartedAt).then((outcome) =>
+            outcome.status === "available" ? outcome.read : null,
+          )
         : null;
       return await Promise.all([pageRead, facetRead]);
     },
@@ -4921,8 +4993,12 @@ export const searchCorpusIndexDecisions = async (
   const readCountsIfDue =
     async (): Promise<RelaxedTopUpOutcome<TermDecisionCounts> | null> => {
       const rankedPlan = reads.plan;
-      // Counts the engine could take only past a row filter are not reported.
-      if (!aggregationsApplyEveryFilter(body)) {
+      // Read for a caller that reads them, and never past a row filter the
+      // engine could not take.
+      if (
+        body.termDecisionCounts !== true ||
+        !aggregationsApplyEveryFilter(body)
+      ) {
         return null;
       }
       if (rankedPlan !== null) {
