@@ -33,8 +33,11 @@ import {
   expenses,
   featureEnrolments,
   fileComparisonUploads,
+  INVOICE_PAYMENT_ORIGIN,
   INVOICE_STATUS,
+  invoiceAdvanceDeductions,
   invoiceLines,
+  invoicePayments,
   invoices,
   organizationSettings,
   outboundActions,
@@ -42,6 +45,7 @@ import {
   rateEntries,
   rateTables,
   savedSearches,
+  sellerProfiles,
   systemAuditRuns,
   templates,
   timeEntries,
@@ -96,6 +100,7 @@ import { recordNewOrganizationAccessState } from "@/api/lib/usage/organization-a
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
+import { ISSUABLE_SELLER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { getTestDb, releaseTestDb } from "@/api/tests/security/test-utils";
 import type { TestDatabase } from "@/api/tests/security/test-utils";
@@ -1107,6 +1112,7 @@ describe("review organization seed and reset", () => {
     expect(report.swept.get("saved_searches")).toBe(1);
     // The invoice's lines go with it.
     expect(Object.fromEntries(report.billing)).toEqual({
+      invoice_advance_deductions: 0,
       invoices: 1,
       expenses: 1,
       time_entries: timeEntriesBefore,
@@ -1185,6 +1191,120 @@ describe("review organization seed and reset", () => {
         ),
       ),
     ).toBe(1);
+  });
+
+  test("reset clears a final invoice that deducts a paid advance", async () => {
+    const [matter] = await testDb
+      .select({ id: workspaces.id, clientId: workspaces.clientId })
+      .from(workspaces)
+      .where(eq(workspaces.organizationId, fixture.reviewOrgId))
+      .limit(1);
+    if (matter === undefined) {
+      panic("The seeded review organization has a matter");
+    }
+    const sellerProfileId = createSafeId<"sellerProfile">();
+    await testDb.insert(sellerProfiles).values({
+      id: sellerProfileId,
+      organizationId: fixture.reviewOrgId,
+      legalName: "Review seller",
+      ...ISSUABLE_SELLER_PARTICULARS,
+      country: "DE",
+      defaultCurrency: "EUR",
+      isDefault: false,
+    });
+    const shared = {
+      organizationId: fixture.reviewOrgId,
+      workspaceId: matter.id,
+      clientId: matter.clientId,
+      currency: "EUR",
+      sellerProfileId,
+    };
+    // The advance is stored before the final invoice, so a delete that walks
+    // the invoices in stored order reaches the deducted advance first.
+    const advanceId = createSafeId<"invoice">();
+    const advanceNumber = `ZF-${advanceId.slice(-12)}`;
+    await testDb.insert(invoices).values({
+      ...shared,
+      id: advanceId,
+      documentType: "advance",
+      invoiceNumber: advanceNumber,
+      invoiceDate: "2026-10-01",
+      status: INVOICE_STATUS.FINALIZED,
+      finalizedAt: new Date("2026-10-01T09:00:00Z"),
+      netAmount: cents(1000),
+      vatAmount: cents(210),
+      totalAmount: cents(1210),
+    });
+    await testDb.insert(invoiceLines).values({
+      organizationId: fixture.reviewOrgId,
+      workspaceId: matter.id,
+      invoiceId: advanceId,
+      position: 1,
+      description: "Advance for the review",
+      quantity: "1",
+      unitPrice: cents(1000),
+      vatRateBps: 2100,
+      vatTreatment: "domestic_vat",
+      netAmount: cents(1000),
+      vatAmount: cents(210),
+      grossAmount: cents(1210),
+      source: "manual",
+    });
+    await testDb.insert(invoicePayments).values({
+      organizationId: fixture.reviewOrgId,
+      invoiceId: advanceId,
+      amount: cents(1210),
+      paidOn: "2026-10-02",
+      method: "bank_transfer",
+      origin: INVOICE_PAYMENT_ORIGIN.RECORDED,
+      recordedBy: fixture.reviewUserId,
+    });
+    const finalId = createSafeId<"invoice">();
+    await testDb.insert(invoices).values({
+      ...shared,
+      id: finalId,
+      documentType: "invoice",
+      invoiceDate: "2026-10-20",
+      status: INVOICE_STATUS.DRAFT,
+    });
+    await testDb.insert(invoiceAdvanceDeductions).values({
+      id: createSafeId<"invoiceAdvanceDeduction">(),
+      organizationId: fixture.reviewOrgId,
+      invoiceId: finalId,
+      advanceInvoiceId: advanceId,
+      advanceNumber,
+      advanceIssueDate: "2026-10-01",
+      vatRateBps: 2100,
+      vatTreatment: "domestic_vat",
+      netAmount: cents(1000),
+      vatAmount: cents(210),
+      grossAmount: cents(1210),
+    });
+
+    const outcome = await resetReviewOrganization({
+      config: config(fixture.reviewOrgId),
+      db: ownerDb(),
+      rlsDatabase: rlsDatabase(),
+      runId: Bun.randomUUIDv7(),
+      signal: new AbortController().signal,
+      dependencies: resetDependencies,
+    });
+    const report = outcome.unwrap("Expected the reset to run");
+    expect(report.failures).toEqual([]);
+    expect(report.billing.get("invoice_advance_deductions")).toBe(1);
+    expect(report.billing.get("invoices")).toBe(2);
+    expect(
+      await testDb.$count(
+        invoiceAdvanceDeductions,
+        eq(invoiceAdvanceDeductions.organizationId, fixture.reviewOrgId),
+      ),
+    ).toBe(0);
+    expect(
+      await testDb.$count(
+        invoices,
+        eq(invoices.organizationId, fixture.reviewOrgId),
+      ),
+    ).toBe(0);
   });
 });
 
