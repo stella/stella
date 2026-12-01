@@ -336,6 +336,7 @@ export const TAGGED_FAILURE_REASON = {
   InvalidParentError: "tagged_failure",
   InvalidScopeInputError: "tagged_failure",
   InvalidUuidError: "tagged_failure",
+  InvoiceExportUnsupportedError: "conflict",
   InvoicingInputError: "tagged_failure",
   // A lookup the register's request budget cannot pay for: the register is
   // not asked, and the caller is told it is unavailable for now.
