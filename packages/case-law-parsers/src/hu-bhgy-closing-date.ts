@@ -148,7 +148,7 @@ const advanceQuoteScope = (
   stack: (readonly string[])[],
 ): boolean => {
   let unmatched = false;
-  const characters = [...text];
+  const characters = text.split("");
   for (const [index, character] of characters.entries()) {
     // Apostrophes within names/words do not open or close a quotation.
     if (
@@ -284,7 +284,7 @@ const calendarDateOf = (text: string): string | undefined => {
       ? parseIntegerToken(groups["monthNumber"]).unwrapOr(0)
       : (MONTH_NUMBERS.get(named.toLocaleLowerCase("hu-HU")) ?? 0);
   const day = parseIntegerToken(groups["day"]).unwrapOr(0);
-  const date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const date = `${String(year)}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   return parsePlainDate(date) === null ? undefined : date;
 };
 
