@@ -27,6 +27,7 @@ import {
   createSsrErrorReporter,
   createSsrRouteFailureReporter,
 } from "@/ssr-error-reporter";
+import { endRouterReadsWith } from "@/ssr-read-lifetime";
 import { renderSsrResponse } from "@/ssr-renderer";
 import { isServerRenderRequest, isSsrDocumentRequest } from "@/ssr-request";
 import {
@@ -148,6 +149,10 @@ const serveRequest = async (request: Request, hold: HoldRenderWork) =>
                               isRetryable: isSearchUnavailableError,
                               routerStatus: getSsrStatus(router),
                             });
+                            // Reads a component starts while streaming stop at
+                            // the render deadline, as the loaders' stop with
+                            // the request.
+                            endRouterReadsWith(router, rendererSignal);
                             const rendered = await renderSsrResponse({
                               request: renderRequest,
                               rendererSignal,
