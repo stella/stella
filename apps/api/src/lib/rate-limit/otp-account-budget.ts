@@ -32,7 +32,7 @@ export const OTP_SEND_TARGET_BUDGETS = [
   OTP_DELIVERY_RATE_LIMITS.target,
   OTP_DELIVERY_RATE_LIMITS.targetDaily,
 ] as const;
-export const OTP_VERIFICATION_FAILURE_ALARM =
+const OTP_VERIFICATION_FAILURE_ALARM =
   ACCOUNT_ATTEMPT_RATE_LIMITS.verificationFailureAlarm;
 export const OTP_VERIFICATION_FAILURE_ALARM_EVENT =
   "auth.verification_failures_elevated";
@@ -262,7 +262,7 @@ export const createOtpAccountBudget = (
  * the answer says nothing about the address. Refuses before a new code
  * replaces the current one.
  */
-export const createOtpSendTargetBudget = (context: BudgetCounterContext) => ({
+const createOtpSendTargetBudget = (context: BudgetCounterContext) => ({
   reserve: async (email: string): Promise<Result<void, APIError>> => {
     const target = hashSha256Hex(normalizeEmail(email));
     const { keys, refused } = await chargeWindows(

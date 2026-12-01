@@ -182,7 +182,8 @@ if (!databaseUrl || !runPostgresTests) {
             .from(verification)
             .where(eq(verification.identifier, `${PURPOSE}:${fixture.email}`));
           expect(issued).toHaveLength(1);
-          expect(issued.at(0)?.value).toMatch(/^\d{6}$/u);
+          // Only the base64url SHA-256 of the emailed code is stored.
+          expect(issued.at(0)?.value).toMatch(/^[\w-]{43}$/u);
         } finally {
           await fixture.cleanUp();
         }

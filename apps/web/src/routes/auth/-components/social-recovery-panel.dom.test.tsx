@@ -7,7 +7,10 @@ import {
   PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD,
   PROFESSIONAL_USE_STATEMENT_VERSION,
 } from "@stll/api-contract/professional-use";
+import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+const EMAIL_CODE = "1".repeat(AUTH_EMAIL_CODE_LENGTH);
 
 GlobalRegistrator.register({ url: "http://localhost:3000/auth/error" });
 const originalFetch = globalThis.fetch;
@@ -120,7 +123,7 @@ const submitProof = async (ui: ReturnType<typeof render>) => {
   );
   await waitFor(() => expect(ui.getByText(/We sent a code/u)).toBeDefined());
   expect(ui.getByText(messages.auth.professionalUseStatement)).toBeDefined();
-  fireEvent.change(ui.getByRole("textbox"), { target: { value: "123456" } });
+  fireEvent.change(ui.getByRole("textbox"), { target: { value: EMAIL_CODE } });
 };
 
 test("connecting requires successful email proof followed by an explicit click", async () => {
@@ -181,13 +184,13 @@ test("reset confirmation resends the same code with consent only after Continue"
   ).toEqual([
     {
       email: "person@example.com",
-      otp: "123456",
+      otp: EMAIL_CODE,
       [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
         PROFESSIONAL_USE_STATEMENT_VERSION,
     },
     {
       email: "person@example.com",
-      otp: "123456",
+      otp: EMAIL_CODE,
       confirmReset: true,
       [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
         PROFESSIONAL_USE_STATEMENT_VERSION,
