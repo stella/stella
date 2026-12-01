@@ -322,7 +322,7 @@ test("the real view switcher creates its selected layout without a replay key", 
   );
   fireEvent.click(
     await waitFor(() =>
-      view.getByRole("button", { name: messages.common.add }),
+      view.getByRole("button", { name: messages.workspaces.views.addView }),
     ),
   );
   fireEvent.click(

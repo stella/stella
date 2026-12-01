@@ -1,4 +1,4 @@
-import type { ComponentProps, ReactNode } from "react";
+import type { ComponentProps, ReactElement, ReactNode } from "react";
 
 import { ChevronsUpDownIcon, FilterIcon } from "../icons";
 import { cn } from "../lib/utils";
@@ -91,7 +91,7 @@ export const ViewToolbarChipFace = ({
 }: {
   children: ReactNode;
   className?: string;
-  endIcon?: ReactNode;
+  endIcon?: ReactElement;
   showSelectIcon?: boolean;
 }) => (
   <ViewToolbarChip>
@@ -102,7 +102,7 @@ export const ViewToolbarChipFace = ({
       {children}
       {showSelectIcon && <ViewToolbarChipSelectIcon />}
     </ButtonFace>
-    {endIcon && (
+    {endIcon !== undefined && (
       <ButtonFace {...VIEW_TOOLBAR_CHIP_ICON_ACTION}>{endIcon}</ButtonFace>
     )}
   </ViewToolbarChip>
