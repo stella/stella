@@ -475,7 +475,6 @@
   "avt.history.kinds.reopen": "Re-openings",
   "avt.history.kinds.status": "Status changes",
   "avt.history.noMatches": "No actions match these filters.",
-  "avt.history.noStatus": "No status",
   "avt.history.none": "No actions yet",
   "avt.history.reasonUnrecorded": "No reason recorded: this was done before reasons were required.",
   "avt.history.runButton": "Review history",
