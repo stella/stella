@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  CLI_PUBLISH_JOB,
   collectCatchUpState,
   decideCatchUp,
   SOURCE_JOB,
@@ -60,6 +61,7 @@ describe("decideCatchUp", () => {
           {
             ...run({ status: "in_progress", conclusion: null }),
             refusedAtSource: false,
+            publishedCli: false,
           },
         ],
         npmStatus: 404,
@@ -84,7 +86,11 @@ describe("decideCatchUp", () => {
         releasePullMerged: true,
         releaseRun: releaseDone,
         publications: [
-          { ...run({ conclusion: "failure" }), refusedAtSource: false },
+          {
+            ...run({ conclusion: "failure" }),
+            refusedAtSource: false,
+            publishedCli: false,
+          },
         ],
         npmStatus: 404,
       }),
@@ -97,7 +103,11 @@ describe("decideCatchUp", () => {
         releasePullMerged: true,
         releaseRun: releaseDone,
         publications: [
-          { ...run({ conclusion: "failure" }), refusedAtSource: true },
+          {
+            ...run({ conclusion: "failure" }),
+            refusedAtSource: true,
+            publishedCli: false,
+          },
         ],
         npmStatus: 404,
       }),
@@ -110,17 +120,22 @@ describe("decideCatchUp", () => {
         releasePullMerged: false,
         releaseRun: releaseDone,
         publications: [
-          { ...run({ conclusion: "failure" }), refusedAtSource: true },
+          {
+            ...run({ conclusion: "failure" }),
+            refusedAtSource: true,
+            publishedCli: false,
+          },
         ],
         npmStatus: 404,
       }),
     ).toMatchObject({ dispatch: false });
   });
 
-  test("does nothing when npm serves the version or a manual publication succeeded", () => {
+  test("does nothing when npm serves the version or a manual CLI publication succeeded", () => {
     const refused = {
       ...run({ conclusion: "failure" }),
       refusedAtSource: true,
+      publishedCli: false,
     };
     expect(
       decideCatchUp({
@@ -139,11 +154,35 @@ describe("decideCatchUp", () => {
           {
             ...run({ id: 2, event: "workflow_dispatch" }),
             refusedAtSource: false,
+            publishedCli: true,
           },
         ],
         npmStatus: 404,
       }),
     ).toMatchObject({ dispatch: false });
+  });
+
+  test("a successful manual run that published no CLI is no evidence", () => {
+    // A dry run or a run for other packages succeeds with the CLI job skipped.
+    expect(
+      decideCatchUp({
+        releasePullMerged: true,
+        releaseRun: releaseDone,
+        publications: [
+          {
+            ...run({ conclusion: "failure" }),
+            refusedAtSource: true,
+            publishedCli: false,
+          },
+          {
+            ...run({ id: 2, event: "workflow_dispatch" }),
+            refusedAtSource: false,
+            publishedCli: false,
+          },
+        ],
+        npmStatus: 404,
+      }),
+    ).toMatchObject({ dispatch: true });
   });
 
   test("fails when npm does not answer", () => {
@@ -152,7 +191,11 @@ describe("decideCatchUp", () => {
         releasePullMerged: true,
         releaseRun: releaseDone,
         publications: [
-          { ...run({ conclusion: "failure" }), refusedAtSource: true },
+          {
+            ...run({ conclusion: "failure" }),
+            refusedAtSource: true,
+            publishedCli: false,
+          },
         ],
         npmStatus: 503,
       }),
@@ -207,12 +250,18 @@ describe("collectCatchUpState", () => {
 
   const client = ({
     releaseRuns,
+    dispatchedReleaseRuns = [],
     publishRuns,
     sourceConclusion,
+    jobsOf = () => [{ name: SOURCE_JOB, conclusion: sourceConclusion }],
   }: {
     releaseRuns: ReturnType<typeof run>[];
+    dispatchedReleaseRuns?: (ReturnType<typeof run> & {
+      display_title: string;
+    })[];
     publishRuns: ReturnType<typeof run>[];
     sourceConclusion: string;
+    jobsOf?: (runId: number) => { name: string; conclusion: string }[];
   }) => {
     const publishQueries: unknown[] = [];
     const github = {
@@ -221,23 +270,25 @@ describe("collectCatchUpState", () => {
           list: async () => ({ data: [{ merged_at: "2026-01-01T09:10:00Z" }] }),
         },
         actions: {
-          listWorkflowRuns: async (options: { workflow_id: string }) => {
+          listWorkflowRuns: async (options: {
+            workflow_id: string;
+            event?: string;
+          }) => {
             if (options.workflow_id === "publish-npm.yml") {
               publishQueries.push(options);
+              return { data: { workflow_runs: publishRuns } };
             }
             return {
               data: {
                 workflow_runs:
-                  options.workflow_id === "release.yml"
-                    ? releaseRuns
-                    : publishRuns,
+                  options.event === "workflow_dispatch"
+                    ? dispatchedReleaseRuns
+                    : releaseRuns,
               },
             };
           },
-          listJobsForWorkflowRun: async () => ({
-            data: {
-              jobs: [{ name: SOURCE_JOB, conclusion: sourceConclusion }],
-            },
+          listJobsForWorkflowRun: async (options: { run_id: number }) => ({
+            data: { jobs: jobsOf(options.run_id) },
           }),
         },
         repos: { getContent: async () => ({ data: manifest }) },
@@ -267,6 +318,45 @@ describe("collectCatchUpState", () => {
     expect(state.version).toBe("8.6.0");
   });
 
+  test("waits for a dispatched release run that names the tag", async () => {
+    const { github, publishQueries } = client({
+      releaseRuns: [releaseDone],
+      dispatchedReleaseRuns: [
+        {
+          ...run({
+            id: 5,
+            event: "workflow_dispatch",
+            status: "in_progress",
+            conclusion: null,
+            created_at: "2026-01-01T10:00:00Z",
+          }),
+          display_title: "Release Artifacts v1.2.3",
+        },
+        {
+          ...run({
+            id: 6,
+            event: "workflow_dispatch",
+            status: "in_progress",
+            conclusion: null,
+            created_at: "2026-01-01T10:05:00Z",
+          }),
+          display_title: "Release Artifacts v1.2.4",
+        },
+      ],
+      publishRuns: [],
+      sourceConclusion: "failure",
+    });
+    const state = await collectCatchUpState({
+      github,
+      context,
+      tag: "v1.2.3",
+      fetchStatus: async () => 404,
+    });
+    expect(state.releaseRun?.id).toBe(5);
+    expect(publishQueries).toEqual([]);
+    expect(decideCatchUp(state)).toMatchObject({ dispatch: false });
+  });
+
   test("marks the release's own publication as refused from its source job", async () => {
     const { github } = client({
       releaseRuns: [releaseDone],
@@ -293,5 +383,57 @@ describe("collectCatchUpState", () => {
       ]),
     ).toEqual([[8, true]]);
     expect(decideCatchUp(state)).toMatchObject({ dispatch: true });
+  });
+
+  test("counts a manual run only when its CLI publication job succeeded", async () => {
+    const own = run({
+      id: 8,
+      conclusion: "failure",
+      created_at: "2026-01-01T09:41:30Z",
+    });
+    const manual = run({
+      id: 9,
+      event: "workflow_dispatch",
+      created_at: "2026-01-01T09:50:00Z",
+    });
+    const read = (cliConclusion: string) => {
+      const { github } = client({
+        releaseRuns: [releaseDone],
+        publishRuns: [own, manual],
+        sourceConclusion: "failure",
+        jobsOf: (runId) =>
+          runId === own.id
+            ? [{ name: SOURCE_JOB, conclusion: "failure" }]
+            : [
+                { name: SOURCE_JOB, conclusion: "success" },
+                {
+                  name: `${CLI_PUBLISH_JOB} / Publish packages`,
+                  conclusion: cliConclusion,
+                },
+              ],
+      });
+      return collectCatchUpState({
+        github,
+        context,
+        tag: "v1.2.3",
+        fetchStatus: async () => 404,
+      });
+    };
+    const dryRun = await read("skipped");
+    expect(
+      dryRun.publications.map(({ id, publishedCli }) => [id, publishedCli]),
+    ).toEqual([
+      [8, false],
+      [9, false],
+    ]);
+    expect(decideCatchUp(dryRun)).toMatchObject({ dispatch: true });
+    const published = await read("success");
+    expect(
+      published.publications.map(({ id, publishedCli }) => [id, publishedCli]),
+    ).toEqual([
+      [8, false],
+      [9, true],
+    ]);
+    expect(decideCatchUp(published)).toMatchObject({ dispatch: false });
   });
 });

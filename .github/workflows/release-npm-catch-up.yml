@@ -115,25 +115,35 @@ jobs:
             if (!dispatch) {
               return;
             }
-            await github.rest.actions.createWorkflowDispatch({
+            const since = new Date(Date.now() - 60_000).toISOString();
+            const { data: dispatched } = await github.rest.actions.createWorkflowDispatch({
               ...context.repo,
               workflow_id: "publish-npm.yml",
               ref: "main",
               inputs: { package: "cli", publish: "true", release_ref: tag },
+              return_run_details: true,
             });
-            // Hold the concurrency slot until the dispatched run is listed, so
-            // the next queued decision sees it as a publication in flight.
-            const dispatchedAt = Date.now();
+            // Hold the concurrency slot until the run this dispatch names is
+            // listed, so the next queued decision sees it as a publication in
+            // flight. A run that cannot be named or seen fails this job rather
+            // than passing as a finished wait.
+            const runId = dispatched?.workflow_run_id;
+            if (!Number.isSafeInteger(runId) || runId <= 0) {
+              core.setFailed(`The @stll/cli@${state.version} publication for ${tag} was dispatched without a run id.`);
+              return;
+            }
             for (let attempt = 0; attempt < 12; attempt += 1) {
               const { data } = await github.rest.actions.listWorkflowRuns({
                 ...context.repo,
                 workflow_id: "publish-npm.yml",
                 event: "workflow_dispatch",
-                per_page: 5,
+                created: `>=${since}`,
+                per_page: 100,
               });
-              if (data.workflow_runs.some((run) => Date.parse(run.created_at) >= dispatchedAt - 30_000)) {
-                break;
+              if (data.workflow_runs.some((run) => run.id === runId)) {
+                core.notice(`Dispatched the @stll/cli@${state.version} publication for ${tag}: run ${runId}.`);
+                return;
               }
               await new Promise((done) => setTimeout(done, 5_000));
             }
-            core.notice(`Dispatched the @stll/cli@${state.version} publication for ${tag}.`);
+            core.setFailed(`Dispatched run ${runId} for ${tag} was not listed in time.`);

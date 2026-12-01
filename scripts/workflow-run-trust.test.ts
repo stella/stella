@@ -552,8 +552,10 @@ describe("workflow_run trust", () => {
       }
       return workflow["on"]["workflow_run"];
     };
+    // A release branch carries one release's runs, such as the npm catch-up
+    // started by its pull request's merge.
     expect(trigger("scheduled-run-alerts.yml")).toMatchObject({
-      branches: ["main", "v*"],
+      branches: ["main", "v*", "release/v*"],
       types: ["completed"],
     });
     expect(trigger("bot-refresh-auto-merge.yml")).toMatchObject({

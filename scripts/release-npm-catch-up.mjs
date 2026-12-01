@@ -11,12 +11,12 @@
  * passes its source check once the pull request is on main, and its
  * completion runs this decision again.
  *
- * @typedef {{ status: string | null, conclusion: string | null, created_at: string, updated_at: string, event: string, id: number }} WorkflowRun
+ * @typedef {{ status: string | null, conclusion: string | null, created_at: string, updated_at: string, event: string, id: number, display_title?: string }} WorkflowRun
  * @typedef {{ name: string, conclusion: string | null }} WorkflowJob
  * @typedef {{
  *   releasePullMerged: boolean,
  *   releaseRun: WorkflowRun | null,
- *   publications: readonly (WorkflowRun & { refusedAtSource: boolean })[],
+ *   publications: readonly (WorkflowRun & { refusedAtSource: boolean, publishedCli: boolean })[],
  *   npmStatus: number,
  * }} CatchUpState
  * @typedef {{ dispatch: boolean, reason: string }} CatchUpDecision
@@ -24,6 +24,17 @@
 
 /** The `publish-npm.yml` job whose source check refuses an unmerged release. */
 export const SOURCE_JOB = "Resolve release trigger";
+
+/**
+ * The `publish-npm.yml` job that publishes the CLI. It calls a reusable
+ * workflow, so the API lists its jobs as `<name> / <inner job>`. A dry run or
+ * a run for other packages skips it.
+ */
+export const CLI_PUBLISH_JOB = "Publish @stll/cli";
+
+/** @param {string} name */
+const isCliPublishJob = (name) =>
+  name === CLI_PUBLISH_JOB || name.startsWith(`${CLI_PUBLISH_JOB} / `);
 
 /** Events whose `publish-npm.yml` runs publish a final release's CLI. */
 const RELEASE_PUBLICATION_EVENTS = new Set([
@@ -87,15 +98,17 @@ export const decideCatchUp = ({
         "The release's own publication passed its source check, so it was the publication path.",
     };
   }
+  // A successful manual run is evidence only when its CLI publication job
+  // succeeded: a dry run or a run for other packages publishes no CLI.
   if (
     publications.some(
-      ({ event, conclusion }) =>
-        event === "workflow_dispatch" && conclusion === "success",
+      ({ event, publishedCli }) =>
+        event === "workflow_dispatch" && publishedCli,
     )
   ) {
     return {
       dispatch: false,
-      reason: "A manual publication for this release already succeeded.",
+      reason: "A manual CLI publication for this release already succeeded.",
     };
   }
   if (npmStatus === 200) {
@@ -185,21 +198,35 @@ export const collectCatchUpState = async ({
       typeof pull.merged_at === "string",
   );
 
-  const { data: releaseData } = await github.rest.actions.listWorkflowRuns({
+  // A final release runs from its tag push, or from a dispatch on main that
+  // names the tag in its run title. A skipped run starts no publication.
+  const { data: pushedData } = await github.rest.actions.listWorkflowRuns({
     ...repo,
     workflow_id: "release.yml",
     branch: tag,
     event: "push",
     per_page: 10,
   });
+  const { data: dispatchedData } = await github.rest.actions.listWorkflowRuns({
+    ...repo,
+    workflow_id: "release.yml",
+    event: "workflow_dispatch",
+    per_page: 30,
+  });
   /** @type {WorkflowRun[]} */
-  const releaseRuns = releaseData.workflow_runs;
+  const releaseRuns = [
+    ...pushedData.workflow_runs,
+    ...dispatchedData.workflow_runs.filter(
+      (/** @type {WorkflowRun} */ run) =>
+        run.display_title === `Release Artifacts ${tag}`,
+    ),
+  ].filter(({ conclusion }) => conclusion !== "skipped");
   const releaseRun =
     releaseRuns.toSorted(
       (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at),
     )[0] ?? null;
 
-  /** @type {(WorkflowRun & { refusedAtSource: boolean })[]} */
+  /** @type {(WorkflowRun & { refusedAtSource: boolean, publishedCli: boolean })[]} */
   const publications = [];
   if (releaseRun !== null && releaseRun.status === "completed") {
     const finished = Date.parse(releaseRun.updated_at);
@@ -216,7 +243,11 @@ export const collectCatchUpState = async ({
         continue;
       }
       let refusedAtSource = false;
-      if (run.event === "workflow_run" && run.status === "completed") {
+      let publishedCli = false;
+      const evidence =
+        run.status === "completed" &&
+        (run.event === "workflow_run" || run.conclusion === "success");
+      if (evidence) {
         const { data: jobs } = await github.rest.actions.listJobsForWorkflowRun(
           {
             ...repo,
@@ -224,12 +255,18 @@ export const collectCatchUpState = async ({
             per_page: 100,
           },
         );
-        refusedAtSource = jobs.jobs.some(
-          (/** @type {WorkflowJob} */ job) =>
-            job.name === SOURCE_JOB && job.conclusion === "failure",
+        /** @type {WorkflowJob[]} */
+        const listed = jobs.jobs;
+        refusedAtSource =
+          run.event === "workflow_run" &&
+          listed.some(
+            (job) => job.name === SOURCE_JOB && job.conclusion === "failure",
+          );
+        publishedCli = listed.some(
+          (job) => isCliPublishJob(job.name) && job.conclusion === "success",
         );
       }
-      publications.push({ ...run, refusedAtSource });
+      publications.push({ ...run, refusedAtSource, publishedCli });
     }
     // The earliest publication after the release run is the release's own.
     publications.sort(
