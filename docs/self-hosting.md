@@ -345,8 +345,8 @@ retain the request ceiling and window stored with each key.
 ## Desktop editing
 
 Self-hosted installs can use the signed stella desktop app without rebuilding
-it and without configuration. Users install stella desktop, open **Settings → Account → Desktop** in the self-hosted web
-app, and click **Connect**. The desktop app shows a local approval prompt and
+it and without configuration. Users install stella desktop, open **Settings → Account → Connections** in the self-hosted
+web app, and click **It's installed, connect** on the stella desktop row. The desktop app shows a local approval prompt and
 stores the exact trusted web/API origin before accepting Office file handoffs.
 
 Each release refuses desktop builds below its desktop support floor (see

@@ -126,6 +126,8 @@ const bindingKey = (binding: ShortcutBinding): string => {
       return `hotkey:${binding.hotkey}`;
     case "char":
       return `char:${binding.char}`;
+    case "desktop":
+      return `desktop:${binding.hotkey}`;
     default: {
       binding satisfies never;
       return panic(`Unhandled binding: ${String(binding)}`);
