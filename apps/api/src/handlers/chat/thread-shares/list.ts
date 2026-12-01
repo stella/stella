@@ -19,6 +19,7 @@ import {
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { readBounded } from "@/api/lib/db/read-bounded";
+import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
 
 const config = {
   contract: "patch",
@@ -97,22 +98,36 @@ const listChatThreadShares = createSafeRootHandler(
         return { participants: named.rows, matterShare: matter };
       }),
     );
-    return Result.ok({
-      participants: participants.map((row) => ({
-        ...row,
+    const projectParticipant = (row: (typeof participants)[number]) => {
+      const item = {
+        userId: row.userId,
+        name: row.name,
+        email: row.email,
+        role: row.role,
+        invitedByUserId: row.invitedByUserId,
         createdAt: row.createdAt.toISOString(),
-      })) satisfies ChatThreadParticipant[],
+      };
+      return item satisfies AssertNoExtraFields<
+        typeof item,
+        ChatThreadParticipant
+      >;
+    };
+    const projectMatterShare = (row: NonNullable<typeof matterShare>) => {
+      const item = {
+        workspaceId: row.workspaceId ?? panic("A matter share names no matter"),
+        role: row.role,
+        invitedByUserId: row.invitedByUserId,
+        createdAt: row.createdAt.toISOString(),
+      };
+      return item satisfies AssertNoExtraFields<
+        typeof item,
+        ChatThreadMatterShare
+      >;
+    };
+    return Result.ok({
+      participants: participants.map(projectParticipant),
       matterShare:
-        matterShare === undefined
-          ? null
-          : ({
-              workspaceId:
-                matterShare.workspaceId ??
-                panic("A matter share names no matter"),
-              role: matterShare.role,
-              invitedByUserId: matterShare.invitedByUserId,
-              createdAt: matterShare.createdAt.toISOString(),
-            } satisfies ChatThreadMatterShare),
+        matterShare === undefined ? null : projectMatterShare(matterShare),
     });
   },
 );
