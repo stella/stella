@@ -34,7 +34,6 @@ import {
   shouldDehydrateServerQuery,
 } from "@/lib/react-query";
 import { isAuthFlowPathname } from "@/lib/redirect";
-import { endReadsWithRequest } from "@/lib/server-read-lifetime";
 import { installSessionCacheGuard } from "@/lib/session-cache-guard";
 import { installTableStoreReconcile } from "@/lib/workspaces/table-store";
 import { parseRouteSearch, stringifyRouteSearch } from "@/route-search-params";
@@ -53,8 +52,6 @@ export function getRouter() {
     analyticsValue.analytics,
   );
   const queryClient = createAppQueryClient();
-  // On the server the client lives for one request; its reads end with it.
-  endReadsWithRequest(queryClient);
   installPDFDocumentCleanup(queryClient);
   installDocxDocumentCacheInvalidation(queryClient);
   installTableStoreReconcile(queryClient);

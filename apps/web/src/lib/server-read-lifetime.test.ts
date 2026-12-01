@@ -1,25 +1,28 @@
-import { queryOptions } from "@tanstack/react-query";
+import { CancelledError, queryOptions } from "@tanstack/react-query";
 import type { QueryClient } from "@tanstack/react-query";
 import { createRootRoute, createRouter } from "@tanstack/react-router";
 import { createServerEntry } from "@tanstack/react-start/server";
+import { Result } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { createApiClient } from "@stll/api-client";
+import { waitForAbort } from "@stll/test-kit";
 
 import type { WebRoutes } from "@/generated/api-routes.gen";
 import { webApiClientOptions } from "@/lib/api";
-import { unwrapPublicLawResponse } from "@/lib/public-law-api";
+import { APIError } from "@/lib/errors/api";
+import {
+  isSearchUnavailableError,
+  unwrapPublicLawResponse,
+} from "@/lib/public-law-api";
 import { createAppQueryClient, ensureRouteQueryData } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import { fetchBoundedSsrResponse } from "@/ssr-response-stream";
 import { withTestServerIsomorphicHalf } from "@/testing/isomorphic-half";
 
-import {
-  endReadsWithRequest,
-  endRouterReadsWith,
-} from "./server-read-lifetime";
+import { endRouterReadsWith } from "./server-read-lifetime";
 
-// A real server entry reads a public statute from a real local API that is
+// A real server entry reads a public statute from an in-process API that is
 // slow or busy; the viewer leaving, or the render deadline, must stop the
 // read and its retries.
 
@@ -101,35 +104,44 @@ const statuteRead = (origin: string, key: string) => {
   });
 };
 
+// The resolve read cited-statute lookups make: a read sent as POST.
+const statuteResolveRead = (origin: string) => {
+  const client = createApiClient<WebRoutes>(origin, webApiClientOptions).v1;
+  return queryOptions({
+    queryKey: ["law", "statutes", "resolve", "fixture"],
+    queryFn: async ({ signal }) =>
+      unwrapPublicLawResponse(
+        await client.law.statutes.resolve.post(
+          { works: [] },
+          { fetch: { signal } },
+        ),
+        "resolvePublicStatutes",
+      ),
+  });
+};
+
 type LoaderRun = {
   queryClient: QueryClient;
   /** Settles with how the loader's read ended. */
   read: Promise<"read" | "stopped">;
 };
 
-// A server entry whose request runs one loader read on a per-request query
-// client, as `getRouter` builds it; the entry answers once the read settles.
-const createLoaderEntry = (
-  origin: string,
-  { fallbackRead = false }: { fallbackRead?: boolean } = {},
-) => {
+type Loader = (context: {
+  queryClient: QueryClient;
+  request: Request;
+}) => Promise<unknown>;
+
+// A server entry whose request runs one loader on the app's query client, as
+// the router builds one per request; the entry answers once the loader
+// settles.
+const createLoaderEntry = (loader: Loader) => {
   const runs: LoaderRun[] = [];
   const entry = createServerEntry({
-    fetch: async () =>
+    fetch: async (request) =>
       await withTestServerIsomorphicHalf(async () => {
+        // The app's per-request client, as the router builds it.
         const queryClient = createAppQueryClient();
-        endReadsWithRequest(queryClient);
-        // A loader may try a second address once the first read fails, as
-        // statute resolution does (by id, then by slug).
-        const readOnce = async (key: string) =>
-          await ensureRouteQueryData(queryClient, statuteRead(origin, key));
-        const read = readOnce("by-id")
-          .catch(async (error: unknown) => {
-            if (!fallbackRead) {
-              throw error;
-            }
-            return await readOnce("by-slug");
-          })
+        const read = loader({ queryClient, request })
           .then(() => "read" as const)
           // swallow-ok: the test asserts how the read ended, not its error
           .catch((_error: unknown) => "stopped" as const);
@@ -143,6 +155,24 @@ const createLoaderEntry = (
   return { entry, runs };
 };
 
+// A statute loader; it may try a second address once the first read fails,
+// as statute resolution does (by id, then by slug).
+const statuteLoader =
+  (
+    origin: string,
+    { fallbackRead = false }: { fallbackRead?: boolean } = {},
+  ): Loader =>
+  async ({ queryClient }) => {
+    const readOnce = async (key: string) =>
+      await ensureRouteQueryData(queryClient, statuteRead(origin, key));
+    return await readOnce("by-id").catch(async (error: unknown) => {
+      if (!fallbackRead) {
+        throw error;
+      }
+      return await readOnce("by-slug");
+    });
+  };
+
 const stops: (() => Promise<void>)[] = [];
 afterEach(async () => {
   for (const stop of stops.splice(0)) {
@@ -154,7 +184,7 @@ describe("server reads end with their request", () => {
   test("a viewer that leaves stops the loader's read at the API", async () => {
     const upstream = startUpstream("hold");
     stops.push(upstream.stop);
-    const { entry, runs } = createLoaderEntry(upstream.origin);
+    const { entry, runs } = createLoaderEntry(statuteLoader(upstream.origin));
     const viewer = new AbortController();
 
     const answered = Promise.resolve(
@@ -179,9 +209,9 @@ describe("server reads end with their request", () => {
   test("a read a loader starts after its viewer left is stopped as it starts", async () => {
     const upstream = startUpstream("hold");
     stops.push(upstream.stop);
-    const { entry, runs } = createLoaderEntry(upstream.origin, {
-      fallbackRead: true,
-    });
+    const { entry, runs } = createLoaderEntry(
+      statuteLoader(upstream.origin, { fallbackRead: true }),
+    );
     const viewer = new AbortController();
 
     const answered = Promise.resolve(
@@ -203,10 +233,90 @@ describe("server reads end with their request", () => {
     expect(upstream.arrivals()).toBe(1);
   });
 
+  test("a read made after the render deadline fails as aborted, without reaching the API or reading as an outage", async () => {
+    const upstream = startUpstream("hold");
+    stops.push(upstream.stop);
+    const client = createApiClient<WebRoutes>(
+      upstream.origin,
+      webApiClientOptions,
+    ).v1;
+    const failures: unknown[] = [];
+    const { entry, runs } = createLoaderEntry(async ({ request }) => {
+      await waitForAbort(request.signal, {
+        description: "the render deadline",
+      });
+      // A loader that calls the API client directly, outside a query.
+      const response = await client.law
+        .statutes({ documentId: toSafeId<"legislationDocument">("fixture") })
+        .get();
+      const read = Result.try({
+        try: () => unwrapPublicLawResponse(response, "readPublicStatute"),
+        catch: (error) => error,
+      });
+      if (read.isErr()) {
+        failures.push(read.error);
+        throw read.error;
+      }
+      return read.value;
+    });
+
+    const answered = await fetchBoundedSsrResponse({
+      request: new Request("https://stella.test/law/cze/statutes/fixture"),
+      fetchResponse: async (renderRequest) =>
+        await entry.fetch(renderRequest, {}),
+      reportError: () => undefined,
+      lifetimeMs: 50,
+    });
+
+    expect(answered.status).toBe(503);
+    expect(await runs[0]?.read).toBe("stopped");
+    const failure = failures[0];
+    expect(APIError.is(failure) && failure.transportKind).toBe("aborted");
+    expect(isSearchUnavailableError(failure)).toBe(false);
+    expect(upstream.arrivals()).toBe(0);
+  });
+
+  test("a read sent as POST that a loader starts after its viewer left is cancelled before it is sent", async () => {
+    const upstream = startUpstream("hold");
+    stops.push(upstream.stop);
+    const { entry, runs } = createLoaderEntry(
+      async ({ queryClient, request }) => {
+        await waitForAbort(request.signal, {
+          description: "the viewer to leave",
+        });
+        return await ensureRouteQueryData(
+          queryClient,
+          statuteResolveRead(upstream.origin),
+        );
+      },
+    );
+    const viewer = new AbortController();
+
+    const answered = Promise.resolve(
+      entry.fetch(
+        new Request("https://stella.test/law/cze/cases", {
+          signal: viewer.signal,
+        }),
+        {},
+      ),
+    )
+      // swallow-ok: an aborted request's own answer is not under test
+      .catch((_error: unknown) => null);
+    viewer.abort();
+
+    expect(await runs[0]?.read).toBe("stopped");
+    await answered;
+    expect(upstream.arrivals()).toBe(0);
+    const query = runs[0]?.queryClient.getQueryCache().getAll().at(0);
+    // Cancelled once, before it was sent, and never attempted again.
+    expect(query?.state.fetchStatus).toBe("idle");
+    expect(query?.state.error).toBeInstanceOf(CancelledError);
+  });
+
   test("a read still running at the render deadline is stopped with it", async () => {
     const upstream = startUpstream("hold");
     stops.push(upstream.stop);
-    const { entry, runs } = createLoaderEntry(upstream.origin);
+    const { entry, runs } = createLoaderEntry(statuteLoader(upstream.origin));
     const reported: unknown[] = [];
 
     const response = await fetchBoundedSsrResponse({
@@ -228,7 +338,7 @@ describe("server reads end with their request", () => {
   test("a read waiting to retry a busy API is not retried after its viewer leaves", async () => {
     const upstream = startUpstream("busy");
     stops.push(upstream.stop);
-    const { entry, runs } = createLoaderEntry(upstream.origin);
+    const { entry, runs } = createLoaderEntry(statuteLoader(upstream.origin));
     const viewer = new AbortController();
 
     const answered = Promise.resolve(
