@@ -15,6 +15,7 @@ import { toSafeId } from "@/api/lib/branded-types";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 import { CORPUS_INDEX_CONFIG_VERSION } from "@/api/lib/legal-search/corpus-index-config";
 import { CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
+import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import { censusSettledCorpusProjections } from "@/api/lib/legal-search/corpus-index-projection-census";
 import {
   claimCorpusProjectionCleanupSettlementTx,
@@ -27,6 +28,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import {
   censusCorpusProjectionRevisions,
+  corpusIndexAppendPublishDelayMs,
   deleteCorpusProjectionRevisions,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
@@ -360,6 +362,9 @@ describe.skipIf(!runEngineTests)(
           client,
           log: createCorpusProjectionPublicationLog(),
           indexId: INDEX_ID,
+          publishDelayMs: corpusIndexAppendPublishDelayMs(
+            requireCorpusIndexManifest("case_law", V10),
+          ),
         });
         expect(publication.type).toBe("published_through");
         const proof = await proveCorpusProjectionRevisionsPresent({

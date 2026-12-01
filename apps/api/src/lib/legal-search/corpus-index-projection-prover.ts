@@ -282,6 +282,9 @@ const resolveUnknownCorpusProjectionAppends = async <
       client,
       log,
       indexId,
+      publishDelayMs: corpusIndexAppendPublishDelayMs(
+        requireCorpusIndexManifest(family, generation),
+      ),
       testNow,
     }),
     testNow,

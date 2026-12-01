@@ -1,6 +1,6 @@
 import type { OnlineMigrationEntry } from "../online-migration-entry";
 
-const INTRODUCED_BY = "20261130160000_corpus_projection_ingest_withdrawal";
+const INTRODUCED_BY = "20261201023800_corpus_projection_ingest_withdrawal";
 
 export default {
   id: "indexes-corpus-projection-unknown-ingest",
