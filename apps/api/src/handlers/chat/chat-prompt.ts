@@ -454,7 +454,7 @@ const CORPUS_ONLY_CASE_LAW_SECTION = buildCorpusOnlyCaseLawSection({
 });
 
 /**
- * Exported for the playbook-authoring eval, whose chat surface offers
+ * Exported for the playbook-builder eval, whose chat surface offers
  * `spawn_subagents` under the same instruction a chat turn carries.
  */
 export const SUBAGENT_DELEGATION_SECTION = `DELEGATION: When a task splits into independent pieces (no piece depends on another's result), call \`spawn_subagents\` to run them in parallel instead of doing them one by one yourself. Subagents are cheaper and start without asking the user; their writes come back to you as proposals that the user approves one by one. Titles: user's language, 1–${SUBAGENT_TITLE_MAX_CHARS} characters, subject only; no IDs or instructions. Details go in task. Prefer this whenever breadth or parallelism would speed up the task.`;
