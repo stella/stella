@@ -367,6 +367,10 @@ const CODE_ERROR_KEYS = {
   [CLAUSE_VERSION_LIMIT_ERROR_CODE]: "clauses.versionLimitReached",
   [MEMBER_REMOVAL_BUSY_CODE]: "errors.actionAdmission.concurrencyBusy",
   access_denied: "errors.apiCodes.accessDenied",
+  advance_deducted: "billing.invoices.deduction.advanceDeducted",
+  advance_deduction_refused: "billing.invoices.deduction.refused",
+  invoice_export_advance_deduction_unsupported:
+    "billing.invoices.deduction.exportUnsupported",
   account_deletion_otp_expired: "errors.apiCodes.accountDeletionOtpExpired",
   account_deletion_otp_invalid: "errors.apiCodes.accountDeletionOtpInvalid",
   [LEGAL_HOLD_ACTIVE]: "errors.apiCodes.legalHoldActive",

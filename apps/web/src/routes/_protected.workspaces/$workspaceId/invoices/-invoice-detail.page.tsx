@@ -76,6 +76,11 @@ import { timeEntriesKeys } from "@/lib/workspaces/queries/time-entries";
 import { ConfirmAction } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/confirm-action";
 import { CreditNoteDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog";
 import { isCreditableLine } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/credit-note-dialog.logic";
+import {
+  AdvanceDeductedBySection,
+  DeductAdvanceAction,
+  InvoiceAdvanceDeductionsSection,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-advance-deductions";
 import { InvoiceExportMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu";
 import { InvoiceLineEditor } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-line-editor";
 import {
@@ -329,6 +334,7 @@ const InvoiceDetail = ({
             />
           )}
           <IssueCreditNoteAction invoice={invoice} workspaceId={workspaceId} />
+          <DeductAdvanceAction invoice={invoice} workspaceId={workspaceId} />
           <InvoiceActions
             invoiceStatus={invoiceStatus}
             onDelete={() => deleteMutation.mutate()}
@@ -389,6 +395,11 @@ const InvoiceDetail = ({
         onOpenChange={setRecordPaymentOpen}
         open={recordPaymentOpen}
         outstandingAmount={invoice.outstandingAmount}
+        workspaceId={workspaceId}
+      />
+      <AdvanceDeductedBySection advance={invoice} workspaceId={workspaceId} />
+      <InvoiceAdvanceDeductionsSection
+        invoice={invoice}
         workspaceId={workspaceId}
       />
 
