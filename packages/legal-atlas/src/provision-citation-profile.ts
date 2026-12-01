@@ -23,10 +23,10 @@ import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
  */
 
 /** Which top-level unit a number names. Acts use one or the other, not both. */
-export const SECTION_UNITS = [
+export const SECTION_UNITS = Object.freeze([
   "section",
   "article",
-] as const satisfies readonly StatuteAnchorLevel[];
+] as const) satisfies readonly StatuteAnchorLevel[];
 
 export type SectionUnit = (typeof SECTION_UNITS)[number];
 
@@ -38,12 +38,12 @@ export type SectionUnit = (typeof SECTION_UNITS)[number];
  * still read, because dropping it would silently widen `§ 243c odst. 1 věty
  * první` into the whole subsection.
  */
-export const SUBDIVISION_LEVELS = [
+export const SUBDIVISION_LEVELS = Object.freeze([
   "subsection",
   "letter",
   "point",
   "sentence",
-] as const;
+] as const);
 
 export type SubdivisionLevel = (typeof SUBDIVISION_LEVELS)[number];
 
@@ -51,11 +51,11 @@ export type SubdivisionLevel = (typeof SUBDIVISION_LEVELS)[number];
  * The subdivision levels a publisher anchor scheme actually addresses, each
  * one the scheme names a segment kind for.
  */
-export const ANCHORED_SUBDIVISION_LEVELS = [
+export const ANCHORED_SUBDIVISION_LEVELS = Object.freeze([
   "subsection",
   "letter",
   "point",
-] as const satisfies readonly (SubdivisionLevel & StatuteAnchorLevel)[];
+] as const) satisfies readonly (SubdivisionLevel & StatuteAnchorLevel)[];
 
 /** An act's identity in a national collection. */
 export type WorkIdentifier = {
@@ -355,6 +355,19 @@ export const spellingLists = (
   sentenceAbbreviations: profile.sentenceAbbreviations,
 });
 
+/**
+ * The lists that hold a blank entry: it would compile to an empty branch,
+ * which matches everywhere. Part of `provisionProfileProblems`.
+ */
+export const blankSpellingProblems = (
+  profile: JurisdictionProfile,
+): readonly string[] =>
+  Object.entries(spellingLists(profile)).flatMap(([list, spellings]) =>
+    spellings.some((spelling) => spelling.trim() === "")
+      ? [`${list}: a blank spelling`]
+      : [],
+  );
+
 /** Spellings one reader cannot tell apart but the profile gives two meanings. */
 const termProblems = <Term extends { text: string }>(
   list: string,
@@ -393,13 +406,7 @@ const termProblems = <Term extends { text: string }>(
 export const provisionProfileProblems = (
   profile: JurisdictionProfile,
 ): readonly string[] => {
-  const problems: string[] = [];
-  // A blank entry compiles to an empty branch, which matches everywhere.
-  for (const [list, spellings] of Object.entries(spellingLists(profile))) {
-    if (spellings.some((spelling) => spelling.trim() === "")) {
-      problems.push(`${list}: a blank spelling`);
-    }
-  }
+  const problems: string[] = [...blankSpellingProblems(profile)];
   const order = subdivisionOrderOf(profile);
   const missing = SUBDIVISION_LEVELS.filter((level) => !order.includes(level));
   if (missing.length > 0) {
@@ -451,7 +458,13 @@ const notPlainData = (value: unknown, path: string): string | null => {
   if (typeof value === "function") {
     return `${path} is a function`;
   }
-  if (typeof value !== "object" || value === null || value instanceof RegExp) {
+  if (value instanceof RegExp) {
+    // A global or sticky pattern keeps state between reads.
+    return value.global || value.sticky
+      ? `${path} is a stateful pattern`
+      : null;
+  }
+  if (typeof value !== "object" || value === null) {
     return null;
   }
   const prototype: unknown = Object.getPrototypeOf(value);
@@ -476,9 +489,9 @@ const notPlainData = (value: unknown, path: string): string | null => {
   return null;
 };
 
-/** Freeze every object and array of a fresh copy; a pattern stays as it is. */
+/** Freeze every object, array and pattern of a fresh copy. */
 const deepFreeze = (value: unknown): void => {
-  if (typeof value !== "object" || value === null || value instanceof RegExp) {
+  if (typeof value !== "object" || value === null) {
     return;
   }
   Object.freeze(value);
@@ -525,7 +538,12 @@ export const readableProfile = (
       `Provision profile ${profile.jurisdiction} is not plain data: ${shape}`,
     );
   }
-  const copy = structuredClone(profile);
+  // The order a profile leaves to the default is fixed into the copy, so
+  // the copy alone says how it reads.
+  const copy = {
+    ...structuredClone(profile),
+    subdivisionOrder: [...subdivisionOrderOf(profile)],
+  };
   const problems = provisionProfileProblems(copy);
   if (problems.length > 0) {
     return panic(

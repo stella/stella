@@ -7,9 +7,12 @@ import {
 
 import { CZ_PROFILE } from "./cz-provision-citation-profile";
 import {
+  ANCHORED_SUBDIVISION_LEVELS,
+  blankSpellingProblems,
   type JurisdictionProfile,
   provisionProfileProblems,
   readableProfile,
+  SUBDIVISION_LEVELS,
   type SubdivisionLevel,
 } from "./provision-citation-profile";
 import { PROVISION_CITATION_PROFILES } from "./provision-citation-profiles";
@@ -344,7 +347,27 @@ describe("the registered profiles", () => {
       // @ts-expect-error a checked profile is read-only all the way down
       profile.sectionTerms[0] = { text: "x", unit: "section" };
     }).toThrow(TypeError);
-    expect(profile.subdivisionOrder).toBeUndefined();
+    expect(profile.subdivisionOrder).toEqual([...SUBDIVISION_LEVELS]);
+  });
+
+  test("the check fixes the default order and freezes what it holds", () => {
+    const checked = PROVISION_CITATION_PROFILES.CZE;
+    expect("subdivisionOrder" in CZ_PROFILE).toBe(false);
+    expect(checked.subdivisionOrder).toEqual([...SUBDIVISION_LEVELS]);
+    expect(Object.isFrozen(checked.subdivisionOrder)).toBe(true);
+    expect(Object.isFrozen(SUBDIVISION_LEVELS)).toBe(true);
+    expect(Object.isFrozen(ANCHORED_SUBDIVISION_LEVELS)).toBe(true);
+    const pattern = checked.anchor.restatementSuffix;
+    expect(pattern === null ? null : Object.isFrozen(pattern)).toBe(true);
+  });
+
+  test("a stateful pattern is refused", () => {
+    expect(() =>
+      readableProfile({
+        ...CZ_PROFILE,
+        anchor: { ...CZ_PROFILE.anchor, restatementSuffix: /~\d+$/gu },
+      }),
+    ).toThrow("profile.anchor.restatementSuffix is a stateful pattern");
   });
 });
 
@@ -450,23 +473,32 @@ const stringSites = (value: unknown, path = ""): StringSite[] => {
   });
 };
 
-/** A copy of the profile with the string at `path` (or that record key) blank. */
-const blanked = (profile: JurisdictionProfile, { path, key }: StringSite) => {
-  const copy: unknown = structuredClone(profile);
+/**
+ * Whether the blank check notices the string at `path` (or that record key)
+ * made blank. One working copy is blanked and restored per site.
+ */
+const noticesBlank = (working: unknown, { path, key }: StringSite) => {
   const parts = path.split(".");
   const last = parts.at(-1) ?? "";
-  let parent: unknown = copy;
+  let parent: unknown = working;
   for (const part of parts.slice(0, -1)) {
     parent = (parent as Record<string, unknown>)[part];
   }
   const record = parent as Record<string, unknown>;
+  const kept = record[last];
   if (key) {
-    record[""] = record[last];
+    record[""] = kept;
     Reflect.deleteProperty(record, last);
   } else {
     record[last] = "";
   }
-  return copy as JurisdictionProfile;
+  const noticed =
+    blankSpellingProblems(working as JurisdictionProfile).length > 0;
+  if (key) {
+    Reflect.deleteProperty(record, "");
+  }
+  record[last] = kept;
+  return noticed;
 };
 
 describe("the blank check", () => {
@@ -476,16 +508,15 @@ describe("the blank check", () => {
   ] as const)(
     "covers every string the %s profile matches text against",
     (_name, profile) => {
+      const working: unknown = structuredClone(profile);
+      expect(blankSpellingProblems(profile)).toEqual([]);
       const uncovered = stringSites(profile)
+        // The exemptions name values; every record key is checked.
         .filter(
-          ({ path }) => !NOT_MATCHED.some((pattern) => pattern.test(path)),
+          ({ path, key }) =>
+            key || !NOT_MATCHED.some((pattern) => pattern.test(path)),
         )
-        .filter(
-          (site) =>
-            !provisionProfileProblems(blanked(profile, site)).some((problem) =>
-              problem.endsWith("a blank spelling"),
-            ),
-        )
+        .filter((site) => !noticesBlank(working, site))
         .map(({ path, key }) => (key ? `${path} (key)` : path));
       expect(uncovered).toEqual([]);
     },
