@@ -48,6 +48,9 @@ const SECURE_TEXT_FIELD: &str = "AXSecureTextField";
 pub struct FocusedWindowDetails {
   pub window_title: Option<String>,
   pub document: Option<String>,
+  /// The window's `AXIdentifier`, only when the caller asked for it. Arc
+  /// names its private windows there and not in the title.
+  pub window_identifier: Option<String>,
 }
 
 pub fn accessibility_trusted() -> bool {
@@ -180,8 +183,14 @@ fn local_document_path(value: &str) -> Option<String> {
 }
 
 /// Reads one focused window without prompting or logging captured values.
-/// A focus change during the bounded reads discards the observation.
-pub fn focused_window_details(pid: i32) -> Option<FocusedWindowDetails> {
+/// A focus change during the bounded reads discards the observation. With
+/// `read_identifier` the window's `AXIdentifier` is read too, under the
+/// same per-element timeout as the title; an oversized one discards the
+/// observation, as an oversized title does.
+pub fn focused_window_details(
+  pid: i32,
+  read_identifier: bool,
+) -> Option<FocusedWindowDetails> {
   if pid <= 0 || !accessibility_trusted() {
     return None;
   }
@@ -196,12 +205,18 @@ pub fn focused_window_details(pid: i32) -> Option<FocusedWindowDetails> {
   let document = string_attribute(&window, "AXDocument")
     .ok()?
     .and_then(|value| local_document_path(&value));
+  let window_identifier = if read_identifier {
+    string_attribute(&window, "AXIdentifier").ok()?
+  } else {
+    None
+  };
   if window != focused_window(&application)? {
     return None;
   }
   Some(FocusedWindowDetails {
     window_title,
     document,
+    window_identifier,
   })
 }
 
