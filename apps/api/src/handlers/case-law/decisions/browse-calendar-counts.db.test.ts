@@ -193,7 +193,7 @@ const resetCourts = async () => {
 type DecisionState = {
   court: (typeof COURTS)[number];
   source: "open" | "withheld";
-  date: (typeof DATES)[number];
+  date: string | null;
   publication: "published" | "redacted" | "listing";
 };
 
