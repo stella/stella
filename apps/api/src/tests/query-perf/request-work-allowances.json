@@ -19,24 +19,24 @@
     "id": "GET /v1/case/decisions limit value 0",
     "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts.",
     "ceiling": {
-      "pagesAtN": 6055,
-      "pagesAt2N": 12086
+      "pagesAtN": 6057,
+      "pagesAt2N": 12088
     }
   },
   {
     "id": "GET /v1/case/decisions limit value 1",
     "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts.",
     "ceiling": {
-      "pagesAtN": 6070,
-      "pagesAt2N": 12101
+      "pagesAtN": 6072,
+      "pagesAt2N": 12103
     }
   },
   {
     "id": "GET /v1/case/decisions offset value 0",
     "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts.",
     "ceiling": {
-      "pagesAtN": 6063,
-      "pagesAt2N": 12094
+      "pagesAtN": 6065,
+      "pagesAt2N": 12096
     }
   },
   {
@@ -51,56 +51,56 @@
     "id": "GET /v1/case/decisions country value 0",
     "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts.",
     "ceiling": {
-      "pagesAtN": 6055,
-      "pagesAt2N": 12086
+      "pagesAtN": 6057,
+      "pagesAt2N": 12088
     }
   },
   {
     "id": "GET /v1/case/decisions dateFrom value 0",
     "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts.",
     "ceiling": {
-      "pagesAtN": 6053,
-      "pagesAt2N": 12084
+      "pagesAtN": 6055,
+      "pagesAt2N": 12086
     }
   },
   {
     "id": "GET /v1/case/decisions decisionType hit",
     "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts.",
     "ceiling": {
-      "pagesAtN": 6055,
-      "pagesAt2N": 12086
+      "pagesAtN": 6057,
+      "pagesAt2N": 12088
     }
   },
   {
     "id": "GET /v1/case/decisions decisionType elsewhere",
-    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's published decisions newest first through every row of a withheld source and every other type.",
+    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's published decisions newest first through every row of a withheld source and every other type. Its ceiling was measured again when decision rows widened with the source redistribution column (#9863).",
     "ceiling": {
-      "pagesAtN": 6547,
-      "pagesAt2N": 13229
+      "pagesAtN": 6700,
+      "pagesAt2N": 13358
     }
   },
   {
     "id": "GET /v1/case/decisions decisionType absent",
-    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's published decisions newest first through every row of a withheld source and every other type.",
+    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's published decisions newest first through every row of a withheld source and every other type. Its ceiling was measured again when decision rows widened with the source redistribution column (#9863).",
     "ceiling": {
-      "pagesAtN": 6546,
-      "pagesAt2N": 13228
+      "pagesAtN": 6699,
+      "pagesAt2N": 13357
     }
   },
   {
     "id": "GET /v1/case/decisions sourceId hit",
     "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts.",
     "ceiling": {
-      "pagesAtN": 6070,
-      "pagesAt2N": 12101
+      "pagesAtN": 6072,
+      "pagesAt2N": 12103
     }
   },
   {
     "id": "GET /v1/case/decisions language hit",
     "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts.",
     "ceiling": {
-      "pagesAtN": 3045,
-      "pagesAt2N": 6074
+      "pagesAtN": 3047,
+      "pagesAt2N": 6076
     }
   },
   {
@@ -123,16 +123,16 @@
     "id": "GET /v1/case/decisions readingLanguages value 0",
     "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts.",
     "ceiling": {
-      "pagesAtN": 6055,
-      "pagesAt2N": 12086
+      "pagesAtN": 6057,
+      "pagesAt2N": 12088
     }
   },
   {
     "id": "GET /v1/case/decisions sort value 0",
     "reason": "The listing walks the country's published decisions newest first and drops each row of a withheld source in a join filter, so the decisions of a withheld source dated after the page are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a listing read from the population counts.",
     "ceiling": {
-      "pagesAtN": 6055,
-      "pagesAt2N": 12086
+      "pagesAtN": 6057,
+      "pagesAt2N": 12088
     }
   },
   {
@@ -161,10 +161,18 @@
   },
   {
     "id": "GET /v1/case/decisions decisionType rare",
-    "reason": "The listing walks the country's published decisions newest first and tests the decision type row by row, so a type held only by a decision older than every listable decision of other types is reached after reading all of them: the walk grows with the listable decisions. Bounding it needs an index the walk can range over by type, which the planner takes under real statistics.",
+    "reason": "The listing walks the country's published decisions newest first and tests the decision type row by row, so a type held only by a decision older than every listable decision of other types is reached after reading all of them: the walk grows with the listable decisions. Bounding it needs an index the walk can range over by type, which the planner takes under real statistics. Its ceiling was measured again when decision rows widened with the source redistribution column (#9863).",
     "ceiling": {
-      "pagesAtN": 6547,
-      "pagesAt2N": 13229
+      "pagesAtN": 6700,
+      "pagesAt2N": 13358
+    }
+  },
+  {
+    "id": "GET /v1/case/decisions sort value 1",
+    "reason": "The oldest-first listing reads its page from the oldest servable decisions, which at 2N are the listable rows the growth step adds; the rejected populations are dated after them and are never reached. One statement reads 5 pages at N and 8 at 2N with the same plan and index descents: the growth is where those rows lie in the heap (rows per page, which fell when decision rows widened with the source redistribution column, #9863), not a walk that grows with the corpus. The listing read that uses that column (#9864) changes this statement and must remove or shrink this entry.",
+    "ceiling": {
+      "pagesAtN": 6,
+      "pagesAt2N": 9
     }
   }
 ]
