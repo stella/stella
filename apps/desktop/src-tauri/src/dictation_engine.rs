@@ -148,6 +148,7 @@ enum CueTiming {
   /// output opened while a cold input starts (a Bluetooth headset that
   /// switches profile above all) holds back the input's first audio, and
   /// with it the speaker's first word.
+  #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
   AfterFirstAudio,
 }
 
