@@ -458,7 +458,6 @@ const SavedConnection = ({
         <SsoProvisioningModeField
           onChanged={onChanged}
           provisioningMode={settings.provisioningMode}
-          requirement={settings.requirement}
         />
         <p className="text-muted-foreground text-sm">
           {t("settings.organization.sso.active.provisioningDescription")}

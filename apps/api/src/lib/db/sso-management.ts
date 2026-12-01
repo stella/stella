@@ -59,6 +59,9 @@ const domainTxtInstruction = (domain: string, token: string) => ({
 const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
 
 const MAX_SSO_PROVIDERS_PER_ORG = 50;
+/** An organization without a policy row does not require SSO. */
+const DEFAULT_ORGANIZATION_SSO_REQUIREMENT: OrganizationSsoPolicyRequirement =
+  "optional";
 const MAX_SSO_DOMAINS_PER_ORG = 100;
 /** SSO identities and SSO-requiring memberships one account sign-in read holds. */
 const MAX_ACCOUNT_SSO_ROWS = 200;
@@ -282,7 +285,7 @@ export const readOrganizationSsoSettings = async (
 
   const policy = policyRows.at(0);
   return {
-    requirement: policy?.requirement ?? "optional",
+    requirement: policy?.requirement ?? DEFAULT_ORGANIZATION_SSO_REQUIREMENT,
     provisioningMode: policy?.provisioningMode ?? "invite_only",
     seatLimit: policy?.seatLimit ?? null,
     activeSeatCount,
@@ -629,7 +632,7 @@ export const updateOrganizationSsoRequirement = async (
   db: SsoManagementDb,
   params: {
     organizationId: SafeId<"organization">;
-    requirement: OrganizationSsoPolicyRequirement;
+    requirement?: OrganizationSsoPolicyRequirement;
     provisioningMode?: OrganizationSsoProvisioningMode;
     seatLimit?: number | null;
   },
@@ -717,6 +720,12 @@ export const updateOrganizationSsoRequirement = async (
       }
     }
 
+    // `current` was read under the organization lock: a field the caller
+    // omits keeps the value the last committed update left.
+    const nextRequirement =
+      params.requirement ??
+      current?.requirement ??
+      DEFAULT_ORGANIZATION_SSO_REQUIREMENT;
     const nextProvisioningMode =
       params.provisioningMode ?? current?.provisioningMode ?? "invite_only";
     const nextSeatLimit =
@@ -729,7 +738,7 @@ export const updateOrganizationSsoRequirement = async (
       // audit: skip - caller handler records organization settings audit event
       await tx.insert(organizationSsoPolicy).values({
         organizationId: params.organizationId,
-        requirement: params.requirement,
+        requirement: nextRequirement,
         provisioningMode: nextProvisioningMode,
         seatLimit: nextSeatLimit,
         createdAt: now,
@@ -739,7 +748,7 @@ export const updateOrganizationSsoRequirement = async (
       const write = replayWrite(
         organizationSsoPolicy,
         {
-          requirement: params.requirement,
+          requirement: nextRequirement,
           provisioningMode: nextProvisioningMode,
           seatLimit: nextSeatLimit,
         },
@@ -758,7 +767,7 @@ export const updateOrganizationSsoRequirement = async (
     }
 
     return Result.ok({
-      requirement: params.requirement,
+      requirement: nextRequirement,
       provisioningMode: nextProvisioningMode,
       seatLimit: nextSeatLimit,
     });

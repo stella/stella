@@ -161,9 +161,13 @@ export type TestOidcSsoProviderBody = v.InferOutput<
 /** The largest seat limit an organization's SSO policy accepts. */
 export const ORGANIZATION_SSO_SEAT_LIMIT_MAX = 100_000;
 
-export const updateOrganizationSsoPolicyBodySchema =
-  /* @__PURE__ */ v.strictObject({
-    requirement: v.picklist(ORGANIZATION_SSO_POLICY_REQUIREMENTS),
+/**
+ * A partial update: only the settings present change, so two administrators
+ * editing different settings never overwrite each other.
+ */
+export const updateOrganizationSsoPolicyBodySchema = /* @__PURE__ */ v.pipe(
+  v.strictObject({
+    requirement: v.optional(v.picklist(ORGANIZATION_SSO_POLICY_REQUIREMENTS)),
     provisioningMode: v.optional(
       v.picklist(ORGANIZATION_SSO_PROVISIONING_MODES),
     ),
@@ -177,7 +181,15 @@ export const updateOrganizationSsoPolicyBodySchema =
         ),
       ),
     ),
-  });
+  }),
+  v.check(
+    (body) =>
+      body.requirement !== undefined ||
+      body.provisioningMode !== undefined ||
+      body.seatLimit !== undefined,
+    "Change at least one SSO policy setting",
+  ),
+);
 
 export type UpdateOrganizationSsoPolicyBody = v.InferOutput<
   typeof updateOrganizationSsoPolicyBodySchema

@@ -433,7 +433,6 @@ const isProvisioningMode = (
   PROVISIONING_MODES.some((mode) => mode.value === value);
 
 type ProvisioningModeFieldProps = {
-  requirement: OrganizationSsoPolicyRequirement;
   provisioningMode: OrganizationSsoProvisioningMode;
   onChanged: Refresh;
 };
@@ -445,7 +444,6 @@ type ProvisioningModeFieldProps = {
 export const SsoProvisioningModeField = ({
   onChanged,
   provisioningMode,
-  requirement,
 }: ProvisioningModeFieldProps) => {
   const t = useTranslations();
   const policyMutation = usePolicyMutation({
@@ -466,7 +464,7 @@ export const SsoProvisioningModeField = ({
         items={modes}
         onValueChange={(value) => {
           if (isProvisioningMode(value) && value !== provisioningMode) {
-            policyMutation.mutate({ requirement, provisioningMode: value });
+            policyMutation.mutate({ provisioningMode: value });
           }
         }}
         value={provisioningMode}
@@ -487,7 +485,6 @@ export const SsoProvisioningModeField = ({
 };
 
 type NewPeopleProps = {
-  requirement: OrganizationSsoPolicyRequirement;
   provisioningMode: OrganizationSsoProvisioningMode;
   seatLimit: number | null;
   activeSeatCount: number;
@@ -501,7 +498,6 @@ const SsoNewPeople = ({
   onChanged,
   pendingMembers,
   provisioningMode,
-  requirement,
   seatLimit,
 }: NewPeopleProps) => {
   const t = useTranslations();
@@ -587,7 +583,6 @@ const SsoNewPeople = ({
           <SsoProvisioningModeField
             onChanged={onChanged}
             provisioningMode={provisioningMode}
-            requirement={requirement}
           />
           <Form
             className="flex flex-wrap items-end gap-2"
@@ -595,7 +590,6 @@ const SsoNewPeople = ({
               event.preventDefault();
               if (parsedSeatLimit.valid) {
                 policyMutation.mutate({
-                  requirement,
                   seatLimit: parsedSeatLimit.seatLimit,
                 });
               }
@@ -873,7 +867,6 @@ export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
         onChanged={onChanged}
         pendingMembers={settings.pendingMembers}
         provisioningMode={settings.provisioningMode}
-        requirement={settings.requirement}
         seatLimit={settings.seatLimit}
       />
       <SsoScim onChanged={onChanged} tokens={settings.scimTokens} />
