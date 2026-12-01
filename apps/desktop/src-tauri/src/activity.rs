@@ -3011,15 +3011,10 @@ impl ActivityManager {
     }
   }
 
-  pub fn day_snapshot(
+  fn day_segments_with_allowed_details(
     &self,
     date: NaiveDate,
-    now: DateTime<Utc>,
-    _caller: &ActivityCaller,
-    other_account_history_days: usize,
-    details_access: ActivityDetailsAccess,
-  ) -> ActivityDaySnapshot {
-    let today = local_date(now);
+  ) -> (Vec<ActivitySegment>, bool) {
     let (mut segments, unreadable) = self.day_segments(date);
     for segment in &mut segments {
       if !details_enabled(
@@ -3043,6 +3038,47 @@ impl ActivityManager {
         *title = crate::activity_titles::normalized_title(owner, title);
       }
     }
+    (segments, unreadable)
+  }
+
+  pub(crate) fn matter_rule_preview_day(
+    &self,
+    date: NaiveDate,
+  ) -> Result<crate::activity_matter_rules::MatterRulePreviewDay, String> {
+    let (segments, unreadable) = self.day_segments_with_allowed_details(date);
+    let (pending, pending_unreadable, _) = self.day_pending(date);
+    if unreadable || pending_unreadable {
+      return Err("activity preview day could not be read".into());
+    }
+    let assignments = self.assignments_for_day(date)?;
+    let receipts = self.drafted_for_day(date)?;
+    let ranges = assignments
+      .iter()
+      .map(|range| (&range.start, &range.end))
+      .chain(receipts.iter().map(|range| (&range.start, &range.end)))
+      .chain(
+        pending
+          .iter()
+          .flat_map(|batch| batch.ranges.iter().flatten())
+          .map(|range| (&range.start, &range.end)),
+      );
+    crate::activity_matter_rules::MatterRulePreviewDay::from_day(
+      segments,
+      ranges,
+      self.capture_details(),
+    )
+  }
+
+  pub fn day_snapshot(
+    &self,
+    date: NaiveDate,
+    now: DateTime<Utc>,
+    _caller: &ActivityCaller,
+    other_account_history_days: usize,
+    details_access: ActivityDetailsAccess,
+  ) -> ActivityDaySnapshot {
+    let today = local_date(now);
+    let (segments, unreadable) = self.day_segments_with_allowed_details(date);
     let browser_apps = self.browser_apps(&segments);
     let (drafted_entries, draft_unreadable) = match self.drafted_for_day(date) {
       Ok(entries) => (entries, false),
