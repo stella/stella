@@ -3,7 +3,7 @@ import type { OnlineMigrationEntry } from "../online-migration-entry";
 
 export default {
   id: "constraints-case-law-decision-source-redistribution",
-  revision: 1618,
+  revision: 1622,
   lifecycle: "pending",
   type: "constraints",
   values: [CASE_LAW_DECISION_SOURCE_REDISTRIBUTION_CONSTRAINT],

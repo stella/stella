@@ -28,7 +28,7 @@ const listedDateIndex = (
 
 export default {
   id: "indexes-case-law-decisions-listed-date-idx",
-  revision: 1617,
+  revision: 1621,
   lifecycle: "pending",
   type: "indexes",
   values: [
