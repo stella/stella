@@ -60,7 +60,7 @@ export const AuthFrameShell = ({
         axis="vertical"
         className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
       >
-        <div className="flex w-full min-w-0 justify-center lg:min-h-full lg:items-start lg:pt-16">
+        <div className="flex w-full min-w-0 justify-center lg:min-h-full lg:items-start lg:pt-8">
           {children}
         </div>
       </ScrollArea>

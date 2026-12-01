@@ -65,7 +65,7 @@ export const OTPPanelLayout = ({
   const header = (
     <>
       <FrameDescription>{description}</FrameDescription>
-      <div className="mt-1">{changeEmail}</div>
+      <div className="mt-1 text-sm">{changeEmail}</div>
       <div className="mt-2">{inbox}</div>
     </>
   );
