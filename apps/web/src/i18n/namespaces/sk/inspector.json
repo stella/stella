@@ -20,6 +20,7 @@
     "translatePickLanguage": "Najprv vyberte jazyk.",
     "translateSelectedRows": "{count, plural, one {Preložiť # riadok} few {Preložiť # riadky} many {Preložiť # riadka} other {Preložiť # riadkov}}",
     "translateTable": "Preložiť tabuľku",
+    "translateTableScope": "Zahŕňa všetky dokumenty v spise vrátane riadkov skrytých filtrami. Ak chcete preložiť len niektoré, vyberte riadky.",
     "waitToRun": "Počkajte na dokončenie spracovania."
   },
   "avt": {

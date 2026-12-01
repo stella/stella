@@ -20,6 +20,7 @@
     "translatePickLanguage": "Először válasszon nyelvet.",
     "translateSelectedRows": "{count, plural, one {# sor fordítása} other {# sor fordítása}}",
     "translateTable": "Táblázat fordítása",
+    "translateTableScope": "Az ügy összes dokumentumára vonatkozik, a szűrők által elrejtett sorokra is. Jelöljön ki sorokat, ha csak azokat szeretné lefordítani.",
     "waitToRun": "Várja meg az aktuális futás végét."
   },
   "avt": {

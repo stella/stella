@@ -1,9 +1,11 @@
 import { useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
+import { useLatestCallback } from "@stll/ui/effects";
 import { LanguagesIcon } from "@stll/ui/icons";
 import { Popover, PopoverPopup, PopoverTrigger } from "@stll/ui/popover";
 import { stellaToast } from "@stll/ui/toast";
@@ -11,10 +13,11 @@ import { stellaToast } from "@stll/ui/toast";
 import { DocumentLanguagePicker } from "@/components/document-language-picker";
 import { isDocumentTranslationTargetCode } from "@/components/document-language-picker.logic";
 import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
 import type { DeepLTargetLanguageCode } from "@/lib/deepl/languages";
 import { detached } from "@/lib/detached";
-import { toAPIError } from "@/lib/errors/api";
-import { userErrorMessage } from "@/lib/errors/user-safe";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { entitiesKeys } from "@/lib/workspaces/queries/entities";
@@ -23,8 +26,11 @@ type TranslateAnswersControlProps = {
   workspaceId: string;
   /** The view's visible AI columns. */
   propertyIds: readonly string[];
-  /** The selected rows; when empty, the whole table is translated. */
-  entityIds: readonly string[];
+  /**
+   * The selected rows that can be translated, or `undefined` when no row is
+   * selected and the whole table is meant.
+   */
+  entityIds: readonly string[] | undefined;
   /** The language this view's answers were last translated into. */
   language: string | undefined;
   onLanguageChange: (language: DeepLTargetLanguageCode) => void;
@@ -43,6 +49,9 @@ export const TranslateAnswersControl = ({
 }: TranslateAnswersControlProps) => {
   const t = useTranslations();
   const queryClient = useQueryClient();
+  // The run outlives the render that started it; save the language into the
+  // layout as it is when the run ends, not as it was when it began.
+  const saveLanguage = useLatestCallback(onLanguageChange);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [target, setTarget] = useState<DeepLTargetLanguageCode | null>(
@@ -53,49 +62,55 @@ export const TranslateAnswersControl = ({
 
   const translate = async (targetLang: DeepLTargetLanguageCode) => {
     setPending(true);
-    try {
-      const response = await api
-        .workspaces({ workspaceId })
-        .cells.translate.post({
-          targetLang,
-          propertyIds: [...propertyIds],
-          ...(entityIds.length > 0 && { entityIds: [...entityIds] }),
-        });
-      if (response.error) {
-        notifyUserError(
-          toAPIError(response.error),
-          userErrorMessage(response.error, t("errors.actionFailed")),
-        );
-        return;
-      }
-      onLanguageChange(targetLang);
-      setOpen(false);
-      const { translated, failed } = response.data;
-      stellaToast.add(
-        failed > 0
-          ? {
-              title: t("aiColumns.translateFailed", { failed, translated }),
-              type: "warning",
-            }
-          : {
-              title: t("aiColumns.translateDone", { count: translated }),
-              type: "success",
-            },
+    const result = await Result.tryPromise({
+      try: async () =>
+        await invokeCapability("matters.cells.translate", async (request) =>
+          unwrapApiResponse(
+            await api.workspaces({ workspaceId }).cells.translate.post(
+              {
+                targetLang,
+                propertyIds: [...propertyIds],
+                ...(entityIds !== undefined && { entityIds: [...entityIds] }),
+              },
+              request,
+            ),
+          ),
+        ),
+      catch: (cause) => cause,
+    });
+    setPending(false);
+    if (Result.isError(result)) {
+      notifyUserError(
+        result.error,
+        userErrorFromThrown(result.error, t("errors.actionFailed")),
       );
-      await queryClient.invalidateQueries({
-        queryKey: entitiesKeys.all(workspaceId),
-      });
-    } catch (error) {
-      notifyUserError(error, t("errors.actionFailed"));
-    } finally {
-      setPending(false);
+      return;
     }
+    saveLanguage(targetLang);
+    setOpen(false);
+    const { translated, failed } = result.value;
+    stellaToast.add(
+      failed > 0
+        ? {
+            title: t("aiColumns.translateFailed", { failed, translated }),
+            type: "warning",
+          }
+        : {
+            title: t("aiColumns.translateDone", { count: translated }),
+            type: "success",
+          },
+    );
+    await queryClient.invalidateQueries({
+      queryKey: entitiesKeys.all(workspaceId),
+    });
   };
 
   const label = t("aiColumns.translateAnswers");
   let disabledReason = t("aiColumns.translatePickLanguage");
   if (propertyIds.length === 0) {
     disabledReason = t("aiColumns.translateNoColumns");
+  } else if (entityIds?.length === 0) {
+    disabledReason = t("aiColumns.noRowsToRun");
   } else if (pending) {
     disabledReason = t("common.running");
   }
@@ -125,7 +140,10 @@ export const TranslateAnswersControl = ({
             {(capabilityProps) => (
               <Button
                 disabled={
-                  propertyIds.length === 0 || target === null || pending
+                  propertyIds.length === 0 ||
+                  entityIds?.length === 0 ||
+                  target === null ||
+                  pending
                 }
                 disabledReason={disabledReason}
                 onClick={() => {
@@ -136,14 +154,19 @@ export const TranslateAnswersControl = ({
                 size="sm"
                 {...capabilityProps}
               >
-                {entityIds.length > 0
-                  ? t("aiColumns.translateSelectedRows", {
+                {entityIds === undefined
+                  ? t("aiColumns.translateTable")
+                  : t("aiColumns.translateSelectedRows", {
                       count: entityIds.length,
-                    })
-                  : t("aiColumns.translateTable")}
+                    })}
               </Button>
             )}
           </CapabilityAction>
+          {entityIds === undefined && (
+            <p className="text-muted-foreground text-xs">
+              {t("aiColumns.translateTableScope")}
+            </p>
+          )}
         </div>
       </PopoverPopup>
     </Popover>

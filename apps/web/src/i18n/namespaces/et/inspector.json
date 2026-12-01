@@ -20,6 +20,7 @@
     "translatePickLanguage": "Valige kõigepealt keel.",
     "translateSelectedRows": "{count, plural, one {Tõlgi # rida} other {Tõlgi # rida}}",
     "translateTable": "Tõlgi tabel",
+    "translateTableScope": "Hõlmab kõiki toimiku dokumente, ka filtritega peidetud ridu. Ainult osa tõlkimiseks valige read.",
     "waitToRun": "Oodake praeguse käituse lõppu."
   },
   "avt": {

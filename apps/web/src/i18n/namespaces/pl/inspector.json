@@ -20,6 +20,7 @@
     "translatePickLanguage": "Najpierw wybierz język.",
     "translateSelectedRows": "{count, plural, one {Przetłumacz # wiersz} few {Przetłumacz # wiersze} many {Przetłumacz # wierszy} other {Przetłumacz # wiersza}}",
     "translateTable": "Przetłumacz tabelę",
+    "translateTableScope": "Obejmuje wszystkie dokumenty w sprawie, także wiersze ukryte przez filtry. Zaznacz wiersze, aby przetłumaczyć tylko je.",
     "waitToRun": "Poczekaj na zakończenie bieżącego uruchomienia."
   },
   "avt": {

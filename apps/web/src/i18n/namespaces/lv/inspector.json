@@ -15,11 +15,12 @@
     "selectedRun": "Palaist AI kolonnas {count, plural, zero {# rindai} one {# rindai} other {# rindām}}",
     "translateAnswers": "Tulkot atbildes",
     "translateDone": "{count, plural, =0 {Nevienu atbildi nebija jātulko.} zero {Iztulkotas # atbildes.} one {Iztulkota # atbilde.} other {Iztulkotas # atbildes.}}",
-    "translateFailed": "{failed, plural, zero {# atbildes neizdevās iztulkot} one {# atbildi neizdevās iztulkot} other {# atbildes neizdevās iztulkot}} (iztulkotas: {translated, number}). Mēģiniet vēlreiz.",
+    "translateFailed": "{failed, plural, zero {# atbildes neizdevās iztulkot} one {# atbildi neizdevās iztulkot} other {# atbildes neizdevās iztulkot}} ({translated, plural, zero {# iztulkotas} one {# iztulkota} other {# iztulkotas}}). Mēģiniet vēlreiz.",
     "translateNoColumns": "Parādiet AI kolonnu, lai tulkotu tās atbildes.",
     "translatePickLanguage": "Vispirms izvēlieties valodu.",
     "translateSelectedRows": "{count, plural, zero {Tulkot # rindas} one {Tulkot # rindu} other {Tulkot # rindas}}",
     "translateTable": "Tulkot tabulu",
+    "translateTableScope": "Attiecas uz visiem lietas dokumentiem, arī rindām, ko slēpj filtri. Atlasiet rindas, lai tulkotu tikai tās.",
     "waitToRun": "Uzgaidiet, līdz beidzas pašreizējā izpilde."
   },
   "avt": {

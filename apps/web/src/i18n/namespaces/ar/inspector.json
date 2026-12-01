@@ -20,6 +20,7 @@
     "translatePickLanguage": "اختر لغة أولًا.",
     "translateSelectedRows": "{count, plural, zero {ترجمة # صف} one {ترجمة صف واحد} two {ترجمة صفين} few {ترجمة # صفوف} many {ترجمة # صفًا} other {ترجمة # صف}}",
     "translateTable": "ترجمة الجدول",
+    "translateTableScope": "يشمل كل مستندات الملف القانوني، بما فيها الصفوف التي تخفيها عوامل التصفية. حدد صفوفًا لترجمتها هي فقط.",
     "waitToRun": "انتظر انتهاء التشغيل الحالي."
   },
   "avt": {

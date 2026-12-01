@@ -66,6 +66,11 @@ const config = {
     ),
   }),
   requiresUsage: { actionType: "chat", modelTask: "chat" },
+  aggregateMutation: {
+    type: "independent",
+    reason:
+      "Writes each cell in its own writeFieldValue transaction, which takes the entity row and cell locks; no invariant spans cells.",
+  },
 } satisfies WorkspaceHandlerConfig;
 
 const cellsTranslate = createSafeHandler(
@@ -119,6 +124,7 @@ const cellsTranslate = createSafeHandler(
             and(
               eq(fields.workspaceId, workspaceId),
               sql`${fields.content}->>'type' = 'text'`,
+              sql`${properties.tool}->>'type' = 'ai-model'`,
               body.entityIds && inArray(entities.id, body.entityIds),
               body.propertyIds && inArray(fields.propertyId, body.propertyIds),
             ),
@@ -226,7 +232,8 @@ const cellsTranslate = createSafeHandler(
         },
         catch: (cause) =>
           new HandlerError({
-            status: 500,
+            status: 502,
+            code: "upstream_unavailable",
             message: "Could not translate the answers. Please try again.",
             cause,
           }),
@@ -253,6 +260,7 @@ const cellsTranslate = createSafeHandler(
         entityId: cell.entityId,
         propertyId: cell.propertyId,
         content: { version: 1, type: "text", value: text },
+        expectedFieldId: cell.fieldId,
         flushSearchRepairs: false,
       });
       if (result.isOk()) {

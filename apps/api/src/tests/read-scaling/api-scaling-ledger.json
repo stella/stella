@@ -2971,6 +2971,10 @@
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
     {
+      "id": "POST /v1/workspaces/:workspaceId/cells/translate",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
       "id": "POST /v1/workspaces/:workspaceId/correspondence/address",
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },

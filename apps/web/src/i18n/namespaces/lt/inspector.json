@@ -20,6 +20,7 @@
     "translatePickLanguage": "Pirmiausia pasirinkite kalbą.",
     "translateSelectedRows": "{count, plural, one {Versti # eilutę} few {Versti # eilutes} many {Versti # eilutės} other {Versti # eilučių}}",
     "translateTable": "Versti lentelę",
+    "translateTableScope": "Apima visus bylos dokumentus, įskaitant filtrais paslėptas eilutes. Pasirinkite eilutes, kad išverstumėte tik jas.",
     "waitToRun": "Palaukite, kol vykdymas baigsis."
   },
   "avt": {

@@ -2152,6 +2152,13 @@
   },
   {
     "access": "write",
+    "command": ["capability", "matters", "cells-translate"],
+    "description": "Translate the text answers of a matter's AI columns into another language, without re-running the extraction. Narrow it to rows with entityIds and to columns with propertyIds. Each translated cell keeps the original answer and its citations as a restorable override. Consumes AI usage.",
+    "name": "capability:matters.cells.translate",
+    "title": "matters.cells.translate"
+  },
+  {
+    "access": "write",
     "command": ["capability", "matters", "contacts-create"],
     "description": "Link a contact to a matter in a party role (opposing party/counsel, co-counsel, witness, expert witness, third party, judge, mediator, or other). Pass contactId with role to link. When the matter reaches its contact limit, remove an existing contact link before adding another.",
     "name": "capability:matters.contacts.create",

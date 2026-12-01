@@ -20,6 +20,7 @@
     "translatePickLanguage": "Choose a language first.",
     "translateSelectedRows": "{count, plural, one {Translate # row} other {Translate # rows}}",
     "translateTable": "Translate the table",
+    "translateTableScope": "Covers every document in the matter, including rows hidden by filters. Select rows to translate only those.",
     "waitToRun": "Wait for the current run to finish."
   },
   "avt": {

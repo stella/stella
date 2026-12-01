@@ -53,7 +53,6 @@ import { useStartWorkflow } from "@/components/workspaces/hooks/use-start-workfl
 import { RowActions } from "@/components/workspaces/row-actions";
 import { ColumnToggle } from "@/components/workspaces/table/column-toggle";
 import type { ColumnToggleGroup } from "@/components/workspaces/table/column-toggle";
-import { TranslateAnswersControl } from "@/components/workspaces/translate-answers-control";
 import {
   GroupByControl,
   KanbanGroupingSettings,
@@ -103,6 +102,7 @@ import { isTableView, mergeLayout } from "@/lib/workspaces/view-layout";
 import { ExistingFileOrganizerDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/existing-file-organizer-dialog";
 import { ExtractionRunProgress } from "@/routes/_protected.workspaces/$workspaceId/-components/extraction-run-progress";
 import { ExportReportControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/export-report-dialog";
+import { TranslateAnswersControl } from "@/routes/_protected.workspaces/$workspaceId/-components/view/translate-answers-control";
 import { admitsOnlyTaskKind } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-kind-filters";
 import { ViewToolbarSearch } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-search";
 import { SortChips } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-toolbar-sorts";
@@ -312,9 +312,15 @@ export const ViewToolbar = ({
           <TableContentModeControl viewId={view.id} workspaceId={workspaceId} />
           <TableExportMenu view={view} workspaceId={workspaceId} />
           <TranslateAnswersControl
-            entityIds={(selectedEntities ?? [])
-              .filter((entity) => entity.kind !== "folder" && !entity.readOnly)
-              .map((entity) => entity.entityId)}
+            entityIds={
+              selectedEntities !== undefined && selectedEntities.length > 0
+                ? selectedEntities
+                    .filter(
+                      (entity) => entity.kind !== "folder" && !entity.readOnly,
+                    )
+                    .map((entity) => entity.entityId)
+                : undefined
+            }
             language={view.layout.answerLanguage}
             onLanguageChange={(answerLanguage) =>
               handleUpdate({ answerLanguage })

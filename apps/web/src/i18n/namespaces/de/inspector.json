@@ -20,6 +20,7 @@
     "translatePickLanguage": "Wählen Sie zuerst eine Sprache.",
     "translateSelectedRows": "{count, plural, one {# Zeile übersetzen} other {# Zeilen übersetzen}}",
     "translateTable": "Tabelle übersetzen",
+    "translateTableScope": "Umfasst alle Dokumente der Akte, auch durch Filter ausgeblendete Zeilen. Wählen Sie Zeilen aus, um nur diese zu übersetzen.",
     "waitToRun": "Warten Sie, bis der laufende Durchgang abgeschlossen ist."
   },
   "avt": {

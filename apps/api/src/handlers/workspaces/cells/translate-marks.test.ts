@@ -28,4 +28,11 @@ describe("keepsBracketMarks", () => {
     );
     expect(keepsBracketMarks("A [page 20]", "A [page 21]")).toBe(false);
   });
+
+  test("rejects numbers regrouped within a mark", () => {
+    expect(keepsBracketMarks("A [pages 1, 23]", "A [Seiten 12, 3]")).toBe(
+      false,
+    );
+    expect(keepsBracketMarks("A [pages 1, 23]", "A [Seiten 1, 23]")).toBe(true);
+  });
 });
