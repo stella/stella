@@ -1,0 +1,110 @@
+import { panic, Result } from "better-result";
+import { and, asc, eq } from "drizzle-orm";
+
+import {
+  CHAT_THREAD_PARTICIPANTS_MAX,
+  CHAT_THREAD_SHARE_TARGET,
+  type ChatThreadMatterShare,
+  type ChatThreadParticipant,
+} from "@stll/api-contract/chat-thread-shares";
+
+import { member, user as authUser } from "@/api/db/auth-schema";
+import { abortableTx } from "@/api/db/safe-db";
+import { chatThreadShares } from "@/api/db/schema";
+import {
+  matterShareOf,
+  readOwnedThreadOnTx,
+  threadParams,
+} from "@/api/handlers/chat/thread-shares/shared";
+import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
+import type { HandlerConfig } from "@/api/lib/api-handlers";
+
+const config = {
+  contract: "patch",
+  permissions: { chat: ["create"] },
+  accountAccess: ACCOUNT_ACCESS.sandbox,
+  access: "read",
+  mcp: { type: "internal", reason: "chat_thread_ui" },
+  params: threadParams,
+} satisfies HandlerConfig;
+
+/**
+ * Whom one of the caller's own threads is shared with: the named colleagues
+ * still in the organization, oldest share first, and the share with its
+ * matter, if any.
+ */
+const listChatThreadShares = createSafeRootHandler(
+  config,
+  async function* ({ params: { threadId }, safeDb, session, user }) {
+    const organizationId = session.activeOrganizationId;
+    const { participants, matterShare } = yield* Result.await(
+      abortableTx(safeDb, async (tx) => {
+        await readOwnedThreadOnTx({
+          tx,
+          threadId,
+          organizationId,
+          userId: user.id,
+        });
+        const named = await tx
+          .select({
+            userId: authUser.id,
+            name: authUser.name,
+            email: authUser.email,
+            role: chatThreadShares.role,
+            invitedByUserId: chatThreadShares.invitedByUserId,
+            createdAt: chatThreadShares.createdAt,
+          })
+          .from(chatThreadShares)
+          .innerJoin(authUser, eq(authUser.id, chatThreadShares.userId))
+          .innerJoin(
+            member,
+            and(
+              eq(member.userId, authUser.id),
+              eq(member.organizationId, organizationId),
+            ),
+          )
+          .where(
+            and(
+              eq(chatThreadShares.threadId, threadId),
+              eq(chatThreadShares.organizationId, organizationId),
+              eq(chatThreadShares.targetKind, CHAT_THREAD_SHARE_TARGET.member),
+            ),
+          )
+          .orderBy(asc(chatThreadShares.createdAt), asc(chatThreadShares.id))
+          .limit(CHAT_THREAD_PARTICIPANTS_MAX);
+        const matter = (
+          await tx
+            .select({
+              workspaceId: chatThreadShares.workspaceId,
+              role: chatThreadShares.role,
+              invitedByUserId: chatThreadShares.invitedByUserId,
+              createdAt: chatThreadShares.createdAt,
+            })
+            .from(chatThreadShares)
+            .where(matterShareOf({ threadId, organizationId }))
+            .limit(1)
+        ).at(0);
+        return { participants: named, matterShare: matter };
+      }),
+    );
+    return Result.ok({
+      participants: participants.map((row) => ({
+        ...row,
+        createdAt: row.createdAt.toISOString(),
+      })) satisfies ChatThreadParticipant[],
+      matterShare:
+        matterShare === undefined
+          ? null
+          : ({
+              workspaceId:
+                matterShare.workspaceId ??
+                panic("A matter share names no matter"),
+              role: matterShare.role,
+              invitedByUserId: matterShare.invitedByUserId,
+              createdAt: matterShare.createdAt.toISOString(),
+            } satisfies ChatThreadMatterShare),
+    });
+  },
+);
+
+export default listChatThreadShares;

@@ -158,6 +158,7 @@ export const REVIEW_RESET_CLEARED_TABLES = [
   "chat_queue_holds",
   "chat_queued_messages",
   "chat_secrets",
+  "chat_thread_shares",
   "chat_threads",
   "chat_browser_site_grants",
   "chat_browser_site_notes",

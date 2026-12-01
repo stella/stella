@@ -206,6 +206,9 @@ export const ENUM_COLUMN_ROLES = {
     chat_cloud_approvals: ATTRIBUTE,
     chat_reasoning_effort: ATTRIBUTE,
   },
+  chat_thread_shares: {
+    target_kind: ATTRIBUTE,
+  },
   chat_tool_grants: {
     scope: ATTRIBUTE,
   },

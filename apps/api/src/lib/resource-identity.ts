@@ -111,6 +111,8 @@ export const RESOURCE_IDENTITY_DISPOSITION = {
     type: "resource",
     resourceType: RESOURCE_TYPE.CHAT_THREAD,
   },
+  // A share of a thread: who besides its owner may read it, and how.
+  chatThreadShare: { type: "non_resource", reason: "policy" },
   // A stored approval grant: the caller's own standing tool-approval policy.
   chatToolGrant: { type: "non_resource", reason: "policy" },
   // A stored browser site approval: the caller's own standing policy.

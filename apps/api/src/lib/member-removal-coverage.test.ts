@@ -399,6 +399,10 @@ const RETAINED_MEMBER_COLUMNS = {
     "Short-lived private input receipt in the user's own thread; current organization membership gates access and the payload expires within a day.",
   "chat_threads.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
+  "chat_thread_shares.user_id":
+    "A share of another member's thread naming this person; every read re-checks current organization membership and matter access, so the share shows nothing once either is gone.",
+  "chat_thread_shares.invited_by_user_id":
+    "The owner who shared the thread; the share is read only with the owner's thread, which current organization/matter membership gates.",
   "chat_turns.user_id":
     "User-owned matter content or preferences; current organization/matter membership gates access.",
   "chat_queued_messages.user_id":
