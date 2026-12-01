@@ -510,6 +510,7 @@ export type StructuralApiRefusalCode =
   | "target_file_not_found"
   | "time_entry_invoiced"
   | "time_entry_limit"
+  | "time_entry_narrative_input_required"
   | "time_entry_rate_required"
   | "time_entry_selection_changed"
   | "time_entry_timekeeper_required"
