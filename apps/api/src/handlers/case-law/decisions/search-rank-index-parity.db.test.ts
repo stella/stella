@@ -3,6 +3,9 @@ import { panic } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
+
+import { assertProperty } from "@stll/property-testing";
 
 import type { Transaction } from "@/api/db/root";
 import {
@@ -13,7 +16,11 @@ import {
   corpusIndexProjectionStates,
 } from "@/api/db/schema";
 import { courtWeightMapFromSeed } from "@/api/handlers/case-law/court-weight-seed";
-import { rehydrateCaseLawCandidates } from "@/api/handlers/case-law/decisions/search";
+import {
+  type ReadServableCaseLawCopies,
+  rehydrateCaseLawCandidates,
+} from "@/api/handlers/case-law/decisions/search";
+import { createSharedKeyedReads } from "@/api/handlers/case-law/decisions/search-shared-keyed-reads";
 import { createSafeId, toSafeId } from "@/api/lib/branded-types";
 import type {
   CaseLawPublicReadDb,
@@ -21,6 +28,7 @@ import type {
 } from "@/api/lib/case-law-public-read-db";
 import type { ServableCaseLawCopy as ServableCopy } from "@/api/lib/legal-search/case-law-indexed-candidates";
 import { CITATION_AUTHORITY_BUCKET_MAX_ERROR } from "@/api/lib/legal-search/case-law-ranking-signals";
+import { createCorpusHitDispositionCounter } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import type { CorpusIndexHit } from "@/api/lib/legal-search/corpus-index-client";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -503,3 +511,251 @@ test("a decision whose newer upsert is queued, or whose applied copy awaits clea
       );
   }
 });
+
+/** A fixed instant: nothing in these reads compares it with the clock. */
+const REFUSED_APPLIED_AT = new Date("2026-01-15T00:00:00Z");
+
+/**
+ * Decisions the servable read refuses, each with an applied copy in the
+ * index, so only Postgres can refuse them: a redacted row, a listing-only
+ * row, and a row of a source that withholds redistribution.
+ */
+// One transaction: a decision commits only beside its projection state.
+const insertRefusedCandidates = async () =>
+  await drizzle({ client }).transaction(async (db) => {
+    const withheldSource = createSafeId<"caseLawSource">();
+    await db.insert(caseLawSources).values([
+      caseLawSourceRow({
+        adapterKey: "withheld",
+        id: withheldSource,
+        name: "withheld",
+        descriptor: {
+          license: "restricted",
+          attribution: null,
+          allowsDerivedAi: false,
+          allowsRedistribution: false,
+        },
+      }),
+    ]);
+    const refused = [
+      { kind: "redacted", id: createSafeId<"caseLawDecision">() },
+      { kind: "listingOnly", id: createSafeId<"caseLawDecision">() },
+      { kind: "withheld", id: createSafeId<"caseLawDecision">() },
+    ] as const;
+    await db.insert(caseLawDecisions).values(
+      refused.map(({ kind, id }, index) => ({
+        id,
+        sourceId: kind === "withheld" ? withheldSource : sourceId,
+        caseNumber: `${String(index + 90)} Cdo 1/2026`,
+        citationAuthority: 3,
+        court: "Nejvyšší soud",
+        country: "CZE",
+        language: "cs",
+        languageGroupKey: `refused-${kind}`,
+        contentHash: kind === "redacted" ? null : "index-parity",
+        redactedAt: kind === "redacted" ? REFUSED_APPLIED_AT : null,
+        metadata:
+          kind === "listingOnly"
+            ? { _stellaPartialObservation: { isListingOnly: "true" } }
+            : {},
+      })),
+    );
+    const appliedAt = REFUSED_APPLIED_AT;
+    const indexId = corpusIndexId(GENERATION, "CZE");
+    const template = projections.get(ids[0] ?? "") ?? panic("No projection");
+    for (const { id } of refused) {
+      const revision = createSafeId<"corpusIndexProjectionIntent">();
+      // db-await-in-loop: three fixture rows, each naming its own revision.
+      await db.insert(corpusIndexProjectionIntents).values({
+        id: revision,
+        family: "case_law",
+        generation: GENERATION,
+        entityId: id,
+        epoch: 1n,
+        fingerprint: FINGERPRINT,
+        indexId,
+        status: "applied",
+        appendStartedAt: appliedAt,
+        appendCommittedAt: appliedAt,
+        expectedDocumentCount: 1,
+        appliedAt,
+      });
+      // db-await-in-loop: three fixture rows, each naming its own revision.
+      await db.insert(corpusIndexProjectionStates).values({
+        family: "case_law",
+        generation: GENERATION,
+        entityId: id,
+        desiredAction: "upsert",
+        desiredEpoch: 1n,
+        desiredFingerprint: FINGERPRINT,
+        desiredIndexId: indexId,
+        appliedAction: "upsert",
+        appliedEpoch: 1n,
+        appliedRevision: revision,
+        appliedFingerprint: FINGERPRINT,
+        appliedIndexId: indexId,
+        appliedAt,
+      });
+      projections.set(id, {
+        revision,
+        fields: { ...template.fields, document_id: id },
+      });
+    }
+    return refused.map(({ id }) => id);
+  });
+
+const PHRASING_BODIES = [
+  { country: "CZE", query: "index parity" },
+  { country: "CZE", query: "another phrasing" },
+  { country: "CZE", query: "court phrasing", court: "Nejvyšší soud" },
+] as const;
+
+type Phrasing = {
+  body: (typeof PHRASING_BODIES)[number];
+  candidates: { id: string; score: number }[];
+  /** A second round adds candidates to the first round's. */
+  rounds: 1 | 2;
+};
+
+/** One phrasing's scan: its rounds, in order, over the reader it is given. */
+const rankPhrasing = async (
+  { body, candidates, rounds }: Phrasing,
+  readServableCopies: ReadServableCaseLawCopies,
+) => {
+  const servable = new Map<string, ServableCopy | null>();
+  const hydrated = new Map();
+  const hitDispositions = createCorpusHitDispositionCounter();
+  let shared = 0;
+  const countShared = (count: number) => {
+    shared += count;
+  };
+  const firstRound = candidates.slice(
+    0,
+    rounds === 2 ? Math.ceil(candidates.length / 2) : candidates.length,
+  );
+  let ranking = null;
+  for (const roundCandidates of rounds === 2
+    ? [firstRound, candidates]
+    : [candidates]) {
+    // db-await-in-loop: a scan's rounds run in sequence.
+    ranking = await rehydrateCaseLawCandidates({
+      body,
+      candidates: roundCandidates,
+      caseLawDb,
+      courtWeights: courtWeightMapFromSeed(),
+      generation: GENERATION,
+      hydrated,
+      hitDispositions,
+      indexed: {
+        appliedProjections,
+        servable,
+        readServableCopies,
+        countShared,
+      },
+    });
+  }
+  if (ranking === null) {
+    return panic("A scan without a round");
+  }
+  return {
+    ranked: ranking.ranked,
+    groups: ranking.groups,
+    revisionById: ranking.revisionById,
+    rehydratedCandidateCount: ranking.rehydratedCandidateCount,
+    servable: new Map(
+      [...servable].map(([id, copy]) => [id, copy?.appliedRevision ?? null]),
+    ),
+    hydratedIds: new Set(hydrated.keys()),
+    dispositions: hitDispositions.snapshot(),
+    shared,
+  };
+};
+
+// timeout: inserts its own fixture rows, then ranks forty generated calls, each phrasing twice, against PGlite.
+test("phrasings sharing one call's reader rank as each would alone, and probe each copy once", async () => {
+  const refused = await insertRefusedCandidates();
+  const pool = [...ids, ...refused];
+  // Over the runs: copies answered by a sibling, and refused candidates.
+  let sharedSeen = 0;
+  let excludedSeen = 0;
+  await assertProperty(
+    "phrasings sharing one call's reader rank as each would alone, and probe each copy once",
+    fc.asyncProperty(
+      fc.array(
+        fc.record({
+          body: fc.constantFrom(...PHRASING_BODIES),
+          ids: fc.subarray(pool, { minLength: 1 }),
+          seed: fc.integer({ min: 1, max: 1_000_000 }),
+          rounds: fc.constantFrom(1 as const, 2 as const),
+        }),
+        { minLength: 1, maxLength: 4 },
+      ),
+      async (drawn) => {
+        const phrasings: Phrasing[] = drawn.map(
+          ({ body, ids: chosen, seed, rounds }) => {
+            const next = scoreSequence(seed);
+            return {
+              body,
+              candidates: chosen.map((id) => ({ id, score: next() })),
+              rounds,
+            };
+          },
+        );
+        // Oracle: every phrasing alone, with nothing to share.
+        const alone = [];
+        for (const phrasing of phrasings) {
+          // db-await-in-loop: the oracle runs each phrasing by itself.
+          alone.push(await rankPhrasing(phrasing, createSharedKeyedReads()));
+        }
+
+        const base: ReadServableCaseLawCopies = createSharedKeyedReads();
+        const probed: { scope: string; keys: readonly string[] }[] = [];
+        const counting: ReadServableCaseLawCopies = async (request) =>
+          await base({
+            ...request,
+            read: async (keys) => {
+              probed.push({ scope: request.scope, keys });
+              return await request.read(keys);
+            },
+          });
+        const together = await Promise.all(
+          phrasings.map(
+            async (phrasing) => await rankPhrasing(phrasing, counting),
+          ),
+        );
+
+        for (const [index, own] of alone.entries()) {
+          const { shared, ...answer } = together[index] ?? panic("Missing");
+          const { shared: aloneShared, ...expected } = own;
+          expect(aloneShared).toBe(0);
+          expect(answer).toEqual(expected);
+        }
+        // Within a scope no decision is probed twice; across scopes nothing
+        // is shared, because the filters differ.
+        const seen = new Set<string>();
+        for (const { scope, keys } of probed) {
+          for (const key of keys) {
+            expect(seen.has(`${scope}|${key}`)).toBe(false);
+            seen.add(`${scope}|${key}`);
+          }
+        }
+        for (const phrasing of together) {
+          sharedSeen += phrasing.shared;
+          excludedSeen += phrasing.dispositions.excluded;
+        }
+        // Everything a phrasing did not probe itself came from a sibling.
+        const asked = together.reduce(
+          (total, phrasing) => total + phrasing.servable.size,
+          0,
+        );
+        expect(
+          together.reduce((total, phrasing) => total + phrasing.shared, 0),
+        ).toBe(asked - seen.size);
+      },
+    ),
+    { numRuns: 40 },
+  );
+  // The runs reached both the shared and the refused cases.
+  expect(sharedSeen).toBeGreaterThan(0);
+  expect(excludedSeen).toBeGreaterThan(0);
+}, 120_000);

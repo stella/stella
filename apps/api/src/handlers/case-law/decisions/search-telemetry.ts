@@ -461,6 +461,7 @@ type CaseLawSearchPhrasingWork = {
   highlightRounds: number;
   passagesScanned: number;
   candidatesHydrated: number;
+  candidatesShared: number;
   pageRowsRead: number;
   db: CaseLawSearchDbTiming;
   time: CaseLawSearchTimeAccount;
@@ -472,6 +473,7 @@ const emptyPhrasingWork = (): CaseLawSearchPhrasingWork => ({
   highlightRounds: 0,
   passagesScanned: 0,
   candidatesHydrated: 0,
+  candidatesShared: 0,
   pageRowsRead: 0,
   db: {
     reads: 0,
@@ -546,6 +548,7 @@ const addPhrasingWorkToCall = (work: CaseLawSearchPhrasingWork): void => {
   sum.highlightRounds += work.highlightRounds;
   sum.passagesScanned += work.passagesScanned;
   sum.candidatesHydrated += work.candidatesHydrated;
+  sum.candidatesShared += work.candidatesShared;
   sum.pageRowsRead += work.pageRowsRead;
   sum.db.reads += work.db.reads;
   for (const read of Object.values(CASE_LAW_SEARCH_DB_READ)) {
@@ -784,6 +787,11 @@ type CaseLawSearchCompletedEvent = {
   hitDispositions: CorpusHitDispositionCounts;
   /** Candidate rows read for blending, including ones the filters dropped. */
   candidatesHydrated: number;
+  /**
+   * Of those, the candidates whose servable copy another phrasing of the same
+   * call read: answered without a probe of this search's own.
+   */
+  candidatesShared: number;
   country: string | undefined;
   /** This request's Postgres reads, per read. The total is their sum. */
   db: CaseLawSearchDbTiming;
@@ -836,6 +844,7 @@ type CaseLawSearchCompletedEvent = {
 export const reportCaseLawSearchCompleted = ({
   hitDispositions,
   candidatesHydrated,
+  candidatesShared,
   country,
   db,
   earlyStopped,
@@ -859,6 +868,7 @@ export const reportCaseLawSearchCompleted = ({
     highlightRounds,
     passagesScanned,
     candidatesHydrated,
+    candidatesShared,
     pageRowsRead,
     db: roundedDbTiming(db),
     time,
@@ -873,6 +883,7 @@ export const reportCaseLawSearchCompleted = ({
     highlightRounds,
     passagesScanned,
     candidatesHydrated,
+    candidatesShared,
     pageRowsRead,
     hitsReturned,
     indexMs: Math.round(indexMs),
@@ -1029,6 +1040,7 @@ const reportCaseLawSearchCall = ({
     highlightRounds: work.highlightRounds,
     passagesScanned: work.passagesScanned,
     candidatesHydrated: work.candidatesHydrated,
+    candidatesShared: work.candidatesShared,
     pageRowsRead: work.pageRowsRead,
     ...timeAttributes(work.time),
     ...dbAttributes(work.db),

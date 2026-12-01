@@ -347,6 +347,10 @@ import {
 import { isRecord } from "@/api/lib/type-guards";
 
 import {
+  type CaseLawSearchCallScope,
+  createCaseLawSearchCallScope,
+} from "./search-call-scope";
+import {
   pageWordsRefusal,
   planRankedSearch,
   rankedCountsOutcome,
@@ -380,6 +384,7 @@ import {
   type WordsRead,
 } from "./search-relaxed";
 import { projectCaseLawSearchResponse } from "./search-response";
+import { createSharedKeyedReads } from "./search-shared-keyed-reads";
 
 const toNullableString = (x: unknown): string | null => {
   if (x === null || x === undefined) {
@@ -465,14 +470,7 @@ type PostgresSearchBody = Omit<
 type SearchDecisionsHandlerArgs = Omit<
   SearchCorpusIndexDecisionsOptions,
   "dependencies"
-> & {
-  /**
-   * Reads the filters' country scope. An agent search passes one reader to
-   * all its phrasings, which carry the same filters, so the scope is read
-   * once per call.
-   */
-  readFilterScope?: typeof readCaseLawFilterScope;
-};
+>;
 
 /**
  * Answers an API process keeps per search it has answered. The time to live is
@@ -543,8 +541,9 @@ export const searchDecisionsHandler = async ({
   caseLawDb,
   observer,
   signal,
-  readFilterScope = readCaseLawFilterScope,
+  callScope,
 }: SearchDecisionsHandlerArgs) => {
+  const readFilterScope = callScope?.readFilterScope ?? readCaseLawFilterScope;
   const countryRead = readPublicLawCountry(body.country, {
     domain: "caseLaw",
     admitted: PUBLIC_CASE_LAW_COUNTRIES,
@@ -660,6 +659,7 @@ export const searchDecisionsHandler = async ({
           observer,
           signal: searchSignal,
           dependencies,
+          callScope,
         },
         trace,
       );
@@ -2267,6 +2267,47 @@ const servableCandidateRevisionsQuery = async (
  */
 type ServableCaseLawCopies = Map<string, ServableCaseLawCopy | null>;
 
+/**
+ * The servable copies a search call has read, shared by its phrasings. The
+ * phrasings of one agent call search the same filters with different words,
+ * so the engine proposes many of the same decisions to each; whichever
+ * phrasing reaches a decision first reads its copy, and the others take that
+ * answer instead of probing the same rows again.
+ */
+export type ReadServableCaseLawCopies =
+  CaseLawSearchCallScope["servableCopies"];
+
+/**
+ * Every row filter the servable read applies, so two phrasings share a copy
+ * only when the read would admit it for both. Total over the filter body: a
+ * filter added there does not compile until it is named here.
+ */
+type ServableCopyScopeFilters = {
+  [Field in Exclude<keyof CaseLawNonProvisionRowFilterBody, "provision">]-?:
+    CaseLawNonProvisionRowFilterBody[Field] | undefined;
+};
+
+const servableCopyScope = (
+  body: CaseLawNonProvisionRowFilterBody,
+  generation: string,
+): string => {
+  const filters: ServableCopyScopeFilters = {
+    country: body.country,
+    court: body.court,
+    courts: body.courts,
+    category: body.category,
+    hasLegalSentence: body.hasLegalSentence,
+    docketRegisters: body.docketRegisters,
+    senate: body.senate,
+    dateFrom: body.dateFrom,
+    dateTo: body.dateTo,
+    decisionType: body.decisionType,
+    sourceId: body.sourceId,
+    language: body.language,
+  };
+  return canonicalCorpusJson({ generation, filters });
+};
+
 /** The scan's accessor for the hits of the applied copies, and nothing else. */
 type AppliedCorpusProjections = (
   appliedById: ReadonlyMap<string, CorpusAppliedProjection>,
@@ -2281,6 +2322,9 @@ type IndexedCandidateRowsOptions = {
   hitDispositions: CorpusHitDispositionCounter;
   hydrated: HydratedDecisionRows;
   servable: ServableCaseLawCopies;
+  readServableCopies: ReadServableCaseLawCopies;
+  /** Adds the ids another phrasing's read answered. */
+  countShared: (ids: number) => void;
   timeDbRead: TimeDbRead;
 };
 
@@ -2306,29 +2350,55 @@ const readIndexedCandidateRows = async ({
   hitDispositions,
   hydrated,
   servable,
+  readServableCopies,
+  countShared,
   timeDbRead,
 }: IndexedCandidateRowsOptions): Promise<void> => {
   const unread = candidates
     .filter((candidate) => !servable.has(candidate.id))
     .map((candidate) => toSafeId<"caseLawDecision">(candidate.id));
   if (unread.length > 0) {
+    // Waiting on a sibling phrasing's read is waiting on Postgres too, so it
+    // stays inside this read's timer and counts as this phrasing's read.
     const read = await timeDbRead(
       async () =>
-        await caseLawDb(
-          async (tx) =>
-            await servableCandidateRevisionsQuery(tx, {
-              body,
-              generation,
-              ids: unread,
-            }),
-        ),
+        await readServableCopies({
+          scope: servableCopyScope(body, generation),
+          keys: unread,
+          read: async (ids) => {
+            const own = await caseLawDb(
+              async (tx) =>
+                await servableCandidateRevisionsQuery(tx, {
+                  body,
+                  generation,
+                  ids: ids.map((id) => toSafeId<"caseLawDecision">(id)),
+                }),
+            );
+            const copies = new Map<string, ServableCaseLawCopy | null>(
+              ids.map((id) => [id, null]),
+            );
+            for (const copy of own.rows) {
+              copies.set(String(copy.id), copy);
+            }
+            return copies;
+          },
+        }),
     );
-    recordCorpusRehydrationDispositions(read.dispositions, hitDispositions);
-    for (const id of unread) {
-      servable.set(id, null);
-    }
-    for (const copy of read.rows) {
-      servable.set(String(copy.id), copy);
+    countShared(read.shared);
+    // Excluded is what the keyed read did not return: the same disposition
+    // whichever phrasing's read answered it.
+    const copies = unread.map((id) => ({
+      id,
+      copy: read.values.get(id) ?? null,
+    }));
+    recordCorpusRehydrationDispositions(
+      partitionReturnedCorpusRecords(
+        copies.map(({ id, copy }) => ({ id, row: copy })),
+      ).dispositions,
+      hitDispositions,
+    );
+    for (const { id, copy } of copies) {
+      servable.set(id, copy);
     }
   }
   const copies = candidates.flatMap((candidate) => {
@@ -2545,6 +2615,10 @@ type RehydrateCaseLawCandidatesOptions = CorpusCandidateRankingInput & {
         appliedProjections: AppliedCorpusProjections;
         /** The request's record of servable copies, shared by its scans. */
         servable: ServableCaseLawCopies;
+        /** The call's reader, shared by its phrasings; absent, nothing is shared. */
+        readServableCopies?: ReadServableCaseLawCopies | undefined;
+        /** Adds the ids another phrasing's read answered. */
+        countShared?: ((ids: number) => void) | undefined;
       }
     | undefined;
   timeDbRead?: TimeDbRead | undefined;
@@ -2706,6 +2780,10 @@ const rehydrateAdmitting = async (
       hitDispositions,
       hydrated,
       servable: indexed.servable,
+      readServableCopies:
+        indexed.readServableCopies ??
+        createSharedKeyedReads<ServableCaseLawCopy | null>(),
+      countShared: indexed.countShared ?? (() => undefined),
       timeDbRead,
     });
   } else {
@@ -3370,6 +3448,12 @@ type SearchCorpusIndexDecisionsOptions = {
   caseLawDb: CaseLawPublicReadDb;
   observer: RegistryRequestObservation;
   dependencies?: SearchCorpusIndexDependencies;
+  /**
+   * What the call this search belongs to has read for its phrasings. An agent
+   * search passes one scope to all of them; absent, the search reads
+   * everything itself.
+   */
+  callScope?: CaseLawSearchCallScope | undefined;
 };
 
 type ReportMissingSearchSnippetsOptions = {
@@ -3598,6 +3682,9 @@ export const searchCorpusIndexDecisions = async (
     caseLawDb,
     observer,
     dependencies = {},
+    // A search given no call's scope shares nothing: its own scope is empty,
+    // so everything it needs is read by its own statements.
+    callScope = createCaseLawSearchCallScope(),
   }: SearchCorpusIndexDecisionsOptions,
   trace: CaseLawSearchTrace = createCaseLawSearchTrace(body.country),
 ) => {
@@ -3647,6 +3734,8 @@ export const searchCorpusIndexDecisions = async (
   // whole request read, once each.
   const hydrated: HydratedDecisionRows = new Map();
   const servable: ServableCaseLawCopies = new Map();
+  // Candidates whose copy a sibling phrasing's read answered.
+  let candidatesShared = 0;
   const namedHydrated: HydratedDecisionRows = new Map();
   let pageRowsRead = 0;
   // The concurrent phase's two numbers, zero until it runs: a request answered
@@ -3669,6 +3758,7 @@ export const searchCorpusIndexDecisions = async (
     const totalMs = performance.now() - startedAt;
     reportCaseLawSearchCompleted({
       candidatesHydrated: hydrated.size + namedHydrated.size,
+      candidatesShared,
       hitDispositions: hitDispositions.snapshot(),
       country: body.country,
       db: dbTimer.timing(),
@@ -4098,7 +4188,14 @@ export const searchCorpusIndexDecisions = async (
           generation,
           hydrated,
           indexed: indexRanking.fromIndex
-            ? { appliedProjections, servable }
+            ? {
+                appliedProjections,
+                servable,
+                readServableCopies: callScope.servableCopies,
+                countShared: (ids) => {
+                  candidatesShared += ids;
+                },
+              }
             : undefined,
           excludedGroups,
           timeDbRead: async (run) =>

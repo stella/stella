@@ -3049,7 +3049,7 @@ describe("OpenAI-compatible MCP tools", () => {
         caseLawDb: caseLawPublicReadDb,
         observer,
         signal: expect.any(AbortSignal),
-        readFilterScope: expect.any(Function),
+        callScope: expect.any(Object),
       });
 
       expect(parseToolPayload(result)).toEqual({
@@ -4111,7 +4111,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
-      readFilterScope: expect.any(Function),
+      callScope: expect.any(Object),
     });
   });
 
@@ -5146,7 +5146,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
-      readFilterScope: expect.any(Function),
+      callScope: expect.any(Object),
     });
   });
 
@@ -7410,7 +7410,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
-      readFilterScope: expect.any(Function),
+      callScope: expect.any(Object),
     });
   });
 
