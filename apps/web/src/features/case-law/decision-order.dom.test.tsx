@@ -139,6 +139,7 @@ const Results = ({ initial }: { initial: CaseLawIndexSearch }) => {
         page={1}
         relaxedHitCount={0}
         total={SEARCH_TOTAL_NOT_COUNTED}
+        totalPending={false}
       />
       <output data-testid="address">{createCaseLawIndexPath(search)}</output>
       <DecisionDateDirectionsScope value={dateOrder?.directions ?? null}>

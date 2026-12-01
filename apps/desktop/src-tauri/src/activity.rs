@@ -1,8 +1,9 @@
 //! A private day timeline of which app was in the foreground.
 //!
-//! Every five seconds, while the user has opted in and the feature is
-//! enabled, the sampler reads the foreground app identifier/name and idle
-//! time. Window titles and documents require a separate, default-off opt-in,
+//! Every five seconds, and shortly after the system says another app came to
+//! the front (`activity_schedule`), while the user has opted in and the
+//! feature is enabled, the sampler reads the foreground app identifier/name
+//! and idle time. Window titles and documents require a separate, default-off opt-in,
 //! and managed policy can keep them off whatever the user chose.
 //! Consecutive samples of one app merge into a segment; five idle minutes end
 //! it, and idle time is never recorded. Excluded apps are recorded as nothing.
@@ -30,6 +31,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 use crate::{
   activity_calls::{Call, CallDetector},
   activity_details::{CapturedWindowPrivacy, WindowDetails},
+  activity_schedule::{SampleSchedule, SampleTrigger},
   activity_store::ActivityStore,
   config::APP_DATA_DIR_NAME,
   feature_gate::{DesktopFeature, FeatureGates},
@@ -345,6 +347,10 @@ pub enum Observation {
   Idle { idle: Duration, display: GapDisplay },
   /// No attributable app, or one the user excluded.
   Unattributed,
+  /// A shell window holds the foreground for a moment
+  /// (`foreground_app::Front::Passing`): whatever is open goes on, and the
+  /// next sample decides whether it did.
+  Passing,
 }
 
 /// Whether a sample's window details are what the window said.
@@ -785,11 +791,18 @@ struct DetailCaptureApp<'a> {
   name: &'a str,
 }
 
+/// Whether an app's window titles and documents are recorded, and shown
+/// from history: never for a password manager, whose titles name vault
+/// entries.
 fn details_enabled(settings: &ActivitySettings, app: DetailCaptureApp<'_>) -> bool {
+  use crate::activity_details::WindowOwner;
   settings.records_details()
     && !is_excluded(&settings.app_name_only_apps, app.identifier)
-    && (!crate::activity_details::is_browser(app.identifier, app.name)
-      || settings.records_browser_titles(app.identifier))
+    && match WindowOwner::of(app.identifier, app.name) {
+      WindowOwner::Browser => settings.records_browser_titles(app.identifier),
+      WindowOwner::PasswordManager => false,
+      WindowOwner::Other => true,
+    }
 }
 
 static MONOTONIC_EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -1735,6 +1748,11 @@ impl ActivityManager {
     if self.wall_floor.is_some_and(|floor| now < floor) {
       return closed;
     }
+    // The sample still counts as one (no sampling gap), but says nothing
+    // about who is in front.
+    if matches!(observation, Observation::Passing) {
+      return closed;
+    }
     // A call's time was the call's whatever input says: it ends at its last
     // sample, before idle evidence from this one can shorten it.
     let continues_call = match (&observation, self.open.as_ref()) {
@@ -1822,6 +1840,7 @@ impl ActivityManager {
         }
       }
       Observation::Unattributed => closed |= self.close_open(now),
+      Observation::Passing => {}
       Observation::Call {
         identifier,
         name,
@@ -1838,7 +1857,11 @@ impl ActivityManager {
             name: &name,
           },
         ) {
-          crate::activity_details::sanitized_details(window_title, None)
+          crate::activity_details::sanitized_details(
+            crate::activity_details::WindowOwner::of(&identifier, &name),
+            window_title,
+            None,
+          )
         } else {
           WindowDetails::default()
         };
@@ -1891,7 +1914,11 @@ impl ActivityManager {
           },
         );
         let details = if include_details {
-          crate::activity_details::sanitized_details(window_title, document)
+          crate::activity_details::sanitized_details(
+            crate::activity_details::WindowOwner::of(&identifier, &name),
+            window_title,
+            document,
+          )
         } else {
           WindowDetails::default()
         };
@@ -3596,6 +3623,16 @@ pub fn flush_on_exit(app: &AppHandle) {
   }
 }
 
+/// The lock, screen saver or sign-in screen in front: waking the screen or
+/// typing a password there is time away with the screen locked, never time
+/// in an app.
+fn lock_screen_observation(identifier: &str, idle: Duration) -> Option<Observation> {
+  crate::activity_details::is_lock_screen(identifier).then_some(Observation::Idle {
+    idle,
+    display: GapDisplay::Locked,
+  })
+}
+
 fn observe_now(
   app: &AppHandle,
   idle: Duration,
@@ -3607,13 +3644,18 @@ fn observe_now(
       display: screen_display(),
     };
   }
-  let Some(foreground) = foreground_app::current(app) else {
-    return Observation::Unattributed;
+  let foreground = match foreground_app::front(app) {
+    foreground_app::Front::App(foreground) => foreground,
+    foreground_app::Front::Passing => return Observation::Passing,
+    foreground_app::Front::Unknown => return Observation::Unattributed,
   };
   let identifier = foreground
     .identifier
     .clone()
     .unwrap_or_else(|| foreground.name.clone());
+  if let Some(away) = lock_screen_observation(&identifier, idle) {
+    return away;
+  }
   if !is_excluded(&settings.excluded_apps, &identifier) {
     crate::foreground_app_visual::foreground_app_visual(&foreground);
   }
@@ -3639,8 +3681,10 @@ fn observe_now(
       .filter(|window| foreground_app::front_window(&foreground) == Some(*window));
     // The capture module verifies focused-window identity internally. Recheck
     // the owning app/process after the bounded OS call before attributing it.
-    let Some(current) = foreground_app::current(app) else {
-      return Observation::Unattributed;
+    let current = match foreground_app::front(app) {
+      foreground_app::Front::App(current) => current,
+      foreground_app::Front::Passing => return Observation::Passing,
+      foreground_app::Front::Unknown => return Observation::Unattributed,
     };
     #[cfg(any(target_os = "macos", target_os = "windows"))]
     if current.process_id != foreground.process_id {
@@ -3700,10 +3744,17 @@ fn capture_permitted(app: &AppHandle, manager: &ActivityManager) -> bool {
     .is_some_and(|binding| manager.require_account_binding(&binding).is_ok())
 }
 
-fn sample(app: &AppHandle, state: &ActivityAppState, calls: &mut CallDetector) {
+/// Takes one sample. Returns whether Activity records, so the caller knows
+/// whether to listen for app switches.
+fn sample(
+  app: &AppHandle,
+  state: &ActivityAppState,
+  calls: &mut CallDetector,
+  trigger: SampleTrigger,
+) -> bool {
   let (generation, settings) = {
     let Ok(mut manager) = state.lock() else {
-      return;
+      return false;
     };
     if !capture_permitted(app, &manager) || !manager.is_recording() {
       if (manager.open.is_some() || manager.open_gap.is_some())
@@ -3712,7 +3763,7 @@ fn sample(app: &AppHandle, state: &ActivityAppState, calls: &mut CallDetector) {
         tracing::warn!("activity timeline could not be written");
       }
       calls.reset();
-      return;
+      return false;
     }
     (manager.observation_generation, manager.settings.clone())
   };
@@ -3724,9 +3775,13 @@ fn sample(app: &AppHandle, state: &ActivityAppState, calls: &mut CallDetector) {
     calls.reset();
     None
   } else {
-    calls
-      .sample()
-      .filter(|call| !is_excluded(&settings.excluded_apps, &call.identifier))
+    // The detector counts polls to confirm a call; a switch sample reuses
+    // what the last poll settled on.
+    match trigger {
+      SampleTrigger::Poll => calls.sample(),
+      SampleTrigger::AppSwitch => calls.current(),
+    }
+    .filter(|call| !is_excluded(&settings.excluded_apps, &call.identifier))
   };
   // Time on a call is never idle.
   let (idle, observation) = match call {
@@ -3754,11 +3809,11 @@ fn sample(app: &AppHandle, state: &ActivityAppState, calls: &mut CallDetector) {
     _ => None,
   };
   let Ok(mut manager) = state.lock() else {
-    return;
+    return true;
   };
   let permitted = capture_permitted(app, &manager);
   if !manager.accepts_observation(generation, permitted) {
-    return;
+    return permitted && manager.is_recording();
   }
   let Some(idle) = idle else {
     if manager.stop(now).is_err() {
@@ -3766,7 +3821,7 @@ fn sample(app: &AppHandle, state: &ActivityAppState, calls: &mut CallDetector) {
     }
     drop(manager);
     emit_changed(app);
-    return;
+    return true;
   };
   let Some(closed) = manager.commit_observation(ObservationCommit {
     generation,
@@ -3777,7 +3832,7 @@ fn sample(app: &AppHandle, state: &ActivityAppState, calls: &mut CallDetector) {
     observation,
     partition: partition_in(&Local, now),
   }) else {
-    return;
+    return true;
   };
   if let Some(open) = manager.open.as_mut()
     && open.segment.document.is_some()
@@ -3793,6 +3848,29 @@ fn sample(app: &AppHandle, state: &ActivityAppState, calls: &mut CallDetector) {
   if closed || flushed {
     emit_changed(app);
   }
+  true
+}
+
+/// Wakes the sampler (through `switched`) whenever another app comes to the
+/// front, until the returned watch is dropped. A full channel already holds
+/// a wake, so a burst sends one.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn watch_app_switches(
+  switched: &std::sync::mpsc::SyncSender<()>,
+) -> Option<stella_desktop_macos::AppSwitchWatch> {
+  let switched = switched.clone();
+  stella_desktop_macos::watch_app_switches(move || {
+    use std::sync::mpsc::TrySendError;
+    // Full: a wake is already queued. Disconnected: the sampler is gone.
+    match switched.try_send(()) {
+      Ok(()) | Err(TrySendError::Full(()) | TrySendError::Disconnected(())) => {}
+    }
+  })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "windows")))]
+fn watch_app_switches(_switched: &std::sync::mpsc::SyncSender<()>) -> Option<()> {
+  None
 }
 
 /// Starts the sampler and the hourly retention sweep. Both are cheap while
@@ -3830,11 +3908,28 @@ pub fn start(app: AppHandle, state: ActivityAppState) {
       let mut capture = crate::activity_capture::CaptureMonitor::new(
         crate::activity_capture::CaptureRecords::in_app_data(),
       );
+      let (switched, switches) = std::sync::mpsc::sync_channel(1);
+      let mut schedule = SampleSchedule::new(monotonic_now(), SAMPLE_INTERVAL);
+      let mut switch_watch = None;
       loop {
-        std::thread::sleep(SAMPLE_INTERVAL);
+        let wait = schedule.next_due().saturating_sub(monotonic_now());
+        // The sampler holds a sender, so the channel never disconnects.
+        if switches.recv_timeout(wait).is_ok() {
+          schedule.app_switched(monotonic_now());
+        }
+        let Some(trigger) = schedule.take_due(monotonic_now()) else {
+          continue;
+        };
         // The check decides what this sample may do, so it runs first.
         capture.tick(&app, &state);
-        sample(&app, &state, &mut calls);
+        let recording = sample(&app, &state, &mut calls, trigger);
+        // Listening for switches only while recording; dropping the watch
+        // removes the observer or hook.
+        if !recording {
+          switch_watch = None;
+        } else if switch_watch.is_none() {
+          switch_watch = watch_app_switches(&switched);
+        }
         if last_tray_refresh.elapsed() >= TRAY_REFRESH_INTERVAL {
           refresh_tray(&app);
           last_tray_refresh = Instant::now();
@@ -5043,6 +5138,49 @@ mod tests {
   }
 
   #[test]
+  fn password_managers_record_and_show_their_app_name_only() {
+    for identifier in ["com.1password.1password", "1password.exe"] {
+      let mut manager = recording_manager();
+      manager.set_capture_details(true, at(0)).unwrap();
+      // Recorded before password managers were known: kept, never shown.
+      let date = local_date(at(0));
+      manager.days.entry(date).or_default().push(ActivitySegment {
+        app_identifier: identifier.into(),
+        app_name: "1Password".into(),
+        window_title: Some("Bank - login".into()),
+        document: None,
+        matter_id: None,
+        call: false,
+        start: at(0),
+        end: at(5),
+      });
+      manager.observe(at(10), active_details(identifier));
+      manager.observe(at(15), active_details(identifier));
+      manager.observe(at(20), Observation::Unattributed);
+
+      let recorded = manager.days.values().flatten().collect::<Vec<_>>();
+      assert_eq!(recorded.len(), 2, "{identifier}");
+      assert_eq!(recorded[0].window_title.as_deref(), Some("Bank - login"));
+      assert_eq!(recorded[1].window_title, None, "{identifier}");
+      assert_eq!(recorded[1].document, None, "{identifier}");
+      let snapshot = manager.day_snapshot(
+        date,
+        at(20),
+        &ActivityCaller::for_account_test(1, "fixture"),
+        0,
+        ActivityDetailsAccess::Ready,
+      );
+      assert!(
+        snapshot
+          .segments
+          .iter()
+          .all(|segment| segment.window_title.is_none() && segment.document.is_none()),
+        "{identifier}"
+      );
+    }
+  }
+
+  #[test]
   fn titles_and_documents_split_same_app_segments_in_memory_and_encrypted_files() {
     let root = std::env::temp_dir()
       .join(format!("stella-detail-splits-{}", uuid::Uuid::new_v4()));
@@ -5819,6 +5957,150 @@ mod tests {
     assert_eq!(open.privacy, CapturedWindowPrivacy::Private);
     assert_eq!(open.segment.start, at(0));
     assert!(manager.days.values().flatten().next().is_none());
+  }
+
+  #[test]
+  fn a_passing_shell_window_keeps_the_app_in_use() {
+    let mut manager = recording_manager();
+    manager.observe(at(0), active("word"));
+    manager.observe(at(5), Observation::Passing);
+    manager.observe(at(10), active("word"));
+    manager.observe(at(15), Observation::Unattributed);
+
+    assert_eq!(segments(&manager), [("word".into(), 0, 15)]);
+  }
+
+  /// A working stretch of app switches with continuous input: when each
+  /// app came to the front, in milliseconds after `at(0)`, and when the
+  /// stretch ends.
+  struct SwitchDay {
+    switches: Vec<(i64, &'static str)>,
+    end: i64,
+  }
+
+  impl SwitchDay {
+    /// 300 switches among three apps, each staying 2 to 90 seconds, from a
+    /// fixed generator so the numbers repeat.
+    fn new() -> Self {
+      const APPS: [&str; 3] = ["word", "mail", "browser"];
+      let mut seed: u64 = 0x5eed;
+      let mut next = move |bound: u64| {
+        seed = seed
+          .wrapping_mul(6_364_136_223_846_793_005)
+          .wrapping_add(1_442_695_040_888_963_407);
+        i64::try_from((seed >> 33) % bound).unwrap()
+      };
+      let (mut at_ms, mut app) = (0, 0);
+      let mut switches = Vec::new();
+      for _ in 0..300 {
+        switches.push((at_ms, APPS[app]));
+        at_ms += 2_000 + next(88_001);
+        app = (app + 1 + usize::try_from(next(2)).unwrap()) % APPS.len();
+      }
+      Self {
+        switches,
+        end: at_ms,
+      }
+    }
+
+    fn app_at(&self, at_ms: i64) -> &'static str {
+      let index = self.switches.partition_point(|(start, _)| *start <= at_ms);
+      self.switches[index - 1].1
+    }
+
+    /// Milliseconds of `[start, end)` that `app` really was in front.
+    fn truly_in_front(&self, app: &str, start: i64, end: i64) -> i64 {
+      let ends = self
+        .switches
+        .iter()
+        .skip(1)
+        .map(|(start, _)| *start)
+        .chain([self.end]);
+      self
+        .switches
+        .iter()
+        .zip(ends)
+        .filter(|((_, truth), _)| *truth == app)
+        .map(|((from, _), to)| (end.min(to) - start.max(*from)).max(0))
+        .sum()
+    }
+  }
+
+  /// Milliseconds of `day` the timeline gives to the wrong app or to none,
+  /// sampling as the sampler loop does: through the real schedule, told of
+  /// each switch as it happens when `switch_events` is set.
+  fn misattributed_ms(day: &SwitchDay, switch_events: bool) -> i64 {
+    let mut manager = recording_manager();
+    // Readings of the sampler's monotonic clock: the stretch starts at zero.
+    let instant = |at_ms: i64| Duration::from_millis(u64::try_from(at_ms).unwrap());
+    let wall = |at_ms: i64| at(0) + chrono::Duration::milliseconds(at_ms);
+    let mut schedule = SampleSchedule::new(Duration::ZERO, SAMPLE_INTERVAL);
+    let mut events = day
+      .switches
+      .iter()
+      .map(|(at_ms, _)| *at_ms)
+      .filter(|_| switch_events)
+      .peekable();
+    loop {
+      let due = schedule.next_due();
+      if let Some(&event) = events.peek()
+        && instant(event) < due
+      {
+        schedule.app_switched(instant(event));
+        events.next();
+        continue;
+      }
+      let now = i64::try_from(due.as_millis()).unwrap();
+      if now > day.end {
+        break;
+      }
+      if schedule.take_due(due).is_some() {
+        manager.observe(wall(now), active(day.app_at(now)));
+      }
+    }
+    manager.stop(wall(day.end)).unwrap();
+    let attributed: i64 = manager
+      .days
+      .values()
+      .flatten()
+      .map(|segment| {
+        day.truly_in_front(
+          &segment.app_identifier,
+          (segment.start - at(0)).num_milliseconds(),
+          (segment.end - at(0)).num_milliseconds(),
+        )
+      })
+      .sum();
+    day.end - attributed
+  }
+
+  #[test]
+  fn switch_events_attribute_a_switch_within_the_settle_delay() {
+    let day = SwitchDay::new();
+    let switches = i64::try_from(day.switches.len()).unwrap();
+    let polled = misattributed_ms(&day, false);
+    let event_driven = misattributed_ms(&day, true);
+    // Polling alone credits each switch to the previous app until the next
+    // poll: about half the interval on average.
+    let polled_per_switch = polled / switches;
+    assert!(
+      (2_000..=3_000).contains(&polled_per_switch),
+      "{polled_per_switch} ms per switch"
+    );
+    // A switch event samples once the front settles. Both ways also lose
+    // the stretch's tail after its last sample, under a poll interval in
+    // all: a few milliseconds per switch.
+    let event_driven_per_switch = event_driven / switches;
+    let settle =
+      i64::try_from(crate::activity_schedule::SWITCH_SETTLE.as_millis()).unwrap();
+    assert!(
+      event_driven_per_switch <= settle + 25,
+      "{event_driven_per_switch} ms per switch"
+    );
+    assert!(
+      polled >= 8 * event_driven,
+      "{polled} ms vs {event_driven} ms"
+    );
   }
 
   #[test]
@@ -7757,6 +8039,52 @@ mod tests {
         )
       })
       .collect()
+  }
+
+  #[test]
+  fn input_on_the_lock_screen_is_time_away_on_both_platforms() {
+    for lock_screen in ["com.apple.loginwindow", "LockApp.exe", "LogonUI.exe"] {
+      let mut manager = recording_manager();
+      for second in (0..=100).step_by(5) {
+        active_at(&mut manager, second);
+      }
+      // Locked at 100 s; from 650 s the member wakes the screen and types a
+      // password, so input is fresh while the lock screen is in front.
+      for second in (105..=700).step_by(5) {
+        let last_input = if second < 650 { 100 } else { second };
+        let idle = Duration::from_secs(u64::try_from(second - last_input).unwrap());
+        let observation = lock_screen_observation(lock_screen, idle).unwrap();
+        sample_gap_at(
+          &mut manager,
+          at(second),
+          monotonic_at(second),
+          idle,
+          observation,
+        );
+      }
+      active_at(&mut manager, 705);
+
+      // Word before the lock, nothing on the lock screen, Word again after.
+      assert_eq!(
+        segments(&manager),
+        [("word".into(), 0, 100)],
+        "{lock_screen}"
+      );
+      assert_eq!(
+        manager
+          .open
+          .as_ref()
+          .map(|open| (open.segment.app_identifier.as_str(), open.segment.start)),
+        Some(("word", at(705))),
+        "{lock_screen}"
+      );
+      assert_eq!(
+        gaps(&manager),
+        [(100, 705, GapEnd::Input, GapDisplay::Locked)],
+        "{lock_screen}"
+      );
+    }
+    assert!(lock_screen_observation("com.microsoft.Word", Duration::ZERO).is_none());
   }
 
   #[test]

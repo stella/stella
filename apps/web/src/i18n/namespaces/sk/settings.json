@@ -711,6 +711,12 @@
         "remove": "Odobrať dátovú schránku {address}",
         "title": "Dátové schránky organizácie"
       },
+      "desktopAIActions": {
+        "adminOnly": "Toto nastavenie môže zmeniť iba správca organizácie.",
+        "description": "Akcie AI bežia na pripojenom počítači člena, keď ich môže prevziať, prostredníctvom predplatného Codex alebo Claude Code, ktoré je v ňom prihlásené, inak v cloude aplikácie stella. Patria sem aj chaty, ktoré člen spúšťa na svojom počítači. Na počítači sa to, čo akcia potrebuje, posiela danému poskytovateľovi podľa podmienok predplatného člena, nie podľa podmienok aplikácie stella. Po vypnutí nepobeží na počítačoch členov žiadna akcia AI, ani chat.",
+        "title": "Spúšťať akcie AI na počítačoch členov",
+        "updated": "Nastavenie akcií AI bolo aktualizované"
+      },
       "dictation": {
         "addCount": "{count, plural, one {Pridať # slovo} few {Pridať # slová} many {Pridať # slova} other {Pridať # slov}}",
         "addLabel": "Pridať slovo alebo meno",
@@ -903,7 +909,7 @@
           "assign3": "Nepriradení používatelia sa nemôžu prihlásiť do aplikácie stella cez SSO.",
           "assignRail": "Priradiť používateľov",
           "assignTitle": "Určte, kto sa môže prihlásiť",
-          "attributesIntro": "V Entra kliknite v časti <b>Attributes & Claims</b> na <b>Edit</b>. Pre <b>Unique User Identifier (Name ID)</b> nastavte <b>user.mail</b> vo formáte <b>Email address</b> a pridajte nižšie uvedené deklarácie s prázdnym poľom <b>Namespace</b>.",
+          "attributesIntro": "V Entra otvorte <b>Attributes & Claims</b> a ponechajte predvolené deklarácie uvedené nižšie: stella ich číta. <b>Unique User Identifier (Name ID)</b> nemeňte: stella si od Entra vyžiada trvalý identifikátor, ktorý sa nikdy nemení.",
           "attributesRail": "Skontrolovať atribúty",
           "attributesTitle": "Skontrolujte atribúty",
           "connectIntro": "V Entra v sekcii <b>SAML Certificates</b> skopírujte <b>App Federation Metadata Url</b>. Ostatné údaje z nej aplikácia stella načíta automaticky.",
@@ -981,7 +987,7 @@
           "createApp4": "Pomenujte aplikáciu <b>stella</b> a kliknite na <b>Next</b>.",
           "createAppRail": "Vytvoriť aplikáciu v Okta",
           "createAppTitle": "Vytvorte aplikáciu stella v Okta",
-          "spValuesAfter": "Pre <b>Name ID format</b> nastavte <b>EmailAddress</b> a pre <b>Application username</b> nastavte <b>Email</b>.",
+          "spValuesAfter": "Pre <b>Name ID format</b> nastavte <b>Persistent</b> a pre <b>Application username</b> zvoľte <b>Custom</b> s výrazom <b>user.getInternalProperty(\"id\")</b>, teda ID používateľa v Okta, ktoré sa nikdy nemení.",
           "spValuesIntro": "V kroku <b>Configure SAML</b> zadajte tieto hodnoty. Možnosť <b>Use this for Recipient URL and Destination URL</b> nechajte začiarknutú.",
           "spValuesRail": "Skopírovať hodnoty do Okta",
           "spValuesTitle": "Skopírujte hodnoty z aplikácie stella do Okta"
@@ -1022,7 +1028,7 @@
           "assign1": "Priraďte aplikáciu používateľom alebo skupinám, ktoré sa majú prihlasovať do aplikácie stella.",
           "assignRail": "Priradiť používateľov",
           "assignTitle": "Určte, kto sa môže prihlásiť",
-          "attributesIntro": "Posielajte tieto atribúty v tvrdení SAML. Ak chýba atribút e-mailu, aplikácia stella použije Name ID.",
+          "attributesIntro": "Posielajte tieto atribúty v tvrdení SAML. Atribút e-mailu je povinný.",
           "attributesRail": "Nastaviť atribúty",
           "attributesTitle": "Nastavte atribúty",
           "connectIntro": "Zadajte URL adresu metadát poskytovateľa identity alebo nahrajte metadáta ako súbor XML.",
@@ -1033,7 +1039,7 @@
           "createAppTitle": "Vytvorte aplikáciu SAML s názvom stella",
           "entityIdLabel": "Entity ID (Audience URI)",
           "signInUrlLabel": "Prihlasovacia URL adresa",
-          "spValuesAfter": "Ako <b>Name ID</b> použite e-mailovú adresu. Poskytovateľ musí svoje tvrdenia SAML podpisovať.",
+          "spValuesAfter": "Ako <b>Name ID</b> posielajte trvalý identifikátor, ktorý sa nikdy nemení a nikdy sa nepoužije znova. Poskytovateľ musí svoje tvrdenia SAML podpisovať.",
           "spValuesIntro": "Zadajte tieto hodnoty do nastavení SAML aplikácie.",
           "spValuesRail": "Skopírovať hodnoty",
           "spValuesTitle": "Skopírujte hodnoty z aplikácie stella k poskytovateľovi"
@@ -1050,7 +1056,7 @@
           "next": "Hotovo, ďalší krok",
           "optionalField": "Môže zostať prázdne",
           "saveAndContinue": "Uložiť a pokračovať",
-          "savedNext": "Teraz vyskúšajte prihlásenie svojím firemným účtom.",
+          "savedNext": "Teraz vyskúšajte prihlásenie svojím pracovným účtom.",
           "savedProvider": "Poskytovateľ identity",
           "spValuesNote": "Tieto hodnoty patria iba vašej organizácii. Kedykoľvek ich môžete znova zobraziť v nastaveniach SSO.",
           "stepsLabel": "Kroky nastavenia",

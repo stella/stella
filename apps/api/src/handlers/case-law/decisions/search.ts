@@ -79,10 +79,13 @@ import {
   beginPageDetails,
   CASE_LAW_SEARCH_DB_READ,
   CASE_LAW_SEARCH_STAGE,
+  caseLawSearchCallPhrasings,
   caseLawSearchTimeAccount,
   type CaseLawSearchTrace,
   createCaseLawSearchTrace,
   decisionQueryClass,
+  RANKED_COUNTS_START,
+  type RankedCountsStart,
   reportCaseLawFunctionWordsExcluded,
   reportCaseLawSearchCompleted,
   runTracedCaseLawSearch,
@@ -223,7 +226,11 @@ import {
   type CorpusHitDispositionCounter,
   createCorpusHitDispositionCounter,
 } from "@/api/lib/legal-search/corpus-hit-telemetry";
-import type { CorpusIndexHit } from "@/api/lib/legal-search/corpus-index-client";
+import { runWithCorpusAdmissionEntrySink } from "@/api/lib/legal-search/corpus-index-admission";
+import {
+  type CorpusIndexHit,
+  corpusSearchHasRoomFor,
+} from "@/api/lib/legal-search/corpus-index-client";
 import { DECISION_TIMESTAMP_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import type { ServingCorpusIndexGeneration } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
@@ -333,7 +340,10 @@ import type {
 } from "@/api/lib/legal-search/rerank";
 import { searchIndexUnavailableResponse } from "@/api/lib/legal-search/search-index-unavailable";
 import { LIMITS } from "@/api/lib/limits";
-import { runBoundedRequestStep } from "@/api/lib/load/request-latency-budget";
+import {
+  runBoundedRequestStep,
+  startBoundedRequestStep,
+} from "@/api/lib/load/request-latency-budget";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -363,6 +373,7 @@ import {
   rankedCursorTarget,
   rankedHitTerms,
   rankedMatch,
+  type RankedSearchPlan,
   rankedSearchShape,
   readRankedPageWords,
   readRankedTermDecisionCounts,
@@ -455,12 +466,11 @@ type SearchDecisionsBody = v.InferOutput<typeof searchDecisionsBodySchema> & {
    */
   provisionScope?: CaseLawProvisionScope;
   /**
-   * Internal: `false` when the caller keeps only the page and drops the
-   * facets and the total (an agent search's later phrasings, the
-   * OpenAI-compatible search). The aggregations behind them scan the whole
-   * result set, so a caller that discards them should not pay for them.
+   * Internal: answer the first page's description (`facets`, `total`) and
+   * no page. `POST /case/decisions/search/facets` asks this, so a reader
+   * draws the hits from one request and the rail from another.
    */
-  describeResultSet?: false;
+  describeOnly?: true;
 };
 
 type PostgresSearchBody = Omit<
@@ -1195,6 +1205,17 @@ type PresentPostgresSearchPageOptions = {
   languageResultRaw: RawRows;
 };
 
+/**
+ * The facets a page describes its result set by, or null when it describes
+ * nothing: only a first page describes, and only for a request that names
+ * its facets (`[]` asks for the total alone).
+ */
+const describedFacetsOf = (
+  body: Pick<PostgresSearchBody, "facets">,
+  isFirstPage: boolean,
+): Readonly<NonNullable<PostgresSearchBody["facets"]>> | null =>
+  isFirstPage ? (body.facets ?? null) : null;
+
 /** The cursor a page ends with: the position of its last row in `sort`. */
 const searchCursorAfterRow = (
   sort: SearchSort,
@@ -1244,6 +1265,7 @@ const presentPostgresSearchPage = async ({
   queryTerms,
 }: PresentPostgresSearchPageOptions) => {
   const countResult = arrayOrEmpty(countResultRaw);
+  const describedFacets = describedFacetsOf(body, isFirstPage);
 
   const lastRaw = resultRows.at(-1);
   const nextCursor =
@@ -1320,16 +1342,17 @@ const presentPostgresSearchPage = async ({
     };
   });
 
-  const total = isFirstPage
-    ? countedSearchTotal(
-        SEARCH_TOTAL_TYPE.EXACT,
-        Number(countResult.at(0)?.["total"]) || 0,
-      )
-    : SEARCH_TOTAL_NOT_COUNTED;
+  const total =
+    describedFacets !== null
+      ? countedSearchTotal(
+          SEARCH_TOTAL_TYPE.EXACT,
+          Number(countResult.at(0)?.["total"]) || 0,
+        )
+      : SEARCH_TOTAL_NOT_COUNTED;
 
   const sourceBuckets = cappedSourceFacetBuckets(facetBuckets(sourceResultRaw));
   const facets: DecisionSearchFacets | null =
-    !isFirstPage || body.facets?.length === 0
+    describedFacets === null || describedFacets.length === 0
       ? null
       : {
           courtYear: null,
@@ -1468,18 +1491,25 @@ export const searchPostgresDecisions = async (
   });
 
   // The total and the facets describe the result set, so only its first page
-  // reads them; a page reached by cursor or by offset goes without.
-  const onFirstPage = async (
+  // reads them, and only for a request that names its facets; a page reached
+  // by cursor or by offset goes without.
+  const describedFacets = describedFacetsOf(body, isFirstPage);
+  const describesOnly = body.describeOnly === true;
+  const onDescribedPage = async (
     read: (tx: CaseLawPublicReadTransaction) => Promise<RawRows>,
-  ): Promise<RawRows> => (isFirstPage ? await caseLawDb(read) : []);
+  ): Promise<RawRows> =>
+    describedFacets === null ? [] : await caseLawDb(read);
+
+  // A description alone reads no page.
+  const readPageHits = async (): Promise<RawRows> =>
+    describesOnly
+      ? []
+      : await caseLawDb(async (tx) => await readCaseLawSearchHits(tx, plan));
 
   const readRequestedFacet = async (
     facet: CaseLawSearchFacet,
   ): Promise<RawRows> => {
-    if (
-      !isFirstPage ||
-      (body.facets !== undefined && !body.facets.includes(facet))
-    ) {
+    if (describedFacets === null || !describedFacets.includes(facet)) {
       return [];
     }
     return await caseLawDb(
@@ -1498,8 +1528,8 @@ export const searchPostgresDecisions = async (
     sourceResultRaw,
     languageResultRaw,
   ] = await Promise.all([
-    caseLawDb(async (tx) => await readCaseLawSearchHits(tx, plan)),
-    onFirstPage(async (tx) => await readCaseLawSearchTotal(tx, plan)),
+    readPageHits(),
+    onDescribedPage(async (tx) => await readCaseLawSearchTotal(tx, plan)),
     readRequestedFacet("court"),
     readRequestedFacet("year"),
     readRequestedFacet("decisionType"),
@@ -1513,6 +1543,7 @@ export const searchPostgresDecisions = async (
     interpretation.functionWords,
   ).required;
   const relaxed =
+    !describesOnly &&
     strictHitsResult.length === 0 &&
     shouldRelaxCaseLawSearch({
       body,
@@ -3333,7 +3364,11 @@ const readCaseLawSearchFacets = async ({
   | { status: "skipped" }
   | { status: "unavailable" }
 > => {
-  if (queryFor === null || !aggregationsApplyEveryFilter(body)) {
+  if (
+    queryFor === null ||
+    body.facets === undefined ||
+    !aggregationsApplyEveryFilter(body)
+  ) {
     return { status: "skipped" };
   }
   // Read ahead of the aggregations, and failing closed: source policy is an
@@ -3375,7 +3410,7 @@ const readCaseLawSearchFacets = async ({
   });
   const read = await readCorpusSearchFacets({
     aggregate: aggregates.aggregate,
-    ...(body.facets === undefined ? {} : { requestedFacets: body.facets }),
+    requestedFacets: body.facets,
     excludedSourceIds: registry.value.excludedSourceIds,
     // The year buckets run to one year past this one, so a decision a
     // publisher dated ahead still lands in a bucket of its own.
@@ -3404,7 +3439,7 @@ const readCaseLawSearchFacets = async ({
     courtWeights,
     perTierLimit: LIMITS.caseLawFacetLimit,
   });
-  if (body.facets?.includes("courtYear") && read.value.courtYear === null) {
+  if (body.facets.includes("courtYear") && read.value.courtYear === null) {
     logger.warn("case_law.search_court_year.unavailable", {
       reason: "unreadable_aggregation",
     });
@@ -3432,8 +3467,7 @@ const readCaseLawSearchFacets = async ({
   });
   const courtYear = presentCourtYear({
     matrix: read.value.courtYear,
-    courts:
-      body.facets?.includes("court") === false ? matrixCourts : courtFacets,
+    courts: body.facets.includes("court") ? courtFacets : matrixCourts,
     country: body.country,
     courtWeights,
   });
@@ -3441,7 +3475,7 @@ const readCaseLawSearchFacets = async ({
     status: "available",
     read: {
       facets:
-        body.facets?.length === 0
+        body.facets.length === 0
           ? null
           : {
               court: courtFacets,
@@ -3554,13 +3588,136 @@ const cursorMatchesCorpusReadTarget = (
 ): boolean => cursor === null || cursor.target === target;
 
 /**
+ * The plan a search reads its ranked counts with: on a ranked first page of
+ * two or more words whose filters the engine applies, for a caller that
+ * reads the counts (`termDecisionCounts`), none otherwise. Nothing starts a
+ * count early for a caller that does not read it.
+ */
+const rankedCountsPlanOf = (
+  plan: RankedSearchPlan | null,
+  body: SearchDecisionsBody,
+  isFirstPage: boolean,
+): RankedSearchPlan | null =>
+  plan !== null &&
+  body.termDecisionCounts === true &&
+  isFirstPage &&
+  plan.words.length >= 2 &&
+  aggregationsApplyEveryFilter(body)
+    ? plan
+    : null;
+
+/**
+ * How a count read enters the engine queue: at once (`enterNow`, today's path),
+ * or, for counts started early, only into an idle slot (`startCountsBesideScan`).
+ */
+type IdleOnlyEntry = <TRead>(enter: () => Promise<TRead>) => Promise<TRead>;
+
+const enterNow: IdleOnlyEntry = async (enter) => await enter();
+
+/** The reads that start at the plan: the scan's first and the counts' first. */
+const EARLY_COUNTS_READS = 2;
+
+/**
+ * The ranked counts of a call of one phrasing start with the scan instead of
+ * after the page, when the engine queue has room for the scan's first read
+ * and the counts' at once, behind no one (`hasRoom`, read from the queue's
+ * state, never by entering it). Otherwise they wait in the queue and press on
+ * other callers' reads, so they are read after the page, as before, and so
+ * are those of a call of several phrasings, whose scans fill the queue. They
+ * are bounded from where they would have started (`startBoundedRequestStep`),
+ * so they are abandoned no sooner than there.
+ *
+ * Started at the plan, they still enter the engine queue only once the
+ * scan's first read has (`scanEntered`): within one caller the queue admits
+ * reads in the order they entered, so the scan is never behind its own
+ * counts when the queue is full of other callers' reads.
+ *
+ * And an early count read never queues: each one enters only when the queue
+ * has a free slot and nobody waiting at that moment (`idleOnly`); otherwise
+ * it waits until the counts are due, where they start today, and goes the
+ * way it goes today. Early counts only ever use capacity nobody waits for.
+ */
+export const startCountsBesideScan = <T>({
+  plan,
+  read,
+  scanEntered,
+  hasRoom,
+  onEarlyRead,
+}: {
+  plan: RankedSearchPlan | null;
+  read: (
+    plan: RankedSearchPlan,
+    idleOnly: IdleOnlyEntry,
+  ) => (signal: AbortSignal) => Promise<T>;
+  scanEntered: Promise<undefined>;
+  hasRoom: (reads: number) => boolean;
+  /** Told of each count read that entered an idle slot before it was due. */
+  onEarlyRead?: (() => void) | undefined;
+}) =>
+  plan !== null &&
+  caseLawSearchCallPhrasings() === 1 &&
+  hasRoom(EARLY_COUNTS_READS)
+    ? startBoundedRequestStep(
+        async (signal, due) => {
+          await settledOrStopped(scanEntered, signal);
+          const idleOnly: IdleOnlyEntry = async (enter) => {
+            // Checked and entered in one turn: nothing can take the slot
+            // between them.
+            if (hasRoom(1)) {
+              onEarlyRead?.();
+            } else {
+              await settledOrStopped(due, signal);
+            }
+            return await enter();
+          };
+          return await read(plan, idleOnly)(signal);
+        },
+        { label: "case-law-term-decision-counts" },
+      )
+    : null;
+
+/** Where the ranked counts started, for the stage record. */
+export const rankedCountsStartOf = (
+  plan: RankedSearchPlan | null,
+  early: unknown,
+): RankedCountsStart => {
+  if (plan === null) {
+    return RANKED_COUNTS_START.none;
+  }
+  return early === null
+    ? RANKED_COUNTS_START.afterPage
+    : RANKED_COUNTS_START.plan;
+};
+
+/** Waits for `ahead`, or until `signal` stops the wait, failing then. */
+const settledOrStopped = async (
+  ahead: Promise<undefined>,
+  signal: AbortSignal,
+): Promise<void> => {
+  signal.throwIfAborted();
+  await Promise.race([
+    ahead,
+    new Promise<void>((resolve) => {
+      signal.addEventListener(
+        "abort",
+        () => {
+          resolve();
+        },
+        { once: true },
+      );
+    }),
+  ]);
+  signal.throwIfAborted();
+};
+
+/**
  * Whether a page reads the facets and total: only a first page describes its
- * result set, and only for a caller that keeps the description.
+ * result set, and only for a request that names its facets.
  */
 const readsResultSetDescription = (
   body: SearchDecisionsBody,
   isFirstPage: boolean,
-): boolean => isFirstPage && body.describeResultSet !== false;
+): boolean => describedFacetsOf(body, isFirstPage) !== null;
 
 type SearchCorpusIndexDecisionsOptions = {
   signal?: AbortSignal | undefined;
@@ -3906,6 +4063,8 @@ export const searchCorpusIndexDecisions = async (
       hitsReturned,
       pageRowsRead,
       queryClass,
+      rankedCountsEarlyReads: trace.rankedCountsEarlyReads,
+      rankedCountsStart: trace.rankedCountsStart,
       time: caseLawSearchTimeAccount(trace, totalMs),
       totalMs,
       ...scan,
@@ -4269,6 +4428,45 @@ export const searchCorpusIndexDecisions = async (
     };
   });
 
+  const countsPlan = rankedCountsPlanOf(reads.plan, body, isFirstPage);
+  const readRankedCounts =
+    (rankedPlan: RankedSearchPlan, idleOnly: IdleOnlyEntry = enterNow) =>
+    async (stepSignal: AbortSignal) =>
+      await readRankedTermDecisionCounts({
+        aggregate: async (input) =>
+          await idleOnly(
+            async () =>
+              await corpusEngineReads(
+                serving.cluster,
+                CORPUS_ENGINE_REQUEST_KIND.counts,
+              ).aggregate(input),
+          ),
+        observer,
+        signal: stepSignal,
+        indexId,
+        filter: route.aggregationFilter,
+        decisionCountField,
+        plan: rankedPlan,
+        limit,
+        // The call's shared counts, early or after the page alike.
+        ...sharedTermCounts,
+        cluster: serving.cluster,
+      });
+  // Abandoned on every way out of this search.
+  // Resolved when the scan's first read has entered the engine queue, or the
+  // scan has settled without one.
+  const scanEntered = Promise.withResolvers<undefined>();
+  using earlyCounts = startCountsBesideScan({
+    plan: countsPlan,
+    read: readRankedCounts,
+    scanEntered: scanEntered.promise,
+    hasRoom: (count) => corpusSearchHasRoomFor(serving.cluster, count),
+    onEarlyRead: () => {
+      trace.rankedCountsEarlyReads += 1;
+    },
+  });
+  trace.rankedCountsStart = rankedCountsStartOf(countsPlan, earlyCounts);
+
   // The strict page and the relaxed top-up are the same scan over different
   // queries; `omit` names decisions the relaxed one must leave out, and its
   // signal ends the scan when the top-up's own budget runs out.
@@ -4375,43 +4573,93 @@ export const searchCorpusIndexDecisions = async (
             };
       },
     });
+  // The result set's description, when the request names its facets.
+  // Stamped where it resolves rather than after the phase: the reader waits on
+  // the slower arm, and which arm that was is the whole point of the pair.
+  const readDescription = async (armStartedAt: number) => {
+    const outcome = await readCaseLawSearchFacets({
+      signal,
+      observer,
+      body,
+      serving,
+      courtWeights,
+      decisionCountField,
+      indexId,
+      aggregationFilter: route.aggregationFilter,
+      queryFor: reads.facetQueryFor,
+      readSourceRegistry,
+      recordCacheOutcome: (cacheOutcome) => {
+        facetCache = cacheOutcome;
+      },
+      timeDbRead: async (run) =>
+        await dbTimer.time(CASE_LAW_SEARCH_DB_READ.sourceRegistry, run),
+      totalQuery: reads.totalQuery,
+    });
+    facetMs = performance.now() - armStartedAt;
+    trace.facetMs = facetMs;
+    return outcome;
+  };
+
+  // The description alone: no page is scanned. A description the engine
+  // could not read is a refusal here, not an empty rail, so the reader is
+  // told it can retry rather than shown no filters.
+  const answerDescriptionOnly = async () => {
+    trace.phase = "scan_and_facets";
+    const outcome = readsResultSetDescription(body, isFirstPage)
+      ? await stages.time(
+          CASE_LAW_SEARCH_STAGE.scanAndFacets,
+          async () => await readDescription(performance.now()),
+        )
+      : ({ status: "skipped" } as const);
+    if (outcome.status === "unavailable") {
+      return searchIndexUnavailableResponse(
+        new Error("Case-law search description unavailable"),
+      );
+    }
+    report(0, emptyCorpusIndexScan());
+    const read = outcome.status === "available" ? outcome.read : null;
+    return projectCaseLawSearchResponse(
+      {
+        hits: [],
+        facets: read?.facets ?? null,
+        total: read?.total ?? SEARCH_TOTAL_NOT_COUNTED,
+        nextCursor: null,
+        phases: LOOKUP_PHASES,
+        pageReach: SEARCH_PAGE_REACH.REACHED,
+        ...searchAnswer({
+          body,
+          interpretation,
+          hitCount: 0,
+          countsResultSet: false,
+        }),
+      },
+      decisionHeadnoteMaxChars(body.headnotePresentation),
+    );
+  };
+  if (body.describeOnly === true) {
+    return await answerDescriptionOnly();
+  }
+
   // Both reads start inside the stage, so every call they make is in it.
   trace.phase = "scan_and_facets";
   const [searchPage, facetsAndTotal] = await stages.time(
     CASE_LAW_SEARCH_STAGE.scanAndFacets,
     async () => {
       const concurrentStartedAt = performance.now();
-      const pageRead = readTextPage(reads.excerptQuery, limit, null).then(
-        (read) => {
-          trace.scanSettled = true;
-          return read;
+      const pageRead = runWithCorpusAdmissionEntrySink(
+        () => {
+          scanEntered.resolve(undefined);
         },
-      );
-      // Stamped where it resolves rather than after the phase: the reader waits on
-      // the slower arm, and which arm that was is the whole point of the pair.
+        async () => await readTextPage(reads.excerptQuery, limit, null),
+      ).then((read) => {
+        scanEntered.resolve(undefined);
+        trace.scanSettled = true;
+        return read;
+      });
       const facetRead = readsResultSetDescription(body, isFirstPage)
-        ? readCaseLawSearchFacets({
-            signal,
-            observer,
-            body,
-            serving,
-            courtWeights,
-            decisionCountField,
-            indexId,
-            aggregationFilter: route.aggregationFilter,
-            queryFor: reads.facetQueryFor,
-            readSourceRegistry,
-            recordCacheOutcome: (outcome) => {
-              facetCache = outcome;
-            },
-            timeDbRead: async (run) =>
-              await dbTimer.time(CASE_LAW_SEARCH_DB_READ.sourceRegistry, run),
-            totalQuery: reads.totalQuery,
-          }).then((outcome) => {
-            facetMs = performance.now() - concurrentStartedAt;
-            trace.facetMs = facetMs;
-            return outcome.status === "available" ? outcome.read : null;
-          })
+        ? readDescription(concurrentStartedAt).then((outcome) =>
+            outcome.status === "available" ? outcome.read : null,
+          )
         : null;
       return await Promise.all([pageRead, facetRead]);
     },
@@ -4745,37 +4993,30 @@ export const searchCorpusIndexDecisions = async (
   const readCountsIfDue =
     async (): Promise<RelaxedTopUpOutcome<TermDecisionCounts> | null> => {
       const rankedPlan = reads.plan;
-      // Counts the engine could take only past a row filter are not reported.
-      if (!aggregationsApplyEveryFilter(body)) {
+      // Read for a caller that reads them, and never past a row filter the
+      // engine could not take.
+      if (
+        body.termDecisionCounts !== true ||
+        !aggregationsApplyEveryFilter(body)
+      ) {
         return null;
       }
       if (rankedPlan !== null) {
         // Under the same sub-budget as the passage path's counts: they only
         // explain a short page, so they never hold the page past it.
-        return isFirstPage && rankedPlan.words.length >= 2
+        if (earlyCounts !== null) {
+          return rankedCountsOutcome(
+            await earlyCounts.settle({
+              budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
+            }),
+          );
+        }
+        return countsPlan !== null
           ? rankedCountsOutcome(
-              await runBoundedRequestStep(
-                async (stepSignal) =>
-                  await readRankedTermDecisionCounts({
-                    aggregate: corpusEngineReads(
-                      serving.cluster,
-                      CORPUS_ENGINE_REQUEST_KIND.counts,
-                    ).aggregate,
-                    observer,
-                    signal: stepSignal,
-                    indexId,
-                    filter: route.aggregationFilter,
-                    decisionCountField,
-                    plan: rankedPlan,
-                    limit,
-                    ...sharedTermCounts,
-                    cluster: serving.cluster,
-                  }),
-                {
-                  label: "case-law-term-decision-counts",
-                  budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
-                },
-              ),
+              await runBoundedRequestStep(readRankedCounts(countsPlan), {
+                label: "case-law-term-decision-counts",
+                budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
+              }),
             )
           : null;
       }
@@ -4813,11 +5054,13 @@ export const searchCorpusIndexDecisions = async (
     });
   // Each arm's own time is reported beside the stage's, which is the slower
   // of the two.
+  // An arm started before the stage (the counts beside the scan) is timed
+  // from its own start.
   const timedArm = async <TArm>(
     arm: "countsMs" | "topUpMs",
     run: () => Promise<TArm>,
+    armStartedAt = performance.now(),
   ): Promise<TArm> => {
-    const armStartedAt = performance.now();
     const value = await run();
     trace.arms[arm] = performance.now() - armStartedAt;
     return value;
@@ -4836,7 +5079,7 @@ export const searchCorpusIndexDecisions = async (
                 }).then(relaxedTopUpOutcome),
             )
           : null,
-        timedArm("countsMs", readCountsIfDue),
+        timedArm("countsMs", readCountsIfDue, earlyCounts?.startedAt),
       ]),
   );
   const { value: relaxed, completion: partialMatches } = settledRelaxedTopUp(

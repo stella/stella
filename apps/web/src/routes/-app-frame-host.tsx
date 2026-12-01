@@ -24,6 +24,7 @@ import {
   visitorChanged,
 } from "@/routes/-app-frame.logic";
 import type { AppFrameAudience } from "@/routes/-app-frame.logic";
+import { AuthFrameNote } from "@/routes/-auth-frame-note";
 import {
   AuthFrameShell,
   AuthPickersPending,
@@ -243,6 +244,7 @@ export const AppFrameHost = ({ children, frames }: AppFrameHostProps) => {
     case "auth":
       return (
         <AuthFrameShell
+          note={<AuthFrameNote />}
           pickers={
             <Suspense fallback={<AuthPickersPending />}>
               <AuthFramePickers />

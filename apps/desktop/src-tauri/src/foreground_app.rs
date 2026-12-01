@@ -230,6 +230,31 @@ pub fn current(_app: &AppHandle) -> Option<ForegroundApp> {
   None
 }
 
+/// What holds the foreground, for a feature that attributes time to it.
+pub enum Front {
+  App(ForegroundApp),
+  /// A Windows shell window that takes the foreground for a moment on a
+  /// click; the app in use before it still is.
+  #[cfg_attr(
+    not(target_os = "windows"),
+    allow(dead_code, reason = "only Windows has passing shell windows")
+  )]
+  Passing,
+  Unknown,
+}
+
+/// [`current`], telling a passing shell window apart from an app.
+pub fn front(app: &AppHandle) -> Front {
+  #[cfg(target_os = "windows")]
+  if winsafe::HWND::GetForegroundWindow()
+    .and_then(|window| window.GetClassName().ok())
+    .is_some_and(|class| stella_desktop_macos::is_transient_shell_window_class(&class))
+  {
+    return Front::Passing;
+  }
+  current(app).map_or(Front::Unknown, Front::App)
+}
+
 /// Which of an app's windows is in front, as the system (not the app)
 /// tells it, so it answers while the app is busy. Comparable only within
 /// one run of the process that owns it.

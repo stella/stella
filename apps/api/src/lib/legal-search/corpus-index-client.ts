@@ -2566,6 +2566,19 @@ const searchAdmissions = new Map<QuickwitCluster, CorpusSearchAdmissionGate>();
  * The longest wait a corpus read arriving now should expect, across this
  * process's search queues; zero until a queue has seen enough reads to say.
  */
+/**
+ * Whether `reads` more search reads would each start at once on this
+ * process's engine queue for `cluster`, behind no one (`hasRoomFor` of its
+ * admission). Read from the queue's state; no request is made.
+ */
+export const corpusSearchHasRoomFor = (
+  cluster: QuickwitCluster,
+  reads: number,
+): boolean => {
+  getCorpusIndexClient(cluster);
+  return searchAdmissions.get(cluster)?.hasRoomFor(reads) ?? true;
+};
+
 export const estimatedCorpusSearchWaitMs = (): number =>
   Math.max(
     0,

@@ -19,6 +19,8 @@ declare module "@tanstack/react-router" {
     presentation?: RoutePresentation;
     /** What the route's page does with the inspector when it is entered. */
     inspector?: RouteInspectorEntry;
+    /** A note the sign-in frame shows beside the page, under its tagline. */
+    authFrameNote?: "professionalUse";
   }
 }
 

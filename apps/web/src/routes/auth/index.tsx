@@ -16,14 +16,18 @@ const searchSchema = routeSearchSchema({
   redirectTo: v.optional(v.pipe(v.string(), v.transform(normalizeRedirectTo))),
   // A link can open the page on the password form (`?method=password`).
   method: v.optional(v.literal(SIGN_IN_ENTRY_METHOD.password)),
-  // Direct SP-initiated SSO launch URL (`?sso=<providerId>`).
+  // An organization's own sign-in link (`?sso=<providerId>`), or
+  // `?sso=required` for the signed-in member's organization.
   sso: v.optional(v.string()),
   // Error code returned by the SSO callback redirect.
   error: v.optional(v.string()),
 });
 
 export const Route = createFileRoute("/auth/")({
-  staticData: { presentation: routePresentation({ type: "none" }) },
+  staticData: {
+    presentation: routePresentation({ type: "none" }),
+    authFrameNote: "professionalUse",
+  },
   validateSearch: searchSchema,
   beforeLoad: ({ context, location, search }) => {
     if (context.session && !search.sso && !search.error) {

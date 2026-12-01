@@ -19,6 +19,7 @@ import type {
   PublicSsoProviderOption,
   SsoProtocol,
 } from "@stll/api-contract/sso";
+import { ORGANIZATION_LOGO_RULES } from "@stll/auth-model";
 import { declareFingerprintFields } from "@stll/errors";
 import { slugify } from "@stll/text-normalize";
 
@@ -40,13 +41,16 @@ import {
 import { readBounded } from "@/api/lib/db/read-bounded";
 import {
   admitNewSsoOidcConfig,
-  admitSsoSamlConfig,
+  admitNewSsoSamlConfig,
+  SAML_NAME_ID_FORMAT,
 } from "@/api/lib/db/sso-provider-config";
+import type { SamlNameIdFormat } from "@/api/lib/db/sso-provider-config";
 import {
   countOrganizationActiveSeats,
   listOrganizationPendingSsoMembers,
 } from "@/api/lib/db/sso-provisioning";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
 const domainTxtInstruction = (domain: string, token: string) => ({
@@ -69,12 +73,32 @@ const MAX_ACCOUNT_SSO_ROWS = 200;
 /** Entra ID's SAML issuer: its security token service, one per tenant. */
 const ENTRA_SAML_ISSUER =
   /^https:\/\/sts\.windows\.net\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/$/iu;
+/** Okta's SAML issuer: one per app integration. */
+const OKTA_SAML_ISSUER = /^http:\/\/www\.okta\.com\/[A-Za-z0-9]+$/u;
+/** Google Workspace's SAML issuer: one per Workspace account. */
+const GOOGLE_SAML_ISSUER =
+  /^https:\/\/accounts\.google\.com\/o\/saml2\?idpid=[A-Za-z0-9]+$/u;
+
+/** The identity provider product a SAML issuer belongs to. */
+type SamlProviderFamily = "entra" | "okta" | "google" | "other";
+
+const samlProviderFamily = (issuer: string): SamlProviderFamily => {
+  if (ENTRA_SAML_ISSUER.test(issuer)) {
+    return "entra";
+  }
+  if (OKTA_SAML_ISSUER.test(issuer)) {
+    return "okta";
+  }
+  if (GOOGLE_SAML_ISSUER.test(issuer)) {
+    return "google";
+  }
+  return "other";
+};
 
 /**
  * The plugin's SAML attribute mapping for Entra ID: the claim URIs Entra ID
- * sends by default, and keeps sending when an admin adds unnamespaced
- * claims. Other issuers keep the plugin's defaults (`email`, `givenName`,
- * `surname`, `displayName`). The email still falls back to the Name ID.
+ * sends by default. Other issuers keep the plugin's defaults (`email`,
+ * `givenName`, `surname`, `displayName`).
  */
 const ENTRA_SAML_MAPPING = {
   email: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/emailaddress",
@@ -82,6 +106,43 @@ const ENTRA_SAML_MAPPING = {
   lastName: "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/surname",
   name: "http://schemas.microsoft.com/identity/claims/displayname",
 } as const;
+
+type SamlFamilySettings = {
+  /**
+   * The Name ID format the AuthnRequest asks for and the SP metadata
+   * advertises. The Name ID is the account's key, so it must name the person
+   * for good; the email address comes from the email attribute.
+   */
+  identifierFormat: SamlNameIdFormat;
+  /** The attribute mapping; null keeps the plugin's defaults. */
+  mapping: typeof ENTRA_SAML_MAPPING | null;
+};
+
+/**
+ * What a settings-created SAML provider asks each identity provider family
+ * for, and how it reads the attributes.
+ *
+ * - Entra ID honours the requested format over the app's own Name ID setting
+ *   and, asked for `persistent`, "issues the NameID claim as a pairwise
+ *   identifier", one that "can be revoked, but is never reassigned" (single
+ *   sign-on SAML protocol). That holds with the app's default claims, whose
+ *   Name ID is the user principal name, so an admin need not change it.
+ * - Okta requires the app's Name ID format to match a requested one; its
+ *   guide sets `Persistent` with the immutable Okta user ID.
+ * - Google Workspace offers the primary email as its only built-in Name ID,
+ *   in the email-address format its guide sets.
+ * - Any other provider is asked for a persistent identifier, as its guide
+ *   says.
+ */
+const SAML_FAMILY_SETTINGS = {
+  entra: {
+    identifierFormat: SAML_NAME_ID_FORMAT.persistent,
+    mapping: ENTRA_SAML_MAPPING,
+  },
+  okta: { identifierFormat: SAML_NAME_ID_FORMAT.persistent, mapping: null },
+  google: { identifierFormat: SAML_NAME_ID_FORMAT.emailAddress, mapping: null },
+  other: { identifierFormat: SAML_NAME_ID_FORMAT.persistent, mapping: null },
+} as const satisfies Record<SamlProviderFamily, SamlFamilySettings>;
 
 export class SsoManagementError extends TaggedError("sso_management_error")<{
   message: string;
@@ -450,6 +511,8 @@ export const createOrganizationSamlProvider = async (
   const providerId =
     params.providerId?.trim() || generateProviderId(params.displayName);
   const acsUrl = params.urls.acsUrlFor(providerId);
+  const family: SamlFamilySettings =
+    SAML_FAMILY_SETTINGS[samlProviderFamily(normalizedIssuer)];
   const samlConfigJson = JSON.stringify({
     issuer: normalizedIssuer,
     entryPoint: normalizedEntryPoint,
@@ -458,9 +521,8 @@ export const createOrganizationSamlProvider = async (
     wantAssertionsSigned: true,
     overrideUserInfo: false,
     allowIdpInitiated: false,
-    ...(ENTRA_SAML_ISSUER.test(normalizedIssuer)
-      ? { mapping: ENTRA_SAML_MAPPING }
-      : {}),
+    identifierFormat: family.identifierFormat,
+    ...(family.mapping === null ? {} : { mapping: family.mapping }),
     idpMetadata: {
       entityID: normalizedIssuer,
       singleSignOnService: [
@@ -476,7 +538,7 @@ export const createOrganizationSamlProvider = async (
     },
   });
 
-  const admitted = admitSsoSamlConfig(samlConfigJson);
+  const admitted = admitNewSsoSamlConfig(samlConfigJson);
   if (admitted.isErr()) {
     return Result.err(
       new SsoManagementError({
@@ -976,6 +1038,63 @@ export const deleteOrganizationSsoDomain = async (
     return Result.ok(row);
   });
 
+type PublicOrganizationIdentity = Pick<
+  PublicSsoProviderOption,
+  "organizationName" | "organizationLogo"
+>;
+
+const NO_PUBLIC_ORGANIZATION_IDENTITY = {
+  organizationName: null,
+  organizationLogo: null,
+} as const satisfies PublicOrganizationIdentity;
+
+/**
+ * An uploaded logo as the sign-in screen may show it: only a raster data URL
+ * the upload rules admit, so a value stored before those rules (or an SVG)
+ * never reaches an unauthenticated page.
+ */
+const publicOrganizationLogo = (logo: string | null): string | null =>
+  logo !== null &&
+  logo.length <= ORGANIZATION_LOGO_RULES.maxLength &&
+  ORGANIZATION_LOGO_RULES.pattern.test(logo)
+    ? logo
+    : null;
+
+/**
+ * The name and logo a sign-in screen shows for an organization. Callers read
+ * it only for an organization with a verified domain (or for its own
+ * member), the same bar email-domain discovery already sets.
+ */
+const readPublicOrganizationIdentity = async (
+  db: Pick<SsoManagementDb, "select">,
+  organizationId: SafeId<"organization">,
+): Promise<PublicOrganizationIdentity> => {
+  const rows = await db
+    .select({ name: organization.name, logo: organization.logo })
+    .from(organization)
+    .where(eq(organization.id, organizationId))
+    .limit(1);
+  // The provider and domain rows reference the organization by foreign key.
+  const row =
+    rows.at(0) ?? panic("SSO organization row missing for its provider");
+  return {
+    organizationName: row.name,
+    organizationLogo: publicOrganizationLogo(row.logo),
+  };
+};
+
+const toPublicSsoProviderOption = (
+  provider: typeof ssoProvider.$inferSelect,
+  identity: PublicOrganizationIdentity,
+): PublicSsoProviderOption => ({
+  providerId: provider.providerId,
+  displayName: provider.displayName,
+  protocol: protocolOfProvider(provider),
+  brand: identifySsoBrand(provider.issuer),
+  organizationName: identity.organizationName,
+  organizationLogo: identity.organizationLogo,
+});
+
 export const discoverVerifiedSsoProvidersByDomain = async (
   db: SsoManagementDb,
   rawDomain: string,
@@ -1014,13 +1133,19 @@ export const discoverVerifiedSsoProvidersByDomain = async (
       ? providersRead.rows
       : panic("SSO provider list exceeded bounded cap");
 
-  return providers
-    .filter((provider) => splitDomains(provider.domain).includes(domain))
-    .map((provider) => ({
-      providerId: provider.providerId,
-      displayName: provider.displayName,
-      protocol: protocolOfProvider(provider),
-    }));
+  const matching = providers.filter((provider) =>
+    splitDomains(provider.domain).includes(domain),
+  );
+  if (matching.length === 0) {
+    return [];
+  }
+  const identity = await readPublicOrganizationIdentity(
+    db,
+    brandPersistedOrganizationId(verifiedOrgId),
+  );
+  return matching.map((provider) =>
+    toPublicSsoProviderOption(provider, identity),
+  );
 };
 
 export const discoverSsoProviderById = async (
@@ -1032,12 +1157,29 @@ export const discoverSsoProviderById = async (
     .from(ssoProvider)
     .where(eq(ssoProvider.providerId, providerId))
     .limit(1);
+  const provider = providers.at(0);
+  if (provider === undefined) {
+    return [];
+  }
 
-  return providers.map((provider) => ({
-    providerId: provider.providerId,
-    displayName: provider.displayName,
-    protocol: protocolOfProvider(provider),
-  }));
+  const verifiedDomains = await db
+    .select({ id: organizationSsoDomain.id })
+    .from(organizationSsoDomain)
+    .where(
+      and(
+        eq(organizationSsoDomain.organizationId, provider.organizationId),
+        isNotNull(organizationSsoDomain.verifiedAt),
+      ),
+    )
+    .limit(1);
+  const identity =
+    verifiedDomains.length === 0
+      ? NO_PUBLIC_ORGANIZATION_IDENTITY
+      : await readPublicOrganizationIdentity(
+          db,
+          brandPersistedOrganizationId(provider.organizationId),
+        );
+  return [toPublicSsoProviderOption(provider, identity)];
 };
 
 export const listOrganizationSsoProvidersForMember = async (
@@ -1076,11 +1218,13 @@ export const listOrganizationSsoProvidersForMember = async (
         ? providersRead.rows
         : panic("SSO provider list exceeded bounded cap");
 
-    return providers.map((provider) => ({
-      providerId: provider.providerId,
-      displayName: provider.displayName,
-      protocol: protocolOfProvider(provider),
-    }));
+    const identity = await readPublicOrganizationIdentity(
+      tx,
+      params.organizationId,
+    );
+    return providers.map((provider) =>
+      toPublicSsoProviderOption(provider, identity),
+    );
   });
 
 /**
