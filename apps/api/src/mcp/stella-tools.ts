@@ -15,6 +15,7 @@ import { publicCaseLawCountry } from "@stll/api-contract/case-law-launch-readine
 import {
   DECISION_TEXT_FIELD_KEYS,
   DECISION_TEXT_SOURCE,
+  type DecisionBodyUnavailableReason,
   TEXT_FIELD_TYPE,
 } from "@stll/api-contract/case-law-text-field";
 import { parseDecisionQuery } from "@stll/api-contract/decision-query-intent";
@@ -28,6 +29,10 @@ import {
 import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
 import { mapWithConcurrency } from "@stll/concurrency";
 import { COUNTRY_CODES } from "@stll/country-codes";
+import {
+  decisionBodyContent,
+  decisionDrawnBlocks,
+} from "@stll/decision-reader/reader-text-pieces.logic";
 import { decisionParagraphNumbering } from "@stll/legal-ast/court-paragraph-number";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { corpusTokens } from "@stll/legal-morphology/corpus-tokens";
@@ -2373,6 +2378,41 @@ const decisionStaticFields = ({
   };
 };
 
+const DECISION_BODY_ABSENCE_TEXT = {
+  absent:
+    "This decision has no judgment body in this corpus; its publisher metadata and citations remain available.",
+  emptyPayload:
+    "The stored payload has no rendered judgment body; publisher top matter, metadata and citations remain available.",
+  readFailed:
+    "The stored judgment body could not be read right now. Retry this decision later; metadata and citations remain available.",
+  pending:
+    "The judgment body is pending and this deployment cannot fetch it; metadata and citations remain available.",
+  unavailable:
+    "The publisher's judgment body is not available from this corpus; metadata and citations remain available.",
+} satisfies Record<DecisionBodyUnavailableReason, string>;
+
+/** Keep AST text behavior while including the reader's plaintext fallback. */
+const decisionBodyText = (read: ReadCaseLawDecisionSuccess) => {
+  const ast = parseCachedDecisionAst(read.documentAst);
+  const projection = decisionBodyContent({
+    ast,
+    caseNumberType: read.caseNumberType,
+    fulltext: read.fulltext,
+    textFields: read.textFields,
+  });
+  const parsedBlocks = ast?.blocks ?? null;
+  const selectedBlocks =
+    projection.content.type === "fulltext"
+      ? decisionDrawnBlocks(projection)
+      : parsedBlocks;
+  const astText =
+    selectedBlocks === null
+      ? null
+      : toPlainCorpusText({ blocks: selectedBlocks, fulltext: null });
+  const blocks = astText !== null && astText.length > 0 ? selectedBlocks : null;
+  return { blocks, text: blocks === null ? read.fulltext : astText };
+};
+
 /** Why an entry has no text, when it has none; see the projection. */
 const decisionTextAbsence = (
   read: ReadCaseLawDecisionSuccess,
@@ -2386,13 +2426,22 @@ const decisionTextAbsence = (
   }
   // The licence and the missing document are different answers, and a
   // caller that conflated them would retry one that will never change.
-  return decisionDocumentState(read, readsSharedCorpus) ===
+  if (
+    decisionDocumentState(read, readsSharedCorpus) !==
     DECISION_DOCUMENT_STATE.unavailable
-    ? {
-        textUnavailableReason:
-          "The publisher's document for this decision is not available from this corpus, so the metadata and citations here are all it carries.",
-      }
-    : {};
+  ) {
+    return {};
+  }
+  const reason = read.bodyUnavailableReason;
+  return {
+    ...(reason === undefined || reason === null
+      ? {}
+      : { bodyUnavailableReason: reason }),
+    textUnavailableReason:
+      reason === undefined || reason === null
+        ? "The publisher's document for this decision is not available from this corpus, so the metadata and citations here are all it carries."
+        : DECISION_BODY_ABSENCE_TEXT[reason],
+  };
 };
 
 const decisionItemResult = ({
@@ -2428,18 +2477,11 @@ const decisionItemResult = ({
   // readable; allowsDerivedAi additionally gates feeding full text to a
   // model, which is exactly this tool's context.
   const aiTextAllowed = decisionBodyAllowsDerivedAi(read);
-  const parsedBlocks = aiTextAllowed
-    ? (parseCachedDecisionAst(read.documentAst)?.blocks ?? null)
-    : null;
-  const astText =
-    parsedBlocks === null
-      ? null
-      : toPlainCorpusText({ blocks: parsedBlocks, fulltext: null });
-  const blocks = astText !== null && astText.length > 0 ? parsedBlocks : null;
-  // The reader renders AST blocks: use that same text for passage anchors
-  // and every verbatim outline heading. Empty AST text falls back to fulltext.
-  const readableText = blocks === null ? read.fulltext : astText;
-  const plainText = aiTextAllowed ? readableText : null;
+  const selected = aiTextAllowed
+    ? decisionBodyText(read)
+    : { blocks: null, text: null };
+  const blocks = selected.blocks;
+  const plainText = selected.text;
   const text = plainText === null || plainText.length === 0 ? null : plainText;
   const url = caseLawDecisionAppUrlOf(read);
 
@@ -2552,11 +2594,7 @@ const readableDecisionTextLength = (
   ) {
     return 0;
   }
-  const blocks = parseCachedDecisionAst(read.documentAst)?.blocks ?? null;
-  const astText =
-    blocks === null ? null : toPlainCorpusText({ blocks, fulltext: null });
-  const text = astText !== null && astText.length > 0 ? astText : read.fulltext;
-  return text?.length ?? 0;
+  return decisionBodyText(read).text?.length ?? 0;
 };
 
 /** A typed refusal of one input combination, naming the field to change. */

@@ -45,7 +45,6 @@ const decisionWithText = (text: string) => {
     textWithheldReason: null,
     documentPending: false,
     hasDocument: true,
-    bodyUnavailableReason: null,
     documentReadFailed: false,
     documentUnavailable: false,
     id: decisionId,
@@ -304,19 +303,3 @@ test.each(CITATION_TEXT_INCOMPLETE_REASONS)(
     ).toBe(reason !== "absent_ast");
   },
 );
-
-test("a headnote-only response retains its note and explicit body absence", () => {
-  const text = "Publisher legal sentence.";
-  const response = projectDecisionReader({
-    ...decisionWithText(text),
-    documentAst: null,
-    sections: null,
-    fulltext: "",
-    hasDocument: false,
-    bodyUnavailableReason: "emptyPayload",
-  });
-  expect(schemaIssues(response)).toEqual([]);
-  expect(response.hasDocument).toBe(false);
-  expect(response.bodyUnavailableReason).toBe("emptyPayload");
-  expect(response.textFields.legalSentence).toEqual({ type: "present", text });
-});

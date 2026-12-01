@@ -9,6 +9,9 @@ import {
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
 } from "@stll/case-law-ingestion-core/source-raw-envelope";
+import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
 import { sha256Hex } from "@stll/sha256/bun";
 
 import { databaseRelations } from "@/api/db/database-relations";
@@ -143,6 +146,46 @@ afterAll(async () => {
 });
 
 test("public API and MCP blocks share attachment-to-host body selection and provenance", async () => {
+  const hostNote = "Publisher 📖 headnote: § 1 applies.";
+  const hostAst = {
+    version: 1,
+    source: { system: "fixture", documentId: "host", webUrl: "", printUrl: "" },
+    metadata: {
+      caseNumber: "1 Cdo 1/2026",
+      court: "Nejvyšší soud",
+      ecli: null,
+      decisionDate: null,
+      decisionType: null,
+      keywords: [],
+      statutes: [],
+    },
+    blocks: [
+      {
+        type: "paragraph",
+        role: "headnotes",
+        id: "host-note",
+        anchorId: "p-1",
+        plainText: hostNote,
+        inlines: [{ type: "text", text: hostNote }],
+      },
+    ],
+  } satisfies DocumentAst;
+  await fixture.db
+    .update(caseLawDecisions)
+    .set({ documentAst: hostAst })
+    .where(eq(caseLawDecisions.id, decisionId));
+  const beforeFallback = await readApi();
+  const saved = Object.freeze({
+    blockAnchorId: "p-1",
+    startOffset: hostNote.indexOf("§ 1"),
+    endOffset: hostNote.indexOf("§ 1") + 3,
+    quote: "§ 1",
+    quotePrefix: hostNote.slice(0, hostNote.indexOf("§ 1")),
+    quoteSuffix: hostNote.slice(hostNote.indexOf("§ 1") + 3),
+  });
+  expect(
+    placeReaderMarks([saved], decisionReaderTextPieces(beforeFallback)).placed,
+  ).toEqual([saved]);
   expect((await readApi()).bodySource).toEqual({ textSource: "host" });
   expect(JSON.stringify(await blocks())).not.toContain(collectionText);
   store.put(envBase.S3_BUCKET, key, envelope, SOURCE_RAW_ENVELOPE_CONTENT_TYPE);
@@ -159,6 +202,21 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
     observationOrder: 1n,
   });
   const collected = await readApi();
+  const afterFallback = decisionReaderTextPieces(collected);
+  expect(placeReaderMarks([saved], afterFallback)).toEqual({
+    placed: [saved],
+    orphaned: [],
+  });
+  const savedPiece = afterFallback.find(
+    ({ anchorId }) => anchorId === saved.blockAnchorId,
+  );
+  expect(savedPiece?.text.slice(saved.startOffset, saved.endOffset)).toBe(
+    saved.quote,
+  );
+  expect(new Set(afterFallback.map(({ anchorId }) => anchorId)).size).toBe(
+    afterFallback.length,
+  );
+  expect(savedPiece?.text).toBe(hostNote);
   expect(collected.fulltext).toContain(collectionText);
   expect(collected.documentAst).toHaveProperty("blocks");
   expect(collected.bodySource).toMatchObject({
@@ -181,7 +239,7 @@ test("public API and MCP blocks share attachment-to-host body selection and prov
   // An unreadable stored object is not an empty publisher response.
   await fixture.db
     .update(caseLawDecisions)
-    .set({ fulltext: "" })
+    .set({ fulltext: "", documentAst: null })
     .where(eq(caseLawDecisions.id, decisionId));
   store.objects.delete(`${envBase.S3_BUCKET}/${key}`);
   const failed = await readApi();

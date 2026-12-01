@@ -7,7 +7,10 @@ import {
   APP_READER_TEXT,
   type AppReaderText,
 } from "@stll/case-law-ingestion-core/adapter-manifest";
-import { buildFulltextParagraphBlocks } from "@stll/legal-ast/case-law-reader";
+import {
+  decisionBodyContent,
+  decisionDrawnBlocks,
+} from "@stll/decision-reader/reader-text-pieces.logic";
 import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import { projectionPieces } from "@stll/legal-ast/projection-digest";
@@ -208,10 +211,16 @@ export const readDecisionReaderSource = defineWindowedRead(
           return null;
         }
         let ast = parseCachedDecisionAst(decision.documentAst);
-        // The shared read resolves flat text when no usable AST is stored.
-        // Keep the web reader's fulltext:N anchors across every reader surface.
-        if (ast === null && decision.fulltext) {
-          ast = {
+        const body = decisionBodyContent({
+          ast,
+          caseNumberType: decision.caseNumberType,
+          textFields: decision.textFields,
+          fulltext: decision.fulltext,
+        });
+        // Keep publisher anchors and the same fulltext:N body anchors as the
+        // human reader when structured content contains only top matter.
+        if (body.content.type === "fulltext") {
+          const template = ast ?? {
             version: 1,
             source: {
               system: decision.source.adapterKey,
@@ -228,8 +237,9 @@ export const readDecisionReaderSource = defineWindowedRead(
               keywords: [],
               statutes: [],
             },
-            blocks: buildFulltextParagraphBlocks(decision.fulltext),
+            blocks: [],
           };
+          ast = { ...template, blocks: decisionDrawnBlocks(body) };
         }
         const hostTextAccess = readerTextAccess({
           allowsDerivedAi: decisionBodyAllowsDerivedAi(decision),

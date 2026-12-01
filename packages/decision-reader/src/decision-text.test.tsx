@@ -107,6 +107,54 @@ const decision = {
   },
 } satisfies ReaderDecision;
 
+test("publisher annotations retain accessible activation with a plaintext or absent body", () => {
+  const note = "Publisher headnote.";
+  const topMatter: DocumentAst = {
+    ...ast,
+    blocks: [
+      {
+        type: "paragraph",
+        role: "headnotes",
+        id: "note",
+        anchorId: "note",
+        plainText: note,
+        inlines: [{ type: "text", text: note }],
+      },
+    ],
+  };
+  for (const fulltext of [null, "Judgment plaintext."]) {
+    const markup = renderReaderFixture(
+      <DecisionText
+        decision={{ ...decision, documentAst: topMatter, fulltext }}
+        decisionId={decision.id}
+        isHydrated
+        annotationAnchors={[
+          {
+            id: "saved-note",
+            kind: "comment",
+            blockAnchorId: "note",
+            quote: note,
+            startOffset: 0,
+            endOffset: note.length,
+            color: null,
+            style: null,
+            activationLabel: "Open saved publisher annotation",
+          },
+        ]}
+        onAnnotationActivate={() => undefined}
+        placements={{
+          anchorsByPieceId: {},
+          provisionsByAnchorId: new Map(),
+          failures: [],
+        }}
+      />,
+    );
+    expect(markup).toContain("Open saved publisher annotation");
+    expect(markup).toContain(note);
+    expect(markup).toContain('class="sr-only"');
+  }
+});
+
 test("publisher headings and caption information share one translated disclosure across analysis sections", async () => {
   const { GlobalRegistrator } = await import("@happy-dom/global-registrator");
   GlobalRegistrator.register();

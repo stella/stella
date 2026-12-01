@@ -25,19 +25,11 @@ export const DECISION_BODY_UNAVAILABLE_REASON = {
 export type DecisionBodyUnavailableReason =
   (typeof DECISION_BODY_UNAVAILABLE_REASON)[keyof typeof DECISION_BODY_UNAVAILABLE_REASON];
 
-/** Legacy flags are a projection of the explicit body state. */
+/** Corrected body truth is additive; legacy response flags keep their contract. */
 export const decisionBodyAvailability = (
   bodyUnavailableReason: DecisionBodyUnavailableReason | null,
-) => ({
-  hasDocument: bodyUnavailableReason === null,
+): { bodyUnavailableReason?: DecisionBodyUnavailableReason | null } => ({
   bodyUnavailableReason,
-  documentPending:
-    bodyUnavailableReason === DECISION_BODY_UNAVAILABLE_REASON.pending ||
-    bodyUnavailableReason === DECISION_BODY_UNAVAILABLE_REASON.readFailed,
-  documentReadFailed:
-    bodyUnavailableReason === DECISION_BODY_UNAVAILABLE_REASON.readFailed,
-  documentUnavailable:
-    bodyUnavailableReason === DECISION_BODY_UNAVAILABLE_REASON.unavailable,
 });
 
 export const TEXT_FIELD_TYPE = {

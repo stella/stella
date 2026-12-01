@@ -65,7 +65,7 @@ const DECISION_READER_TEXT_BYTES = {
 } as const satisfies Record<
   Exclude<
     {
-      [Key in keyof ReadableDecision]: ReadableDecision[Key] extends
+      [Key in keyof ReadableDecision]-?: ReadableDecision[Key] extends
         string | null
         ? Key
         : never;

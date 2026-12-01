@@ -28,6 +28,40 @@ const capture = () => {
   return { out, err, writers };
 };
 
+test("case-law body absence remains explicit in CLI JSON and readable output", () => {
+  const reason =
+    "The stored payload has no rendered judgment body; publisher top matter, metadata and citations remain available.";
+  const payload = {
+    items: [
+      {
+        status: "found",
+        decisionId: "fixture-decision",
+        decision: {
+          caseNumber: "1 Cdo 1/2026",
+          bodyUnavailableReason: "emptyPayload",
+          textUnavailableReason: reason,
+        },
+      },
+    ],
+  };
+  const annotation = TOOL_ANNOTATIONS["read_case_law_decision"];
+  expect(annotation).toBeDefined();
+  const plan = buildRenderPlan({
+    payload,
+    itemsKey: annotation?.itemsKey,
+    textPath: annotation?.windowedText?.textPath,
+    singleReadActive: false,
+    columns: annotation?.columns,
+    composite: annotation?.composite,
+  });
+  for (const format of ["json", "table"] as const) {
+    const { out, writers } = capture();
+    renderResult({ plan, format, writers, allActive: false });
+    expect(out.join("")).toContain("emptyPayload");
+    expect(out.join("")).toContain("publisher top matter");
+  }
+});
+
 describe("selectFormat (S4)", () => {
   test("table on a TTY, JSON off a TTY by default", () => {
     expect(selectFormat({ flags: {}, isTTY: true })).toBe("table");

@@ -293,8 +293,23 @@ export const decisionBodyContent = ({
   const bodyBlocks = visibleBlocks.filter(
     (block) => !topMatter.liftedBlockIds.has(block.id),
   );
+  return decisionBodyWithFulltext(
+    { visibleBlocks, topMatter, bodyBlocks },
+    fulltext,
+  );
+};
+
+/** Add a lazy plaintext read without repeating visibility or top-matter scans. */
+export const decisionBodyWithFulltext = (
+  projection: {
+    visibleBlocks: Block[];
+    topMatter: DecisionTopMatter;
+    bodyBlocks: Block[];
+  },
+  fulltext: string | null,
+) => {
   const content = (() => {
-    if (bodyBlocks.length > 0) {
+    if (projection.bodyBlocks.length > 0) {
       return { type: "ast" as const };
     }
     if (fulltext) {
@@ -302,7 +317,7 @@ export const decisionBodyContent = ({
     }
     return { type: "absent" as const };
   })();
-  return { visibleBlocks, topMatter, bodyBlocks, content };
+  return { ...projection, content };
 };
 
 /** Every AST or plaintext block drawn below the reader's field supplements. */

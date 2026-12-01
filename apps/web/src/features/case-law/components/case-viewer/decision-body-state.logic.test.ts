@@ -90,4 +90,20 @@ test("an explicit empty-payload reason survives settled legacy flags", () => {
   );
   expect(reason).toBe(MISSING_BODY_REASON.emptyPayload);
   expect(missingBodyRetryable(reason)).toBe(false);
+  expect(
+    decisionHasNoDocument({
+      hasDocument: true,
+      documentPending: false,
+      documentReadFailed: false,
+      bodyUnavailableReason: reason,
+    }),
+  ).toBe(true);
+  expect(
+    decisionHasNoDocument({
+      hasDocument: false,
+      documentPending: false,
+      documentReadFailed: false,
+      bodyUnavailableReason: null,
+    }),
+  ).toBe(false);
 });

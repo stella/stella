@@ -8,12 +8,27 @@ import type { ReaderDecision } from "./reader-types";
 export const decisionHasNoDocument = (
   decision: Pick<
     ReaderDecision & { hasDocument: boolean },
-    "hasDocument" | "documentReadFailed" | "documentPending"
+    | "hasDocument"
+    | "documentReadFailed"
+    | "documentPending"
+    | "bodyUnavailableReason"
   >,
-): boolean =>
-  !decision.hasDocument &&
-  !decision.documentReadFailed &&
-  !decision.documentPending;
+): boolean => {
+  if (decision.bodyUnavailableReason !== undefined) {
+    return (
+      decision.bodyUnavailableReason !== null &&
+      decision.bodyUnavailableReason !==
+        DECISION_BODY_UNAVAILABLE_REASON.pending &&
+      decision.bodyUnavailableReason !==
+        DECISION_BODY_UNAVAILABLE_REASON.readFailed
+    );
+  }
+  return (
+    !decision.hasDocument &&
+    !decision.documentReadFailed &&
+    !decision.documentPending
+  );
+};
 
 /**
  * Why a decision is on screen without its text.

@@ -1,0 +1,376 @@
+import { panic, Result } from "better-result";
+import { afterAll, expect, test } from "bun:test";
+import { drizzle } from "drizzle-orm/pglite";
+import * as v from "valibot";
+
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import { decisionReaderTextPieces } from "@stll/decision-reader/reader-text-pieces.logic";
+import type { DocumentAst } from "@stll/legal-ast/document-ast";
+import { placeReaderMarks } from "@stll/legal-ast/reader-text-quote";
+import { createTestState } from "@stll/test-state";
+
+import type { SafeId } from "@/api/lib/branded-types";
+import type { CaseLawPublicReadTransaction } from "@/api/lib/case-law-public-read-db";
+import type { AuthorizedMcpRequestContext } from "@/api/mcp/write-tool-authority";
+
+// The shared preload disables corpus reads. Set the isolated file's mode
+// before loading any env-bound owner; no response or storage helper is mocked.
+const testState = createTestState({ file: import.meta.path, config: {} });
+testState.setEnv("CORPUS_STORAGE_MODE", "dual-write");
+const { databaseRelations } = await import("@/api/db/database-relations");
+const { caseLawDecisions, caseLawSources } = await import("@/api/db/schema");
+const { readDecisionHandler } =
+  await import("@/api/handlers/case-law/decisions/get");
+const {
+  decisionDocumentState,
+  hydrateDecisionPayload,
+  readGatedDecisionWithDocument,
+  STORED_ONLY_DOCUMENT_HYDRATION,
+} = await import("@/api/handlers/case-law/decisions/get-deferred-document");
+const { projectDecisionReader, readDecisionSuccessResponseSchema } =
+  await import("@/api/handlers/case-law/decisions/read-response");
+const { createSafeId } = await import("@/api/lib/branded-types");
+const { caseLawPublicReadDb } =
+  await import("@/api/lib/case-law-public-read-db");
+const { withRedistributableSubject } =
+  await import("@/api/lib/case-law/public-subject");
+const { READ_CASE_LAW_DECISION_PROJECTION } =
+  await import("@/api/lib/chat/projections");
+const { writeCorpusDocument } =
+  await import("@/api/lib/legal-search/corpus-storage");
+const { STELLA_TOOL_SET } = await import("@/api/mcp/stella-tools");
+const { caseLawSourceRow } =
+  await import("@/api/tests/helpers/case-law-source-row");
+const { startFakeS3 } = await import("@/api/tests/helpers/fake-s3");
+const { asTestRaw } = await import("@/api/tests/helpers/test-tool-set");
+const { createTestPglite, withPublicLawReaderRole } =
+  await import("@/api/tests/pglite-test-db");
+
+const sourceId = createSafeId<"caseLawSource">();
+const headnote = "Publisher 📖 headnote: § 1 applies.";
+const judgment = "The court gives its reasons in this judgment.";
+const ast = (body: boolean): DocumentAst => ({
+  version: 1,
+  source: {
+    system: "fixture",
+    documentId: "publisher-document",
+    webUrl: "",
+    printUrl: "",
+  },
+  metadata: {
+    caseNumber: "1 Cdo 1/2026",
+    court: "Nejvyšší soud",
+    ecli: null,
+    decisionDate: null,
+    decisionType: null,
+    keywords: [],
+    statutes: [],
+  },
+  blocks: [
+    {
+      type: "paragraph",
+      role: "headnotes",
+      id: "publisher-note",
+      anchorId: "publisher-note",
+      plainText: headnote,
+      inlines: [{ type: "text", text: headnote }],
+    },
+    ...(body
+      ? [
+          {
+            type: "paragraph" as const,
+            id: "judgment",
+            anchorId: "judgment",
+            plainText: judgment,
+            inlines: [{ type: "text" as const, text: judgment }],
+          },
+        ]
+      : []),
+  ],
+});
+
+let client: Awaited<ReturnType<typeof createTestPglite>>;
+let db: ReturnType<typeof makeDb>;
+let store: ReturnType<typeof startFakeS3>;
+const makeDb = (connection: Awaited<ReturnType<typeof createTestPglite>>) =>
+  drizzle({ client: connection, relations: databaseRelations });
+const readPublic = async <T>(
+  read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
+) =>
+  await withPublicLawReaderRole(
+    db,
+    async (tx) => await read(asTestRaw<CaseLawPublicReadTransaction>(tx)),
+  );
+const caseLawDb = Object.assign(readPublic, caseLawPublicReadDb);
+const read = async (id: SafeId<"caseLawDecision">) => {
+  const response = await withRedistributableSubject(
+    caseLawDb,
+    "pages",
+    { kind: "id", id },
+    async (subject) => await readDecisionHandler({ subject }),
+  );
+  if (response === null || !("bodySource" in response)) {
+    return panic("Expected a public decision response");
+  }
+  expect(
+    v.safeParse(
+      readDecisionSuccessResponseSchema,
+      projectDecisionReader(response),
+    ).success,
+  ).toBe(true);
+  return response;
+};
+
+// timeout: constructing the embedded database and its role policies is bounded setup, not a request wait.
+testState.beforeAll(async () => {
+  client = await createTestPglite();
+  db = makeDb(client);
+  store = startFakeS3();
+  await db
+    .insert(caseLawSources)
+    .values(caseLawSourceRow({ id: sourceId, adapterKey: ADAPTER_KEYS.CZ_NS }));
+}, 120_000);
+afterAll(async () => {
+  store.stop();
+  await client.close();
+});
+
+const cases = [
+  { shape: "top matter", ast: ast(false), text: "", reason: "emptyPayload" },
+  { shape: "plaintext", ast: {}, text: judgment, reason: null },
+  {
+    shape: "top matter and plaintext",
+    ast: ast(false),
+    text: judgment,
+    reason: null,
+  },
+  {
+    shape: "top matter with unreadable plaintext",
+    ast: ast(false),
+    text: "",
+    reason: "readFailed",
+  },
+  {
+    shape: "structured body and plaintext",
+    ast: ast(true),
+    text: judgment,
+    reason: null,
+  },
+  { shape: "neither", ast: null, text: null, reason: "absent" },
+  { shape: "unreadable", ast: null, text: null, reason: "readFailed" },
+] as const;
+
+test.each(cases)(
+  "real response and reader projection: $shape",
+  async (scenario) => {
+    const id = createSafeId<"caseLawDecision">();
+    let pointers:
+      | {
+          textS3Key: string;
+          normalizedS3Key: string;
+          astS3Key: string;
+          contentHash: string;
+        }
+      | undefined;
+    if (scenario.ast !== null) {
+      const stored = await writeCorpusDocument({
+        documentId: id,
+        jurisdiction: "CZE",
+        text: scenario.text,
+        sections: [],
+        ast: scenario.ast,
+        stored: null,
+      });
+      if (Result.isError(stored) || stored.value.type !== "written") {
+        panic("Expected a stored fixture document");
+      }
+      const { written } = stored.value;
+      pointers = {
+        textS3Key: written.textKey,
+        normalizedS3Key: written.sectionsKey,
+        astS3Key: written.astKey,
+        contentHash: written.contentHash,
+      };
+      if (scenario.shape === "top matter with unreadable plaintext") {
+        pointers.textS3Key = `${id}/unreadable-text.zst`;
+      }
+    } else if (scenario.shape === "unreadable") {
+      pointers = {
+        textS3Key: `${id}/text.zst`,
+        normalizedS3Key: `${id}/sections.zst`,
+        astS3Key: `${id}/ast.zst`,
+        contentHash: "a".repeat(64),
+      };
+    }
+    await db.insert(caseLawDecisions).values({
+      id,
+      sourceId,
+      caseNumber: "1 Cdo 1/2026",
+      court: "Nejvyšší soud",
+      country: "CZE",
+      language: "cs",
+      documentUrl:
+        scenario.shape === "neither"
+          ? null
+          : "https://example.test/decision.pdf",
+      ...pointers,
+    });
+    const before = store.requests.length;
+    const response = await read(id);
+    expect(response.bodyUnavailableReason).toBe(scenario.reason);
+    // Pointer-based legacy presence is deliberately independent of rendered truth.
+    expect(response.hasDocument).toBe(scenario.shape !== "neither");
+    expect(response.documentUnavailable).toBe(false);
+    expect(response.documentPending).toBe(scenario.shape === "unreadable");
+    expect(response.documentReadFailed).toBe(scenario.shape === "unreadable");
+    const pieces = decisionReaderTextPieces(response);
+    expect(pieces.some(({ text }) => text === judgment)).toBe(
+      scenario.reason === null,
+    );
+    expect(pieces.some(({ text }) => text === headnote)).toBe(
+      scenario.ast !== null && "blocks" in scenario.ast,
+    );
+    const storedPointers = pointers;
+    if (
+      storedPointers !== undefined &&
+      scenario.ast !== null &&
+      "blocks" in scenario.ast
+    ) {
+      const requests = store.requests.slice(before);
+      expect(
+        requests.filter(
+          ({ method, key }) =>
+            method === "GET" && key === storedPointers.textS3Key,
+        ),
+      ).toHaveLength(
+        scenario.shape === "structured body and plaintext" ? 0 : 1,
+      );
+      expect(
+        requests.filter(
+          ({ method, key }) =>
+            method === "GET" && key === storedPointers.normalizedS3Key,
+        ),
+      ).toHaveLength(0);
+    }
+    expect(decisionDocumentState(response, false)).toBe(
+      scenario.reason === null ? "available" : "unavailable",
+    );
+
+    const result = await STELLA_TOOL_SET.handlers.read_case_law_decision({
+      args: { decision_ids: [id], include: [] },
+      context: asTestRaw<AuthorizedMcpRequestContext>({
+        testDependencies: {
+          readGatedDecisionWithDocument: async (
+            options: Parameters<typeof readGatedDecisionWithDocument>[0],
+          ) =>
+            await readGatedDecisionWithDocument({
+              ...options,
+              caseLawDb,
+              documentHydration: STORED_ONLY_DOCUMENT_HYDRATION,
+            }),
+          readsSharedPublicLawCorpus: () => false,
+        },
+      }),
+    });
+    expect("status" in result && result.status).toBe("success");
+    if (!("status" in result) || result.status !== "success") {
+      panic("Expected a real MCP projection");
+    }
+    const item = v.parse(READ_CASE_LAW_DECISION_PROJECTION, result.data)
+      .items[0];
+    expect(item).toHaveProperty("decision");
+    if (scenario.reason !== null) {
+      expect(JSON.stringify(item)).toContain(
+        `"bodyUnavailableReason":"${scenario.reason}"`,
+      );
+      expect(JSON.stringify(item)).toContain("textUnavailableReason");
+    } else {
+      expect(JSON.stringify(item)).toContain(judgment);
+      expect(JSON.stringify(item)).not.toContain("textUnavailableReason");
+    }
+  },
+);
+
+test.each(
+  cases.filter(
+    ({ shape }) =>
+      shape !== "unreadable" &&
+      shape !== "top matter with unreadable plaintext",
+  ),
+)("hydrated response and reader projection: $shape", async (scenario) => {
+  const id = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber: "1 Cdo 1/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language: "cs",
+  });
+  const stored = await read(id);
+  const hydrated = await hydrateDecisionPayload(stored, {
+    documentAst: scenario.ast,
+    fulltext: scenario.text,
+  });
+  expect(
+    v.safeParse(
+      readDecisionSuccessResponseSchema,
+      projectDecisionReader(hydrated),
+    ).success,
+  ).toBe(true);
+  expect(hydrated.bodyUnavailableReason).toBe(
+    scenario.reason === null ? null : "emptyPayload",
+  );
+  expect(hydrated.hasDocument).toBe(true);
+  expect(hydrated.documentPending).toBe(false);
+  expect(hydrated.documentReadFailed).toBe(stored.documentReadFailed);
+  expect(hydrated.documentUnavailable).toBe(stored.documentUnavailable);
+  expect(
+    decisionReaderTextPieces(hydrated).some(({ text }) => text === judgment),
+  ).toBe(scenario.reason === null);
+  expect(decisionDocumentState(hydrated, false)).toBe(
+    scenario.reason === null ? "available" : "unavailable",
+  );
+});
+
+test("hydration retains plaintext and a saved host headnote selector", async () => {
+  const id = createSafeId<"caseLawDecision">();
+  await db.insert(caseLawDecisions).values({
+    id,
+    sourceId,
+    caseNumber: "1 Cdo 1/2026",
+    court: "Nejvyšší soud",
+    country: "CZE",
+    language: "cs",
+    documentAst: ast(false),
+  });
+  const stored = await read(id);
+  const selector = Object.freeze({
+    blockAnchorId: "publisher-note",
+    startOffset: headnote.indexOf("§ 1"),
+    endOffset: headnote.indexOf("§ 1") + "§ 1".length,
+    quote: "§ 1",
+    quotePrefix: headnote.slice(0, headnote.indexOf("§ 1")),
+    quoteSuffix: headnote.slice(headnote.indexOf("§ 1") + "§ 1".length),
+  });
+  const before = placeReaderMarks([selector], decisionReaderTextPieces(stored));
+  const hydrated = await hydrateDecisionPayload(stored, {
+    documentAst: ast(false),
+    fulltext: judgment,
+  });
+  const after = placeReaderMarks(
+    [selector],
+    decisionReaderTextPieces(hydrated),
+  );
+  expect(hydrated.fulltext).toBe(judgment);
+  expect(hydrated.hasDocument).toBe(true);
+  expect(hydrated.bodyUnavailableReason).toBeNull();
+  expect(after).toEqual(before);
+  expect(after.placed).toEqual([selector]);
+  const piece = decisionReaderTextPieces(hydrated).find(
+    ({ anchorId }) => anchorId === selector.blockAnchorId,
+  );
+  expect(piece?.text.slice(selector.startOffset, selector.endOffset)).toBe(
+    "§ 1",
+  );
+});

@@ -1316,21 +1316,6 @@ export const DecisionText = ({
               lineHeight: "var(--reader-body-line-height)",
             }}
           >
-            {hydrated && onAnnotationActivate !== undefined && (
-              <div className="sr-only">
-                {annotationAnchors.map((annotation) => (
-                  <Button
-                    key={annotation.id}
-                    onClick={() => onAnnotationActivate(annotation.id)}
-                  >
-                    {annotation.activationLabel ??
-                      (annotation.kind === "comment"
-                        ? messages["folio.comment"]
-                        : messages["legalReader.annotations.highlight"])}
-                  </Button>
-                ))}
-              </div>
-            )}
             <DecisionReference
               activeMatchIndex={NO_ACTIVE_MATCH}
               ranges={[]}
@@ -1491,6 +1476,21 @@ export const DecisionText = ({
       ]}
     >
       <div className="reader-case-law">
+        {hydrated && onAnnotationActivate !== undefined && (
+          <div className="sr-only">
+            {annotationAnchors.map((annotation) => (
+              <Button
+                key={annotation.id}
+                onClick={() => onAnnotationActivate(annotation.id)}
+              >
+                {annotation.activationLabel ??
+                  (annotation.kind === "comment"
+                    ? messages["folio.comment"]
+                    : messages["legalReader.annotations.highlight"])}
+              </Button>
+            ))}
+          </div>
+        )}
         {body}
         {trailingNotes.map(([anchorId, note]) => (
           <Fragment key={anchorId}>{note}</Fragment>

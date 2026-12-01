@@ -15,7 +15,6 @@ import {
   readWholeDecisionHeadnote,
 } from "@stll/case-law-ingestion-core/decision-text";
 import { DECISION_JUDGE_ROLE_RANK } from "@stll/case-law-ingestion-core/judges-consts";
-import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import {
   hasUsableAst,
@@ -33,6 +32,10 @@ import {
   publishedCaseLawDecisions,
 } from "@/api/db/schema";
 import { corpusStorageMode } from "@/api/env-base";
+import {
+  preserveHostTopMatter,
+  resolveDecisionBodyPayload,
+} from "@/api/handlers/case-law/decisions/body-payload";
 import {
   isCaseFileCursor,
   listCaseFileDocuments,
@@ -546,42 +549,32 @@ const readHostDecisionBody = async ({
   const storedAst = astRead.payload;
   const hostAstIsUsable = hasUsableAst(storedAst);
   const readerAst = hostAstIsUsable ? storedAst : null;
-  const astHasBody =
-    decisionBodyContent({
-      ast: readerAst,
-      caseNumberType: decision.caseNumberType,
-      fulltext: null,
-      textFields,
-    }).content.type === "ast";
   const sections =
     hostAstIsUsable && astProjection === "wire"
       ? await payloadReaders.readSections(storedAst)
       : null;
-  // Block text a reader can rebuild from the `inlines` beside it does
-  // not travel: ingestion derives every `plainText` with
-  // `projectPlainText`, and `parseDocumentAst` refills them on arrival.
-  const documentAst =
-    hostAstIsUsable && astProjection === "wire"
-      ? omitDerivablePlainText(storedAst)
-      : storedAst;
-
-  // Publisher top matter alone does not replace the plaintext judgment body.
-  let fulltext: string | null = null;
-  let corpusPayloadUnavailable = astRead.unavailable;
-  if (!astHasBody) {
-    const textRead = await resolveFulltext({
-      textS3Key: decision.textS3Key,
-      contentHash: decision.contentHash,
-      decisionId,
-      tx,
-      readTombstones,
-    });
-    fulltext = textRead.payload;
-    corpusPayloadUnavailable = corpusPayloadUnavailable || textRead.unavailable;
-  }
+  // The added top-matter fallback performs at most one bounded text-object
+  // read. It does not open a second normalized-sections read for that AST.
+  const body = await resolveDecisionBodyPayload({
+    ast: readerAst,
+    caseNumberType: decision.caseNumberType,
+    textFields,
+    unavailable: astRead.unavailable,
+    readFulltext: async () =>
+      await resolveFulltext({
+        textS3Key: decision.textS3Key,
+        contentHash: decision.contentHash,
+        decisionId,
+        tx,
+        readTombstones,
+        ...(hostAstIsUsable ? { timeoutMs: 2000 } : {}),
+      }),
+  });
+  const fulltext = body.fulltext;
+  let corpusPayloadUnavailable = body.unavailable;
 
   let hostSectionsPresent = false;
-  if (!astHasBody && !fulltext && decision.redactedAt === null) {
+  if (!hostAstIsUsable && !fulltext && decision.redactedAt === null) {
     const hostSections = await readHostSections({
       tx,
       decision,
@@ -593,21 +586,16 @@ const readHostDecisionBody = async ({
     hostSectionsPresent = (hostSections.payload?.length ?? 0) > 0;
   }
   return {
-    documentAst,
+    documentAst: storedAst,
     sections,
     fulltext,
     corpusPayloadUnavailable,
     hostSectionsPresent,
     readerAst,
+    body,
     // Stored sections alone do not make a read readable: such a row stays
     // pending, so the on-demand document fetch still runs for it.
-    hasReadableDocument:
-      decisionBodyContent({
-        ast: readerAst,
-        caseNumberType: decision.caseNumberType,
-        fulltext,
-        textFields,
-      }).content.type !== "absent",
+    hasReadableDocument: body.projection.content.type !== "absent",
     projectionDigest: astRead.projectionDigest,
     documentAstSource: astRead.source,
   };
@@ -642,6 +630,7 @@ const resolveDecisionBody = async ({
   });
   let { documentAst, readerAst, sections, fulltext, corpusPayloadUnavailable } =
     host;
+  let selectedBody = host.body;
   let bodySource: DecisionBodySource = { textSource: "host" };
   let collectionDigest: string | null = null;
   // Stored sections still count as a host body when choosing between the
@@ -692,16 +681,25 @@ const resolveDecisionBody = async ({
         const usableAst = hasUsableAst(collection.documentAst)
           ? collection.documentAst
           : null;
-        readerAst = usableAst;
-        documentAst =
-          usableAst !== null && astProjection === "wire"
-            ? omitDerivablePlainText(usableAst)
-            : collection.documentAst;
+        selectedBody = preserveHostTopMatter(
+          host.body,
+          await resolveDecisionBodyPayload({
+            ast: usableAst,
+            caseNumberType: decision.caseNumberType,
+            textFields,
+            readFulltext: () => ({
+              payload: collection.fulltext,
+              unavailable: false,
+            }),
+          }),
+        );
+        readerAst = selectedBody.ast;
+        documentAst = readerAst ?? collection.documentAst;
         sections = null;
         collectionDigest =
-          usableAst === null
+          readerAst === null
             ? sha256Hex(collection.fulltext)
-            : await digestAst(usableAst);
+            : await digestAst(readerAst);
         break;
       }
       default:
@@ -721,19 +719,18 @@ const resolveDecisionBody = async ({
   }
 
   return {
-    documentAst,
+    documentAst:
+      readerAst !== null && astProjection === "wire"
+        ? omitDerivablePlainText(readerAst)
+        : documentAst,
     sections,
     fulltext,
     bodySource,
-    // Usability is read from the stored ASTs: an empty stored AST is an
-    // object without blocks, and the wire projection omits plain text.
     hasReadableDocument:
-      decisionBodyContent({
-        ast: readerAst,
-        caseNumberType: decision.caseNumberType,
-        fulltext,
-        textFields,
-      }).content.type !== "absent",
+      readerAst === null && documentAst === null && fulltext === null
+        ? false
+        : selectedBody.projection.content.type !== "absent",
+    hasLegacyReadableDocument: hasUsableAst(readerAst) || Boolean(fulltext),
     corpusPayloadUnavailable,
     projectionDigest: collectionDigest ?? host.projectionDigest,
     documentAstSource: host.documentAstSource,
@@ -843,6 +840,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       fulltext,
       bodySource,
       hasReadableDocument,
+      hasLegacyReadableDocument,
       corpusPayloadUnavailable,
       projectionDigest,
       documentAstSource,
@@ -863,27 +861,41 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     // re-entering the fetch path on every view would cost a claim that can
     // never succeed. Kept as derived booleans rather than a call so this
     // module stays a read.
-    const {
-      hasDocument,
-      documentPending,
-      documentReadFailed,
-      documentUnavailable,
-      bodyUnavailableReason,
-    } =
+    let textColumnWritten: Promise<boolean | null> | undefined;
+    const stateInput = {
+      corpusPayloadUnavailable,
+      documentUrl: decision.documentUrl,
+      corpusServed:
+        corpusReadEnabled() &&
+        decision.textS3Key !== null &&
+        decision.contentHash !== null,
+      contentHash: decision.contentHash,
+      pgAstPresent: decision.pgAstPresent,
+      resolvedFulltext: fulltext,
+      readTextColumnWritten: async () =>
+        await (textColumnWritten ??= readDecisionTextColumnWritten(
+          tx,
+          decisionId,
+        )),
+    };
+    // These flags remain the legacy contract, including pointer-based
+    // hasDocument and all-false redaction flags. New readers use the typed state.
+    const { documentPending, documentReadFailed, documentUnavailable } =
       decision.redactedAt === null
         ? await resolveDocumentState({
+            ...stateInput,
+            hasReadableDocument: hasLegacyReadableDocument,
+          })
+        : {
+            documentPending: false,
+            documentReadFailed: false,
+            documentUnavailable: false,
+          };
+    const readerBodyState =
+      decision.redactedAt === null
+        ? await resolveReaderDocumentState({
+            ...stateInput,
             hasReadableDocument,
-            corpusPayloadUnavailable,
-            documentUrl: decision.documentUrl,
-            corpusServed:
-              corpusReadEnabled() &&
-              decision.textS3Key !== null &&
-              decision.contentHash !== null,
-            contentHash: decision.contentHash,
-            pgAstPresent: decision.pgAstPresent,
-            resolvedFulltext: fulltext,
-            readTextColumnWritten: async () =>
-              await readDecisionTextColumnWritten(tx, decisionId),
           })
         : decisionBodyAvailability(
             DECISION_BODY_UNAVAILABLE_REASON.unavailable,
@@ -899,8 +911,8 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     return {
       ...decisionTextCompletionReasons({ type: "eligible" }),
       documentPending,
-      hasDocument,
-      bodyUnavailableReason,
+      hasDocument: decision.hasDocument || hasLegacyReadableDocument,
+      ...readerBodyState,
       documentReadFailed,
       documentUnavailable,
       id: decision.id,
@@ -1155,7 +1167,7 @@ export type ResolveDocumentStateInput = {
  * rather than served — the same discriminator the queue's pending gate
  * uses.
  */
-export const resolveDocumentState = async ({
+const resolveReaderDocumentState = async ({
   hasReadableDocument,
   corpusPayloadUnavailable,
   documentUrl,
@@ -1214,12 +1226,72 @@ export const resolveDocumentState = async ({
   }
 };
 
+type DocumentState = {
+  documentPending: boolean;
+  documentReadFailed: boolean;
+  documentUnavailable: boolean;
+};
+
+export const resolveDocumentState = async ({
+  hasReadableDocument,
+  corpusPayloadUnavailable,
+  documentUrl,
+  corpusServed,
+  contentHash,
+  pgAstPresent,
+  resolvedFulltext,
+  readTextColumnWritten,
+}: ResolveDocumentStateInput): Promise<DocumentState> => {
+  const settled = { documentReadFailed: false, documentUnavailable: false };
+  if (hasReadableDocument) {
+    return { ...settled, documentPending: false };
+  }
+
+  // Ahead of every column test, including "nothing to fetch": with the
+  // payload refused, the resolved text is null because the read could
+  // not get it, not because the row was never fetched, and no column
+  // can tell the two apart. Reporting "neither" here would render a
+  // decision with no body as a complete one.
+  if (corpusPayloadUnavailable) {
+    return {
+      documentPending: true,
+      documentReadFailed: true,
+      documentUnavailable: false,
+    };
+  }
+
+  if (documentUrl === null) {
+    return { ...settled, documentPending: false };
+  }
+
+  if (!corpusServed) {
+    return {
+      documentPending: resolvedFulltext === null,
+      documentReadFailed: false,
+      documentUnavailable: resolvedFulltext === "",
+    };
+  }
+
+  if (corpusCarriesDocument(contentHash) && !pgAstPresent) {
+    return { ...settled, documentPending: false };
+  }
+
+  const written = await readTextColumnWritten();
+
+  return {
+    documentPending: written === false,
+    documentReadFailed: false,
+    documentUnavailable: written === true,
+  };
+};
+
 type ResolveFulltextInput = {
   textS3Key: string | null;
   contentHash: string | null;
   decisionId: SafeId<"caseLawDecision">;
   tx: CaseLawPublicReadTransaction;
   readTombstones: CorpusTombstoneReader;
+  timeoutMs?: number;
 };
 
 const resolveFulltext = async ({
@@ -1228,6 +1300,7 @@ const resolveFulltext = async ({
   decisionId,
   tx,
   readTombstones,
+  timeoutMs,
 }: ResolveFulltextInput): Promise<CorpusReadOutcome<string>> => {
   const postgresFulltext = async (): Promise<string | null> => {
     const [fallback] = await tx
@@ -1248,7 +1321,10 @@ const resolveFulltext = async ({
         readStore: async () =>
           textS3Key === null
             ? null
-            : await readCorpusText(textS3Key, { readTombstones }),
+            : await readCorpusText(textS3Key, {
+                readTombstones,
+                ...(timeoutMs === undefined ? {} : { timeoutMs }),
+              }),
         readRow: postgresFulltext,
       }),
     decisionId,
