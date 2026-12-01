@@ -161,26 +161,26 @@
   },
   {
     "id": "GET /v1/case/browse/calendar country value 0",
-    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. On identical code its readings move with read-ahead (#9917): at 2N in steps of about 23 pages (4519 and 4542 in runs 46592924812 and 46611892710, 4565 in run 46626427393, 4568 in job 142632594072), and at N by a page (1549 in job 142632594072), so each ceiling is the highest reading plus one more step of slack. The calendar counts (#9889) delete this entry.",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. Request work is measured with serial plans (#9917), and without workers the planner takes a different plan for the walk: an index-only scan per servable source plus bitmap heap scans, instead of one parallel index-only scan. The ceiling is that plan's reading, not a regression. The walk's range branch then takes one of two plans depending on the ANALYZE sample, which at 2N covers 30,000 of the table's rows: a bitmap heap scan reads 1868 → 5428 pages (job 142800818757), an index scan 1868 → 5431 (job 142823701443). Either plan's reading is exact; the ceiling is the higher one. The calendar counts (#9889) delete this entry.",
     "ceiling": {
-      "pagesAtN": 1552,
-      "pagesAt2N": 4611
+      "pagesAtN": 1868,
+      "pagesAt2N": 5431
     }
   },
   {
     "id": "GET /v1/case/browse/calendar court hit",
-    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. On identical code its readings move with read-ahead (#9917): at 2N in steps of about 23 pages (4519 and 4542 in runs 46592924812 and 46611892710, 4565 in run 46626427393, 4568 in job 142632594072), and at N by a page (1549 in job 142632594072), so each ceiling is the highest reading plus one more step of slack. The calendar counts (#9889) delete this entry.",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. Request work is measured with serial plans (#9917), and without workers the planner takes a different plan for the walk: an index-only scan per servable source plus bitmap heap scans, instead of one parallel index-only scan. The ceiling is that plan's reading, not a regression. The walk's range branch then takes one of two plans depending on the ANALYZE sample, which at 2N covers 30,000 of the table's rows: a bitmap heap scan reads 1868 → 5428 pages (job 142800818757), an index scan 1868 → 5431 (job 142823701443). Either plan's reading is exact; the ceiling is the higher one. The calendar counts (#9889) delete this entry.",
     "ceiling": {
-      "pagesAtN": 1552,
-      "pagesAt2N": 4611
+      "pagesAtN": 1868,
+      "pagesAt2N": 5431
     }
   },
   {
     "id": "GET /v1/case/browse/calendar court elsewhere",
-    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it.",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. Request work is measured with serial plans (#9917), and without workers the planner takes a different plan for the walk: an index-only scan per servable source plus bitmap heap scans, instead of one parallel index-only scan. The ceiling is that plan's reading, not a regression. It read 754 → 1934 pages in both serial runs (jobs 142800818757 and 142823701443). The calendar counts (#9889) delete this entry.",
     "ceiling": {
-      "pagesAtN": 436,
-      "pagesAt2N": 1026
+      "pagesAtN": 754,
+      "pagesAt2N": 1934
     }
   },
   {
