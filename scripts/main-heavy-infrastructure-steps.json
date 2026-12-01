@@ -273,6 +273,7 @@
     "displayName": { "prefix": "ci-tests", "suffix": "" },
     "declaredStepNames": [
       "Cancel merge group after failure in this job",
+      "Check route effect proofs",
       "Checkout",
       "Compute affected flag",
       "Configure flaky-test quarantine",
@@ -290,6 +291,7 @@
       "Upload API test timings",
       "Upload failed API or rest test output",
       "Upload quarantined test outcomes",
+      "Upload route effect proofs",
       "Upload test diagnostics",
       "Verify planned API test durations"
     ],
