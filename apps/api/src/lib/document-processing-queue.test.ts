@@ -559,6 +559,7 @@ describe("reconciliation fault isolation", () => {
       repair: { count: 0, hasMore: true },
       retry: { count: 3, hasMore: true },
       "stale-lease": { count: 4, hasMore: false },
+      "structure-census": { count: 0, hasMore: false },
     });
   });
 
@@ -1422,6 +1423,7 @@ describe("reconciliationLeftWorkBehind", () => {
       "repair",
       "retry",
       "stale-lease",
+      "structure-census",
     ]);
     const executed = DOCUMENT_PROCESSING_RECONCILIATION_PHASES.map(
       ({ name }): string => name,

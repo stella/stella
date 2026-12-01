@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
@@ -29,13 +29,19 @@ import {
   documentProcessingRetryDelayMs,
   failDocumentProcessingAttempt,
 } from "@/api/lib/document-processing-retry";
-import { composeDocumentStructure } from "@/api/lib/document-understanding/layers";
+import {
+  composeDocumentStructure,
+  DOCUMENT_STRUCTURE_VERSION,
+  pdfReading,
+} from "@/api/lib/document-understanding/layers";
 import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
+import { executeStructureRun } from "@/api/lib/document-understanding/structure-run";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import { installRecordingLogger } from "@/api/tests/helpers/recording-telemetry";
+import { testScannedFile } from "@/api/tests/helpers/scanned-file";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const {
@@ -531,6 +537,55 @@ if (!databaseUrl || !runPostgresTests) {
         if (recorded) {
           await deleteOrganizationsForTest(db, [recorded.organizationId]);
         }
+      } finally {
+        await deleteOrganizationsForTest(db, [fixture.organizationId]);
+      }
+    });
+  });
+
+  test("a structure run records the file and completes without a deadline scan", async () => {
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const { db } = openClient();
+      const fixture = await seedFixture(db);
+      const database = asTestRaw<typeof rootDb>(db);
+      try {
+        const runId = await fixture.insertRun({
+          kind: "structure",
+          processorVersion: DOCUMENT_STRUCTURE_VERSION,
+          requestSource: "repair",
+        });
+        let fileReads = 0;
+        await processDocumentProcessingRun(
+          database,
+          runId,
+          new AbortController().signal,
+          {
+            executeStructureRun: async (input) =>
+              await executeStructureRun({
+                ...input,
+                dependencies: {
+                  readSource: async () => {
+                    fileReads += 1;
+                    return testScannedFile({
+                      bytes: new TextEncoder().encode("%PDF-1.4").buffer,
+                      mimeType: "application/pdf",
+                    });
+                  },
+                  readStructure: async () => Result.ok(pdfReading([true])),
+                  recordStructure: recordDocumentStructure,
+                },
+              }),
+          },
+        );
+        const stored = (
+          await db
+            .select()
+            .from(documentProcessingRuns)
+            .where(eq(documentProcessingRuns.id, runId))
+        ).at(0);
+        expect(stored?.status).toBe("succeeded");
+        expect(stored?.deadlineScoutStatus).toBe("not_requested");
+        expect(fileReads).toBe(1);
       } finally {
         await deleteOrganizationsForTest(db, [fixture.organizationId]);
       }

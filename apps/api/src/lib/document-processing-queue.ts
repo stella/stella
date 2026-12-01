@@ -31,7 +31,7 @@ import {
   sanitizeErrorForOutput,
 } from "@stll/errors";
 import type { ExceptionScope } from "@stll/errors";
-import { Temporal } from "@stll/time";
+import { DAY_IN_MS, Temporal } from "@stll/time";
 
 import type { rootDb } from "@/api/db/root";
 import { safeDbFromScoped } from "@/api/db/safe-db";
@@ -123,6 +123,11 @@ import {
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
 import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
 import { DocumentStructureMissingError } from "@/api/lib/document-understanding/record-structure";
+import {
+  censusDocumentStructurePage,
+  uuidV7Floor,
+} from "@/api/lib/document-understanding/structure-census";
+import { executeStructureRun } from "@/api/lib/document-understanding/structure-run";
 import { errorSystemFields, errorTag } from "@/api/lib/errors/utils";
 import { createFileKey, createOcrSearchablePdfKey } from "@/api/lib/file-key";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
@@ -1008,9 +1013,14 @@ const completeDocumentProcessingRun = async ({
   database: typeof rootDb;
   run: typeof documentProcessingRuns.$inferSelect;
 }): Promise<boolean> => {
-  const shouldDispatchDeadlineScout = documentScoutsEnabled(
-    envDocumentProcessingWorker.FEATURE_INBOX_DOCUMENT_SCOUTS,
-  );
+  // A structure run only records what the file already holds: it changes no
+  // text, so it starts no scan, no naming and no visible update.
+  const recordsStructureOnly = run.kind === "structure";
+  const shouldDispatchDeadlineScout =
+    !recordsStructureOnly &&
+    documentScoutsEnabled(
+      envDocumentProcessingWorker.FEATURE_INBOX_DOCUMENT_SCOUTS,
+    );
   const completed = await database
     .update(documentProcessingRuns)
     .set({
@@ -1043,6 +1053,9 @@ const completeDocumentProcessingRun = async ({
   if (!completed.at(0)) {
     await refuseCompletionWithoutStructure({ claimToken, database, run });
     return false;
+  }
+  if (recordsStructureOnly) {
+    return true;
   }
   if (shouldDispatchDeadlineScout) {
     const enqueued = await Result.tryPromise(async () => {
@@ -1156,6 +1169,7 @@ export const processDocumentProcessingRun = async (
   lifecycleSignal: AbortSignal,
   dependencies: {
     executeNativeExtraction?: typeof executeNativeExtraction;
+    executeStructureRun?: typeof executeStructureRun;
   } = {},
 ): Promise<void> => {
   lifecycleSignal.throwIfAborted();
@@ -1417,6 +1431,28 @@ export const processDocumentProcessingRun = async (
           await completeDocumentProcessingRun({ claimToken, database, run });
           return;
         }
+        case "structure": {
+          const structureOutcome = (
+            await (dependencies.executeStructureRun ?? executeStructureRun)({
+              database,
+              lifecycleSignal: attemptSignal,
+              run,
+              source,
+            })
+          ).unwrap();
+          if (structureOutcome === "source_superseded") {
+            await markRunCancelled(
+              database,
+              run.id,
+              claimToken,
+              "source_superseded",
+            );
+            return;
+          }
+          attemptSignal.throwIfAborted();
+          await completeDocumentProcessingRun({ claimToken, database, run });
+          return;
+        }
         case "ocr":
           break;
         default:
@@ -1632,6 +1668,7 @@ export const markRunFailed = async ({
     now: new Date(),
     retryable: (owned) =>
       owned.kind === "native-extraction" ||
+      owned.kind === "structure" ||
       isRetryableAutomaticOcrFailure({
         attemptCount: owned.attemptCount,
         errorCode: failureCode,
@@ -2118,6 +2155,8 @@ export type DocumentProcessingReconciliationDependencies = {
   readRepairScanCursor: () => Promise<SafeId<"field"> | null>;
   readyRepairCursor: () => Promise<unknown>;
   repairPassMemo: RepairPassMemo;
+  /** When the structure census last finished a pass; a fresh one per phase set when omitted. */
+  structureCensusPassMemo?: RepairPassMemo;
   writeRepairScanCursor: (input: {
     expectedCursor: SafeId<"field"> | null;
     nextCursor: SafeId<"field"> | null;
@@ -2494,7 +2533,7 @@ const updateQueuedRunSchedule = async ({
 };
 
 type DocumentProcessingDispatchSelection = {
-  kind: "native-extraction" | "ocr" | "any";
+  kind: "native-extraction" | "ocr" | "structure" | "any";
   scheduledRetriesOnly: boolean;
 };
 
@@ -2562,7 +2601,10 @@ export const dispatchQueuedDocumentProcessingRuns = async ({
   for (const attempt of attempts) {
     switch (attempt.status) {
       case "enqueued":
-        if (attempt.kind === "native-extraction") {
+        if (
+          attempt.kind === "native-extraction" ||
+          attempt.kind === "structure"
+        ) {
           enqueuedNativeExtractionIds.push(attempt.runId);
         } else {
           enqueuedOcrIds.push(attempt.runId);
@@ -3224,6 +3266,65 @@ export const handleDocumentProcessingFailure = ({
   }
 };
 
+/** Fields the structure census reads per tick; each costs no file read. */
+const STRUCTURE_CENSUS_PAGE_SIZE = 50;
+/** Queued structure runs handed to the queue per tick; each may read a file. */
+export const STRUCTURE_DISPATCH_LIMIT = 25;
+/**
+ * The census looks back this far for files whose structure went missing
+ * after upload; older files are the history backfill's
+ * (`scripts/backfill-document-structure.ts`).
+ */
+const STRUCTURE_CENSUS_WINDOW_MS = 7 * DAY_IN_MS;
+
+type StructureCensusCursor = { value: SafeId<"field"> | null };
+
+/**
+ * Hands at most `STRUCTURE_DISPATCH_LIMIT` queued structure runs to the
+ * queue, then reads one census page of recent fields. A finished pass rests
+ * like the repair sweep.
+ */
+const reconcileDocumentStructure = async ({
+  cursor,
+  dependencies,
+  passMemo,
+}: {
+  cursor: StructureCensusCursor;
+  dependencies: DocumentProcessingReconciliationDependencies;
+  passMemo: RepairPassMemo;
+}): Promise<ReconciliationPhaseResult> => {
+  const dispatched = await dispatchQueuedDocumentProcessingRuns({
+    database: dependencies.database,
+    enqueue: dependencies.enqueueDocumentProcessingRun,
+    limit: STRUCTURE_DISPATCH_LIMIT,
+    selection: { kind: "structure", scheduledRetriesOnly: false },
+  });
+  const now = dependencies.now();
+  const lastPassCompletedAt = passMemo.completedAt();
+  if (
+    lastPassCompletedAt !== null &&
+    now - lastPassCompletedAt < REPAIR_PASS_REST_MS
+  ) {
+    return { count: dispatched.attempted, hasMore: dispatched.hasMore };
+  }
+  const page = await censusDocumentStructurePage({
+    afterFieldId: cursor.value,
+    db: dependencies.database,
+    floorFieldId: uuidV7Floor(new Date(now - STRUCTURE_CENSUS_WINDOW_MS)),
+    settledBefore: new Date(now - REPAIR_SETTLE_DELAY_MS),
+    size: STRUCTURE_CENSUS_PAGE_SIZE,
+  });
+  const pageFull = page.scanned === STRUCTURE_CENSUS_PAGE_SIZE;
+  cursor.value = pageFull ? page.nextCursor : null;
+  if (!pageFull) {
+    passMemo.recordCompleted(now);
+  }
+  return {
+    count: dispatched.attempted + page.runIds.length,
+    hasMore: dispatched.hasMore || pageFull,
+  };
+};
+
 const RECONCILIATION_PHASE = {
   DEADLINE_SCOUT: "deadline-scout",
   DELIVERY: "delivery",
@@ -3232,6 +3333,7 @@ const RECONCILIATION_PHASE = {
   REPAIR: "repair",
   RETRY: "retry",
   STALE_LEASE: "stale-lease",
+  STRUCTURE_CENSUS: "structure-census",
 } as const;
 
 type ReconciliationPhaseName =
@@ -3270,8 +3372,17 @@ const DEFAULT_RECONCILIATION_DEPENDENCIES = {
 /** Total by type: a declared phase cannot exist without a producer. */
 const createReconciliationPhaseRunners = (
   dependencies: DocumentProcessingReconciliationDependencies,
-) =>
-  ({
+) => {
+  const structureCensusCursor: StructureCensusCursor = { value: null };
+  const structureCensusPassMemo =
+    dependencies.structureCensusPassMemo ?? createRepairPassMemo();
+  return {
+    [RECONCILIATION_PHASE.STRUCTURE_CENSUS]: async () =>
+      await reconcileDocumentStructure({
+        cursor: structureCensusCursor,
+        dependencies,
+        passMemo: structureCensusPassMemo,
+      }),
     [RECONCILIATION_PHASE.DEADLINE_SCOUT]: async () =>
       await recoverDocumentDeadlineScoutDispatches(dependencies),
     [RECONCILIATION_PHASE.DELIVERY]: async () =>
@@ -3291,7 +3402,8 @@ const createReconciliationPhaseRunners = (
       await recoverRetryableOcrFailures(dependencies),
     [RECONCILIATION_PHASE.STALE_LEASE]: async () =>
       await recoverStaleDocumentProcessingRuns(dependencies),
-  }) satisfies Record<ReconciliationPhaseName, ReconciliationPhase["run"]>;
+  } satisfies Record<ReconciliationPhaseName, ReconciliationPhase["run"]>;
+};
 
 /**
  * Which phases each phase's transitions feed, read off its writes against
@@ -3311,6 +3423,8 @@ const createReconciliationPhaseRunners = (
  *   to reindex with a backoff, and what it completes is terminal.
  * - delivery only moves rows into the job queue or reschedules them for a
  *   later delivery.
+ * - structure-census inserts queued structure runs and hands them to the
+ *   queue itself, so it runs last and feeds no phase.
  *
  * Work a phase leaves for itself is not listed: no ordering can help it,
  * so that phase reports it in its own `hasMore` instead.
@@ -3327,6 +3441,7 @@ export const DOCUMENT_PROCESSING_RECONCILIATION_PHASE_FEEDS = {
   ],
   [RECONCILIATION_PHASE.RETRY]: [RECONCILIATION_PHASE.DELIVERY],
   [RECONCILIATION_PHASE.STALE_LEASE]: [],
+  [RECONCILIATION_PHASE.STRUCTURE_CENSUS]: [],
 } as const satisfies Record<
   ReconciliationPhaseName,
   readonly ReconciliationPhaseName[]
@@ -3350,6 +3465,7 @@ const RECONCILIATION_PHASE_ORDER = [
   RECONCILIATION_PHASE.STALE_LEASE,
   RECONCILIATION_PHASE.REINDEX,
   RECONCILIATION_PHASE.DELIVERY,
+  RECONCILIATION_PHASE.STRUCTURE_CENSUS,
 ] as const;
 
 export const createDocumentProcessingReconciliationPhases = (
@@ -3441,6 +3557,7 @@ export const runDocumentProcessingReconciliationPhases = async ({
     [RECONCILIATION_PHASE.REPAIR, drained()],
     [RECONCILIATION_PHASE.RETRY, drained()],
     [RECONCILIATION_PHASE.STALE_LEASE, drained()],
+    [RECONCILIATION_PHASE.STRUCTURE_CENSUS, drained()],
   ]);
   for (const phase of phases) {
     const result = await Result.tryPromise({
@@ -3475,6 +3592,8 @@ export const runDocumentProcessingReconciliationPhases = async ({
       results.get(RECONCILIATION_PHASE.RETRY) ?? drained(),
     [RECONCILIATION_PHASE.STALE_LEASE]:
       results.get(RECONCILIATION_PHASE.STALE_LEASE) ?? drained(),
+    [RECONCILIATION_PHASE.STRUCTURE_CENSUS]:
+      results.get(RECONCILIATION_PHASE.STRUCTURE_CENSUS) ?? drained(),
   };
 };
 
