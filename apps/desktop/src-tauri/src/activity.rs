@@ -30,6 +30,7 @@ use tauri::{AppHandle, Emitter, Manager, Runtime};
 
 use crate::{
   activity_calls::{Call, CallDetector},
+  activity_capture::{CaptureRecords, StopReason},
   activity_details::{CapturedWindowPrivacy, WindowDetails},
   activity_pause::{AccountPause, Pause, PauseDuration},
   activity_schedule::{SampleSchedule, SampleTrigger},
@@ -674,9 +675,8 @@ static PREVIEW_APPS: std::sync::LazyLock<Vec<PreviewApp>> =
 
 impl ActivityDaySnapshot {
   /// Adds why Activity cannot record now, while it cannot.
-  pub(crate) fn add_capture(&mut self) {
-    self.stopped_reason =
-      crate::activity_capture::stopped().map(|stopped| stopped.reason);
+  pub(crate) fn add_capture(&mut self, binding: Option<&(u64, String)>) {
+    self.stopped_reason = binding.and_then(crate::activity_capture::stop_for_binding);
   }
   pub(crate) fn resolve_app_visuals(&mut self) {
     self.source_app_visuals = crate::foreground_app_visual::cached_app_visuals(
@@ -744,9 +744,8 @@ pub struct ActivitySettingsSnapshot {
 }
 
 impl ActivitySettingsSnapshot {
-  pub(crate) fn add_capture(&mut self) {
-    self.stopped_reason =
-      crate::activity_capture::stopped().map(|stopped| stopped.reason);
+  pub(crate) fn add_capture(&mut self, binding: Option<&(u64, String)>) {
+    self.stopped_reason = binding.and_then(crate::activity_capture::stop_for_binding);
   }
 
   pub(crate) fn resolve_app_visuals(&mut self) {
@@ -859,6 +858,9 @@ pub struct ActivityManager {
   namespace: Option<String>,
   account_generation: Option<u64>,
   pause: Option<AccountPause>,
+  /// Keep failed cancellations attached to their account until its file can
+  /// be updated, even if another account is installed in the meantime.
+  deferred_pause_cancellations: BTreeMap<String, StopReason>,
 }
 
 pub type ActivityAppState = Arc<Mutex<ActivityManager>>;
@@ -1226,6 +1228,7 @@ impl ActivityManager {
       namespace: None,
       account_generation: None,
       pause: None,
+      deferred_pause_cancellations: BTreeMap::new(),
     }
   }
 
@@ -1339,11 +1342,6 @@ impl ActivityManager {
   }
 
   fn unload_account(&mut self, now: DateTime<Utc>) -> Result<(), String> {
-    if let Some(pause) = self.pause.as_mut()
-      && matches!(pause.state, Some(Pause::Timed { .. }))
-    {
-      pause.keep_manual(crate::activity_capture::StopReason::SignedOut);
-    }
     let result = self.stop(now);
     self.install(
       ActivityPersistence::Initializing,
@@ -1434,7 +1432,11 @@ impl ActivityManager {
     Ok(())
   }
 
-  fn select_pause_account(&mut self, namespace: String) -> Result<(), String> {
+  fn select_pause_account(
+    &mut self,
+    namespace: String,
+    records: impl FnOnce() -> Option<CaptureRecords>,
+  ) -> Result<(), String> {
     if self
       .pause
       .as_ref()
@@ -1442,10 +1444,48 @@ impl ActivityManager {
     {
       return Ok(());
     }
-    let records = crate::activity_capture::CaptureRecords::in_app_data()
-      .ok_or_else(|| "activity pause storage is unavailable".to_string())?;
-    self.pause = Some(AccountPause::load(records, namespace)?);
+    let records =
+      records().ok_or_else(|| "activity pause storage is unavailable".to_string())?;
+    let mut next = AccountPause::load(records, namespace)?;
+    if let Some(reason) = self.deferred_pause_cancellations.remove(&next.namespace)
+      && matches!(next.state, Some(Pause::Timed { .. }))
+    {
+      next.keep_manual(reason);
+    }
+    if let Some(previous) = self.pause.replace(next)
+      && let Some(reason) = previous.pending_cancellation
+    {
+      self
+        .deferred_pause_cancellations
+        .insert(previous.namespace, reason);
+    }
     Ok(())
+  }
+
+  fn cancel_pause_on_unlink(
+    &mut self,
+    previous_namespace: Option<String>,
+    records: impl FnOnce() -> Option<CaptureRecords>,
+  ) {
+    let namespace = previous_namespace
+      .or_else(|| self.namespace.clone())
+      .or_else(|| self.pause.as_ref().map(|pause| pause.namespace.clone()));
+    let Some(namespace) = namespace else {
+      return;
+    };
+    if self
+      .select_pause_account(namespace.clone(), records)
+      .is_err()
+    {
+      self
+        .deferred_pause_cancellations
+        .insert(namespace, StopReason::SignedOut);
+      tracing::warn!("activity pause was unavailable on unlink");
+    } else if let Some(pause) = self.pause.as_mut()
+      && matches!(pause.state, Some(Pause::Timed { .. }))
+    {
+      pause.keep_manual(StopReason::SignedOut);
+    }
   }
 
   fn recording_pause(&self) -> Option<Pause> {
@@ -1475,7 +1515,7 @@ impl ActivityManager {
       return Err("activity timed pause is unavailable".to_string());
     }
     if encrypted && let Some(namespace) = self.namespace.clone() {
-      self.select_pause_account(namespace)?;
+      self.select_pause_account(namespace, CaptureRecords::in_app_data)?;
     }
     let Some(duration) = duration else {
       if status == self.recording_status() && self.recording_pause().is_none() {
@@ -1513,9 +1553,8 @@ impl ActivityManager {
   fn reconcile_pause(
     &mut self,
     now: DateTime<Utc>,
-    access: Result<&(u64, String), crate::activity_capture::StopReason>,
+    access: Result<&(u64, String), StopReason>,
   ) -> bool {
-    use crate::activity_capture::StopReason;
     let Some(pause) = self.pause.as_mut() else {
       return false;
     };
@@ -3763,11 +3802,7 @@ pub fn unload_account(app: &AppHandle, previous_namespace: Option<String>) {
   if let Some(state) = app.try_state::<ActivityAppState>()
     && let Ok(mut manager) = state.lock()
   {
-    if let Some(namespace) = previous_namespace
-      && manager.select_pause_account(namespace).is_err()
-    {
-      tracing::warn!("activity pause was unavailable on unlink");
-    }
+    manager.cancel_pause_on_unlink(previous_namespace, CaptureRecords::in_app_data);
     if manager.unload_account(Utc::now()).is_err() {
       tracing::warn!("activity timeline could not be written on unlink");
     }
@@ -3934,8 +3969,6 @@ fn capture_permitted(app: &AppHandle, manager: &ActivityManager) -> bool {
 }
 
 fn reconcile_timed_pause(app: &AppHandle, state: &ActivityAppState) {
-  use crate::activity_capture::StopReason;
-
   let Some(gates) = app.try_state::<FeatureGates>() else {
     return;
   };
@@ -3947,7 +3980,9 @@ fn reconcile_timed_pause(app: &AppHandle, state: &ActivityAppState) {
   let changed =
     gates.with_access_at(DesktopFeature::ActivityTimeline, now, |access, binding| {
       if let Some((_, namespace)) = &binding
-        && manager.select_pause_account(namespace.clone()).is_err()
+        && manager
+          .select_pause_account(namespace.clone(), CaptureRecords::in_app_data)
+          .is_err()
       {
         return false;
       }
@@ -5924,15 +5959,15 @@ mod tests {
       }
     }
 
+    fn records(&self) -> CaptureRecords {
+      CaptureRecords::at(self.root.join("capture"))
+    }
+
     fn open(&self, now: DateTime<Utc>) -> ActivityManager {
       let mut manager = ActivityManager::new();
-      manager.pause = Some(
-        AccountPause::load(
-          crate::activity_capture::CaptureRecords::at(self.root.join("capture")),
-          self.binding.1.clone(),
-        )
-        .unwrap(),
-      );
+      manager
+        .select_pause_account(self.binding.1.clone(), || Some(self.records()))
+        .unwrap();
       manager.install_account(
         self.binding.clone(),
         ActivityPersistence::Encrypted(self.store.clone()),
@@ -6043,6 +6078,9 @@ mod tests {
     use crate::activity_capture::StopReason;
     let fixture = TimedPauseFixture::new();
     let mut manager = fixture.pause();
+    manager.cancel_pause_on_unlink(Some(fixture.binding.1.clone()), || {
+      Some(fixture.records())
+    });
     manager.unload_account(at(100)).unwrap();
     assert!(!manager.is_recording());
     let other = (2, "b".repeat(64));
@@ -6064,6 +6102,55 @@ mod tests {
     );
     assert!(!relinked.reconcile_pause(at(1800), Ok(&fixture.binding)));
     assert!(!relinked.is_recording());
+  }
+
+  #[test]
+  fn timed_pause_cancellation_survives_unavailable_records_during_an_account_switch() {
+    for cached in [false, true] {
+      let fixture = TimedPauseFixture::new();
+      let mut manager = fixture.pause();
+      if !cached {
+        // The account linked before the recorder could load its pause file.
+        manager = ActivityManager::new();
+      }
+      let record = fixture.records().pause_record_path(&fixture.binding.1);
+      let backup = record.with_extension("backup");
+      std::fs::rename(&record, &backup).unwrap();
+      std::fs::create_dir(&record).unwrap();
+      manager.cancel_pause_on_unlink(Some(fixture.binding.1.clone()), || {
+        Some(fixture.records())
+      });
+      manager.unload_account(at(100)).unwrap();
+
+      std::fs::remove_dir(&record).unwrap();
+      std::fs::rename(&backup, &record).unwrap();
+      let other = "b".repeat(64);
+      manager
+        .select_pause_account(other, || Some(fixture.records()))
+        .unwrap();
+      assert_eq!(
+        fixture.records().load_pause(&fixture.binding.1).unwrap(),
+        Some(Pause::Timed { resume_at: at(900) }),
+      );
+
+      manager
+        .select_pause_account(fixture.binding.1.clone(), || Some(fixture.records()))
+        .unwrap();
+      manager.install_account(
+        (3, fixture.binding.1.clone()),
+        ActivityPersistence::Encrypted(fixture.store.clone()),
+        fixture.store.load_settings_checked().unwrap().unwrap(),
+        at(1800),
+      );
+      assert!(!manager.reconcile_pause(at(1800), Ok(&(3, fixture.binding.1.clone()))));
+      assert!(!manager.is_recording());
+      assert_eq!(
+        fixture.open(at(1800)).recording_pause(),
+        Some(Pause::Manual {
+          reason: StopReason::SignedOut
+        }),
+      );
+    }
   }
 
   #[test]

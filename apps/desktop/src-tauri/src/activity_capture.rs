@@ -473,6 +473,11 @@ impl CaptureRecords {
     Ok(record)
   }
 
+  #[cfg(test)]
+  pub(crate) fn pause_record_path(&self, namespace: &str) -> PathBuf {
+    self.path(namespace, RECORD_SUFFIX).unwrap()
+  }
+
   pub(crate) fn load_pause(
     &self,
     namespace: &str,
@@ -694,12 +699,18 @@ pub(crate) fn stopped_binding<R: Runtime>(app: &AppHandle<R>) -> Option<(u64, St
 }
 
 pub(crate) fn stop_for_binding(binding: &(u64, String)) -> Option<StopReason> {
-  match published()? {
-    Published::Stopped {
-      binding: Some(stopped_binding),
-      stopped,
-    } if stopped_binding == *binding => Some(stopped.reason),
-    Published::Stopped { .. } | Published::Remembered { .. } => None,
+  published()?.stop_for_binding(binding)
+}
+
+impl Published {
+  fn stop_for_binding(&self, binding: &(u64, String)) -> Option<StopReason> {
+    match self {
+      Self::Stopped {
+        binding: Some(stopped_binding),
+        stopped,
+      } if stopped_binding == binding => Some(stopped.reason),
+      Self::Stopped { .. } | Self::Remembered { .. } => None,
+    }
   }
 }
 
@@ -1153,6 +1164,24 @@ mod tests {
 
   const NAMESPACE: &str =
     "a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f90";
+
+  #[test]
+  fn a_published_stop_reason_belongs_to_one_account_binding() {
+    let binding = (3, NAMESPACE.to_string());
+    let published = Published::Stopped {
+      binding: Some(binding.clone()),
+      stopped: ActivityStopped {
+        reason: StopReason::NotConfirmed,
+        intent: ActivityRecordingStatus::Paused,
+      },
+    };
+    assert_eq!(
+      published.stop_for_binding(&binding),
+      Some(StopReason::NotConfirmed)
+    );
+    assert_eq!(published.stop_for_binding(&(4, binding.1)), None);
+    assert_eq!(published.stop_for_binding(&(3, "a".repeat(64))), None);
+  }
 
   fn records() -> CaptureRecords {
     CaptureRecords::at(

@@ -67,7 +67,7 @@ pub(crate) struct AccountPause {
   records: CaptureRecords,
   /// A failed cancellation must keep the recorder paused and retry the write,
   /// even if eligibility changes before the retry.
-  pending: Option<Pause>,
+  pub(crate) pending_cancellation: Option<StopReason>,
 }
 
 impl AccountPause {
@@ -80,15 +80,15 @@ impl AccountPause {
       namespace,
       state,
       records,
-      pending: None,
+      pending_cancellation: None,
     })
   }
 
   pub(crate) fn set(&mut self, state: Option<Pause>) -> Result<(), String> {
-    if self.state != state || self.pending.is_some() {
+    if self.state != state || self.pending_cancellation.is_some() {
       self.records.save_pause(&self.namespace, state)?;
       self.state = state;
-      self.pending = None;
+      self.pending_cancellation = None;
     }
     Ok(())
   }
@@ -97,14 +97,14 @@ impl AccountPause {
     let state = Pause::Manual { reason };
     if self.set(Some(state)).is_err() {
       self.state = Some(state);
-      self.pending = Some(state);
+      self.pending_cancellation = Some(reason);
       tracing::warn!("activity pause could not be saved");
     }
   }
 
   pub(crate) fn retry(&mut self) {
-    if let Some(state) = self.pending
-      && self.set(Some(state)).is_err()
+    if let Some(reason) = self.pending_cancellation
+      && self.set(Some(Pause::Manual { reason })).is_err()
     {
       tracing::debug!("activity pause save is still pending");
     }
