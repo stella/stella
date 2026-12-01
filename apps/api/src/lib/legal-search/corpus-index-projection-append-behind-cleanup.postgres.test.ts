@@ -53,6 +53,7 @@ import {
   type GatedTestDb,
   withGatedTestClients,
 } from "@/api/tests/gated-test-database";
+import { proofTimingAt } from "@/api/tests/helpers/corpus-projection-publication";
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -678,14 +679,13 @@ if (!databaseUrl || !runPostgresTests) {
           if (census.isErr()) {
             panic("Expected a census");
           }
+          // A moved desired state retires a proven revision whatever its
+          // barrier, so the proof runs on the database clock.
           const proving = holding(firstDb, async (tx) =>
             proveAcceptedCorpusProjectionAppendsTx(tx, {
               indexId: fixture.indexId,
               census: census.value,
-              timing: {
-                type: "request_waited",
-                failureMessage: "projection append is not fully searchable",
-              },
+              timing: await proofTimingAt(tx),
             }),
           );
           await proving.held;
@@ -823,18 +823,28 @@ if (!databaseUrl || !runPostgresTests) {
             ? { lease, census: census.value }
             : panic("Expected a census");
         };
+        /** Prove the appended revision exactly at its stored publish barrier. */
         const prove = async (
           tx: SuiteTransaction,
-          census: Awaited<ReturnType<typeof appendNext>>["census"],
-        ) =>
-          await proveAcceptedCorpusProjectionAppendsTx(tx, {
+          { lease, census }: Awaited<ReturnType<typeof appendNext>>,
+        ) => {
+          const barrier =
+            (
+              await tx
+                .select({
+                  barrier: corpusIndexProjectionIntents.appendPublishBarrierAt,
+                })
+                .from(corpusIndexProjectionIntents)
+                .where(eq(corpusIndexProjectionIntents.id, lease.intentId))
+            ).at(0)?.barrier ??
+            panic(`No publish barrier for ${lease.intentId}`);
+          return await proveAcceptedCorpusProjectionAppendsTx(tx, {
             indexId: fixture.indexId,
             census,
-            timing: {
-              type: "request_waited",
-              failureMessage: "projection append is not fully searchable",
-            },
+            timing: await proofTimingAt(tx, { testNow: barrier }),
+            testNow: barrier,
           });
+        };
         try {
           // The first attempt's delete settles, and a first copy is served.
           const settlement = await readSettlementProof(firstDb, fixture);
@@ -843,9 +853,7 @@ if (!databaseUrl || !runPostgresTests) {
               await settleCorpusProjectionCleanupTx(tx, { proof: settlement }),
           );
           const first = await appendNext();
-          await firstDb.transaction(
-            async (tx) => await prove(tx, first.census),
-          );
+          await firstDb.transaction(async (tx) => await prove(tx, first));
           const served = first.lease.intentId;
           expect(await servedRevision(firstDb)).toBe(served);
 
@@ -875,7 +883,7 @@ if (!databaseUrl || !runPostgresTests) {
 
           const proving = holding(
             firstDb,
-            async (tx) => await prove(tx, replacement.census),
+            async (tx) => await prove(tx, replacement),
           );
           await proving.held;
           // Released on every path, so a failed check below never leaves the

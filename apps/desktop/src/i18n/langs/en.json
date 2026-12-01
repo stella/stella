@@ -243,6 +243,7 @@
     "newEntry": "New entry",
     "nextDay": "Next day",
     "noMatters": "No matters found. Try another search.",
+    "notAvailableHint": "To record, turn on Activity in stella under Settings › Account › Beta Features. It needs Time & Billing.",
     "openAccessibilitySettings": "Open Accessibility settings",
     "otherAccountHistory": "{days, plural, one {# saved day from other accounts remains on this device.} other {# saved days from other accounts remain on this device.}}",
     "outagesUnreadable": "The times Activity could not record cannot be shown.",
@@ -762,6 +763,15 @@
       "full": "The list holds up to {limit, number} words. Remove one to add another.",
       "group": "Custom words",
       "input": "Add a word or name",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# misheard form} other {# misheard forms}}",
+        "description": "What dictation writes instead of {word}, such as a word that sounds alike. stella writes {word} in their place after each dictation, also with AI cleanup on. They stay on this computer.",
+        "duplicate": "This is already in the list, as a word or a misheard form.",
+        "full": "A word takes up to {limit, number} misheard forms. Remove one to add another.",
+        "input": "Add a misheard form of {word}",
+        "invalid": "A misheard form needs a letter or a digit, and cannot hold | or be longer than {limit, number} characters.",
+        "title": "Misheard forms of {word}"
+      },
       "remove": "Remove {word}",
       "title": "Words and names stella should spell correctly",
       "transfer": {
@@ -777,6 +787,7 @@
         "invalid": "With characters a word cannot hold, left out: {count, number}",
         "listed": "Already in the list: {count, number}",
         "merge": "Add to the list",
+        "misheardLeftOut": "Misheard forms left out: {count, number}",
         "mode": "How to import",
         "notText": "The file is not a text or CSV file.",
         "overLimit": "Past the limit of {limit, number} words, left out: {count, number}",
@@ -886,6 +897,11 @@
       "description": "Automatic uses this computer’s display and keyboard languages. With more than one, each word is recognized in the language you speak it in.",
       "noResults": "No languages found",
       "title": "Dictation language"
+    },
+    "learnFromEdits": {
+      "description": "Off unless you turn it on. For up to {seconds, number} seconds after a dictation, while its field keeps focus, stella reads that field again to see how you correct the dictated words. Never a password field or a stella window. What it reads stays on this computer and is then forgotten; only the corrected words are kept, with your other fixes.",
+      "managed": "Your organization turned off learning from your edits.",
+      "title": "Learn from your edits"
     },
     "learned": {
       "delete": "Delete what stella learned",
@@ -1023,7 +1039,8 @@
       "choices": {
         "lower": "Lower other sound",
         "nothing": "Do nothing",
-        "pause": "Pause Music and Spotify"
+        "pause": "Pause Music and Spotify",
+        "pauseMedia": "Pause what is playing"
       },
       "description": "What happens to other sound while stella records, so it does not end up in the text. It comes back when recording stops.",
       "speakersOnly": {
@@ -1089,7 +1106,7 @@
   },
   "notification": {
     "activityStoppedKeychainBody": "The keychain did not respond in time. Activity records again as soon as it does.",
-    "activityStoppedNotAvailableBody": "Activity is no longer available for this account. What was recorded stays on this computer.",
+    "activityStoppedNotAvailableBody": "Activity is not turned on for this account. Turn it on in stella under Settings › Account › Beta Features; it needs Time & Billing. What was recorded stays on this computer.",
     "activityStoppedNotConfirmedBody": "stella could not be reached since the app started. Activity records again as soon as it can.",
     "activityStoppedPolicyBody": "Your organization turned off Activity on this computer. What was recorded stays on this computer.",
     "activityStoppedReconnectBody": "Reconnect to your stella account to keep recording.",
@@ -1184,6 +1201,10 @@
         "body": "Optional, and off until you turn it on. It is read only when you start a dictation and goes only to AI cleanup. stella stores none of it.",
         "title": "Give cleanup more context"
       },
+      "learning": {
+        "body": "When you correct a dictated word the same way twice, stella can write it your way from then on. It stays off unless you turn it on here, and you can turn it off at any time in Settings.",
+        "title": "Learn from how you correct"
+      },
       "microphone": {
         "body": "Hold {shortcut} and speak, and the text appears where you are typing. First, allow the microphone so stella can hear you.",
         "bodyMac": "Hold {shortcut} and speak, and the text appears where you are typing. First, allow the microphone so stella can hear you, and Accessibility so it can type the text.",
@@ -1195,6 +1216,7 @@
       "screens": {
         "app": "Cleanup",
         "context": "Context",
+        "learning": "Edits",
         "microphone": "Microphone",
         "transcription": "Transcription",
         "words": "Words"
@@ -1597,7 +1619,7 @@
     "activityRecording": "Activity: Recording · {hours} h today",
     "activityResume": "Resume recording",
     "activityStoppedKeychain": "Activity: Stopped · Keychain not responding",
-    "activityStoppedNotAvailable": "Activity: Stopped · Not available for this account",
+    "activityStoppedNotAvailable": "Activity: Stopped · Turn it on in stella Beta Features",
     "activityStoppedNotConfirmed": "Activity: Stopped · stella not reached yet",
     "activityStoppedPolicy": "Activity: Stopped · Turned off by your organization",
     "activityStoppedReconnect": "Activity: Stopped · Reconnect needed",

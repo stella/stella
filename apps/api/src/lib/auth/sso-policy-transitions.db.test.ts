@@ -85,7 +85,6 @@ type Surfaces = {
 
 describe("an organization's SSO requirement across every surface", () => {
   test("holds member routes, organization endpoints, OAuth grants and open streams to one decision as the policy changes", async () => {
-    testState.setConfig("FEATURE_ENTERPRISE_SSO", true);
     const idp = await createIdentityProvider();
     const owner = await signInHuman(`sso-matrix-owner-${unique()}@stella.dev`);
     const organization = await createOrganization(owner, "matrix");

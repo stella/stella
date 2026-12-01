@@ -527,7 +527,9 @@ export function UiPlayground() {
                           defaultValue="M. Novak"
                           id="playground-filter-owner"
                         />
-                        <Button size="sm">Apply</Button>
+                        <Button className="w-full" size="sm">
+                          Apply
+                        </Button>
                       </div>
                     </PopoverPopup>
                   </Popover>

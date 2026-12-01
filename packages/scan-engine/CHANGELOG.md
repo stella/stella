@@ -1,5 +1,11 @@
 # @stll/scan-engine
 
+## 0.1.7
+
+### Patch Changes
+
+- [#9783](https://github.com/stella/stella/pull/9783) [`173a023`](https://github.com/stella/stella/commit/173a0235f032eef4674cd465e581b0ae0bace159) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Rebuild the WebAssembly engine with rand 0.10.4.
+
 ## 0.1.6
 
 ### Patch Changes

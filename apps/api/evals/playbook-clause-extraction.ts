@@ -913,7 +913,7 @@ const main = async () => {
       const outcome = await Result.tryPromise({
         try: async () =>
           await runOnce({
-            orgAIConfig: target.orgAIConfig,
+            orgAIConfig: target.model.orgAIConfig,
             runLabel: `${target.id}-${String(run)}`,
             cases,
             variant: options.variant,

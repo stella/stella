@@ -1,7 +1,8 @@
 //! Settings an organization's administrator fixes for every user of a
 //! machine: turning off in-app updates, keeping the activity timeline, its
 //! window details, its browser tab titles, its stella AI drafts, clipboard
-//! history, dictation or its stella AI transcription off, and naming the
+//! history, dictation, its stella AI transcription or its learning from the
+//! user's edits off, and naming the
 //! self-hosted server the app trusts without asking. Every switch only
 //! turns something off: no key can turn a feature on or choose for a user.
 //!
@@ -26,6 +27,7 @@ pub const DISABLE_ACTIVITY_AI_DRAFTS: &str = "DisableActivityAiDrafts";
 pub const DISABLE_CLIPBOARD: &str = "DisableClipboard";
 pub const DISABLE_DICTATION: &str = "DisableDictation";
 pub const DISABLE_DICTATION_CLOUD: &str = "DisableDictationCloud";
+pub const DISABLE_DICTATION_LEARN_FROM_EDITS: &str = "DisableDictationLearnFromEdits";
 pub const SERVER_WEB_ORIGIN: &str = "ServerWebOrigin";
 pub const SERVER_API_URL: &str = "ServerApiURL";
 
@@ -51,6 +53,9 @@ pub struct ManagedPolicy {
   /// the tray nor a link opens its window.
   pub clipboard_disabled: bool,
   pub dictation: DictationPolicy,
+  /// Dictation never reads the field it typed into to learn from the
+  /// user's edits, whatever the user chose.
+  pub dictation_learn_from_edits_disabled: bool,
   pub server: Option<ManagedServer>,
 }
 
@@ -119,6 +124,8 @@ impl ManagedPolicy {
         source.flag(DISABLE_DICTATION),
         source.flag(DISABLE_DICTATION_CLOUD),
       ),
+      dictation_learn_from_edits_disabled: source
+        .flag(DISABLE_DICTATION_LEARN_FROM_EDITS),
       server: managed_server(source),
     }
   }
@@ -137,6 +144,7 @@ pub fn current() -> &'static ManagedPolicy {
         activity_ai_drafts_disabled = policy.activity_ai_drafts_disabled,
         clipboard_disabled = policy.clipboard_disabled,
         dictation = ?policy.dictation,
+        dictation_learn_from_edits_disabled = policy.dictation_learn_from_edits_disabled,
         server = policy
           .server
           .as_ref()
@@ -398,6 +406,22 @@ mod tests {
     }
   }
 
+  #[test]
+  fn the_learn_from_edits_flag_turns_off_learning_only() {
+    let policy = ManagedPolicy::from_source(&Fixture {
+      flags: HashMap::from([(DISABLE_DICTATION_LEARN_FROM_EDITS, true)]),
+      ..Fixture::default()
+    });
+    assert_eq!(
+      policy,
+      ManagedPolicy {
+        dictation_learn_from_edits_disabled: true,
+        ..ManagedPolicy::default()
+      }
+    );
+    assert!(policy.blocked_features().is_empty());
+  }
+
   // A policy overrides the server: a feature it blocks stays off when the
   // account's decision enables every feature.
   #[test]
@@ -437,6 +461,7 @@ mod tests {
         (DISABLE_ACTIVITY_AI_DRAFTS, false),
         (DISABLE_DICTATION, false),
         (DISABLE_DICTATION_CLOUD, false),
+        (DISABLE_DICTATION_LEARN_FROM_EDITS, false),
       ]),
       ..Fixture::default()
     });

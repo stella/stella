@@ -66,6 +66,8 @@ export const DICTATION_READY = {
   shortcutTaken: false,
   stopPhrases: { builtIn: ["konec diktátu", "end dictation", "stop dictation"], mode: "builtIn" },
   textBeforeCursorAvailable: true,
+  learnFromEdits: "off",
+  learnFromEditsSeconds: 30,
 } as const satisfies DictationSnapshot;
 
 /** Dictation in Settings at its tallest: stella AI with a model whose
@@ -89,7 +91,11 @@ export const SETTINGS_DICTATION = {
   citationForm: "written",
   cloudAccess: "available",
   cloudModel: "elevenlabs-direct/scribe-v3",
-  customWords: ["Libeňská", "custom terms list", "22 Cdo 120/2026"],
+  customWords: [
+    { word: "Libeňská", misheard: ["libenska", "liben ska"] },
+    { word: "custom terms list", misheard: [] },
+    { word: "22 Cdo 120/2026", misheard: [] },
+  ],
   destination: "cloud",
   enabled: true,
   failure: null,
@@ -134,6 +140,8 @@ export const SETTINGS_DICTATION = {
     phrases: ["konec diktátu", "hotovo, odeslat"],
   },
   textBeforeCursorAvailable: true,
+  learnFromEdits: "off",
+  learnFromEditsSeconds: 30,
   translateTo: null,
   whileDictating: "lower",
   whileDictatingOffered: ["nothing", "lower", "pause"],

@@ -419,7 +419,7 @@ export const PropertyPopover = ({
               <>
                 <div className="flex flex-col p-1">
                   <Button
-                    className="justify-start gap-1.5 font-normal"
+                    className="w-full justify-start gap-1.5 font-normal"
                     onClick={() => {
                       setIsOpen(false);
                       setEditorOpen(true);
@@ -452,7 +452,7 @@ export const PropertyPopover = ({
               />
               <PinProperty column={header.column} />
               <Button
-                className="justify-start gap-1.5 font-normal"
+                className="w-full justify-start gap-1.5 font-normal"
                 onClick={() => {
                   header.column.toggleVisibility(false);
                   setIsOpen(false);
@@ -509,7 +509,7 @@ export const PropertyPopover = ({
                 })}
               {groupScope && (
                 <Button
-                  className="justify-start gap-1.5 font-normal"
+                  className="w-full justify-start gap-1.5 font-normal"
                   disabled={updateColumnMetadata.isPending}
                   disabledReason={t("common.saving")}
                   onClick={() => {
@@ -527,7 +527,7 @@ export const PropertyPopover = ({
                 </Button>
               )}
               <Button
-                className="justify-start gap-1.5 font-normal"
+                className="w-full justify-start gap-1.5 font-normal"
                 disabled={updateColumnMetadata.isPending}
                 disabledReason={t("common.saving")}
                 onClick={() => {
@@ -545,7 +545,7 @@ export const PropertyPopover = ({
               </Button>
               {groupScope && (
                 <Button
-                  className="justify-start gap-1.5 font-normal"
+                  className="w-full justify-start gap-1.5 font-normal"
                   disabled={updateColumnMetadata.isPending}
                   disabledReason={t("common.saving")}
                   onClick={() => {
@@ -563,7 +563,7 @@ export const PropertyPopover = ({
                 </Button>
               )}
               <Button
-                className="justify-start gap-1.5 font-normal"
+                className="w-full justify-start gap-1.5 font-normal"
                 disabled={updateColumnMetadata.isPending}
                 disabledReason={t("common.saving")}
                 onClick={() => {

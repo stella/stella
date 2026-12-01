@@ -287,7 +287,6 @@
       "startFailed": "Nie udało się uruchomić przepływu pracy.",
       "started": "Uruchomiono przepływ pracy",
       "starting": "Uruchamianie przepływu pracy…",
-      "stepProgress": "Krok {current} z {total}",
       "tooManyInputDocuments": "Wybierz maksymalnie {max} dokumentów, aby uruchomić ten przepływ pracy."
     },
     "saveFailed": "Nie udało się zapisać przepływu pracy.",

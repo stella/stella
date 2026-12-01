@@ -63,7 +63,6 @@ import {
   bindOwnerSyntheticSessionAuthorizer,
   isPartnerOAuthClient,
   provisionOrgSsoMemberByProviderRecord,
-  readOrgSsoSeatLimit,
   rlsDb,
   rootDb,
 } from "@/api/db/root";
@@ -125,6 +124,7 @@ import {
   createAppleProviderOptions,
 } from "@/api/lib/auth/apple-sign-in";
 import { configuredAppleSignIn } from "@/api/lib/auth/apple-sign-in-env";
+import { withPublishedAdapterTransactions } from "@/api/lib/auth/auth-adapter-transaction";
 import { authCookiePolicy } from "@/api/lib/auth/auth-cookie-name";
 import {
   AUTH_API_PATH,
@@ -240,7 +240,11 @@ import {
   REVIEW_ACCOUNT_SIGN_IN_BUDGET,
 } from "@/api/lib/auth/review-account-plugin";
 import { REVIEW_ACCOUNT_OPERATION } from "@/api/lib/auth/review-account-policy";
-import { createScimProvisioningPlugin } from "@/api/lib/auth/scim-provisioning";
+import {
+  createScimProvisioningPlugin,
+  refuseScimEmailChangeOutsideOrganization,
+  refuseScimUserOutsideVerifiedDomains,
+} from "@/api/lib/auth/scim-provisioning";
 import { getServiceOAuthClaims } from "@/api/lib/auth/service-client";
 import {
   carriesSessionCredential,
@@ -298,6 +302,7 @@ import {
 import {
   createSsoSignInPlugin,
   SSO_ACCOUNT_FIELDS,
+  SSO_COOKIE_OVERRIDES,
   SSO_SESSION_FIELDS,
   ssoAccountCreateFields,
   ssoAccountUpdateFields,
@@ -1753,7 +1758,10 @@ export const createAuth = (
     }
   };
 
-  const rawAuthAdapter = drizzleAdapter(rootDb, AUTH_DATABASE_ADAPTER_OPTIONS);
+  const rawAuthAdapter = drizzleAdapter(
+    withPublishedAdapterTransactions(rootDb),
+    AUTH_DATABASE_ADAPTER_OPTIONS,
+  );
   /**
    * The account and grant a provider token is issued under. Tokens without a
    * user (client credentials) carry no account credential.
@@ -2249,7 +2257,10 @@ export const createAuth = (
                 organizationId,
                 memberId: removedMember.id,
                 userId,
-                actorUserId: brandPersistedUserId(session.user.id),
+                actor: {
+                  type: "user",
+                  userId: brandPersistedUserId(session.user.id),
+                },
                 reassignTo,
               });
             }),
@@ -2396,6 +2407,7 @@ export const createAuth = (
       // header, so rate limits and session addresses use the same value.
       ipAddress: { ipAddressHeaders: [AUTH_CLIENT_ADDRESS_HEADER] },
       cookiePrefix,
+      cookies: SSO_COOKIE_OVERRIDES,
       database: AUTH_DATABASE_ID_OPTIONS,
       useSecureCookies,
     },
@@ -2542,6 +2554,7 @@ export const createAuth = (
             // Refuses a creation path that has not decided whether it shows
             // the professional-use statement, before the row is written.
             requireUserCreationOrigin(ctx?.path);
+            await refuseScimUserOutsideVerifiedDomains(user, ctx);
             syntheticAuthHooks.userCreateBefore(user);
             await reviewDatabaseHooks.userCreateBefore(user, ctx);
             const data = Result.gen(function* () {
@@ -2600,6 +2613,7 @@ export const createAuth = (
             if (Result.isError(data)) {
               throw data.error;
             }
+            await refuseScimEmailChangeOutsideOrganization(user, ctx);
             const promotedEmail = emailOtpPromotionEmail(user, ctx);
             if (ctx && promotedEmail !== undefined) {
               await revokeUnprovenCredentials(
@@ -2805,12 +2819,8 @@ export const createAuth = (
       // actually receives.
       socialSignInOutcomePlugin,
       organizationPlugin,
-      // Mounted always, answering 404 until FEATURE_ENTERPRISE_SSO is on.
       createSsoSignInPlugin(),
-      createScimProvisioningPlugin({
-        secret: env.BETTER_AUTH_SECRET,
-        readOrganizationSeatLimit: readOrgSsoSeatLimit,
-      }),
+      createScimProvisioningPlugin({ secret: env.BETTER_AUTH_SECRET }),
       // Holds the organization endpoints to the same SSO decision.
       createSsoOrganizationGuardPlugin(),
       createMemberInvitationSectionsPlugin(

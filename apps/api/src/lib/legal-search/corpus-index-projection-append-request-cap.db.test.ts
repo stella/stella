@@ -22,6 +22,7 @@ import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
+import { dbClock } from "@stll/test-kit/db";
 
 import type { Transaction } from "@/api/db/root";
 import {
@@ -32,7 +33,10 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  type CorpusIndexClient,
+  CorpusIndexError,
+} from "@/api/lib/legal-search/corpus-index-client";
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
@@ -41,10 +45,12 @@ import { CORPUS_INDEX_PROJECTION_LEGACY_SINGLE_APPEND_REQUEST_CAP } from "@/api/
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
-  CORPUS_PROJECTION_APPEND_COMMIT_MODE,
-  corpusProjectionAppendStartMarginMs,
+  CORPUS_PROJECTION_APPEND_START_MARGIN_MS,
+  corpusIndexAppendPublishDelayMs,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
+import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
   abandonCorpusProjectionAppendTx,
   cancelCorpusProjectionReservationsTx,
@@ -54,6 +60,9 @@ import {
   startCorpusProjectionAppendBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
+import { ingestOutcomeOf } from "@/api/tests/helpers/corpus-index-ingest-outcome";
+import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
+import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -65,7 +74,8 @@ const TARGET = {
 const MANIFEST = CORPUS_INDEX_MANIFESTS.legislation_v3;
 const SOURCE_ID = "0198e331-e578-7000-8000-0000000000c1";
 const EPOCH = 3n;
-const START_MARGIN_MS = corpusProjectionAppendStartMarginMs(MANIFEST);
+const START_MARGIN_MS = CORPUS_PROJECTION_APPEND_START_MARGIN_MS;
+const PUBLISH_DELAY_MS = corpusIndexAppendPublishDelayMs(MANIFEST);
 const FULL_LEASE_MS = 15 * 60_000;
 
 let client: Awaited<ReturnType<typeof createTestPglite>>;
@@ -176,7 +186,7 @@ const readDatabaseClock = async (): Promise<Date> => {
 
 const intentsWithStatus = async (
   entityIds: readonly string[],
-  status: "reserved" | "cancelled",
+  status: "reserved" | "cancelled" | "append_committed",
 ) =>
   await db
     .select({
@@ -235,7 +245,9 @@ type AppendCycleOptions = Parameters<
 /**
  * The engine fake: records each request as its revision list, publishes what
  * `ingest` accepts, and counts the requests in flight, so a test can see that
- * a chain sends one at a time and that none outlives the cycle.
+ * a chain sends one at a time and that none outlives the cycle. It
+ * publishes what it accepts at once, so its shard positions are always
+ * caught up and the census counts every accepted document.
  */
 const fakeEngine = (ingest: Ingest) => {
   const published = new Map<string, number>();
@@ -244,7 +256,7 @@ const fakeEngine = (ingest: Ingest) => {
   let inFlight = 0;
   let peak = 0;
   const engineClient: AppendCycleOptions["client"] = {
-    ingestCommittedBatch: async ({ ndjson }) => {
+    ingestQueuedBatch: async ({ ndjson }) => {
       const revisions = ndjson.split("\n").map((line) => {
         const { projection_revision } = JSON.parse(line);
         return typeof projection_revision === "string"
@@ -262,10 +274,14 @@ const fakeEngine = (ingest: Ingest) => {
           published.set(revision, (published.get(revision) ?? 0) + 1);
         }
       }
-      return outcome;
+      return ingestOutcomeOf(outcome);
     },
-    ingestQueuedBatch: async () =>
-      panic("Projection append must wait for publication"),
+  };
+  const census: Pick<
+    CorpusIndexClient,
+    "aggregate" | "readIngestShardPositions"
+  > = {
+    readIngestShardPositions: caughtUpShardPositions,
     aggregate: async ({ query }) =>
       Result.ok({
         projection_revisions: {
@@ -280,6 +296,7 @@ const fakeEngine = (ingest: Ingest) => {
   };
   return {
     client: engineClient,
+    census,
     requests,
     bodies,
     inFlight: () => inFlight,
@@ -306,7 +323,7 @@ const runCycle = async ({
   await executeCorpusProjectionAppendCycle({
     runInTransaction: transactions,
     client: engine.client,
-    commitMode: CORPUS_PROJECTION_APPEND_COMMIT_MODE.published,
+    pacer: unpacedCorpusProjectionAppendPacer(),
     ...TARGET,
     scope: { type: "subjects", entityIds },
     limit: entityIds.length,
@@ -314,7 +331,6 @@ const runCycle = async ({
     payloadReadConcurrency: 4,
     retryDelayMs: 5000,
     payloadRetryLimit: 3,
-    proofAfterIndexId: null,
     payloadReader: async () =>
       Result.ok({
         text: "An act of the long commit window.",
@@ -322,6 +338,29 @@ const runCycle = async ({
         storedAst: { type: "absent" } as const,
       }),
   });
+
+/** One proof drain of `entityIds` once every barrier recorded so far has passed. */
+const proveAccepted = async ({
+  entityIds,
+  engine,
+}: {
+  entityIds: readonly SafeId<"legislationDocument">[];
+  engine: ReturnType<typeof fakeEngine>;
+}) => {
+  const row = (
+    await db.execute<{ ms: number }>(
+      sql`SELECT (extract(epoch FROM ${dbClock.fromNow(PUBLISH_DELAY_MS + 1000)}) * 1000)::float8 AS ms`,
+    )
+  ).rows.at(0);
+  return await drainCorpusProjectionProofs({
+    runInTransaction,
+    client: engine.census,
+    log: createCorpusProjectionPublicationLog(),
+    ...TARGET,
+    scope: { type: "subjects", entityIds },
+    testNow: new Date(row?.ms ?? panic("The database returned no clock")),
+  });
+};
 
 const setCap = async (
   entityIds: readonly string[],
@@ -444,6 +483,7 @@ test("a reservation carries each entity's request cap, a legacy single mark read
         intentId: lease.intentId,
         leaseToken: lease.leaseToken,
         errorMessage: "shared request outcome unknown",
+        exit: { type: "unknown", rejection: "unknown", fault: "document" },
       });
     }
   });
@@ -511,7 +551,7 @@ test("a route page takes only entities at the full request cap", async () => {
   ).toEqual({ cancelled: page.leases.length, leaseLost: 0 });
 });
 
-test("an append starts only while its lease covers the generation's start margin", async () => {
+test("an append starts only while its lease covers the start margin", async () => {
   const entityIds = await seed(2);
   // Ahead of every state's queue position, so both are runnable.
   const reservedAt = new Date((await readDatabaseClock()).getTime() + 60_000);
@@ -572,8 +612,12 @@ test("legacy single entities are grouped into shared requests sent one at a time
   expect(engine.peak()).toBe(1);
   expect(result.status).toBe("completed");
   expect(result.requestCount).toBe(2);
-  expect(result.applied).toBe(40);
+  expect(result.accepted).toBe(40);
   expect(result.cancelled).toBe(0);
+  expect(await proveAccepted({ entityIds, engine })).toMatchObject({
+    claimed: 40,
+    applied: 40,
+  });
   for (const state of await states(entityIds)) {
     expect(state.appliedRevision).not.toBeNull();
     expect(state.appendMode).toBe("batchable");
@@ -607,6 +651,8 @@ test("a failing shared request bisects down to the revision at fault while its m
   for (let cycle = 0; cycle < 12 && (await settledOf()) < 8; cycle += 1) {
     // db-await-in-loop: one append cycle per bisection round, bounded above
     await runCycle({ entityIds, engine });
+    // db-await-in-loop: the round's accepted revisions, applied past their barrier
+    await proveAccepted({ entityIds, engine });
     // db-await-in-loop: cleanup of the round's failed request, modelled as done
     await makeRetryDue(entityIds);
   }
@@ -648,9 +694,13 @@ test("a cycle starts nothing on a lease inside the start margin and hands the re
   const result = await runCycle({ entityIds, engine });
   expect(engine.sizes()).toEqual([1]);
   expect(result.status).toBe("completed");
-  expect(result.applied).toBe(1);
+  expect(result.accepted).toBe(1);
   expect(result.cancelled).toBe(4);
   await expectHandedBack(entityIds, 4);
+  expect(await proveAccepted({ entityIds, engine })).toMatchObject({
+    claimed: 1,
+    applied: 1,
+  });
   const waiting = (await states(entityIds)).filter(
     ({ appliedRevision }) => appliedRevision === null,
   );
@@ -762,11 +812,19 @@ test("a start transaction that rolls back leaves no reservation behind", async (
   expect(String(failure)).toContain("injected transaction failure");
   expect(exit.inFlight).toBe(0);
   expect(engine.sizes()).toEqual([4]);
-  // The first request was sent, accepted and proven before the failure.
+  // The first request was sent and its acceptance recorded before the
+  // failure, so the drain applies it.
+  expect(await intentsWithStatus(entityIds, "append_committed")).toHaveLength(
+    4,
+  );
+  await expectHandedBack(entityIds, 4);
+  expect(await proveAccepted({ entityIds, engine })).toMatchObject({
+    claimed: 4,
+    applied: 4,
+  });
   expect(
     (await states(entityIds)).filter(
       ({ appliedRevision }) => appliedRevision !== null,
     ),
   ).toHaveLength(4);
-  await expectHandedBack(entityIds, 4);
 });

@@ -1,0 +1,19 @@
+{
+  "id": "no-stretched-button",
+  "rules": ["no-stretched-button/no-stretched-button"],
+  "type": "changed-lines",
+  "expiresAt": "2026-12-06T00:00:00.000Z",
+  "check": [
+    "bun",
+    "--bun",
+    "oxlint",
+    "-c",
+    "oxlint.config.ts",
+    "--allow",
+    "all",
+    "--deny",
+    "no-stretched-button/no-stretched-button",
+    "apps",
+    "packages"
+  ]
+}

@@ -23,6 +23,7 @@ import {
   DEFAULT_DOCX_EDIT_REPRESENTATION,
   type DocxEditRepresentation,
 } from "@/api/handlers/chat/chat-schema";
+import type { MentionedEntity } from "@/api/handlers/chat/mentioned-entities";
 import type { ChatThirdPartyBoundary } from "@/api/handlers/chat/third-party-boundary";
 import type { AuthorizedToolWorkspaceIds } from "@/api/handlers/chat/tools/authorized-workspace-ids";
 import { createAutoApplySuggestChangesTools } from "@/api/handlers/chat/tools/auto-apply-suggest-changes-tools";
@@ -632,6 +633,13 @@ export type GetChatToolsProps = {
    */
   sourceScopes?: readonly ChatSourceScope[] | undefined;
   /**
+   * What the turn's latest user message links, as the caller can read it.
+   * A script read of another item that only shares a linked item's name is
+   * refused; subagents inherit them through the props re-spread. Run set
+   * only, like `sourceScopes`.
+   */
+  mentionedEntities?: readonly MentionedEntity[] | undefined;
+  /**
    * The loaded external connectors behind `externalTools`, so a scoped turn
    * keeps a named connector's tools by that connector's own tool list.
    */
@@ -1091,6 +1099,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
     externalTools = {},
     disabledNativeToolSlugs,
     sourceScopes = [],
+    mentionedEntities = [],
     externalConnectors = [],
     registryDispatch,
     skillMetadata,
@@ -1180,6 +1189,7 @@ const buildChatTools = (props: GetChatToolsProps): ChatToolMap => {
   const executionTools = buildChatCodeModeTools({
     ...turnApps.codeMode,
     sourceScopes,
+    mentionedEntities,
     featureAccessSnapshot,
     testDependencies,
     documentedReads: skillDeclarations.documentedChatReads,

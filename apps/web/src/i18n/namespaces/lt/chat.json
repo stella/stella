@@ -106,6 +106,8 @@
       "editedLabel": "Redaguotas atsakymas",
       "failed": "Nepavyko paruošti pakeitimo. Bandykite dar kartą.",
       "formatKind": "Formatavimas",
+      "formatNoText": "Pažymėtoje ištraukoje nėra teksto, kuriam būtų galima pritaikyti šį formatą.",
+      "formatUnavailable": "Šio formato negalima pritaikyti pažymėtam tekstui.",
       "heading": "Antraštė {level}",
       "history": "Atsakymo istorija",
       "historyEmpty": "Ankstesnių versijų nėra.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Šios ištraukos negalima redaguoti. Pasirinkite vientisą tekstą.",
       "invalidUrl": "Įveskite galiojantį HTTP arba HTTPS adresą.",
       "linkAddress": "Nuorodos adresas",
+      "linkSingleBlock": "Nuoroda turi likti vienoje pastraipoje arba sąrašo elemente.",
       "orderedList": "Numeruotas sąrašas",
       "proposal": "Siūlomas pakeitimas",
       "requesting": "Ruošiami pakeitimai…",
@@ -122,11 +125,11 @@
       "revertKind": "Atkurta versija",
       "rewriteUnavailableAnonymized": "Nuasmensmenintu režimu atsakymų performuluoti negalima.",
       "stale": "Šis atsakymas pasikeitė. Pasirinkite tekstą iš naujo.",
+      "styleUnsupportedBlock": "Šio teksto stiliaus negalima pritaikyti pažymėtiems blokams.",
       "submit": "Prašyti pakeitimo",
       "textStyle": "Teksto stilius",
       "unorderedList": "Ženklintas sąrašas",
-      "waitForAnswer": "Palaukite, kol atsakymas bus baigtas.",
-      "wholeBlockRequired": "Norėdami pakeisti stilių, pažymėkite visą pastraipą arba sąrašą."
+      "waitForAnswer": "Palaukite, kol atsakymas bus baigtas."
     },
     "answerNotFinished": "stella negalėjo užbaigti šio atsakymo.",
     "answerQuote": {
@@ -329,7 +332,13 @@
       "pickMatterPrompt": "Pasirinkite bylą, į kurią išsaugoti šį dokumentą.",
       "previewName": "Dokumentas: {name}",
       "previewWaiting": "Laukiama turinio…",
-      "savePendingReview": "Prieš išsaugodami dokumentą išspręskite peržiūros laukiančius DI pasiūlymus."
+      "savePendingReview": "Prieš išsaugodami dokumentą išspręskite peržiūros laukiančius DI pasiūlymus.",
+      "verification": {
+        "failed": "Automatinis patikrinimas pagal šaltinius nebuvo atliktas. Prieš naudodami juodraštį, jį peržiūrėkite.",
+        "needsUser": "Patikrinta pagal šaltinius. {count, plural, one {# punktas laukia jūsų sprendimo.} few {# punktai laukia jūsų sprendimo.} many {# punkto laukia jūsų sprendimo.} other {# punktų laukia jūsų sprendimo.}}",
+        "passed": "Patikrinta pagal šaltinius",
+        "revised": "Patikrinta pagal šaltinius. Toliau pateikiama pataisyta versija."
+      }
     },
     "credentialPasteAction": "Naudoti privačią kortelę",
     "credentialPasteDescription": "Šis tekstas panašus į prisijungimo duomenis. Naudokite privačią kortelę, kad jie nepatektų į pokalbį. Kai kortelė pasirodys, įklijuokite reikšmę į ją dar kartą.",

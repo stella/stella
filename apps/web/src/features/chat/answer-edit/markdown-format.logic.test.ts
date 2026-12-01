@@ -104,7 +104,7 @@ test("formatting toggles preserve every outside byte and round-trip Unicode span
   );
 });
 
-test("exact owning marks unwrap while partial or crossing marks are refused", () => {
+test("exact owning marks unwrap while partial or crossing marks merge into one run", () => {
   for (const [source, format, start, end, replacement] of [
     ["**word**", "bold", 2, 6, "word"],
     ["__word__", "bold", 2, 6, "word"],
@@ -121,16 +121,35 @@ test("exact owning marks unwrap while partial or crossing marks are refused", ()
       replacement,
     });
   }
-  for (const [source, start, end] of [
-    ["**whole word**", 2, 7],
-    ["before **bold** after", 11, 18],
-    ["`code`", 1, 5],
+  for (const [source, start, end, formatted] of [
+    // Every selected character is bold: only the selection loses the mark.
+    ["**whole word**", 2, 7, "whole **word**"],
+    // Partly bold: the run grows to cover the whole selection.
+    ["before **bold** after", 11, 18, "before **bold af**ter"],
   ] as const) {
-    expect(
-      formatAnswerSpan({ source, start, end, action: { format: "bold" } })
-        .status,
-    ).toBe("unsupported");
+    const result = formatAnswerSpan({
+      source,
+      start,
+      end,
+      action: { format: "bold" },
+    });
+    expect(result.status).toBe("proposal");
+    if (result.status === "proposal") {
+      expect(
+        source.slice(0, result.start) +
+          result.replacement +
+          source.slice(result.end),
+      ).toBe(formatted);
+    }
   }
+  expect(
+    formatAnswerSpan({
+      source: "`code`",
+      start: 1,
+      end: 5,
+      action: { format: "bold" },
+    }),
+  ).toEqual({ status: "unsupported", reason: "no-text" });
 });
 
 test("italic formatting inside a word uses valid CommonMark nesting", () => {
@@ -311,6 +330,7 @@ test("whole-block styles expand source markers and preserve inline marks", () =>
       expect(source.slice(result.end)).toBe("\n\nAfter");
     }
   }
+  // A partial selection restyles the block it touches.
   expect(
     formatAnswerSpan({
       source,
@@ -318,7 +338,11 @@ test("whole-block styles expand source markers and preserve inline marks", () =>
       end: start + 3,
       action: { format: "style", style: "heading-1" },
     }),
-  ).toEqual({ status: "unsupported", reason: "whole-block-required" });
+  ).toMatchObject({
+    status: "proposal",
+    selectedSource: "## **Selected**",
+    replacement: "# **Selected**",
+  });
 });
 
 test("list conversions retain every item and refuse tasks, nested lists and multiline ambiguity", () => {
@@ -336,7 +360,6 @@ test("list conversions retain every item and refuse tasks, nested lists and mult
   });
   for (const [style, replacement] of [
     ["ordered-list", "1. one\n2. **two**"],
-    ["unordered-list", "- one\n- **two**"],
     ["heading-2", "## one\n\n## **two**"],
   ] as const) {
     expect(
@@ -356,10 +379,22 @@ test("list conversions retain every item and refuse tasks, nested lists and mult
     formatAnswerSpan({
       source,
       start: 2,
+      end: source.length - 2,
+      action: { format: "style", style: "unordered-list" },
+    }),
+  ).toEqual({ status: "unchanged" });
+  expect(
+    formatAnswerSpan({
+      source,
+      start: 2,
       end: 5,
       action: { format: "style", style: "heading-1" },
     }),
-  ).toEqual({ status: "unsupported", reason: "whole-block-required" });
+  ).toMatchObject({
+    status: "proposal",
+    selectedSource: source,
+    replacement: "# one\n\n# **two**",
+  });
   for (const ambiguousSource of [
     "- [x] task",
     "- outer\n  - nested",
@@ -607,7 +642,7 @@ test.each([
     format: "bold",
     markerWidth: 2,
     quoteDepth: 0,
-    reason: "ambiguous",
+    reason: "no-text",
   },
   {
     source: "> **# Notice**",
@@ -837,7 +872,9 @@ describe.each(Object.values(allFormatActions).flat())(
         })
         .map(formattedParagraph)
         .filter((value) => value !== undefined);
-      let proposed = false;
+      // Restyling a paragraph as a paragraph is the one action that can
+      // only ever be unchanged here.
+      let applied = false;
       assertProperty(
         "formatting preserves document text and inline block structure",
         fc.property(paragraphs, (paragraph) => {
@@ -864,13 +901,16 @@ describe.each(Object.values(allFormatActions).flat())(
               case "unsupported":
                 break;
               case "unchanged":
+                applied ||=
+                  action.format === CHAT_MESSAGE_EDIT_FORMAT.style &&
+                  action.style === "paragraph";
                 expect(result).toEqual({ status: "unchanged" });
                 expect(renderedText(parsedMarkdown(paragraph.source))).toBe(
                   renderedText(paragraph.tree),
                 );
                 break;
               case "proposal": {
-                proposed = true;
+                applied = true;
                 const candidate =
                   paragraph.source.slice(0, result.start) +
                   result.replacement +
@@ -911,7 +951,7 @@ describe.each(Object.values(allFormatActions).flat())(
         }),
         { numRuns: 300 },
       );
-      expect(proposed).toBe(true);
+      expect(applied).toBe(true);
     });
   },
 );

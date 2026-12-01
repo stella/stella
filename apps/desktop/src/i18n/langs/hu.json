@@ -243,6 +243,7 @@
     "newEntry": "Új bejegyzés",
     "nextDay": "Következő nap",
     "noMatters": "Nincs találat. Próbáljon más keresést.",
+    "notAvailableHint": "A rögzítéshez kapcsolja be a Tevékenységet a stella alkalmazásban: Beállítások › Fiók › Béta funkciók. Ehhez az Idő és számlázás funkció szükséges.",
     "openAccessibilitySettings": "Kisegítő lehetőségek beállításainak megnyitása",
     "otherAccountHistory": "{days, plural, one {Más fiókok # napnyi előzménye maradt ezen az eszközön.} other {Más fiókok # napnyi előzménye maradt ezen az eszközön.}}",
     "outagesUnreadable": "Nem jeleníthetők meg azok az időszakok, amikor a Tevékenység nem tudott rögzíteni.",
@@ -762,6 +763,15 @@
       "full": "A lista legfeljebb {limit, number} szót tartalmazhat. Újabb hozzáadásához távolítson el egyet.",
       "group": "Saját szavak",
       "input": "Szó vagy név hozzáadása",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# téves átirat} other {# téves átirat}}",
+        "description": "Amit a diktálás a helyes {word} alak helyett ír, például egy hasonló hangzású szó. A stella minden diktálás után a helyes alakra cseréli őket, akkor is, ha az AI-jal végzett javítás be van kapcsolva. Ezen a számítógépen maradnak.",
+        "duplicate": "Ez már szerepel a listán, szóként vagy téves átiratként.",
+        "full": "Egy szóhoz legfeljebb {limit, number} téves átirat tartozhat. Újabb hozzáadásához távolítson el egyet.",
+        "input": "Téves átirat hozzáadása: {word}",
+        "invalid": "A téves átiratnak betűt vagy számjegyet kell tartalmaznia, nem tartalmazhat | jelet, és legfeljebb {limit, number} karakter hosszú lehet.",
+        "title": "Téves átiratok: {word}"
+      },
       "remove": "{word} eltávolítása",
       "title": "Szavak és nevek, amelyeket a stella helyesen írjon",
       "transfer": {
@@ -777,6 +787,7 @@
         "invalid": "Szóban nem szereplő karakterekkel, kihagyva: {count, number}",
         "listed": "Már a listán: {count, number}",
         "merge": "Hozzáadás a listához",
+        "misheardLeftOut": "Kihagyott téves átiratok: {count, number}",
         "mode": "Az importálás módja",
         "notText": "A fájl nem szöveg- és nem CSV-fájl.",
         "overLimit": "A(z) {limit, number} szavas korlát felett, kihagyva: {count, number}",
@@ -886,6 +897,11 @@
       "description": "Az Automatikus a számítógép megjelenítési és billentyűzetnyelveit használja. Ha több ilyen van, minden szót azon a nyelven ismer fel, amelyen kimondja.",
       "noResults": "Nem található nyelv",
       "title": "Diktálás nyelve"
+    },
+    "learnFromEdits": {
+      "description": "Ki van kapcsolva, amíg be nem kapcsolja. Egy diktálás után legfeljebb {seconds, number} másodpercig, amíg a mezője aktív marad, a stella újra beolvassa azt a mezőt, hogy lássa, hogyan javítja a diktált szavakat. Jelszómezőben és a stella ablakaiban soha. Amit beolvas, ezen a számítógépen marad, majd el is felejti; csak a javított szavakat őrzi meg, a többi javításával együtt.",
+      "managed": "A szervezete kikapcsolta a módosításaiból való tanulást.",
+      "title": "Tanulás a módosításaiból"
     },
     "learned": {
       "delete": "A stella által tanultak törlése",
@@ -1023,7 +1039,8 @@
       "choices": {
         "lower": "Más hangok halkítása",
         "nothing": "Semmi",
-        "pause": "A Zene és a Spotify szüneteltetése"
+        "pause": "A Zene és a Spotify szüneteltetése",
+        "pauseMedia": "A lejátszás szüneteltetése"
       },
       "description": "Mi történjen a többi hanggal, amíg a stella rögzít, hogy ne kerüljön a szövegbe. A rögzítés végén minden visszaáll.",
       "speakersOnly": {
@@ -1089,7 +1106,7 @@
   },
   "notification": {
     "activityStoppedKeychainBody": "A kulcskarika nem válaszolt időben. A Tevékenység újra rögzít, amint válaszol.",
-    "activityStoppedNotAvailableBody": "A Tevékenység már nem érhető el ehhez a fiókhoz. Ami eddig rögzítésre került, ezen a számítógépen marad.",
+    "activityStoppedNotAvailableBody": "A Tevékenység nincs bekapcsolva ehhez a fiókhoz. Kapcsolja be a stella alkalmazásban: Beállítások › Fiók › Béta funkciók; ehhez az Idő és számlázás funkció szükséges. Ami eddig rögzítésre került, ezen a számítógépen marad.",
     "activityStoppedNotConfirmedBody": "Az alkalmazás indulása óta a stella nem volt elérhető. A Tevékenység újra rögzít, amint lehetséges.",
     "activityStoppedPolicyBody": "A szervezete kikapcsolta a Tevékenységet ezen a számítógépen. Ami eddig rögzítésre került, ezen a számítógépen marad.",
     "activityStoppedReconnectBody": "Csatlakozzon újra a stella-fiókjához a rögzítés folytatásához.",
@@ -1184,6 +1201,10 @@
         "body": "Nem kötelező, és ki van kapcsolva, amíg be nem kapcsolja. Csak a diktálás indításakor olvassa be, és csak az AI-javításhoz kerül. A stella ebből semmit nem tárol.",
         "title": "Több kontextus a javításhoz"
       },
+      "learning": {
+        "body": "Ha egy diktált szót kétszer ugyanúgy javít, a stella ettől kezdve az Ön módján írhatja. A funkció ki van kapcsolva, amíg itt be nem kapcsolja, és bármikor kikapcsolhatja a Beállításokban.",
+        "title": "Tanulás abból, ahogyan javít"
+      },
       "microphone": {
         "body": "Tartsa nyomva a(z) {shortcut} billentyűt, és beszéljen: a szöveg ott jelenik meg, ahol éppen ír. Először engedélyezze a mikrofont, hogy a stella hallja Önt.",
         "bodyMac": "Tartsa nyomva a(z) {shortcut} billentyűt, és beszéljen: a szöveg ott jelenik meg, ahol éppen ír. Először engedélyezze a mikrofont, hogy a stella hallja Önt, és a Kisegítő lehetőségeket, hogy be tudja gépelni a szöveget.",
@@ -1195,6 +1216,7 @@
       "screens": {
         "app": "Javítás",
         "context": "Kontextus",
+        "learning": "Módosítások",
         "microphone": "Mikrofon",
         "transcription": "Átírás",
         "words": "Szavak"
@@ -1597,7 +1619,7 @@
     "activityRecording": "Tevékenység: Rögzítés · ma {hours} ó",
     "activityResume": "Rögzítés folytatása",
     "activityStoppedKeychain": "Tevékenység: Leállt · A kulcskarika nem válaszol",
-    "activityStoppedNotAvailable": "Tevékenység: Leállt · Ehhez a fiókhoz nem érhető el",
+    "activityStoppedNotAvailable": "Tevékenység: Leállt · Kapcsolja be a stella alkalmazás Béta funkciói között",
     "activityStoppedNotConfirmed": "Tevékenység: Leállt · A stella még nem érhető el",
     "activityStoppedPolicy": "Tevékenység: Leállt · A szervezete kikapcsolta",
     "activityStoppedReconnect": "Tevékenység: Leállt · Újracsatlakozás szükséges",

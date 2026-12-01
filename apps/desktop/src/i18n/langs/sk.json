@@ -243,6 +243,7 @@
     "newEntry": "Nový záznam",
     "nextDay": "Nasledujúci deň",
     "noMatters": "Žiadne spisy sa nenašli. Skúste iné hľadanie.",
+    "notAvailableHint": "Ak chcete zaznamenávať, zapnite Aktivitu v aplikácii stella v sekcii Nastavenia › Účet › Beta funkcie. Vyžaduje funkciu Čas a fakturácia.",
     "openAccessibilitySettings": "Otvoriť nastavenia Prístupnosti",
     "otherAccountHistory": "Na tomto zariadení zostáva história iných účtov za {days, plural, one {# deň} few {# dni} other {# dní}}.",
     "outagesUnreadable": "Časy, keď Aktivita nemohla zaznamenávať, nemožno zobraziť.",
@@ -762,6 +763,15 @@
       "full": "Zoznam pojme najviac {limit, number} slov. Ak chcete pridať ďalšie, niektoré odoberte.",
       "group": "Vlastné slová",
       "input": "Pridať slovo alebo meno",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# chybný prepis} few {# chybné prepisy} other {# chybných prepisov}}",
+        "description": "Čo diktovanie píše namiesto výrazu {word}, napríklad podobne znejúce slovo. stella ich po každom diktovaní nahradí výrazom {word}, aj keď je zapnutá úprava pomocou AI. Zostávajú len v tomto počítači.",
+        "duplicate": "Tento výraz už v zozname je, ako slovo alebo chybný prepis.",
+        "full": "Jedno slovo pojme najviac {limit, number} chybných prepisov. Ak chcete pridať ďalší, niektorý odoberte.",
+        "input": "Pridať chybný prepis výrazu {word}",
+        "invalid": "Chybný prepis musí obsahovať písmeno alebo číslicu a nesmie obsahovať znak | ani byť dlhší ako {limit, number} znakov.",
+        "title": "Chybné prepisy výrazu {word}"
+      },
       "remove": "Odobrať {word}",
       "title": "Slová a mená, ktoré má stella písať správne",
       "transfer": {
@@ -777,6 +787,7 @@
         "invalid": "So znakmi, ktoré slovo nemôže obsahovať, vynechané: {count, number}",
         "listed": "Už v zozname: {count, number}",
         "merge": "Pridať do zoznamu",
+        "misheardLeftOut": "Vynechané chybné prepisy: {count, number}",
         "mode": "Spôsob importu",
         "notText": "Súbor nie je textový súbor ani CSV.",
         "overLimit": "Nad limit {limit, number} slov, vynechané: {count, number}",
@@ -886,6 +897,11 @@
       "description": "Automaticky sa použijú jazyky zobrazenia a klávesníc tohto počítača. Ak ich je viac, každé slovo sa rozpozná v jazyku, v ktorom ho vyslovíte.",
       "noResults": "Nenašli sa žiadne jazyky",
       "title": "Jazyk diktovania"
+    },
+    "learnFromEdits": {
+      "description": "Vypnuté, kým to nezapnete. Najviac {seconds, number} sekúnd po diktáte, kým je jeho pole aktívne, stella toto pole znova číta, aby videla, ako nadiktované slová opravujete. Nikdy nie pole na heslo ani okno aplikácie stella. Čo prečíta, zostáva na tomto počítači a potom sa zabudne; uchovajú sa len opravené slová, spolu s vašimi ďalšími opravami.",
+      "managed": "Vaša organizácia vypla učenie z vašich úprav.",
+      "title": "Učiť sa z vašich úprav"
     },
     "learned": {
       "delete": "Vymazať, čo sa stella naučila",
@@ -1023,7 +1039,8 @@
       "choices": {
         "lower": "Stlmiť ostatný zvuk",
         "nothing": "Nič nerobiť",
-        "pause": "Pozastaviť Hudbu a Spotify"
+        "pause": "Pozastaviť Hudbu a Spotify",
+        "pauseMedia": "Pozastaviť, čo hrá"
       },
       "description": "Čo sa stane s ostatným zvukom, keď stella nahráva, aby sa nedostal do textu. Po skončení nahrávania sa vráti.",
       "speakersOnly": {
@@ -1089,7 +1106,7 @@
   },
   "notification": {
     "activityStoppedKeychainBody": "Kľúčenka neodpovedala včas. Aktivita znova začne zaznamenávať, hneď ako odpovie.",
-    "activityStoppedNotAvailableBody": "Aktivita už pre tento účet nie je k dispozícii. Čo sa zaznamenalo, zostáva na tomto počítači.",
+    "activityStoppedNotAvailableBody": "Aktivita nie je pre tento účet zapnutá. Zapnete ju v aplikácii stella v sekcii Nastavenia › Účet › Beta funkcie; vyžaduje funkciu Čas a fakturácia. Čo sa zaznamenalo, zostáva na tomto počítači.",
     "activityStoppedNotConfirmedBody": "Od spustenia sa nepodarilo spojiť s aplikáciou stella. Aktivita znova začne zaznamenávať, hneď ako to bude možné.",
     "activityStoppedPolicyBody": "Vaša organizácia vypla Aktivitu na tomto počítači. Čo sa zaznamenalo, zostáva na tomto počítači.",
     "activityStoppedReconnectBody": "Znova sa pripojte k svojmu účtu stella, aby záznam pokračoval.",
@@ -1184,6 +1201,10 @@
         "body": "Voliteľné a vypnuté, kým to nezapnete. Číta sa len pri začatí diktovania a ide len na úpravu pomocou AI. stella nič z toho neukladá.",
         "title": "Viac kontextu pre úpravu"
       },
+      "learning": {
+        "body": "Keď nadiktované slovo opravíte dvakrát rovnako, stella ho odvtedy môže písať po vašom. Funkcia zostane vypnutá, kým ju tu nezapnete, a kedykoľvek ju môžete vypnúť v Nastaveniach.",
+        "title": "Učenie z toho, ako opravujete"
+      },
       "microphone": {
         "body": "Podržte {shortcut} a hovorte, text sa objaví tam, kde píšete. Najprv povoľte mikrofón, aby vás stella počula.",
         "bodyMac": "Podržte {shortcut} a hovorte, text sa objaví tam, kde píšete. Najprv povoľte mikrofón, aby vás stella počula, a Prístupnosť, aby mohla text napísať.",
@@ -1195,6 +1216,7 @@
       "screens": {
         "app": "Úprava",
         "context": "Kontext",
+        "learning": "Opravy",
         "microphone": "Mikrofón",
         "transcription": "Prepis",
         "words": "Slová"
@@ -1597,7 +1619,7 @@
     "activityRecording": "Aktivita: Záznam · dnes {hours} h",
     "activityResume": "Pokračovať v zázname",
     "activityStoppedKeychain": "Aktivita: Zastavené · Kľúčenka neodpovedá",
-    "activityStoppedNotAvailable": "Aktivita: Zastavené · Pre tento účet nie je k dispozícii",
+    "activityStoppedNotAvailable": "Aktivita: Zastavené · Zapnite ju v Beta funkciách aplikácie stella",
     "activityStoppedNotConfirmed": "Aktivita: Zastavené · Aplikácia stella zatiaľ nie je dostupná",
     "activityStoppedPolicy": "Aktivita: Zastavené · Vypnuté vašou organizáciou",
     "activityStoppedReconnect": "Aktivita: Zastavené · Je potrebné znova pripojiť účet",

@@ -182,6 +182,9 @@ export const TAGGED_FAILURE_REASON = {
   CorpusStatusError: "tagged_failure",
   CourtListenerRawDecodeError: "tagged_failure",
   CourtListenerRecordRejectedError: "tagged_failure",
+  // The court filter's loader reads it as "keep the filter as sent" and logs
+  // it; reaching a failure sink would mean that wiring broke.
+  CourtVocabularyNotCurrent: "tagged_failure",
   CoverageError: "tagged_failure",
   CredentialNotFoundError: "tagged_failure",
   CurrentWorkspaceMemberPermissionError: "tagged_failure",
@@ -257,6 +260,8 @@ export const TAGGED_FAILURE_REASON = {
   DocxReviewError: "tagged_failure",
   DocxStampError: "tagged_failure",
   DocxTranslationError: "tagged_failure",
+  // The turn's model did not answer the draft check in time or in schema.
+  DraftVerificationError: "upstream_unavailable",
   EbookError: "request_invalid",
   EbsBalanceReadError: "tagged_failure",
   EbsConfigurationMissingError: "tagged_failure",
@@ -266,6 +271,8 @@ export const TAGGED_FAILURE_REASON = {
   EmailParseError: "tagged_failure",
   EmptiedDocumentBatchError: "tagged_failure",
   EmptiedDocumentRepairArgumentsError: "tagged_failure",
+  // A detached read that never got an engine slot: capacity, never a defect.
+  EngineQueueStarvedError: "work_capacity_unavailable",
   EntityCheckCancelledError: "tagged_failure",
   EntityCheckInputError: "tagged_failure",
   EntityCheckUnavailableError: "tagged_failure",

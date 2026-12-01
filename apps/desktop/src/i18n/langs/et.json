@@ -243,6 +243,7 @@
     "newEntry": "Uus kanne",
     "nextDay": "Järgmine päev",
     "noMatters": "Toimikuid ei leitud. Proovige teist otsingut.",
+    "notAvailableHint": "Salvestamiseks lülita Tegevus sisse rakenduses stella: Seaded › Konto › Beetafunktsioonid. Selleks on vaja funktsiooni Aeg ja arveldus.",
     "openAccessibilitySettings": "Ava ligipääsetavuse seaded",
     "otherAccountHistory": "Selles seadmes on alles teiste kontode {days, plural, one {# päeva} other {# päeva}} ajalugu.",
     "outagesUnreadable": "Aegu, mil Tegevus ei saanud salvestada, ei saa kuvada.",
@@ -762,6 +763,15 @@
       "full": "Loendisse mahub kuni {limit, number} sõna. Uue lisamiseks eemaldage mõni.",
       "group": "Omad sõnad",
       "input": "Lisa sõna või nimi",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# valesti kirjutatud kuju} other {# valesti kirjutatud kuju}}",
+        "description": "Mida dikteerimine kirjutab sõna {word} asemel, näiteks sarnaselt kõlav sõna. stella asendab need pärast iga dikteerimist sõnaga {word}, ka siis, kui tehisintellektiga parandamine on sisse lülitatud. Need jäävad sellesse arvutisse.",
+        "duplicate": "See on loendis juba olemas, sõna või valesti kirjutatud kujuna.",
+        "full": "Ühel sõnal võib olla kuni {limit, number} valesti kirjutatud kuju. Uue lisamiseks eemaldage mõni.",
+        "input": "Lisa sõna {word} valesti kirjutatud kuju",
+        "invalid": "Valesti kirjutatud kujus peab olema täht või number, see ei tohi sisaldada märki | ega olla pikem kui {limit, number} märki.",
+        "title": "Sõna {word} valesti kirjutatud kujud"
+      },
       "remove": "Eemalda {word}",
       "title": "Sõnad ja nimed, mida stella peab õigesti kirjutama",
       "transfer": {
@@ -777,6 +787,7 @@
         "invalid": "Märkidega, mida sõnas olla ei saa, välja jäetud: {count, number}",
         "listed": "Juba loendis: {count, number}",
         "merge": "Lisa loendisse",
+        "misheardLeftOut": "Välja jäetud valesti kirjutatud kujud: {count, number}",
         "mode": "Importimise viis",
         "notText": "Fail ei ole tekstifail ega CSV-fail.",
         "overLimit": "Üle {limit, number} sõna piiri, välja jäetud: {count, number}",
@@ -886,6 +897,11 @@
       "description": "Automaatne kasutab selle arvuti kuva- ja klaviatuurikeeli. Kui neid on mitu, tuntakse iga sõna ära selles keeles, milles te selle ütlete.",
       "noResults": "Keeli ei leitud",
       "title": "Dikteerimise keel"
+    },
+    "learnFromEdits": {
+      "description": "Välja lülitatud, kuni selle sisse lülitate. Kuni {seconds, number} sekundit pärast dikteerimist loeb stella dikteerimise välja uuesti, kui see on endiselt fookuses, et näha, kuidas te dikteeritud sõnu parandate. Paroolivälju ja stella aknaid ei loeta kunagi. Loetu jääb sellesse arvutisse ja unustatakse seejärel; alles jäävad ainult parandatud sõnad koos teie teiste parandustega.",
+      "managed": "Teie organisatsioon on teie muudatustest õppimise välja lülitanud.",
+      "title": "Õppimine teie muudatustest"
     },
     "learned": {
       "delete": "Kustuta, mida stella õppis",
@@ -1023,7 +1039,8 @@
       "choices": {
         "lower": "Vaigista muid helisid",
         "nothing": "Ära tee midagi",
-        "pause": "Peata Muusika ja Spotify"
+        "pause": "Peata Muusika ja Spotify",
+        "pauseMedia": "Peata, mis mängib"
       },
       "description": "Mis juhtub muude helidega, kui stella salvestab, et need teksti ei satuks. Salvestuse lõppedes taastub kõik.",
       "speakersOnly": {
@@ -1089,7 +1106,7 @@
   },
   "notification": {
     "activityStoppedKeychainBody": "Võtmehoidja ei vastanud õigel ajal. Tegevus jätkab salvestamist, kui see vastab.",
-    "activityStoppedNotAvailableBody": "Tegevus pole selle konto jaoks enam saadaval. Salvestatu jääb sellesse arvutisse.",
+    "activityStoppedNotAvailableBody": "Tegevus pole selle konto jaoks sisse lülitatud. Lülita see sisse rakenduses stella: Seaded › Konto › Beetafunktsioonid; selleks on vaja funktsiooni Aeg ja arveldus. Salvestatu jääb sellesse arvutisse.",
     "activityStoppedNotConfirmedBody": "Rakenduse käivitamisest saati pole rakendusega stella ühendust saadud. Tegevus jätkab salvestamist, kui ühendus tekib.",
     "activityStoppedPolicyBody": "Teie organisatsioon lülitas Tegevuse selles arvutis välja. Salvestatu jääb sellesse arvutisse.",
     "activityStoppedReconnectBody": "Salvestamise jätkamiseks ühendage uuesti oma stella konto.",
@@ -1184,6 +1201,10 @@
         "body": "Valikuline ja välja lülitatud, kuni selle sisse lülitate. Loetakse ainult dikteerimise alustamisel ja läheb ainult tehisintellekti parandusse. stella ei salvesta sellest midagi.",
         "title": "Rohkem konteksti parandusele"
       },
+      "learning": {
+        "body": "Kui parandate dikteeritud sõna kaks korda ühtmoodi, saab stella seda edaspidi kirjutada nii, nagu teie soovite. See jääb välja lülitatuks, kuni selle siin sisse lülitate, ja saate selle igal ajal seadetes välja lülitada.",
+        "title": "Õppimine sellest, kuidas parandate"
+      },
       "microphone": {
         "body": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks.",
         "bodyMac": "Hoidke all {shortcut} ja rääkige, tekst ilmub sinna, kuhu kirjutate. Kõigepealt lubage mikrofon, et stella teid kuuleks, ja Juurdepääsetavus, et ta saaks teksti sisestada.",
@@ -1195,6 +1216,7 @@
       "screens": {
         "app": "Parandus",
         "context": "Kontekst",
+        "learning": "Muudatused",
         "microphone": "Mikrofon",
         "transcription": "Transkribeerimine",
         "words": "Sõnad"
@@ -1597,7 +1619,7 @@
     "activityRecording": "Tegevus: Salvestamine · täna {hours} h",
     "activityResume": "Jätka salvestamist",
     "activityStoppedKeychain": "Tegevus: Seiskunud · Võtmehoidja ei vasta",
-    "activityStoppedNotAvailable": "Tegevus: Seiskunud · Selle konto jaoks pole saadaval",
+    "activityStoppedNotAvailable": "Tegevus: Seiskunud · Lülita sisse rakenduse stella beetafunktsioonides",
     "activityStoppedNotConfirmed": "Tegevus: Seiskunud · Rakendusega stella pole veel ühendust",
     "activityStoppedPolicy": "Tegevus: Seiskunud · Teie organisatsioon lülitas välja",
     "activityStoppedReconnect": "Tegevus: Seiskunud · Vaja uuesti ühendada",

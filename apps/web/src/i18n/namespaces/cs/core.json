@@ -372,6 +372,7 @@
     "start": "Začít",
     "status": "Stav",
     "stepCount": "{count, plural, one {# krok} few {# kroky} many {# kroku} other {# kroků}}",
+    "stepCounter": "Krok {current} z {total}",
     "stepProgress": "{current} z {total}",
     "suggested": "Návrh",
     "summarizeChanges": "Shrnout změny",

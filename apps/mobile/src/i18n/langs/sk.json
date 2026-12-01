@@ -81,6 +81,12 @@
     "documentOpen": "Otvoriť",
     "documentPreparing": "Vytvára sa dokument",
     "documentReady": "Dokument je pripravený",
+    "draftCheck": {
+      "failed": "Automatická kontrola podľa podkladov neprebehla. Pred použitím koncept skontrolujte.",
+      "needsUser": "Skontrolované podľa podkladov. {count, plural, one {# bod čaká na vaše rozhodnutie.} few {# body čakajú na vaše rozhodnutie.} many {# bodu čaká na vaše rozhodnutie.} other {# bodov čaká na vaše rozhodnutie.}}",
+      "passed": "Skontrolované podľa podkladov",
+      "revised": "Skontrolované podľa podkladov. Opravená verzia nasleduje."
+    },
     "edit": {
       "action": "Upraviť",
       "cancel": "Zrušiť",

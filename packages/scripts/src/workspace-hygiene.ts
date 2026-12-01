@@ -133,8 +133,9 @@ const TYPESCRIPT_TOOLCHAIN_PINS = [
   { field: "devDependencies", dependency: "oxlint-tsgolint", major: 7 },
   { field: "catalog", dependency: "oxlint", major: 1 },
 ] as const;
-// tsrs serves the TypeScript 7 compiler API, so its build names TypeScript 7.
-const TSRS_TYPESCRIPT7_PATTERN = /-ts7\.\d+\.\d+/u;
+// tsrs serves the TypeScript 7 compiler API; its version is the TypeScript 7
+// release it ports plus a tsrs build number, such as 7.1.0-beta.tsrs5.
+const TSRS_TYPESCRIPT7_PATTERN = /^7\.\d+\.\d+-(?:[0-9A-Za-z]+\.)*tsrs\d+$/u;
 const TYPESCRIPT6_ALIAS_PATTERN = /^npm:typescript@(?<version>6\.\d+\.\d+)$/u;
 const TYPESCRIPT6_COMPATIBILITY = {
   astro: {

@@ -43,6 +43,7 @@ use crate::{
   },
   dictation_cloud::{self, CloudModels, Destination, ModelClass},
   dictation_context::{self, Sharing},
+  dictation_edits::{self, LearnFromEdits, LearnFromEditsState},
   dictation_fix,
   dictation_focus::{self, FocusTarget},
   dictation_gesture::{self, Claimer, DictationId, GestureDriver, GestureInputs},
@@ -293,13 +294,17 @@ pub struct DictationSnapshot {
   /// Whether this computer can read the text before the cursor; without it
   /// the window does not offer the switch.
   text_before_cursor_available: bool,
+  /// Whether the field a dictation went into is read again to learn from
+  /// the speaker's edits, and for how long after a dictation at most.
+  learn_from_edits: LearnFromEditsState,
+  learn_from_edits_seconds: u64,
   /// Whether a dictation's text goes to clipboard history: not while the
   /// user paused it or the organization turned it off.
   keeps_in_history: bool,
   language: LanguageSnapshot,
-  /// The speaker's custom words, kept on this computer for the dictation
-  /// account.
-  custom_words: Vec<String>,
+  /// The speaker's custom words and the forms each is misheard as, kept on
+  /// this computer for the dictation account.
+  custom_words: Vec<dictation_words::CustomWord>,
   /// Settings for one app or kind of app over the global ones, and the
   /// apps dictated into since stella started, offered for a new entry.
   app_settings: Vec<AppSetting>,
@@ -387,6 +392,7 @@ struct Inner {
   speakers_only: bool,
   share_window_title: bool,
   share_text_before_cursor: bool,
+  learn_from_edits: LearnFromEdits,
   language: Choice,
   destination: Destination,
   cloud_model: Option<String>,
@@ -476,6 +482,11 @@ impl DictationState {
     let share_window_title = shared(SHARE_WINDOW_TITLE_PREFERENCE_FILE_NAME);
     let share_text_before_cursor =
       shared(SHARE_TEXT_BEFORE_CURSOR_PREFERENCE_FILE_NAME);
+    let learn_from_edits = LearnFromEdits::parse(
+      DevicePreference::in_app_data(dictation_edits::PREFERENCE_FILE_NAME)
+        .read()
+        .as_deref(),
+    );
     let app_settings = dictation_app_settings::parse(
       DevicePreference::in_app_data(dictation_app_settings::PREFERENCE_FILE_NAME)
         .read()
@@ -532,6 +543,7 @@ impl DictationState {
       speakers_only,
       share_window_title,
       share_text_before_cursor,
+      learn_from_edits,
       language,
       destination,
       cloud_model,
@@ -593,6 +605,8 @@ impl DictationState {
       share_text_before_cursor: inner.share_text_before_cursor
         && dictation_context::TEXT_BEFORE_CURSOR_SUPPORTED,
       text_before_cursor_available: dictation_context::TEXT_BEFORE_CURSOR_SUPPORTED,
+      learn_from_edits: learn_from_edits_state(inner.learn_from_edits),
+      learn_from_edits_seconds: dictation_edits::WATCH_SECONDS,
       keeps_in_history,
       language: LanguageSnapshot::new(&inner.language, inferred),
       custom_words: Vec::new(),
@@ -1054,6 +1068,23 @@ fn stored_cleanup_preferences(
 /// Whether a short sound marks the start and the end of listening.
 pub fn sounds_enabled(app: &AppHandle) -> bool {
   app.state::<DictationState>().update(|inner| inner.sounds)
+}
+
+fn learn_from_edits_state(choice: LearnFromEdits) -> LearnFromEditsState {
+  LearnFromEditsState::of(
+    choice,
+    crate::managed_policy::current().dictation_learn_from_edits_disabled,
+  )
+}
+
+/// Whether the field a dictation went into is read to learn from the
+/// speaker's edits, now.
+pub fn learn_from_edits(app: &AppHandle) -> LearnFromEditsState {
+  learn_from_edits_state(
+    app
+      .state::<DictationState>()
+      .update(|inner| inner.learn_from_edits),
+  )
 }
 
 /// Remembers a dictation clipboard history just kept, for typing it again;
@@ -1591,7 +1622,7 @@ fn read_snapshot(app: &AppHandle, state: &DictationState) -> DictationSnapshot {
     crate::clipboard::keeps_dictations(app),
   );
   if available {
-    snapshot.custom_words = dictation_words::words(app);
+    snapshot.custom_words = dictation_words::custom_words(app);
   }
   snapshot
 }
@@ -1948,6 +1979,38 @@ pub fn dictation_set_share_text_before_cursor(
   Ok(read_snapshot(&app, &state))
 }
 
+/// Whether the field a dictation went into is read again, for a short while,
+/// to learn from how the speaker corrects the dictated words. Turning it off
+/// ends a watch under way.
+#[tauri::command]
+pub fn dictation_set_learn_from_edits(
+  app: AppHandle,
+  state: State<'_, DictationState>,
+  choice: LearnFromEdits,
+) -> Result<DictationSnapshot, String> {
+  if !available(&app) {
+    return Err("dictation is not available on this computer".to_string());
+  }
+  if choice == LearnFromEdits::On && !dictation_edits::SUPPORTED {
+    return Err("this computer cannot learn from edits".to_string());
+  }
+  if choice == LearnFromEdits::On
+    && crate::managed_policy::current().dictation_learn_from_edits_disabled
+  {
+    return Err("the organization turned off learning from edits".to_string());
+  }
+  change_preference(
+    &app,
+    dictation_edits::PREFERENCE_FILE_NAME,
+    choice.stored(),
+    |inner| inner.learn_from_edits = choice,
+  )?;
+  if choice == LearnFromEdits::Off {
+    dictation_edits::stop();
+  }
+  Ok(read_snapshot(&app, &state))
+}
+
 #[tauri::command]
 pub fn dictation_set_language(
   app: AppHandle,
@@ -2006,14 +2069,15 @@ pub fn dictation_set_app_settings(
   Ok(read_snapshot(&app, &state))
 }
 
-/// The speaker's custom words for the dictation account, replacing the
-/// list stored before; refused whole when a word or the list is beyond what
-/// stella AI accepts.
+/// The speaker's custom words for the dictation account, with the forms
+/// each is misheard as, replacing the list stored before; refused whole
+/// when a word or the list is beyond what stella AI accepts, or a word has
+/// more forms than it may.
 #[tauri::command]
 pub fn dictation_set_custom_words(
   app: AppHandle,
   state: State<'_, DictationState>,
-  words: Vec<String>,
+  words: Vec<dictation_words::CustomWord>,
 ) -> Result<DictationSnapshot, String> {
   if !available(&app) {
     return Err("dictation is not available on this computer".to_string());
@@ -2493,6 +2557,7 @@ mod tests {
       speakers_only: true,
       share_window_title: false,
       share_text_before_cursor: false,
+      learn_from_edits: LearnFromEdits::Off,
       language: Choice::Automatic,
       destination: Destination::parse(None),
       cloud_model: None,

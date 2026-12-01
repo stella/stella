@@ -116,6 +116,9 @@ const CALL_FIELDS = {
     const output: unknown = selected.output;
     return output;
   },
+  // App data a server tool or an MCP result attached to its output: it
+  // travels with the call's output, wherever the output came from.
+  resultMetadata: ({ selected }) => selected.resultMetadata,
 } satisfies CallFieldPolicy;
 
 export const reconcileSnapshotCall = (
@@ -125,6 +128,7 @@ export const reconcileSnapshotCall = (
   const metadata = CALL_FIELDS.metadata(options);
   const approval = CALL_FIELDS.approval(options);
   const output = CALL_FIELDS.output(options);
+  const resultMetadata = CALL_FIELDS.resultMetadata(options);
   return {
     type: CALL_FIELDS.type(options),
     id: CALL_FIELDS.id(options),
@@ -135,6 +139,7 @@ export const reconcileSnapshotCall = (
     ...(approval === undefined ? {} : { approval }),
     state: CALL_FIELDS.state(options),
     ...(output === undefined ? {} : { output }),
+    ...(resultMetadata === undefined ? {} : { resultMetadata }),
   };
 };
 
@@ -373,22 +378,15 @@ const textualMetadataIdentityMatches = ({
   if (canonical.type !== "thinking" || incoming.type !== "thinking") {
     return true;
   }
-  const sameStep =
-    canonical.stepId !== undefined && canonical.stepId === incoming.stepId;
-  const sameRedactedIdentity =
-    canonical.redacted === true &&
-    incoming.redacted === true &&
+  // An empty block's only identity is its provider artefact: an OpenAI
+  // reasoning item without a summary, an Anthropic block with omitted
+  // thinking, or a redacted block. Equal artefacts of the same kind are the
+  // same block; unsigned empty parts never match.
+  const sameSignedIdentity =
     canonical.signature !== undefined &&
-    canonical.signature === incoming.signature;
-  if (content === "" && !sameStep && !sameRedactedIdentity) {
-    return false;
-  }
-  if (
-    content !== "" &&
-    canonical.stepId !== undefined &&
-    incoming.stepId !== undefined &&
-    !sameStep
-  ) {
+    canonical.signature === incoming.signature &&
+    (canonical.redacted === true) === (incoming.redacted === true);
+  if (content === "" && !sameSignedIdentity) {
     return false;
   }
   return (
@@ -463,7 +461,10 @@ type SnapshotPartsOptions = {
   previous: UIMessage;
   snapshot: UIMessage;
   preservesPartLayout: boolean;
-  parseResultOutput: (content: string) => unknown;
+  parseResultOutput: (result: {
+    content: string;
+    metadata: unknown;
+  }) => unknown;
 };
 
 type SnapshotOnlyTextOptions = Pick<
@@ -557,6 +558,9 @@ export class SnapshotPartReconciler {
         .filter((part) => part.type === kind)
         .map((part) => part.content)
         .join("");
+    const updated = after.findLast(
+      (part) => part.type === kind && !before.includes(part),
+    );
     if (content(after) === content(before) + chunk.delta) {
       return after;
     }
@@ -564,9 +568,6 @@ export class SnapshotPartReconciler {
     // part's update or been cleared by a snapshot. The source delta owns
     // exactly its new bytes; reconstruct placement from the retained parts.
     const parts = [...before];
-    const updated = after.findLast(
-      (part) => part.type === kind && !before.includes(part),
-    );
     if (
       updated === undefined ||
       (updated.type !== "text" && updated.type !== "thinking")
@@ -585,12 +586,17 @@ export class SnapshotPartReconciler {
         existingIndex = before.length - 1;
       }
     } else {
-      existingIndex = before.findLastIndex(
-        (part) =>
-          part.type === "thinking" &&
-          updated.type === "thinking" &&
-          part.stepId === updated.stepId,
-      );
+      // The SDK keeps its step key internal, but its part holds the whole
+      // step: a step that began with this delta is new, and a continued step
+      // continues the last retained segment its content ends with.
+      existingIndex =
+        updated.content === chunk.delta
+          ? -1
+          : before.findLastIndex(
+              (part) =>
+                part.type === "thinking" &&
+                updated.content.endsWith(part.content + chunk.delta),
+            );
     }
     const existing = before.at(existingIndex);
     if (
@@ -1264,7 +1270,10 @@ export class SnapshotPartReconciler {
                 result,
                 resultOutput:
                   typeof result.content === "string"
-                    ? parseResultOutput(result.content)
+                    ? parseResultOutput({
+                        content: result.content,
+                        metadata: result.metadata,
+                      })
                     : result.content,
               }
             : {}),

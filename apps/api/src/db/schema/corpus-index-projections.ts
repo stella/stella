@@ -238,6 +238,24 @@ export const corpusIndexProjectionIntents = p.pgTable(
       .index("corpus_index_projection_intents_withdrawn_census_idx")
       .on(t.family, t.generation, t.indexId, t.id)
       .where(sql`${t.status} = 'withdrawn'`),
+    // The unknown-outcome census: ingest revisions whose request never
+    // answered, queued for cleanup and not yet tried. Few at any time, so the
+    // census never walks the rest of the cleanup queue. Keyed by barrier
+    // within an index, so revisions not yet past their barrier end a page's
+    // range instead of being read one by one.
+    p
+      .index("corpus_index_projection_intents_unknown_ingest_idx")
+      .on(
+        t.family,
+        t.generation,
+        t.indexId,
+        t.appendPublishBarrierAt,
+        t.cleanupNotBefore,
+        t.id,
+      )
+      .where(
+        sql`${t.status} = 'cleanup_pending' AND ${t.appendDelivery} = 'ingest_api' AND ${t.appendCommittedAt} IS NULL AND ${t.cleanupAttempts} = 0`,
+      ),
     // The prover's claim: committed revisions of one index whose stored
     // barrier has passed, oldest barrier first.
     p
@@ -450,11 +468,19 @@ export const corpusIndexProjectionIntents = p.pgTable(
           AND ${t.cancelledAt} IS NOT NULL
         WHEN 'withdrawn' THEN
           ${t.leaseToken} IS NULL
-          AND ${t.appendDelivery} = 'offline_indexer'
           AND ${t.appendStartedAt} IS NOT NULL
-          AND ${t.appendCommittedAt} IS NOT NULL
           AND ${t.appendPublishBarrierAt} IS NOT NULL
-          AND ${t.expectedDocumentCount} IS NOT NULL
+          AND (
+            (
+              ${t.appendDelivery} = 'offline_indexer'
+              AND ${t.appendCommittedAt} IS NOT NULL
+              AND ${t.expectedDocumentCount} IS NOT NULL
+            )
+            OR (
+              ${t.appendDelivery} = 'ingest_api'
+              AND ${t.appendCommittedAt} IS NULL
+            )
+          )
           AND ${t.appliedAt} IS NULL
           AND ${t.cleanupNotBefore} IS NULL
           AND ${t.cleanupStartedAt} IS NULL
@@ -608,6 +634,18 @@ const corpusIndexProjectionWorkShape = ({
         ELSE false
       END`;
 
+export const CORPUS_INDEX_PROJECTION_STATES_CREATED_SEQ =
+  "corpus_index_projection_states_created_seq";
+
+/**
+ * Orders state inserts across sessions. CACHE 1, so a value taken after a
+ * read of the sequence is always above what that read returned.
+ */
+export const corpusIndexProjectionStatesCreatedSeq = p.pgSequence(
+  CORPUS_INDEX_PROJECTION_STATES_CREATED_SEQ,
+  { cache: 1 },
+);
+
 export const corpusIndexProjectionStates = p.pgTable(
   "corpus_index_projection_states",
   {
@@ -680,6 +718,13 @@ export const corpusIndexProjectionStates = p.pgTable(
     appliedIndexId: p.varchar("applied_index_id", { length: 64 }),
     appliedAt: timestamptz("applied_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
+    /**
+     * Insert order: a value of `corpus_index_projection_states_created_seq`
+     * a row trigger takes for every inserted state, while the inserting
+     * statement holds the projection mutation fence, and refuses to change.
+     * Null on rows inserted before the column existed.
+     */
+    createdSeq: p.bigint("created_seq", { mode: "number" }),
     updatedAt: timestamptz("updated_at")
       .defaultNow()
       .notNull()
@@ -798,6 +843,12 @@ export const corpusIndexProjectionStates = p.pgTable(
       .where(
         sql`${t.appliedAction} = 'upsert' AND ${t.appliedRevision} IS NOT NULL`,
       ),
+    // The states of a generation inserted after a flip's insert watermark,
+    // read under the flip's fence: an index range bounded by the read's cap.
+    p
+      .index("corpus_index_projection_states_created_seq_idx")
+      .on(t.family, t.generation, t.createdSeq, t.entityId)
+      .where(sql`${t.createdSeq} IS NOT NULL`),
     p.check(
       "corpus_index_projection_states_family_values",
       sql`${t.family} IN (${sqlValues(CORPUS_FAMILIES)})`,

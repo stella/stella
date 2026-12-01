@@ -114,6 +114,7 @@ fn press(key: Key, command: bool, shift: bool) -> Result<(), TypeTextFailed> {
   let key = match key {
     Key::Return => FormattingKey::Return,
     Key::B => FormattingKey::B,
+    Key::Backspace => FormattingKey::Backspace,
   };
   stella_desktop_macos::press_key(key, command, shift).map_err(|_error| TypeTextFailed)
 }
@@ -160,6 +161,7 @@ fn press(key: Key, command: bool, shift: bool) -> Result<(), TypeTextFailed> {
   let key = match key {
     Key::Return => co::VK::RETURN,
     Key::B => co::VK::CHAR_B,
+    Key::Backspace => co::VK::BACK,
   };
   let modifiers = [(command, co::VK::CONTROL), (shift, co::VK::SHIFT)]
     .into_iter()

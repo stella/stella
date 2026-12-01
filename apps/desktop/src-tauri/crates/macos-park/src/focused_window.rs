@@ -1,13 +1,18 @@
-//! Bounded Accessibility reads for explicitly enabled local activity capture
-//! and for the dictation context a speaker chose to share with cleanup.
+//! Bounded Accessibility reads for explicitly enabled local activity capture,
+//! for the dictation context a speaker chose to share with cleanup, and for
+//! the field a dictation went into while a speaker who chose to teach stella
+//! from their edits corrects it.
 
 use core_foundation::{
   base::{CFIndex, CFRange, CFType, CFTypeRef, TCFType},
   boolean::CFBoolean,
   dictionary::{CFDictionary, CFDictionaryRef},
+  number::CFNumber,
   string::{CFString, CFStringGetCharacters, CFStringRef},
 };
 use std::{ffi::c_void, ptr};
+
+use crate::FieldRead;
 
 const AX_SUCCESS: i32 = 0;
 /// The element has no such attribute, or no value for it: not a failed read.
@@ -23,6 +28,7 @@ unsafe extern "C" {
   fn AXIsProcessTrustedWithOptions(options: CFDictionaryRef) -> u8;
   static kAXTrustedCheckOptionPrompt: CFStringRef;
   fn AXUIElementCreateApplication(pid: i32) -> CFTypeRef;
+  fn AXUIElementCreateSystemWide() -> CFTypeRef;
   fn AXUIElementGetTypeID() -> usize;
   fn AXUIElementCopyAttributeValue(
     element: CFTypeRef,
@@ -340,6 +346,73 @@ pub fn selected_text(pid: i32, max_utf16_units: usize) -> Option<String> {
   let selected = attribute(&element, "AXSelectedText")?.downcast::<CFString>()?;
   let length = usize::try_from(selected.char_len()).ok()?;
   (length > 0 && length <= max_utf16_units).then(|| selected.to_string())
+}
+
+/// The focused text element of another app, held so that its text can be
+/// read again while it keeps keyboard focus. Reads never prompt and nothing
+/// read is logged.
+pub struct WatchedField {
+  system: CFType,
+  element: CFType,
+}
+
+/// The focused text element of process `pid` to watch; `None` for a
+/// password field, an element whose role cannot be read, and whenever a
+/// read fails.
+pub fn watch_focused_field(pid: i32) -> Option<WatchedField> {
+  if pid <= 0 || !accessibility_trusted() {
+    return None;
+  }
+  // SAFETY: A positive process ID is accepted by AX; its Create result is owned
+  // below. A process exit yields failed attribute reads, not pointer misuse.
+  let application = owned_type(unsafe { AXUIElementCreateApplication(pid) })?;
+  if !set_timeout(&application) {
+    return None;
+  }
+  let element = attribute(&application, "AXFocusedUIElement")?;
+  // SAFETY: The framework's type-ID query has no arguments or ownership effects.
+  if element.type_of() != unsafe { AXUIElementGetTypeID() } || !set_timeout(&element) {
+    return None;
+  }
+  if secure_text_field(&element)? {
+    return None;
+  }
+  // SAFETY: The system-wide element takes no arguments; its Create result is
+  // owned below.
+  let system = owned_type(unsafe { AXUIElementCreateSystemWide() })?;
+  set_timeout(&system).then_some(WatchedField { system, element })
+}
+
+impl WatchedField {
+  /// The field's text when it still has keyboard focus, is no password
+  /// field and holds at most `max_utf16_units` UTF-16 units.
+  pub fn read(&self, max_utf16_units: usize) -> FieldRead {
+    // The system-wide focus, so another app taking focus ends the watch even
+    // while this app's own focused element stays the same.
+    if attribute(&self.system, "AXFocusedUIElement").as_ref() != Some(&self.element) {
+      return FieldRead::FocusLeft;
+    }
+    if secure_text_field(&self.element) != Some(false) {
+      return FieldRead::NotRead;
+    }
+    // The length first: a longer text is never copied out of the app.
+    let length = attribute(&self.element, "AXNumberOfCharacters")
+      .and_then(|value| value.downcast::<CFNumber>())
+      .and_then(|number| number.to_i64())
+      .and_then(|length| usize::try_from(length).ok());
+    if length.is_none_or(|length| length > max_utf16_units) {
+      return FieldRead::NotRead;
+    }
+    let Some(value) = attribute(&self.element, "AXValue")
+      .and_then(|value| value.downcast::<CFString>())
+    else {
+      return FieldRead::NotRead;
+    };
+    match usize::try_from(value.char_len()) {
+      Ok(units) if units <= max_utf16_units => FieldRead::Text(value.to_string()),
+      _ => FieldRead::NotRead,
+    }
+  }
 }
 
 #[cfg(test)]

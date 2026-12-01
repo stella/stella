@@ -201,6 +201,8 @@ type RendererReachabilityOptions = {
   id: string;
   renderers: ReadonlyMap<string, Renderer>;
   matches: (id: string, renderer: Renderer | undefined) => boolean;
+  /** Whether the walk enters this renderer; absent, it enters every one. */
+  crosses?: ((id: string) => boolean) | undefined;
   visited?: Set<string>;
 };
 
@@ -208,8 +210,12 @@ const reachesRenderer = ({
   id,
   renderers,
   matches,
+  crosses,
   visited = new Set<string>(),
 }: RendererReachabilityOptions): boolean => {
+  if (crosses !== undefined && !crosses(id)) {
+    return false;
+  }
   if (matches(id, renderers.get(id))) {
     return true;
   }
@@ -222,7 +228,7 @@ const reachesRenderer = ({
     return false;
   }
   return [...renderer.references].some((dependency) =>
-    reachesRenderer({ id: dependency, renderers, matches, visited }),
+    reachesRenderer({ id: dependency, renderers, matches, crosses, visited }),
   );
 };
 
@@ -475,6 +481,15 @@ const documentKindOutputs = (body: Node, file: SourceTree) => {
   return outputs;
 };
 
+// An inline reference chip names a document inside text (a chat answer, a
+// note); it is not the identity of the row the text sits in, so a row is not
+// classified as a document row through one.
+const INLINE_REFERENCE_OWNERS: readonly string[] = [
+  "apps/web/src/components/references/reference-chip.tsx",
+];
+const isInlineReference = (id: string) =>
+  INLINE_REFERENCE_OWNERS.some((owner) => id.startsWith(`${owner}#`));
+
 const documentIdentityResult = (
   renderers: ReadonlyMap<string, Renderer>,
   roots: Set<string>,
@@ -488,6 +503,7 @@ const documentIdentityResult = (
           renderers,
           matches: (_id, dependency) =>
             dependency?.carriesDocumentKind === true,
+          crosses: (target) => !isInlineReference(target),
         }),
       )
     ) {

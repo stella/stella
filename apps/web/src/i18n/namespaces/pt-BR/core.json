@@ -372,6 +372,7 @@
     "start": "Começar",
     "status": "Status",
     "stepCount": "{count, plural, one {# etapa} other {# etapas} many {# etapas}}",
+    "stepCounter": "Etapa {current} de {total}",
     "stepProgress": "{current} de {total}",
     "suggested": "Sugestão",
     "summarizeChanges": "Resumir alterações",

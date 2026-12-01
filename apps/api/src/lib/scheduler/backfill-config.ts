@@ -26,6 +26,7 @@ export const SCHEDULER_BACKFILL_IDS = {
   provisionState: "caseLaw.backfillProvisionState.minutely",
   parsedInputState: "caseLaw.backfillParsedInputState.fiveMinute",
   expressionIds: "legislation.backfillExpressionIds.fiveMinute",
+  projectionRevisions: "corpusIndex.sweepSupersededRevisions.minutely",
 } as const;
 
 /**

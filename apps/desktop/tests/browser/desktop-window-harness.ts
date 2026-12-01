@@ -285,6 +285,7 @@ const openWindow = async (
               "enabled",
               "shareTextBeforeCursor",
             ],
+            ["dictation_set_learn_from_edits", "choice", "learnFromEdits"],
             ["dictation_set_destination", "destination", "destination"],
             ["dictation_set_cloud_model", "modelId", "cloudModel"],
             ["dictation_set_custom_words", "words", "customWords"],
@@ -526,11 +527,12 @@ export const openSettingsWindow = async (
     const pane = page.locator("[data-slot=settings-page]");
     await expect(pane.getByRole("alert")).toBeVisible();
     // Finishing by voice, sounds, only through speakers, typing the last
-    // dictation again, fixing it, citations, cleanup, instructions by voice
-    // and both of cleanup's context switches, all switchable.
+    // dictation again, fixing it, citations, cleanup, instructions by voice,
+    // both of cleanup's context switches and learning from edits, all
+    // switchable.
     await expect(
       pane.locator("[data-slot=settings-row] [role=switch]"),
-    ).toHaveCount(10);
+    ).toHaveCount(11);
     await expect(
       pane.locator("[data-slot=settings-row][data-disabled]"),
     ).toHaveCount(0);

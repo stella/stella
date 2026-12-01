@@ -19,7 +19,6 @@ import {
   ROOT_OAUTH_AUTHORIZATION_SERVER_DISCOVERY_PATH,
 } from "@/api/lib/auth/auth-paths";
 import { isReviewAccountConfigured } from "@/api/lib/auth/review-account";
-import { isEnterpriseSsoDeployed } from "@/api/lib/db/sso-access";
 import { isTransactionalEmailConfigured } from "@/api/lib/email/email";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import { defineEndpoint } from "@/api/lib/endpoints";
@@ -86,7 +85,7 @@ const authCapabilities = defineEndpoint.public({}, async () => {
     // suppresses): account settings read this to decide whether an emailed
     // confirmation step is part of a flow.
     transactionalEmail: isTransactionalEmailConfigured(),
-    enterpriseSso: isEnterpriseSsoDeployed(),
+    enterpriseSso: true,
   };
 });
 
@@ -150,15 +149,12 @@ export const readMemberOrganizationSsoProviders = defineEndpoint.public(
 export const authCapabilitiesRoute = mount(
   [
     routes({ "/capabilities": { GET: authCapabilities } }),
-    routes(
-      {
-        "/sso/discover": { POST: discoverSso },
-        "/sso/organization-providers": {
-          GET: readMemberOrganizationSsoProviders,
-        },
+    routes({
+      "/sso/discover": { POST: discoverSso },
+      "/sso/organization-providers": {
+        GET: readMemberOrganizationSsoProviders,
       },
-      { deployment: { type: "flag", flag: "FEATURE_ENTERPRISE_SSO" } },
-    ),
+    }),
   ],
   { prefix: "/auth" },
 );

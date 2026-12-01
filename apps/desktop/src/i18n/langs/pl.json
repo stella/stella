@@ -243,6 +243,7 @@
     "newEntry": "Nowy wpis",
     "nextDay": "Następny dzień",
     "noMatters": "Nie znaleziono spraw. Spróbuj innego wyszukiwania.",
+    "notAvailableHint": "Aby rejestrować, włącz Aktywność w aplikacji stella w sekcji Ustawienia › Konto › Funkcje beta. Wymaga funkcji Czas i rozliczenia.",
     "openAccessibilitySettings": "Otwórz ustawienia dostępności",
     "otherAccountHistory": "Na tym urządzeniu pozostała historia innych kont z {days, plural, one {# dnia} few {# dni} many {# dni} other {# dnia}}.",
     "outagesUnreadable": "Nie można pokazać okresów, w których Aktywność nie mogła rejestrować.",
@@ -762,6 +763,15 @@
       "full": "Lista mieści najwyżej {limit, number} słów. Usuń któreś, aby dodać kolejne.",
       "group": "Własne słowa",
       "input": "Dodaj słowo lub nazwę",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# błędny zapis} few {# błędne zapisy} many {# błędnych zapisów} other {# błędnego zapisu}}",
+        "description": "To, co dyktowanie zapisuje zamiast wyrazu {word}, na przykład podobnie brzmiące słowo. stella zastępuje je wyrazem {word} po każdym dyktowaniu, także przy włączonym poprawianiu za pomocą AI. Zostają na tym komputerze.",
+        "duplicate": "To jest już na liście jako słowo lub błędny zapis.",
+        "full": "Jedno słowo mieści najwyżej {limit, number} błędnych zapisów. Usuń któryś, aby dodać kolejny.",
+        "input": "Dodaj błędny zapis wyrazu {word}",
+        "invalid": "Błędny zapis musi zawierać literę lub cyfrę i nie może zawierać znaku | ani być dłuższy niż {limit, number} znaków.",
+        "title": "Błędne zapisy wyrazu {word}"
+      },
       "remove": "Usuń {word}",
       "title": "Słowa i nazwy, które stella ma pisać poprawnie",
       "transfer": {
@@ -777,6 +787,7 @@
         "invalid": "Ze znakami, których słowo nie może zawierać, pominięte: {count, number}",
         "listed": "Już na liście: {count, number}",
         "merge": "Dodaj do listy",
+        "misheardLeftOut": "Pominięte błędne zapisy: {count, number}",
         "mode": "Sposób importu",
         "notText": "Plik nie jest plikiem tekstowym ani CSV.",
         "overLimit": "Ponad limit {limit, number} słów, pominięte: {count, number}",
@@ -886,6 +897,11 @@
       "description": "Automatycznie używa języków interfejsu i klawiatur tego komputera. Gdy jest ich kilka, każde słowo jest rozpoznawane w języku, w którym je wypowiadasz.",
       "noResults": "Nie znaleziono języków",
       "title": "Język dyktowania"
+    },
+    "learnFromEdits": {
+      "description": "Wyłączone, dopóki tego nie włączysz. Przez maksymalnie {seconds, number} sekund po dyktowaniu, dopóki jego pole jest aktywne, stella ponownie odczytuje to pole, aby zobaczyć, jak poprawiasz podyktowane słowa. Nigdy w polu hasła ani w oknie aplikacji stella. To, co odczyta, zostaje na tym komputerze, a potem jest zapominane; zachowywane są tylko poprawione słowa, razem z Twoimi innymi poprawkami.",
+      "managed": "Twoja organizacja wyłączyła uczenie się z Twoich zmian.",
+      "title": "Uczenie się z Twoich zmian"
     },
     "learned": {
       "delete": "Usuń to, czego nauczyła się stella",
@@ -1023,7 +1039,8 @@
       "choices": {
         "lower": "Ścisz inne dźwięki",
         "nothing": "Nic nie rób",
-        "pause": "Wstrzymaj Muzykę i Spotify"
+        "pause": "Wstrzymaj Muzykę i Spotify",
+        "pauseMedia": "Wstrzymaj odtwarzanie"
       },
       "description": "Co dzieje się z innymi dźwiękami, gdy stella nagrywa, aby nie trafiły do tekstu. Wracają po zakończeniu nagrywania.",
       "speakersOnly": {
@@ -1089,7 +1106,7 @@
   },
   "notification": {
     "activityStoppedKeychainBody": "Pęk kluczy nie odpowiedział na czas. Aktywność wznowi rejestrowanie, gdy tylko odpowie.",
-    "activityStoppedNotAvailableBody": "Aktywność nie jest już dostępna dla tego konta. To, co zostało zarejestrowane, pozostaje na tym komputerze.",
+    "activityStoppedNotAvailableBody": "Aktywność nie jest włączona dla tego konta. Włącz ją w aplikacji stella w sekcji Ustawienia › Konto › Funkcje beta; wymaga funkcji Czas i rozliczenia. To, co zostało zarejestrowane, pozostaje na tym komputerze.",
     "activityStoppedNotConfirmedBody": "Od uruchomienia aplikacji nie udało się połączyć ze stella. Aktywność wznowi rejestrowanie, gdy tylko będzie to możliwe.",
     "activityStoppedPolicyBody": "Twoja organizacja wyłączyła Aktywność na tym komputerze. To, co zostało zarejestrowane, pozostaje na tym komputerze.",
     "activityStoppedReconnectBody": "Połącz się ponownie z kontem stella, aby kontynuować rejestrowanie.",
@@ -1184,6 +1201,10 @@
         "body": "Opcjonalne i wyłączone, dopóki tego nie włączysz. Odczytywane tylko na początku dyktowania i trafia tylko do poprawek AI. stella niczego z tego nie przechowuje.",
         "title": "Więcej kontekstu dla poprawek"
       },
+      "learning": {
+        "body": "Gdy poprawisz podyktowane słowo dwa razy tak samo, stella może od tej pory zapisywać je po Twojemu. Ta funkcja pozostaje wyłączona, dopóki jej tu nie włączysz, a w każdej chwili możesz ją wyłączyć w Ustawieniach.",
+        "title": "Nauka z Twoich poprawek"
+      },
       "microphone": {
         "body": "Przytrzymaj {shortcut} i mów, a tekst pojawi się tam, gdzie piszesz. Najpierw zezwól na mikrofon, żeby stella Cię słyszała.",
         "bodyMac": "Przytrzymaj {shortcut} i mów, a tekst pojawi się tam, gdzie piszesz. Najpierw zezwól na mikrofon, żeby stella Cię słyszała, i na Dostępność, żeby mogła wpisać tekst.",
@@ -1195,6 +1216,7 @@
       "screens": {
         "app": "Poprawki",
         "context": "Kontekst",
+        "learning": "Zmiany",
         "microphone": "Mikrofon",
         "transcription": "Transkrypcja",
         "words": "Słowa"
@@ -1597,7 +1619,7 @@
     "activityRecording": "Aktywność: Rejestrowanie · dziś {hours} h",
     "activityResume": "Wznów rejestrowanie",
     "activityStoppedKeychain": "Aktywność: Zatrzymana · Pęk kluczy nie odpowiada",
-    "activityStoppedNotAvailable": "Aktywność: Zatrzymana · Niedostępna dla tego konta",
+    "activityStoppedNotAvailable": "Aktywność: Zatrzymana · Włącz w Funkcjach beta w aplikacji stella",
     "activityStoppedNotConfirmed": "Aktywność: Zatrzymana · Brak jeszcze połączenia ze stella",
     "activityStoppedPolicy": "Aktywność: Zatrzymana · Wyłączona przez Twoją organizację",
     "activityStoppedReconnect": "Aktywność: Zatrzymana · Wymagane ponowne połączenie",

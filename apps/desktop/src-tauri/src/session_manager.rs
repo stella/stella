@@ -12,8 +12,6 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tauri::{AppHandle, Emitter};
-#[cfg(any(target_os = "macos", target_os = "linux"))]
-use tokio::process::Command;
 use tokio::sync::Mutex;
 use tokio::task::JoinHandle;
 
@@ -277,6 +275,7 @@ pub struct SessionManager {
   account_owner: Option<AccountOwner>,
   retired_sessions: Vec<RetiredSession>,
   file_system: Arc<dyn SessionFileSystem>,
+  open_file_probe: Arc<dyn OpenFileProbe>,
   #[cfg(test)]
   costs: Arc<SessionCosts>,
   sessions: HashMap<String, DesktopSession>,
@@ -578,7 +577,11 @@ async fn has_temporary_lock_file(dir: &Path, file_name: &str) -> std::io::Result
   Ok(false)
 }
 
-async fn observe_editor(original: &Path, current: &Path) -> EditorState {
+async fn observe_editor(
+  open_files: &dyn OpenFileProbe,
+  original: &Path,
+  current: &Path,
+) -> EditorState {
   let Some(file_name) = original.file_name() else {
     return EditorState::Unknown;
   };
@@ -610,53 +613,113 @@ async fn observe_editor(original: &Path, current: &Path) -> EditorState {
       return EditorState::Unknown;
     }
   }
-  #[cfg(any(target_os = "macos", target_os = "linux"))]
+  open_files.observe(current).await
+}
+
+/// Answers whether another process holds a document open. Lock hints and path
+/// existence stay in `observe_editor`; only the OS handle query sits behind
+/// this seam.
+trait OpenFileProbe: Send + Sync {
+  fn observe<'a>(
+    &'a self,
+    path: &'a Path,
+  ) -> futures_util::future::BoxFuture<'a, EditorState>;
+}
+
+fn default_open_file_probe() -> Arc<dyn OpenFileProbe> {
+  // Test builds never query OS handles: the probe's latency on a loaded
+  // runner is not the behavior under test.
+  #[cfg(test)]
   {
-    const EDITOR_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
-    match tokio::time::timeout(
-      EDITOR_PROBE_TIMEOUT,
-      Command::new("lsof")
-        .kill_on_drop(true)
-        .arg("-t")
-        .arg("-w")
-        .arg("--")
-        .arg(current)
-        .output(),
-    )
-    .await
+    Arc::new(FixedOpenFileProbe(EditorState::Closed))
+  }
+  #[cfg(not(test))]
+  {
+    Arc::new(NativeOpenFileProbe)
+  }
+}
+
+#[cfg(test)]
+struct FixedOpenFileProbe(EditorState);
+
+#[cfg(test)]
+impl OpenFileProbe for FixedOpenFileProbe {
+  fn observe<'a>(
+    &'a self,
+    _path: &'a Path,
+  ) -> futures_util::future::BoxFuture<'a, EditorState> {
+    Box::pin(std::future::ready(self.0))
+  }
+}
+
+#[cfg(not(test))]
+struct NativeOpenFileProbe;
+
+#[cfg(not(test))]
+impl OpenFileProbe for NativeOpenFileProbe {
+  fn observe<'a>(
+    &'a self,
+    path: &'a Path,
+  ) -> futures_util::future::BoxFuture<'a, EditorState> {
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     {
-      Ok(Ok(output)) if !output.stdout.is_empty() => EditorState::Attached,
-      Ok(Ok(output)) if output.status.code() == Some(1) && output.stderr.is_empty() => {
-        EditorState::Closed
-      }
-      _ => EditorState::Unknown,
+      Box::pin(observe_open_handles(path))
+    }
+    #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+    {
+      Box::pin(std::future::ready(observe_open_handles(path)))
     }
   }
-  #[cfg(windows)]
+}
+
+#[cfg(all(not(test), any(target_os = "macos", target_os = "linux")))]
+async fn observe_open_handles(path: &Path) -> EditorState {
+  const EDITOR_PROBE_TIMEOUT: Duration = Duration::from_secs(3);
+  match tokio::time::timeout(
+    EDITOR_PROBE_TIMEOUT,
+    tokio::process::Command::new("lsof")
+      .kill_on_drop(true)
+      .arg("-t")
+      .arg("-w")
+      .arg("--")
+      .arg(path)
+      .output(),
+  )
+  .await
   {
-    match crate::local_store::open_private(
-      crate::local_store::OpenMode::ExclusiveRead,
-      current,
-    ) {
-      Ok(_) => EditorState::Closed,
-      Err(error)
-        if matches!(
-          error.kind(),
-          ErrorKind::PermissionDenied | ErrorKind::WouldBlock
-        ) =>
-      {
-        EditorState::Attached
-      }
-      Err(error) => {
-        tracing::warn!(error = %error, "document editor observation is unavailable");
-        EditorState::Unknown
-      }
+    Ok(Ok(output)) if !output.stdout.is_empty() => EditorState::Attached,
+    Ok(Ok(output)) if output.status.code() == Some(1) && output.stderr.is_empty() => {
+      EditorState::Closed
+    }
+    _ => EditorState::Unknown,
+  }
+}
+
+#[cfg(all(not(test), windows))]
+fn observe_open_handles(path: &Path) -> EditorState {
+  match crate::local_store::open_private(
+    crate::local_store::OpenMode::ExclusiveRead,
+    path,
+  ) {
+    Ok(_) => EditorState::Closed,
+    Err(error)
+      if matches!(
+        error.kind(),
+        ErrorKind::PermissionDenied | ErrorKind::WouldBlock
+      ) =>
+    {
+      EditorState::Attached
+    }
+    Err(error) => {
+      tracing::warn!(error = %error, "document editor observation is unavailable");
+      EditorState::Unknown
     }
   }
-  #[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
-  {
-    EditorState::Unknown
-  }
+}
+
+#[cfg(all(not(test), not(any(target_os = "macos", target_os = "linux", windows))))]
+const fn observe_open_handles(_path: &Path) -> EditorState {
+  EditorState::Unknown
 }
 
 impl SessionManager {
@@ -676,6 +739,7 @@ impl SessionManager {
       account_owner: None,
       retired_sessions: Vec::new(),
       file_system: Arc::new(LocalSessionFileSystem),
+      open_file_probe: default_open_file_probe(),
       #[cfg(test)]
       costs: Arc::new(SessionCosts::default()),
       sessions: HashMap::new(),
@@ -823,7 +887,8 @@ impl SessionManager {
         _ => None,
       };
       if let Some((original, current)) = paths {
-        let observed = observe_editor(&original, &current).await;
+        let observed =
+          observe_editor(self.open_file_probe.as_ref(), &original, &current).await;
         // A rename-save may briefly hide both paths. Only consecutive durable
         // missing observations can authorize the existing NotFound retirement.
         record.editor_state = match (record.editor_state, observed, &record.copy) {
@@ -2921,8 +2986,10 @@ async fn probe_session_open(
   manager: &Arc<Mutex<SessionManager>>,
   session_id: &str,
 ) -> OpenProbeSchedule {
+  let open_files = Arc::clone(&manager.lock().await.open_file_probe);
   probe_session_open_with(manager, session_id, |file_path, _| async move {
-    observe_editor(Path::new(&file_path), Path::new(&file_path)).await
+    let path = Path::new(&file_path);
+    observe_editor(open_files.as_ref(), path, path).await
   })
   .await
 }
@@ -3452,6 +3519,7 @@ mod tests {
     let original = sandbox.join("editing/document.docx");
     let recovery = sandbox.join("recovery/document.docx");
     let hint = original.with_file_name("~$document.docx");
+    let open_files = FixedOpenFileProbe(EditorState::Closed);
     for path in [&original, &recovery] {
       crate::local_store::create_private_dir(path.parent().unwrap()).unwrap();
     }
@@ -3459,13 +3527,13 @@ mod tests {
     crate::local_store::write_private_atomic(&hint, b"editor").unwrap();
     crate::local_store::move_private(&original, &recovery).unwrap();
     assert_eq!(
-      observe_editor(&original, &recovery).await,
+      observe_editor(&open_files, &original, &recovery).await,
       EditorState::Attached
     );
     crate::local_store::remove_private(&hint).unwrap();
     crate::local_store::remove_private(&recovery).unwrap();
     assert_eq!(
-      observe_editor(&original, &recovery).await,
+      observe_editor(&open_files, &original, &recovery).await,
       EditorState::Missing
     );
     std::fs::remove_dir_all(sandbox).unwrap();
@@ -3570,6 +3638,20 @@ mod tests {
       CopyRetirement::Pending { .. }
     ));
     crate::local_store::write_private_atomic(&source, b"saved edits").unwrap();
+    manager.open_file_probe = Arc::new(FixedOpenFileProbe(EditorState::Attached));
+    manager
+      .retry_retired_sessions(RetirementPass::ObserveEditors)
+      .await
+      .unwrap();
+    assert_eq!(
+      manager.retired_sessions[0].editor_state,
+      EditorState::Attached
+    );
+    assert!(matches!(
+      manager.retired_sessions[0].copy,
+      CopyRetirement::Pending { .. }
+    ));
+    manager.open_file_probe = Arc::new(FixedOpenFileProbe(EditorState::Closed));
     manager
       .retry_retired_sessions(RetirementPass::ObserveEditors)
       .await

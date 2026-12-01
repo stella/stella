@@ -208,6 +208,7 @@
     "search.updatedWithin",
     "search.updatedWithinOptions.month",
     "search.updatedWithinOptions.week",
+    "settings.account.betaActivity",
     "settings.account.security.reviewPlace",
     "settings.account.title",
     "settings.account.twoFactor.enabledStatus",
@@ -817,6 +818,57 @@
       "et",
       "fr",
       "hu",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
+    "settings.organization.sso.active.providerDomains": [
+      "de"
+    ],
+    "settings.organization.sso.connect.domainsLabel": [
+      "de"
+    ],
+    "settings.organization.sso.connect.entityId": [
+      "ar",
+      "cs",
+      "de",
+      "es",
+      "et",
+      "fr",
+      "hu",
+      "lt",
+      "lv",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
+    "settings.organization.sso.domains.title": [
+      "de"
+    ],
+    "settings.organization.sso.picker.oktaHint": [
+      "ar",
+      "cs",
+      "de",
+      "es",
+      "et",
+      "fr",
+      "hu",
+      "lt",
+      "lv",
+      "pl",
+      "pt-BR",
+      "sk"
+    ],
+    "settings.organization.sso.saml.entityIdLabel": [
+      "ar",
+      "cs",
+      "de",
+      "es",
+      "et",
+      "fr",
+      "hu",
+      "lt",
+      "lv",
       "pl",
       "pt-BR",
       "sk"

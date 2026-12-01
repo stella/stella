@@ -130,13 +130,9 @@ const AuditLogFilterFaces = () => (
         <PendingText id="settings.organization.auditLogsResourceTypePlaceholder" />
       </InputFace>
     </FilterFace>
-    <div className="flex flex-col gap-1.5 md:col-span-2">
-      <DateFilterFace
-        label={<PendingText id="settings.organization.auditLogsFrom" />}
-      />
-      <DateFilterFace
-        label={<PendingText id="settings.organization.auditLogsTo" />}
-      />
+    <div className="grid grid-cols-2 gap-2 md:col-span-2">
+      <DateFilterFace label={<PendingText id="search.dateFrom" />} />
+      <DateFilterFace label={<PendingText id="search.dateTo" />} />
     </div>
   </AuditLogFiltersLayout>
 );

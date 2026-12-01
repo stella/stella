@@ -189,6 +189,7 @@ export const SocialRecoveryPanel = ({
               })}
             </Button>
             <Button
+              className="w-full"
               variant="ghost"
               disabled={connect.isPending}
               disabledReason={t("common.connecting")}

@@ -243,6 +243,7 @@
     "newEntry": "Nuevo registro",
     "nextDay": "Día siguiente",
     "noMatters": "No se encontraron asuntos. Pruebe otra búsqueda.",
+    "notAvailableHint": "Para registrar, activa Actividad en stella, en Configuración › Cuenta › Funciones beta. Requiere Tiempo y facturación.",
     "openAccessibilitySettings": "Abrir ajustes de Accesibilidad",
     "otherAccountHistory": "Queda historial de otras cuentas en este dispositivo de {days, plural, one {# día} other {# días}}.",
     "outagesUnreadable": "No se pueden mostrar los periodos en que Actividad no pudo registrar.",
@@ -762,6 +763,15 @@
       "full": "La lista admite como máximo {limit, number} palabras. Quite una para añadir otra.",
       "group": "Palabras propias",
       "input": "Añadir una palabra o un nombre",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# transcripción errónea} other {# transcripciones erróneas}}",
+        "description": "Lo que el dictado escribe en lugar de {word}, como una palabra que suena parecida. stella las sustituye por {word} después de cada dictado, también con la corrección con IA activada. Se quedan en este ordenador.",
+        "duplicate": "Ya está en la lista, como palabra o como transcripción errónea.",
+        "full": "Una palabra admite como máximo {limit, number} transcripciones erróneas. Quite una para añadir otra.",
+        "input": "Añadir una transcripción errónea de {word}",
+        "invalid": "Una transcripción errónea debe tener una letra o un dígito, y no puede contener | ni superar los {limit, number} caracteres.",
+        "title": "Transcripciones erróneas de {word}"
+      },
       "remove": "Quitar {word}",
       "title": "Palabras y nombres que stella debe escribir correctamente",
       "transfer": {
@@ -777,6 +787,7 @@
         "invalid": "Con caracteres que una palabra no puede contener, omitidas: {count, number}",
         "listed": "Ya en la lista: {count, number}",
         "merge": "Añadir a la lista",
+        "misheardLeftOut": "Transcripciones erróneas omitidas: {count, number}",
         "mode": "Cómo importar",
         "notText": "El archivo no es un archivo de texto ni CSV.",
         "overLimit": "Por encima del límite de {limit, number} palabras, omitidas: {count, number}",
@@ -886,6 +897,11 @@
       "description": "Automático usa los idiomas de la pantalla y los teclados de este ordenador. Si hay varios, cada palabra se reconoce en el idioma en que la pronuncia.",
       "noResults": "No se encontraron idiomas",
       "title": "Idioma del dictado"
+    },
+    "learnFromEdits": {
+      "description": "Desactivado salvo que lo actives. Durante un máximo de {seconds, number} segundos después de un dictado, mientras su campo mantenga el foco, stella vuelve a leer ese campo para ver cómo corriges las palabras dictadas. Nunca en un campo de contraseña ni en una ventana de stella. Lo que lee se queda en este ordenador y después se olvida; solo se guardan las palabras corregidas, junto con tus demás correcciones.",
+      "managed": "Tu organización ha desactivado el aprendizaje a partir de tus cambios.",
+      "title": "Aprender de tus cambios"
     },
     "learned": {
       "delete": "Borrar lo que aprendió stella",
@@ -1023,7 +1039,8 @@
       "choices": {
         "lower": "Bajar el resto del sonido",
         "nothing": "No hacer nada",
-        "pause": "Pausar Música y Spotify"
+        "pause": "Pausar Música y Spotify",
+        "pauseMedia": "Pausar lo que se reproduce"
       },
       "description": "Qué pasa con el resto del sonido mientras stella graba, para que no acabe en el texto. Vuelve cuando termina la grabación.",
       "speakersOnly": {
@@ -1089,7 +1106,7 @@
   },
   "notification": {
     "activityStoppedKeychainBody": "El llavero no ha respondido a tiempo. Actividad volverá a registrar en cuanto responda.",
-    "activityStoppedNotAvailableBody": "Actividad ya no está disponible para esta cuenta. Lo registrado se queda en este ordenador.",
+    "activityStoppedNotAvailableBody": "Actividad no está activada para esta cuenta. Actívala en stella, en Configuración › Cuenta › Funciones beta; requiere Tiempo y facturación. Lo registrado se queda en este ordenador.",
     "activityStoppedNotConfirmedBody": "No se ha podido contactar con stella desde que se abrió la aplicación. Actividad volverá a registrar en cuanto sea posible.",
     "activityStoppedPolicyBody": "Tu organización desactivó Actividad en este ordenador. Lo registrado se queda en este ordenador.",
     "activityStoppedReconnectBody": "Vuelve a conectar tu cuenta de stella para seguir registrando.",
@@ -1184,6 +1201,10 @@
         "body": "Opcional y desactivado hasta que lo active. Solo se lee al empezar un dictado y solo va a la corrección con IA. stella no guarda nada de ello.",
         "title": "Más contexto para la corrección"
       },
+      "learning": {
+        "body": "Cuando corrige una palabra dictada dos veces de la misma forma, stella puede escribirla a su manera a partir de entonces. Esta función seguirá desactivada salvo que la active aquí, y puede desactivarla en cualquier momento en Ajustes.",
+        "title": "Aprender de cómo corrige"
+      },
       "microphone": {
         "body": "Mantenga {shortcut} y hable, y el texto aparece donde está escribiendo. Primero, permita el micrófono para que stella pueda oírle.",
         "bodyMac": "Mantenga {shortcut} y hable, y el texto aparece donde está escribiendo. Primero, permita el micrófono para que stella pueda oírle, y Accesibilidad para que pueda escribir el texto.",
@@ -1195,6 +1216,7 @@
       "screens": {
         "app": "Corrección",
         "context": "Contexto",
+        "learning": "Cambios",
         "microphone": "Micrófono",
         "transcription": "Transcripción",
         "words": "Palabras"
@@ -1597,7 +1619,7 @@
     "activityRecording": "Actividad: Registrando · {hours} h hoy",
     "activityResume": "Reanudar registro",
     "activityStoppedKeychain": "Actividad: Detenida · El llavero no responde",
-    "activityStoppedNotAvailable": "Actividad: Detenida · No disponible para esta cuenta",
+    "activityStoppedNotAvailable": "Actividad: Detenida · Actívala en Funciones beta de stella",
     "activityStoppedNotConfirmed": "Actividad: Detenida · Aún no se ha podido contactar con stella",
     "activityStoppedPolicy": "Actividad: Detenida · Desactivada por tu organización",
     "activityStoppedReconnect": "Actividad: Detenida · Hay que volver a conectar",

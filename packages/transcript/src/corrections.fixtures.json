@@ -1,0 +1,1826 @@
+{
+  "edits": [
+    {
+      "name": "a replaced word is a correction",
+      "before": "",
+      "dictated": "Pošli to panu Novakovi zítra.",
+      "after": "",
+      "final": "Pošli to panu Novákovi zítra.",
+      "corrections": [
+        {
+          "from": "Novakovi",
+          "to": "Novákovi"
+        }
+      ],
+      "kept": [["Pošli", "to", "panu"], ["zítra"]]
+    },
+    {
+      "name": "a short phrase is a correction",
+      "before": "",
+      "dictated": "Smlouvu připraví Baker Mc Kenzie do pátku.",
+      "after": "",
+      "final": "Smlouvu připraví Baker McKenzie do pátku.",
+      "corrections": [
+        {
+          "from": "Mc Kenzie",
+          "to": "McKenzie"
+        }
+      ],
+      "kept": [
+        ["Smlouvu", "připraví", "Baker"],
+        ["do", "pátku"]
+      ]
+    },
+    {
+      "name": "the capital of a sentence start is not part of the spelling",
+      "before": "Hotovo. ",
+      "dictated": "Kubernetis běží.",
+      "after": "",
+      "final": "Hotovo. Kubernetes běží.",
+      "corrections": [
+        {
+          "from": "kubernetis",
+          "to": "kubernetes"
+        }
+      ],
+      "kept": [["běží"]]
+    },
+    {
+      "name": "text typed around the dictation teaches nothing",
+      "before": "Ahoj, ",
+      "dictated": "pošlu smlouvu zítra.",
+      "after": " Díky",
+      "final": "Dobrý den, pošlu smlouvu zítra. Děkuji",
+      "corrections": [],
+      "kept": []
+    },
+    {
+      "name": "identical text teaches nothing",
+      "before": "Ahoj, ",
+      "dictated": "pošlu smlouvu Novakovi zítra.",
+      "after": "",
+      "final": "Ahoj, pošlu smlouvu Novakovi zítra.",
+      "corrections": [],
+      "kept": []
+    },
+    {
+      "name": "a negation is no spelling fix",
+      "before": "",
+      "dictated": "Klient souhlasí s návrhem.",
+      "after": "",
+      "final": "Klient nesouhlasí s návrhem.",
+      "corrections": [],
+      "kept": [["Klient"], ["s", "návrhem"]]
+    },
+    {
+      "name": "another day is no spelling fix",
+      "before": "",
+      "dictated": "Termín je v pondělí ráno.",
+      "after": "",
+      "final": "Termín je v úterý ráno.",
+      "corrections": [],
+      "kept": [["Termín", "je", "v"], ["ráno"]]
+    },
+    {
+      "name": "other digits are no spelling fix",
+      "before": "",
+      "dictated": "Podle normy ISO 27001 platí.",
+      "after": "",
+      "final": "Podle normy ISO 27002 platí.",
+      "corrections": [],
+      "kept": [["Podle", "normy", "ISO"], ["platí"]]
+    },
+    {
+      "name": "a short word changed is no spelling fix",
+      "before": "",
+      "dictated": "Jde to a pak dál.",
+      "after": "",
+      "final": "Jde to o pak dál.",
+      "corrections": [],
+      "kept": [
+        ["Jde", "to"],
+        ["pak", "dál"]
+      ]
+    },
+    {
+      "name": "Thursday for Tuesday is no spelling fix",
+      "before": "",
+      "dictated": "The hearing is on Tuesday morning.",
+      "after": "",
+      "final": "The hearing is on Thursday morning.",
+      "corrections": [],
+      "kept": [["The", "hearing", "is", "on"], ["morning"]]
+    },
+    {
+      "name": "employee for employer is no spelling fix",
+      "before": "",
+      "dictated": "The employer signs the annex today.",
+      "after": "",
+      "final": "The employee signs the annex today.",
+      "corrections": [],
+      "kept": [["The"], ["signs", "the", "annex", "today"]]
+    },
+    {
+      "name": "another case ending is no spelling fix",
+      "before": "",
+      "dictated": "Podpis smlouvy proběhne zítra.",
+      "after": "",
+      "final": "Podpis smlouvě proběhne zítra.",
+      "corrections": [],
+      "kept": [["Podpis"], ["proběhne", "zítra"]]
+    },
+    {
+      "name": "a rewrite teaches nothing",
+      "before": "",
+      "dictated": "Pošli to zítra.",
+      "after": "",
+      "final": "Zavolám mu radši hned.",
+      "corrections": [],
+      "kept": []
+    },
+    {
+      "name": "a dictation rewritten for more than half its words teaches nothing",
+      "before": "",
+      "dictated": "Pošli Novakovi smlouvu dnes.",
+      "after": "",
+      "final": "Zavolej Novákovi hned teď.",
+      "corrections": [],
+      "kept": []
+    },
+    {
+      "name": "a deleted word teaches nothing",
+      "before": "",
+      "dictated": "Pošli to panu Novakovi zítra ráno.",
+      "after": "",
+      "final": "Pošli to Novakovi zítra ráno.",
+      "corrections": [],
+      "kept": [
+        ["Pošli", "to"],
+        ["Novakovi", "zítra", "ráno"]
+      ]
+    },
+    {
+      "name": "an inserted word teaches nothing",
+      "before": "",
+      "dictated": "Pošli to panu Novakovi zítra ráno.",
+      "after": "",
+      "final": "Pošli to panu Novakovi hned zítra ráno.",
+      "corrections": [],
+      "kept": [
+        ["Pošli", "to", "panu", "Novakovi"],
+        ["zítra", "ráno"]
+      ]
+    },
+    {
+      "name": "words kept in an edited dictation are reported",
+      "before": "",
+      "dictated": "Stela poslala smlouvu Novakovi.",
+      "after": "",
+      "final": "Stela poslala smlouvu Novákovi.",
+      "corrections": [
+        {
+          "from": "Novakovi",
+          "to": "Novákovi"
+        }
+      ],
+      "kept": [["Stela", "poslala", "smlouvu"]]
+    },
+    {
+      "name": "a capital inside a word is a fix",
+      "before": "",
+      "dictated": "Volal pan Mckenzie včera.",
+      "after": "",
+      "final": "Volal pan McKenzie včera.",
+      "corrections": [
+        {
+          "from": "Mckenzie",
+          "to": "McKenzie"
+        }
+      ],
+      "kept": [["Volal", "pan"], ["včera"]]
+    },
+    {
+      "name": "a capital at the start of a word alone is not",
+      "before": "",
+      "dictated": "Volala dana včera.",
+      "after": "",
+      "final": "Volala Dana včera.",
+      "corrections": [],
+      "kept": [["Volala"], ["včera"]]
+    },
+    {
+      "name": "one dictation corrected twice the same way",
+      "before": "",
+      "dictated": "Stela volala a stela psala dlouho večer.",
+      "after": "",
+      "final": "Stella volala a stella psala dlouho večer.",
+      "corrections": [
+        {
+          "from": "stela",
+          "to": "stella"
+        },
+        {
+          "from": "stela",
+          "to": "stella"
+        }
+      ],
+      "kept": [
+        ["volala", "a"],
+        ["psala", "dlouho", "večer"]
+      ]
+    },
+    {
+      "name": "words put in between dictated words part their kept run",
+      "before": "",
+      "dictated": "Mc Kenzie volal dnes ráno Novakovi.",
+      "after": "",
+      "final": "Mc John Kenzie volal dnes ráno Novákovi.",
+      "corrections": [
+        {
+          "from": "Novakovi",
+          "to": "Novákovi"
+        }
+      ],
+      "kept": [["Mc"], ["Kenzie", "volal", "dnes", "ráno"]]
+    },
+    {
+      "name": "a curly apostrophe made straight is no edit",
+      "before": "",
+      "dictated": "Volal O’Neill včera.",
+      "after": "",
+      "final": "Volal O'Neill včera.",
+      "corrections": [],
+      "kept": []
+    },
+    {
+      "name": "offsets count after letters of any width",
+      "before": "Žluťoučký kůň úpěl. ",
+      "dictated": "Novak přijde zítra.",
+      "after": "",
+      "final": "Žluťoučký kůň úpěl. Novák přijde zítra.",
+      "corrections": [
+        {
+          "from": "novak",
+          "to": "novák"
+        }
+      ],
+      "kept": [["přijde", "zítra"]]
+    },
+    {
+      "name": "text typed after the dictation leaves its correction",
+      "before": "",
+      "dictated": "Volal Novak včera večer.",
+      "after": "",
+      "final": "Volal Novák včera večer. A pak odešel.",
+      "corrections": [
+        {
+          "from": "Novak",
+          "to": "Novák"
+        }
+      ],
+      "kept": [["Volal"], ["včera", "večer"]]
+    },
+    {
+      "name": "a correction after a quote at a sentence start",
+      "before": "Řekl: „",
+      "dictated": "Kubernetis běží.",
+      "after": "“",
+      "final": "Řekl: „Kubernetes běží.“",
+      "corrections": [
+        {
+          "from": "Kubernetis",
+          "to": "Kubernetes"
+        }
+      ],
+      "kept": [["běží"]]
+    },
+    {
+      "name": "a correction on a new line keeps its first capital out",
+      "before": "Dobrý den,\n",
+      "dictated": "Hrubes poslal smlouvu.",
+      "after": "",
+      "final": "Dobrý den,\nHrubeš poslal smlouvu.",
+      "corrections": [
+        {
+          "from": "hrubes",
+          "to": "hrubeš"
+        }
+      ],
+      "kept": [["poslal", "smlouvu"]]
+    },
+    {
+      "name": "an edit before the dictation teaches nothing",
+      "before": "Pan Novak řekl: ",
+      "dictated": "pošlu smlouvu zítra.",
+      "after": "",
+      "final": "Pan Novák řekl: pošlu smlouvu zítra.",
+      "corrections": [],
+      "kept": []
+    }
+  ],
+  "changesOf": [
+    {
+      "name": "a dictation teaches its corrections, then the fixes kept as dictated",
+      "fixes": [
+        {
+          "from": "stela",
+          "to": "stella",
+          "seen": 1,
+          "status": "learning"
+        }
+      ],
+      "edits": {
+        "corrections": [
+          {
+            "from": "Novakovi",
+            "to": "Novákovi"
+          },
+          {
+            "from": "Novakovi",
+            "to": "Novákovi"
+          }
+        ],
+        "kept": [["stela", "poslala", "Novakovi"]]
+      },
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Novakovi",
+          "to": "Novákovi"
+        },
+        {
+          "type": "kept",
+          "from": "stela"
+        },
+        {
+          "type": "kept",
+          "from": "Novakovi"
+        }
+      ]
+    },
+    {
+      "name": "nothing kept and nothing corrected teaches nothing",
+      "fixes": [
+        {
+          "from": "stela",
+          "to": "stella",
+          "seen": 2,
+          "status": "on"
+        }
+      ],
+      "edits": {
+        "corrections": [],
+        "kept": []
+      },
+      "changes": []
+    },
+    {
+      "name": "the right spelling kept elsewhere does not keep a case fix",
+      "fixes": [
+        {
+          "from": "Mckenzie",
+          "to": "McKenzie",
+          "seen": 1,
+          "status": "learning"
+        }
+      ],
+      "edits": {
+        "corrections": [
+          {
+            "from": "Novakovi",
+            "to": "Novákovi"
+          }
+        ],
+        "kept": [["pan", "McKenzie", "volal"]]
+      },
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Novakovi",
+          "to": "Novákovi"
+        }
+      ]
+    },
+    {
+      "name": "a case fix kept as written is kept",
+      "fixes": [
+        {
+          "from": "Mckenzie",
+          "to": "McKenzie",
+          "seen": 1,
+          "status": "learning"
+        }
+      ],
+      "edits": {
+        "corrections": [
+          {
+            "from": "Novakovi",
+            "to": "Novákovi"
+          }
+        ],
+        "kept": [["pan", "Mckenzie", "volal"]]
+      },
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Novakovi",
+          "to": "Novákovi"
+        },
+        {
+          "type": "kept",
+          "from": "Mckenzie"
+        }
+      ]
+    },
+    {
+      "name": "a fix kept in another case is kept",
+      "fixes": [
+        {
+          "from": "stela",
+          "to": "stella",
+          "seen": 2,
+          "status": "on"
+        }
+      ],
+      "edits": {
+        "corrections": [
+          {
+            "from": "Novakovi",
+            "to": "Novákovi"
+          }
+        ],
+        "kept": [["Stela", "volala"]]
+      },
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Novakovi",
+          "to": "Novákovi"
+        },
+        {
+          "type": "kept",
+          "from": "stela"
+        }
+      ]
+    }
+  ],
+  "slips": [
+    {
+      "from": "Novak",
+      "to": "Nowak",
+      "plausible": true
+    },
+    {
+      "from": "Libenska",
+      "to": "Libeňská",
+      "plausible": true
+    },
+    {
+      "from": "Hrubeš",
+      "to": "Hrubesch",
+      "plausible": true
+    },
+    {
+      "from": "Lorenc",
+      "to": "Lorentz",
+      "plausible": true
+    },
+    {
+      "from": "Kubitsa",
+      "to": "Kubica",
+      "plausible": true
+    },
+    {
+      "from": "Philip",
+      "to": "Filip",
+      "plausible": true
+    },
+    {
+      "from": "Mueller",
+      "to": "Müller",
+      "plausible": true
+    },
+    {
+      "from": "Dvorzak",
+      "to": "Dvořák",
+      "plausible": true
+    },
+    {
+      "from": "Schmidt",
+      "to": "Schmitt",
+      "plausible": true
+    },
+    {
+      "from": "Catherine",
+      "to": "Katherine",
+      "plausible": true
+    },
+    {
+      "from": "kubernetis",
+      "to": "kubernetes",
+      "plausible": true
+    },
+    {
+      "from": "stela",
+      "to": "stella",
+      "plausible": true
+    },
+    {
+      "from": "Mckenzie",
+      "to": "McKenzie",
+      "plausible": true
+    },
+    {
+      "from": "Mc Kenzie",
+      "to": "McKenzie",
+      "plausible": true
+    },
+    {
+      "from": "O’Neill",
+      "to": "O'Neill",
+      "plausible": true
+    },
+    {
+      "from": "Novakovi",
+      "to": "Novákovi",
+      "plausible": true
+    },
+    {
+      "from": "Sunday",
+      "to": "Saturday",
+      "plausible": false
+    },
+    {
+      "from": "Tuesday",
+      "to": "Thursday",
+      "plausible": false
+    },
+    {
+      "from": "buy",
+      "to": "sell",
+      "plausible": false
+    },
+    {
+      "from": "include",
+      "to": "exclude",
+      "plausible": false
+    },
+    {
+      "from": "increase",
+      "to": "decrease",
+      "plausible": false
+    },
+    {
+      "from": "maximum",
+      "to": "minimum",
+      "plausible": false
+    },
+    {
+      "from": "licensor",
+      "to": "licensee",
+      "plausible": false
+    },
+    {
+      "from": "employer",
+      "to": "employee",
+      "plausible": false
+    },
+    {
+      "from": "transferor",
+      "to": "transferee",
+      "plausible": false
+    },
+    {
+      "from": "smlouvy",
+      "to": "smlouvě",
+      "plausible": false
+    },
+    {
+      "from": "souhlasí",
+      "to": "nesouhlasí",
+      "plausible": false
+    },
+    {
+      "from": "pondělí",
+      "to": "úterý",
+      "plausible": false
+    },
+    {
+      "from": "Jana",
+      "to": "Jano",
+      "plausible": false
+    },
+    {
+      "from": "cold",
+      "to": "bold",
+      "plausible": false
+    },
+    {
+      "from": "Ján",
+      "to": "Jan",
+      "plausible": false
+    },
+    {
+      "from": "ISO 27001",
+      "to": "ISO 27002",
+      "plausible": false
+    },
+    {
+      "from": "Novak4",
+      "to": "Novák4",
+      "plausible": false
+    },
+    {
+      "from": "Novak",
+      "to": "Svoboda",
+      "plausible": false
+    },
+    {
+      "from": "byt",
+      "to": "být",
+      "plausible": false
+    }
+  ],
+  "learning": [
+    {
+      "name": "a correction seen once is learning",
+      "fixes": [],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Hrubeš",
+          "to": "Hrubesch"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 1,
+          "status": "learning"
+        }
+      ]
+    },
+    {
+      "name": "a correction seen twice the same way turns on",
+      "fixes": [
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 1,
+          "status": "learning"
+        }
+      ],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "hrubeš",
+          "to": "Hrubesch"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 2,
+          "status": "on"
+        }
+      ]
+    },
+    {
+      "name": "a correction made another way contradicts the fix for good",
+      "fixes": [
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 1,
+          "status": "learning"
+        }
+      ],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Hrubeš",
+          "to": "Hrubesh"
+        },
+        {
+          "type": "corrected",
+          "from": "Hrubeš",
+          "to": "Hrubesch"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 2,
+          "status": "contradicted"
+        }
+      ]
+    },
+    {
+      "name": "turning a fix's words back contradicts it, unless it is off",
+      "fixes": [
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "Lorenc",
+          "to": "Lorentz",
+          "seen": 2,
+          "status": "off"
+        }
+      ],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Hrubesch",
+          "to": "Hrubeš"
+        },
+        {
+          "type": "corrected",
+          "from": "Lorentz",
+          "to": "Lorenc"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Lorenc",
+          "to": "Lorentz",
+          "seen": 2,
+          "status": "off"
+        },
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 2,
+          "status": "contradicted"
+        },
+        {
+          "from": "Hrubesch",
+          "to": "Hrubeš",
+          "seen": 1,
+          "status": "learning"
+        },
+        {
+          "from": "Lorentz",
+          "to": "Lorenc",
+          "seen": 1,
+          "status": "learning"
+        }
+      ]
+    },
+    {
+      "name": "a fix of case alone is learned, not taken for its own reversal",
+      "fixes": [],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Mckenzie",
+          "to": "McKenzie"
+        },
+        {
+          "type": "corrected",
+          "from": "Mckenzie",
+          "to": "McKenzie"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Mckenzie",
+          "to": "McKenzie",
+          "seen": 2,
+          "status": "on"
+        }
+      ]
+    },
+    {
+      "name": "a fix of case alone turned back is contradicted",
+      "fixes": [
+        {
+          "from": "Mckenzie",
+          "to": "McKenzie",
+          "seen": 2,
+          "status": "on"
+        }
+      ],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "McKenzie",
+          "to": "Mckenzie"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Mckenzie",
+          "to": "McKenzie",
+          "seen": 2,
+          "status": "contradicted"
+        }
+      ]
+    },
+    {
+      "name": "words kept as dictated contradict their fix",
+      "fixes": [
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "Lorenc",
+          "to": "Lorentz",
+          "seen": 2,
+          "status": "off"
+        }
+      ],
+      "changes": [
+        {
+          "type": "kept",
+          "from": "HRUBEŠ"
+        },
+        {
+          "type": "kept",
+          "from": "lorenc"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Lorenc",
+          "to": "Lorentz",
+          "seen": 2,
+          "status": "off"
+        },
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 2,
+          "status": "contradicted"
+        }
+      ]
+    },
+    {
+      "name": "a taught fix is on at once and replaces what was learned",
+      "fixes": [
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesh",
+          "seen": 3,
+          "status": "contradicted"
+        },
+        {
+          "from": "Lorenc",
+          "to": "Lorentz",
+          "seen": 2,
+          "status": "on"
+        }
+      ],
+      "changes": [
+        {
+          "type": "taught",
+          "from": "hrubeš",
+          "to": "Hrubesch"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Lorenc",
+          "to": "Lorentz",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "hrubeš",
+          "to": "Hrubesch",
+          "seen": 4,
+          "status": "on"
+        }
+      ]
+    },
+    {
+      "name": "a switch sets the status of a known fix and moves it last",
+      "fixes": [
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "Lorenc",
+          "to": "Lorentz",
+          "seen": 2,
+          "status": "on"
+        }
+      ],
+      "changes": [
+        {
+          "type": "switched",
+          "from": "hrubeš",
+          "status": "off"
+        },
+        {
+          "type": "switched",
+          "from": "Novák",
+          "status": "on"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Lorenc",
+          "to": "Lorentz",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 2,
+          "status": "off"
+        }
+      ]
+    },
+    {
+      "name": "a fix of an apostrophe alone turns on when seen twice",
+      "fixes": [],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "O’Neill",
+          "to": "O'Neill"
+        },
+        {
+          "type": "corrected",
+          "from": "O’Neill",
+          "to": "O'Neill"
+        }
+      ],
+      "expected": [
+        {
+          "from": "O’Neill",
+          "to": "O'Neill",
+          "seen": 2,
+          "status": "on"
+        }
+      ]
+    },
+    {
+      "name": "a correction to other words teaches nothing",
+      "fixes": [],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Sunday",
+          "to": "Saturday"
+        },
+        {
+          "type": "corrected",
+          "from": "Sunday",
+          "to": "Saturday"
+        }
+      ],
+      "expected": []
+    },
+    {
+      "name": "a correction to other words leaves a learning fix alone",
+      "fixes": [
+        {
+          "from": "Novak",
+          "to": "Nowak",
+          "seen": 1,
+          "status": "learning"
+        }
+      ],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Novak",
+          "to": "Svoboda"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Novak",
+          "to": "Nowak",
+          "seen": 1,
+          "status": "learning"
+        }
+      ]
+    },
+    {
+      "name": "a taught fix always applies",
+      "fixes": [],
+      "changes": [
+        {
+          "type": "taught",
+          "from": "Sunday",
+          "to": "Saturday"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Sunday",
+          "to": "Saturday",
+          "seen": 1,
+          "status": "on"
+        }
+      ]
+    },
+    {
+      "name": "past the limit the oldest unused fix goes first",
+      "fixes": [
+        {
+          "from": "slovo00",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo01",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo02",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo03",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo04",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "rozpracovano",
+          "to": "rozpracováno",
+          "seen": 1,
+          "status": "learning"
+        },
+        {
+          "from": "slovo06",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo07",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo08",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo09",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo10",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo11",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo12",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo13",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo14",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo15",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo16",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo17",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo18",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo19",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo20",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo21",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo22",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo23",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo24",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo25",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo26",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo27",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo28",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo29",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        }
+      ],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "nakonec",
+          "to": "na konec"
+        }
+      ],
+      "expected": [
+        {
+          "from": "slovo00",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo01",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo02",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo03",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo04",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo06",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo07",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo08",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo09",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo10",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo11",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo12",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo13",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo14",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo15",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo16",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo17",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo18",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo19",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo20",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo21",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo22",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo23",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo24",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo25",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo26",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo27",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo28",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo29",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "nakonec",
+          "to": "na konec",
+          "seen": 1,
+          "status": "learning"
+        }
+      ]
+    },
+    {
+      "name": "a fix switched off and on again stays past the limit",
+      "fixes": [
+        {
+          "from": "slovo00",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo01",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo02",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo03",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo04",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo05",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo06",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo07",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo08",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo09",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo10",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo11",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo12",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo13",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo14",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo15",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo16",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo17",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo18",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo19",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo20",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo21",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo22",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo23",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo24",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo25",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo26",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo27",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo28",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo29",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        }
+      ],
+      "changes": [
+        {
+          "type": "switched",
+          "from": "slovo00",
+          "status": "off"
+        },
+        {
+          "type": "switched",
+          "from": "slovo00",
+          "status": "on"
+        },
+        {
+          "type": "taught",
+          "from": "posledni",
+          "to": "poslední"
+        }
+      ],
+      "expected": [
+        {
+          "from": "slovo02",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo03",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo04",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo05",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo06",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo07",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo08",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo09",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo10",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo11",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo12",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo13",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo14",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo15",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo16",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo17",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo18",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo19",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo20",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo21",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo22",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo23",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo24",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo25",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo26",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo27",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo28",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo29",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "slovo00",
+          "to": "x",
+          "seen": 2,
+          "status": "on"
+        },
+        {
+          "from": "posledni",
+          "to": "poslední",
+          "seen": 1,
+          "status": "on"
+        }
+      ]
+    },
+    {
+      "name": "the same changes give the same fixes",
+      "fixes": [],
+      "changes": [
+        {
+          "type": "corrected",
+          "from": "Hrubeš",
+          "to": "Hrubesch"
+        },
+        {
+          "type": "kept",
+          "from": "Lorenc"
+        },
+        {
+          "type": "corrected",
+          "from": "Hrubeš",
+          "to": "Hrubesch"
+        },
+        {
+          "type": "switched",
+          "from": "Hrubeš",
+          "status": "off"
+        }
+      ],
+      "expected": [
+        {
+          "from": "Hrubeš",
+          "to": "Hrubesch",
+          "seen": 2,
+          "status": "off"
+        }
+      ]
+    }
+  ]
+}
