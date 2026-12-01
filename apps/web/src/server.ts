@@ -16,6 +16,7 @@ import { getAnalytics } from "@/lib/analytics/provider";
 import { browserApiBaseUrl, externalApiOrigin } from "@/lib/api-origins";
 import { frameSandboxUrls } from "@/lib/api-url";
 import { isSearchUnavailableError } from "@/lib/public-law-api";
+import { endRouterReadsWith } from "@/lib/server-read-lifetime";
 import {
   responseCachePolicy,
   SSR_CACHE_CLASS_HEADER,
@@ -148,6 +149,10 @@ const serveRequest = async (request: Request, hold: HoldRenderWork) =>
                               isRetryable: isSearchUnavailableError,
                               routerStatus: getSsrStatus(router),
                             });
+                            // Reads a component starts while streaming stop at
+                            // the render deadline, as the loaders' stop with
+                            // the request.
+                            endRouterReadsWith(router, rendererSignal);
                             const rendered = await renderSsrResponse({
                               request: renderRequest,
                               rendererSignal,
