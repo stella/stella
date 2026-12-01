@@ -156,7 +156,7 @@ const ViewChromePending = ({ chrome }: { chrome: CachedViewChrome | null }) => {
             renderName={(view) =>
               view.name === "" ? <FaceLabelPending className="w-16" /> : null
             }
-            reserveActionSpace={chrome.hasViewActions}
+            actionMenus={chrome.hasViewActions ? "active" : "none"}
             views={chrome.views}
           />
         }

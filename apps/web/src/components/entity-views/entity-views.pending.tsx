@@ -208,8 +208,7 @@ const EntityViewsChromePending = ({
               ariaLabel=""
               renderIcon={(view) => <EntityViewTabIcon view={view} />}
               renderName={defaultViewName}
-              // Every tab carries its actions menu.
-              reserveActionSpace
+              actionMenus="every"
               views={chrome.views}
             />
           </div>

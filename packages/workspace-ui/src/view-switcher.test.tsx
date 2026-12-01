@@ -2,11 +2,25 @@ import { renderToStaticMarkup } from "react-dom/server";
 
 import { describe, expect, test } from "bun:test";
 
+import { BreadcrumbList } from "@stll/ui/breadcrumb";
 import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/inspector";
+import { TOOLBAR_ROW_TEXT } from "@stll/ui/layout-tokens";
 import { MenuItem } from "@stll/ui/menu";
 
+import { WorkspaceViewSwitcherFace } from "./view-strip";
 import { WorkspaceViewSwitcher } from "./view-switcher";
 import { WorkspaceViewTabName } from "./view-switcher-face";
+
+const FONT_SIZE_CLASS = /^(?:[\w-]+:)*text-(?:xs|sm|base|lg|[2-9]?xl)$/u;
+
+/** The font-size classes, breakpoint variants included, of each element of
+ *  `markup` whose `data-slot` is `slot`. */
+const fontSizeClassesBySlot = (markup: string, slot: string) =>
+  [...markup.matchAll(new RegExp(`<[^>]*data-slot="${slot}"[^>]*>`, "gu"))]
+    .map(([tag]) => /class="([^"]*)"/u.exec(tag)?.[1] ?? "")
+    .map((classes) =>
+      classes.split(" ").filter((name) => FONT_SIZE_CLASS.test(name)),
+    );
 
 const VIEWS = [
   { id: "table", name: "All matters", kind: "table" },
@@ -61,8 +75,10 @@ describe("WorkspaceViewSwitcher", () => {
     );
     expect(markup).toContain("h-full min-w-0 gap-0");
     expect(markup).toContain('data-slot="tabs-list"');
-    // Each tab and its measuring copy reserve the action menu's room.
-    expect(markup.match(/pe-6\.5/gu)).toHaveLength(VIEWS.length * 2);
+    // The tab with the menu, and its measuring copy, keep its room at every
+    // width; the other tab keeps it only from `sm` up, not on a phone.
+    expect(markup.match(/(?<![\w:])pe-6\.5/gu)).toHaveLength(2);
+    expect(markup.match(/\bsm:pe-6\.5/gu)).toHaveLength(2);
     expect(markup).toContain('class="relative flex h-full items-center"');
     // The tab actions and the add action sit on the row's centre line, with
     // the toolbar controls beside the strip: nothing is nudged off it
@@ -101,6 +117,62 @@ describe("WorkspaceViewSwitcher", () => {
       expect(markup).not.toContain("pe-6.5");
     },
   );
+
+  test("view tabs read at the breadcrumb's one type size at every width", () => {
+    const switcher = renderToStaticMarkup(
+      <WorkspaceViewSwitcher
+        activeViewId="table"
+        ariaLabel="Saved views"
+        direction="ltr"
+        overflowLabel="Show more"
+        onViewChange={() => undefined}
+        reorder={null}
+        renderIcon={() => null}
+        views={VIEWS}
+      />,
+    );
+    const face = renderToStaticMarkup(
+      <WorkspaceViewSwitcherFace
+        actionMenus="active"
+        activeViewId="table"
+        ariaLabel="Saved views"
+        renderIcon={() => null}
+        views={VIEWS}
+      />,
+    );
+    const breadcrumb = renderToStaticMarkup(<BreadcrumbList />);
+
+    expect(fontSizeClassesBySlot(breadcrumb, "breadcrumb-list")).toEqual([
+      [TOOLBAR_ROW_TEXT],
+    ]);
+    // No breakpoint variant may set a tab apart from the breadcrumb: a
+    // phone-only `text-base` once drew the tabs larger than the matter name.
+    for (const markup of [switcher, face]) {
+      const tabs = fontSizeClassesBySlot(markup, "tabs-tab");
+      expect(tabs.length).toBeGreaterThan(0);
+      for (const sizes of tabs) {
+        expect(sizes.map((name) => name.replace(/^(?:[\w-]+:)+/u, ""))).toEqual(
+          sizes.map(() => TOOLBAR_ROW_TEXT),
+        );
+        expect(sizes).toContain(TOOLBAR_ROW_TEXT);
+      }
+    }
+  });
+
+  test("a loading strip keeps a phone's menu room on the active tab only", () => {
+    const markup = renderToStaticMarkup(
+      <WorkspaceViewSwitcherFace
+        actionMenus="active"
+        activeViewId="table"
+        ariaLabel="Saved views"
+        renderIcon={() => null}
+        views={VIEWS}
+      />,
+    );
+
+    expect(markup.match(/(?<![\w:])pe-6\.5/gu)).toHaveLength(1);
+    expect(markup.match(/\bsm:pe-6\.5/gu)).toHaveLength(1);
+  });
 
   test("applies the drop direction to the rendered switcher", () => {
     const markup = renderToStaticMarkup(

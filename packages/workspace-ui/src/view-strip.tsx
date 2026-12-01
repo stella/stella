@@ -4,7 +4,7 @@ import type { ComponentProps, ReactNode, Ref } from "react";
 
 import { BidiText } from "@stll/ui/bidi-text";
 import type { InlineDirection } from "@stll/ui/inline-reorder";
-import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
+import { TOOLBAR_ROW_HEIGHT, TOOLBAR_ROW_TEXT } from "@stll/ui/layout-tokens";
 import { Tabs, TabsList, TabsTab } from "@stll/ui/tabs";
 import { TRUNCATED_TEXT_LINES_CLASS } from "@stll/ui/truncated-text-face";
 import { cn } from "@stll/ui/utils";
@@ -104,24 +104,57 @@ export const WorkspaceViewStrip = ({
   </div>
 );
 
+/**
+ * Whose action menu a tab keeps room for at its end: its own, one that
+ * another tab of the strip carries (the active tab's menu, which moves with
+ * it), or none.
+ */
+export type WorkspaceViewTabActionSpace = "own" | "shared" | "none";
+
+/**
+ * From `sm` up every tab keeps room for a menu that moves with the active
+ * tab, so the strip stays still as it moves. On a phone that room is a wide
+ * gap after every other tab, so there only the tab carrying the menu has it.
+ */
+const WORKSPACE_VIEW_TAB_ACTION_SPACE_CLASS = {
+  own: "pe-6.5",
+  shared: "sm:pe-6.5",
+  none: undefined,
+} as const satisfies Record<WorkspaceViewTabActionSpace, string | undefined>;
+
+/** The action space of a tab, given whether it or any tab carries a menu. */
+export const workspaceViewTabActionSpace = (
+  hasMenu: boolean,
+  stripHasMenu: boolean,
+): WorkspaceViewTabActionSpace => {
+  if (hasMenu) {
+    return "own";
+  }
+  return stripHasMenu ? "shared" : "none";
+};
+
 export type WorkspaceViewTabFaceProps = Omit<
   ComponentProps<typeof TabsTab>,
   "className"
 > & {
-  /** Room at the end of each tab for the active tab's action menu. */
-  reserveActionSpace: boolean;
+  actionSpace: WorkspaceViewTabActionSpace;
 };
 
-/** One view's tab, sized the same with or without its behaviour. */
+/**
+ * One view's tab, sized the same with or without its behaviour. Its label
+ * reads at the toolbar row's one type size, the size of the matter's name in
+ * the top bar, not at the tab primitive's larger phone size.
+ */
 export const WorkspaceViewTabFace = ({
-  reserveActionSpace,
+  actionSpace,
   ...props
 }: WorkspaceViewTabFaceProps) => (
   <TabsTab
     {...props}
     className={cn(
       "h-full sm:h-full",
-      reserveActionSpace ? "pe-6.5" : undefined,
+      TOOLBAR_ROW_TEXT,
+      WORKSPACE_VIEW_TAB_ACTION_SPACE_CLASS[actionSpace],
     )}
   />
 );
@@ -156,7 +189,8 @@ export type WorkspaceViewSwitcherFaceProps<
    * the view's own name.
    */
   renderName?: ((view: View) => ReactNode) | undefined;
-  reserveActionSpace: boolean;
+  /** Which tabs the loaded switcher gives an action menu. */
+  actionMenus: "active" | "every" | "none";
   addControl?: ReactNode;
 };
 
@@ -173,7 +207,7 @@ export const WorkspaceViewSwitcherFace = <
   views,
   renderIcon,
   renderName,
-  reserveActionSpace,
+  actionMenus,
   addControl,
 }: WorkspaceViewSwitcherFaceProps<View>) => (
   <WorkspaceViewStrip
@@ -187,7 +221,11 @@ export const WorkspaceViewSwitcherFace = <
       return (
         <div className="relative flex h-full items-center" key={view.id}>
           <WorkspaceViewTabFace
-            reserveActionSpace={reserveActionSpace}
+            actionSpace={workspaceViewTabActionSpace(
+              actionMenus === "every" ||
+                (actionMenus === "active" && view.id === activeViewId),
+              actionMenus !== "none",
+            )}
             value={view.id}
           >
             {renderIcon(view)}
