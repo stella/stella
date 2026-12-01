@@ -1,6 +1,8 @@
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
+import { WEB_ROUTE_TEMPLATES } from "@/route-templates.gen";
+
 import { isAnonymousRequest } from "./anonymous-request";
 
 /**
@@ -341,7 +343,7 @@ export const createSsrAdmission = ({
         if (outcome !== "abandoned") {
           onRefused?.(outcome, state());
         }
-        return refusedResponse();
+        return refusedRenderResponse();
       }
       const slot = openSlot(request, anonymous);
       const rendering = render(slot.hold);
@@ -359,7 +361,8 @@ export const createSsrAdmission = ({
   };
 };
 
-const refusedResponse = (): Response =>
+/** The answer to a request the server will not render now. */
+export const refusedRenderResponse = (): Response =>
   new Response("Busy, retry shortly.\n", {
     status: 503,
     headers: {
@@ -523,16 +526,59 @@ export const createSsrRefusalLog = ({
   };
 };
 
+const routeSegments = WEB_ROUTE_TEMPLATES.map((template) =>
+  template.split("/").filter((segment) => segment !== ""),
+);
+const isStatic = (segment: string | undefined): segment is string =>
+  segment !== undefined && !segment.startsWith("$") && !segment.startsWith("{");
+// The first segments the app has routes for, and the static second segments
+// and per-country kinds under `/law`.
+const KNOWN_FIRST = new Set(
+  routeSegments.map((segments) => segments[0]).filter(isStatic),
+);
+const LAW_STATIC = new Set(
+  routeSegments
+    .filter((segments) => segments[0] === "law")
+    .map((segments) => segments[1])
+    .filter(isStatic),
+);
+const LAW_KINDS = new Set(
+  routeSegments
+    .filter((segments) => segments[0] === "law" && segments[1] === "$country")
+    .map((segments) => segments[2])
+    .filter(isStatic),
+);
+const COUNTRY_SEGMENT = /^[a-z]{3}$/u;
+
 /**
- * The family a path belongs to, for logs: the first three segments of a
- * public law path (`/law/svk/statutes`), the first segment of any other. An
- * address can name a workspace or a document, so a log never carries more.
+ * The family a path belongs to, for logs, from a closed set: a known first
+ * segment, and under `/law` a known section or a three-letter country with
+ * a known kind (`/law/svk/statutes`). Anything else is `other`, so a log
+ * never carries text a caller typed into an address.
  */
 export const renderFamily = (pathname: string): string => {
-  const segments = pathname.split("/").filter((segment) => segment !== "");
-  const kept =
-    segments[0] === "law" ? segments.slice(0, 3) : segments.slice(0, 1);
-  return `/${kept.join("/")}`;
+  const [first, second, third] = pathname
+    .split("/")
+    .filter((segment) => segment !== "");
+  if (first === undefined) {
+    return "/";
+  }
+  if (!KNOWN_FIRST.has(first)) {
+    return "/other";
+  }
+  if (first !== "law" || second === undefined) {
+    return `/${first}`;
+  }
+  if (LAW_STATIC.has(second)) {
+    return `/law/${second}`;
+  }
+  if (!COUNTRY_SEGMENT.test(second)) {
+    return "/law/other";
+  }
+  if (third === undefined) {
+    return `/law/${second}`;
+  }
+  return `/law/${second}/${LAW_KINDS.has(third) ? third : "other"}`;
 };
 
 /** A render at least this slow or this large is logged when it ends. */

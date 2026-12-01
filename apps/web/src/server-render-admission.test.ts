@@ -88,6 +88,8 @@ type PageAnswer = {
   headers: Record<string, string>;
   /** Each render sets its own cookie, numbered by render. */
   setsCookie?: boolean;
+  /** The body fails after its first chunk. */
+  cutsBody?: boolean;
 };
 const PAGE_HTML = "<html><body><main>Statute</main></body></html>";
 // How the current test's pages answer; each test starts with a private page.
@@ -95,13 +97,13 @@ let pageAnswer: PageAnswer = { status: 200, headers: {} };
 
 const renderPage = async (request: Request): Promise<Response> => {
   const done = Promise.withResolvers<Response>();
-  const { status, headers, setsCookie = false } = pageAnswer;
+  const { status, headers, setsCookie = false, cutsBody = false } = pageAnswer;
   const renderIndex = pages.length;
   pages.push({
     request,
     finish: () =>
       done.resolve(
-        new Response(PAGE_HTML, {
+        new Response(cutsBody ? cutBody() : PAGE_HTML, {
           status,
           headers: {
             "Content-Type": "text/html; charset=utf-8",
@@ -116,6 +118,15 @@ const renderPage = async (request: Request): Promise<Response> => {
   });
   return await done.promise;
 };
+
+// A document whose stream fails partway, as a render that breaks mid-body.
+const cutBody = () =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("<html><body>"));
+      controller.error(new Error("render broke mid-document"));
+    },
+  });
 
 type RenderCallback = typeof defaultStreamHandler;
 let renderThroughCallback:
@@ -646,6 +657,15 @@ const untilState = async (
 };
 
 const STATUTE = "/law/svk/statutes/fixture";
+
+// A refusal: answered at once, retry later, never stored.
+const expectRefused = (response: Response) => {
+  expect(response.status).toBe(503);
+  expect(response.headers.get("Retry-After")).toBe(
+    String(SSR_REFUSAL_RETRY_AFTER_SECONDS),
+  );
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+};
 const sharedPage: PageAnswer = {
   status: 200,
   headers: { [SSR_CACHE_CLASS_HEADER]: "public-indexable" },
@@ -702,19 +722,37 @@ describe("one render for a burst of identical anonymous documents", () => {
       anonymousDocument(STATUTE, { headers: { authorization: "Bearer x" } }),
       anonymousDocument(STATUTE, { headers: { "Accept-Language": "sk" } }),
       anonymousDocument(STATUTE, { origin: "https://mirror.stella.test" }),
+      anonymousDocument(`${STATUTE}?asOf=2024-01-01`),
+      anonymousDocument(STATUTE, {
+        headers: {
+          "User-Agent": "Googlebot/2.1 (+http://www.google.com/bot.html)",
+        },
+      }),
+      new Request(`https://stella.test${STATUTE}`, {
+        method: "HEAD",
+        headers: { Accept: "text/html" },
+      }),
     ];
     const responses = variants.map(
       async (request) => await serverFetch(request),
     );
     await flush();
-    // Each renders on its own: as many renders as the slots allow, the rest
-    // waiting for one, and none waiting on another's render.
-    expect(pages.length + admission.state().queued).toBe(variants.length);
-    expect(singleFlight.state().waiters).toBe(0);
+    // None waits on another's render: each GET variant leads its own flight
+    // (HEAD never shares), and every request is rendering, waiting for a slot
+    // or refused by the admission's own limits.
+    expect(singleFlight.state()).toMatchObject({ flights: 5, waiters: 0 });
+    const refusedNow = (
+      await Promise.all(
+        responses.map(async (response) => await isAnswered(response)),
+      )
+    ).filter(Boolean).length;
+    expect(pages.length + admission.state().queued + refusedNow).toBe(
+      variants.length,
+    );
     await settleEverything(responses);
   });
 
-  test("a response that sets a cookie never reaches a second viewer", async () => {
+  test("a response that sets a cookie never reaches a second viewer: its waiters are refused", async () => {
     const { serverFetch, settleEverything } = setup({
       flights: sharing(),
       page: { ...sharedPage, setsCookie: true },
@@ -724,22 +762,18 @@ describe("one render for a burst of identical anonymous documents", () => {
       async () => await serverFetch(anonymousDocument(STATUTE)),
     );
     await flush();
-    expect(pages).toHaveLength(1);
     pages[0]?.finish();
-    await flush();
-    // The waiters render on their own instead.
-    expect(pages).toHaveLength(3);
-    for (const page of pages.slice(1)) {
-      page.finish();
+    const [leader, ...waiters] = await Promise.all(burst);
+    expect(pages).toHaveLength(1);
+    expect(leader?.headers.get("Set-Cookie")).toBe("render=0");
+    for (const waiter of waiters) {
+      expectRefused(waiter);
+      expect(waiter.headers.get("Set-Cookie")).toBeNull();
     }
-    const cookies = (await Promise.all(burst)).map((response) =>
-      response.headers.get("Set-Cookie"),
-    );
-    expect(new Set(cookies).size).toBe(3);
     await settleEverything(burst);
   });
 
-  test("a document that is not a complete 200 is never shared or answered again", async () => {
+  test("a document that is not a complete 200 is never shared or kept: its waiters are refused", async () => {
     const { serverFetch, settleEverything, singleFlight } = setup({
       flights: sharing(),
       page: { ...sharedPage, status: 404 },
@@ -750,19 +784,17 @@ describe("one render for a burst of identical anonymous documents", () => {
     );
     await flush();
     pages[0]?.finish();
-    await flush();
-    expect(pages).toHaveLength(3);
-    for (const page of pages.slice(1)) {
-      page.finish();
+    const [leader, ...waiters] = await Promise.all(burst);
+    expect(pages).toHaveLength(1);
+    expect(leader?.status).toBe(404);
+    for (const response of waiters) {
+      expectRefused(response);
     }
-    expect(
-      (await Promise.all(burst)).map((response) => response.status),
-    ).toEqual([404, 404, 404]);
     expect(singleFlight.state().tailDocuments).toBe(0);
     await settleEverything(burst);
   });
 
-  test("a document over the byte cap is never handed out in part: waiters render on their own", async () => {
+  test("a document over the byte cap reaches its leader whole and refuses its waiters", async () => {
     const { serverFetch, settleEverything, singleFlight } = setup({
       flights: sharing({
         ...DEFAULT_SINGLE_FLIGHT_LIMITS,
@@ -776,18 +808,109 @@ describe("one render for a burst of identical anonymous documents", () => {
     );
     await flush();
     pages[0]?.finish();
-    const leader = await burst[0];
+    const [leader, ...waiters] = await Promise.all(burst);
     expect(await leader?.text()).toBe(PAGE_HTML);
-    await flush();
-    expect(pages).toHaveLength(3);
-    for (const page of pages.slice(1)) {
-      page.finish();
+    for (const response of waiters) {
+      expectRefused(response);
     }
-    for (const response of await Promise.all(burst.slice(1))) {
-      expect(await response.text()).toBe(PAGE_HTML);
-    }
+    expect(pages).toHaveLength(1);
     expect(singleFlight.state().tailDocuments).toBe(0);
     await settleEverything(burst);
+  });
+
+  test("a leader cut off by the render deadline refuses its waiters at once", async () => {
+    const { serverFetch, settleEverything } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    jest.useFakeTimers();
+    const burst = Array.from(
+      { length: 3 },
+      async () => await serverFetch(anonymousDocument(STATUTE)),
+    );
+    await flush();
+    jest.advanceTimersByTime(SSR_LIFETIME_MS);
+    await flush();
+    const [leader, ...waiters] = await Promise.all(burst);
+    expect(leader?.status).toBe(503);
+    for (const response of waiters) {
+      expectRefused(response);
+    }
+    expect(pages).toHaveLength(1);
+    await settleEverything(burst);
+  });
+
+  test("a leader the admission refuses refuses its waiters at once, and none renders", async () => {
+    const { admission, clock, serverFetch, settleEverything } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    // Every slot and every queue place is taken by signed-in renders.
+    const holding = Array.from(
+      { length: limits.total + limits.queue },
+      async () => await serverFetch(document("/workspaces")),
+    );
+    await flush();
+    expect(admission.state()).toMatchObject({
+      running: limits.total,
+      queued: limits.queue,
+    });
+    const rendersBefore = pages.length;
+    const burst = Array.from(
+      { length: 3 },
+      async () => await serverFetch(anonymousDocument(STATUTE)),
+    );
+    await flush();
+    const answered = await Promise.all(burst);
+    for (const response of answered) {
+      expectRefused(response);
+    }
+    expect(pages).toHaveLength(rendersBefore);
+    clock.advance(SSR_QUEUE_WAIT_MS);
+    await settleEverything([...holding, ...burst]);
+  });
+
+  test("a leader whose document breaks mid-body refuses its waiters", async () => {
+    const { serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing(),
+      page: { ...sharedPage, cutsBody: true },
+    });
+    const burst = Array.from(
+      { length: 3 },
+      async () => await serverFetch(anonymousDocument(STATUTE)),
+    );
+    await flush();
+    pages[0]?.finish();
+    const [, ...waiters] = await Promise.all(burst);
+    for (const response of waiters) {
+      expectRefused(response);
+    }
+    expect(pages).toHaveLength(1);
+    expect(singleFlight.state().tailDocuments).toBe(0);
+    await settleEverything(burst);
+  });
+
+  test("a viewer already gone when it arrives does not keep the shared render alive", async () => {
+    const { serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    const first = new AbortController();
+    const leading = serverFetch(
+      anonymousDocument(STATUTE, { signal: first.signal }),
+    );
+    await flush();
+    const gone = new AbortController();
+    gone.abort();
+    const late = await serverFetch(
+      anonymousDocument(STATUTE, { signal: gone.signal }),
+    );
+    expect(late.status).toBe(499);
+    expect(singleFlight.state().waiters).toBe(0);
+    first.abort();
+    await flush();
+    expect(pages[0]?.request.signal.aborted).toBe(true);
+    await settleEverything([leading]);
   });
 
   test("the shared render stops only when every viewer has left", async () => {

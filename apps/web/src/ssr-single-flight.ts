@@ -3,6 +3,7 @@ import { isbot } from "isbot";
 import { isAnonymousRequest } from "@/anonymous-request";
 import { isPublicSsrPath } from "@/lib/public-ssr-paths";
 import { ANONYMOUS_DOCUMENT_CACHE_CONTROL } from "@/route-response-policy";
+import { refusedRenderResponse } from "@/ssr-admission";
 import { isSsrDocumentRequest } from "@/ssr-request";
 
 /**
@@ -20,7 +21,11 @@ import { isSsrDocumentRequest } from "@/ssr-request";
  * on a public path, and matches the flight's host, address, language and
  * render variant; a response reaches a waiter only when it is a complete 200
  * with the anonymous shared-cache policy, no `Set-Cookie` and no `Vary` on
- * anything the key leaves out. Otherwise every waiter renders on its own.
+ * anything the key leaves out. Otherwise the waiters are answered 503 with
+ * Retry-After at once: a render that failed, was cut short or ran over the
+ * byte cap would fail the same way again, and repeating it for every waiter
+ * is what overload must never do. A request that arrives after the flight
+ * ended leads a new one.
  */
 
 export type SingleFlightLimits = {
@@ -95,7 +100,7 @@ type SharedDocument = {
 };
 
 type FlightOutcome =
-  { type: "shared"; document: SharedDocument } | { type: "own" };
+  { type: "shared"; document: SharedDocument } | { type: "refused" };
 
 type Flight = {
   waiters: number;
@@ -113,9 +118,9 @@ export type SingleFlight = {
   state: () => SingleFlightState;
   /**
    * Answers `request`, sharing a render with identical requests where it
-   * may. `render` renders one request through the admission; a request that
-   * cannot share, or whose flight's response cannot be shared, renders
-   * through it on its own.
+   * may. `render` renders one request through the admission. A request that
+   * cannot share renders through it on its own; one that waited on a flight
+   * whose response cannot be shared is refused.
    */
   serve: (
     request: Request,
@@ -129,12 +134,20 @@ type CreateSingleFlightOptions = {
   now: () => number;
 };
 
-const responseFrom = (document: SharedDocument): Response =>
-  new Response(document.bytes, {
+const responseFrom = (
+  document: SharedDocument,
+  ageSeconds: number,
+): Response => {
+  const headers = new Headers(document.headers);
+  if (ageSeconds > 0) {
+    headers.set("Age", String(ageSeconds));
+  }
+  return new Response(document.bytes, {
     status: document.status,
     statusText: document.statusText,
-    headers: new Headers(document.headers),
+    headers,
   });
+};
 
 const joinChunks = (chunks: readonly Uint8Array[], size: number) => {
   const bytes = new Uint8Array(size);
@@ -207,7 +220,7 @@ export const createSingleFlight = ({
       size += chunk.byteLength;
       if (size > limits.maxBufferBytes) {
         // Leaving the loop cancels this copy; the leader's copy goes on.
-        return { type: "own" };
+        return { type: "refused" };
       }
       chunks.push(chunk);
     }
@@ -270,15 +283,15 @@ export const createSingleFlight = ({
       signal: controller.signal,
     });
     const rendering = render(shared);
-    // A render that fails leaves its waiters to render on their own; the
-    // leader still receives the failure by awaiting it below.
+    // A render that fails refuses its waiters; the leader still receives the
+    // failure by awaiting it below.
     rendering.catch((_renderError: unknown) => {
-      settle({ type: "own" });
+      settle({ type: "refused" });
     });
     const rendered = await rendering;
     if (!isShareableResponse(rendered) || rendered.body === null) {
-      // The waiters render on their own; this response is the leader's.
-      settle({ type: "own" });
+      // This response is the leader's alone; its waiters are refused.
+      settle({ type: "refused" });
       return rendered;
     }
     const [own, copy] = rendered.body.tee();
@@ -286,7 +299,7 @@ export const createSingleFlight = ({
       .then(settle)
       .catch((_collectError: unknown) => {
         // The render ended early (aborted or failed): nothing to share.
-        settle({ type: "own" });
+        settle({ type: "refused" });
       });
     return new Response(own, {
       status: rendered.status,
@@ -295,11 +308,11 @@ export const createSingleFlight = ({
     });
   };
 
-  const wait = async (
-    flight: Flight,
-    request: Request,
-    render: (request: Request) => Promise<Response>,
-  ): Promise<Response> => {
+  const wait = async (flight: Flight, request: Request): Promise<Response> => {
+    // A viewer gone before it joined never counts as present.
+    if (request.signal.aborted) {
+      return new Response(null, { status: 499 });
+    }
     flight.waiters += 1;
     let present = true;
     const isPresent = () => present;
@@ -320,8 +333,8 @@ export const createSingleFlight = ({
     }
     leave();
     return outcome.type === "shared"
-      ? responseFrom(outcome.document)
-      : await render(request);
+      ? responseFrom(outcome.document, 0)
+      : refusedRenderResponse();
   };
 
   return {
@@ -342,16 +355,20 @@ export const createSingleFlight = ({
       sweep();
       const completed = tail.get(key);
       if (completed !== undefined) {
-        return responseFrom(completed);
+        const completedAt = completed.expiresAt - limits.tailMs;
+        return responseFrom(
+          completed,
+          Math.floor(Math.max(0, now() - completedAt) / 1000),
+        );
       }
       const flight = flights.get(key);
       if (flight === undefined) {
         return await lead(key, request, render);
       }
       if (flight.waiters >= limits.maxWaiters) {
-        return await render(request);
+        return refusedRenderResponse();
       }
-      return await wait(flight, request, render);
+      return await wait(flight, request);
     },
   };
 };

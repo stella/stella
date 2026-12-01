@@ -10,6 +10,7 @@ import {
   createSsrRefusalLog,
   DEFAULT_SSR_MAX_IN_FLIGHT,
   readSsrAdmissionLimits,
+  renderFamily,
   SSR_MAX_IN_FLIGHT_ENV,
   SSR_QUEUE_WAIT_MS,
   SSR_SLOT_OVERDUE_MS,
@@ -281,6 +282,23 @@ describe("SSR admission", () => {
     ]);
     expect(lines.join("")).not.toContain("private");
     expect(lines.join("")).not.toContain("fixture-act");
+  });
+
+  test("the path family comes from a closed set: text typed into an address never reaches the log", () => {
+    expect(renderFamily("/")).toBe("/");
+    expect(renderFamily("/law/svk/statutes/zakonnik-prace")).toBe(
+      "/law/svk/statutes",
+    );
+    expect(renderFamily("/law/cze/cases/nss/fixture")).toBe("/law/cze/cases");
+    expect(renderFamily("/workspaces/0f8a2c4e")).toBe("/workspaces");
+    for (const [typed, family] of [
+      ["/jan.novak@example.cz", "/other"],
+      ["/law/jan.novak@example.cz/statutes", "/law/other"],
+      ["/law/svk/jan.novak@example.cz", "/law/svk/other"],
+      ["/%3Cscript%3E", "/other"],
+    ] as const) {
+      expect(renderFamily(typed)).toBe(family);
+    }
   });
 
   test("refusal lines come at most once per interval and their counts add up to every refusal", () => {
