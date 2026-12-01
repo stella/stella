@@ -42,6 +42,7 @@ import { CLEAN_AGENT_SKILL_ORIGINAL_OBJECTS_TASK } from "@/api/lib/scheduler/tas
 import { BACKFILL_HEARTBEAT_TASK } from "@/api/lib/scheduler/tasks/backfill-heartbeat";
 import { RECONCILE_BILINGUAL_RUNS_TASK } from "@/api/lib/scheduler/tasks/bilingual-run-reconcile";
 import { RECONCILE_BUFFER_INTENTS_TASK } from "@/api/lib/scheduler/tasks/buffer-intent-reconciliation";
+import { SEED_CASE_LAW_CALENDAR_COUNTS_TASK } from "@/api/lib/scheduler/tasks/case-law-calendar-seed";
 import { RECONCILE_CASE_LAW_CORPUS_UPLOAD_INTENTS_TASK } from "@/api/lib/scheduler/tasks/case-law-corpus-upload-cleanup";
 import { REFRESH_CASE_LAW_COVERAGE_TASK } from "@/api/lib/scheduler/tasks/case-law-coverage-refresh";
 import { RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK } from "@/api/lib/scheduler/tasks/case-law-decision-identifier-reconciliation";
@@ -525,6 +526,16 @@ export const DECLARED_SCHEDULER_JOBS = [
     mode: "recurring",
     schedule: { type: "interval", everyMs: 60 * 1000 },
     task: MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK,
+    reads: "load-governed",
+  },
+  {
+    description:
+      "Project the published decisions written before the calendar counts existed",
+    id: SCHEDULER_BACKFILL_IDS.calendarSeed,
+    firstRun: "on-registration",
+    mode: "recurring",
+    schedule: { type: "interval", everyMs: 60 * 1000 },
+    task: SEED_CASE_LAW_CALENDAR_COUNTS_TASK,
     reads: "load-governed",
   },
   {
