@@ -315,13 +315,16 @@ fn refresh_signal() -> &'static tokio::sync::Notify {
 }
 
 /// Asks the refresh loop to fetch now (after an account link or unlink).
-pub fn account_changed(app: &AppHandle, unload: impl FnOnce(&AppHandle)) {
-  if let Some(gates) = app.try_state::<FeatureGates>() {
-    gates.invalidate();
-  }
+pub fn account_changed(
+  app: &AppHandle,
+  unload: impl FnOnce(&AppHandle, Option<String>),
+) {
+  let previous_namespace = app
+    .try_state::<FeatureGates>()
+    .and_then(|gates| gates.invalidate());
   // A dictation model list read before the change is read again.
   crate::dictation_models::forget();
-  unload(app);
+  unload(app, previous_namespace);
   if let Some(gates) = app.try_state::<FeatureGates>() {
     gates.finish_account_change();
   }

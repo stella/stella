@@ -31,6 +31,8 @@ const SETTINGS = {
   latestDate: "2026-03-10",
   deletionStatus: "available",
   persistence: "encrypted",
+  recordingStatus: "recording",
+  stoppedReason: null,
   retention: "month",
   excludedApps: [],
   otherAccountHistoryDays: 0,

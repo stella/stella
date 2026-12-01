@@ -262,6 +262,8 @@ export const ACTIVITY_SETTINGS = {
   latestDate: "2026-10-27",
   deletionStatus: "available",
   persistence: "encrypted",
+  recordingStatus: "recording",
+  stoppedReason: null,
   retention: "month",
   excludedApps: [{ identifier: "com.example.music", name: "Example Music" }],
   otherAccountHistoryDays: 2,
