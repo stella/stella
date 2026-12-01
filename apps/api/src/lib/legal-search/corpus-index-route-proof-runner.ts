@@ -555,8 +555,12 @@ const takeRange = (
   walk: Walk,
 ):
   | { type: "range"; report: RouteReport; range: number }
-  /** Nothing to walk until a page in flight settles: it may free a range. */
-  | { type: "settle" }
+  /**
+   * Nothing to walk until a page in flight settles, which may free a range,
+   * or until `ms` from now, when a route set aside or backing off is due
+   * again (null when none is).
+   */
+  | { type: "settle"; ms: number | null }
   | { type: "wait"; ms: number }
   | { type: "none" } => {
   const at = walk.options.now();
@@ -571,20 +575,19 @@ const takeRange = (
       return { type: "range", report, range };
     }
   }
-  // A page in flight may lay out its pass's ranges or end its route's pass,
-  // giving a waiting worker a range at once, so the worker waits for it.
-  if (walk.inFlight > 0) {
-    return { type: "settle" };
-  }
   const waits = reports.flatMap((report) =>
     waiting(walk, report) || freeRange(report) === null
       ? []
       : [dueAt(report) - at],
   );
-  if (waits.length === 0) {
-    return { type: "none" };
+  const due = waits.length === 0 ? null : Math.max(Math.min(...waits), 0);
+  // A page in flight may lay out its pass's ranges or end its route's pass,
+  // giving a waiting worker a range at once, so the worker waits for it, or
+  // for the next route due, whichever comes first.
+  if (walk.inFlight > 0) {
+    return { type: "settle", ms: due };
   }
-  return { type: "wait", ms: Math.max(Math.min(...waits), 0) };
+  return due === null ? { type: "none" } : { type: "wait", ms: due };
 };
 
 const stepOf = async (
@@ -651,8 +654,11 @@ const settle = (
     case "phase_completed":
     case "range_completed":
     case "range_idle":
-    case "superseded":
       report.setAside = null;
+      return false;
+    case "superseded":
+      // Another page moved the pass after this one read the engine, so this
+      // page's observation is older than whatever set the route aside.
       return false;
     case "proven":
       report.proofs += 1;
@@ -928,11 +934,7 @@ const turn = async (
   taken: Exclude<ReturnType<typeof takeRange>, { type: "none" }>,
 ): Promise<void> => {
   const { now, sleep, budget, untilCurrent } = walk.options;
-  if (taken.type === "settle") {
-    await walk.pageSettled.promise;
-    return;
-  }
-  if (taken.type === "wait") {
+  if (taken.type === "settle" || taken.type === "wait") {
     if (untilCurrent && now() >= walk.refreshAt) {
       await refreshProofs(walk);
       return;
@@ -940,7 +942,19 @@ const turn = async (
     const until = untilCurrent
       ? Math.min(budget.endsAt, walk.refreshAt)
       : budget.endsAt;
-    await sleep(Math.min(taken.ms, Math.max(until - now(), 0)));
+    if (taken.type === "wait") {
+      await sleep(Math.min(taken.ms, Math.max(until - now(), 0)));
+      return;
+    }
+    // A worker waiting for a page to settle still wakes when the next route
+    // is due; a reading of the proofs that falls due meanwhile is taken on
+    // its next turn, as above.
+    await (taken.ms === null
+      ? walk.pageSettled.promise
+      : Promise.race([
+          walk.pageSettled.promise,
+          sleep(Math.min(taken.ms, Math.max(until - now(), 0))),
+        ]));
     return;
   }
   const { report, range } = taken;
@@ -959,9 +973,15 @@ const turn = async (
   const step: Step =
     paced.type === "braked" ? paced : await stepOf(walk, report, range);
   report.walking.delete(range);
-  walk.inFlight -= 1;
-  await applyStep(walk, report, step);
-  settlePage(walk);
+  // The page stays in flight until what it did is applied, a reading of the
+  // proofs included, so no other worker ends the run on the page budget
+  // before that reading decides how the run stops.
+  try {
+    await applyStep(walk, report, step);
+  } finally {
+    walk.inFlight -= 1;
+    settlePage(walk);
+  }
 };
 
 /** Wake the workers waiting for a page to settle. */

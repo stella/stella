@@ -299,18 +299,17 @@ const passStart = sql`COALESCE(
 
 /**
  * Revisions the pass under way has found as recorded: what its single cursor
- * walked before the pass was split (`carried`), and what every range walked.
+ * walked before the pass was split (`carried`), and what every range walked;
+ * before its ranges are laid out, what its single cursor walked so far.
  */
-const passInspected = sql`((
-    SELECT COALESCE(sum((laid.value ->> 'inspected')::bigint), 0)
-    FROM jsonb_array_elements(${currentRanges}) AS laid(value)
-  ) + COALESCE(
-    CASE
-      WHEN ${proofs.passRanges} ->> 'passId' = ${proofs.passId}::text
-      THEN (${proofs.passRanges} ->> 'carried')::bigint
-    END,
-    0
-  ))`;
+const passInspected = sql`(CASE
+    WHEN ${proofs.passRanges} ->> 'passId' = ${proofs.passId}::text
+    THEN (
+      SELECT COALESCE(sum((laid.value ->> 'inspected')::bigint), 0)
+      FROM jsonb_array_elements(${currentRanges}) AS laid(value)
+    ) + COALESCE((${proofs.passRanges} ->> 'carried')::bigint, 0)
+    ELSE ${proofs.passInspected}
+  END)`;
 
 const requiredText = (row: unknown, key: string): string =>
   isRecord(row) && typeof row[key] === "string"

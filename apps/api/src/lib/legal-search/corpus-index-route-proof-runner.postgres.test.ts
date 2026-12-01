@@ -55,6 +55,10 @@ import {
   revokeCorpusIndexRouteProofTx,
   startCorpusIndexRouteCensusPageTx,
 } from "@/api/lib/legal-search/corpus-index-route-proof-store";
+import {
+  resetLogSinkForTesting,
+  setLogSinkForTesting,
+} from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 import { runCorpusGenerationCommand } from "@/api/scripts/corpus-generation";
 import {
@@ -1029,16 +1033,42 @@ if (!databaseUrl || !runPostgresTests) {
     test("a run that splits each pass into ranges proves every route on the decisions it holds", async () => {
       await withDb(async (db) => {
         const fixture = await standPair(db);
-        const ran = await run(db, fixture, {
-          onlyRequested: true,
-          rangesPerRoute: 3,
-          concurrency: 3,
+        // Which range each page of the route walked, out of how many.
+        const pages: { range: unknown; ranges: unknown }[] = [];
+        setLogSinkForTesting(({ message, attributes }) => {
+          if (
+            message === "corpus_index.route_proof_page" &&
+            attributes["index"] === POL_V10
+          ) {
+            pages.push({
+              range: attributes["range"],
+              ranges: attributes["ranges"],
+            });
+          }
         });
+        const ran = await (async () => {
+          try {
+            return await run(db, fixture, {
+              onlyRequested: true,
+              rangesPerRoute: 3,
+              concurrency: 3,
+            });
+          } finally {
+            resetLogSinkForTesting();
+          }
+        })();
         expect(ran.stop).toEqual({ type: "all_current" });
         expect(await proofRow(db, POL_V10)).toMatchObject({
           provenPassNumber: 1,
           provenInspected: DECISIONS.length,
         });
+        // The pass was laid out in the three ranges asked for, and the run
+        // walked each of them.
+        const laidOut = pages.filter(({ ranges }) => ranges === 3);
+        expect(laidOut.length).toBeGreaterThan(0);
+        expect(new Set(laidOut.map(({ range }) => range))).toEqual(
+          new Set([0, 1, 2]),
+        );
       });
     });
 

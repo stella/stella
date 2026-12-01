@@ -441,9 +441,11 @@ export const corpusIndexRouteProofs = p.pgTable(
     }),
     /**
      * The key ranges the pass under way is split into, each with its own
-     * cursor (`CorpusIndexRouteCensusRange`): `{ passId, ranges }`, void
-     * unless `passId` is this row's `pass_id`; null until the pass's first
-     * page lays them out. The pass proves the route once every range has
+     * cursor (`CorpusIndexRouteCensusRange`): `{ passId, carried, ranges }`,
+     * void unless `passId` is this row's `pass_id`; null until the pass's
+     * first page lays them out. `carried` is what a single cursor walked of
+     * the pass before it was split; the pass's count is `carried` plus what
+     * every range walked. The pass proves the route once every range has
      * walked both phases. `pass_through`, `pass_expectation`, `pass_cursor`
      * and `pass_inspected` above are the single-cursor walk this replaced:
      * still reset with every new pass, never advanced by a split pass.
