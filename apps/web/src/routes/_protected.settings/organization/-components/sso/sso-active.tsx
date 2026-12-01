@@ -328,6 +328,7 @@ const SsoSignInMode = ({
   onChanged: Refresh;
 }) => {
   const t = useTranslations();
+  const format = useFormatter();
   const requireBlocked =
     requirement !== "required" && membersWithoutSsoCount > 0;
   const [confirming, setConfirming] = useState(false);
@@ -374,7 +375,7 @@ const SsoSignInMode = ({
                 {choice.value === "required" && requireBlocked && (
                   <span className="text-warning-foreground text-xs">
                     {t("settings.organization.sso.active.requiredBlocked", {
-                      count: membersWithoutSsoCount,
+                      count: format.number(membersWithoutSsoCount),
                     })}
                   </span>
                 )}

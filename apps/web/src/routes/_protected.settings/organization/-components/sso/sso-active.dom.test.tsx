@@ -218,7 +218,7 @@ test("SSO only stays closed, with how many members still have to sign in, until 
   expect(required.hasAttribute("disabled")).toBe(true);
   expect(
     screen.getByText(
-      t("settings.organization.sso.active.requiredBlocked", { count: 2 }),
+      t("settings.organization.sso.active.requiredBlocked", { count: "2" }),
     ),
   ).toBeDefined();
   expect(

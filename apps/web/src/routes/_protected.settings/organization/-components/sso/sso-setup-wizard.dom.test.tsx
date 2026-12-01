@@ -176,16 +176,15 @@ test("every step names the organization the connection is saved into", async () 
     step: 1,
   });
 
-  const line = await screen.findByText(
-    (_, node) =>
-      node?.tagName === "P" &&
-      node.textContent ===
-        t("settings.organization.sso.organizationLine", {
-          organization: "Northwind Legal",
-          b: (chunks) => chunks,
-        }),
+  const name = await screen.findByText("Northwind Legal", {
+    selector: "strong",
+  });
+  expect(name.closest("p")?.textContent).toBe(
+    t.markup("settings.organization.sso.organizationLine", {
+      organization: "Northwind Legal",
+      b: (chunks: string) => chunks,
+    }),
   );
-  expect(within(line).getByText("Northwind Legal").tagName).toBe("STRONG");
 });
 
 test("with no verified domain, the guide offers verifying one in place and its save says why it waits", async () => {
