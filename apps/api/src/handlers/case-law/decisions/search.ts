@@ -3612,15 +3612,23 @@ const EARLY_COUNTS_READS = 2;
  * it waits until the counts are due, where they start today, and goes the
  * way it goes today. Early counts only ever use capacity nobody waits for.
  */
-export const startCountsBesideScan = <T>(
-  plan: RankedSearchPlan | null,
+export const startCountsBesideScan = <T>({
+  plan,
+  read,
+  scanEntered,
+  hasRoom,
+  onEarlyRead,
+}: {
+  plan: RankedSearchPlan | null;
   read: (
     plan: RankedSearchPlan,
     idleOnly: IdleOnlyEntry,
-  ) => (signal: AbortSignal) => Promise<T>,
-  scanEntered: Promise<undefined>,
-  hasRoom: (reads: number) => boolean,
-) =>
+  ) => (signal: AbortSignal) => Promise<T>;
+  scanEntered: Promise<undefined>;
+  hasRoom: (reads: number) => boolean;
+  /** Told of each count read that entered an idle slot before it was due. */
+  onEarlyRead?: (() => void) | undefined;
+}) =>
   plan !== null &&
   caseLawSearchCallPhrasings() === 1 &&
   hasRoom(EARLY_COUNTS_READS)
@@ -3630,7 +3638,9 @@ export const startCountsBesideScan = <T>(
           const idleOnly: IdleOnlyEntry = async (enter) => {
             // Checked and entered in one turn: nothing can take the slot
             // between them.
-            if (!hasRoom(1)) {
+            if (hasRoom(1)) {
+              onEarlyRead?.();
+            } else {
               await settledOrStopped(due, signal);
             }
             return await enter();
@@ -4024,6 +4034,7 @@ export const searchCorpusIndexDecisions = async (
       hitsReturned,
       pageRowsRead,
       queryClass,
+      rankedCountsEarlyReads: trace.rankedCountsEarlyReads,
       rankedCountsStart: trace.rankedCountsStart,
       time: caseLawSearchTimeAccount(trace, totalMs),
       totalMs,
@@ -4416,12 +4427,16 @@ export const searchCorpusIndexDecisions = async (
   // Resolved when the scan's first read has entered the engine queue, or the
   // scan has settled without one.
   const scanEntered = Promise.withResolvers<undefined>();
-  using earlyCounts = startCountsBesideScan(
-    countsPlan,
-    readRankedCounts,
-    scanEntered.promise,
-    (count) => getCorpusIndexClient(serving.cluster).searchHasRoomFor(count),
-  );
+  using earlyCounts = startCountsBesideScan({
+    plan: countsPlan,
+    read: readRankedCounts,
+    scanEntered: scanEntered.promise,
+    hasRoom: (count) =>
+      getCorpusIndexClient(serving.cluster).searchHasRoomFor(count),
+    onEarlyRead: () => {
+      trace.rankedCountsEarlyReads += 1;
+    },
+  });
   trace.rankedCountsStart = rankedCountsStartOf(countsPlan, earlyCounts);
 
   // The strict page and the relaxed top-up are the same scan over different

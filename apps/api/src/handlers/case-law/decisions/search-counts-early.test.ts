@@ -69,12 +69,12 @@ const startedIn = async (
     return await Promise.resolve(0);
   };
   const start = async () => {
-    using step = startCountsBesideScan(
-      PLAN,
+    using step = startCountsBesideScan({
+      plan: PLAN,
       read,
-      Promise.resolve(undefined),
+      scanEntered: Promise.resolve(undefined),
       hasRoom,
-    );
+    });
     await (step?.settle({ budgetMs: 1000 }) ?? Promise.resolve(null));
     return step !== null;
   };
@@ -135,12 +135,12 @@ describe("which searches start their counts beside the scan", () => {
         outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
         run: async () =>
           await Promise.resolve(
-            startCountsBesideScan(
-              null,
-              () => async () => await Promise.resolve(0),
-              Promise.resolve(undefined),
-              () => true,
-            ),
+            startCountsBesideScan({
+              plan: null,
+              read: () => async () => await Promise.resolve(0),
+              scanEntered: Promise.resolve(undefined),
+              hasRoom: () => true,
+            }),
           ),
       });
       expect(step).toBeNull();
@@ -207,12 +207,12 @@ describe("the counts' place in the engine queue", () => {
       const scanEntered = Promise.withResolvers<undefined>();
       // Started at the plan, before the scan, as the search does, with room
       // then; the queue fills before the counts' first read.
-      using counts = startCountsBesideScan(
-        PLAN,
-        () => queue.read("counts"),
-        scanEntered.promise,
-        () => true,
-      );
+      using counts = startCountsBesideScan({
+        plan: PLAN,
+        read: () => queue.read("counts"),
+        scanEntered: scanEntered.promise,
+        hasRoom: () => true,
+      });
       const scan = runWithCorpusAdmissionEntrySink(() => {
         scanEntered.resolve(undefined);
       }, queue.read("scan"));
@@ -226,12 +226,12 @@ describe("the counts' place in the engine queue", () => {
   test("counts still waiting for the scan are stopped without a read when the search ends", async () => {
     const queue = await fullQueue();
     await inOneCall(async () => {
-      using counts = startCountsBesideScan(
-        PLAN,
-        () => queue.read("counts"),
-        Promise.withResolvers<undefined>().promise,
-        () => true,
-      );
+      using counts = startCountsBesideScan({
+        plan: PLAN,
+        read: () => queue.read("counts"),
+        scanEntered: Promise.withResolvers<undefined>().promise,
+        hasRoom: () => true,
+      });
       expect(counts).not.toBeNull();
       await Promise.resolve();
     });
@@ -331,12 +331,12 @@ describe("the room the early counts need in the engine queue", () => {
                 country: "CZE",
                 outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
                 run: async () => {
-                  using early = startCountsBesideScan(
-                    PLAN,
+                  using early = startCountsBesideScan({
+                    plan: PLAN,
                     read,
-                    Promise.resolve(undefined),
-                    () => hasRoom,
-                  );
+                    scanEntered: Promise.resolve(undefined),
+                    hasRoom: () => hasRoom,
+                  });
                   const step =
                     early === null
                       ? await runBoundedRequestStep(read(), {
@@ -396,12 +396,13 @@ describe("an early count read never queues", () => {
     const never = new AbortController().signal;
     const events: string[] = [];
     const scanEntered = Promise.withResolvers<undefined>();
+    const early = { reads: 0 };
     const counts = await inOneCall(
       async () =>
         await Promise.resolve(
-          startCountsBesideScan(
-            PLAN,
-            (_plan, idleOnly) => async () =>
+          startCountsBesideScan({
+            plan: PLAN,
+            read: (_plan, idleOnly) => async () =>
               await idleOnly(async () => {
                 events.push("counts entered");
                 const slot = await gate.acquire({ waitLimit: never });
@@ -410,12 +411,15 @@ describe("an early count read never queues", () => {
                 }
                 return 0;
               }),
-            scanEntered.promise,
-            gate.hasRoomFor,
-          ),
+            scanEntered: scanEntered.promise,
+            hasRoom: gate.hasRoomFor,
+            onEarlyRead: () => {
+              early.reads += 1;
+            },
+          }),
         ),
     );
-    return { gate, never, events, scanEntered, counts };
+    return { gate, never, events, scanEntered, counts, early };
   };
 
   test("with no idle slot when it would enter, it waits until the counts are due", async () => {
@@ -441,6 +445,7 @@ describe("an early count read never queues", () => {
     await settling;
     // After it is due it goes today's way, queue included.
     expect(run.events).toEqual(["due", "counts entered"]);
+    expect(run.early.reads).toBe(0);
     run.counts?.[Symbol.dispose]();
   });
 
@@ -449,6 +454,7 @@ describe("an early count read never queues", () => {
     run.scanEntered.resolve(undefined);
     await drain();
     expect(run.events).toEqual(["counts entered"]);
+    expect(run.early.reads).toBe(1);
     await run.counts?.settle({ budgetMs: 1000 });
     run.counts?.[Symbol.dispose]();
   });

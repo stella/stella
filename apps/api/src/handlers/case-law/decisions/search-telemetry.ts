@@ -779,6 +779,8 @@ export type CaseLawSearchTrace = {
   facetMs: number;
   readonly arms: CaseLawSearchArms;
   rankedCountsStart: RankedCountsStart;
+  /** Ranked count reads that entered an idle slot before they were due. */
+  rankedCountsEarlyReads: number;
   scanSettled: boolean;
   /** Set once the completed record is written; nothing further is owed. */
   reported: boolean;
@@ -870,6 +872,7 @@ const reportCaseLawSearchIncomplete = (
     scanSettled: trace.scanSettled,
     facetMs: Math.round(trace.facetMs),
     rankedCountsStart: trace.rankedCountsStart,
+    rankedCountsEarlyReads: trace.rankedCountsEarlyReads,
     ...timeAttributes(time),
     ...engineAttributes(trace.engine),
     totalMs: Math.round(totalMs),
@@ -931,6 +934,7 @@ export const createCaseLawSearchTrace = (
   facetMs: 0,
   arms: emptyArms(),
   rankedCountsStart: RANKED_COUNTS_START.none,
+  rankedCountsEarlyReads: 0,
   scanSettled: false,
   reported: false,
 });
@@ -1051,6 +1055,11 @@ type CaseLawSearchCompletedEvent = {
   highlightRounds: number;
   /** Where the ranked term counts started (`RANKED_COUNTS_START`). */
   rankedCountsStart: RankedCountsStart;
+  /**
+   * How many of the ranked count reads ran early: entered an idle engine
+   * slot before the counts were due. Zero when they started after the page.
+   */
+  rankedCountsEarlyReads: number;
   /** Where the request's time went: every stage, and what overlaps them. */
   time: CaseLawSearchTimeAccount;
   /** From the handler's start, so reads before the search are inside it. */
@@ -1082,6 +1091,7 @@ export const reportCaseLawSearchCompleted = ({
   roundCapHit,
   rounds,
   highlightRounds,
+  rankedCountsEarlyReads,
   rankedCountsStart,
   termCountsShared,
   time,
@@ -1123,6 +1133,7 @@ export const reportCaseLawSearchCompleted = ({
     facetCacheMisses: facetCache.misses,
     facetCacheSharedFlights: facetCache.sharedFlights,
     rankedCountsStart,
+    rankedCountsEarlyReads,
     ...timeAttributes(time),
     ...engineAttributes(
       corpusEngineTallyInContext() ?? emptyCorpusEngineTally(),
