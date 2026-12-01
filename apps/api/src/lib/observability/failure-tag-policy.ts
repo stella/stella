@@ -182,6 +182,9 @@ export const TAGGED_FAILURE_REASON = {
   CorpusStatusError: "tagged_failure",
   CourtListenerRawDecodeError: "tagged_failure",
   CourtListenerRecordRejectedError: "tagged_failure",
+  // The court filter's loader reads it as "keep the filter as sent" and logs
+  // it; reaching a failure sink would mean that wiring broke.
+  CourtVocabularyNotCurrent: "tagged_failure",
   CoverageError: "tagged_failure",
   CredentialNotFoundError: "tagged_failure",
   CurrentWorkspaceMemberPermissionError: "tagged_failure",
