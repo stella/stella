@@ -55,7 +55,13 @@ type SearchScoreEngineCall = {
   /**
    * How many engine round trips the call waited through before this one
    * started, plus one: one more than the deepest call it could have waited
-   * on (see `engineChains`).
+   * on (see `createEngineChains`).
+   *
+   * It can overstate: the fake answers at once, so an arm that awaits a
+   * database read before its engine call is counted after every engine call
+   * started beside it, where in production the two would overlap. A drop is
+   * only read as a saving after checking that the arms it concerns do not
+   * wait on a database read before their engine call.
    */
   depth: number;
 };
