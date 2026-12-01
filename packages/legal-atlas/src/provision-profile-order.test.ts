@@ -1,0 +1,215 @@
+import { describe, expect, test } from "bun:test";
+
+import {
+  E_SBIRKA_ANCHORS,
+  PL_SEJM_ANCHORS,
+} from "@stll/legal-ast/statute-anchor-scheme";
+
+import { CZ_PROFILE } from "./cz-provision-citation-profile";
+import {
+  assertReadableProfile,
+  type JurisdictionProfile,
+  provisionProfileProblems,
+} from "./provision-citation-profile";
+import {
+  renderProvisionAnchor,
+  resolveProvisionCitation,
+} from "./provision-citation-resolve";
+import { SK_PROFILE } from "./sk-provision-citation-profile";
+
+const TODAY = "2026-10-14";
+
+/**
+ * A profile in the Polish manner built over the Czech one: articles in a
+ * statute, paragraphs in a regulation, a point above its letter, and two
+ * constructed abbreviations. It drives the generic reader end to end.
+ */
+const POLISH_STYLE: JurisdictionProfile = {
+  ...CZ_PROFILE,
+  citationTerms: {
+    section: "§",
+    article: "art.",
+    subsection: "ust.",
+    letter: "lit.",
+    point: "pkt",
+  },
+  sectionTerms: [
+    { text: "art.", unit: "article" },
+    { text: "§", unit: "section" },
+  ],
+  subdivisionTerms: [
+    { text: "ust.", level: "subsection" },
+    { text: "pkt", level: "point" },
+    { text: "lit.", level: "letter" },
+    { text: "zd.", level: "sentence" },
+  ],
+  subdivisionOrder: ["subsection", "point", "letter", "sentence"],
+  enumerationConnectors: ["i", "oraz"],
+  rangeConnectors: [],
+  aliases: [
+    {
+      spellings: ["u.t."],
+      identifier: { number: 10, year: 2001, collection: "Dz. U." },
+      unit: "article",
+    },
+    {
+      spellings: ["r.t."],
+      identifier: { number: 20, year: 2002, collection: "Dz. U." },
+    },
+  ],
+  titles: [],
+  anchor: PL_SEJM_ANCHORS,
+};
+
+const resolvedAnchor = (profile: JurisdictionProfile, text: string) => {
+  const result = resolveProvisionCitation({ text, profile, citedOn: TODAY });
+  return result.status === "resolved"
+    ? { anchor: result.anchor, citation: result.citation }
+    : result.status;
+};
+
+describe("subdivision order", () => {
+  test("a statute's point sits above its letter in anchor and citation", () => {
+    expect(
+      resolvedAnchor(POLISH_STYLE, "art. 10 ust. 1 pkt 2 lit. a) u.t."),
+    ).toEqual({
+      anchor: "arti_10-pass_1-pint_2-lett_a",
+      citation: "art. 10 ust. 1 pkt 2 lit. a) 10/2001 Dz. U.",
+    });
+  });
+
+  test("a regulation's paragraph is its top unit", () => {
+    expect(resolvedAnchor(POLISH_STYLE, "§ 14 ust. 3 pkt 2 r.t.")).toEqual({
+      anchor: "para_14-pass_3-pint_2",
+      citation: "§ 14 ust. 3 pkt 2 20/2002 Dz. U.",
+    });
+  });
+
+  test("the default order keeps the letter above the point", () => {
+    const path = {
+      unit: "section",
+      section: 5,
+      sectionSuffix: "a",
+      subsection: "1",
+      letter: "b",
+      point: "2",
+    } as const;
+    expect(renderProvisionAnchor(CZ_PROFILE, path)).toBe(
+      "par_5a-odst_1-pism_b-bod_2",
+    );
+    expect(
+      renderProvisionAnchor(
+        {
+          ...CZ_PROFILE,
+          subdivisionOrder: ["subsection", "point", "letter", "sentence"],
+        },
+        path,
+      ),
+    ).toBe("par_5a-odst_1-bod_2-pism_b");
+  });
+});
+
+describe("a profile a reader may be built from", () => {
+  test.each([
+    ["Czech", CZ_PROFILE],
+    ["Slovak", SK_PROFILE],
+    ["Polish-style", POLISH_STYLE],
+  ] as const)("%s has no problem", (_name, profile) => {
+    expect(provisionProfileProblems(profile)).toEqual([]);
+  });
+
+  test.each([
+    [
+      "an empty order",
+      { ...CZ_PROFILE, subdivisionOrder: [] },
+      "subdivisionOrder: missing subsection, letter, point, sentence",
+    ],
+    [
+      "an order without the point",
+      { ...CZ_PROFILE, subdivisionOrder: ["subsection", "letter", "sentence"] },
+      "subdivisionOrder: missing point",
+    ],
+    [
+      "an order naming a level twice",
+      {
+        ...CZ_PROFILE,
+        subdivisionOrder: [
+          "subsection",
+          "letter",
+          "letter",
+          "point",
+          "sentence",
+        ],
+      },
+      "subdivisionOrder: a level is named twice",
+    ],
+    [
+      "no section term",
+      { ...CZ_PROFILE, sectionTerms: [] },
+      "sectionTerms: none",
+    ],
+    [
+      "a spelling with two meanings",
+      {
+        ...CZ_PROFILE,
+        subdivisionTerms: [
+          { text: "odst.", level: "subsection" },
+          { text: "ODST.", level: "point" },
+        ],
+      },
+      'subdivisionTerms: "ODST." means both subsection and point',
+    ],
+    [
+      "a blank spelling",
+      { ...CZ_PROFILE, sectionTerms: [{ text: " ", unit: "section" }] },
+      "sectionTerms: a blank spelling",
+    ],
+    [
+      "two levels sharing a kind",
+      {
+        ...CZ_PROFILE,
+        anchor: {
+          ...E_SBIRKA_ANCHORS,
+          kinds: { ...E_SBIRKA_ANCHORS.kinds, point: "pism" },
+        },
+      },
+      "anchor: two subdivision levels share a kind",
+    ],
+    [
+      "a level sharing a unit's kind",
+      {
+        ...CZ_PROFILE,
+        anchor: {
+          ...E_SBIRKA_ANCHORS,
+          kinds: { ...E_SBIRKA_ANCHORS.kinds, subsection: "par" },
+        },
+      },
+      "anchor: a subdivision level shares a section unit's kind",
+    ],
+  ] as const)(
+    "%s is a problem, and no reader is built",
+    (_name, profile, problem) => {
+      expect(provisionProfileProblems(profile)).toContain(problem);
+      expect(() => assertReadableProfile(profile)).toThrow(problem);
+      expect(() =>
+        resolveProvisionCitation({
+          text: "§ 5 o. s. ř.",
+          profile,
+          citedOn: TODAY,
+        }),
+      ).toThrow("is unreadable");
+    },
+  );
+
+  test("a profile without subdivision terms reads sections and nothing else", () => {
+    const sectionsOnly = { ...CZ_PROFILE, subdivisionTerms: [] };
+    expect(resolvedAnchor(sectionsOnly, "§ 5 o. s. ř.")).toEqual({
+      anchor: "par_5",
+      citation: "§ 5 99/1963 Sb.",
+    });
+    expect(resolvedAnchor(sectionsOnly, "§ 5 odst. 2 o. s. ř.")).not.toEqual({
+      anchor: "par_5-odst_2",
+      citation: "§ 5 odst. 2 99/1963 Sb.",
+    });
+  });
+});

@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import type { AppliedProvisionVersion } from "@stll/api-contract/provision-applied-version";
 import type {
   ListedAnchorScheme,
@@ -253,6 +255,13 @@ export type JurisdictionProfile = {
   versionYearLeadIns: readonly string[];
   sectionTerms: readonly SectionTermSpec[];
   subdivisionTerms: readonly SubdivisionTermSpec[];
+  /**
+   * The order the publisher nests subdivision levels in, shallowest first:
+   * every level once. It is the order an anchor names them in. Unless stated,
+   * `SUBDIVISION_LEVELS`; a Polish point sits above its letter
+   * (`pkt 2 lit. a`, `pint_2-lett_a`).
+   */
+  subdivisionOrder?: readonly SubdivisionLevel[];
   /** `,` and `;` are always connectors; these are the word-shaped ones. */
   enumerationConnectors: readonly string[];
   /** Word-shaped range connectors. Dashes are always range connectors. */
@@ -294,4 +303,95 @@ export type JurisdictionProfile = {
    * cannot mint a segment its publisher's scheme would read otherwise.
    */
   anchor: ListedAnchorScheme;
+};
+
+/** The order a profile's publisher nests subdivision levels in. */
+export const subdivisionOrderOf = (
+  profile: Pick<JurisdictionProfile, "subdivisionOrder">,
+): readonly SubdivisionLevel[] =>
+  profile.subdivisionOrder ?? SUBDIVISION_LEVELS;
+
+const spellingKey = (text: string) => text.trim().toLowerCase();
+
+/** Spellings listed twice with different meanings, and blank ones. */
+const termProblems = <Term extends { text: string }>(
+  list: string,
+  terms: readonly Term[],
+  meaning: (term: Term) => string,
+): string[] => {
+  const problems: string[] = [];
+  const seen = new Map<string, string>();
+  for (const term of terms) {
+    const key = spellingKey(term.text);
+    if (key === "") {
+      problems.push(`${list}: a blank spelling`);
+      continue;
+    }
+    const earlier = seen.get(key);
+    if (earlier !== undefined && earlier !== meaning(term)) {
+      problems.push(
+        `${list}: "${term.text}" means both ${earlier} and ${meaning(term)}`,
+      );
+    }
+    seen.set(key, meaning(term));
+  }
+  return problems;
+};
+
+/**
+ * What makes a profile unreadable, or nothing: a reader built from it must
+ * fail at load rather than read citations wrongly.
+ *
+ * - The order names every subdivision level exactly once, so no level drops
+ *   out of an anchor and none is named twice.
+ * - A section term opens every citation, so there is at least one.
+ * - No spelling is blank or means two things within one term list.
+ * - The anchor scheme gives every level a kind of its own, so a segment
+ *   reads back as one level.
+ */
+export const provisionProfileProblems = (
+  profile: JurisdictionProfile,
+): readonly string[] => {
+  const problems: string[] = [];
+  const order = subdivisionOrderOf(profile);
+  const missing = SUBDIVISION_LEVELS.filter((level) => !order.includes(level));
+  if (missing.length > 0) {
+    problems.push(`subdivisionOrder: missing ${missing.join(", ")}`);
+  }
+  if (new Set(order).size !== order.length) {
+    problems.push("subdivisionOrder: a level is named twice");
+  }
+  if (profile.sectionTerms.length === 0) {
+    problems.push("sectionTerms: none");
+  }
+  problems.push(
+    ...termProblems("sectionTerms", profile.sectionTerms, ({ unit }) => unit),
+    ...termProblems(
+      "subdivisionTerms",
+      profile.subdivisionTerms,
+      ({ level }) => level,
+    ),
+  );
+  const { kinds } = profile.anchor;
+  const levelKinds = ANCHORED_SUBDIVISION_LEVELS.map((level) => kinds[level]);
+  if (new Set(levelKinds).size !== levelKinds.length) {
+    problems.push("anchor: two subdivision levels share a kind");
+  }
+  const unitKinds = new Set(SECTION_UNITS.map((unit) => kinds[unit]));
+  if (levelKinds.some((kind) => unitKinds.has(kind))) {
+    problems.push("anchor: a subdivision level shares a section unit's kind");
+  }
+  return problems;
+};
+
+/** A profile a reader may be built from; panics with every problem otherwise. */
+export const assertReadableProfile = <Profile extends JurisdictionProfile>(
+  profile: Profile,
+): Profile => {
+  const problems = provisionProfileProblems(profile);
+  return problems.length === 0
+    ? profile
+    : panic(
+        `Provision profile ${profile.jurisdiction} is unreadable: ${problems.join("; ")}`,
+      );
 };

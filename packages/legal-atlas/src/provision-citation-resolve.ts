@@ -10,10 +10,13 @@ import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
 import {
   type ActTitleSpec,
   ANCHORED_SUBDIVISION_LEVELS,
+  assertReadableProfile,
   formatWorkIdentifier,
   type JurisdictionProfile,
   SECTION_UNITS,
   type SectionUnit,
+  type SubdivisionLevel,
+  subdivisionOrderOf,
   type WorkIdentifier,
 } from "./provision-citation-profile";
 import { provisionCitationProfileFor } from "./provision-citation-profiles";
@@ -117,11 +120,20 @@ const connectorSource = (profile: JurisdictionProfile) =>
     .map((word) => RegExp.escape(word))
     .join("|");
 
+/** Matches nowhere: what an empty list of spellings compiles to. */
+const NEVER = String.raw`(?!)`;
+
+/**
+ * One RegExp source over a list of sources, or `NEVER` for none: an empty
+ * alternation would match at every position instead of at none.
+ */
+const anyOf = (sources: readonly string[]) =>
+  sources.length === 0 ? NEVER : sources.join("|");
+
 const alternation = (texts: readonly string[]) =>
-  texts
-    .toSorted((left, right) => right.length - left.length)
-    .map(termSource)
-    .join("|");
+  anyOf(
+    texts.toSorted((left, right) => right.length - left.length).map(termSource),
+  );
 
 type CompiledResolver = {
   section: RegExp;
@@ -188,13 +200,14 @@ const compile = (profile: JurisdictionProfile): CompiledResolver => {
       "iu",
     ),
     laterSubdivision: new RegExp(
-      String.raw`(?<![\p{L}\p{N}])(?:${profile.subdivisionTerms
-        .filter(({ level }) => level !== "sentence")
-        .map(
-          ({ text, level }) =>
-            String.raw`(?:${termSource(text)})\s*${SUBDIVISION_VALUES[level]}`,
-        )
-        .join("|")})(?![\p{L}\p{N}])`,
+      String.raw`(?<![\p{L}\p{N}])(?:${anyOf(
+        profile.subdivisionTerms
+          .filter(({ level }) => level !== "sentence")
+          .map(
+            ({ text, level }) =>
+              String.raw`(?:${termSource(text)})\s*${SUBDIVISION_VALUES[level]}`,
+          ),
+      )})(?![\p{L}\p{N}])`,
       "iu",
     ),
     laterBareContinuation: new RegExp(
@@ -210,10 +223,11 @@ const compile = (profile: JurisdictionProfile): CompiledResolver => {
       "giu",
     ),
     sentenceDesignator: new RegExp(
-      String.raw`(?<![\p{L}\p{N}])(?:${profile.subdivisionTerms
-        .filter(({ level }) => level === "sentence")
-        .map(({ text }) => termSource(text))
-        .join("|")})\s*${SUBDIVISION_VALUES.sentence}(?![\p{L}\p{N}])`,
+      String.raw`(?<![\p{L}\p{N}])(?:${anyOf(
+        profile.subdivisionTerms
+          .filter(({ level }) => level === "sentence")
+          .map(({ text }) => termSource(text)),
+      )})\s*${SUBDIVISION_VALUES.sentence}(?![\p{L}\p{N}])`,
       "giu",
     ),
     laterLetterContinuation: new RegExp(
@@ -279,7 +293,7 @@ const compiled = new WeakMap<JurisdictionProfile, CompiledResolver>();
 const compiledFor = (profile: JurisdictionProfile) => {
   let resolver = compiled.get(profile);
   if (resolver === undefined) {
-    resolver = compile(profile);
+    resolver = compile(assertReadableProfile(profile));
     compiled.set(profile, resolver);
   }
   return resolver;
@@ -448,23 +462,38 @@ type ProvisionPath = Pick<
   "unit" | "section" | "sectionSuffix" | "subsection" | "letter" | "point"
 >;
 
+type AnchoredSubdivisionLevel = (typeof ANCHORED_SUBDIVISION_LEVELS)[number];
+
+const isAnchoredLevel = (
+  level: SubdivisionLevel,
+): level is AnchoredSubdivisionLevel =>
+  ANCHORED_SUBDIVISION_LEVELS.some((anchored) => anchored === level);
+
+/** The anchored levels in the order the profile's publisher nests them. */
+const anchoredLevelsInOrder = (
+  profile: JurisdictionProfile,
+): readonly AnchoredSubdivisionLevel[] =>
+  subdivisionOrderOf(profile).filter(isAnchoredLevel);
+
 /**
  * How the subdivisions of a path read printed, in the profile's terms
  * (`odst. 2 písm. g)`): empty when the path names the whole section.
  */
 export const renderSubdivisionCitation = (
-  { citationTerms: terms }: JurisdictionProfile,
+  profile: JurisdictionProfile,
   path: SubdivisionPath,
 ): string => {
+  const terms = profile.citationTerms;
   const parts: string[] = [];
-  if (path.subsection !== null) {
-    parts.push(`${terms.subsection} ${path.subsection}`);
-  }
-  if (path.letter !== null) {
-    parts.push(`${terms.letter} ${path.letter})`);
-  }
-  if (path.point !== null) {
-    parts.push(`${terms.point} ${path.point}`);
+  for (const level of anchoredLevelsInOrder(profile)) {
+    const value = path[level];
+    if (value !== null) {
+      parts.push(
+        level === "letter"
+          ? `${terms.letter} ${value})`
+          : `${terms[level]} ${value}`,
+      );
+    }
   }
   return parts.join(" ");
 };
@@ -490,13 +519,14 @@ const renderCitation = (
  * segment per named level, the same anchor a resolved citation carries.
  */
 export const renderProvisionAnchor = (
-  { anchor: scheme }: JurisdictionProfile,
+  profile: JurisdictionProfile,
   resolved: ProvisionPath,
 ): string => {
+  const scheme = profile.anchor;
   const segments = [
     `${statuteAnchorKindPrefix(scheme, resolved.unit)}${String(resolved.section)}${resolved.sectionSuffix ?? ""}`,
   ];
-  for (const level of ANCHORED_SUBDIVISION_LEVELS) {
+  for (const level of anchoredLevelsInOrder(profile)) {
     const value = resolved[level];
     if (value !== null) {
       segments.push(`${statuteAnchorKindPrefix(scheme, level)}${value}`);
