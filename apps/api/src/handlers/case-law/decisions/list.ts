@@ -31,6 +31,7 @@ import {
 } from "@/api/lib/case-law/court-presentation";
 import type { CourtWeightMap } from "@/api/lib/case-law/court-weights";
 import {
+  DECISION_DATE_DIRECTIONS,
   type DecisionDateBand,
   decisionDateBandAfterSql,
   decisionDateBandOrderBySql,
@@ -50,6 +51,7 @@ import {
 import { publicDecisionRowColumns } from "@/api/lib/case-law/decision-row-columns";
 import {
   decisionTypeFilterSql,
+  decisionTypeFoldedSql,
   decisionTypeKeySql,
   decisionTypeKeysSql,
 } from "@/api/lib/case-law/decision-type-filter-sql";
@@ -309,6 +311,21 @@ const decisionTypeRangeIds = ({
   const ranges = (keys.length === 0 ? [sql`NULL::text`] : keys).map(
     (typeKey) => {
       const { where, orderBy } = decisionBandWalk({ ...walkOptions, typeKey });
+      // The type index's columns in full, ahead of the band's order. Within
+      // one range country and type are constant, so the rows come in the
+      // band's order either way. Named, they let the index supply the order
+      // for the public reader too: under the sources' row security the
+      // planner cannot treat a non-leakproof `lower()` equality as a
+      // constant of the order, and would sort the range's every row instead
+      // (`list-decision-type-plan.db.test.ts`).
+      const direction = DECISION_DATE_DIRECTIONS[walkOptions.sort];
+      const rangeOrder = [
+        direction(publishedCaseLawDecisions.country),
+        direction(
+          decisionTypeFoldedSql(publishedCaseLawDecisions.decisionType),
+        ),
+        ...orderBy,
+      ];
       return walkOptions.tx
         .select({
           id: publishedCaseLawDecisions.id,
@@ -320,7 +337,7 @@ const decisionTypeRangeIds = ({
           eq(caseLawSources.id, publishedCaseLawDecisions.sourceId),
         )
         .where(where)
-        .orderBy(...orderBy)
+        .orderBy(...rangeOrder)
         .limit(take);
     },
   );

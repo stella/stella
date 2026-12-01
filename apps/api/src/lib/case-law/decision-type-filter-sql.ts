@@ -70,6 +70,10 @@ export const decisionTypeKeysSql = (requested: string): SQL[] | null => {
   }
 };
 
+/** A stored decision type folded to its key, as the type index stores it. */
+export const decisionTypeFoldedSql = (column: SQLWrapper): SQL =>
+  sql`lower(${column})`;
+
 /** Rows whose decision type folds to one admitted key. */
 export const decisionTypeKeySql = (column: SQLWrapper, key: SQL): SQL =>
-  sql`lower(${column}) = ${key}`;
+  sql`${decisionTypeFoldedSql(column)} = ${key}`;
