@@ -1037,7 +1037,6 @@
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/flows/run-launcher.tsx:RunLauncher/flowsDataQuery:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/flows/run-launcher.tsx:RunLauncher:useQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx:KanbanGroupColumn/query:useInfiniteQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
-    "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx:KanbanView/createEntities:useCreateEntities:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx:KanbanView/subgroupQuery:useInfiniteQuery:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata.",
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx:KanbanView/updateView:useUpdateView:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
     "apps/web/src/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.tsx:KanbanView/upsertField:useUpsertField:mutation": "Existing mutation pending migration to resourceMutation with its resource declaration.",
@@ -1318,7 +1317,10 @@
     "packages/business-registries/src/entity-checks/run.ts:settle/answer:query:reader": "Existing query reader pending migration to resourceQueryOptions resource metadata."
   },
   "migratedMutationTargets": {
-    "transitionInvoice": ["invoicesKeys.all", "timeEntriesKeys.all"],
+    "transitionInvoice": [
+      "invoicesKeys.all",
+      "timeEntriesKeys.all"
+    ],
     "renameEntity": [
       "entitiesKeys.all",
       "entityViewKeys.all",
@@ -1336,11 +1338,26 @@
       "knowledgeKeys.mcp.all",
       "mcpQueryRoot"
     ],
-    "addMcpServer": ["catalogueKeys.all", "knowledgeKeys.mcp.all"],
-    "connectMcpServer": ["catalogueKeys.all", "knowledgeKeys.mcp.all"],
-    "saveMcpToken": ["catalogueKeys.all", "knowledgeKeys.mcp.all"],
-    "recordClaimReview": ["avtKeys.reviewHistoryOfRun", "avtKeys.run"],
-    "acceptRoutineClaims": ["avtKeys.reviewHistoryOfRun", "avtKeys.run"],
+    "addMcpServer": [
+      "catalogueKeys.all",
+      "knowledgeKeys.mcp.all"
+    ],
+    "connectMcpServer": [
+      "catalogueKeys.all",
+      "knowledgeKeys.mcp.all"
+    ],
+    "saveMcpToken": [
+      "catalogueKeys.all",
+      "knowledgeKeys.mcp.all"
+    ],
+    "recordClaimReview": [
+      "avtKeys.reviewHistoryOfRun",
+      "avtKeys.run"
+    ],
+    "acceptRoutineClaims": [
+      "avtKeys.reviewHistoryOfRun",
+      "avtKeys.run"
+    ],
     "createTask": [
       "entitiesKeys.all",
       "legalListsQueryRoot",
@@ -1348,6 +1365,8 @@
       "taskKeys.all",
       "workspacesKeys.overview"
     ],
-    "createListItemSource": ["legalListKeys.items"]
+    "createListItemSource": [
+      "legalListKeys.items"
+    ]
   }
 }
