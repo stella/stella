@@ -1283,7 +1283,7 @@
   {
     "access": "write",
     "command": ["capability", "entities", "rename"],
-    "description": "Rename one document, folder, or task in a matter. For a document the stored file name is renamed to match, so the table's file column stays in step with the entity name. A read-only entity is refused.",
+    "description": "Rename one document, folder, or task in a matter. For a document the stored file name is renamed to match, so the table's file column stays in step with the entity name. An empty name clears a task's name. A read-only entity is refused.",
     "name": "capability:entities.rename",
     "title": "entities.rename"
   },
