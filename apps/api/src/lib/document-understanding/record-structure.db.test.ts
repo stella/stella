@@ -14,6 +14,7 @@ import {
 import { createSafeDb } from "@/api/db/scoped";
 import { createSafeId } from "@/api/lib/branded-types";
 import type { SafeId } from "@/api/lib/branded-types";
+import { encryptContent } from "@/api/lib/content-encryption";
 import {
   composeDocumentStructure,
   DOCUMENT_STRUCTURE_VERSION,
@@ -279,11 +280,26 @@ describe("the structure layer of a document understanding record", () => {
   });
 
   test("clears later layers when the file's bytes change", async () => {
+    const sealed = await encryptContent(
+      first.organizationId,
+      JSON.stringify({
+        summary: "A lease.",
+        sections: [],
+        documentType: null,
+        input: {
+          textChars: 8,
+          readChars: 8,
+          textTruncated: false,
+          headingsOmitted: 0,
+        },
+        execution: null,
+      }),
+    );
     await db
       .update(documentUnderstandingRecords)
       .set({
-        descriptionCiphertext: Buffer.from("sealed description"),
-        descriptionIv: Buffer.alloc(12),
+        descriptionCiphertext: sealed.ciphertext,
+        descriptionIv: sealed.iv,
         descriptionBuiltAt: new Date("2026-11-30T12:00:00Z"),
         descriptionVersion: 1,
       })
@@ -295,8 +311,9 @@ describe("the structure layer of a document understanding record", () => {
       );
     // Same bytes: the described layer stays.
     await record(first.target, "ocr", ocrStructure);
-    expect((await readAs(first, first.target))[0]?.description).toEqual({
-      state: "stale",
+    expect((await readAs(first, first.target))[0]?.description).toMatchObject({
+      state: "ready",
+      content: { summary: "A lease." },
     });
 
     // The field holds new bytes (a row written in place, as a repair would).
