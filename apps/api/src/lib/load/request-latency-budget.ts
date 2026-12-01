@@ -302,15 +302,20 @@ export const runBoundedRequestStep = async <T>(
  * step ignores it.
  */
 export const startBoundedRequestStep = <T>(
-  operation: (signal: AbortSignal) => Promise<T>,
+  /**
+   * The step, given its abort signal and `due`, which resolves when its
+   * answer is first wanted (`settle`): a step can hold work back until then.
+   */
+  operation: (signal: AbortSignal, due: Promise<undefined>) => Promise<T>,
   { label }: { label: RequestStepLabel },
 ) => {
   const controller = new AbortController();
+  const due = Promise.withResolvers<undefined>();
   const startedAt = performance.now();
   // Its outcome is held as a value, so a failure before `settle` is still
   // settle's to report.
   const running = Result.tryPromise({
-    try: async () => await operation(controller.signal),
+    try: async () => await operation(controller.signal, due.promise),
     catch: (cause) => cause,
   });
   return {
@@ -322,6 +327,7 @@ export const startBoundedRequestStep = <T>(
     }: Omit<BoundedRequestStepOptions, "label">): Promise<
       BoundedRequestStep<T>
     > => {
+      due.resolve(undefined);
       const timeoutMs = requestBoundedTimeoutMs(budgetMs);
       const outcome = await Result.tryPromise({
         try: async () =>

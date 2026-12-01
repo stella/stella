@@ -150,6 +150,31 @@ describe("which searches start their counts beside the scan", () => {
   });
 });
 
+/** Inside a call of one phrasing, as one MCP caller. */
+const inOneCall = async <T>(run: () => Promise<T>) => {
+  const recording = installRecordingLogger();
+  try {
+    return await runAsCorpusSearchCaller(
+      "one caller",
+      async () =>
+        await recordCaseLawSearchCall({
+          surface: SEARCH_CALL_SURFACE.mcp,
+          profile: searchCaseLawCallProfile(
+            v.parse(searchCaseLawArgs, {
+              queries: ["zástava hypotéka"],
+              country: "CZE",
+            }),
+          ),
+          country: "CZE",
+          outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
+          run,
+        }),
+    );
+  } finally {
+    recording.restore();
+  }
+};
+
 describe("the counts' place in the engine queue", () => {
   /** A queue whose one slot another caller holds, and the order reads get it. */
   const fullQueue = async () => {
@@ -174,31 +199,6 @@ describe("the counts' place in the engine queue", () => {
         }
       },
     };
-  };
-
-  /** Inside a call of one phrasing, as one MCP caller. */
-  const inOneCall = async <T>(run: () => Promise<T>) => {
-    const recording = installRecordingLogger();
-    try {
-      return await runAsCorpusSearchCaller(
-        "one caller",
-        async () =>
-          await recordCaseLawSearchCall({
-            surface: SEARCH_CALL_SURFACE.mcp,
-            profile: searchCaseLawCallProfile(
-              v.parse(searchCaseLawArgs, {
-                queries: ["zástava hypotéka"],
-                country: "CZE",
-              }),
-            ),
-            country: "CZE",
-            outcomeOf: () => SEARCH_CALL_OUTCOME.hit,
-            run,
-          }),
-      );
-    } finally {
-      recording.restore();
-    }
   };
 
   test("with every slot held, the scan's first read is admitted before any count read of the same call", async () => {
@@ -377,5 +377,79 @@ describe("the path the stage record names", () => {
     expect(rankedCountsStartOf(PLAN, {})).toBe(RANKED_COUNTS_START.plan);
     expect(rankedCountsStartOf(PLAN, null)).toBe(RANKED_COUNTS_START.afterPage);
     expect(rankedCountsStartOf(null, null)).toBe(RANKED_COUNTS_START.none);
+  });
+});
+
+/** Lets every pending continuation run. */
+const drain = async (turns = 20): Promise<void> => {
+  if (turns === 0) {
+    return;
+  }
+  await Promise.resolve();
+  await drain(turns - 1);
+};
+
+describe("an early count read never queues", () => {
+  /** A three-slot queue, the counts' reads through `idleOnly`, and what entered when. */
+  const countsOnIdleSlots = async () => {
+    const gate = createCorpusSearchAdmission({ slots: 3 });
+    const never = new AbortController().signal;
+    const events: string[] = [];
+    const scanEntered = Promise.withResolvers<undefined>();
+    const counts = await inOneCall(
+      async () =>
+        await Promise.resolve(
+          startCountsBesideScan(
+            PLAN,
+            (_plan, idleOnly) => async () =>
+              await idleOnly(async () => {
+                events.push("counts entered");
+                const slot = await gate.acquire({ waitLimit: never });
+                if (slot.type === "admitted") {
+                  slot.release();
+                }
+                return 0;
+              }),
+            scanEntered.promise,
+            gate.hasRoomFor,
+          ),
+        ),
+    );
+    return { gate, never, events, scanEntered, counts };
+  };
+
+  test("with no idle slot when it would enter, it waits until the counts are due", async () => {
+    const run = await countsOnIdleSlots();
+    // Another caller takes every slot after the plan.
+    const held = await Promise.all(
+      Array.from(
+        { length: 3 },
+        async () => await run.gate.acquire({ waitLimit: run.never }),
+      ),
+    );
+    run.scanEntered.resolve(undefined);
+    await drain();
+    expect(run.events).toEqual([]);
+    run.events.push("due");
+    const settling = run.counts?.settle({ budgetMs: 1000 });
+    await drain();
+    for (const slot of held) {
+      if (slot.type === "admitted") {
+        slot.release();
+      }
+    }
+    await settling;
+    // After it is due it goes today's way, queue included.
+    expect(run.events).toEqual(["due", "counts entered"]);
+    run.counts?.[Symbol.dispose]();
+  });
+
+  test("with an idle slot when it would enter, it enters at once", async () => {
+    const run = await countsOnIdleSlots();
+    run.scanEntered.resolve(undefined);
+    await drain();
+    expect(run.events).toEqual(["counts entered"]);
+    await run.counts?.settle({ budgetMs: 1000 });
+    run.counts?.[Symbol.dispose]();
   });
 });

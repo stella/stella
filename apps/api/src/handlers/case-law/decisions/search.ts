@@ -3581,6 +3581,14 @@ const rankedCountsPlanOf = (
     ? plan
     : null;
 
+/**
+ * How a count read enters the engine queue: at once (`enterNow`, today's path),
+ * or, for counts started early, only into an idle slot (`startCountsBesideScan`).
+ */
+type IdleOnlyEntry = <TRead>(enter: () => Promise<TRead>) => Promise<TRead>;
+
+const enterNow: IdleOnlyEntry = async (enter) => await enter();
+
 /** The reads that start at the plan: the scan's first and the counts' first. */
 const EARLY_COUNTS_READS = 2;
 
@@ -3598,10 +3606,18 @@ const EARLY_COUNTS_READS = 2;
  * scan's first read has (`scanEntered`): within one caller the queue admits
  * reads in the order they entered, so the scan is never behind its own
  * counts when the queue is full of other callers' reads.
+ *
+ * And an early count read never queues: each one enters only when the queue
+ * has a free slot and nobody waiting at that moment (`idleOnly`); otherwise
+ * it waits until the counts are due, where they start today, and goes the
+ * way it goes today. Early counts only ever use capacity nobody waits for.
  */
 export const startCountsBesideScan = <T>(
   plan: RankedSearchPlan | null,
-  read: (plan: RankedSearchPlan) => (signal: AbortSignal) => Promise<T>,
+  read: (
+    plan: RankedSearchPlan,
+    idleOnly: IdleOnlyEntry,
+  ) => (signal: AbortSignal) => Promise<T>,
   scanEntered: Promise<undefined>,
   hasRoom: (reads: number) => boolean,
 ) =>
@@ -3609,9 +3625,17 @@ export const startCountsBesideScan = <T>(
   caseLawSearchCallPhrasings() === 1 &&
   hasRoom(EARLY_COUNTS_READS)
     ? startBoundedRequestStep(
-        async (signal) => {
+        async (signal, due) => {
           await settledOrStopped(scanEntered, signal);
-          return await read(plan)(signal);
+          const idleOnly: IdleOnlyEntry = async (enter) => {
+            // Checked and entered in one turn: nothing can take the slot
+            // between them.
+            if (!hasRoom(1)) {
+              await settledOrStopped(due, signal);
+            }
+            return await enter();
+          };
+          return await read(plan, idleOnly)(signal);
         },
         { label: "case-law-term-decision-counts" },
       )
@@ -4366,12 +4390,17 @@ export const searchCorpusIndexDecisions = async (
 
   const countsPlan = rankedCountsPlanOf(reads.plan, body, isFirstPage);
   const readRankedCounts =
-    (rankedPlan: RankedSearchPlan) => async (stepSignal: AbortSignal) =>
+    (rankedPlan: RankedSearchPlan, idleOnly: IdleOnlyEntry = enterNow) =>
+    async (stepSignal: AbortSignal) =>
       await readRankedTermDecisionCounts({
-        aggregate: corpusEngineReads(
-          serving.cluster,
-          CORPUS_ENGINE_REQUEST_KIND.counts,
-        ).aggregate,
+        aggregate: async (input) =>
+          await idleOnly(
+            async () =>
+              await corpusEngineReads(
+                serving.cluster,
+                CORPUS_ENGINE_REQUEST_KIND.counts,
+              ).aggregate(input),
+          ),
         observer,
         signal: stepSignal,
         indexId,

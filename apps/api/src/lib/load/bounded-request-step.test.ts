@@ -200,3 +200,24 @@ describe("a bounded step started before it is needed", () => {
     expect(step.seen.aborted).toBe(true);
   });
 });
+
+describe("when a step started early is due", () => {
+  test("its due signal resolves at settle, not before", async () => {
+    let due = false;
+    using started = startBoundedRequestStep(
+      async (_signal, whenDue) => {
+        await whenDue;
+        due = true;
+        return 1;
+      },
+      { label: LABEL },
+    );
+    await Promise.resolve();
+    expect(due).toBe(false);
+    expect(await started.settle({ budgetMs: 1000 })).toMatchObject({
+      status: "complete",
+      value: 1,
+    });
+    expect(due).toBe(true);
+  });
+});
