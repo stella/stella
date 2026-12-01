@@ -120,11 +120,8 @@ import {
   failExhaustedQueuedRun,
 } from "@/api/lib/document-processing-retry";
 import { DOCUMENT_STRUCTURE_VERSION } from "@/api/lib/document-understanding/layers";
-import { ocrResultStructure } from "@/api/lib/document-understanding/ocr-structure";
-import {
-  DocumentStructureMissingError,
-  recordDocumentStructure,
-} from "@/api/lib/document-understanding/record-structure";
+import { recordOcrDocumentStructure } from "@/api/lib/document-understanding/ocr-structure";
+import { DocumentStructureMissingError } from "@/api/lib/document-understanding/record-structure";
 import { errorSystemFields, errorTag } from "@/api/lib/errors/utils";
 import { createFileKey, createOcrSearchablePdfKey } from "@/api/lib/file-key";
 import { readStoredFile } from "@/api/lib/file-scan/stored-file";
@@ -926,6 +923,63 @@ export const persistOcrProjection = async ({
     return "persisted";
   });
 
+/**
+ * Every processed file has its structure recorded at the current builder
+ * version: a run that did not record it cannot complete.
+ */
+const structureRecordedFor = (
+  database: typeof rootDb,
+  run: typeof documentProcessingRuns.$inferSelect,
+) =>
+  exists(
+    database
+      .select({ id: documentUnderstandingRecords.id })
+      .from(documentUnderstandingRecords)
+      .where(
+        and(
+          eq(documentUnderstandingRecords.organizationId, run.organizationId),
+          eq(documentUnderstandingRecords.entityVersionId, run.entityVersionId),
+          eq(documentUnderstandingRecords.fieldId, run.fieldId),
+          eq(
+            documentUnderstandingRecords.structureVersion,
+            DOCUMENT_STRUCTURE_VERSION,
+          ),
+        ),
+      ),
+  );
+
+/**
+ * A completion that found its claim still held was refused by the structure
+ * guard, not lost to another worker: fail the attempt so the run retries.
+ */
+const refuseCompletionWithoutStructure = async ({
+  claimToken,
+  database,
+  run,
+}: {
+  claimToken: string;
+  database: typeof rootDb;
+  run: typeof documentProcessingRuns.$inferSelect;
+}): Promise<void> => {
+  const claimHeld = await database
+    .select({ id: documentProcessingRuns.id })
+    .from(documentProcessingRuns)
+    .where(
+      and(
+        eq(documentProcessingRuns.id, run.id),
+        eq(documentProcessingRuns.status, "running"),
+        eq(documentProcessingRuns.claimedBy, claimToken),
+      ),
+    )
+    .limit(1);
+  if (claimHeld.at(0)) {
+    throw new DocumentStructureMissingError({
+      message: "A processing run completed without its file's structure",
+      runId: run.id,
+    });
+  }
+};
+
 const completeDocumentProcessingRun = async ({
   claimToken,
   database,
@@ -963,51 +1017,12 @@ const completeDocumentProcessingRun = async ({
         eq(documentProcessingRuns.id, run.id),
         eq(documentProcessingRuns.status, "running"),
         eq(documentProcessingRuns.claimedBy, claimToken),
-        // Every processed file has its structure recorded: a run that did
-        // not record it cannot complete.
-        exists(
-          database
-            .select({ id: documentUnderstandingRecords.id })
-            .from(documentUnderstandingRecords)
-            .where(
-              and(
-                eq(
-                  documentUnderstandingRecords.organizationId,
-                  run.organizationId,
-                ),
-                eq(
-                  documentUnderstandingRecords.entityVersionId,
-                  run.entityVersionId,
-                ),
-                eq(documentUnderstandingRecords.fieldId, run.fieldId),
-                eq(
-                  documentUnderstandingRecords.structureVersion,
-                  DOCUMENT_STRUCTURE_VERSION,
-                ),
-              ),
-            ),
-        ),
+        structureRecordedFor(database, run),
       ),
     )
     .returning({ id: documentProcessingRuns.id });
   if (!completed.at(0)) {
-    const claimHeld = await database
-      .select({ id: documentProcessingRuns.id })
-      .from(documentProcessingRuns)
-      .where(
-        and(
-          eq(documentProcessingRuns.id, run.id),
-          eq(documentProcessingRuns.status, "running"),
-          eq(documentProcessingRuns.claimedBy, claimToken),
-        ),
-      )
-      .limit(1);
-    if (claimHeld.at(0)) {
-      throw new DocumentStructureMissingError({
-        message: "A processing run completed without its file's structure",
-        runId: run.id,
-      });
-    }
+    await refuseCompletionWithoutStructure({ claimToken, database, run });
     return false;
   }
   if (shouldDispatchDeadlineScout) {
@@ -1454,21 +1469,9 @@ export const processDocumentProcessingRun = async (
       }
       attemptSignal.throwIfAborted();
 
-      // The OCR reading describes this run's file whichever projection
-      // search keeps, so its structure is recorded on both outcomes.
-      await recordDocumentStructure(database, {
-        source: "ocr",
-        structure: ocrResultStructure(result.value),
-        target: {
-          entityId: run.entityId,
-          entityVersionId: run.entityVersionId,
-          fieldId: run.fieldId,
-          organizationId: run.organizationId,
-          sourceFileId: run.sourceFileId,
-          sourceSha256Hex: run.sourceSha256Hex,
-          workspaceId: run.workspaceId,
-        },
-      });
+      // Recorded on both outcomes: the reading describes this run's file
+      // whichever projection search keeps.
+      await recordOcrDocumentStructure(database, run, result.value);
       attemptSignal.throwIfAborted();
 
       if (persistenceOutcome === "persisted") {

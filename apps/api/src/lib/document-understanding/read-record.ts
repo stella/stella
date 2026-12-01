@@ -1,5 +1,6 @@
 /** Server-side read of the document understanding records of one version. */
 
+import { panic } from "better-result";
 import { and, asc, eq, sql } from "drizzle-orm";
 import * as v from "valibot";
 
@@ -7,6 +8,7 @@ import { documentUnderstandingRecords } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent } from "@/api/lib/content-encryption";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import {
   documentStructureSchema,
   documentUnderstandingLayerState,
@@ -72,32 +74,38 @@ export const readDocumentUnderstandingRecords = async ({
   tx: Pick<Transaction, "select">;
   workspaceId: SafeId<"workspace">;
 }): Promise<DocumentUnderstandingRecord[]> => {
-  const rows = await tx
-    .select({
-      hasDescription: sql<boolean>`${documentUnderstandingRecords.descriptionCiphertext} IS NOT NULL`,
-      descriptionVersion: documentUnderstandingRecords.descriptionVersion,
-      hasFacts: sql<boolean>`${documentUnderstandingRecords.factsCiphertext} IS NOT NULL`,
-      factsVersion: documentUnderstandingRecords.factsVersion,
-      fieldId: documentUnderstandingRecords.fieldId,
-      sourceFileId: documentUnderstandingRecords.sourceFileId,
-      sourceSha256Hex: documentUnderstandingRecords.sourceSha256Hex,
-      organizationId: documentUnderstandingRecords.organizationId,
-      structureCiphertext: documentUnderstandingRecords.structureCiphertext,
-      structureIv: documentUnderstandingRecords.structureIv,
-      structureBuiltAt: documentUnderstandingRecords.structureBuiltAt,
-      structureSource: documentUnderstandingRecords.structureSource,
-      structureVersion: documentUnderstandingRecords.structureVersion,
-    })
-    .from(documentUnderstandingRecords)
-    .where(
-      and(
-        eq(documentUnderstandingRecords.workspaceId, workspaceId),
-        eq(documentUnderstandingRecords.entityVersionId, entityVersionId),
-      ),
-    )
-    .orderBy(asc(documentUnderstandingRecords.fieldId))
+  const read = await readBounded(
+    tx
+      .select({
+        hasDescription: sql<boolean>`${documentUnderstandingRecords.descriptionCiphertext} IS NOT NULL`,
+        descriptionVersion: documentUnderstandingRecords.descriptionVersion,
+        hasFacts: sql<boolean>`${documentUnderstandingRecords.factsCiphertext} IS NOT NULL`,
+        factsVersion: documentUnderstandingRecords.factsVersion,
+        fieldId: documentUnderstandingRecords.fieldId,
+        sourceFileId: documentUnderstandingRecords.sourceFileId,
+        sourceSha256Hex: documentUnderstandingRecords.sourceSha256Hex,
+        organizationId: documentUnderstandingRecords.organizationId,
+        structureCiphertext: documentUnderstandingRecords.structureCiphertext,
+        structureIv: documentUnderstandingRecords.structureIv,
+        structureBuiltAt: documentUnderstandingRecords.structureBuiltAt,
+        structureSource: documentUnderstandingRecords.structureSource,
+        structureVersion: documentUnderstandingRecords.structureVersion,
+      })
+      .from(documentUnderstandingRecords)
+      .where(
+        and(
+          eq(documentUnderstandingRecords.workspaceId, workspaceId),
+          eq(documentUnderstandingRecords.entityVersionId, entityVersionId),
+        ),
+      )
+      .orderBy(asc(documentUnderstandingRecords.fieldId)),
     // At most one row per field of the version, one field per property.
-    .limit(LIMITS.propertiesCount);
+    LIMITS.propertiesCount,
+  );
+  const rows =
+    read.type === "complete"
+      ? read.rows
+      : panic("A version holds more records than it has fields");
   return await Promise.all(
     rows.map(async (row): Promise<DocumentUnderstandingRecord> => {
       const parsed = v.safeParse(

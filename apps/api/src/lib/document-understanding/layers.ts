@@ -214,8 +214,37 @@ export const linkHeadings = (
   return { headings: linked, headingsOmitted: omitted };
 };
 
-const MARKDOWN_HEADING = /^(#{1,6})[ \t]+(.+?)[ \t#]*$/u;
 const FENCE = /^(```|~~~)/u;
+
+/** An ATX heading line's level and text, or null. Linear: no backtracking. */
+const atxHeading = (line: string): { level: number; text: string } | null => {
+  let level = 0;
+  while (level < line.length && line[level] === "#") {
+    level += 1;
+  }
+  if (level === 0 || level > 6) {
+    return null;
+  }
+  const separator = line[level];
+  if (separator !== " " && separator !== "\t") {
+    return null;
+  }
+  const isBlank = (char: string | undefined) => char === " " || char === "\t";
+  let end = line.length;
+  while (end > level && isBlank(line[end - 1])) {
+    end -= 1;
+  }
+  // A closing run of `#` counts only when a blank precedes it.
+  let closing = end;
+  while (closing > level && line[closing - 1] === "#") {
+    closing -= 1;
+  }
+  if (closing < end && isBlank(line[closing - 1])) {
+    end = closing;
+  }
+  const text = line.slice(level, end).trim();
+  return text.length === 0 ? null : { level, text };
+};
 
 /** ATX headings of converter-written Markdown, outside fenced code. */
 export const markdownHeadings = (
@@ -228,9 +257,9 @@ export const markdownHeadings = (
       fenced = !fenced;
       continue;
     }
-    const match = fenced ? null : MARKDOWN_HEADING.exec(line);
-    if (match?.[1] && match[2]) {
-      headings.push({ level: match[1].length, text: match[2], blockId: null });
+    const heading = fenced ? null : atxHeading(line);
+    if (heading !== null) {
+      headings.push({ ...heading, blockId: null });
     }
   }
   return headings;
@@ -320,7 +349,7 @@ export const sheetReading = (
     if (block.kind === "heading") {
       current = {
         name: truncate(
-          (block.content ?? []).map((inline) => inline.text ?? "").join(""),
+          block.content?.map((inline) => inline.text ?? "").join("") ?? "",
           DOCUMENT_STRUCTURE_LIMITS.sheetNameChars,
         ),
         headerRow: null,

@@ -83,11 +83,14 @@ describe("headings", () => {
       "# not a heading",
       "```",
       "## Rent ##",
+      "### Clause C#",
+      "#no space is text",
       "####### seven hashes is text",
     ].join("\n");
     expect(markdownHeadings(markdown)).toEqual([
       { level: 1, text: "Lease", blockId: null },
       { level: 2, text: "Rent", blockId: null },
+      { level: 3, text: "Clause C#", blockId: null },
     ]);
   });
 

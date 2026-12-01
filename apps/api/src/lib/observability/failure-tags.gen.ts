@@ -232,6 +232,7 @@ export const FAILURE_TAGS = [
   "DocumentProcessingRunSettledError",
   "DocumentPropertiesParseError",
   "DocumentRunReconcileError",
+  "DocumentStructureMissingError",
   "DocumentTelemetryObserverError",
   "DocumentTooLargeError",
   "DocumentWriteRefusedError",

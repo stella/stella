@@ -61,7 +61,19 @@ const fileContent = {
   type: "file",
   version: 1,
 } satisfies FieldContent;
-const extractionEntity = {
+const extractionEntity: {
+  currentVersion: {
+    fields: {
+      content: FieldContent;
+      id: typeof fieldId;
+      propertyId: typeof propertyId;
+    }[];
+    id: typeof entityVersionId;
+  };
+  id: typeof entityId;
+  workspace: { id: typeof workspaceId; organizationId: typeof organizationId };
+  workspaceId: typeof workspaceId;
+} = {
   currentVersion: {
     fields: [{ content: fileContent, id: fieldId, propertyId }],
     id: entityVersionId,
@@ -467,7 +479,7 @@ describe("processExtraction", () => {
   });
 
   test("records why an encrypted or unparsed file is not read", async () => {
-    const files = [
+    const files: FieldContent[] = [
       { ...fileContent, encrypted: true },
       {
         ...fileContent,
@@ -495,7 +507,7 @@ describe("processExtraction", () => {
         target: input.target,
       })),
     ).toEqual(
-      ["encrypted", "unsupported"].map((readability) => ({
+      (["encrypted", "unsupported"] as const).map((readability) => ({
         source: "none",
         units: [{ kind: "file", readability }],
         target: {

@@ -22,10 +22,7 @@ const read = async (
   mimeType: string,
 ): Promise<DocumentStructureReading | null> => {
   const result = await readDocumentStructureResult({ bytes, mimeType });
-  if (result.isErr()) {
-    throw result.error;
-  }
-  return result.value;
+  return result.unwrap();
 };
 
 const paragraph = (text: string, outlineLevel?: number) =>
@@ -83,10 +80,9 @@ describe("the extraction worker's structure reading", () => {
         paragraph("The tenant pays rent monthly in advance."),
       ].join(""),
     );
-    const reading = await read(
-      docx.buffer.slice(docx.byteOffset, docx.byteOffset + docx.byteLength),
-      DOCX_MIME_TYPE,
-    );
+    const bytes = new ArrayBuffer(docx.byteLength);
+    new Uint8Array(bytes).set(docx);
+    const reading = await read(bytes, DOCX_MIME_TYPE);
     expect(reading?.blockIds).toHaveLength(4);
     expect(
       reading?.headings.map(({ level, text, parent }) => ({

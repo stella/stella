@@ -142,6 +142,7 @@ export const RESULT_CONVENTION_ENABLED_GLOBS = [
   "apps/api/src/lib/dictation/**/*.ts",
   "apps/api/src/lib/document-review/**/*.ts",
   "apps/api/src/lib/document-translation/**/*.ts",
+  "apps/api/src/lib/document-understanding/**/*.ts",
   "apps/api/src/lib/recording-transcription/**/*.ts",
   "apps/api/src/lib/document-types/**/*.ts",
   "apps/api/src/lib/queue/**/*.ts",

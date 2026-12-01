@@ -1315,17 +1315,23 @@ try {
   }
   if (mimeType === DOCUMENT_STRUCTURE_WORKER_MODE) {
     const structureMimeType = process.argv[4] ?? "";
-    const reading =
+    const read =
       normalizeMimeType(structureMimeType) === DOCX_MIME_TYPE
-        ? docxReading(
-            (
-              await FolioDocxReviewer.fromBuffer(toArrayBuffer(fileBytes))
-            ).getContent(),
+        ? Result.ok(
+            docxReading(
+              (
+                await FolioDocxReviewer.fromBuffer(toArrayBuffer(fileBytes))
+              ).getContent(),
+            ),
           )
         : await readDocumentStructure({
             bytes: fileBytes,
             mimeType: structureMimeType,
           });
+    if (read.isErr()) {
+      exitWithWorkerError(read.error);
+    }
+    const reading = read.value;
     await writeWorkerStdout(JSON.stringify(reading));
     process.exit(0);
   }

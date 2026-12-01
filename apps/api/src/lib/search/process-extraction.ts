@@ -632,7 +632,7 @@ export const executeNativeExtraction = async ({
     return persistenceOutcome;
   }
 
-  await recordNativeDocumentStructure({
+  const structureRecorded = await recordNativeDocumentStructure({
     buffer,
     database,
     extractionMimeType: source.extractionMimeType,
@@ -643,6 +643,9 @@ export const executeNativeExtraction = async ({
     streamed: mailboxFormat !== undefined,
     text,
   });
+  if (Result.isError(structureRecorded)) {
+    throw structureRecorded.error;
+  }
 
   await recordDocxVersionLanguage({
     buffer,

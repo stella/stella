@@ -6,6 +6,7 @@
  * bytes are parsed only in the worker, never in the API process.
  */
 import { toDocument } from "@firecrawl/anydoc";
+import { Result } from "better-result";
 
 import {
   fileReading,
@@ -64,46 +65,53 @@ const converterReadability = (error: unknown) => {
     : null;
 };
 
+const inlineText = (
+  content: readonly { text?: string | undefined }[] | undefined,
+): string => content?.map((inline) => inline.text ?? "").join("") ?? "";
+
 const readOffice = async (
   bytes: Uint8Array,
   mimeType: string,
-): Promise<DocumentStructureReading | null> => {
-  const document = await toDocument(bytes).catch((error: unknown) => {
-    const readability = converterReadability(error);
-    if (readability === null) {
-      throw error;
-    }
-    return readability;
+): Promise<Result<DocumentStructureReading | null, unknown>> => {
+  const converted = await Result.tryPromise({
+    try: async () => await toDocument(bytes),
+    catch: (cause: unknown) => cause,
   });
-  if (typeof document === "string") {
-    return fileReading(document);
+  if (converted.isErr()) {
+    // A converter-declared outcome describes the file; anything else fails.
+    const readability = converterReadability(converted.error);
+    return readability === null
+      ? Result.err(converted.error)
+      : Result.ok(fileReading(readability));
   }
+  const document = converted.value;
   if (isSpreadsheetMimeType(mimeType)) {
-    return sheetReading(document.blocks);
+    return Result.ok(sheetReading(document.blocks));
   }
-  return {
+  return Result.ok({
     ...fileReading("text"),
     ...linkHeadings(
-      document.blocks.flatMap((block) =>
-        block.kind === "heading"
+      document.blocks.flatMap((block) => {
+        // The document model's kinds are a const enum; read as plain text.
+        const kind: string = block.kind;
+        return kind === "heading"
           ? [
               {
                 level: block.level ?? 1,
-                text: (block.content ?? [])
-                  .map((inline) => inline.text ?? "")
-                  .join(""),
+                text: inlineText(block.content),
                 blockId: null,
               },
             ]
-          : [],
-      ),
+          : [];
+      }),
     ),
-  };
+  });
 };
 
 /**
  * The structural reading of one file, or null when its format has none and
- * the extracted text alone describes it.
+ * the extracted text alone describes it. A read the parser could not finish
+ * is returned as the error, for the worker to report.
  */
 export const readDocumentStructure = async ({
   bytes,
@@ -111,13 +119,13 @@ export const readDocumentStructure = async ({
 }: {
   bytes: Uint8Array;
   mimeType: string;
-}): Promise<DocumentStructureReading | null> => {
+}): Promise<Result<DocumentStructureReading | null, unknown>> => {
   const normalized = normalizeMimeType(mimeType);
   if (normalized === PDF_MIME_TYPE) {
-    return await readPdf(bytes);
+    return Result.ok(await readPdf(bytes));
   }
   if (isOfficeDocumentMimeType(normalized)) {
     return await readOffice(bytes, normalized);
   }
-  return null;
+  return Result.ok(null);
 };

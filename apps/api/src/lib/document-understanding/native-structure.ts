@@ -12,7 +12,10 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { composeDocumentStructure } from "@/api/lib/document-understanding/layers";
 import type { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
 import { extractsMarkdownText } from "@/api/lib/document-understanding/structure-protocol";
-import { SUBPROCESS_TERMINATION_REASON } from "@/api/lib/errors/tagged-errors";
+import {
+  type ExtractionWorkerError,
+  SUBPROCESS_TERMINATION_REASON,
+} from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -37,8 +40,8 @@ export type NativeStructureRun = {
  * Read the file's structure in the extraction worker, join it with the text
  * the run extracted and store it. A reading the worker could not produce
  * falls back to the text-derived structure and is observed; an externally
- * killed worker says nothing about the file, so that one fails the attempt
- * and the run retries.
+ * killed worker says nothing about the file, so it is returned for the run
+ * to fail the attempt and retry.
  */
 export const recordNativeDocumentStructure = async ({
   buffer,
@@ -61,7 +64,7 @@ export const recordNativeDocumentStructure = async ({
   /** A streamed mailbox, whose bytes the run never held. */
   streamed: boolean;
   text: string | null;
-}): Promise<void> => {
+}): Promise<Result<void, ExtractionWorkerError>> => {
   const reading = streamed
     ? Result.ok(null)
     : await readStructure({
@@ -75,7 +78,7 @@ export const recordNativeDocumentStructure = async ({
     Result.isError(reading) &&
     reading.error.termination?.reason === SUBPROCESS_TERMINATION_REASON.external
   ) {
-    throw reading.error;
+    return Result.err(reading.error);
   }
   if (Result.isError(reading)) {
     observeFailure(reading.error, {
@@ -103,4 +106,5 @@ export const recordNativeDocumentStructure = async ({
       workspaceId: run.workspaceId,
     },
   });
+  return Result.ok(undefined);
 };
