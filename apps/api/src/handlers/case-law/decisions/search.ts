@@ -215,14 +215,13 @@ import {
   type CorpusAggregateCacheOutcome,
   createCorpusAggregateCache,
 } from "@/api/lib/legal-search/corpus-aggregate-cache";
+import { CORPUS_ENGINE_REQUEST_KIND } from "@/api/lib/legal-search/corpus-engine-answer";
+import { corpusEngineReads } from "@/api/lib/legal-search/corpus-engine-reads";
 import {
   type CorpusHitDispositionCounter,
   createCorpusHitDispositionCounter,
 } from "@/api/lib/legal-search/corpus-hit-telemetry";
-import {
-  type CorpusIndexHit,
-  getCorpusIndexClient,
-} from "@/api/lib/legal-search/corpus-index-client";
+import type { CorpusIndexHit } from "@/api/lib/legal-search/corpus-index-client";
 import { DECISION_TIMESTAMP_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import type { ServingCorpusIndexGeneration } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
@@ -3261,7 +3260,10 @@ const readCaseLawSearchFacets = async ({
       excludedSourceIds: registry.value.excludedSourceIds,
     },
     load: async (input) =>
-      await getCorpusIndexClient(serving.cluster).aggregate({
+      await corpusEngineReads(
+        serving.cluster,
+        CORPUS_ENGINE_REQUEST_KIND.facets,
+      ).aggregate({
         indexId,
         ...input,
         filter: aggregationFilter,
@@ -4343,7 +4345,10 @@ export const searchCorpusIndexDecisions = async (
         }),
       );
       const reread = await readWordsAtCopies({
-        aggregate: getCorpusIndexClient(serving.cluster).aggregate,
+        aggregate: corpusEngineReads(
+          serving.cluster,
+          CORPUS_ENGINE_REQUEST_KIND.pageWords,
+        ).aggregate,
         observer,
         signal: wordsSignal,
         indexId,
@@ -4368,7 +4373,10 @@ export const searchCorpusIndexDecisions = async (
       });
     }
     const read = await readRankedPageWords({
-      aggregate: getCorpusIndexClient(serving.cluster).aggregate,
+      aggregate: corpusEngineReads(
+        serving.cluster,
+        CORPUS_ENGINE_REQUEST_KIND.pageWords,
+      ).aggregate,
       observer,
       signal: wordsSignal,
       indexId,
@@ -4486,7 +4494,10 @@ export const searchCorpusIndexDecisions = async (
       copies: readonly { id: string; revision: CorpusProjectionRevision }[],
     ) =>
       await readWordsAtCopies({
-        aggregate: getCorpusIndexClient(serving.cluster).aggregate,
+        aggregate: corpusEngineReads(
+          serving.cluster,
+          CORPUS_ENGINE_REQUEST_KIND.coverage,
+        ).aggregate,
         observer,
         signal: stepSignal,
         indexId,
@@ -4562,7 +4573,10 @@ export const searchCorpusIndexDecisions = async (
   // is exactly the hits it showed.
   const readCounts = async (stepSignal: AbortSignal) => {
     const counts = await readTermDecisionCounts({
-      aggregate: getCorpusIndexClient(serving.cluster).aggregate,
+      aggregate: corpusEngineReads(
+        serving.cluster,
+        CORPUS_ENGINE_REQUEST_KIND.counts,
+      ).aggregate,
       observer,
       signal: stepSignal,
       indexId,
@@ -4597,7 +4611,10 @@ export const searchCorpusIndexDecisions = async (
               await runBoundedRequestStep(
                 async (stepSignal) =>
                   await readRankedTermDecisionCounts({
-                    aggregate: getCorpusIndexClient(serving.cluster).aggregate,
+                    aggregate: corpusEngineReads(
+                      serving.cluster,
+                      CORPUS_ENGINE_REQUEST_KIND.counts,
+                    ).aggregate,
                     observer,
                     signal: stepSignal,
                     indexId,
