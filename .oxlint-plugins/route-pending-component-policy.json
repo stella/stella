@@ -31,6 +31,7 @@
     "@stll/ui/outcome-screen-face",
     "@stll/ui/separator",
     "@stll/ui/settings",
+    "@stll/ui/sideways-scroller",
     "@stll/ui/skeleton",
     "@stll/ui/stella-mark",
     "@stll/ui/stella-wordmark",

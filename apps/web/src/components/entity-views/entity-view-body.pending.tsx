@@ -7,6 +7,7 @@ import {
   KanbanColumnNameFace,
 } from "@stll/ui/kanban-column-header-shell";
 import type { KanbanGroup } from "@stll/ui/kanban-grouping";
+import { SIDEWAYS_SCROLLER_PROPS } from "@stll/ui/sideways-scroller";
 import { cn } from "@stll/ui/utils";
 
 import {
@@ -63,6 +64,8 @@ const EntityViewKanbanPending = ({
       aria-hidden="true"
       className="h-full min-h-0 flex-1 overflow-auto px-4 pb-4"
       data-slot="entity-view-kanban-pending"
+      // The board's shape: columns side by side, scrolling both ways.
+      {...SIDEWAYS_SCROLLER_PROPS}
     >
       <div className="min-w-max">
         <div className="bg-background sticky top-0 z-20">
@@ -150,7 +153,10 @@ const EntityViewTablePending = ({
             className={WORKSPACE_TABLE_FRAME_CLASS}
             data-slot="entity-view-table-pending"
           >
-            <div className={WORKSPACE_TABLE_SCROLL_CLASS}>
+            <div
+              className={WORKSPACE_TABLE_SCROLL_CLASS}
+              {...SIDEWAYS_SCROLLER_PROPS}
+            >
               <div
                 className={cn(WORKSPACE_TABLE_GRID_CLASS, "min-h-full")}
                 style={style}

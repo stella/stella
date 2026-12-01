@@ -365,6 +365,7 @@ export const NO_NATIVE_UI_REGISTRY = {
     "raw overflow scrolling is reported there",
   ),
   "scroll-edge-fade": notComponent("scroll edge mask helpers"),
+  "sideways-scroller": notComponent("sideways scroller marker attribute"),
   "scroll-to-top": noNative(
     "a floating Button bound to a scroll container; its markup is the button rule's",
   ),
@@ -482,6 +483,7 @@ export const NO_NATIVE_UI_REGISTRY = {
       },
     ],
   }),
+  "touch-hit-area": notComponent("coarse-pointer hit area class"),
   "truncated-text": owned(
     nativeRuleId("tooltip"),
     "a title on truncated text is reported by the tooltip rule",
