@@ -10,6 +10,7 @@ import {
   type JurisdictionProfile,
   provisionProfileProblems,
   readableProfile,
+  type SubdivisionLevel,
 } from "./provision-citation-profile";
 import { PROVISION_CITATION_PROFILES } from "./provision-citation-profiles";
 import {
@@ -286,7 +287,9 @@ describe("the registered profiles", () => {
       point: null,
     } as const;
     // @ts-expect-error an unchecked profile is not a readable one
-    expect(() => renderProvisionAnchor(CZ_PROFILE, path)).not.toThrow();
+    expect(() => renderProvisionAnchor(CZ_PROFILE, path)).toThrow(
+      "must pass readableProfile",
+    );
     const copy = {
       ...PROVISION_CITATION_PROFILES.CZE,
       subdivisionOrder: [],
@@ -296,6 +299,38 @@ describe("the registered profiles", () => {
     );
     expect(() => renderSubdivisionCitation(copy, path)).toThrow(
       "must pass readableProfile",
+    );
+  });
+
+  test("a checked profile is a copy nothing the caller holds can change", () => {
+    const order = [
+      "subsection",
+      "letter",
+      "point",
+      "sentence",
+    ] satisfies SubdivisionLevel[];
+    const source = Object.freeze({ ...CZ_PROFILE, subdivisionOrder: order });
+    const checked = readableProfile(source);
+    expect(checked).not.toBe(source);
+    order.length = 0;
+    expect(checked.subdivisionOrder).toEqual([
+      "subsection",
+      "letter",
+      "point",
+      "sentence",
+    ]);
+    expect(readableProfile(checked)).toBe(checked);
+  });
+
+  test("a profile with an accessor is refused", () => {
+    const withAccessor = {
+      ...CZ_PROFILE,
+      get subdivisionOrder() {
+        return [];
+      },
+    };
+    expect(() => readableProfile(withAccessor)).toThrow(
+      "profile.subdivisionOrder is an accessor",
     );
   });
 
@@ -314,9 +349,9 @@ describe("the registered profiles", () => {
 });
 
 /**
- * Strings in a profile that no reader matches text against: names, codes,
- * stored identities, enum values and dates. Every other string must be in
- * a list the blank check covers.
+ * String values no reader matches text against: names, codes, stored
+ * identities, enum values, dates, and the digit an ordinal word stands for.
+ * Every other string value must be in a list the blank check covers.
  */
 const NOT_MATCHED = [
   /^jurisdiction$/u,
@@ -330,10 +365,64 @@ const NOT_MATCHED = [
   /\.cited(?:From|Until)$/u,
   /^titleHeads\.\d+\.nominative$/u,
   /^ordinalWords\.[^.]+$/u,
-  // Named numbers, not records keyed by a spelling.
-  /\.identifier\.(?:number|year)$/u,
-  /^(?:earliestYear|maxActGapChars|twoDigitYearPivot)$/u,
 ];
+
+/**
+ * The profile type's own field names. Any other object key is a record
+ * keyed by a spelling (month names, ordinal words) and must be covered by
+ * the blank check; a new record fails this test until it is.
+ */
+const FIELD_NAMES = new Set([
+  "actLeadIns",
+  "aliases",
+  "amendedActStems",
+  "amendingClause",
+  "amendmentPrefixes",
+  "anchor",
+  "andFollowingMarkers",
+  "article",
+  "canonical",
+  "citationTerms",
+  "citedFrom",
+  "citedUntil",
+  "collection",
+  "collections",
+  "currentVersionMarkers",
+  "dateStatements",
+  "earliestYear",
+  "enumerationConnectors",
+  "forms",
+  "identifier",
+  "jurisdiction",
+  "language",
+  "letter",
+  "level",
+  "maxActGapChars",
+  "monthNames",
+  "nominative",
+  "number",
+  "openers",
+  "ordinalWords",
+  "point",
+  "prefix",
+  "rangeConnectors",
+  "relation",
+  "section",
+  "sectionTerms",
+  "sentenceAbbreviations",
+  "spellings",
+  "subdivisionOrder",
+  "subdivisionTerms",
+  "subsection",
+  "text",
+  "titleHeads",
+  "titles",
+  "twoDigitYearPivot",
+  "unit",
+  "versionGrammar",
+  "versionYearLeadIns",
+  "year",
+]);
 
 type StringSite = { path: string; key: boolean };
 
@@ -342,13 +431,19 @@ const stringSites = (value: unknown, path = ""): StringSite[] => {
   if (typeof value === "string") {
     return [{ path, key: false }];
   }
-  if (typeof value !== "object" || value === null || value instanceof RegExp) {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    value instanceof RegExp ||
+    path === "anchor"
+  ) {
+    // The anchor scheme is the publisher's data, not the profile's spellings.
     return [];
   }
   return Object.entries(value).flatMap(([name, child]) => {
     const at = path === "" ? name : `${path}.${name}`;
     const keySite =
-      Array.isArray(value) || typeof child !== "number"
+      Array.isArray(value) || FIELD_NAMES.has(name)
         ? []
         : [{ path: at, key: true }];
     return [...keySite, ...stringSites(child, at)];

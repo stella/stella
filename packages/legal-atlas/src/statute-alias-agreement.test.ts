@@ -9,11 +9,13 @@ import {
 } from "@stll/api-contract/statute-query-capability";
 import { foldStatuteQuery } from "@stll/api-contract/statute-query-intent";
 
+import { CZ_PROFILE } from "./cz-provision-citation-profile";
 import type {
   JurisdictionProfile,
   WorkIdentifier,
 } from "./provision-citation-profile";
 import { PROVISION_CITATION_PROFILES } from "./provision-citation-profiles";
+import { SK_PROFILE } from "./sk-provision-citation-profile";
 
 /**
  * Spellings both readers know whose present-day readings differ on purpose.
@@ -28,6 +30,11 @@ const KNOWN_DIVERGENCES = [
 const PROFILES: readonly JurisdictionProfile[] = Object.values(
   PROVISION_CITATION_PROFILES,
 );
+
+const SOURCE_PROFILES: readonly JurisdictionProfile[] = [
+  CZ_PROFILE,
+  SK_PROFILE,
+];
 
 const describeWork = ({ number, year, collection }: WorkIdentifier) =>
   `${String(number)}/${String(year)} ${collection}`;
@@ -87,7 +94,9 @@ describe("statute box aliases and citation-reader profiles", () => {
       Object.values(acts).map(({ work }) => work),
     );
     const restated: string[] = [];
-    for (const profile of PROFILES) {
+    // The source tables, not the registry: the registry holds checked
+    // copies, and sharing is a property of how the tables are written.
+    for (const profile of SOURCE_PROFILES) {
       for (const { identifier } of [...profile.aliases, ...profile.titles]) {
         const shared = sharedWorks.find(
           (work) => describeWork(work) === describeWork(identifier),

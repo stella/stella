@@ -440,17 +440,45 @@ export type DeepReadonly<T> = T extends RegExp
       ? { readonly [Key in keyof T]: DeepReadonly<T[Key]> }
       : T;
 
-/** The profiles `readableProfile` checked, by identity. */
+/** The profiles `readableProfile` made, by identity. */
 const READABLE = new WeakSet<object>();
 
-/** Freeze every plain object and array a profile holds, in place. */
-const deepFreeze = (value: unknown): void => {
+/**
+ * Where a value is not plain data: an accessor, a function, or an object
+ * other than a plain object, an array or a pattern. Null where it is.
+ */
+const notPlainData = (value: unknown, path: string): string | null => {
+  if (typeof value === "function") {
+    return `${path} is a function`;
+  }
+  if (typeof value !== "object" || value === null || value instanceof RegExp) {
+    return null;
+  }
+  const prototype: unknown = Object.getPrototypeOf(value);
   if (
-    typeof value !== "object" ||
-    value === null ||
-    value instanceof RegExp ||
-    Object.isFrozen(value)
+    !Array.isArray(value) &&
+    prototype !== Object.prototype &&
+    prototype !== null
   ) {
+    return `${path} is not a plain object`;
+  }
+  for (const [key, descriptor] of Object.entries(
+    Object.getOwnPropertyDescriptors(value),
+  )) {
+    if (!("value" in descriptor)) {
+      return `${path}.${key} is an accessor`;
+    }
+    const inner = notPlainData(descriptor.value, `${path}.${key}`);
+    if (inner !== null) {
+      return inner;
+    }
+  }
+  return null;
+};
+
+/** Freeze every object and array of a fresh copy; a pattern stays as it is. */
+const deepFreeze = (value: unknown): void => {
+  if (typeof value !== "object" || value === null || value instanceof RegExp) {
     return;
   }
   Object.freeze(value);
@@ -468,8 +496,8 @@ const readableProfileSchema = v.pipe(
 );
 
 /**
- * A profile `readableProfile` checked and froze. The check is a runtime fact:
- * a copy (a spread with another order) is a new object no check registered,
+ * A profile `readableProfile` made. The check is a runtime fact: any other
+ * object, a spread of a checked profile included, is one it did not make,
  * and readers that take this type refuse it.
  */
 export type ReadableProfile = v.InferOutput<typeof readableProfileSchema>;
@@ -479,21 +507,32 @@ export const isReadableProfile = (profile: object): boolean =>
   READABLE.has(profile);
 
 /**
- * The profile, checked and deep-frozen in place; panics naming every
- * problem it has.
+ * A checked copy of the profile: its own plain data, deep-frozen and
+ * recorded, so nothing a caller holds is the object readers accept and
+ * nothing a caller does later changes it. Panics naming every problem, or
+ * where the profile is not plain data (an accessor, a function, a class
+ * instance). A profile this made is returned as it is.
  */
 export const readableProfile = (
   profile: JurisdictionProfile,
 ): ReadableProfile => {
-  if (!READABLE.has(profile)) {
-    const problems = provisionProfileProblems(profile);
-    if (problems.length > 0) {
-      return panic(
-        `Provision profile ${profile.jurisdiction} is unreadable: ${problems.join("; ")}`,
-      );
-    }
-    deepFreeze(profile);
-    READABLE.add(profile);
+  if (READABLE.has(profile)) {
+    return v.parse(readableProfileSchema, profile);
   }
-  return v.parse(readableProfileSchema, profile);
+  const shape = notPlainData(profile, "profile");
+  if (shape !== null) {
+    return panic(
+      `Provision profile ${profile.jurisdiction} is not plain data: ${shape}`,
+    );
+  }
+  const copy = structuredClone(profile);
+  const problems = provisionProfileProblems(copy);
+  if (problems.length > 0) {
+    return panic(
+      `Provision profile ${profile.jurisdiction} is unreadable: ${problems.join("; ")}`,
+    );
+  }
+  deepFreeze(copy);
+  READABLE.add(copy);
+  return v.parse(readableProfileSchema, copy);
 };
