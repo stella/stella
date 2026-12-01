@@ -157,6 +157,7 @@ const BUTTON_CONTENT = {
  */
 const BUTTON_SIZE_CONTENT = {
   chip: BUTTON_CONTENT.text,
+  caption: BUTTON_CONTENT.text,
   default: BUTTON_CONTENT.text,
   icon: BUTTON_CONTENT.icon,
   "icon-lg": BUTTON_CONTENT.icon,

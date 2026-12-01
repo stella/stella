@@ -222,7 +222,7 @@ const ChatRunOnChip = ({
             // Until the stored choice is known, nothing can be picked on it.
             disabled={disabled}
             disabledReason={t("common.loading")}
-            size="xs"
+            size="caption"
             variant="muted"
           />
         }
@@ -311,7 +311,7 @@ export const ChatModelSelector = ({
               }
               onFocus={() => setDetailsRequested(true)}
               onMouseEnter={() => setDetailsRequested(true)}
-              size="xs"
+              size="caption"
               variant="ghost"
             />
           }

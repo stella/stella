@@ -40,14 +40,14 @@ const DockToggleFace = ({ icon }: { icon: ReactNode }) => (
 
 /**
  * The model chip while the choice it shows is not known yet: the chip's box
- * (the `xs` ghost button, muted, as the chip restyles it) with a bar where
+ * (the `caption` ghost button, muted, as the chip restyles it) with a bar where
  * its label goes, never a label it may have to take back.
  */
 export const ChatComposerChipsPending = () => (
   <span
     aria-hidden="true"
     className={cn(
-      buttonFaceClassName({ size: "xs", variant: "ghost" }),
+      buttonFaceClassName({ size: "caption", variant: "ghost" }),
       "text-muted-foreground hover:text-foreground gap-1.5",
     )}
     data-composer-chip="pending"

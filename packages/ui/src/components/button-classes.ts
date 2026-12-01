@@ -31,6 +31,12 @@ const tokens = (variant: ButtonTokenVariant): string => {
  * a menu row's metric belongs to the menu module, and the button adds it.
  */
 export const BUTTON_FACE_SIZE_CLASS_NAMES = {
+  // A control in a composer's status row (the chat's model and run-on
+  // chips): the row's caption type at every breakpoint, as the pickers
+  // beside it (`COMPOSER_PICKER_TRIGGER_CLASS`), where `xs` grows to
+  // `text-sm` on a phone. Its touch target grows under a coarse pointer.
+  caption:
+    "h-6 gap-1 rounded-md px-1.5 text-2xs before:rounded-[calc(var(--radius-md)-1px)] sm:text-2xs [&_svg:not([class*='size-'])]:size-3.5",
   // Pill chip beside a composer: pinned to the composer's round
   // controls (28px at every breakpoint) so a chip row and the control
   // row below it share one scale. Text stays `text-xs` at every

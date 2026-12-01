@@ -17,7 +17,7 @@ import {
   type ChatMemberSendAction,
   type ChatThreadSendState,
   type ChatTurnSteering,
-  isChatQueueOffered,
+  isChatSendSteering,
 } from "@stll/api-contract/chat-send-intent";
 import { Button, buttonVariants } from "@stll/ui/button";
 import {
@@ -1026,13 +1026,19 @@ export const ChatThreadPage = ({
                   onFocusChange={setComposerFocused}
                   onSubmit={handleSend}
                   onQueue={handleQueue}
-                  queueOffered={isChatQueueOffered(
-                    composerSendState({
-                      isGenerating,
-                      turnAwaitsMember,
-                      steering: turnSteering,
-                    }),
-                  )}
+                  // A turn waiting on the member holds a sent message in the
+                  // queue until it runs again, so only a working turn is
+                  // named as taking it now.
+                  sendSteers={
+                    !turnAwaitsMember &&
+                    isChatSendSteering(
+                      composerSendState({
+                        isGenerating,
+                        turnAwaitsMember,
+                        steering: turnSteering,
+                      }),
+                    )
+                  }
                 />
               }
             />
@@ -1048,7 +1054,7 @@ export const ChatThreadPage = ({
 };
 
 /**
- * What the composer knows of the thread when it offers the queue action: a
+ * What the composer knows of the thread when it names its send: a
  * turn works or waits on the member, with whether it takes a message
  * mid-turn, or none does.
  */

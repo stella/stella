@@ -816,6 +816,7 @@
     "sourcePlaceholder": "Chatovat o {title}",
     "sourcePlaceholderAction": "Chatovat o",
     "sources": "Zdroje:",
+    "steerPrompt": "Poslat agentovi během práce",
     "steerRefused": {
       "cannotSteer": "Tento agent během práce nepřijímá zprávy.",
       "noRun": "Agent teď na vašem počítači neběží.",

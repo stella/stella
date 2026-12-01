@@ -816,6 +816,7 @@
     "sourcePlaceholder": "تحدّث عن {title}",
     "sourcePlaceholderAction": "تحدّث عن",
     "sources": "المصادر:",
+    "steerPrompt": "إرسال إلى الوكيل أثناء عمله",
     "steerRefused": {
       "cannotSteer": "هذا الوكيل لا يستقبل الرسائل أثناء عمله.",
       "noRun": "الوكيل لا يعمل على حاسوبك الآن.",

@@ -18,7 +18,7 @@ import type {
 } from "@/components/chat-editor-provider";
 import { ChatComposerActionButton } from "@/components/chat/chat-composer-action-button";
 import { ChatComposerDictateButton } from "@/components/chat/chat-composer-dictate-button";
-import { ChatComposerQueueButton } from "@/components/chat/chat-composer-queue-button";
+import { ChatComposerSendWhileWorkingButton } from "@/components/chat/chat-composer-send-while-working-button";
 import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
 import type { ComposerModelsMenuProps } from "@/components/chat/chat-model-options-menu";
 import { ChatPromptImproveButton } from "@/components/chat/chat-prompt-improve-button";
@@ -66,13 +66,14 @@ type ChatInputSurfaceProps = {
   isGenerating?: boolean;
   onStop?: () => void;
   /**
-   * The member's queue action (Cmd/Ctrl+Enter, and a button beside the
-   * primary one while `queueOffered`): it holds the draft until the turn
-   * ends. Omit on surfaces whose plain send always queues behind a turn.
+   * The member's queue action (Cmd/Ctrl+Enter): it holds the draft until
+   * the turn ends, where a plain send would steer it. Omit on surfaces whose
+   * plain send always queues behind a turn.
    */
   onQueue?: ChatSend | undefined;
-  /** A plain send would steer the turn, so the queue button is shown. */
-  queueOffered?: boolean | undefined;
+  /** A plain send would steer the running turn rather than wait for its
+   * end; the send shown while a turn runs says which. */
+  sendSteers?: boolean | undefined;
   /** See `ChatComposerActionButton`'s `stopping`. */
   stopping?: boolean;
   /**
@@ -202,7 +203,7 @@ export const ChatInputSurface = ({
   isGenerating = false,
   onStop,
   onQueue,
-  queueOffered,
+  sendSteers = false,
   stopping = false,
   anonymized = false,
   dock,
@@ -281,6 +282,12 @@ export const ChatInputSurface = ({
   };
 
   const isBlank = isEmpty && attachments.length === 0;
+  const sendDraft = () => {
+    detached(
+      submitDraft(CHAT_MEMBER_SEND_ACTION.send),
+      "chat-input-surface.submit-draft",
+    );
+  };
   const { sendDisabledReason, improvePromptDisabledReason } =
     chatComposerDisabledReasons({
       inputDisabled,
@@ -396,15 +403,19 @@ export const ChatInputSurface = ({
                   disabledReason={improvePromptDisabledReason}
                 />
               </span>
-              {/* The single primary affordance morphs in place: the button
-                  itself resolves send vs. stop from the state it is fed, so
-                  this surface cannot render a second, parallel control. */}
-              <ChatComposerQueueButton
+              <ChatComposerSendWhileWorkingButton
                 canSend={canSend}
-                offered={queueOffered}
+                isBlank={isBlank}
+                isGenerating={isGenerating}
+                onSend={sendDraft}
                 sendDisabledReason={sendDisabledReason}
-                submitDraft={submitDraft}
+                // Files and anonymized drafts are only ever a message of
+                // their own, so they wait for the turn (`use-chat-session`).
+                steers={sendSteers && attachments.length === 0 && !anonymized}
               />
+              {/* The primary affordance morphs in place: the button itself
+                  resolves send vs. stop from the state it is fed. The send
+                  above joins it only while a turn runs. */}
               <ChatComposerDictateButton
                 key={dictationThreadKey(context)}
                 blank={isBlank}
@@ -419,12 +430,7 @@ export const ChatInputSurface = ({
                   disabledReason={sendDisabledReason}
                   guideAnchorsEnabled={guideAnchorsEnabled}
                   isGenerating={isGenerating}
-                  onSend={() => {
-                    detached(
-                      submitDraft(CHAT_MEMBER_SEND_ACTION.send),
-                      "chat-input-surface.submit-draft",
-                    );
-                  }}
+                  onSend={sendDraft}
                   onStop={onStop}
                   stopping={stopping}
                 />

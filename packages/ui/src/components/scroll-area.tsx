@@ -15,12 +15,15 @@ import { cn } from "../lib/utils";
  * honest answer is to make it wrap. An element that genuinely needs the axis
  * (a wide table, a code block) carries its own `overflow-x-auto` and scrolls
  * locally, inside the column.
+ *
+ * The primitive sets `overflow: scroll` inline on the viewport, which a plain
+ * class cannot override, so the vertical axis lock is `!important`.
  */
 type ScrollAreaAxis = "both" | "vertical";
 
 const AXIS_VIEWPORT_CLASS = {
   both: "",
-  vertical: "overflow-x-hidden",
+  vertical: "overflow-x-hidden!",
 } as const satisfies Record<ScrollAreaAxis, string>;
 
 const ScrollArea = ({

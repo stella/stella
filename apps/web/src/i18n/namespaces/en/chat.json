@@ -816,6 +816,7 @@
     "sourcePlaceholder": "Chat about {title}",
     "sourcePlaceholderAction": "Chat about",
     "sources": "Sources:",
+    "steerPrompt": "Send to the agent while it works",
     "steerRefused": {
       "cannotSteer": "This agent cannot take messages while it works.",
       "noRun": "The agent is not running on your computer right now.",
