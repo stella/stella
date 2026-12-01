@@ -46,7 +46,7 @@ true satisfies ExactShape<
 
 const readClientMetadata = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     cache: { kind: "public", maxAge: 3600 },
     accountAccess: ACCOUNT_ACCESS.sandbox,

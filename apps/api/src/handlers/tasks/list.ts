@@ -26,7 +26,7 @@ import {
 } from "@/api/lib/tasks/assigned";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List tasks across every matter you can open, or in one with matterId, " +

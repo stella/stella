@@ -72,25 +72,28 @@ const getSocialAuthCapabilities = () =>
     apple: configuredAppleSignIn().type === "enabled",
   }) satisfies Record<AuthSocialProviderId, boolean>;
 
-const authCapabilities = defineEndpoint.public({ effect: "read" }, async () => {
-  const firstUserRequired = await isSelfhostFirstUserRequired();
-  const bootstrap = firstUserRequired && !!env.SELFHOST_BOOTSTRAP_TOKEN;
-  return {
-    emailOtp: isTransactionalEmailConfigured() && !firstUserRequired,
-    localPassword: isSelfhostLocalPasswordAuthEnabled(),
-    // One restricted account signs in with a password; the sign-in page
-    // offers the form quietly instead of as a primary option.
-    reviewPasswordSignIn: isReviewAccountConfigured(),
-    bootstrap,
-    social: getSocialAuthCapabilities(),
-    // Whether this deployment can deliver a confirmation code at all. Separate
-    // from `emailOtp` (a sign-in option, which the bootstrap state also
-    // suppresses): account settings read this to decide whether an emailed
-    // confirmation step is part of a flow.
-    transactionalEmail: isTransactionalEmailConfigured(),
-    enterpriseSso: true,
-  };
-});
+const authCapabilities = defineEndpoint.public(
+  { effect: "unverified" },
+  async () => {
+    const firstUserRequired = await isSelfhostFirstUserRequired();
+    const bootstrap = firstUserRequired && !!env.SELFHOST_BOOTSTRAP_TOKEN;
+    return {
+      emailOtp: isTransactionalEmailConfigured() && !firstUserRequired,
+      localPassword: isSelfhostLocalPasswordAuthEnabled(),
+      // One restricted account signs in with a password; the sign-in page
+      // offers the form quietly instead of as a primary option.
+      reviewPasswordSignIn: isReviewAccountConfigured(),
+      bootstrap,
+      social: getSocialAuthCapabilities(),
+      // Whether this deployment can deliver a confirmation code at all. Separate
+      // from `emailOtp` (a sign-in option, which the bootstrap state also
+      // suppresses): account settings read this to decide whether an emailed
+      // confirmation step is part of a flow.
+      transactionalEmail: isTransactionalEmailConfigured(),
+      enterpriseSso: true,
+    };
+  },
+);
 
 /**
  * Public SSO provider lookup for the sign-in screen. Email-domain discovery
@@ -127,7 +130,7 @@ const discoverSso = defineEndpoint.public(
  */
 
 export const readMemberOrganizationSsoProviders = defineEndpoint.public(
-  { effect: "read" },
+  { effect: "unverified" },
   async ({ request }) => {
     const authSession = await getAuth().api.getSession({
       headers: request.headers,

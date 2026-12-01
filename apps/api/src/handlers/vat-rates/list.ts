@@ -55,7 +55,7 @@ true satisfies MissingVatRateListColumn extends never ? true : never;
 true satisfies UnexpectedVatRateListColumn extends never ? true : never;
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description: "List active VAT rates in the active organization.",
   permissions: { organizationSettings: ["update"] },

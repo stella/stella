@@ -20,7 +20,7 @@ const readContactByIdParamsSchema = v.object({
 
 const readContactById = createSafeRootHandler(
   {
-    effect: "read",
+    effect: "unverified",
     moneyResponse: contactMoneyResponse,
     contract: "patch",
     description: "Read a contact by ID.",

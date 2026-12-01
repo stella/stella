@@ -26,7 +26,7 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

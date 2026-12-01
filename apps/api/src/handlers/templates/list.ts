@@ -223,7 +223,7 @@ export const listTemplatesHandler = async function* ({
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the document templates in this organization (NDAs, powers of " +

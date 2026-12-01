@@ -15,7 +15,7 @@ const getSkillParamsSchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one agent skill in full: its instruction body, scope, origin, " +

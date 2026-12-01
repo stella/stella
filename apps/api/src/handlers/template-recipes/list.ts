@@ -7,7 +7,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { listTemplateRecipesHandler } from "./recipes";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the organization's template recipes alphabetically by name, each " +

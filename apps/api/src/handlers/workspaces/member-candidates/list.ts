@@ -101,7 +101,7 @@ true satisfies UnexpectedProjectedUserProfileColumn extends never
   : never;
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the people of the caller's organization a matter can be shared " +

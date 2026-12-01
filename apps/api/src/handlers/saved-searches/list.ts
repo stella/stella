@@ -15,7 +15,7 @@ import { toSavedSearchResponse } from "./response";
 import { savedSearchListQuerySchema } from "./schema";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

@@ -93,7 +93,7 @@ export const readFileEndpoint = createSafeHandler(
 
 export const readEmailHtmlPreviewEndpoint = createSafeHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     contentDelivery: {
       type: "none",
@@ -235,7 +235,7 @@ export const stampedDownloadEndpoint = createSafeHandler(
 
 export const readDocumentPropertiesEndpoint = createSafeHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     contentDelivery: {
       type: "none",

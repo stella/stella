@@ -111,7 +111,7 @@ const SANDBOX_CONTENT_SECURITY_POLICY = [
  * exact frontend `frame-ancestors`, which replaces the API's frame denial.
  */
 const mcpAppSandboxDocument = defineEndpoint.public(
-  { effect: "read" },
+  { effect: "unverified" },
   () =>
     new Response(MCP_APP_SANDBOX_DOCUMENT, {
       headers: {

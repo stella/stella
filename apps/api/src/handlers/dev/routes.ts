@@ -80,7 +80,7 @@ const getDevApiOrigin = (port: number | undefined): string => {
 };
 
 const seedStatusEndpoint = defineEndpoint.member(
-  { effect: "read" },
+  { effect: "unverified" },
   () => seedStatus,
 );
 
@@ -126,7 +126,7 @@ const startSeed = defineEndpoint.member(
 
 const firmKnowledgeStatus = defineEndpoint.member(
   {
-    effect: "read",
+    effect: "unverified",
     query: v.object({
       jobId: v.pipe(v.string(), v.minLength(1), v.maxLength(128)),
     }),
@@ -346,7 +346,10 @@ export const devRoute = routes(
     "/rebuild-search": { POST: rebuildSearch },
     "/clear-cache": { POST: clearCache },
     "/public-law-connection": {
-      GET: defineEndpoint.member({ effect: "read" }, readPublicLawConnection),
+      GET: defineEndpoint.member(
+        { effect: "unverified" },
+        readPublicLawConnection,
+      ),
       POST: defineEndpoint.member(
         { effect: "write" },
         startPublicLawConnection,
@@ -361,7 +364,7 @@ export const devRoute = routes(
 // access is open; the gate answers 404 for any other caller of the module.
 const lastOtp = defineEndpoint.public(
   {
-    effect: "read",
+    effect: "unverified",
     query: v.object({ email: v.pipe(v.string(), v.maxLength(320)) }),
   },
   ({ query }) => {

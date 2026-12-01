@@ -13,7 +13,7 @@ import { dueAssignedTaskCondition } from "@/api/lib/tasks/assigned";
 import { resolveWorkAsOf } from "@/api/lib/work-obligations/at-risk";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Count what needs the caller in the Inbox: open signals visible to them " +

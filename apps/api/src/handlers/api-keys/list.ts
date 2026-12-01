@@ -36,7 +36,7 @@ const listMachineApiKeysQuerySchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   query: listMachineApiKeysQuerySchema,
   permissions: { organizationSettings: ["update"] },

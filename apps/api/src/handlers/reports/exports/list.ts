@@ -12,7 +12,7 @@ import {
 import { LIMITS } from "@/api/lib/limits";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List report exports requested by the current user in a matter, newest first with cursor pagination.",

@@ -14,7 +14,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const readOutlookClientMetadata = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     cache: { kind: "public", maxAge: 3600 },
     accountAccess: ACCOUNT_ACCESS.sandbox,

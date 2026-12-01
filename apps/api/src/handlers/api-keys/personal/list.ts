@@ -21,7 +21,7 @@ export const createListPersonalApiKeysHandler = (
   access: keyof typeof listPermissions,
 ) => {
   const config = {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     access: "read",
     permissions: listPermissions[access],

@@ -7,7 +7,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { listTemplateCategoriesHandler } from "../categories";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the organization's template categories with their parents, " +

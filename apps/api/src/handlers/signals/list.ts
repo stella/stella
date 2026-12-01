@@ -8,7 +8,7 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { canTriageSignals, listSignalsHandler } from "@/api/lib/signals/read";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List inbox signals visible to the caller: open by default, or snoozed " +

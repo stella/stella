@@ -117,7 +117,7 @@ const readThreadDecisions = async (
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List your own chat threads, most recently active first, split into " +

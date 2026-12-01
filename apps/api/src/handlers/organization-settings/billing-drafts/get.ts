@@ -54,7 +54,7 @@ const responseSchema = v.strictObject({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read the organization's AI billing draft mode and guideline files, plus " +

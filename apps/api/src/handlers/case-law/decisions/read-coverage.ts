@@ -20,7 +20,7 @@ const coverageAnswerSchema = v.union([
 ]);
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   cache: { kind: "public", maxAge: 900, swr: 3600 },
   response:

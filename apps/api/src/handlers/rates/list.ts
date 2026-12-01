@@ -148,7 +148,7 @@ export const readRateTablesForOwner = async function* ({
 
 const readRateTables = createSafeHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     description:
       "List a matter's rate tables oldest first with cursor pagination, " +

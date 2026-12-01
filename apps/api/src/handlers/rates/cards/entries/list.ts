@@ -14,7 +14,7 @@ import { RATE_CARD_READ_PERMISSION } from "@/api/lib/billing/rate-table-owner";
 import { rateEntryMoneyResponse } from "@/api/lib/billing/response-schemas";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   moneyResponse: rateEntryMoneyResponse,
   contract: "patch",
   description:

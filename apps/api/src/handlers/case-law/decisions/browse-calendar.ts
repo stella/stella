@@ -18,7 +18,7 @@ import { projectResponseText } from "@/api/lib/search/project-response-text";
 export const createBrowseCalendarRoute = (caseLawDb = caseLawPublicReadDb) =>
   createSafeBoundedPublicHandler(
     {
-      effect: "read",
+      effect: "unverified",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "public_indexing" },

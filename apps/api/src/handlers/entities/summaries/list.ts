@@ -111,7 +111,7 @@ const readEntitySummariesHandler = async function* ({
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List a matter's documents, folders, and tasks as bare id and name " +

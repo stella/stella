@@ -18,7 +18,7 @@ const policy = visualOuterPolicy(origins);
 
 /** The outer visual sandbox document; its policy names who may frame it. */
 const visualSandboxDocument = defineEndpoint.public(
-  { effect: "read" },
+  { effect: "unverified" },
   () =>
     new Response(document, {
       headers: {

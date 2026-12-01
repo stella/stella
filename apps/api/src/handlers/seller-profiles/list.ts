@@ -67,7 +67,7 @@ true satisfies MissingSellerProfileListColumn extends never ? true : never;
 true satisfies UnexpectedSellerProfileListColumn extends never ? true : never;
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List active issuer profiles for the active organization, newest first, " +

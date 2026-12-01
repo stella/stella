@@ -146,7 +146,7 @@ const afterActiveRunCursor = ({ since, state, threadId }: ActiveRunCursor) =>
   sql`(${stateRank}, ${runSince}, ${chatTurns.threadId}) > (${STATE_RANK[state]}::int, ${pgTimestampCursorBoundary(since)}, ${threadId}::uuid)`;
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List your unfinished chat runs in the active organization: the ones " +

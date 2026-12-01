@@ -157,7 +157,7 @@ const listDecisions = createSafeBoundedPublicHandler(
 
 const readStatuteCitationCounts = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -184,7 +184,7 @@ const readStatuteCitationCounts = createSafeBoundedPublicHandler(
 
 const listDecisionFacets = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -209,7 +209,7 @@ const listDecisionFacets = createSafeBoundedPublicHandler(
 
 const listLatestDecisions = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -237,7 +237,7 @@ const listLatestDecisions = createSafeBoundedPublicHandler(
 
 const readCaseLawCorpusStatus = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -263,7 +263,7 @@ const readCaseLawCorpusStatus = createSafeBoundedPublicHandler(
 
 const readDecision = createSafePublicSubjectFollowUpHandler({
   config: {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     contentDelivery: {
@@ -304,7 +304,7 @@ const readDecision = createSafePublicSubjectFollowUpHandler({
 
 const readDecisionBySlug = createSafePublicSubjectFollowUpHandler({
   config: {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     contentDelivery: {
@@ -387,7 +387,7 @@ const projectDecisionProvisionPage = async (
  */
 const listDecisionProvisions = createSafePublicSubjectFollowUpHandler({
   config: {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -413,7 +413,7 @@ const listDecisionProvisions = createSafePublicSubjectFollowUpHandler({
 /** Decisions citing a provision. */
 const listCitingDecisions = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -513,7 +513,7 @@ const searchDecisions = createSafeBoundedPublicHandler(
 
 const listSitemapShardDecisions = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },
@@ -559,7 +559,7 @@ const listSitemapShardDecisions = createSafeBoundedPublicHandler(
 
 const listSitemapShards = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     accountAccess: ACCOUNT_ACCESS.sandbox,
     mcp: { type: "internal", reason: "public_indexing" },

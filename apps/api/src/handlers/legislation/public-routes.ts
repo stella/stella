@@ -71,7 +71,7 @@ import { safePublicHandlerErrorOrStatusTextResponseSchema } from "@/api/lib/sear
 
 const listStatutes = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: withPublicCountryUnavailable(
       safePublicHandlerResponseSchemasWithStatusText(
@@ -96,7 +96,7 @@ const listStatutes = createSafeBoundedPublicHandler(
 
 const readLegislationShelf = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: withPublicCountryUnavailable(
       safePublicHandlerResponseSchemasWithStatusText(
@@ -122,7 +122,7 @@ const readLegislationShelf = createSafeBoundedPublicHandler(
 
 const readLegislationFacets = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: withPublicCountryUnavailable(
       safePublicHandlerResponseSchemasWithStatusText(
@@ -148,7 +148,7 @@ const readLegislationFacets = createSafeBoundedPublicHandler(
 
 const readStatuteByEli = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: {
       ...safePublicHandlerResponseSchemasWithStatusText(
@@ -178,7 +178,7 @@ const readStatuteByEli = createSafeBoundedPublicHandler(
 
 const resolveStatutes = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: safePublicHandlerResponseSchemasWithStatusText(
       resolveStatutesSuccessResponseSchema,
@@ -203,7 +203,7 @@ const resolveStatutes = createSafeBoundedPublicHandler(
 
 const readStatuteBySlug = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: withPublicCountryUnavailable({
       ...safePublicHandlerResponseSchemasWithStatusText(
@@ -238,7 +238,7 @@ const readStatuteBySlug = createSafeBoundedPublicHandler(
 
 const readStatute = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: safePublicHandlerResponseSchemasWithStatusText(
       statuteReaderSuccessResponseSchema,
@@ -266,7 +266,7 @@ const readStatute = createSafeBoundedPublicHandler(
 
 const listStatuteVersions = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: safePublicHandlerResponseSchemasWithStatusText(
       statuteVersionsSuccessResponseSchema,
@@ -296,7 +296,7 @@ const listStatuteVersions = createSafeBoundedPublicHandler(
 
 const readProvisionHistory = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: safePublicHandlerResponseSchemasWithStatusText(
       provisionHistorySuccessResponseSchema,
@@ -327,7 +327,7 @@ const readProvisionHistory = createSafeBoundedPublicHandler(
 
 const listStatuteSitemapShards = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: safePublicHandlerResponseSchemasWithStatusText(
       statuteSitemapShardsSuccessResponseSchema,
@@ -350,7 +350,7 @@ const listStatuteSitemapShards = createSafeBoundedPublicHandler(
 
 const listStatuteSitemapStatutes = createSafeBoundedPublicHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     response: withPublicCountryUnavailable(
       safePublicHandlerResponseSchemasWithStatusText(

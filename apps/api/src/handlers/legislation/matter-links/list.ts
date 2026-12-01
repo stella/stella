@@ -44,7 +44,7 @@ true satisfies UnbackedProjectionKeys<
   : never;
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List statute provisions linked to the current matter, newest first, including the statute title, jurisdiction and exact applied version date. Returns the complete set up to the per-matter link cap.",

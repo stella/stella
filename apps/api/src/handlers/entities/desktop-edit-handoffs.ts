@@ -195,7 +195,7 @@ export const createDesktopEditHandoff = createSafeHandler(
 );
 
 const statusConfig = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   params: desktopEditHandoffStatusParamsSchema,
   permissions: { entity: ["update"] },

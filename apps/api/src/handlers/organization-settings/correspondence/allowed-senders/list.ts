@@ -98,7 +98,7 @@ const querySchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List approved and revoked shared mailbox senders for the active organization.",

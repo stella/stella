@@ -105,7 +105,7 @@ export const listRecentPlaybooksHandler = async function* ({
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the current user's recently used playbooks in the active organization.",

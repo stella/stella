@@ -20,7 +20,7 @@ import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import type { AssertNoExtraFields } from "@/api/lib/projection-totality";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   // `chat` has no read verb; sibling chat reads gate on `create`.
   permissions: { chat: ["create"] },

@@ -3171,9 +3171,8 @@ jobs:
           }
           bun scripts/test-shards.ts --verify-output "$SHARD" "$plan" "$output"
 
-      # A read a route test ran read only leaves the unverified-read baseline
-      # for the committed proofs, so the proofs follow what CI runs.
-      - name: Check route effect proofs
+      # The committed read proofs this shard's route tests proved again.
+      - name: Report route effect proofs
         if: ${{ !cancelled() && steps.test-api-or-rest.outcome == 'success' && startsWith(matrix.shard, 'api-') }}
         env:
           PROOF_FILE: ${{ runner.temp }}/route-effect-proofs-${{ matrix.shard }}.txt

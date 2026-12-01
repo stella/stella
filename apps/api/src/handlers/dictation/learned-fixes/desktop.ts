@@ -78,7 +78,7 @@ export const createDesktopLearnedFixesListEndpoint = (
 ) =>
   createSafeBoundedPublicHandler(
     {
-      effect: "read",
+      effect: "unverified",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "auth_plumbing" },

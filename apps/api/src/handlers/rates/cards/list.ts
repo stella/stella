@@ -13,7 +13,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { RATE_CARD_READ_PERMISSION } from "@/api/lib/billing/rate-table-owner";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the firm's rate cards (scope organization) or one client's " +

@@ -7,7 +7,7 @@ import { readConflictCheck } from "@/api/lib/conflict-check/operation";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one conflict check as the caller may see it: its parties, the " +

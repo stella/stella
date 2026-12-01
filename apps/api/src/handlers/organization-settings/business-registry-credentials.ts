@@ -32,7 +32,7 @@ const credentialRegistrySchema = v.picklist(BUSINESS_REGISTRY_CREDENTIAL_SLUGS);
 
 export const readBusinessRegistryCredentials = createSafeRootHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     permissions: { workspace: ["read"] },
     accountAccess: ACCOUNT_ACCESS.sandbox,

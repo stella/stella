@@ -5,7 +5,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { createStellaStyleEditorPreset } from "@/api/lib/style-set-editor";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read the built-in stella style preset as editor settings, the starting " +

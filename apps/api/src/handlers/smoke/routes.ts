@@ -95,7 +95,7 @@ const isAuthorizedReleaseLoadCaller = (request: Request): boolean =>
   isAuthorizedSmokeCaller(request.headers.get("x-smoke-secret"));
 
 const readScheduledLoadJobs = defineEndpoint.public(
-  { effect: "read", bodyMode: "none" },
+  { effect: "unverified", bodyMode: "none" },
   async ({ request }) => {
     if (!isAuthorizedReleaseLoadCaller(request)) {
       return notAvailable();
@@ -165,7 +165,7 @@ const bringJourneyPrerequisiteJobsForward = defineEndpoint.public(
 );
 
 const readJourneyPrerequisiteJobs = defineEndpoint.public(
-  { effect: "read", bodyMode: "none" },
+  { effect: "unverified", bodyMode: "none" },
   async ({ request }) => {
     if (!isAuthorizedReleaseLoadCaller(request)) {
       return notAvailable();

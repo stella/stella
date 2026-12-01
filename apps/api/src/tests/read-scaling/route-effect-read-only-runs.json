@@ -1,5 +1,4 @@
 [
-  "GET /.well-known/oauth-authorization-server",
   "GET /v1/case/:country/decisions/resolve",
   "GET /v1/chat/skill-availability",
   "GET /v1/chat/threads/:threadId/turns/:turnId/join",

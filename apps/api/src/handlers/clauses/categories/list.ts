@@ -4,7 +4,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { listCategoriesHandler } from "../categories";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the organization's clause categories in sort order, each with its " +

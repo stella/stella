@@ -69,7 +69,7 @@ const sessionNotFound = () =>
   });
 
 const statusConfig = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   params: paramsSchema,
   permissions: { entity: ["update"] },

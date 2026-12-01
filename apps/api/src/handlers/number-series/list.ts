@@ -54,7 +54,7 @@ true satisfies MissingNumberSeriesListColumn extends never ? true : never;
 true satisfies UnexpectedNumberSeriesListColumn extends never ? true : never;
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description: "List active document number series in the active organization.",
   permissions: { organizationSettings: ["update"] },

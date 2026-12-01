@@ -43,7 +43,7 @@ export const readBillingCodesQuerySchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the task and activity billing codes usable in a matter: its own " +

@@ -16,7 +16,7 @@ type DeepLConfig =
     };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   permissions: { organizationSettings: ["update"] },
   accountAccess: ACCOUNT_ACCESS.accountControl,

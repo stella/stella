@@ -23,7 +23,7 @@ const requestQuery = v.strictObject({
 });
 
 const config = {
-  effect: "read",
+  effect: "write",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

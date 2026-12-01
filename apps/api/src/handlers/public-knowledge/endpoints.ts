@@ -440,6 +440,7 @@ export const createPublicKnowledgeEndpoints = (
   const readPack = createSafePublicHandler(
     {
       ...PUBLIC_CATALOGUE_READ,
+      effect: "unverified",
       params: packParams,
       response: safePublicHandlerResponseSchemasWithStatusText(
         readPackResponseSchema,
@@ -457,6 +458,7 @@ export const createPublicKnowledgeEndpoints = (
   const readTemplate = createSafePublicHandler(
     {
       ...PUBLIC_CATALOGUE_READ,
+      effect: "unverified",
       params: templateParams,
       response: safePublicHandlerResponseSchemasWithStatusText(
         templateMetadataResponseSchema,
@@ -471,6 +473,7 @@ export const createPublicKnowledgeEndpoints = (
   const readTemplatePreview = createSafePublicHandler(
     {
       ...PUBLIC_CATALOGUE_READ,
+      effect: "unverified",
       params: templateParams,
       response: safePublicHandlerResponseSchemasWithStatusText(
         readTemplatePreviewResponseSchema,
@@ -563,6 +566,7 @@ export const createPublicKnowledgeEndpoints = (
   const readStarter = createSafePublicHandler(
     {
       ...PUBLIC_CATALOGUE_READ,
+      effect: "unverified",
       params: starterParams,
       response: safePublicHandlerResponseSchemasWithStatusText(
         readStarterResponseSchema,

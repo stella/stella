@@ -12,7 +12,7 @@ import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   // `chat` has no dedicated read verb yet (see packages/permissions); the
   // sibling read endpoints (get-messages, get-threads) gate on `create`, so

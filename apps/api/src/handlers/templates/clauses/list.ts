@@ -12,7 +12,7 @@ const listTemplateClausesParamsSchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the clauses linked to one template: each link's id, clause, pinned " +

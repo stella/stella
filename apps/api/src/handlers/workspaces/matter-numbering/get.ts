@@ -16,7 +16,7 @@ const matterNumberingSchema = v.strictObject({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read the organization's matter-number convention: the pattern new " +

@@ -17,7 +17,7 @@ const getSkillRevisionParamsSchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one recorded revision of an agent skill in full, including the " +

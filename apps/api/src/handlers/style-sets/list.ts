@@ -31,7 +31,7 @@ const querySchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the organization's style sets, most recently updated first, with " +

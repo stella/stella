@@ -228,7 +228,7 @@ const readQueuePage = async (
 
 const listApprovalQueue = createSafeRootHandler(
   {
-    effect: "read",
+    effect: "unverified",
     moneyResponse: timeEntryPageMoneyResponse,
     contract: "patch",
     description:

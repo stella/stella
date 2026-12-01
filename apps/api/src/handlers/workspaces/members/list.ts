@@ -7,7 +7,7 @@ import type { WorkspaceHandlerConfig } from "@/api/lib/api-handlers";
 /** `GET /v1/workspaces/:workspaceId/members`: the matter's members. */
 const readWorkspaceMembers = createSafeHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     description:
       "List a matter's members, each with their user's id, name, email and " +

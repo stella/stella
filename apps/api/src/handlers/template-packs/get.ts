@@ -49,7 +49,7 @@ const getTemplatePackQuerySchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one bundled template pack: attribution (drafters, reviewers, " +

@@ -46,10 +46,11 @@ type WireSchema<TInput> = StandardSchemaV1<TInput, unknown>;
  * off its HTTP method: a `POST` search is a read, and a scaling or budget
  * census that sorted routes by method would file it as a write.
  *
- * - `read`: answers from stored state and changes none of it. The effect
- *   census checks it: no write in its config, no metering, admission, model
- *   call or account deletion reached, and a read-only run in a route test
- *   (`route-effect-probe.ts`), or a place on its baseline of unproven reads.
+ * - `read`: answers from stored state and changes none of it, and is proven
+ *   to: no write in its config, no metering, admission, model call or account
+ *   deletion reached, and a read-only run in a route test
+ *   (`route-effect-probe.ts`) or the request work gate. The HTTP method is no
+ *   evidence: an unproven `GET` is `unverified`.
  * - `write`: may change stored state.
  * - `unverified`: neither proven a read nor known to write. Growth censuses
  *   measure it as a read; anything about safety treats it as a write.

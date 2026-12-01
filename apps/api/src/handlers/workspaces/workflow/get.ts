@@ -53,7 +53,7 @@ export const readWorkflowHandler = async ({
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Report whether an extraction workflow is running in a matter and " +

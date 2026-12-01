@@ -20,7 +20,7 @@ import { parseViewLayoutSafe } from "@/api/lib/views-schema";
 import { cleanStalePropertyIds } from "@/api/lib/views/utils";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List a matter's views in tab order, each with its layout, position, and " +

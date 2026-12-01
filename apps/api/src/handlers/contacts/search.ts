@@ -23,7 +23,7 @@ const searchContactsQuerySchema = v.object({
 
 const searchContacts = createSafeRootHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     description:
       "Look up contacts by name, for a picker: q matches a substring of the " +

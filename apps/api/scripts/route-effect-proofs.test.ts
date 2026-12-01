@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 
-import { checkRouteEffectProofs, mountedRead } from "./route-effect-proofs";
+import { mountedRead, reportRouteEffectProofs } from "./route-effect-proofs";
 
 const declared = [
   "GET /v1/files/:fileId/url",
@@ -23,16 +23,14 @@ test("a proof names its declared read, or the one read its unprefixed path ends"
   expect(mountedRead("GET /test-only", declared)).toBeUndefined();
 });
 
-test("a read proven in CI that still waits on the baseline is reported", () => {
+test("a shard reports the committed proofs it proved again", () => {
   expect(
-    checkRouteEffectProofs({
-      lines: ["GET /:fileId/url", "GET /v1/entities/:entityId", "GET /x"],
-      committed: ["GET /v1/files/:fileId/url"],
-      baseline: ["GET /v1/entities/:entityId", "GET /v1/templates/:templateId"],
+    reportRouteEffectProofs({
+      lines: ["GET /:fileId/url", "GET /x"],
+      committed: ["GET /v1/files/:fileId/url", "GET /v1/entities/:entityId"],
     }),
   ).toEqual({
-    proven: ["GET /v1/entities/:entityId", "GET /v1/files/:fileId/url"],
+    proven: ["GET /v1/files/:fileId/url"],
     unmapped: ["GET /x"],
-    fresh: ["GET /v1/entities/:entityId"],
   });
 });

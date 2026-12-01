@@ -11,7 +11,7 @@ const getClauseParamsSchema = v.object({
 });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one clause in full: its body, category, language, description, " +

@@ -24,7 +24,7 @@ import { hasMemberPermission } from "@/api/lib/permission-authorization";
 import createMcpConnector from "./create-connector";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

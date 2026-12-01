@@ -8,7 +8,7 @@ import { boundedAll } from "@/api/lib/db/bounded-all";
 import { LIMITS } from "@/api/lib/limits";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read a matter's own always-mask terms with their canonical form, label, " +

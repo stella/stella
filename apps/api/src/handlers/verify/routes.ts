@@ -16,7 +16,7 @@ const VERIFICATION_CODE = new RegExp(VERIFICATION_CODE_PATTERN, "u");
  */
 const resolveVerificationCode = defineEndpoint.member(
   {
-    effect: "read",
+    effect: "unverified",
     params: v.object({
       code: v.pipe(v.string(), v.maxLength(64), v.regex(VERIFICATION_CODE)),
     }),

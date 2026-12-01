@@ -50,7 +50,7 @@ const acknowledgeHandoffOpened = defineEndpoint.public(
 
 const sessionStatus = defineEndpoint.public(
   {
-    effect: "read",
+    effect: "unverified",
     headers: statusDesktopEditSessionHeadersSchema,
     params: statusDesktopEditSessionParamsSchema,
   },
@@ -63,7 +63,7 @@ const sessionStatus = defineEndpoint.public(
 
 const sessionEvents = defineEndpoint.public(
   {
-    effect: "read",
+    effect: "unverified",
     headers: desktopEditSessionEventsHeadersSchema,
     params: desktopEditSessionEventsParamsSchema,
   },

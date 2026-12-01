@@ -21,7 +21,7 @@ import {
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   permissions: { chat: ["create"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

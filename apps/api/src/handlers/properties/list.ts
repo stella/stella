@@ -96,7 +96,7 @@ true satisfies MissingProjectedPropertyColumn extends never ? true : never;
 true satisfies UnexpectedProjectedPropertyColumn extends never ? true : never;
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the property (column) definitions of a matter. Returns each " +

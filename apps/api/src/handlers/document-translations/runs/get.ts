@@ -8,7 +8,7 @@ import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description: "Read a document translation run and its progress.",
   permissions: { workspace: ["read"] },

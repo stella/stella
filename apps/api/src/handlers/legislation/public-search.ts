@@ -36,7 +36,7 @@ const publicStatuteSearchQuerySchema = v.strictObject({
 export const createPublicStatuteSearch = (search = searchLegislationHandler) =>
   createSafeBoundedPublicHandler(
     {
-      effect: "read",
+      effect: "unverified",
       contract: "patch",
       accountAccess: ACCOUNT_ACCESS.sandbox,
       mcp: { type: "internal", reason: "public_indexing" },

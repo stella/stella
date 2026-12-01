@@ -18,7 +18,7 @@ export type OperatorActivityOptions = {
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   accountAccess: ACCOUNT_ACCESS.sandbox,
   mcp: { type: "internal", reason: "health_infra" },

@@ -407,12 +407,13 @@ const publicReadSurface = () => {
   };
 };
 
-test("every public-read route declares a read", () => {
+test("every public-read route declares a read, or unverified while it waits on its baseline", () => {
   const { routes } = publicReadSurface();
   expect(routes.length).toBe(Object.keys(PUBLIC_CORPUS_ROUTE_POLICY).length);
+  // `route-effect.test.ts` holds a public unverified route to its baseline.
   expect(
     routes
-      .filter(({ definition }) => definition.config.effect !== "read")
+      .filter(({ definition }) => definition.config.effect === "write")
       .map(({ method, path: routePath }) => `${method} ${routePath}`),
   ).toEqual([]);
 });

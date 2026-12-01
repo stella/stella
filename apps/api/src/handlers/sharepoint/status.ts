@@ -13,7 +13,7 @@ import {
 } from "@/api/lib/auth/microsoft365/capabilities";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

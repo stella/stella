@@ -18,7 +18,7 @@ const listTimeSuggestionsQuerySchema = v.object({
 
 const listTimeSuggestions = createSafeHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     description:
       "List suggested time entries for one day in the current matter, drawn " +

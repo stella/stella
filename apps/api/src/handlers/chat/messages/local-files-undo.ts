@@ -123,7 +123,7 @@ const mattersWritable = async ({
   ).every(Boolean);
 
 const readConfig = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "What editing your chat from one of your messages does on your " +

@@ -14,7 +14,7 @@ import { LIST_COLUMN_OVERFLOW_ERROR_CODE } from "@/api/lib/lists/column-error-co
 const paramsSchema = workspaceParams({ listId: resourceIdSchema("legalList") });
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   featureAccess: { type: "required", featureId: LEGAL_LISTS_FEATURE_ID },
   description:

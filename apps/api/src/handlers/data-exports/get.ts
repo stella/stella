@@ -22,7 +22,7 @@ import type {
 } from "@/api/lib/projection-totality";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one data export: status (queued, running, ready, failed or " +

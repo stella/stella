@@ -13,7 +13,7 @@ import { getPlaybookDefinitionHandler } from "./read";
 import { playbookDefinitionParamsSchema } from "./schema";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read one playbook definition in full: its name, description, " +

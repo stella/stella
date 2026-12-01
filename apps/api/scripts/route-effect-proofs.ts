@@ -4,10 +4,10 @@ import path from "node:path";
 import * as v from "valibot";
 
 /**
- * Checks the declared reads one CI test shard proved read only against the
- * committed proofs, so the committed list is refreshed from CI runs: a read
- * a route test ran read only must leave the unverified-read baseline for
- * `route-effect-read-only-runs.json`.
+ * Reports the declared reads one CI test shard proved read only, mapped to
+ * the committed proofs (`route-effect-read-only-runs.json`). The uploaded
+ * reports give the share of committed proofs a run re-proved; a committed
+ * proof no shard of a full run names has lost its proving test.
  *
  * The shard's route tests append one `METHOD path` per proven read to the
  * file `ROUTE_EFFECT_PROOF_FILE` names (see `pglite-test-db.ts`). A test that
@@ -17,7 +17,6 @@ import * as v from "valibot";
 
 const READ_SCALING = "src/tests/read-scaling";
 const READ_ONLY_RUNS = `${READ_SCALING}/route-effect-read-only-runs.json`;
-const UNVERIFIED_READS = `${READ_SCALING}/unverified-reads.json`;
 
 const readIds = (file: string): string[] => {
   const parsed = v.safeParse(
@@ -50,40 +49,33 @@ export const mountedRead = (
   return matches.length === 1 ? matches[0] : undefined;
 };
 
-type ProofCheck = {
-  /** Declared reads this shard proved, mapped to their mounted ids. */
+type ProofReport = {
+  /** Committed proofs this shard proved again. */
   proven: string[];
-  /** Proof lines naming no single declared read (a test-only route). */
+  /** Proof lines naming no single committed proof (a test-only route). */
   unmapped: string[];
-  /** Proven here but still on the unverified-read baseline. */
-  fresh: string[];
 };
 
-export const checkRouteEffectProofs = ({
+export const reportRouteEffectProofs = ({
   lines,
   committed,
-  baseline,
 }: {
   lines: readonly string[];
   committed: readonly string[];
-  baseline: readonly string[];
-}): ProofCheck => {
-  const declared = [...committed, ...baseline];
+}): ProofReport => {
   const proven = new Set<string>();
   const unmapped = new Set<string>();
   for (const line of lines) {
-    const id = mountedRead(line, declared);
+    const id = mountedRead(line, committed);
     if (id === undefined) {
       unmapped.add(line);
     } else {
       proven.add(id);
     }
   }
-  const onBaseline = new Set(baseline);
   return {
     proven: [...proven].toSorted(),
     unmapped: [...unmapped].toSorted(),
-    fresh: [...proven].filter((id) => onBaseline.has(id)).toSorted(),
   };
 };
 
@@ -95,18 +87,9 @@ if (import.meta.main) {
         .split("\n")
         .filter((line) => line.length > 0)
     : [];
-  const { proven, unmapped, fresh } = checkRouteEffectProofs({
-    lines,
-    committed: readIds(path.join(apiRoot, READ_ONLY_RUNS)),
-    baseline: readIds(path.join(apiRoot, UNVERIFIED_READS)),
-  });
+  const committed = readIds(path.join(apiRoot, READ_ONLY_RUNS));
+  const { proven, unmapped } = reportRouteEffectProofs({ lines, committed });
   process.stdout.write(
-    `${JSON.stringify({ event: "route_effect_proofs", proven: proven.length, unmapped: unmapped.length, fresh: fresh.length })}\n`,
+    `${JSON.stringify({ event: "route_effect_proofs", committed: committed.length, proven, unmapped })}\n`,
   );
-  if (fresh.length > 0) {
-    process.stderr.write(
-      `Route tests ran these declared reads read only. Move each from ${UNVERIFIED_READS} to ${READ_ONLY_RUNS}:\n${fresh.map((id) => `  ${id}`).join("\n")}\n`,
-    );
-    process.exit(1);
-  }
 }

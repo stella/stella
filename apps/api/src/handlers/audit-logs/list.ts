@@ -11,7 +11,7 @@ import {
 } from "./query";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "Read the organization's audit trail (compliance view). Returns audit " +

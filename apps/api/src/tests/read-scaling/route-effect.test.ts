@@ -23,8 +23,8 @@ import {
 /**
  * A route's declared effect is checked, not trusted. A declared read must
  * show no write in its config, reach no write owner, and be proven read
- * only, or wait on the dateless shrink-only baseline of reads no check has
- * proven yet. Everything else is a write, or `unverified` while unproven.
+ * only. Everything else is a write, or `unverified` while unproven; a public
+ * route may be `unverified` only on the dateless shrink-only baseline.
  */
 
 const repoRoot = path.resolve(import.meta.dir, "../../../../..");
@@ -50,9 +50,10 @@ const routeId = ({ method, path: routePath }: RouteEntry) =>
  * Reads proven to write nothing: the declared reads route tests ran with
  * their database read only, and the request work gate's surfaces, whose
  * every statement runs as the public-law reader in a read-only transaction.
- * CI collects the runs: every API test shard sets `ROUTE_EFFECT_PROOF_FILE`
- * (see `pglite-test-db.ts`), uploads the file and fails on a read it proved
- * that still waits on the baseline (`scripts/route-effect-proofs.ts`).
+ * Every declared read runs read only in each route test that drives it, so
+ * a read that writes fails there. CI reports which proofs each run re-proved:
+ * every API test shard sets `ROUTE_EFFECT_PROOF_FILE` (see `pglite-test-db.ts`)
+ * and uploads its report (`scripts/route-effect-proofs.ts`).
  */
 const provenReads = () =>
   new Set([...readIdList(READ_ONLY_RUNS), ...MEASURED_REQUEST_SURFACES.routes]);
@@ -127,6 +128,7 @@ const routesReachingOwners = async () => {
   return found;
 };
 
+// timeout: parses and walks the whole API source.
 test("a route that reaches a metering, admission, model or account-delete owner declares a write", async () => {
   const found = await routesReachingOwners();
   // The walk sees the writers it must, so an empty answer below means none.
@@ -153,18 +155,15 @@ test("a route that reaches a metering, admission, model or account-delete owner 
       )
       .toSorted(),
   ).toEqual([]);
-});
+}, 120_000);
 
-test("every declared read is proven or waits on the unverified-read baseline", () => {
+test("every declared read is proven", () => {
   const proven = provenReads();
-  const baseline = new Set(readIdList(UNVERIFIED_READS));
-  const reads = apiApp.routes.filter(
-    ({ definition }) => definition.config.effect === "read",
-  );
   expect(
-    reads
+    apiApp.routes
+      .filter(({ definition }) => definition.config.effect === "read")
       .map(routeId)
-      .filter((id) => !proven.has(id) && !baseline.has(id))
+      .filter((id) => !proven.has(id))
       .map(
         (id) =>
           `${id}: prove it read only in a route test, or declare it unverified`,
@@ -172,34 +171,39 @@ test("every declared read is proven or waits on the unverified-read baseline", (
   ).toEqual([]);
 });
 
-test("the unverified-read baseline holds only unproven reads and only shrinks", () => {
-  const proven = provenReads();
-  const reads = new Set(
-    apiApp.routes
-      .filter(({ definition }) => definition.config.effect === "read")
-      .map(routeId),
-  );
-  const publicRoutes = new Set(
+const publicRouteIds = () =>
+  new Set(
     Object.keys(PUBLIC_CORPUS_ROUTE_POLICY).map((key) => {
       const space = key.indexOf(" ");
       return `${key.slice(0, space)} /v1${key.slice(space + 1)}`;
     }),
   );
+
+test("the unverified-read baseline holds only unverified routes and only shrinks", () => {
+  const effects = new Map(
+    apiApp.routes.map((entry) => [
+      routeId(entry),
+      entry.definition.config.effect,
+    ]),
+  );
+  const baseline = readIdList(UNVERIFIED_READS);
   expect(
-    readIdList(UNVERIFIED_READS).flatMap((id) => {
-      if (!reads.has(id)) {
-        return [`${id}: no longer a mounted read; remove it`];
+    baseline.flatMap((id) => {
+      const effect = effects.get(id);
+      if (effect === undefined) {
+        return [`${id}: no longer mounted; remove it`];
       }
-      if (proven.has(id)) {
-        return [`${id}: proven; remove it from the baseline`];
-      }
-      // Only a public read may wait without proof whatever its method: it
-      // may not be unverified, and no route test runs it yet.
-      if (!id.startsWith("GET ") && !publicRoutes.has(id)) {
-        return [`${id}: an unproven non-GET read is declared unverified`];
-      }
-      return [];
+      return effect === "unverified"
+        ? []
+        : [`${id}: declares ${effect}; remove it from the baseline`];
     }),
+  ).toEqual([]);
+  // A public route may not be unverified, except while it waits here.
+  const waiting = new Set(baseline);
+  expect(
+    [...publicRouteIds()]
+      .filter((id) => effects.get(id) === "unverified" && !waiting.has(id))
+      .map((id) => `${id}: a public route may not be unverified`),
   ).toEqual([]);
   expect(
     runLedgerMembershipGuard({

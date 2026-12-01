@@ -52,7 +52,7 @@ const MCP_CONNECTOR_SETUP = {
 } as const satisfies Record<McpConnectorAuthType, CatalogueSetup>;
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the tool catalogue for the signed-in user's organization: curated " +

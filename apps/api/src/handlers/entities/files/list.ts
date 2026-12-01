@@ -154,7 +154,7 @@ const listFilesHandler = async function* ({
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List every document in a matter that has an uploaded file, oldest first " +

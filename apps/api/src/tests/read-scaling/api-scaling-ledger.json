@@ -721,12 +721,6 @@
       }
     },
     {
-      "id": "GET /v1/mcp/oauth/callback",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
       "id": "GET /v1/mcp/oauth/cli-client-metadata.json",
       "reason": {
         "type": "awaits-read-scenario"
@@ -1034,12 +1028,6 @@
     },
     {
       "id": "GET /v1/sharepoint/connection",
-      "reason": {
-        "type": "awaits-read-scenario"
-      }
-    },
-    {
-      "id": "GET /v1/sharepoint/oauth/callback",
       "reason": {
         "type": "awaits-read-scenario"
       }
@@ -2250,10 +2238,24 @@
       }
     },
     {
+      "id": "GET /v1/mcp/oauth/callback",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Stores the connection's tokens and deletes the OAuth state."
+      }
+    },
+    {
       "id": "GET /v1/me/data-exports/:exportId/download",
       "reason": {
         "type": "awaits-write-harness",
         "note": "Reads stored content; its one write is the delivery audit row. Still a read surface to measure."
+      }
+    },
+    {
+      "id": "GET /v1/sharepoint/oauth/callback",
+      "reason": {
+        "type": "awaits-write-harness",
+        "note": "Stores the connection's tokens, deletes the OAuth state and records an audit event."
       }
     },
     {

@@ -50,7 +50,7 @@ const toInfoSoudCourtsError = (error: unknown): HandlerError => {
 };
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   permissions: { workspace: ["read"] },
   accountAccess: ACCOUNT_ACCESS.sandbox,

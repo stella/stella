@@ -32,7 +32,7 @@ import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 const PREVIEW_READ_STEP = "provisionPreview.corpusAst";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   response: safePublicHandlerResponseSchemasWithStatusText(
     provisionPreviewSuccessResponseSchema,

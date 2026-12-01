@@ -4,7 +4,7 @@ import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { listClausesHandler, listClausesQuerySchema } from "./read";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the organization's clause library. Without q, clauses come back " +

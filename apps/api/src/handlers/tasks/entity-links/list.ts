@@ -13,7 +13,7 @@ const listEntityLinksParamsSchema = workspaceParams({
 
 const listEntityLinks = createSafeHandler(
   {
-    effect: "read",
+    effect: "unverified",
     contract: "patch",
     description:
       "List every link one task has, in both directions, each with the " +

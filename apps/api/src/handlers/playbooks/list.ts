@@ -7,7 +7,7 @@ import {
 } from "./read";
 
 const config = {
-  effect: "read",
+  effect: "unverified",
   contract: "patch",
   description:
     "List the organization's playbook definitions with cursor pagination, " +
