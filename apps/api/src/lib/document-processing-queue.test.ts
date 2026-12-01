@@ -936,8 +936,9 @@ describe("bounded search-index replay", () => {
       cause: providerFailure,
     });
 
+    // The run's attempt paths: the native extraction attempt, then the run.
     const processStart = queueSource.indexOf(
-      "export const processDocumentProcessingRun",
+      "const runNativeExtractionAttempt",
     );
     const processEnd = queueSource.indexOf("\nconst errorCode", processStart);
     const processSource = queueSource.slice(processStart, processEnd);

@@ -1163,6 +1163,84 @@ const admitOcrRunUnderPolicy = async ({
     : "stop";
 };
 
+/**
+ * One native-extraction attempt: extract and store the file's text and
+ * structure, index it and complete the run, or cancel the run when its
+ * source was superseded before or during the attempt.
+ */
+const runNativeExtractionAttempt = async ({
+  attemptSignal,
+  claimToken,
+  database,
+  executeExtraction,
+  run,
+  source,
+}: {
+  attemptSignal: AbortSignal;
+  claimToken: string;
+  database: typeof rootDb;
+  executeExtraction: typeof executeNativeExtraction;
+  run: typeof documentProcessingRuns.$inferSelect;
+  source: Awaited<ReturnType<typeof readCurrentDocumentSource>>;
+}): Promise<void> => {
+  if (!isCurrentNativeExtractionSource(run, source)) {
+    await markRunCancelled(database, run.id, claimToken, "source_superseded");
+    return;
+  }
+  const extractionOutcome = await executeExtraction({
+    database,
+    fileField: source.content,
+    lifecycleSignal: attemptSignal,
+    readSource: async (input) => {
+      if (input.maxBytes !== undefined) {
+        // Derivative reads use the bounded owner-client path. The key
+        // was built above from this run's authoritative tenant IDs.
+        return await readStoredFile(input);
+      }
+      return await readStoredFile({
+        key: input.key,
+        mimeType: input.mimeType,
+        signal: input.signal,
+        scope: {
+          organizationId: run.organizationId,
+          workspaceId: run.workspaceId,
+        },
+      });
+    },
+    run,
+  });
+  switch (extractionOutcome) {
+    case "persisted":
+    case "preserved":
+      break;
+    case "source_cancelled":
+      await markRunCancelled(database, run.id, claimToken, "source_superseded");
+      return;
+    default:
+      extractionOutcome satisfies never;
+      panic(`Unhandled extraction outcome: ${String(extractionOutcome)}`);
+  }
+  attemptSignal.throwIfAborted();
+  const persistedSource = await readCurrentDocumentSource({
+    database,
+    entityId: run.entityId,
+    fieldId: run.fieldId,
+    organizationId: run.organizationId,
+    workspaceId: run.workspaceId,
+  });
+  if (!isCurrentNativeExtractionSource(run, persistedSource)) {
+    await markRunCancelled(database, run.id, claimToken, "source_superseded");
+    return;
+  }
+  await indexDocumentProjectionAtJobBoundary({
+    indexEntity: async () =>
+      await upsertSearchDocument(run.entityId, { database }),
+  });
+  attemptSignal.throwIfAborted();
+  await completeDocumentProcessingRun({ claimToken, database, run });
+  return;
+};
+
 export const processDocumentProcessingRun = async (
   database: typeof rootDb,
   runId: SafeId<"documentProcessingRun">,
@@ -1354,83 +1432,17 @@ export const processDocumentProcessingRun = async (
         workspaceId: run.workspaceId,
       });
       switch (run.kind) {
-        case "native-extraction": {
-          if (!isCurrentNativeExtractionSource(run, source)) {
-            await markRunCancelled(
-              database,
-              run.id,
-              claimToken,
-              "source_superseded",
-            );
-            return;
-          }
-          const extractionOutcome = await (
-            dependencies.executeNativeExtraction ?? executeNativeExtraction
-          )({
+        case "native-extraction":
+          await runNativeExtractionAttempt({
+            attemptSignal,
+            claimToken,
             database,
-            fileField: source.content,
-            lifecycleSignal: attemptSignal,
-            readSource: async (input) => {
-              if (input.maxBytes !== undefined) {
-                // Derivative reads use the bounded owner-client path. The key
-                // was built above from this run's authoritative tenant IDs.
-                return await readStoredFile(input);
-              }
-              return await readStoredFile({
-                key: input.key,
-                mimeType: input.mimeType,
-                signal: input.signal,
-                scope: {
-                  organizationId: run.organizationId,
-                  workspaceId: run.workspaceId,
-                },
-              });
-            },
+            executeExtraction:
+              dependencies.executeNativeExtraction ?? executeNativeExtraction,
             run,
+            source,
           });
-          switch (extractionOutcome) {
-            case "persisted":
-            case "preserved":
-              break;
-            case "source_cancelled":
-              await markRunCancelled(
-                database,
-                run.id,
-                claimToken,
-                "source_superseded",
-              );
-              return;
-            default:
-              extractionOutcome satisfies never;
-              panic(
-                `Unhandled extraction outcome: ${String(extractionOutcome)}`,
-              );
-          }
-          attemptSignal.throwIfAborted();
-          const persistedSource = await readCurrentDocumentSource({
-            database,
-            entityId: run.entityId,
-            fieldId: run.fieldId,
-            organizationId: run.organizationId,
-            workspaceId: run.workspaceId,
-          });
-          if (!isCurrentNativeExtractionSource(run, persistedSource)) {
-            await markRunCancelled(
-              database,
-              run.id,
-              claimToken,
-              "source_superseded",
-            );
-            return;
-          }
-          await indexDocumentProjectionAtJobBoundary({
-            indexEntity: async () =>
-              await upsertSearchDocument(run.entityId, { database }),
-          });
-          attemptSignal.throwIfAborted();
-          await completeDocumentProcessingRun({ claimToken, database, run });
           return;
-        }
         case "structure": {
           const structureOutcome = (
             await (dependencies.executeStructureRun ?? executeStructureRun)({
