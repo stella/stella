@@ -6,6 +6,7 @@ import { LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT } from "@stll/api-contract/le
 import { PUBLIC_LEGISLATION_PAGE_COUNTRIES } from "@stll/api-contract/legislation-publication";
 import {
   isStatuteSlug,
+  STATUTE_ADDRESS_AMBIGUOUS,
   STATUTE_SLUG_MAX_LENGTH,
 } from "@stll/api-contract/statute-route";
 
@@ -96,11 +97,9 @@ export const readStatuteBySlugHandler = async ({
   const asOf = query.asOf;
 
   const resolved = await legislationDb(async (tx) => {
-    // The segment is not unique by itself: a Work's consolidations all carry
-    // it. Ordering makes the pick deterministic, so two identically named
-    // Works in one jurisdiction always resolve to the same one rather than
-    // to whatever the planner returned first.
-    const [work] = await tx
+    // Expressions share one address, but distinct Works cannot answer for
+    // each other when a legacy address has more than one owner.
+    const works = await tx
       .select({
         sourceId: legislationDocuments.sourceId,
         eli: legislationDocuments.eli,
@@ -118,9 +117,21 @@ export const readStatuteBySlugHandler = async ({
           publishedLegislationDocumentFor("pages"),
         ),
       )
-      .orderBy(asc(legislationDocuments.eli), asc(legislationDocuments.id))
-      .limit(1);
-
+      .groupBy(
+        legislationDocuments.sourceId,
+        legislationDocuments.eli,
+        legislationDocuments.language,
+      )
+      .orderBy(
+        asc(legislationDocuments.eli),
+        asc(legislationDocuments.sourceId),
+        asc(legislationDocuments.language),
+      )
+      .limit(2);
+    if (works.length > 1) {
+      return { type: STATUTE_ADDRESS_AMBIGUOUS } as const;
+    }
+    const [work] = works;
     if (work === undefined) {
       return { type: "unknown-work" } as const;
     }
@@ -173,6 +184,12 @@ export const readStatuteBySlugHandler = async ({
       : ({ type: "expression", id: promulgated } as const);
   });
 
+  if (resolved.type === STATUTE_ADDRESS_AMBIGUOUS) {
+    return status(409, {
+      type: STATUTE_ADDRESS_AMBIGUOUS,
+      message: "Multiple legislation works share this address",
+    });
+  }
   if (resolved.type === "unknown-work") {
     return status(404, { message: "Legislation document not found" });
   }

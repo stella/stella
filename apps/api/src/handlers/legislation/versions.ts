@@ -8,6 +8,7 @@ import type { PublicCountrySurface } from "@stll/api-contract/public-country-cap
 import { servedStatuteVersionChanges } from "@stll/api-contract/statute-version-changes";
 
 import { legislationDocuments } from "@/api/db/schema";
+import { readAmendmentAddresses } from "@/api/handlers/legislation/amendment-addresses";
 import {
   projectStatuteAmendments,
   projectStatuteVersion,
@@ -208,6 +209,11 @@ export const listStatuteVersionsHandler = async ({
             limit: LEGISLATION_AMENDMENT_PAGE_MAX,
             effectiveDates: [...amendmentOwnerByOpeningDate.keys()],
           });
+    const amendmentAddresses = await readAmendmentAddresses(
+      tx,
+      amendments.items.map((row) => row.amendingEli),
+      work.language,
+    );
     // Total over the returned versions: every owner is one of them, so a
     // missing entry is a bug, not an empty list.
     const amendmentsByOwner = new Map<
@@ -253,6 +259,7 @@ export const listStatuteVersionsHandler = async ({
             // The actor comes from an explicit publisher relation; multiple acts
             // starting on one day remain separate effects in that day's wording.
             amendedBy: projectStatuteAmendments({
+              addresses: amendmentAddresses,
               snapshot,
               page: {
                 ...amendments,

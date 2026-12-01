@@ -3,8 +3,12 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import type { ScopedDb } from "@/api/db/safe-db";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import { LegislationAddressCollision } from "@/api/handlers/legislation/address-owner";
+import { readAmendmentAddresses } from "@/api/handlers/legislation/amendment-addresses";
 import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
 import {
   LEGISLATION_WRITER_CONTRACT,
@@ -14,6 +18,7 @@ import type {
   LegislationCorpusDependencies,
   ProcessLegislationResult,
 } from "@/api/handlers/legislation/ingestion";
+import { backfillStatuteSlugsPage } from "@/api/handlers/legislation/slug-backfill";
 import { toSafeId } from "@/api/lib/branded-types";
 import { planCorpusDocumentWrite } from "@/api/lib/legal-search/corpus-storage";
 import type {
@@ -209,7 +214,7 @@ const readAddress = async ({
   country = "CZE",
 }: {
   slug: string;
-  asOf: string;
+  asOf?: string;
   country?: "CZE" | "SVK";
 }) =>
   await readStatuteBySlugHandler({
@@ -219,7 +224,7 @@ const readAddress = async ({
         async (tx) => await read(asTestRaw(tx)),
       ),
     params: { slug },
-    query: { country, asOf },
+    query: { country, ...(asOf === undefined ? {} : { asOf }) },
   });
 
 describe("legislation writer identity", () => {
@@ -265,6 +270,9 @@ describe("legislation writer identity", () => {
     expect(
       await readAddress({ slug: oldAddress.slug, asOf: "2025-06-01" }),
     ).toMatchObject({ id: next.id });
+    expect(await readAddress({ slug: oldAddress.slug })).toMatchObject({
+      id: next.id,
+    });
     expect(filled.id).toBe(first.id);
     expect(filled.skipped).toBe(false);
     const rows = await db
@@ -377,6 +385,188 @@ describe("legislation writer identity", () => {
       { id: first.id, slug: "502-2040-sb-first-name" },
       { id: next.id, slug: "502-2040-sb-second-name" },
     ]);
+  });
+
+  test("address ownership refuses a different Work with the same folded candidate", async () => {
+    const input = version({
+      act: "2040/504",
+      validFrom: "2024-01-01",
+      title: "Shared title",
+    });
+    const first = await store(input);
+    const other = {
+      ...input,
+      eli: "https://example.test/other/eli/cz/sb/2040/504",
+    };
+    expect(await rejectionOf(store(other))).toBeInstanceOf(
+      LegislationAddressCollision,
+    );
+    expect(
+      await readAddress({ slug: "504-2040-sb-shared-title" }),
+    ).toMatchObject({ id: first.id });
+    expect(
+      await db
+        .select({ id: legislationDocuments.id })
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.eli, other.eli)),
+    ).toHaveLength(0);
+  });
+
+  test("a legacy address with different Work owners returns typed ambiguity", async () => {
+    const first = await store(
+      version({
+        act: "2040/505",
+        validFrom: "2024-01-01",
+        title: "First owner",
+      }),
+    );
+    const second = await store(
+      version({
+        act: "2040/506",
+        validFrom: "2024-01-01",
+        title: "Second owner",
+      }),
+    );
+    await db
+      .update(legislationDocuments)
+      .set({ slug: "505-2040-sb-first-owner" })
+      .where(eq(legislationDocuments.id, second.id));
+    expect(
+      await readAddress({ slug: "505-2040-sb-first-owner" }),
+    ).toMatchObject({
+      code: 409,
+      response: { type: "ambiguous-statute-address" },
+    });
+    expect(first.id).not.toBe(second.id);
+  });
+
+  test("null-slug backfill inherits an existing Work address", async () => {
+    const first = await store(
+      version({
+        act: "2040/507",
+        validFrom: "2024-01-01",
+        title: "Original owner",
+      }),
+    );
+    const second = await store(
+      version({
+        act: "2040/507",
+        validFrom: "2025-01-01",
+        title: "Later title",
+      }),
+    );
+    await db
+      .update(legislationDocuments)
+      .set({ slug: null })
+      .where(eq(legislationDocuments.id, second.id));
+    const page = await backfillStatuteSlugsPage({
+      db: scopedDb,
+      after: null,
+      size: 100,
+    });
+    expect(page.unwrap()).toMatchObject({ written: 1, failed: 0 });
+    expect(
+      await readAddress({ slug: "507-2040-sb-original-owner" }),
+    ).toMatchObject({ id: second.id });
+    expect(
+      await readAddress({
+        slug: "507-2040-sb-original-owner",
+        asOf: "2024-06-01",
+      }),
+    ).toMatchObject({ id: first.id });
+  });
+
+  test("new expressions inherit the current sitemap owner while legacy aliases stay open", async () => {
+    const first = await store(
+      version({
+        act: "2040/508",
+        validFrom: "2024-01-01",
+        title: "First name",
+      }),
+    );
+    const second = await store(
+      version({
+        act: "2040/508",
+        validFrom: "2025-01-01",
+        title: "Second name",
+      }),
+    );
+    await db
+      .update(legislationDocuments)
+      .set({ slug: "508-2040-sb-second-name" })
+      .where(eq(legislationDocuments.id, second.id));
+    const third = await store(
+      version({
+        act: "2040/508",
+        validFrom: "2026-01-01",
+        title: "Third name",
+      }),
+    );
+    for (const slug of ["508-2040-sb-first-name", "508-2040-sb-second-name"]) {
+      expect(await readAddress({ slug })).toMatchObject({
+        id: third.id,
+        slug: "508-2040-sb-second-name",
+      });
+      expect(await readAddress({ slug, asOf: "2024-06-01" })).toMatchObject({
+        id: first.id,
+      });
+    }
+  });
+
+  test("an amendment ELI resolves to the stored named address", async () => {
+    const stored = await store(
+      version({
+        act: "2040/510",
+        validFrom: "2024-01-01",
+        title: "Amending title",
+      }),
+    );
+    const addresses = await withPublicLawReaderRole(
+      db,
+      async (tx) =>
+        await readAmendmentAddresses(
+          asTestRaw(tx),
+          ["eli/cz/sb/2040/510", "/eli/cz/sb/2040/510"],
+          "cs",
+        ),
+    );
+    for (const identifier of ["eli/cz/sb/2040/510", "/eli/cz/sb/2040/510"]) {
+      expect(addresses.get(identifier)).toBe(
+        "/law/cze/statutes/510-2040-sb-amending-title",
+      );
+    }
+    expect(
+      await readAddress({ slug: "510-2040-sb-amending-title" }),
+    ).toMatchObject({ id: stored.id });
+    expect(addresses.has("eli/cz/sb/2040/999")).toBe(false);
+  });
+
+  test("concurrent expressions reuse the address already owned by their Work", async () => {
+    await store(
+      version({
+        act: "2040/509",
+        validFrom: "2024-01-01",
+        title: "Original owner",
+      }),
+    );
+    const inputs = ["2025-01-01", "2026-01-01"].map((validFrom) =>
+      version({ act: "2040/509", validFrom, title: `Title ${validFrom}` }),
+    );
+    const stored = await Promise.all(
+      inputs.map(async (input) => await store(input)),
+    );
+    expect(
+      await readAddress({
+        slug: "509-2040-sb-original-owner",
+        asOf: "2026-06-01",
+      }),
+    ).toMatchObject({ id: stored[1]?.id });
+    expect(
+      await db
+        .selectDistinct({ slug: legislationDocuments.slug })
+        .from(legislationDocuments)
+        .where(eq(legislationDocuments.eli, "eli/cz/sb/2040/509")),
+    ).toEqual([{ slug: "509-2040-sb-original-owner" }]);
   });
 
   test("a row stored without an id is adopted in place and keeps its UUID", async () => {

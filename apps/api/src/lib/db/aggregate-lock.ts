@@ -1530,6 +1530,12 @@ const advisoryResource = (options: AdvisoryIdentityOptions) => {
         first: sql`${ORGANIZATION_OBJECT_INTENT_LOCK_NAMESPACE}::integer`,
         ...hashedId(options),
       };
+    case "legislationAddress":
+      return {
+        first: sql`${0x0f_10_cc_ba}::integer`,
+        second: sql`hashtext(${JSON.stringify([options.id.country, options.id.slug])})`,
+        order: [options.aggregate, options.id.country, options.id.slug],
+      };
     case "legislationAmendmentWork":
       return {
         first: sql`${0x0f_10_cc_ad}::integer`,

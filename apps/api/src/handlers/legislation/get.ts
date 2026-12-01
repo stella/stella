@@ -15,6 +15,7 @@ import {
   legislationDocuments,
   legislationSources,
 } from "@/api/db/schema";
+import { readAmendmentAddresses } from "@/api/handlers/legislation/amendment-addresses";
 import {
   statuteCitationCaseCount,
   statuteCitationCountStateJoin,
@@ -140,7 +141,12 @@ export const readPublicLegislationHandler = async (
       limit: LEGISLATION_AMENDMENT_PAGE_MAX,
       effectiveAfter: todayFor(legalDayTimeZone(country)).toString(),
     });
-    return projectStatuteAmendments({ page, snapshot });
+    const addresses = await readAmendmentAddresses(
+      tx,
+      page.items.map((row) => row.amendingEli),
+      document.language,
+    );
+    return projectStatuteAmendments({ page, snapshot, addresses });
   });
 
   const {

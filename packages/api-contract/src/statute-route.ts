@@ -17,6 +17,7 @@ import { decodeUuidSuffix, encodeCompactUuid } from "@stll/uuid-codec";
  */
 export const STATUTE_SLUG_PATTERN = "^[a-z0-9]+(-[a-z0-9]+)*$";
 export const STATUTE_SLUG_MAX_LENGTH = 256;
+export const STATUTE_ADDRESS_AMBIGUOUS = "ambiguous-statute-address";
 const STATUTE_SLUG_REGEX = new RegExp(STATUTE_SLUG_PATTERN, "u");
 
 /**
@@ -41,7 +42,8 @@ const ID_ROUTE_PARAM_FALLBACK_PREFIX = "statute";
 /**
  * ELIs end in `/<collection>/<year>/<number>` (`/eli/cz/sb/2012/89`), the
  * same tail the act-number lookup matches on. That triple is the citation a
- * lawyer reads the act by, and it identifies the Work within a jurisdiction.
+ * lawyer reads the act by. Transactional address ownership distinguishes
+ * Works whose full ELI or source differs despite the same citation tail.
  */
 const ELI_CITATION_REGEX = /\/([a-z0-9]{1,32})\/(\d{4})\/(\d{1,6})$/u;
 const NON_ASCII_ALPHANUMERIC = /[^a-z0-9]/gu;

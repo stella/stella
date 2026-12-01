@@ -1,15 +1,5 @@
 import { panic, Result } from "better-result";
-import {
-  and,
-  asc,
-  desc,
-  eq,
-  gt,
-  isNotNull,
-  isNull,
-  lt,
-  sql,
-} from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -28,6 +18,7 @@ import type { SliceCoverage } from "@stll/case-law-ingestion-core/ingestion-type
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import { resolveLegislationAddressesTx } from "@/api/handlers/legislation/address-owner";
 import { restrictLegislationDocumentUrls } from "@/api/handlers/legislation/ingestion/outbound-urls";
 import {
   LEGISLATION_CORPUS_DEPENDENCIES,
@@ -698,15 +689,14 @@ const commitLegislationVersion = async ({
       row !== undefined &&
       row.contentHash !== revision.contentHash;
     const revisionValues = revision.values(sourceRaw);
-    let slug = row?.slug ?? null;
-    if (slug === null) {
-      const [address] = await tx
-        .select({ slug: legislationDocuments.slug })
-        .from(legislationDocuments)
-        .where(and(workOf(input), isNotNull(legislationDocuments.slug)))
-        .orderBy(asc(legislationDocuments.id))
-        .limit(1);
-      slug = address?.slug ?? revisionValues.slug;
+    const [slug] = await resolveLegislationAddressesTx(tx, [
+      {
+        ...input,
+        existingSlug: row?.slug ?? null,
+      },
+    ]);
+    if (slug === undefined) {
+      panic("Legislation address assignment is missing");
     }
     const decidedValues = {
       ...revisionValues,

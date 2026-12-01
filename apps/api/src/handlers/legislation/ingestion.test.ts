@@ -27,6 +27,7 @@ import type {
 } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { WriteRawSourcePayload } from "@/api/lib/legal-search/raw-source-storage";
 import { logger } from "@/api/lib/observability/logger";
+import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
 
 // Validates the legislation ingestion entry: store + upsert + source-hash
@@ -72,10 +73,8 @@ beforeAll(
       },
     ]);
 
-    // Test shim: run each scopedDb callback directly against the pglite db.
-    // oxlint-disable-next-line typescript/no-unsafe-type-assertion -- test-only ScopedDb shim
-    scopedDb = ((fn: (tx: unknown) => unknown) =>
-      fn(db)) as unknown as ScopedDb;
+    scopedDb = async (fn) =>
+      await db.transaction(async (tx) => await fn(asTestRaw(tx)));
   },
   { timeout: 30_000 },
 );
