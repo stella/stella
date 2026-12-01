@@ -58,15 +58,14 @@ import type {
  * closed value plus rejected ones; the desktop's serde types round-trip the
  * same file, so either side drifting fails its tests.
  */
-export const DESKTOP_RUNNER_PROTOCOL = { current: 3, minimum: 2 } as const;
+export const DESKTOP_RUNNER_PROTOCOL = { current: 4, minimum: 3 } as const;
 
 /**
- * The first protocol with `run.site_grants`. A desktop on an older one keeps
- * the website approvals its runs started with and is never sent a change.
- * Once a desktop release that speaks this protocol is published, `minimum`
- * rises to it and this boundary goes.
+ * The first protocol with completion runs (`run.start` of kind
+ * `completion`). A desktop on an older one is never sent one; a newer one is
+ * sent one only for a harness that reports `completion`.
  */
-export const DESKTOP_RUNNER_SITE_GRANTS_PROTOCOL = 3;
+export const DESKTOP_RUNNER_COMPLETION_PROTOCOL = 4;
 
 /**
  * How many checkpoints a computer keeps per folder, newest first: the API
@@ -259,6 +258,8 @@ export const DESKTOP_RUNNER_HARNESS_UNAVAILABLE_REASONS = [
  * `fork`: a run continues a session from a boundary an earlier run reported
  * (`run.start.harnessForkBoundary`) as a new session, leaving that one as it
  * was.
+ * `completion`: the harness answers a completion run: one non-interactive
+ * turn with its tools off and no network beyond its model.
  */
 export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "approvals",
@@ -267,6 +268,7 @@ export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "image_input",
   "steer",
   "fork",
+  "completion",
 ] as const;
 export type DesktopRunnerHarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];
@@ -362,11 +364,36 @@ const DESKTOP_RUNNER_UNCOMPLETED_RUN_OUTCOMES =
   );
 
 /**
- * A local run's sandbox. The network is open and file writes stay inside the
- * run workspace; workspace data is reachable only through the run's MCP token.
+ * A local run's sandbox. A chat run's network is `open` and its file writes
+ * stay inside the run workspace (`workspace`); workspace data is reachable
+ * only through the run's MCP token. A completion run reaches nothing beyond
+ * its model (`closed`) and no files at all (`none`).
  */
-export const DESKTOP_RUNNER_NETWORK_POLICIES = ["open"] as const;
-export const DESKTOP_RUNNER_FS_POLICIES = ["workspace"] as const;
+export const DESKTOP_RUNNER_NETWORK_POLICIES = ["open", "closed"] as const;
+export const DESKTOP_RUNNER_FS_POLICIES = ["workspace", "none"] as const;
+type DesktopRunnerNetworkPolicy =
+  (typeof DESKTOP_RUNNER_NETWORK_POLICIES)[number];
+type DesktopRunnerFsPolicy = (typeof DESKTOP_RUNNER_FS_POLICIES)[number];
+
+/** The sandbox of each run kind; a run of one kind never gets another's. */
+export const DESKTOP_RUNNER_RUN_SANDBOX = {
+  chat: { network: "open", fs: "workspace" },
+  completion: { network: "closed", fs: "none" },
+} as const satisfies Record<
+  "chat" | "completion",
+  { network: DesktopRunnerNetworkPolicy; fs: DesktopRunnerFsPolicy }
+>;
+
+/**
+ * What a run is. `chat`: a chat turn, with its tools, its folder and the
+ * run's MCP token. `completion`: one non-interactive turn that answers the
+ * messages it is given, with no tools, folder, token or approvals; its final
+ * message is the answer, which the API validates against `outputSchema`.
+ */
+export const DESKTOP_RUNNER_RUN_KINDS = ["chat", "completion"] as const;
+
+/** UTF-16 code units of a completion run's serialized `outputSchema`. */
+export const DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH = 65_536;
 
 export {
   DESKTOP_RUNNER_APPROVAL_MODES,
@@ -468,6 +495,7 @@ const tokenSchema = v.pipe(
 );
 
 const reasoningEffortSchema = v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS);
+const instructionsSchema = v.pipe(v.string(), v.maxLength(65_536));
 
 const harnessModelSchema = v.object({
   id: modelIdSchema,
@@ -880,6 +908,26 @@ export type DesktopRunnerDesktopMessage = v.InferOutput<
   typeof desktopRunnerDesktopMessageSchema
 >;
 
+const runMessagesSchema = v.pipe(
+  v.array(modelMessageSchema),
+  v.minLength(1),
+  v.maxLength(MAX_RUN_MESSAGES),
+);
+
+/** A JSON Schema object the answer of a completion run must match. */
+const outputSchemaSchema = v.pipe(
+  v.custom<Record<string, unknown>>(
+    (input) =>
+      typeof input === "object" && input !== null && !Array.isArray(input),
+    "The output schema is an object",
+  ),
+  v.check(
+    (schema) =>
+      JSON.stringify(schema).length <= DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH,
+    "The output schema fits its bound",
+  ),
+);
+
 export const desktopRunnerServerMessageSchema = v.variant("type", [
   v.object({
     type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.welcome),
@@ -908,66 +956,91 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
       v.maxValue(MAX_RECONNECT_DELAY_MS),
     ),
   }),
-  v.object({
-    type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.runStart),
-    runId: runIdSchema,
-    /** The folder the run works in; a chat's runs share one, so files stay between turns. */
-    folderId: v.pipe(v.string(), v.uuid()),
-    /**
-     * A folder the member linked on the computer, which the run works in
-     * instead; the computer alone knows its path. `null` for the chat's own,
-     * which a command queued before the field existed reads as.
-     */
-    linkedFolderId: v.optional(v.nullable(v.pipe(v.string(), v.uuid())), null),
-    harness: harnessSchema,
-    harnessVersion: desktopVersionSchema,
-    model: modelIdSchema,
-    /**
-     * The effort the run asks the model for, one the desktop reported for
-     * it; `null` leaves it to the harness.
-     */
-    // Absent only in a command queued before this field existed; make it
-    // required once no queued row can predate it (a day after deploy).
-    reasoningEffort: v.optional(v.nullable(reasoningEffortSchema), null),
-    /** The session to resume, from an earlier run's `run.finished`. */
-    harnessSessionId: harnessSessionIdSchema,
-    /**
-     * Set only with `harnessSessionId`, and only for a harness that reports
-     * `fork`: the run continues that session as a new one holding what it
-     * held through this boundary (an earlier run's `harnessBoundary`), and
-     * the session itself stays as it was. `null` resumes it whole; a
-     * command queued before the field existed reads as that.
-     */
-    harnessForkBoundary: v.optional(v.nullable(harnessBoundarySchema), null),
-    instructions: v.pipe(v.string(), v.maxLength(65_536)),
-    messages: v.pipe(
-      v.array(modelMessageSchema),
-      v.minLength(1),
-      v.maxLength(MAX_RUN_MESSAGES),
-    ),
-    attachments: v.pipe(
-      v.array(desktopRunnerAttachmentSchema),
-      v.maxLength(MAX_RUN_ATTACHMENTS),
-    ),
-    policy: v.object({
-      network: v.picklist(DESKTOP_RUNNER_NETWORK_POLICIES),
-      fs: v.picklist(DESKTOP_RUNNER_FS_POLICIES),
-      approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
+  v.variant("kind", [
+    v.object({
+      type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.runStart),
+      /** Absent in every chat run: a desktop before completion runs reads none. */
+      kind: v.optional(v.literal("chat")),
+      runId: runIdSchema,
+      /** The folder the run works in; a chat's runs share one, so files stay between turns. */
+      folderId: v.pipe(v.string(), v.uuid()),
       /**
-       * The websites the member always allows browser steps on, as stored
-       * when the run started: a step the level would ask about runs there
-       * without asking (`decideBrowserStep`). Absent means none, as in a
-       * command queued before the field existed.
+       * A folder the member linked on the computer, which the run works in
+       * instead; the computer alone knows its path. `null` for the chat's own,
+       * which a command queued before the field existed reads as.
        */
-      browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
+      linkedFolderId: v.optional(
+        v.nullable(v.pipe(v.string(), v.uuid())),
+        null,
+      ),
+      harness: harnessSchema,
+      harnessVersion: desktopVersionSchema,
+      model: modelIdSchema,
+      /**
+       * The effort the run asks the model for, one the desktop reported for
+       * it; `null` leaves it to the harness.
+       */
+      // Absent only in a command queued before this field existed; make it
+      // required once no queued row can predate it (a day after deploy).
+      reasoningEffort: v.optional(v.nullable(reasoningEffortSchema), null),
+      /** The session to resume, from an earlier run's `run.finished`. */
+      harnessSessionId: harnessSessionIdSchema,
+      /**
+       * Set only with `harnessSessionId`, and only for a harness that reports
+       * `fork`: the run continues that session as a new one holding what it
+       * held through this boundary (an earlier run's `harnessBoundary`), and
+       * the session itself stays as it was. `null` resumes it whole; a
+       * command queued before the field existed reads as that.
+       */
+      harnessForkBoundary: v.optional(v.nullable(harnessBoundarySchema), null),
+      instructions: instructionsSchema,
+      messages: runMessagesSchema,
+      attachments: v.pipe(
+        v.array(desktopRunnerAttachmentSchema),
+        v.maxLength(MAX_RUN_ATTACHMENTS),
+      ),
+      policy: v.object({
+        network: v.literal("open"),
+        fs: v.literal("workspace"),
+        approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
+        /**
+         * The websites the member always allows browser steps on, as stored
+         * when the run started: a step the level would ask about runs there
+         * without asking (`decideBrowserStep`). Absent means none, as in a
+         * command queued before the field existed.
+         */
+        browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
+      }),
+      mcp: v.object({
+        serverName: v.pipe(v.string(), v.regex(/^[a-z][a-z\d_]{0,63}$/u)),
+        url: v.pipe(v.string(), v.maxLength(2048), v.url()),
+        token: tokenSchema,
+        expiresAt: instantSchema,
+      }),
     }),
-    mcp: v.object({
-      serverName: v.pipe(v.string(), v.regex(/^[a-z][a-z\d_]{0,63}$/u)),
-      url: v.pipe(v.string(), v.maxLength(2048), v.url()),
-      token: tokenSchema,
-      expiresAt: instantSchema,
+    /**
+     * A completion run, sent only on `DESKTOP_RUNNER_COMPLETION_PROTOCOL` and
+     * only for a harness that reports `completion`: one turn over `messages`,
+     * with no session, folder, files, MCP token or approvals. Its final
+     * message is the answer: JSON matching `outputSchema` when one is given.
+     */
+    v.object({
+      type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.runStart),
+      kind: v.literal("completion"),
+      runId: runIdSchema,
+      harness: harnessSchema,
+      harnessVersion: desktopVersionSchema,
+      model: modelIdSchema,
+      reasoningEffort: v.nullable(reasoningEffortSchema),
+      instructions: instructionsSchema,
+      messages: runMessagesSchema,
+      outputSchema: v.optional(outputSchemaSchema),
+      policy: v.object({
+        network: v.literal("closed"),
+        fs: v.literal("none"),
+      }),
     }),
-  }),
+  ]),
   /**
    * A user message for the run's running turn, sent only to a harness that
    * reports `steer`; its content is the message's text. The desktop answers

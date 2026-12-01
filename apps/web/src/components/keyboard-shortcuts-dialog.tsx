@@ -81,8 +81,11 @@ const ShortcutGroupSection = ({ group }: ShortcutGroupSectionProps) => {
 
   return (
     <section aria-labelledby={headingId}>
+      {/* Rendered as authored: a category can name the brand, which is
+          always lowercase, and CSS casing would also override each locale's
+          own capitalization. */}
       <h3
-        className="text-muted-foreground mb-2 text-xs font-medium tracking-wide uppercase"
+        className="text-muted-foreground mb-2 text-xs font-medium"
         id={headingId}
       >
         {t(group.categoryKey)}

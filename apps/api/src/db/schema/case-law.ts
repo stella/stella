@@ -118,7 +118,13 @@ import {
   publishedCaseLawDecisionSqlFor,
   unredactedCaseLawDecisionFor,
 } from "@/api/lib/case-law/published-decisions-sql";
-import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
+import {
+  CASE_LAW_LISTED_DATE_INDEXES,
+  DECISION_SOURCE_REDISTRIBUTION,
+  type DecisionSourceRedistribution,
+  listedCaseLawDecisionFor,
+  redistributableCaseLawSourceFor,
+} from "@/api/lib/case-law/redistribution-sql";
 import type {
   CaseLawResearchAnswerRun,
   CaseLawResearchColumnContent,
@@ -473,6 +479,24 @@ export const caseLawSources = p.pgTable(
     // permitting unrelated checkpoint updates on legacy malformed rows.
     descriptor: jsonb().$type<CorpusSourceDescriptor>(),
     /**
+     * Advances whenever the descriptor's redistribution policy changes; a
+     * migration-owned trigger owns it. With the mirrored epoch below it tells
+     * the decisions' mirror of the policy (`source_redistribution`) that a
+     * change is unfollowed, including one undone since.
+     */
+    redistributionEpoch: p
+      .bigint("redistribution_epoch", { mode: "number" })
+      .default(1)
+      .notNull(),
+    /**
+     * The redistribution epoch every decision of the source mirrors. The
+     * mirror job advances it once it has walked the source's decisions.
+     */
+    redistributionMirroredEpoch: p
+      .bigint("redistribution_mirrored_epoch", { mode: "number" })
+      .default(0)
+      .notNull(),
+    /**
      * How many decisions the publisher itself reports holding, with when it
      * was observed and where the number came from. Held-vs-total coverage is
      * otherwise uncomputable for a publisher that exposes no cheap count.
@@ -763,6 +787,43 @@ const publishedLanguageDateIndex = (
     .where(publishedCaseLawDecisionFor(t));
 
 /**
+ * The public listing's three walks (the country, one court, one language),
+ * each newest or oldest first by the same key as the published walks above,
+ * but holding only the rows the listing may show. The published indexes also
+ * hold a withheld source's decisions, which a walk reads and drops one by
+ * one, so its reads grow with them; these hold none.
+ */
+const listedDateIndexes = (
+  t: PublishedCourtDateColumns & {
+    language: PgColumn;
+    sourceRedistribution: PgColumn;
+  },
+) => [
+  p
+    .index(CASE_LAW_LISTED_DATE_INDEXES.country)
+    .on(t.country, sql`coalesce(${t.decisionDate}, '-infinity'::date)`, t.id)
+    .where(listedCaseLawDecisionFor(t)),
+  p
+    .index(CASE_LAW_LISTED_DATE_INDEXES.court)
+    .on(
+      t.country,
+      t.court,
+      sql`coalesce(${t.decisionDate}, '-infinity'::date)`,
+      t.id,
+    )
+    .where(listedCaseLawDecisionFor(t)),
+  p
+    .index(CASE_LAW_LISTED_DATE_INDEXES.language)
+    .on(
+      t.country,
+      t.language,
+      sql`coalesce(${t.decisionDate}, '-infinity'::date)`,
+      t.id,
+    )
+    .where(listedCaseLawDecisionFor(t)),
+];
+
+/**
  * The resolver's candidate lookup, answered entirely from the index. The key
  * alone finds the candidates; jurisdiction and date are what decide between
  * them, and the target id is what gets written. Carrying all four keeps the
@@ -1005,6 +1066,18 @@ export const caseLawDecisions = p.pgTable(
     }),
     sourceObservationHash: p.varchar("source_observation_hash", { length: 64 }),
     redactedAt: timestamptz("redacted_at"),
+    /**
+     * The decision's source's redistribution policy, mirrored so a public
+     * walk's index can leave a withheld source's rows out. A migration-owned
+     * trigger derives it on every insert and source change; when the policy
+     * changes, the mirror job rewrites the source's rows in governed batches.
+     * Readers still join the source's own policy for what they serve.
+     */
+    sourceRedistribution: p
+      .varchar("source_redistribution", { length: 16 })
+      .$type<DecisionSourceRedistribution>()
+      .default(DECISION_SOURCE_REDISTRIBUTION.allowed)
+      .notNull(),
     corpusMirrorStatus: p
       .varchar("corpus_mirror_status", {
         length: 16,
@@ -1218,6 +1291,7 @@ export const caseLawDecisions = p.pgTable(
       .on(t.country, sql`coalesce(${t.decisionDate}, '-infinity'::date)`, t.id)
       .where(publishedCaseLawDecisionFor(t)),
     publishedLanguageDateIndex(t),
+    ...listedDateIndexes(t),
     p
       .index("case_law_decisions_source_generation_cursor_idx")
       .on(t.sourceId, t.createdAt, t.id),
@@ -1384,6 +1458,15 @@ export const caseLawDecisions = p.pgTable(
     // and an empty string would make every such decision a candidate for
     // every such citation.
     p.check("decisions_citation_key_non_empty", sql`${t.citationKey} <> ''`),
+    p.check(
+      "case_law_decisions_source_redistribution_values",
+      sql`${t.sourceRedistribution} IN (${sql.join(
+        Object.values(DECISION_SOURCE_REDISTRIBUTION).map((value) =>
+          sql.raw(`'${value}'`),
+        ),
+        sql`, `,
+      )})`,
+    ),
     ...globalCaseLawPolicies(),
     // Neither reader role holds a policy here: both read decisions through
     // the published and unredacted views, which own their row filters.

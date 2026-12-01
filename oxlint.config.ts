@@ -5813,6 +5813,7 @@ const config = defineConfig({
         "apps/api/src/handlers/case-law/ingestion/parsers/**/*.ts",
         "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
         "packages/case-law-adapters/src/**/*.ts",
+        "packages/case-law-parsers/src/**/*.ts",
         "apps/api/src/lib/legal-search/parsers/**/*.ts",
         ".oxlint-plugins/__fixtures__/no-raw-parser-html.fixture.ts",
       ],
@@ -6427,6 +6428,9 @@ const config = defineConfig({
               // environment before any app module loads; the web app's env
               // contract is the Vite build, not this process.
               "apps/web/src/runtime.ts",
+              // The server entry's render bound is an operational setting of
+              // the server process, read once when the entry loads.
+              "apps/web/src/ssr-admission.server.ts",
               // dispatch.ts is imported transitively by the chat tool
               // catalogue from contexts that do not run full env
               // validation (workers, scripts, tests). Reading
@@ -8528,7 +8532,9 @@ const config = defineConfig({
       },
     },
     {
-      files: ["apps/web/src/routes/_protected.settings/**/*.{ts,tsx}"],
+      // Every surface that renders a SettingsRow: web, desktop and the
+      // shared packages, so an on/off setting reads the same everywhere.
+      files: ["apps/**/*.tsx", "packages/**/*.tsx"],
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "**/__tests__/**",

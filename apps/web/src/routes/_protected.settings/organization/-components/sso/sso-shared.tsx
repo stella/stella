@@ -2,7 +2,8 @@ import type { ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
-import type { SsoProtocol } from "@stll/api-contract/sso";
+import { SSO_BRAND } from "@stll/api-contract/sso";
+import type { SsoBrand, SsoProtocol } from "@stll/api-contract/sso";
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
 
@@ -17,9 +18,6 @@ import type { TranslationKey } from "@/i18n/types";
 import { browserAuthBaseUrl } from "@/lib/api-url";
 import { SSO_SETUP_KIND } from "@/routes/_protected.settings/-organization.sso-search.logic";
 import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
-
-import { SSO_BRAND } from "./sso-setup.logic";
-import type { SsoBrand } from "./sso-setup.logic";
 
 /** The query the SSO settings page reads and every mutation refreshes. */
 export const SSO_SETTINGS_QUERY_KEY = ["org-sso-settings"] as const;
@@ -152,20 +150,16 @@ export const CopyValueField = ({ label, note, value }: CopyValueFieldProps) => (
 );
 
 type WizardFooterProps = {
-  onBack: () => void;
   /** The step's forward action: next, save, or finish. */
   primary: ReactNode;
 };
 
-/** A guide step's Back and its forward action. */
-export const WizardFooter = ({ onBack, primary }: WizardFooterProps) => {
-  const t = useTranslations();
-  return (
-    <div className="border-border flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-      <Button onClick={onBack} type="button" variant="outline">
-        {t("common.back")}
-      </Button>
-      {primary}
-    </div>
-  );
-};
+/**
+ * A guide step's forward action, placed as onboarding places it; Back is the
+ * arrow above the step progress.
+ */
+export const WizardFooter = ({ primary }: WizardFooterProps) => (
+  <div className="flex flex-wrap items-center justify-end gap-3 pt-4">
+    {primary}
+  </div>
+);

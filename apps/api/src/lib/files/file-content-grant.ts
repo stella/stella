@@ -7,6 +7,7 @@ import {
   parseFilePartId,
 } from "@stll/api-contract/file-parts";
 
+import type { RootSignedGrantKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
 import {
   brandPersistedFieldId,
@@ -16,12 +17,20 @@ import {
 } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
-const FILE_CONTENT_GRANT_PREFIX = "fc1";
+/**
+ * The grant format and the key it is signed with: `fc2` grants carry the
+ * file-content purpose key; `fc1` grants were signed with the auth secret
+ * itself and are redeemable only within the window the caller passes.
+ */
+const FILE_CONTENT_GRANT_VERSION = {
+  purposeKey: "fc2",
+  rootSigned: "fc1",
+} as const;
 const FILE_CONTENT_GRANT_PATTERN =
-  /^fc1\.([A-Za-z0-9_-]{1,1024})\.([A-Za-z0-9_-]{43})$/u;
+  /^(fc[12])\.([A-Za-z0-9_-]{1,1024})\.([A-Za-z0-9_-]{43})$/u;
 /** The longest grant the pattern admits: prefix, payload and signature. */
 export const FILE_CONTENT_GRANT_MAX_LENGTH =
-  FILE_CONTENT_GRANT_PREFIX.length + 1 + 1024 + 1 + 43;
+  FILE_CONTENT_GRANT_VERSION.purposeKey.length + 1 + 1024 + 1 + 43;
 
 export const FILE_CONTENT_GRANT_TTL_MS = 15 * 60 * 1000;
 
@@ -54,13 +63,21 @@ type CreateFileContentGrantOptions = Omit<
   /** An earlier session-bound deadline; omitted grants use the default TTL. */
   expiresAt?: number;
   now: number;
-  secret: string;
+  key: Uint8Array;
 };
 
-const signPayload = (payload: string, secret: string): string =>
-  createHmac("sha256", secret)
-    .update(`${FILE_CONTENT_GRANT_PREFIX}.${payload}`)
-    .digest("base64url");
+const signedGrant = ({
+  key,
+  payload,
+  version,
+}: {
+  key: Uint8Array | string;
+  payload: string;
+  version: string;
+}): string =>
+  `${version}.${payload}.${createHmac("sha256", key)
+    .update(`${version}.${payload}`)
+    .digest("base64url")}`;
 
 export const createFileContentGrant = ({
   expiresAt,
@@ -69,7 +86,7 @@ export const createFileContentGrant = ({
   organizationId,
   part = null,
   purpose,
-  secret,
+  key,
   userId,
   workspaceId,
 }: CreateFileContentGrantOptions): string => {
@@ -92,28 +109,57 @@ export const createFileContentGrant = ({
       workspaceId,
     }),
   ).toString("base64url");
-  return `${FILE_CONTENT_GRANT_PREFIX}.${payload}.${signPayload(payload, secret)}`;
+  return signedGrant({
+    key,
+    payload,
+    version: FILE_CONTENT_GRANT_VERSION.purposeKey,
+  });
 };
 
 type FileContentGrantCheck =
   | { status: "valid"; grant: FileContentGrant }
   | { status: "expired" | "invalid" };
 
+type CheckFileContentGrantOptions = {
+  grant: string;
+  now: number;
+  key: Uint8Array;
+  /** The auth secret's window for grants the previous release issued. */
+  rootSigned: RootSignedGrantKey | null;
+};
+
+/** The key a grant's version names, or null when that version is refused. */
+const verificationKey = (
+  version: string,
+  { key, rootSigned }: Pick<CheckFileContentGrantOptions, "key" | "rootSigned">,
+): Uint8Array | string | null => {
+  switch (version) {
+    case FILE_CONTENT_GRANT_VERSION.purposeKey:
+      return key;
+    case FILE_CONTENT_GRANT_VERSION.rootSigned:
+      return rootSigned?.secret ?? null;
+    default:
+      return null;
+  }
+};
+
 export const checkFileContentGrant = ({
   grant,
   now,
-  secret,
-}: {
-  grant: string;
-  now: number;
-  secret: string;
-}): FileContentGrantCheck => {
+  key,
+  rootSigned,
+}: CheckFileContentGrantOptions): FileContentGrantCheck => {
   const match = FILE_CONTENT_GRANT_PATTERN.exec(grant);
-  const payload = match?.at(1);
-  if (!payload) {
+  const version = match?.at(1);
+  const payload = match?.at(2);
+  if (version === undefined || payload === undefined) {
     return { status: "invalid" };
   }
-  const expected = `${FILE_CONTENT_GRANT_PREFIX}.${payload}.${signPayload(payload, secret)}`;
+  const verifying = verificationKey(version, { key, rootSigned });
+  if (verifying === null) {
+    return { status: "invalid" };
+  }
+  const expected = signedGrant({ key: verifying, payload, version });
   if (
     expected.length !== grant.length ||
     !timingSafeEqual(Buffer.from(grant), Buffer.from(expected))
@@ -147,7 +193,8 @@ export const checkFileContentGrant = ({
     typeof organizationId !== "string" ||
     !isFileContentPurpose(purpose) ||
     typeof userId !== "string" ||
-    typeof workspaceId !== "string"
+    typeof workspaceId !== "string" ||
+    expiresAt > now + FILE_CONTENT_GRANT_TTL_MS
   ) {
     return { status: "invalid" };
   }

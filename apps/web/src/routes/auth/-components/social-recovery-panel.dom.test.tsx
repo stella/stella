@@ -45,6 +45,7 @@ const SecondFactor = () => {
 const mount = async (
   locale = "en",
   hint: ComponentProps<typeof SocialRecoveryPanel>["hint"] = defaultHint,
+  error = "account_not_linked",
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -56,7 +57,7 @@ const mount = async (
     path: "/auth/error",
     component: () => (
       <SocialRecoveryPanel
-        error="account_not_linked"
+        error={error}
         redirectTo="/chat"
         signedIn={false}
         hint={hint}
@@ -143,6 +144,32 @@ test("connecting requires successful email proof followed by an explicit click",
   expect(
     calls.find(({ path }) => path.endsWith("/link-social"))?.body["provider"],
   ).toBe("google");
+});
+test("an unconfirmed address is confirmed by code before the identity is offered", async () => {
+  const calls = fakeAuth(() =>
+    Response.json({ token: "session", user: { emailVerified: true } }),
+  );
+  const { ui } = await mount(
+    "en",
+    { method: null, provider: "microsoft" },
+    "email_confirmation_required",
+  );
+  expect(ui.getByText(messages.auth.emailConfirmation.title)).toBeDefined();
+  expect(
+    ui.getByText(messages.auth.emailConfirmation.description),
+  ).toBeDefined();
+  expect(ui.queryByRole("button", { name: "Connect Microsoft" })).toBeNull();
+  await submitProof(ui);
+  await waitFor(() =>
+    expect(ui.getByRole("button", { name: "Connect Microsoft" })).toBeDefined(),
+  );
+  expect(calls.some(({ path }) => path.endsWith("/link-social"))).toBe(false);
+  fireEvent.click(ui.getByRole("button", { name: "Connect Microsoft" }));
+  await waitFor(() =>
+    expect(
+      calls.find(({ path }) => path.endsWith("/link-social"))?.body["provider"],
+    ).toBe("microsoft"),
+  );
 });
 test("reset confirmation resends the same code with consent only after Continue", async () => {
   const calls = fakeAuth((body) =>

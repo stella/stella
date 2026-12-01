@@ -43,6 +43,7 @@ export const OAUTH_CALLBACK_ERROR_CODES = [
   "session_hook_user_conflict",
   "user_not_found",
   "identity_not_allowed",
+  "email_confirmation_required",
 ] as const;
 
 export type OAuthCallbackErrorCode =

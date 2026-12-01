@@ -1,5 +1,11 @@
 # @stll/auth-model
 
+## 0.10.1
+
+### Patch Changes
+
+- [#9859](https://github.com/stella/stella/pull/9859) [`0e7efb6`](https://github.com/stella/stella/commit/0e7efb61b64b138d244c58f09fa898a02fc2e5b9) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Name the provider id of a password account and the error code for a social sign-in whose address is confirmed by code first.
+
 ## 0.10.0
 
 ### Minor Changes

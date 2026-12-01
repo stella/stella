@@ -47,7 +47,13 @@ import {
   readsSharedPublicLawCorpus,
   STORED_ONLY_DOCUMENT_HYDRATION,
 } from "@/api/handlers/case-law/decisions/get-deferred-document";
+import { createCaseLawSearchCallScope } from "@/api/handlers/case-law/decisions/search-call-scope";
+import { searchCallCountry } from "@/api/handlers/case-law/decisions/search-call-shape";
 import { interpretDecisionQuery } from "@/api/handlers/case-law/decisions/search-interpretation";
+import {
+  recordCaseLawSearchCall,
+  SEARCH_CALL_SURFACE,
+} from "@/api/handlers/case-law/decisions/search-telemetry";
 import { dateOfBirthFromColumns } from "@/api/handlers/contacts/person-details";
 import {
   identifyOrganizationJurisdictions,
@@ -68,7 +74,6 @@ import {
   readDecisionReviews,
   requireDecisionReviews,
 } from "@/api/lib/case-law/decision-reviews";
-import { callScopedCaseLawFilterScopeReader } from "@/api/lib/case-law/filter-country-scope";
 import { readPreferredLanguageVersionIds } from "@/api/lib/case-law/language-alternates";
 import { withFacetValues } from "@/api/lib/case-law/search-warnings";
 import {
@@ -227,6 +232,7 @@ import { searchNotesForCall } from "./search-notes";
 import {
   answeredPhrasingWarnings,
   caseLawContinuationFor,
+  caseLawReaderFor,
   caseLawSearchRequestFilters,
   caseLawSearchResults,
   facetValuesForFilters,
@@ -249,6 +255,8 @@ import {
   SEARCH_CASE_LAW_TEXTS,
   type SearchCaseLawArgs,
   searchCaseLawArgs,
+  searchCaseLawCallOutcome,
+  searchCaseLawCallProfile,
   type SearchCaseLawData,
   type SearchCaseLawPartial,
   type SearchProvisionArgRead,
@@ -1679,8 +1687,22 @@ const handleSearchCaseLawTool: TypedMcpToolHandler<SearchCaseLawData> = async ({
     args: searchArgs,
     continuationToken,
     context,
+    // One record per run of the work, which a continuation token reattaches
+    // to rather than repeats.
     execute: async (workArgs, run) =>
-      await searchCaseLawWork({ args: workArgs, context, observer, ...run }),
+      await recordCaseLawSearchCall({
+        surface: SEARCH_CALL_SURFACE.mcp,
+        profile: searchCaseLawCallProfile(workArgs),
+        country: searchCallCountry(workArgs.country),
+        outcomeOf: searchCaseLawCallOutcome,
+        run: async () =>
+          await searchCaseLawWork({
+            args: workArgs,
+            context,
+            observer,
+            ...run,
+          }),
+      }),
     finish: async (response) => await withOnboardingNextStep(response, context),
   });
 };
@@ -1859,7 +1881,7 @@ const searchCaseLawWork = async ({
     queries,
     reportProgress,
   );
-  const readFilterScope = callScopedCaseLawFilterScopeReader();
+  const callScope = createCaseLawSearchCallScope();
   const outcomes = await mapWithConcurrency({
     items: requests.map((request, lane) => ({ ...request, lane })),
     limit: LIMITS.caseLawSearchQueriesMax,
@@ -1870,10 +1892,10 @@ const searchCaseLawWork = async ({
         async () =>
           await search({
             body,
-            caseLawDb: caseLawPublicReadDb,
+            caseLawDb: caseLawReaderFor(context),
             observer,
             signal,
-            readFilterScope,
+            callScope,
           }),
       );
       reportFinishedPhrasing(lane, outcome);

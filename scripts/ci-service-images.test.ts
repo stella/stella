@@ -347,7 +347,7 @@ describe("CI image publishing boundary", () => {
     );
   });
 
-  test("publishes only through manual or scheduled runs with narrowly scoped job permissions", () => {
+  test("publishes only through manual, scheduled or merged pin-change runs with narrowly scoped job permissions", () => {
     const workflow: unknown = Bun.YAML.parse(
       readFileSync(
         path.join(
@@ -360,7 +360,14 @@ describe("CI image publishing boundary", () => {
 
     expect(workflow).toEqual(
       expect.objectContaining({
-        on: { workflow_dispatch: null, schedule: expect.any(Array) },
+        on: {
+          workflow_dispatch: null,
+          schedule: expect.any(Array),
+          push: {
+            branches: ["main"],
+            paths: ["scripts/ci-service-images.json"],
+          },
+        },
         permissions: {},
         jobs: expect.objectContaining({
           mirror: expect.objectContaining({

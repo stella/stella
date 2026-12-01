@@ -162,6 +162,11 @@ import {
   NO_DECISION_PASSAGE_NUMBERS,
 } from "@/api/handlers/chat/decision-passage-numbers";
 import type { DecisionPassageStamper } from "@/api/handlers/chat/decision-passage-numbers";
+import { settleDraftVerification } from "@/api/handlers/chat/draft-verification";
+import {
+  createDraftVerifierGenerate,
+  DRAFT_VERIFICATION_FEATURE,
+} from "@/api/handlers/chat/draft-verification-model";
 import {
   isChatTurnReleasedChunk,
   LOCAL_RUN_OUTPUTS_INSTRUCTIONS,
@@ -982,72 +987,111 @@ export const streamChat = async ({
       ? {}
       : { reasoningEffort: turnModelSelection.reasoningEffort }),
   };
-  const attemptStream = runChatAttempts({
-    abortController: run.control.providerAbortController,
-    handOverSignal: run.control.handOverSignal,
-    abortSignal:
-      run.control.admissionSignal === undefined
-        ? deadlineSignal
-        : AbortSignal.any([deadlineSignal, run.control.admissionSignal]),
-    devModelId: turnModelSelection.modelId,
-    onAttemptStarted: contextNotice.beginAttempt,
-    onContextNotice: contextNotice.record,
-    onModelDispatched: (model) => {
-      servedTurnModel = {
-        provider: model.provider,
-        model: model.modelId,
-        ...(turnModelSelection.reasoningEffort === undefined
-          ? {}
-          : { reasoningEffort: turnModelSelection.reasoningEffort }),
-      };
-    },
-    externalMcpToolSource,
-    fallbackModel,
-    organizationId,
-    modelAdmission,
-    orgAIConfig,
-    managedAIResidency,
-    primaryModel,
-    promptCacheKey,
-    promptCachingEnabled,
-    runMode,
-    sandboxRun,
-    localRun,
-    chatTurnId: run.execution.id,
-    usageLane,
-    runId,
-    parentRunId,
-    resume: preparedResume,
-    browse: browseTurn.value.turn,
-    safeDb,
-    surfaces: {
-      // The provider's copy only: persistence keeps the stored parts.
-      messages: guardProviderHistory({
-        messages: providerMessageList,
-        workspaceIds: tenantWorkspaceIds,
-      }),
-      system: guardedSystem,
-      systemLayers: systemSafe,
-      tenantWorkspaceIds,
-      tools: modelTools,
-    },
-    thirdPartyBoundary,
-    threadId,
-    // One ledger for the run: every request of it, a fallback's included.
-    toolCallIds: new ToolCallIdLedger(threadToolCallIds),
-    turnBudget,
-    userId,
-    workspaceId,
+  const attemptsOver = (history: readonly ChatMessage[]) =>
+    runChatAttempts({
+      abortController: run.control.providerAbortController,
+      handOverSignal: run.control.handOverSignal,
+      abortSignal:
+        run.control.admissionSignal === undefined
+          ? deadlineSignal
+          : AbortSignal.any([deadlineSignal, run.control.admissionSignal]),
+      devModelId: turnModelSelection.modelId,
+      onAttemptStarted: contextNotice.beginAttempt,
+      onContextNotice: contextNotice.record,
+      onModelDispatched: (model) => {
+        servedTurnModel = {
+          provider: model.provider,
+          model: model.modelId,
+          ...(turnModelSelection.reasoningEffort === undefined
+            ? {}
+            : { reasoningEffort: turnModelSelection.reasoningEffort }),
+        };
+      },
+      externalMcpToolSource,
+      fallbackModel,
+      organizationId,
+      modelAdmission,
+      orgAIConfig,
+      managedAIResidency,
+      primaryModel,
+      promptCacheKey,
+      promptCachingEnabled,
+      runMode,
+      sandboxRun,
+      localRun,
+      chatTurnId: run.execution.id,
+      usageLane,
+      runId,
+      parentRunId,
+      resume: preparedResume,
+      browse: browseTurn.value.turn,
+      safeDb,
+      surfaces: {
+        // The provider's copy only: persistence keeps the stored parts.
+        messages: guardProviderHistory({
+          messages: history,
+          workspaceIds: tenantWorkspaceIds,
+        }),
+        system: guardedSystem,
+        systemLayers: systemSafe,
+        tenantWorkspaceIds,
+        tools: modelTools,
+      },
+      thirdPartyBoundary,
+      threadId,
+      // One ledger for the run: every request of it, a fallback's included.
+      toolCallIds: new ToolCallIdLedger(threadToolCallIds),
+      turnBudget,
+      userId,
+      workspaceId,
+    });
+  // A draft `create-document` returned is checked on the turn's own model
+  // before the model answers. Cloud turns only: a computer's harness and a
+  // sandbox run on their own models, which this turn does not dispatch.
+  const checksDrafts = localRun === undefined && !sandboxRun;
+  const checkDrafts = createDraftVerifierGenerate({
+    model: primaryModel,
+    admission: modelAdmission,
+    analytics: createChatAttemptAnalytics({
+      feature: DRAFT_VERIFICATION_FEATURE,
+      modelTask: "chat",
+      modelTier: modelAdmission.modelTier,
+      organizationId,
+      orgAIConfig,
+      safeDb,
+      selectedModelId: turnModelSelection.modelId,
+      usageLane,
+      threadId,
+      userId,
+      workspaceId,
+    }),
+    turnBudget: turnBudget.childMiddleware,
+    caching: resolveCaching({
+      promptCachingEnabled,
+      task: "chat",
+      scopeKey: null,
+    }),
+    tenantWorkspaceIds,
   });
-  const stream =
-    run.control.admissionSignal === undefined
-      ? attemptStream
-      : (async function* (): AsyncIterable<PublicStreamChunk> {
-          if (!run.startContinuationProduction()) {
-            return;
-          }
-          yield* attemptStream;
-        })();
+  const stream = (async function* (): AsyncIterable<PublicStreamChunk> {
+    // Production starts before the check: once a metered call has run, the
+    // continuation can no longer return to its untouched checkpoint.
+    if (!run.startContinuationProduction()) {
+      return;
+    }
+    const checked = checksDrafts
+      ? await settleDraftVerification({
+          messages: providerMessageList,
+          owningAssistantMessageId,
+          generate: checkDrafts,
+          turnSignal: run.control.providerAbortController.signal,
+        })
+      : { messages: providerMessageList, resultChunk: null };
+    if (checked.resultChunk !== null) {
+      yield checked.resultChunk;
+    }
+    yield* attemptsOver(checked.messages);
+  })();
 
   const production = produceChatTurn({
     answerQuoteChecker,

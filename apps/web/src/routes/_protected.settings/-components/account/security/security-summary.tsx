@@ -2,19 +2,17 @@ import type { ReactNode } from "react";
 
 import { useQuery } from "@tanstack/react-query";
 import { useTranslations } from "use-intl";
-import * as v from "valibot";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { CheckIcon, CircleAlertIcon } from "@stll/ui/icons";
 import { Skeleton } from "@stll/ui/skeleton";
 import { cn } from "@stll/ui/utils";
 
-import {
-  socialProviderName,
-  socialProviderSchema,
-} from "@/components/auth/access-reset.logic";
 import { useFormatter } from "@/i18n/formatting-context";
-import { linkedAccountsOptions } from "@/lib/account/queries";
+import {
+  accountSsoSignInOptions,
+  linkedAccountsOptions,
+} from "@/lib/account/queries";
 import { authCapabilitiesOptions } from "@/lib/auth-capabilities";
 import { useAuthenticatedUser } from "@/lib/authenticated-user-context";
 import { queryView } from "@/lib/query-view.logic";
@@ -26,6 +24,7 @@ import {
   SIGNED_IN_DEVICES_SECTION_ID,
 } from "@/routes/_protected.settings/-account.security.pending";
 import { useDeviceWording } from "@/routes/_protected.settings/-components/account/security/device-wording";
+import { useSignInMethodName } from "@/routes/_protected.settings/-components/account/sign-in-method-name";
 import { SIGN_IN_METHODS_SECTION_ID } from "@/routes/_protected.settings/-components/account/sign-in-methods.pending";
 import { TWO_FACTOR_SECTION_ID } from "@/routes/_protected.settings/-components/account/two-factor-card.pending";
 
@@ -81,11 +80,15 @@ export const SecuritySummary = ({
   const format = useFormatter();
   const { id } = useAuthenticatedUser();
   const { deviceLabel, placeLabel } = useDeviceWording();
-  // The sign-in methods section below reads the same two queries and shows
+  // The sign-in methods section below reads the same queries and shows
   // their failure; the tile keeps its placeholder until both are there.
   const accounts = queryView(useQuery(linkedAccountsOptions(id)), {
     isEmpty: () => false,
   });
+  const sso = queryView(useQuery(accountSsoSignInOptions(id)), {
+    isEmpty: () => false,
+  });
+  const methodName = useSignInMethodName();
   const capabilities = queryView(
     useQuery(
       resourceQueryOptions(
@@ -97,24 +100,17 @@ export const SecuritySummary = ({
   const next = pendingReviews.at(0);
 
   const methodNames =
-    accounts.type !== "items" || capabilities.type !== "items"
+    accounts.type !== "items" ||
+    capabilities.type !== "items" ||
+    sso.type !== "items"
       ? undefined
       : [
           ...(capabilities.items.emailOtp
             ? [t("settings.account.signInMethods.emailCode")]
             : []),
-          ...accounts.items.map((account) => {
-            const provider = v.safeParse(
-              socialProviderSchema,
-              account.providerId,
-            );
-            if (account.providerId === "credential") {
-              return t("auth.password");
-            }
-            return provider.success
-              ? socialProviderName(provider.output)
-              : account.providerId;
-          }),
+          ...accounts.items.map((account) =>
+            methodName(account, sso.items.identities),
+          ),
         ];
 
   return (

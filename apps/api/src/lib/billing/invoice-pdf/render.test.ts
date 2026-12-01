@@ -76,6 +76,7 @@ const options = {
   },
   settlement: { status: "due", amountMinor: amountDueOf(55_555) },
   originalNumber: null,
+  advanceDeductions: [],
 } satisfies RenderInvoicePdfOptions;
 
 const textOf = async (value: RenderInvoicePdfOptions) => {

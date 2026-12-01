@@ -206,6 +206,11 @@ stella-desktop-macos-signing = { path = "crates/macos-signing", version = "0.0.1
 cpal = "0.18"
 transcribe-cpp = "=0.5.1"
 
+# The speech engine runs on the graphics card through Vulkan where it can
+# (`dictation_gpu`); ARM64 Windows stays on the processor.
+[target.'cfg(all(target_os = "windows", target_arch = "x86_64"))'.dependencies]
+transcribe-cpp = { version = "=0.5.1", features = ["vulkan"] }
+
 [target.'cfg(target_os = "windows")'.dependencies]
 clipboard-win = "5.4.1"
 stella-desktop-macos = { path = "crates/macos-park", version = "0.0.1" }

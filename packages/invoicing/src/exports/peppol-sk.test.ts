@@ -437,3 +437,63 @@ describe("Peppol BIS Billing 3.0 for Slovak sellers", () => {
     );
   });
 });
+
+describe("Peppol BIS Billing 3.0 final invoices after advances", () => {
+  test("deducts a paid advance as an allowance in its VAT category and references it", () => {
+    const xml = contentOf(
+      peppolRecord({
+        number: "2027-014",
+        lines: [
+          {
+            description: "Právne služby za október",
+            netAmountMinor: cents(100_000),
+            vatRateBps: 2300,
+          },
+        ],
+        advanceDeductions: [
+          {
+            advanceNumber: "ZF-2027-003",
+            advanceIssueDate: "2027-09-01",
+            vatRateBps: 2300,
+            vatTreatment: "domestic_vat",
+            netAmountMinor: cents(40_000),
+            vatAmountMinor: cents(9200),
+            grossAmountMinor: cents(49_200),
+          },
+        ],
+      }),
+    );
+    expect(xml).toContain(
+      "<cac:BillingReference><cac:InvoiceDocumentReference><cbc:ID>ZF-2027-003</cbc:ID><cbc:IssueDate>2027-09-01</cbc:IssueDate>",
+    );
+    expect(xml).toContain("<cbc:ChargeIndicator>false</cbc:ChargeIndicator>");
+    // BR-CO-13: tax exclusive is the lines less the allowances; BR-CO-15:
+    // tax inclusive is tax exclusive plus the VAT.
+    expect(values(xml, "cbc:LineExtensionAmount").at(0)).toBe(1000);
+    expect(values(xml, "cbc:AllowanceTotalAmount")).toEqual([400]);
+    expect(values(xml, "cbc:TaxExclusiveAmount")).toEqual([600]);
+    expect(values(xml, "cbc:TaxableAmount")).toEqual([600]);
+    expect(values(xml, "cbc:TaxAmount")).toEqual([138, 138]);
+    expect(values(xml, "cbc:TaxInclusiveAmount")).toEqual([738]);
+    expect(values(xml, "cbc:PayableAmount")).toEqual([738]);
+  });
+
+  test("still refuses the advance document itself", () => {
+    const result = buildPeppolSkFiles([
+      peppolRecord({
+        number: "ZF-2027-003",
+        documentType: "advance",
+        lines: [
+          {
+            description: "Záloha na právne služby",
+            netAmountMinor: cents(40_000),
+            vatRateBps: 2300,
+          },
+        ],
+      }),
+    ]);
+    expect(result.isErr() ? result.error.message : "").toContain(
+      "advance invoices are not supported",
+    );
+  });
+});

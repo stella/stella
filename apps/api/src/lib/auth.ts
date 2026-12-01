@@ -63,7 +63,6 @@ import {
   bindOwnerSyntheticSessionAuthorizer,
   isPartnerOAuthClient,
   provisionOrgSsoMemberByProviderRecord,
-  readOrgSsoSeatLimit,
   rlsDb,
   rootDb,
 } from "@/api/db/root";
@@ -113,6 +112,8 @@ import {
   admitsWorkspaceStatus,
   type WorkspaceStatusAccess,
 } from "@/api/lib/auth/accessible-workspace";
+import { addressProof } from "@/api/lib/auth/address-proof";
+import type { AddressProof } from "@/api/lib/auth/address-proof";
 import { createAgentUserPlugin } from "@/api/lib/auth/agent-auth-user";
 import {
   admitApiAccessTokenRoute,
@@ -125,6 +126,7 @@ import {
   createAppleProviderOptions,
 } from "@/api/lib/auth/apple-sign-in";
 import { configuredAppleSignIn } from "@/api/lib/auth/apple-sign-in-env";
+import { withPublishedAdapterTransactions } from "@/api/lib/auth/auth-adapter-transaction";
 import { authCookiePolicy } from "@/api/lib/auth/auth-cookie-name";
 import {
   AUTH_API_PATH,
@@ -163,7 +165,6 @@ import {
 import {
   EMAIL_OTP_ALLOWED_ATTEMPTS,
   EMAIL_OTP_LIFETIME_SECONDS,
-  emailOtpPromotionEmail,
   requireEmailOtpResetConfirmation,
 } from "@/api/lib/auth/email-otp-reset-confirmation";
 import {
@@ -240,7 +241,11 @@ import {
   REVIEW_ACCOUNT_SIGN_IN_BUDGET,
 } from "@/api/lib/auth/review-account-plugin";
 import { REVIEW_ACCOUNT_OPERATION } from "@/api/lib/auth/review-account-policy";
-import { createScimProvisioningPlugin } from "@/api/lib/auth/scim-provisioning";
+import {
+  createScimProvisioningPlugin,
+  refuseScimEmailChangeOutsideOrganization,
+  refuseScimUserOutsideVerifiedDomains,
+} from "@/api/lib/auth/scim-provisioning";
 import { getServiceOAuthClaims } from "@/api/lib/auth/service-client";
 import {
   carriesSessionCredential,
@@ -275,6 +280,7 @@ import {
   type SignInCodeAudience,
 } from "@/api/lib/auth/sign-in-code-delivery";
 import { getSignInCodeDeliveryStore } from "@/api/lib/auth/sign-in-code-delivery-store";
+import { scimCredentialHashSecret } from "@/api/lib/auth/signing-keys";
 import {
   createMicrosoftProfileMapper,
   createSocialIdentityValidation,
@@ -502,6 +508,18 @@ const REFRESH_TOKEN_REUSE_INTERVAL = 30;
 const SEND_VERIFICATION_OTP_PATH = "/email-otp/send-verification-otp";
 const PREFERRED_NAME_MAX_LENGTH = 120;
 const WORD_EDIT_SHORTCUT_MAX_LENGTH = 16;
+
+/**
+ * Email code flows outside sign-in: confirming an address and resetting a
+ * password. Only self-hosted local password accounts use them; everywhere
+ * else an address is confirmed by signing in with a code.
+ */
+export const LOCAL_PASSWORD_EMAIL_OTP_PATHS = [
+  "/email-otp/verify-email",
+  "/email-otp/request-password-reset",
+  "/forget-password/email-otp",
+  "/email-otp/reset-password",
+] as const;
 
 /** Passwordless email-OTP sign-in path (not a better-auth credential path). */
 const SIGN_IN_EMAIL_OTP_PATH = "/sign-in/email-otp";
@@ -1093,26 +1111,31 @@ const EMAIL_OTP_ACCESS_RESET_REVOCATION_FAILED = failureSink({
 });
 
 /**
- * Ends every durable credential of an account an email code just proved,
- * while Better Auth promotes it: after its linked providers and sessions are
- * gone and before the new session exists. A failure aborts the sign-in.
+ * Ends the access an account held before its address was confirmed, whatever
+ * endpoint writes the confirmation: before the write, and before any session
+ * the confirming sign-in creates. Better Auth's email code sign-in has already
+ * removed the linked providers and sessions by then. A failure aborts the
+ * confirmation.
  */
 const revokeUnprovenCredentials = async (
   internalAdapter: Pick<AuthContext["internalAdapter"], "findUserByEmail">,
-  email: string,
+  proof: AddressProof,
 ): Promise<void> => {
-  const found = await internalAdapter.findUserByEmail(email);
-  if (!found) {
+  const found = await internalAdapter.findUserByEmail(proof.email);
+  if (!found || found.user.emailVerified) {
     return;
   }
   const revoked = await Result.tryPromise(
     async () =>
-      await revokeCredentialsForAccessReset(toSafeId<"user">(found.user.id)),
+      await revokeCredentialsForAccessReset(
+        toSafeId<"user">(found.user.id),
+        proof,
+      ),
   );
   if (Result.isError(revoked)) {
     observeFailure(revoked.error, {
       sink: EMAIL_OTP_ACCESS_RESET_REVOCATION_FAILED,
-      ctx: { source: "email-otp-access-reset" },
+      ctx: { source: `address-proof:${proof.type}` },
     });
     throw new APIError("INTERNAL_SERVER_ERROR", {
       message: "Could not reset account access.",
@@ -1754,7 +1777,10 @@ export const createAuth = (
     }
   };
 
-  const rawAuthAdapter = drizzleAdapter(rootDb, AUTH_DATABASE_ADAPTER_OPTIONS);
+  const rawAuthAdapter = drizzleAdapter(
+    withPublishedAdapterTransactions(rootDb),
+    AUTH_DATABASE_ADAPTER_OPTIONS,
+  );
   /**
    * The account and grant a provider token is issued under. Tokens without a
    * user (client credentials) carry no account credential.
@@ -2250,7 +2276,10 @@ export const createAuth = (
                 organizationId,
                 memberId: removedMember.id,
                 userId,
-                actorUserId: brandPersistedUserId(session.user.id),
+                actor: {
+                  type: "user",
+                  userId: brandPersistedUserId(session.user.id),
+                },
                 reassignTo,
               });
             }),
@@ -2345,6 +2374,13 @@ export const createAuth = (
       // OAuth client management Stella has no use for; see
       // `OAUTH_ENDPOINT_POLICY`.
       ...OAUTH_DISABLED_PATHS,
+      // Addresses are confirmed with emailed codes; no verification link is
+      // ever sent.
+      "/send-verification-email",
+      "/verify-email",
+      ...(isSelfhostLocalPasswordAuthEnabled()
+        ? []
+        : LOCAL_PASSWORD_EMAIL_OTP_PATHS),
     ],
     user: {
       additionalFields: AUTH_USER_ADDITIONAL_FIELDS,
@@ -2544,6 +2580,7 @@ export const createAuth = (
             // Refuses a creation path that has not decided whether it shows
             // the professional-use statement, before the row is written.
             requireUserCreationOrigin(ctx?.path);
+            await refuseScimUserOutsideVerifiedDomains(user, ctx);
             syntheticAuthHooks.userCreateBefore(user);
             await reviewDatabaseHooks.userCreateBefore(user, ctx);
             const data = Result.gen(function* () {
@@ -2602,11 +2639,12 @@ export const createAuth = (
             if (Result.isError(data)) {
               throw data.error;
             }
-            const promotedEmail = emailOtpPromotionEmail(user, ctx);
-            if (ctx && promotedEmail !== undefined) {
+            await refuseScimEmailChangeOutsideOrganization(user, ctx);
+            const proof = await addressProof(user, ctx);
+            if (ctx && proof !== undefined) {
               await revokeUnprovenCredentials(
                 ctx.context.internalAdapter,
-                promotedEmail,
+                proof,
               );
             }
             return { data: data.value };
@@ -2809,8 +2847,7 @@ export const createAuth = (
       organizationPlugin,
       createSsoSignInPlugin(),
       createScimProvisioningPlugin({
-        secret: env.BETTER_AUTH_SECRET,
-        readOrganizationSeatLimit: readOrgSsoSeatLimit,
+        credentialHashSecret: scimCredentialHashSecret(),
       }),
       // Holds the organization endpoints to the same SSO decision.
       createSsoOrganizationGuardPlugin(),

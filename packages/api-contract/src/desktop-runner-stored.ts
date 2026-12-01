@@ -63,6 +63,22 @@ export type DesktopRunnerLimits = {
   readonly maxCommandsPerRun: number;
   /** How long an ended run, with its messages and commands, is kept. */
   readonly endedRunRetentionMs: number;
+  /**
+   * How long a completion run may wait to be accepted, written to a socket
+   * or not, before the API ends it as lost: its caller answers from the
+   * cloud instead, so a computer that is slow to pick it up only loses it.
+   */
+  readonly completionAcceptMs: number;
+  /**
+   * How long a completion run may stay open before the API cancels it: no
+   * caller still waits for its answer by then.
+   */
+  readonly completionRunMs: number;
+  /**
+   * How long an ended completion run, with the messages it was given and its
+   * answer, is kept: long enough for its caller to read the answer.
+   */
+  readonly completionRetentionMs: number;
   /** UTF-8 bytes of frames one socket may have waiting to be stored. */
   readonly maxQueuedBytesPerSocket: number;
   /** Runner sockets one account may hold open on one API task. */
@@ -77,6 +93,9 @@ export const DESKTOP_RUNNER_LIMITS = {
   maxMessageBytesPerRun: 64 * 1024 * 1024,
   maxCommandsPerRun: 2000,
   endedRunRetentionMs: 30 * 24 * 60 * 60_000,
+  completionAcceptMs: 15_000,
+  completionRunMs: 10 * 60_000,
+  completionRetentionMs: 60 * 60_000,
   maxQueuedBytesPerSocket: 4 * DESKTOP_RUNNER_MAX_FRAME_BYTES,
   maxSocketsPerAccount: 4,
 } as const satisfies DesktopRunnerLimits;

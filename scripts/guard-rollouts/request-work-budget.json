@@ -1,0 +1,11 @@
+{
+  "id": "request-work-budget",
+  "type": "full",
+  "check": [
+    "bun",
+    "--cwd=apps/api",
+    "run",
+    "test",
+    "src/tests/query-perf/request-work.test.ts"
+  ]
+}

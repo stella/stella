@@ -132,9 +132,12 @@ const CONSUMERS = {
     "pages",
   "apps/api/src/tests/query-plans/old-sitemap-refresh-fixture.ts": "sitemap",
   "apps/api/src/tests/query-plans/registry.ts": "search",
+  "apps/api/src/tests/query-perf/request-work-seed.ts": "search",
   "apps/api/src/tests/security/public-law-search-census.ts": "search",
   // Facet snapshots feed search facets.
   "apps/api/src/lib/legal-search/legislation-facet-refresh.ts": "search",
+  // Search-call telemetry names the country a call reads, as search reads it.
+  "apps/api/src/handlers/case-law/decisions/search-call-shape.ts": "search",
   // Agent surfaces.
   "apps/api/src/mcp/stella-tools.ts": "mcp",
   "apps/api/src/mcp/legislation-tools.ts": "mcp",

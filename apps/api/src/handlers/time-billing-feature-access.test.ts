@@ -755,28 +755,14 @@ describe("native time billing admission", () => {
                     membership: true,
                     user: { email: "member@example.test", emailVerified: true },
                     deploymentEnabled: true,
-                    grants:
-                      missing === "activity-timeline"
-                        ? {}
-                        : {
-                            "activity-timeline": [
-                              {
-                                type: "member",
-                                organizationId: ORGANIZATION_ID,
-                                email: "member@example.test",
-                              },
-                            ],
-                          },
-                    enrolments:
-                      missing === "time-billing"
-                        ? []
-                        : [
-                            {
-                              userId: USER_ID,
-                              organizationId: ORGANIZATION_ID,
-                              featureId: "time-billing",
-                            },
-                          ],
+                    grants: {},
+                    enrolments: (["time-billing", "activity-timeline"] as const)
+                      .filter((enrolled) => enrolled !== missing)
+                      .map((enrolled) => ({
+                        userId: USER_ID,
+                        organizationId: ORGANIZATION_ID,
+                        featureId: enrolled,
+                      })),
                   }),
                 ]),
               ),

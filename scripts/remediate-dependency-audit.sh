@@ -27,7 +27,7 @@ done < <(git diff --name-only -- scripts/dependency-audit-baseline.json ':(glob)
 if (( ${#written[@]} > 0 )); then
   bun fmt "${written[@]}"
 fi
-if ! git diff --quiet -- bun.lock bunfig.toml scripts/dependency-audit-baseline.json ':(glob)**/package.json'; then
+if ! git diff --quiet -- bun.lock ':(glob)**/bunfig.toml' scripts/dependency-audit-baseline.json ':(glob)**/package.json'; then
   echo "changed=true" >> "$GITHUB_OUTPUT"
   exit 0
 fi

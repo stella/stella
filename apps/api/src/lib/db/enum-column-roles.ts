@@ -328,6 +328,7 @@ export const ENUM_COLUMN_ROLES = {
   },
   desktop_runner_runs: {
     harness: ATTRIBUTE,
+    kind: ATTRIBUTE,
     lost_reason: ATTRIBUTE,
     outcome: ATTRIBUTE,
     reject_reason: ATTRIBUTE,
@@ -445,6 +446,9 @@ export const ENUM_COLUMN_ROLES = {
   invoice_lines: {
     billing_purpose: ATTRIBUTE,
     source: ATTRIBUTE,
+    vat_treatment: ATTRIBUTE,
+  },
+  invoice_advance_deductions: {
     vat_treatment: ATTRIBUTE,
   },
   invoice_payments: {

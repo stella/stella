@@ -9,12 +9,7 @@ import { createOpaqueOrganizationSlug } from "@stll/auth-model";
 import { classifyFailure, declareFailureClass } from "@stll/errors";
 
 import { agentRegistration } from "@/api/db/agent-auth-schema";
-import {
-  member,
-  organization,
-  organizationSsoPolicy,
-  user,
-} from "@/api/db/auth-schema";
+import { member, organization, user } from "@/api/db/auth-schema";
 import { databaseRelations } from "@/api/db/database-relations";
 import {
   oauthGrantRevocations,
@@ -27,6 +22,7 @@ import { createDatabase, createSqlClient } from "@/api/db/sql-client";
 import { envBase } from "@/api/env-base";
 import { AUTH_DATABASE_ADAPTER_OPTIONS } from "@/api/lib/auth-adapter-options";
 import type { SafeId } from "@/api/lib/branded-types";
+import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
   instrumentSqlTransactionCounts,
   queryCountLogger,
@@ -97,6 +93,7 @@ import {
   discoverSsoProviderById,
   discoverVerifiedSsoProvidersByDomain,
   listOrganizationSsoProvidersForMember,
+  readAccountSsoSignIn,
   readOrganizationSsoDomain,
   readOrganizationSsoSettings,
   recordOrganizationSsoDomainCheck,
@@ -458,6 +455,14 @@ export const approveOrgSsoPendingMember = async (
 export const rejectOrgSsoPendingMember = async (
   params: Parameters<typeof rejectOrganizationSsoPendingMember>[1],
 ) => await rejectOrganizationSsoPendingMember(rootDb, params);
+
+/**
+ * How SSO shapes one account's sign-in, read across every organization the
+ * account belongs to (no single organization scope covers it).
+ */
+export const readUserSsoSignIn = async (
+  params: Parameters<typeof readAccountSsoSignIn>[1],
+) => await readAccountSsoSignIn(rootDb, params);
 
 export const listOrgSsoProvidersForMember = async (
   params: Parameters<typeof listOrganizationSsoProvidersForMember>[1],
@@ -892,14 +897,21 @@ export const createOrganizationForAccount = async (
         }
         const result = created.value;
         if (key !== null) {
+          const write = replayWrite(receipts, {
+            organizationId: result.organizationId,
+            name: result.name,
+            slug: result.slug,
+          });
           await tx
             .update(receipts)
-            .set({
-              organizationId: result.organizationId,
-              name: result.name,
-              slug: result.slug,
-            })
-            .where(and(eq(receipts.userId, userId), eq(receipts.key, key)));
+            .set(write.set)
+            .where(
+              and(
+                eq(receipts.userId, userId),
+                eq(receipts.key, key),
+                write.setWhere,
+              ),
+            );
         }
         return result;
       }),
@@ -924,17 +936,6 @@ export const provisionOrgSsoMemberByProviderRecord = async (params: {
   email: string;
   name?: string | null;
 }) => await provisionSsoMemberByProviderRecord(rootDb, params);
-
-export const readOrgSsoSeatLimit = async (
-  provisioningDomainId: string,
-): Promise<number | null> => {
-  const [policy] = await rootDb
-    .select({ seatLimit: organizationSsoPolicy.seatLimit })
-    .from(organizationSsoPolicy)
-    .where(eq(organizationSsoPolicy.organizationId, provisioningDomainId))
-    .limit(1);
-  return policy?.seatLimit ?? null;
-};
 
 type OrganizationSlugUpdateAuth = {
   readonly $context: Promise<Record<string, unknown>>;

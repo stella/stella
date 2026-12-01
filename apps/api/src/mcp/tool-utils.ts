@@ -13,6 +13,11 @@ import {
   toolNameKey,
 } from "@stll/mcp-kit";
 
+import {
+  SEARCH_CALL_OUTCOME,
+  type SearchCallOutcome,
+} from "@/api/handlers/case-law/decisions/search-telemetry";
+import { unwrapStatus } from "@/api/http/status";
 import { captureError } from "@/api/lib/analytics/capture";
 import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
 import type { AccessibleWorkspace } from "@/api/lib/auth/accessible-workspace";
@@ -552,6 +557,31 @@ export const isCaseLawSearchTimeout = (error: unknown): boolean => {
     resolveHandlerError(error)?.code === PUBLIC_READ_TIMEOUT_CODE ||
     (isRecord(response) && response["code"] === PUBLIC_READ_TIMEOUT_CODE)
   );
+};
+
+/**
+ * How a case-law search call that answered no page ended, from what it threw
+ * or the refusal it answered, read in the order the tool reads them: an
+ * expired budget before an unavailable index, and both before the caller's
+ * mistake. Grades only; nothing is recorded.
+ */
+export const caseLawSearchFailureOutcome = (
+  failure: unknown,
+): SearchCallOutcome => {
+  if (isCaseLawSearchTimeout(failure)) {
+    return SEARCH_CALL_OUTCOME.timeout;
+  }
+  const handlerError = resolveHandlerError(failure);
+  if (
+    isSearchIndexUnavailable(failure) ||
+    handlerError?.code === "upstream_unavailable"
+  ) {
+    return SEARCH_CALL_OUTCOME.capacity;
+  }
+  const status = handlerError?.status ?? unwrapStatus(failure).code;
+  return status !== undefined && status < 500
+    ? SEARCH_CALL_OUTCOME.refused
+    : SEARCH_CALL_OUTCOME.failed;
 };
 
 export const caseLawSearchTimeoutResult = (

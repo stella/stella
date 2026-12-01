@@ -10,7 +10,9 @@ import {
 } from "./file-content-grant";
 
 const NOW = 1_800_000_000_000;
-const SECRET = "s".repeat(32);
+const KEY = new Uint8Array(32).fill(7);
+const ROOT_SECRET = "r".repeat(32);
+const keys = { key: KEY, rootSigned: null };
 const subject = {
   fieldId: toSafeId<"field">("019e7000-0000-7000-8000-000000000101"),
   organizationId: toSafeId<"organization">("organization-a"),
@@ -19,19 +21,38 @@ const subject = {
   workspaceId: toSafeId<"workspace">("019e7000-0000-7000-8000-000000000102"),
 };
 
+/** A grant signed by hand, so a test can pick its format, key and expiry. */
+const signed = ({
+  expiresAt,
+  key,
+  version,
+}: {
+  expiresAt: number;
+  key: Uint8Array | string;
+  version: string;
+}): string => {
+  const payload = Buffer.from(
+    JSON.stringify({ ...subject, expiresAt }),
+  ).toString("base64url");
+  const signature = createHmac("sha256", key)
+    .update(`${version}.${payload}`)
+    .digest("base64url");
+  return `${version}.${payload}.${signature}`;
+};
+
 describe("file content grants", () => {
   test("round-trips the bound subject until its deadline", () => {
     const grant = createFileContentGrant({
       ...subject,
       now: NOW,
-      secret: SECRET,
+      key: KEY,
     });
 
     expect(
       checkFileContentGrant({
         grant,
         now: NOW + FILE_CONTENT_GRANT_TTL_MS,
-        secret: SECRET,
+        ...keys,
       }),
     ).toEqual({
       status: "valid",
@@ -49,10 +70,10 @@ describe("file content grants", () => {
       ...subject,
       part,
       now: NOW,
-      secret: SECRET,
+      key: KEY,
     });
 
-    expect(checkFileContentGrant({ grant, now: NOW, secret: SECRET })).toEqual({
+    expect(checkFileContentGrant({ grant, now: NOW, ...keys })).toEqual({
       status: "valid",
       grant: { ...subject, part, expiresAt: NOW + FILE_CONTENT_GRANT_TTL_MS },
     });
@@ -66,15 +87,15 @@ describe("file content grants", () => {
         expiresAt: NOW + 1000,
       }),
     ).toString("base64url");
-    const signature = createHmac("sha256", SECRET)
-      .update(`fc1.${payload}`)
+    const signature = createHmac("sha256", KEY)
+      .update(`fc2.${payload}`)
       .digest("base64url");
 
     expect(
       checkFileContentGrant({
-        grant: `fc1.${payload}.${signature}`,
+        grant: `fc2.${payload}.${signature}`,
         now: NOW,
-        secret: SECRET,
+        ...keys,
       }),
     ).toEqual({ status: "invalid" });
   });
@@ -83,21 +104,21 @@ describe("file content grants", () => {
     const grant = createFileContentGrant({
       ...subject,
       now: NOW,
-      secret: SECRET,
+      key: KEY,
     });
 
     expect(
       checkFileContentGrant({
         grant,
         now: NOW + FILE_CONTENT_GRANT_TTL_MS + 1,
-        secret: SECRET,
+        ...keys,
       }),
     ).toEqual({ status: "expired" });
     expect(
       checkFileContentGrant({
         grant: `${grant.slice(0, -1)}x`,
         now: NOW,
-        secret: SECRET,
+        ...keys,
       }),
     ).toEqual({ status: "invalid" });
   });
@@ -108,17 +129,15 @@ describe("file content grants", () => {
       ...subject,
       expiresAt,
       now: NOW,
-      secret: SECRET,
+      key: KEY,
     });
 
-    expect(
-      checkFileContentGrant({ grant, now: expiresAt, secret: SECRET }),
-    ).toEqual({
+    expect(checkFileContentGrant({ grant, now: expiresAt, ...keys })).toEqual({
       status: "valid",
       grant: { ...subject, part: null, expiresAt },
     });
     expect(
-      checkFileContentGrant({ grant, now: expiresAt + 1, secret: SECRET }),
+      checkFileContentGrant({ grant, now: expiresAt + 1, ...keys }),
     ).toEqual({
       status: "expired",
     });
@@ -127,8 +146,97 @@ describe("file content grants", () => {
         ...subject,
         expiresAt: NOW + FILE_CONTENT_GRANT_TTL_MS + 1,
         now: NOW,
-        secret: SECRET,
+        key: KEY,
       }),
     ).toThrow("File content grant expiry must be within its maximum TTL");
+  });
+
+  test("refuses a grant signed with another key", () => {
+    const grant = createFileContentGrant({
+      ...subject,
+      now: NOW,
+      key: new Uint8Array(32).fill(8),
+    });
+
+    expect(checkFileContentGrant({ grant, now: NOW, ...keys })).toEqual({
+      status: "invalid",
+    });
+  });
+
+  test("refuses a correctly signed grant that outlives the maximum TTL", () => {
+    const grant = signed({
+      key: KEY,
+      version: "fc2",
+      expiresAt: NOW + FILE_CONTENT_GRANT_TTL_MS + 1,
+    });
+
+    expect(checkFileContentGrant({ grant, now: NOW, ...keys })).toEqual({
+      status: "invalid",
+    });
+  });
+
+  describe("grants the previous release signed with the auth secret", () => {
+    const rootSigned = { secret: ROOT_SECRET };
+    const issuedBefore = signed({
+      key: ROOT_SECRET,
+      version: "fc1",
+      expiresAt: NOW + 60_000,
+    });
+
+    test("are redeemable inside the window they were issued for", () => {
+      expect(
+        checkFileContentGrant({
+          grant: issuedBefore,
+          now: NOW,
+          key: KEY,
+          rootSigned,
+        }),
+      ).toMatchObject({ status: "valid" });
+    });
+
+    test("are refused once the window is closed", () => {
+      expect(
+        checkFileContentGrant({
+          grant: issuedBefore,
+          now: NOW,
+          key: KEY,
+          rootSigned: null,
+        }),
+      ).toEqual({ status: "invalid" });
+    });
+
+    test("issued after the window opened stay redeemable while it is open", () => {
+      const issuedAfterStart = signed({
+        key: ROOT_SECRET,
+        version: "fc1",
+        expiresAt: NOW + FILE_CONTENT_GRANT_TTL_MS,
+      });
+
+      expect(
+        checkFileContentGrant({
+          grant: issuedAfterStart,
+          now: NOW + 1000,
+          key: KEY,
+          rootSigned,
+        }),
+      ).toMatchObject({ status: "valid" });
+    });
+
+    test("never verify a current-format grant with the auth secret", () => {
+      const relabelled = signed({
+        key: ROOT_SECRET,
+        version: "fc2",
+        expiresAt: NOW + 60_000,
+      });
+
+      expect(
+        checkFileContentGrant({
+          grant: relabelled,
+          now: NOW,
+          key: KEY,
+          rootSigned,
+        }),
+      ).toEqual({ status: "invalid" });
+    });
   });
 });

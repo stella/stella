@@ -1805,7 +1805,7 @@
             "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#1"
           },
           {
-            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#2"
+            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#7"
           },
           {
             "location": "apps/web/src/components/chat/chat-table-chart.tsx#1"
@@ -4428,6 +4428,12 @@
           },
           {
             "location": "apps/web/src/routes/dev/-components/chat-status-playground.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/dev/-components/chat-wide-blocks-playground.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/dev/-components/chat-wide-blocks-playground.tsx#2"
           },
           {
             "location": "apps/web/src/routes/dev/-components/column-composer-playground.tsx#1"
@@ -8455,7 +8461,7 @@
             "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#1"
           },
           {
-            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#2"
+            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#7"
           },
           {
             "location": "apps/web/src/components/chat/chat-table-chart.tsx#1"
@@ -11080,6 +11086,12 @@
             "location": "apps/web/src/routes/dev/-components/chat-status-playground.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/dev/-components/chat-wide-blocks-playground.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/dev/-components/chat-wide-blocks-playground.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/dev/-components/column-composer-playground.tsx#1"
           },
           {
@@ -12458,6 +12470,9 @@
             "location": "apps/api/src/lib/auth/mcp-web-handoff-session.ts#1"
           },
           {
+            "location": "apps/api/src/lib/auth/scim-provisioning.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/auth/sign-in-account-provider.ts#1"
           },
           {
@@ -12477,6 +12492,9 @@
           },
           {
             "location": "apps/api/src/lib/auth/registration-adapter.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/auth/scim-provisioning.ts#5"
           },
           {
             "location": "apps/api/src/lib/auth/session-lifetime.ts#4"
@@ -12500,7 +12518,7 @@
             "location": "apps/api/src/lib/auth/review-account-plugin.ts#2"
           },
           {
-            "location": "apps/api/src/lib/auth/scim-provisioning.ts#1"
+            "location": "apps/api/src/lib/auth/scim-provisioning.ts#6"
           },
           {
             "location": "apps/api/src/lib/auth/sso-organization-guard.ts#3"
@@ -12702,10 +12720,10 @@
             "location": "apps/api/src/lib/auth/scim-management.ts#2"
           },
           {
-            "location": "apps/api/src/lib/auth/scim-provisioning.ts#10"
+            "location": "apps/api/src/lib/auth/scim-provisioning.ts#14"
           },
           {
-            "location": "apps/api/src/lib/auth/scim-provisioning.ts#11"
+            "location": "apps/api/src/lib/auth/scim-provisioning.ts#15"
           }
         ]
       },
@@ -12768,6 +12786,9 @@
           }
         ],
         "occurrences": [
+          {
+            "location": "apps/api/src/lib/auth/sso-discovery.ts#1"
+          },
           {
             "location": "apps/api/src/lib/auth/sso-sign-in.ts#15"
           },
@@ -15310,7 +15331,7 @@
           "name": "Yuki Yokotani <silurus.dev@gmail.com>"
         }
       ],
-      "bom-ref": "pkg:npm/@silurus/ooxml@0.89.11",
+      "bom-ref": "pkg:npm/@silurus/ooxml@0.90.2",
       "description": "Browser-based OOXML viewer (docx/xlsx/pptx) — Rust/WASM parser + Canvas renderer",
       "evidence": {
         "identity": [
@@ -15373,13 +15394,13 @@
           "value": "apps/api/node_modules/@silurus/ooxml/package.json"
         }
       ],
-      "purl": "pkg:npm/%40silurus/ooxml@0.89.11",
+      "purl": "pkg:npm/%40silurus/ooxml@0.90.2",
       "scope": "required",
       "tags": [
         "xml"
       ],
       "type": "library",
-      "version": "0.89.11"
+      "version": "0.90.2"
     },
     {
       "authors": [
@@ -15451,7 +15472,7 @@
           "name": "Kyle McNally"
         }
       ],
-      "bom-ref": "pkg:npm/@sparticuz/chromium-min@153.0.0",
+      "bom-ref": "pkg:npm/@sparticuz/chromium-min@158.0.0",
       "description": "Chromium Binary for Serverless Platforms",
       "evidence": {
         "identity": [
@@ -15504,13 +15525,13 @@
           "value": "apps/visual-preview/node_modules/@sparticuz/chromium-min/package.json"
         }
       ],
-      "purl": "pkg:npm/%40sparticuz/chromium-min@153.0.0",
+      "purl": "pkg:npm/%40sparticuz/chromium-min@158.0.0",
       "scope": "required",
       "tags": [
         "binary"
       ],
       "type": "library",
-      "version": "153.0.0"
+      "version": "158.0.0"
     },
     {
       "authors": [
@@ -16081,7 +16102,7 @@
           "name": "Tanner Linsley"
         }
       ],
-      "bom-ref": "pkg:npm/@tanstack/ai-anthropic@1.1.1",
+      "bom-ref": "pkg:npm/@tanstack/ai-anthropic@1.2.1",
       "description": "Anthropic Claude adapter for TanStack AI chat, tool calling, thinking, and structured outputs.",
       "evidence": {
         "identity": [
@@ -16162,16 +16183,16 @@
           "value": "apps/api/node_modules/@tanstack/ai-anthropic/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai-anthropic@1.1.1",
+      "purl": "pkg:npm/%40tanstack/ai-anthropic@1.2.1",
       "scope": "required",
       "tags": [
         "ai"
       ],
       "type": "library",
-      "version": "1.1.1"
+      "version": "1.2.1"
     },
     {
-      "bom-ref": "pkg:npm/@tanstack/ai-bedrock@1.3.0",
+      "bom-ref": "pkg:npm/@tanstack/ai-bedrock@1.4.1",
       "description": "Amazon Bedrock adapter for TanStack AI with chat, tools, reasoning, embeddings, and reranking.",
       "evidence": {
         "identity": [
@@ -16227,13 +16248,13 @@
           "value": "apps/api/node_modules/@tanstack/ai-bedrock/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai-bedrock@1.3.0",
+      "purl": "pkg:npm/%40tanstack/ai-bedrock@1.4.1",
       "scope": "required",
       "tags": [
         "ai"
       ],
       "type": "library",
-      "version": "1.3.0"
+      "version": "1.4.1"
     },
     {
       "authors": [
@@ -16241,7 +16262,7 @@
           "name": "Tanner Linsley"
         }
       ],
-      "bom-ref": "pkg:npm/@tanstack/ai-client@1.1.0",
+      "bom-ref": "pkg:npm/@tanstack/ai-client@1.2.1",
       "description": "Framework-agnostic headless client for TanStack AI chat, realtime sessions, streaming transports, and media generations.",
       "evidence": {
         "identity": [
@@ -16359,14 +16380,14 @@
           "value": "apps/api/node_modules/@tanstack/ai-client/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai-client@1.1.0",
+      "purl": "pkg:npm/%40tanstack/ai-client@1.2.1",
       "scope": "required",
       "tags": [
         "ai",
         "framework"
       ],
       "type": "framework",
-      "version": "1.1.0"
+      "version": "1.2.1"
     },
     {
       "authors": [
@@ -16374,7 +16395,7 @@
           "name": "Tanner Linsley"
         }
       ],
-      "bom-ref": "pkg:npm/@tanstack/ai-code-mode@1.1.1",
+      "bom-ref": "pkg:npm/@tanstack/ai-code-mode@1.1.2",
       "description": "Secure TypeScript Code Mode for TanStack AI agents to execute sandboxed tool orchestration programs.",
       "evidence": {
         "identity": [
@@ -16430,16 +16451,16 @@
           "value": "apps/api/node_modules/@tanstack/ai-code-mode/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai-code-mode@1.1.1",
+      "purl": "pkg:npm/%40tanstack/ai-code-mode@1.1.2",
       "scope": "required",
       "tags": [
         "ai"
       ],
       "type": "library",
-      "version": "1.1.1"
+      "version": "1.1.2"
     },
     {
-      "bom-ref": "pkg:npm/@tanstack/ai-codex@1.0.1",
+      "bom-ref": "pkg:npm/@tanstack/ai-codex@1.1.0",
       "description": "Codex harness adapter for TanStack AI — run OpenAI Codex as a chat backend with local tool execution and stateful sessions.",
       "evidence": {
         "identity": [
@@ -16488,13 +16509,13 @@
           "value": "node_modules/@tanstack/ai-codex/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai-codex@1.0.1",
+      "purl": "pkg:npm/%40tanstack/ai-codex@1.1.0",
       "scope": "required",
       "tags": [
         "ai"
       ],
       "type": "library",
-      "version": "1.0.1"
+      "version": "1.1.0"
     },
     {
       "authors": [
@@ -16502,7 +16523,7 @@
           "name": "Tanner Linsley"
         }
       ],
-      "bom-ref": "pkg:npm/@tanstack/ai-gemini@1.2.2",
+      "bom-ref": "pkg:npm/@tanstack/ai-gemini@1.3.0",
       "description": "Google Gemini adapter for TanStack AI chat, images, speech, audio generation, and structured outputs.",
       "evidence": {
         "identity": [
@@ -16562,13 +16583,13 @@
           "value": "apps/api/node_modules/@tanstack/ai-gemini/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai-gemini@1.2.2",
+      "purl": "pkg:npm/%40tanstack/ai-gemini@1.3.0",
       "scope": "required",
       "tags": [
         "ai"
       ],
       "type": "library",
-      "version": "1.2.2"
+      "version": "1.3.0"
     },
     {
       "authors": [
@@ -16576,7 +16597,7 @@
           "name": "Tanner Linsley"
         }
       ],
-      "bom-ref": "pkg:npm/@tanstack/ai-mcp@1.2.0",
+      "bom-ref": "pkg:npm/@tanstack/ai-mcp@1.3.1",
       "description": "Host-side Model Context Protocol client for TanStack AI: discover and run MCP server tools, resources, and prompts in any adapter's chat() loop, with generated end-to-end types.",
       "evidence": {
         "identity": [
@@ -16638,13 +16659,13 @@
           "value": "apps/api/node_modules/@tanstack/ai-mcp/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai-mcp@1.2.0",
+      "purl": "pkg:npm/%40tanstack/ai-mcp@1.3.1",
       "scope": "required",
       "type": "library",
-      "version": "1.2.0"
+      "version": "1.3.1"
     },
     {
-      "bom-ref": "pkg:npm/@tanstack/ai-mistral@1.1.1",
+      "bom-ref": "pkg:npm/@tanstack/ai-mistral@1.1.3",
       "description": "Mistral adapter for TanStack AI",
       "evidence": {
         "identity": [
@@ -16703,10 +16724,10 @@
           "value": "apps/api/node_modules/@tanstack/ai-mistral/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai-mistral@1.1.1",
+      "purl": "pkg:npm/%40tanstack/ai-mistral@1.1.3",
       "scope": "required",
       "type": "library",
-      "version": "1.1.1"
+      "version": "1.1.3"
     },
     {
       "authors": [
@@ -16714,7 +16735,7 @@
           "name": "Tanner Linsley"
         }
       ],
-      "bom-ref": "pkg:npm/@tanstack/ai-openai@1.1.1",
+      "bom-ref": "pkg:npm/@tanstack/ai-openai@1.2.0",
       "description": "OpenAI adapter for TanStack AI chat, tools, images, video, speech, transcription, realtime, and structured outputs.",
       "evidence": {
         "identity": [
@@ -16773,13 +16794,13 @@
           "value": "apps/api/node_modules/@tanstack/ai-openai/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai-openai@1.1.1",
+      "purl": "pkg:npm/%40tanstack/ai-openai@1.2.0",
       "scope": "required",
       "tags": [
         "ai"
       ],
       "type": "library",
-      "version": "1.1.1"
+      "version": "1.2.0"
     },
     {
       "authors": [
@@ -16862,7 +16883,7 @@
       "version": "1.1.2"
     },
     {
-      "bom-ref": "pkg:npm/@tanstack/ai-sandbox@1.3.0",
+      "bom-ref": "pkg:npm/@tanstack/ai-sandbox@1.5.0",
       "description": "Provider-agnostic sandbox layer for TanStack AI — run harness adapters inside isolated sandboxes (defineSandbox, defineWorkspace, withSandbox) with a uniform SandboxHandle, workspace bootstrap, policy, and resumable lifecycle.",
       "evidence": {
         "identity": [
@@ -16920,13 +16941,13 @@
           "value": "node_modules/@tanstack/ai-sandbox/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai-sandbox@1.3.0",
+      "purl": "pkg:npm/%40tanstack/ai-sandbox@1.5.0",
       "scope": "required",
       "tags": [
         "ai"
       ],
       "type": "library",
-      "version": "1.3.0"
+      "version": "1.5.0"
     },
     {
       "authors": [
@@ -16934,7 +16955,7 @@
           "name": "Tanner Linsley"
         }
       ],
-      "bom-ref": "pkg:npm/@tanstack/ai@1.4.0",
+      "bom-ref": "pkg:npm/@tanstack/ai@1.8.0",
       "description": "Type-safe TypeScript AI SDK for streaming chat, tool calling, agents, structured outputs, and multimodal generation.",
       "evidence": {
         "identity": [
@@ -16971,10 +16992,13 @@
             "location": "apps/api/evals/generated-views-local.ts#2"
           },
           {
-            "location": "apps/api/evals/graph-tools.ts#18"
+            "location": "apps/api/evals/graph-tools.ts#19"
           },
           {
-            "location": "apps/api/evals/graph-tools.ts#19"
+            "location": "apps/api/evals/graph-tools.ts#20"
+          },
+          {
+            "location": "apps/api/evals/lib/harness.ts#7"
           },
           {
             "location": "apps/api/evals/lib/model-turn.ts#9"
@@ -17101,6 +17125,15 @@
           },
           {
             "location": "apps/api/src/handlers/chat/compaction.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/draft-verification-model.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/draft-verification.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/draft-verification.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/local-run-chunks.ts#9"
@@ -17496,6 +17529,12 @@
             "location": "packages/api-contract/src/desktop-runner.ts#2"
           },
           {
+            "location": "packages/api-contract/src/reasoning-steps.ts#1"
+          },
+          {
+            "location": "packages/api-contract/src/reasoning-steps.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/chat/persisted-chat-types.ts#3"
           },
           {
@@ -17503,6 +17542,12 @@
           },
           {
             "location": "apps/api/src/lib/workflow/streaming-answer.ts#1"
+          },
+          {
+            "location": "packages/api-contract/src/reasoning-steps.ts#3"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/stream-chat.ts#17"
           },
           {
             "location": "apps/api/src/lib/chat/provider-stream-contract.ts#6"
@@ -17560,13 +17605,13 @@
           "value": "apps/api/node_modules/@tanstack/ai/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/ai@1.4.0",
+      "purl": "pkg:npm/%40tanstack/ai@1.8.0",
       "scope": "required",
       "tags": [
         "ai"
       ],
       "type": "library",
-      "version": "1.4.0"
+      "version": "1.8.0"
     },
     {
       "bom-ref": "pkg:npm/@tanstack/charts@1.5.0",
@@ -17868,7 +17913,7 @@
           "name": "Tanner Linsley"
         }
       ],
-      "bom-ref": "pkg:npm/@tanstack/react-hotkeys@0.23.1",
+      "bom-ref": "pkg:npm/@tanstack/react-hotkeys@0.27.2",
       "description": "React adapter for TanStack Hotkeys",
       "evidence": {
         "identity": [
@@ -17896,16 +17941,19 @@
             "location": "apps/web/src/hooks/use-hydration-safe-hotkey-platform.ts#3"
           },
           {
+            "location": "apps/web/src/hooks/use-hydration-safe-hotkey-platform.ts#4"
+          },
+          {
             "location": "apps/web/src/lib/find-owner.ts#3"
           },
           {
             "location": "apps/web/src/lib/find-owner.ts#4"
           },
           {
-            "location": "apps/web/src/lib/hotkeys.ts#6"
+            "location": "apps/web/src/lib/hotkeys.ts#5"
           },
           {
-            "location": "apps/web/src/lib/hotkeys.ts#7"
+            "location": "apps/web/src/lib/hotkeys.ts#6"
           },
           {
             "location": "apps/web/src/lib/shortcut-overrides.ts#1"
@@ -17993,10 +18041,10 @@
           "value": "apps/web/node_modules/@tanstack/react-hotkeys/package.json"
         }
       ],
-      "purl": "pkg:npm/%40tanstack/react-hotkeys@0.23.1",
+      "purl": "pkg:npm/%40tanstack/react-hotkeys@0.27.2",
       "scope": "required",
       "type": "library",
-      "version": "0.23.1"
+      "version": "0.27.2"
     },
     {
       "authors": [
@@ -24332,7 +24380,7 @@
             "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#1"
           },
           {
-            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#2"
+            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#7"
           },
           {
             "location": "apps/web/src/components/chat/chat-table-chart.tsx#1"
@@ -26955,6 +27003,12 @@
           },
           {
             "location": "apps/web/src/routes/dev/-components/chat-status-playground.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/dev/-components/chat-wide-blocks-playground.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/dev/-components/chat-wide-blocks-playground.tsx#2"
           },
           {
             "location": "apps/web/src/routes/dev/-components/column-composer-playground.tsx#1"
@@ -30747,7 +30801,7 @@
             "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#1"
           },
           {
-            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#2"
+            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#7"
           },
           {
             "location": "apps/web/src/components/chat/chat-table-chart.tsx#1"
@@ -33372,6 +33426,12 @@
             "location": "apps/web/src/routes/dev/-components/chat-status-playground.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/dev/-components/chat-wide-blocks-playground.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/dev/-components/chat-wide-blocks-playground.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/dev/-components/column-composer-playground.tsx#1"
           },
           {
@@ -35698,10 +35758,10 @@
             "location": "apps/api/evals/generated-views-local.ts#3"
           },
           {
-            "location": "apps/api/evals/graph-tools.ts#20"
+            "location": "apps/api/evals/lib/avt-verification-documents.ts#7"
           },
           {
-            "location": "apps/api/evals/lib/avt-verification-documents.ts#7"
+            "location": "apps/api/evals/lib/chat-model-targets.ts#1"
           },
           {
             "location": "apps/api/evals/lib/cli-flag-score.ts#1"
@@ -35714,6 +35774,9 @@
           },
           {
             "location": "apps/api/evals/lib/generated-views-score.ts#1"
+          },
+          {
+            "location": "apps/api/evals/lib/harness.ts#8"
           },
           {
             "location": "apps/api/evals/lib/org-model-targets.ts#1"
@@ -36487,7 +36550,7 @@
             "location": "apps/api/src/handlers/case-law/citation-kind.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/case-law/citation-resolution.ts#86"
+            "location": "apps/api/src/handlers/case-law/citation-resolution.ts#88"
           },
           {
             "location": "apps/api/src/handlers/case-law/citations/check.logic.ts#15"
@@ -36592,6 +36655,9 @@
             "location": "apps/api/src/handlers/case-law/decisions/search.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/case-law/decisions/shelf-courts.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/decisions/status.ts#1"
           },
           {
@@ -36694,7 +36760,7 @@
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/pl-kio.ts#14"
           },
           {
-            "location": "apps/api/src/handlers/case-law/ingestion/adapters/pl-uokik.ts#11"
+            "location": "apps/api/src/handlers/case-law/ingestion/adapters/pl-uokik.ts#12"
           },
           {
             "location": "apps/api/src/handlers/case-law/ingestion/adapters/publisher-request-gate.ts#13"
@@ -37210,6 +37276,12 @@
             "location": "apps/api/src/handlers/chat/decision-threads/get.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/chat/draft-verification-model.ts#2"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/draft-verification.ts#3"
+          },
+          {
             "location": "apps/api/src/handlers/chat/edit-user-message.ts#1"
           },
           {
@@ -37322,6 +37394,9 @@
           },
           {
             "location": "apps/api/src/handlers/chat/memory-context.ts#1"
+          },
+          {
+            "location": "apps/api/src/handlers/chat/mentioned-entities.ts#1"
           },
           {
             "location": "apps/api/src/handlers/chat/message-page.ts#1"
@@ -37471,7 +37546,7 @@
             "location": "apps/api/src/handlers/chat/snapshot-reconciliation.ts#12"
           },
           {
-            "location": "apps/api/src/handlers/chat/stream-chat.ts#17"
+            "location": "apps/api/src/handlers/chat/stream-chat.ts#18"
           },
           {
             "location": "apps/api/src/handlers/chat/stream-message-identity.ts#13"
@@ -37624,6 +37699,9 @@
             "location": "apps/api/src/handlers/chat/tools/folio-agent-tools.ts#2"
           },
           {
+            "location": "apps/api/src/handlers/chat/tools/mentioned-entity-reads.ts#1"
+          },
+          {
             "location": "apps/api/src/handlers/chat/tools/past-chat-tools.ts#2"
           },
           {
@@ -37706,9 +37784,6 @@
           },
           {
             "location": "apps/api/src/handlers/chat/upload-files.ts#1"
-          },
-          {
-            "location": "apps/api/src/handlers/chat/verified-mention-kinds.ts#1"
           },
           {
             "location": "apps/api/src/handlers/clauses/categories.ts#1"
@@ -40564,6 +40639,9 @@
             "location": "apps/api/src/lib/auth/apple-sign-in-env.ts#1"
           },
           {
+            "location": "apps/api/src/lib/auth/auth-adapter-transaction.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/auth/cimd-stale-if-error.ts#4"
           },
           {
@@ -40660,7 +40738,7 @@
             "location": "apps/api/src/lib/auth/scim-management.ts#3"
           },
           {
-            "location": "apps/api/src/lib/auth/scim-provisioning.ts#12"
+            "location": "apps/api/src/lib/auth/scim-provisioning.ts#16"
           },
           {
             "location": "apps/api/src/lib/auth/service-client.ts#2"
@@ -40684,7 +40762,7 @@
             "location": "apps/api/src/lib/auth/social-token-exchange.ts#4"
           },
           {
-            "location": "apps/api/src/lib/auth/sso-discovery.ts#1"
+            "location": "apps/api/src/lib/auth/sso-discovery.ts#2"
           },
           {
             "location": "apps/api/src/lib/auth/sso-domain-verify.ts#1"
@@ -42328,10 +42406,10 @@
             "location": "apps/api/src/lib/legal-search/corpus-index-facets.ts#1"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-flip-parity.ts#96"
+            "location": "apps/api/src/lib/legal-search/corpus-index-flip-parity.ts#100"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-generation-flip.ts#58"
+            "location": "apps/api/src/lib/legal-search/corpus-index-generation-flip.ts#61"
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-generation-retire.ts#27"
@@ -42346,6 +42424,9 @@
             "location": "apps/api/src/lib/legal-search/corpus-index-group-enrollment-store.ts#18"
           },
           {
+            "location": "apps/api/src/lib/legal-search/corpus-index-ingest-refusal.ts#1"
+          },
+          {
             "location": "apps/api/src/lib/legal-search/corpus-index-jurisdiction-serving-store.ts#11"
           },
           {
@@ -42356,6 +42437,9 @@
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-projected-generations.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/corpus-index-projection-append-pacer.ts#1"
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-projection-bootstrap.ts#1"
@@ -42416,6 +42500,9 @@
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-projection-provision-keys.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/corpus-index-projection-publication.ts#1"
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-projection-publish-fence.ts#1"
@@ -43325,6 +43412,9 @@
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/corpus-index-job-detail-backfill.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/scheduler/tasks/corpus-projection-revision-sweep.ts#1"
           },
           {
             "location": "apps/api/src/lib/scheduler/tasks/data-export-maintenance.ts#1"
@@ -44722,6 +44812,9 @@
             "location": "apps/mobile/src/components/dictation-transcription.ts#1"
           },
           {
+            "location": "apps/mobile/src/components/draft-check-note.logic.ts#1"
+          },
+          {
             "location": "apps/mobile/src/components/open-link.ts#1"
           },
           {
@@ -45071,6 +45164,9 @@
           },
           {
             "location": "apps/web/src/components/ai-elements/mermaid-diagram.ts#1"
+          },
+          {
+            "location": "apps/web/src/components/ai-elements/message-fallback.logic.ts#1"
           },
           {
             "location": "apps/web/src/components/ai-suggestions/active-legal-document.ts#10"
@@ -46273,9 +46369,6 @@
             "location": "apps/web/src/lib/workspaces/workspace-mutation.ts#2"
           },
           {
-            "location": "apps/web/src/queries/feature-enrolments.ts#7"
-          },
-          {
             "location": "apps/web/src/route-response-policy.ts#1"
           },
           {
@@ -46426,6 +46519,9 @@
             "location": "apps/web/src/routes/law/-law-crumb-trail.ts#2"
           },
           {
+            "location": "apps/web/src/routes/law/-law-home/law-database-status.logic.ts#1"
+          },
+          {
             "location": "apps/web/src/routes/law/-statute-detail.logic.ts#3"
           },
           {
@@ -46445,6 +46541,9 @@
           },
           {
             "location": "apps/web/src/security/content-security-policy.server.ts#1"
+          },
+          {
+            "location": "apps/web/src/ssr-admission.server.ts#1"
           },
           {
             "location": "apps/web/src/ssr-admission.ts#1"
@@ -46874,6 +46973,9 @@
           },
           {
             "location": "packages/api-contract/src/public-country-legal-day.ts#1"
+          },
+          {
+            "location": "packages/api-contract/src/reasoning-steps.ts#4"
           },
           {
             "location": "packages/api-contract/src/record-cell.ts#1"
@@ -48595,6 +48697,9 @@
             "location": "scripts/generate-harness-releases.ts#33"
           },
           {
+            "location": "scripts/generate-holidays.ts#29"
+          },
+          {
             "location": "scripts/generate-main-heavy-infrastructure-steps.ts#1"
           },
           {
@@ -49081,6 +49186,9 @@
             "location": "apps/mobile/src/components/changes.tsx#3"
           },
           {
+            "location": "apps/mobile/src/components/chat-draft-document.tsx#3"
+          },
+          {
             "location": "apps/mobile/src/components/chat-input-card.tsx#3"
           },
           {
@@ -49394,6 +49502,9 @@
           },
           {
             "location": "apps/web/src/components/chat/docked-chat-stack.tsx#5"
+          },
+          {
+            "location": "apps/web/src/components/chat/draft-verification-note.tsx#1"
           },
           {
             "location": "apps/web/src/components/chat/generated-visual.tsx#4"
@@ -50018,6 +50129,9 @@
           },
           {
             "location": "apps/web/src/routes/_protected.contacts/-procuracao-extraction.tsx#4"
+          },
+          {
+            "location": "apps/web/src/routes/_protected.settings/-account.beta.page.tsx#1"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.profile.page.tsx#11"
@@ -51318,67 +51432,6 @@
       "version": "4.0.3"
     },
     {
-      "authors": [
-        {
-          "name": "commenthol <commenthol@gmail.com>"
-        }
-      ],
-      "bom-ref": "pkg:npm/date-holidays@3.39.2",
-      "description": "worldwide holidays",
-      "evidence": {
-        "identity": [
-          {
-            "concludedValue": "node_modules/date-holidays/package.json",
-            "confidence": 0.7,
-            "field": "purl",
-            "methods": [
-              {
-                "confidence": 0.7,
-                "technique": "manifest-analysis",
-                "value": "node_modules/date-holidays/package.json"
-              }
-            ]
-          }
-        ],
-        "occurrences": [
-          {
-            "location": "packages/deadlines/src/holiday-calendar.ts#2"
-          }
-        ]
-      },
-      "externalReferences": [
-        {
-          "type": "vcs",
-          "url": "https://github.com/commenthol/date-holidays"
-        },
-        {
-          "type": "vcs",
-          "url": "git+https://github.com/commenthol/date-holidays.git"
-        }
-      ],
-      "group": "",
-      "licenses": [
-        {
-          "expression": "(ISC AND CC-BY-SA-4.0)"
-        }
-      ],
-      "name": "date-holidays",
-      "properties": [
-        {
-          "name": "SrcFile",
-          "value": "packages/deadlines/node_modules/date-holidays/package.json"
-        },
-        {
-          "name": "SrcFile",
-          "value": "node_modules/date-holidays/package.json"
-        }
-      ],
-      "purl": "pkg:npm/date-holidays@3.39.2",
-      "scope": "required",
-      "type": "library",
-      "version": "3.39.2"
-    },
-    {
       "bom-ref": "pkg:npm/diff@9.0.0",
       "description": "A JavaScript text diff implementation.",
       "evidence": {
@@ -52290,10 +52343,10 @@
             "location": "apps/api/src/handlers/case-law/citation-resolution-status.ts#20"
           },
           {
-            "location": "apps/api/src/handlers/case-law/citation-resolution.ts#87"
+            "location": "apps/api/src/handlers/case-law/citation-resolution.ts#89"
           },
           {
-            "location": "apps/api/src/handlers/case-law/citation-resolution.ts#88"
+            "location": "apps/api/src/handlers/case-law/citation-resolution.ts#90"
           },
           {
             "location": "apps/api/src/handlers/case-law/citation-score.ts#24"
@@ -52377,7 +52430,7 @@
             "location": "apps/api/src/handlers/case-law/decisions/search.ts#4"
           },
           {
-            "location": "apps/api/src/handlers/case-law/decisions/shelf-courts.ts#1"
+            "location": "apps/api/src/handlers/case-law/decisions/shelf-courts.ts#2"
           },
           {
             "location": "apps/api/src/handlers/case-law/decisions/sitemap.ts#1"
@@ -52815,7 +52868,7 @@
             "location": "apps/api/src/handlers/chat/skill-availability/list.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/chat/stream-chat.ts#18"
+            "location": "apps/api/src/handlers/chat/stream-chat.ts#19"
           },
           {
             "location": "apps/api/src/handlers/chat/submit-connector.ts#2"
@@ -53682,6 +53735,9 @@
             "location": "apps/api/src/handlers/organization-settings/dictation-vocabulary/terms.ts#1"
           },
           {
+            "location": "apps/api/src/handlers/organization-settings/feature-enrolments/enrol.ts#2"
+          },
+          {
             "location": "apps/api/src/handlers/organization-settings/feature-enrolments/get.ts#2"
           },
           {
@@ -54484,6 +54540,9 @@
           },
           {
             "location": "apps/api/src/lib/auth/registration-budget.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/auth/scim-provisioning.ts#17"
           },
           {
             "location": "apps/api/src/lib/auth/session-lifetime-store.ts#1"
@@ -55728,16 +55787,16 @@
             "location": "apps/api/src/lib/legal-search/case-law-source-ingestion-lease.ts#1"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-flip-parity.ts#97"
+            "location": "apps/api/src/lib/legal-search/corpus-index-flip-parity.ts#101"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-flip-parity.ts#98"
+            "location": "apps/api/src/lib/legal-search/corpus-index-flip-parity.ts#102"
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-generation-flip-receipt.ts#10"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-generation-flip.ts#59"
+            "location": "apps/api/src/lib/legal-search/corpus-index-generation-flip.ts#62"
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-generation-retire.ts#28"
@@ -55792,6 +55851,9 @@
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-projection-provision-keys.ts#2"
+          },
+          {
+            "location": "apps/api/src/lib/legal-search/corpus-index-projection-publication.ts#2"
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-projection-publish-fence.ts#2"
@@ -56976,7 +57038,7 @@
             "location": "apps/api/src/scripts/corpus-column-trim.ts#14"
           },
           {
-            "location": "apps/api/src/scripts/corpus-generation.ts#78"
+            "location": "apps/api/src/scripts/corpus-generation.ts#80"
           },
           {
             "location": "apps/api/src/scripts/cz-regional-repair.ts#2"
@@ -57423,7 +57485,7 @@
             "location": "apps/api/src/lib/legal-search/case-law-search-index.ts#4"
           },
           {
-            "location": "apps/api/src/lib/legal-search/corpus-index-flip-parity.ts#98"
+            "location": "apps/api/src/lib/legal-search/corpus-index-flip-parity.ts#102"
           },
           {
             "location": "apps/api/src/lib/legal-search/corpus-index-projection-ranking-signals.ts#2"
@@ -60611,10 +60673,13 @@
             "location": "apps/api/src/handlers/chat/latest-corpus-scopes.ts#1"
           },
           {
-            "location": "apps/api/src/handlers/chat/latest-source-scopes.ts#1"
+            "location": "apps/api/src/handlers/chat/markdown-link-hrefs.ts#1"
           },
           {
             "location": "apps/api/src/handlers/chat/messages/revisions/span-markdown.ts#2"
+          },
+          {
+            "location": "apps/web/src/components/ai-elements/message-fallback.logic.ts#2"
           },
           {
             "location": "apps/web/src/components/chat/chat-decision-citations.logic.ts#1"
@@ -60696,7 +60761,7 @@
             "location": "apps/api/src/handlers/chat/latest-corpus-scopes.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/chat/latest-source-scopes.ts#2"
+            "location": "apps/api/src/handlers/chat/markdown-link-hrefs.ts#2"
           },
           {
             "location": "apps/api/src/handlers/chat/messages/revisions/span-markdown.ts#3"
@@ -60775,7 +60840,7 @@
             "location": "apps/api/src/handlers/chat/latest-corpus-scopes.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/chat/latest-source-scopes.ts#3"
+            "location": "apps/api/src/handlers/chat/markdown-link-hrefs.ts#3"
           },
           {
             "location": "apps/api/src/handlers/chat/messages/revisions/span-markdown.ts#4"
@@ -62709,7 +62774,7 @@
             "location": "apps/mobile/src/app/thread/[threadId].tsx#4"
           },
           {
-            "location": "apps/mobile/src/components/chat-draft-document.tsx#4"
+            "location": "apps/mobile/src/components/chat-draft-document.tsx#5"
           },
           {
             "location": "apps/mobile/src/components/run-banner.tsx#14"
@@ -63064,7 +63129,7 @@
             "location": "apps/mobile/src/components/chat-composer.tsx#5"
           },
           {
-            "location": "apps/mobile/src/components/chat-draft-document.tsx#3"
+            "location": "apps/mobile/src/components/chat-draft-document.tsx#4"
           },
           {
             "location": "apps/mobile/src/components/chat-input-card.tsx#4"
@@ -65009,7 +65074,7 @@
             "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#1"
           },
           {
-            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#2"
+            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#7"
           },
           {
             "location": "apps/web/src/components/chat/chat-table-chart.tsx#1"
@@ -67634,6 +67699,12 @@
             "location": "apps/web/src/routes/dev/-components/chat-status-playground.tsx#1"
           },
           {
+            "location": "apps/web/src/routes/dev/-components/chat-wide-blocks-playground.tsx#1"
+          },
+          {
+            "location": "apps/web/src/routes/dev/-components/chat-wide-blocks-playground.tsx#2"
+          },
+          {
             "location": "apps/web/src/routes/dev/-components/column-composer-playground.tsx#1"
           },
           {
@@ -70162,7 +70233,7 @@
       "version": "7.5.4"
     },
     {
-      "bom-ref": "pkg:npm/tsrs@0.23.0-ts7.1.0-beta",
+      "bom-ref": "pkg:npm/tsrs@7.1.0-beta.tsrs5",
       "description": "A Rust port of the TypeScript 7 compiler (tsc), language server, and JavaScript API",
       "evidence": {
         "identity": [
@@ -70452,10 +70523,10 @@
           "value": "apps/api/node_modules/tsrs/package.json"
         }
       ],
-      "purl": "pkg:npm/tsrs@0.23.0-ts7.1.0-beta",
+      "purl": "pkg:npm/tsrs@7.1.0-beta.tsrs5",
       "scope": "required",
       "type": "library",
-      "version": "0.23.0-ts7.1.0-beta"
+      "version": "7.1.0-beta.tsrs5"
     },
     {
       "authors": [
@@ -71136,7 +71207,7 @@
             "location": "apps/web/src/lib/workspaces/use-reference-conflict-message.ts#1"
           },
           {
-            "location": "apps/web/src/queries/feature-enrolments.ts#8"
+            "location": "apps/web/src/queries/feature-enrolments.ts#7"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-components/account/security/device-wording.ts#2"
@@ -71505,7 +71576,7 @@
             "location": "apps/mobile/src/components/chat-composer.tsx#6"
           },
           {
-            "location": "apps/mobile/src/components/chat-draft-document.tsx#5"
+            "location": "apps/mobile/src/components/chat-draft-document.tsx#6"
           },
           {
             "location": "apps/mobile/src/components/chat-input-card.tsx#5"
@@ -71931,7 +72002,7 @@
             "location": "apps/web/src/components/chat/chat-run-target-menu.tsx#5"
           },
           {
-            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#4"
+            "location": "apps/web/src/components/chat/chat-selection-toolbar.tsx#9"
           },
           {
             "location": "apps/web/src/components/chat/chat-steered-message.tsx#1"
@@ -71971,6 +72042,9 @@
           },
           {
             "location": "apps/web/src/components/chat/docked-composer.tsx#10"
+          },
+          {
+            "location": "apps/web/src/components/chat/draft-verification-note.tsx#2"
           },
           {
             "location": "apps/web/src/components/chat/generated-visual.tsx#5"
@@ -73446,7 +73520,7 @@
             "location": "apps/web/src/routes/_protected.contacts/-procuracao-extraction.tsx#5"
           },
           {
-            "location": "apps/web/src/routes/_protected.settings/-account.beta.page.tsx#1"
+            "location": "apps/web/src/routes/_protected.settings/-account.beta.page.tsx#2"
           },
           {
             "location": "apps/web/src/routes/_protected.settings/-account.connections.page.tsx#4"
@@ -74572,7 +74646,7 @@
             "location": "apps/api/evals/generated-views-local.ts#5"
           },
           {
-            "location": "apps/api/evals/graph-tools.ts#22"
+            "location": "apps/api/evals/graph-tools.ts#21"
           },
           {
             "location": "apps/api/evals/lib/avt-verification-set.ts#12"
@@ -74611,7 +74685,7 @@
             "location": "apps/api/evals/template-authoring.ts#98"
           },
           {
-            "location": "apps/api/evals/template-fill.ts#42"
+            "location": "apps/api/evals/template-fill.ts#41"
           },
           {
             "location": "apps/api/evals/verify-quote-local.ts#2"
@@ -74932,6 +75006,9 @@
             "location": "apps/api/src/handlers/case-law/decisions/search.ts#5"
           },
           {
+            "location": "apps/api/src/handlers/case-law/decisions/shelf-courts.ts#3"
+          },
+          {
             "location": "apps/api/src/handlers/case-law/decisions/sitemap.ts#3"
           },
           {
@@ -75082,6 +75159,9 @@
             "location": "apps/api/src/handlers/chat/decision-threads/get.ts#3"
           },
           {
+            "location": "apps/api/src/handlers/chat/draft-verification.ts#4"
+          },
+          {
             "location": "apps/api/src/handlers/chat/export/create.ts#20"
           },
           {
@@ -75208,7 +75288,7 @@
             "location": "apps/api/src/handlers/chat/skill-availability/list.ts#3"
           },
           {
-            "location": "apps/api/src/handlers/chat/stream-chat.ts#19"
+            "location": "apps/api/src/handlers/chat/stream-chat.ts#20"
           },
           {
             "location": "apps/api/src/handlers/chat/submit-connector.ts#3"
@@ -76312,7 +76392,7 @@
             "location": "apps/api/src/handlers/organization-settings/dictation-vocabulary/terms.ts#2"
           },
           {
-            "location": "apps/api/src/handlers/organization-settings/feature-enrolments/enrol.ts#2"
+            "location": "apps/api/src/handlers/organization-settings/feature-enrolments/enrol.ts#3"
           },
           {
             "location": "apps/api/src/handlers/organization-settings/feature-enrolments/unenrol.ts#3"
@@ -77203,7 +77283,7 @@
             "location": "apps/api/src/lib/auth/social-link-hint.ts#9"
           },
           {
-            "location": "apps/api/src/lib/auth/sso-discovery.ts#2"
+            "location": "apps/api/src/lib/auth/sso-discovery.ts#3"
           },
           {
             "location": "apps/api/src/lib/auth/sso-sign-in.ts#19"
@@ -77303,6 +77383,9 @@
           },
           {
             "location": "apps/api/src/lib/case-law/decision-page-offset.ts#1"
+          },
+          {
+            "location": "apps/api/src/lib/case-law/filter-country-scope.ts#4"
           },
           {
             "location": "apps/api/src/lib/case-law/population-count-freshness.ts#3"
@@ -78481,6 +78564,9 @@
             "location": "apps/web/src/components/docx/evidence-reference.ts#4"
           },
           {
+            "location": "apps/web/src/components/docx/operation-payload.ts#2"
+          },
+          {
             "location": "apps/web/src/components/docx/use-folio-collaboration-room.ts#7"
           },
           {
@@ -78944,6 +79030,9 @@
           },
           {
             "location": "packages/api-contract/src/chat-create-document.ts#1"
+          },
+          {
+            "location": "packages/api-contract/src/chat-draft-verification.ts#1"
           },
           {
             "location": "packages/api-contract/src/chat-local-files-undo.ts#1"
@@ -79529,6 +79618,9 @@
           },
           {
             "location": "scripts/generate-harness-releases.ts#36"
+          },
+          {
+            "location": "scripts/generate-holidays.ts#32"
           },
           {
             "location": "scripts/generate-mobile-folio-fonts.ts#15"

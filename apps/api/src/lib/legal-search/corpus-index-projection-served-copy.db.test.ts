@@ -16,7 +16,10 @@ import {
   legislationSources,
 } from "@/api/db/schema";
 import { type SafeId, toSafeId } from "@/api/lib/branded-types";
-import { CorpusIndexError } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  type CorpusIndexClient,
+  CorpusIndexError,
+} from "@/api/lib/legal-search/corpus-index-client";
 import type { CorpusIndexIngestOutcome } from "@/api/lib/legal-search/corpus-index-ingest-refusal";
 import {
   CORPUS_INDEX_MANIFESTS,
@@ -39,19 +42,27 @@ import {
   legislationProjectionInputFromCanonical,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
-  CORPUS_PROJECTION_APPEND_COMMIT_MODE,
   corpusIndexAppendPublishDelayMs,
   corpusProjectionRevisionsQuery,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
 import { executeCorpusProjectionProofCycle } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import {
+  type CorpusProjectionPublicationLog,
+  createCorpusProjectionPublicationLog,
+} from "@/api/lib/legal-search/corpus-index-projection-publication";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import {
   committedIngest,
   ingestOutcomeOf,
 } from "@/api/tests/helpers/corpus-index-ingest-outcome";
+import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
 import { corpusProjectionMigrationDdl } from "@/api/tests/helpers/corpus-projection-migration-ddl";
+import {
+  caughtUpShardPositions,
+  laggingShardPositions,
+} from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -267,7 +278,7 @@ const engineClient = (
   harness: Harness,
   { publishOnAccept, reject }: IngestBehavior,
 ) => ({
-  ingestCommittedBatch: async ({
+  ingestQueuedBatch: async ({
     ndjson,
   }: {
     ndjson: string;
@@ -293,8 +304,14 @@ const engineClient = (
     crashIf(harness, harness.crash.type === "engine", "ingest receipt");
     return committedIngest();
   },
-  ingestQueuedBatch: async () =>
-    panic("Projection append must wait for publication"),
+  // The engine has published all it was written exactly when nothing is held
+  // unpublished.
+  readIngestShardPositions: async (
+    input: Parameters<CorpusIndexClient["readIngestShardPositions"]>[0],
+  ) =>
+    harness.engine.unpublished.size === 0
+      ? await caughtUpShardPositions(input)
+      : await laggingShardPositions()(input),
   aggregate: async ({ query }: { indexId: string; query: string }) =>
     Result.ok({
       projection_revisions: {
@@ -463,6 +480,8 @@ type ModelRun = {
   erasedAtEpoch: Map<string, bigint>;
   /** Cleanup claims that took or restored a served revision. */
   servedClaims: number;
+  /** The prover's readings of the engine's shard positions, across the run. */
+  publicationLog: CorpusProjectionPublicationLog;
 };
 
 const scopeOf = (run: ModelRun) => ({
@@ -649,7 +668,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
           await executeCorpusProjectionAppendCycle({
             runInTransaction: transactionRunner(harness),
             client: engineClient(harness, next),
-            commitMode: CORPUS_PROJECTION_APPEND_COMMIT_MODE.published,
+            pacer: unpacedCorpusProjectionAppendPacer(),
             ...TARGET,
             scope: scopeOf(run),
             limit: ENTITIES_PER_RUN,
@@ -657,7 +676,6 @@ const applyCommand = async (run: ModelRun, next: Command) => {
             payloadReadConcurrency: 2,
             retryDelayMs: 5000,
             payloadRetryLimit: 3,
-            proofAfterIndexId: null,
             payloadReader: async () => Result.ok(PAYLOAD),
           }),
       );
@@ -681,6 +699,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
               publishOnAccept: true,
               reject: false,
             }),
+            log: run.publicationLog,
             ...TARGET,
             scope: scopeOf(run),
             afterIndexId: null,
@@ -777,6 +796,21 @@ const applyCommand = async (run: ModelRun, next: Command) => {
   harness.crash = { type: "none" };
 };
 
+/**
+ * One full append: the engine accepts and publishes the revisions, and the
+ * proof applies them once the clock passes their publish barrier.
+ */
+const appendAndProve = async (run: ModelRun) => {
+  await applyCommand(run, {
+    type: "append",
+    publishOnAccept: true,
+    reject: false,
+    crash: { type: "none" },
+  });
+  await applyCommand(run, { type: "advance", ms: PUBLISH_DELAY_MS + 1000 });
+  await applyCommand(run, { type: "prove", crash: { type: "none" } });
+};
+
 const repairedEntity = (run: ModelRun, step: Command): string | null =>
   step.type === "repair" ? entityOf(run, step.entity) : null;
 
@@ -842,6 +876,9 @@ const drainAndAssertLive = async (run: ModelRun) => {
       crash: { type: "none" },
     });
   }
+  // The last round's appends apply once proven past their barrier.
+  await applyCommand(run, { type: "advance", ms: 30 * 60_000 });
+  await applyCommand(run, { type: "prove", crash: { type: "none" } });
   const after = await snapshot(run);
   for (const state of after.states) {
     if (state.desiredAction === "erase") {
@@ -915,15 +952,11 @@ describe("the copy a projection state serves", () => {
               ),
               erasedAtEpoch: new Map(),
               servedClaims: 0,
+              publicationLog: createCorpusProjectionPublicationLog(),
             };
             // Every run starts with its entities served, the state the
             // invariant is about; the commands then move them anywhere.
-            await applyCommand(run, {
-              type: "append",
-              publishOnAccept: true,
-              reject: false,
-              crash: { type: "none" },
-            });
+            await appendAndProve(run);
             let before = await snapshot(run);
             expect(
               run.entityIds.every((id) => servedRevision(before, id) !== null),
@@ -962,13 +995,9 @@ const servedFixture = async () => {
     indexId: await desiredIndexOf(entityId ?? panic("No entity")),
     erasedAtEpoch: new Map(),
     servedClaims: 0,
+    publicationLog: createCorpusProjectionPublicationLog(),
   };
-  await applyCommand(run, {
-    type: "append",
-    publishOnAccept: true,
-    reject: false,
-    crash: { type: "none" },
-  });
+  await appendAndProve(run);
   const served = servedRevision(await snapshot(run), entityOf(run, 0));
   if (served === null) {
     return panic("Expected the fixture entity to be served");

@@ -1,5 +1,17 @@
 # @stll/ui
 
+## 0.93.1
+
+### Patch Changes
+
+- [#9663](https://github.com/stella/stella/pull/9663) [`ccec094`](https://github.com/stella/stella/commit/ccec094af05d5e333ec7b6badbb7b988c0564562) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Textarea` with `maxRows` now keeps `rows` lines as its minimum height (never more than `maxRows`), so an empty field that grows with its content shows its whole placeholder.
+
+## 0.93.0
+
+### Minor Changes
+
+- [#9845](https://github.com/stella/stella/pull/9845) [`f1737ec`](https://github.com/stella/stella/commit/f1737ec93e2e707379cfd2724c781b6cb159e787) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `overlap-stack` (with `overlap-stack-<n>`) lays out overlapping round items cut out of each other by a mask, so the gap holds on any surface. The outline rail's faces use it, and the outcome screen's badge is cut out of its tile and connector instead of ringed in the page colour.
+
 ## 0.92.0
 
 ### Minor Changes

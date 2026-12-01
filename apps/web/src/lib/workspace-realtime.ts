@@ -349,6 +349,17 @@ export const RESOURCE_MUTATION_CONTRACTS = {
     ],
     resources: [RESOURCE_TYPE.INVOICE],
   },
+  // The paid advances a draft final invoice deducts, replaced as a set.
+  deductInvoiceAdvances: {
+    writes: [
+      {
+        type: "handler-route",
+        method: "PATCH",
+        route: "/invoices/:workspaceId/:invoiceId",
+      },
+    ],
+    resources: [RESOURCE_TYPE.INVOICE],
+  },
   transitionInvoice: {
     writes: [
       {

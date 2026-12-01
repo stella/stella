@@ -332,7 +332,13 @@
       "pickMatterPrompt": "Choisissez un dossier dans lequel enregistrer ce document.",
       "previewName": "Document : {name}",
       "previewWaiting": "En attente du contenu…",
-      "savePendingReview": "Traitez les suggestions de l’IA en attente avant d’enregistrer le document."
+      "savePendingReview": "Traitez les suggestions de l’IA en attente avant d’enregistrer le document.",
+      "verification": {
+        "failed": "La vérification automatique par rapport aux sources n’a pas eu lieu. Relisez le brouillon avant de l’utiliser.",
+        "needsUser": "Vérifié par rapport aux sources. {count, plural, one {# point nécessite votre décision.} many {# points nécessitent votre décision.} other {# points nécessitent votre décision.}}",
+        "passed": "Vérifié par rapport aux sources",
+        "revised": "Vérifié par rapport aux sources. Une version corrigée suit."
+      }
     },
     "credentialPasteAction": "Utiliser une carte privée",
     "credentialPasteDescription": "Ce texte ressemble à un identifiant. Utilisez une carte privée pour qu’il n’apparaisse pas dans la conversation. Collez-le à nouveau dans la carte lorsqu’elle s’affiche.",

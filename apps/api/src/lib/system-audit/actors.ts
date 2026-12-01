@@ -41,7 +41,12 @@ export const SYSTEM_RUN_ACTOR_COUNTS = {
   "system:statute-sitemap-refresh": ["shards"],
   "system:case-law-coverage-refresh": ["summaries", "countries", "unreadParts"],
   "system:case-law-population-fold": ["deltas"],
+  "system:corpus-projection-revision-sweep": ["deletedRevisions"],
   "system:case-law-population-seed": ["projectedDecisions"],
+  "system:case-law-source-redistribution-mirror": [
+    "rewrittenDecisions",
+    "mirroredSources",
+  ],
   "system:legislation-facet-refresh": ["buckets"],
   "system:legislation-version-changes": ["summaries"],
   "system:case-law-source-arrivals-refresh": ["sources"],
@@ -145,6 +150,7 @@ export const TENANT_SYSTEM_ACTOR = {
   memoryExtractor: "system:memory-extractor",
   usageProvider: "system:usage-provider",
   uploadedMail: "system:uploaded-mail",
+  scimDirectory: "system:scim-directory",
 } as const;
 
 /** The shape the database CHECK enforces on `system_audit_runs.actor`. */

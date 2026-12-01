@@ -8,11 +8,6 @@ export type ReplayWriterOwner = {
 
 export const REPLAY_WRITER_REGISTRY = [
   {
-    file: "apps/api/src/db/root.ts",
-    line: 895,
-    kind: "pending",
-  },
-  {
     file: "apps/api/src/handlers/case-law/citation-resolution.ts",
     line: 1253,
     kind: "pending",

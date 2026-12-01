@@ -87,6 +87,10 @@ import {
   refreshCaseLawSourceArrivalsTask,
 } from "@/api/lib/scheduler/tasks/case-law-source-arrivals-refresh";
 import {
+  MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK,
+  mirrorCaseLawSourceRedistributionTask,
+} from "@/api/lib/scheduler/tasks/case-law-source-redistribution-mirror";
+import {
   SWEEP_CHAT_COMMAND_RECEIPTS_TASK,
   sweepChatCommandReceipts,
 } from "@/api/lib/scheduler/tasks/chat-command-receipt-retention";
@@ -111,6 +115,10 @@ import {
   BACKFILL_CORPUS_INDEX_JOB_DETAIL_TASK,
   backfillCorpusIndexJobDetail,
 } from "@/api/lib/scheduler/tasks/corpus-index-job-detail-backfill";
+import {
+  SWEEP_CORPUS_PROJECTION_REVISIONS_TASK,
+  sweepCorpusProjectionRevisionsTask,
+} from "@/api/lib/scheduler/tasks/corpus-projection-revision-sweep";
 import {
   createMaintainDataExportsTask,
   type DataExportMaintenanceDependencies,
@@ -322,7 +330,10 @@ const SCHEDULER_TASKS = {
   [REFRESH_CASE_LAW_SITEMAP_SHARDS_TASK]: refreshCaseLawSitemapShardsTask,
   [FOLD_CASE_LAW_SITEMAP_TOUCHES_TASK]: foldCaseLawSitemapTouchesTask,
   [FOLD_CASE_LAW_POPULATION_COUNTS_TASK]: foldCaseLawPopulationCountsTask,
+  [SWEEP_CORPUS_PROJECTION_REVISIONS_TASK]: sweepCorpusProjectionRevisionsTask,
   [SEED_CASE_LAW_POPULATION_COUNTS_TASK]: seedCaseLawPopulationCountsTask,
+  [MIRROR_CASE_LAW_SOURCE_REDISTRIBUTION_TASK]:
+    mirrorCaseLawSourceRedistributionTask,
   [REPORT_CASE_LAW_FRESHNESS_TASK]: reportCaseLawFreshnessTask,
   [RECONCILE_CASE_LAW_DECISION_IDENTIFIERS_TASK]:
     reconcileCaseLawDecisionIdentifiersTask,

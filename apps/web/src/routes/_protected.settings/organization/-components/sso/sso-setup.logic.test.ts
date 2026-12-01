@@ -4,6 +4,7 @@ import * as v from "valibot";
 
 import {
   createSamlSsoProviderBodySchema,
+  identifySsoBrand,
   ORGANIZATION_SSO_SEAT_LIMIT_MAX,
   updateOrganizationSsoPolicyBodySchema,
 } from "@stll/api-contract/sso";
@@ -19,8 +20,6 @@ import {
   coveredSsoDomains,
   DRAFT_ID_BYTES,
   draftSamlProviderId,
-  guideStepConfirmed,
-  identifySsoBrand,
   INITIAL_SAML_METADATA_DRAFT,
   oidcDiscoveryTarget,
   parseSeatLimitInput,
@@ -199,7 +198,6 @@ describe("seat limit input", () => {
         }
         expect(
           v.safeParse(updateOrganizationSsoPolicyBodySchema, {
-            requirement: "optional",
             seatLimit: parsed.seatLimit,
           }).success,
         ).toBe(true);
@@ -214,7 +212,6 @@ describe("seat limit input", () => {
         fc.integer({ min: -10, max: ORGANIZATION_SSO_SEAT_LIMIT_MAX + 10 }),
         (seatLimit) => {
           const accepted = v.safeParse(updateOrganizationSsoPolicyBodySchema, {
-            requirement: "optional",
             seatLimit,
           }).success;
           expect(
@@ -429,20 +426,6 @@ describe("provider picker search", () => {
       generic: [],
       noMatch: false,
     });
-  });
-});
-
-describe("the guide's rail", () => {
-  test("marks only the saved connection as done", () => {
-    for (const kind of KINDS) {
-      const steps: readonly string[] = SSO_GUIDE_STEPS[kind];
-      for (const [index, step] of steps.entries()) {
-        expect(guideStepConfirmed(kind, index, true)).toBe(
-          step === SSO_GUIDE_STEP.connect,
-        );
-        expect(guideStepConfirmed(kind, index, false)).toBe(false);
-      }
-    }
   });
 });
 

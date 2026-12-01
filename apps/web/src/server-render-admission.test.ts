@@ -1,0 +1,1000 @@
+import { createElement } from "react";
+
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRouter,
+} from "@tanstack/react-router";
+import type { defaultStreamHandler } from "@tanstack/react-router/ssr/server";
+import type * as StartServerExports from "@tanstack/react-start/server";
+import type { ServerEntry } from "@tanstack/react-start/server-entry";
+import { afterEach, describe, expect, jest, mock, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import * as v from "valibot";
+
+import { restoreRealTimers } from "@stll/property-testing/fake-timers";
+import { createStartRuntime } from "@stll/start-runtime";
+import { waitFor } from "@stll/test-kit";
+
+import { createAppQueryClient } from "@/lib/react-query";
+import {
+  ANONYMOUS_DOCUMENT_CACHE_CONTROL,
+  SSR_CACHE_CLASS_HEADER,
+} from "@/route-response-policy";
+
+import {
+  createSsrAdmission,
+  createSsrRefusalLog,
+  SSR_QUEUE_WAIT_MS,
+  SSR_REFUSAL_RETRY_AFTER_SECONDS,
+  ssrAdmissionLimitsFor,
+} from "./ssr-admission";
+import type { ScheduleTimeout } from "./ssr-admission";
+import {
+  createSingleFlight,
+  DEFAULT_SINGLE_FLIGHT_LIMITS,
+} from "./ssr-single-flight";
+import type { SingleFlight, SingleFlightLimits } from "./ssr-single-flight";
+
+// The real server entry, with the start handler replaced by pages the test
+// finishes by hand, and each test's own admission on a clock it advances.
+
+const BOUND = 4;
+const limits = ssrAdmissionLimitsFor(BOUND);
+const SSR_LIFETIME_MS = 15_000;
+
+const createManualClock = () => {
+  let now = 0;
+  const timers = new Set<{ at: number; run: () => void }>();
+  const schedule: ScheduleTimeout = (callback, delayMs) => {
+    const timer = { at: now + delayMs, run: callback };
+    timers.add(timer);
+    return () => {
+      timers.delete(timer);
+    };
+  };
+  const nextDue = () =>
+    [...timers]
+      .filter((timer) => timer.at <= now)
+      .toSorted((left, right) => left.at - right.at)
+      .at(0);
+  const advance = (ms: number) => {
+    now += ms;
+    for (let due = nextDue(); due !== undefined; due = nextDue()) {
+      timers.delete(due);
+      due.run();
+    }
+  };
+  return { schedule, advance, now: () => now };
+};
+
+type Page = {
+  request: Request;
+  /** Ends the page's loaders and answers with a document. */
+  finish: () => void;
+  /** Ends the page's loaders with a failure. */
+  fail: (error: unknown) => void;
+};
+
+// The pages the current test's renders started; each test starts empty.
+let pages: Page[] = [];
+// A page whose loaders run until the test finishes it, whatever its signal
+// says: the shape of a loader read that does not observe the request abort.
+type PageAnswer = {
+  status: number;
+  headers: Record<string, string>;
+  /** Each render sets its own cookie, numbered by render. */
+  setsCookie?: boolean;
+  /** The body fails after its first chunk. */
+  cutsBody?: boolean;
+};
+const PAGE_HTML = "<html><body><main>Statute</main></body></html>";
+// How the current test's pages answer; each test starts with a private page.
+let pageAnswer: PageAnswer = { status: 200, headers: {} };
+
+const renderPage = async (request: Request): Promise<Response> => {
+  const done = Promise.withResolvers<Response>();
+  const { status, headers, setsCookie = false, cutsBody = false } = pageAnswer;
+  const renderIndex = pages.length;
+  pages.push({
+    request,
+    finish: () =>
+      done.resolve(
+        new Response(cutsBody ? cutBody() : PAGE_HTML, {
+          status,
+          headers: {
+            "Content-Type": "text/html; charset=utf-8",
+            ...headers,
+            ...(setsCookie && {
+              "Set-Cookie": `render=${String(renderIndex)}`,
+            }),
+          },
+        }),
+      ),
+    fail: (error) => done.reject(error),
+  });
+  return await done.promise;
+};
+
+// A document whose stream fails partway, as a render that breaks mid-body.
+const cutBody = () =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new TextEncoder().encode("<html><body>"));
+      controller.error(new Error("render broke mid-document"));
+    },
+  });
+
+type RenderCallback = typeof defaultStreamHandler;
+let renderThroughCallback:
+  | ((callback: RenderCallback, request: Request) => Promise<Response>)
+  | undefined;
+
+const refusalLine = v.object({ message: v.string(), refused: v.number() });
+
+const NON_RENDER_ANSWER = "answered without rendering";
+const defaultHandler = {
+  fetch: async (request: Request) => {
+    const { pathname } = new URL(request.url);
+    if (
+      pathname.startsWith("/_serverFn/") ||
+      pathname.startsWith("/sitemaps/")
+    ) {
+      return new Response(NON_RENDER_ANSWER);
+    }
+    // The default start handler renders a page for any other GET.
+    return await renderPage(request);
+  },
+};
+
+await mock.module("@tanstack/react-start/server-entry", () => ({
+  createServerEntry: (entry: ServerEntry) => entry,
+  default: defaultHandler,
+}));
+const startServer = await import("@tanstack/react-start/server");
+await mock.module(
+  "@tanstack/react-start/server",
+  () =>
+    ({
+      ...startServer,
+      // A page either finishes by hand, or, when a test sets
+      // `renderThroughCallback`, runs the server entry's own render callback.
+      createStartHandler: (handlerOrOptions) => async (request: Request) =>
+        renderThroughCallback === undefined ||
+        typeof handlerOrOptions !== "function"
+          ? await renderPage(request)
+          : await renderThroughCallback(handlerOrOptions, request),
+      StartServer: () => createElement("div"),
+    }) satisfies Pick<
+      typeof StartServerExports,
+      "createStartHandler" | "StartServer"
+    >,
+);
+const { createServerFetch } = await import("@/server");
+
+// A fresh admission, clock and refusal log for one test.
+// Every request renders on its own: the admission tests count renders.
+const ownRenders: SingleFlight = {
+  state: () => ({ flights: 0, waiters: 0, tailDocuments: 0, tailBytes: 0 }),
+  serve: async (request, render) => await render(request),
+};
+
+type SetupOptions = {
+  flights?: (now: () => number) => SingleFlight;
+  page?: PageAnswer;
+};
+
+const setup = ({ flights, page: answer }: SetupOptions = {}) => {
+  pages = [];
+  renderThroughCallback = undefined;
+  pageAnswer = answer ?? { status: 200, headers: {} };
+  const clock = createManualClock();
+  const refusalLines: string[] = [];
+  const admission = createSsrAdmission({
+    limits,
+    schedule: clock.schedule,
+    onRefused: createSsrRefusalLog({
+      limits,
+      intervalMs: 10_000,
+      schedule: clock.schedule,
+      writeDiagnostic: (line) => {
+        refusalLines.push(line);
+      },
+    }),
+  });
+  const singleFlight = flights?.(clock.now) ?? ownRenders;
+  const serverFetch = createServerFetch(admission, singleFlight);
+  const settleEverything = async (responses: Promise<Response>[]) => {
+    for (let round = 0; round < 3; round++) {
+      for (const page of pages.splice(0)) {
+        page.finish();
+      }
+      await flush();
+      clock.advance(SSR_QUEUE_WAIT_MS);
+      await flush();
+    }
+    for (const response of await Promise.all(responses)) {
+      if (response.body !== null && !response.body.locked) {
+        await response.body
+          .cancel()
+          // swallow-ok: a body its viewer's abort already ended rejects cancel
+          .catch((_error: unknown) => undefined);
+      }
+    }
+    await flush();
+    expect(admission.state()).toEqual({
+      running: 0,
+      anonymousRunning: 0,
+      queued: 0,
+      anonymousQueued: 0,
+    });
+  };
+  return {
+    admission,
+    clock,
+    refusalLines,
+    serverFetch,
+    settleEverything,
+    singleFlight,
+  };
+};
+
+const document = (pathname: string, init?: RequestInit) => {
+  const headers = new Headers(init?.headers);
+  headers.set("Accept", "text/html");
+  headers.set("cookie", "session=fixture");
+  return new Request(`https://stella.test${pathname}`, { ...init, headers });
+};
+
+const anonymousDocument = (
+  pathname: string,
+  {
+    origin = "https://stella.test",
+    headers = {},
+    signal,
+  }: {
+    origin?: string;
+    headers?: Record<string, string>;
+    signal?: AbortSignal;
+  } = {},
+) =>
+  new Request(`${origin}${pathname}`, {
+    headers: { Accept: "text/html", ...headers },
+    ...(signal && { signal }),
+  });
+
+// Lets promise reactions and stream pulls settle; no timer is involved.
+const flush = async () => {
+  for (let turn = 0; turn < 40; turn++) {
+    await Promise.resolve();
+  }
+};
+
+const isAnswered = async (response: Promise<Response>) => {
+  const marker = Symbol("pending");
+  const first = await Promise.race([response, flush().then(() => marker)]);
+  return first !== marker;
+};
+
+afterEach(() => {
+  restoreRealTimers();
+});
+
+describe("render admission in the server entry", () => {
+  test("bound renders run, a bounded queue waits, and the rest are refused at once without rendering", async () => {
+    const { admission, clock, refusalLines, serverFetch, settleEverything } =
+      setup();
+    const responses = Array.from(
+      { length: limits.total + limits.queue + 2 },
+      async () => await serverFetch(document("/law/cze/statutes/fixture")),
+    );
+    await flush();
+
+    expect(pages).toHaveLength(limits.total);
+    expect(admission.state()).toEqual({
+      running: limits.total,
+      anonymousRunning: 0,
+      queued: limits.queue,
+      anonymousQueued: 0,
+    });
+    const answered = await Promise.all(responses.map(isAnswered));
+    expect(answered.filter(Boolean)).toHaveLength(2);
+    const refused = await Promise.all(responses.slice(-2));
+    for (const response of refused) {
+      expect(response.status).toBe(503);
+      expect(response.headers.get("Retry-After")).toBe(
+        String(SSR_REFUSAL_RETRY_AFTER_SECONDS),
+      );
+      expect(response.headers.get("Cache-Control")).toBe("no-store");
+      expect((await response.text()).length).toBeLessThan(64);
+    }
+
+    // A finished render hands its slot to the first waiting request.
+    pages[0]?.finish();
+    expect((await responses[0])?.status).toBe(200);
+    await (await responses[0])?.text();
+    await flush();
+    expect(pages).toHaveLength(limits.total + 1);
+    expect(admission.state().queued).toBe(limits.queue - 1);
+
+    // The rest of the queue runs out of time and is refused, unrendered.
+    clock.advance(SSR_QUEUE_WAIT_MS);
+    await flush();
+    expect(pages).toHaveLength(limits.total + 1);
+    expect(admission.state().queued).toBe(0);
+    const timedOut = await Promise.all(responses.slice(limits.total + 1, -2));
+    expect(timedOut.map((response) => response.status)).toEqual(
+      Array.from({ length: limits.queue - 1 }, () => 503),
+    );
+
+    // One count-friendly line per interval; the counts add up to every refusal.
+    const lines = refusalLines.map((line) =>
+      v.parse(refusalLine, JSON.parse(line)),
+    );
+    clock.advance(10_000);
+    const flushed = refusalLines.map((line) =>
+      v.parse(refusalLine, JSON.parse(line)),
+    );
+    expect(lines[0]).toMatchObject({
+      message: "ssr.admission_refused",
+      refused: 1,
+    });
+    expect(flushed.reduce((sum, line) => sum + line.refused, 0)).toBe(
+      2 + limits.queue - 1,
+    );
+    expect(JSON.stringify(flushed)).not.toContain("statutes");
+
+    await settleEverything(responses);
+  });
+
+  test("a page asked for without text/html takes a slot like any render", async () => {
+    const { serverFetch, settleEverything } = setup();
+    const holding = Array.from(
+      { length: limits.total + limits.queue },
+      async () => await serverFetch(document("/law/cze/statutes/fixture")),
+    );
+    await flush();
+    const bare = await serverFetch(
+      new Request("https://stella.test/workspaces", {
+        headers: { Accept: "*/*", cookie: "session=fixture" },
+      }),
+    );
+    expect(bare.status).toBe(503);
+    expect(pages).toHaveLength(limits.total);
+    await settleEverything(holding);
+  });
+
+  test("a render that throws returns its slot", async () => {
+    const { admission, serverFetch } = setup();
+    const response = serverFetch(document("/law/cze/statutes/fixture"));
+    await flush();
+    pages.splice(0)[0]?.fail(new Error("loader failed"));
+    expect((await response).status).toBe(503);
+    await (await response).text();
+    await flush();
+    expect(admission.state().running).toBe(0);
+  });
+
+  test("a viewer that leaves keeps the slot taken until the start handler settles, then returns it", async () => {
+    const { admission, serverFetch } = setup();
+    const viewer = new AbortController();
+    const response = serverFetch(
+      document("/law/cze/statutes/fixture", { signal: viewer.signal }),
+    );
+    await flush();
+    expect(pages).toHaveLength(1);
+    viewer.abort();
+    await response;
+    await flush();
+    // The loaders behind the abandoned request still hold memory.
+    expect(admission.state().running).toBe(1);
+    pages.splice(0)[0]?.finish();
+    await flush();
+    expect(admission.state().running).toBe(0);
+  });
+
+  test("a render cut off by its deadline keeps the slot until its start handler settles, then returns it", async () => {
+    const { admission, serverFetch } = setup();
+    jest.useFakeTimers();
+    const response = serverFetch(document("/law/cze/statutes/fixture"));
+    await flush();
+    expect(pages).toHaveLength(1);
+    jest.advanceTimersByTime(SSR_LIFETIME_MS);
+    await flush();
+    expect((await response).status).toBe(503);
+    await (await response).text();
+    await flush();
+    expect(admission.state().running).toBe(1);
+    pages.splice(0)[0]?.finish();
+    await flush();
+    expect(admission.state().running).toBe(0);
+  });
+
+  test("a page asked for without HTML is cut off by the same deadline and keeps its slot until its start handler settles", async () => {
+    const { admission, serverFetch } = setup();
+    jest.useFakeTimers();
+    const response = serverFetch(
+      new Request("https://stella.test/workspaces", {
+        headers: { Accept: "*/*", cookie: "session=fixture" },
+      }),
+    );
+    await flush();
+    expect(pages).toHaveLength(1);
+    jest.advanceTimersByTime(SSR_LIFETIME_MS);
+    await flush();
+    expect((await response).status).toBe(503);
+    await (await response).text();
+    await flush();
+    expect(admission.state().running).toBe(1);
+    pages.splice(0)[0]?.finish();
+    await flush();
+    expect(admission.state().running).toBe(0);
+  });
+
+  test("a read the page's query client still runs when its render is abandoned stops at the API", async () => {
+    const { serverFetch } = setup();
+    const callerLeft = Promise.withResolvers<undefined>();
+    const arrived = Promise.withResolvers<undefined>();
+    const upstream = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: async (request) => {
+        arrived.resolve(undefined);
+        const left = Promise.withResolvers<Response>();
+        request.signal.addEventListener(
+          "abort",
+          () => {
+            callerLeft.resolve(undefined);
+            left.resolve(new Response(null, { status: 499 }));
+          },
+          { once: true },
+        );
+        return await left.promise;
+      },
+    });
+    const queryClient = createAppQueryClient();
+    let read: Promise<"read" | "stopped"> | undefined;
+    renderThroughCallback = async (renderCallback, request) => {
+      const rootRoute = createRootRoute();
+      const router = createRouter({
+        routeTree: rootRoute,
+        context: { queryClient },
+        history: createMemoryHistory({
+          initialEntries: ["/law/cze/statutes/fixture"],
+        }),
+        isServer: true,
+      });
+      await router.load();
+      // A read the page started and still waits on as it renders.
+      read = queryClient
+        .query({
+          queryKey: ["law", "streamed"],
+          queryFn: async ({ signal }) =>
+            await fetch(`http://127.0.0.1:${String(upstream.port)}/`, {
+              signal,
+            }),
+        })
+        .then(() => "read" as const)
+        // swallow-ok: the test asserts how the read ended, not its error
+        .catch((_error: unknown) => "stopped" as const);
+      await arrived.promise;
+      const rendered = await renderCallback({
+        request,
+        router,
+        responseHeaders: new Headers(),
+      });
+      return rendered instanceof Response
+        ? rendered
+        : new Response(null, { status: 500 });
+    };
+    const viewer = new AbortController();
+
+    const response = await serverFetch(
+      document("/law/cze/statutes/fixture", { signal: viewer.signal }),
+    );
+    viewer.abort();
+    expect(response.status).toBe(503);
+
+    await callerLeft.promise;
+    expect(await read).toBe("stopped");
+    await upstream.stop(true);
+  });
+
+  test("health checks, static files, server functions and sitemaps are never queued or refused while renders are saturated", async () => {
+    const { admission, serverFetch, settleEverything } = setup();
+    const directory = await mkdtemp(path.join(tmpdir(), "render-admission-"));
+    const clientDirectoryUrl = pathToFileURL(`${directory}${path.sep}`);
+    await Bun.write(new URL("assets/app.js", clientDirectoryUrl), "export {};");
+    const runtime = createStartRuntime({
+      clientDirectoryUrl,
+      handler: { fetch: serverFetch },
+    });
+    const saturating = Array.from(
+      { length: limits.total + limits.queue },
+      async () => await runtime.fetch(document("/law/cze/statutes/fixture")),
+    );
+    await flush();
+    expect(admission.state()).toMatchObject({
+      running: limits.total,
+      queued: limits.queue,
+    });
+
+    const health = await runtime.fetch(
+      new Request("https://stella.test/health"),
+    );
+    expect(health.status).toBe(200);
+    const asset = await runtime.fetch(
+      new Request("https://stella.test/assets/app.js"),
+    );
+    expect(await asset.text()).toBe("export {};");
+    const serverFunction = await runtime.fetch(
+      new Request("https://stella.test/_serverFn/fixture", { method: "POST" }),
+    );
+    expect(await serverFunction.text()).toBe(NON_RENDER_ANSWER);
+    const sitemap = await runtime.fetch(
+      new Request("https://stella.test/sitemaps/law.xml"),
+    );
+    expect(await sitemap.text()).toBe(NON_RENDER_ANSWER);
+    expect(admission.state()).toMatchObject({
+      running: limits.total,
+      queued: limits.queue,
+    });
+
+    await settleEverything(saturating);
+    await rm(directory, { force: true, recursive: true });
+  });
+
+  test("anonymous traffic cannot take the slot or the queue places kept for signed-in viewers", async () => {
+    const { admission, serverFetch, settleEverything } = setup();
+    const statute = "/law/cze/statutes/fixture";
+    const anonymous = Array.from(
+      { length: limits.anonymous + limits.anonymousQueue },
+      async () => await serverFetch(anonymousDocument(statute)),
+    );
+    await flush();
+    // The anonymous share runs, the rest of it waits, and a slot stays free.
+    expect(admission.state()).toEqual({
+      running: limits.anonymous,
+      anonymousRunning: limits.anonymous,
+      queued: limits.anonymousQueue,
+      anonymousQueued: limits.anonymousQueue,
+    });
+    expect(admission.state().running).toBeLessThan(limits.total);
+    // One more anonymous request is refused although a queue place is free.
+    const overflow = await serverFetch(anonymousDocument(statute));
+    expect(overflow.status).toBe(503);
+    expect(admission.state().queued).toBeLessThan(limits.queue);
+
+    // A signed-in viewer runs in the kept slot, the next one waits in the
+    // kept queue place, and only a third finds no room.
+    const first = serverFetch(document("/workspaces"));
+    await flush();
+    expect(pages).toHaveLength(limits.anonymous + 1);
+    const second = serverFetch(document("/workspaces"));
+    await flush();
+    expect(admission.state().queued).toBe(limits.queue);
+    expect(await isAnswered(second)).toBe(false);
+    const third = await serverFetch(document("/workspaces"));
+    expect(third.status).toBe(503);
+
+    // When the signed-in render ends, the signed-in waiter takes its slot
+    // ahead of anonymous waiters, which their share still holds back.
+    const signedInPage = pages.at(-1);
+    signedInPage?.finish();
+    await (await first).text();
+    await flush();
+    expect(pages.at(-1)?.request.headers.get("cookie")).toBe("session=fixture");
+    expect(pages).toHaveLength(limits.anonymous + 2);
+    expect(admission.state().anonymousQueued).toBe(limits.anonymousQueue);
+
+    await settleEverything([...anonymous, second]);
+  });
+
+  test("over a real socket, a HEAD render and a client that disconnects both return their slot", async () => {
+    const { admission, serverFetch } = setup();
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: serverFetch,
+    });
+    const origin = `http://127.0.0.1:${String(server.port)}`;
+
+    const head = fetch(`${origin}/law/cze/statutes/fixture`, {
+      method: "HEAD",
+      headers: { cookie: "session=fixture" },
+    });
+    await untilState(
+      admission,
+      "a render to start",
+      (state) => state.running === 1,
+    );
+    pages.splice(0)[0]?.finish();
+    expect((await head).status).toBe(200);
+    await untilState(
+      admission,
+      "the slot to return",
+      (state) => state.running === 0,
+    );
+
+    const client = new AbortController();
+    const leaving = fetch(`${origin}/law/cze/statutes/fixture`, {
+      headers: { Accept: "text/html", cookie: "session=fixture" },
+      signal: client.signal,
+      // swallow-ok: the client's own abort is the event under test
+    }).catch((_error: unknown) => null);
+    await untilState(
+      admission,
+      "a render to start",
+      (state) => state.running === 1,
+    );
+    client.abort();
+    expect(await leaving).toBeNull();
+    pages.splice(0)[0]?.finish();
+    await untilState(
+      admission,
+      "the slot to return",
+      (state) => state.running === 0,
+    );
+
+    await server.stop(true);
+  });
+});
+
+// Socket I/O moves the admission; it has no event of its own to await.
+const untilState = async (
+  admission: ReturnType<typeof createSsrAdmission>,
+  description: string,
+  reached: (
+    state: ReturnType<ReturnType<typeof createSsrAdmission>["state"]>,
+  ) => boolean,
+) => {
+  await waitFor(() => (reached(admission.state()) ? true : undefined), {
+    description,
+  });
+};
+
+const STATUTE = "/law/svk/statutes/fixture";
+
+// A refusal: answered at once, retry later, never stored.
+const expectRefused = (response: Response) => {
+  expect(response.status).toBe(503);
+  expect(response.headers.get("Retry-After")).toBe(
+    String(SSR_REFUSAL_RETRY_AFTER_SECONDS),
+  );
+  expect(response.headers.get("Cache-Control")).toBe("no-store");
+};
+const sharedPage: PageAnswer = {
+  status: 200,
+  headers: { [SSR_CACHE_CLASS_HEADER]: "public-indexable" },
+};
+const sharing = (flightLimits?: SingleFlightLimits) => (now: () => number) =>
+  createSingleFlight({ now, limits: flightLimits });
+
+describe("one render for a burst of identical anonymous documents", () => {
+  test("a burst shares one render and one slot, every viewer gets the same bytes, and the same document is answered for a few seconds", async () => {
+    const { admission, clock, serverFetch, settleEverything, singleFlight } =
+      setup({ flights: sharing(), page: sharedPage });
+    const burst = Array.from(
+      { length: 7 },
+      async () => await serverFetch(anonymousDocument(STATUTE)),
+    );
+    await flush();
+    expect(pages).toHaveLength(1);
+    expect(admission.state()).toMatchObject({ running: 1, queued: 0 });
+    expect(singleFlight.state()).toMatchObject({ flights: 1, waiters: 6 });
+
+    pages[0]?.finish();
+    const answered = await Promise.all(burst);
+    const bodies = await Promise.all(
+      answered.map(async (response) => await response.text()),
+    );
+    expect(answered.map((response) => response.status)).toEqual(
+      Array.from({ length: 7 }, () => 200),
+    );
+    expect(new Set(bodies)).toEqual(new Set([PAGE_HTML]));
+    for (const response of answered) {
+      expect(response.headers.get("Cache-Control")).toBe(
+        ANONYMOUS_DOCUMENT_CACHE_CONTROL,
+      );
+    }
+
+    const late = await serverFetch(anonymousDocument(STATUTE));
+    expect(await late.text()).toBe(PAGE_HTML);
+    expect(pages).toHaveLength(1);
+    clock.advance(DEFAULT_SINGLE_FLIGHT_LIMITS.tailMs);
+    const after = serverFetch(anonymousDocument(STATUTE));
+    await flush();
+    expect(pages).toHaveLength(2);
+    await settleEverything([after]);
+  });
+
+  test("requests with a cookie, an authorization, another language or another host never share", async () => {
+    const { admission, serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    const variants = [
+      anonymousDocument(STATUTE),
+      anonymousDocument(STATUTE, { headers: { cookie: "session=fixture" } }),
+      anonymousDocument(STATUTE, { headers: { authorization: "Bearer x" } }),
+      anonymousDocument(STATUTE, { headers: { "Accept-Language": "sk" } }),
+      anonymousDocument(STATUTE, { origin: "https://mirror.stella.test" }),
+      anonymousDocument(`${STATUTE}?asOf=2024-01-01`),
+      anonymousDocument(STATUTE, {
+        headers: {
+          "User-Agent": "Googlebot/2.1 (+http://www.google.com/bot.html)",
+        },
+      }),
+      new Request(`https://stella.test${STATUTE}`, {
+        method: "HEAD",
+        headers: { Accept: "text/html" },
+      }),
+    ];
+    const responses = variants.map(
+      async (request) => await serverFetch(request),
+    );
+    await flush();
+    // None waits on another's render: each GET variant leads its own flight
+    // (HEAD never shares), and every request is rendering, waiting for a slot
+    // or refused by the admission's own limits.
+    expect(singleFlight.state()).toMatchObject({ flights: 5, waiters: 0 });
+    const refusedNow = (
+      await Promise.all(
+        responses.map(async (response) => await isAnswered(response)),
+      )
+    ).filter(Boolean).length;
+    expect(pages.length + admission.state().queued + refusedNow).toBe(
+      variants.length,
+    );
+    await settleEverything(responses);
+  });
+
+  test("a response that sets a cookie never reaches a second viewer: its waiters are refused", async () => {
+    const { serverFetch, settleEverything } = setup({
+      flights: sharing(),
+      page: { ...sharedPage, setsCookie: true },
+    });
+    const burst = Array.from(
+      { length: 3 },
+      async () => await serverFetch(anonymousDocument(STATUTE)),
+    );
+    await flush();
+    pages[0]?.finish();
+    const [leader, ...waiters] = await Promise.all(burst);
+    expect(pages).toHaveLength(1);
+    expect(leader?.headers.get("Set-Cookie")).toBe("render=0");
+    for (const waiter of waiters) {
+      expectRefused(waiter);
+      expect(waiter.headers.get("Set-Cookie")).toBeNull();
+    }
+    await settleEverything(burst);
+  });
+
+  test("a 404 or a redirect reaches every waiter as it is, but never answers a later request", async () => {
+    for (const answer of [
+      { ...sharedPage, status: 404 },
+      {
+        ...sharedPage,
+        status: 302,
+        headers: { Location: "/law/svk/statutes/fixture-moved" },
+      },
+    ]) {
+      const { clock, serverFetch, settleEverything, singleFlight } = setup({
+        flights: sharing(),
+        page: answer,
+      });
+      const burst = Array.from(
+        { length: 3 },
+        async () => await serverFetch(anonymousDocument(STATUTE)),
+      );
+      await flush();
+      pages[0]?.finish();
+      const answered = await Promise.all(burst);
+      expect(pages).toHaveLength(1);
+      for (const response of answered) {
+        expect(response.status).toBe(answer.status);
+        expect(response.headers.get("Location")).toBe(
+          answer.headers["Location"] ?? null,
+        );
+        expect(response.headers.get("Set-Cookie")).toBeNull();
+      }
+      expect(singleFlight.state().tailDocuments).toBe(0);
+      // A later request renders again: only a complete 200 is kept.
+      clock.advance(1);
+      const later = serverFetch(anonymousDocument(STATUTE));
+      await flush();
+      expect(pages).toHaveLength(2);
+      await settleEverything([...burst, later]);
+    }
+  });
+
+  test("a status that is not a 200, redirect or 404 is not shared: its waiters are refused", async () => {
+    const { serverFetch, settleEverything } = setup({
+      flights: sharing(),
+      page: { ...sharedPage, status: 500 },
+    });
+    const burst = Array.from(
+      { length: 3 },
+      async () => await serverFetch(anonymousDocument(STATUTE)),
+    );
+    await flush();
+    pages[0]?.finish();
+    const [leader, ...waiters] = await Promise.all(burst);
+    expect(pages).toHaveLength(1);
+    expect(leader?.status).toBe(500);
+    for (const response of waiters) {
+      expectRefused(response);
+    }
+    await settleEverything(burst);
+  });
+
+  test("a document over the byte cap reaches its leader whole and refuses its waiters", async () => {
+    const { serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing({
+        ...DEFAULT_SINGLE_FLIGHT_LIMITS,
+        maxBufferBytes: PAGE_HTML.length - 1,
+      }),
+      page: sharedPage,
+    });
+    const burst = Array.from(
+      { length: 3 },
+      async () => await serverFetch(anonymousDocument(STATUTE)),
+    );
+    await flush();
+    pages[0]?.finish();
+    const [leader, ...waiters] = await Promise.all(burst);
+    expect(await leader?.text()).toBe(PAGE_HTML);
+    for (const response of waiters) {
+      expectRefused(response);
+    }
+    expect(pages).toHaveLength(1);
+    expect(singleFlight.state().tailDocuments).toBe(0);
+    await settleEverything(burst);
+  });
+
+  test("a leader cut off by the render deadline refuses its waiters at once", async () => {
+    const { serverFetch, settleEverything } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    jest.useFakeTimers();
+    const burst = Array.from(
+      { length: 3 },
+      async () => await serverFetch(anonymousDocument(STATUTE)),
+    );
+    await flush();
+    jest.advanceTimersByTime(SSR_LIFETIME_MS);
+    await flush();
+    const [leader, ...waiters] = await Promise.all(burst);
+    expect(leader?.status).toBe(503);
+    for (const response of waiters) {
+      expectRefused(response);
+    }
+    expect(pages).toHaveLength(1);
+    await settleEverything(burst);
+  });
+
+  test("a leader the admission refuses refuses its waiters at once, and none renders", async () => {
+    const { admission, clock, serverFetch, settleEverything } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    // Every slot and every queue place is taken by signed-in renders.
+    const holding = Array.from(
+      { length: limits.total + limits.queue },
+      async () => await serverFetch(document("/workspaces")),
+    );
+    await flush();
+    expect(admission.state()).toMatchObject({
+      running: limits.total,
+      queued: limits.queue,
+    });
+    const rendersBefore = pages.length;
+    const burst = Array.from(
+      { length: 3 },
+      async () => await serverFetch(anonymousDocument(STATUTE)),
+    );
+    await flush();
+    const answered = await Promise.all(burst);
+    for (const response of answered) {
+      expectRefused(response);
+    }
+    expect(pages).toHaveLength(rendersBefore);
+    clock.advance(SSR_QUEUE_WAIT_MS);
+    await settleEverything([...holding, ...burst]);
+  });
+
+  test("a leader whose document breaks mid-body refuses its waiters", async () => {
+    const { serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing(),
+      page: { ...sharedPage, cutsBody: true },
+    });
+    const burst = Array.from(
+      { length: 3 },
+      async () => await serverFetch(anonymousDocument(STATUTE)),
+    );
+    await flush();
+    pages[0]?.finish();
+    const [, ...waiters] = await Promise.all(burst);
+    for (const response of waiters) {
+      expectRefused(response);
+    }
+    expect(pages).toHaveLength(1);
+    expect(singleFlight.state().tailDocuments).toBe(0);
+    await settleEverything(burst);
+  });
+
+  test("a viewer already gone when it arrives does not keep the shared render alive", async () => {
+    const { serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    const first = new AbortController();
+    const leading = serverFetch(
+      anonymousDocument(STATUTE, { signal: first.signal }),
+    );
+    await flush();
+    const gone = new AbortController();
+    gone.abort();
+    const late = await serverFetch(
+      anonymousDocument(STATUTE, { signal: gone.signal }),
+    );
+    expect(late.status).toBe(499);
+    expect(singleFlight.state().waiters).toBe(0);
+    first.abort();
+    await flush();
+    expect(pages[0]?.request.signal.aborted).toBe(true);
+    await settleEverything([leading]);
+  });
+
+  test("a request arriving after every viewer left leads a new render instead of joining the abandoned one", async () => {
+    const { serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    const first = new AbortController();
+    const leading = serverFetch(
+      anonymousDocument(STATUTE, { signal: first.signal }),
+    );
+    await flush();
+    first.abort();
+    // Arrives while the abandoned render is still ending.
+    expect(singleFlight.state().flights).toBe(0);
+    const late = serverFetch(anonymousDocument(STATUTE));
+    await flush();
+    expect(pages[0]?.request.signal.aborted).toBe(true);
+    expect(pages).toHaveLength(2);
+    pages[1]?.finish();
+    expect(await (await late).text()).toBe(PAGE_HTML);
+    await settleEverything([leading, late]);
+  });
+
+  test("the shared render stops only when every viewer has left", async () => {
+    const { serverFetch, settleEverything } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    const first = new AbortController();
+    const second = new AbortController();
+    const leading = serverFetch(
+      anonymousDocument(STATUTE, { signal: first.signal }),
+    );
+    const waiting = serverFetch(
+      anonymousDocument(STATUTE, { signal: second.signal }),
+    );
+    await flush();
+    expect(pages).toHaveLength(1);
+    const render = pages[0]?.request.signal;
+
+    first.abort();
+    await flush();
+    expect(render?.aborted).toBe(false);
+    second.abort();
+    await flush();
+    expect(render?.aborted).toBe(true);
+    await settleEverything([leading, waiting]);
+  });
+});

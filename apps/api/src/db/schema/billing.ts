@@ -1663,6 +1663,90 @@ export const invoicePayments = p.pgTable(
   ],
 );
 
+/**
+ * One VAT bucket of a paid advance that a final invoice deducts: the share of
+ * the advance's own net, VAT and gross in that treatment and rate, from
+ * `allocateAdvanceDeduction` (`@stll/invoicing`). The final invoice's stored
+ * totals are its lines minus these rows, so what is due never counts the
+ * advance twice.
+ *
+ * `stella_invoice_advance_deduction_guard` (migration
+ * 20261201031500_invoice_advance_deductions) enforces the links for every
+ * writer: a draft final invoice and an issued advance of the same
+ * organization, seller, client, matter and currency, no live credit note on
+ * the advance, and the gross deducted by all non-void invoices never above
+ * the advance's non-voided payments. Voiding the final invoice frees its
+ * rows; voiding or crediting the advance, voiding one of its payments, or
+ * moving either invoice to another seller, client, matter or currency is
+ * refused while a live deduction depends on it. Rows are written only by
+ * `lib/billing/invoice-advance-deductions` and are content: they change only
+ * on a draft that was never issued.
+ */
+export const invoiceAdvanceDeductions = p.pgTable(
+  "invoice_advance_deductions",
+  {
+    id: pUuid<"invoiceAdvanceDeduction">().primaryKey(),
+    organizationId: safeOrganizationId("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    // The final invoice; deleting its draft takes the deduction with it.
+    invoiceId: safeUuid<"invoice">("invoice_id")
+      .notNull()
+      .references(() => invoices.id, { onDelete: "cascade" }),
+    // The deducted advance. An issued advance is never deleted.
+    advanceInvoiceId: safeUuid<"invoice">("advance_invoice_id")
+      .notNull()
+      .references(() => invoices.id, { onDelete: "no action" }),
+    // The advance's issued number and date, copied so the final invoice reads
+    // whole through its own row security; the guard checks they match.
+    advanceNumber: p.varchar("advance_number", { length: 64 }).notNull(),
+    advanceIssueDate: p.date("advance_issue_date").notNull(),
+    vatRateBps: p.integer("vat_rate_bps").notNull(),
+    vatTreatment: p.text("vat_treatment", { enum: VAT_TREATMENTS }).notNull(),
+    netAmount: centsColumn("net_amount").notNull(),
+    vatAmount: centsColumn("vat_amount").notNull(),
+    grossAmount: centsColumn("gross_amount").notNull(),
+    createdAt: timestamptz("created_at").notNull().defaultNow(),
+  },
+  (table) => [
+    p
+      .uniqueIndex("invoice_advance_deductions_bucket_uidx")
+      .on(
+        table.invoiceId,
+        table.advanceInvoiceId,
+        table.vatTreatment,
+        table.vatRateBps,
+      ),
+    p
+      .index("invoice_advance_deductions_advance_idx")
+      .on(table.advanceInvoiceId),
+    p
+      .index("invoice_advance_deductions_organization_idx")
+      .on(table.organizationId),
+    p.check(
+      "invoice_advance_deductions_amounts_check",
+      sql`${table.netAmount} >= 0 AND ${table.vatAmount} >= 0 AND ${table.grossAmount} > 0 AND ${table.grossAmount} = ${table.netAmount} + ${table.vatAmount}`,
+    ),
+    p.check(
+      "invoice_advance_deductions_rate_check",
+      sql`${table.vatRateBps} >= 0`,
+    ),
+    p.check(
+      "invoice_advance_deductions_vat_treatment_check",
+      sql`${table.vatTreatment} in (${sql.join(VAT_TREATMENT_SQL_VALUES, sql`, `)})`,
+    ),
+    p.check(
+      "invoice_advance_deductions_distinct_check",
+      sql`${table.invoiceId} <> ${table.advanceInvoiceId}`,
+    ),
+    // Part of the final invoice's content: visible with that invoice, as its
+    // lines are. Writers lock the advance through the caller's own access.
+    completeInvoiceVisibilityPolicy("invoice_advance_deductions", table),
+    ...reviewResetOwnerPolicies("invoice_advance_deductions"),
+    ...orgPolicies(),
+  ],
+);
+
 export const vatRates = p.pgTable(
   "vat_rates",
   {

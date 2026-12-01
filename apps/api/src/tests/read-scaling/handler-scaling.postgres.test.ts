@@ -47,13 +47,6 @@ describe.skipIf(process.env["STELLA_RUN_POSTGRES_TESTS"] !== "true")(
         const large = await seedEntityReadScaling(db, 200);
         try {
           testState.setConfig("FEATURE_TIME_BILLING", true);
-          testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-            ...env.API_FEATURE_ACCESS_GRANTS,
-            "activity-timeline": [
-              { type: "organization", organizationId: small.organizationId },
-              { type: "organization", organizationId: large.organizationId },
-            ],
-          });
           for (const scenario of readScalingScenarios) {
             expect(
               apiApp.routes.some(

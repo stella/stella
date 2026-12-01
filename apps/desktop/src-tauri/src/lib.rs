@@ -68,6 +68,7 @@ mod dictation_fix;
 mod dictation_focus;
 mod dictation_format;
 mod dictation_gesture;
+mod dictation_gpu;
 mod dictation_hold_key;
 #[cfg(dictation)]
 mod dictation_input;
@@ -472,6 +473,14 @@ pub fn run() {
               }
               tray::MenuAction::OpenTranscribe => {
                 transcribe_window::show(&handle);
+              }
+              tray::MenuAction::Dictate(command) => {
+                // Settings says why nothing listens.
+                if dictation::from_tray(&handle, command)
+                  == dictation::FromTray::NotListening
+                {
+                  ensure_main_window(&handle, PreferencesTab::Dictation);
+                }
               }
               tray::MenuAction::RetypeDictation => {
                 dictation::retype_from_tray(&handle);
