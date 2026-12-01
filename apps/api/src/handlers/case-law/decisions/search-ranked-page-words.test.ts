@@ -60,6 +60,10 @@ const planOf = (wordCount: number): RankedSearchPlan => {
   );
 };
 
+/** Read afresh at each check: the signal can abort while a request waits. */
+const isAborted = (signal: AbortSignal | undefined): boolean =>
+  signal?.aborted === true;
+
 const callerAborted = () =>
   new CorpusIndexError({
     message: "cancelled by its caller",
@@ -110,7 +114,7 @@ const holdingsEngine = ({
   const aggregate: Aggregate = async ({ query, signal }) => {
     started += 1;
     // As the client does: an aborted request is refused before it is sent.
-    if (signal?.aborted === true) {
+    if (isAborted(signal)) {
       return Result.err(callerAborted());
     }
     asked.push(query);
@@ -123,7 +127,7 @@ const holdingsEngine = ({
     inFlight -= 1;
     settledDepths.push(depth);
     deepest = Math.max(deepest, depth);
-    if (signal?.aborted === true) {
+    if (isAborted(signal)) {
       return Result.err(callerAborted());
     }
     if (failing !== null && query.startsWith(`((${failing}) AND (`)) {
@@ -251,7 +255,8 @@ const failingQueryOf = (
 };
 
 type Outcome =
-  { type: "words"; words: RankedPageWords } | { type: "refused"; code: string };
+  | { type: "words"; words: RankedPageWords }
+  | { type: "refused"; code: string | undefined };
 
 const outcomeOf = (
   read: Awaited<ReturnType<typeof readRankedPageWords>>,
