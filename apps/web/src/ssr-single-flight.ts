@@ -22,10 +22,10 @@ import { isSsrDocumentRequest } from "@/ssr-request";
  * render variant. A response reaches a waiter only when it has no
  * `Set-Cookie` and no `Vary` on anything the key leaves out, and is either a
  * complete 200 with the anonymous shared-cache policy (which also answers the
- * same request for a few seconds) or a redirect or 404 (the same answer for
- * every viewer, given to this render's waiters only). Otherwise the waiters
- * are answered 503 with
- * Retry-After at once: a render that failed, was cut short or ran over the
+ * same request for a few seconds) or any other answer below 500 except a 304
+ * (the same answer for every viewer, given to this render's waiters only).
+ * Otherwise the waiters are answered 503 with Retry-After at once: a render
+ * that failed, was cut short or ran over the
  * byte cap would fail the same way again, and repeating it for every waiter
  * is what overload must never do. A request that arrives after the flight
  * ended leads a new one.
@@ -72,17 +72,21 @@ const shareKeyFor = (request: Request): string | null => {
   ]);
 };
 
-/** Whether every viewer of the key may receive this response as it is. */
 /**
  * How a response may reach other viewers of its key: `keep` (a complete
  * shareable 200, which its waiters receive and which answers the same
- * request for a few seconds), `waiters` (a redirect or a 404, the same for
- * everyone, which only the waiters of this render receive), or `none`.
+ * request for a few seconds), `waiters` (any other answer below 500 but a
+ * 304, the same for everyone, which only the waiters of this render
+ * receive), or `none`.
  */
 type ResponseSharing = "keep" | "waiters" | "none";
 
-const isRedirect = (status: number) => status >= 300 && status < 400;
-const NOT_FOUND_STATUS = 404;
+// A 304 answers the request's own conditional headers, which the key leaves
+// out; every other answer below 500 is the same for every viewer of the key.
+const NOT_MODIFIED_STATUS = 304;
+const FIRST_FAILURE_STATUS = 500;
+const isWaiterAnswer = (status: number) =>
+  status < FIRST_FAILURE_STATUS && status !== NOT_MODIFIED_STATUS;
 
 const responseSharing = (response: Response): ResponseSharing => {
   const vary = response.headers.get("vary");
@@ -102,9 +106,7 @@ const responseSharing = (response: Response): ResponseSharing => {
   ) {
     return "keep";
   }
-  return isRedirect(response.status) || response.status === NOT_FOUND_STATUS
-    ? "waiters"
-    : "none";
+  return isWaiterAnswer(response.status) ? "waiters" : "none";
 };
 
 type SharedDocument = {
@@ -342,7 +344,7 @@ export const createSingleFlight = ({
       return rendered;
     }
     if (rendered.body === null) {
-      // A redirect without a body: its waiters receive the same answer.
+      // An answer without a body (a redirect): its waiters receive the same.
       collect(null, rendered, false)
         .then(settle)
         .catch((_collectError: unknown) => {
