@@ -4,6 +4,7 @@ import type { Column } from "drizzle-orm";
 
 import {
   expenses,
+  invoiceAdvanceDeductions,
   invoiceLines,
   invoices,
   timeEntries,
@@ -12,6 +13,7 @@ import {
 import type { InvoiceStatus } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import {
+  parseInvoiceLinkAdvanceDeductionsRow,
   parseInvoiceLinkExpensesRow,
   parseInvoiceLinkInvoiceRow,
   parseInvoiceLinkLinesRow,
@@ -66,6 +68,56 @@ const linkedBalance = (
     ledger: { paidAmount, creditedAmount },
   };
 };
+
+/** The paid advances the linked final invoice deducts, as its document states them. */
+const readLinkedAdvanceDeductions = async (
+  tx: Transaction,
+  tokenHash: string,
+) => {
+  const read = await readBounded(
+    tx
+      .select({
+        id: functionColumn(invoiceAdvanceDeductions.id),
+        advanceInvoiceId: functionColumn(
+          invoiceAdvanceDeductions.advanceInvoiceId,
+        ),
+        advanceNumber: functionColumn(invoiceAdvanceDeductions.advanceNumber),
+        advanceIssueDate: functionColumn(
+          invoiceAdvanceDeductions.advanceIssueDate,
+        ),
+        vatRateBps: functionColumn(invoiceAdvanceDeductions.vatRateBps),
+        vatTreatment: functionColumn(invoiceAdvanceDeductions.vatTreatment),
+        netAmount: functionColumn(invoiceAdvanceDeductions.netAmount),
+        vatAmount: functionColumn(invoiceAdvanceDeductions.vatAmount),
+        grossAmount: functionColumn(invoiceAdvanceDeductions.grossAmount),
+      })
+      .from(
+        sql`public.invoice_link_advance_deductions(${tokenHash}) AS invoice_advance_deductions`,
+      )
+      .orderBy(
+        asc(functionColumn(invoiceAdvanceDeductions.advanceIssueDate)),
+        asc(functionColumn(invoiceAdvanceDeductions.advanceNumber)),
+        asc(functionColumn(invoiceAdvanceDeductions.id)),
+      ),
+    LIMITS.invoiceLinesPerInvoice,
+  );
+  if (read.type === "overflow") {
+    panic("Invoice document exceeds its bounded advance deduction limit");
+  }
+  return read.rows.map(parseInvoiceLinkAdvanceDeductionsRow);
+};
+
+/** The invoice a linked credit note credits, as its document names it. */
+const readLinkedOriginal = async (tx: Transaction, tokenHash: string) =>
+  (
+    await tx
+      .select({
+        id: functionColumn(invoices.id),
+        invoiceNumber: functionColumn(invoices.invoiceNumber),
+        invoiceDate: functionColumn(invoices.invoiceDate),
+      })
+      .from(sql`public.invoice_link_original(${tokenHash}) AS invoices`)
+  ).map(parseInvoiceLinkOriginalRow);
 
 /** Each projection function rechecks the live hash and reads only its invoice's document fields. */
 export const loadLinkedInvoiceData = async (
@@ -192,15 +244,12 @@ export const loadLinkedInvoiceData = async (
     })
     .from(sql`public.invoice_link_matters(${caller.tokenHash}) AS workspaces`);
   const matters = mattersRows.map(parseInvoiceLinkMattersRow);
-  const originalRows = await tx
-    .select({
-      id: functionColumn(invoices.id),
-      invoiceNumber: functionColumn(invoices.invoiceNumber),
-      invoiceDate: functionColumn(invoices.invoiceDate),
-    })
-    .from(sql`public.invoice_link_original(${caller.tokenHash}) AS invoices`);
-  const original = originalRows.map(parseInvoiceLinkOriginalRow);
+  const original = await readLinkedOriginal(tx, caller.tokenHash);
   const settlement = await readInvoiceLinkSettlement(tx, caller.tokenHash);
+  const advanceDeductions = await readLinkedAdvanceDeductions(
+    tx,
+    caller.tokenHash,
+  );
   const stillLive = await readInvoiceLinkScope(tx, caller.tokenHash);
   if (!stillLive) {
     return null;
@@ -215,6 +264,7 @@ export const loadLinkedInvoiceData = async (
     matterMap.get(workspaceId) ?? panic("Linked invoice matter disappeared");
   const linkedInvoice = {
     ...invoice,
+    advanceDeductions,
     lines: lines.map((line) => ({
       ...line,
       workspace:

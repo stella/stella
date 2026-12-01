@@ -319,6 +319,8 @@
   "settings": {
     "account": {
       "beta": "Beta funkce",
+      "betaActivity": "Aktivita",
+      "betaActivityDescription": "Zaznamenávat aplikace a dokumenty, se kterými pracujete, přes stella desktop a proměnit den v koncepty časových záznamů",
       "betaAvt": "Ověřování dokumentů AVT",
       "betaAvtDescription": "Kontrolujte dokumenty spisu tvrzení po tvrzení proti faktům ze seznamu",
       "betaDescription": "Vyzkoušejte funkce, které jsou stále ve vývoji",
@@ -326,7 +328,9 @@
       "betaInboxDescription": "Zobrazit Doručené a zvonek oznámení",
       "betaLocalAgents": "Agenti na vašem počítači",
       "betaLocalAgentsDescription": "Spouštět chaty s Codexem nebo Claude Code na vašem počítači přes stella desktop",
+      "betaRequiresFeatures": "Nejprve zapněte {features}",
       "betaTimeBillingDescription": "Zobrazit sledování času, faktury a výdaje",
+      "betaTurnsOffFeatures": "Vypnutím se vypne i {features}",
       "chatNotifications": "Oznámení z chatu",
       "chatNotificationsBlocked": "Oznámení jsou pro aplikaci stella v tomto prohlížeči zablokovaná. Povolte je v nastavení webu v prohlížeči.",
       "chatNotificationsDescription": "Dostanete oznámení z tohoto prohlížeče, když se odpověď v chatu dokončí, zatímco je stella na pozadí.",
@@ -971,6 +975,7 @@
           "createApp2": "Povolte tok <b>Authorization Code</b> a rozsahy <b>openid</b>, <b>email</b> a <b>profile</b>.",
           "createApp3": "Přiřaďte aplikaci uživatelům nebo skupinám, kteří se mají do aplikace stella přihlašovat.",
           "createApp4": "URI pro přesměrování (Redirect URI) zobrazí stella po uložení připojení v dalším kroku.",
+          "createApp5": "Pro Microsoft Entra ID zaregistrujte aplikaci pro <b>Accounts in this organizational directory only</b> a v části <b>Token configuration</b> přidejte do ID tokenu volitelné deklarace <b>email</b> a <b>xms_edov</b>. Každý uživatel musí mít ve vlastnosti <b>Email</b> (atribut mail) adresu v doméně ověřené v tomto adresáři. Jiné adresy, například adresy hostů přihlašovaných přes SAML nebo WS-Fed, Entra ID nepotvrdí, a tito uživatelé se proto nepřihlásí. URL vydavatele má tvar https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Zaregistrovat aplikaci",
           "createAppTitle": "Zaregistrujte aplikaci OpenID Connect s názvem stella",
           "redirectIntro": "Toto URI pro přesměrování (Redirect URI) doplňte do aplikace u poskytovatele identity.",

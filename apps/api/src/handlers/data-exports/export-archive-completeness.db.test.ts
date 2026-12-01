@@ -344,6 +344,7 @@ const TABLE_CLASSIFICATIONS = {
   infoSoudTrackedCases: FORMAT_SCOPE_EXCLUSION,
   invoiceLines: "included",
   invoicePayments: "included",
+  invoiceAdvanceDeductions: "included",
   invoiceSends: FORMAT_SCOPE_EXCLUSION,
   invoices: "included",
   justifications: FORMAT_SCOPE_EXCLUSION,
@@ -729,6 +730,9 @@ const readArchiveRows = async (
     invoices: rowIds(invoiceRows),
     invoiceLines: rowIds(nestedRows(invoiceRows, "lines")),
     invoicePayments: rowIds(nestedRows(invoiceRows, "payments")),
+    invoiceAdvanceDeductions: rowIds(
+      nestedRows(invoiceRows, "advanceDeductions"),
+    ),
     contacts: rowIds(organizationRows.contacts),
     contactRelationships: rowIds(organizationRows.contactRelationships),
     clauses: rowIds(clauses),
@@ -862,6 +866,7 @@ const readDatabaseRows = async (
   const [
     invoiceLineRows,
     invoicePaymentRows,
+    invoiceAdvanceDeductionRows,
     contactRows,
     relationshipRows,
     clauseRows,
@@ -892,6 +897,18 @@ const readDatabaseRows = async (
         and(
           eq(schema.invoicePayments.organizationId, fixture.organizationId),
           inArray(schema.invoicePayments.invoiceId, allInvoiceIds),
+        ),
+      ),
+    db
+      .select({ id: schema.invoiceAdvanceDeductions.id })
+      .from(schema.invoiceAdvanceDeductions)
+      .where(
+        and(
+          eq(
+            schema.invoiceAdvanceDeductions.organizationId,
+            fixture.organizationId,
+          ),
+          inArray(schema.invoiceAdvanceDeductions.invoiceId, allInvoiceIds),
         ),
       ),
     db
@@ -995,6 +1012,7 @@ const readDatabaseRows = async (
     invoices: allInvoiceIds,
     invoiceLines: invoiceLineRows.map((row) => row.id),
     invoicePayments: invoicePaymentRows.map((row) => row.id),
+    invoiceAdvanceDeductions: invoiceAdvanceDeductionRows.map((row) => row.id),
     contacts: contactRows.map((row) => row.id),
     contactRelationships: relationshipRows.map((row) => row.id),
     clauses: clauseRows.map((row) => row.id),

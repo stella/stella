@@ -1,8 +1,8 @@
 import { rlsDb } from "@/api/db/root";
-import type { ScopedDb } from "@/api/db/safe-db-types";
+import type { IngestionScopedDb } from "@/api/db/safe-db-types";
 import { createIngestionDb } from "@/api/db/scoped";
 
-let ingestionDb: ScopedDb | undefined;
+let ingestionDb: IngestionScopedDb | undefined;
 
 /**
  * Write boundary for the global case-law corpus and the global reference
@@ -19,7 +19,7 @@ let ingestionDb: ScopedDb | undefined;
  * another module's export, so building it at module scope would tie
  * this module's evaluation to that one's order.
  */
-export const getCaseLawIngestionDb = (): ScopedDb => {
+export const getCaseLawIngestionDb = (): IngestionScopedDb => {
   ingestionDb ??= createIngestionDb(rlsDb);
 
   return ingestionDb;

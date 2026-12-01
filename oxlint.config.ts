@@ -548,6 +548,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("require-truncated-text.fixture.ts", [
     "require-truncated-text/require-truncated-text",
   ]),
+  fixtureRuleOverride("no-painted-cutout.fixture.ts", [
+    "no-painted-cutout/no-painted-cutout",
+  ]),
   fixtureRuleOverride("prefer-temporal.fixture.ts", [
     "prefer-temporal/prefer-temporal",
   ]),
@@ -2228,6 +2231,7 @@ const config = defineConfig({
     "./.oxlint-plugins/no-physical-properties.ts",
     "./.oxlint-plugins/no-layout-motion-classes.ts",
     "./.oxlint-plugins/require-truncated-text.ts",
+    "./.oxlint-plugins/no-painted-cutout.ts",
     "./.oxlint-plugins/no-body-ownership-ids.ts",
     "./.oxlint-plugins/no-raw-error-logging.ts",
     "./.oxlint-plugins/no-raw-error-output.ts",
@@ -4602,6 +4606,15 @@ const config = defineConfig({
       },
     },
     {
+      // A gap between overlapping shapes is cut (a mask, a line that stops
+      // short), never painted in the page colour, which shows as a frame on
+      // any other surface.
+      files: ["apps/*/src/**/*.{ts,tsx}", "packages/*/src/**/*.{ts,tsx}"],
+      rules: {
+        "no-painted-cutout/no-painted-cutout": "error",
+      },
+    },
+    {
       // Button's size variants set fixed heights; wrapped labels can overflow
       // the row and overlap the next one. The wrap layout owns its height.
       files: [
@@ -6414,6 +6427,9 @@ const config = defineConfig({
               // environment before any app module loads; the web app's env
               // contract is the Vite build, not this process.
               "apps/web/src/runtime.ts",
+              // The server entry's render bound is an operational setting of
+              // the server process, read once when the entry loads.
+              "apps/web/src/ssr-admission.server.ts",
               // dispatch.ts is imported transitively by the chat tool
               // catalogue from contexts that do not run full env
               // validation (workers, scripts, tests). Reading
@@ -8515,7 +8531,9 @@ const config = defineConfig({
       },
     },
     {
-      files: ["apps/web/src/routes/_protected.settings/**/*.{ts,tsx}"],
+      // Every surface that renders a SettingsRow: web, desktop and the
+      // shared packages, so an on/off setting reads the same everywhere.
+      files: ["apps/**/*.tsx", "packages/**/*.tsx"],
       excludeFiles: [
         "**/*.{test,spec}.{ts,tsx}",
         "**/__tests__/**",

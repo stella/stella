@@ -203,7 +203,7 @@ if (!databaseUrl || !runPostgresTests) {
                 organizationId,
                 memberId,
                 userId,
-                actorUserId,
+                actor: { type: "user", userId: actorUserId },
               }),
           );
         const holding = Promise.withResolvers<undefined>();
@@ -452,7 +452,7 @@ if (!databaseUrl || !runPostgresTests) {
               organizationId,
               memberId,
               userId,
-              actorUserId,
+              actor: { type: "user", userId: actorUserId },
             }),
         );
         expect(
@@ -789,7 +789,7 @@ if (!databaseUrl || !runPostgresTests) {
                   organizationId,
                   memberId,
                   userId: leaverUserId,
-                  actorUserId,
+                  actor: { type: "user", userId: actorUserId },
                 });
                 return { success: true };
               });
@@ -1009,7 +1009,7 @@ if (!databaseUrl || !runPostgresTests) {
                   organizationId,
                   memberId,
                   userId: leaverUserId,
-                  actorUserId,
+                  actor: { type: "user", userId: actorUserId },
                 }),
             );
             if (holder === "projection") {
@@ -1839,7 +1839,7 @@ if (!databaseUrl || !runPostgresTests) {
                       organizationId,
                       memberId,
                       userId,
-                      actorUserId,
+                      actor: { type: "user", userId: actorUserId },
                     },
                   );
                 }

@@ -128,6 +128,12 @@
     row-gutter: 6pt,
     align: (start, end, end),
     [], label-text(data.labels.net), label-text(data.labels.vat),
+    // Each paid advance the invoice deducts, by the advance's number and rate;
+    // the breakdown below is what remains after them.
+    ..data.totals.deductions.map(d => (
+      text(fill: muted, d.label), text(fill: muted, d.net), text(fill: muted, d.vat),
+    )).flatten(),
+    ..if data.totals.deductions.len() > 0 { (grid.hline(stroke: 0.4pt + rule),) } else { () },
     ..data.totals.breakdown.map(b => (
       text(fill: muted, b.label), text(fill: muted, b.net), text(fill: muted, b.vat),
     )).flatten(),

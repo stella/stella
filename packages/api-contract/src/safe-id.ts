@@ -162,6 +162,7 @@ export type SafeIdType =
   | "invoiceLine"
   | "invoiceSend"
   | "invoicePayment"
+  | "invoiceAdvanceDeduction"
   | "justification"
   | "legislationDocument"
   | "legislationIndexJob"

@@ -27,6 +27,7 @@ import {
   organizationSsoPolicy,
   ssoProvider,
 } from "@/api/db/auth-schema";
+import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -53,6 +54,7 @@ const domainTxtInstruction = (domain: string, token: string) => ({
 });
 
 const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
+
 const MAX_SSO_PROVIDERS_PER_ORG = 50;
 const MAX_SSO_DOMAINS_PER_ORG = 100;
 
@@ -289,10 +291,10 @@ export type CreateOrganizationOidcProviderParams = {
   organizationId: SafeId<"organization">;
   userId: SafeId<"user">;
   displayName: string;
-  issuer: string;
+  /** What the provider's discovery document said; the provider is stored from it alone. */
+  discovery: OidcDiscovery;
   clientId: string;
   clientSecret: string;
-  discoveryEndpoint?: string;
   domains: readonly string[];
   scopes?: readonly string[];
   urls: ProviderUrlBuilders;
@@ -302,10 +304,7 @@ export const createOrganizationOidcProvider = async (
   db: SsoManagementDb,
   params: CreateOrganizationOidcProviderParams,
 ): Promise<Result<OrganizationSsoProviderSummary, SsoManagementError>> => {
-  let normalizedIssuer = params.issuer.trim();
-  while (normalizedIssuer.endsWith("/")) {
-    normalizedIssuer = normalizedIssuer.slice(0, -1);
-  }
+  const { discovery } = params;
   const normalizedDomains = [
     ...new Set(params.domains.map((domain) => normalizeSsoDomain(domain))),
   ].filter((domain) => domain.length > 0);
@@ -319,23 +318,29 @@ export const createOrganizationOidcProvider = async (
     );
   }
 
-  const discoveryEndpoint =
-    params.discoveryEndpoint !== undefined &&
-    params.discoveryEndpoint.trim() !== ""
-      ? params.discoveryEndpoint.trim()
-      : `${normalizedIssuer}/.well-known/openid-configuration`;
-
   const scopes =
     params.scopes !== undefined && params.scopes.length > 0
       ? [...new Set(params.scopes)]
       : [...DEFAULT_OIDC_SCOPES];
 
   const oidcConfigJson = serializeOidcConfig([
-    ["issuer", normalizedIssuer],
+    ["issuer", discovery.issuer],
     ["pkce", true],
     ["clientId", params.clientId.trim()],
     ["clientSecret", params.clientSecret],
-    ["discoveryEndpoint", discoveryEndpoint],
+    ["discoveryEndpoint", discovery.discoveryEndpoint],
+    ["authorizationEndpoint", discovery.authorizationEndpoint],
+    ["tokenEndpoint", discovery.tokenEndpoint],
+    ["jwksEndpoint", discovery.jwksUri],
+    // No user-info endpoint: without one the plugin reads the profile and the
+    // address's verification from the signed ID token. A user-info response
+    // is unsigned, and Entra ID's carries neither email_verified nor xms_edov.
+    ["tokenEndpointAuthentication", discovery.tokenEndpointAuthentication],
+    // The ID token claims the plugin reads, where discovery found they
+    // differ from its defaults (an Entra ID tenant's `xms_edov`).
+    ...(discovery.claimMapping === undefined
+      ? []
+      : [["mapping", discovery.claimMapping] as const]),
     ["scopes", scopes],
     ["overrideUserInfo", false],
     ["allowIdpInitiated", false],
@@ -382,7 +387,7 @@ export const createOrganizationOidcProvider = async (
       providerId,
       displayName: params.displayName.trim(),
       organizationId: params.organizationId,
-      issuer: normalizedIssuer,
+      issuer: discovery.issuer,
       domain: normalizedDomains.join(","),
       oidcConfig: admitted.value,
       samlConfig: null,
@@ -820,6 +825,28 @@ export const readOrganizationSsoDomain = async (
     )
     .limit(1);
   return rows.at(0) ?? null;
+};
+
+/** Whether the organization holds a DNS-verified claim on `domain`. */
+export const isOrganizationVerifiedDomain = async (
+  db: Pick<SsoManagementDb, "select">,
+  params: {
+    organizationId: SafeId<"organization">;
+    domain: string;
+  },
+): Promise<boolean> => {
+  const rows = await db
+    .select({ id: organizationSsoDomain.id })
+    .from(organizationSsoDomain)
+    .where(
+      and(
+        eq(organizationSsoDomain.organizationId, params.organizationId),
+        eq(organizationSsoDomain.domain, normalizeSsoDomain(params.domain)),
+        isNotNull(organizationSsoDomain.verifiedAt),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
 };
 
 export const recordOrganizationSsoDomainCheck = async (

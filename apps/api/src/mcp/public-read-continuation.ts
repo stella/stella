@@ -1,4 +1,4 @@
-import { panic, Result } from "better-result";
+import { panic, Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
 import {
@@ -17,15 +17,21 @@ import {
 } from "@/api/lib/errors/action-admission-error";
 import { canonicalCorpusJson } from "@/api/lib/legal-search/corpus-aggregate-cache";
 import {
+  noPatientCorpusReads,
+  type PatientCorpusReads,
   runAsCorpusSearchCaller,
   runWithPatientCorpusReads,
 } from "@/api/lib/legal-search/corpus-index-admission";
 import { estimatedCorpusSearchWaitMs } from "@/api/lib/legal-search/corpus-index-client";
 import {
   type ContinuationCodec,
+  type ContinuationFailure,
+  type ContinuationOutcome,
   type ContinuationPhase,
   type ContinuationRunVerdict,
+  type ContinuationStep,
   type ContinuationStore,
+  type ContinuationStoreError,
   type ContinuationWork,
   createPublicReadContinuation,
   type PublicReadContinuationLimits,
@@ -36,10 +42,15 @@ import {
   runOutsidePublicReadScope,
   runWithPublicReadScope,
 } from "@/api/lib/legal-search/public-read-timeout-context";
+import { SEARCH_INDEX_UNAVAILABLE_CODE } from "@/api/lib/legal-search/search-index-unavailable";
 import {
   remainingRequestBudgetMs,
   runWithinRequestLatencyBudget,
 } from "@/api/lib/load/request-latency-budget";
+import { requestOriginAttributes } from "@/api/lib/observability/exception-scope";
+import { failureSink } from "@/api/lib/observability/failure";
+import { logger } from "@/api/lib/observability/logger";
+import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { getRequestId } from "@/api/lib/observability/request-context";
 import {
   mcpPublicReadCallerKey,
@@ -113,21 +124,48 @@ export const CONTINUABLE_PUBLIC_READ_TOOLS: ReadonlySet<string> = new Set([
   "search",
 ] satisfies ContinuableToolName[]);
 
-const OVERLOAD_ERROR_CODES: ReadonlySet<string> = new Set([
-  "public_read_timeout",
-  // What a case-law search that ran out of its time budget answers.
-  "upstream_unavailable",
-]);
-
-const INDEX_UNAVAILABLE_CODE = "search_index_unavailable";
+/** What a read that ran out of its time budget answers. */
+const TIMEOUT_ERROR_CODE = "public_read_timeout";
 
 /**
- * Running out of time is load, so the next call runs it again. An index that
- * cannot be reached is not load, and stays the typed error it always was: a
- * full read queue never gets this far, because a detached run waits it out.
+ * Refusals of the moment: an index that cannot be reached, or an engine that
+ * answered with a refusal (429, 5xx, an unreadable body). Narrowing the
+ * query cannot help, so they are not timeouts: the token sees the typed
+ * error and its own hint, and a new call asks again.
  */
-const isOverload = (error: unknown): boolean =>
-  isCaseLawSearchTimeout(error) || publicReadTimeoutError(error) !== null;
+const MOMENTARY_ERROR_CODES: ReadonlySet<string> = new Set([
+  SEARCH_INDEX_UNAVAILABLE_CODE,
+  "upstream_unavailable",
+  "internal_error",
+]);
+
+/**
+ * A run whose budget ended while its engine reads were still queued for a
+ * slot, none of them ever admitted: it waited for capacity, it did not run.
+ */
+class EngineQueueStarvedError extends TaggedError("EngineQueueStarvedError")<{
+  message: string;
+}> {}
+
+/**
+ * A full fleet-wide caller pool, or a full engine read queue, waited out for
+ * the whole run is capacity: nothing ran, so a later call runs it. Running
+ * out of time is not capacity: the read ran and did not finish, and running
+ * it again on its own would add load to whatever could not finish it. An
+ * index that cannot be reached is neither, and stays the typed error it
+ * always was.
+ */
+const readRunFailure = (error: unknown): ContinuationFailure => {
+  if (
+    (ActionAdmissionError.is(error) && error.reason === "busy") ||
+    EngineQueueStarvedError.is(error)
+  ) {
+    return "capacity";
+  }
+  return isCaseLawSearchTimeout(error) || publicReadTimeoutError(error) !== null
+    ? "timed_out"
+    : "defect";
+};
 
 /**
  * Only a response the work finished may be served to a new call. A page cut by
@@ -141,12 +179,11 @@ const judgeToolResponse = <TData>(
     if (response.error.type !== "structured") {
       return { type: "complete" };
     }
-    if (OVERLOAD_ERROR_CODES.has(response.error.code)) {
-      return { type: "overloaded" };
+    if (response.error.code === TIMEOUT_ERROR_CODE) {
+      return { type: "timed_out" };
     }
     // The answer of this moment: its token sees it, a new call asks again.
-    return response.error.code === INDEX_UNAVAILABLE_CODE ||
-      response.error.code === "internal_error"
+    return MOMENTARY_ERROR_CODES.has(response.error.code)
       ? { type: "incomplete" }
       : { type: "complete" };
   }
@@ -212,6 +249,85 @@ const SYSTEM_CLOCK: ContinuationClock = {
   sleep,
 };
 
+const CONTINUATION_STORE_FAILURE = failureSink({
+  event: "public_read.continuation_store_failed",
+  expected: [],
+});
+
+/**
+ * A store failure never reaches a caller (the work runs on this task
+ * instead), so it is observed here. The breaker's refusals are not: the
+ * failure that opened it was, and they would only repeat it per command.
+ */
+const observeStoreError = (
+  operation: string,
+  error: ContinuationStoreError,
+): void => {
+  switch (error.type) {
+    case "breaker_open":
+      return;
+    case "unavailable":
+      observeFailure(error.cause, {
+        sink: CONTINUATION_STORE_FAILURE,
+        ctx: { source: "public_read_continuation", operation },
+      });
+      return;
+    default:
+      error satisfies never;
+      panic("Unhandled continuation store error");
+  }
+};
+
+/** Hex digits of the work id's hash that correlate its steps in logs. */
+const WORK_CORRELATION_LENGTH = 12;
+
+/**
+ * Keyed with the deployment's secret: the work id is a plain function of the
+ * organization and the query, so an unkeyed hash would let anyone reading
+ * the logs confirm a guessed query. Stable across tasks and days.
+ */
+const workCorrelation = (workId: string): string =>
+  new Bun.CryptoHasher("sha256", env.BETTER_AUTH_SECRET)
+    .update(`public-read-continuation:${workId}`)
+    .digest("hex")
+    .slice(0, WORK_CORRELATION_LENGTH);
+
+/**
+ * Each answer and each run, correlated by a keyed hash of the work id: the id
+ * is the token a caller holds, so it is never logged itself.
+ */
+const logStep = (step: ContinuationStep): void => {
+  const correlation = {
+    "continuation.work": workCorrelation(step.workId),
+    ...requestOriginAttributes(),
+  };
+  switch (step.type) {
+    case "answered":
+      logger.info("public_read.continuation_answered", {
+        ...correlation,
+        "continuation.via": step.via,
+        "continuation.status": step.status,
+        ...(step.phase === null ? {} : { "continuation.phase": step.phase }),
+        ...(step.retryAfterMs === null
+          ? {}
+          : { "continuation.retry_after_ms": step.retryAfterMs }),
+        "continuation.waited_ms": Math.round(step.waitedMs),
+      });
+      return;
+    case "run_settled":
+      logger.info("public_read.continuation_run_settled", {
+        ...correlation,
+        "continuation.attempt": step.attempt,
+        "continuation.outcome": step.outcome,
+        "continuation.run_ms": Math.round(step.runMs),
+      });
+      return;
+    default:
+      step satisfies never;
+      panic("Unhandled continuation step");
+  }
+};
+
 type CreateToolContinuationOptions<P> = {
   store?: ContinuationStore;
   ownerId?: string;
@@ -256,6 +372,8 @@ export const createToolContinuation = <
     now: clock.now,
     sleep: clock.sleep,
     estimateQueueWaitMs: estimatedCorpusSearchWaitMs,
+    onStoreError: observeStoreError,
+    onStep: logStep,
   });
 };
 
@@ -278,6 +396,59 @@ const continuationExpiredResult = (toolName: ContinuableToolName) =>
     message: "This continuation_token is unknown or has expired",
     hint: `Call ${toolName} again with the original arguments and without continuation_token; the search runs again.`,
   });
+
+/** How each tool's caller narrows a read that keeps running out of time. */
+const NARROWING_BY_TOOL = {
+  search_case_law:
+    "use fewer queries or a narrower court, date range or provision filter",
+  search_legislation: "narrow the query or its filters",
+  search: "narrow the query",
+} as const satisfies Record<ContinuableToolName, string>;
+
+/** How a tool's caller repeats a call: only some tools take a token. */
+const REPEAT_BY_TOOL = {
+  search_case_law: "with the same arguments and without continuation_token",
+  search_legislation: "with the same arguments and without continuation_token",
+  search: "with the same arguments",
+} as const satisfies Record<ContinuableToolName, string>;
+
+type TimedOutOutcome = Extract<
+  ContinuationOutcome<unknown, unknown>,
+  { status: "timed_out" }
+>;
+
+/**
+ * A run that ran out of time. The server runs it once more for the next
+ * call, with its token or without, and after that second timeout for none:
+ * the hint names that one repeat, then the narrowing.
+ */
+const publicReadTimedOutResult = (
+  toolName: ContinuableToolName,
+  outcome: TimedOutOutcome,
+) => {
+  const nothingReturned =
+    "Nothing was returned, so do not treat it as an empty result.";
+  switch (outcome.repeat) {
+    case "open":
+      return structuredErrorResult({
+        code: TIMEOUT_ERROR_CODE,
+        message: `This ${toolName} call ran out of time before it finished. ${nothingReturned}`,
+        hint: `Call ${toolName} once more ${REPEAT_BY_TOOL[toolName]}: the server runs it one more time. If that also runs out of time, ${NARROWING_BY_TOOL[toolName]}.`,
+        retryable: true,
+      });
+    case "closed":
+      return structuredErrorResult({
+        code: TIMEOUT_ERROR_CODE,
+        message: `This ${toolName} call ran out of time twice. ${nothingReturned}`,
+        hint: `Do not repeat it unchanged: the identical call runs again only after retryAfterMs. Instead, ${NARROWING_BY_TOOL[toolName]}.`,
+        retryable: false,
+        retryAfterMs: outcome.retryAfterMs,
+      });
+    default:
+      outcome satisfies never;
+      return panic("Unhandled timeout repeat");
+  }
+};
 
 const publicReadUnfinishedResult = (toolName: ContinuableToolName) =>
   structuredErrorResult({
@@ -383,12 +554,17 @@ const continuedWork = <TArgs, TData, P>({
     caller,
     scope,
     args,
-    isOverload,
+    readFailure: readRunFailure,
     judge: judgeToolResponse,
     // Out of the request's scopes: its public-read scope settles only after
     // every read inside it, and its budget would end the run with the call.
-    run: async (runArgs, run) =>
-      await runOutsideQueryCounter(
+    run: async (runArgs, run) => {
+      const engineReads = noPatientCorpusReads();
+      const runClock =
+        context.testDependencies?.publicReadRunClock ??
+        (() => performance.now());
+      const startedAtMs = runClock();
+      const read = await runOutsideQueryCounter(
         async () =>
           await runOutsidePublicReadScope(
             async () =>
@@ -398,25 +574,79 @@ const continuedWork = <TArgs, TData, P>({
                   budgetMs: PUBLIC_READ_RUN_BUDGET_MS,
                 },
                 async () =>
-                  await runAsCorpusSearchCaller(caller, async () => {
-                    const read = await runWithPatientCorpusReads(
-                      async () =>
-                        await underFleetCallerSlot({
-                          context,
-                          signal: run.signal,
-                          run: async (signal) =>
-                            await runWithPublicReadScope(
-                              { budgetMs: statementBudgetMs, signal },
-                              async () => await execute(runArgs, run),
-                            ),
-                        }),
-                    );
-                    return read;
-                  }),
+                  await runAsCorpusSearchCaller(
+                    caller,
+                    async () =>
+                      await runWithPatientCorpusReads(
+                        async () =>
+                          await underFleetCallerSlot({
+                            context,
+                            signal: run.signal,
+                            run: async (signal) =>
+                              await runWithPublicReadScope(
+                                { budgetMs: statementBudgetMs, signal },
+                                async () => await execute(runArgs, run),
+                              ),
+                          }),
+                        engineReads,
+                      ),
+                  ),
               ),
           ),
-      ),
+      );
+      return endedQueuedForEngine({
+        read,
+        signal: run.signal,
+        engineReads,
+        runMs: runClock() - startedAtMs,
+      })
+        ? Result.err(
+            new EngineQueueStarvedError({
+              message: `${toolName} spent its run queued for engine slots`,
+            }),
+          )
+        : read;
+    },
   };
+};
+
+/**
+ * The share of a run its engine reads must have spent waiting (at least one
+ * of them at any moment) before the run counts as capacity: below it, the
+ * run spent its time in work of its own (database statements before or
+ * beside the engine reads), and that is a timeout like any other.
+ */
+const QUEUED_SHARE_OF_RUN_FOR_CAPACITY = 0.8;
+
+/**
+ * Whether a run that ended as a timeout spent it waiting for engine slots:
+ * no read was ever admitted, one left the queue unadmitted, and its reads
+ * were waiting for most of the run.
+ */
+const endedQueuedForEngine = <TData>({
+  read,
+  signal,
+  engineReads,
+  runMs,
+}: {
+  read: Result<InternalToolResult<TData>, unknown>;
+  signal: AbortSignal;
+  engineReads: PatientCorpusReads;
+  runMs: number;
+}): boolean => {
+  if (
+    engineReads.admitted > 0 ||
+    engineReads.leftQueued === 0 ||
+    engineReads.queuedMs < runMs * QUEUED_SHARE_OF_RUN_FOR_CAPACITY
+  ) {
+    return false;
+  }
+  if (signal.aborted) {
+    return true;
+  }
+  return Result.isError(read)
+    ? readRunFailure(read.error) === "timed_out"
+    : judgeToolResponse(read.value).type === "timed_out";
 };
 
 export const runContinuablePublicRead = async <TArgs, TData, P>({
@@ -480,6 +710,8 @@ export const runContinuablePublicRead = async <TArgs, TData, P>({
         message: runningMessage(toolName, outcome.phase),
         partial: outcome.progress,
       });
+    case "timed_out":
+      return publicReadTimedOutResult(toolName, outcome);
     case "exhausted":
       return publicReadUnfinishedResult(toolName);
     case "failed":
@@ -539,16 +771,25 @@ export const waitForPublicRead = async <TArgs, TData>({
     ),
   );
   const startedAt = now();
+  // After the first attach this request holds the work's token: a timeout of
+  // the run it started or followed is its answer, not a reason to run again.
+  let via: "call" | "token" = "call";
   for (;;) {
     const remainingMs = waitLimitMs - (now() - startedAt);
     const outcome = await continuation.attach({
-      via: "call",
+      via,
       responseDeadlineMs: Math.max(0, remainingMs),
       work,
     });
+    via = "token";
     switch (outcome.status) {
       case "finished":
         return { type: "finished", result: outcome.result };
+      case "timed_out":
+        return {
+          type: "finished",
+          result: publicReadTimedOutResult(toolName, outcome),
+        };
       case "exhausted":
         return {
           type: "finished",

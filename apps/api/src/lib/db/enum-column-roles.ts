@@ -447,6 +447,9 @@ export const ENUM_COLUMN_ROLES = {
     source: ATTRIBUTE,
     vat_treatment: ATTRIBUTE,
   },
+  invoice_advance_deductions: {
+    vat_treatment: ATTRIBUTE,
+  },
   invoice_payments: {
     method: ATTRIBUTE,
     origin: ATTRIBUTE,

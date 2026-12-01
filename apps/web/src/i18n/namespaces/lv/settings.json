@@ -319,6 +319,8 @@
   "settings": {
     "account": {
       "beta": "Beta funkcijas",
+      "betaActivity": "Darbība",
+      "betaActivityDescription": "Ierakstīt lietotnes un dokumentus, ar kuriem strādājat, izmantojot stella desktop, un pārvērst dienu laika ierakstu melnrakstos",
       "betaAvt": "AVT dokumentu pārbaude",
       "betaAvtDescription": "Pārbaudīt lietas dokumentus apgalvojumu pa apgalvojumam pret saraksta faktiem",
       "betaDescription": "Izmēģiniet funkcijas, kas vēl tiek izstrādātas",
@@ -326,7 +328,9 @@
       "betaInboxDescription": "Rādīt iesūtni un paziņojumu zvaniņu",
       "betaLocalAgents": "Aģenti jūsu datorā",
       "betaLocalAgentsDescription": "Palaist tērzēšanas ar Codex vai Claude Code jūsu datorā, izmantojot stella desktop",
+      "betaRequiresFeatures": "Vispirms ieslēdziet: {features}",
       "betaTimeBillingDescription": "Rādīt laika uzskaiti, rēķinus un izdevumus",
+      "betaTurnsOffFeatures": "To izslēdzot, tiek izslēgts arī: {features}",
       "chatNotifications": "Tērzēšanas paziņojumi",
       "chatNotificationsBlocked": "Lietotnes stella paziņojumi šajā pārlūkprogrammā ir bloķēti. Atļaujiet tos pārlūkprogrammas vietnes iestatījumos.",
       "chatNotificationsDescription": "Saņemiet paziņojumu no šīs pārlūkprogrammas, kad tērzēšanas atbilde ir pabeigta, kamēr stella darbojas fonā.",
@@ -971,6 +975,7 @@
           "createApp2": "Atļaujiet plūsmu <b>Authorization Code</b> un tvērumus <b>openid</b>, <b>email</b> un <b>profile</b>.",
           "createApp3": "Piešķiriet lietotni lietotājiem vai grupām, kuriem jāpieslēdzas lietotnei stella.",
           "createApp4": "stella parāda novirzīšanas URI, kad nākamajā darbībā saglabāsiet savienojumu.",
+          "createApp5": "Ja izmantojat Microsoft Entra ID, reģistrējiet lietotni ar iestatījumu <b>Accounts in this organizational directory only</b> un sadaļā <b>Token configuration</b> pievienojiet ID marķierim neobligātās prasības <b>email</b> un <b>xms_edov</b>. Katram lietotājam rekvizītā <b>Email</b> (atribūtā mail) jābūt adresei domēnā, kas verificēts šajā direktorijā. Citas adreses, piemēram, viesu, kas piesakās ar SAML vai WS-Fed, Entra ID neapstiprina, tāpēc šie lietotāji nevar pieteikties. Izdevēja URL ir https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Lietotnes reģistrēšana",
           "createAppTitle": "Reģistrējiet OpenID Connect lietotni stella",
           "redirectIntro": "Pievienojiet šo novirzīšanas URI lietotnei pie sava identitātes nodrošinātāja.",

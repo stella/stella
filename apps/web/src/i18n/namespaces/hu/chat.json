@@ -332,7 +332,13 @@
       "pickMatterPrompt": "Válassza ki azt az ügyet, amelybe a dokumentumot menteni szeretné.",
       "previewName": "Dokumentum: {name}",
       "previewWaiting": "Várakozás a tartalomra…",
-      "savePendingReview": "A dokumentum mentése előtt kezelje a felülvizsgálatra váró AI-javaslatokat."
+      "savePendingReview": "A dokumentum mentése előtt kezelje a felülvizsgálatra váró AI-javaslatokat.",
+      "verification": {
+        "failed": "A források alapján végzett automatikus ellenőrzés nem futott le. Használat előtt nézze át a piszkozatot.",
+        "needsUser": "A források alapján ellenőrizve. {count, plural, one {# pont az Ön döntésére vár.} other {# pont az Ön döntésére vár.}}",
+        "passed": "A források alapján ellenőrizve",
+        "revised": "A források alapján ellenőrizve. A javított változat alább következik."
+      }
     },
     "credentialPasteAction": "Privát kártya használata",
     "credentialPasteDescription": "Ez a szöveg hitelesítő adatnak tűnik. Használj privát kártyát, hogy ne kerüljön a csevegésbe. Amikor megjelenik a kártya, illeszd be újra az értéket.",

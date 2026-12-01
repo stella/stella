@@ -319,6 +319,8 @@
   "settings": {
     "account": {
       "beta": "Beta Features",
+      "betaActivity": "Activity",
+      "betaActivityDescription": "Record the apps and documents you work in with stella desktop and turn your day into draft time entries",
       "betaAvt": "AVT document verification",
       "betaAvtDescription": "Check a matter's documents claim by claim against the facts of a list",
       "betaDescription": "Try features that are still in development",
@@ -326,7 +328,9 @@
       "betaInboxDescription": "Show the Inbox and the notification bell",
       "betaLocalAgents": "Agents on your computer",
       "betaLocalAgentsDescription": "Run chats with Codex or Claude Code on your computer through stella desktop",
+      "betaRequiresFeatures": "Turn on {features} first",
       "betaTimeBillingDescription": "Show time tracking, invoices, and expenses",
+      "betaTurnsOffFeatures": "Turning this off also turns off {features}",
       "chatNotifications": "Chat notifications",
       "chatNotificationsBlocked": "Notifications are blocked for stella in this browser. Allow them in the browser’s site settings.",
       "chatNotificationsDescription": "Get a notification from this browser when a chat reply finishes while stella is in the background.",
@@ -971,6 +975,7 @@
           "createApp2": "Allow the <b>Authorization Code</b> flow and the <b>openid</b>, <b>email</b> and <b>profile</b> scopes.",
           "createApp3": "Assign the application to the users or groups who should sign in to stella.",
           "createApp4": "stella shows the redirect URI once you save the connection in the next step.",
+          "createApp5": "With Microsoft Entra ID, register the app for <b>Accounts in this organizational directory only</b> and, under <b>Token configuration</b>, add the optional ID token claims <b>email</b> and <b>xms_edov</b>. Each user needs the <b>Email</b> property (the mail attribute) set to an address in a domain verified in this directory. Entra ID does not confirm other addresses, such as those of guests who sign in through SAML or WS-Fed, so those users cannot sign in. The issuer URL is https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Register the app",
           "createAppTitle": "Register an OpenID Connect app for stella",
           "redirectIntro": "Add this redirect URI to the application at your identity provider.",

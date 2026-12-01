@@ -1,5 +1,5 @@
 import { Result, TaggedError } from "better-result";
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 
 import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { declareFingerprintFields } from "@stll/errors";
@@ -12,6 +12,7 @@ import type { SafeDb } from "@/api/db/safe-db";
 import {
   clauses,
   contacts,
+  CORRESPONDENCE_REVIEW_RESET_SETTING,
   playbookDefinitions,
   templates,
   workspaces,
@@ -278,9 +279,18 @@ class ReviewMembershipChangedError extends TaggedError(
  * stays tripped: every later transaction refuses, and the reset stops without
  * seeding.
  */
+type MembershipFenceOptions = {
+  /**
+   * Also open the owner reset fence (`CORRESPONDENCE_REVIEW_RESET_SETTING`)
+   * for the target organization in the same read, for a transaction whose
+   * owner deletes reach a table that forces row security.
+   */
+  openReviewResetFence?: true;
+};
+
 export type MembershipFence = {
   tripped: boolean;
-  assert: (tx: Transaction) => Promise<void>;
+  assert: (tx: Transaction, options?: MembershipFenceOptions) => Promise<void>;
 };
 
 export const createMembershipFence = (
@@ -289,7 +299,7 @@ export const createMembershipFence = (
 ): MembershipFence => {
   const fence: MembershipFence = {
     tripped: false,
-    assert: async (tx) => {
+    assert: async (tx, options) => {
       // The organization row lock also takes the object-intent lifecycle lock
       // and the exclusive legal-hold fence, and the membership read below
       // reads the hold state under them: every deletion in the transaction
@@ -307,6 +317,11 @@ export const createMembershipFence = (
               .select({
                 userId: member.userId,
                 activeHold: organizationHasActiveHold(target.organizationId),
+                ...(options?.openReviewResetFence === true
+                  ? {
+                      reviewResetFence: sql<string>`pg_catalog.set_config(${CORRESPONDENCE_REVIEW_RESET_SETTING.organizationId}, ${target.organizationId}, true)`,
+                    }
+                  : {}),
               })
               .from(member)
               .where(eq(member.organizationId, target.organizationId))
@@ -442,7 +457,7 @@ const clearBillingRecords = async (
   const outcome = await Result.tryPromise({
     try: async () =>
       await withAggregateTransaction(scope.db, async (tx) => {
-        await scope.fence.assert(tx);
+        await scope.fence.assert(tx, { openReviewResetFence: true });
         return await clearReviewOrganizationBilling(tx, organizationId);
       }),
     catch: (cause) => cause,

@@ -319,6 +319,8 @@
   "settings": {
     "account": {
       "beta": "Beetafunktsioonid",
+      "betaActivity": "Tegevus",
+      "betaActivityDescription": "Salvesta rakenduse stella desktop abil rakendused ja dokumendid, millega töötad, ning tee päevast ajakannete mustandid",
       "betaAvt": "AVT dokumentide kontroll",
       "betaAvtDescription": "Kontrolli toimiku dokumente väide väite haaval loendi faktide vastu",
       "betaDescription": "Proovige funktsioone, mis on alles arendamisel",
@@ -326,7 +328,9 @@
       "betaInboxDescription": "Kuva postkast ja teavituste kell",
       "betaLocalAgents": "Agendid teie arvutis",
       "betaLocalAgentsDescription": "Käivita vestlused Codexi või Claude Code'iga oma arvutis rakenduse stella desktop kaudu",
+      "betaRequiresFeatures": "Lülita esmalt sisse {features}",
       "betaTimeBillingDescription": "Kuva ajajälgimine, arved ja kulud",
+      "betaTurnsOffFeatures": "Selle väljalülitamine lülitab välja ka {features}",
       "chatNotifications": "Vestluse teavitused",
       "chatNotificationsBlocked": "stella teavitused on selles brauseris blokeeritud. Lubage need brauseri saidiseadetes.",
       "chatNotificationsDescription": "Saate sellest brauserist teavituse, kui vestluse vastus valmib ajal, mil stella on taustal.",
@@ -971,6 +975,7 @@
           "createApp2": "Lubage voog <b>Authorization Code</b> ning ulatused <b>openid</b>, <b>email</b> ja <b>profile</b>.",
           "createApp3": "Määrake rakendus kasutajatele või rühmadele, kes peavad saama rakendusse stella sisse logida.",
           "createApp4": "stella kuvab ümbersuunamise URI pärast seda, kui olete järgmises sammus ühenduse salvestanud.",
+          "createApp5": "Microsoft Entra ID puhul registreerige rakendus valikuga <b>Accounts in this organizational directory only</b> ja lisage jaotises <b>Token configuration</b> ID-tõendile valikulised väited <b>email</b> ja <b>xms_edov</b>. Igal kasutajal peab atribuut <b>Email</b> (atribuut mail) sisaldama aadressi selles kataloogis kinnitatud domeenist. Muid aadresse, näiteks SAML-i või WS-Fedi kaudu sisselogivate külaliste omi, Entra ID ei kinnita, seega need kasutajad sisse logida ei saa. Väljaandja URL on kujul https://login.microsoftonline.com/<b>Directory (tenant) ID</b>/v2.0.",
           "createAppRail": "Rakenduse registreerimine",
           "createAppTitle": "Registreerige OpenID Connecti rakendus stella jaoks",
           "redirectIntro": "Lisage see ümbersuunamise URI identiteedipakkuja juures olevale rakendusele.",

@@ -3293,6 +3293,38 @@ export const lockOriginalInvoice = async (
     .limit(1)
     .for("update");
 
+type LockDeductedAdvancesOptions = {
+  advanceInvoiceIds: readonly SafeId<"invoice">[];
+  workspaceId: SafeId<"workspace">;
+};
+
+/**
+ * Locks the advances a final invoice deducts, in id order, after the caller
+ * holds the final invoice's own lock, and returns the ids it locked. The
+ * payment owner locks an advance's row before it reads the paid sum, so a
+ * deduction and a payment void of one advance are serialized and each sees
+ * the other's committed amounts. The caller reads what it checks about the
+ * locked rows itself.
+ */
+export const lockDeductedAdvances = async (
+  tx: Transaction,
+  { advanceInvoiceIds, workspaceId }: LockDeductedAdvancesOptions,
+) =>
+  advanceInvoiceIds.length === 0
+    ? []
+    : await tx
+        .select({ id: invoices.id })
+        .from(invoices)
+        .where(
+          and(
+            inArray(invoices.id, [...advanceInvoiceIds]),
+            invoiceInMatter(invoices, workspaceId),
+          ),
+        )
+        .orderBy(asc(invoices.id))
+        .limit(advanceInvoiceIds.length)
+        .for("update");
+
 type StaleDataExportRunLockOptions = {
   tx: Transaction;
   exportId: SafeId<"dataExport">;
@@ -4601,6 +4633,12 @@ type CorpusProjectionReservationQueueOptions = {
   fullRequestsOnly?: boolean;
   /** Entities the caller will not take this time; they keep their place. */
   skipEntityIds?: readonly string[];
+  /**
+   * `claim` (a reservation) locks what it reads and skips rows another
+   * reservation holds; `peek` (a read of how far behind a route is) locks
+   * nothing, so it never makes a reservation skip a row.
+   */
+  lock?: "claim" | "peek";
 };
 
 /** One position in the reservation queue's order. */
@@ -4627,15 +4665,17 @@ export const corpusProjectionReservationQueue = (
     after = null,
     fullRequestsOnly = false,
     skipEntityIds = [],
+    lock = "claim",
   }: CorpusProjectionReservationQueueOptions,
 ) => {
   const runnableAt = sql<Date>`coalesce(
     ${corpusIndexProjectionStates.retryNotBefore},
     ${corpusIndexProjectionStates.updatedAt}
   )`;
-  return tx
+  const queue = tx
     .select({
       runnableAt: sql<string>`(${runnableAt})::text`,
+      runnableAtMs: sql<number>`(extract(epoch FROM ${runnableAt}) * 1000)::float8`,
       entityId: corpusIndexProjectionStates.entityId,
       epoch: corpusIndexProjectionStates.desiredEpoch,
       fingerprint: corpusIndexProjectionStates.desiredFingerprint,
@@ -4693,11 +4733,19 @@ export const corpusProjectionReservationQueue = (
       ),
     )
     .orderBy(asc(runnableAt), asc(corpusIndexProjectionStates.entityId))
-    .limit(limit)
-    .for("update", {
-      of: corpusIndexProjectionStates,
-      skipLocked: true,
-    });
+    .limit(limit);
+  switch (lock) {
+    case "claim":
+      return queue.for("update", {
+        of: corpusIndexProjectionStates,
+        skipLocked: true,
+      });
+    case "peek":
+      return queue;
+    default:
+      lock satisfies never;
+      return panic(`Unhandled reservation queue lock: ${String(lock)}`);
+  }
 };
 
 /**

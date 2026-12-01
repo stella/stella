@@ -442,6 +442,8 @@ type PendingTextMessageKey =
   | "search.kinds.task"
   | "search.timeFilterCustom"
   | "settings.account.beta"
+  | "settings.account.betaActivity"
+  | "settings.account.betaActivityDescription"
   | "settings.account.betaDescription"
   | "settings.account.betaInbox"
   | "settings.account.betaInboxDescription"
