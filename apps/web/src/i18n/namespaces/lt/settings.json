@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Pranešimų kol kas nėra",
+    "emptyUnread": "Neskaitytų pranešimų nėra",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Darbo eiga <bdi>{flowName}</bdi> laukia jūsų patvirtinimo",

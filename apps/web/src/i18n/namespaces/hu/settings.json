@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Még nincsenek értesítések",
+    "emptyUnread": "Nincsenek olvasatlan értesítések",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "A(z) <bdi>{flowName}</bdi> munkafolyamat a jóváhagyására vár",

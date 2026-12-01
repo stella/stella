@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Teavitusi veel pole",
+    "emptyUnread": "Lugemata teavitusi pole",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Töövoog <bdi>{flowName}</bdi> ootab teie kinnitust",

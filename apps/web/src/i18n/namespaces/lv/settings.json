@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Pagaidām nav paziņojumu",
+    "emptyUnread": "Nav neizlasītu paziņojumu",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Darbplūsma <bdi>{flowName}</bdi> gaida jūsu apstiprinājumu",

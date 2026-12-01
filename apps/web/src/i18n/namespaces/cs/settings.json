@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Zatím žádná oznámení",
+    "emptyUnread": "Žádná nepřečtená oznámení",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Pracovní postup <bdi>{flowName}</bdi> čeká na vaše schválení",

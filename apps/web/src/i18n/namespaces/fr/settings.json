@@ -67,6 +67,7 @@
   },
   "notifications": {
     "empty": "Aucune notification pour l’instant",
+    "emptyUnread": "Aucune notification non lue",
     "kind": {
       "announcement": "<bdi>{title}</bdi>",
       "flowRunAwaitingApproval": "Le flux de travail <bdi>{flowName}</bdi> attend votre approbation",
