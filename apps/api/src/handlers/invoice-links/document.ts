@@ -107,6 +107,18 @@ const readLinkedAdvanceDeductions = async (
   return read.rows.map(parseInvoiceLinkAdvanceDeductionsRow);
 };
 
+/** The invoice a linked credit note credits, as its document names it. */
+const readLinkedOriginal = async (tx: Transaction, tokenHash: string) =>
+  (
+    await tx
+      .select({
+        id: functionColumn(invoices.id),
+        invoiceNumber: functionColumn(invoices.invoiceNumber),
+        invoiceDate: functionColumn(invoices.invoiceDate),
+      })
+      .from(sql`public.invoice_link_original(${tokenHash}) AS invoices`)
+  ).map(parseInvoiceLinkOriginalRow);
+
 /** Each projection function rechecks the live hash and reads only its invoice's document fields. */
 export const loadLinkedInvoiceData = async (
   tx: Transaction,
@@ -232,15 +244,12 @@ export const loadLinkedInvoiceData = async (
     })
     .from(sql`public.invoice_link_matters(${caller.tokenHash}) AS workspaces`);
   const matters = mattersRows.map(parseInvoiceLinkMattersRow);
-  const originalRows = await tx
-    .select({
-      id: functionColumn(invoices.id),
-      invoiceNumber: functionColumn(invoices.invoiceNumber),
-      invoiceDate: functionColumn(invoices.invoiceDate),
-    })
-    .from(sql`public.invoice_link_original(${caller.tokenHash}) AS invoices`);
-  const original = originalRows.map(parseInvoiceLinkOriginalRow);
+  const original = await readLinkedOriginal(tx, caller.tokenHash);
   const settlement = await readInvoiceLinkSettlement(tx, caller.tokenHash);
+  const advanceDeductions = await readLinkedAdvanceDeductions(
+    tx,
+    caller.tokenHash,
+  );
   const stillLive = await readInvoiceLinkScope(tx, caller.tokenHash);
   if (!stillLive) {
     return null;
@@ -255,7 +264,7 @@ export const loadLinkedInvoiceData = async (
     matterMap.get(workspaceId) ?? panic("Linked invoice matter disappeared");
   const linkedInvoice = {
     ...invoice,
-    advanceDeductions: await readLinkedAdvanceDeductions(tx, caller.tokenHash),
+    advanceDeductions,
     lines: lines.map((line) => ({
       ...line,
       workspace:
