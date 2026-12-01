@@ -440,12 +440,16 @@ export const awaitBesideInOrder = async <TFirst, TSecond>(
   startSecond: (stopped: AbortSignal) => Promise<TSecond>,
 ): Promise<[TFirst, TSecond]> => {
   const stop = new AbortController();
+  const stopOnFailure = first.then(
+    () => undefined,
+    (error: unknown) => {
+      stop.abort(error);
+    },
+  );
   const [firstSettled, secondSettled] = await Promise.allSettled([
-    first.catch(async (error: unknown) => {
-      stop.abort();
-      return await Promise.reject(error);
-    }),
+    first,
     startSecond(stop.signal),
+    stopOnFailure,
   ]);
   if (firstSettled.status === "rejected") {
     throw firstSettled.reason;

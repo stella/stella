@@ -24,10 +24,12 @@ const endingArbitrary: fc.Arbitrary<Ending> = fc.oneof(
   }),
 );
 
-const settled = (ending: Ending): Promise<number> =>
-  ending.ok
-    ? Promise.resolve(ending.value)
-    : Promise.reject(new Error(ending.reason));
+const settled = async (ending: Ending): Promise<number> => {
+  if (ending.ok) {
+    return await Promise.resolve(ending.value);
+  }
+  throw new Error(ending.reason);
+};
 
 const answerOf = async <TValues>(
   read: Promise<TValues>,
@@ -120,8 +122,12 @@ describe("an arm's own time", () => {
     try {
       const answered = deferred({ ok: true, value: 1 });
       const refused = deferred({ ok: false, reason: "refused" });
-      const answeredArm = timeArm(answered.promise, (ms) => recorded.push(ms));
-      const refusedArm = timeArm(refused.promise, (ms) => recorded.push(ms));
+      const answeredArm = timeArm(answered.promise, (ms) => {
+        recorded.push(ms);
+      });
+      const refusedArm = timeArm(refused.promise, (ms) => {
+        recorded.push(ms);
+      });
       nowMs += 12;
       answered.settle();
       expect(await answeredArm).toBe(1);
