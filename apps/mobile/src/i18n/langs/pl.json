@@ -81,6 +81,12 @@
     "documentOpen": "Otwórz",
     "documentPreparing": "Trwa tworzenie dokumentu",
     "documentReady": "Dokument gotowy",
+    "draftCheck": {
+      "failed": "Automatyczna kontrola na podstawie źródeł nie została wykonana. Sprawdź wersję roboczą przed jej użyciem.",
+      "needsUser": "Sprawdzono na podstawie źródeł. {count, plural, one {# punkt wymaga Twojej decyzji.} few {# punkty wymagają Twojej decyzji.} many {# punktów wymaga Twojej decyzji.} other {# punktu wymaga Twojej decyzji.}}",
+      "passed": "Sprawdzono na podstawie źródeł",
+      "revised": "Sprawdzono na podstawie źródeł. Poprawiona wersja znajduje się poniżej."
+    },
     "edit": {
       "action": "Edytuj",
       "cancel": "Anuluj",

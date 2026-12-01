@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 
+import { SELF_SERVE_FEATURE_IDS } from "@stll/api-contract/feature-enrolments";
+import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
 import { SwitchFace } from "@stll/ui/control-face";
 import { SettingsRow, SettingsSection } from "@stll/ui/settings";
 
@@ -17,7 +19,8 @@ import { SettingsPagePending } from "@/routes/_protected.settings/-components/se
  */
 
 /** The previews the page lists, in order. */
-export type BetaFeature = "workflows" | "timeBilling" | "localAgents" | "inbox";
+export type BetaFeature =
+  "workflows" | "timeBilling" | "activity" | "localAgents" | "inbox";
 
 /** The previews in order, by name and line; the toggles are the page's. */
 export const BETA_FEATURES = {
@@ -28,6 +31,10 @@ export const BETA_FEATURES = {
   timeBilling: {
     title: "common.timeBilling",
     description: "settings.account.betaTimeBillingDescription",
+  },
+  activity: {
+    title: "settings.account.betaActivity",
+    description: "settings.account.betaActivityDescription",
   },
   localAgents: {
     title: "settings.account.betaLocalAgents",
@@ -41,6 +48,13 @@ export const BETA_FEATURES = {
   BetaFeature,
   { title: PendingTextKey; description: PendingTextKey }
 >;
+
+/** The preview each self-serve feature shows as; a new one needs a row here. */
+export const SELF_SERVE_BETA_FEATURES = {
+  "time-billing": "timeBilling",
+  "activity-timeline": "activity",
+  "local-agents": "localAgents",
+} as const satisfies Record<SelfServeFeatureId, BetaFeature>;
 
 /** The id a preview's row names its title and line by (`settingsRowIds`). */
 export const betaFeatureRowId = (feature: BetaFeature) =>
@@ -94,8 +108,12 @@ const BetaFeatureRowPending = ({ feature }: { feature: BetaFeature }) => (
 /** The self-serve previews while their enrolment loads. */
 export const SelfServeFeaturePanelsPending = () => (
   <>
-    <BetaFeatureRowPending feature="timeBilling" />
-    <BetaFeatureRowPending feature="localAgents" />
+    {SELF_SERVE_FEATURE_IDS.map((featureId) => (
+      <BetaFeatureRowPending
+        feature={SELF_SERVE_BETA_FEATURES[featureId]}
+        key={featureId}
+      />
+    ))}
   </>
 );
 

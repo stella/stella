@@ -10,6 +10,7 @@ export const MODEL_OPERATION_MODULES = [
   "apps/api/src/lib/chat/chat-request.ts",
   "apps/api/src/handlers/chat/chat-turn-run.ts",
   "apps/api/src/handlers/chat/compaction.ts",
+  "apps/api/src/handlers/chat/draft-verification-model.ts",
   "apps/api/src/handlers/chat/generate-thread-title.ts",
   "apps/api/src/handlers/chat/get-suggested-prompts.ts",
   "apps/api/src/handlers/chat/improve-prompt.ts",

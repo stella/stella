@@ -91,6 +91,15 @@ export type RenderInvoicePdfOptions = {
     barRegistration: string | null;
     footerNotes: string | null;
   } | null;
+  /** Paid advances a final invoice deducts, one row per VAT bucket; `totals` subtracts them. */
+  advanceDeductions: readonly {
+    advanceNumber: string;
+    vatRateBps: number;
+    vatTreatment: VatTreatment;
+    netAmount: number;
+    vatAmount: number;
+    grossAmount: number;
+  }[];
   totals: InvoiceTotals;
   originalNumber: string | null;
 };

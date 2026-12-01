@@ -47,9 +47,6 @@ let db: Awaited<ReturnType<typeof getTestDb>>;
 
 testState.beforeAll(async () => {
   testState.setConfig("FEATURE_TIME_BILLING", true);
-  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-    "activity-timeline": [{ type: "organization", organizationId: ids.orgA }],
-  });
   db = await getTestDb();
   await setupRlsTestData(db, ids);
 });
@@ -102,7 +99,10 @@ const authorizeAccount = async (request: Request) => {
       organizationId,
       userId,
       identity: { email: `${userId}@example.test`, emailVerified: true },
-      enrolments: [{ featureId: "time-billing", organizationId, userId }],
+      enrolments: [
+        { featureId: "time-billing", organizationId, userId },
+        { featureId: "activity-timeline", organizationId, userId },
+      ],
     }),
     consumedProof: await claimFixtureDeviceProof({
       request: await device.signRequest({

@@ -81,6 +81,12 @@
     "documentOpen": "Ouvrir",
     "documentPreparing": "Création du document en cours",
     "documentReady": "Document prêt",
+    "draftCheck": {
+      "failed": "La vérification automatique par rapport aux sources n’a pas eu lieu. Relisez le brouillon avant de l’utiliser.",
+      "needsUser": "Vérifié par rapport aux sources. {count, plural, one {# point nécessite votre décision.} many {# points nécessitent votre décision.} other {# points nécessitent votre décision.}}",
+      "passed": "Vérifié par rapport aux sources",
+      "revised": "Vérifié par rapport aux sources. Une version corrigée suit."
+    },
     "edit": {
       "action": "Modifier",
       "cancel": "Annuler",

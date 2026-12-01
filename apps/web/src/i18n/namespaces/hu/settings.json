@@ -302,6 +302,8 @@
   "settings": {
     "account": {
       "beta": "Béta funkciók",
+      "betaActivity": "Tevékenység",
+      "betaActivityDescription": "Annak rögzítése a stella desktop segítségével, hogy mely alkalmazásokban és dokumentumokban dolgozik, és a nap időbejegyzés-piszkozatokká alakítása",
       "betaAvt": "AVT iratellenőrzés",
       "betaAvtDescription": "Az ügy iratainak ellenőrzése állításonként egy lista tényeivel szemben",
       "betaDescription": "Próbálja ki a még fejlesztés alatt álló funkciókat",
@@ -309,7 +311,9 @@
       "betaInboxDescription": "A Beérkezett üzenetek és az értesítési harang megjelenítése",
       "betaLocalAgents": "Ügynökök a számítógépén",
       "betaLocalAgentsDescription": "Csevegések futtatása Codexszel vagy Claude Code-dal a számítógépén a stella desktop segítségével",
+      "betaRequiresFeatures": "Előbb kapcsolja be ezt: {features}",
       "betaTimeBillingDescription": "Időkövetés, számlák és költségek megjelenítése",
+      "betaTurnsOffFeatures": "A kikapcsolása ezt is kikapcsolja: {features}",
       "chatNotifications": "Csevegési értesítések",
       "chatNotificationsBlocked": "A stella értesítései le vannak tiltva ebben a böngészőben. Engedélyezze őket a böngésző webhely-beállításaiban.",
       "chatNotificationsDescription": "Értesítést kap ettől a böngészőtől, amikor egy csevegési válasz elkészül, miközben a stella a háttérben fut.",

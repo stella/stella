@@ -827,6 +827,28 @@ export const readOrganizationSsoDomain = async (
   return rows.at(0) ?? null;
 };
 
+/** Whether the organization holds a DNS-verified claim on `domain`. */
+export const isOrganizationVerifiedDomain = async (
+  db: Pick<SsoManagementDb, "select">,
+  params: {
+    organizationId: SafeId<"organization">;
+    domain: string;
+  },
+): Promise<boolean> => {
+  const rows = await db
+    .select({ id: organizationSsoDomain.id })
+    .from(organizationSsoDomain)
+    .where(
+      and(
+        eq(organizationSsoDomain.organizationId, params.organizationId),
+        eq(organizationSsoDomain.domain, normalizeSsoDomain(params.domain)),
+        isNotNull(organizationSsoDomain.verifiedAt),
+      ),
+    )
+    .limit(1);
+  return rows.length > 0;
+};
+
 export const recordOrganizationSsoDomainCheck = async (
   db: SsoManagementDb,
   params: {

@@ -17,9 +17,11 @@ export const CORPUS_INDEX_INTENT_STATUSES = [
   "cleanup_stalled",
   "settled",
   "cancelled",
-  // An offline-delivered revision that an exact census, taken after its
-  // indexer had certainly ended, found with no documents. Nothing reached the
-  // index, so no delete is owed.
+  // Nothing of the revision reached the index, so no delete is owed: an
+  // offline revision an exact census found empty once its indexer had
+  // certainly ended, or an ingest revision that was never accepted and either
+  // refused before the engine persisted it or found empty by an exact census
+  // after its proof deadline.
   "withdrawn",
 ] as const;
 export type CorpusIndexIntentStatus =
@@ -29,7 +31,10 @@ export type CorpusIndexIntentStatus =
  * How a started revision travels to the engine, recorded at its start.
  *
  * - `ingest_api`: one REST ingest request. Its outcome is unknown until the
- *   request answers, so an expired start goes to cleanup.
+ *   request answers, so an expired start goes to cleanup, where an exact
+ *   census after its proof deadline withdraws it if nothing of it appeared.
+ *   A refusal the engine answered before persisting anything withdraws it at
+ *   once.
  * - `offline_indexer`: a local indexer run over a file, killed no later than
  *   `corpusProjectionOfflineIndexerKillDeadline` after the start. Its document
  *   count is stored at the start, so once that deadline has passed one exact
@@ -242,7 +247,8 @@ export const CORPUS_INDEX_APPEND_CANCEL_REASON = {
  * before it can issue a delete, and nothing resets it, so the counter tells
  * the two apart. `never_named`: a state names only an applied revision, and
  * these statuses come before it or instead of it. `withdrawn` is reached only
- * from `append_committed`, which no state names, and the state guard admits
+ * from `append_started`, `append_committed` and a never-accepted
+ * `cleanup_pending`, none of which a state names, and the state guard admits
  * naming only an applied revision's history, so it is never named either.
  */
 const CORPUS_INDEX_NAMED_REVISION_COPY = {
@@ -453,14 +459,19 @@ export const CORPUS_INDEX_OUTSTANDING_INDEX_QUIESCENT_STATUSES = [
 
 /**
  * Legal intent transitions. A response lost after an append never returns to
- * `reserved`: its revision is assumed written and must pass through exact
- * cleanup. The same desired epoch is attempted again only as a new revision:
+ * `reserved`: its revision may be written, so it goes to cleanup, and leaves
+ * it without a delete only when an exact census after its proof deadline
+ * finds it empty (`withdrawn`). A refusal the engine answered before
+ * persisting anything is withdrawn at once. Every withdrawn revision stays in
+ * the absent census, which reopens its cleanup if its documents ever appear.
+ * The same desired epoch is attempted again only as a new revision:
  * after that cleanup settles, or, where hits carry their revision, beside it
  * (`CORPUS_INDEX_INTENT_APPEND_GATE`).
  */
 export const CORPUS_INDEX_INTENT_TRANSITIONS = {
   reserved: ["append_started", "cancelled"],
-  append_started: ["append_committed", "cleanup_pending"],
+  // `withdrawn`: an ingest request the engine refused before persisting it.
+  append_started: ["append_committed", "cleanup_pending", "withdrawn"],
   // `withdrawn`: offline delivery only (the status shape requires it), after
   // a census taken once the indexer had certainly ended counted nothing.
   append_committed: ["applied", "cleanup_pending", "withdrawn"],
@@ -468,7 +479,11 @@ export const CORPUS_INDEX_INTENT_TRANSITIONS = {
   // `applied` is the cleanup claim's restore of a revision queued while its
   // state still served it and before any delete reached it
   // (`corpusIndexProjectionRevisionIsRestorable`).
-  cleanup_pending: ["cleanup_started", "applied"],
+  //
+  // `withdrawn`: an ingest revision whose request never answered, that no
+  // cleanup claim has touched, and that an exact census found empty after
+  // its proof deadline. The guard admits nothing else.
+  cleanup_pending: ["cleanup_started", "applied", "withdrawn"],
   cleanup_started: ["cleanup_pending", "cleanup_committed"],
   // A delete settles unless revisions it targeted were written after it, which
   // no delete can reach: those go back to cleanup for a new delete, a bounded
@@ -484,6 +499,31 @@ export const CORPUS_INDEX_INTENT_TRANSITIONS = {
   // A later census that finds documents of a withdrawn revision disproves the
   // withdrawal the way it disproves a settlement, and reopens it the same way.
   withdrawn: ["cleanup_pending"],
+} as const satisfies Record<
+  CorpusIndexIntentStatus,
+  readonly CorpusIndexIntentStatus[]
+>;
+
+/**
+ * Transitions the intent guard admits only for an ingest revision the engine
+ * never accepted (`append_committed_at` null) and no cleanup claim touched.
+ * A revision a state has named was accepted, so these never leave its
+ * history.
+ */
+export const CORPUS_INDEX_NEVER_ACCEPTED_TRANSITIONS = {
+  reserved: [],
+  // A refused start was never accepted either, but a start is never in an
+  // applied revision's history, so only cleanup needs saying.
+  append_started: [],
+  append_committed: [],
+  applied: [],
+  cleanup_pending: ["withdrawn"],
+  cleanup_started: [],
+  cleanup_committed: [],
+  cleanup_stalled: [],
+  settled: [],
+  cancelled: [],
+  withdrawn: [],
 } as const satisfies Record<
   CorpusIndexIntentStatus,
   readonly CorpusIndexIntentStatus[]

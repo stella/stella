@@ -98,6 +98,23 @@ export const createIdentityProvider = async ({
 
   const handle = async (url: URL, body: URLSearchParams): Promise<Response> => {
     switch (url.pathname) {
+      case "/.well-known/openid-configuration":
+        return Response.json({
+          issuer,
+          authorization_endpoint: `${IDP_ORIGIN}/authorize`,
+          token_endpoint: `${IDP_ORIGIN}/token`,
+          jwks_uri: `${IDP_ORIGIN}/jwks`,
+          userinfo_endpoint: `${IDP_ORIGIN}/userinfo`,
+          token_endpoint_auth_methods_supported: [
+            "client_secret_post",
+            "private_key_jwt",
+            "client_secret_basic",
+          ],
+          response_types_supported: ["code", "id_token", "code id_token"],
+          subject_types_supported: ["pairwise"],
+          id_token_signing_alg_values_supported: ["RS256"],
+          scopes_supported: ["openid", "profile", "email", "offline_access"],
+        });
       case "/jwks":
         return Response.json({ keys: [publicJwk] });
       case "/userinfo": {

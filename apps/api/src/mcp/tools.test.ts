@@ -4817,7 +4817,7 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(JSON.stringify(result)).not.toContain("private read diagnostics");
     });
 
-    test("answers a continuation when every phrasing hit the deadline, however it expired", async () => {
+    test("answers a typed timeout when every phrasing hit the deadline, however it expired", async () => {
       searchDecisionsHandlerMock.mockImplementation(
         async ({ body: { query } }: { body: { query: string } }) => {
           if (query === "thrown") {
@@ -4839,8 +4839,10 @@ describe("OpenAI-compatible MCP tools", () => {
         toolName: "search_case_law",
       });
 
-      expect(result.isError).not.toBe(true);
-      expect(parseToolPayload(result)).toMatchObject({ status: "running" });
+      expect(validationEnvelope(result)).toMatchObject({
+        code: "public_read_timeout",
+        retryable: true,
+      });
       expect(JSON.stringify(result)).not.toContain("private read diagnostics");
     });
 
@@ -4900,7 +4902,7 @@ describe("OpenAI-compatible MCP tools", () => {
       );
     });
 
-    test("answers a continuation, not an error, when no phrasing finished", async () => {
+    test("answers a typed timeout, not a promise to keep running, when no phrasing finished", async () => {
       searchDecisionsHandlerMock.mockImplementation(async () => timedOut());
 
       const result = await handleMcpToolCall({
@@ -4915,10 +4917,9 @@ describe("OpenAI-compatible MCP tools", () => {
         toolName: "search_case_law",
       });
 
-      expect(result.isError).not.toBe(true);
-      expect(parseToolPayload(result)).toMatchObject({
-        status: "running",
-        phase: "not_started",
+      expect(validationEnvelope(result)).toMatchObject({
+        code: "public_read_timeout",
+        retryable: true,
       });
     });
 

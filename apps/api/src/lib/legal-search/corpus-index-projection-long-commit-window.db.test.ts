@@ -2,13 +2,12 @@
  * A generation with a long commit window still fills its append requests,
  * driven through the exported cycle rather than a replica of its loop.
  *
- * The start margin follows the commit window (about 12 minutes for a
- * 600-second window). A reservation lease shorter than that margin put every
- * tail inside it from the moment it was reserved, so the cycle flushed its
- * first revision and stopped: one revision per request, each paying a batch
- * start, an ingest round trip and a full commit wait. The cycle now derives
- * its lease from the margin plus the caller's fill window, so even the
- * shortest fill window lets one request carry every revision it reserved.
+ * A reservation lease shorter than the flush margin puts every tail inside
+ * it from the moment it is reserved, so the cycle would flush its first
+ * revision and stop: one revision per request, each paying a batch start and
+ * an ingest round trip. The cycle derives its lease from the margin plus the
+ * caller's fill window, so even the shortest fill window lets one request
+ * carry every revision it reserved.
  *
  * Payloads are served by the in-process object store, so the reads, the
  * decode and the build are the real ones.
@@ -16,11 +15,15 @@
 
 import { panic, Result } from "better-result";
 import { afterAll, beforeAll, expect, test } from "bun:test";
+import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+
+import { dbClock } from "@stll/test-kit/db";
 
 import type { Transaction } from "@/api/db/root";
 import {
   corpusIndexGenerations,
+  corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
   legislationDocuments,
   legislationSources,
@@ -32,13 +35,17 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { legislationProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { CORPUS_PROJECTION_APPEND_COMMIT_MODE } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import { corpusIndexAppendPublishDelayMs } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { executeCorpusProjectionAppendCycle } from "@/api/lib/legal-search/corpus-index-projection-executor";
+import { drainCorpusProjectionProofs } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import { CORPUS_PROJECTION_GENERATION_SCOPE } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import { CORPUS_PROJECTION_LEASE_MIN_MS } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { writeCorpusDocument } from "@/api/lib/legal-search/corpus-storage";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { committedIngest } from "@/api/tests/helpers/corpus-index-ingest-outcome";
+import { unpacedCorpusProjectionAppendPacer } from "@/api/tests/helpers/corpus-projection-append-pacer";
+import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { startFakeS3 } from "@/api/tests/helpers/fake-s3";
 import type { FakeS3 } from "@/api/tests/helpers/fake-s3";
@@ -50,6 +57,7 @@ const TARGET = {
   generation: "legislation_v3",
 } as const;
 const MANIFEST = CORPUS_INDEX_MANIFESTS.legislation_v3;
+const PUBLISH_DELAY_MS = corpusIndexAppendPublishDelayMs(MANIFEST);
 const SOURCE_ID = "0198e331-e578-7000-8000-0000000000b1";
 const REVISIONS = 6;
 const EPOCH = 4n;
@@ -181,12 +189,24 @@ afterAll(async () => {
   fake.stop();
 });
 
+/** The database clock past every barrier recorded so far. */
+const pastBarrier = async () => {
+  const row = (
+    await db.execute<{ ms: number }>(
+      sql`SELECT (extract(epoch FROM ${dbClock.fromNow(PUBLISH_DELAY_MS + 1000)}) * 1000)::float8 AS ms`,
+    )
+  ).rows.at(0);
+  return new Date(row?.ms ?? panic("The database returned no clock"));
+};
+
 test("a long commit window fills one request with every reserved revision", async () => {
+  // The engine as the proof sees it after the barrier: every queued
+  // document published.
   const revisionCounts = new Map<string, number>();
   const result = await executeCorpusProjectionAppendCycle({
     runInTransaction,
     client: {
-      ingestCommittedBatch: async ({ ndjson }) => {
+      ingestQueuedBatch: async ({ ndjson }) => {
         const lines = ndjson.split("\n");
         ingested.push(lines.length);
         for (const line of lines) {
@@ -201,8 +221,37 @@ test("a long commit window fills one request with every reserved revision", asyn
         }
         return await Promise.resolve(committedIngest());
       },
-      ingestQueuedBatch: async () =>
-        panic("Projection append must wait for publication"),
+    },
+    pacer: unpacedCorpusProjectionAppendPacer(),
+    family: TARGET.family,
+    generation: TARGET.generation,
+    scope: CORPUS_PROJECTION_GENERATION_SCOPE,
+    limit: REVISIONS,
+    // The shortest fill window: the lease still covers the flush margin, so
+    // buffering is not margin-led from the first revision.
+    fillWindowMs: CORPUS_PROJECTION_LEASE_MIN_MS,
+    payloadReadConcurrency: 2,
+    retryDelayMs: 5000,
+    payloadRetryLimit: 3,
+  });
+
+  expect(result.reserved).toBe(REVISIONS);
+  // One request carrying every revision, not one request per revision.
+  expect(result.requestCount).toBe(1);
+  expect(ingested).toEqual([REVISIONS]);
+  expect(result.accepted).toBe(REVISIONS);
+  expect(result.cancelled).toBe(0);
+  expect(
+    (
+      await db
+        .select({ status: corpusIndexProjectionIntents.status })
+        .from(corpusIndexProjectionIntents)
+    ).map(({ status }) => status),
+  ).toEqual(Array.from({ length: REVISIONS }, () => "append_committed"));
+
+  const proved = await drainCorpusProjectionProofs({
+    runInTransaction,
+    client: {
       aggregate: async ({ query }) =>
         Result.ok({
           projection_revisions: {
@@ -214,25 +263,18 @@ test("a long commit window fills one request with every reserved revision", asyn
             sum_other_doc_count: 0,
           },
         }),
+      readIngestShardPositions: caughtUpShardPositions,
     },
-    commitMode: CORPUS_PROJECTION_APPEND_COMMIT_MODE.queued,
+    log: createCorpusProjectionPublicationLog(),
     family: TARGET.family,
     generation: TARGET.generation,
     scope: CORPUS_PROJECTION_GENERATION_SCOPE,
-    limit: REVISIONS,
-    // The shortest fill window: the lease still covers the generation's
-    // start margin, so buffering is not margin-led from the first revision.
-    fillWindowMs: CORPUS_PROJECTION_LEASE_MIN_MS,
-    payloadReadConcurrency: 2,
-    retryDelayMs: 5000,
-    payloadRetryLimit: 3,
-    proofAfterIndexId: null,
+    testNow: await pastBarrier(),
   });
-
-  expect(result.reserved).toBe(REVISIONS);
-  // One request carrying every revision, not one request per revision.
-  expect(result.requestCount).toBe(1);
-  expect(ingested).toEqual([REVISIONS]);
-  expect(result.applied).toBe(REVISIONS);
-  expect(result.cancelled).toBe(0);
+  expect(proved).toMatchObject({
+    status: "idle",
+    claimed: REVISIONS,
+    applied: REVISIONS,
+    censusFailures: [],
+  });
 });

@@ -5,6 +5,10 @@ import {
   sellerProfiles,
   timeEntries,
 } from "@/api/db/schema";
+import {
+  ADVANCE_DEDUCTION_COLUMNS,
+  ADVANCE_DEDUCTION_ORDER,
+} from "@/api/lib/billing/invoice-advance-deductions";
 import { INVOICE_LINE_COLUMNS } from "@/api/lib/billing/invoice-lines";
 import {
   INVOICE_PAYMENT_COLUMNS,
@@ -20,6 +24,11 @@ const INVOICE_DOCUMENT_RELATIONS = {
     columns: INVOICE_LINE_COLUMNS,
     with: { workspace: { columns: { id: true, name: true, color: true } } },
     orderBy: { position: "asc", id: "asc" },
+  },
+  // Bounded: at most ADVANCE_DEDUCTIONS_PER_INVOICE advances, one row per VAT bucket.
+  advanceDeductions: {
+    columns: ADVANCE_DEDUCTION_COLUMNS,
+    orderBy: ADVANCE_DEDUCTION_ORDER,
   },
   timeEntries: {
     columns: {

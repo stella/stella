@@ -228,6 +228,11 @@ const createBatchHarness = (
             organizationId: toSafeId<"organization">("org_test"),
             userId: "user_test",
           },
+          {
+            featureId: "activity-timeline",
+            organizationId: toSafeId<"organization">("org_test"),
+            userId: "user_test",
+          },
         ],
       },
     },
@@ -243,6 +248,11 @@ const createBatchHarness = (
         enrolments: [
           {
             featureId: "time-billing",
+            organizationId: "org_test",
+            userId: "user_test",
+          },
+          {
+            featureId: "activity-timeline",
             organizationId: "org_test",
             userId: "user_test",
           },
@@ -288,15 +298,6 @@ const createBatchHarness = (
       }),
     );
   testState.setConfig("FEATURE_TIME_BILLING", true);
-  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-    "activity-timeline": [
-      {
-        type: "member",
-        organizationId: toSafeId<"organization">("org_test"),
-        email: "desktop@example.test",
-      },
-    ],
-  });
   return {
     send,
     status,

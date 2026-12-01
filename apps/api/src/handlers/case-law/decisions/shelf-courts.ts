@@ -1,4 +1,6 @@
-import { type SQL, sql } from "drizzle-orm";
+import { panic, Result } from "better-result";
+import { and, eq, gt, ne, type SQL, sql } from "drizzle-orm";
+import * as v from "valibot";
 
 import { caseLawPopulationCounts, caseLawSources } from "@/api/db/schema";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
@@ -7,6 +9,12 @@ import {
   directoryCourtRankByName,
 } from "@/api/lib/case-law/court-weights";
 import { isCourtDirectoryJurisdiction } from "@/api/lib/case-law/decision-court-id-sql";
+import {
+  isCaseLawPopulationBuilding,
+  populationCountsFreshness,
+  populationCountsFreshnessSchema,
+} from "@/api/lib/case-law/population-count-freshness";
+import { caseLawPopulationRows } from "@/api/lib/case-law/population-counts";
 import { loadPublicCourtWeightsForCountry } from "@/api/lib/case-law/public-case-law-config";
 import { redistributableCaseLawSourceFor } from "@/api/lib/case-law/redistribution-sql";
 import { executedRows } from "@/api/lib/db/executed-rows";
@@ -187,6 +195,84 @@ export const readAdmittedCourtPage = async ({
     courts: courts.slice(0, options.limit),
     more: courts.length > options.limit,
   };
+};
+
+/**
+ * The courts a court filter may name, or why the counts cannot say: while the
+ * population seed is pending (`building`) or the pending backlog is beyond the
+ * live window (`stale`), a court the counts miss may exist, so no answer is
+ * given from them, as `readCaseLawFilterScope` refuses no court then.
+ */
+export type CountedCourtVocabulary =
+  | { status: "current"; courts: string[] }
+  | { status: "stale" }
+  | { status: "building" };
+
+const countedCourtVocabularyRow = v.object({
+  freshness: populationCountsFreshnessSchema,
+  courts: v.array(v.string()),
+});
+
+/**
+ * Every court of the country a public surface may name, in court order, from
+ * the live population counts (the folded counts and the pending changes
+ * inside the window) under the source policy, with their freshness read in
+ * the same statement. Bounded by the country's courts and the pending window,
+ * never by its decisions or another country's, whatever the planner's
+ * statistics say about the decisions table. An empty court name is no court,
+ * as the decisions walk reads it.
+ */
+export const readCountedCourtVocabulary = async ({
+  caseLawDb,
+  country,
+  excludedSourceIds,
+}: {
+  caseLawDb: CaseLawPublicReadDb;
+  country: string;
+  excludedSourceIds: readonly string[];
+}): Promise<CountedCourtVocabulary> => {
+  const reading = caseLawDb(async (tx) => {
+    const rows = caseLawPopulationRows(tx, excludedSourceIds);
+    const held = tx
+      .select({ court: sql<string>`${rows.value}`.as("court") })
+      .from(rows)
+      .where(
+        and(
+          eq(rows.kind, "court"),
+          eq(rows.country, country),
+          gt(rows.total, 0),
+          ne(rows.value, ""),
+        ),
+      )
+      // One row per court, however many sources hold it.
+      .groupBy(rows.value);
+    return executedRows(
+      await tx.execute(sql`
+        SELECT
+          ${populationCountsFreshness} AS freshness,
+          coalesce(
+            (SELECT jsonb_agg(held.court ORDER BY held.court) FROM (${held}) AS held),
+            '[]'::jsonb
+          ) AS courts
+      `),
+    ).at(0);
+  });
+  const settled = await Result.tryPromise({
+    try: async () => await reading,
+    catch: (cause) => cause,
+  });
+  if (Result.isError(settled)) {
+    if (isCaseLawPopulationBuilding(settled.error)) {
+      return { status: "building" };
+    }
+    // Rejects with the original failure.
+    await reading;
+    return panic("A failed court vocabulary read settled");
+  }
+  const row = v.parse(countedCourtVocabularyRow, settled.value);
+  return row.freshness.status === "current"
+    ? { status: "current", courts: row.courts }
+    : { status: "stale" };
 };
 
 type CourtDocketSizesOptions = {

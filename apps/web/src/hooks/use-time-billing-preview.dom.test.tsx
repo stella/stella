@@ -102,7 +102,13 @@ const serve = ({
       if (url.pathname === FEATURE_ENROLMENTS_PATH) {
         return Response.json({
           features: offered
-            ? [{ featureId: "time-billing", enrolled: currentEnrolment }]
+            ? [
+                {
+                  featureId: "time-billing",
+                  enrolled: currentEnrolment,
+                  requires: [],
+                },
+              ]
             : [],
         });
       }

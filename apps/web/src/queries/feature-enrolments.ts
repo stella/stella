@@ -4,8 +4,9 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
+
+import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
 
 import { chatKeys } from "@/features/chat/chat-query-contract";
 import { api } from "@/lib/api";
@@ -14,8 +15,6 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { queryView } from "@/lib/query-view.logic";
 import { workspacesNavigationOptions } from "@/lib/workspaces/queries";
-
-type SelfServeFeatureId = "time-billing" | "local-agents";
 
 type FeatureEnrolmentsCaller = {
   userId: string;
@@ -36,8 +35,16 @@ export const featureEnrolmentsOptions = ({
       ),
   });
 
-/** The endpoint lists only self-serve features offered by this deployment. */
-export const useFeatureEnrolment = (featureId: SelfServeFeatureId) => {
+type FeatureEnrolmentChange = {
+  featureId: SelfServeFeatureId;
+  enrolled: boolean;
+};
+
+/**
+ * The caller's enrolments in the self-serve features this deployment offers,
+ * and the one mutation that turns any of them on or off.
+ */
+export const useFeatureEnrolment = () => {
   const user = useAuthenticatedUser();
   const t = useTranslations();
   const queryClient = useQueryClient();
@@ -47,7 +54,7 @@ export const useFeatureEnrolment = (featureId: SelfServeFeatureId) => {
   });
   const view = queryView(useQuery(options));
   const mutation = useMutation({
-    mutationFn: async (enrolled: boolean) => {
+    mutationFn: async ({ featureId, enrolled }: FeatureEnrolmentChange) => {
       const endpoint = api["organization-settings"]["feature-enrolments"]({
         featureId,
       });
@@ -55,16 +62,18 @@ export const useFeatureEnrolment = (featureId: SelfServeFeatureId) => {
         enrolled ? await endpoint.put() : await endpoint.delete(),
       );
     },
-    onMutate: async (enrolled) => {
+    onMutate: async ({ featureId, enrolled }) => {
       await queryClient.cancelQueries({ queryKey: options.queryKey });
       const previous = queryClient.getQueryData(options.queryKey);
+      // Turning a feature off also turns off every feature that requires it.
       queryClient.setQueryData(
         options.queryKey,
         (current) =>
           current && {
             ...current,
             features: current.features.map((feature) =>
-              feature.featureId === featureId
+              feature.featureId === featureId ||
+              (!enrolled && feature.requires.includes(featureId))
                 ? { ...feature, enrolled }
                 : feature,
             ),
@@ -72,7 +81,7 @@ export const useFeatureEnrolment = (featureId: SelfServeFeatureId) => {
       );
       return { previous };
     },
-    onError: (error, _enrolled, context) => {
+    onError: (error, _change, context) => {
       if (context) {
         queryClient.setQueryData(options.queryKey, context.previous);
       }
@@ -93,21 +102,5 @@ export const useFeatureEnrolment = (featureId: SelfServeFeatureId) => {
       ]);
     },
   });
-  switch (view.type) {
-    case "pending":
-    case "error":
-    case "empty":
-      return { feature: undefined, mutation, view };
-    case "items":
-      return {
-        feature: view.items.features.find(
-          (feature) => feature.featureId === featureId,
-        ),
-        mutation,
-        view,
-      };
-    default:
-      view satisfies never;
-      return panic(`Unknown query view: ${String(view)}`);
-  }
+  return { mutation, view };
 };
