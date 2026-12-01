@@ -15,7 +15,7 @@ export default {
     kind: "import",
     specifiers: [
       "@stll/legal-atlas/provision-citation-resolve-tools",
-      "packages/legal-atlas/src/provision-citation-resolve-tools",
+      "packages/legal-atlas/src/provision-citation-resolve-tools.ts",
     ],
     allowed: [
       {

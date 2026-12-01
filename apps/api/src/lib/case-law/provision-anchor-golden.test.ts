@@ -15,16 +15,14 @@ import { expect, test } from "bun:test";
 import type { CaseLawJurisdiction } from "@stll/api-contract/case-law-jurisdictions";
 import { statuteAnchorNestingFor } from "@stll/api-contract/statute-anchor-schemes";
 import { provisionHeadingAnchor } from "@stll/legal-ast/provision-preview";
-import { CZ_PROFILE } from "@stll/legal-atlas/cz-provision-citation-profile";
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
-import { PROFILED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
+import { ADMITTED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import {
   anchorProvisionCitation,
   renderProvisionAnchor,
   resolveProvisionCitation,
 } from "@stll/legal-atlas/provision-citation-resolve";
 import { provisionRefOf } from "@stll/legal-atlas/provision-key";
-import { SK_PROFILE } from "@stll/legal-atlas/sk-provision-citation-profile";
 
 import { provisionAnchorLineage } from "./provision-anchor-lineage";
 import { provisionFilterKey, provisionKeysOfLinks } from "./provision-keys";
@@ -97,20 +95,32 @@ const REFERENCES: readonly (readonly [CaseLawJurisdiction, string, string])[] =
 
 /** Citations a caller names, resolved through a citation profile. */
 const RESOLVED = [
-  [CZ_PROFILE, "§ 316 odst. 2 zákona č. 262/2006 Sb."],
-  [CZ_PROFILE, "§ 52 písm. g) zákoníku práce"],
-  [CZ_PROFILE, "§ 2910 OZ"],
-  [CZ_PROFILE, "§ 1a ZP"],
-  [CZ_PROFILE, "čl. 10 Listiny"],
-  [CZ_PROFILE, "§ 106 odst. 4 písm. e) ZP"],
-  [CZ_PROFILE, "§ 10 písm. ch) ZP"],
-  [CZ_PROFILE, "§ 6 odst. 1 písm. b) bod 1 zákona č. 586/1992 Sb."],
-  [CZ_PROFILE, "§ 316 odst. 2 věta první ZP"],
-  [SK_PROFILE, "§ 2 ods. 1 písm. a) zákona č. 311/2001 Z. z."],
-  [SK_PROFILE, "§ 70 ods. 1 zákona o ústavnom súde"],
-  [SK_PROFILE, "§ 63 ods. 1 písm. b) bod 2 zákona č. 311/2001 Z. z."],
-  [SK_PROFILE, "čl. 46 ods. 1 Ústavy Slovenskej republiky"],
-  [SK_PROFILE, "§ 5a zákona č. 311/2001 Z. z."],
+  [ADMITTED_PROVISION_PROFILES.CZE, "§ 316 odst. 2 zákona č. 262/2006 Sb."],
+  [ADMITTED_PROVISION_PROFILES.CZE, "§ 52 písm. g) zákoníku práce"],
+  [ADMITTED_PROVISION_PROFILES.CZE, "§ 2910 OZ"],
+  [ADMITTED_PROVISION_PROFILES.CZE, "§ 1a ZP"],
+  [ADMITTED_PROVISION_PROFILES.CZE, "čl. 10 Listiny"],
+  [ADMITTED_PROVISION_PROFILES.CZE, "§ 106 odst. 4 písm. e) ZP"],
+  [ADMITTED_PROVISION_PROFILES.CZE, "§ 10 písm. ch) ZP"],
+  [
+    ADMITTED_PROVISION_PROFILES.CZE,
+    "§ 6 odst. 1 písm. b) bod 1 zákona č. 586/1992 Sb.",
+  ],
+  [ADMITTED_PROVISION_PROFILES.CZE, "§ 316 odst. 2 věta první ZP"],
+  [
+    ADMITTED_PROVISION_PROFILES.SVK,
+    "§ 2 ods. 1 písm. a) zákona č. 311/2001 Z. z.",
+  ],
+  [ADMITTED_PROVISION_PROFILES.SVK, "§ 70 ods. 1 zákona o ústavnom súde"],
+  [
+    ADMITTED_PROVISION_PROFILES.SVK,
+    "§ 63 ods. 1 písm. b) bod 2 zákona č. 311/2001 Z. z.",
+  ],
+  [
+    ADMITTED_PROVISION_PROFILES.SVK,
+    "čl. 46 ods. 1 Ústavy Slovenskej republiky",
+  ],
+  [ADMITTED_PROVISION_PROFILES.SVK, "§ 5a zákona č. 311/2001 Z. z."],
 ] as const;
 
 type Path = Parameters<typeof renderProvisionAnchor>[1];
@@ -231,8 +241,8 @@ const mint = (): Golden => {
         : result.status;
   }
   for (const profile of [
-    PROFILED_PROVISION_PROFILES.CZE,
-    PROFILED_PROVISION_PROFILES.SVK,
+    ADMITTED_PROVISION_PROFILES.CZE,
+    ADMITTED_PROVISION_PROFILES.SVK,
   ]) {
     for (const [label, provision] of RENDERED) {
       golden[`rendered ${profile.jurisdiction} ${label}`] =
