@@ -1038,6 +1038,7 @@ if (!databaseUrl || !runPostgresTests) {
         setLogSinkForTesting(({ message, attributes }) => {
           if (
             message === "corpus_index.route_proof_page" &&
+            attributes !== undefined &&
             attributes["index"] === POL_V10
           ) {
             pages.push({
