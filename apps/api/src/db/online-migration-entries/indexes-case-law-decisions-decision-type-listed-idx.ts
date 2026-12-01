@@ -17,7 +17,7 @@ export default {
   type: "indexes",
   values: [
     {
-      introducedBy: "20261201024200_case_law_decision_type_listed_index",
+      introducedBy: "20261201064900_case_law_decision_type_listed_index",
       createSql: `CREATE INDEX CONCURRENTLY "${CASE_LAW_LISTED_DECISION_TYPE_DATE_INDEX}" ON public."case_law_decisions" USING btree ("country", lower("decision_type"), coalesce("decision_date", '-infinity'::date), "id") WHERE ${LISTED_PREDICATE}`,
       definitionBody: `ON public.case_law_decisions USING btree (country, lower((decision_type)::text), COALESCE(decision_date, '-infinity'::date), id) WHERE ${LISTED_DEFINITION}`,
       isUnique: false,
