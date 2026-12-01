@@ -295,10 +295,12 @@ const publicationFrom = ({
     token: clock.token,
     written: read.positions.written,
   };
-  // An index read for the first time has only this reading.
-  const earlier = log.snapshots.get(indexId) ?? [];
-  const regressed = regressedShards(earlier, reading.written);
-  if (regressed.size > 0) {
+  const earlier = log.snapshots.get(indexId);
+  const regressed =
+    earlier === undefined
+      ? new Set<string>()
+      : regressedShards(earlier, reading.written);
+  if (earlier !== undefined && regressed.size > 0) {
     // Written positions never move back; one that did makes every reading
     // of that shard suspect, this one included.
     log.snapshots.set(
@@ -316,11 +318,11 @@ const publicationFrom = ({
     });
     return { type: "unknown", reason: "position_regressed" };
   }
-  const { kept, overflowed } = keepReadings({
-    earlier,
-    reading,
-    publishDelayMs,
-  });
+  // An index read for the first time has only this reading.
+  const { kept, overflowed } =
+    earlier === undefined
+      ? { kept: [reading], overflowed: false }
+      : keepReadings({ earlier, reading, publishDelayMs });
   log.snapshots.set(indexId, kept);
   const latest = kept.findLast((snapshot) =>
     isPublished(snapshot, read.positions.published),
