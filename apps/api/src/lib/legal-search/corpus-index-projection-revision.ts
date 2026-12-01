@@ -176,6 +176,8 @@ export const CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH = 10_000;
  * The DELETE can fetch those tuples directly without joining back to the heap.
  * Recheck the selected key at deletion. Its revision was strictly below the
  * latest read in this statement, so the latest row cannot match that key.
+ * IS TRUE keeps key membership as a filter on direct TID access instead of
+ * letting the planner pull it up into a join that scans the target index.
  */
 export const supersededCorpusIndexProjectionRevisionsDeleteSql = (
   limit: number,
@@ -214,11 +216,11 @@ export const supersededCorpusIndexProjectionRevisionsDeleteSql = (
     ),
     deleted AS (
       DELETE FROM ${corpusIndexProjectionRevisions} revision
-      USING superseded
-      WHERE revision.ctid = superseded.ctid
-        AND revision.family = superseded.family
-        AND revision.generation = superseded.generation
-        AND revision.revision = superseded.revision
+      WHERE revision.ctid = ANY (ARRAY(SELECT ctid FROM superseded))
+        AND (
+          (revision.ctid, revision.family, revision.generation, revision.revision)
+            IN (SELECT ctid, family, generation, revision FROM superseded)
+        ) IS TRUE
       RETURNING 1
     )
     SELECT count(*)::int AS deleted FROM deleted

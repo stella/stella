@@ -96,8 +96,11 @@ describe.skipIf(!enabled || !databaseUrl)(
               expect(plan).toContain(
                 "Index Scan using corpus_index_projection_revisions_pkey on corpus_index_projection_revisions candidate",
               );
-              expect(plan).toContain(
-                "Tid Scan on corpus_index_projection_revisions revision",
+              expect(plan).not.toMatch(
+                /Index (?:Only )?Scan(?: Backward)? using [^\n]+ on corpus_index_projection_revisions revision(?!\n[^\S\n]+Index Cond:)/u,
+              );
+              expect(plan).toMatch(
+                /Tid Scan on corpus_index_projection_revisions revision|Index Scan using corpus_index_projection_revisions_pkey on corpus_index_projection_revisions revision\n[^\S\n]+Index Cond:/u,
               );
             }
           });
