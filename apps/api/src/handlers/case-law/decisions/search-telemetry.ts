@@ -446,18 +446,11 @@ export const awaitBesideInOrder = async <TFirst, TSecond>(
       stop.abort(error);
     },
   );
-  const [firstSettled, secondSettled] = await Promise.allSettled([
-    first,
-    startSecond(stop.signal),
-    stopOnFailure,
-  ]);
-  if (firstSettled.status === "rejected") {
-    throw firstSettled.reason;
-  }
-  if (secondSettled.status === "rejected") {
-    throw secondSettled.reason;
-  }
-  return [firstSettled.value, secondSettled.value];
+  const second = startSecond(stop.signal);
+  await Promise.allSettled([first, second, stopOnFailure]);
+  // Both have settled: read in order, they answer the first one's failure
+  // before the second one's, as one after the other would.
+  return [await first, await second];
 };
 
 /**
