@@ -134,7 +134,13 @@ const Textarea = ({
       form.removeEventListener("reset", handleReset);
     };
   }, [control, countsUncontrolled, trackValue]);
-  const rowLimits = textareaRowLimits({ fieldSizing, maxRows, rows, style });
+  const rowLimits = textareaRowLimits({
+    fieldSizing,
+    maxRows,
+    placeholder: props.placeholder,
+    rows,
+    style,
+  });
   return (
     <span
       className={
@@ -221,26 +227,34 @@ const TEXTAREA_FLOOR_CLASS_NAMES = {
  * `min-height` would otherwise win over a smaller cap. A field that grows
  * with its content ignores `rows`, so an empty one would be a single line
  * and a longer placeholder would spill out of it: with a cap, the floor is
- * `rows` lines instead, never more than the cap.
+ * `rows` lines instead, or the lines the placeholder is written on when
+ * those are more, never more than the cap.
  */
 function textareaRowLimits({
   fieldSizing,
   maxRows,
+  placeholder,
   rows,
   style,
 }: {
   fieldSizing: NonNullable<TextareaProps["fieldSizing"]>;
   maxRows: number | undefined;
+  placeholder: string | undefined;
   rows: number | undefined;
   style: React.CSSProperties | undefined;
 }): { className: string | undefined; style: TextareaStyle | undefined } {
   if (maxRows === undefined) {
     return { className: undefined, style };
   }
-  const minRows =
-    rows === undefined || fieldSizing !== "content"
+  const placeholderRows = placeholder?.split("\n").length ?? 1;
+  const floorRows =
+    rows === undefined && placeholderRows === 1
       ? undefined
-      : Math.min(rows, maxRows);
+      : Math.max(rows ?? 1, placeholderRows);
+  const minRows =
+    floorRows === undefined || fieldSizing !== "content"
+      ? undefined
+      : Math.min(floorRows, maxRows);
   const cap =
     "max-h-[calc(var(--textarea-max-rows)*1lh+var(--textarea-pt)+var(--textarea-pb))]";
   if (minRows === undefined) {
