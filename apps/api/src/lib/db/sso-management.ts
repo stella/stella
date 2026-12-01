@@ -6,7 +6,6 @@ import { randomBytes } from "node:crypto";
 import {
   identifySsoBrand,
   normalizeSsoDomain,
-  SSO_DOMAIN_TXT_HOST_PREFIX,
   SSO_DOMAIN_TXT_VALUE_PREFIX,
 } from "@stll/api-contract/sso";
 import type {
@@ -31,6 +30,7 @@ import {
   ssoProvider,
 } from "@/api/db/auth-schema";
 import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
+import { domainTxtInstruction } from "@/api/lib/auth/sso-domain-verify";
 import type { SafeId } from "@/api/lib/branded-types";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import {
@@ -48,13 +48,6 @@ import {
 } from "@/api/lib/db/sso-provisioning";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { isRecord } from "@/api/lib/type-guards";
-
-const domainTxtInstruction = (domain: string, token: string) => ({
-  txtHost: `${SSO_DOMAIN_TXT_HOST_PREFIX}.${domain}`,
-  txtValue: token.startsWith(SSO_DOMAIN_TXT_VALUE_PREFIX)
-    ? token
-    : `${SSO_DOMAIN_TXT_VALUE_PREFIX}${token}`,
-});
 
 const DEFAULT_OIDC_SCOPES = ["openid", "email", "profile"] as const;
 
