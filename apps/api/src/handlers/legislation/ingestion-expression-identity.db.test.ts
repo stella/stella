@@ -5,6 +5,7 @@ import { drizzle } from "drizzle-orm/pglite";
 
 import type { ScopedDb } from "@/api/db/safe-db";
 import { legislationDocuments, legislationSources } from "@/api/db/schema";
+import { readStatuteBySlugHandler } from "@/api/handlers/legislation/by-slug";
 import {
   LEGISLATION_WRITER_CONTRACT,
   processLegislationDocument,
@@ -23,7 +24,10 @@ import type {
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
-import { createTestPglite } from "@/api/tests/pglite-test-db";
+import {
+  createTestPglite,
+  withPublicLawReaderRole,
+} from "@/api/tests/pglite-test-db";
 
 /**
  * The writer finds a version by the publisher's id, adopts a row written
@@ -199,7 +203,182 @@ afterAll(async () => {
   await client.close();
 });
 
+const readAddress = async ({
+  slug,
+  asOf,
+  country = "CZE",
+}: {
+  slug: string;
+  asOf: string;
+  country?: "CZE" | "SVK";
+}) =>
+  await readStatuteBySlugHandler({
+    legislationDb: async (read) =>
+      await withPublicLawReaderRole(
+        db,
+        async (tx) => await read(asTestRaw(tx)),
+      ),
+    params: { slug },
+    query: { country, asOf },
+  });
+
 describe("legislation writer identity", () => {
+  test("title fills keep a Work's existing address across later expressions", async () => {
+    const act = "2040/501";
+    const firstInput: LegislationDocumentInput = {
+      ...version({
+        act,
+        validFrom: "2024-01-01",
+        end: { type: "exclusive", on: "2025-01-01" },
+        title: "",
+      }),
+      fulltext: "§ 1 A published rule.",
+      metadata: {
+        versionIri: iriOf(act, "2024-01-01"),
+        titleEvidence: {
+          source: "none",
+          text: "",
+          reason: "source-title-unavailable",
+        },
+      },
+    };
+    const first = await store(firstInput);
+    const oldAddress = { slug: "501-2040-sb", asOf: "2024-06-01" };
+    expect(await readAddress(oldAddress)).toMatchObject({ id: first.id });
+    const filled = await store({
+      ...firstInput,
+      title: "A published title",
+      metadata: { versionIri: iriOf(act, "2024-01-01") },
+    });
+    expect(await readAddress(oldAddress)).toMatchObject({
+      id: first.id,
+      title: "A published title",
+    });
+    const next = await store(
+      version({
+        act,
+        validFrom: "2025-01-01",
+        title: "A later published title",
+      }),
+    );
+    expect(await readAddress(oldAddress)).toMatchObject({ id: first.id });
+    expect(
+      await readAddress({ slug: oldAddress.slug, asOf: "2025-06-01" }),
+    ).toMatchObject({ id: next.id });
+    expect(filled.id).toBe(first.id);
+    expect(filled.skipped).toBe(false);
+    const rows = await db
+      .select({ id: legislationDocuments.id, slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.eli, `eli/cz/sb/${act}`))
+      .orderBy(asc(legislationDocuments.versionValidFrom));
+    expect(rows).toEqual([
+      { id: first.id, slug: "501-2040-sb" },
+      { id: next.id, slug: "501-2040-sb" },
+    ]);
+  });
+
+  test("a Slovak citation address survives a title fill and a new expression", async () => {
+    const act = "2040/503";
+    const eli = "https://example.test/eli/sk/zz/2040/503";
+    const firstInput: LegislationDocumentInput = {
+      ...version({
+        act,
+        validFrom: "2024-01-01",
+        end: { type: "exclusive", on: "2025-01-01" },
+        title: "",
+      }),
+      eli,
+      country: "SVK",
+      language: "sk",
+      metadata: {
+        versionIri: iriOf(act, "2024-01-01"),
+        titleEvidence: {
+          source: "none",
+          text: "",
+          reason: "source-title-unavailable",
+        },
+      },
+    };
+    const first = await store(firstInput);
+    const address = {
+      slug: "503-2040-zz",
+      asOf: "2024-06-01",
+      country: "SVK",
+    } as const;
+    expect(await readAddress(address)).toMatchObject({ id: first.id });
+    await store({
+      ...firstInput,
+      title: "Oznámenie o zverejnení údajov",
+      metadata: { versionIri: iriOf(act, "2024-01-01") },
+    });
+    expect(await readAddress(address)).toMatchObject({
+      id: first.id,
+      title: "Oznámenie o zverejnení údajov",
+    });
+    const next = await store({
+      ...version({ act, validFrom: "2025-01-01", title: "Nové oznámenie" }),
+      eli,
+      country: "SVK",
+      language: "sk",
+    });
+    expect(await readAddress(address)).toMatchObject({ id: first.id });
+    expect(await readAddress({ ...address, asOf: "2025-06-01" })).toMatchObject(
+      { id: next.id, slug: address.slug },
+    );
+  });
+
+  test("refreshing every expression preserves all previously published slugs", async () => {
+    const act = "2040/502";
+    const firstInput = version({
+      act,
+      validFrom: "2024-01-01",
+      end: { type: "exclusive", on: "2025-01-01" },
+      title: "First name",
+    });
+    const nextInput = version({
+      act,
+      validFrom: "2025-01-01",
+      title: "Second name",
+    });
+    const first = await store(firstInput);
+    const next = await store(nextInput);
+    // Existing corpora may already expose different names for one Work.
+    await db
+      .update(legislationDocuments)
+      .set({ slug: "502-2040-sb-second-name" })
+      .where(eq(legislationDocuments.id, next.id));
+    const firstAddress = {
+      slug: "502-2040-sb-first-name",
+      asOf: "2024-06-01",
+    };
+    const nextAddress = {
+      slug: "502-2040-sb-second-name",
+      asOf: "2025-06-01",
+    };
+    expect(await readAddress(firstAddress)).toMatchObject({ id: first.id });
+    expect(await readAddress(nextAddress)).toMatchObject({ id: next.id });
+    await store({ ...firstInput, title: "Corrected first name" });
+    await store({ ...nextInput, title: "Corrected second name" });
+    expect(await readAddress(firstAddress)).toMatchObject({
+      id: first.id,
+      title: "Corrected first name",
+    });
+    expect(await readAddress(nextAddress)).toMatchObject({
+      id: next.id,
+      title: "Corrected second name",
+    });
+    const rows = await db
+      .select({ id: legislationDocuments.id, slug: legislationDocuments.slug })
+      .from(legislationDocuments)
+      .where(eq(legislationDocuments.eli, `eli/cz/sb/${act}`))
+      .orderBy(asc(legislationDocuments.versionValidFrom));
+    expect(rows).toEqual([
+      { id: first.id, slug: "502-2040-sb-first-name" },
+      { id: next.id, slug: "502-2040-sb-second-name" },
+    ]);
+  });
+
   test("a row stored without an id is adopted in place and keeps its UUID", async () => {
     const legacy = await store(
       version({ act: "2012/89", validFrom: "2025-07-01", withId: false }),

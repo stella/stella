@@ -1,5 +1,15 @@
 import { panic, Result } from "better-result";
-import { and, asc, desc, eq, gt, isNull, lt, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  gt,
+  isNotNull,
+  isNull,
+  lt,
+  sql,
+} from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 
@@ -40,6 +50,7 @@ import {
   CORPUS_SOURCE_TYPE,
   INGESTION_CHECKPOINT_STATUS,
 } from "@/api/lib/corpus-ingestion-checkpoint";
+import { withAggregateLock } from "@/api/lib/db/aggregate-lock";
 import {
   lockActiveCorpusProjectionSourceTx,
   synchronizeLockedCorpusProjectionDesiredStateTx,
@@ -522,6 +533,7 @@ const lockExpressionIdentity = async (
 const STORED_VERSION_COLUMNS = {
   id: legislationDocuments.id,
   sourceHash: legislationDocuments.sourceHash,
+  slug: legislationDocuments.slug,
   // The write the row records for its corpus payload, so the corpus
   // write can refuse re-PUTting objects it already proved.
   contentHash: legislationDocuments.contentHash,
@@ -536,6 +548,7 @@ const STORED_VERSION_COLUMNS = {
 };
 
 type StoredVersion = {
+  slug: string | null;
   id: SafeId<"legislationDocument">;
   sourceHash: string | null;
   contentHash: string | null;
@@ -643,6 +656,13 @@ const commitLegislationVersion = async ({
   await scopedDb(async (tx) => {
     const input = revision.input;
     await declareWriterContract(tx);
+    // Share the registered Work fence with amendment observations before
+    // expression locks, including when no amendment snapshot was observed.
+    await withAggregateLock({
+      aggregate: "legislationAmendmentWork",
+      id: input,
+      tx,
+    });
     await syncLegislationAmendmentsTx(tx, {
       work: input,
       snapshot: revision.input.amendments,
@@ -677,8 +697,22 @@ const commitLegislationVersion = async ({
       corpusMode !== "off" &&
       row !== undefined &&
       row.contentHash !== revision.contentHash;
+    const revisionValues = revision.values(sourceRaw);
+    let slug = row?.slug ?? null;
+    if (slug === null) {
+      const [address] = await tx
+        .select({ slug: legislationDocuments.slug })
+        .from(legislationDocuments)
+        .where(and(workOf(input), isNotNull(legislationDocuments.slug)))
+        .orderBy(asc(legislationDocuments.id))
+        .limit(1);
+      slug = address?.slug ?? revisionValues.slug;
+    }
     const decidedValues = {
-      ...revision.values(sourceRaw),
+      ...revisionValues,
+      // Preserve published expression addresses while new expressions inherit
+      // an existing Work address across title revisions.
+      slug,
       ...decided,
       ...(bodyChanged || corpusMode === "off"
         ? {

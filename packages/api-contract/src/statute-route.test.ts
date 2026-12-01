@@ -64,6 +64,14 @@ describe("statute public slugs", () => {
     ).toBe("40-1964-zz-obciansky-zakonnik");
   });
 
+  test("a Slovak citation-only candidate gains a name when the title is stated", () => {
+    const eli = "https://example.test/eli/sk/zz/2040/503";
+    expect(createStatuteSlug({ eli, title: "" })).toBe("503-2040-zz");
+    expect(
+      createStatuteSlug({ eli, title: "Oznámenie o zverejnení údajov" }),
+    ).toBe("503-2040-zz-oznamenie-o-zverejneni-udajov");
+  });
+
   test("a title letter NFKD cannot strip stays a separator, so a Work keeps one slug", () => {
     expect(
       createStatuteSlug({
