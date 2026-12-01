@@ -290,17 +290,21 @@ jobs:
             scripts/gh-retry.sh
             scripts/retry.sh
             scripts/desktop-release-step.ts
+            scripts/ci/vulkan-sdk.sh
             .github/actions/desktop-windows-build/
+            .github/actions/setup-vulkan-sdk/
           sparse-checkout-cone-mode: false
 
       - name: Preserve release workflow tooling across source checkouts
         run: |
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/gh-retry.sh" "$RUNNER_TEMP/gh-retry.sh"
           echo "GH_RETRY_SCRIPT=$RUNNER_TEMP/gh-retry.sh" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/release-tooling/scripts" "$RUNNER_TEMP/release-tooling/actions"
+          mkdir -p "$RUNNER_TEMP/release-tooling/scripts/ci" "$RUNNER_TEMP/release-tooling/actions"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/desktop-release-step.ts" "$RUNNER_TEMP/release-tooling/scripts/desktop-release-step.ts"
           cp "$GITHUB_WORKSPACE/.gh-retry/scripts/retry.sh" "$RUNNER_TEMP/release-tooling/scripts/retry.sh"
+          cp "$GITHUB_WORKSPACE/.gh-retry/scripts/ci/vulkan-sdk.sh" "$RUNNER_TEMP/release-tooling/scripts/ci/vulkan-sdk.sh"
           cp -R "$GITHUB_WORKSPACE/.gh-retry/.github/actions/desktop-windows-build" "$RUNNER_TEMP/release-tooling/actions/desktop-windows-build"
+          cp -R "$GITHUB_WORKSPACE/.gh-retry/.github/actions/setup-vulkan-sdk" "$RUNNER_TEMP/release-tooling/actions/setup-vulkan-sdk"
           echo "RELEASE_TOOLING=$RUNNER_TEMP/release-tooling" >> "$GITHUB_ENV"
 
       - name: Checkout
@@ -311,11 +315,17 @@ jobs:
           ref: ${{ needs.resolve.outputs.release_sha }}
           persist-credentials: false
 
-      - name: Restore desktop build action
+      # A release checkout older than these actions or the scripts they run
+      # from the workspace lacks them, so the workflow revision's copies win.
+      - name: Restore release build actions
         run: |
           rm -rf .github/actions/desktop-windows-build
-          mkdir -p .github/actions
+          rm -rf .github/actions/setup-vulkan-sdk
+          mkdir -p .github/actions scripts/ci
           cp -R "$RELEASE_TOOLING/actions/desktop-windows-build" .github/actions/desktop-windows-build
+          cp -R "$RELEASE_TOOLING/actions/setup-vulkan-sdk" .github/actions/setup-vulkan-sdk
+          cp "$RELEASE_TOOLING/scripts/ci/vulkan-sdk.sh" scripts/ci/vulkan-sdk.sh
+          cp "$RELEASE_TOOLING/scripts/retry.sh" scripts/retry.sh
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -370,6 +380,14 @@ jobs:
           CHANNEL: ${{ needs.resolve.outputs.channel }}
         run: bun "$RELEASE_TOOLING/scripts/desktop-release-step.ts" stamp
 
+      # The Windows x64 speech engine builds its Vulkan backend against it.
+      - name: Install the Vulkan SDK
+        if: matrix.target == 'x86_64-pc-windows-msvc'
+        timeout-minutes: 20
+        uses: ./.github/actions/setup-vulkan-sdk
+        with:
+          cache: none
+
       # ─── Windows: Azure Trusted Signing ────────────────────
       # trusted-signing-cli is invoked by Tauri's bundler via
       # bundle.windows.signCommand for every artifact (inner exe,
@@ -380,14 +398,6 @@ jobs:
       # baptiste0928/cargo-install caches ~/.cargo/bin/<binary>
       # keyed on tool + version + runner image, so subsequent runs
       # short-circuit the ~5 min source compile.
-      # The Windows x64 speech engine builds its Vulkan backend against it.
-      - name: Install the Vulkan SDK
-        if: matrix.target == 'x86_64-pc-windows-msvc'
-        timeout-minutes: 20
-        uses: ./.github/actions/setup-vulkan-sdk
-        with:
-          cache: none
-
       - name: Build and sign Windows artifacts
         if: matrix.os == 'windows'
         uses: ./.github/actions/desktop-windows-build
