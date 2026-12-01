@@ -18,6 +18,8 @@ import {
   compareProductMirrorReferences,
   composeImageOverrides,
   dockerfileImages,
+  inspectMirror,
+  mirrorFallback,
   mirrorImageReference,
   resolveImageReference,
 } from "./ci-service-images";
@@ -361,7 +363,14 @@ describe("CI image publishing boundary", () => {
     expect(workflow).toEqual(
       expect.objectContaining({
         on: {
-          workflow_dispatch: null,
+          workflow_dispatch: {
+            inputs: {
+              "pins-ref": expect.objectContaining({
+                required: false,
+                type: "string",
+              }),
+            },
+          },
           schedule: expect.any(Array),
           push: {
             branches: ["main"],
@@ -376,6 +385,114 @@ describe("CI image publishing boundary", () => {
         }),
       }),
     );
+    // A branch's pins are data for main's code: dispatch stays main-only and
+    // the branch name reaches the shell only through the environment.
+    expect(workflow).toHaveProperty(
+      "jobs.mirror.if",
+      expect.stringContaining("github.ref == 'refs/heads/main'"),
+    );
+    const steps: unknown =
+      typeof workflow === "object" &&
+      workflow !== null &&
+      "jobs" in workflow &&
+      typeof workflow.jobs === "object" &&
+      workflow.jobs !== null &&
+      "mirror" in workflow.jobs &&
+      typeof workflow.jobs.mirror === "object" &&
+      workflow.jobs.mirror !== null &&
+      "steps" in workflow.jobs.mirror
+        ? workflow.jobs.mirror.steps
+        : undefined;
+    expect(steps).toContainEqual(
+      expect.objectContaining({
+        id: "pins",
+        env: { PINS_REF: `\${{ inputs.pins-ref }}` },
+        run: expect.not.stringContaining("${{"),
+      }),
+    );
+  });
+});
+
+describe("CI mirror lookup", () => {
+  const reference = `ghcr.io/stella/ci-mirror/postgres:18@sha256:${"a".repeat(64)}`;
+
+  test("retries a transient registry failure before reporting the mirror available", async () => {
+    const answers = [
+      { ok: false, detail: "ERROR: 502 Bad Gateway\n" },
+      { ok: true, detail: "" },
+    ];
+    const waits: number[] = [];
+    const lookup = await inspectMirror(
+      reference,
+      async () => answers.shift() ?? { ok: false, detail: "unexpected" },
+      async (milliseconds) => {
+        waits.push(milliseconds);
+      },
+      [1, 2],
+    );
+    expect(lookup).toEqual({ state: "available", detail: "" });
+    expect(waits).toEqual([1]);
+  });
+
+  test("reports the last registry line once every retry failed", async () => {
+    let calls = 0;
+    const lookup = await inspectMirror(
+      reference,
+      async () => {
+        calls += 1;
+        return { ok: false, detail: "resolving\nERROR: i/o timeout\n\n" };
+      },
+      async () => {},
+      [1, 2],
+    );
+    expect(calls).toBe(3);
+    expect(lookup).toEqual({
+      state: "unreachable",
+      detail: "ERROR: i/o timeout",
+    });
+  });
+
+  test("treats a digest the mirror does not hold as absent without retrying", async () => {
+    let calls = 0;
+    const lookup = await inspectMirror(
+      reference,
+      async () => {
+        calls += 1;
+        return { ok: false, detail: `ERROR: ${reference}: not found\n` };
+      },
+      async () => {
+        throw new TypeError("An absent digest must not be retried");
+      },
+      [1, 2],
+    );
+    expect(calls).toBe(1);
+    expect(lookup.state).toBe("absent");
+  });
+
+  test("fails a merge group on an absent digest and warns everywhere else", () => {
+    const absent = { state: "absent" as const, detail: "not found" };
+    const unreachable = { state: "unreachable" as const, detail: "timeout" };
+    const queued = mirrorFallback({
+      reference,
+      lookup: absent,
+      eventName: "merge_group",
+    });
+    expect(queued.fail).toBe(true);
+    expect(queued.message).toStartWith("::error title=ci-mirror-missing::");
+    expect(queued.message).toContain("pins-ref");
+    for (const [lookup, eventName] of [
+      [absent, "pull_request"],
+      [unreachable, "merge_group"],
+      [unreachable, undefined],
+    ] as const) {
+      const fallback = mirrorFallback({ reference, lookup, eventName });
+      expect(fallback.fail).toBe(false);
+      expect(fallback.message).toStartWith(
+        "::warning title=ci-mirror-fallback::",
+      );
+      expect(fallback.message).toContain(lookup.detail);
+      expect(fallback.message).not.toContain("\n");
+    }
   });
 });
 
@@ -481,6 +598,35 @@ describe("registry copies and digest artifacts", () => {
     expect(result.stdout.toString().trim().split("\n")).toHaveLength(
       mirrorImages.length,
     );
+  });
+
+  test("lists a branch inventory file after validating only its entries", () => {
+    const upstream = `docker.io/library/postgres:19@sha256:${"c".repeat(64)}`;
+    const root = fixture({
+      "valid.json": JSON.stringify([{ source: upstream, name: "postgres" }]),
+      "invalid.json": JSON.stringify([
+        { source: "docker.io/library/postgres:19", name: "postgres" },
+      ]),
+      "malformed.json": JSON.stringify([{ source: upstream }]),
+    });
+    const list = (file: string) =>
+      Bun.spawnSync({
+        cmd: [
+          process.execPath,
+          path.join(import.meta.dir, "ci-service-images.ts"),
+          "--list",
+          path.join(root, file),
+        ],
+      });
+
+    const valid = list("valid.json");
+    expect(valid.exitCode).toBe(0);
+    expect(valid.stdout.toString()).toBe(`${upstream}\tpostgres\n`);
+    for (const file of ["invalid.json", "malformed.json"]) {
+      const rejected = list(file);
+      expect(rejected.exitCode, file).not.toBe(0);
+      expect(rejected.stdout.toString(), file).toBe("");
+    }
   });
 
   test("copies immutable platform indexes and records the verified target references", () => {
@@ -742,7 +888,8 @@ describe("CI build and compose mapping", () => {
       }
       const root = fixture({
         Dockerfile: `FROM ${image.source}`,
-        "bin/docker": `#!/bin/bash\nif [[ "$*" == *imagetools* ]]; then exit ${available ? 0 : 1}; fi\nprintf '%s\n' "$@" > "$BUILD_ARGS_LOG"\n`,
+        // A registry without the digest answers "not found", which is final.
+        "bin/docker": `#!/bin/bash\nif [[ "$*" == *imagetools* ]]; then ${available ? "exit 0" : 'echo "ERROR: $4: not found" >&2; exit 1'}; fi\nprintf '%s\n' "$@" > "$BUILD_ARGS_LOG"\n`,
       });
       chmodSync(path.join(root, "bin/docker"), 0o755);
       const log = path.join(root, "args.txt");
@@ -764,6 +911,7 @@ describe("CI build and compose mapping", () => {
             ...process.env,
             PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
             CI_IMAGE_MIRROR_ENABLED: "true",
+            GITHUB_EVENT_NAME: "pull_request",
             BUILD_ARGS_LOG: log,
           },
         },

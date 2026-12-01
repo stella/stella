@@ -6,6 +6,11 @@ defaults:
 
 on:
   workflow_dispatch:
+    inputs:
+      pins-ref:
+        description: Branch whose scripts/ci-service-images.json to mirror before it merges; the code still runs from main
+        required: false
+        type: string
   schedule:
     - cron: "17 4 * * 1"
   # A merged pin change publishes its image at once, so jobs do not fall back
@@ -65,6 +70,21 @@ jobs:
           set -euo pipefail
           GOBIN="$RUNNER_TEMP/ci-mirror-bin" go install github.com/google/go-containerregistry/cmd/crane@v0.20.6
           echo "$RUNNER_TEMP/ci-mirror-bin" >> "$GITHUB_PATH"
+      - name: Read the requested branch's pins
+        id: pins
+        if: github.event_name == 'workflow_dispatch' && inputs.pins-ref != ''
+        timeout-minutes: 2
+        env:
+          PINS_REF: ${{ inputs.pins-ref }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$PINS_REF" =~ ^[A-Za-z0-9._/-]+$ || "$PINS_REF" == *..* ]]; then
+            echo "::error::pins-ref must be a branch name" >&2
+            exit 1
+          fi
+          bash scripts/retry.sh git fetch --no-tags --depth 1 origin "refs/heads/$PINS_REF"
+          git show FETCH_HEAD:scripts/ci-service-images.json > "$RUNNER_TEMP/ci-service-images.json"
+          echo "inventory=$RUNNER_TEMP/ci-service-images.json" >> "$GITHUB_OUTPUT"
       - name: Authenticate to GHCR
         env:
           GHCR_TOKEN: ${{ github.token }}
@@ -77,9 +97,10 @@ jobs:
       - name: Copy images and record digests
         env:
           DOCKER_CONFIG: ${{ runner.temp }}/ci-mirror-auth
+          INVENTORY: ${{ steps.pins.outputs.inventory }}
         run: |
           set -euo pipefail
-          bash scripts/ci-mirror-service-images.sh "$RUNNER_TEMP/ci-mirror-digests"
+          bash scripts/ci-mirror-service-images.sh "$RUNNER_TEMP/ci-mirror-digests" ${INVENTORY:+"$INVENTORY"}
       - name: Upload image digests
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

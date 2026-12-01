@@ -3,10 +3,12 @@ set -euo pipefail
 
 # Registry copies retain every platform in upstream manifest lists.
 repo=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
-output=${1:?Usage: ci-mirror-service-images.sh <output-directory>}
+output=${1:?Usage: ci-mirror-service-images.sh <output-directory> [inventory.json]}
+inventory=${2:-}
 mkdir -p "$output"
 # Validate before publishing anything; avoid process substitution hiding failure.
-bun "$repo/scripts/ci-service-images.ts" --list > "$output/sources.tsv"
+# An explicit inventory is a branch's pin list, mirrored before it merges.
+bun "$repo/scripts/ci-service-images.ts" --list ${inventory:+"$inventory"} > "$output/sources.tsv"
 printf 'source\treference\n' > "$output/digests.tsv"
 while IFS=$'\t' read -r source name; do
   tagged=${source%@*}

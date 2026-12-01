@@ -152,6 +152,14 @@ export const collectImageReferences = async (
 
 type MirrorImage = { source: string; name: string };
 
+const isMirrorImage = (entry: unknown): entry is MirrorImage =>
+  typeof entry === "object" &&
+  entry !== null &&
+  "source" in entry &&
+  typeof entry.source === "string" &&
+  "name" in entry &&
+  typeof entry.name === "string";
+
 export const mirrorImageReference = ({ source, name }: MirrorImage) => {
   const separator = source.indexOf("@");
   assert.ok(separator !== -1, `Unpinned mirror source: ${source}`);
@@ -193,21 +201,98 @@ export const resolveImageReference = async ({
   return (await available(mirror)) ? mirror : reference;
 };
 
-const mirrorAvailable = async (reference: string) => {
+type InspectResult = { ok: boolean; detail: string };
+type MirrorLookup = {
+  state: "available" | "absent" | "unreachable";
+  detail: string;
+};
+
+// A registry answers "not found" for a digest it does not hold; that answer
+// does not change on retry. Other failures are retried before falling back.
+const MIRROR_RETRY_DELAYS_MS = [2000, 5000];
+
+export const inspectMirror = async (
+  reference: string,
+  inspect: (reference: string) => Promise<InspectResult>,
+  wait: (milliseconds: number) => Promise<void>,
+  delays: readonly number[] = MIRROR_RETRY_DELAYS_MS,
+): Promise<MirrorLookup> => {
+  for (let attempt = 0; ; attempt += 1) {
+    const result = await inspect(reference);
+    if (result.ok) {
+      return { state: "available", detail: "" };
+    }
+    const detail =
+      result.detail
+        .split("\n")
+        .map((line) => line.trim())
+        .findLast(Boolean)
+        ?.slice(0, 300) ?? "no registry output";
+    if (/\bnot found\b/iu.test(detail)) {
+      return { state: "absent", detail };
+    }
+    const delay = delays.at(attempt);
+    if (delay === undefined) {
+      return { state: "unreachable", detail };
+    }
+    await wait(delay);
+  }
+};
+
+const annotation = (text: string) =>
+  text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
+
+export const mirrorFallback = ({
+  reference,
+  lookup,
+  eventName,
+}: {
+  reference: string;
+  lookup: MirrorLookup;
+  eventName: string | undefined;
+}) => {
+  // Every shard of a merge group would pull the same upstream image at once.
+  if (lookup.state === "absent" && eventName === "merge_group") {
+    return {
+      fail: true,
+      message: `::error title=ci-mirror-missing::${annotation(
+        `${reference} is not in the CI mirror. Run "Mirror CI service images" from main with pins-ref set to the pull request branch, then queue the pull request again.`,
+      )}`,
+    };
+  }
+  return {
+    fail: false,
+    message: `::warning title=ci-mirror-fallback::${annotation(
+      `CI mirror ${lookup.state} (${lookup.detail}): ${reference}; using the pinned upstream image`,
+    )}`,
+  };
+};
+
+const inspectWithDocker = async (reference: string) => {
   const child = Bun.spawn(
     ["docker", "buildx", "imagetools", "inspect", reference],
-    {
-      stdout: "ignore",
-      stderr: "ignore",
-    },
+    { stdout: "ignore", stderr: "pipe" },
   );
-  const available = (await child.exited) === 0;
-  if (!available) {
-    process.stderr.write(
-      `CI mirror unavailable: ${reference}; using the pinned upstream image\n`,
-    );
+  const detail = await new Response(child.stderr).text();
+  return { ok: (await child.exited) === 0, detail };
+};
+
+const mirrorAvailable = async (reference: string) => {
+  const lookup = await inspectMirror(reference, inspectWithDocker, Bun.sleep);
+  if (lookup.state === "available") {
+    return true;
   }
-  return available;
+  const fallback = mirrorFallback({
+    reference,
+    lookup,
+    eventName: process.env["GITHUB_EVENT_NAME"],
+  });
+  // Stdout carries the resolved references; annotations go to stderr.
+  process.stderr.write(`${fallback.message}\n`);
+  if (fallback.fail) {
+    process.exit(1);
+  }
+  return false;
 };
 
 /**
@@ -481,6 +566,33 @@ if (import.meta.main) {
       );
       await child.exited;
       process.exit(childExitStatus(child));
+    }
+  } else if (mode === "--list" && args.at(1) !== undefined) {
+    // A pre-merge mirror run reads a branch's inventory as data; the branch's
+    // own CI checks that inventory against the references it changes.
+    const inventory: unknown = JSON.parse(
+      await Bun.file(args.at(1) ?? "").text(),
+    );
+    const images = Array.isArray(inventory)
+      ? inventory.filter(isMirrorImage).map(({ source, name }) => ({
+          source,
+          name,
+        }))
+      : [];
+    assert.ok(
+      Array.isArray(inventory) && images.length === inventory.length,
+      "The inventory must list source and name strings",
+    );
+    const problems = compareMirrorImages(
+      images.map(({ source }) => source),
+      images,
+    );
+    if (problems.length > 0) {
+      process.stderr.write(`${problems.join("\n")}\n`);
+      process.exit(1);
+    }
+    for (const { source, name } of images) {
+      process.stdout.write(`${source}\t${name}\n`);
     }
   } else {
     const references = await collectImageReferences(root);
