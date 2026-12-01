@@ -10,7 +10,6 @@ import {
 } from "@atlaskit/pragmatic-drag-and-drop/adapter/element-adapter";
 import { combine } from "@atlaskit/pragmatic-drag-and-drop/utils/combine";
 
-import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { buttonFaceClassName } from "@stll/ui/control-face";
 import { useExternalSyncEffect, useLatestCallback } from "@stll/ui/effects";
@@ -217,7 +216,11 @@ export const WorkspaceViewSwitcher = <View extends WorkspaceViewSwitcherItem>({
                       onClick={() => onViewChange(view.id)}
                     >
                       {renderIcon(view)}
-                      <BidiText as="span">{view.name}</BidiText>
+                      <WorkspaceViewTabName
+                        full
+                        name={view.name}
+                        namePlaceholder={view.namePlaceholder}
+                      />
                     </MenuItem>
                   ))}
                 </MenuPopup>
@@ -321,7 +324,9 @@ const WorkspaceViewTabsMeasure = <View extends WorkspaceViewSwitcherItem>({
                 value={view.id}
               >
                 {renderIcon(view)}
-                <WorkspaceViewTabNameFace name={view.name} />
+                <WorkspaceViewTabNameFace
+                  name={view.namePlaceholder ?? view.name}
+                />
               </WorkspaceViewTabFace>
             </div>
           ))}
@@ -461,7 +466,10 @@ const WorkspaceViewTab = <View extends WorkspaceViewSwitcherItem>({
         value={view.id}
       >
         {renderIcon(view)}
-        <WorkspaceViewTabName name={view.name} />
+        <WorkspaceViewTabName
+          name={view.name}
+          namePlaceholder={view.namePlaceholder}
+        />
       </WorkspaceViewTabFace>
       {actions === null || actions === undefined ? null : (
         <div className="absolute inset-e-0 top-1/2 mt-1 -translate-y-1/2">

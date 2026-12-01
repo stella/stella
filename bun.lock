@@ -1976,6 +1976,7 @@
         "tailwindcss": "catalog:",
         "tsdown": "catalog:",
         "tsrs": "catalog:",
+        "use-intl": "catalog:",
         "vite": "catalog:",
       },
       "peerDependencies": {
@@ -1995,6 +1996,7 @@
         "react-native-svg": ">=15.16.0",
         "tailwindcss": "^4.3.0",
         "uniwind": ">=1.13.0",
+        "use-intl": "^4.0.0",
       },
       "optionalPeers": [
         "@playwright/test",
@@ -2004,6 +2006,7 @@
         "react-native",
         "react-native-svg",
         "uniwind",
+        "use-intl",
       ],
     },
     "packages/user-agent": {

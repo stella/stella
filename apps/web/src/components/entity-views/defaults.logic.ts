@@ -33,10 +33,7 @@ export const DEFAULT_ENTITY_VIEW_ID = "default:kanban";
 export const isUnsavedViewId = (id: string) =>
   id.startsWith("default:") || id.startsWith("draft:");
 
-export const defaultEntityViews = (labels: {
-  table: string;
-  kanban: string;
-}): WorkspaceView[] => {
+export const defaultEntityViews = (): WorkspaceView[] => {
   const base = {
     version: 1 as const,
     filters: [
@@ -61,7 +58,7 @@ export const defaultEntityViews = (labels: {
     {
       version: 1,
       id: DEFAULT_ENTITY_VIEW_ID,
-      name: labels.kanban,
+      name: "",
       position: 0,
       createdAt: "",
       layout: {
@@ -74,7 +71,7 @@ export const defaultEntityViews = (labels: {
     {
       version: 1,
       id: "default:table",
-      name: labels.table,
+      name: "",
       position: 1,
       createdAt: "",
       layout: { ...base, type: "table", columnOrder: [], columnPinning: [] },

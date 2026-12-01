@@ -5,18 +5,24 @@ import { useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { DEFAULT_VARCHAR_MAX_LENGTH } from "@stll/api-contract/limits";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import {
   Dialog,
+  DialogClose,
   DialogFooter,
+  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
   DialogTitle,
 } from "@stll/ui/dialog";
+import { Field, FieldLabel } from "@stll/ui/field";
 import { openFilePicker } from "@stll/ui/file-picker";
+import { Form } from "@stll/ui/form";
 import { SparklesIcon, UploadIcon } from "@stll/ui/icons";
+import { Input } from "@stll/ui/input";
 import { Label } from "@stll/ui/label";
 
 import { QuerySuspenseBoundary } from "@/components/query-suspense-boundary";
@@ -61,6 +67,7 @@ export const UploadDocumentDialog = ({
   // A personal matter made here to hold the files until the organizer
   // suggests its name and client; the upload then opens it.
   const [draftMatterId, setDraftMatterId] = useState<string | null>(null);
+  const [draftName, setDraftName] = useState<string | null>(null);
   const createWorkspace = useCreateWorkspace();
   const draftOnce = useSingleFlight();
   const deleteWorkspace = useDeleteWorkspace();
@@ -90,10 +97,9 @@ export const UploadDocumentDialog = ({
     }
   };
   const navigate = useNavigate();
-  const createDraftMatter = async () => {
+  const createDraftMatter = async (name: string) => {
     draftRequest.current += 1;
     const request = draftRequest.current;
-    const name = t("common.newMatter");
     const result = await Result.tryPromise(
       async () => await createWorkspace.mutateAsync({ name }),
     );
@@ -106,6 +112,7 @@ export const UploadDocumentDialog = ({
       return;
     }
     setDraftMatterId(result.value.id);
+    setDraftName(null);
     setPicked({ clientName: null, color: null, id: result.value.id, name });
   };
   const mattersQuery = useQuery({
@@ -124,6 +131,7 @@ export const UploadDocumentDialog = ({
     workspaceId === undefined
       ? picked
       : (matters?.find((matter) => matter.id === workspaceId) ?? null);
+  const submittedDraftName = draftName?.trim() ?? "";
 
   return (
     <Dialog
@@ -135,6 +143,10 @@ export const UploadDocumentDialog = ({
       open
     >
       <DialogPopup className="max-w-lg">
+        <DialogFormState
+          dirty={submittedDraftName !== ""}
+          onDiscard={() => setDraftName(null)}
+        />
         <DialogHeader>
           <DialogTitle>{t("workspaces.kanban.uploadDocument")}</DialogTitle>
         </DialogHeader>
@@ -157,6 +169,7 @@ export const UploadDocumentDialog = ({
                     discardDraft().then((discarded) => {
                       if (discarded) {
                         setPicked(matter);
+                        setDraftName(null);
                       }
                       return;
                     }),
@@ -165,23 +178,59 @@ export const UploadDocumentDialog = ({
                 }}
                 value={picked}
               />
-              {draftMatterId === null && (
+              {draftMatterId === null && draftName === null && (
                 <Button
                   className="self-start"
-                  disabled={draftOnce.pending}
-                  disabledReason={t("common.loading")}
-                  onClick={() =>
-                    detached(
-                      draftOnce.run(createDraftMatter),
-                      "upload-document.create-draft-matter",
-                    )
-                  }
+                  onClick={() => setDraftName("")}
                   size="sm"
                   variant="ghost"
                 >
                   <SparklesIcon className="size-4" />
                   {t("workspaces.importOrganizer.newMatterFromDocuments")}
                 </Button>
+              )}
+              {draftName !== null && (
+                <Form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    if (submittedDraftName !== "") {
+                      detached(
+                        draftOnce.run(
+                          async () =>
+                            await createDraftMatter(submittedDraftName),
+                        ),
+                        "upload-document.create-draft-matter",
+                      );
+                    }
+                  }}
+                >
+                  <Field>
+                    <FieldLabel htmlFor="upload-draft-matter-name">
+                      {t("common.name")}
+                    </FieldLabel>
+                    <Input
+                      autoFocus
+                      disabled={draftOnce.pending}
+                      id="upload-draft-matter-name"
+                      maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+                      onChange={(event) => setDraftName(event.target.value)}
+                      value={draftName}
+                    />
+                  </Field>
+                  <Button
+                    className="self-start"
+                    disabled={draftOnce.pending || submittedDraftName === ""}
+                    disabledReason={t(
+                      draftOnce.pending
+                        ? "common.creating"
+                        : "common.enterName",
+                    )}
+                    size="sm"
+                    type="submit"
+                  >
+                    {t("workspaces.createNewWorkspace")}
+                  </Button>
+                </Form>
               )}
             </div>
           )}
@@ -250,12 +299,9 @@ export const UploadDocumentDialog = ({
           )}
         </DialogPanel>
         <DialogFooter>
-          <Button
-            onClick={() => detached(cancel(), "upload-document.cancel")}
-            variant="ghost"
-          >
+          <DialogClose render={<Button variant="ghost" />}>
             {t("common.cancel")}
-          </Button>
+          </DialogClose>
         </DialogFooter>
       </DialogPopup>
     </Dialog>

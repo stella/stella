@@ -61,11 +61,7 @@ import { useExternalFileDrop } from "@/hooks/use-external-file-drop";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { PropertyOptionColor } from "@/lib/api-contract";
 import { toSafeId } from "@/lib/safe-id";
-import type {
-  EntityKind,
-  WorkspaceEntity,
-  WorkspaceProperty,
-} from "@/lib/types";
+import type { WorkspaceEntity, WorkspaceProperty } from "@/lib/types";
 import { toCalculationValue } from "@/lib/workspaces/calculations";
 import {
   KANBAN_COLUMN_BODY_CLASS,
@@ -100,7 +96,7 @@ type KanbanColumnProps = {
   onRenameColumn?: ((newName: string) => void) | undefined;
   onRenameEntity?: ((entityId: string, newName: string) => void) | undefined;
   onHideColumn?: (() => void) | undefined;
-  onCreate?: ((kind: EntityKind) => void) | undefined;
+  onCreate?: (() => void) | undefined;
   onDeleteAll?: (() => void) | undefined;
   hasMore?: boolean | undefined;
   isLoadingMore?: boolean | undefined;
@@ -257,7 +253,7 @@ export const KanbanColumn = ({
   const taskFooter =
     taskOnly && onCreate ? (
       <div className="px-2 pb-2">
-        <KanbanCellAction onClick={() => onCreate("task")}>
+        <KanbanCellAction onClick={onCreate}>
           {t("tasks.newTask")}
         </KanbanCellAction>
       </div>
@@ -368,7 +364,7 @@ export const KanbanColumn = ({
                 {
                   label: t("tasks.newTask"),
                   icon: <SquareCheckIcon />,
-                  onClick: () => onCreate("task"),
+                  onClick: onCreate,
                 },
               ]
             : []

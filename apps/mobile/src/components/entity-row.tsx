@@ -5,6 +5,7 @@ import { TASK_STATUS } from "@stll/api-contract/entity-options";
 import type { TaskStatus } from "@stll/api-contract/entity-options";
 import { Button } from "@stll/ui/button";
 import { Separator } from "@stll/ui/separator";
+import { TaskName } from "@stll/ui/task-name";
 import { Text } from "@stll/ui/text";
 
 import { EntityKindIcon } from "@/components/entity-kind-icon";
@@ -90,11 +91,15 @@ export const EntityRow = ({
           />
         </View>
         <View className="flex-1 gap-0.5">
-          <Text numberOfLines={2} variant="rowTitle">
-            {entity.name === null || entity.name === ""
-              ? t("untitled")
-              : entity.name}
-          </Text>
+          {entity.kind === "task" ? (
+            <TaskName name={entity.name} numberOfLines={2} variant="rowTitle" />
+          ) : (
+            <Text numberOfLines={2} variant="rowTitle">
+              {entity.name === null || entity.name === ""
+                ? t("untitled")
+                : entity.name}
+            </Text>
+          )}
           <Text numberOfLines={1} variant="caption">
             {details.join(" · ")}
           </Text>

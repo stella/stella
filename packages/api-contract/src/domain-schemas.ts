@@ -2,6 +2,7 @@ import * as v from "valibot";
 
 import { apiDateSchema } from "./api-date";
 import { BILLING_CODE_MAX_LENGTH } from "./billing";
+import { ENTITY_NAME_MAX_LENGTH } from "./entity-options";
 import { DEFAULT_VARCHAR_MAX_LENGTH } from "./limits";
 
 /**
@@ -83,11 +84,10 @@ export const taskStatusFilterSchema = v.pipe(
   v.maxLength(32),
 );
 
-/** Task name (1..255 chars). */
+/** Task name, with an empty string representing an unnamed task. */
 export const taskNameSchema = v.pipe(
   v.string(),
-  v.minLength(1),
-  v.maxLength(255),
+  v.maxLength(ENTITY_NAME_MAX_LENGTH),
 );
 
 /** Reason for a governed task workflow change (trimmed, 1..1000 chars). */

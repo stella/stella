@@ -124,7 +124,7 @@ const InspectorTabSwitcherList = ({
 
 const InspectorTabSwitcherItem = ({ tab }: { tab: InspectorTab }) => (
   <InspectorTabLabel
-    render={(label) => (
+    render={(label, taskName) => (
       // Picking a tab is the whole errand: the menu closes onto it.
       <MenuRadioItem closeOnClick label={label} value={tab.id}>
         <span className="flex min-w-0 items-center gap-2">
@@ -132,7 +132,7 @@ const InspectorTabSwitcherItem = ({ tab }: { tab: InspectorTab }) => (
             <InspectorTabIcon tab={tab} />
           </span>
           <TruncatedText>
-            <UserText>{label}</UserText>
+            {taskName ?? <UserText>{label}</UserText>}
           </TruncatedText>
         </span>
       </MenuRadioItem>
