@@ -26,7 +26,7 @@ export const PasswordSignInOption = ({
     <>
       <PasswordSignInForm
         autoFocus
-        defaultEmail={email}
+        email={{ type: "typed", initial: email }}
         lastUsed={null}
         redirectTo={redirectTo}
       />

@@ -995,7 +995,7 @@
         "overview": {
           "chooseProvider": "Vybrat poskytovatele",
           "domainDescription": "Ověřením prokážete, že organizace spravuje e-mailové adresy v doméně. SSO lze použít pouze pro ověřené domény.",
-          "domainTitle": "Ověřte doménu firmy",
+          "domainTitle": "Ověřte doménu organizace",
           "prerequisites": "K nastavení potřebujete přístup ke správě DNS domény a administrátorská oprávnění u poskytovatele identity. Trvá přibližně 15 minut.",
           "providerDescription": "Microsoft Entra ID, Google Workspace, Okta nebo jiný poskytovatel podporující SAML 2.0 či OpenID Connect.",
           "providerLocked": "Odemkne se po ověření domény.",
@@ -1056,12 +1056,12 @@
           "next": "Hotovo, další krok",
           "optionalField": "Lze nechat prázdné",
           "saveAndContinue": "Uložit a pokračovat",
-          "savedNext": "Nyní vyzkoušejte přihlášení svým firemním účtem.",
+          "savedNext": "Nyní vyzkoušejte přihlášení svým pracovním účtem.",
           "savedProvider": "Poskytovatel identity",
           "spValuesNote": "Hodnoty patří jen vaší organizaci. Můžete je kdykoli zobrazit znovu v nastavení SSO.",
           "stepsLabel": "Kroky nastavení",
           "testAction": "Vyzkoušet přihlášení",
-          "testBody": "V novém okně se otevře přihlášení přes {provider}. Přihlaste se svým firemním účtem. Ostatních členů se test nedotkne.",
+          "testBody": "V novém okně se otevře přihlášení přes {provider}. Přihlaste se svým pracovním účtem. Ostatních členů se test nedotkne.",
           "testTitle": "Vyzkoušejte přihlášení"
         }
       },

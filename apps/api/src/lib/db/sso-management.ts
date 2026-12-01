@@ -19,6 +19,7 @@ import type {
   PublicSsoProviderOption,
   SsoProtocol,
 } from "@stll/api-contract/sso";
+import { ORGANIZATION_LOGO_RULES } from "@stll/auth-model";
 import { declareFingerprintFields } from "@stll/errors";
 import { slugify } from "@stll/text-normalize";
 
@@ -49,6 +50,7 @@ import {
   listOrganizationPendingSsoMembers,
 } from "@/api/lib/db/sso-provisioning";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
+import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
 const domainTxtInstruction = (domain: string, token: string) => ({
@@ -1036,6 +1038,63 @@ export const deleteOrganizationSsoDomain = async (
     return Result.ok(row);
   });
 
+type PublicOrganizationIdentity = Pick<
+  PublicSsoProviderOption,
+  "organizationName" | "organizationLogo"
+>;
+
+const NO_PUBLIC_ORGANIZATION_IDENTITY = {
+  organizationName: null,
+  organizationLogo: null,
+} as const satisfies PublicOrganizationIdentity;
+
+/**
+ * An uploaded logo as the sign-in screen may show it: only a raster data URL
+ * the upload rules admit, so a value stored before those rules (or an SVG)
+ * never reaches an unauthenticated page.
+ */
+const publicOrganizationLogo = (logo: string | null): string | null =>
+  logo !== null &&
+  logo.length <= ORGANIZATION_LOGO_RULES.maxLength &&
+  ORGANIZATION_LOGO_RULES.pattern.test(logo)
+    ? logo
+    : null;
+
+/**
+ * The name and logo a sign-in screen shows for an organization. Callers read
+ * it only for an organization with a verified domain (or for its own
+ * member), the same bar email-domain discovery already sets.
+ */
+const readPublicOrganizationIdentity = async (
+  db: Pick<SsoManagementDb, "select">,
+  organizationId: SafeId<"organization">,
+): Promise<PublicOrganizationIdentity> => {
+  const rows = await db
+    .select({ name: organization.name, logo: organization.logo })
+    .from(organization)
+    .where(eq(organization.id, organizationId))
+    .limit(1);
+  // The provider and domain rows reference the organization by foreign key.
+  const row =
+    rows.at(0) ?? panic("SSO organization row missing for its provider");
+  return {
+    organizationName: row.name,
+    organizationLogo: publicOrganizationLogo(row.logo),
+  };
+};
+
+const toPublicSsoProviderOption = (
+  provider: typeof ssoProvider.$inferSelect,
+  identity: PublicOrganizationIdentity,
+): PublicSsoProviderOption => ({
+  providerId: provider.providerId,
+  displayName: provider.displayName,
+  protocol: protocolOfProvider(provider),
+  brand: identifySsoBrand(provider.issuer),
+  organizationName: identity.organizationName,
+  organizationLogo: identity.organizationLogo,
+});
+
 export const discoverVerifiedSsoProvidersByDomain = async (
   db: SsoManagementDb,
   rawDomain: string,
@@ -1074,13 +1133,19 @@ export const discoverVerifiedSsoProvidersByDomain = async (
       ? providersRead.rows
       : panic("SSO provider list exceeded bounded cap");
 
-  return providers
-    .filter((provider) => splitDomains(provider.domain).includes(domain))
-    .map((provider) => ({
-      providerId: provider.providerId,
-      displayName: provider.displayName,
-      protocol: protocolOfProvider(provider),
-    }));
+  const matching = providers.filter((provider) =>
+    splitDomains(provider.domain).includes(domain),
+  );
+  if (matching.length === 0) {
+    return [];
+  }
+  const identity = await readPublicOrganizationIdentity(
+    db,
+    brandPersistedOrganizationId(verifiedOrgId),
+  );
+  return matching.map((provider) =>
+    toPublicSsoProviderOption(provider, identity),
+  );
 };
 
 export const discoverSsoProviderById = async (
@@ -1092,12 +1157,29 @@ export const discoverSsoProviderById = async (
     .from(ssoProvider)
     .where(eq(ssoProvider.providerId, providerId))
     .limit(1);
+  const provider = providers.at(0);
+  if (provider === undefined) {
+    return [];
+  }
 
-  return providers.map((provider) => ({
-    providerId: provider.providerId,
-    displayName: provider.displayName,
-    protocol: protocolOfProvider(provider),
-  }));
+  const verifiedDomains = await db
+    .select({ id: organizationSsoDomain.id })
+    .from(organizationSsoDomain)
+    .where(
+      and(
+        eq(organizationSsoDomain.organizationId, provider.organizationId),
+        isNotNull(organizationSsoDomain.verifiedAt),
+      ),
+    )
+    .limit(1);
+  const identity =
+    verifiedDomains.length === 0
+      ? NO_PUBLIC_ORGANIZATION_IDENTITY
+      : await readPublicOrganizationIdentity(
+          db,
+          brandPersistedOrganizationId(provider.organizationId),
+        );
+  return [toPublicSsoProviderOption(provider, identity)];
 };
 
 export const listOrganizationSsoProvidersForMember = async (
@@ -1136,11 +1218,13 @@ export const listOrganizationSsoProvidersForMember = async (
         ? providersRead.rows
         : panic("SSO provider list exceeded bounded cap");
 
-    return providers.map((provider) => ({
-      providerId: provider.providerId,
-      displayName: provider.displayName,
-      protocol: protocolOfProvider(provider),
-    }));
+    const identity = await readPublicOrganizationIdentity(
+      tx,
+      params.organizationId,
+    );
+    return providers.map((provider) =>
+      toPublicSsoProviderOption(provider, identity),
+    );
   });
 
 /**
