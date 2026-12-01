@@ -5,7 +5,6 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { UseQueryResult } from "@tanstack/react-query";
 import { getRouteApi, Link, useNavigate } from "@tanstack/react-router";
 import { panic } from "better-result";
 import { useDebouncedCallback } from "use-debounce";
@@ -17,6 +16,7 @@ import { SEARCH_QUERY_MAX_LENGTH } from "@stll/api-contract/limits";
 import {
   type DecisionSort,
   SEARCH_TOTAL_NOT_COUNTED,
+  type SearchTotal,
 } from "@stll/api-contract/search";
 import { Temporal } from "@stll/time";
 
@@ -79,14 +79,16 @@ import {
 import { SearchWidenedLine } from "@/features/case-law/components/search-widened-line";
 import { useDecisionColumnPreferences } from "@/features/case-law/decision-column-preferences";
 import { decisionReferenceColumnKind } from "@/features/case-law/decision-columns.logic";
+import { useDecisionBrowseFacets } from "@/features/case-law/decision-filter-facets";
 import {
   decisionFilterFacets,
   decisionFilterRail,
-  type SearchDescriptionState,
-  useDecisionBrowseFacets,
-} from "@/features/case-law/decision-filter-facets";
-import { decisionTypeKindLabel } from "@/features/case-law/decision-filter-facets.logic";
-import type { DecisionFilterFacets } from "@/features/case-law/decision-filter-facets.logic";
+  decisionTypeKindLabel,
+} from "@/features/case-law/decision-filter-facets.logic";
+import type {
+  DecisionFilterFacets,
+  DecisionFilterRail,
+} from "@/features/case-law/decision-filter-facets.logic";
 import {
   decisionDateOrder,
   decisionOrder,
@@ -107,16 +109,17 @@ import {
   searchDescriptionOptions,
   usePrefetchedDecisionPage,
 } from "@/features/case-law/queries/decisions";
-import type {
-  CaseLawBrowseFacets,
-  SearchDescription,
-} from "@/features/case-law/queries/decisions";
+import type { CaseLawBrowseFacets } from "@/features/case-law/queries/decisions";
 import { useCaseLawReadingLanguages } from "@/features/case-law/reading-languages";
 import {
   QuestionColumnControls,
   useQuestionColumns,
 } from "@/features/case-law/research/question-columns-controller";
 import { isSearchBusy } from "@/features/case-law/search-busy.logic";
+import {
+  type SearchDescriptionState,
+  searchDescriptionState,
+} from "@/features/case-law/search-description-state.logic";
 import { caseLawWarningSurfaces } from "@/features/case-law/search-warnings.logic";
 import { useCaseLawRefine } from "@/features/case-law/use-case-law-refine";
 import { useDecisionFind } from "@/features/case-law/use-decision-find";
@@ -173,36 +176,30 @@ const NO_BROWSE_FACETS: CaseLawBrowseFacets = {
 };
 
 /**
- * How far the search's description has come. A description that answers an
- * earlier search (kept while this one's is read) is pending: its counts do
- * not describe the rows on screen.
+ * The count the summary and the pager draw: the description's once it is
+ * read, and the previous search's while this one's is read, so the pager
+ * keeps its shape; otherwise what the page knows without counting (an
+ * identifier's own answers, an empty query's none).
  */
-const searchDescriptionState = ({
-  filters,
-  query,
-}: {
-  filters: { search?: string | undefined };
-  query: Pick<
-    UseQueryResult<SearchDescription, unknown>,
-    "data" | "isError" | "isPlaceholderData" | "refetch"
-  >;
-}): SearchDescriptionState => {
-  if (filters.search === undefined) {
-    return { type: "browsing" };
-  }
-  if (query.data !== undefined && !query.isPlaceholderData) {
-    return { type: "answered", facets: query.data.facets };
-  }
-  if (query.isError) {
-    return {
-      type: "failed",
-      onRetry: () => {
-        detached(query.refetch(), "cases.search-description-retry");
-      },
-    };
-  }
-  return { type: "pending" };
-};
+const describedTotal = (
+  description: SearchDescriptionState,
+  pageTotal: SearchTotal | undefined,
+): SearchTotal =>
+  description.type === "answered" || description.type === "refreshing"
+    ? description.description.total
+    : (pageTotal ?? SEARCH_TOTAL_NOT_COUNTED);
+
+/**
+ * The facets a chip names its value from: the ones the rail draws, or the
+ * corpus's while the search's are not drawn.
+ */
+const chipFacets = (
+  rail: DecisionFilterRail,
+  browse: CaseLawBrowseFacets,
+): DecisionFilterFacets =>
+  rail.type === "ready" || rail.type === "refreshing"
+    ? rail.facets
+    : decisionFilterFacets({ browse, search: null });
 
 /** Which facet a chip belongs to, for the label the chip carries. */
 const FILTER_KIND_LABEL_KEYS = {
@@ -410,7 +407,12 @@ export function PublicCaseLawIndex() {
   // inside it: the rows draw the moment they arrive, and the rail and the
   // count fill in when these do. Mounted with the page's queries, so the two
   // requests leave together.
-  const descriptionQuery = useQuery(searchDescriptionOptions(filters));
+  const descriptionQuery = useQuery({
+    ...searchDescriptionOptions(filters),
+    // The previous search's description stays, dimmed, while this one's is
+    // read, so an open filter rail and the pager keep their shape.
+    placeholderData: keepPreviousData,
+  });
   const pageQuery = useQuery({
     ...decisionsPageOptions({
       filters,
@@ -477,16 +479,15 @@ export function PublicCaseLawIndex() {
 
   const firstPage = firstPageQuery.data;
   const description = searchDescriptionState({
-    filters,
-    query: descriptionQuery,
+    searching: filters.search !== undefined,
+    read: descriptionQuery,
+    onRetry: () => {
+      detached(descriptionQuery.refetch(), "cases.search-description-retry");
+    },
   });
-  // The description's count once it is read; until then what the page knows
-  // without counting (an identifier's own answers, an empty query's none).
-  const searchTotal =
-    description.type === "answered"
-      ? (descriptionQuery.data?.total ?? SEARCH_TOTAL_NOT_COUNTED)
-      : (firstPage?.total ?? SEARCH_TOTAL_NOT_COUNTED);
+  const searchTotal = describedTotal(description, firstPage?.total);
   const pager = publicLawNumberedPagerModel({
+    countPending: description.type === "pending",
     deepestPage: caseLawDeepestPage(pageSize),
     page: wantedPage,
     pageSize,
@@ -528,15 +529,7 @@ export function PublicCaseLawIndex() {
     browse: browseFacets ?? NO_BROWSE_FACETS,
     description,
   });
-  // A chip names its value from the facets drawn, or from the corpus's while
-  // the search's are not.
-  const facets: DecisionFilterFacets =
-    rail.type === "ready"
-      ? rail.facets
-      : decisionFilterFacets({
-          browse: browseFacets ?? NO_BROWSE_FACETS,
-          search: null,
-        });
+  const facets = chipFacets(rail, browseFacets ?? NO_BROWSE_FACETS);
 
   // A pending debounced query write holds text the URL has not seen yet.
   // Letting it land after this navigation would re-apply the old field value
@@ -971,7 +964,7 @@ export function PublicCaseLawIndex() {
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
               <CaseLawResultsSummary
                 exactCount={exact.length}
-                isRefreshing={isRefreshing}
+                isRefreshing={isRefreshing || description.type === "refreshing"}
                 order={order}
                 page={pager.currentPage}
                 relaxedHitCount={pageData?.relaxedHitCount}

@@ -23,7 +23,8 @@ const {
   usePrefetchedDecisionPage,
 } = await import("./decisions");
 const { shouldRetryAPIRequest } = await import("@/lib/errors/api");
-const { decisionFilterFacets } = await import("../decision-filter-facets");
+const { decisionFilterFacets } =
+  await import("../decision-filter-facets.logic");
 
 const PAGE_SIZE = 25;
 const RESULTS = 1000;

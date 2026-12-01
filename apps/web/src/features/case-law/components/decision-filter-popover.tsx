@@ -1,10 +1,10 @@
 import { useState } from "react";
 
-import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { SingleCourtFilter } from "@stll/ui/court-filter";
+import { cn } from "@stll/ui/utils";
 
 import { DateRangeFilter } from "@/components/date-range-filter";
 import {
@@ -21,6 +21,7 @@ import {
   PublicLawFilterPopover,
   ShowAllButton,
 } from "@/components/public-law-table/public-law-filter-popover";
+import { RecoverableErrorStatus } from "@/components/recoverable-error-status";
 import type {
   CaseLawFilterKey,
   DecisionDateRange,
@@ -29,7 +30,6 @@ import {
   dateRangeYear,
   yearDateRange,
 } from "@/features/case-law/case-law-index-search.logic";
-import type { DecisionFilterRail } from "@/features/case-law/decision-filter-facets";
 import {
   COLLAPSED_COURT_TIERS,
   COURT_TIER_LABEL_KEYS,
@@ -39,6 +39,7 @@ import {
 } from "@/features/case-law/decision-filter-facets.logic";
 import type {
   DecisionFilterFacets,
+  DecisionFilterRail,
   DecisionTypeFacetBucket,
 } from "@/features/case-law/decision-filter-facets.logic";
 import { useFormatter } from "@/i18n/formatting-context";
@@ -90,15 +91,17 @@ export const DecisionTypeFacetSection = ({
   );
 };
 
-/** Option rows a pending section draws: the visible rows of a full one. */
-const PENDING_SECTION_ROWS = 3;
-
 /**
  * The decision facets in the shared public-law filter popover: courts by
  * tier, the decision date, the type and the language. Every section shows
  * what the current result set actually holds, so a filter can never lead to
- * an empty page. The date range is the reader's own and stays usable while
- * the counts are pending or could not be read.
+ * an empty page.
+ *
+ * One tree for every state of the rail, each section at its own place: a
+ * filter chosen with the popover open keeps the reader's focus, choices,
+ * "Show all" and the date picker while the new counts are read (dimmed), and
+ * the date range, the reader's own, stays usable when they are pending or
+ * could not be read.
  */
 export const DecisionFilterPopover = ({
   activeFilterCount,
@@ -107,159 +110,154 @@ export const DecisionFilterPopover = ({
   onDateRangeChange,
   onSelect,
   selection,
-}: DecisionFilterPopoverProps) => (
-  <PublicLawFilterPopover activeFilterCount={activeFilterCount}>
-    <DecisionFilterSections
-      dateRange={dateRange}
-      onDateRangeChange={onDateRangeChange}
-      onSelect={onSelect}
-      rail={rail}
-      selection={selection}
-    />
-  </PublicLawFilterPopover>
-);
-
-const DecisionFilterSections = ({
-  dateRange,
-  rail,
-  onDateRangeChange,
-  onSelect,
-  selection,
-}: Omit<DecisionFilterPopoverProps, "activeFilterCount">) => {
+}: DecisionFilterPopoverProps) => {
   const t = useTranslations();
-  switch (rail.type) {
-    case "ready":
-      return (
-        <ReadyDecisionFilterSections
-          dateRange={dateRange}
-          facets={rail.facets}
-          onDateRangeChange={onDateRangeChange}
-          onSelect={onSelect}
-          selection={selection}
-        />
-      );
-    case "pending":
-      return (
-        <>
+  const facets =
+    rail.type === "ready" || rail.type === "refreshing" ? rail.facets : null;
+  const refreshing = rail.type === "refreshing";
+
+  return (
+    <PublicLawFilterPopover activeFilterCount={activeFilterCount}>
+      <div
+        aria-busy={refreshing || rail.type === "pending"}
+        className={cn(
+          "flex flex-col gap-5 transition-opacity duration-200",
+          refreshing && "opacity-56",
+        )}
+      >
+        {rail.type === "unavailable" ? (
+          <FacetsUnavailable onRetry={rail.onRetry} retrying={rail.retrying} />
+        ) : null}
+        {rail.type === "pending" ? (
           <section>
             <FilterSectionHeading>{t("common.court")}</FilterSectionHeading>
             <FacetOptionsPending
               groupLabel={t("common.court")}
-              rows={PENDING_SECTION_ROWS}
+              rows={FACET_SECTION_LIMIT}
             />
           </section>
-          <DateSection
-            buckets={[]}
-            dateRange={dateRange}
-            onDateRangeChange={onDateRangeChange}
-            pending
+        ) : null}
+        {facets !== null && facets.courtTiers.length > 0 ? (
+          <CourtSection
+            facets={facets}
+            onSelect={onSelect}
+            selected={selection.court}
           />
+        ) : null}
+        {/* No source (publisher) section: the court filter already says
+            where a decision comes from, and the publisher is internal. A
+            link that still carries a source keeps working as a removable
+            chip. */}
+        <DateSection
+          buckets={facets?.year ?? []}
+          dateRange={dateRange}
+          onDateRangeChange={onDateRangeChange}
+          pending={rail.type === "pending"}
+        />
+        {rail.type === "pending" ? (
           <section>
             <FilterSectionHeading>{t("common.type")}</FilterSectionHeading>
             <FacetOptionsPending
               groupLabel={t("common.type")}
-              rows={PENDING_SECTION_ROWS}
+              rows={FACET_SECTION_LIMIT}
             />
           </section>
-        </>
-      );
-    case "unavailable":
-      return (
-        <>
-          <section className="flex items-baseline justify-between gap-3">
-            <p className="text-muted-foreground text-xs" role="status">
-              {t("caseLaw.filtersUnavailable")}
-            </p>
-            <Button onClick={rail.onRetry} size="sm" variant="ghost">
-              {t("common.retry")}
-            </Button>
-          </section>
-          <DateSection
-            buckets={[]}
-            dateRange={dateRange}
-            onDateRangeChange={onDateRangeChange}
+        ) : null}
+        {facets === null ? null : (
+          <DecisionTypeFacetSection
+            buckets={facets.decisionType}
+            onSelect={(value) => onSelect("type", value)}
+            selectedValue={selection.type}
           />
-        </>
-      );
-    default:
-      rail satisfies never;
-      return panic("Unhandled filter rail state");
-  }
+        )}
+        {/* One language is the corpus's language, not a choice. */}
+        {facets !== null && facets.language.length > 1 ? (
+          <FacetSection
+            buckets={facets.language}
+            heading={t("common.language")}
+            name="lang"
+            onSelect={(value) => onSelect("lang", value)}
+            selectedValue={selection.lang}
+          />
+        ) : null}
+      </div>
+    </PublicLawFilterPopover>
+  );
 };
 
-const ReadyDecisionFilterSections = ({
-  dateRange,
+/** The counts could not be read: said in place, with a way to read them again. */
+const FacetsUnavailable = ({
+  onRetry,
+  retrying,
+}: {
+  onRetry: () => void;
+  retrying: boolean;
+}) => {
+  const t = useTranslations();
+  return (
+    <RecoverableErrorStatus
+      actions={
+        <Button
+          loading={retrying}
+          onClick={onRetry}
+          size="sm"
+          variant="outline"
+        >
+          {t("common.retry")}
+        </Button>
+      }
+      className="flex flex-col items-start gap-2"
+      message={t("caseLaw.filtersUnavailable")}
+      messageClassName="text-muted-foreground text-xs"
+    />
+  );
+};
+
+const CourtSection = ({
   facets,
-  onDateRangeChange,
   onSelect,
-  selection,
-}: Omit<DecisionFilterPopoverProps, "activeFilterCount" | "rail"> & {
+  selected,
+}: {
   facets: DecisionFilterFacets;
+  onSelect: (key: CaseLawFilterKey, value: string | undefined) => void;
+  selected: string | undefined;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
-
   return (
-    <>
-      {facets.courtTiers.length > 0 && (
-        <section>
-          <FilterSectionHeading>{t("common.court")}</FilterSectionHeading>
-          <SingleCourtFilter
-            collapsedGroups={COLLAPSED_COURT_TIERS}
-            visibleRowLimit={FACET_SECTION_LIMIT}
-            showAllLabel={t("common.showAll")}
-            groups={facets.courtTiers.map(({ courts, tier }) => ({
-              value: tier ?? "untiered",
-              label: tier === null ? null : t(COURT_TIER_LABEL_KEYS[tier]),
-              courts: courts.map((court) => {
-                const badgeText =
-                  court.count === null || court.count === undefined
-                    ? undefined
-                    : (formatFacetCount(
-                        {
-                          ...court,
-                          label: court.label ?? court.value,
-                          count: court.count,
-                        },
-                        format.number,
-                      ) ?? undefined);
-                return {
-                  value: court.value,
-                  label: court.label ?? court.value,
-                  ...(badgeText === undefined ? {} : { badgeText }),
-                };
-              }),
-            }))}
-            selected={selection.court}
-            onChange={(value) => onSelect("court", value)}
-            label={t("common.court")}
-          />
-        </section>
-      )}
-      {/* No source (publisher) section: the court filter already says where
-          a decision comes from, and the publisher is internal. A link that
-          still carries a source keeps working as a removable chip. */}
-      <DateSection
-        buckets={facets.year}
-        dateRange={dateRange}
-        onDateRangeChange={onDateRangeChange}
+    <section>
+      <FilterSectionHeading>{t("common.court")}</FilterSectionHeading>
+      <SingleCourtFilter
+        collapsedGroups={COLLAPSED_COURT_TIERS}
+        visibleRowLimit={FACET_SECTION_LIMIT}
+        showAllLabel={t("common.showAll")}
+        groups={facets.courtTiers.map(({ courts, tier }) => ({
+          value: tier ?? "untiered",
+          label: tier === null ? null : t(COURT_TIER_LABEL_KEYS[tier]),
+          courts: courts.map((court) => {
+            const badgeText =
+              court.count === null || court.count === undefined
+                ? undefined
+                : (formatFacetCount(
+                    {
+                      ...court,
+                      label: court.label ?? court.value,
+                      count: court.count,
+                    },
+                    format.number,
+                  ) ?? undefined);
+            return {
+              value: court.value,
+              label: court.label ?? court.value,
+              ...(badgeText === undefined ? {} : { badgeText }),
+            };
+          }),
+        }))}
+        selected={selected}
+        onChange={(value) => onSelect("court", value)}
+        label={t("common.court")}
       />
-      <DecisionTypeFacetSection
-        buckets={facets.decisionType}
-        onSelect={(value) => onSelect("type", value)}
-        selectedValue={selection.type}
-      />
-      {/* One language is the corpus's language, not a choice. */}
-      {facets.language.length > 1 && (
-        <FacetSection
-          buckets={facets.language}
-          heading={t("common.language")}
-          name="lang"
-          onSelect={(value) => onSelect("lang", value)}
-          selectedValue={selection.lang}
-        />
-      )}
-    </>
+    </section>
   );
 };
 
@@ -298,7 +296,7 @@ const DateSection = ({
       {pending && (
         <FacetOptionsPending
           groupLabel={t("workspaces.views.calendar.year")}
-          rows={PENDING_SECTION_ROWS}
+          rows={YEAR_SECTION_LIMIT}
         />
       )}
       {items.length > 0 && (

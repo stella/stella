@@ -345,7 +345,8 @@ export const LabelFace = ({
 /**
  * One row of a list of choices, as `Label` draws it (its `choice` variant),
  * for a pending list whose options wait on data: the same row box, holding
- * the faces the view draws in place of the control and its caption.
+ * the faces the view draws in place of the control and its caption. It is
+ * no control: it takes no pointer and is hidden from assistive technology.
  */
 export const ChoiceFace = ({
   children,
@@ -355,7 +356,12 @@ export const ChoiceFace = ({
   className?: string | undefined;
 }) => (
   <span
-    className={cn(LABEL_VARIANT_CLASS_NAME.choice, className)}
+    aria-hidden="true"
+    className={cn(
+      LABEL_VARIANT_CLASS_NAME.choice,
+      FACE_UNAVAILABLE_CLASS,
+      className,
+    )}
     data-slot="choice-face"
   >
     {children}

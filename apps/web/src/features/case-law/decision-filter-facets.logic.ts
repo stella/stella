@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
 import { isDecisionTypeKind } from "@stll/api-contract/case-law-decision-types";
@@ -7,6 +9,11 @@ import type {
   CountedSourceFacetBucket,
   FacetSourceBucket,
 } from "@/components/public-law-table/public-law-facets.logic";
+import type {
+  CaseLawBrowseFacets,
+  SearchFacets,
+} from "@/features/case-law/queries/decisions";
+import type { SearchDescriptionState } from "@/features/case-law/search-description-state.logic";
 import type { TranslationKey } from "@/i18n/types";
 
 /**
@@ -212,3 +219,88 @@ export const decisionFilterFacetsFromBrowse = (browse: {
   language: [],
   source: [],
 });
+
+/**
+ * The one place the served facet shapes are read. Two endpoints answer with
+ * facets — a search, which knows what its own result set holds, and the
+ * corpus-wide browse listing, which knows what the jurisdiction holds — and
+ * the filter popover draws one shape, so the difference is resolved here
+ * rather than in the popover's branches.
+ */
+export const decisionFilterFacets = ({
+  browse,
+  search,
+}: {
+  browse: CaseLawBrowseFacets;
+  /** Null while browsing, and for a search that describes nothing. */
+  search: SearchFacets | null;
+}): DecisionFilterFacets =>
+  search === null
+    ? decisionFilterFacetsFromBrowse(browse)
+    : {
+        courtTiers: orderCourtTiers(search.court),
+        year: yearsNewestFirst(search.year),
+        decisionType: search.decisionType,
+        language: search.language,
+        source: search.source,
+      };
+
+/**
+ * What the filter rail can draw. A search's facets come from its own request
+ * beside the page, so the rail has states the results do not. None of them
+ * empties the rail or moves what the reader is using:
+ * - `refreshing`: the previous search's facets stay, dimmed, while this
+ *   search's are read.
+ * - `pending`: the first facets are on their way; the sections are drawn
+ *   with their rows shimmering in.
+ * - `unavailable`: the facets could not be read; the rail says so and offers
+ *   to read them again.
+ */
+export type DecisionFilterRail =
+  | { type: "ready"; facets: DecisionFilterFacets }
+  | { type: "refreshing"; facets: DecisionFilterFacets }
+  | { type: "pending" }
+  | { type: "unavailable"; retrying: boolean; onRetry: () => void };
+
+export const decisionFilterRail = ({
+  browse,
+  description,
+}: {
+  browse: CaseLawBrowseFacets;
+  description: SearchDescriptionState;
+}): DecisionFilterRail => {
+  switch (description.type) {
+    case "browsing":
+      return {
+        type: "ready",
+        facets: decisionFilterFacets({ browse, search: null }),
+      };
+    case "answered":
+      return {
+        type: "ready",
+        facets: decisionFilterFacets({
+          browse,
+          search: description.description.facets,
+        }),
+      };
+    case "refreshing":
+      return {
+        type: "refreshing",
+        facets: decisionFilterFacets({
+          browse,
+          search: description.description.facets,
+        }),
+      };
+    case "pending":
+      return { type: "pending" };
+    case "failed":
+      return {
+        type: "unavailable",
+        retrying: description.retrying,
+        onRetry: description.onRetry,
+      };
+    default:
+      description satisfies never;
+      return panic("Unhandled search description state");
+  }
+};

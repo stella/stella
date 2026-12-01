@@ -553,3 +553,41 @@ describe("a pager over pages addressed by offset", () => {
     );
   });
 });
+
+describe("a pager whose count is on its way", () => {
+  test("holds the window of a long result set, marked pending, and steps on as an uncounted pager does", () => {
+    const pending = publicLawNumberedPagerModel({
+      countPending: true,
+      deepestPage: 10,
+      rest: PUBLIC_LAW_PAGE_REST.more,
+      page: 1,
+      pageSize: 50,
+      total: SEARCH_TOTAL_NOT_COUNTED,
+    });
+    const counted = publicLawNumberedPagerModel({
+      deepestPage: 10,
+      rest: PUBLIC_LAW_PAGE_REST.more,
+      page: 1,
+      pageSize: 50,
+      total: { type: SEARCH_TOTAL_TYPE.ESTIMATE, count: 116_300 },
+    });
+    // The placeholders are the counted pages' shape, so Next does not move
+    // when the count lands on a result set that runs on.
+    expect(pending.items).toEqual(counted.items);
+    expect(pending.pagesPending).toBe(true);
+    expect(pending.nextPage).toBe(2);
+    expect(counted.pagesPending).toBe(false);
+  });
+
+  test("an uncounted pager that waits on nothing offers no numbers", () => {
+    const model = publicLawNumberedPagerModel({
+      deepestPage: 10,
+      rest: PUBLIC_LAW_PAGE_REST.more,
+      page: 3,
+      pageSize: 50,
+      total: SEARCH_TOTAL_NOT_COUNTED,
+    });
+    expect(model.items).toEqual([]);
+    expect(model.pagesPending).toBe(false);
+  });
+});

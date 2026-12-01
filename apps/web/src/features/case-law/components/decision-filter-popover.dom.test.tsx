@@ -8,6 +8,7 @@ const { IntlProvider } = await import("use-intl");
 const { FormattingProvider } = await import("@/i18n/formatting-context");
 const { DecisionFilterPopover } = await import("./decision-filter-popover");
 const { default: messages } = await import("@/i18n/langs/en.json");
+const { panic } = await import("better-result");
 const { unregisterDomEnvironment } =
   await import("@stll/property-testing/dom-environment");
 
@@ -39,31 +40,47 @@ const READY_RAIL: Rail = {
   },
 };
 
+const popover = ({
+  court,
+  rail,
+  selected,
+}: {
+  court: string | undefined;
+  rail: Rail;
+  selected: unknown[];
+}) => (
+  <IntlProvider locale="en" messages={messages}>
+    <FormattingProvider locale="en-US" timeZone="UTC">
+      <DecisionFilterPopover
+        activeFilterCount={court === undefined ? 0 : 1}
+        dateRange={{}}
+        rail={rail}
+        selection={{
+          court,
+          lang: undefined,
+          sourceId: undefined,
+          type: undefined,
+        }}
+        onDateRangeChange={() => {}}
+        onSelect={(key, value) => {
+          selected.push({ key, value });
+        }}
+      />
+    </FormattingProvider>
+  </IntlProvider>
+);
+
 const renderFilter = (court?: string, rail: Rail = READY_RAIL) => {
   const selected: unknown[] = [];
-  const rendered = render(
-    <IntlProvider locale="en" messages={messages}>
-      <FormattingProvider locale="en-US" timeZone="UTC">
-        <DecisionFilterPopover
-          activeFilterCount={court === undefined ? 0 : 1}
-          dateRange={{}}
-          rail={rail}
-          selection={{
-            court,
-            lang: undefined,
-            sourceId: undefined,
-            type: undefined,
-          }}
-          onDateRangeChange={() => {}}
-          onSelect={(key, value) => {
-            selected.push({ key, value });
-          }}
-        />
-      </FormattingProvider>
-    </IntlProvider>,
-  );
+  const rendered = render(popover({ court, rail, selected }));
   fireEvent.click(rendered.getByRole("button", { name: /^Filters/u }));
-  return { ...rendered, selected };
+  return {
+    ...rendered,
+    selected,
+    rerenderWith: (next: Rail) => {
+      rendered.rerender(popover({ court, rail: next, selected }));
+    },
+  };
 };
 
 test("the web court list retains collapsed tiers, row limits and show-all without an inner search or scroll box", () => {
@@ -117,17 +134,53 @@ test("a rail whose counts are on their way draws its sections, shimmering, and k
 
 test("a rail whose counts could not be read says so and reads them again on retry", () => {
   let retries = 0;
+  const onRetry = () => {
+    retries += 1;
+  };
   const view = renderFilter(undefined, {
     type: "unavailable",
-    onRetry: () => {
-      retries += 1;
-    },
+    retrying: false,
+    onRetry,
   });
-  expect(view.getByRole("status").textContent).toBe(
-    messages.caseLaw.filtersUnavailable,
-  );
+  const alert = view.getByRole("alert");
+  expect(alert.textContent).toContain(messages.caseLaw.filtersUnavailable);
   expect(view.queryByRole("list", { name: "Court" })).toBeNull();
   expect(view.getByText("Date")).toBeTruthy();
-  fireEvent.click(view.getByRole("button", { name: messages.common.retry }));
+  const retry = view.getByRole("button", { name: messages.common.retry });
+  fireEvent.click(retry);
   expect(retries).toBe(1);
+  // While the retry is on its way, the button says so.
+  view.rerenderWith({ type: "unavailable", retrying: true, onRetry });
+  expect(
+    view
+      .getByRole("button", { name: messages.common.retry })
+      .getAttribute("aria-busy"),
+  ).toBe("true");
+});
+
+test("a filter chosen with the rail open keeps the rail's state while the new counts are read", () => {
+  const view = renderFilter();
+  fireEvent.click(view.getByRole("button", { name: "Other courts" }));
+  const list = view.getByRole("list", { name: "Other courts" });
+  fireEvent.click(view.getByRole("button", { name: "Show all" }));
+  const radio = within(list).getByRole("radio", { name: /^Court 12\b/u });
+  radio.focus();
+  const date = view.getByText("Date").closest("section");
+
+  // The new search's counts are on their way: the previous ones stay, dimmed.
+  view.rerenderWith({
+    type: "refreshing",
+    facets: READY_RAIL.type === "ready" ? READY_RAIL.facets : panic("ready"),
+  });
+  expect(radio.isConnected).toBe(true);
+  expect(radio.ownerDocument.activeElement).toBe(radio);
+  expect(within(list).getAllByRole("radio")).toHaveLength(12);
+  expect(view.getByText("Date").closest("section")).toBe(date);
+  expect(list.closest("[aria-busy='true']")).not.toBeNull();
+
+  // They land: the same tree, no longer busy.
+  view.rerenderWith(READY_RAIL);
+  expect(radio.isConnected).toBe(true);
+  expect(view.getByText("Date").closest("section")).toBe(date);
+  expect(list.closest("[aria-busy='true']")).toBeNull();
 });
