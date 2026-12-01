@@ -177,7 +177,7 @@ true satisfies Exclude<keyof ChatMessageMetadata, DecidedMetadata> extends never
 
 const copyMetadata = <K extends keyof ChatMessageMetadata>(
   target: ChatMessageMetadata,
-  source: ChatMessageMetadata,
+  source: Pick<ChatMessageMetadata, K>,
   key: K,
 ): void => {
   if (source[key] !== undefined) {

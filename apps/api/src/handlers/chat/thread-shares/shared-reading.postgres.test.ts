@@ -24,6 +24,7 @@ import {
 } from "@/api/handlers/chat/chat-message-parts";
 import { createForkThread } from "@/api/handlers/chat/fork/create";
 import { createLocalRunStepContent } from "@/api/handlers/chat/local-run-step-content";
+import { encodeMessagePageCursor } from "@/api/handlers/chat/message-page";
 import getMessages from "@/api/handlers/chat/messages/list";
 import getOlderMessages from "@/api/handlers/chat/older-messages/list";
 import getThreads from "@/api/handlers/chat/threads/list";
@@ -531,7 +532,11 @@ if (!databaseUrl || !runPostgresTests) {
             messages: [
               expect.objectContaining({
                 parts: expect.arrayContaining([
-                  expect.objectContaining({ placeholder: PLACEHOLDER }),
+                  expect.objectContaining({
+                    metadata: expect.objectContaining({
+                      placeholder: PLACEHOLDER,
+                    }),
+                  }),
                 ]),
               }),
               expect.objectContaining({ id: thread.answerId }),
@@ -688,7 +693,7 @@ if (!databaseUrl || !runPostgresTests) {
                 params: { threadId: thread.threadId },
                 query: {
                   workspaceId: thread.workspaceId,
-                  before: thread.answerId,
+                  before: encodeMessagePageCursor(thread.answerId),
                 },
               },
             ),
