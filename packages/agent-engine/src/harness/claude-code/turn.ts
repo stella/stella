@@ -431,7 +431,16 @@ type ClaudeCodeTurnSessionOptions = {
   approvedPlanMode: string | null;
   /** The process's background work at the turn's end. */
   background: HarnessTurnBackground<ClaudeCliClient>;
+  /**
+   * A completion's turn: the CLI answers through its structured output
+   * tool, so a successful result's `structured_output` is the turn's final
+   * message, sent as its text. Absent for a chat turn.
+   */
+  structuredAnswer?: boolean;
 };
+
+/** The message id a completion's structured answer is sent under. */
+const STRUCTURED_ANSWER_MESSAGE_ID = "structured-output";
 
 /**
  * The tool name the CLI asks with when a sandboxed command reaches a host its
@@ -494,6 +503,7 @@ export class ClaudeCodeTurnSession {
   private readonly stellaServer: string;
   private readonly sandboxNetworkHosts: ReadonlySet<string>;
   private readonly approvedPlanMode: string | null;
+  private readonly structuredAnswer: boolean;
   private readonly detached: Detached;
 
   constructor({
@@ -503,6 +513,7 @@ export class ClaudeCodeTurnSession {
     sandboxNetworkHosts,
     approvedPlanMode,
     background,
+    structuredAnswer = false,
   }: ClaudeCodeTurnSessionOptions) {
     this.lifecycle = new HarnessTurnLifecycle({
       gracePeriodMs,
@@ -513,6 +524,7 @@ export class ClaudeCodeTurnSession {
     this.stellaServer = stellaServer;
     this.sandboxNetworkHosts = sandboxNetworkHosts;
     this.approvedPlanMode = approvedPlanMode;
+    this.structuredAnswer = structuredAnswer;
     this.detached = detached;
   }
 
@@ -1264,6 +1276,19 @@ export class ClaudeCodeTurnSession {
           this.completeHeld();
         }, this.lifecycle.gracePeriodMs);
         return;
+      }
+      if (this.structuredAnswer && parsed.structured_output !== undefined) {
+        const text = JSON.stringify(parsed.structured_output);
+        this.emit({
+          type: "text.delta",
+          messageId: STRUCTURED_ANSWER_MESSAGE_ID,
+          delta: text,
+        });
+        this.emit({
+          type: "text.completed",
+          messageId: STRUCTURED_ANSWER_MESSAGE_ID,
+          text,
+        });
       }
       this.emit({
         type: "turn.completed",
