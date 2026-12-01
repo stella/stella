@@ -278,7 +278,7 @@ describe("SSR admission", () => {
         rss: 600_000_000,
         heapUsed: 300_000_000,
       },
-      expect.objectContaining({ route: "/workspaces" }),
+      expect.objectContaining({ route: "/other" }),
     ]);
     expect(lines.join("")).not.toContain("private");
     expect(lines.join("")).not.toContain("fixture-act");
@@ -290,7 +290,9 @@ describe("SSR admission", () => {
       "/law/svk/statutes",
     );
     expect(renderFamily("/law/cze/cases/nss/fixture")).toBe("/law/cze/cases");
-    expect(renderFamily("/workspaces/0f8a2c4e")).toBe("/workspaces");
+    expect(renderFamily("/law/cases")).toBe("/law/cases");
+    expect(renderFamily("/law")).toBe("/law");
+    expect(renderFamily("/workspaces/0f8a2c4e")).toBe("/other");
     for (const [typed, family] of [
       ["/jan.novak@example.cz", "/other"],
       ["/law/jan.novak@example.cz/statutes", "/law/other"],

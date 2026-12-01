@@ -51,10 +51,10 @@ export const DEFAULT_SINGLE_FLIGHT_LIMITS: SingleFlightLimits = {
 
 // The request inputs an anonymous document's render reads, and the ones a
 // shared cache keys it by (`Vary: Accept-Language, Cookie`; no cookie here).
-const SHARED_VARY = new Set(["accept-language", "cookie"]);
+const SHARED_VARY: readonly string[] = ["accept-language", "cookie"];
 
 /** The flight a request may share, or null when it must render on its own. */
-export const shareKeyFor = (request: Request): string | null => {
+const shareKeyFor = (request: Request): string | null => {
   if (request.method !== "GET" || !isAnonymousRequest(request)) {
     return null;
   }
@@ -79,19 +79,19 @@ export const shareKeyFor = (request: Request): string | null => {
  * request for a few seconds), `waiters` (a redirect or a 404, the same for
  * everyone, which only the waiters of this render receive), or `none`.
  */
-export type ResponseSharing = "keep" | "waiters" | "none";
+type ResponseSharing = "keep" | "waiters" | "none";
 
 const isRedirect = (status: number) => status >= 300 && status < 400;
 const NOT_FOUND_STATUS = 404;
 
-export const responseSharing = (response: Response): ResponseSharing => {
+const responseSharing = (response: Response): ResponseSharing => {
   const vary = response.headers.get("vary");
   const varies =
     vary
       ?.split(",")
       .map((name) => name.trim().toLowerCase())
       .filter((name) => name !== "")
-      .some((name) => !SHARED_VARY.has(name)) ?? false;
+      .some((name) => !SHARED_VARY.includes(name)) ?? false;
   if (response.headers.has("set-cookie") || varies) {
     return "none";
   }
@@ -125,7 +125,7 @@ type Flight = {
   outcome: Promise<FlightOutcome>;
 };
 
-export type SingleFlightState = {
+type SingleFlightState = {
   flights: number;
   waiters: number;
   tailDocuments: number;
@@ -166,6 +166,14 @@ const responseFrom = (
     headers,
   });
 };
+
+// A redirect may have no body; its waiters receive the same empty one.
+const emptyBody = () =>
+  new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.close();
+    },
+  });
 
 const joinChunks = (chunks: readonly Uint8Array[], size: number) => {
   const bytes = new Uint8Array(size);
@@ -248,7 +256,7 @@ export const createSingleFlight = ({
   ): Promise<FlightOutcome> => {
     const chunks: Uint8Array[] = [];
     let size = 0;
-    for await (const chunk of body ?? []) {
+    for await (const chunk of body ?? emptyBody()) {
       size += chunk.byteLength;
       if (size > limits.maxBufferBytes) {
         // Leaving the loop cancels this copy; the leader's copy goes on.

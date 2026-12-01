@@ -1,8 +1,6 @@
 import { Result, TaggedError } from "better-result";
 import * as v from "valibot";
 
-import { WEB_ROUTE_TEMPLATES } from "@/route-templates.gen";
-
 import { isAnonymousRequest } from "./anonymous-request";
 
 /**
@@ -526,35 +524,17 @@ export const createSsrRefusalLog = ({
   };
 };
 
-const routeSegments = WEB_ROUTE_TEMPLATES.map((template) =>
-  template.split("/").filter((segment) => segment !== ""),
-);
-const isStatic = (segment: string | undefined): segment is string =>
-  segment !== undefined && !segment.startsWith("$") && !segment.startsWith("{");
-// The first segments the app has routes for, and the static second segments
-// and per-country kinds under `/law`.
-const KNOWN_FIRST = new Set(
-  routeSegments.map((segments) => segments[0]).filter(isStatic),
-);
-const LAW_STATIC = new Set(
-  routeSegments
-    .filter((segments) => segments[0] === "law")
-    .map((segments) => segments[1])
-    .filter(isStatic),
-);
-const LAW_KINDS = new Set(
-  routeSegments
-    .filter((segments) => segments[0] === "law" && segments[1] === "$country")
-    .map((segments) => segments[2])
-    .filter(isStatic),
-);
+// The public law sections and per-country kinds a logged path may name;
+// every other address logs as one family.
+const LAW_SECTIONS: readonly string[] = ["cases", "coverage"];
+const LAW_KINDS: readonly string[] = ["cases", "courts", "statutes"];
 const COUNTRY_SEGMENT = /^[a-z]{3}$/u;
 
 /**
- * The family a path belongs to, for logs, from a closed set: a known first
- * segment, and under `/law` a known section or a three-letter country with
- * a known kind (`/law/svk/statutes`). Anything else is `other`, so a log
- * never carries text a caller typed into an address.
+ * The family a path belongs to, for logs, from a closed set: under `/law` a
+ * known section or a three-letter country with a known kind
+ * (`/law/svk/statutes`), `/` for the home page, and `/other` for any other
+ * address, so a log never carries text a caller typed into an address.
  */
 export const renderFamily = (pathname: string): string => {
   const [first, second, third] = pathname
@@ -563,13 +543,13 @@ export const renderFamily = (pathname: string): string => {
   if (first === undefined) {
     return "/";
   }
-  if (!KNOWN_FIRST.has(first)) {
+  if (first !== "law") {
     return "/other";
   }
-  if (first !== "law" || second === undefined) {
-    return `/${first}`;
+  if (second === undefined) {
+    return "/law";
   }
-  if (LAW_STATIC.has(second)) {
+  if (LAW_SECTIONS.includes(second)) {
     return `/law/${second}`;
   }
   if (!COUNTRY_SEGMENT.test(second)) {
@@ -578,12 +558,12 @@ export const renderFamily = (pathname: string): string => {
   if (third === undefined) {
     return `/law/${second}`;
   }
-  return `/law/${second}/${LAW_KINDS.has(third) ? third : "other"}`;
+  return `/law/${second}/${LAW_KINDS.includes(third) ? third : "other"}`;
 };
 
 /** A render at least this slow or this large is logged when it ends. */
-export const SLOW_RENDER_MS = 500;
-export const LARGE_RENDER_BYTES = 1024 * 1024;
+const SLOW_RENDER_MS = 500;
+const LARGE_RENDER_BYTES = 1024 * 1024;
 
 type RenderReportLogOptions = {
   writeDiagnostic: (line: string) => void;
