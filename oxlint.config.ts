@@ -5813,6 +5813,7 @@ const config = defineConfig({
         "apps/api/src/handlers/case-law/ingestion/parsers/**/*.ts",
         "apps/api/src/handlers/case-law/ingestion/adapters/**/*.ts",
         "packages/case-law-adapters/src/**/*.ts",
+        "packages/case-law-parsers/src/**/*.ts",
         "apps/api/src/lib/legal-search/parsers/**/*.ts",
         ".oxlint-plugins/__fixtures__/no-raw-parser-html.fixture.ts",
       ],
