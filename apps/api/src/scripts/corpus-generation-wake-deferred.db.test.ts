@@ -3,13 +3,21 @@
  * states the append walk would take but for a settlement bound an earlier
  * release queued them at, in batches, prints the same count and ids digest
  * before and after, reruns as a no-op, and refuses a generation whose hits
- * do not carry their revision. Rows a writer holds are passed over; that
+ * do not carry their revision. With `--results-out` a dry run writes every
+ * owed id to a new private file whose ids digest to the printed digest, an
+ * existing file is refused before anything is read, and ids read page by
+ * page join into the same digest. Rows a writer holds are passed over; that
  * takes a second connection and runs against PostgreSQL in
  * `corpus-index-projection-append-behind-cleanup.postgres.test.ts`.
  */
 import { panic, Result } from "better-result";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { drizzle } from "drizzle-orm/pglite";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
+import { sha256Hex } from "@stll/sha256/bun";
 
 import type { Transaction } from "@/api/db/root";
 import {
@@ -19,7 +27,13 @@ import {
 import {
   CORPUS_INDEX_MANIFESTS,
   corpusIndexManifestDigest,
+  corpusIndexRevisionRetrieval,
 } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  type DeferredWakeTarget,
+  readDeferredAppendStateIdsTx,
+  readDeferredAppendStatesTx,
+} from "@/api/lib/legal-search/corpus-index-projection-deferred-wake";
 import {
   runCorpusGenerationCommand,
   type WithCorpusDatabase,
@@ -48,6 +62,9 @@ const ROLE = {
   queryOnly: 8,
   twoDeleting: 9,
   namedLive: 10,
+  namedBesideDeleting: 11,
+  twoCommitted: 12,
+  namedBesideCommitted: 13,
 } as const;
 type Role = keyof typeof ROLE;
 
@@ -344,7 +361,8 @@ const seed = async () => {
        '2026-08-01', ${FUTURE})`,
     [STORED, entity("converged", 1), indexOf(STORED), revision("converged", 1)],
   );
-  // Untouched: two revisions being deleted at once hold the append.
+  // Untouched: two revisions whose deletes are not committed yet hold the
+  // append.
   await insertState({
     generation: STORED,
     role: "twoDeleting",
@@ -355,7 +373,7 @@ const seed = async () => {
     generation: STORED,
     role: "twoDeleting",
     n: 1,
-    status: "cleanup_committed",
+    status: "cleanup_pending",
   });
   await insertRevision({
     generation: STORED,
@@ -364,7 +382,8 @@ const seed = async () => {
     status: "cleanup_pending",
     id: revision("twoDeleting", 2),
   });
-  // Untouched: a state that still names a live copy waits for it.
+  // Woken: a state that still names a live copy; its replacement is
+  // appended beside it, and the replacement's proof retires it.
   await insertRevision({
     generation: STORED,
     role: "namedLive",
@@ -381,6 +400,90 @@ const seed = async () => {
        'eligible', 'upsert', 1, $4, lpad('1', 64, '0'), $3, '2026-08-01',
        '2026-08-01', ${FUTURE})`,
     [STORED, entity("namedLive", 1), indexOf(STORED), revision("namedLive", 1)],
+  );
+  // Woken: two revisions under committed deletes no longer hold the append.
+  await insertState({
+    generation: STORED,
+    role: "twoCommitted",
+    n: 1,
+    queuedAt: FUTURE,
+  });
+  await insertRevision({
+    generation: STORED,
+    role: "twoCommitted",
+    n: 1,
+    status: "cleanup_committed",
+  });
+  await insertRevision({
+    generation: STORED,
+    role: "twoCommitted",
+    n: 1,
+    status: "cleanup_committed",
+    id: revision("twoCommitted", 2),
+  });
+  // Woken: a named live copy beside a revision under a committed delete.
+  await insertRevision({
+    generation: STORED,
+    role: "namedBesideCommitted",
+    n: 1,
+    status: "applied",
+  });
+  await insertRevision({
+    generation: STORED,
+    role: "namedBesideCommitted",
+    n: 1,
+    status: "cleanup_committed",
+    id: revision("namedBesideCommitted", 2),
+    epoch: 3,
+  });
+  await run(
+    `INSERT INTO corpus_index_projection_states
+       (family, generation, entity_id, desired_action, desired_epoch,
+        desired_fingerprint, desired_index_id, work_status, applied_action,
+        applied_epoch, applied_revision, applied_fingerprint, applied_index_id,
+        applied_at, created_at, updated_at)
+     VALUES ('case_law', $1, $2, 'upsert', 2, lpad('2', 64, '0'), $3,
+       'eligible', 'upsert', 1, $4, lpad('1', 64, '0'), $3, '2026-08-01',
+       '2026-08-01', ${FUTURE})`,
+    [
+      STORED,
+      entity("namedBesideCommitted", 1),
+      indexOf(STORED),
+      revision("namedBesideCommitted", 1),
+    ],
+  );
+  // Untouched: a named live copy beside a revision whose delete is not
+  // committed yet; the replacement's proof would leave two older copies the
+  // engine may still hold whole, so it waits.
+  await insertRevision({
+    generation: STORED,
+    role: "namedBesideDeleting",
+    n: 1,
+    status: "applied",
+  });
+  await insertRevision({
+    generation: STORED,
+    role: "namedBesideDeleting",
+    n: 1,
+    status: "cleanup_pending",
+    id: revision("namedBesideDeleting", 2),
+    epoch: 3,
+  });
+  await run(
+    `INSERT INTO corpus_index_projection_states
+       (family, generation, entity_id, desired_action, desired_epoch,
+        desired_fingerprint, desired_index_id, work_status, applied_action,
+        applied_epoch, applied_revision, applied_fingerprint, applied_index_id,
+        applied_at, created_at, updated_at)
+     VALUES ('case_law', $1, $2, 'upsert', 2, lpad('2', 64, '0'), $3,
+       'eligible', 'upsert', 1, $4, lpad('1', 64, '0'), $3, '2026-08-01',
+       '2026-08-01', ${FUTURE})`,
+    [
+      STORED,
+      entity("namedBesideDeleting", 1),
+      indexOf(STORED),
+      revision("namedBesideDeleting", 1),
+    ],
   );
   // Untouched: a query-only generation still waits for the delete.
   await insertState({
@@ -424,6 +527,9 @@ const WOKEN = new Set([
   ),
   entity("noRevision", 1),
   entity("deleting", 1),
+  entity("namedLive", 1),
+  entity("twoCommitted", 1),
+  entity("namedBesideCommitted", 1),
 ]);
 
 const IDS_SHA256 = /ids sha256 (?<digest>[0-9a-f]{64})/u;
@@ -489,4 +595,117 @@ test("a generation whose hits do not carry their revision is refused", async () 
   expect(refused.code).toBe(1);
   expect(refused.err).toContain("does not store its revision");
   expect(await queuedAt()).toEqual(before);
+});
+
+/** A fresh directory for receipts, removed after `work`. */
+const withReceiptDirectory = async (
+  work: (directory: string) => Promise<void>,
+) => {
+  const directory = await mkdtemp(
+    path.join(tmpdir(), "wake-deferred-receipt-"),
+  );
+  try {
+    await work(directory);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+};
+
+test("a dry run with --results-out writes every owed id to a new private file whose digest matches the count", async () => {
+  await seed();
+  const before = await queuedAt();
+  await withReceiptDirectory(async (directory) => {
+    const receipt = path.join(directory, "owed.jsonl");
+    const dryRun = await wake([
+      "--generation",
+      STORED,
+      "--dry-run",
+      "--results-out",
+      receipt,
+    ]);
+    expect({ code: dryRun.code, err: dryRun.err }).toEqual({
+      code: 0,
+      err: "",
+    });
+    expect(dryRun.out).toContain(
+      `receipt: ${String(WOKEN.size)} owed state id(s) written to ${receipt}`,
+    );
+    // The receipt's ids digest to the count's digest.
+    const [owedDigest, receiptDigest] = digestsOf(dryRun.out);
+    expect(receiptDigest).toBe(owedDigest);
+    const rows = (await readFile(receipt, "utf-8"))
+      .split("\n")
+      .filter((line) => line.length > 0)
+      .map((line): unknown => JSON.parse(line));
+    expect(rows).toEqual(
+      [...WOKEN].toSorted().map((entityId) => ({
+        family: "case_law",
+        generation: STORED,
+        entityId,
+      })),
+    );
+    expect((await stat(receipt)).mode.toString(8).slice(-3)).toBe("600");
+  });
+  expect(await queuedAt()).toEqual(before);
+});
+
+test("an existing --results-out file is refused before anything is read or woken", async () => {
+  await seed();
+  const before = await queuedAt();
+  await withReceiptDirectory(async (directory) => {
+    const receipt = path.join(directory, "owed.jsonl");
+    await writeFile(receipt, "an earlier run\n");
+    const refused = await wake([
+      "--generation",
+      STORED,
+      "--apply",
+      "--results-out",
+      receipt,
+    ]);
+    expect(refused.code).toBe(1);
+    expect(refused.err).toContain(
+      "a receipt is never written over or appended to an existing file",
+    );
+    expect(refused.out).not.toContain("owed:");
+    expect(await readFile(receipt, "utf-8")).toBe("an earlier run\n");
+  });
+  expect(await queuedAt()).toEqual(before);
+});
+
+test("owed ids read page by page join into the count's digest", async () => {
+  await seed();
+  const retrieval = corpusIndexRevisionRetrieval(
+    CORPUS_INDEX_MANIFESTS[STORED],
+  );
+  const target: DeferredWakeTarget = {
+    family: "case_law",
+    generation: STORED,
+    retrieval:
+      retrieval.type === "stored"
+        ? retrieval
+        : panic(`${STORED} does not store its revision`),
+  };
+  const read = await rootHandle().transaction(async (tx) => {
+    const pages = async (
+      after: string | null,
+      ids: string[],
+    ): Promise<string[]> => {
+      const page = await readDeferredAppendStateIdsTx(tx, target, {
+        after,
+        limit: 100,
+      });
+      const all = [...ids, ...page];
+      const last = page.at(-1);
+      return page.length < 100 || last === undefined
+        ? all
+        : await pages(last, all);
+    };
+    return {
+      states: await readDeferredAppendStatesTx(tx, target),
+      ids: await pages(null, []),
+    };
+  });
+  expect(read.ids).toEqual([...WOKEN].toSorted());
+  expect(read.states.count).toBe(WOKEN.size);
+  expect(sha256Hex(read.ids.join(","))).toBe(read.states.idsSha256);
 });

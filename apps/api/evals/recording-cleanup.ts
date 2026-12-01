@@ -143,7 +143,7 @@ for (const target of resolveModelTargets(models)) {
   }
   console.log(`## ${target.id}\n`);
   for (const sample of samples) {
-    const record = await runSample(target.id, target.orgAIConfig, sample);
+    const record = await runSample(target.id, target.model.orgAIConfig, sample);
     records.push(record);
     console.log(
       `### ${sample.id} (${record.outcome}, ${String(record.latencyMs)} ms)\n`,

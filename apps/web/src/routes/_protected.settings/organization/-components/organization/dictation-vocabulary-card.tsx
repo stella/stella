@@ -9,7 +9,10 @@ import { panic, Result } from "better-result";
 import { useDebounce } from "use-debounce";
 import { useTranslations } from "use-intl";
 
-import { readDictationTerm } from "@stll/api-contract/dictation-vocabulary";
+import {
+  dictationTermFileText,
+  readDictationTerm,
+} from "@stll/api-contract/dictation-vocabulary";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { Checkbox } from "@stll/ui/checkbox";
@@ -124,9 +127,16 @@ export const DictationVocabularyCard = () => {
       return;
     }
     downloadFile(
-      new Blob([exported.value.join("\n")], {
-        type: "text/plain;charset=utf-8",
-      }),
+      new Blob(
+        [
+          dictationTermFileText(
+            // An organization's words have no misheard forms.
+            exported.value.map((word) => ({ word, misheard: [] })),
+            "text",
+          ),
+        ],
+        { type: "text/plain;charset=utf-8" },
+      ),
       t("settings.organization.dictation.exportFileName"),
     );
   };

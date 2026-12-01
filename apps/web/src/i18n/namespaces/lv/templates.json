@@ -287,7 +287,6 @@
       "startFailed": "Neizdevās palaist darbplūsmu.",
       "started": "Darbplūsma palaista",
       "starting": "Notiek darbplūsmas palaišana…",
-      "stepProgress": "{current}. solis no {total}",
       "tooManyInputDocuments": "Atlasiet ne vairāk kā {max} dokumentus, lai palaistu šo darbplūsmu."
     },
     "saveFailed": "Neizdevās saglabāt darbplūsmu.",

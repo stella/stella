@@ -73,6 +73,7 @@ const prefill = ({
     },
     sellerSource: "default",
     issueBlockers: [],
+    clientId: null,
     buyer: {
       buyerName: "Invoice client",
       buyerRegistrationId: null,

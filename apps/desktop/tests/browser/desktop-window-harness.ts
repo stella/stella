@@ -265,6 +265,7 @@ const openWindow = async (
             ["dictation_set_enabled", "enabled", "enabled"],
             ["dictation_set_cleanup", "enabled", "cleanup"],
             ["dictation_set_cleanup_style", "style", "cleanupStyle"],
+            ["dictation_set_citation_form", "form", "citationForm"],
             ["dictation_set_translate_to", "language", "translateTo"],
             [
               "dictation_set_cleanup_instructions",
@@ -275,6 +276,7 @@ const openWindow = async (
             ["dictation_set_sounds", "enabled", "sounds"],
             ["dictation_set_retype_shortcut", "enabled", "retypeShortcut"],
             ["dictation_set_while_dictating", "choice", "whileDictating"],
+            ["dictation_set_key_mode", "keyMode", "keyMode"],
             ["dictation_set_speakers_only", "enabled", "speakersOnly"],
             ["dictation_set_fix_shortcut", "enabled", "fixShortcut"],
             ["dictation_set_share_window_title", "enabled", "shareWindowTitle"],
@@ -283,6 +285,7 @@ const openWindow = async (
               "enabled",
               "shareTextBeforeCursor",
             ],
+            ["dictation_set_learn_from_edits", "choice", "learnFromEdits"],
             ["dictation_set_destination", "destination", "destination"],
             ["dictation_set_cloud_model", "modelId", "cloudModel"],
             ["dictation_set_custom_words", "words", "customWords"],
@@ -292,6 +295,36 @@ const openWindow = async (
           command,
           (args: Record<string, unknown>) => {
             data.dictation = { ...data.dictation, [field]: args[argument] };
+            return data.dictation;
+          },
+        ]),
+      ),
+      // The native side answers the choice with the built-in phrases it
+      // keeps offering.
+      ...Object.fromEntries(
+        (
+          [
+            ["dictation_set_stop_phrases", "stopPhrases"],
+            ["dictation_set_instruction_phrases", "instructionPhrases"],
+          ] as const
+        ).map(([command, field]) => [
+          command,
+          (args: Record<string, unknown>) => {
+            const current = data.dictation[field];
+            const choice = args["choice"];
+            if (
+              typeof current !== "object" ||
+              current === null ||
+              !("builtIn" in current) ||
+              typeof choice !== "object" ||
+              choice === null
+            ) {
+              return null;
+            }
+            data.dictation = {
+              ...data.dictation,
+              [field]: { ...choice, builtIn: current.builtIn },
+            };
             return data.dictation;
           },
         ]),
@@ -314,6 +347,7 @@ const openWindow = async (
       // app names only. Written out here, as the handlers run in the page.
       activity_get_setup: () =>
         ({
+          browserTitlesManaged: false,
           captureDetails: false,
           detailsAccess: "disabled",
           detectCalls: true,
@@ -492,11 +526,13 @@ export const openSettingsWindow = async (
   if (tab === "dictation") {
     const pane = page.locator("[data-slot=settings-page]");
     await expect(pane.getByRole("alert")).toBeVisible();
-    // Sounds, only through speakers, typing the last dictation again,
-    // fixing it, cleanup and both of its context switches, all switchable.
+    // Finishing by voice, sounds, only through speakers, typing the last
+    // dictation again, fixing it, citations, cleanup, instructions by voice,
+    // both of cleanup's context switches and learning from edits, all
+    // switchable.
     await expect(
       pane.locator("[data-slot=settings-row] [role=switch]"),
-    ).toHaveCount(7);
+    ).toHaveCount(11);
     await expect(
       pane.locator("[data-slot=settings-row][data-disabled]"),
     ).toHaveCount(0);

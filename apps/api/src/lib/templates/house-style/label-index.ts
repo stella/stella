@@ -77,6 +77,10 @@ export type LabelIndex = {
   usesSectionSign: boolean;
   /** Paragraph blocks of a table of contents; they repeat every heading. */
   contentsBlockIds: ReadonlySet<string>;
+  /** Those of them that belong to a table of contents behind the first: a
+   *  part's own contents (a section that lists its clauses), which no
+   *  contents of a template stands in for. */
+  localContentsBlockIds: ReadonlySet<string>;
   /** The column of each block of a document that runs in parallel columns;
    *  empty for any other document. */
   columnByBlockId: ReadonlyMap<string, number>;
@@ -85,6 +89,10 @@ export type LabelIndex = {
    *  (`Article 4` of a model contract behind an agreement): the label is
    *  the heading's own name, no citation of another provision. */
   ownLabelLengths: ReadonlyMap<string, number>;
+  /** Headings that name a part of the document above its articles
+   *  (`IV. Short form Terms` over `4 The Buyer's obligations`); they head
+   *  no article. */
+  partHeadingBlockIds: ReadonlySet<string>;
 };
 
 const HEADING_TITLE_MAX = 160;
@@ -103,8 +111,119 @@ const ANNEX_LIST_INTRO =
   /(?:příloh|annex|schedule|appendi|exhibit|anlage|anhang|anhänge)[^.]{0,80}:[ \u00A0]*$/iu;
 
 /** A line that heads a table of contents and says nothing else. */
-const CONTENTS_CAPTION =
-  /^(?:obsah|contents?|table of contents?|inhalt|inhaltsverzeichnis)[ \u00A0]*:?$/iu;
+export const CONTENTS_CAPTION =
+  /^(?:obsah|contents?|table of contents?|inhalt|inhaltsverzeichnis|tartalom(?:jegyzék)?|spis treści)[ \u00A0]*:?$/iu;
+
+/** The longest caption of a group of lines inside a table of contents. */
+const CONTENTS_GROUP_MAX = 40;
+
+/** The column heads over the lines of a table of contents: `Clause⇥Page`. */
+const CONTENTS_COLUMNS =
+  /^[\p{L} .]{1,24}\t+(?:page|pages|strana|str\.|seite|s\.)[ \u00A0]*$/iu;
+
+/** A line that only rules a caption off from its lines: `______`. */
+const CONTENTS_RULE = /^[-_–—=.·*  ]{3,}$/u;
+
+/** One column head alone over the lines of a table of contents: `CLAUSE`. */
+const CONTENTS_COLUMN =
+  /^(?:clauses?|sections?|articles?|paragraphs?|pages?|článek|články|strana|abschnitt|artikel|seite)$/iu;
+
+/** A drafting note to whoever fills the document in (`NB: update this
+ *  table …`, `[Note: …]`): it may stand between a caption and its lines. */
+const DRAFTING_NOTE =
+  /^(?:\[[^\]]*\]$|n\.?[  ]?b(?:\.|[  ]*:)|note[  ]*:|pozn(?:ámka)?[  ]*[.:]|hinweis[  ]*:|anm(?:erkung)?[  ]*[.:])/isu;
+
+/** Of the lines with text in front of a table of contents, the caption and
+ *  the column heads that head it, nearest first. A rule or a column head
+ *  alone between them goes with them; a drafting note stays where it is,
+ *  as part of the text. */
+const contentsHeadsOf = (lines: readonly DocxBlock[]): DocxBlock[] => {
+  const heads: DocxBlock[] = [];
+  /** Rules and lone column heads since the last head: they go only with a
+   *  caption or column heads further up, never on their own. */
+  let between: DocxBlock[] = [];
+  let noted = false;
+  for (const line of lines.toReversed()) {
+    const text = line.text.trim();
+    const columns = CONTENTS_COLUMNS.test(text);
+    if (columns || CONTENTS_CAPTION.test(text)) {
+      heads.push(...between, line);
+      between = [];
+      if (!columns) {
+        break;
+      }
+    } else if (CONTENTS_RULE.test(text) || CONTENTS_COLUMN.test(text)) {
+      between.push(line);
+    } else if (!noted && DRAFTING_NOTE.test(text)) {
+      noted = true;
+    } else {
+      break;
+    }
+  }
+  return heads;
+};
+
+/**
+ * The caption of a group of lines inside a table of contents: the one short
+ * line between two runs of its lines (`Schedule` over the schedules), which
+ * is neither a heading nor the caption of contents of its own.
+ */
+const groupCaptionOf = (lines: readonly DocxBlock[]): DocxBlock | null => {
+  const [line] = lines;
+  return lines.length === 1 &&
+    line !== undefined &&
+    !isHeadingStyled(line) &&
+    line.pageBreakBefore === undefined &&
+    line.text.trim().length <= CONTENTS_GROUP_MAX &&
+    !CONTENTS_CAPTION.test(line.text.trim())
+    ? line
+    : null;
+};
+
+/**
+ * The lines of the source's tables of contents, with the caption and the
+ * column heads over each (alone they head nothing) and a short caption
+ * between two runs of its lines (`Schedule` over the schedules).
+ */
+const contentsBlockIdsOf = (
+  blocks: readonly DocxBlock[],
+): { all: Set<string>; local: Set<string> } => {
+  const all = new Set<string>();
+  const local = new Set<string>();
+  /** The last paragraphs with text in front of the block, while they may be
+   *  the caption and the column heads of the contents that follow. */
+  let captions: DocxBlock[] = [];
+  /** Whether the lines in `captions` follow a line of contents. */
+  let inContents = false;
+  /** How many tables of contents have started. */
+  let tables = 0;
+  for (const block of blocks) {
+    if (block.kind === "paragraph" && isContentsBlock(block)) {
+      const group = inContents ? groupCaptionOf(captions) : null;
+      const heads = group === null ? contentsHeadsOf(captions) : [group];
+      // Lines behind a caption, a part of the document or anything but the
+      // group caption of the run before start contents of their own.
+      if (!inContents || (group === null && captions.length > 0)) {
+        tables += 1;
+      }
+      for (const line of [block, ...heads]) {
+        all.add(line.id);
+        if (tables > 1) {
+          local.add(line.id);
+        }
+      }
+      captions = [];
+      inContents = true;
+    } else if (block.kind !== "paragraph") {
+      captions = [];
+      inContents = false;
+    } else if (block.text.trim() !== "") {
+      inContents &&= captions.length === 0;
+      captions = [...captions.slice(-2), block];
+    }
+  }
+  return { all, local };
+};
 
 /** Whether the block is a line of the source's table of contents. */
 const isContentsBlock = ({
@@ -138,10 +257,59 @@ export const isRunningText = (text: string): boolean => {
   const trimmed = text.replace(/^[\s:–—.-]+/u, "").trim();
   return (
     trimmed.length > HEADING_TITLE_MAX ||
-    (SENTENCE_END.test(trimmed) &&
+    (SENTENCE_END.test(sentenceOf(trimmed)) &&
       trimmed.split(/\s+/u).length >= RUNNING_WORDS_MIN)
   );
 };
+
+/** `text` without the characters at its end that `strip` accepts. */
+const trimEndWhile = (
+  text: string,
+  strip: (char: string) => boolean,
+): string => {
+  let end = text.length;
+  while (end > 0 && strip(text.charAt(end - 1))) {
+    end -= 1;
+  }
+  return text.slice(0, end);
+};
+
+/** The longest a bracketed choice behind a sentence runs (`[and/or]`). */
+const CHOICE_MAX = 40;
+const CHOICE_BREAK = /[[\].;:]/u;
+const LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
+/** Brackets and quotes that close behind a sentence's last mark. */
+const CLOSING_MARKS = new Set(["]", ")", '"', "”", "’"]);
+
+/** `text` without the short bracketed choices a model sets behind its
+ *  sentence (`[and/or]`). */
+const withoutTrailingChoices = (text: string): string => {
+  let rest = text;
+  while (rest.endsWith("]")) {
+    const open = rest.lastIndexOf("[");
+    const choice = rest.slice(open + 1, -1);
+    if (
+      open === -1 ||
+      choice.length > CHOICE_MAX ||
+      CHOICE_BREAK.test(choice)
+    ) {
+      return rest;
+    }
+    rest = trimEndWhile(
+      rest.slice(0, open),
+      (char) => char === " " || char === "\u00A0",
+    );
+  }
+  return rest;
+};
+
+/**
+ * A text as far as its sentence goes: without the short bracketed choices
+ * a model sets behind it, and without the brackets and quotes that close
+ * behind its last mark (`… attached to this letter.] [and/or]`).
+ */
+const sentenceOf = (text: string): string =>
+  trimEndWhile(withoutTrailingChoices(text), (char) => CLOSING_MARKS.has(char));
 
 type LabelOrigin = "auto" | "manual" | "field";
 
@@ -158,13 +326,57 @@ type RawLabel = {
 
 const hasDesignator = (label: string): boolean => /[\p{L}\p{N}]/u.test(label);
 
+/**
+ * The part of an automatic label its own level prints, where the level's
+ * text puts the counters of the levels above in front of its own (`I. 1) a)`
+ * from `%1. %2) %4)` is `a)`): the own counter with the bracket in front of
+ * it and what follows it. Null when the level's text is unknown, names no
+ * other level, or the label does not end as the text does.
+ */
+export const ownLabelPartOf = (
+  { numbering }: DocxBlock,
+  label: string,
+): string | null => {
+  const lvlText = numbering?.lvlText;
+  if (lvlText === undefined || numbering === null) {
+    return null;
+  }
+  const own = `%${String(numbering.ilvl + 1)}`;
+  const at = lvlText.lastIndexOf(own);
+  const after = lvlText.slice(at + own.length);
+  const before = lvlText.slice(0, at);
+  if (at === -1 || /%\d/u.test(after) || !/%\d/u.test(before)) {
+    return null;
+  }
+  const open = before.endsWith("(") ? "(" : "";
+  if (!label.endsWith(after)) {
+    return null;
+  }
+  const head = label.slice(0, label.length - after.length);
+  const counter = head.slice(
+    trimEndWhile(head, (char) => LETTER_OR_DIGIT.test(char)).length,
+  );
+  if (counter === "") {
+    return null;
+  }
+  const part = `${open}${counter}${after}`;
+  return label.endsWith(part) ? part : null;
+};
+
 const readAutoLabel = (block: DocxBlock, label: string): RawLabel | null => {
   const trimmed = label.trim();
   if (!hasDesignator(trimmed)) {
     return null;
   }
-  const shape = parseLabelShape(trimmed);
-  if (shape === null || shape.length !== trimmed.length) {
+  const whole = parseLabelShape(trimmed);
+  // A label that shows the counters above its own (`I. 1) a)`) is read by
+  // the part its own level prints.
+  const own =
+    whole !== null && whole.length === trimmed.length
+      ? null
+      : ownLabelPartOf(block, trimmed);
+  const shape = own === null ? whole : parseLabelShape(own);
+  if (shape === null || shape.length !== (own ?? trimmed).length) {
     return null;
   }
   return {
@@ -439,6 +651,9 @@ type Walk = {
   articleMentions: ReadonlySet<number>;
   /** Positions of numbered list items that only list the headings. */
   listedHeadings: ReadonlySet<number>;
+  /** Positions of headings over the articles (the parts of a pack: order
+   *  form, terms, annexes), which head no article. */
+  partHeadings: ReadonlySet<number>;
   article: LabelEntry | null;
   clauses: LabelEntry[];
   letter: LabelEntry | null;
@@ -562,6 +777,47 @@ const numberedArticleOrdinals = (
     }
   }
   return ordinals;
+};
+
+/** Bare numbered headings it takes to show that bare numbers head the
+ *  articles. */
+const NUMBERED_HEADINGS_MIN = 2;
+
+/**
+ * Headings above the articles: roman-numbered headings (`IV. Short form
+ * Terms`) at a higher outline level than automatic bare numbers that head
+ * articles of their own (`4 The Buyer's obligations` over `4.1`). Such a
+ * heading names a part of the document, not an article; the articles are
+ * the bare numbers under it. Empty where no bare numbers head at a lower
+ * level, as in a contract whose roman articles hold numbered clauses.
+ */
+const partHeadingPositions = (
+  labelled: readonly LabelledRow[],
+): Set<number> => {
+  const bareLevels = labelled.flatMap(({ raw, block }) =>
+    raw.origin === "auto" &&
+    raw.shape.keyword === null &&
+    raw.shape.path?.length === 1 &&
+    raw.shape.close === "" &&
+    block.outlineLevel !== null
+      ? [block.outlineLevel]
+      : [],
+  );
+  if (bareLevels.length < NUMBERED_HEADINGS_MIN) {
+    return new Set();
+  }
+  const articleLevel = Math.min(...bareLevels);
+  return new Set(
+    labelled
+      .filter(
+        (row) =>
+          row.raw.shape.keyword === null &&
+          isNamedArticle(row) &&
+          row.block.outlineLevel !== null &&
+          row.block.outlineLevel < articleLevel,
+      )
+      .map(({ position }) => position),
+  );
 };
 
 /** A list of headings runs at least this long without text between. */
@@ -932,7 +1188,23 @@ const openNumbered = (
 const classify = (walk: Walk, row: LabelledRow): LabelEntry | null => {
   const { shape } = row.raw;
   if (shape.keyword === "annex") {
-    return isAnnexRow(row) ? openAnnex(walk, row) : null;
+    // A line set to the right in front of the first provision names the
+    // annex the whole document is (`Příloha č. 7` over `K Metodickému
+    // pokynu …`): a marking of the document, no heading of an annex in it.
+    // A line of a list of the annexes stays a listed entry.
+    const firstProvisionAhead =
+      !walk.sawArticle &&
+      walk.article === null &&
+      walk.clauses.length === 0 &&
+      walk.annex === null;
+    const marking =
+      row.block.alignment === "right" &&
+      firstProvisionAhead &&
+      !isAnnexListLine(walk.rows, row.position);
+    return isAnnexRow(row) && !marking ? openAnnex(walk, row) : null;
+  }
+  if (walk.partHeadings.has(row.position)) {
+    return null;
   }
   if (isNamedArticle(row)) {
     if (walk.annex === null && walk.articleMentions.has(row.position)) {
@@ -1207,8 +1479,11 @@ export const buildLabelIndex = ({
   // Mentions say nothing about how the document numbers itself. A heading
   // that only counts on from one still says how its part is numbered: it
   // stays among the rows the schemes are read from.
+  const partHeadings = partHeadingPositions(labelled);
   const structural = labelled.filter(
-    (row) => !isArticleMention(numberedArticles, row),
+    (row) =>
+      !isArticleMention(numberedArticles, row) &&
+      !partHeadings.has(row.position),
   );
   const listedAnnexes = listedAnnexPositions(rows, structural);
   const firstAnnex =
@@ -1237,6 +1512,7 @@ export const buildLabelIndex = ({
       listedAnnexes,
       articleMentions,
       listedHeadings,
+      partHeadings,
       schemes,
       article: spanning?.article ?? null,
       clauses: [],
@@ -1253,24 +1529,9 @@ export const buildLabelIndex = ({
 
   const entries: LabelEntry[] = [];
   const contextByBlockId = new Map<string, BlockContext>();
-  const contentsBlockIds = new Set<string>();
-  /** The last paragraph with text in front of the row, while it may be the
-   *  caption of the contents that follow. */
-  let caption: DocxBlock | null = null;
+  const contents = contentsBlockIdsOf(rows.map(({ block }) => block));
   for (const row of rows) {
     const { block } = row;
-    if (block.kind === "paragraph" && isContentsBlock(block)) {
-      contentsBlockIds.add(block.id);
-      // The caption goes with the lines it heads: alone it heads nothing.
-      if (caption !== null && CONTENTS_CAPTION.test(caption.text.trim())) {
-        contentsBlockIds.add(caption.id);
-      }
-      caption = null;
-    } else if (block.kind !== "paragraph") {
-      caption = null;
-    } else if (block.text.trim() !== "") {
-      caption = block;
-    }
     const walk = walkOf(block);
     const entry = isLabelled(row) ? classify(walk, row) : null;
     if (entry !== null) {
@@ -1307,7 +1568,8 @@ export const buildLabelIndex = ({
     usesSectionSign: [...walks.values()].some(
       ({ usesSectionSign }) => usesSectionSign,
     ),
-    contentsBlockIds,
+    contentsBlockIds: contents.all,
+    localContentsBlockIds: contents.local,
     columnByBlockId,
     ownLabelLengths: new Map(
       labelled
@@ -1317,6 +1579,11 @@ export const buildLabelIndex = ({
             !entries.some(({ blockId }) => blockId === block.id),
         )
         .map(({ block, raw }) => [block.id, raw.manualLength]),
+    ),
+    partHeadingBlockIds: new Set(
+      labelled
+        .filter(({ position }) => partHeadings.has(position))
+        .map(({ block }) => block.id),
     ),
   };
 };

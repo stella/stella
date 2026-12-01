@@ -81,6 +81,12 @@
     "documentOpen": "Atvērt",
     "documentPreparing": "Dokuments tiek veidots",
     "documentReady": "Dokuments gatavs",
+    "draftCheck": {
+      "failed": "Automātiskā pārbaude pēc avotiem netika veikta. Pirms melnraksta izmantošanas pārskatiet to.",
+      "needsUser": "Pārbaudīts pēc avotiem. {count, plural, zero {# punktu gaida jūsu lēmumu.} one {# punkts gaida jūsu lēmumu.} other {# punkti gaida jūsu lēmumu.}}",
+      "passed": "Pārbaudīts pēc avotiem",
+      "revised": "Pārbaudīts pēc avotiem. Tālāk seko labotā versija."
+    },
     "edit": {
       "action": "Rediģēt",
       "cancel": "Atcelt",
@@ -903,6 +909,8 @@
     "deleteAccountHint": "Atver jūsu kontu tīmeklī, kur varat to dzēst kopā ar visu, kas ir jūsu.",
     "dictationBuiltInMicrophone": "Vienmēr izmantot iPhone mikrofonu",
     "dictationBuiltInMicrophoneHint": "Ieraksta ar iPhone mikrofonu arī tad, ja ir pievienotas AirPods austiņas vai automašīna, lai tās turpinātu skanēt pilnā kvalitātē, nevis pārslēgtos uz zvana režīmu.",
+    "dictationCitations": "Formatēt atsauces uz tiesību aktiem",
+    "dictationCitationsHint": "Čehiski vai slovakiski diktētas atsauces tiek rakstītas kā tiesību aktos: “paragraf dva odstavec jedna písmeno a” kļūst par “§ 2 odst. 1 písm. a)”.",
     "dictationCleanup": "Labot ar AI",
     "dictationCleanupHint": "Izlabo atpazīšanas kļūdas un diktēto formatējumu, piemēram, “jauna rinda”. Tikai teksts, nevis audio, caur stella nonāk pie jūsu organizācijas AI pakalpojumu sniedzēja; stella to neglabā.",
     "dictationLearnedDelete": "Dzēst stella apgūto",

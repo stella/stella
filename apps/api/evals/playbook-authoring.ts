@@ -1607,8 +1607,8 @@ const resolveModels = async (modelIds: readonly string[]) => {
         id: target.id,
         model: await resolveTanStackTextModel({
           userId: null,
-          modelId: target.modelId,
-          orgAIConfig: target.orgAIConfig,
+          modelId: target.model.modelId,
+          orgAIConfig: target.model.orgAIConfig,
           dataClass: "customer",
           managedAIResidency: "eu",
           task: "short-text",

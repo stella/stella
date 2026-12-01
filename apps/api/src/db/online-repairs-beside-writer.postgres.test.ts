@@ -16,12 +16,18 @@ import {
 import { CASE_LAW_FILING_YEAR_FUNCTION_SIGNATURE } from "../lib/case-law/coverage-index";
 import { withGatedTestClients } from "../tests/gated-test-database";
 import { FUNCTION_DEPENDENT_INDEX_REINDEXES } from "./function-dependent-index-reindex";
-import { createUngatedTableGateForTests } from "./online-ddl";
+import {
+  createUngatedTableGateForTests,
+  validateConstraint,
+} from "./online-ddl";
 import type {
   OnlineMigrationConnection,
   OnlineRepair,
 } from "./online-migration-connection";
-import { ONLINE_MIGRATION_REPAIRS } from "./online-migrations";
+import {
+  ONLINE_CONSTRAINT_VALIDATIONS,
+  ONLINE_MIGRATION_REPAIRS,
+} from "./online-migrations";
 import unseeded from "./online-repairs-unseeded.json";
 import { terminateReserved } from "./sql-close";
 
@@ -44,11 +50,15 @@ const FIXTURE_USER = `INSERT INTO "user" (id, name, email) VALUES ('user', 'User
 const FIXTURE_WORKSPACE = `INSERT INTO workspaces (id, organization_id, name, reference) VALUES ('${WORKSPACE_ID}', 'org', 'Matter', 'M-1')`;
 const FIXTURE_MEMBER = `INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES ('member', 'org', 'user', 'owner', now())`;
 const FIXTURE_CONTACT = `INSERT INTO contacts (id, organization_id, type, display_name) VALUES ('${CONTACT_ID}', 'org', 'organization', 'Client')`;
+/** A draft invoice billed to the fixture client, outside any matter. */
+const FIXTURE_CLIENT_INVOICE = `INSERT INTO invoices (id, organization_id, client_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${CONTACT_ID}', 'INV-1', '2026-09-30', 'EUR', 'draft')`;
 /** A draft invoice on the fixture matter. */
 const FIXTURE_INVOICE = `INSERT INTO invoices (id, organization_id, workspace_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'INV-1', '2026-09-30', 'EUR', 'draft')`;
 const TIME_ENTRY_INSERT = `INSERT INTO time_entries (id, organization_id, workspace_id, date_worked, timezone_id, duration_minutes, billed_minutes, rate_at_entry, currency, narrative) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '2026-09-30', 'Europe/Prague', 60, 60, 100, 'EUR', 'Work')`;
 const EXPENSE_INSERT = `INSERT INTO expenses (id, organization_id, workspace_id, matter_id, date_incurred, amount, currency, category, description) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', '${ID_2}', '2026-09-30', 100, 'EUR', 'other', 'Expense')`;
 const INVOICE_LINE_INSERT = `INSERT INTO invoice_lines (id, organization_id, workspace_id, invoice_id, position, description, quantity, unit_price, vat_rate_bps, vat_treatment, net_amount, vat_amount, gross_amount, source) VALUES ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID}', 0, 'Line', 1, 100, 0, 'exempt', 100, 0, 100, 'manual')`;
+/** A manual line and a line crediting it in full, on the same fixture invoice. */
+const CREDITED_INVOICE_LINES_INSERT = `INSERT INTO invoice_lines (id, organization_id, workspace_id, invoice_id, position, description, quantity, unit_price, vat_rate_bps, vat_treatment, net_amount, vat_amount, gross_amount, source, credited_line_id) VALUES ('${ID_2}', 'org', '${WORKSPACE_ID}', '${ID}', 0, 'Line', 1, 100, 0, 'exempt', 100, 0, 100, 'manual', NULL), ('${ID_3}', 'org', '${WORKSPACE_ID}', '${ID}', 1, 'Line', 1, 100, 0, 'exempt', -100, 0, -100, 'credited_line', '${ID_2}')`;
 /** Columns every delivered email row shares. */
 const EMAIL_COLUMNS = `id, organization_id, workspace_id, direction, channel, intake, authenticated_sender_address, content_hash, dedup_key, sender, recipients_to, recipients_cc, subject, received_at, "references", body_text, spf, dkim, dmarc, entity_feature_gate`;
 const EMAIL_VALUES = `'${ID}', 'org', '${WORKSPACE_ID}', 'in', 'email', 'direct', 'sender@example.invalid', repeat('a', 64), repeat('b', 64), '{}', '[]', '[]', 'Subject', now(), '[]', 'Body', 'pass', 'pass', 'pass', 'open'`;
@@ -284,10 +294,20 @@ const withFixtureEntity = async (client: SQL) => {
 const invoiceFkSeed = (constraint: string) =>
   noRowSeed("invoices", constraint, FIXTURE_INVOICE, { parents: withMatter });
 
-const invoiceLineSeed = (constraint: string, insert = INVOICE_LINE_INSERT) =>
+const clientInvoiceSeed = (constraint: string) =>
+  noRowSeed("invoices", constraint, FIXTURE_CLIENT_INVOICE, {
+    parents: withClient,
+  });
+
+const invoiceLineSeed = (
+  constraint: string,
+  insert = INVOICE_LINE_INSERT,
+  rows = 1,
+) =>
   noRowSeed("invoice_lines", constraint, insert, {
     parents: withInvoice,
     scoped: true,
+    rows,
   });
 
 const timeEntryFkSeed = (constraint: string) =>
@@ -317,6 +337,15 @@ const legislationLinkSeed = (constraint: string) =>
 
 const correspondenceSeed = (constraint: string, insert: string) =>
   noRowSeed("correspondence", constraint, insert, { scoped: true });
+
+/** A client card validated against its contact. */
+const clientCardSeed = (constraint: string) =>
+  noRowSeed(
+    "rate_tables",
+    constraint,
+    `INSERT INTO rate_tables (id, organization_id, scope, client_id, name, currency) VALUES ('${ID}', 'org', 'client', '${CONTACT_ID}', 'Client card', 'CZK')`,
+    { parents: withClient },
+  );
 
 const billingArrangementSeed = (constraint: string, insert: string) =>
   noRowSeed("billing_arrangements", constraint, insert, { scoped: true });
@@ -602,6 +631,11 @@ const SEEDS = {
   corpus_index_projection_states_failure_kind_values: noRowSeed(
     "corpus_index_projection_states",
     "corpus_index_projection_states_failure_kind_values",
+    BLOCKED_PROJECTION_STATE_INSERT,
+  ),
+  corpus_index_projection_states_append_request_cap_values: noRowSeed(
+    "corpus_index_projection_states",
+    "corpus_index_projection_states_append_request_cap_values",
     BLOCKED_PROJECTION_STATE_INSERT,
   ),
   "entity-feature-row-gates": {
@@ -902,11 +936,28 @@ const SEEDS = {
   invoice_lines_workspace_organization_fk: invoiceLineSeed(
     "invoice_lines_workspace_organization_fk",
   ),
-  invoices_scope_check: noRowSeed(
-    "invoices",
-    "invoices_scope_check",
-    `INSERT INTO invoices (id, organization_id, client_id, invoice_number, invoice_date, currency, status) VALUES ('${ID}', 'org', '${CONTACT_ID}', 'INV-1', '2026-09-30', 'EUR', 'draft')`,
-    { parents: withClient },
+  invoice_lines_credited_line_fk: invoiceLineSeed(
+    "invoice_lines_credited_line_fk",
+    CREDITED_INVOICE_LINES_INSERT,
+    2,
+  ),
+  invoice_lines_source_check: invoiceLineSeed(
+    "invoice_lines_source_check",
+    CREDITED_INVOICE_LINES_INSERT,
+    2,
+  ),
+  invoice_lines_source_reference_check: invoiceLineSeed(
+    "invoice_lines_source_reference_check",
+    CREDITED_INVOICE_LINES_INSERT,
+    2,
+  ),
+  invoices_scope_check: clientInvoiceSeed("invoices_scope_check"),
+  // The validating session sets no organization; contacts force row security.
+  invoices_client_id_contacts_id_fk: clientInvoiceSeed(
+    "invoices_client_id_contacts_id_fk",
+  ),
+  invoices_client_organization_fk: clientInvoiceSeed(
+    "invoices_client_organization_fk",
   ),
   invoices_original_organization_fk: noRowSeed(
     "invoices",
@@ -997,6 +1048,22 @@ const SEEDS = {
         });
       },
     },
+  ),
+  billing_codes_scope_owner_check: noRowSeed(
+    "billing_codes",
+    "billing_codes_scope_owner_check",
+    `INSERT INTO billing_codes (id, organization_id, workspace_id, type, code, label) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'task', 'T1', 'Task')`,
+  ),
+  rate_tables_scope_owner_check: noRowSeed(
+    "rate_tables",
+    "rate_tables_scope_owner_check",
+    `INSERT INTO rate_tables (id, organization_id, workspace_id, name, currency) VALUES ('${ID}', 'org', '${WORKSPACE_ID}', 'Standard', 'CZK')`,
+  ),
+  rate_tables_client_id_contacts_id_fk: clientCardSeed(
+    "rate_tables_client_id_contacts_id_fk",
+  ),
+  rate_tables_client_organization_fk: clientCardSeed(
+    "rate_tables_client_organization_fk",
   ),
   billing_arrangements_mode_caps_check: billingArrangementSeed(
     "billing_arrangements_mode_caps_check",
@@ -1748,10 +1815,57 @@ const exercise = async (repair: (typeof ONLINE_MIGRATION_REPAIRS)[number]) => {
   });
 };
 
+/**
+ * Every registered foreign key validation, read against the migrated catalog:
+ * each lifts forced row security on at most one table, the one its gate
+ * watches, and one that lifts it runs here beside a writer, with rows the
+ * validating session's policies would hide, rather than on the unseeded list.
+ */
+const assertForcedRowSecurityValidationsSeeded = async () => {
+  const registered = new Set([
+    ...ONLINE_MIGRATION_REPAIRS.map(({ name }) => name),
+    ...ONLINE_CONSTRAINT_VALIDATIONS.map(
+      ({ constraintName }) => constraintName,
+    ),
+  ]);
+  await withScratch("forced_row_security_keys", async ({ openClient }) => {
+    const session = await openClient().sql.reserve();
+    try {
+      const keys = await session<
+        { tableName: string; constraintName: string }[]
+      >`SELECT table_relation.relname AS "tableName", constraint_state.conname AS "constraintName"
+        FROM pg_constraint constraint_state
+        JOIN pg_class table_relation ON table_relation.oid = constraint_state.conrelid
+        JOIN pg_namespace table_namespace ON table_namespace.oid = table_relation.relnamespace
+        WHERE table_namespace.nspname = 'public' AND constraint_state.contype = 'f'
+        ORDER BY 2`;
+      const lifting: string[] = [];
+      for (const key of keys.filter(({ constraintName }) =>
+        registered.has(constraintName),
+      )) {
+        const statement = await validateConstraint(adapter(session), key);
+        if (statement.lockQueue === "blocks_writers") {
+          lifting.push(key.constraintName);
+        }
+      }
+      expect(lifting).toContain("invoices_client_id_contacts_id_fk");
+      expect(lifting.filter((name) => UNSEEDED_REPAIRS.includes(name))).toEqual(
+        [],
+      );
+    } finally {
+      await session.release();
+    }
+  });
+};
+
 describe.skipIf(!enabled)("online repairs run beside writers", () => {
   test(
     "the seed map and the unseeded list enumerate the repair registry",
     assertRegistryAndSeedsMatch,
+  );
+  test(
+    "a foreign key validation lifting forced row security is seeded",
+    assertForcedRowSecurityValidationsSeeded,
   );
   for (const repair of ONLINE_MIGRATION_REPAIRS.filter(
     ({ name }) => !UNSEEDED_REPAIRS.includes(name),

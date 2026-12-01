@@ -1,7 +1,9 @@
 import { Result } from "better-result";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 
 import { withBillingRead } from "@stll/permissions";
 
+import { invoiceLines, invoices } from "@/api/db/schema";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { INVOICE_DETAIL_RELATIONS } from "@/api/lib/billing/invoice-detail";
 import { readInvoiceTotals } from "@/api/lib/billing/invoice-lines";
@@ -14,11 +16,15 @@ import {
 import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { invoiceDetailMoneyResponse } from "@/api/lib/billing/response-schemas";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
+import { readBounded } from "@/api/lib/db/read-bounded";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
 const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
 });
+
+/** Credit notes a detail read lists for its original; past this it reports `overflow`. */
+const CREDIT_NOTES_LISTED = 50;
 
 const readInvoiceById = createSafeHandler(
   {
@@ -28,7 +34,10 @@ const readInvoiceById = createSafeHandler(
       "Read one invoice with its full detail: its lines in order with " +
       "quantity, unit price, VAT, and amounts; totals with the VAT breakdown " +
       "by rate; document type, original invoice id, seller profile, buyer, dates, currency, and status; " +
-      "its payments with the paid and outstanding amounts; and every " +
+      "its payments with the paid and outstanding amounts; for a credit note its " +
+      "originalInvoice, and for an original its creditNotes; each line's " +
+      "creditedLineId (the original line a credited_line credits in full) and " +
+      "creditedById (the credit note crediting this line in full); and every " +
       "attached time entry and expense with its work item. An invoice from " +
       "before invoice lines lists no lines for its attached entries until " +
       "its first line edit; its totals still count them. Use " +
@@ -65,6 +74,80 @@ const readInvoiceById = createSafeHandler(
     // (`lockDraftInvoiceForLines`), and its totals count them in memory.
     const totals = readInvoiceTotals(invoice);
     const { creditedAmount, ...detail } = invoice;
+    const lineIds = invoice.lines.map((line) => line.id);
+    const links = yield* Result.await(
+      safeDb(async (tx) => {
+        const creditLinks =
+          lineIds.length === 0
+            ? []
+            : await tx
+                .select({
+                  invoiceId: invoiceLines.invoiceId,
+                  creditedLineId: invoiceLines.creditedLineId,
+                })
+                .from(invoiceLines)
+                .where(
+                  and(
+                    eq(invoiceLines.organizationId, invoice.organizationId),
+                    inArray(invoiceLines.creditedLineId, lineIds),
+                  ),
+                );
+        const ownCredits =
+          invoice.documentType === "credit_note" && lineIds.length > 0
+            ? await tx
+                .select({
+                  id: invoiceLines.id,
+                  creditedLineId: invoiceLines.creditedLineId,
+                })
+                .from(invoiceLines)
+                .where(
+                  and(
+                    eq(invoiceLines.invoiceId, params.invoiceId),
+                    isNotNull(invoiceLines.creditedLineId),
+                  ),
+                )
+            : [];
+        const original =
+          invoice.originalInvoiceId === null
+            ? undefined
+            : await tx.query.invoices.findFirst({
+                where: {
+                  id: { eq: invoice.originalInvoiceId },
+                  organizationId: { eq: invoice.organizationId },
+                },
+                columns: { id: true, invoiceNumber: true, status: true },
+              });
+        const creditNotes = await readBounded(
+          tx
+            .select({
+              id: invoices.id,
+              invoiceNumber: invoices.invoiceNumber,
+              status: invoices.status,
+              invoiceDate: invoices.invoiceDate,
+            })
+            .from(invoices)
+            .where(
+              and(
+                eq(invoices.organizationId, invoice.organizationId),
+                eq(invoices.originalInvoiceId, params.invoiceId),
+              ),
+            )
+            .orderBy(asc(invoices.createdAt), asc(invoices.id)),
+          CREDIT_NOTES_LISTED,
+        );
+        return { creditLinks, ownCredits, original, creditNotes };
+      }),
+    );
+    const creditedLine = new Map(
+      links.ownCredits.map((line) => [line.id, line.creditedLineId] as const),
+    );
+    const creditedBy = new Map(
+      links.creditLinks.flatMap((link) =>
+        link.creditedLineId === null
+          ? []
+          : [[link.creditedLineId, link.invoiceId] as const],
+      ),
+    );
 
     return Result.ok({
       ...detail,
@@ -73,7 +156,11 @@ const readInvoiceById = createSafeHandler(
       lines: invoice.lines.map((line) => ({
         ...line,
         releasedAt: line.releasedAt?.toISOString() ?? null,
+        creditedLineId: creditedLine.get(line.id) ?? null,
+        creditedById: creditedBy.get(line.id) ?? null,
       })),
+      originalInvoice: links.original ?? null,
+      creditNotes: links.creditNotes,
       totals,
       payments: invoice.payments.map(invoicePaymentView),
       ...invoicePaymentAmounts({

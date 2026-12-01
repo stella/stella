@@ -6,10 +6,7 @@ import { applyLearnedFixes } from "@stll/transcript/corrections";
 import type { LearnedFix } from "@stll/transcript/corrections";
 import { useExternalSyncEffect, useLatest } from "@stll/ui/effects";
 
-import {
-  discardRecording,
-  finalText,
-} from "@/components/dictation-transcription";
+import { discardRecording } from "@/components/dictation-transcription";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
 import { deviceAccountStore } from "@/native/account-store";
@@ -20,7 +17,7 @@ import {
   onKeyboardDictation,
   takeKeyboardPieces,
 } from "@/native/keyboard-dictation";
-import { transcribeWithinClass } from "@/state/dictation";
+import { finalText, transcribeWithinClass } from "@/state/dictation";
 import { readLearnedFixes } from "@/state/dictation-learned";
 import {
   chosenModelId,
@@ -65,13 +62,14 @@ export const KeyboardDictationHost = () => {
     const jobs = keyboardJobs({
       prepare: async () => await readSetup(source),
       transcribe: async (piece, setup) => await pieceText(source, piece, setup),
-      finish: async (joined, setup) =>
+      finish: async (joined, setup, languages) =>
         setup === null
           ? joined
           : await keyboardText({
               source,
               joined,
               setup,
+              languages,
               locale: cleanupLocale.current,
             }),
       deliver: (jobId, outcome) => {
@@ -159,26 +157,37 @@ const pieceText = async (
 };
 
 /**
- * The joined text, tidied by stella AI in the person's style and language
- * when they turned that on (the words as heard when cleanup fails), with
- * the fixes learned from their corrections.
+ * The joined text with its citations written, tidied by stella AI in the
+ * person's style and language when they turned that on (the words as heard
+ * when cleanup fails), with the fixes learned from their corrections.
+ * Citations follow the languages picked on the keyboard, or the app's when
+ * the keyboard left it to the transcription.
  */
 const keyboardText = async ({
   joined,
+  languages,
   locale,
   setup: { learned, preferences },
   source,
 }: {
   joined: string;
+  languages: readonly KeyboardLanguage[];
   locale: string;
   setup: KeyboardSetup;
   source: AccessTokenSource;
 }): Promise<string> => {
+  const picked = languages.flatMap((language) => {
+    const tag = transcriptionLanguage(language);
+    return tag === undefined ? [] : [tag];
+  });
   const text = await finalText({
+    fetch,
     source,
     cleanup: preferences.cleanup,
     style: preferences.style,
     translateTo: preferences.translateTo,
+    citations: preferences.citations,
+    spoken: picked.length > 0 ? picked : [locale],
     joined,
     locale,
   });

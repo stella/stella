@@ -1,6 +1,7 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, eq, inArray, isNotNull, lt } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, lt, max, sql } from "drizzle-orm";
 
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
 import { declareFingerprintFields } from "@stll/errors";
 
 import {
@@ -26,7 +27,6 @@ import { canonicalDecisionIdSql } from "@/api/lib/case-law/decision-alias";
 import type { IngestionFailureIdentityKind } from "@/api/lib/case-law/ingestion-failure-identity";
 import { replayWrite } from "@/api/lib/case-law/replay-write";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
-import type { IngestionResult } from "@/api/lib/legal-search/ingestion-types";
 
 export class IngestionFailureEvidenceError extends TaggedError(
   "IngestionFailureEvidenceError",
@@ -39,6 +39,29 @@ export class IngestionFailureEvidenceError extends TaggedError(
     declareFingerprintFields(this, ["reason"]);
   }
 }
+
+/** Park kinds the pipeline records for review. */
+export const INGESTION_PARK_KIND = {
+  /** A declared record's publisher identity names no consistent host. */
+  HELD_IDENTITY_CONFLICT: "held-identity-conflict",
+  /**
+   * An observation whose identity a republication link points at another
+   * source's decision. No automatic consumer: an operator resolves it, for
+   * example by linking the pair again with this source's row canonical.
+   */
+  FOREIGN_OWNER: "foreign-owner",
+} as const;
+
+/** Which of a record's parked inputs the evidence keeps. */
+export const FAILURE_EVIDENCE_RETENTION = {
+  /** Every distinct payload the record was parked with. */
+  EVERY_PAYLOAD: "every-payload",
+  /** Only the latest observation's payload: earlier ones are superseded. */
+  LATEST: "latest",
+} as const;
+
+type FailureEvidenceRetention =
+  (typeof FAILURE_EVIDENCE_RETENTION)[keyof typeof FAILURE_EVIDENCE_RETENTION];
 
 type FailureEvidenceRow = typeof caseLawIngestionFailureEvidence.$inferInsert;
 
@@ -336,6 +359,8 @@ type ParkIngestionFailureOptions = {
   errorType: string;
   errorMessage: string;
   recordIdentity?: string;
+  /** Defaults to every payload. */
+  evidenceRetention?: FailureEvidenceRetention;
 };
 
 /**
@@ -351,6 +376,7 @@ export const parkIngestionFailureTx = async (
     errorType,
     errorMessage,
     recordIdentity,
+    evidenceRetention = FAILURE_EVIDENCE_RETENTION.EVERY_PAYLOAD,
   }: ParkIngestionFailureOptions,
 ): Promise<Result<void, IngestionFailureEvidenceError>> => {
   const captured = captureFailureEvidence({
@@ -396,5 +422,50 @@ export const parkIngestionFailureTx = async (
   if (written.value.type !== "written") {
     return panic("A captured and identified failure was not replayable");
   }
+  switch (evidenceRetention) {
+    case FAILURE_EVIDENCE_RETENTION.EVERY_PAYLOAD:
+      break;
+    case FAILURE_EVIDENCE_RETENTION.LATEST:
+      await dropSupersededFailureEvidenceTx(tx, {
+        sourceId,
+        recordIdentity: identity.recordIdentity,
+        errorType: storableText(errorType, INGESTION_FAILURE_LIMITS.errorType),
+      });
+      break;
+    default:
+      evidenceRetention satisfies never;
+      return panic("Unhandled failure evidence retention");
+  }
   return Result.ok(undefined);
+};
+
+type DropSupersededFailureEvidenceOptions = {
+  sourceId: SafeId<"caseLawSource">;
+  recordIdentity: string;
+  errorType: string;
+};
+
+/** Keep only the latest observation's input of one parked record. */
+const dropSupersededFailureEvidenceTx = async (
+  tx: Transaction,
+  { sourceId, recordIdentity, errorType }: DropSupersededFailureEvidenceOptions,
+): Promise<void> => {
+  const key = and(
+    eq(caseLawIngestionFailureEvidence.sourceId, sourceId),
+    eq(caseLawIngestionFailureEvidence.recordIdentity, recordIdentity),
+    eq(caseLawIngestionFailureEvidence.errorType, errorType),
+  );
+  const latest = tx
+    .select({ order: max(caseLawIngestionFailureEvidence.observationOrder) })
+    .from(caseLawIngestionFailureEvidence)
+    .where(key);
+  // audit: skip — ingestion lifecycle for retained publisher inputs
+  await tx
+    .delete(caseLawIngestionFailureEvidence)
+    .where(
+      and(
+        key,
+        sql`${caseLawIngestionFailureEvidence.observationOrder} < (${latest})`,
+      ),
+    );
 };

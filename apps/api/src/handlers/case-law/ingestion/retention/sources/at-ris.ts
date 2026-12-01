@@ -1,3 +1,6 @@
+// Type-only: the part name stays the adapter's, without running its code.
+import type { AT_RIS_PART } from "@stll/case-law-adapters/at-ris-fields";
+import { decodeSourceRawEnvelope } from "@stll/case-law-ingestion-core/source-raw-envelope";
 // parser-output-unchanged: HTML parser bindings come from their package owner; DOM and serialization behavior are unchanged.
 /**
  * The publisher's text of an Austrian RIS decision, read from its stored raw.
@@ -13,15 +16,12 @@
 import { load } from "@stll/html";
 import { type AnyNode, isTag, isText } from "@stll/html/nodes";
 
-// Type-only: the part name stays the adapter's, without running its code.
-import type { AT_RIS_PART } from "@/api/handlers/case-law/ingestion/adapters/at-ris-fields";
 import {
   RETENTION_PROJECTION_FAILURE,
   RETENTION_TEXT_ABSENCE,
   type RetentionPolicy,
   type RetentionProjection,
 } from "@/api/handlers/case-law/ingestion/retention/retention-policy";
-import { decodeSourceRawEnvelope } from "@/api/lib/legal-search/source-raw-envelope";
 
 const DOCUMENT_XML_PART: (typeof AT_RIS_PART)["DOCUMENT_XML"] = "document-xml";
 

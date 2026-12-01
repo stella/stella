@@ -2,7 +2,7 @@ import { panic, Result } from "better-result";
 import { and, eq, inArray, isNull, ne } from "drizzle-orm";
 import * as v from "valibot";
 
-import { INVOICE_ISSUE_BLOCKER } from "@stll/api-contract/billing";
+import { INVOICE_ISSUE_BLOCKERS } from "@stll/api-contract/billing";
 import {
   INVOICE_COUNTRY_PROFILES,
   invoiceCountryOf,
@@ -27,12 +27,22 @@ import type { InvoiceStatus } from "@/api/db/schema";
 import { invoiceRealtimeUpdates } from "@/api/handlers/realtime-resource-sets";
 import { ACCOUNT_ACCESS, createSafeHandler } from "@/api/lib/api-handlers";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
-import type { AuditEvent, AuditRecorder } from "@/api/lib/audit-log";
+import type { AuditRecorder } from "@/api/lib/audit-log";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
-import { recordBillingCapCrossings } from "@/api/lib/billing/arrangements";
-import { hasActiveInvoiceCredit } from "@/api/lib/billing/invoice-document-type";
 import {
-  invoiceIssueBlockerError,
+  recordBillingCapCrossings,
+  recordBillingCapCrossingsForMatters,
+} from "@/api/lib/billing/arrangements";
+import {
+  creditedWorkChanged,
+  readCreditedWork,
+} from "@/api/lib/billing/invoice-credit-release";
+import {
+  hasActiveInvoiceCredit,
+  invoiceHasCreditedLines,
+} from "@/api/lib/billing/invoice-document-type";
+import {
+  invoiceIssueRefusal,
   readInvoiceIssueBlockers,
 } from "@/api/lib/billing/invoice-issue-readiness";
 import {
@@ -107,128 +117,157 @@ const invoiceParamsSchema = workspaceParams({
   invoiceId: resourceIdSchema("invoice"),
 });
 
-const validateReverseChargeBuyer = async (
+/** Every expense an invoice bills, or those a credit note credits in full. */
+type ReleasedExpenses =
+  | { type: "invoice" }
+  | { type: "credited"; expenseIds: readonly SafeId<"expense">[] };
+
+const releaseInvoiceExpenses = async (
   tx: Transaction,
-  invoiceId: SafeId<"invoice">,
-  workspaceId: SafeId<"workspace">,
+  {
+    invoiceId,
+    selection,
+    now,
+    recordAuditEvent,
+  }: {
+    invoiceId: SafeId<"invoice">;
+    selection: ReleasedExpenses;
+    now: Date;
+    recordAuditEvent: AuditRecorder;
+  },
 ) => {
-  const rows = await tx
-    .select({ id: invoiceLines.id, buyerVatId: invoices.buyerVatId })
-    .from(invoiceLines)
-    .innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId))
-    .where(
-      and(
-        eq(invoiceLines.invoiceId, invoiceId),
-        // Scoped through the joined invoice: a client invoice spans matters,
-        // so its lines belong to the invoice's matters, not only this one.
-        invoiceInMatter(invoices, workspaceId),
-        eq(invoiceLines.vatTreatment, "reverse_charge"),
-      ),
-    )
-    .limit(1);
-  const reverseCharge = rows.at(0);
-  return reverseCharge !== undefined &&
-    (reverseCharge.buyerVatId ?? "").trim() === ""
-    ? new HandlerError({
-        status: 400,
-        message: "Reverse charge requires a buyer VAT ID",
-      })
-    : null;
-};
-
-type PolishExemptionBasisOptions = {
-  tx: Transaction;
-  invoiceId: SafeId<"invoice">;
-  workspaceId: SafeId<"workspace">;
-  sellerProfileId: SafeId<"sellerProfile"> | null;
-  organizationId: SafeId<"organization">;
-};
-
-const validatePolishExemptionBases = async ({
-  tx,
-  invoiceId,
-  workspaceId,
-  sellerProfileId,
-  organizationId,
-}: PolishExemptionBasisOptions) => {
-  if (sellerProfileId === null) {
-    return null;
-  }
-  const seller = await tx.query.sellerProfiles.findFirst({
-    where: {
-      id: { eq: sellerProfileId },
-      organizationId: { eq: organizationId },
-    },
-    columns: { country: true, vatId: true },
-  });
-  if (seller === undefined || invoiceCountryOf(seller) !== "PL") {
-    return null;
-  }
-  const missing = await tx
-    .select({ treatment: invoiceLines.vatTreatment })
-    .from(invoiceLines)
-    .innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId))
-    .where(
-      and(
-        eq(invoiceLines.invoiceId, invoiceId),
-        invoiceInMatter(invoices, workspaceId),
-        inArray(invoiceLines.vatTreatment, ["exempt", "not_vat_payer"]),
-        // The line schemas refuse blank bases (tExemptionReason).
-        isNull(invoiceLines.exemptionReason),
-      ),
-    )
-    .limit(1);
-  const line = missing.at(0);
-  return line === undefined
-    ? null
-    : new HandlerError({
-        status: 400,
-        message: `Polish ${line.treatment} invoice lines require an exemption basis`,
-        hint: "Add the statutory exemption reason to every exempt or non-VAT-payer line, then finalize again.",
-      });
-};
-
-type FinalizeTaxRequirementsOptions = PolishExemptionBasisOptions;
-
-const validateFinalizeTaxRequirements = async (
-  options: FinalizeTaxRequirementsOptions,
-) =>
-  (await validateReverseChargeBuyer(
-    options.tx,
-    options.invoiceId,
-    options.workspaceId,
-  )) ?? (await validatePolishExemptionBases(options));
-
-const buildVoidEvents = (params: {
-  invoiceId: SafeId<"invoice">;
-  previousStatus: InvoiceStatus;
-  revertedExpenses: { id: SafeId<"expense"> }[];
-}): AuditEvent[] => {
-  const events: AuditEvent[] = [
-    {
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.INVOICE,
-      resourceId: params.invoiceId,
-      changes: {
-        status: { old: params.previousStatus, new: INVOICE_STATUS.VOID },
-      },
-    },
-  ];
-  for (const row of params.revertedExpenses) {
-    events.push({
-      action: AUDIT_ACTION.UPDATE,
-      resourceType: AUDIT_RESOURCE_TYPE.EXPENSE,
-      resourceId: row.id,
-      changes: {
-        status: {
-          old: BILLING_STATUS.BILLED,
-          new: BILLING_STATUS.APPROVED,
+  const selected = (() => {
+    switch (selection.type) {
+      case "invoice":
+        return undefined;
+      case "credited":
+        return inArray(expenses.id, [...selection.expenseIds]);
+      default:
+        selection satisfies never;
+        return panic("Unknown expense release");
+    }
+  })();
+  const released = await tx
+    .update(expenses)
+    .set({
+      status: BILLING_STATUS.APPROVED,
+      invoiceId: null,
+      updatedAt: now,
+    })
+    .where(and(eq(expenses.invoiceId, invoiceId), selected))
+    .returning({ id: expenses.id });
+  if (released.length > 0) {
+    await recordAuditEvent(
+      tx,
+      released.map((row) => ({
+        action: AUDIT_ACTION.UPDATE,
+        resourceType: AUDIT_RESOURCE_TYPE.EXPENSE,
+        resourceId: row.id,
+        changes: {
+          status: {
+            old: BILLING_STATUS.BILLED,
+            new: BILLING_STATUS.APPROVED,
+          },
+          invoiceId: { old: invoiceId, new: null },
         },
-        invoiceId: { old: params.invoiceId, new: null },
-      },
-    });
+      })),
+    );
   }
-  return events;
+  return released;
+};
+
+type ReleaseCreditedWorkOptions = {
+  creditNote: {
+    id: SafeId<"invoice">;
+    originalInvoiceId: SafeId<"invoice"> | null;
+  };
+  matterLocks: AcquiredInvoiceMatterLocks;
+  /** The entries the running guard locked for this transition. */
+  lockedTimeEntryIds: ReadonlySet<SafeId<"timeEntry">>;
+  now: Date;
+  recordAuditEvent: AuditRecorder;
+};
+
+/**
+ * Issuing a credit note takes back what its `credited_line` lines credit in
+ * full: each original line is released (it stays on the issued document) and
+ * the time entries and expenses it billed return to approved and unbilled.
+ * Each write is conditional on the work still being billed there, so it is
+ * released exactly once.
+ */
+const releaseCreditedWork = async (
+  tx: Transaction,
+  {
+    creditNote,
+    matterLocks,
+    lockedTimeEntryIds,
+    now,
+    recordAuditEvent,
+  }: ReleaseCreditedWorkOptions,
+): Promise<Result<void, HandlerError>> => {
+  const work = await readCreditedWork(tx, creditNote.id);
+  if (work.lines.length === 0) {
+    return Result.ok(undefined);
+  }
+  const originalInvoiceId =
+    creditNote.originalInvoiceId ??
+    panic("A credit note with credited lines has no original");
+  if (work.timeEntryIds.some((id) => !lockedTimeEntryIds.has(id))) {
+    return Result.err(creditedWorkChanged());
+  }
+  const lineIds = work.lines.map((line) => line.id);
+  const released = await tx
+    .update(invoiceLines)
+    .set({ releasedAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(invoiceLines.invoiceId, originalInvoiceId),
+        inArray(invoiceLines.id, lineIds),
+        isNull(invoiceLines.releasedAt),
+      ),
+    )
+    .returning({ id: invoiceLines.id });
+  const entries =
+    work.timeEntryIds.length === 0
+      ? []
+      : await releaseInvoiceTimeEntries(tx, {
+          matterLocks,
+          entries: {
+            type: "credited",
+            originalInvoiceId,
+            timeEntryIds: work.timeEntryIds,
+          },
+          now,
+          recordAuditEvent,
+        });
+  const releasedExpenses =
+    work.expenseIds.length === 0
+      ? []
+      : await releaseInvoiceExpenses(tx, {
+          invoiceId: originalInvoiceId,
+          selection: { type: "credited", expenseIds: work.expenseIds },
+          now,
+          recordAuditEvent,
+        });
+  if (
+    released.length !== lineIds.length ||
+    entries.length !== new Set(work.timeEntryIds).size ||
+    releasedExpenses.length !== new Set(work.expenseIds).size
+  ) {
+    return Result.err(creditedWorkChanged());
+  }
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.INVOICE,
+    resourceId: originalInvoiceId,
+    metadata: { creditNoteId: creditNote.id },
+    changes: { linesReleased: { old: null, new: lineIds } },
+  });
+  await recordBillingCapCrossingsForMatters(tx, {
+    workspaceIds: work.lines.map((line) => line.workspaceId),
+    recordAuditEvent,
+  });
+  return Result.ok(undefined);
 };
 
 type ReleaseInvoiceEntriesOptions = {
@@ -251,19 +290,17 @@ const releaseInvoiceEntries = async (
   // and source-row locks; reacquiring them after the invoice would invert order.
   await releaseInvoiceTimeEntries(tx, {
     matterLocks,
+    entries: { type: "invoice" },
     now,
     recordAuditEvent,
   });
 
-  const revertedExpenses = await tx
-    .update(expenses)
-    .set({
-      status: BILLING_STATUS.APPROVED,
-      invoiceId: null,
-      updatedAt: now,
-    })
-    .where(and(eq(expenses.invoiceId, invoiceId)))
-    .returning({ id: expenses.id });
+  await releaseInvoiceExpenses(tx, {
+    invoiceId,
+    selection: { type: "invoice" },
+    now,
+    recordAuditEvent,
+  });
 
   // The voided document keeps its lines; releasing them lets the
   // entries they billed go on another invoice.
@@ -277,14 +314,12 @@ const releaseInvoiceEntries = async (
       ),
     );
 
-  await recordAuditEvent(
-    tx,
-    buildVoidEvents({
-      invoiceId,
-      previousStatus,
-      revertedExpenses,
-    }),
-  );
+  await recordAuditEvent(tx, {
+    action: AUDIT_ACTION.UPDATE,
+    resourceType: AUDIT_RESOURCE_TYPE.INVOICE,
+    resourceId: invoiceId,
+    changes: { status: { old: previousStatus, new: INVOICE_STATUS.VOID } },
+  });
 };
 
 /** A finalize that reuses an issued number surfaces as a conflict. */
@@ -300,33 +335,17 @@ const duplicateInvoiceNumberError = (
 
 type RefreshDraftInvoiceAmountsOptions = {
   scope: Parameters<typeof lockDraftInvoiceForLines>[1];
-  sellerProfileId: SafeId<"sellerProfile"> | null;
   now: Date;
   recordAuditEvent: AuditRecorder;
 };
 
 const refreshDraftInvoiceAmounts = async (
   tx: Transaction,
-  {
-    scope,
-    sellerProfileId,
-    now,
-    recordAuditEvent,
-  }: RefreshDraftInvoiceAmountsOptions,
+  { scope, now, recordAuditEvent }: RefreshDraftInvoiceAmountsOptions,
 ) => {
   const draft = await lockDraftInvoiceForLines(tx, scope, recordAuditEvent);
   if (draft.isErr()) {
     return Result.err(draft.error);
-  }
-  const taxRequirementsError = await validateFinalizeTaxRequirements({
-    tx,
-    invoiceId: scope.invoiceId,
-    workspaceId: scope.workspaceId,
-    organizationId: scope.organizationId,
-    sellerProfileId,
-  });
-  if (taxRequirementsError !== null) {
-    return Result.err(taxRequirementsError);
   }
   return await recalculateInvoiceTotals(tx, scope, now, recordAuditEvent);
 };
@@ -350,8 +369,14 @@ const allocateDefaultInvoiceNumber = async (
     sellerProfileId,
   );
   if (!series) {
+    // The series was archived after the issue check read it.
     return Result.err(
-      invoiceIssueBlockerError(INVOICE_ISSUE_BLOCKER.numberSeriesMissing),
+      invoiceIssueRefusal([
+        {
+          code: "invoice_number_series_missing",
+          ...INVOICE_ISSUE_BLOCKERS.invoice_number_series_missing,
+        },
+      ]),
     );
   }
   return await allocateNumber(
@@ -622,6 +647,17 @@ const linkedRecordsRefusal = async (
     workspaceId: SafeId<"workspace">;
   },
 ): Promise<HandlerError | null> => {
+  if (await invoiceHasCreditedLines(tx, invoiceId)) {
+    return new HandlerError({
+      status: 409,
+      code: "credit_note_released_work",
+      message:
+        action === "void"
+          ? "A credit note that made credited work billable again cannot be voided"
+          : "A credit note that made credited work billable again cannot be reverted to draft",
+      hint: "The released work may already be billed again. Bill it on a new invoice instead.",
+    });
+  }
   if (await hasActiveInvoiceCredit(tx, { invoiceId, workspaceId })) {
     return new HandlerError({
       status: 409,
@@ -713,7 +749,48 @@ const prepareFirstIssue = async (
       organizationId: options.organizationId,
       matterLocks,
     },
-    sellerProfileId: existing.sellerProfileId,
+    now: options.now,
+    recordAuditEvent: options.recordAuditEvent,
+  });
+};
+
+/**
+ * A credit note's first issue releases the work it credits in full. Later
+ * finalizes cannot happen: such a credit note is never reverted to draft.
+ */
+const releaseWorkOnFirstCredit = async (
+  tx: Transaction,
+  {
+    existing,
+    creditedEntryIds,
+    matterLocks,
+    options,
+  }: {
+    existing: {
+      id: SafeId<"invoice">;
+      documentType: string;
+      finalizedAt: Date | null;
+      originalInvoiceId: SafeId<"invoice"> | null;
+    };
+    creditedEntryIds: readonly SafeId<"timeEntry">[];
+    matterLocks: InvoiceMatterLocks;
+    options: ApplyTransitionOptions;
+  },
+): Promise<Result<void, HandlerError>> => {
+  if (
+    options.action !== "finalize" ||
+    existing.finalizedAt !== null ||
+    existing.documentType !== "credit_note"
+  ) {
+    return Result.ok(undefined);
+  }
+  if (matterLocks.type !== "acquired") {
+    return panic("Credit release requires the running guard's acquired locks");
+  }
+  return await releaseCreditedWork(tx, {
+    creditNote: existing,
+    matterLocks,
+    lockedTimeEntryIds: new Set(creditedEntryIds),
     now: options.now,
     recordAuditEvent: options.recordAuditEvent,
   });
@@ -724,13 +801,23 @@ const applyTransition = async (
   options: ApplyTransitionOptions,
 ): Promise<Result<{ id: SafeId<"invoice"> }, HandlerError>> => {
   let matterLocks: InvoiceMatterLocks = { type: "acquire" };
+  // A credit note's first issue releases the work it credits in full, so
+  // finalize locks those entries with the invoice's own.
+  const creditedEntryIds =
+    options.action === "finalize"
+      ? (await readCreditedWork(tx, options.invoiceId)).timeEntryIds
+      : [];
   if (options.action === "void" || options.action === "finalize") {
     const running = await guardRunningTimeEntries({
       tx,
       organizationId: options.organizationId,
       workspaceId: options.workspaceId,
       actorUserId: options.actorUserId,
-      selection: { type: "invoice", invoiceId: options.invoiceId },
+      selection: {
+        type: "invoice",
+        invoiceId: options.invoiceId,
+        additionalIds: creditedEntryIds,
+      },
     });
     if (running.isErr()) {
       return Result.err(running.error);
@@ -776,9 +863,16 @@ const applyTransition = async (
     set.finalizedAt = existing.finalizedAt ?? options.now;
   }
   if (options.action === "finalize") {
-    const blocker = (await readInvoiceIssueBlockers(tx, existing)).at(0);
+    const [blocker, ...blockers] = await readInvoiceIssueBlockers(
+      tx,
+      existing,
+      {
+        organizationId: options.organizationId,
+        workspaceId: options.workspaceId,
+      },
+    );
     if (blocker !== undefined) {
-      return Result.err(invoiceIssueBlockerError(blocker));
+      return Result.err(invoiceIssueRefusal([blocker, ...blockers]));
     }
     // Re-finalizing changes status, never the previously issued content.
     if (existing.finalizedAt === null) {
@@ -790,17 +884,6 @@ const applyTransition = async (
       });
       if (prepared.isErr()) {
         return Result.err(prepared.error);
-      }
-    } else {
-      const taxRequirementsError = await validateFinalizeTaxRequirements({
-        tx,
-        invoiceId: existing.id,
-        workspaceId: options.workspaceId,
-        organizationId: options.organizationId,
-        sellerProfileId: existing.sellerProfileId,
-      });
-      if (taxRequirementsError !== null) {
-        return Result.err(taxRequirementsError);
       }
     }
     // The same predicate as the preflight: any VAT-bearing line, so buckets
@@ -887,6 +970,15 @@ const applyTransition = async (
     );
   }
   const row = updated.row;
+  const released = await releaseWorkOnFirstCredit(tx, {
+    existing,
+    creditedEntryIds,
+    matterLocks,
+    options,
+  });
+  if (released.isErr()) {
+    return Result.err(released.error);
+  }
   const original = await settleOriginalOfCredit(tx, existing, options);
   if (original.isErr()) {
     return Result.err(original.error);
@@ -940,12 +1032,18 @@ const transitionInvoiceHandler = (rateSource: VatRateSource) =>
       description:
         "Move an invoice through finalize, send, void, or revert_to_draft; " +
         "recording payments that reach its total marks it paid. " +
-        "Finalize requires a seller profile on the invoice and assigns an omitted number " +
-        "from the document type's default series, using the issue date; without either it " +
-        "is refused with invoice_seller_profile_missing or invoice_number_series_missing, " +
-        "which invoices.prefill reports in advance as issueBlockers. Manual numbers " +
+        "Finalize requires a seller profile on the invoice, the particulars the seller " +
+        "country's law requires of the seller, the buyer and the invoice (identifiers, " +
+        "addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, " +
+        "a credit note's original), and assigns an omitted number from the document " +
+        "type's default series, using the issue date. Otherwise it is refused with 409: " +
+        "code is the first blocker, issues[] lists every one by path (party.field) and " +
+        "code, and hint names the call that fixes it; invoices.prefill reports the same " +
+        "blockers in advance as issueBlockers. Manual numbers " +
         "and numbers kept after reverting to draft are preserved. A credit note must " +
-        "reference an eligible original and cannot exceed its total. Voiding releases " +
+        "reference an eligible original and cannot exceed its total. Issuing a credit note " +
+        "makes the work its credited_line lines bill billable again (approved, unbilled); such " +
+        "a credit note can then be neither voided nor reverted (credit_note_released_work). Voiding releases " +
         "attached entries; it and reverting are refused while unvoided payments remain. Finalizing a VAT invoice in a " +
         "currency other than its seller country's VAT currency (EUR for Slovakia, CZK " +
         "for Czechia, PLN for Poland) records the official exchange rate for its tax " +

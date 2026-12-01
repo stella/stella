@@ -1,5 +1,5 @@
 import { panic, Result } from "better-result";
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type * as v from "valibot";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
@@ -30,7 +30,9 @@ import {
   ATTACHED_ENTRY_LINE_VAT,
   attachedEntryLineDrafts,
   type AttachedEntryLineDraftsOptions,
+  creditLineDraft,
   insertInvoiceLines,
+  type InvoiceLineDraft,
   type LineVat,
   manualLineDraft,
   recalculateInvoiceTotals,
@@ -49,7 +51,7 @@ import {
 } from "@/api/lib/db/transitions";
 import { DatabaseError, HandlerError } from "@/api/lib/errors/tagged-errors";
 import { LIMITS } from "@/api/lib/limits";
-import type { CentsAmount } from "@/api/lib/money";
+import { cents, type CentsAmount } from "@/api/lib/money";
 import type { AuthorizedMemberRole } from "@/api/lib/permission-authorization";
 import { PG_ERROR } from "@/api/lib/pg-error";
 
@@ -66,20 +68,174 @@ type CreateInvoiceBody = v.InferOutput<typeof createInvoiceBodySchema>;
 // The request with its optional lists resolved once, so no step re-defaults them.
 type CreateInvoiceInput = Omit<
   CreateInvoiceBody,
-  "expenseIds" | "entryAdjustments"
+  "expenseIds" | "entryAdjustments" | "creditLines"
 > & {
   expenseIds: NonNullable<CreateInvoiceBody["expenseIds"]>;
   entryAdjustments: NonNullable<CreateInvoiceBody["entryAdjustments"]>;
+  creditLines: NonNullable<CreateInvoiceBody["creditLines"]>;
 };
 export const createInvoiceInput = ({
   expenseIds = [],
   entryAdjustments = [],
+  creditLines = [],
   ...rest
 }: CreateInvoiceBody): CreateInvoiceInput => ({
   ...rest,
   expenseIds,
   entryAdjustments,
+  creditLines,
 });
+
+/** Credit-note lines for one matter of the original, in request order. */
+type CreditLineGroup = {
+  workspaceId: SafeId<"workspace">;
+  drafts: InvoiceLineDraft[];
+};
+
+const notCreditable = (message: string, hint: string) =>
+  new HandlerError({
+    status: 409,
+    code: "invoice_line_not_creditable",
+    message,
+    hint,
+  });
+
+type ResolveCreditLinesOptions = {
+  organizationId: SafeId<"organization">;
+  /** The invoice a credit note corrects; any other document has none. */
+  originalInvoiceId: SafeId<"invoice"> | null;
+  creditLines: CreateInvoiceInput["creditLines"];
+};
+/**
+ * The credit-note lines for the requested lines of the original. The caller
+ * holds the original's row lock (`validateInvoiceDocument`), which serializes
+ * every credit of it, so the already-credited read cannot race; the unique
+ * index on `credited_line_id` backs it.
+ */
+const resolveCreditLines = async (
+  tx: Transaction,
+  { organizationId, originalInvoiceId, creditLines }: ResolveCreditLinesOptions,
+): Promise<Result<CreditLineGroup[], HandlerError>> => {
+  if (creditLines.length === 0) {
+    return Result.ok([]);
+  }
+  if (originalInvoiceId === null) {
+    return Result.err(
+      notCreditable(
+        "Only a credit note can credit lines of an original invoice",
+        "Pass documentType credit_note and originalInvoiceId with creditLines.",
+      ),
+    );
+  }
+  const lineIds = creditLines.map((credit) => credit.lineId);
+  if (new Set(lineIds).size !== lineIds.length) {
+    return Result.err(
+      notCreditable(
+        "Each original line can be credited once per credit note",
+        "List every line id in creditLines once.",
+      ),
+    );
+  }
+  const originals = await tx
+    .select({
+      id: invoiceLines.id,
+      workspaceId: invoiceLines.workspaceId,
+      description: invoiceLines.description,
+      quantity: invoiceLines.quantity,
+      unit: invoiceLines.unit,
+      unitPrice: invoiceLines.unitPrice,
+      netAmount: invoiceLines.netAmount,
+      vatRateBps: invoiceLines.vatRateBps,
+      vatTreatment: invoiceLines.vatTreatment,
+      exemptionReason: invoiceLines.exemptionReason,
+      releasedAt: invoiceLines.releasedAt,
+    })
+    .from(invoiceLines)
+    .where(
+      and(
+        eq(invoiceLines.organizationId, organizationId),
+        eq(invoiceLines.invoiceId, originalInvoiceId),
+        inArray(invoiceLines.id, lineIds),
+      ),
+    );
+  const byId = new Map(originals.map((line) => [line.id, line]));
+  // A line a credit note credits in full, issued or still a draft, takes no
+  // further credit of any kind: an amount on top would over-credit the line.
+  const credited = await tx
+    .select({ id: invoiceLines.creditedLineId })
+    .from(invoiceLines)
+    .where(
+      and(
+        eq(invoiceLines.organizationId, organizationId),
+        isNotNull(invoiceLines.creditedLineId),
+        inArray(invoiceLines.creditedLineId, lineIds),
+      ),
+    )
+    .limit(1);
+  if (credited.length > 0) {
+    return Result.err(
+      notCreditable(
+        "A requested line is already credited in full",
+        "Read the original with invoices.get and omit lines another credit note credits in full.",
+      ),
+    );
+  }
+  const groups = new Map<SafeId<"workspace">, InvoiceLineDraft[]>();
+  for (const credit of creditLines) {
+    const original = byId.get(credit.lineId);
+    if (original === undefined) {
+      return Result.err(
+        notCreditable(
+          "A requested line is not a line of the original invoice",
+          "Read the original with invoices.get and pass the ids of its lines.",
+        ),
+      );
+    }
+    if (original.releasedAt !== null) {
+      return Result.err(
+        notCreditable(
+          "A requested line no longer bills its work",
+          "Credit only lines that still bill their work.",
+        ),
+      );
+    }
+    const draft = (() => {
+      switch (credit.type) {
+        case "full":
+          return Result.ok(creditLineDraft(original, { type: "full" }));
+        case "amount":
+          return credit.netAmountMinor > Math.abs(original.netAmount)
+            ? Result.err(
+                notCreditable(
+                  "A credited amount exceeds its original line",
+                  "Credit at most the line's net amount, or credit the line in full.",
+                ),
+              )
+            : Result.ok(
+                creditLineDraft(original, {
+                  type: "amount",
+                  netAmount: cents(credit.netAmountMinor),
+                }),
+              );
+        default:
+          credit satisfies never;
+          return panic("Unknown credit line kind");
+      }
+    })();
+    if (draft.isErr()) {
+      return Result.err(draft.error);
+    }
+    const group = groups.get(original.workspaceId);
+    if (group === undefined) {
+      groups.set(original.workspaceId, [draft.value]);
+    } else {
+      group.push(draft.value);
+    }
+  }
+  return Result.ok(
+    [...groups].map(([workspaceId, drafts]) => ({ workspaceId, drafts })),
+  );
+};
 type InvoiceCreationEntryOptions = {
   workspaceId: SafeId<"workspace">;
   body: CreateInvoiceInput;
@@ -651,7 +807,19 @@ const checkCreation = async (
       );
     }
   }
-  return Result.ok({ flatFee, documentType, originalInvoiceId, originalScope });
+  return (
+    await resolveCreditLines(tx, {
+      organizationId,
+      originalInvoiceId,
+      creditLines: body.creditLines,
+    })
+  ).map((creditLines) => ({
+    flatFee,
+    documentType,
+    originalInvoiceId,
+    originalScope,
+    creditLines,
+  }));
 };
 
 type BillCreatedDraftOptions = {
@@ -665,6 +833,8 @@ type BillCreatedDraftOptions = {
   vat: LineVat;
   documentType: InvoiceDocumentType;
   originalInvoiceId: SafeId<"invoice"> | null;
+  /** A credit note's lines for the original's lines, by matter. */
+  creditLines?: readonly CreditLineGroup[];
   now: Date;
   recordAuditEvent: AuditRecorder;
 };
@@ -686,6 +856,7 @@ export const billCreatedDraft = async (
     vat,
     documentType,
     originalInvoiceId,
+    creditLines = [],
     now,
     recordAuditEvent,
   }: BillCreatedDraftOptions,
@@ -790,6 +961,18 @@ export const billCreatedDraft = async (
   if (inserted.isErr()) {
     return Result.err(inserted.error);
   }
+  for (const group of creditLines) {
+    // db-await-in-loop: one insert per matter of the original, bounded by its line limit; the caller holds the matter locks
+    const credited = await insertInvoiceLines(
+      tx,
+      { invoiceId: created.id, workspaceId: group.workspaceId, organizationId },
+      group.drafts,
+      { recordAuditEvent },
+    );
+    if (credited.isErr()) {
+      return Result.err(credited.error);
+    }
+  }
   const totals = await recalculateInvoiceTotals(
     tx,
     scope,
@@ -885,8 +1068,13 @@ export const createDraftInvoice = async (
   if (checked.isErr()) {
     return Result.err(checked.error);
   }
-  const { flatFee, documentType, originalInvoiceId, originalScope } =
-    checked.value;
+  const {
+    flatFee,
+    documentType,
+    originalInvoiceId,
+    originalScope,
+    creditLines,
+  } = checked.value;
   const defaults = await resolveCreationDefaults(tx, {
     organizationId,
     workspaceId,
@@ -972,6 +1160,7 @@ export const createDraftInvoice = async (
           },
     documentType,
     originalInvoiceId,
+    creditLines,
     now,
     recordAuditEvent,
   });

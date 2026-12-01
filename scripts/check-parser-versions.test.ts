@@ -136,7 +136,7 @@ const fixture = ({
   if (entryLayout) {
     files.set(
       `${INGESTION}ingestion-constants.ts`,
-      'export { ADAPTER_KEYS, PARSER_VERSIONS } from "../../../lib/legal-search/parser-registry.gen";\n',
+      'export { ADAPTER_KEYS, PARSER_VERSIONS } from "../../../../../../packages/case-law-ingestion-core/src/parser-registry.gen";\n',
     );
     const keyEntries = ["A", "B", "C"]
       .map((key) => `${key}: "test-${key.toLowerCase()}"`)
@@ -497,7 +497,7 @@ test("output boundaries cannot lie in any output-shaping root", () => {
     "packages/legal-ast/boundary.ts",
     "packages/text-normalize/boundary.ts",
     "packages/sha256/boundary.ts",
-    "apps/api/src/lib/legal-search/ingestion-constants.ts",
+    "packages/case-law-ingestion-core/src/ingestion-constants.ts",
     PARSER_REGISTRY_OUTPUT,
     `${PARSER_ENTRY_DIRECTORY}a.json`,
   ];
@@ -1217,6 +1217,145 @@ test("a patched dependency the tree does not hold fails closed", () => {
   ]);
 });
 
+type PatchedImportOptions = {
+  entry: string;
+  patch: string;
+  importLine: string;
+};
+
+/** The fixture with one patched package entry, read by adapter A's parser through `importLine`. */
+const withPatchedImport = (
+  tree: Map<string, string>,
+  { entry, patch, importLine }: PatchedImportOptions,
+): Map<string, string> => {
+  const file = `patches/${entry.replace("/", "%2F")}.patch`;
+  tree.set(
+    "package.json",
+    JSON.stringify({ patchedDependencies: { [entry]: file } }),
+  );
+  tree.set(file, patch);
+  const parserA = `${PARSERS}parser-a.ts`;
+  tree.set(parserA, [importLine, tree.get(parserA), "use();"].join("\n"));
+  return tree;
+};
+
+const READER_BOUNDARY = [
+  { specifier: "pdf-reader", reason: "fixture: output-independent entry" },
+];
+
+test("a patch change behind a package boundary needs no bump", () => {
+  const reader = (patch: string) =>
+    withPatchedImport(fixture(), {
+      entry: "pdf-reader@1.0.0",
+      patch,
+      importLine: 'import { use } from "pdf-reader";',
+    });
+
+  expect(
+    checkParserVersions({
+      base: reader("git-blob:old"),
+      head: reader("git-blob:new"),
+      packageBoundaries: READER_BOUNDARY,
+    }),
+  ).toEqual([]);
+});
+
+test("an unlisted package or another subpath of a listed one still needs a bump", () => {
+  for (const [importLine, packageBoundaries] of [
+    ['import { use } from "pdf-reader/native";', READER_BOUNDARY],
+    [
+      'import { use } from "pdf-reader";',
+      [{ specifier: "other-reader", reason: "fixture: unrelated entry" }],
+    ],
+  ] as const) {
+    const reader = (patch: string) =>
+      withPatchedImport(fixture(), {
+        entry: "pdf-reader@1.0.0",
+        patch,
+        importLine,
+      });
+
+    expect(
+      checkParserVersions({
+        base: reader("git-blob:old"),
+        head: reader("git-blob:new"),
+        packageBoundaries,
+      }),
+    ).toEqual([
+      "test-a: parser version 1 must exceed base 1; changed: patches/pdf-reader@1.0.0.patch (patches pdf-reader)",
+    ]);
+  }
+});
+
+test("a type-only reach of a patched package does not count", () => {
+  for (const importLine of [
+    'import type { Page } from "pdf-reader";\nconst use = (page?: Page) => page;',
+    'import { type Page } from "pdf-reader";\nconst use = (page?: Page) => page;',
+  ]) {
+    const reader = (patch: string) =>
+      withPatchedImport(fixture(), {
+        entry: "pdf-reader@1.0.0",
+        patch,
+        importLine,
+      });
+
+    expect(
+      checkParserVersions({
+        base: reader("git-blob:old"),
+        head: reader("git-blob:new"),
+        packageBoundaries: [],
+      }),
+    ).toEqual([]);
+  }
+});
+
+test("an ORM upgrade that re-targets its patch needs no bump unless a driver entry is reached", () => {
+  const orm = (version: string, importLine: string) =>
+    withPatchedImport(fixture(), {
+      entry: `drizzle-orm@${version}`,
+      patch: `git-blob:${version}`,
+      importLine,
+    });
+  const schemaOnly = [
+    'import { sql } from "drizzle-orm";',
+    'import { varchar } from "drizzle-orm/pg-core";',
+    "const use = () => [sql, varchar];",
+  ].join("\n");
+  const withDriver = [
+    'import { drizzle } from "drizzle-orm/bun-sql/postgres";',
+    "const use = () => drizzle;",
+  ].join("\n");
+
+  expect(
+    changed(orm("1.0.0-rc.5", schemaOnly), orm("1.0.0-rc.6", schemaOnly)),
+  ).toEqual([]);
+  expect(
+    changed(orm("1.0.0-rc.5", withDriver), orm("1.0.0-rc.6", withDriver)),
+  ).toEqual([
+    "test-a: parser version 1 must exceed base 1; changed: patches/drizzle-orm@1.0.0-rc.6.patch (patches drizzle-orm)",
+  ]);
+});
+
+test("package boundaries must be reasoned bare npm specifiers", () => {
+  expect(
+    checkParserVersions({
+      base: fixture(),
+      head: fixture(),
+      packageBoundaries: [
+        { specifier: "./local", reason: "fixture" },
+        { specifier: "node:fs", reason: "fixture" },
+        { specifier: "pdf-reader", reason: " " },
+        { specifier: "pdf-reader", reason: "fixture" },
+      ],
+    }),
+  ).toEqual([
+    "Parser package boundary is not a bare npm specifier: ./local",
+    "Parser package boundary is not a bare npm specifier: node:fs",
+    "Parser package boundary pdf-reader needs a reason",
+    "Duplicate parser package boundary: pdf-reader",
+  ]);
+});
+
 test("a version an imported module stamps on its own records is checked like an adapter's", () => {
   const withCollections = (
     tree: Map<string, string>,
@@ -1527,7 +1666,9 @@ test("a blobless clone fetches every missing source blob in one round trip", () 
     writeFileSync(
       wrapper,
       `#!/bin/sh\necho fetch >> "${log}"\nexec git upload-pack "$@"\n`,
-      { mode: 0o755 },
+      {
+        mode: 0o755,
+      },
     );
     writeFileSync(log, "");
     run(clone, "config", "remote.origin.uploadpack", wrapper);

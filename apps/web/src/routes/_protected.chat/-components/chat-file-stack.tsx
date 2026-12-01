@@ -22,9 +22,9 @@ import type { FileStackLayout } from "./chat-file-stack.logic";
 type AttachedFile = ChatThreadAttachedFiles["files"][number];
 
 /**
- * A chat's attached files as a compact stack of file-type tiles, at the
- * avatar stacks' weight: up to three tiles, then "+N". Hovering lists the
- * names. Renders nothing for a chat without attachments.
+ * A chat's attached files as a compact row of file-type glyphs: up to three,
+ * then "+N". Hovering lists the names. Renders nothing for a chat without
+ * attachments.
  */
 export const ChatFileStack = ({
   attachedFiles,
@@ -112,9 +112,6 @@ export const ChatThreadFilesButton = ({
   );
 };
 
-const TILE_CLASS =
-  "bg-muted ring-background flex size-6 shrink-0 items-center justify-center rounded-md ring-2";
-
 const FileGlyph = ({
   className,
   file,
@@ -133,22 +130,22 @@ const FileGlyph = ({
   />
 );
 
+// Glyphs sit side by side with no tile of their own: the stack lies on rows
+// and buttons whose colour changes on hover, and a tile cut out by a ring in
+// the page colour shows that ring as a frame on any other surface.
 const FileTiles = ({ layout }: { layout: FileStackLayout<AttachedFile> }) => {
   const t = useTranslations();
   return (
-    <span aria-hidden="true" className="flex items-center -space-x-1">
+    <span aria-hidden="true" className="flex items-center gap-0.5">
       {layout.tiles.map((file) => (
-        <span className={TILE_CLASS} key={`${file.type}-${file.id}`}>
-          <FileGlyph className="size-3.5" file={file} />
-        </span>
+        <FileGlyph
+          className="size-4 shrink-0"
+          file={file}
+          key={`${file.type}-${file.id}`}
+        />
       ))}
       {layout.overflowCount > 0 ? (
-        <span
-          className={cn(
-            TILE_CLASS,
-            "text-muted-foreground text-3xs relative z-10 font-medium tabular-nums",
-          )}
-        >
+        <span className="text-muted-foreground text-3xs font-medium tabular-nums">
           {t("chat.historyContext.overflow", { count: layout.overflowCount })}
         </span>
       ) : null}

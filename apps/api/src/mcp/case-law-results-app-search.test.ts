@@ -12,8 +12,10 @@ import { env } from "@/api/env";
 import { HttpStatusResponse } from "@/api/http/status";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
 import { toSafeId } from "@/api/lib/branded-types";
+import { createCaseLawContinuation } from "@/api/mcp/stella-tools";
 import { handleMcpToolCall } from "@/api/mcp/tools";
 import { authorizedMcpContextForTest } from "@/api/tests/helpers/authorized-mcp-context";
+import { createFakeContinuationStore } from "@/api/tests/helpers/fake-continuation-store";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createScopedDbMock } from "@/api/tests/scoped-db-mock";
 
@@ -42,6 +44,11 @@ const dispatchSearch = async (args: Record<string, unknown>) => {
     scopedDb,
     thirdPartyOutboundPermit: grantThirdPartyOutboundPermit(),
     testDependencies: {
+      // One per dispatch: identical searches that keep timing out would
+      // otherwise use up their shared attempts and stop reaching the search.
+      caseLawSearchContinuation: createCaseLawContinuation({
+        store: createFakeContinuationStore().store,
+      }),
       readCaseLawCourtNames: async () => [],
       readProvisionWorkLinked: async () => {
         probe.reached = true;

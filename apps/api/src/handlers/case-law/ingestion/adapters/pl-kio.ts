@@ -1,3 +1,9 @@
+// parser-output-unchanged: [pl-kio] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
 // parser-output-unchanged: imports moved to @stll/case-law-parsers; runtime behavior unchanged.
 // parser-output-unchanged: Map and own-property refactor preserves identical runtime output
 // parser-output-unchanged: a page states whether the publisher was asked; parsed decision output is unchanged.
@@ -8,6 +14,63 @@
 import { panic, Result } from "better-result";
 import { Buffer } from "node:buffer";
 
+import { createCalendarDaySliceWalk } from "@stll/case-law-adapters/calendar-day-slice-walk";
+import { logDocumentParseFailure } from "@stll/case-law-adapters/document-parse-failure";
+import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import { publisherRequestIntervalMs } from "@stll/case-law-adapters/publisher-policy";
+import {
+  readPublisher,
+  unreadPublisherError,
+} from "@stll/case-law-adapters/publisher-read";
+import { rethrowCycleStop } from "@stll/case-law-adapters/retry";
+import { adapterCatch } from "@stll/case-law-adapters/utils";
+import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  ADAPTER_KEYS,
+  ADAPTER_TIMEOUT,
+  PARSER_VERSIONS,
+} from "@stll/case-law-ingestion-core/case-law-consts";
+import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
+import {
+  defineSourceAdapter,
+  EMPTY_AST,
+  encodeSourceRawEnvelope,
+  excludedSourceSurface,
+  isPersistableSourceDocumentId,
+  PUBLISHER_REQUEST,
+  readStoredRawListing,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  SOURCE_TOTAL_PROBE_FAILURE,
+  sourceTotalProbeFailed,
+  sourceTotalRead,
+  storedSourceSurface,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  DecisionJudgeInput,
+  EmptyAst,
+  IngestionResult,
+  ListingIdentity,
+  RawIngestionResult,
+  ReconciliationBuildOutcome,
+  ReconciliationSlicePage,
+  ReconciliationSlicePageOptions,
+  SourceFieldDisposition,
+  SourceRawParts,
+  SourceSurfaceCensus,
+  SourceSurfaceDisposition,
+  SourceTotalCount,
+  StoredRawReparseInput,
+  StoredRawReparseOutcome,
+  SyncPage,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import { restrictOutboundUrl } from "@stll/case-law-ingestion-core/restrict-outbound-url";
+import { parsePlDecisionContent } from "@stll/case-law-parsers/pl-courts";
+import { readPlKioLayout } from "@stll/case-law-parsers/pl-kio-layout";
+import {
+  legacyQuarantineHtmlText,
+  visibleHtmlText,
+} from "@stll/case-law-parsers/shared-inlines";
 import { BodyByteLimitError } from "@stll/fetch/body-reader";
 import type * as cheerio from "@stll/html";
 import type { AnyNode } from "@stll/html/nodes";
@@ -24,26 +87,6 @@ import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
 import {
-  ADAPTER_KEYS,
-  ADAPTER_TIMEOUT,
-  PARSER_VERSIONS,
-} from "@/api/handlers/case-law/consts";
-import { createCalendarDaySliceWalk } from "@/api/handlers/case-law/ingestion/adapters/calendar-day-slice-walk";
-import { buildPlainTextItem } from "@/api/handlers/case-law/ingestion/adapters/item-build";
-import { publisherRequestIntervalMs } from "@/api/handlers/case-law/ingestion/adapters/publisher-policy";
-import {
-  readPublisher,
-  unreadPublisherError,
-} from "@/api/handlers/case-law/ingestion/adapters/publisher-read";
-import { rethrowCycleStop } from "@/api/handlers/case-law/ingestion/adapters/retry";
-import { adapterCatch } from "@/api/handlers/case-law/ingestion/adapters/utils";
-import { parsePlDecisionContent } from "@/api/handlers/case-law/ingestion/parsers/pl-courts";
-import { readPlKioLayout } from "@/api/handlers/case-law/ingestion/parsers/pl-kio-layout";
-import {
-  legacyQuarantineHtmlText,
-  visibleHtmlText,
-} from "@/api/handlers/case-law/ingestion/parsers/shared-inlines";
-import {
   absentDecisionTextFields,
   checkedDecisionMetadata,
   TEXT_ABSENCE_REASON,
@@ -55,7 +98,6 @@ import {
 } from "@/api/lib/errors/read-outcome";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
-import { ADAPTER_MANIFESTS } from "@/api/lib/legal-search/adapter-manifest";
 /**
  * Polish public-procurement rulings from the UZP decision database.
  *
@@ -95,44 +137,8 @@ import {
   decisionCourtExceedsStorage,
   storedCaseNumberOf,
 } from "@/api/lib/legal-search/ingestion-normalization";
-import {
-  defineSourceAdapter,
-  EMPTY_AST,
-  encodeSourceRawEnvelope,
-  excludedSourceSurface,
-  isPersistableSourceDocumentId,
-  PUBLISHER_REQUEST,
-  readStoredRawListing,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  SOURCE_TOTAL_PROBE_FAILURE,
-  sourceTotalProbeFailed,
-  sourceTotalRead,
-  storedSourceSurface,
-} from "@/api/lib/legal-search/ingestion-types";
-import type {
-  DecisionJudgeInput,
-  EmptyAst,
-  IngestionResult,
-  ListingIdentity,
-  RawIngestionResult,
-  ReconciliationBuildOutcome,
-  ReconciliationSlicePage,
-  ReconciliationSlicePageOptions,
-  SourceFieldDisposition,
-  SourceRawParts,
-  SourceSurfaceCensus,
-  SourceSurfaceDisposition,
-  SourceTotalCount,
-  StoredRawReparseInput,
-  StoredRawReparseOutcome,
-  SyncPage,
-} from "@/api/lib/legal-search/ingestion-types";
-import { plainTextIngestionResult } from "@/api/lib/legal-search/plain-text-assembly";
-import { logger } from "@/api/lib/observability/logger";
-import { restrictOutboundUrl } from "@/api/lib/restrict-outbound-url";
 import { isRecord } from "@/api/lib/type-guards";
 
-import { logDocumentParseFailure } from "./document-parse-failure";
 import {
   loadPlKioHtml,
   PL_KIO_DOCUMENT_REJECTION,
@@ -142,6 +148,8 @@ import {
   type PlKioResponseKind,
   readPlKioHtml,
 } from "./pl-kio-response-budget";
+
+const diagnostics = getIngestionDiagnosticsSink();
 
 // ── Publisher boundary ───────────────────────────────────
 
@@ -765,7 +773,7 @@ const plKioDecisionType = (form: string | undefined): string | undefined => {
     (type) => lowered === type || lowered.startsWith(`${type} `),
   );
   if (matched === undefined) {
-    logger.warn("case_law.ingestion.decision_type_unmapped", {
+    diagnostics.warn("case_law.ingestion.decision_type_unmapped", {
       adapterKey: ADAPTER_KEYS.PL_KIO,
       decisionForm: form,
     });
@@ -982,7 +990,7 @@ const plKioCourtStorage = ({
   sourceDocumentId,
 }: PlKioCourtStorageOptions) => {
   if (statedCourt === undefined) {
-    logger.warn("case_law.ingestion.court_not_stated", {
+    diagnostics.warn("case_law.ingestion.court_not_stated", {
       adapterKey: ADAPTER_KEYS.PL_KIO,
       sourceDocumentId,
     });
@@ -1084,7 +1092,7 @@ export const assemblePlKioDecision = ({
           ].filter(([label]) => !isSourceField(label)),
         );
   for (const label of Object.keys(unmapped)) {
-    logger.warn("case_law.ingestion.source_field_unmapped", {
+    diagnostics.warn("case_law.ingestion.source_field_unmapped", {
       adapterKey: ADAPTER_KEYS.PL_KIO,
       field: label,
     });

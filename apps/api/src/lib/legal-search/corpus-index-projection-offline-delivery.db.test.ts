@@ -36,11 +36,18 @@ import {
   reconcileCorpusProjectionDesiredStateTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
+  corpusIndexAppendPublishDelayMs,
   corpusProjectionAppendIngestBudgetMs,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { advanceCorpusProjectionErasuresTx } from "@/api/lib/legal-search/corpus-index-projection-erasure-store";
 import { executeCorpusProjectionProofCycle } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import {
+  CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
+  type CorpusProjectionPublicationLog,
+  createCorpusProjectionPublicationLog,
+  observeCorpusProjectionPublication,
+} from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
   CORPUS_PROJECTION_OFFLINE_INDEXER_END_MARGIN_MS,
   CORPUS_PROJECTION_OFFLINE_RECORD_MARGIN_MS,
@@ -66,6 +73,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import { EFFECTIVE_CONSOLIDATION } from "@/api/lib/legal-search/legislation-expression-classification";
 import { corpusProjectionLegacyFixture } from "@/api/tests/helpers/corpus-projection-legacy-fixture";
+import { caughtUpShardPositions } from "@/api/tests/helpers/corpus-projection-publication";
 import { optOutOfCorpusProjectionSeedingGuard } from "@/api/tests/helpers/corpus-projection-seeding-guard";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import { createTestPglite } from "@/api/tests/pglite-test-db";
@@ -245,6 +253,8 @@ type Model = {
   deliveries: Map<string, number>;
   /** Entities a step found handed to single requests, the per-row path. */
   everSingle: Set<string>;
+  /** The prover's readings of the engine's shard positions. */
+  publicationLog: CorpusProjectionPublicationLog;
 };
 
 const crashIf = (model: Model, matches: boolean, at: string) => {
@@ -282,6 +292,8 @@ const survive = async (run: () => Promise<unknown>) => {
 };
 
 const engineClient = (model: Model) => ({
+  // Offline runs publish splits of their own; no ingest shard ever lags.
+  readIngestShardPositions: caughtUpShardPositions,
   aggregate: async ({ query }: { indexId: string; query: string }) => {
     crashIf(model, model.crash.type === "census", "census");
     const buckets = Array.from(model.engine.published, ([key, count]) => ({
@@ -334,7 +346,7 @@ const readStates = async (entityIds: readonly string[]) =>
       desiredAction: corpusIndexProjectionStates.desiredAction,
       appliedRevision: corpusIndexProjectionStates.appliedRevision,
       workStatus: corpusIndexProjectionStates.workStatus,
-      appendMode: corpusIndexProjectionStates.appendMode,
+      appendRequestCap: corpusIndexProjectionStates.appendRequestCap,
       retryNotBefore: corpusIndexProjectionStates.retryNotBefore,
     })
     .from(corpusIndexProjectionStates)
@@ -377,10 +389,10 @@ const shardsOf = async (leases: readonly CorpusProjectionIntentLease[]) => {
   const capOf = (lease: CorpusProjectionIntentLease) =>
     caps.get(lease.intentId) ?? panic("A lease has no request cap");
   const shards = leases
-    .filter(({ appendMode }) => appendMode === "single")
+    .filter(({ appendRequestCap }) => appendRequestCap < 512)
     .map((lease) => [lease]);
   let rest = leases
-    .filter(({ appendMode }) => appendMode === "batchable")
+    .filter(({ appendRequestCap }) => appendRequestCap === 512)
     .toSorted((left, right) => capOf(left) - capOf(right));
   while (rest.length > 0) {
     const cap = capOf(rest[0] ?? panic("No lease to pack"));
@@ -693,6 +705,7 @@ const applyCommand = async (model: Model, next: Command) => {
           await executeCorpusProjectionProofCycle({
             runInTransaction: transactionRunner(model),
             client: engineClient(model),
+            log: model.publicationLog,
             ...TARGET,
             scope: {
               type: "subjects",
@@ -753,6 +766,7 @@ const applyCommand = async (model: Model, next: Command) => {
               timing: {
                 type: "after_barrier",
                 censusStart: provable.censusStart,
+                publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
               },
               testNow: provedAt,
             },
@@ -971,7 +985,7 @@ const assertStepInvariants = async (
     }
   }
   for (const state of states) {
-    if (state.appendMode === "single") {
+    if (state.appendRequestCap < 512) {
       model.everSingle.add(state.entityId);
     }
     const inFlight = intents.filter(
@@ -1071,6 +1085,7 @@ const newModel = async (
     poison: new Set(),
     deliveries: new Map(),
     everSingle: new Set(),
+    publicationLog: createCorpusProjectionPublicationLog(),
   };
 };
 
@@ -1275,6 +1290,7 @@ const prove = async (model: Model) =>
   await executeCorpusProjectionProofCycle({
     runInTransaction: transactionRunner(model),
     client: engineClient(model),
+    log: model.publicationLog,
     ...TARGET,
     scope: {
       type: "subjects",
@@ -1334,7 +1350,7 @@ describe("offline request caps", () => {
       ),
     ).toHaveLength(ENTITIES_PER_RUN);
     for (const state of states) {
-      expect(state.appendMode).toBe("batchable");
+      expect(state.appendRequestCap).toBe(512);
       expect(state.workStatus).toBe("retry_scheduled");
       expect((await stateOf(state.entityId)).failureAttempts).toBe(0);
     }
@@ -1673,7 +1689,7 @@ describe("offline request caps", () => {
     const state = await stateOf(lease.entityId);
     // Alone in what was delivered, the fault is its own: charged, not split.
     expect(state.failureAttempts).toBe(1);
-    expect(state.appendMode).toBe("batchable");
+    expect(state.appendRequestCap).toBe(512);
   });
 });
 
@@ -1900,6 +1916,7 @@ describe("offline settlement", () => {
             timing: {
               type: "after_barrier",
               censusStart: provable.censusStart,
+              publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
             },
             testNow: provedAt,
           },
@@ -1908,20 +1925,37 @@ describe("offline settlement", () => {
     expect(outcomes).toEqual([
       { status: "awaiting_publication", intentId: lease.intentId },
     ]);
-    // Without a dated census, an offline revision is never given up either.
-    const undated = await db.transaction(
+    // Ingest publication evidence covering its acceptance decides nothing
+    // offline: only a census dated after the indexer's end does.
+    const publication = await observeCorpusProjectionPublication({
+      runInTransaction: transactionRunner(model),
+      client: { readIngestShardPositions: caughtUpShardPositions },
+      log: createCorpusProjectionPublicationLog(),
+      indexId: provable.indexId,
+      publishDelayMs: corpusIndexAppendPublishDelayMs(MANIFEST),
+      testNow: provedAt,
+    });
+    expect(
+      publication.type === "published_through" &&
+        publication.through.covers(recordedAt),
+    ).toBe(true);
+    const published = await db.transaction(
       async (tx) =>
         await proveAcceptedCorpusProjectionAppendsTx(
           asTestRaw<Transaction>(tx),
           {
             indexId: provable.indexId,
             census: census.isOk() ? census.value : panic("Census failed"),
-            timing: { type: "after_barrier" },
+            timing: {
+              type: "after_barrier",
+              censusStart: provable.censusStart,
+              publication,
+            },
             testNow: provedAt,
           },
         ),
     );
-    expect(undated).toEqual([
+    expect(published).toEqual([
       { status: "awaiting_publication", intentId: lease.intentId },
     ]);
   });
@@ -1930,24 +1964,24 @@ describe("offline settlement", () => {
     {
       committedBy: "the indexer's verdict",
       fault: "documents",
-      appendMode: "single",
+      appendRequestCap: 1,
       nextCap: CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
     },
     {
       committedBy: "a kill of the run",
       fault: "killed",
-      appendMode: "batchable",
+      appendRequestCap: 512,
       nextCap: 1,
     },
     {
       committedBy: "the sweep",
       fault: "none",
-      appendMode: "batchable",
+      appendRequestCap: 512,
       nextCap: CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
     },
   ] as const)(
-    "a partial offline revision committed by $committedBy goes to cleanup uncharged, its entity $appendMode, its next request at most $nextCap",
-    async ({ fault, appendMode, nextCap }) => {
+    "a partial offline revision committed by $committedBy goes to cleanup uncharged, its entity's request cap $appendRequestCap, its next offline request at most $nextCap",
+    async ({ fault, appendRequestCap, nextCap }) => {
       const model = await newModel();
       const leases = await reserve(model, 2);
       const startedAt = await now(model);
@@ -1986,13 +2020,13 @@ describe("offline settlement", () => {
       expect((await intentOf(exact.intentId)).status).toBe("applied");
       expect((await intentOf(partial.intentId)).status).toBe("cleanup_pending");
       // Shared with another, a partial count says only that one of them may
-      // be at fault: only a delivery its indexer ran to a verdict isolates
-      // the entity, and nobody is charged.
+      // be at fault: only a delivery its indexer ran to a verdict halves the
+      // entity's request cap, and nobody is charged.
       const state = await stateOf(partial.entityId);
-      expect(state.appendMode).toBe(appendMode);
+      expect(state.appendRequestCap).toBe(appendRequestCap);
       expect(state.failureAttempts).toBe(0);
       // Retired from a killed request it halves like a withdrawal from one;
-      // from a verdict it went to single requests; after a crash nothing is
+      // from a verdict its ingest cap halved instead; after a crash nothing is
       // known, so nothing halves.
       const caps = await db.transaction(
         async (tx) =>

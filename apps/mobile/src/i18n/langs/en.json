@@ -81,6 +81,12 @@
     "documentOpen": "Open",
     "documentPreparing": "Document being created",
     "documentReady": "Document ready",
+    "draftCheck": {
+      "failed": "The automatic check against the sources did not run. Review the draft before using it.",
+      "needsUser": "Checked against the sources. {count, plural, one {# point needs your decision.} other {# points need your decision.}}",
+      "passed": "Checked against the sources",
+      "revised": "Checked against the sources. A corrected version follows."
+    },
     "edit": {
       "action": "Edit",
       "cancel": "Cancel",
@@ -903,6 +909,8 @@
     "deleteAccountHint": "Opens your account on the web, where you can delete it and everything in it that is yours.",
     "dictationBuiltInMicrophone": "Always use iPhone microphone",
     "dictationBuiltInMicrophoneHint": "Records with the iPhone’s own microphone even when AirPods or a car are connected, so they keep playing in full quality instead of switching to call audio.",
+    "dictationCitations": "Format legal citations",
+    "dictationCitationsHint": "Citations dictated in Czech or Slovak are written as in legislation: “paragraf dva odstavec jedna písmeno a” becomes “§ 2 odst. 1 písm. a)”.",
     "dictationCleanup": "Clean up with AI",
     "dictationCleanupHint": "Fixes recognition mistakes and spoken formatting such as “new line”. Only the text, not the audio, goes through stella to your organization’s AI provider; stella does not store it.",
     "dictationLearnedDelete": "Delete what stella learned",

@@ -1473,6 +1473,7 @@ function FolderCreateActions({
               value={filename}
             />
             <Button
+              className="w-full"
               disabled={createPending || filename.trim().length === 0}
               disabledReason={
                 createPending ? tCommon("creating") : tSkills("enterFileName")
@@ -1660,6 +1661,7 @@ function RootAddMenu({
               value={path}
             />
             <Button
+              className="w-full"
               disabled={createPending || path.trim().length === 0}
               disabledReason={
                 createPending ? t("common.creating") : tSkills("enterFileName")

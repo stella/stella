@@ -2,8 +2,11 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
 
+import { FEATURE_ENROLMENT_REFUSAL_CODE } from "@stll/api-contract/feature-enrolments";
+import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
 import { rejectionOf } from "@stll/property-testing/rejection";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
+import { createTestClock } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
 
 import { SETTING_ORGANIZATION_ID, SETTING_USER_ID } from "@/api/db/rls";
@@ -35,6 +38,7 @@ import { ORGANIZATION_DELETION_FOR_TEST_SQL } from "@/api/tests/helpers/organiza
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 
 const testState = createTestState({ file: import.meta.path, config: env });
+const clock = createTestClock();
 
 const databaseUrl = process.env["DATABASE_URL"];
 const runPostgresTests = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -242,8 +246,13 @@ describe.skipIf(!runPostgresTests)(
                 ),
               ).toEqual({
                 features: [
-                  { featureId: "time-billing", enrolled: owns },
-                  { featureId: "local-agents", enrolled: false },
+                  { featureId: "time-billing", enrolled: owns, requires: [] },
+                  {
+                    featureId: "activity-timeline",
+                    enrolled: false,
+                    requires: ["time-billing"],
+                  },
+                  { featureId: "local-agents", enrolled: false, requires: [] },
                 ],
               });
               await client.begin(async (tx) => {
@@ -345,8 +354,13 @@ describe.skipIf(!runPostgresTests)(
             ),
           ).toEqual({
             features: [
-              { featureId: "time-billing", enrolled: false },
-              { featureId: "local-agents", enrolled: false },
+              { featureId: "time-billing", enrolled: false, requires: [] },
+              {
+                featureId: "activity-timeline",
+                enrolled: false,
+                requires: ["time-billing"],
+              },
+              { featureId: "local-agents", enrolled: false, requires: [] },
             ],
           });
           testState.setConfig("FEATURE_TIME_BILLING", false);
@@ -357,7 +371,9 @@ describe.skipIf(!runPostgresTests)(
               >(callerContext),
             ),
           ).toEqual({
-            features: [{ featureId: "local-agents", enrolled: false }],
+            features: [
+              { featureId: "local-agents", enrolled: false, requires: [] },
+            ],
           });
           expect(
             await enrolFeature.handler(
@@ -384,6 +400,142 @@ describe.skipIf(!runPostgresTests)(
           for (const userId of [userA, userB]) {
             await client`DELETE FROM "user" WHERE id = ${userId}`;
           }
+        }
+      });
+    });
+
+    test("the activity timeline turns on only after time billing and stops with it", async () => {
+      if (!databaseUrl) {
+        panic("DATABASE_URL required");
+      }
+      await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+        const { sql: client, db } = openClient();
+        const scopedDatabase = markRlsDatabase(db);
+        testState.setConfig("FEATURE_TIME_BILLING", true);
+        const restoreRuntimeMode = setRuntimeModeForTesting({
+          mode: RUNTIME_MODE.strict,
+        });
+        const organizationId = mintAuthProviderId<"organization">();
+        const userId = mintAuthProviderId<"user">();
+        try {
+          await client`INSERT INTO organization (id, name, slug, created_at) VALUES (${organizationId}, 'Enrolment organization', ${organizationId}, now())`;
+          await recordNewOrganizationAccessState(db, {
+            organizationId,
+            now: new Date(clock.now()),
+          });
+          await client`INSERT INTO "user" (id, name, email, email_verified) VALUES (${userId}, 'Enrolment user', ${`${userId}@example.test`}, true)`;
+          await client`INSERT INTO member (id, organization_id, user_id, role, created_at) VALUES (${Bun.randomUUIDv7()}, ${organizationId}, ${userId}, 'member', now())`;
+          const auditEvents: AuditEvent[] = [];
+          const contextFor = (featureId: SelfServeFeatureId) => ({
+            scopedDb: NO_DB,
+            safeDb: safeDbFromScoped(
+              asTestRaw<ScopedDb>(
+                createScopedDb(scopedDatabase, [], organizationId, userId),
+              ),
+            ),
+            session: { activeOrganizationId: organizationId },
+            user: { id: userId },
+            params: { featureId },
+            audit: auditRecorderDouble((events) => {
+              auditEvents.push(...events);
+            }),
+          });
+          const enrol = async (featureId: SelfServeFeatureId) =>
+            await enrolFeature.handler(
+              createTestHandlerContext<
+                Parameters<typeof enrolFeature.handler>[0]
+              >(contextFor(featureId)),
+            );
+          const unenrol = async (featureId: SelfServeFeatureId) =>
+            await unenrolFeature.handler(
+              createTestHandlerContext<
+                Parameters<typeof unenrolFeature.handler>[0]
+              >(contextFor(featureId)),
+            );
+          const activityStatus = async () =>
+            (
+              await db.transaction(
+                async (tx) =>
+                  await resolveFeatureAccessSnapshot({
+                    tx,
+                    organizationId,
+                    userId,
+                  }),
+              )
+            ).decisions.get("activity-timeline")?.status;
+          const enrolled = async () =>
+            (
+              await client<
+                { feature_id: string }[]
+              >`SELECT feature_id FROM feature_enrolments WHERE user_id = ${userId} AND organization_id = ${organizationId} ORDER BY feature_id`
+            ).map((row) => row.feature_id);
+
+          expect(await enrol("activity-timeline")).toMatchObject({
+            code: 409,
+            response: {
+              code: FEATURE_ENROLMENT_REFUSAL_CODE.prerequisiteNotEnrolled,
+              message: "activity-timeline requires time-billing",
+            },
+          });
+          expect(await enrolled()).toEqual([]);
+          expect(auditEvents).toHaveLength(0);
+          expect(await activityStatus()).toBe("hidden");
+
+          expect(await enrol("time-billing")).toEqual({
+            featureId: "time-billing",
+            enrolled: true,
+          });
+          expect(await activityStatus()).toBe("hidden");
+          expect(await enrol("activity-timeline")).toEqual({
+            featureId: "activity-timeline",
+            enrolled: true,
+          });
+          expect(await enrolled()).toEqual([
+            "activity-timeline",
+            "time-billing",
+          ]);
+          expect(await activityStatus()).toBe("enabled");
+
+          expect(await unenrol("time-billing")).toEqual({
+            featureId: "time-billing",
+            enrolled: false,
+          });
+          expect(await enrolled()).toEqual([]);
+          expect(await activityStatus()).toBe("hidden");
+          const changes = auditEvents.map(({ metadata }) => metadata);
+          expect(changes.slice(0, 2)).toEqual([
+            {
+              field: "featureEnrolment",
+              featureId: "time-billing",
+              enrolled: true,
+            },
+            {
+              field: "featureEnrolment",
+              featureId: "activity-timeline",
+              enrolled: true,
+            },
+          ]);
+          expect(changes.slice(2)).toHaveLength(2);
+          expect(changes.slice(2)).toEqual(
+            expect.arrayContaining([
+              {
+                field: "featureEnrolment",
+                featureId: "time-billing",
+                enrolled: false,
+              },
+              {
+                field: "featureEnrolment",
+                featureId: "activity-timeline",
+                enrolled: false,
+              },
+            ]),
+          );
+        } finally {
+          restoreRuntimeMode();
+          await client.unsafe(ORGANIZATION_DELETION_FOR_TEST_SQL("$1"), [
+            organizationId,
+          ]);
+          await client`DELETE FROM "user" WHERE id = ${userId}`;
         }
       });
     });

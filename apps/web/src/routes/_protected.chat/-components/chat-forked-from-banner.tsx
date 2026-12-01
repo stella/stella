@@ -9,10 +9,10 @@ import { GitBranchIcon } from "@stll/ui/icons";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
+import { CHAT_READING_COLUMN_CLASS_NAME } from "@/components/chat/chat-reading-column";
 import type { ForkProvenance } from "@/features/chat/queries";
 import { chatThreadRoute } from "@/lib/chat-thread-ref";
 import { isPlaceholderThreadTitle } from "@/lib/chat-thread-title";
-import { CHAT_READING_COLUMN_CLASS_NAME } from "@/routes/_protected.chat/-components/chat-reading-column";
 
 const BANNER_CLASSNAME =
   "text-muted-foreground inline-flex max-w-full items-center gap-1.5 text-xs";

@@ -81,6 +81,12 @@
     "documentOpen": "Otwórz",
     "documentPreparing": "Trwa tworzenie dokumentu",
     "documentReady": "Dokument gotowy",
+    "draftCheck": {
+      "failed": "Automatyczna kontrola na podstawie źródeł nie została wykonana. Sprawdź wersję roboczą przed jej użyciem.",
+      "needsUser": "Sprawdzono na podstawie źródeł. {count, plural, one {# punkt wymaga Twojej decyzji.} few {# punkty wymagają Twojej decyzji.} many {# punktów wymaga Twojej decyzji.} other {# punktu wymaga Twojej decyzji.}}",
+      "passed": "Sprawdzono na podstawie źródeł",
+      "revised": "Sprawdzono na podstawie źródeł. Poprawiona wersja znajduje się poniżej."
+    },
     "edit": {
       "action": "Edytuj",
       "cancel": "Anuluj",
@@ -903,6 +909,8 @@
     "deleteAccountHint": "Otwiera Twoje konto w przeglądarce, gdzie możesz je usunąć wraz ze wszystkim, co do Ciebie należy.",
     "dictationBuiltInMicrophone": "Zawsze używaj mikrofonu iPhone’a",
     "dictationBuiltInMicrophoneHint": "Nagrywa mikrofonem iPhone’a, nawet gdy podłączone są AirPods lub samochód, dzięki czemu grają dalej w pełnej jakości zamiast przełączać się w tryb rozmowy.",
+    "dictationCitations": "Formatuj odesłania do przepisów",
+    "dictationCitationsHint": "Odesłania podyktowane po czesku lub słowacku są zapisywane jak w aktach prawnych: „paragraf dva odstavec jedna písmeno a” zmienia się w „§ 2 odst. 1 písm. a)”.",
     "dictationCleanup": "Popraw za pomocą AI",
     "dictationCleanupHint": "Poprawia błędy rozpoznawania i wypowiedziane formatowanie, takie jak „nowa linia”. Tylko tekst, nie dźwięk, trafia przez stella do dostawcy AI Twojej organizacji; stella go nie przechowuje.",
     "dictationLearnedDelete": "Usuń to, czego nauczyła się stella",

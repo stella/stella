@@ -75,7 +75,10 @@
       "manageCodes": "Kódok kezelése",
       "noCodesYet": "Még nincsenek számlázási kódok",
       "task": "Feladat",
-      "taskCode": "Feladatkód"
+      "taskCode": "Feladatkód",
+      "teamCodeHint": "A csapat kódja. A számlázási beállításokban módosítható.",
+      "teamCodes": "A csapat számlázási kódjai",
+      "teamCodesDescription": "Minden ügyben elérhetők az ügy saját kódjai mellett."
     },
     "decimalHours": "({hours} ó)",
     "deleteSelected": "Kijelöltek törlése",
@@ -192,9 +195,27 @@
     "invoiceNarrativePlaceholder": "Ügyféllel közölt leírás (nem kötelező)",
     "invoices": {
       "addEntries": "Tételek hozzáadása",
+      "advance": {
+        "create": "Előlegszámla létrehozása",
+        "description": "A piszkozat egy tételt számláz az ügy áfakulcsával. Véglegesítés előtt ellenőrizze.",
+        "fillIn": "Adjon meg leírást és összeget"
+      },
+      "allDocuments": "Minden bizonylattípus",
       "confirmDelete": "Ezzel véglegesen törlődik ez a számlatervezet, és az összes tétel kapcsolata megszűnik. Ez a művelet nem vonható vissza.",
       "confirmVoid": "A számla érvénytelenítésével az összes időbejegyzés és kiadás leválik, és visszakerül az előző státuszba.",
       "createInvoice": "Számla létrehozása",
+      "credit": {
+        "amount": "Részösszeg",
+        "amountTooHigh": "Legfeljebb {amount}",
+        "chooseLine": "Válasszon legalább egy jóváírandó tételt",
+        "create": "Jóváírás létrehozása",
+        "description": "A teljes összegben jóváírt tétel a jóváírás kiállítása után újra számlázható. Részösszeg esetén a munka számlázva marad.",
+        "full": "Teljes összegben",
+        "none": "Nincs jóváírás"
+      },
+      "creditFor": "Jóváírás a(z) {invoiceNumber} számlához",
+      "creditNotes": "Jóváírások",
+      "creditedInFull": "Teljes összegben jóváírva",
       "dueDate": "Fizetési határidő",
       "editInvoice": "Számla szerkesztése",
       "export": {
@@ -204,6 +225,7 @@
         "exporting": "Export előkészítése…",
         "isdoc": "ISDOC e-számla (ABRA Gen és mások)",
         "ksefFa3": "KSeF e-számla FA(3) (XML)",
+        "peppolSk": "Peppol (Szlovákia)",
         "spreadsheets": "Táblázatok",
         "xlsx": "Számlák (XLSX)",
         "xlsxLines": "Számlatételek (XLSX)"
@@ -212,6 +234,7 @@
       "invoiceDate": "Számla kelte",
       "invoiceDetail": "Számla részletei",
       "invoiceNumber": "Számlaszám",
+      "issueCreditNote": "Jóváírás kiállítása",
       "lineOverrides": {
         "editedRecorded": "Módosítva · rögzítve: {description}, {quantity} × {rate}",
         "quantity": "Mennyiség",
@@ -220,6 +243,7 @@
       "linkedExpenses": "Kapcsolt kiadások",
       "linkedTimeEntries": "Kapcsolt időbejegyzések",
       "markSent": "Megjelölés elküldöttként",
+      "newAdvance": "Új előlegszámla",
       "noEntries": "Nincs ehhez a számlához kapcsolt tétel",
       "noInvoices": "Még nincsenek számlák",
       "paidAt": "Fizetve",
@@ -351,6 +375,7 @@
     },
     "rates": {
       "addRate": "Díjszabás hozzáadása",
+      "createRateCard": "Díjszabás létrehozása",
       "createRateTable": "Díjtáblázat létrehozása",
       "defaultRate": "Alapdíj",
       "deleteRateTable": "Díjtáblázat törlése",
@@ -358,16 +383,30 @@
       "effectiveFrom": "Érvényes (kezdet)",
       "effectiveRateRequired": "Ehhez az ügyhöz, személyhez és dátumhoz nincs érvényes óradíj. Adjon hozzá óradíjat, vagy rögzítse az időt nem számlázhatóként.",
       "effectiveTo": "Érvényes (vég)",
+      "fallback": {
+        "client": "Ennek az ügynek nincs saját díjtáblázata. Az idő díját az ügyfél díjszabása ({clientCard}) határozza meg.",
+        "clientAndTeam": "Ennek az ügynek nincs saját díjtáblázata. Az idő díját az ügyfél díjszabása ({clientCard}), majd a csapat díjszabása ({teamCard}) határozza meg.",
+        "none": "Ennek az ügynek nincs díjtáblázata, és sem az ügyfelének, sem a csapatnak nincs díjszabása. Az idő árazásához hozzon létre díjtáblázatot.",
+        "team": "Ennek az ügynek nincs saját díjtáblázata. Az idő díját a csapat díjszabása ({teamCard}) határozza meg."
+      },
+      "firstCardIsDefault": "Az első díjszabás az alapértelmezett.",
       "firstTableIsDefault": "Az ügy első díjtáblázata az alapértelmezett.",
       "hourlyRate": "Óradíj",
       "logNonBillable": "Rögzítés nem számlázhatóként",
+      "manageRateCards": "Díjszabások kezelése",
+      "noRateCards": "Még nincsenek díjszabások",
       "noRateEntries": "Még nincsenek díjtételek",
       "noRateFound": "Nincs beállított díjszabás",
       "noRateTables": "Még nincsenek díjtáblázatok",
       "ongoing": "Folyamatban",
       "onlyDefaultApplies": "Csak az ügy alapértelmezett díjtáblázatának díjai érvényesek.",
+      "onlyDefaultCardApplies": "Csak az alapértelmezett díjszabás díjai érvényesek.",
       "override": "Felülírás",
       "perHour": "/óra",
+      "rateCard": "Díjszabás",
+      "rateCardNoLongerAvailable": "Ez a díjszabás már nem érhető el. Lépjen vissza, és válasszon másik díjszabást.",
+      "rateCardSectionDescription": "Díjak a saját díjtáblázat nélküli ügyekhez, és számlázási kódok, amelyeket minden ügy használhat.",
+      "rateCards": "Díjszabások",
       "rateCount": "{count, plural, one {# díjtétel} other {# díjtétel}}",
       "rateEntries": "Díjtételek",
       "rateResolved": "Díjszabás meghatározva",
@@ -375,6 +414,11 @@
       "rateTables": "Díjtáblázatok",
       "rates": "Díjszabások",
       "setAsDefault": "Beállítás alapértelmezettként",
+      "source": {
+        "client": "Az ügyfél díjszabásából",
+        "matter": "Az ügy díjtáblázatából",
+        "organization": "A csapat díjszabásából"
+      },
       "tableNamePlaceholder": "pl. Standard 2025"
     },
     "revertToDraft": "Visszaállítás tervezetre",

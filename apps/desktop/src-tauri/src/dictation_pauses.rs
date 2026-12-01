@@ -42,6 +42,8 @@ pub struct Segmenter {
   signal: bool,
   /// Which frames are sound, against the noise heard so far.
   gate: FrameGate,
+  /// Samples of quiet frames since the last loud one, across cuts.
+  quiet_run: usize,
 }
 
 /// What is left once recording stops.
@@ -67,6 +69,7 @@ impl Segmenter {
       quiet_since: None,
       signal: false,
       gate: FrameGate::default(),
+      quiet_run: 0,
     }
   }
 
@@ -79,8 +82,10 @@ impl Segmenter {
       let start = self.judged;
       self.judged += self.frame;
       if self.gate.quiet(&self.pending[start..self.judged]) {
+        self.quiet_run += self.frame;
         self.on_quiet(start, &mut stretches);
       } else {
+        self.quiet_run = 0;
         self.on_loud(start);
       }
       if let Some(cut) =
@@ -133,6 +138,47 @@ impl Segmenter {
       self.pending.drain(..count);
       self.judged -= count;
     }
+  }
+
+  /// How long the audio judged so far has been quiet at its end: since its
+  /// last loud frame, or all of it when none was loud since the last cut.
+  pub fn quiet_tail(&self) -> std::time::Duration {
+    let quiet = if self.heard {
+      self
+        .quiet_since
+        .map_or(0, |since| self.judged.saturating_sub(since))
+    } else {
+      self.judged
+    };
+    std::time::Duration::from_secs_f64(quiet as f64 / f64::from(self.rate.max(1)))
+  }
+
+  /// Whether speech since the last cut is still held.
+  pub const fn holds_speech(&self) -> bool {
+    self.heard
+  }
+
+  /// Hands out the speech held since the last cut once a pause follows it,
+  /// however short the speech: a short phrase said after a pause gets its
+  /// text without waiting for more speech. `None` without such speech.
+  pub fn cut_at_pause(&mut self) -> Option<Vec<f32>> {
+    let since = self.quiet_since?;
+    if !self.heard || self.judged - since < self.pause {
+      return None;
+    }
+    let stretch = self.cut(since + self.pause / 2);
+    self.heard = false;
+    Some(stretch)
+  }
+
+  /// How long the audio judged so far has been quiet at its end, however
+  /// it was cut: since its last loud frame, or all of it when none was
+  /// loud. Unlike [`Self::quiet_tail`], silence dropped before speech
+  /// still counts.
+  pub fn quiet_for(&self) -> std::time::Duration {
+    std::time::Duration::from_secs_f64(
+      self.quiet_run as f64 / f64::from(self.rate.max(1)),
+    )
   }
 
   /// Audio held for the stretch still going on.
@@ -188,6 +234,34 @@ mod tests {
       stretches.extend(segmenter.push(piece));
     }
     (stretches, segmenter.finish())
+  }
+
+  fn quiet_tail_after(parts: &[(bool, usize)]) -> std::time::Duration {
+    let mut segmenter = Segmenter::new(RATE);
+    segmenter.push(&audio(parts));
+    segmenter.quiet_tail()
+  }
+
+  #[test]
+  fn the_quiet_tail_counts_from_the_last_loud_frame() {
+    use std::time::Duration;
+
+    assert_eq!(quiet_tail_after(&[(true, 800)]), Duration::ZERO);
+    assert_eq!(
+      quiet_tail_after(&[(true, 800), (false, 100)]),
+      Duration::from_millis(100)
+    );
+    // Speech again ends the quiet.
+    assert_eq!(
+      quiet_tail_after(&[(true, 800), (false, 100), (true, 40)]),
+      Duration::ZERO
+    );
+    // Nothing loud at all: all of it is quiet.
+    assert_eq!(
+      quiet_tail_after(&[(false, 240)]),
+      Duration::from_millis(240)
+    );
+    assert_eq!(quiet_tail_after(&[]), Duration::ZERO);
   }
 
   #[test]
@@ -361,5 +435,43 @@ mod tests {
     let stretches = segmenter.push(&audio(&[(true, 5_000), (false, 600)]));
     assert_eq!(stretches.len(), 1);
     assert_eq!(segmenter.pending(), millis(600 - PAUSE_MILLIS / 2));
+  }
+
+  #[test]
+  fn a_short_phrase_after_a_pause_is_handed_out_only_when_asked() {
+    let mut segmenter = Segmenter::new(RATE);
+    // Too short to be cut at its pause by itself.
+    assert!(
+      segmenter
+        .push(&audio(&[(true, 600), (false, 900)]))
+        .is_empty()
+    );
+    assert!(segmenter.holds_speech());
+    let stretch = segmenter.cut_at_pause().unwrap();
+    assert_eq!(stretch.len(), millis(600 + PAUSE_MILLIS / 2));
+    assert!(!segmenter.holds_speech());
+    assert_eq!(segmenter.cut_at_pause(), None);
+    // Speech still going on is never cut.
+    segmenter.push(&audio(&[(true, 300), (false, 200)]));
+    assert_eq!(segmenter.cut_at_pause(), None);
+  }
+
+  #[test]
+  fn the_quiet_after_speech_counts_across_its_cut_and_dropped_silence() {
+    let mut segmenter = Segmenter::new(RATE);
+    segmenter.push(&audio(&[(true, 2_000)]));
+    assert_eq!(segmenter.quiet_for(), std::time::Duration::ZERO);
+    // The pause cuts the stretch at 500 ms, and silence past a second
+    // before the next speech is dropped; the quiet still grows.
+    for elapsed in (100..=3_000).step_by(100) {
+      segmenter.push(&audio(&[(false, 100)]));
+      assert_eq!(
+        segmenter.quiet_for(),
+        std::time::Duration::from_millis(elapsed as u64),
+        "{elapsed}"
+      );
+    }
+    segmenter.push(&audio(&[(true, 100)]));
+    assert_eq!(segmenter.quiet_for(), std::time::Duration::ZERO);
   }
 }

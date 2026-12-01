@@ -287,7 +287,6 @@
       "startFailed": "No se pudo iniciar el flujo de trabajo.",
       "started": "Flujo de trabajo iniciado",
       "starting": "Iniciando el flujo de trabajo…",
-      "stepProgress": "Paso {current} de {total}",
       "tooManyInputDocuments": "Selecciona hasta {max} documentos para ejecutar este flujo de trabajo."
     },
     "saveFailed": "No se pudo guardar el flujo de trabajo.",

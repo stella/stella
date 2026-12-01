@@ -139,6 +139,8 @@ export type InvoiceLineDraft = LineVat & {
   billingPurpose: (typeof invoiceLines.$inferSelect)["billingPurpose"];
   timeEntryId: SafeId<"timeEntry"> | null;
   expenseId: SafeId<"expense"> | null;
+  /** The original line a `credited_line` credits in full; null otherwise. */
+  creditedLineId: SafeId<"invoiceLine"> | null;
   recordedDescription?: string;
 };
 
@@ -202,6 +204,7 @@ export const timeEntryLineDraft = (
   billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
   timeEntryId: entry.id,
   expenseId: null,
+  creditedLineId: null,
 });
 
 type ExpenseForLine = {
@@ -240,6 +243,7 @@ export const expenseLineDraft = (
     billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
     timeEntryId: null,
     expenseId: expense.id,
+    creditedLineId: null,
   };
 };
 
@@ -300,7 +304,70 @@ export const manualLineDraft = (
     billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
     timeEntryId: null,
     expenseId: null,
+    creditedLineId: null,
   });
+};
+
+/** The stored original line a credit-note line is drafted from. */
+export type CreditableLine = LineVat & {
+  id: SafeId<"invoiceLine">;
+  description: string;
+  quantity: string;
+  unit: string | null;
+  unitPrice: CentsAmount;
+  netAmount: CentsAmount;
+};
+
+export type LineCredit =
+  { type: "full" } | { type: "amount"; netAmount: CentsAmount };
+
+/**
+ * A credit-note line for one original line: in full, it mirrors the original
+ * and names it, so issuing the credit note releases the work it billed; an
+ * amount is a manual correction at the original's VAT that releases nothing.
+ */
+export const creditLineDraft = (
+  original: CreditableLine,
+  credit: LineCredit,
+): InvoiceLineDraft => {
+  const vat = {
+    vatRateBps: original.vatRateBps,
+    vatTreatment: original.vatTreatment,
+    exemptionReason: original.exemptionReason,
+  };
+  switch (credit.type) {
+    case "full":
+      return {
+        description: original.description,
+        quantity: original.quantity,
+        unit: original.unit,
+        unitPrice: original.unitPrice,
+        netAmount: cents(Math.abs(original.netAmount)),
+        ...vat,
+        source: INVOICE_LINE_SOURCE.CREDITED_LINE,
+        billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
+        timeEntryId: null,
+        expenseId: null,
+        creditedLineId: original.id,
+      };
+    case "amount":
+      return {
+        description: original.description,
+        quantity: "1",
+        unit: null,
+        unitPrice: credit.netAmount,
+        netAmount: credit.netAmount,
+        ...vat,
+        source: INVOICE_LINE_SOURCE.MANUAL,
+        billingPurpose: INVOICE_BILLING_PURPOSE.ORDINARY,
+        timeEntryId: null,
+        expenseId: null,
+        creditedLineId: null,
+      };
+    default:
+      credit satisfies never;
+      return panic("Unknown credit line kind");
+  }
 };
 
 type LineAmountInput = Pick<LineVat, "vatRateBps" | "vatTreatment"> & {
@@ -504,6 +571,7 @@ export const insertInvoiceLines = async (
         billingPurpose: line.billingPurpose,
         timeEntryId: line.timeEntryId,
         expenseId: line.expenseId,
+        creditedLineId: line.creditedLineId,
       })),
     )
     .returning({
@@ -1073,6 +1141,8 @@ export const INVOICE_LINE_COLUMNS = {
 const INVOICE_LINE_OMITTED_COLUMNS = [
   "organizationId",
   "invoiceId",
+  // The credit link is read where it is shown: the invoice detail.
+  "creditedLineId",
   "createdAt",
   "updatedAt",
 ] as const satisfies readonly (keyof typeof invoiceLines.$inferSelect)[];

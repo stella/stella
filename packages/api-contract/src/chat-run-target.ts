@@ -4,6 +4,10 @@ import type { CHAT_TRANSPORT_ERROR_CODE } from "@stll/anonymize-chat";
 
 import type { AgentHarness } from "./agent-harness";
 import { apiDateTimeSchema } from "./api-date";
+import type {
+  DesktopRunnerHarnessReport,
+  DesktopRunnerLinkedFolder,
+} from "./desktop-runner";
 import {
   DESKTOP_RUNNER_APPROVAL_MODES,
   DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
@@ -11,9 +15,7 @@ import {
   DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
   DESKTOP_RUNNER_REASONING_EFFORTS,
   type DesktopRunnerApprovalMode,
-  type DesktopRunnerHarnessReport,
-  type DesktopRunnerLinkedFolder,
-} from "./desktop-runner";
+} from "./desktop-runner-stored";
 import { displayNameSchema } from "./display-name";
 import { UNSCANNED_CONTENT_REASONS } from "./file-scan-warnings";
 import { USER_FILE_URL_PREFIX } from "./user-file-url";

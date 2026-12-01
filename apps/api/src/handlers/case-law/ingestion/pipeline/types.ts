@@ -1,3 +1,6 @@
+import type { StatedEcliIdentity } from "@stll/case-law-ingestion-core/adapter-manifest";
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+
 import type { ScopedDb } from "@/api/db/safe-db-types";
 import type { CitationArrivalDrainOwner } from "@/api/handlers/case-law/citation-arrivals";
 import type {
@@ -10,10 +13,8 @@ import type { ProcessResult } from "@/api/handlers/case-law/ingestion/pipeline/o
 import type { SourceRetention } from "@/api/handlers/case-law/ingestion/retention/retention-sources";
 import type { RuleCache } from "@/api/handlers/case-law/polarity/rule-engine";
 import type { SafeId } from "@/api/lib/branded-types";
-import type { StatedEcliIdentity } from "@/api/lib/legal-search/adapter-manifest";
 import type { CorpusPackBatch } from "@/api/lib/legal-search/corpus-pack-batch";
 import type { HeldDecisionAttachment } from "@/api/lib/legal-search/held-decision-attachment";
-import type { IngestionResult } from "@/api/lib/legal-search/ingestion-types";
 import type { S3CredentialRefreshOptions } from "@/api/lib/s3/credential-guard";
 
 export const CONTENTION_RECONCILIATION = {
@@ -31,14 +32,42 @@ type ContentionReconciliation =
  */
 export const RECONCILE_CONTENTION = { status: "reconcile-contention" } as const;
 
-/** A phase's answer: the attempt's outcome, or a contention to reconcile. */
-export type AttemptStep = ProcessResult | typeof RECONCILE_CONTENTION;
+export const FOREIGN_OWNER = "foreign-owner" as const;
+
+/**
+ * A stored decision this observation reached that another source owns. An
+ * observation refreshes only its own source's decisions: enriching another
+ * source's decision is the held-decision attachment's, and pointing one
+ * source's publication at another's decision is the republication link's.
+ */
+export type ForeignOwnedDecision = {
+  decisionId: SafeId<"caseLawDecision">;
+  ownerSourceId: SafeId<"caseLawSource">;
+};
+
+/**
+ * A phase's answer when the row it reached is another source's: the attempt
+ * writes nothing to it. A fresh observation is parked for review; a stored
+ * re-parse or a recovery reconciles it as contention.
+ */
+export type ForeignOwnerStep = ForeignOwnedDecision & {
+  status: typeof FOREIGN_OWNER;
+};
+
+/**
+ * A phase's answer: the attempt's outcome, a contention to reconcile, or a
+ * decision another source owns.
+ */
+export type AttemptStep =
+  ProcessResult | typeof RECONCILE_CONTENTION | ForeignOwnerStep;
 
 export const DECISION_ROW_WRITE_STATUS = {
   APPLIED: "applied",
-  /** The docket's supplements changed after this write composed them. */
+  /** The row the update was planned against belongs to another source. */
+  FOREIGN_OWNER,
   /** A compatible fallback publication appeared after identity resolution. */
   IDENTITY_MOVED: "identity-moved",
+  /** The docket's supplements changed after this write composed them. */
   SUPPLEMENTS_MOVED: "supplements-moved",
   WINNER_PENDING: "winner-pending",
   WINNER_REDACTED: "winner-redacted",
@@ -102,6 +131,14 @@ export const DECISION_REKEYED_BY_ECLI = "case_law.ingestion.decision_rekeyed";
  */
 export const DECISION_ECLI_IDENTITY_AMBIGUOUS =
   "case_law.ingestion.decision_ecli_identity_ambiguous";
+
+/**
+ * An observation whose publisher identity resolved to a decision another
+ * source owns, parked instead of written. Reported at WARN with both sources
+ * and the decision.
+ */
+export const DECISION_FOREIGN_OWNER_PARKED =
+  "case_law.ingestion.decision_foreign_owner_parked";
 
 /**
  * Stored rows an ECLI can name and still be adopted: one. The lookup reads one

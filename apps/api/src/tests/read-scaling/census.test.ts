@@ -89,6 +89,7 @@ import { organizationCreateScalingScenario } from "./organization-create";
 import { organizationSlugScalingScenario } from "./organization-slug";
 import { outboundActionScalingScenarios } from "./outbound-actions";
 import { outlookClientMetadataScalingScenario } from "./outlook-client-metadata";
+import { rateCardScalingScenarios } from "./rate-cards";
 import { recordingTranscriptionsScalingScenarios } from "./recording-transcriptions";
 import { savedSearchReadScalingScenario } from "./saved-searches";
 import {
@@ -211,6 +212,7 @@ const measuredApiScenarios = [
   softLawReadScalingScenario,
   ...sharepointBrowseScalingScenarios,
   desktopDayEntriesScalingScenario,
+  ...rateCardScalingScenarios,
 ];
 const measuredApiReads = apiApp.routes
   .filter(({ definition }) =>

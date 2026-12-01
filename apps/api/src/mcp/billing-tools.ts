@@ -3,9 +3,21 @@ import { and, asc, eq, gt, gte, inArray, lte, or, sql } from "drizzle-orm";
 import { EmptyFilter } from "drizzle-orm/relations";
 import * as v from "valibot";
 
-import { TIME_ENTRY_STATUSES } from "@stll/api-contract";
-import { apiDateSchema } from "@stll/api-contract/api-date";
+import {
+  NUMBER_SERIES_DOCUMENT_TYPES,
+  TIME_ENTRY_STATUSES,
+} from "@stll/api-contract";
 import { BILLING_CODE_MAX_LENGTH } from "@stll/api-contract/billing";
+import {
+  billingCodeInputSchema,
+  boundedApiDateSchema,
+  ianaTimeZoneIdSchema,
+  narrativeLanguageTagSchema,
+  nonEmptyStringSchema,
+  positiveIntegerSchema,
+  timeEntryInvoiceNarrativeSchema,
+  timeEntryNarrativeInputSchema,
+} from "@stll/api-contract/domain-schemas";
 import { BILLING_MATTER_READ_PERMISSION, roles } from "@stll/permissions";
 
 import { member, user } from "@/api/db/auth-schema";
@@ -33,10 +45,6 @@ import {
   invoiceTouchesMatter,
   invoiceWithinMatterAllowlist,
 } from "@/api/lib/billing/invoice-scope";
-import {
-  NARRATIVE_LANGUAGE_MAX_LENGTH,
-  NARRATIVE_LANGUAGE_PATTERN,
-} from "@/api/lib/billing/narrative-language";
 import { resolveRate } from "@/api/lib/billing/rates";
 import { createTimeEntryHandler } from "@/api/lib/billing/time-entry-insert";
 import type { SafeId } from "@/api/lib/branded-types";
@@ -579,15 +587,13 @@ const listTimeEntriesArgsSchema = nullAsAbsent(
       ),
       user_id: v.optional(
         v.pipe(
-          v.string(),
-          v.minLength(1),
+          nonEmptyStringSchema,
           v.description("List only entries recorded by this user"),
         ),
       ),
       date_from: v.optional(
         v.pipe(
-          apiDateSchema,
-          v.maxLength(10),
+          boundedApiDateSchema,
           v.description(
             "List only entries worked on or after this ISO date (YYYY-MM-DD)",
           ),
@@ -595,8 +601,7 @@ const listTimeEntriesArgsSchema = nullAsAbsent(
       ),
       date_to: v.optional(
         v.pipe(
-          apiDateSchema,
-          v.maxLength(10),
+          boundedApiDateSchema,
           v.description(
             "List only entries worked on or before this ISO date (YYYY-MM-DD)",
           ),
@@ -610,10 +615,7 @@ const listTimeEntriesArgsSchema = nullAsAbsent(
       ),
       limit: v.optional(
         v.pipe(
-          v.number(),
-          v.integer(),
-          v.minValue(1),
-          v.maxValue(MAX_LIST_LIMIT),
+          positiveIntegerSchema(MAX_LIST_LIMIT),
           v.description("Max entries to return"),
         ),
       ),
@@ -903,8 +905,7 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
       ),
       date_worked: v.optional(
         v.pipe(
-          apiDateSchema,
-          v.maxLength(10),
+          boundedApiDateSchema,
           v.description(
             "Date the work was done (ISO YYYY-MM-DD); required when creating",
           ),
@@ -912,9 +913,7 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
       ),
       timezone_id: v.optional(
         v.pipe(
-          v.string(),
-          v.minLength(1),
-          v.maxLength(64),
+          ianaTimeZoneIdSchema,
           v.description(
             "IANA time zone the date_worked is interpreted in (e.g. " +
               "Europe/Prague); required when creating or changing date_worked",
@@ -923,9 +922,7 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
       ),
       duration_minutes: v.optional(
         v.pipe(
-          v.number(),
-          v.integer(),
-          v.minValue(1),
+          positiveIntegerSchema(),
           v.description(
             "Minutes worked (whole minutes); required when creating",
           ),
@@ -933,22 +930,13 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
       ),
       narrative: v.optional(
         v.pipe(
-          v.string(),
-          v.minLength(0),
-          v.maxLength(10_000),
+          timeEntryNarrativeInputSchema,
           v.description("Description of the work; required when creating"),
         ),
       ),
       narrative_language: v.optional(
         v.pipe(
-          v.nullable(
-            v.pipe(
-              v.string(),
-              v.minLength(2),
-              v.maxLength(NARRATIVE_LANGUAGE_MAX_LENGTH),
-              v.regex(new RegExp(NARRATIVE_LANGUAGE_PATTERN, "u")),
-            ),
-          ),
+          v.nullable(narrativeLanguageTagSchema),
           v.description(
             "BCP-47 language tag for the narrative; pass null to clear",
           ),
@@ -956,7 +944,7 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
       ),
       invoice_narrative: v.optional(
         v.pipe(
-          v.nullable(v.pipe(v.string(), v.maxLength(10_000))),
+          v.nullable(timeEntryInvoiceNarrativeSchema),
           v.description(
             "Client-facing narrative shown on the invoice; pass null to clear. " +
               "Only valid when updating.",
@@ -979,13 +967,13 @@ const saveTimeEntryArgsSchema = nullAsAbsent(
       ),
       task_code: v.optional(
         v.pipe(
-          v.nullable(v.pipe(v.string(), v.maxLength(20))),
+          v.nullable(billingCodeInputSchema),
           v.description("UTBMS/LEDES task code; pass null to clear"),
         ),
       ),
       activity_code: v.optional(
         v.pipe(
-          v.nullable(v.pipe(v.string(), v.maxLength(20))),
+          v.nullable(billingCodeInputSchema),
           v.description("UTBMS/LEDES activity code; pass null to clear"),
         ),
       ),
@@ -1291,13 +1279,11 @@ const resolveRateArgsSchema = nullAsAbsent(
       ),
     ),
     user_id: v.pipe(
-      v.string(),
-      v.minLength(1),
+      nonEmptyStringSchema,
       v.description("User ID to resolve the rate for"),
     ),
     date: v.pipe(
-      apiDateSchema,
-      v.maxLength(10),
+      boundedApiDateSchema,
       v.description("Date to resolve the rate on (ISO YYYY-MM-DD)"),
     ),
   }),
@@ -1366,6 +1352,7 @@ const handleResolveRateTool: McpToolHandler<
       projectionPayload(RESOLVE_RATE_PROJECTION, {
         hourlyRate: null,
         currency: null,
+        source: null,
       }),
   );
 };
@@ -1382,12 +1369,15 @@ const listInvoicesArgsSchema = nullAsAbsent(
         ),
       ),
       invoice_id: v.optional(uuidInputSchema("Invoice ID to read in detail")),
+      document_type: v.optional(
+        v.pipe(
+          v.picklist(NUMBER_SERIES_DOCUMENT_TYPES),
+          v.description("List only this document type"),
+        ),
+      ),
       limit: v.optional(
         v.pipe(
-          v.number(),
-          v.integer(),
-          v.minValue(1),
-          v.maxValue(MAX_LIST_LIMIT),
+          positiveIntegerSchema(MAX_LIST_LIMIT),
           v.description("Max invoices to return"),
         ),
       ),
@@ -1641,6 +1631,9 @@ const handleListInvoicesTool: TypedMcpToolHandler<
             invoices,
             context.accessibleWorkspaceIds,
           ),
+          input.document_type === undefined
+            ? undefined
+            : eq(invoices.documentType, input.document_type),
           cursor === null
             ? undefined
             : invoicePageCursor.keysetAfter({
@@ -1850,9 +1843,9 @@ const BILLING_TOOL_DEFINITIONS = [
       openWorldHint: false,
     },
     description:
-      "Resolve an effective hourly rate from the matter's default table for the date: " +
-      "user+activity > role+activity > activity > user > role > table default. " +
-      "Returns integer minor-unit rate and currency, or nulls if none applies.",
+      "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: " +
+      "user+activity > role+activity > activity > user > role > default. " +
+      "Returns minor-unit rate, currency, source, or nulls.",
     inputSchema: resolveRateArgsSchema,
     access: "read",
     permissions: { type: "all", permissions: BILLING_MATTER_READ_PERMISSION },

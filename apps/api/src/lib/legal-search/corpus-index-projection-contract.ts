@@ -1,3 +1,5 @@
+import { panic } from "better-result";
+
 export const CORPUS_INDEX_DESIRED_ACTIONS = ["upsert", "erase"] as const;
 export type CorpusIndexDesiredAction =
   (typeof CORPUS_INDEX_DESIRED_ACTIONS)[number];
@@ -112,18 +114,28 @@ export const CORPUS_INDEX_LAUNCH_BLOCKING_INTENT_STATUSES =
  * that entity.
  *
  * - `holds`: it can still create or expose an append (reserved through
- *   applied; an `applied` revision the walk can meet is one its state does
- *   not name, so a census still has to decide it), or it waits for an
- *   operator (`cleanup_stalled`). The new append waits.
- * - `deleting`: an exact delete of that revision is queued, issued or
- *   awaiting settlement; at most `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS`
- *   of them at once. The delete names its revision
- *   (`corpusProjectionRevisionsQuery`), so it never reaches another one. A
- *   generation whose hits carry their revision
- *   (`corpusIndexRevisionRetrieval` is `stored`) shows readers only the copy
- *   PostgreSQL names as applied, so a new revision may be appended beside the
- *   one being deleted. A `query_only` generation cannot tell the copies apart
- *   and waits for the delete to settle.
+ *   applied), or it waits for an operator (`cleanup_stalled`). The new
+ *   append waits. One exception, in a generation whose hits carry their
+ *   revision: the `applied` revision the entity's state names is the copy
+ *   readers are given, and a replacement is appended beside it; the
+ *   replacement's proof sends it to cleanup, so it counts toward the
+ *   revisions being deleted instead (`corpusIndexProjectionAppendGateIsClear`).
+ * - `deleting`: an exact delete of that revision is queued or may be in
+ *   flight (`cleanup_pending`, `cleanup_started`), so the engine may not hold
+ *   it yet; at most `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS` of them,
+ *   with the named copy, at once.
+ * - `delete_committed`: the engine committed an exact delete of that
+ *   revision (`cleanup_committed`, its opstamp recorded) and it waits only
+ *   for the engine to apply it to every split, which can take the
+ *   generation's split maturation period and more. It counts toward
+ *   `CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES` only.
+ *
+ *   Every delete names its revision (`corpusProjectionRevisionsQuery`), so
+ *   it never reaches another one. A generation whose hits carry their
+ *   revision (`corpusIndexRevisionRetrieval` is `stored`) shows readers only
+ *   the copy PostgreSQL names as applied, so a new revision may be appended
+ *   beside the ones being deleted. A `query_only` generation cannot tell the
+ *   copies apart and waits for every delete to settle.
  * - `quiescent`: nothing of that revision remains to act on.
  *
  * Erasure never reads this: it applies only once every revision is
@@ -136,28 +148,73 @@ export const CORPUS_INDEX_INTENT_APPEND_GATE = {
   applied: "holds",
   cleanup_pending: "deleting",
   cleanup_started: "deleting",
-  cleanup_committed: "deleting",
+  cleanup_committed: "delete_committed",
   cleanup_stalled: "holds",
   settled: "quiescent",
   cancelled: "quiescent",
   withdrawn: "quiescent",
 } as const satisfies Record<
   CorpusIndexIntentStatus,
-  "holds" | "deleting" | "quiescent"
+  "holds" | "deleting" | "delete_committed" | "quiescent"
 >;
 
 /**
- * How many revisions being deleted a stored-revision append may run beside:
- * one, so the index never holds two older copies of an entity beside the one
- * readers are given. A second one waiting holds the append back as before.
+ * How many older copies a stored-revision append may run beside that the
+ * engine may still hold whole: the named copy and the revisions whose delete
+ * is not committed yet (`deleting`). One, so at most one older copy that a
+ * delete has not reached yet sits beside the one readers are given.
  */
 export const CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS = 1;
 
-/** Revisions whose exact delete a stored-revision append may run beside. */
+/**
+ * The most copies of one entity a stored-revision generation's index may
+ * hold once an append starts, the new revision's included: the older copies
+ * `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS` bounds plus the ones under a
+ * committed delete (`delete_committed`). A committed delete settles only once
+ * the engine has applied it to every split, which a merge can postpone past
+ * the maturation period, so it does not hold a new revision back on its own;
+ * this bounds what an entity whose appends keep failing can leave in the
+ * index. A copy is made only by an append, so an entity whose older copies
+ * reached this many waits for a delete to settle
+ * (`held_by_unsettled_deletes`).
+ */
+export const CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES = 4;
+
+/** Revisions whose exact delete is queued or may be in flight. */
 export const CORPUS_INDEX_DELETING_INTENT_STATUSES =
   CORPUS_INDEX_INTENT_STATUSES.filter(
     (status) => CORPUS_INDEX_INTENT_APPEND_GATE[status] === "deleting",
   );
+
+/** Revisions whose exact delete the engine has committed, not yet settled. */
+export const CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES =
+  CORPUS_INDEX_INTENT_STATUSES.filter(
+    (status) => CORPUS_INDEX_INTENT_APPEND_GATE[status] === "delete_committed",
+  );
+
+/**
+ * Why the append gate (`corpusIndexProjectionAppendGateIsClear`) holds a new
+ * revision of an entity back, read by the operator surfaces that name a hold
+ * (`corpusIndexProjectionAppendHold`):
+ *
+ * - `clear`: nothing holds it.
+ * - `held_by_revision`: another revision can still create or expose a copy,
+ *   or a stall waits for an operator; under `query_only` retrieval, any
+ *   outstanding revision.
+ * - `held_by_deleting_revisions`: more than
+ *   `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS` older copies a delete has
+ *   not been committed for.
+ * - `held_by_unsettled_deletes`: the older copies alone reach
+ *   `CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES`, those past the first under
+ *   committed deletes the engine has yet to apply.
+ */
+export const CORPUS_INDEX_APPEND_HOLDS = [
+  "clear",
+  "held_by_revision",
+  "held_by_deleting_revisions",
+  "held_by_unsettled_deletes",
+] as const;
+export type CorpusIndexAppendHold = (typeof CORPUS_INDEX_APPEND_HOLDS)[number];
 
 /**
  * Why a reserved revision was cancelled instead of starting its append. The
@@ -240,12 +297,118 @@ export const CORPUS_INDEX_PROJECTION_WORK_STATUSES = [
   "blocked",
 ] as const;
 
+/**
+ * Values of the retired `append_mode` column. The request cap below replaced
+ * it; a row still marked `single` reads as the legacy single cap
+ * (`corpusIndexProjectionAppendRequestCapOf`) until its next state write
+ * clears the mark, and the column goes once no row carries it.
+ */
 export const CORPUS_INDEX_PROJECTION_APPEND_MODES = [
   "batchable",
   "single",
 ] as const;
-export type CorpusIndexProjectionAppendMode =
+type CorpusIndexProjectionAppendMode =
   (typeof CORPUS_INDEX_PROJECTION_APPEND_MODES)[number];
+
+/**
+ * The most revisions an entity's next append may share one request with,
+ * itself included. A request whose outcome says nothing about which of its
+ * revisions failed (unknown, or a document fault in a shared request) halves
+ * the cap of every revision in it (`corpusIndexProjectionHalvedAppendRequestCap`),
+ * so a failing batch of N is retried as batches of N/2 and only a revision
+ * that keeps failing reaches a request of its own, where it is charged.
+ * Powers of two, so the executor groups a reservation into at most ten
+ * request classes.
+ */
+export const CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAPS = [
+  1, 2, 4, 8, 16, 32, 64, 128, 256, 512,
+] as const;
+export type CorpusIndexProjectionAppendRequestCap =
+  (typeof CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAPS)[number];
+
+/** An entity no failure has isolated: any request may carry it. */
+export const CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL =
+  512 satisfies CorpusIndexProjectionAppendRequestCap;
+
+/**
+ * Where an entity the retired `single` mode isolated restarts: small shared
+ * requests that halve again on failure, instead of one request each, so a
+ * backlog of them drains in about one commit round.
+ */
+export const CORPUS_INDEX_PROJECTION_LEGACY_SINGLE_APPEND_REQUEST_CAP =
+  32 satisfies CorpusIndexProjectionAppendRequestCap;
+
+const APPEND_REQUEST_CAP_SET: ReadonlySet<number> = new Set(
+  CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAPS,
+);
+
+/** The smaller of two caps, still a cap. */
+const smallerCorpusIndexProjectionAppendRequestCap = (
+  left: CorpusIndexProjectionAppendRequestCap,
+  right: CorpusIndexProjectionAppendRequestCap,
+): CorpusIndexProjectionAppendRequestCap => (left <= right ? left : right);
+
+const isCorpusIndexProjectionAppendRequestCap = (
+  value: number,
+): value is CorpusIndexProjectionAppendRequestCap =>
+  APPEND_REQUEST_CAP_SET.has(value);
+
+/** A request cap read back from PostgreSQL, checked against the value set. */
+export const requireCorpusIndexProjectionAppendRequestCap = (
+  value: number,
+): CorpusIndexProjectionAppendRequestCap =>
+  isCorpusIndexProjectionAppendRequestCap(value)
+    ? value
+    : panic(`Corpus projection append request cap is invalid: ${value}`);
+
+/**
+ * The cap of a revision that failed in a request of `sharedWith` revisions
+ * without saying which one failed: the largest cap no greater than half the
+ * request, and never above the cap it already had.
+ */
+export const corpusIndexProjectionHalvedAppendRequestCap = ({
+  sharedWith,
+  current,
+}: {
+  sharedWith: number;
+  current: CorpusIndexProjectionAppendRequestCap;
+}): CorpusIndexProjectionAppendRequestCap => {
+  if (!Number.isSafeInteger(sharedWith) || sharedWith < 2) {
+    return panic(
+      `Only a request of several revisions halves its caps: ${sharedWith}`,
+    );
+  }
+  const half = Math.floor(sharedWith / 2);
+  const halved = CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAPS.findLast(
+    (cap) => cap <= half,
+  );
+  return smallerCorpusIndexProjectionAppendRequestCap(
+    halved ?? panic("A request of several revisions has no halved cap"),
+    current,
+  );
+};
+
+/**
+ * An entity's effective request cap from its state row: the retired `single`
+ * mark caps it at the legacy single cap. Its SQL twin, the only other reader
+ * of the mark, is `corpusIndexProjectionAppendRequestCap`
+ * (`corpus-index-projection-sql`).
+ */
+export const corpusIndexProjectionAppendRequestCapOf = ({
+  appendMode,
+  appendRequestCap,
+}: {
+  appendMode: CorpusIndexProjectionAppendMode;
+  appendRequestCap: number;
+}): CorpusIndexProjectionAppendRequestCap => {
+  const cap = requireCorpusIndexProjectionAppendRequestCap(appendRequestCap);
+  return appendMode === "single"
+    ? smallerCorpusIndexProjectionAppendRequestCap(
+        cap,
+        CORPUS_INDEX_PROJECTION_LEGACY_SINGLE_APPEND_REQUEST_CAP,
+      )
+    : cap;
+};
 
 export const CORPUS_INDEX_PROJECTION_FAILURE_KINDS = [
   "payload_unavailable",

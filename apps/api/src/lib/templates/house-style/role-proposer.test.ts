@@ -9,6 +9,7 @@ import {
   czechContract,
   czechDecimalContract,
   englishAgreement,
+  heading,
   inColumns,
   manifestOf,
   numbered,
@@ -30,6 +31,36 @@ const rolesOf = (
 };
 
 describe("proposeBlockRoles", () => {
+  test("heads the parts of a pack, whatever their words", () => {
+    const part = (label: string, text: string) => ({
+      ...heading(text),
+      label,
+      numId: 5,
+    });
+    const article = (label: string, text: string) => ({
+      text,
+      label,
+      styleName: "Level 1",
+      outlineLevel: 1,
+    });
+    const manifest = manifestOf([
+      part("III.", "Order Form"),
+      "The Buyer orders the Deliverables.",
+      part("IV.", "Short form Terms"),
+      article("1", "Definitions"),
+      numbered("1.1", "Terms have the meaning given."),
+      article("4", "The Supplier's obligations"),
+      numbered("4.1", "The Supplier must deliver."),
+      part("VI.", "[Annex – Specification] (Optional)"),
+    ]);
+    expect(rolesOf(manifest)).toMatchObject({
+      "Order Form": "heading",
+      "Short form Terms": "heading",
+      Definitions: "articleHeading",
+      "[Annex – Specification] (Opt": "heading",
+    });
+  });
+
   test("reads the parts of a Czech contract", () => {
     const manifest = czechContract("Viz čl. II této smlouvy.");
     expect(rolesOf(manifest)).toMatchObject({
@@ -197,6 +228,38 @@ describe("proposeBlockRoles", () => {
     expect(roles["Beta a.s., se sídlem Krátká "]).toBe("party");
   });
 
+  test("numbered lines under the line that announces the parties are parties, named or not yet", () => {
+    const roles = rolesOf(
+      manifestOf([
+        "CONVERTIBLE LOAN AGREEMENT",
+        "BETWEEN:",
+        numbered("(1)", "[] (the Company) as borrower;", 5),
+        numbered("(2)", "[] (the Investor) as lender.", 5),
+        "IT IS AGREED as follows:",
+        numbered("1.", "Interpretation", 9),
+        numbered("1.1", "Terms defined here apply throughout.", 9),
+      ]),
+    );
+    expect(roles["[] (the Company) as borrower"]).toBe("party");
+    expect(roles["[] (the Investor) as lender."]).toBe("party");
+    expect(roles["Terms defined here apply thr"]).toBe("clause1");
+  });
+
+  test("the announcement of the parties ends at the words that lead into the provisions", () => {
+    const roles = rolesOf(
+      manifestOf([
+        "CONVERTIBLE LOAN AGREEMENT",
+        "BETWEEN:",
+        numbered("(1)", "[] (the Company) as borrower;", 5),
+        numbered("(2)", "[] (the Investor) as lender.", 5),
+        "IT IS AGREED as follows:",
+        numbered("(3)", "The Investor lends the Company the loan.", 5),
+      ]),
+    );
+    expect(roles["[] (the Investor) as lender."]).toBe("party");
+    expect(roles["The Investor lends the Compa"]).not.toBe("party");
+  });
+
   test("numbered lines that head the parties are parties, and the provisions begin behind them", () => {
     const numberedParties = manifestOf([
       "KUPNÍ SMLOUVA",
@@ -221,6 +284,39 @@ describe("proposeBlockRoles", () => {
     expect(roles["a"]).toBe("body");
     expect(roles["Prodávající dodá zboží."]).toBe("clause1");
     expect(roles["Kupující zaplatí cenu."]).toBe("clause1");
+
+    // A sentence that concludes the agreement and ends by naming who
+    // follows announces the parties; it opens no operative part.
+    const announced = rolesOf(
+      manifestOf([
+        "DOHODA O MLČENLIVOSTI",
+        "Tuto dohodu uzavírají níže uvedeného dne následující účastníci:",
+        numbered("1.", "Alfa s.r.o., sídlo: Dlouhá 1, Praha", 5),
+        "(dále jen „Poskytovatel“)",
+        "a",
+        numbered("2.", "Beta a.s., IČO: 00000002", 5),
+        "(dále jen „Příjemce“)",
+        numbered("1.", "Úvodní ujednání", 10),
+        numbered("1.1.", "Poskytovatel je správcem díla.", 10),
+      ]),
+    );
+    expect(announced["Alfa s.r.o., sídlo: Dlouhá 1, Praha".slice(0, 28)]).toBe(
+      "party",
+    );
+    expect(announced["Beta a.s., IČO: 00000002"]).toBe("party");
+
+    // A sentence that only ends in a party noun announces no parties.
+    const obligations = rolesOf(
+      manifestOf([
+        "SMLOUVA",
+        "Strany se dohodly na těchto povinnostech pro jednotlivé smluvní strany:",
+        numbered("1.", "Alfa s.r.o., IČO: 00000001, předá dílo", 5),
+        numbered("2.", "Beta a.s., bankovní spojení: účet, zaplatí", 5),
+      ]),
+    );
+    expect(
+      obligations["Alfa s.r.o., IČO: 00000001, předá dílo".slice(0, 28)],
+    ).not.toBe("party");
 
     // Letters head them as numbers do, and the second party may have no
     // details of its own behind the word that joins the two.
@@ -375,6 +471,45 @@ describe("proposeBlockRoles", () => {
       "uzavřená mezi stranami:": "body",
       "Nadpis 1": "articleHeading",
       "Znění 1.1.": "clause1",
+    });
+  });
+
+  test("text under a numbered provision of an annex continues it", () => {
+    const manifest = manifestOf([
+      "SMLOUVA",
+      "Článek I.\nPředmět",
+      numbered("1.", "Zhotovitel provede dílo.", 1),
+      "Příloha č. 1",
+      "Definice",
+      numbered("1.", "Pojmy", 2),
+      numbered("1.1", "Následující pojmy mají tento význam:", 2),
+      "Dílem se rozumí stavba podle projektové dokumentace.",
+      numbered("2.", "Rozhodné právo", 2),
+      "Tato příloha se řídí českým právem.",
+    ]);
+    expect(rolesOf(manifest)).toMatchObject({
+      "Dílem se rozumí stavba podle": "continuation",
+      "Tato příloha se řídí českým ": "continuation",
+    });
+  });
+
+  test("a drafter's note under a provision is plain text", () => {
+    const manifest = manifestOf([
+      "SMLOUVA",
+      "Článek I.\nPředmět",
+      numbered("1.", "Zhotovitel provede dílo.", 1),
+      "[Pozn. pro uchazeče: doplní uchazeč podle nabídky.]",
+      "Hinweis: Die Parteien können abweichend vereinbaren.",
+      "Note that the price is fixed for the whole term.",
+      "[Noteholders may convert their Notes at any time.]",
+      "[Alternative 1: The price is fixed for the whole term.]",
+    ]);
+    expect(rolesOf(manifest)).toMatchObject({
+      "[Pozn. pro uchazeče: doplní ": "body",
+      "Hinweis: Die Parteien können": "body",
+      "Note that the price is fixed": "continuation",
+      "[Noteholders may convert the": "continuation",
+      "[Alternative 1: The price is": "continuation",
     });
   });
 

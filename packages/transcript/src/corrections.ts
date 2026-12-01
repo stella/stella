@@ -5,14 +5,17 @@
  * correction. One seen twice the same way, and never taken back, becomes a
  * fix applied to every later dictation. Pure: no storage, no clock.
  *
- * Only small fixes count: at most three words on either side, letters close
- * to the dictated ones, nothing with digits, and none that adds or drops a
- * part of a word, as "ne" in Czech turns a word into its negation. A
- * dictation rewritten for more than half of its words teaches nothing.
+ * Only small fixes count: at most three words on either side, and only a
+ * plausible slip of the dictated words, never other words the person chose
+ * (`isPlausibleSlip`). A dictation rewritten for more than half of its words
+ * teaches nothing.
+ *
+ * The desktop learns on its own (dictation_corrections.rs, dictation_learned.rs);
+ * both pass the cases in `corrections.fixtures.json`.
  */
-import { learnedFixKey } from "./learned-fixes";
+import { isPlausibleSlip, learnedFixKey } from "./learned-fixes";
 import type { LearnedFix, LearnedFixChange } from "./learned-fixes";
-import { casedLike, distance, fold, splitWords } from "./spelling";
+import { casedLike, splitWords } from "./spelling";
 
 export {
   LEARNED_FIX_LIMIT,
@@ -25,8 +28,6 @@ export {
 export const LEARNED_FIX_TEXT_LIMIT = 48;
 /** The most words on either side of one fix. */
 const MAX_FIX_WORDS = 3;
-/** Shorter fixes, in letters, are too likely to be different words. */
-const MIN_FIX_LETTERS = 4;
 /** Larger comparisons are skipped: no learning beats a slow send. */
 const MAX_DIFF_CELLS = 250_000;
 
@@ -314,35 +315,18 @@ const startsSentence = (text: string, offset: number): boolean => {
 };
 
 /**
- * Whether `to` is a spelling fix of `from` rather than other words: close
- * letters, no digits, no part of a word added or dropped, and more than a
- * change of the first letter's case.
+ * Whether `to` is a spelling fix of `from` (`isPlausibleSlip`) and more
+ * than a change of the first letter's case.
  */
-const isCorrection = (from: string, to: string): boolean => {
-  if (
-    from === to ||
-    from.length > LEARNED_FIX_TEXT_LIMIT ||
-    to.length > LEARNED_FIX_TEXT_LIMIT ||
-    /\p{N}/u.test(`${from}${to}`) ||
-    (splitInitial(from)[1] === splitInitial(to)[1] &&
-      splitInitial(from)[0].toLowerCase() === splitInitial(to)[0].toLowerCase())
-  ) {
-    return false;
-  }
-  const a = fold(from.replaceAll(/\s+/gu, ""));
-  const b = fold(to.replaceAll(/\s+/gu, ""));
-  const longest = Math.max(Array.from(a).length, Array.from(b).length);
-  if (Math.min(Array.from(a).length, Array.from(b).length) < MIN_FIX_LETTERS) {
-    return false;
-  }
-  if (a === b) {
-    return true;
-  }
-  if (a.startsWith(b) || b.startsWith(a) || a.endsWith(b) || b.endsWith(a)) {
-    return false;
-  }
-  return distance(a, b) <= Math.max(1, Math.floor(longest / 3));
-};
+const isCorrection = (from: string, to: string): boolean =>
+  from !== to &&
+  from.length <= LEARNED_FIX_TEXT_LIMIT &&
+  to.length <= LEARNED_FIX_TEXT_LIMIT &&
+  !(
+    splitInitial(from)[1] === splitInitial(to)[1] &&
+    splitInitial(from)[0].toLowerCase() === splitInitial(to)[0].toLowerCase()
+  ) &&
+  isPlausibleSlip(from, to);
 
 /** Runs of dictated word keys outside every edit, when there was an edit. */
 const keptRuns = (

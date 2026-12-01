@@ -29,6 +29,10 @@ import {
   test,
 } from "bun:test";
 
+import { readPublisherText } from "@stll/case-law-adapters/publisher-read";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import type { AdapterKey } from "@stll/case-law-ingestion-core/ingestion-constants";
+
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import {
   isStoredReadAbsence,
@@ -40,8 +44,6 @@ import {
   storedReadUnavailable,
   UNAVAILABLE_CYCLES_BEFORE_MARKING,
 } from "@/api/lib/errors/read-outcome";
-import { ADAPTER_KEYS } from "@/api/lib/legal-search/ingestion-constants";
-import type { AdapterKey } from "@/api/lib/legal-search/ingestion-constants";
 import { OBSERVATION_DETAIL } from "@/api/lib/legal-search/partial-observation-sql";
 import {
   atFindokFixture,
@@ -86,8 +88,6 @@ import {
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 import { HAPPY_PATH_TIMEOUT_MS } from "@/api/tests/test-timeouts";
-
-import { readPublisherText } from "./publisher-read";
 
 const testFetchState = createTestFetch();
 

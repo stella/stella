@@ -6,6 +6,8 @@ mod activity;
 mod activity_calls;
 mod activity_capture;
 mod activity_commands;
+#[cfg(test)]
+mod activity_data_map;
 mod activity_details;
 mod activity_matter_learning;
 mod activity_matter_rules;
@@ -52,24 +54,33 @@ mod diagnostics;
 mod dictation;
 mod dictation_app_settings;
 mod dictation_audio;
+mod dictation_cancel_confirm;
+mod dictation_citations;
 mod dictation_cleanup;
 mod dictation_cloud;
 mod dictation_context;
+mod dictation_continuation;
+mod dictation_corrections;
+mod dictation_edits;
 #[cfg(dictation)]
 mod dictation_engine;
 mod dictation_fix;
 mod dictation_focus;
 mod dictation_format;
+mod dictation_gesture;
 mod dictation_hold_key;
 #[cfg(dictation)]
 mod dictation_input;
+mod dictation_join;
 mod dictation_language;
 mod dictation_learned;
 mod dictation_live;
 mod dictation_media;
 mod dictation_microphone;
+mod dictation_model_download;
 mod dictation_models;
 mod dictation_notice;
+mod dictation_pacing;
 mod dictation_pauses;
 mod dictation_preview;
 mod dictation_retype;
@@ -77,8 +88,9 @@ mod dictation_retype;
 mod dictation_sounds;
 mod dictation_spelling;
 mod dictation_trace;
+mod dictation_voice_commands;
 mod dictation_words;
-#[cfg(dictation)]
+mod dictation_words_file;
 mod dictation_worker;
 mod document_sessions;
 #[cfg(test)]

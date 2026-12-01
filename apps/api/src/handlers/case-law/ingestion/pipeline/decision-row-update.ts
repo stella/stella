@@ -2,6 +2,10 @@ import { panic } from "better-result";
 import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import type { SQL } from "drizzle-orm";
 
+import {
+  CITATION_SCOPE_METADATA_KEY,
+  preserveCitationScopeEnvelope,
+} from "@stll/case-law-parsers/citation-scopes";
 import { isDocumentAstInAnyBlockOrder } from "@stll/legal-ast/document-ast";
 
 import {
@@ -17,10 +21,6 @@ import {
   reopenCitationsResolvedTo,
   settleReopenedCitations,
 } from "@/api/handlers/case-law/citation-resolution";
-import {
-  CITATION_SCOPE_METADATA_KEY,
-  preserveCitationScopeEnvelope,
-} from "@/api/handlers/case-law/ingestion/citation-scopes";
 import { writeDecisionCitations } from "@/api/handlers/case-law/ingestion/pipeline/citations";
 import {
   payloadChangedSql,
@@ -266,9 +266,16 @@ export const lostRowWriteStatus = async (
     columns: {
       corpusMirrorStatus: true,
       redactedAt: true,
+      sourceId: true,
       sourceObservationOrder: true,
     },
   });
+  if (winner !== undefined && winner.sourceId !== sourceId) {
+    // The update's source predicate turned it away: neither this
+    // observation's order nor the row's state says anything about a
+    // decision another source owns.
+    return DECISION_ROW_WRITE_STATUS.FOREIGN_OWNER;
+  }
   if (winner?.redactedAt) {
     await sweepRawWriteLostToErasureTx(tx, { rawWrites, id, sourceId });
     return DECISION_ROW_WRITE_STATUS.WINNER_REDACTED;
@@ -465,6 +472,9 @@ export const describeRowUpdateTx = async (
   };
   const where = and(
     eq(caseLawDecisions.id, existing.id),
+    // Observation orders are per source: only the owner's own order can
+    // fence its row.
+    eq(caseLawDecisions.sourceId, write.sourceId),
     write.inputProvenance.type === "stored"
       ? and(
           eq(
@@ -481,7 +491,6 @@ export const describeRowUpdateTx = async (
       ? and(
           eq(caseLawDecisions.id, write.inputProvenance.fence.decisionId),
           publishedCaseLawDecisionFor(caseLawDecisions),
-          eq(caseLawDecisions.sourceId, write.sourceId),
           eq(
             caseLawDecisions.sourceDocumentId,
             write.inputProvenance.fence.sourceDocumentId,

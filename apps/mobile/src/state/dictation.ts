@@ -21,7 +21,9 @@ import {
   TRANSCRIPTION_LABELS_SHOWN_FIELD,
 } from "@stll/api-contract/transcription";
 import type { TRANSCRIPTION_AUDIO_MEDIA_TYPES } from "@stll/api-contract/transcription";
-import { foldSearchMatchText } from "@stll/text-normalize";
+import { writeDictationCitations } from "@stll/transcript/citations";
+import type { DictationCitationForm } from "@stll/transcript/citations";
+import { joinDictation } from "@stll/transcript/join";
 
 import type { Fetch } from "@/connection/http";
 import type { AccessTokenSource } from "@/connection/session";
@@ -278,6 +280,55 @@ export const cleanUpDictation = async ({
   return cleaned.map(({ segments }) => segmentsText(segments).trim());
 };
 
+/**
+ * The joined text with its dictated legal citations written as the person
+ * chose, then tidied by stella AI when they turned that on; without
+ * cleanup, or when it fails, the words as heard. Citations are written
+ * before cleanup, as on the desktop, and cleanup keeps them as written.
+ */
+export const finalText = async ({
+  fetch,
+  source,
+  cleanup,
+  style,
+  translateTo,
+  citations,
+  spoken,
+  joined,
+  locale,
+}: {
+  readonly fetch: Fetch;
+  readonly source: AccessTokenSource;
+  readonly cleanup: boolean;
+  readonly style: DesktopDictationCleanupStyle;
+  /** The language to write the text in; null keeps the spoken one. */
+  readonly translateTo: DesktopDictationTranslationLanguage | null;
+  readonly citations: DictationCitationForm;
+  /** The languages spoken, as tags: the citations are written by theirs. */
+  readonly spoken: readonly string[];
+  readonly joined: string;
+  /** The app's language, which names the spoken commands to expect. */
+  readonly locale: string;
+}): Promise<string> => {
+  const written = writeDictationCitations({
+    text: joined,
+    form: citations,
+    tags: spoken,
+  });
+  if (!cleanup) {
+    return written;
+  }
+  const cleaned = await cleanUpDictation({
+    fetch,
+    source,
+    transcript: written,
+    locale,
+    style,
+    translateTo,
+  });
+  return cleaned.isOk() && cleaned.value !== "" ? cleaned.value : written;
+};
+
 /** Cleanup's typed segments as plain text: breaks as new lines, bold as text. */
 export const segmentsText = (
   segments: DesktopDictationCleanupResponse["segments"],
@@ -313,12 +364,11 @@ type InsertDictationOptions = {
 
 /**
  * Puts dictated text where the cursor is, in place of any selection, joined
- * as if typed there: a space on either side where a word meets a word, none
- * before a comma or after an opening bracket. Mid-sentence the first word
- * loses the capital the model gives every transcript, unless it is a name
- * or written in capitals, and a full stop before the sentence goes on is
- * dropped; at the start of a sentence the first letter is a capital. Also
- * where the dictated text starts, and where the cursor ends up: after it.
+ * to what precedes it as `joinDictation` joins it (a comma or a full stop
+ * takes back the spaces before it), with a space after it where a word
+ * follows. A full stop before the sentence goes on after the cursor is
+ * dropped. Also where the dictated text starts, and where the cursor ends
+ * up: after it.
  */
 export const insertDictation = ({
   draft,
@@ -330,15 +380,18 @@ export const insertDictation = ({
   const end = Math.max(start, clampOffset(selection?.end ?? start, draft));
   const before = draft.slice(0, start);
   const after = draft.slice(end);
-  let text = dictated.text.trim();
+  const joined = joinDictation({
+    before,
+    text: dictated.text.trim(),
+    names: dictated.names,
+    locale,
+  });
+  let text = joined.text.trimStart();
   if (text === "") {
     return { text: draft, start: end, caret: end };
   }
-  if (startsSentence(before)) {
-    text = capitalizeFirst(text);
-  } else if (!locale.toLowerCase().startsWith("de")) {
-    text = lowercaseFirstWord(text, dictated.names);
-  }
+  const lead = joined.text.slice(0, joined.text.length - text.length);
+  const kept = before.slice(0, before.length - joined.erase);
   // The sentence goes on after the cursor, on the same line, in lower case
   // or after a comma.
   const next = after.replace(/^[^\S\n]+/u, "").at(0);
@@ -350,11 +403,10 @@ export const insertDictation = ({
   ) {
     text = text.slice(0, -1);
   }
-  const lead = needsSpaceBefore(before, text) ? " " : "";
   const trail = needsSpaceAfter(text, after) ? " " : "";
-  const at = before.length + lead.length;
+  const at = kept.length + lead.length;
   return {
-    text: `${before}${lead}${text}${trail}${after}`,
+    text: `${kept}${lead}${text}${trail}${after}`,
     start: at,
     caret: at + text.length,
   };
@@ -365,41 +417,6 @@ const clampOffset = (offset: number, text: string): number =>
 
 /** Quotes and brackets that close what precedes the cursor. */
 const CLOSING = new Set([")", "]", "}", "»", "”", "“", "’", "'", '"']);
-const OPENING = new Set(["(", "[", "{", "«", "„", "‚", "¿", "¡", "/"]);
-/** Quotes that open or close depending on what stands before them. */
-const EITHER_QUOTE = new Set(['"', "'", "“", "‘"]);
-
-/** Whether text typed after `before` starts a sentence: at the start, after a line break or a sentence's end. */
-const startsSentence = (before: string): boolean => {
-  if (/\n[^\S\n]*$/u.test(before)) {
-    return true;
-  }
-  let index = before.trimEnd().length;
-  while (index > 0 && CLOSING.has(before.charAt(index - 1))) {
-    index -= 1;
-  }
-  return index === 0 || /[.!?…]/u.test(before.charAt(index - 1));
-};
-
-const needsSpaceBefore = (before: string, text: string): boolean => {
-  const last = before.at(-1);
-  if (
-    last === undefined ||
-    /\s/u.test(last) ||
-    /^[.,;:!?…)\]}»%]/u.test(text)
-  ) {
-    return false;
-  }
-  if (OPENING.has(last)) {
-    return false;
-  }
-  // A quote right after a space or at the start opens a quotation.
-  if (EITHER_QUOTE.has(last)) {
-    const prior = before.at(-2);
-    return prior !== undefined && !/\s/u.test(prior);
-  }
-  return true;
-};
 
 const needsSpaceAfter = (text: string, after: string): boolean => {
   const next = after.at(0);
@@ -411,44 +428,3 @@ const needsSpaceAfter = (text: string, after: string): boolean => {
     !/\s$/u.test(text)
   );
 };
-
-const capitalizeFirst = (text: string): string => {
-  const first = /^\P{L}*(\p{L}+)/u.exec(text)?.at(1) ?? "";
-  // A word with a capital inside, as "iPhone", is written that way.
-  if (first === "" || first !== first.toLowerCase()) {
-    return text;
-  }
-  const at = text.indexOf(first);
-  return `${text.slice(0, at)}${first.charAt(0).toUpperCase()}${text.slice(at + 1)}`;
-};
-
-/**
- * The first word in lower case when only its first letter is a capital and
- * it is no name; "I" and its contractions stay.
- */
-const lowercaseFirstWord = (text: string, names: readonly string[]): string => {
-  const first = /^\P{L}*(\p{L}[\p{L}\p{M}'’-]*)/u.exec(text)?.at(1) ?? "";
-  const rest = first.slice(1);
-  if (
-    first === "" ||
-    !startsUpper(first) ||
-    rest !== rest.toLowerCase() ||
-    /^I(?:['’]|$)/u.test(first) ||
-    isName(first, names)
-  ) {
-    return text;
-  }
-  const at = text.indexOf(first);
-  return `${text.slice(0, at)}${first.charAt(0).toLowerCase()}${text.slice(at + 1)}`;
-};
-
-/** Whether a word is one of the names, or a name with a case ending, as "Nováka" of "Novák". */
-const isName = (word: string, names: readonly string[]): boolean => {
-  const folded = foldSearchMatchText(word);
-  return names.some((name) => {
-    const head = foldSearchMatchText(name.split(/\s/u).at(0) ?? "");
-    return head !== "" && folded.startsWith(head) && startsUpper(name);
-  });
-};
-
-const startsUpper = (word: string): boolean => /^\p{Lu}/u.test(word);

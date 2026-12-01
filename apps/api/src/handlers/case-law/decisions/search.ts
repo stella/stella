@@ -38,6 +38,12 @@ import {
   type SearchTotal,
 } from "@stll/api-contract/search";
 import type { RegistryRequestObservation } from "@stll/business-registries/shared/request-observer";
+import { decisionDocketGrammarForCountry } from "@stll/case-law-ingestion-core/adapter-manifest";
+import { decisionHeadnoteMaxChars } from "@stll/case-law-ingestion-core/decision-headnote";
+import {
+  readDecisionHeadnote,
+  readDecisionKeywords,
+} from "@stll/case-law-ingestion-core/decision-text";
 import { sha256Hex } from "@stll/sha256/bun";
 import { Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
@@ -107,7 +113,6 @@ import {
   corpusExcerpt,
   decisionHeadlineConfig,
 } from "@/api/lib/case-law/decision-excerpt";
-import { decisionHeadnoteMaxChars } from "@/api/lib/case-law/decision-headnote";
 import { decisionIdentifierProjection } from "@/api/lib/case-law/decision-identifiers";
 import {
   decisionPagePlacement,
@@ -143,15 +148,14 @@ import {
   decisionSortKeySql,
 } from "@/api/lib/case-law/decision-search-order-sql";
 import {
-  readDecisionHeadnote,
-  readDecisionKeywords,
-} from "@/api/lib/case-law/decision-text";
-import {
   decisionTypeFilterSql,
   decisionTypeKindSql,
 } from "@/api/lib/case-law/decision-type-filter-sql";
 import { classifiedDecisionTypeKind } from "@/api/lib/case-law/decision-type-kind";
-import { readCaseLawFilterScope } from "@/api/lib/case-law/filter-country-scope";
+import {
+  CASE_LAW_FILTER_SCOPE_BASIS,
+  readCaseLawFilterScope,
+} from "@/api/lib/case-law/filter-country-scope";
 import { reportCaseLawIncompleteAnswer } from "@/api/lib/case-law/incomplete-answer-telemetry";
 import { readPublicDecisionLanguageAlternatesByGroup } from "@/api/lib/case-law/language-alternates";
 import { readCaseLawSourceRegistry } from "@/api/lib/case-law/non-redistributable-sources";
@@ -187,7 +191,6 @@ import { readOnlineIndexesReady } from "@/api/lib/db/online-index-readiness";
 import type { OnlineIndexName } from "@/api/lib/db/online-index-readiness";
 import { POSTGRES_INTEGER_MAX } from "@/api/lib/db/postgres-integer";
 import { errorTag } from "@/api/lib/errors/utils";
-import { decisionDocketGrammarForCountry } from "@/api/lib/legal-search/adapter-manifest";
 import { blendedRankSql } from "@/api/lib/legal-search/authority-sql";
 import {
   caseLawAppliedProjections,
@@ -457,7 +460,14 @@ type PostgresSearchBody = Omit<
 type SearchDecisionsHandlerArgs = Omit<
   SearchCorpusIndexDecisionsOptions,
   "dependencies"
->;
+> & {
+  /**
+   * Reads the filters' country scope. An agent search passes one reader to
+   * all its phrasings, which carry the same filters, so the scope is read
+   * once per call.
+   */
+  readFilterScope?: typeof readCaseLawFilterScope;
+};
 
 /**
  * Answers an API process keeps per search it has answered. The time to live is
@@ -528,6 +538,7 @@ export const searchDecisionsHandler = async ({
   caseLawDb,
   observer,
   signal,
+  readFilterScope = readCaseLawFilterScope,
 }: SearchDecisionsHandlerArgs) => {
   const countryRead = readPublicLawCountry(body.country, {
     domain: "caseLaw",
@@ -556,7 +567,7 @@ export const searchDecisionsHandler = async ({
   if (pageRefusal !== null) {
     return status(400, { message: pageRefusal });
   }
-  const filterScope = await readCaseLawFilterScope({
+  const filterScope = await readFilterScope({
     country,
     courts: body.courts,
     filters: {
@@ -567,10 +578,21 @@ export const searchDecisionsHandler = async ({
     },
     caseLawDb,
   });
-  if (filterScope.removed.length > 0) {
-    return status(400, {
-      message: `Filters do not belong to ${country}: ${filterScope.removed.map((filter) => filter.field).join(", ")}`,
-    });
+  // Counts not known fresh keep every court and source: only a language can
+  // be refused there.
+  switch (filterScope.basis) {
+    case CASE_LAW_FILTER_SCOPE_BASIS.fresh:
+    case CASE_LAW_FILTER_SCOPE_BASIS.stale:
+    case CASE_LAW_FILTER_SCOPE_BASIS.building:
+      if (filterScope.removed.length > 0) {
+        return status(400, {
+          message: `Filters do not belong to ${country}: ${filterScope.removed.map((filter) => filter.field).join(", ")}`,
+        });
+      }
+      break;
+    default:
+      filterScope satisfies never;
+      return panic("Unknown case-law filter scope basis");
   }
 
   const docketRefusal = docketFilterRefusal({ ...body, country });

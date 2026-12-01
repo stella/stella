@@ -68,6 +68,7 @@
     "browserQuestionLater": "Rozhodnout později",
     "browserQuestionRecordTitles": "Zaznamenávat názvy",
     "browserQuestionTitle": "Zaznamenávat i názvy karet v <bdi>{browser}</bdi>?",
+    "browserTitlesManaged": "Vaše organizace v tomto počítači vypnula záznam názvů panelů prohlížeče. Prohlížeče zaznamenávají jen název aplikace.",
     "browserTitlesRecordedFromNow": "Názvy oken z {browser} se od teď zaznamenávají.",
     "browserTitlesWithheld": "Názvy oken z {browser} se nezaznamenávají.",
     "byApp": "Podle aplikací",
@@ -242,6 +243,7 @@
     "newEntry": "Nový záznam",
     "nextDay": "Další den",
     "noMatters": "Žádné spisy nenalezeny. Zkuste jiné hledání.",
+    "notAvailableHint": "Chcete-li zaznamenávat, zapněte Aktivitu v aplikaci stella v sekci Nastavení › Účet › Beta funkce. Vyžaduje funkci Čas a fakturace.",
     "openAccessibilitySettings": "Otevřít nastavení Zpřístupnění",
     "otherAccountHistory": "Na tomto zařízení zůstává historie jiných účtů za {days, plural, one {# den} few {# dny} other {# dní}}.",
     "outagesUnreadable": "Časy, kdy Aktivita nemohla zaznamenávat, nelze zobrazit.",
@@ -294,10 +296,13 @@
     "sliversNote": "V tomto úseku také: {apps}, bez spisu",
     "stopReason": {
       "blockedByPolicy": "Vypnuto vaší organizací",
+      "keychainNotAnswering": "Klíčenka neodpovídá",
       "notAvailable": "Pro tento účet není k dispozici",
       "notConfirmed": "Aplikace stella zatím není dostupná",
       "reconnectNeeded": "Je nutné znovu připojit účet",
-      "signedOut": "Odhlášeno"
+      "signedOut": "Odhlášeno",
+      "storeKeyUnavailable": "Klíč k uložené aktivitě není dostupný",
+      "storeUnreadable": "Uloženou aktivitu nelze přečíst"
     },
     "stoppedNotice": "Aktivita nemůže zaznamenávat: {reason}. Co zaznamenala, zůstává zde k nahlédnutí; změny jsou vypnuté, dokud nebude znovu zaznamenávat.",
     "suggestionPieceLabel": "Navržený záznam: {matter}, {range}, {duration}, celkem {total}",
@@ -698,6 +703,10 @@
     "webOrigin": "Původ webu"
   },
   "dictation": {
+    "citations": {
+      "description": "Citace nadiktované česky nebo slovensky se zapíšou jako v předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
+      "title": "Formátovat právní citace"
+    },
     "cleanup": {
       "description": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu. Přes aplikaci stella se poskytovateli AI vaší organizace odešle jen text, ne zvuk; stella ho neukládá.",
       "descriptionCloud": "stella AI navíc opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“ nebo „tučně“, a přizpůsobí text aplikaci, například e-mailu.",
@@ -754,8 +763,44 @@
       "full": "Seznam pojme nejvýše {limit, number} slov. Chcete-li přidat další, nějaké odeberte.",
       "group": "Vlastní slova",
       "input": "Přidat slovo nebo jméno",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# chybný přepis} few {# chybné přepisy} other {# chybných přepisů}}",
+        "description": "Co diktování píše místo výrazu {word}, třeba podobně znějící slovo. stella je po každém diktování nahradí výrazem {word}, i když je zapnutá úprava pomocí AI. Zůstávají jen v tomto počítači.",
+        "duplicate": "Tento výraz už v seznamu je, jako slovo nebo chybný přepis.",
+        "full": "Jedno slovo pojme nejvýše {limit, number} chybných přepisů. Chcete-li přidat další, nějaký odeberte.",
+        "input": "Přidat chybný přepis výrazu {word}",
+        "invalid": "Chybný přepis musí obsahovat písmeno nebo číslici a nesmí obsahovat znak | ani být delší než {limit, number} znaků.",
+        "title": "Chybné přepisy výrazu {word}"
+      },
       "remove": "Odebrat {word}",
-      "title": "Slova a jména, která má stella psát správně"
+      "title": "Slova a jména, která má stella psát správně",
+      "transfer": {
+        "added": "Nová slova: {count, number}",
+        "applyFailed": "Importovaná slova se nepodařilo uložit. Zkuste to znovu.",
+        "confirm": "Importovat",
+        "empty": "Soubor neobsahuje žádná slova.",
+        "export": "Uložit do souboru",
+        "exportCsv": "Soubor CSV",
+        "exportText": "Textový soubor, jedno slovo na řádek",
+        "fileName": "Slova pro diktování",
+        "import": "Importovat…",
+        "invalid": "Se znaky, které slovo nemůže obsahovat, vynechána: {count, number}",
+        "listed": "Už v seznamu: {count, number}",
+        "merge": "Přidat do seznamu",
+        "misheardLeftOut": "Vynechané chybné přepisy: {count, number}",
+        "mode": "Způsob importu",
+        "notText": "Soubor není textový soubor ani CSV.",
+        "overLimit": "Nad limit {limit, number} slov, vynechána: {count, number}",
+        "removed": "Ze seznamu odeberou: {count, number}",
+        "repeated": "Opakovaná v souboru: {count, number}",
+        "replace": "Nahradit seznam",
+        "reviewTitle": "Import souboru {name}",
+        "tooLarge": "Soubor je na seznam slov příliš velký.",
+        "tooLong": "Delší než {limit, number} znaků, vynechána: {count, number}",
+        "unavailable": "Diktování na tomto počítači není k dispozici.",
+        "unreadable": "Soubor se nepodařilo přečíst.",
+        "unwritable": "Seznam se do toho souboru nepodařilo uložit."
+      }
     },
     "description": "Podržte {shortcut} a mluvte. Text se objeví v aplikaci, kterou právě používáte. Řeč se převádí na tomto počítači a neukládá se.",
     "descriptionCloud": "Podržte {shortcut} a mluvte. Text se objeví v aplikaci, kterou právě používáte. Řeč převádí stella AI a stella ji neukládá.",
@@ -765,6 +810,7 @@
       "cloudDescription": "Zvuk opustí tento počítač: k převodu se odešle do aplikace stella a přes poskytovatele AI aplikace stella k poskytovateli vybraného modelu. stella ho neukládá.",
       "local": "Tento počítač",
       "localDescription": "Řeč se převádí na tomto počítači a neukládá se.",
+      "managed": "Vaše organizace povoluje převod řeči jen na tomto počítači. Zvuk ho nikdy neopustí.",
       "model": "Model převodu",
       "modelWithdrawn": "Zvolený model už není k dispozici. Vyberte jiný; do té doby se diktát přepisuje v tomto počítači.",
       "outsideRegion": "Mimo váš region",
@@ -830,13 +876,32 @@
       "unavailable": "stella na tomto počítači nemůže sledovat {shortcut}. Zvolte jinou klávesu.",
       "waiting": "stella zaznamená {shortcut}, jakmile bude mít přístup ke Zpřístupnění."
     },
+    "instructionPhrases": {
+      "description": "Na konci diktování řekněte jednu z těchto frází a pak, jak text napsat, třeba „formálněji“. Úprava se jím řídí jen u tohoto diktování. Pokyn se nikdy nenapíše, a když je úprava vypnutá, vynechá se.",
+      "phrases": "Fráze, kterými začíná pokyn",
+      "title": "Pokyn hlasem"
+    },
     "keptInHistory": "Každý diktát se také uloží do historie schránky na tomto počítači.",
+    "keyMode": {
+      "choices": {
+        "hold": "Vypnuto",
+        "holdOrLock": "Dvojím stisknutím"
+      },
+      "description": "Stiskněte rychle dvakrát {shortcut} a diktujte bez držení. Dalším stisknutím {shortcut} diktování dokončíte, klávesou Esc ho zrušíte.",
+      "descriptionSpace": "Stiskněte rychle dvakrát {shortcut}, nebo ji podržte a stiskněte mezerník, a diktujte bez držení. Dalším stisknutím {shortcut} diktování dokončíte, klávesou Esc ho zrušíte.",
+      "title": "Bez držení"
+    },
     "language": {
       "automatic": "Automaticky",
       "automaticWith": "Automaticky ({languages})",
       "description": "Automaticky se použijí jazyky zobrazení a klávesnic tohoto počítače. Je-li jich víc, každé slovo se rozpozná v jazyce, ve kterém ho vyslovíte.",
       "noResults": "Žádné jazyky nenalezeny",
       "title": "Jazyk diktování"
+    },
+    "learnFromEdits": {
+      "description": "Vypnuto, dokud to nezapnete. Nejvýše {seconds, number} sekund po diktátu, dokud je jeho pole aktivní, stella toto pole znovu čte, aby viděla, jak nadiktovaná slova opravujete. Nikdy pole pro heslo ani okno aplikace stella. Co přečte, zůstává na tomto počítači a pak se zapomene; uchovají se jen opravená slova, spolu s vašimi dalšími opravami.",
+      "managed": "Vaše organizace vypnula učení z vašich úprav.",
+      "title": "Učit se z vašich úprav"
     },
     "learned": {
       "delete": "Smazat, co se stella naučila",
@@ -850,6 +915,7 @@
       "working": "Ukládá se změna…"
     },
     "lede": "Podržte <key>{shortcut}</key> a mluvte. Text se objeví tam, kde píšete.",
+    "managed": "Vaše organizace na tomto počítači vypnula diktování a přepis nahrávek.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Zkontrolovat přístup k mikrofonu",
@@ -876,6 +942,10 @@
       "chooseModel": "Vybrat model…",
       "dismiss": "Zavřít",
       "inputDevice": "Vstup: {device}",
+      "instructionBody": "Text se napsal bez něj: úprava pomocí AI byla vypnutá, nedostupná nebo pokyn nepřijala.",
+      "instructionTitle": "Pokyn vyslovený hlasem se nepoužil",
+      "limitBody": "Vše, co jste do té doby řekli, se přepsalo. Pokračujte novým diktováním.",
+      "limitTitle": "Diktování dosáhlo maximální délky",
       "missingBody": "Diktování místo toho používá {device}.",
       "missingTitle": "{missing} není připojeno",
       "modelBody": "Vyberte jiný v Nastavení → Diktování. Tento diktát byl přepsán v tomto počítači.",
@@ -918,9 +988,12 @@
       "title": "Nastavení pro aplikaci"
     },
     "preview": {
+      "cancelAgain": "Dalším stisknutím Esc tento diktát zahodíte.",
       "finishing": "Dokončuji…",
       "label": "Co jste zatím nadiktovali",
-      "listening": "Poslouchám…"
+      "listening": "Poslouchám…",
+      "locked": "Poslouchám bez držení…",
+      "lockedHint": "Stisknutím {key} dokončíte, klávesou Esc zrušíte."
     },
     "removeFailed": "Model řeči se nepodařilo odstranit. Zkuste to znovu.",
     "removeModel": "Odebrat",
@@ -935,6 +1008,11 @@
       "title": "Zvuky"
     },
     "speechModel": "Model řeči",
+    "stopPhrases": {
+      "description": "Při diktování bez držení řekněte jednu z těchto frází a odmlčte se, diktování tím skončí. Fráze se nenapíše.",
+      "phrases": "Fráze, které ukončí diktování",
+      "title": "Ukončení hlasem"
+    },
     "title": "Diktování",
     "transcribeRecording": {
       "description": "Soubor z diktafonu, hlasovou poznámku nebo záznam jednání až do 4 hodin převede na text.",
@@ -947,11 +1025,16 @@
       "off": "Jazyk, kterým mluvíte",
       "title": "Psát v jazyce"
     },
+    "voicePhrases": {
+      "hint": "Jedna fráze na řádek. Když pole necháte prázdné, platí zobrazené fráze.",
+      "saveFailed": "Fráze se nepodařilo uložit. Každá fráze musí mít alespoň 2 slova a 6 písmen a nejvýše 60 znaků a seznam pojme nejvýše 8 frází."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Ztlumit ostatní zvuk",
         "nothing": "Nic nedělat",
-        "pause": "Pozastavit Hudbu a Spotify"
+        "pause": "Pozastavit Hudbu a Spotify",
+        "pauseMedia": "Pozastavit, co hraje"
       },
       "description": "Co se stane s ostatním zvukem, když stella nahrává, aby se nedostal do textu. Po skončení nahrávání se vrátí.",
       "speakersOnly": {
@@ -1016,11 +1099,14 @@
     "unusable": "Nelze použít"
   },
   "notification": {
-    "activityStoppedNotAvailableBody": "Aktivita už pro tento účet není k dispozici. Co bylo zaznamenáno, zůstává na tomto počítači.",
+    "activityStoppedKeychainBody": "Klíčenka neodpověděla včas. Aktivita začne znovu zaznamenávat, jakmile odpoví.",
+    "activityStoppedNotAvailableBody": "Aktivita není pro tento účet zapnutá. Zapnete ji v aplikaci stella v sekci Nastavení › Účet › Beta funkce; vyžaduje funkci Čas a fakturace. Co bylo zaznamenáno, zůstává na tomto počítači.",
     "activityStoppedNotConfirmedBody": "Od spuštění se nepodařilo spojit s aplikací stella. Aktivita začne znovu zaznamenávat, jakmile to půjde.",
     "activityStoppedPolicyBody": "Vaše organizace vypnula Aktivitu na tomto počítači. Co bylo zaznamenáno, zůstává na tomto počítači.",
     "activityStoppedReconnectBody": "Znovu se připojte ke svému účtu stella, aby záznam pokračoval.",
     "activityStoppedSignedOutBody": "Znovu se přihlaste ke svému účtu stella, aby záznam pokračoval.",
+    "activityStoppedStoreKeyBody": "Klíčenka nevydala aplikaci stella klíč k uložené aktivitě. Otevřete Aktivitu a podívejte se, co můžete udělat.",
+    "activityStoppedStoreUnreadableBody": "Uloženou aktivitu na tomto počítači nelze přečíst. Otevřete Aktivitu a podívejte se, co můžete udělat.",
     "activityStoppedTitle": "Aktivita přestala zaznamenávat",
     "checkpointDelayedBody": "{fileName}: změny zůstávají uložené v počítači a synchronizace se automaticky zkusí znovu",
     "checkpointDelayedTitle": "Synchronizace konceptu se zpozdila",
@@ -1099,6 +1185,7 @@
     "dictationSetup": {
       "app": {
         "body": "Úprava pomocí AI umí psát pro aplikaci, do které diktujete, takže e-mail zní jako e-mail a zpráva v chatu jako zpráva v chatu.",
+        "instruction": "Chcete-li změnit, jak se jedno diktování napíše, řekněte na jeho konci „{phrase}“ a pak jak, třeba „formálněji“.",
         "notStored": "stella nic z toho neukládá.",
         "off": "Bez úpravy se text napíše tak, jak byl přepsán, a nic nejde k úpravě pomocí AI.",
         "sentAppKind": "Dozví se druh aplikace, například e-mail, chat nebo dokument, ne její název.",
@@ -1108,15 +1195,22 @@
         "body": "Volitelné a vypnuté, dokud to nezapnete. Čte se jen při zahájení diktování a jde jen k úpravě pomocí AI. stella nic z toho neukládá.",
         "title": "Víc kontextu pro úpravu"
       },
+      "learning": {
+        "body": "Když nadiktované slovo opravíte dvakrát stejně, stella ho od té doby může psát po vašem. Funkce zůstane vypnutá, dokud ji tady nezapnete, a kdykoli ji můžete vypnout v Nastavení.",
+        "title": "Učení z toho, jak opravujete"
+      },
       "microphone": {
         "body": "Podržte {shortcut} a mluvte, text se objeví tam, kde píšete. Nejdřív povolte mikrofon, aby vás stella slyšela.",
         "bodyMac": "Podržte {shortcut} a mluvte, text se objeví tam, kde píšete. Nejdřív povolte mikrofon, aby vás stella slyšela, a Zpřístupnění, aby mohla text napsat.",
         "choose": "Mikrofon pro diktování",
+        "handsFree": "U dlouhého diktování stiskněte rychle dvakrát {shortcut} a mluvte bez držení. Dalším stisknutím diktování dokončíte.",
+        "stopPhrase": "Nebo řekněte „{phrase}“ a odmlčte se.",
         "title": "Ať vás stella slyší"
       },
       "screens": {
         "app": "Úprava",
         "context": "Kontext",
+        "learning": "Opravy",
         "microphone": "Mikrofon",
         "transcription": "Přepis",
         "words": "Slova"
@@ -1518,15 +1612,19 @@
     "activityPaused": "Aktivita: Pozastaveno · dnes {hours} h",
     "activityRecording": "Aktivita: Záznam · dnes {hours} h",
     "activityResume": "Pokračovat v záznamu",
-    "activityStoppedNotAvailable": "Aktivita: Zastaveno · Pro tento účet není k dispozici",
+    "activityStoppedKeychain": "Aktivita: Zastaveno · Klíčenka neodpovídá",
+    "activityStoppedNotAvailable": "Aktivita: Zastaveno · Zapněte ji v Beta funkcích aplikace stella",
     "activityStoppedNotConfirmed": "Aktivita: Zastaveno · Aplikace stella zatím není dostupná",
     "activityStoppedPolicy": "Aktivita: Zastaveno · Vypnuto vaší organizací",
     "activityStoppedReconnect": "Aktivita: Zastaveno · Je nutné znovu připojit účet",
     "activityStoppedSignedOut": "Aktivita: Zastaveno · Odhlášeno",
+    "activityStoppedStoreKey": "Aktivita: Zastaveno · Klíč k uložené aktivitě není dostupný",
+    "activityStoppedStoreUnreadable": "Aktivita: Zastaveno · Uloženou aktivitu nelze přečíst",
     "checkForUpdates": "Zkontrolovat aktualizace",
     "dictation": "Diktování",
     "dictationFix": "Opravit poslední diktát…",
     "dictationHint": "Pro diktování podržte {key}",
+    "dictationManaged": "Diktování: Vypnuto vaší organizací",
     "dictationRetype": "Napsat poslední diktát znovu",
     "dictationSettings": "Nastavení diktování…",
     "dictationTurnOn": "Zapnout diktování…",

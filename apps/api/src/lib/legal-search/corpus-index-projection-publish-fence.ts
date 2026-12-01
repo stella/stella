@@ -2,6 +2,7 @@ import { panic } from "better-result";
 import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import { corpusIndexProjectionIntents } from "@/api/db/schema";
+import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { corpusIndexMaturationPeriodMs } from "@/api/lib/legal-search/corpus-index-config";
 import {
   type CorpusIndexManifest,
@@ -195,24 +196,6 @@ const publishBarrier = (manifest: CorpusIndexManifest): SQL =>
   );
 
 /**
- * When a committed revision that is still not exactly present counts as
- * unpublished: its stored barrier plus one more publish delay. A census that
- * finds it absent, partial or in excess before then retries on a later pass,
- * so an engine that publishes up to one window late is proven, not cleaned
- * up. Derived here and never stored.
- */
-export const corpusProjectionAcceptedAppendProofDeadline = (
-  appendPublishBarrierAt: Date,
-  manifest: CorpusIndexManifest,
-): Date => {
-  const barrierMs = appendPublishBarrierAt.getTime();
-  if (!Number.isFinite(barrierMs)) {
-    return panic("Corpus projection proof deadline contract is invalid");
-  }
-  return new Date(barrierMs + corpusIndexAppendPublishDelayMs(manifest));
-};
-
-/**
  * An accepted revision's barrier: the one its acceptance stored, or, for a
  * revision applied in the transaction that accepted it, the one counted from
  * that acceptance. An ingest request stores exactly that count, so the two
@@ -258,6 +241,32 @@ export const corpusProjectionAcceptedAppendCleanupFence = (
   transitionAt: Date | SQL,
 ): CorpusProjectionCleanupFence =>
   cleanupFence(acceptedRevisionBarrier(manifest), transitionAt);
+
+/**
+ * How long a copy a newer applied revision replaced stays undeletable after
+ * the proof that replaced it. A public search resolves the revision a state
+ * names once per request and reads that copy from the engine later in the
+ * same request, so a delete issued while such a request runs could leave the
+ * entity out of one response. Such a request answers within the load
+ * balancer's 60 s idle window, its statements each within the public search
+ * budget; four of those budgets cover it with room.
+ */
+export const CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS =
+  4 * PUBLIC_READ_STATEMENT_TIMEOUT_MS.search;
+
+/**
+ * The earliest instant a replaced copy's delete may be claimed: its cleanup
+ * fence as an accepted append (`corpusProjectionAcceptedAppendCleanupFence`),
+ * and no sooner than the read grace after the proof that replaced it. The
+ * grace runs from the clock as the statement scheduling the cleanup executes,
+ * not from the instant the proof read at its start: only the state repoint
+ * and the commit follow that statement, so the replacement becomes visible
+ * with the whole grace still ahead of it.
+ */
+export const corpusProjectionReplacedCopyCleanupNotBefore = (
+  fenceCleanupNotBefore: SQL,
+): SQL =>
+  sql`GREATEST(${fenceCleanupNotBefore}, clock_timestamp() + make_interval(secs => ${CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS / 1000}))`;
 
 /**
  * Where a state that stopped naming `retiredRevision` goes in the append

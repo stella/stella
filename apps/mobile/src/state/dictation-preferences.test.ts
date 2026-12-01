@@ -58,6 +58,7 @@ describe("dictation preferences", () => {
       style: "notes",
       translateTo: "en",
       microphone: "system",
+      citations: "as-dictated",
     } as const;
     await writeDictationPreferences(store, ACCOUNT, picked);
 
@@ -114,6 +115,25 @@ describe("dictation preferences", () => {
       modelId: "m",
       cleanup: true,
       microphone: "built-in",
+    });
+  });
+
+  test("choices kept before citations were one write them in citation form", async () => {
+    const { items, store } = memoryStore();
+    await writeDictationPreferences(
+      store,
+      ACCOUNT,
+      DEFAULT_DICTATION_PREFERENCES,
+    );
+    for (const key of items.keys()) {
+      items.set(
+        key,
+        JSON.stringify({ modelId: null, cleanup: false, citations: "other" }),
+      );
+    }
+    expect(await readDictationPreferences(store, ACCOUNT)).toEqual({
+      ...DEFAULT_DICTATION_PREFERENCES,
+      citations: "written",
     });
   });
 

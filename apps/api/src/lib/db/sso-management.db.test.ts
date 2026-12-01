@@ -1,12 +1,20 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { eq } from "drizzle-orm";
 
 import { createTestClock } from "@stll/test-kit";
 
-import { account, member, organization, user } from "@/api/db/auth-schema";
+import {
+  account,
+  member,
+  organization,
+  ssoProvider,
+  user,
+} from "@/api/db/auth-schema";
 import {
   ORGANIZATION_ACCESS_STATE,
   organizationAccessStates,
 } from "@/api/db/schema";
+import type { OidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import {
   createOrganizationOidcProvider,
   createOrganizationSamlProvider,
@@ -39,6 +47,25 @@ const urls = {
     `https://app.example.com/api/auth/sso/saml2/sp/metadata?providerId=${providerId}`,
   launchUrlFor: (providerId: string) =>
     `https://app.example.com/auth?sso=${providerId}`,
+};
+
+/** A discovery result for an identity provider at `issuer`. */
+const discoveryOf = (issuer: string): OidcDiscovery => ({
+  issuer,
+  discoveryEndpoint: `${issuer}/.well-known/openid-configuration`,
+  authorizationEndpoint: `${issuer}/authorize`,
+  tokenEndpoint: `${issuer}/token`,
+  jwksUri: `${issuer}/jwks`,
+  tokenEndpointAuthentication: "client_secret_basic",
+});
+
+/** The OIDC configuration stored for a provider row, unsealed. */
+const storedOidcConfig = async (id: string): Promise<unknown> => {
+  const [row] = await testDb
+    .select({ oidcConfig: ssoProvider.oidcConfig })
+    .from(ssoProvider)
+    .where(eq(ssoProvider.id, id));
+  return JSON.parse(row?.oidcConfig ?? "null");
 };
 
 const clock = createTestClock({
@@ -123,7 +150,7 @@ describe("sso-management", () => {
       organizationId: orgId,
       userId: adminId,
       displayName: "Okta Unverified",
-      issuer: "https://northwind.okta.com",
+      discovery: discoveryOf("https://northwind.okta.com"),
       clientId: "okta-client-1",
       clientSecret: "super-secret-value",
       domains: ["northwind.example.com"],
@@ -153,7 +180,7 @@ describe("sso-management", () => {
       organizationId: orgId,
       userId: adminId,
       displayName: "Okta Prod",
-      issuer: "https://northwind.okta.com",
+      discovery: discoveryOf("https://northwind.okta.com"),
       clientId: "okta-client-1",
       clientSecret: "super-secret-value",
       domains: ["northwind.example.com"],
@@ -165,6 +192,18 @@ describe("sso-management", () => {
     }
 
     expect(created.value.providerId).toMatch(/^sso_okta-prod_/u);
+    // Stored with its discovered endpoints, without a user-info endpoint or
+    // a claim mapping: the plugin reads the ID token's own email_verified.
+    const config = await storedOidcConfig(created.value.id);
+    expect(config).toMatchObject({
+      issuer: "https://northwind.okta.com",
+      authorizationEndpoint: "https://northwind.okta.com/authorize",
+      tokenEndpoint: "https://northwind.okta.com/token",
+      jwksEndpoint: "https://northwind.okta.com/jwks",
+      tokenEndpointAuthentication: "client_secret_basic",
+    });
+    expect(config).not.toHaveProperty("userInfoEndpoint");
+    expect(config).not.toHaveProperty("mapping");
     expect(created.value.hasClientSecret).toBe(true);
     expect(JSON.stringify(created.value)).not.toContain("super-secret-value");
 
@@ -269,7 +308,12 @@ describe("sso-management", () => {
       organizationId: orgA,
       userId: adminA,
       displayName: "Firm A Entra",
-      issuer: "https://login.microsoftonline.com/tenant-a/v2.0",
+      discovery: {
+        ...discoveryOf(
+          "https://login.microsoftonline.com/0a1b2c3d-0000-4000-8000-00000000000e/v2.0",
+        ),
+        claimMapping: { emailVerified: "xms_edov" },
+      },
       clientId: "entra-client-a",
       clientSecret: "entra-secret-a",
       domains: [domain],
@@ -279,6 +323,10 @@ describe("sso-management", () => {
     if (!provA.isOk()) {
       return;
     }
+    // The claim mapping discovery chose is stored for the plugin.
+    expect(await storedOidcConfig(provA.value.id)).toMatchObject({
+      mapping: { emailVerified: "xms_edov" },
+    });
 
     const discovered = await discoverVerifiedSsoProvidersByDomain(
       testDb,

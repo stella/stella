@@ -104,7 +104,10 @@ test("concurrent creates serialize the cap decision with the insert", async () =
   expect(responses.filter((response) => "id" in response)).toHaveLength(1);
   expect(responses).toContainEqual({
     code: 400,
-    response: { message: "Billing codes limit reached for this workspace" },
+    response: {
+      code: "billing_code_limit_reached",
+      message: "Billing codes limit reached for this owner",
+    },
   });
   expect(persistedCount).toBe(500);
   expect(auditCount).toBe(1);

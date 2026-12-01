@@ -18,6 +18,7 @@ import { EntityActions, EntityActionsButton } from "@stll/ui/entity-actions";
 import type { EntityAction } from "@stll/ui/entity-actions";
 import { Label } from "@stll/ui/label";
 
+import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
 import { DatePickerPopover } from "@/components/date-picker-popover";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useTimeBillingPreviewEnabled } from "@/hooks/use-time-billing-preview";
@@ -57,11 +58,6 @@ type SeriesDialog =
   | { type: "create" }
   | { type: "edit"; series: NumberSeries }
   | { type: "archive"; series: NumberSeries };
-const DOCUMENT_TYPE_LABELS = {
-  invoice: "billing.numberSeries.invoice",
-  advance: "billing.numberSeries.advance",
-  credit_note: "billing.numberSeries.creditNote",
-} as const satisfies Record<NumberSeries["documentType"], string>;
 
 export const NumberSeriesCard = () => {
   const preview = useTimeBillingPreviewEnabled();
@@ -246,7 +242,7 @@ const NumberSeriesCardBody = ({
                               </>
                             ),
                             documentType: t(
-                              DOCUMENT_TYPE_LABELS[series.documentType],
+                              INVOICE_DOCUMENT_TYPE_LABELS[series.documentType],
                             ),
                             pattern: <BidiText>{series.pattern}</BidiText>,
                             preview:

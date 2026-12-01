@@ -39,11 +39,10 @@ import {
 import { EntityKindIcon } from "@/components/workspaces/entity-kind-icon";
 import { fileHasThumbnail } from "@/components/workspaces/entity-utils";
 import type { ResolvedCommandAction } from "@/features/command-palette/hooks/use-command-actions";
-import { useHydrationSafeHotkeyPlatform } from "@/hooks/use-hydration-safe-hotkey-platform";
+import { useFormatHotkey } from "@/hooks/use-hydration-safe-hotkey-platform";
 import { useFormatter } from "@/i18n/formatting-context";
 import type { api } from "@/lib/api";
 import type { GlobalSearchHit } from "@/lib/api-contract";
-import { formatHotkeyForPlatform } from "@/lib/hotkeys";
 import { CapabilityAction } from "@/lib/organization/feature-access/capability-actions";
 import { queryView } from "@/lib/query-view.logic";
 import { resolveRecentFilePreviewFieldId } from "@/lib/search";
@@ -82,7 +81,7 @@ export const CommandActionItem = ({
   onSelect,
 }: CommandActionItemProps) => {
   const Icon = action.icon;
-  const hotkeyPlatform = useHydrationSafeHotkeyPlatform();
+  const formatHotkey = useFormatHotkey();
   return (
     <CapabilityAction action={action} surface="control">
       {(capabilityProps) => (
@@ -100,7 +99,7 @@ export const CommandActionItem = ({
               touch-first device drops it. */}
           {action.hotkey && (
             <kbd className="bg-muted text-muted-foreground text-3xs pointer-events-none inline-flex h-5 shrink-0 items-center gap-1 rounded-sm border px-1.5 font-medium select-none pointer-coarse:hidden">
-              {formatHotkeyForPlatform(action.hotkey, hotkeyPlatform)}
+              {formatHotkey(action.hotkey)}
             </kbd>
           )}
         </Button>

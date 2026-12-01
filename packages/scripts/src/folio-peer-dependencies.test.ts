@@ -45,31 +45,35 @@ test("the peer guard rejects missing and duplicate resolutions", () => {
   }
 });
 
+/** The editor and collaboration peers a Folio package asks for. */
+const editorPeersOf = (name: string): string[] => {
+  const metadata = record(entry(packages[name])[2]);
+  const peerDependencies = record(metadata["peerDependencies"]);
+  return Object.keys(peerDependencies).filter(
+    (peer) =>
+      peer.startsWith("prosemirror-") ||
+      peer.startsWith("y-") ||
+      peer === "yjs",
+  );
+};
+
 test("every Folio host owns one shared resolution of every editor and collaboration peer", () => {
-  const editorPeers = new Set<string>();
-  for (const name of ["@stll/folio-core", "@stll/folio-react"]) {
-    const metadata = record(entry(packages[name])[2]);
-    const peerDependencies = record(metadata["peerDependencies"]);
-    for (const peer of Object.keys(peerDependencies)) {
-      if (
-        peer.startsWith("prosemirror-") ||
-        peer.startsWith("y-") ||
-        peer === "yjs"
-      ) {
-        editorPeers.add(peer);
-      }
-    }
-  }
-  expect(editorPeers.size).toBeGreaterThan(0);
-  for (const peer of editorPeers) {
+  const folioPackages = ["@stll/folio-core", "@stll/folio-react"];
+  const allPeers = new Set(folioPackages.flatMap(editorPeersOf));
+  expect(allPeers.size).toBeGreaterThan(0);
+  for (const peer of allPeers) {
     assertSingleResolution(resolvedPackages, peer);
-    for (const [workspace, value] of Object.entries(workspaces)) {
-      const dependencies = record(value)["dependencies"];
-      if (dependencies === undefined) {
-        continue;
-      }
-      const declared = record(dependencies);
-      if (declared["@stll/folio-core"] || declared["@stll/folio-react"]) {
+  }
+  // A host declares the peers of the Folio packages it depends on, and no
+  // others: a peer only another Folio package asks for is unused there.
+  for (const [workspace, value] of Object.entries(workspaces)) {
+    const dependencies = record(value)["dependencies"];
+    if (dependencies === undefined) {
+      continue;
+    }
+    const declared = record(dependencies);
+    for (const name of folioPackages.filter((folio) => declared[folio])) {
+      for (const peer of editorPeersOf(name)) {
         expect(declared[peer], `${workspace}: ${peer}`).toBe("catalog:");
       }
     }

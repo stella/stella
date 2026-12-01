@@ -34,6 +34,7 @@ import {
 } from "@/api/lib/corpus-storage-mode";
 import { featureAccessGrantsEnvSchema } from "@/api/lib/feature-access/grants-schema";
 import { killSwitchesEnvSchema } from "@/api/lib/kill-switches/registry";
+import { CORPUS_INDEX_INGEST_TOPOLOGIES } from "@/api/lib/legal-search/corpus-index-ingest-topology";
 import { CORPUS_MEMBER_LAYOUTS } from "@/api/lib/legal-search/corpus-member-layout";
 import { CORPUS_INDEX_QUERY_VARIANTS } from "@/api/lib/legal-search/corpus-query-variant-policy";
 import { CORPUS_INDEX_RANKING_MODES } from "@/api/lib/legal-search/corpus-ranking-policy";
@@ -225,6 +226,11 @@ export const envBaseServerSchema = {
   CASE_LAW_DERIVED_AI: v.optional(v.picklist(CASE_LAW_DERIVED_AI_MODES), "off"),
   CORPUS_INDEX_Q09_SEARCH_ENDPOINT: v.optional(v.pipe(v.string(), v.url())),
   CORPUS_INDEX_Q09_ENDPOINT: v.optional(v.pipe(v.string(), v.url())),
+  // Required by every process that appends to the corpus index; read when
+  // the first ingest is sent (`corpus-index-ingest-topology.ts`).
+  CORPUS_INDEX_Q09_INGEST_TOPOLOGY: v.optional(
+    v.picklist(CORPUS_INDEX_INGEST_TOPOLOGIES),
+  ),
   CORPUS_INDEX_S3_BUCKET: v.optional(v.string()),
   // Falls back to S3_BUCKET when unset (dev). Required when corpus
   // storage is on (enforced post-validation).

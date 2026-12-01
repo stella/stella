@@ -10,12 +10,22 @@ import {
 import { SettingsRow, settingsRowIds } from "@stll/ui/settings";
 import { Switch } from "@stll/ui/switch";
 
+import type { DesktopPlatform } from "../shared/shortcut-keys";
+import { DESKTOP_PLATFORM } from "../shared/use-clipboard-shortcut";
+
 const WHILE_DICTATING = ["nothing", "lower", "pause"] as const;
 
 export type WhileDictating = (typeof WHILE_DICTATING)[number];
 
 const isWhileDictating = (value: unknown): value is WhileDictating =>
   WHILE_DICTATING.some((choice) => choice === value);
+
+/** A Mac pauses Music and Spotify; Windows, every player in its media controls. */
+const PAUSE_LABEL = {
+  mac: "choices.pause",
+  other: "choices.pauseMedia",
+  windows: "choices.pauseMedia",
+} as const satisfies Record<DesktopPlatform, string>;
 
 /**
  * What happens to other sound while dictation records, and, once something
@@ -37,7 +47,10 @@ export const DictationWhileDictatingRows = ({
   const t = useTranslations("dictation.whileDictating");
   const ids = settingsRowIds("dictation-while-dictating");
   const speakersIds = settingsRowIds("dictation-speakers-only");
-  const label = (value: WhileDictating) => t(`choices.${value}`);
+  const label = (value: WhileDictating) =>
+    value === "pause"
+      ? t(PAUSE_LABEL[DESKTOP_PLATFORM])
+      : t(`choices.${value}`);
   return (
     <>
       <SettingsRow

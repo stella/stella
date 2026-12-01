@@ -81,6 +81,12 @@
     "documentOpen": "Öffnen",
     "documentPreparing": "Dokument wird erstellt",
     "documentReady": "Dokument bereit",
+    "draftCheck": {
+      "failed": "Die automatische Prüfung anhand der Quellen wurde nicht ausgeführt. Prüfen Sie den Entwurf vor der Verwendung.",
+      "needsUser": "Anhand der Quellen geprüft. {count, plural, one {# Punkt erfordert Ihre Entscheidung.} other {# Punkte erfordern Ihre Entscheidung.}}",
+      "passed": "Anhand der Quellen geprüft",
+      "revised": "Anhand der Quellen geprüft. Eine korrigierte Fassung folgt."
+    },
     "edit": {
       "action": "Bearbeiten",
       "cancel": "Abbrechen",
@@ -903,6 +909,8 @@
     "deleteAccountHint": "Öffnet Ihr Konto im Web, wo Sie es mit allem, was Ihnen gehört, löschen können.",
     "dictationBuiltInMicrophone": "Immer iPhone-Mikrofon verwenden",
     "dictationBuiltInMicrophoneHint": "Nimmt mit dem Mikrofon des iPhone auf, auch wenn AirPods oder ein Auto verbunden sind. So spielen sie in voller Qualität weiter und wechseln nicht in den Anrufmodus.",
+    "dictationCitations": "Rechtszitate formatieren",
+    "dictationCitationsHint": "Auf Tschechisch oder Slowakisch diktierte Zitate werden wie in Rechtsvorschriften geschrieben: Aus „paragraf dva odstavec jedna písmeno a“ wird „§ 2 odst. 1 písm. a)“.",
     "dictationCleanup": "Mit KI überarbeiten",
     "dictationCleanupHint": "Behebt Erkennungsfehler und gesprochene Formatierung wie „neue Zeile“. Nur der Text, nicht das Audio, geht über stella an den KI-Anbieter Ihrer Organisation; stella speichert ihn nicht.",
     "dictationLearnedDelete": "Gelerntes löschen",

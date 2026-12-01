@@ -287,7 +287,6 @@
       "startFailed": "تعذّر بدء مسار العمل.",
       "started": "تم بدء مسار العمل",
       "starting": "جارٍ بدء سير العمل…",
-      "stepProgress": "الخطوة {current} من {total}",
       "tooManyInputDocuments": "اختر حتى {max} مستند لتشغيل مسار العمل هذا."
     },
     "saveFailed": "تعذّر حفظ مسار العمل.",

@@ -106,6 +106,8 @@
       "editedLabel": "Rediģēta atbilde",
       "failed": "Neizdevās sagatavot izmaiņu. Mēģiniet vēlreiz.",
       "formatKind": "Formatēšana",
+      "formatNoText": "Atlasē nav teksta, kam var lietot šo formatējumu.",
+      "formatUnavailable": "Šo formatējumu nevar lietot atlasītajam tekstam.",
       "heading": "Virsraksts {level}",
       "history": "Atbildes vēsture",
       "historyEmpty": "Nav agrāku versiju.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Šo atlasi nevar rediģēt. Atlasiet nepārtrauktu teksta fragmentu.",
       "invalidUrl": "Ievadiet derīgu HTTP vai HTTPS adresi.",
       "linkAddress": "Saites adrese",
+      "linkSingleBlock": "Saitei jāpaliek vienā rindkopā vai saraksta vienumā.",
       "orderedList": "Numurēts saraksts",
       "proposal": "Ieteiktā izmaiņa",
       "requesting": "Izmaiņu sagatavošana…",
@@ -122,11 +125,11 @@
       "revertKind": "Atjaunotā versija",
       "rewriteUnavailableAnonymized": "Anonimizētajā režīmā atbildes nevar pārformulēt.",
       "stale": "Šī atbilde ir mainījusies. Atlasiet tekstu vēlreiz.",
+      "styleUnsupportedBlock": "Šo teksta stilu nevar lietot atlasītajiem blokiem.",
       "submit": "Pieprasīt izmaiņu",
       "textStyle": "Teksta stils",
       "unorderedList": "Aizzīmju saraksts",
-      "waitForAnswer": "Uzgaidiet, līdz atbilde ir pabeigta.",
-      "wholeBlockRequired": "Lai mainītu stilu, atlasiet visu rindkopu vai sarakstu."
+      "waitForAnswer": "Uzgaidiet, līdz atbilde ir pabeigta."
     },
     "answerNotFinished": "stella nevarēja pabeigt šo atbildi.",
     "answerQuote": {
@@ -329,7 +332,13 @@
       "pickMatterPrompt": "Izvēlieties lietu, kurā saglabāt šo dokumentu.",
       "previewName": "Dokuments: {name}",
       "previewWaiting": "Gaida saturu…",
-      "savePendingReview": "Pirms dokumenta saglabāšanas izskatiet pārskatīšanu gaidošos AI ieteikumus."
+      "savePendingReview": "Pirms dokumenta saglabāšanas izskatiet pārskatīšanu gaidošos AI ieteikumus.",
+      "verification": {
+        "failed": "Automātiskā pārbaude pēc avotiem netika veikta. Pirms melnraksta izmantošanas pārskatiet to.",
+        "needsUser": "Pārbaudīts pēc avotiem. {count, plural, zero {# punktu gaida jūsu lēmumu.} one {# punkts gaida jūsu lēmumu.} other {# punkti gaida jūsu lēmumu.}}",
+        "passed": "Pārbaudīts pēc avotiem",
+        "revised": "Pārbaudīts pēc avotiem. Tālāk seko labotā versija."
+      }
     },
     "credentialPasteAction": "Izmantot privātu kartīti",
     "credentialPasteDescription": "Šis teksts izskatās pēc piekļuves informācijas. Izmantojiet privātu kartīti, lai tā nenonāktu tērzēšanā. Kad kartīte parādās, ielīmējiet vērtību tajā vēlreiz.",

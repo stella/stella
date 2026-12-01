@@ -5,6 +5,7 @@ export default {
   capability: "Messages between a desktop runner and the API",
   owner: [
     "packages/api-contract/src/desktop-runner.ts",
+    "packages/api-contract/src/desktop-runner-stored.ts",
     "packages/api-contract/src/desktop-runner.fixtures.json",
     "apps/desktop/src-tauri/src/runner_protocol.rs",
   ],

@@ -7,15 +7,27 @@ import type {
   CorpusIndexClient,
   CorpusIndexError,
 } from "@/api/lib/legal-search/corpus-index-client";
+import { requireCorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
+  corpusIndexAppendPublishDelayMs,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import {
+  CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
+  type CorpusProjectionPublication,
+  type CorpusProjectionPublicationLog,
+  type CorpusProjectionPublicationReadings,
+  observeCorpusProjectionPublication,
+  observeCorpusProjectionPublications,
+} from "@/api/lib/legal-search/corpus-index-projection-publication";
 import type { CorpusProjectionAppendWorkScope } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import {
   type AcceptedCorpusProjectionAppendProof,
   proveAcceptedCorpusProjectionAppendsTx,
+  readCommittedCorpusProjectionIndexIdsTx,
   readCommittedCorpusProjectionRevisionsTx,
+  readProvableCorpusProjectionAppendPageTx,
   readProvableCorpusProjectionAppendsTx,
 } from "@/api/lib/legal-search/corpus-index-projection-store";
 import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion";
@@ -30,7 +42,10 @@ type CorpusProjectionProofCounts = {
   /** Committed revisions whose barrier had passed, read for this cycle. */
   claimed: number;
   applied: number;
-  /** Not exactly present at the proof deadline; queued for cleanup. */
+  /**
+   * Counted in excess, or not exactly present once the engine had published
+   * past it; queued for cleanup.
+   */
   retired: number;
   /** Offline, and empty once its indexer had ended; no cleanup owed. */
   withdrawn: number;
@@ -46,7 +61,7 @@ type CorpusProjectionProofCounts = {
  * `afterIndexId` is the cursor the next pass takes: the index this pass took,
  * or the one it was given when nothing was provable.
  */
-export type CorpusProjectionProofCycleResult =
+type CorpusProjectionProofCycleResult =
   | { status: "idle"; afterIndexId: string | null }
   | ({
       status: "proved";
@@ -107,7 +122,9 @@ const countProofOutcomes = (
 
 type ExecuteCorpusProjectionProofCycleOptions<Family extends CorpusFamily> = {
   runInTransaction: ProjectionTransactionRunner;
-  client: Pick<CorpusIndexClient, "aggregate">;
+  client: Pick<CorpusIndexClient, "aggregate" | "readIngestShardPositions">;
+  /** The caller's readings of written positions, kept across passes. */
+  log: CorpusProjectionPublicationLog;
   family: Family;
   generation: string;
   scope: CorpusProjectionAppendWorkScope<NoInfer<Family>>;
@@ -124,8 +141,8 @@ type ExecuteCorpusProjectionProofCycleOptions<Family extends CorpusFamily> = {
  * crash between the census and that transaction writes nothing, so a later
  * cycle censuses again. A failed census settles nothing either: the documents
  * may well be published, so the revisions wait for a census that answers. The
- * append cycle runs it before it reserves, so a revision recorded as accepted
- * converges without another caller. The read dates the census by the database
+ * offline build runs it between its runs; the online appender drains instead
+ * (`drainCorpusProjectionProofs`). The read dates the census by the database
  * clock, so an offline revision's count counts as final only when its indexer
  * had certainly ended before the census looked.
  */
@@ -134,6 +151,7 @@ export const executeCorpusProjectionProofCycle = async <
 >({
   runInTransaction,
   client,
+  log,
   family,
   generation,
   scope,
@@ -155,6 +173,17 @@ export const executeCorpusProjectionProofCycle = async <
     return { status: "idle", afterIndexId };
   }
   const { indexId, revisions, censusStart } = provable;
+  // Read before the census, so what it proves published the census sees.
+  const publication = await observeCorpusProjectionPublication({
+    runInTransaction,
+    client,
+    log,
+    indexId,
+    publishDelayMs: corpusIndexAppendPublishDelayMs(
+      requireCorpusIndexManifest(family, generation),
+    ),
+    testNow,
+  });
   const census = await proveCorpusProjectionRevisionsPresent({
     client,
     indexId,
@@ -174,7 +203,7 @@ export const executeCorpusProjectionProofCycle = async <
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId,
         census: census.value,
-        timing: { type: "after_barrier", censusStart },
+        timing: { type: "after_barrier", censusStart, publication },
         testNow,
       }),
   );
@@ -188,6 +217,260 @@ export const executeCorpusProjectionProofCycle = async <
 };
 
 type ProjectionRevision = SafeId<"corpusIndexProjectionIntent">;
+
+/**
+ * The most census passes one drain makes, over every index in its scope: at
+ * 128 revisions a pass, 8192 revisions. A drain that reaches it leaves the
+ * rest to the next one, so its caller's turn stays bounded however large a
+ * backlog of accepted revisions grew.
+ */
+const CORPUS_PROJECTION_PROOF_DRAIN_MAX_PASSES = 64;
+
+type CorpusProjectionProofCensusFailure = {
+  indexId: string;
+  /** Revisions the failed census would have decided; they wait for a later drain. */
+  claimed: number;
+  error: CorpusIndexError;
+};
+
+/**
+ * What one drain did, summed over its passes.
+ *
+ * - `idle`: every index in scope was paged to its end, so nothing provable at
+ *   the drain's start is left behind except revisions still awaiting
+ *   publication and those of an index whose census failed.
+ * - `pass_limit`: the drain stopped at `CORPUS_PROJECTION_PROOF_DRAIN_MAX_PASSES`
+ *   with pages still unread.
+ */
+export type CorpusProjectionProofDrainResult = CorpusProjectionProofCounts & {
+  status: "idle" | "pass_limit";
+  passes: number;
+  /** Indexes whose census failed in this drain; each stopped its own walk only. */
+  censusFailures: CorpusProjectionProofCensusFailure[];
+  /**
+   * Indexes whose shard positions could not be read whole. Until a read
+   * succeeds, an exact revision applies only once its barrier has passed, and
+   * an absent or partial one does not retire; an excess count still retires.
+   */
+  publicationUnknown: string[];
+  /**
+   * What each readable index's kept readings span: whether evidence keeps
+   * up with the commit window (`CorpusProjectionPublicationReadings`).
+   */
+  publicationReadings: (CorpusProjectionPublicationReadings & {
+    indexId: string;
+  })[];
+};
+
+type DrainCorpusProjectionProofsOptions<Family extends CorpusFamily> = Omit<
+  ExecuteCorpusProjectionProofCycleOptions<Family>,
+  "afterIndexId"
+>;
+
+type ProofPassOutcome =
+  | {
+      type: "page";
+      counts: CorpusProjectionProofCounts;
+      last: ProjectionRevision | null;
+      full: boolean;
+    }
+  | { type: "census_failed"; failure: CorpusProjectionProofCensusFailure };
+
+const emptyProofCounts = (): CorpusProjectionProofCounts => ({
+  claimed: 0,
+  applied: 0,
+  retired: 0,
+  withdrawn: 0,
+  waiting: 0,
+  staleCleanupPending: 0,
+  blocked: 0,
+  superseded: 0,
+});
+
+const addProofCounts = (
+  into: CorpusProjectionProofCounts,
+  from: CorpusProjectionProofCounts,
+): void => {
+  into.claimed += from.claimed;
+  into.applied += from.applied;
+  into.retired += from.retired;
+  into.withdrawn += from.withdrawn;
+  into.waiting += from.waiting;
+  into.staleCleanupPending += from.staleCleanupPending;
+  into.blocked += from.blocked;
+  into.superseded += from.superseded;
+};
+
+/** Where one index's walk stands: its evidence and the last revision read. */
+type IndexWalk = {
+  indexId: string;
+  publication: CorpusProjectionPublication;
+  afterRevision: ProjectionRevision | null;
+};
+
+/** One page of one index's walk: one read, one exact census, one settlement. */
+const proveCorpusProjectionPage = async <Family extends CorpusFamily>({
+  runInTransaction,
+  client,
+  family,
+  generation,
+  scope,
+  testNow,
+  indexId,
+  publication,
+  afterRevision,
+}: DrainCorpusProjectionProofsOptions<Family> &
+  IndexWalk): Promise<ProofPassOutcome> => {
+  const page = await runInTransaction(
+    async (tx) =>
+      await readProvableCorpusProjectionAppendPageTx(tx, {
+        family,
+        generation,
+        scope,
+        testNow,
+        indexId,
+        publication,
+        afterRevision,
+        limit: CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS,
+      }),
+  );
+  const last = page.revisions.at(-1)?.revision ?? null;
+  const full =
+    page.revisions.length === CORPUS_PROJECTION_PROOF_CYCLE_MAX_REVISIONS;
+  if (page.revisions.length === 0) {
+    return { type: "page", counts: emptyProofCounts(), last, full };
+  }
+  const census = await proveCorpusProjectionRevisionsPresent({
+    client,
+    indexId,
+    expected: page.revisions,
+  });
+  if (census.isErr()) {
+    return {
+      type: "census_failed",
+      failure: { indexId, claimed: page.revisions.length, error: census.error },
+    };
+  }
+  const outcomes = await runInTransaction(
+    async (tx) =>
+      await proveAcceptedCorpusProjectionAppendsTx(tx, {
+        indexId,
+        census: census.value,
+        timing: {
+          type: "after_barrier",
+          censusStart: page.censusStart,
+          publication,
+        },
+        testNow,
+      }),
+  );
+  return {
+    type: "page",
+    counts: { claimed: page.revisions.length, ...countProofOutcomes(outcomes) },
+    last,
+    full,
+  };
+};
+
+/**
+ * Prove every committed revision in scope a census may decide, until none is
+ * left or the pass limit is reached. It holds no lease and is the only path
+ * that applies an ingest revision. Each index's shard positions are read
+ * first (`observeCorpusProjectionPublication`): revisions accepted before the
+ * instant through which the index has published are final, so an exact count
+ * applies them before their barrier and an absent or partial one retires
+ * them; others are censused once past their barrier, applied when exact, and
+ * otherwise wait. No clock retires a revision. A crash at any point leaves
+ * the revision committed for the next drain.
+ *
+ * Each index is walked in barrier order past the revisions still awaiting
+ * publication, so a backlog behind an unpublished head is reached in the
+ * same drain. Indexes take turns, one page each per round, so one route's
+ * backlog cannot hold another's proofs back, and a census that fails stops
+ * only its own index's walk. Run it once per scope per turn, beside the
+ * append cycles of that scope; concurrent drains of the same revisions are
+ * correct (each settlement is a compare-and-set) but census twice.
+ */
+export const drainCorpusProjectionProofs = async <Family extends CorpusFamily>(
+  options: DrainCorpusProjectionProofsOptions<Family>,
+): Promise<CorpusProjectionProofDrainResult> => {
+  const { runInTransaction, client, log, family, generation, scope, testNow } =
+    options;
+  const indexIds = await runInTransaction(
+    async (tx) =>
+      await readCommittedCorpusProjectionIndexIdsTx(tx, {
+        family,
+        generation,
+        scope,
+        testNow,
+      }),
+  );
+  const result: CorpusProjectionProofDrainResult = {
+    ...emptyProofCounts(),
+    status: "idle",
+    passes: 0,
+    censusFailures: [],
+    publicationUnknown: [],
+    publicationReadings: [],
+  };
+  const publications = await observeCorpusProjectionPublications({
+    runInTransaction,
+    client,
+    log,
+    indexIds,
+    publishDelayMs: corpusIndexAppendPublishDelayMs(
+      requireCorpusIndexManifest(family, generation),
+    ),
+    testNow,
+  });
+  const observed = indexIds.map((indexId): IndexWalk => {
+    const publication =
+      publications.get(indexId) ??
+      panic(`No publication evidence read for ${indexId}`);
+    if (publication.type === "unknown") {
+      result.publicationUnknown.push(indexId);
+    } else {
+      const readings = log.readings.get(indexId);
+      if (readings !== undefined) {
+        result.publicationReadings.push({ indexId, ...readings });
+      }
+    }
+    return { indexId, publication, afterRevision: null };
+  });
+  const walk = async (open: readonly IndexWalk[]): Promise<void> => {
+    const [next, ...rest] = open;
+    if (next === undefined) {
+      return;
+    }
+    if (result.passes >= CORPUS_PROJECTION_PROOF_DRAIN_MAX_PASSES) {
+      result.status = "pass_limit";
+      return;
+    }
+    result.passes += 1;
+    const pass = await proveCorpusProjectionPage({ ...options, ...next });
+    switch (pass.type) {
+      case "census_failed":
+        result.censusFailures.push(pass.failure);
+        await walk(rest);
+        return;
+      case "page":
+        addProofCounts(result, pass.counts);
+        // A full page may have more behind it; the index goes to the back
+        // of the round, so every other index takes its next page first.
+        await walk(
+          pass.full && pass.last !== null
+            ? [...rest, { ...next, afterRevision: pass.last }]
+            : rest,
+        );
+        return;
+      default:
+        pass satisfies never;
+        return panic(`Unhandled proof pass: ${String(pass)}`);
+    }
+  };
+  await walk(observed);
+  return result;
+};
 
 /**
  * Where each named revision stands after one proof of them. `outcomes` are
@@ -270,7 +553,11 @@ export const proveCorpusProjectionRevisions = async ({
       await proveAcceptedCorpusProjectionAppendsTx(tx, {
         indexId,
         census: census.value,
-        timing: { type: "after_barrier", censusStart: committed.censusStart },
+        timing: {
+          type: "after_barrier",
+          censusStart: committed.censusStart,
+          publication: CORPUS_PROJECTION_PUBLICATION_UNOBSERVED,
+        },
         testNow,
       }),
   );

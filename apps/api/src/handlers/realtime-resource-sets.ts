@@ -13,6 +13,10 @@ export const billingCodeRealtimeUpdates = workspaceResourceSetUpdates(
   RESOURCE_TYPE.BILLING_CODE,
 );
 
+export const firmBillingCodeRealtimeUpdates = organizationResourceSetUpdates(
+  RESOURCE_TYPE.BILLING_CODE,
+);
+
 export const catalogueRealtimeUpdates = organizationResourceSetUpdates(
   RESOURCE_TYPE.AGENT_SKILL,
 );
@@ -88,6 +92,11 @@ export const playbookRunRealtimeUpdates = workspaceResourceSetUpdates([
 export const propertyRealtimeUpdates = workspaceResourceSetUpdates(
   RESOURCE_TYPE.PROPERTY,
 );
+
+export const rateCardRealtimeUpdates = organizationResourceSetUpdates([
+  RESOURCE_TYPE.RATE_TABLE,
+  RESOURCE_TYPE.RATE_ENTRY,
+]);
 
 export const rateRealtimeUpdates = workspaceResourceSetUpdates([
   RESOURCE_TYPE.RATE_TABLE,

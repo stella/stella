@@ -217,9 +217,9 @@
       "name": "list_invoices",
       "nameChars": 13,
       "descriptionChars": 468,
-      "inputSchemaChars": 655,
-      "totalChars": 1136,
-      "estimatedTokens": 434
+      "inputSchemaChars": 777,
+      "totalChars": 1258,
+      "estimatedTokens": 485
     },
     {
       "name": "list_matters",
@@ -456,10 +456,10 @@
     {
       "name": "reformat_into_template",
       "nameChars": 22,
-      "descriptionChars": 612,
-      "inputSchemaChars": 832,
-      "totalChars": 1466,
-      "estimatedTokens": 558
+      "descriptionChars": 665,
+      "inputSchemaChars": 1859,
+      "totalChars": 2546,
+      "estimatedTokens": 1004
     },
     {
       "name": "remove_matter_member",
@@ -488,10 +488,10 @@
     {
       "name": "resolve_rate",
       "nameChars": 12,
-      "descriptionChars": 222,
+      "descriptionChars": 221,
       "inputSchemaChars": 495,
-      "totalChars": 729,
-      "estimatedTokens": 285
+      "totalChars": 728,
+      "estimatedTokens": 284
     },
     {
       "name": "run_playbook",
@@ -687,7 +687,7 @@
     }
   ],
   "totals": {
-    "characters": 145925,
-    "estimatedTokens": 57922
+    "characters": 147126,
+    "estimatedTokens": 58418
   }
 }

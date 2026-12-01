@@ -12,12 +12,14 @@ import {
   CORPUS_INDEX_INTENT_STATUSES,
   CORPUS_INDEX_OFFLINE_REQUEST_MAX_REVISIONS,
   CORPUS_INDEX_PROJECTION_APPEND_MODES,
+  CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
   CORPUS_INDEX_PROJECTION_FAILURE_KINDS,
   CORPUS_INDEX_PROJECTION_UNCHARGED_RETRY_FAILURE_KINDS,
   CORPUS_INDEX_PROJECTION_WORK_STATUSES,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   corpusIndexProjectionAppendIsUnblocked,
+  corpusIndexProjectionAppendRequestCapIsValid,
   corpusIndexProjectionErasureIsPending,
   corpusIndexProjectionIsAbsent,
   corpusIndexProjectionIsBlocked,
@@ -606,6 +608,18 @@ const corpusIndexProjectionWorkShape = ({
         ELSE false
       END`;
 
+export const CORPUS_INDEX_PROJECTION_STATES_CREATED_SEQ =
+  "corpus_index_projection_states_created_seq";
+
+/**
+ * Orders state inserts across sessions. CACHE 1, so a value taken after a
+ * read of the sequence is always above what that read returned.
+ */
+export const corpusIndexProjectionStatesCreatedSeq = p.pgSequence(
+  CORPUS_INDEX_PROJECTION_STATES_CREATED_SEQ,
+  { cache: 1 },
+);
+
 export const corpusIndexProjectionStates = p.pgTable(
   "corpus_index_projection_states",
   {
@@ -630,9 +644,25 @@ export const corpusIndexProjectionStates = p.pgTable(
       .text("work_status", { enum: CORPUS_INDEX_PROJECTION_WORK_STATUSES })
       .default("eligible")
       .notNull(),
+    /**
+     * Retired: whether a failed shared append isolated the entity into single
+     * requests. `append_request_cap` replaced it; a row still marked `single`
+     * reads as the legacy single cap until its next state write clears the
+     * mark (`corpusIndexProjectionAppendRequestCap`).
+     */
     appendMode: p
       .text("append_mode", { enum: CORPUS_INDEX_PROJECTION_APPEND_MODES })
       .default("batchable")
+      .notNull(),
+    /**
+     * The most revisions the entity's next append may share a request with,
+     * itself included; a power of two, halved by every shared append that
+     * failed without saying which revision failed
+     * (`CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAPS`).
+     */
+    appendRequestCap: p
+      .integer("append_request_cap")
+      .default(CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL)
       .notNull(),
     retryNotBefore: timestamptz("retry_not_before"),
     failureAttempts: p.integer("failure_attempts").default(0).notNull(),
@@ -662,6 +692,13 @@ export const corpusIndexProjectionStates = p.pgTable(
     appliedIndexId: p.varchar("applied_index_id", { length: 64 }),
     appliedAt: timestamptz("applied_at"),
     createdAt: timestamptz("created_at").defaultNow().notNull(),
+    /**
+     * Insert order: a value of `corpus_index_projection_states_created_seq`
+     * a row trigger takes for every inserted state, while the inserting
+     * statement holds the projection mutation fence, and refuses to change.
+     * Null on rows inserted before the column existed.
+     */
+    createdSeq: p.bigint("created_seq", { mode: "number" }),
     updatedAt: timestamptz("updated_at")
       .defaultNow()
       .notNull()
@@ -728,8 +765,11 @@ export const corpusIndexProjectionStates = p.pgTable(
         t.entityId,
       )
       .where(corpusIndexProjectionNeedsWork(t)),
-    // The append claim's walk. A replacement waiting on its old revision is
-    // left out, so the walk never crosses that backlog however long it grows.
+    // The append claim's walk in a `query_only` generation. A replacement
+    // waiting on its old revision is left out, so the walk never crosses that
+    // backlog however long it grows. A generation whose hits carry their
+    // revision appends a replacement beside the served copy and walks the
+    // pending indexes instead.
     p
       .index("corpus_index_projection_states_append_route_idx")
       .on(
@@ -777,6 +817,12 @@ export const corpusIndexProjectionStates = p.pgTable(
       .where(
         sql`${t.appliedAction} = 'upsert' AND ${t.appliedRevision} IS NOT NULL`,
       ),
+    // The states of a generation inserted after a flip's insert watermark,
+    // read under the flip's fence: an index range bounded by the read's cap.
+    p
+      .index("corpus_index_projection_states_created_seq_idx")
+      .on(t.family, t.generation, t.createdSeq, t.entityId)
+      .where(sql`${t.createdSeq} IS NOT NULL`),
     p.check(
       "corpus_index_projection_states_family_values",
       sql`${t.family} IN (${sqlValues(CORPUS_FAMILIES)})`,
@@ -796,6 +842,10 @@ export const corpusIndexProjectionStates = p.pgTable(
     p.check(
       "corpus_index_projection_states_append_mode_values",
       sql`${t.appendMode} IN (${sqlValues(CORPUS_INDEX_PROJECTION_APPEND_MODES)})`,
+    ),
+    p.check(
+      "corpus_index_projection_states_append_request_cap_values",
+      corpusIndexProjectionAppendRequestCapIsValid(t.appendRequestCap),
     ),
     p.check(
       "corpus_index_projection_states_failure_kind_values",

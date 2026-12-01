@@ -162,7 +162,7 @@ const createBackend = (order: ResponseOrder) => {
       case "is_activity_enabled":
         return false;
       case "dictation_get_snapshot":
-        return { available: false };
+        return { access: "unavailable" };
       // Settings follows the updater from its first render.
       case "updater_state":
         return { revision: 1, state: { status: "idle" } };

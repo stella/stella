@@ -68,6 +68,7 @@
     "browserQuestionLater": "Nuspręsti vėliau",
     "browserQuestionRecordTitles": "Įrašyti pavadinimus",
     "browserQuestionTitle": "Ar įrašyti ir kortelių pavadinimus naršyklėje <bdi>{browser}</bdi>?",
+    "browserTitlesManaged": "Jūsų organizacija šiame kompiuteryje išjungė naršyklės skirtukų pavadinimų įrašymą. Iš naršyklių įrašomas tik programos pavadinimas.",
     "browserTitlesRecordedFromNow": "Naršyklės {browser} langų pavadinimai įrašomi nuo dabar.",
     "browserTitlesWithheld": "Naršyklės {browser} langų pavadinimai neįrašomi.",
     "byApp": "Pagal programą",
@@ -242,6 +243,7 @@
     "newEntry": "Naujas įrašas",
     "nextDay": "Kita diena",
     "noMatters": "Bylų nerasta. Pabandykite kitą paiešką.",
+    "notAvailableHint": "Kad būtų įrašoma, įjunkite Veiklą programoje stella: Nustatymai › Paskyra › Beta funkcijos. Jai reikia funkcijos Laikas ir atsiskaitymai.",
     "openAccessibilitySettings": "Atverti pritaikymo neįgaliesiems nustatymus",
     "otherAccountHistory": "Šiame įrenginyje liko kitų paskyrų istorija už {days, plural, one {# dieną} few {# dienas} many {# dienos} other {# dienų}}.",
     "outagesUnreadable": "Negalima parodyti laiko, kai Veikla negalėjo įrašyti.",
@@ -294,10 +296,13 @@
     "sliversNote": "Šiuo laikotarpiu taip pat: {apps}, be bylos",
     "stopReason": {
       "blockedByPolicy": "Išjungė jūsų organizacija",
+      "keychainNotAnswering": "Raktinė neatsako",
       "notAvailable": "Šiai paskyrai nepasiekiama",
       "notConfirmed": "stella dar nepasiekiama",
       "reconnectNeeded": "Reikia prisijungti iš naujo",
-      "signedOut": "Atsijungta"
+      "signedOut": "Atsijungta",
+      "storeKeyUnavailable": "Įrašytos veiklos raktas nepasiekiamas",
+      "storeUnreadable": "Įrašytos veiklos negalima perskaityti"
     },
     "stoppedNotice": "Veikla negali įrašyti: {reason}. Tai, kas įrašyta, čia lieka matoma; pakeitimai išjungti, kol įrašymas vėl prasidės.",
     "suggestionPieceLabel": "Siūlomas įrašas: {matter}, {range}, {duration}, iš viso {total}",
@@ -698,6 +703,10 @@
     "webOrigin": "Žiniatinklio kilmė"
   },
   "dictation": {
+    "citations": {
+      "description": "Čekiškai ar slovakiškai padiktuotos nuorodos rašomos kaip teisės aktuose: „paragraf dva odstavec jedna písmeno a“ tampa „§ 2 odst. 1 písm. a)“.",
+      "title": "Formatuoti teisės aktų nuorodas"
+    },
     "cleanup": {
       "description": "Ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui. Per stella jūsų organizacijos DI teikėjui siunčiamas tik tekstas, ne garsas; stella jo nesaugo.",
       "descriptionCloud": "stella DI taip pat ištaiso atpažinimo klaidas ir padiktuotą formatavimą, pavyzdžiui, „nauja eilutė“ arba „paryškinti“, ir pritaiko tekstą programai, pavyzdžiui, el. paštui.",
@@ -754,8 +763,44 @@
       "full": "Sąraše telpa daugiausia {limit, number} žodžių. Norėdami pridėti kitą, vieną pašalinkite.",
       "group": "Savi žodžiai",
       "input": "Pridėti žodį ar vardą",
+      "misheard": {
+        "chip": "{word}, {count, plural, one {# klaidingas užrašymas} few {# klaidingi užrašymai} other {# klaidingų užrašymų}}",
+        "description": "Tai, ką diktavimas parašo vietoje žodžio {word}, pavyzdžiui, panašiai skambantis žodis. Po kiekvieno diktavimo stella juos pakeičia žodžiu {word}, net kai taisymas su DI įjungtas. Jie lieka šiame kompiuteryje.",
+        "duplicate": "Tai jau yra sąraše kaip žodis arba klaidingas užrašymas.",
+        "full": "Vienam žodžiui galima nurodyti daugiausia {limit, number} klaidingus užrašymus. Norėdami pridėti kitą, vieną pašalinkite.",
+        "input": "Pridėti klaidingą žodžio {word} užrašymą",
+        "invalid": "Klaidingame užrašyme turi būti raidė arba skaitmuo, jis negali turėti ženklo | ar būti ilgesnis nei {limit, number} simbolių.",
+        "title": "Klaidingi žodžio {word} užrašymai"
+      },
       "remove": "Pašalinti {word}",
-      "title": "Žodžiai ir vardai, kuriuos stella turi rašyti teisingai"
+      "title": "Žodžiai ir vardai, kuriuos stella turi rašyti teisingai",
+      "transfer": {
+        "added": "Nauji žodžiai: {count, number}",
+        "applyFailed": "Importuotų žodžių nepavyko išsaugoti. Bandykite dar kartą.",
+        "confirm": "Importuoti",
+        "empty": "Faile nėra žodžių.",
+        "export": "Eksportuoti",
+        "exportCsv": "CSV failas",
+        "exportText": "Tekstinis failas, po vieną žodį eilutėje",
+        "fileName": "Diktavimo žodžiai",
+        "import": "Importuoti…",
+        "invalid": "Su simboliais, kurių žodyje negali būti, praleisti: {count, number}",
+        "listed": "Jau sąraše: {count, number}",
+        "merge": "Pridėti prie sąrašo",
+        "misheardLeftOut": "Praleisti klaidingi užrašymai: {count, number}",
+        "mode": "Importavimo būdas",
+        "notText": "Failas nėra nei tekstinis, nei CSV failas.",
+        "overLimit": "Viršija {limit, number} žodžių ribą, praleisti: {count, number}",
+        "removed": "Pašalinami iš sąrašo: {count, number}",
+        "repeated": "Kartojasi faile: {count, number}",
+        "replace": "Pakeisti sąrašą",
+        "reviewTitle": "Importuojamas {name}",
+        "tooLarge": "Failas per didelis, kad būtų žodžių sąrašas.",
+        "tooLong": "Ilgesni nei {limit, number} simbolių, praleisti: {count, number}",
+        "unavailable": "Diktavimas šiame kompiuteryje nepasiekiamas.",
+        "unreadable": "Failo nepavyko perskaityti.",
+        "unwritable": "Sąrašo nepavyko išsaugoti tame faile."
+      }
     },
     "description": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras naudojamoje programoje. Kalba perrašoma šiame kompiuteryje ir nesaugoma.",
     "descriptionCloud": "Laikykite {shortcut} ir kalbėkite. Tekstas atsiras programoje, kurią naudojate. Kalbą paverčia tekstu stella DI, o stella jos nesaugo.",
@@ -765,6 +810,7 @@
       "cloudDescription": "Garsas palieka šį kompiuterį: jis siunčiamas į stella, o per stella DI teikėją – pasirinkto modelio teikėjui, kad būtų paverstas tekstu. stella jo nesaugo.",
       "local": "Šį kompiuterį",
       "localDescription": "Kalba perrašoma šiame kompiuteryje ir nesaugoma.",
+      "managed": "Jūsų organizacija leidžia kalbą perrašyti tik šiame kompiuteryje. Garsas niekada jo nepalieka.",
       "model": "Pavertimo modelis",
       "modelWithdrawn": "Pasirinktas modelis nebesiūlomas. Pasirinkite kitą; iki tol diktuojamas tekstas perrašomas šiame kompiuteryje.",
       "outsideRegion": "Už jūsų regiono ribų",
@@ -830,13 +876,32 @@
       "unavailable": "stella šiame kompiuteryje negali stebėti {shortcut}. Pasirinkite kitą klavišą.",
       "waiting": "stella aptiks {shortcut}, kai gaus pritaikymo neįgaliesiems prieigą."
     },
+    "instructionPhrases": {
+      "description": "Diktavimo pabaigoje pasakykite vieną iš šių frazių, o tada – kaip parašyti tekstą, pavyzdžiui, „oficialiau“. Taisymas jo laikosi tik tame diktavime. Nurodymas niekada neįrašomas, o išjungus taisymą jis praleidžiamas.",
+      "phrases": "Frazės, kuriomis prasideda nurodymas",
+      "title": "Nurodymas balsu"
+    },
     "keptInHistory": "Kiekvienas diktavimas taip pat išsaugomas šio kompiuterio iškarpinės istorijoje.",
+    "keyMode": {
+      "choices": {
+        "hold": "Išjungta",
+        "holdOrLock": "Paspaudus du kartus"
+      },
+      "description": "Greitai du kartus paspauskite {shortcut} ir diktuokite nelaikydami klavišo. Norėdami baigti, dar kartą paspauskite {shortcut}; norėdami atšaukti, paspauskite Esc.",
+      "descriptionSpace": "Greitai du kartus paspauskite {shortcut} arba jį laikydami paspauskite tarpo klavišą ir diktuokite nelaikydami klavišo. Norėdami baigti, dar kartą paspauskite {shortcut}; norėdami atšaukti, paspauskite Esc.",
+      "title": "Nelaikant klavišo"
+    },
     "language": {
       "automatic": "Automatiškai",
       "automaticWith": "Automatiškai ({languages})",
       "description": "Automatinis naudoja šio kompiuterio ekrano ir klaviatūrų kalbas. Jei jų kelios, kiekvienas žodis atpažįstamas ta kalba, kuria jį ištariate.",
       "noResults": "Kalbų nerasta",
       "title": "Diktavimo kalba"
+    },
+    "learnFromEdits": {
+      "description": "Išjungta, kol neįjungsite. Iki {seconds, number} sekundžių po diktavimo, kol jo laukas lieka aktyvus, stella dar kartą nuskaito tą lauką, kad matytų, kaip taisote padiktuotus žodžius. Slaptažodžio laukai ir programos stella langai niekada nenuskaitomi. Tai, kas nuskaityta, lieka šiame kompiuteryje ir paskui pamirštama; išsaugomi tik pataisyti žodžiai, kartu su kitais jūsų pataisymais.",
+      "managed": "Jūsų organizacija išjungė mokymąsi iš jūsų pakeitimų.",
+      "title": "Mokytis iš jūsų pakeitimų"
     },
     "learned": {
       "delete": "Ištrinti, ką išmoko stella",
@@ -850,6 +915,7 @@
       "working": "Saugomas pakeitimas…"
     },
     "lede": "Laikykite <key>{shortcut}</key> ir kalbėkite. Tekstas atsiras ten, kur rašote.",
+    "managed": "Jūsų organizacija šiame kompiuteryje išjungė diktavimą ir įrašų transkribavimą.",
     "microphone": {
       "bluetoothDevice": "{name} · Bluetooth",
       "checkAccess": "Patikrinti prieigą prie mikrofono",
@@ -876,6 +942,10 @@
       "chooseModel": "Pasirinkti modelį…",
       "dismiss": "Uždaryti",
       "inputDevice": "Įvestis: {device}",
+      "instructionBody": "Tekstas įvestas be jo: taisymas su DI buvo išjungtas, nepasiekiamas arba jo nepriėmė.",
+      "instructionTitle": "Jūsų pasakytas nurodymas nepritaikytas",
+      "limitBody": "Viskas, ką iki tol pasakėte, transkribuota. Norėdami tęsti, pradėkite naują diktavimą.",
+      "limitTitle": "Diktavimas pasiekė didžiausią trukmę",
       "missingBody": "Diktuojant vietoje jo naudojama {device}.",
       "missingTitle": "{missing} neprijungta",
       "modelBody": "Pasirinkite kitą skiltyje Nustatymai → Diktavimas. Šis įrašas perrašytas šiame kompiuteryje.",
@@ -918,9 +988,12 @@
       "title": "Programos nustatymai"
     },
     "preview": {
+      "cancelAgain": "Dar kartą paspauskite Esc, kad atmestumėte šį diktavimą.",
       "finishing": "Baigiama…",
       "label": "Iki šiol padiktuotas tekstas",
-      "listening": "Klausomasi…"
+      "listening": "Klausomasi…",
+      "locked": "Klausomasi nelaikant klavišo…",
+      "lockedHint": "Paspauskite {key}, kad baigtumėte, arba Esc, kad atšauktumėte."
     },
     "removeFailed": "Kalbos modelio pašalinti nepavyko. Bandykite dar kartą.",
     "removeModel": "Pašalinti",
@@ -935,6 +1008,11 @@
       "title": "Garsai"
     },
     "speechModel": "Kalbos modelis",
+    "stopPhrases": {
+      "description": "Diktuodami nelaikydami klavišo, norėdami baigti pasakykite vieną iš šių frazių ir padarykite pauzę. Frazė neįrašoma.",
+      "phrases": "Diktavimą baigiančios frazės",
+      "title": "Baigti balsu"
+    },
     "title": "Diktavimas",
     "transcribeRecording": {
       "description": "Iki 4 valandų trukmės diktofono failą, balso pastabą ar susitikimo įrašą paverčia tekstu.",
@@ -947,11 +1025,16 @@
       "off": "Kalba, kuria kalbate",
       "title": "Rašyti kalba"
     },
+    "voicePhrases": {
+      "hint": "Viena frazė eilutėje. Palikus lauką tuščią, naudojamos rodomos frazės.",
+      "saveFailed": "Frazių išsaugoti nepavyko. Kiekvienoje frazėje turi būti bent 2 žodžiai ir 6 raidės, ne daugiau kaip 60 simbolių, o sąraše gali būti iki 8 frazių."
+    },
     "whileDictating": {
       "choices": {
         "lower": "Patildyti kitus garsus",
         "nothing": "Nieko nedaryti",
-        "pause": "Pristabdyti Muziką ir Spotify"
+        "pause": "Pristabdyti Muziką ir Spotify",
+        "pauseMedia": "Pristabdyti, kas groja"
       },
       "description": "Kas nutinka kitiems garsams, kol stella įrašo, kad jie nepatektų į tekstą. Baigus įrašyti viskas grįžta.",
       "speakersOnly": {
@@ -1016,11 +1099,14 @@
     "unusable": "Negalima naudoti"
   },
   "notification": {
-    "activityStoppedNotAvailableBody": "Veikla šiai paskyrai nebepasiekiama. Tai, kas įrašyta, lieka šiame kompiuteryje.",
+    "activityStoppedKeychainBody": "Raktinė laiku neatsakė. Veikla vėl įrašys, kai tik ji atsakys.",
+    "activityStoppedNotAvailableBody": "Veikla šiai paskyrai neįjungta. Įjunkite ją programoje stella: Nustatymai › Paskyra › Beta funkcijos; jai reikia funkcijos Laikas ir atsiskaitymai. Tai, kas įrašyta, lieka šiame kompiuteryje.",
     "activityStoppedNotConfirmedBody": "Nuo programos paleidimo nepavyko pasiekti stella. Veikla vėl įrašys, kai tik bus galima.",
     "activityStoppedPolicyBody": "Jūsų organizacija išjungė Veiklą šiame kompiuteryje. Tai, kas įrašyta, lieka šiame kompiuteryje.",
     "activityStoppedReconnectBody": "Iš naujo prisijunkite prie savo stella paskyros, kad įrašymas tęstųsi.",
     "activityStoppedSignedOutBody": "Vėl prisijunkite prie savo stella paskyros, kad įrašymas tęstųsi.",
+    "activityStoppedStoreKeyBody": "Raktinė nepateikė programai stella įrašytos veiklos rakto. Atidarykite Veiklą ir pažiūrėkite, ką galite padaryti.",
+    "activityStoppedStoreUnreadableBody": "Įrašytos veiklos šiame kompiuteryje negalima perskaityti. Atidarykite Veiklą ir pažiūrėkite, ką galite padaryti.",
     "activityStoppedTitle": "Veikla nustojo įrašyti",
     "checkpointDelayedBody": "{fileName}: pakeitimai lieka vietiniai ir bus automatiškai bandomi iš naujo",
     "checkpointDelayedTitle": "Juodraščio sinchronizavimas vėluoja",
@@ -1099,6 +1185,7 @@
     "dictationSetup": {
       "app": {
         "body": "Taisymas su DI gali rašyti programai, kurioje diktuojate: el. laiškas skamba kaip el. laiškas, o pokalbio žinutė – kaip pokalbio žinutė.",
+        "instruction": "Norėdami pakeisti, kaip parašomas vienas diktavimas, jo pabaigoje pasakykite „{phrase}“, o tada – kaip, pavyzdžiui, „oficialiau“.",
         "notStored": "stella nieko iš to nesaugo.",
         "off": "Be taisymo tekstas įvedamas toks, koks buvo perrašytas, ir niekas nesiunčiama taisymui su DI.",
         "sentAppKind": "Jam nurodoma programos rūšis, pavyzdžiui, el. paštas, pokalbiai ar dokumentas, ne programos pavadinimas.",
@@ -1108,15 +1195,22 @@
         "body": "Neprivaloma ir išjungta, kol neįjungsite. Nuskaitoma tik pradedant diktuoti ir siunčiama tik taisymui su DI. stella nieko iš to nesaugo.",
         "title": "Daugiau konteksto taisymui"
       },
+      "learning": {
+        "body": "Kai padiktuotą žodį du kartus pataisote vienodai, stella nuo tada gali jį rašyti taip, kaip jūs. Ši funkcija lieka išjungta, kol jos čia neįjungsite, ir ją bet kada galite išjungti nustatymuose.",
+        "title": "Mokymasis iš to, kaip taisote"
+      },
       "microphone": {
         "body": "Laikykite {shortcut} ir kalbėkite, o tekstas atsiras ten, kur rašote. Pirmiausia leiskite naudoti mikrofoną, kad stella jus girdėtų.",
         "bodyMac": "Laikykite {shortcut} ir kalbėkite, o tekstas atsiras ten, kur rašote. Pirmiausia leiskite naudoti mikrofoną, kad stella jus girdėtų, ir Pritaikymą neįgaliesiems, kad ji galėtų įvesti tekstą.",
         "choose": "Mikrofonas diktavimui",
+        "handsFree": "Ilgam diktavimui greitai du kartus paspauskite {shortcut} ir kalbėkite nelaikydami klavišo. Norėdami baigti, paspauskite jį dar kartą.",
+        "stopPhrase": "Arba pasakykite „{phrase}“ ir padarykite pauzę.",
         "title": "Leiskite stella jus girdėti"
       },
       "screens": {
         "app": "Taisymas",
         "context": "Kontekstas",
+        "learning": "Pakeitimai",
         "microphone": "Mikrofonas",
         "transcription": "Perrašymas",
         "words": "Žodžiai"
@@ -1518,15 +1612,19 @@
     "activityPaused": "Veikla: Pristabdyta · šiandien {hours} val.",
     "activityRecording": "Veikla: Įrašoma · šiandien {hours} val.",
     "activityResume": "Tęsti įrašymą",
-    "activityStoppedNotAvailable": "Veikla: Sustabdyta · Šiai paskyrai nepasiekiama",
+    "activityStoppedKeychain": "Veikla: Sustabdyta · Raktinė neatsako",
+    "activityStoppedNotAvailable": "Veikla: Sustabdyta · Įjunkite programos stella Beta funkcijose",
     "activityStoppedNotConfirmed": "Veikla: Sustabdyta · stella dar nepasiekiama",
     "activityStoppedPolicy": "Veikla: Sustabdyta · Išjungė jūsų organizacija",
     "activityStoppedReconnect": "Veikla: Sustabdyta · Reikia prisijungti iš naujo",
     "activityStoppedSignedOut": "Veikla: Sustabdyta · Atsijungta",
+    "activityStoppedStoreKey": "Veikla: Sustabdyta · Įrašytos veiklos raktas nepasiekiamas",
+    "activityStoppedStoreUnreadable": "Veikla: Sustabdyta · Įrašytos veiklos negalima perskaityti",
     "checkForUpdates": "Tikrinti naujinimus",
     "dictation": "Diktavimas",
     "dictationFix": "Taisyti paskutinį diktavimą…",
     "dictationHint": "Norėdami diktuoti, laikykite {key}",
+    "dictationManaged": "Diktavimas: Išjungė jūsų organizacija",
     "dictationRetype": "Įvesti paskutinį diktavimą dar kartą",
     "dictationSettings": "Diktavimo nustatymai…",
     "dictationTurnOn": "Įjungti diktavimą…",

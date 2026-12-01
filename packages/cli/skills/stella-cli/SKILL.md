@@ -306,7 +306,7 @@ are omitted here. Input union keys are required unless marked `?`.
   - `--query` — Words to find in the guidance title or text (string)
   - optional: --authority, --jurisdiction, --kind (methodology|recommendation|opinion|faq|guideline|position|statement|inspection_report|annual_report|other), --date-from, --date-to
 - `stella invoice list`
-  - optional: --matter-id, --invoice-id
+  - optional: --matter-id, --invoice-id, --document-type (invoice|advance|credit_note)
 - `stella legislation boe-search`
   - optional: --query, --title, --department-code, --legal-range-code, --matter-code, --date-from, --date-to, --law-id, --block-id, --relation-type (modifies|modifiedBy|derogates|derogatedBy|all), --full-text
 - `stella legislation history`
@@ -391,7 +391,8 @@ are omitted here. Input union keys are required unless marked `?`.
   - via `--input` only: values
 - `stella template reformat`
   - `--entity-id` — Document entity ID to reformat (string)
-  - optional: --version-id, --template-id, --numbering (keep_source|house_scheme), --accept-suggested-decisions
+  - optional: --version-id, --template-id, --numbering (keep_source|house_scheme), --accept-suggested-decisions, --ask-role-questions, --tracked-changes (keep|accept|reject)
+  - via `--input` only: role_decisions
 - `stella template save-filled new-document`
   - `--template-id` — Template id, as returned by list_templates (string)
   - `--matter-id` — Matter receiving the filled DOCX. (string)

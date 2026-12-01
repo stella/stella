@@ -34,6 +34,7 @@ const SSO_ERROR_KEYS = {
   sso_account_link_unavailable: "auth.sso.errors.accountLinkUnavailable",
   sso_provider_replaced: "auth.sso.errors.providerReplaced",
   sso_nonce_mismatch: "auth.sso.errors.signInFailed",
+  sso_browser_mismatch: "auth.sso.errors.browserMismatch",
   sso_sign_in_failed: "auth.sso.errors.signInFailed",
 } as const satisfies Record<SsoCallbackErrorCode, string>;
 

@@ -118,8 +118,9 @@ const readHighlightColors = async (docx: Uint8Array): Promise<string[]> => {
  */
 export const folioTemplatePlanEngine: TemplatePlanEngine = {
   analyze: async (docx, options) => {
-    // One view of a document with tracked changes, when the caller names
-    // it; without one the engine reads the document as it stands.
+    // One view of a document with tracked changes, or its accepted view
+    // with the changes kept, when the caller names it; without a choice
+    // the engine reads the document as it stands.
     const view = options?.trackedChanges;
     const analyzed = await analyzeDocxBlocks(
       docx,
@@ -137,13 +138,35 @@ export const folioTemplatePlanEngine: TemplatePlanEngine = {
     if (inspected.isErr()) {
       return Result.err(refused(inspected.error));
     }
-    const { sha256, blocks, styles, numbering, fields } = inspected.value;
+    const { sha256, blocks, styles, numbering, fields, sections } =
+      inspected.value;
     return Result.ok({
       sha256,
       blocks: flattenBlocks(blocks),
       styles,
       numbering,
       fields,
+      // The page of each section; which header a section names is the
+      // engine's to carry.
+      sections: sections.map(
+        ({
+          index,
+          start,
+          orientation,
+          size,
+          margins,
+          columns,
+          ownHeaders,
+        }) => ({
+          index,
+          start,
+          orientation,
+          size,
+          margins,
+          columns,
+          ...(ownHeaders === true ? { ownHeaders } : {}),
+        }),
+      ),
     });
   },
   apply: async ({ source, template, plan, fillerStrings }) => {

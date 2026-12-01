@@ -417,7 +417,8 @@ const tryFoldReferenceState = ({
       } else {
         processor.processChunk({
           type: EventType.REASONING_MESSAGE_CONTENT,
-          messageId: part.stepId ?? message.id,
+          // The carry keeps at most one thinking part per message.
+          messageId: message.id,
           delta: part.content,
         });
       }
@@ -470,7 +471,6 @@ const tryFoldReferenceState = ({
       kept.push({
         type: "thinking",
         content: thinking.content.slice(-REFERENCE_TEXT_CARRY_CHARS),
-        ...(thinking.stepId === undefined ? {} : { stepId: thinking.stepId }),
       });
     }
     carry.push({ id, role, parts: kept });

@@ -24,6 +24,7 @@ import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { FieldDiffs } from "@/api/lib/audit-log";
 import { flatFeeInvoiceRefusal } from "@/api/lib/billing/invoice-arrangements";
 import {
+  invoiceHasCreditedLines,
   tInvoiceDocumentType,
   validateInvoiceDocument,
 } from "@/api/lib/billing/invoice-document-type";
@@ -231,6 +232,28 @@ const invoiceHasEntries = async (
   return false;
 };
 
+/** Lines that credit the original in full keep the credit note's type and original. */
+type CreditNoteDocument = {
+  documentType: InvoiceDocumentType;
+  originalInvoiceId: SafeId<"invoice"> | null;
+};
+const creditedLinesPinDocument = async (
+  tx: Transaction,
+  existing: CreditNoteDocument & { id: SafeId<"invoice"> },
+  next: CreditNoteDocument,
+) =>
+  (next.documentType !== existing.documentType ||
+    next.originalInvoiceId !== existing.originalInvoiceId) &&
+  (await invoiceHasCreditedLines(tx, existing.id))
+    ? new HandlerError({
+        status: 409,
+        code: "invoice_line_not_creditable",
+        message:
+          "Lines that credit the original in full keep the credit note's type and original",
+        hint: "Delete those lines first, then change the document type or original invoice.",
+      })
+    : null;
+
 type SellerProfileAvailabilityOptions = {
   sellerProfileId: SafeId<"sellerProfile">;
   organizationId: SafeId<"organization">;
@@ -345,6 +368,13 @@ const updateInvoice = createSafeHandler(
                   "Document type, original invoice, and assigned number cannot be cleared or changed after finalize",
               }),
             );
+          }
+          const pinned = await creditedLinesPinDocument(tx, existing, {
+            documentType,
+            originalInvoiceId,
+          });
+          if (pinned !== null) {
+            return Result.err(pinned);
           }
           if (
             documentType === "credit_note" &&

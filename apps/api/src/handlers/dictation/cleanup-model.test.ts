@@ -261,6 +261,16 @@ test("the speaker's custom words are a JSON field of their own, and only when th
   ).toEqual({ languages: [], locale: null, transcript });
 });
 
+test("the instructions keep a citation already in its written form", () => {
+  for (const phrase of [
+    "A citation already in its written form",
+    "stays exactly as written, its spaces included",
+    "never spell it out or change its signs and abbreviations",
+  ]) {
+    expect(DICTATION_CLEANUP_SYSTEM_PROMPT).toContain(phrase);
+  }
+});
+
 test("the instructions keep every word in its spoken language and use the custom words only as spellings", () => {
   for (const phrase of [
     "Keep every word in the language it was spoken in and never translate",

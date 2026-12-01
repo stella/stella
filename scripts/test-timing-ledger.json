@@ -35,11 +35,6 @@
     "reason": "Predates the rule: waits on the real clock; await the work's completion signal or drive fake timers."
   },
   {
-    "id": "no-real-time-wait::apps/api/src/handlers/case-law/decisions/search-expand.test.ts::<module>::Bun.sleep",
-    "count": 1,
-    "reason": "Predates the rule: waits on the real clock; await the work's completion signal or drive fake timers."
-  },
-  {
     "id": "no-real-time-wait::apps/api/src/handlers/chat/tools/execute/sandbox/run-sandbox.test.ts::<module>::@stll/concurrency/sleep#sleep",
     "count": 1,
     "reason": "Predates the rule: waits on the real clock; await the work's completion signal or drive fake timers."
@@ -192,11 +187,6 @@
   {
     "id": "no-real-time-wait::packages/property-testing/src/assert-property.test.ts::<module>::Bun.sleep",
     "count": 2,
-    "reason": "Predates the rule: waits on the real clock; await the work's completion signal or drive fake timers."
-  },
-  {
-    "id": "no-real-time-wait::packages/scripts/src/process-spawn.test.ts::<module>::Bun.sleep",
-    "count": 1,
     "reason": "Predates the rule: waits on the real clock; await the work's completion signal or drive fake timers."
   },
   {
@@ -682,11 +672,6 @@
   {
     "id": "no-unreasoned-timeout::apps/api/src/handlers/case-law/ingestion/adapters/eu-ecj.test.ts::<module>::test timeout",
     "count": 2,
-    "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
-  },
-  {
-    "id": "no-unreasoned-timeout::apps/api/src/handlers/case-law/ingestion/adapters/pl-courts-normalize.test.ts::<module>::test timeout",
-    "count": 1,
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
   },
   {
@@ -3051,6 +3036,11 @@
   },
   {
     "id": "no-unreasoned-timeout::apps/web/src/lib/organization/feature-access/capability-action-coverage.test.ts::<module>::test timeout",
+    "count": 1,
+    "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
+  },
+  {
+    "id": "no-unreasoned-timeout::packages/case-law-adapters/src/pl-courts-normalize.test.ts::<module>::test timeout",
     "count": 1,
     "reason": "Predates the rule: raised timeout or retry without a stated reason; remove it or say why."
   },

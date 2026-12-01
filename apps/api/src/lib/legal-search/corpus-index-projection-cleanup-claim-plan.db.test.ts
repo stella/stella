@@ -24,7 +24,9 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
 import { legacyServedCopyRetirePageQuery } from "@/api/lib/legal-search/corpus-index-projection-legacy-retire";
 import {
+  CASE_LAW_UNSETTLED_DELETE_SCAN_CAP,
   CASE_LAW_WAITING_REPLACEMENT_SCAN_CAP,
+  caseLawUnsettledDeleteHoldsQuery,
   caseLawWaitingReplacementsQuery,
 } from "@/api/lib/observability/case-law-freshness-metrics";
 import { planLines } from "@/api/tests/helpers/explain-plan";
@@ -575,5 +577,59 @@ test("the waiting-replacement gauge stops at its bound behind a long uncounted p
   }>(caseLawWaitingReplacementsQuery(GENERATION));
   expect(counted.rows).toEqual([
     { index_id: INDEX_ID, count: null, age: null },
+  ]);
+}, 600_000);
+
+/** Lost replacements of served entities, each under a committed delete. */
+const seedCommitted = async (first: number, count: number) => {
+  await db.execute(
+    sql.raw(`
+      INSERT INTO corpus_index_projection_intents
+        (id, family, generation, entity_id, epoch, fingerprint, index_id, status,
+         append_started_at, append_publish_barrier_at, cleanup_not_before,
+         cleanup_started_at, cleanup_attempts, delete_opstamp,
+         delete_task_created_at, created_at, updated_at)
+      SELECT ${revision("c000", "i")}, 'case_law', '${GENERATION}',
+        ${entity("i")}, 2, lpad(to_hex(i), 64, 'c'), '${INDEX_ID}',
+        'cleanup_committed', '2026-08-01'::timestamptz,
+        '2026-08-01'::timestamptz, '2026-08-01'::timestamptz,
+        ('2026-08-01'::timestamptz + (i || ' seconds')::interval), 1, i,
+        '2026-08-01'::timestamptz, '2026-08-01'::timestamptz,
+        '2026-08-01'::timestamptz
+      FROM generate_series(${first}, ${first + count - 1}) AS i
+    `),
+  );
+};
+
+// timeout: seeds and vacuums thousands of rows in PGlite, with no signal to await.
+test("the unsettled-delete hold gauge walks the settlement queue's index within its bound", async () => {
+  await seedServed({
+    first: 1,
+    count: CONVERGED,
+    waiting: true,
+    queuedAt: null,
+  });
+  await seedCommitted(1, CASE_LAW_UNSETTLED_DELETE_SCAN_CAP + 200);
+  await analyze();
+  const gauge = await explain(() =>
+    caseLawUnsettledDeleteHoldsQuery(GENERATION),
+  );
+  const text = gauge.lines.join("\n");
+  expect(text).not.toContain("Seq Scan");
+  expect(text).toContain("corpus_index_projection_intents_settlement_next_idx");
+  const walked = gauge.lines
+    .filter((line) =>
+      line.includes("corpus_index_projection_intents_settlement_next_idx"),
+    )
+    .map((line) => Number(/actual [^)]*rows=(\d+)/u.exec(line)?.[1]));
+  expect(Math.max(...walked)).toBeLessThanOrEqual(
+    CASE_LAW_UNSETTLED_DELETE_SCAN_CAP + 1,
+  );
+  // Past the bound the count is unknown, and is reported so.
+  const counted = await db.execute<{ index_id: string; count: number | null }>(
+    caseLawUnsettledDeleteHoldsQuery(GENERATION),
+  );
+  expect(counted.rows).toEqual([
+    expect.objectContaining({ index_id: INDEX_ID, count: null }),
   ]);
 }, 600_000);

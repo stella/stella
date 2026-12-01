@@ -14,7 +14,9 @@ import type {
   DesktopDictationCleanupStyle,
   DesktopDictationTranslationLanguage,
 } from "@stll/api-contract/desktop-dictation-cleanup";
+import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
 import { displayLanguageName } from "@stll/locales";
+import type { DictationCitationForm } from "@stll/transcript/citations";
 import { Button } from "@stll/ui/button";
 import {
   Combobox,
@@ -26,6 +28,13 @@ import {
 } from "@stll/ui/combobox";
 import { useMountEffect } from "@stll/ui/effects";
 import { Kbd } from "@stll/ui/kbd";
+import {
+  Menu,
+  MenuPopup,
+  MenuRadioGroup,
+  MenuRadioItem,
+  MenuTrigger,
+} from "@stll/ui/menu";
 import {
   Select,
   SelectItem,
@@ -42,14 +51,21 @@ import { Switch } from "@stll/ui/switch";
 import { Tooltip, TooltipFactTrigger, TooltipPopup } from "@stll/ui/tooltip";
 
 import { subscribeDesktopEvent } from "../shared/desktop-events";
-import { formatHoldKey, isHoldKey } from "../shared/hold-key";
-import type { HoldKey } from "../shared/hold-key";
+import { isDictationAccess } from "../shared/dictation-access";
+import type { DictationAccess } from "../shared/dictation-access";
+import { formatHoldKey, holdKeyCaps, isHoldKey } from "../shared/hold-key";
+import type { HoldKey, KeyMode, LockGestures } from "../shared/hold-key";
+import { Keycaps } from "../shared/Keycaps";
+import type { Keycap } from "../shared/Keycaps";
+import type { LearnFromEditsState } from "../shared/learn-from-edits";
 import { formatShortcut } from "../shared/shortcut-keys";
 import type { KeyboardLayout, ShortcutKeys } from "../shared/shortcut-keys";
+import { ShortcutKeysControl } from "../shared/ShortcutKeysControl";
 import {
   DESKTOP_PLATFORM,
   useKeyboardLayout,
 } from "../shared/use-clipboard-shortcut";
+import type { VoicePhrases } from "../shared/voice-phrases";
 import { DictationAppSettings } from "./DictationAppSettings";
 import type {
   DictationAppSetting,
@@ -63,10 +79,13 @@ import { DictationCustomWords } from "./DictationCustomWords";
 import { DictationDestination } from "./DictationDestination";
 import type { DictationDestinationValue } from "./DictationDestination";
 import { DictationInputFix } from "./DictationInputFix";
+import { DictationKeyModeRow } from "./DictationKeyMode";
 import { DictationLearnedFixes } from "./DictationLearnedFixes";
 import { DictationMicrophoneRow } from "./DictationMicrophone";
+import { DictationVoicePhrasesRow } from "./DictationVoicePhrases";
 import { DictationWhileDictatingRows } from "./DictationWhileDictating";
 import type { WhileDictating } from "./DictationWhileDictating";
+import { DictationWordsTransfer } from "./DictationWordsTransfer";
 import { SettingsPageHeader } from "./settings-layout";
 
 type DictationModel =
@@ -101,30 +120,38 @@ export type DictationSnapshot = {
   /** Cleanup and the language for one app or kind of app, over the
    *  settings below. */
   appSettings: DictationAppSetting[];
-  available: boolean;
+  /** Turned off by the organization, the page says so and offers nothing;
+   *  otherwise unavailable, it is not shown. */
+  access: DictationAccess;
   /** Whether the transcribed text goes through stella to the organization's
    *  AI provider before it is typed. */
   cleanup: boolean;
   /** How cleanup writes the text. */
   cleanupStyle: DesktopDictationCleanupStyle;
+  /** How dictated legal citations are written, with cleanup on or off. */
+  citationForm: DictationCitationForm;
   /** The language cleanup writes the text in; null: the spoken one. */
   translateTo: DesktopDictationTranslationLanguage | null;
   /** What the speaker wrote for cleanup to follow; null: nothing. */
   cleanupInstructions: string | null;
+  /** The phrases after which the rest of a dictation is an instruction for
+   *  cleanup. */
+  instructionPhrases: VoicePhrases;
   /** The model the speaker chose for cleanup, as the list names it; null:
    *  automatic, the organization's fast model. */
   cleanupModel: string | null;
-  /** Whether the server enables transcription by stella AI; without it the
-   *  choice of destination is not offered. */
-  cloudAvailable: boolean;
+  /** Whether transcription by stella AI can be chosen; otherwise the choice
+   *  of destination is not offered, and the row says when the organization
+   *  keeps transcription on this computer. */
+  cloudAccess: DictationAccess;
   /** The stella AI model the user picked; null: the region's default. */
   cloudModel: string | null;
   /** A model was stored but cannot be read: none is shown as chosen, and
    *  nothing goes to stella AI until the speaker picks one. */
   cloudModelUnreadable?: boolean | undefined;
-  /** The speaker's custom words, kept on this computer for the dictation
-   *  account. */
-  customWords: string[];
+  /** The speaker's custom words with the forms each is misheard as, kept
+   *  on this computer for the dictation account. */
+  customWords: DictationCustomWord[];
   /** Where speech is transcribed: always this computer while stella AI is
    *  not available. */
   destination: DictationDestinationValue;
@@ -144,6 +171,10 @@ export type DictationSnapshot = {
   /** Whether this computer can read the text before the cursor; without it
    *  the switch is not offered. */
   textBeforeCursorAvailable: boolean;
+  /** Whether the field a dictation went into is read again to learn from
+   *  the speaker's edits, and for how many seconds at most. */
+  learnFromEdits: LearnFromEditsState;
+  learnFromEditsSeconds: number;
   failure:
     | "accessibility"
     | "cloudTranscription"
@@ -169,11 +200,18 @@ export type DictationSnapshot = {
   /** The hold key cannot be heard yet: on a Mac, until stella has
    *  Accessibility access. */
   holdKeyWaiting: boolean;
+  /** How the key starts and ends a dictation, what is offered, and how
+   *  the chosen key locks one. */
+  keyMode: KeyMode;
+  keyModes: KeyMode[];
   /** Control, Option (Alt) and Space: the `combination` choice. */
   keys: ShortcutKeys;
+  lockGestures: LockGestures;
   model: DictationModel;
   modelBytes: number;
   phase: "idle" | "recording" | "transcribing";
+  /** The phrases that finish a hands-free dictation. */
+  stopPhrases: VoicePhrases;
   /** Apps dictated into since stella started, offered for their own
    *  settings. */
   recentApps: DictationRecentApp[];
@@ -223,12 +261,13 @@ const isLatest = (order: SnapshotOrder, ticket: number): boolean => {
 const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   typeof value === "object" &&
   value !== null &&
-  "available" in value &&
-  typeof value.available === "boolean";
+  "access" in value &&
+  isDictationAccess(value.access);
 
 /** The Dictation page: the switch, where speech is transcribed, AI cleanup,
  *  the speech model and what went wrong. Renders nothing for an account
- *  without the feature. */
+ *  without the feature, and only a note when the organization turned it
+ *  off. */
 export const DictationSetting = ({
   focus = null,
   onFocusShown = ignoreFocusShown,
@@ -270,6 +309,7 @@ const DictationPage = ({
   const [read, setRead] = useState<"pending" | "failed" | "done">("pending");
   const [removeFailed, setRemoveFailed] = useState(false);
   const order = useRef<SnapshotOrder>({ shown: 0, started: 0 });
+  const savingWords = useRef(false);
 
   useMountEffect(() => {
     let disposed = false;
@@ -309,20 +349,23 @@ const DictationPage = ({
     return <DictationReadFailed onRetry={onRetry} />;
   }
 
-  if (snapshot === null || !snapshot.available) {
+  if (snapshot === null || snapshot.access === "unavailable") {
     return null;
   }
 
-  const holdKeyLabel = (holdKey: HoldKey) =>
-    formatHoldKey({
-      holdKey,
-      keys: snapshot.keys,
-      layout,
-      locale,
-      platform: DESKTOP_PLATFORM,
-      right: (key) => t("holdKey.right", { key }),
-    });
-  const shortcut = holdKeyLabel(snapshot.holdKey);
+  if (snapshot.access === "managed") {
+    return <SettingsPageHeader description={t("managed")} title={t("title")} />;
+  }
+
+  const holdKeyOptions = (holdKey: HoldKey) => ({
+    holdKey,
+    keys: snapshot.keys,
+    layout,
+    locale,
+    platform: DESKTOP_PLATFORM,
+    right: (key: string) => t("holdKey.right", { key }),
+  });
+  const shortcut = formatHoldKey(holdKeyOptions(snapshot.holdKey));
 
   /** Asks the native side for a change and shows the snapshot it answers
    *  with, unless an answer to a later read or change is already shown.
@@ -357,8 +400,18 @@ const DictationPage = ({
     await change("dictation_set_cloud_model", { modelId });
   };
 
-  const setCustomWords = async (words: string[]) =>
-    await change("dictation_set_custom_words", { words });
+  // One write of the list at a time: the editor and an import each send
+  // the whole list as shown, so a second sent before the first answers
+  // would undo the first. A refused write reads as not saved.
+  const setCustomWords = async (words: DictationCustomWord[]) => {
+    if (savingWords.current) {
+      return false;
+    }
+    savingWords.current = true;
+    const saved = await change("dictation_set_custom_words", { words });
+    savingWords.current = false;
+    return saved;
+  };
 
   const setAppSettings = async (settings: DictationAppSetting[]) =>
     await change("dictation_set_app_settings", { settings });
@@ -427,13 +480,17 @@ const DictationPage = ({
               void change(command, args);
             }}
             focus={focus}
-            holdKeyLabel={holdKeyLabel}
+            holdKeyCapsOf={(holdKey) => holdKeyCaps(holdKeyOptions(holdKey))}
+            holdKeyLabel={shortcut}
             layout={layout}
             onFocusShown={onFocusShown}
+            setStopPhrases={async (choice) =>
+              await change("dictation_set_stop_phrases", { choice })
+            }
             snapshot={snapshot}
           />
           <SettingsSection title={t("groups.transcription")}>
-            {snapshot.cloudAvailable ? (
+            {snapshot.cloudAccess === "available" ? (
               <DictationDestination
                 cloudModel={snapshot.cloudModel}
                 cloudModelUnreadable={snapshot.cloudModelUnreadable}
@@ -449,7 +506,11 @@ const DictationPage = ({
               // Without stella AI there is no choice, but where speech goes
               // is still said.
               <SettingsRow
-                description={t("destination.localDescription")}
+                description={
+                  snapshot.cloudAccess === "managed"
+                    ? t("destination.managed")
+                    : t("destination.localDescription")
+                }
                 id="dictation-destination"
                 title={t("destination.title")}
               >
@@ -467,6 +528,12 @@ const DictationPage = ({
                 }}
               />
             )}
+            <DictationCitationsRow
+              form={snapshot.citationForm}
+              onChange={(form) => {
+                void change("dictation_set_citation_form", { form });
+              }}
+            />
           </SettingsSection>
           <DictationCleanupSection change={change} snapshot={snapshot} />
           <DictationAppSettings
@@ -475,13 +542,24 @@ const DictationPage = ({
             recentApps={snapshot.recentApps}
             settings={snapshot.appSettings}
           />
-          {/* stella AI and cleanup take the words; without either, the
-              text from the speech model here is spelled with them. */}
+          {/* stella AI, cleanup and the speech model here take the words;
+              without cleanup, the local text is also spelled with them. */}
           <DictationCustomWords
             onChange={setCustomWords}
             words={snapshot.customWords}
-          />
+          >
+            <DictationWordsTransfer
+              onChange={setCustomWords}
+              words={snapshot.customWords}
+            />
+          </DictationCustomWords>
           <DictationLearnedFixes
+            learnFromEdits={{
+              onChange: async (choice) =>
+                await change("dictation_set_learn_from_edits", { choice }),
+              seconds: snapshot.learnFromEditsSeconds,
+              state: snapshot.learnFromEdits,
+            }}
             shortcut={formatShortcut({
               keys: snapshot.fixKeys,
               layout,
@@ -524,14 +602,21 @@ const DictationPage = ({
 const DictationShortcutSection = ({
   change,
   focus,
+  holdKeyCapsOf,
   holdKeyLabel,
   layout,
   onFocusShown,
+  setStopPhrases,
   snapshot,
 }: Pick<DictationFocus, "focus" | "onFocusShown"> & {
   change: (command: string, args: InvokeArgs) => void;
-  holdKeyLabel: (holdKey: HoldKey) => string;
+  holdKeyCapsOf: (holdKey: HoldKey) => Keycap[];
+  /** The chosen hold key as text, for sentences that name it. */
+  holdKeyLabel: string;
   layout: KeyboardLayout | null;
+  setStopPhrases: React.ComponentProps<
+    typeof DictationVoicePhrasesRow
+  >["onChange"];
   snapshot: DictationSnapshot;
 }) => {
   const t = useTranslations("dictation");
@@ -542,10 +627,31 @@ const DictationShortcutSection = ({
         <DictationHoldKeyRow
           holdKey={snapshot.holdKey}
           holdKeys={snapshot.holdKeys}
-          label={holdKeyLabel}
+          caps={holdKeyCapsOf}
           onChange={(holdKey) => {
             change("dictation_set_hold_key", { holdKey });
           }}
+        />
+      )}
+      <DictationKeyModeRow
+        keyMode={snapshot.keyMode}
+        keyModes={snapshot.keyModes}
+        lockGestures={snapshot.lockGestures}
+        onChange={(keyMode) => {
+          change("dictation_set_key_mode", { keyMode });
+        }}
+        shortcut={holdKeyLabel}
+      />
+      {snapshot.keyMode === "holdOrLock" && (
+        <DictationVoicePhrasesRow
+          command="stop"
+          copy={{
+            description: t("stopPhrases.description"),
+            label: t("stopPhrases.phrases"),
+            title: t("stopPhrases.title"),
+          }}
+          onChange={setStopPhrases}
+          phrases={snapshot.stopPhrases}
         />
       )}
       <DictationMicrophoneRow
@@ -657,19 +763,23 @@ const DictationReadFailed = ({ onRetry }: { onRetry: () => void }) => {
   );
 };
 
-/** Which key dictation listens for, from what this computer offers. */
+/** Which key dictation listens for, from what this computer offers: shown
+ *  as keycaps with a Change button, like the clipboard shortcut, but chosen
+ *  from a list because only these keys can be held on their own. */
 const DictationHoldKeyRow = ({
+  caps,
   holdKey,
   holdKeys,
-  label,
   onChange,
 }: {
+  caps: (holdKey: HoldKey) => Keycap[];
   holdKey: HoldKey;
   holdKeys: readonly HoldKey[];
-  label: (holdKey: HoldKey) => string;
   onChange: (holdKey: HoldKey) => void;
 }) => {
   const t = useTranslations("dictation.holdKey");
+  // The same word as the clipboard shortcut's button.
+  const tShortcut = useTranslations("shortcut");
   const ids = settingsRowIds("dictation-hold-key");
   return (
     <SettingsRow
@@ -677,27 +787,37 @@ const DictationHoldKeyRow = ({
       id="dictation-hold-key"
       title={t("title")}
     >
-      <Select
-        onValueChange={(value) => {
-          if (isHoldKey(value)) {
-            onChange(value);
-          }
-        }}
-        value={holdKey}
-      >
-        <SelectTrigger aria-labelledby={ids.label} className="w-44">
-          <SelectValue>
-            {(value: unknown) => (isHoldKey(value) ? label(value) : null)}
-          </SelectValue>
-        </SelectTrigger>
-        <SelectPopup>
-          {holdKeys.map((value) => (
-            <SelectItem key={value} value={value}>
-              {label(value)}
-            </SelectItem>
-          ))}
-        </SelectPopup>
-      </Select>
+      <ShortcutKeysControl caps={caps(holdKey)}>
+        <Menu>
+          <MenuTrigger
+            render={
+              <Button
+                aria-labelledby={`${ids.control} ${ids.label}`}
+                id={ids.control}
+                variant="outline"
+              />
+            }
+          >
+            {tShortcut("change")}
+          </MenuTrigger>
+          <MenuPopup align="end">
+            <MenuRadioGroup
+              onValueChange={(value) => {
+                if (isHoldKey(value)) {
+                  onChange(value);
+                }
+              }}
+              value={holdKey}
+            >
+              {holdKeys.map((value) => (
+                <MenuRadioItem closeOnClick key={value} value={value}>
+                  <Keycaps caps={caps(value)} />
+                </MenuRadioItem>
+              ))}
+            </MenuRadioGroup>
+          </MenuPopup>
+        </Menu>
+      </ShortcutKeysControl>
     </SettingsRow>
   );
 };
@@ -887,6 +1007,20 @@ const DictationCleanupSection = ({
           />
         </>
       )}
+      {/* Listened for with cleanup off too: the instruction is then left
+          out, never typed. */}
+      <DictationVoicePhrasesRow
+        command="instruction"
+        copy={{
+          description: t("instructionPhrases.description"),
+          label: t("instructionPhrases.phrases"),
+          title: t("instructionPhrases.title"),
+        }}
+        onChange={async (choice) =>
+          await change("dictation_set_instruction_phrases", { choice })
+        }
+        phrases={snapshot.instructionPhrases}
+      />
       {/* What cleanup may also read; offered only while it runs. */}
       <DictationSwitchRow
         checked={snapshot.shareWindowTitle}
@@ -1011,6 +1145,34 @@ const DictationTranslateToRow = ({
           ))}
         </SelectPopup>
       </Select>
+    </SettingsRow>
+  );
+};
+
+/** Whether dictated legal citations are written in citation form. */
+const DictationCitationsRow = ({
+  form,
+  onChange,
+}: {
+  form: DictationCitationForm;
+  onChange: (form: DictationCitationForm) => void;
+}) => {
+  const t = useTranslations("dictation.citations");
+  const ids = settingsRowIds("dictation-citations");
+  return (
+    <SettingsRow
+      description={t("description")}
+      id="dictation-citations"
+      title={t("title")}
+    >
+      <Switch
+        aria-describedby={ids.description}
+        aria-labelledby={ids.label}
+        checked={form === "written"}
+        onCheckedChange={(checked) => {
+          onChange(checked ? "written" : "as-dictated");
+        }}
+      />
     </SettingsRow>
   );
 };

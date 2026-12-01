@@ -43,6 +43,20 @@ import {
   sql,
 } from "drizzle-orm";
 
+import type { DeferredDocumentAdapterKey } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  recordDocumentStageError,
+  withDocumentStageObserver,
+} from "@stll/case-law-ingestion-core/document-stage-observation";
+import {
+  ADAPTER_KEYS,
+  PARSER_VERSIONS,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
+import type {
+  ReadOutcome,
+  ReadUnavailableCause,
+} from "@stll/case-law-ingestion-core/read-outcome";
+import { isUnreadablePdfError } from "@stll/case-law-parsers/sk-courts";
 import { sanitizeErrorForOutput } from "@stll/errors";
 import type { Block } from "@stll/legal-ast/document-ast";
 import {
@@ -73,15 +87,10 @@ import type { CorpusStorageMode } from "@/api/lib/corpus-storage-mode";
 import { lockCaseLawDecisionRows } from "@/api/lib/db/aggregate-lock";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import { errorTag } from "@/api/lib/errors/error-tag";
-import type {
-  ReadOutcome,
-  ReadUnavailableCause,
-} from "@/api/lib/errors/read-outcome";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import type { StoredCorpusValidationError } from "@/api/lib/errors/tagged-errors";
 import { errorSystemFields } from "@/api/lib/errors/utils";
 import { declaredMimeMatchesMagic } from "@/api/lib/file-scan/magic";
-import type { DeferredDocumentAdapterKey } from "@/api/lib/legal-search/adapter-manifest";
 import { settleReservedCaseLawCorpusUpload } from "@/api/lib/legal-search/case-law-corpus-upload-intents";
 import { indexDecision } from "@/api/lib/legal-search/case-law-search-index";
 import { prepareCorpusAst } from "@/api/lib/legal-search/corpus-ast";
@@ -113,15 +122,6 @@ import {
   isDeferredDocumentOwnershipLost,
   withDeferredDocumentSourceOwnership,
 } from "@/api/lib/legal-search/deferred-document-source-ownership";
-import {
-  recordDocumentStageError,
-  withDocumentStageObserver,
-} from "@/api/lib/legal-search/document-stage-observation";
-import {
-  ADAPTER_KEYS,
-  PARSER_VERSIONS,
-} from "@/api/lib/legal-search/ingestion-constants";
-import { isUnreadablePdfError } from "@/api/lib/legal-search/parsers/sk-courts";
 import {
   openRawSourceWriteWindow,
   type RawSourceWriteWindow,

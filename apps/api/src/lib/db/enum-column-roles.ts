@@ -61,6 +61,7 @@ export const ENUM_COLUMN_ROLES = {
     mode: ATTRIBUTE,
   },
   billing_codes: {
+    scope: ATTRIBUTE,
     type: ATTRIBUTE,
   },
   business_registry_credentials: {
@@ -84,6 +85,7 @@ export const ENUM_COLUMN_ROLES = {
     origin: ATTRIBUTE,
   },
   case_law_citations: {
+    cited_court_country: ATTRIBUTE,
     cited_part: ATTRIBUTE,
     doctrinal_treatment: ATTRIBUTE,
     polarity_source: ATTRIBUTE,
@@ -644,6 +646,9 @@ export const ENUM_COLUMN_ROLES = {
   },
   rate_entries: {
     role: ATTRIBUTE,
+  },
+  rate_tables: {
+    scope: ATTRIBUTE,
   },
   recording_transcription_runs: {
     entity_feature_gate: ATTRIBUTE,

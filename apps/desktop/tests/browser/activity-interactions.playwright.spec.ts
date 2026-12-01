@@ -48,6 +48,7 @@ const SNAPSHOT = {
   browserApps: [],
   sourceAppVisuals: [],
   browserTitleApps: [],
+  browserTitlesManaged: false,
   detailsAccess: "disabled",
   persistence: "encrypted",
   recordingStatus: "recording",
@@ -343,6 +344,7 @@ const installNativeBoundary = async ({
             detailsAccess: day.detailsAccess,
             browserApps: day.browserApps,
             browserTitleApps: day.browserTitleApps,
+            browserTitlesManaged: day.browserTitlesManaged,
             sourceAppVisuals: day.sourceAppVisuals,
             apps: [...totals.values()]
               .toSorted(
@@ -359,7 +361,7 @@ const installNativeBoundary = async ({
         get_desktop_telemetry_enabled: () => true,
         permissions_get_snapshot: () => settingsWindow.permissions,
         shortcut_get_snapshot: () => settingsWindow.shortcut,
-        dictation_get_snapshot: () => ({ available: false }),
+        dictation_get_snapshot: () => ({ access: "unavailable" }),
         chatgpt_auth_get_status: () => null,
         claude_code_auth_get_status: () => null,
         antigravity_get_status: () => null,

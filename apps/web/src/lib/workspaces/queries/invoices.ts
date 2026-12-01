@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 
 import { type InvoiceStatus, RESOURCE_TYPE } from "@stll/api-contract";
 
+import type { InvoiceDocumentType } from "@/components/billing/invoice-document-type";
 import { api } from "@/lib/api";
 import { unwrapApiResponse } from "@/lib/errors/api";
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
@@ -18,11 +19,11 @@ type InvoiceSendsQueryScope = {
 
 export const invoicesKeys = {
   all: invoicesQueryRoot,
-  infinite: (workspaceId: string, limit: number) => [
-    ...invoicesKeys.all(workspaceId),
-    "infinite",
-    { limit },
-  ],
+  infinite: (
+    workspaceId: string,
+    limit: number,
+    documentType: InvoiceDocumentType | null,
+  ) => [...invoicesKeys.all(workspaceId), "infinite", { limit, documentType }],
   byId: (workspaceId: string, id: string) => [
     ...invoicesKeys.all(workspaceId),
     id,
@@ -34,13 +35,19 @@ export const invoicesKeys = {
   ],
 };
 
-export const invoicesInfiniteOptions = (workspaceId: string, limit: number) =>
+/** One page of a matter's invoices; a null type lists every document. */
+export const invoicesInfiniteOptions = (
+  workspaceId: string,
+  limit: number,
+  documentType: InvoiceDocumentType | null,
+) =>
   infiniteQueryOptions({
-    queryKey: invoicesKeys.infinite(workspaceId, limit),
+    queryKey: invoicesKeys.infinite(workspaceId, limit, documentType),
     queryFn: async ({ pageParam, signal }) => {
       const response = await api.invoices({ workspaceId }).get({
         query: {
           limit,
+          ...(documentType === null ? {} : { documentType }),
           ...(pageParam === undefined ? {} : { cursor: pageParam }),
         },
         fetch: { signal },

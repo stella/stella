@@ -12,10 +12,22 @@
 mod focused_window;
 #[cfg(target_os = "macos")]
 pub use focused_window::{
-  FocusedWindowDetails, accessibility_trusted, focused_field_is_secure,
+  FocusedWindowDetails, WatchedField, accessibility_trusted, focused_field_is_secure,
   focused_window_details, request_accessibility_permission, selected_text,
-  text_before_cursor,
+  text_before_cursor, watch_focused_field,
 };
+
+/// What one read of a watched field found.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FieldRead {
+  /// The field's whole text.
+  Text(String),
+  /// Keyboard focus is on another element or app now.
+  FocusLeft,
+  /// A password field now, longer than the caller takes, or a failed read.
+  NotRead,
+}
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 #[cfg_attr(
@@ -33,11 +45,14 @@ pub use hold_key_edges::{HoldEdge, HoldKey};
 mod hold_key;
 #[cfg(target_os = "macos")]
 pub use hold_key::{
-  HoldKeyListener, HoldKeyUnsupported, globe_key_usage, listen_for_hold_key,
+  ClaimedPresses, HoldKeyListener, HoldKeyUnsupported, globe_key_usage,
+  listen_for_hold_key,
 };
 
 #[cfg(target_os = "windows")]
 mod windows_hold_key;
+#[cfg(target_os = "windows")]
+pub use hold_key_edges::{Escape, EscapeClaim};
 #[cfg(target_os = "windows")]
 pub use windows_hold_key::{HoldKeyListener, HoldKeyUnsupported, listen_for_hold_key};
 
@@ -109,9 +124,16 @@ pub use system_permissions::{
 };
 
 #[cfg(target_os = "macos")]
+mod input_count;
+#[cfg(target_os = "macos")]
+pub use input_count::{InputCount, input_count};
+
+#[cfg(target_os = "macos")]
 mod text_input;
 #[cfg(target_os = "macos")]
-pub use text_input::{FormattingKey, TypeTextError, press_key, type_text};
+pub use text_input::{
+  FormattingKey, TEXT_EVENT_UNITS, TypeTextError, post_text, press_key,
+};
 
 #[cfg(target_os = "macos")]
 mod user_languages;
@@ -160,6 +182,11 @@ mod system_audio_windows;
 pub use system_audio_windows::SystemAudioReader;
 
 #[cfg(target_os = "windows")]
+mod windows_media_sessions;
+#[cfg(target_os = "windows")]
+pub use windows_media_sessions::{MediaPlayback, MediaSession, media_sessions};
+
+#[cfg(target_os = "windows")]
 mod windows_password_field;
 #[cfg(target_os = "windows")]
 pub use windows_password_field::focused_field_is_secure;
@@ -167,7 +194,7 @@ pub use windows_password_field::focused_field_is_secure;
 #[cfg(target_os = "windows")]
 mod windows_selection;
 #[cfg(target_os = "windows")]
-pub use windows_selection::selected_text;
+pub use windows_selection::{WatchedField, selected_text, watch_focused_field};
 
 #[cfg(target_os = "windows")]
 mod windows_window;

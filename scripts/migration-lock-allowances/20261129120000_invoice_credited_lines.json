@@ -1,0 +1,5 @@
+{
+  "add-column": "One nullable uuid column without a default on invoice_lines, so no row is rewritten; catalog-only under 1s lock_timeout and 5s statement_timeout.",
+  "add-foreign-key": "A self-referencing foreign key on the new all-NULL credited_line_id column, added NOT VALID, so no row is scanned; catalog-only under 1s lock_timeout and 5s statement_timeout. The online phase validates it.",
+  "add-constraint": "The two invoice_lines source checks re-added NOT VALID with the credited-line branch, so no row is scanned; catalog-only under 1s lock_timeout and 5s statement_timeout. The online phase validates them."
+}

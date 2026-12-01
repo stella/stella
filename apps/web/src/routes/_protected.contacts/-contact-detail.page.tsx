@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { lazy, Suspense, useState } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
 import { getRouteApi, useNavigate } from "@tanstack/react-router";
@@ -21,6 +21,7 @@ import { contactOptions, contactsKeys } from "@/lib/contacts/queries";
 import { detached } from "@/lib/detached";
 import { notifyUserError, notifyUserProblem } from "@/lib/errors/user-toast";
 import { useCreateMatterStore } from "@/lib/workspaces/create-matter-store";
+import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import { ClientInvoiceComposer } from "@/routes/_protected.contacts/-components/client-invoice-composer";
 import { ContactCommunicationEditor } from "@/routes/_protected.contacts/-components/contact-communication-editor";
 import { ContactCustomFieldsEditor } from "@/routes/_protected.contacts/-components/contact-custom-fields-editor";
@@ -52,6 +53,11 @@ import {
 import type { ContactDetailSection } from "./-contact-detail.pending";
 
 const CONTACT_ROUTE_ID = "/_protected/contacts/$contactId";
+
+const RateManagementDialog = lazy(async () => {
+  const module = await import("@/components/billing/rate-management-dialog");
+  return { default: module.RateManagementDialog };
+});
 
 const routeApi = getRouteApi(CONTACT_ROUTE_ID);
 const protectedRouteApi = getRouteApi("/_protected");
@@ -333,6 +339,12 @@ export function ContactDetailPage() {
     invoice: ["create"],
     billing: ["read"],
   });
+  // The client's rate card prices its matters' time, like a matter's rates.
+  const canManageRateCard = usePermissions({
+    billing: ["read"],
+    rate: ["read", "create"],
+  });
+  const [rateCardOpen, setRateCardOpen] = useState(false);
   const canCreateMatter = usePermissions({ workspace: ["create"] });
   const canDeleteContact = usePermissions({ contact: ["delete"] });
   const openCreateMatter = useCreateMatterStore((s) => s.openDialog);
@@ -393,6 +405,15 @@ export function ContactDetailPage() {
                     {t("billing.clientComposer.title")}
                   </Button>
                 )}
+                {canManageRateCard && (
+                  <Button
+                    onClick={() => setRateCardOpen(true)}
+                    size="sm"
+                    variant="outline"
+                  >
+                    {t("billing.rates.rateCard")}
+                  </Button>
+                )}
                 {canCreateMatter && (
                   <Button
                     onClick={(event) =>
@@ -442,6 +463,19 @@ export function ContactDetailPage() {
           open={invoiceComposerOpen}
           onOpenChange={setInvoiceComposerOpen}
         />
+      )}
+      {canManageRateCard && rateCardOpen && (
+        <Suspense fallback={null}>
+          <RateManagementDialog
+            onOpenChange={setRateCardOpen}
+            open
+            owner={{
+              scope: RATE_OWNER_SCOPE.CLIENT,
+              organizationId: activeOrganizationId,
+              clientId: contactId,
+            }}
+          />
+        </Suspense>
       )}
       <DestructiveConfirmDialog
         cancelLabel={t("common.cancel")}
