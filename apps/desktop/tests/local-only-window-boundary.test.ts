@@ -216,6 +216,9 @@ describe("local-only data stays in the feature's own windows", () => {
     }
     expect(granted).toContain(commandPermission("activity_get_settings"));
     expect(settings).toContain("activity_get_settings");
+    const preview = "activity_get_matter_rule_preview_day";
+    expect(settings).toContain(preview);
+    expect(granted).toContain(commandPermission(preview));
     expect(settings).not.toContain("activity_get_day");
   });
 

@@ -1,14 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { PROVISION_CITATION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
+import { PROFILED_PROVISION_PROFILES } from "@stll/legal-atlas/provision-citation-profiles";
 import { assertProperty } from "@stll/property-testing";
 import { foldToAscii, normalizeUnicode } from "@stll/text-normalize";
 
 import { readCorpusProvisionMentions } from "./corpus-provision-mentions";
 import { tokenizeCorpusFreeText } from "./corpus-query";
 
-const { SVK: sk, CZE: cz } = PROVISION_CITATION_PROFILES;
+const { SVK: sk, CZE: cz } = PROFILED_PROVISION_PROFILES;
 const skCivilCode = { number: 40, year: 1964, collection: "Zb." };
 const skOlderCivilCode = { number: 141, year: 1950, collection: "Zb." };
 
@@ -181,7 +181,7 @@ describe("required provision tokens", () => {
 });
 
 test("corpus-provision-mentions/profile-title-normalization", () => {
-  const titles = Object.values(PROVISION_CITATION_PROFILES).flatMap((profile) =>
+  const titles = Object.values(PROFILED_PROVISION_PROFILES).flatMap((profile) =>
     profile.titles.flatMap((entry) =>
       "unit" in entry && entry.unit === "article"
         ? []

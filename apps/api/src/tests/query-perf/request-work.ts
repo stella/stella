@@ -27,7 +27,10 @@ import { measureJobStatements } from "./statement-measurement";
  * transaction as the public-law reader role under the public read guards,
  * as `publicLawReadDb` does in production.
  */
-const measuredCaseLawDb = (database: GatedTestDb, onRead: () => void) =>
+export const measuredCaseLawDb = (
+  database: GatedTestDb,
+  onRead: () => void = () => undefined,
+) =>
   asTestRaw<CaseLawPublicReadDb>(
     async <T>(
       read: (tx: CaseLawPublicReadTransaction) => Promise<T>,
@@ -78,16 +81,27 @@ type MeasureRequestWorkOptions<T> = {
   onRead?: () => void;
 };
 
-/** Sessions the process's own pools hold open on its configured database. */
+/**
+ * Sessions on the process's configured database, as `pg_stat_activity`
+ * describes them, so a refusal names where each came from.
+ */
 const processSessions = async (database: GatedTestDb, name: string) =>
   v.parse(
-    v.object({ sessions: v.number() }),
+    v.array(
+      v.object({
+        application: v.string(),
+        state: v.nullable(v.string()),
+        query: v.nullable(v.string()),
+      }),
+    ),
     executedRows(
       await database.execute(
-        sql`SELECT count(*)::integer AS sessions FROM pg_stat_activity WHERE datname = ${name} AND backend_type = 'client backend'`,
+        sql`SELECT application_name AS application, state, left(query, 160) AS query
+          FROM pg_stat_activity
+          WHERE datname = ${name} AND backend_type = 'client backend'`,
       ),
-    ).at(0),
-  ).sessions;
+    ),
+  );
 
 /**
  * One request of a public read surface, every statement it issues explained
@@ -116,9 +130,9 @@ export const measureRequestWork = async <T>({
       await run(measuredCaseLawDb(measuredDatabase, onRead)),
   });
   const escaped = await processSessions(database, processDatabase);
-  if (escaped > 0) {
+  if (escaped.length > 0) {
     return panic(
-      `${label}: the request opened ${String(escaped)} sessions on ${processDatabase} beside the measured reader; route every read of the surface through the injected reader`,
+      `${label}: the request opened ${String(escaped.length)} sessions on ${processDatabase} beside the measured reader; route every read of the surface through the injected reader: ${JSON.stringify(escaped)}`,
     );
   }
   const statements = measured.statements.map(({ query, plan }) => ({

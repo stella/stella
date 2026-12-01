@@ -287,9 +287,7 @@
     "snoozeTomorrow": "Until tomorrow",
     "snoozedUntil": "Snoozed until {date}",
     "suggestion": {
-      "assign": "Assign",
-      "createDeadline": "Create deadline",
-      "createTask": "Create task"
+      "assign": "Assign"
     },
     "verdict": {
       "safe": "Safe"
@@ -428,6 +426,7 @@
     "linkedEntities": "Linked items",
     "myTasksTitle": "My tasks",
     "myWorkTitle": "My work",
+    "newDeadline": "New deadline",
     "newTask": "New task",
     "noActivity": "No activity yet",
     "noAssignees": "No collaborators",
@@ -904,7 +903,6 @@
       "removeMemberConfirm": "Remove this member from the matter?",
       "selectMemberToAdd": "Select a member to add."
     },
-    "newDocument": "New document",
     "newFolder": "New folder",
     "noDocuments": "No documents yet",
     "noGrouping": "No grouping",

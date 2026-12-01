@@ -46,6 +46,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@stll/ui/menu";
+import { useTaskDisplayName } from "@stll/ui/task-name";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -420,6 +421,7 @@ export const RowActions = ({
   const duplicateTargetIdsRef = useRef(new Map<string, string>());
   const file = getFirstFile(entity);
   const name = getEntityName(entity);
+  const taskName = useTaskDisplayName(name);
   const isFolder = entity.kind === "folder";
   const isBulk = selectedEntities !== undefined && selectedEntities.length > 1;
   const bulkTargets = isBulk ? selectedEntities : [entity];
@@ -1009,7 +1011,7 @@ export const RowActions = ({
     setDeleteRequest({
       ids: bulkTargets.map((target) => target.entityId),
       isBulk,
-      name,
+      name: entity.kind === "task" ? taskName.label : name,
     });
   };
   const handleDelete = ({ ids, isBulk: bulk, name: label }: DeleteRequest) => {

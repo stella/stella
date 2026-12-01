@@ -41,7 +41,7 @@ export const useCreateTask = () => {
             const response = await api
               .tasks({ workspaceId: toSafeId<"workspace">(workspaceId) })
               .put(
-                { name: t("tasks.untitled") },
+                { name: "" },
                 {
                   headers: {
                     ...replayRequest.headers,

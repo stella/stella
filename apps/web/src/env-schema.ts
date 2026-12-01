@@ -74,7 +74,7 @@ export const envWebClientSchema = {
   VITE_FEATURE_PDF_AREA_REDACTION: featureFlagSchema,
   /** Lets a production deployment expose per-browser beta previews. */
   VITE_BETA_FEATURES_ENABLED: featureFlagSchema,
-  VITE_TERMS_URL: v.optional(linkUrlSchema, "/terms"),
+  VITE_TERMS_URL: v.optional(linkUrlSchema, "https://stll.app/terms/"),
   // Base URL the desktop-app download buttons point at. Defaults
   // to upstream GitHub releases; self-hosters who mirror the
   // binaries can point this at their own host (filenames are

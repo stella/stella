@@ -1617,6 +1617,7 @@
     "./kanban-column-header-shell": [
       "KANBAN_COLUMN_NAME_CLASS",
       "KANBAN_COLUMN_WIDTH_CLASS",
+      "KanbanColumnColorSwatch",
       "KanbanColumnHeaderShell",
       "KanbanColumnNameFace",
       "KanbanColumnTitleSlot"
@@ -1982,6 +1983,7 @@
       "TabsTab",
       "TabsTrigger"
     ],
+    "./task-name": ["TaskName", "useTaskDisplayName"],
     "./text": ["Text"],
     "./text-mark": [
       "SEARCH_HIT_DESCENDANT_MARK_CLASS",
@@ -2459,6 +2461,20 @@
     "TableHeader.surface": ["muted", "plain"],
     "TableRow.tone": ["default", "muted"],
     "TabsList.variant": ["default", "underline"],
+    "TaskName.variant": [
+      "badge",
+      "body",
+      "button",
+      "caption",
+      "display",
+      "error",
+      "headline",
+      "label",
+      "link",
+      "rowTitle",
+      "section",
+      "title"
+    ],
     "Text.variant": [
       "badge",
       "body",

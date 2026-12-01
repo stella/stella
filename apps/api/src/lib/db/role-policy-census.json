@@ -1051,6 +1051,46 @@
   },
   {
     "schema": "public",
+    "table": "case_law_calendar_counts",
+    "policy": "case_law_calendar_count_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_calendar_counts'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_calendar_counts'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_calendar_deltas",
+    "policy": "case_law_calendar_delta_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_calendar_deltas'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_calendar_deltas'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_calendar_projections",
+    "policy": "case_law_calendar_projection_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_calendar_projections'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_calendar_projections'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
+    "table": "case_law_calendar_seed_state",
+    "policy": "case_law_calendar_seed_owner_access",
+    "command": "ALL",
+    "roles": ["public"],
+    "permissive": "PERMISSIVE",
+    "using": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_calendar_seed_state'::regclass)::oid)))",
+    "withCheck": "(CURRENT_USER = ( SELECT pg_get_userbyid(pg_class.relowner) AS pg_get_userbyid\n   FROM pg_class\n  WHERE (pg_class.oid = ('case_law_calendar_seed_state'::regclass)::oid)))"
+  },
+  {
+    "schema": "public",
     "table": "case_law_citation_arrivals",
     "policy": "case_law_ingestion_access",
     "command": "ALL",
