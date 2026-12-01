@@ -86,6 +86,8 @@ describe("a draft the model wrote", () => {
         fileName: "Mutual NDA.docx",
         name: storedCall.input.name,
         source: storedCall.input.source,
+        // Stored before the server checked drafts: nothing to show.
+        verification: null,
       },
     ]);
   });

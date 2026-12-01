@@ -183,6 +183,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "corpus-index-job-detail-backfill.ts",
     "Public legal corpus index bookkeeping.",
   ),
+  "corpusIndex.sweepSupersededRevisions": platform(
+    "corpus-projection-revision-sweep.ts",
+    "Public legal corpus index bookkeeping retention.",
+  ),
   "desktopEditSessions.expire": platform(
     "desktop-edit-session-expiry.ts",
     "Expires sessions past their token lifetime, recorded as a service.",

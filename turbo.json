@@ -2158,6 +2158,10 @@
         "$TURBO_ROOT$/scripts/generate-us-courts.ts"
       ]
     },
+    "@stll/deadlines#test": {
+      "dependsOn": ["transit"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/scripts/generate-holidays.ts"]
+    },
     "@stll/catalogue#test": {
       "dependsOn": ["transit"],
       "inputs": [

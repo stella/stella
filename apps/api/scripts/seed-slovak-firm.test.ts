@@ -224,6 +224,7 @@ describe("Slovak firm rehearsal seed", () => {
           vatRateBps: line.vatRateBps,
           vatTreatment: line.vatTreatment,
         })),
+        advanceDeductions: [],
       });
       expect(calculated.isOk()).toBe(true);
       if (calculated.isErr()) {

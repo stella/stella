@@ -1172,14 +1172,26 @@ const desktopCredentialIsolationCases = (): IsolationCase[] => [
   {
     name: "desktop feature access",
     runAAgainstB: async ({ desktopA }) => {
-      testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-        "activity-timeline": [
-          { type: "organization", organizationId: ids.orgB },
-        ],
-      });
-      const response = await desktopA(desktopRequest("/features"));
-      expect(response.status).toBe(200);
-      return await response.json();
+      await testDb
+        .delete(featureEnrolments)
+        .where(
+          and(
+            eq(featureEnrolments.organizationId, ids.orgA),
+            eq(featureEnrolments.userId, ids.userA1),
+            eq(featureEnrolments.featureId, "activity-timeline"),
+          ),
+        );
+      try {
+        const response = await desktopA(desktopRequest("/features"));
+        expect(response.status).toBe(200);
+        return await response.json();
+      } finally {
+        await testDb.insert(featureEnrolments).values({
+          organizationId: ids.orgA,
+          userId: ids.userA1,
+          featureId: "activity-timeline",
+        });
+      }
     },
     runBPositive: async ({ desktopB }) => {
       const response = await desktopB(desktopRequest("/features"));
@@ -4492,16 +4504,6 @@ testState.beforeAll(async () => {
     .set({ email: "desktop-review@example.test" })
     .where(eq(authUser.id, ids.userB1));
   testState.setConfig("FEATURE_TIME_BILLING", true);
-  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-    ...env.API_FEATURE_ACCESS_GRANTS,
-    "activity-timeline": [
-      {
-        type: "member",
-        organizationId: ids.orgB,
-        email: "desktop-review@example.test",
-      },
-    ],
-  });
   await testDb
     .update(authUser)
     .set({ emailVerified: true })
@@ -4510,38 +4512,21 @@ testState.beforeAll(async () => {
     );
   await testDb
     .insert(featureEnrolments)
-    .values([
-      {
-        organizationId: ids.orgA,
-        userId: ids.userA1,
-        featureId: "time-billing",
-      },
-      {
-        organizationId: ids.orgA,
-        userId: ids.userA2,
-        featureId: "time-billing",
-      },
-      {
-        organizationId: ids.orgA,
-        userId: ids.userAdmin,
-        featureId: "time-billing",
-      },
-      {
-        organizationId: ids.orgB,
-        userId: ids.userA1,
-        featureId: "time-billing",
-      },
-      {
-        organizationId: ids.orgB,
-        userId: ids.userB1,
-        featureId: "time-billing",
-      },
-      {
-        organizationId: ids.orgB,
-        userId: ids.userAdmin,
-        featureId: "time-billing",
-      },
-    ])
+    .values(
+      [
+        { organizationId: ids.orgA, userId: ids.userA1 },
+        { organizationId: ids.orgA, userId: ids.userA2 },
+        { organizationId: ids.orgA, userId: ids.userAdmin },
+        { organizationId: ids.orgB, userId: ids.userA1 },
+        { organizationId: ids.orgB, userId: ids.userB1 },
+        { organizationId: ids.orgB, userId: ids.userAdmin },
+      ].flatMap((principal) =>
+        (["time-billing", "activity-timeline"] as const).map((featureId) => ({
+          ...principal,
+          featureId,
+        })),
+      ),
+    )
     .onConflictDoNothing();
   await testDb.insert(templateLookupFormats).values({
     id: desktopFormatB,
@@ -5933,12 +5918,6 @@ const CHAT_TURN_REQUEST_ID = "0198c0de-0000-7000-8000-0000000000c1";
 
 testState.beforeAll(() => {
   testState.setConfig("FEATURE_TIME_BILLING", true);
-  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-    "activity-timeline": [ids.orgA, ids.orgB].map((organizationId) => ({
-      type: "organization" as const,
-      organizationId,
-    })),
-  });
 });
 
 const desktopServer = (): TestServer => {
