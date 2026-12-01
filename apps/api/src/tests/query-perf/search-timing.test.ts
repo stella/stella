@@ -100,6 +100,12 @@ const median = (values: readonly number[]) => {
   return sorted.at(Math.floor(sorted.length / 2)) ?? 0;
 };
 
+/** The median phrasing by its total, whole: every field from that one phrasing. */
+const medianPhrasing = (phrasings: TimedCall["phrasings"]) =>
+  phrasings
+    .toSorted((left, right) => left.totalMs - right.totalMs)
+    .at(Math.floor(phrasings.length / 2));
+
 describe.skipIf(!enabled)(
   "search call timing with a real admission gate",
   () => {
@@ -191,12 +197,7 @@ describe.skipIf(!enabled)(
                 shape,
                 calls: calls.length,
                 callMs: median(calls.map((call) => call.callMs)),
-                ...Object.fromEntries(
-                  PHRASING_FIELDS.map((field) => [
-                    field,
-                    median(phrasings.map((phrasing) => phrasing[field])),
-                  ]),
-                ),
+                ...medianPhrasing(phrasings),
               };
             });
             console.info(
@@ -313,17 +314,20 @@ describe.skipIf(!enabled || CONCURRENT_CALLERS.length === 0)(
               const scans = admissions.filter(
                 ({ method }) => method !== "aggregate",
               );
+              // A caller whose phrasing another caller is already searching
+              // joins that search and enters no queue: it is counted as
+              // joined, not as a zero wait.
               const firstScanWaits = Array.from(
                 { length: callers },
                 (_unused, call) =>
-                  scans.find((admission) => admission.call === call)
-                    ?.waitedMs ?? 0,
-              );
+                  scans.find((admission) => admission.call === call)?.waitedMs,
+              ).filter((waited) => waited !== undefined);
               return {
                 callers,
                 failed,
                 callMs,
                 firstScanWaits,
+                joinedCalls: callers - firstScanWaits.length,
                 scanWaitMs: scans.reduce(
                   (total, { waitedMs }) => total + waitedMs,
                   0,
@@ -365,6 +369,10 @@ describe.skipIf(!enabled || CONCURRENT_CALLERS.length === 0)(
                   0,
                 ),
                 failedCalls: of.reduce((total, one) => total + one.failed, 0),
+                joinedCalls: of.reduce(
+                  (total, one) => total + one.joinedCalls,
+                  0,
+                ),
               };
             });
             console.info(
