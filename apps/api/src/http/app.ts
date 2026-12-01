@@ -165,26 +165,34 @@ export const createHttpApp = ({
   const routeChains = new Map<RouteEntry, Next>(
     routes.map((entry) => [
       entry,
-      chain(entry.middleware, async (inner) => {
-        const answer = await runUnderRouteEffect(
-          {
-            method: entry.method,
-            path: entry.path,
-            effect: entry.definition.config.effect,
-          },
-          async () =>
-            await entry.definition.run({
-              ctx: inner,
-              route: entry.path,
-              readBody: async () =>
-                await readBody(
-                  inner.request,
-                  entry.definition.config.bodyMode ?? "auto",
-                ),
-            }),
-        );
-        return toResponse(await encodeAnswer(entry, answer, inner), inner.set);
-      }),
+      chain(
+        entry.middleware,
+        async (inner) =>
+          // The finished response, so a test probe can tell a route that
+          // answered from one that failed.
+          await runUnderRouteEffect(
+            {
+              method: entry.method,
+              path: entry.path,
+              effect: entry.definition.config.effect,
+            },
+            async () => {
+              const answer = await entry.definition.run({
+                ctx: inner,
+                route: entry.path,
+                readBody: async () =>
+                  await readBody(
+                    inner.request,
+                    entry.definition.config.bodyMode ?? "auto",
+                  ),
+              });
+              return toResponse(
+                await encodeAnswer(entry, answer, inner),
+                inner.set,
+              );
+            },
+          ),
+      ),
     ]),
   );
 

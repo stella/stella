@@ -6,10 +6,11 @@ import type { RouteEffect } from "@/api/http/route";
  * with the database read only, so a read that writes fails where it runs.
  */
 type RouteEffectProbe = {
-  run: <T>(
+  /** Runs the route's work up to its finished response, status included. */
+  run: (
     route: { method: string; path: string; effect: RouteEffect },
-    work: () => Promise<T>,
-  ) => Promise<T>;
+    work: () => Promise<Response>,
+  ) => Promise<Response>;
   /** Runs request bookkeeping that is not the route's own effect. */
   outside: <T>(work: () => Promise<T>) => Promise<T>;
 };
@@ -26,10 +27,10 @@ export const installRouteEffectProbe = (probe: RouteEffectProbe) => {
   };
 };
 
-export const runUnderRouteEffect = async <T>(
+export const runUnderRouteEffect = async (
   route: { method: string; path: string; effect: RouteEffect },
-  work: () => Promise<T>,
-): Promise<T> =>
+  work: () => Promise<Response>,
+): Promise<Response> =>
   installed === undefined ? await work() : await installed.run(route, work);
 
 /**

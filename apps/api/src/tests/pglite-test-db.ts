@@ -1157,7 +1157,9 @@ const installReadOnlyRouteProbe = () => {
       }
       try {
         const answer = await work();
-        if (probe.owner === run && !probe.interrupted) {
+        // Only an answered request proves its read: a write refused under
+        // read only usually comes back as an error status, not a throw.
+        if (probe.owner === run && !probe.interrupted && answer.status < 400) {
           const key = `${route.method} ${route.path}`;
           if (!provenReads.has(key)) {
             provenReads.add(key);

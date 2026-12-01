@@ -50,9 +50,9 @@ const routeId = ({ method, path: routePath }: RouteEntry) =>
  * Reads proven to write nothing: the declared reads route tests ran with
  * their database read only, and the request work gate's surfaces, whose
  * every statement runs as the public-law reader in a read-only transaction.
- * To collect the runs, run the database tests that serve routes with
- * `ROUTE_EFFECT_PROOF_FILE` set (see `pglite-test-db.ts`) and record each
- * mounted read the file names.
+ * CI collects the runs: every API test shard sets `ROUTE_EFFECT_PROOF_FILE`
+ * (see `pglite-test-db.ts`), uploads the file and fails on a read it proved
+ * that still waits on the baseline (`scripts/route-effect-proofs.ts`).
  */
 const provenReads = () =>
   new Set([...readIdList(READ_ONLY_RUNS), ...MEASURED_REQUEST_SURFACES.routes]);
