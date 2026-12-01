@@ -1014,7 +1014,7 @@
         },
         "picker": {
           "back": "Atpakaļ uz SSO",
-          "continueAction": "Turpināt",
+          "continueAction": "Atvērt iestatīšanu",
           "continueInvalid": "Ielīmējiet iestatīšanas saiti no lietotnes stella vai savienojuma ID, kas sākas ar sso_.",
           "continueLabel": "Turpināt jums nosūtītu iestatīšanu? Ielīmējiet tās saiti vai savienojuma ID",
           "continueWithId": "Tālāk izvēlieties identitātes nodrošinātāju. Tā iestatīšana turpināsies ar savienojumu {connection}.",

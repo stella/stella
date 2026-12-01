@@ -1014,7 +1014,7 @@
         },
         "picker": {
           "back": "Voltar ao SSO",
-          "continueAction": "Continuar",
+          "continueAction": "Abrir configuração",
           "continueInvalid": "Cole um link de configuração do stella ou um ID de conexão que comece com sso_.",
           "continueLabel": "Continuando uma configuração que enviaram a você? Cole o link ou o ID da conexão",
           "continueWithId": "Escolha abaixo o provedor de identidade. A configuração dele continua com a conexão {connection}.",

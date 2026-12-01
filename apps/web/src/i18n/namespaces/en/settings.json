@@ -1014,7 +1014,7 @@
         },
         "picker": {
           "back": "Back to SSO",
-          "continueAction": "Continue",
+          "continueAction": "Open setup",
           "continueInvalid": "Paste a setup link from stella or a connection ID that starts with sso_.",
           "continueLabel": "Continuing a setup you were sent? Paste its link or connection ID",
           "continueWithId": "Choose the identity provider below. Its setup continues with connection {connection}.",

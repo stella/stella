@@ -1014,7 +1014,7 @@
         },
         "picker": {
           "back": "Tagasi SSO juurde",
-          "continueAction": "Jätka",
+          "continueAction": "Ava seadistus",
           "continueInvalid": "Kleepige seadistuslink rakendusest stella või ühenduse ID, mis algab sso_-ga.",
           "continueLabel": "Jätkate seadistust, mis teile saadeti? Kleepige selle link või ühenduse ID",
           "continueWithId": "Valige allpool identiteedipakkuja. Selle seadistus jätkub ühendusega {connection}.",

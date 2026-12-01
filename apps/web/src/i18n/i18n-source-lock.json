@@ -5941,7 +5941,7 @@
   "settings.organization.sso.overview.testDescription": "You run the test sign-in with your own account. Other members are not affected.",
   "settings.organization.sso.overview.testTitle": "Test sign-in",
   "settings.organization.sso.picker.back": "Back to SSO",
-  "settings.organization.sso.picker.continueAction": "Continue",
+  "settings.organization.sso.picker.continueAction": "Open setup",
   "settings.organization.sso.picker.continueInvalid": "Paste a setup link from stella or a connection ID that starts with sso_.",
   "settings.organization.sso.picker.continueLabel": "Continuing a setup you were sent? Paste its link or connection ID",
   "settings.organization.sso.picker.continueWithId": "Choose the identity provider below. Its setup continues with connection {connection}.",

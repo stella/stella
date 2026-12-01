@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { List, ListGroup, ListItemSkeleton } from "@stll/ui/list-shell";
-import { Skeleton } from "@stll/ui/skeleton";
+import { InlineSkeleton } from "@stll/ui/skeleton";
 
 import { framePendingView } from "@/routes/-pending-view.logic";
 import { SettingsPageHeaderPending } from "@/routes/_protected.settings/-components/settings-page-header.pending";
@@ -10,7 +10,7 @@ import { SettingsPagePending } from "@/routes/_protected.settings/-components/se
 /** The line that names the organization SSO is set up for, while it loads. */
 export const SsoOrganizationLinePending = () => (
   <p aria-hidden="true" className="text-sm">
-    <Skeleton className="inline-block h-4 w-48 align-middle" />
+    <InlineSkeleton className="inline-block h-4 w-48 align-middle" />
   </p>
 );
 

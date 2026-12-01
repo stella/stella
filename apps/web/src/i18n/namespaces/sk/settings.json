@@ -1014,7 +1014,7 @@
         },
         "picker": {
           "back": "Späť na SSO",
-          "continueAction": "Pokračovať",
+          "continueAction": "Otvoriť nastavenie",
           "continueInvalid": "Vložte odkaz na nastavenie z aplikácie stella alebo ID pripojenia začínajúce sso_.",
           "continueLabel": "Pokračujete v nastavení, ktoré vám niekto poslal? Vložte jeho odkaz alebo ID pripojenia",
           "continueWithId": "Nižšie vyberte poskytovateľa identity. Jeho nastavenie bude pokračovať s pripojením {connection}.",

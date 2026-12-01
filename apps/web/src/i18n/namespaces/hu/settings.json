@@ -1014,7 +1014,7 @@
         },
         "picker": {
           "back": "Vissza az SSO-hoz",
-          "continueAction": "Folytatás",
+          "continueAction": "Beállítás megnyitása",
           "continueInvalid": "Illesszen be egy beállítási hivatkozást a stella alkalmazásból vagy egy sso_ kezdetű kapcsolatazonosítót.",
           "continueLabel": "Egy önnek küldött beállítást folytat? Illessze be a hivatkozását vagy a kapcsolatazonosítót",
           "continueWithId": "Válassza ki lent az identitásszolgáltatót. A beállítása a(z) {connection} kapcsolattal folytatódik.",

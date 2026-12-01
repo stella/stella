@@ -1014,7 +1014,7 @@
         },
         "picker": {
           "back": "العودة إلى SSO",
-          "continueAction": "متابعة",
+          "continueAction": "فتح الإعداد",
           "continueInvalid": "الصق رابط إعداد من stella أو معرّف اتصال يبدأ بـ sso_.",
           "continueLabel": "هل تتابع إعدادًا أُرسل إليك؟ الصق رابطه أو معرّف الاتصال",
           "continueWithId": "اختر موفر الهوية أدناه. يتابع إعداده مع الاتصال {connection}.",

@@ -1014,7 +1014,7 @@
         },
         "picker": {
           "back": "Atgal į SSO",
-          "continueAction": "Tęsti",
+          "continueAction": "Atidaryti sąranką",
           "continueInvalid": "Įklijuokite sąrankos nuorodą iš programos stella arba ryšio ID, prasidedantį sso_.",
           "continueLabel": "Tęsiate jums atsiųstą sąranką? Įklijuokite jos nuorodą arba ryšio ID",
           "continueWithId": "Žemiau pasirinkite tapatybės teikėją. Jo sąranka tęsis su ryšiu {connection}.",

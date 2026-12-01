@@ -1014,7 +1014,7 @@
         },
         "picker": {
           "back": "Zurück zu SSO",
-          "continueAction": "Fortsetzen",
+          "continueAction": "Einrichtung öffnen",
           "continueInvalid": "Fügen Sie einen Einrichtungslink aus stella oder eine Verbindungs-ID ein, die mit sso_ beginnt.",
           "continueLabel": "Setzen Sie eine Einrichtung fort, die Ihnen geschickt wurde? Fügen Sie ihren Link oder die Verbindungs-ID ein",
           "continueWithId": "Wählen Sie unten den Identitätsanbieter. Seine Einrichtung wird mit der Verbindung {connection} fortgesetzt.",
