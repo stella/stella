@@ -24,15 +24,17 @@ export const ChatMessageSender = ({
   }
   const name = threadPersonName(person);
   return (
-    <UserIdentity
-      as="span"
-      avatarClassName="size-5 shrink-0"
-      className={cn("text-muted-foreground", className)}
-      deleted={name === null}
-      image={person.type === "member" ? person.image : null}
-      name={name ?? t("avt.history.formerMember")}
-      nameClassName="text-xs"
-    />
+    <span className={cn("flex", className)} data-chat-message-sender="">
+      <UserIdentity
+        as="span"
+        avatarClassName="size-5 shrink-0"
+        className="text-muted-foreground"
+        deleted={name === null}
+        image={person.type === "member" ? person.image : null}
+        name={name ?? t("avt.history.formerMember")}
+        nameClassName="text-xs"
+      />
+    </span>
   );
 };
 

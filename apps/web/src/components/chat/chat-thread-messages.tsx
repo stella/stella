@@ -809,6 +809,7 @@ export const ChatThreadMessages = ({
               key={turn.header.id}
               messages={messages}
               scrollRef={scrollRef}
+              sender={authorOf(turn.header.id)}
               userMessageEdit={userMessageEdit}
             >
               {body}
@@ -843,6 +844,8 @@ type StickyUserTurnProps = {
   messages: readonly PersistedChatMessage[];
   scrollRef: RefObject<HTMLDivElement | null> | null;
   userMessageEdit: UserMessageEditActions | undefined;
+  /** Who sent the message in a shared thread; null in a private one. */
+  sender: ChatThreadPerson | null;
   children: ReactNode;
 };
 
@@ -885,6 +888,7 @@ const StickyUserTurn = ({
   isGenerating,
   messages,
   scrollRef,
+  sender,
   userMessageEdit,
   children,
 }: StickyUserTurnProps) => {
@@ -1059,6 +1063,10 @@ const StickyUserTurn = ({
               variant="plain"
             />
           )}
+          <ChatMessageSender
+            className="mb-1 justify-end group-data-[stuck=true]/sticky:hidden"
+            person={sender}
+          />
           <Message
             className={cn(
               "relative z-10",
