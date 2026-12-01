@@ -120,8 +120,10 @@ const serveRequest = async (request: Request, hold: HoldRenderWork) =>
             ? await fetchBoundedSsrResponse({
                 request,
                 // The slot outlives an early answer: a request cut short
-                // by its viewer or the deadline keeps it until the loaders
-                // and the renderer behind it have settled.
+                // by its viewer or the deadline keeps it until the start
+                // handler behind it has settled. The router stops waiting
+                // for its loaders when the request aborts; their reads end
+                // with the request through the web API client.
                 fetchResponse: async (renderRequest, rendererSignal) =>
                   await hold(
                     Promise.resolve(

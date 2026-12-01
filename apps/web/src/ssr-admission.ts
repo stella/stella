@@ -48,12 +48,13 @@ export const SSR_QUEUE_WAIT_MS = 2000;
 
 /**
  * A slot whose work has not settled by then is returned and reported. A
- * render's own deadline answers the viewer, but the reads behind it end only
- * by their timeouts and retries, so a slow API can keep a slot past this
- * limit as well as work that never settles. Without it, such work would hold
- * its slot until it ends, or forever, and the renderer would refuse every
- * viewer while health checks still pass; a report here means a slow upstream
- * or hung work.
+ * document render ends by its own deadline; a page rendered without one (a
+ * request that does not ask for HTML) ends only when its reads time out or
+ * its viewer leaves, so a slow API can keep such a slot past this limit, as
+ * can work that never settles. Without it, such work would hold its slot
+ * until it ends, or forever, and the renderer would refuse every viewer
+ * while health checks still pass; a report here means a slow upstream or
+ * hung work.
  */
 export const SSR_SLOT_OVERDUE_MS = 60_000;
 
