@@ -26,15 +26,19 @@ import { isRecord } from "@/api/lib/type-guards";
 import { signInHuman } from "@/api/tests/helpers/human-session";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
-  authnRequestIdOf,
+  authnRequestOf,
   createSamlIdentityProvider,
   ENTRA_DEFAULT_CLAIM,
+  ENTRA_DEFAULT_NAME_ID,
   NAME_ID_FORMAT,
   OTHER_SAML_IDP_ISSUER,
+  pairwiseNameIdOf,
   SAML_IDP_ISSUER,
   SAML_IDP_SIGN_IN_URL,
 } from "@/api/tests/helpers/saml-identity-provider";
 import type {
+  DirectoryUser,
+  NameIdClaim,
   SamlAssertion,
   SamlIdentityProvider,
   SamlResponseOptions,
@@ -50,6 +54,11 @@ import {
 setDefaultTimeout(120_000);
 
 const runPostgres = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
+
+/** Okta's and Google Workspace's SAML issuer shapes, for fixture accounts. */
+const OKTA_SAML_IDP_ISSUER = "http://www.okta.com/exk1fixture2okta3app";
+const GOOGLE_SAML_IDP_ISSUER =
+  "https://accounts.google.com/o/saml2?idpid=C01fixture";
 
 /** When the fixture domain passed its DNS check; any past instant. */
 const DOMAIN_VERIFIED_AT = new Date("2026-01-01T00:00:00.000Z");
@@ -67,12 +76,14 @@ const cookiePairs = (response: Response): [string, string][] =>
 
 /**
  * An organization with a DNS-verified domain and a SAML provider created the
- * way the settings handler creates one, under `provisioningMode`.
+ * way the settings handler creates one, under `provisioningMode`, for an
+ * identity provider whose app sends the Name ID `nameIdClaim` names.
  */
 const samlFixture = async (
   name: string,
   provisioningMode: OrganizationSsoProvisioningMode,
   issuer: string = SAML_IDP_ISSUER,
+  nameIdClaim: NameIdClaim = ENTRA_DEFAULT_NAME_ID,
 ) => {
   const owner = await signInHuman(`saml-${name}-owner-${unique()}@stella.dev`);
   const organization = await createOrganization(owner, `saml-${name}`);
@@ -86,7 +97,7 @@ const samlFixture = async (
     verifiedAt: DOMAIN_VERIFIED_AT,
     createdBy: owner.userId,
   });
-  const idp = await createSamlIdentityProvider({ issuer });
+  const idp = await createSamlIdentityProvider({ issuer, nameIdClaim });
   const provider = (
     await createOrgSamlProvider({
       organizationId,
@@ -167,14 +178,11 @@ const respondTo = (
   { provider, idp }: SamlProviderFixture,
   started: StartedSamlSignIn,
   assertion: SamlAssertion,
-  options: Omit<
-    SamlResponseOptions,
-    "inResponseTo" | "audience" | "acsUrl"
-  > = {},
+  options: Omit<SamlResponseOptions, "request" | "audience" | "acsUrl"> = {},
 ) =>
   idp.respond(assertion, {
     ...options,
-    inResponseTo: authnRequestIdOf(started.signInUrl),
+    request: authnRequestOf(started.signInUrl),
     audience:
       provider.spMetadataUrl ?? panic("a SAML provider has an entity ID"),
     acsUrl: provider.acsUrl ?? panic("a SAML provider has an ACS URL"),
@@ -227,10 +235,7 @@ const postToAcs = async (
 const signInWithSaml = async (
   fixture: SamlProviderFixture,
   assertion: SamlAssertion,
-  options: Omit<
-    SamlResponseOptions,
-    "inResponseTo" | "audience" | "acsUrl"
-  > = {},
+  options: Omit<SamlResponseOptions, "request" | "audience" | "acsUrl"> = {},
 ) => {
   const started = await startSamlSignIn(fixture);
   return await postToAcs(fixture, {
@@ -271,30 +276,71 @@ const membershipOf = async (organizationId: string, userId: string) => ({
     ),
 });
 
-/** An assertion configured as stella's Entra guide says. */
-const guideAssertion = (email: string): SamlAssertion => ({
-  nameId: email,
-  nameIdFormat: NAME_ID_FORMAT.emailAddress,
-  attributes: { email, givenName: "Ada", surname: "Lovelace" },
+/** A directory user whose sign-in name and mailbox are both `email`. */
+const directoryUser = (
+  email: string,
+  overrides: Partial<DirectoryUser> = {},
+): DirectoryUser => ({
+  objectId: Bun.randomUUIDv7(),
+  userPrincipalName: email,
+  mail: email,
+  givenName: "Ada",
+  surname: "Lovelace",
+  displayName: "Ada Lovelace",
+  ...overrides,
 });
 
-/** An assertion with Entra ID's default claims, nothing renamed. */
-const entraDefaultAssertion = (
-  email: string,
-  nameIdFormat: string = NAME_ID_FORMAT.emailAddress,
-): SamlAssertion => ({
-  nameId: email,
-  nameIdFormat,
+/**
+ * Entra ID's default claims for `person`, nothing renamed; a person without a
+ * mailbox gets no email claim.
+ */
+const entraAssertion = (person: DirectoryUser): SamlAssertion => ({
+  user: person,
   attributes: {
     [ENTRA_DEFAULT_CLAIM.tenantId]: "00000000-0000-4000-8000-00000000c0de",
-    [ENTRA_DEFAULT_CLAIM.objectId]: Bun.randomUUIDv7(),
-    [ENTRA_DEFAULT_CLAIM.displayName]: "Ada Lovelace",
-    [ENTRA_DEFAULT_CLAIM.emailAddress]: email,
-    [ENTRA_DEFAULT_CLAIM.givenName]: "Ada",
-    [ENTRA_DEFAULT_CLAIM.surname]: "Lovelace",
-    [ENTRA_DEFAULT_CLAIM.name]: email,
+    [ENTRA_DEFAULT_CLAIM.objectId]: person.objectId,
+    [ENTRA_DEFAULT_CLAIM.displayName]: person.displayName,
+    ...(person.mail === null
+      ? {}
+      : { [ENTRA_DEFAULT_CLAIM.emailAddress]: person.mail }),
+    [ENTRA_DEFAULT_CLAIM.givenName]: person.givenName,
+    [ENTRA_DEFAULT_CLAIM.surname]: person.surname,
+    [ENTRA_DEFAULT_CLAIM.name]: person.userPrincipalName,
   },
 });
+
+/** The attributes the Okta, Google Workspace and generic guides ask for. */
+const guideAssertion = (person: DirectoryUser): SamlAssertion => ({
+  user: person,
+  attributes: {
+    email: person.mail ?? panic("the guide's email attribute needs a mailbox"),
+    givenName: person.givenName,
+    surname: person.surname,
+  },
+});
+
+/** An Entra ID sign-in with the default app settings, as `email`. */
+const entraSignIn = (email: string): SamlAssertion =>
+  entraAssertion(directoryUser(email));
+
+/** The SSO identities `userId` holds. */
+const accountsOf = async (userId: string) =>
+  await rootDb
+    .select({ providerId: account.providerId, accountId: account.accountId })
+    .from(account)
+    .where(eq(account.userId, userId));
+
+/** The SAML configuration a provider row stores. */
+const samlConfigOf = async (id: string): Promise<Record<string, unknown>> => {
+  const [row] = await rootDb
+    .select({ samlConfig: ssoProvider.samlConfig })
+    .from(ssoProvider)
+    .where(eq(ssoProvider.id, id));
+  const config: unknown = JSON.parse(
+    row?.samlConfig ?? panic("the provider row has no SAML config"),
+  );
+  return isRecord(config) ? config : panic("the SAML config is no object");
+};
 
 if (!runPostgres || !process.env["DATABASE_URL"]) {
   describe.skip("organization SAML sign-in (postgres)", () => {
@@ -302,7 +348,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
   });
 } else {
   describe("organization SAML sign-in (postgres)", () => {
-    test("the SP metadata names the entity ID and ACS URL the setup guide hands the admin", async () => {
+    test("the SP metadata names the entity ID, ACS URL and Name ID format the setup guide hands the admin", async () => {
       const fixture = await samlFixture("metadata", "jit_active");
       try {
         const response = await getAuth().handler(
@@ -320,88 +366,80 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           /<(?:\w+:)?AssertionConsumerService\b[^>]*Location="(?<value>[^"]+)"/u.exec(
             metadata,
           )?.groups?.["value"];
+        const nameIdFormats = [
+          ...metadata.matchAll(
+            /<(?:\w+:)?NameIDFormat>(?<value>[^<]+)<\/(?:\w+:)?NameIDFormat>/gu,
+          ),
+        ].map((match) => match.groups?.["value"]);
         expect(entityId?.replaceAll("&amp;", "&")).toBe(
           fixture.provider.spMetadataUrl ?? "",
         );
         expect(acs).toBe(fixture.provider.acsUrl ?? "");
         expect(metadata).toContain('WantAssertionsSigned="true"');
+        expect(nameIdFormats).toEqual([NAME_ID_FORMAT.persistent]);
       } finally {
         await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
       }
     });
 
-    // The plugin maps the attributes: for Entra ID with the mapping its
-    // provider is created with, otherwise with its defaults. Without a name
-    // attribute it names the account after the Name ID.
+    // The identity provider issues the Name ID the AuthnRequest asks for, as
+    // Entra ID does; the account is keyed on it, and the email and name come
+    // from the attributes.
     describe("assertion shapes", () => {
       const shapes: {
         name: string;
         issuer: string;
+        nameIdClaim?: NameIdClaim;
         assertion: (email: string) => SamlAssertion;
         signing: "assertion" | "both";
-        accountName: (email: string) => string;
+        /** What the identity provider sends as the account's key. */
+        accountKey: "pairwise" | "email";
       }[] = [
         {
-          name: "Entra ID, guide claims only, assertion signed",
+          name: "Entra ID, default app settings, assertion signed",
           issuer: SAML_IDP_ISSUER,
-          assertion: guideAssertion,
+          assertion: entraSignIn,
           signing: "assertion",
-          accountName: (email) => email,
+          accountKey: "pairwise",
         },
         {
-          name: "Entra ID, guide claims only, response and assertion signed",
+          name: "Entra ID, default app settings, response and assertion signed",
           issuer: SAML_IDP_ISSUER,
-          assertion: guideAssertion,
+          assertion: entraSignIn,
           signing: "both",
-          accountName: (email) => email,
+          accountKey: "pairwise",
         },
         {
-          name: "Entra ID, default claims with the guide's claims added",
+          name: "Entra ID, Name ID set to the object ID in the persistent format",
           issuer: SAML_IDP_ISSUER,
-          assertion: (email) => {
-            const entra = entraDefaultAssertion(email);
-            return {
-              ...entra,
-              attributes: {
-                ...entra.attributes,
-                ...guideAssertion(email).attributes,
-              },
-            };
+          nameIdClaim: {
+            source: "objectId",
+            format: NAME_ID_FORMAT.persistent,
           },
+          assertion: entraSignIn,
           signing: "assertion",
-          accountName: () => "Ada Lovelace",
+          accountKey: "pairwise",
         },
         {
-          name: "Entra ID, default claims, emailAddress NameID",
-          issuer: SAML_IDP_ISSUER,
-          assertion: (email) => entraDefaultAssertion(email),
+          name: "Okta, guide attributes",
+          issuer: OKTA_SAML_IDP_ISSUER,
+          assertion: (email) => guideAssertion(directoryUser(email)),
           signing: "assertion",
-          accountName: () => "Ada Lovelace",
+          accountKey: "pairwise",
         },
         {
-          name: "Entra ID, default claims, persistent NameID",
-          issuer: SAML_IDP_ISSUER,
-          assertion: (email) =>
-            entraDefaultAssertion(email, NAME_ID_FORMAT.persistent),
+          name: "Google Workspace, guide attributes",
+          issuer: GOOGLE_SAML_IDP_ISSUER,
+          assertion: (email) => guideAssertion(directoryUser(email)),
           signing: "assertion",
-          accountName: () => "Ada Lovelace",
+          accountKey: "email",
         },
         {
-          name: "Entra ID, default claims, opaque persistent NameID",
-          issuer: SAML_IDP_ISSUER,
-          assertion: (email) => ({
-            ...entraDefaultAssertion(email, NAME_ID_FORMAT.persistent),
-            nameId: `opaque-${unique()}`,
-          }),
-          signing: "assertion",
-          accountName: () => "Ada Lovelace",
-        },
-        {
-          name: "another identity provider, guide claims",
+          name: "another identity provider, guide attributes",
           issuer: OTHER_SAML_IDP_ISSUER,
-          assertion: guideAssertion,
+          assertion: (email) => guideAssertion(directoryUser(email)),
           signing: "assertion",
-          accountName: () => "Ada Lovelace",
+          accountKey: "pairwise",
         },
       ];
       for (const shape of shapes) {
@@ -410,21 +448,21 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             "shape",
             "jit_active",
             shape.issuer,
+            shape.nameIdClaim,
           );
           try {
             const email = `ada-${unique()}@${fixture.domain}`;
-            const signedIn = await signInWithSaml(
-              fixture,
-              shape.assertion(email),
-              { signing: shape.signing },
-            );
+            const assertion = shape.assertion(email);
+            const signedIn = await signInWithSaml(fixture, assertion, {
+              signing: shape.signing,
+            });
             expect(signedIn.location.searchParams.get("error")).toBeNull();
             expect(signedIn.status).toBe(302);
             expect(signedIn.current?.user.email).toBe(email);
             const created = await userByEmail(email);
             expect(created).toEqual({
               id: signedIn.current?.user.id ?? "",
-              name: shape.accountName(email),
+              name: "Ada Lovelace",
               emailVerified: true,
             });
             const userId = created?.id ?? panic("no user");
@@ -438,57 +476,160 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
                 .from(session)
                 .where(eq(session.userId, userId)),
             ).toEqual([{ ssoProviderId: fixture.provider.id }]);
-            expect(
-              await rootDb
-                .select({ providerId: account.providerId })
-                .from(account)
-                .where(eq(account.userId, userId)),
-            ).toEqual([{ providerId: fixture.provider.providerId }]);
+            expect(await accountsOf(userId)).toEqual([
+              {
+                providerId: fixture.provider.providerId,
+                accountId:
+                  shape.accountKey === "email"
+                    ? email
+                    : pairwiseNameIdOf(
+                        assertion.user,
+                        fixture.provider.spMetadataUrl ??
+                          panic("a SAML provider has an entity ID"),
+                      ),
+              },
+            ]);
           } finally {
             await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
           }
         });
       }
 
-      test("an Entra ID provider is stored with the Entra ID claim mapping, another without one", async () => {
-        const entra = await samlFixture("mapping-entra", "jit_active");
-        const other = await samlFixture(
-          "mapping-other",
-          "jit_active",
-          OTHER_SAML_IDP_ISSUER,
+      test("each identity provider family is stored with its Name ID format and claim mapping", async () => {
+        const families = [
+          {
+            issuer: SAML_IDP_ISSUER,
+            identifierFormat: NAME_ID_FORMAT.persistent,
+            mapping: {
+              email: ENTRA_DEFAULT_CLAIM.emailAddress,
+              firstName: ENTRA_DEFAULT_CLAIM.givenName,
+              lastName: ENTRA_DEFAULT_CLAIM.surname,
+              name: ENTRA_DEFAULT_CLAIM.displayName,
+            },
+          },
+          {
+            issuer: OKTA_SAML_IDP_ISSUER,
+            identifierFormat: NAME_ID_FORMAT.persistent,
+            mapping: undefined,
+          },
+          {
+            issuer: GOOGLE_SAML_IDP_ISSUER,
+            identifierFormat: NAME_ID_FORMAT.emailAddress,
+            mapping: undefined,
+          },
+          {
+            issuer: OTHER_SAML_IDP_ISSUER,
+            identifierFormat: NAME_ID_FORMAT.persistent,
+            mapping: undefined,
+          },
+        ];
+        const fixtures = await Promise.all(
+          families.map(
+            async ({ issuer }) =>
+              await samlFixture("family", "jit_active", issuer),
+          ),
         );
         try {
-          const mappingOf = async (id: string) => {
-            const [row] = await rootDb
-              .select({ samlConfig: ssoProvider.samlConfig })
-              .from(ssoProvider)
-              .where(eq(ssoProvider.id, id));
-            const config: unknown = JSON.parse(
-              row?.samlConfig ?? panic("the provider row has no SAML config"),
-            );
-            return isRecord(config) ? config["mapping"] : undefined;
-          };
-          expect(await mappingOf(entra.provider.id)).toEqual({
-            email: ENTRA_DEFAULT_CLAIM.emailAddress,
-            firstName: ENTRA_DEFAULT_CLAIM.givenName,
-            lastName: ENTRA_DEFAULT_CLAIM.surname,
-            name: ENTRA_DEFAULT_CLAIM.displayName,
-          });
-          expect(await mappingOf(other.provider.id)).toBeUndefined();
+          const stored = await Promise.all(
+            fixtures.map(async ({ provider }) => {
+              const config = await samlConfigOf(provider.id);
+              return {
+                issuer: config["issuer"],
+                identifierFormat: config["identifierFormat"],
+                mapping: config["mapping"],
+              };
+            }),
+          );
+          expect(stored).toEqual(families);
         } finally {
-          await deleteOrganizationsForTest(rootDb, [
-            entra.organizationId,
-            other.organizationId,
-          ]);
+          await deleteOrganizationsForTest(
+            rootDb,
+            fixtures.map(({ organizationId }) => organizationId),
+          );
         }
       });
+    });
+
+    // Entra ID left at its default Name ID (the user principal name) or set
+    // to the object ID in the persistent format: either way stella asks for a
+    // persistent Name ID, keys the account on the pairwise identifier Entra ID
+    // issues for it, and takes the address from the mail claim.
+    describe("Entra ID, persistent object id, UPN differs from mail", () => {
+      const settings: { name: string; nameIdClaim: NameIdClaim }[] = [
+        { name: "default Name ID", nameIdClaim: ENTRA_DEFAULT_NAME_ID },
+        {
+          name: "object ID Name ID",
+          nameIdClaim: {
+            source: "objectId",
+            format: NAME_ID_FORMAT.persistent,
+          },
+        },
+      ];
+      for (const { name, nameIdClaim } of settings) {
+        test(`${name}: the account is keyed on the pairwise identifier and survives renames`, async () => {
+          const fixture = await samlFixture(
+            "upn-mail",
+            "jit_active",
+            SAML_IDP_ISSUER,
+            nameIdClaim,
+          );
+          try {
+            const mail = `ada.lovelace-${unique()}@${fixture.domain}`;
+            const person = directoryUser(mail, {
+              userPrincipalName: `alovelace-${unique()}@fixture.onmicrosoft.com`,
+            });
+            const serviceProvider =
+              fixture.provider.spMetadataUrl ??
+              panic("a SAML provider has an entity ID");
+
+            const started = await startSamlSignIn(fixture);
+            expect(authnRequestOf(started.signInUrl).nameIdFormat).toBe(
+              NAME_ID_FORMAT.persistent,
+            );
+            const first = await postToAcs(fixture, {
+              samlResponse: respondTo(fixture, started, entraAssertion(person)),
+              relayState: started.relayState,
+              cookieHeader: started.cookieHeader,
+              address: started.address,
+            });
+            expect(first.location.searchParams.get("error")).toBeNull();
+            expect(first.current?.user.email).toBe(mail);
+            const userId = first.current?.user.id ?? panic("no session");
+            const key = pairwiseNameIdOf(person, serviceProvider);
+            expect(key).not.toContain("@");
+            expect(await accountsOf(userId)).toEqual([
+              { providerId: fixture.provider.providerId, accountId: key },
+            ]);
+
+            // A new sign-in name and mailbox in the directory: the same
+            // person, the same account.
+            const renamed: DirectoryUser = {
+              ...person,
+              userPrincipalName: `ada.byron-${unique()}@fixture.onmicrosoft.com`,
+              mail: `ada.byron-${unique()}@${fixture.domain}`,
+            };
+            const second = await signInWithSaml(
+              fixture,
+              entraAssertion(renamed),
+            );
+            expect(second.location.searchParams.get("error")).toBeNull();
+            expect(second.current?.user.id).toBe(userId);
+            expect(await accountsOf(userId)).toEqual([
+              { providerId: fixture.provider.providerId, accountId: key },
+            ]);
+            expect(await userByEmail(renamed.mail ?? "")).toBeNull();
+          } finally {
+            await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+          }
+        });
+      }
     });
 
     test("admin_approval: the sign-in records a pending request, no membership", async () => {
       const fixture = await samlFixture("approval", "admin_approval");
       try {
         const email = `ada-${unique()}@${fixture.domain}`;
-        const signedIn = await signInWithSaml(fixture, guideAssertion(email));
+        const signedIn = await signInWithSaml(fixture, entraSignIn(email));
         expect(signedIn.location.searchParams.get("error")).toBeNull();
         const userId = signedIn.current?.user.id ?? panic("no session");
         expect(await membershipOf(fixture.organizationId, userId)).toEqual({
@@ -506,7 +647,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
       const fixture = await samlFixture("invite", "invite_only");
       try {
         const email = `ada-${unique()}@${fixture.domain}`;
-        const signedIn = await signInWithSaml(fixture, guideAssertion(email));
+        const signedIn = await signInWithSaml(fixture, entraSignIn(email));
         expect(signedIn.location.searchParams.get("error")).toBeNull();
         const userId = signedIn.current?.user.id ?? panic("no session");
         expect(await membershipOf(fixture.organizationId, userId)).toEqual({
@@ -541,7 +682,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           const email = `ada-${unique()}@${fixture.domain}`;
           const started = await startSamlSignIn(fixture);
           const refused = await postToAcs(fixture, {
-            samlResponse: respondTo(fixture, started, guideAssertion(email)),
+            samlResponse: respondTo(fixture, started, entraSignIn(email)),
             relayState: started.relayState,
             cookieHeader: "",
             address: started.address,
@@ -569,7 +710,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           const other = await startSamlSignIn(fixture);
           expect(other.relayState).not.toBe(answered.relayState);
           const refused = await postToAcs(fixture, {
-            samlResponse: respondTo(fixture, answered, guideAssertion(email)),
+            samlResponse: respondTo(fixture, answered, entraSignIn(email)),
             relayState: answered.relayState,
             cookieHeader: other.cookieHeader,
             address: other.address,
@@ -589,11 +730,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         try {
           const email = `ada-${unique()}@${fixture.domain}`;
           const started = await startSamlSignIn(fixture);
-          const samlResponse = respondTo(
-            fixture,
-            started,
-            guideAssertion(email),
-          );
+          const samlResponse = respondTo(fixture, started, entraSignIn(email));
           const withoutCookie = await postToAcs(fixture, {
             samlResponse,
             relayState: started.relayState,
@@ -628,7 +765,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         const fixture = await samlFixture("response-signed", "jit_active");
         try {
           const email = `ada-${unique()}@${fixture.domain}`;
-          const refused = await signInWithSaml(fixture, guideAssertion(email), {
+          const refused = await signInWithSaml(fixture, entraSignIn(email), {
             signing: "response",
           });
           expect(refused.location.searchParams.get("error")).not.toBeNull();
@@ -643,7 +780,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         const fixture = await samlFixture("foreign-key", "jit_active");
         try {
           const email = `ada-${unique()}@${fixture.domain}`;
-          const refused = await signInWithSaml(fixture, guideAssertion(email), {
+          const refused = await signInWithSaml(fixture, entraSignIn(email), {
             foreignKey: true,
           });
           expect(refused.location.searchParams.get("error")).not.toBeNull();
@@ -658,7 +795,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         const fixture = await samlFixture("expired", "jit_active");
         try {
           const email = `ada-${unique()}@${fixture.domain}`;
-          const refused = await signInWithSaml(fixture, guideAssertion(email), {
+          const refused = await signInWithSaml(fixture, entraSignIn(email), {
             expiredFor: 600,
           });
           expect(refused.location.searchParams.get("error")).not.toBeNull();
@@ -669,11 +806,39 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         }
       });
 
+      // Without a mail claim the plugin falls back to the Name ID, which is
+      // no address: the sign-in is refused, never keyed on a made-up email.
+      test("an Entra ID user without a mailbox", async () => {
+        const fixture = await samlFixture("no-mail", "jit_active");
+        try {
+          const refused = await signInWithSaml(
+            fixture,
+            entraAssertion(
+              directoryUser(`ada-${unique()}@${fixture.domain}`, {
+                mail: null,
+              }),
+            ),
+          );
+          expect(refused.location.searchParams.get("error")).toBe(
+            "sso_email_unverified",
+          );
+          expect(refused.current).toBeNull();
+          expect(
+            await rootDb
+              .select({ id: account.id })
+              .from(account)
+              .where(eq(account.providerId, fixture.provider.providerId)),
+          ).toEqual([]);
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
       test("an address outside the provider's domains", async () => {
         const fixture = await samlFixture("outside", "jit_active");
         try {
           const email = `ada-${unique()}@elsewhere-${unique()}.example.test`;
-          const refused = await signInWithSaml(fixture, guideAssertion(email));
+          const refused = await signInWithSaml(fixture, entraSignIn(email));
           expect(refused.location.searchParams.get("error")).toBe(
             "sso_email_domain_not_allowed",
           );
@@ -689,7 +854,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         try {
           const email = `ada-${unique()}@${fixture.domain}`;
           const existing = await signInHuman(email);
-          const refused = await signInWithSaml(fixture, guideAssertion(email));
+          const refused = await signInWithSaml(fixture, entraSignIn(email));
           expect(refused.location.searchParams.get("error")).toBe(
             "sso_account_link_unavailable",
           );

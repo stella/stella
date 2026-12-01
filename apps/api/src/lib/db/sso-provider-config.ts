@@ -199,3 +199,46 @@ export const admitSsoSamlConfig = (
   }
   return Result.ok(json);
 };
+
+/**
+ * The Name ID formats a SAML provider may ask its identity provider for: the
+ * plugin puts `identifierFormat` in the AuthnRequest's `NameIDPolicy` and in
+ * the service-provider metadata.
+ */
+export const SAML_NAME_ID_FORMAT = {
+  persistent: "urn:oasis:names:tc:SAML:2.0:nameid-format:persistent",
+  emailAddress: "urn:oasis:names:tc:SAML:1.1:nameid-format:emailAddress",
+} as const;
+
+export type SamlNameIdFormat =
+  (typeof SAML_NAME_ID_FORMAT)[keyof typeof SAML_NAME_ID_FORMAT];
+
+const SAML_NAME_ID_FORMATS: ReadonlySet<string> = new Set(
+  Object.values(SAML_NAME_ID_FORMAT),
+);
+
+/**
+ * What a new or rewritten SAML provider configuration must also keep: an
+ * explicit `identifierFormat`, one of {@link SAML_NAME_ID_FORMAT}. Without one
+ * the plugin asks for an email-address Name ID, which an identity provider
+ * fills with a sign-in name that can change or be reassigned, and the account
+ * is keyed on it. Checked on write only, like the OIDC endpoints.
+ */
+export const admitNewSsoSamlConfig = (
+  json: string,
+): Result<string, ConfigurationError> =>
+  admitSsoSamlConfig(json).andThen((admitted) => {
+    const parsed = Result.try((): unknown => JSON.parse(admitted));
+    const format =
+      parsed.isOk() && isRecord(parsed.value)
+        ? parsed.value["identifierFormat"]
+        : undefined;
+    return typeof format === "string" && SAML_NAME_ID_FORMATS.has(format)
+      ? Result.ok(admitted)
+      : Result.err(
+          new ConfigurationError({
+            message:
+              "SAML provider configuration must name the Name ID format it asks for",
+          }),
+        );
+  });
