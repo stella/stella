@@ -65,12 +65,10 @@ import {
   isPinnedBoundaryColumn,
 } from "@/components/workspaces/table/workspace-table/internals-helpers";
 import { WorkspaceTable } from "@/components/workspaces/table/workspace-table/workspace-table";
-import { isTaskOverdue } from "@/components/workspaces/tasks/task-overdue";
 import {
   INBOX_SIGNAL_VIEW,
   inboxSignalTabId,
 } from "@/features/inbox/signal-inspector.logic";
-import { useFormatter } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import type { WorkspaceView } from "@/lib/types";
 import type { TableContentMode } from "@/lib/workspaces/table-store";
@@ -80,11 +78,11 @@ import {
   ENTITY_VIEW_COLUMN_SIZES,
   entityViewSizingScope,
 } from "./columns.logic";
+import { EntityViewDueDateCell } from "./due-date-cell";
 import {
   ENTITY_VIEW_GROUP,
   ENTITY_VIEW_SORT_KINDS,
   entityViewSortValues,
-  entryDueDate,
   entryId,
   entryStatus,
   entryType,
@@ -479,7 +477,6 @@ const CollectionCell = ({ column, entry }: CollectionCellProps) => {
   }
   const { organizationId, onChanged } = context;
   const t = useTranslations();
-  const format = useFormatter();
   switch (column) {
     case "_name": {
       const open = entryOpener(entry);
@@ -573,24 +570,8 @@ const CollectionCell = ({ column, entry }: CollectionCellProps) => {
       return entry.type === "entity" && entry.entity.priority
         ? t(`tasks.priorityValues.${entry.entity.priority}`)
         : null;
-    case "_due-date": {
-      const date = entryDueDate(entry);
-      if (!date) {
-        return null;
-      }
-      const overdue =
-        entry.type === "entity" &&
-        entry.entity.kind === "task" &&
-        isTaskOverdue(date, entry.entity.status);
-      return (
-        <span className={cn(overdue && "text-destructive")}>
-          {format.dateTime(new Date(`${date}T00:00:00Z`), {
-            dateStyle: "medium",
-            timeZone: "UTC",
-          })}
-        </span>
-      );
-    }
+    case "_due-date":
+      return <EntityViewDueDateCell entry={entry} />;
     case "_assignee": {
       if (entry.type === "entity") {
         return (

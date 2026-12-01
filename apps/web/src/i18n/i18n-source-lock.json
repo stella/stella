@@ -6379,6 +6379,7 @@
   "tasks.notFound": "Task not found",
   "tasks.openWorkflowRun": "Open workflow run",
   "tasks.overdue": "Overdue",
+  "tasks.overdueDueDate": "<status>Overdue</status> · {date}",
   "tasks.owner": "Handled by",
   "tasks.priority": "Priority",
   "tasks.priorityValues.high": "High",
