@@ -1,6 +1,7 @@
 import { panic } from "better-result";
 
 import {
+  createRenderReportLog,
   createSsrAdmission,
   createSsrRefusalLog,
   readSsrAdmissionLimits,
@@ -30,6 +31,10 @@ export const ssrAdmission = createSsrAdmission({
     intervalMs: REFUSAL_LOG_INTERVAL_MS,
     schedule: scheduleTimeout,
     writeDiagnostic,
+  }),
+  onRendered: createRenderReportLog({
+    writeDiagnostic,
+    memory: () => process.memoryUsage(),
   }),
   onOverdue: (state) => {
     writeDiagnostic(
