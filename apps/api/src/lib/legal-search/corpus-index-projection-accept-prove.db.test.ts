@@ -626,6 +626,7 @@ const applyCommand = async (run: ModelRun, next: Command) => {
         client: engineClient(harness, PROVER_ENGINE),
         log: createCorpusProjectionPublicationLog(),
         indexId: run.indexId,
+        publishDelayMs: PUBLISH_DELAY_MS,
         testNow: at,
       });
       const census = await proveCorpusProjectionRevisionsPresent({
@@ -1080,6 +1081,7 @@ const observedAt = async (
     client: { readIngestShardPositions },
     log: createCorpusProjectionPublicationLog(),
     indexId: fixture.indexId,
+    publishDelayMs: PUBLISH_DELAY_MS,
     testNow,
   });
 
