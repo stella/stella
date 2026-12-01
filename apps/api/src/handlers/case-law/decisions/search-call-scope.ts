@@ -26,9 +26,16 @@ export type CaseLawSearchCallScope = {
    * row filters: the keyed read every indexed ranking makes.
    */
   servableCopies: ReadSharedKeys<ServableCaseLawCopy | null>;
+  /**
+   * How many decisions hold each counted query, per index, row filter and
+   * count field: the term decision counts several phrasings of a call ask
+   * for the same words.
+   */
+  termDecisionCounts: ReadSharedKeys<number>;
 };
 
 export const createCaseLawSearchCallScope = (): CaseLawSearchCallScope => ({
   readFilterScope: callScopedCaseLawFilterScopeReader(),
   servableCopies: createSharedKeyedReads(),
+  termDecisionCounts: createSharedKeyedReads(),
 });
