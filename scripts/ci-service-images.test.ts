@@ -13,8 +13,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 
-import { discoverMirrorCallers } from "./ci-mirror-callers";
-import callerTable from "./ci-mirror-callers.json" with { type: "json" };
+import { formatSummary, summarizeLookups } from "./ci-mirror-summary";
 import {
   BRANCH_PIN_LIMITS,
   branchPins,
@@ -23,16 +22,11 @@ import {
   compareMirrorImages,
   compareProductMirrorReferences,
   composeImageOverrides,
-  disabledMirror,
   dockerfileImages,
-  eventBaseSha,
-  fallbackPolicy,
+  fallbackWarning,
   inspectMirror,
-  mirrorFallback,
+  lookupLine,
   mirrorImageReference,
-  mirrorLoginPresent,
-  mirrorRequired,
-  newImageFamily,
   repositoryIdentity,
   resolveImageReference,
   validateInventory,
@@ -583,62 +577,24 @@ describe("CI mirror lookup", () => {
     expect(lookup.state).toBe("absent");
   });
 
-  test("only a merge group requires the mirror", () => {
-    expect(mirrorRequired("merge_group")).toBe(true);
-    for (const eventName of [
-      "pull_request",
-      "push",
-      "schedule",
-      "workflow_dispatch",
-      undefined,
+  test("a fallback is a visible warning carrying the registry's answer", () => {
+    for (const lookup of [
+      { state: "absent" as const, detail: "not found" },
+      { state: "unreachable" as const, detail: "denied" },
     ]) {
-      expect(mirrorRequired(eventName), String(eventName)).toBe(false);
+      const warning = fallbackWarning(reference, lookup);
+      expect(warning).toStartWith("::warning title=ci-mirror-fallback::");
+      expect(warning).toContain(lookup.detail);
+      expect(warning).not.toContain("\n");
     }
   });
 
-  test("a merge group fails closed on every failure and other runs fall back", () => {
-    const absent = { state: "absent" as const, detail: "not found" };
-    const unreachable = { state: "unreachable" as const, detail: "denied" };
-    const missing = mirrorFallback({
-      reference,
-      lookup: absent,
-      required: true,
-    });
-    expect(missing.fail).toBe(true);
-    expect(missing.message).toStartWith("::error title=ci-mirror-missing::");
-    expect(missing.message).toContain(
-      "gh workflow run mirror-ci-service-images.yml -R stella/stella --ref main -f pins-ref=<pull request branch>",
-    );
-    const failed = mirrorFallback({
-      reference,
-      lookup: unreachable,
-      required: true,
-    });
-    expect(failed.fail).toBe(true);
-    expect(failed.message).toStartWith("::error title=ci-mirror-unreachable::");
-    expect(failed.message).toContain("denied");
-    const disabled = disabledMirror({ reference, required: true });
-    expect(disabled.fail).toBe(true);
-    expect(disabled.message).toStartWith("::error title=ci-mirror-disabled::");
-    for (const fallback of [
-      mirrorFallback({ reference, lookup: absent, required: false }),
-      mirrorFallback({ reference, lookup: unreachable, required: false }),
-      disabledMirror({ reference, required: false }),
-    ]) {
-      expect(fallback.fail).toBe(false);
-      expect(fallback.message).toStartWith(
-        "::warning title=ci-mirror-fallback::",
-      );
-      expect(fallback.message).not.toContain("\n");
-    }
-  });
-
-  test("a disabled mirror is reported for every mirrored image", async () => {
+  test("a disabled mirror and an unlisted reference are reported, never failed", async () => {
     const image = mirrorImages.at(0);
     if (!image) {
       throw new TypeError("Image inventory is empty");
     }
-    const reported: string[] = [];
+    const disabled: string[] = [];
     expect(
       await resolveImageReference({
         reference: image.source,
@@ -647,11 +603,26 @@ describe("CI mirror lookup", () => {
           throw new TypeError("A disabled mirror is not queried");
         },
         disabled: (mirror) => {
-          reported.push(mirror);
+          disabled.push(mirror);
         },
       }),
     ).toBe(image.source);
-    expect(reported).toEqual([mirrorImageReference(image)]);
+    expect(disabled).toEqual([mirrorImageReference(image)]);
+    const unlisted: string[] = [];
+    const elsewhere = `docker.io/library/example:1@sha256:${"9".repeat(64)}`;
+    expect(
+      await resolveImageReference({
+        reference: elsewhere,
+        enabled: true,
+        available: async () => {
+          throw new TypeError("An unlisted reference is not queried");
+        },
+        unlisted: (listed) => {
+          unlisted.push(listed);
+        },
+      }),
+    ).toBe(elsewhere);
+    expect(unlisted).toEqual([elsewhere]);
   });
 });
 
@@ -700,9 +671,6 @@ describe("pin list spelling", () => {
       `registry-1.docker.io/library/postgres:19@${"2".repeat(64).replace(/^/u, "sha256:")}`,
       `docker.io/library/postgres@${digest}`,
     ]) {
-      expect(newImageFamily({ name: "database", source }, base), source).toBe(
-        false,
-      );
       const { images, problems } = branchPins(
         JSON.stringify([...base, { name: "database", source }]),
         base,
@@ -761,245 +729,6 @@ describe("pin list spelling", () => {
       expect(result.stderr.toString(), args.join(" ")).toContain(
         "ci-mirror-inventory",
       );
-    }
-  });
-});
-
-describe("merge-group fallback by declared upstream", () => {
-  const digest = `sha256:${"1".repeat(64)}`;
-  const hub = {
-    source: `docker.io/library/postgres:18@${digest}`,
-    name: "postgres",
-    upstream: "docker-hub",
-  };
-  const base = [hub];
-
-  test("a merge group fails only for undeclared entries and authenticated Docker Hub lookups", () => {
-    const policy = (
-      image: Parameters<typeof fallbackPolicy>[0]["image"],
-      options: { required?: boolean; loginPresent?: boolean } = {},
-    ) =>
-      fallbackPolicy({
-        image,
-        required: options.required ?? true,
-        loginPresent: options.loginPresent ?? true,
-        base,
-      });
-    expect(policy(hub)).toBe("fail");
-    expect(policy(hub, { loginPresent: false })).toBe(
-      "unauthenticated-fallback",
-    );
-    expect(policy(hub, { required: false })).toBe("fallback");
-    expect(policy(undefined)).toBe("fail");
-    // No declaration: no exception, not even for a new family or host.
-    for (const source of [
-      hub.source,
-      `docker.io/library/mysql:9@${digest}`,
-      `registry.example.com/team/tool:1@${digest}`,
-    ]) {
-      for (const loginPresent of [true, false]) {
-        expect(
-          policy({ source, name: "image" }, { loginPresent }),
-          source,
-        ).toBe("fail");
-      }
-    }
-    for (const [upstream, source] of [
-      ["mcr", `mcr.microsoft.com/playwright:v1-noble@${digest}`],
-      ["ghcr", `ghcr.io/stella/quickwit:main@${digest}`],
-    ] as const) {
-      expect(policy({ source, name: upstream, upstream })).toBe(
-        "upstream-fallback",
-      );
-    }
-    expect(
-      policy({
-        source: `docker.io/library/mysql:9@${digest}`,
-        name: "mysql",
-        upstream: "docker-hub",
-      }),
-    ).toBe("new-family");
-  });
-
-  test("a mirror login is read from the Docker configuration", () => {
-    expect(mirrorLoginPresent({ auths: { "ghcr.io": {} } })).toBe(true);
-    expect(
-      mirrorLoginPresent({ auths: { "https://ghcr.io": { auth: "x" } } }),
-    ).toBe(true);
-    expect(mirrorLoginPresent({ credHelpers: { "ghcr.io": "gh" } })).toBe(true);
-    for (const config of [
-      undefined,
-      {},
-      { auths: {} },
-      { auths: { "docker.io": {} } },
-      { credsStore: "desktop" },
-      "ghcr.io",
-    ]) {
-      expect(mirrorLoginPresent(config), JSON.stringify(config)).toBe(false);
-    }
-  });
-
-  test("a declared upstream must match the source's registry", () => {
-    for (const [source, upstream] of [
-      [`docker.io/library/postgres:18@${digest}`, "mcr"],
-      [`mcr.microsoft.com/playwright:v1-noble@${digest}`, "docker-hub"],
-      [`ghcr.io/stella/quickwit:main@${digest}`, "docker-hub"],
-      [`docker.io/library/postgres:18@${digest}`, "quay"],
-    ] as const) {
-      expect(
-        validateInventory([{ source, name: "image", upstream }]).join("\n"),
-        `${source} ${upstream}`,
-      ).toContain("is not from its declared upstream");
-    }
-    expect(validateInventory(mirrorImages)).toEqual([]);
-    expect(
-      mirrorImages.every(({ upstream }) => typeof upstream === "string"),
-    ).toBe(true);
-  });
-
-  // timeout: the resolver retries an authorization failure after 2 s and 5 s.
-  test("a merge group pulls a non-Docker-Hub image from its pinned upstream when the mirror refuses it", () => {
-    const pinned = mirrorImages.find(({ upstream }) => upstream === "mcr");
-    if (!pinned) {
-      throw new TypeError("An mcr entry is required");
-    }
-    const root = fixture({
-      "event.json": JSON.stringify({
-        merge_group: { base_sha: "0".repeat(40) },
-      }),
-      "bin/docker": `#!/bin/bash\necho "ERROR: failed to authorize: failed to fetch anonymous token: unexpected status: 403 Forbidden" >&2\nexit 1\n`,
-    });
-    chmodSync(path.join(root, "bin/docker"), 0o755);
-    const result = Bun.spawnSync({
-      cmd: [
-        process.execPath,
-        path.join(import.meta.dir, "ci-service-images.ts"),
-        "--image",
-        pinned.source,
-      ],
-      env: {
-        PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
-        CI_IMAGE_MIRROR_ENABLED: "true",
-        GITHUB_EVENT_NAME: "merge_group",
-        GITHUB_EVENT_PATH: path.join(root, "event.json"),
-        DOCKER_CONFIG: root,
-      },
-    });
-    expect(result.exitCode).toBe(0);
-    expect(result.stdout.toString()).toBe(`${pinned.source}\n`);
-    expect(result.stderr.toString()).toContain("ci-mirror-upstream-fallback");
-  }, 30_000);
-});
-
-describe("new image families", () => {
-  const base = [
-    {
-      source: `docker.io/library/postgres:18@sha256:${"1".repeat(64)}`,
-      name: "postgres",
-    },
-  ];
-  const image = (name: string, repository: string) => ({
-    name,
-    source: `${repository}:1@sha256:${"9".repeat(64)}`,
-  });
-
-  test("a merge group fails closed for a Docker Hub image its base has only when logged in to the mirror", () => {
-    const pinned = mirrorImages.find(
-      ({ upstream }) => upstream === "docker-hub",
-    );
-    if (!pinned) {
-      throw new TypeError("A Docker Hub entry is required");
-    }
-    const repositoryRoot = path.join(import.meta.dir, "..");
-    const head = Bun.spawnSync({
-      cmd: ["git", "rev-parse", "HEAD"],
-      cwd: repositoryRoot,
-    })
-      .stdout.toString()
-      .trim();
-    const run = (loggedIn: boolean) => {
-      const root = fixture({
-        "event.json": JSON.stringify({ merge_group: { base_sha: head } }),
-        "bin/docker": `#!/bin/bash\necho "ERROR: $4: not found" >&2\nexit 1\n`,
-        "config.json": JSON.stringify(
-          loggedIn ? { auths: { "ghcr.io": {} } } : { auths: {} },
-        ),
-      });
-      chmodSync(path.join(root, "bin/docker"), 0o755);
-      return Bun.spawnSync({
-        cmd: [
-          process.execPath,
-          path.join(import.meta.dir, "ci-service-images.ts"),
-          "--image",
-          pinned.source,
-        ],
-        cwd: repositoryRoot,
-        env: {
-          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
-          CI_IMAGE_MIRROR_ENABLED: "true",
-          GITHUB_EVENT_NAME: "merge_group",
-          GITHUB_EVENT_PATH: path.join(root, "event.json"),
-          GITHUB_REPOSITORY: "stella/stella",
-          DOCKER_CONFIG: root,
-        },
-      });
-    };
-    const authenticated = run(true);
-    expect(authenticated.exitCode).not.toBe(0);
-    expect(authenticated.stdout.toString()).toBe("");
-    expect(authenticated.stderr.toString()).toContain("ci-mirror-missing");
-    expect(authenticated.stderr.toString()).toContain('"decision":"fail"');
-    // Without a login the lookup proves nothing: the pinned source is used.
-    const anonymous = run(false);
-    expect(anonymous.exitCode).toBe(0);
-    expect(anonymous.stdout.toString()).toBe(`${pinned.source}\n`);
-    expect(anonymous.stderr.toString()).toContain(
-      "ci-mirror-unauthenticated-fallback",
-    );
-  });
-
-  test("only a name and repository the base has neither of may skip the mirror", () => {
-    expect(
-      newImageFamily(image("mysql", "docker.io/library/mysql"), base),
-    ).toBe(true);
-    // Renaming an image the base mirrors stays fail-closed.
-    expect(
-      newImageFamily(image("database", "docker.io/library/postgres"), base),
-    ).toBe(false);
-    // A new digest or another repository under a base name stays fail-closed.
-    expect(
-      newImageFamily(image("postgres", "docker.io/library/postgres"), base),
-    ).toBe(false);
-    expect(newImageFamily(image("postgres", "attacker.example/x"), base)).toBe(
-      false,
-    );
-    // Without the base list nothing skips the mirror.
-    expect(
-      newImageFamily(image("mysql", "docker.io/library/mysql"), undefined),
-    ).toBe(false);
-  });
-
-  test("the base list comes from the base commit GitHub records for the run", () => {
-    const baseSha = "b".repeat(40);
-    const head = "c".repeat(40);
-    expect(
-      eventBaseSha("pull_request", {
-        pull_request: { base: { sha: baseSha }, head: { sha: head } },
-      }),
-    ).toBe(baseSha);
-    expect(
-      eventBaseSha("merge_group", {
-        merge_group: { base_sha: baseSha, head_sha: head },
-      }),
-    ).toBe(baseSha);
-    for (const [eventName, event] of [
-      ["pull_request", { pull_request: { head: { sha: head } } }],
-      ["pull_request", { pull_request: { base: { sha: "main" } } }],
-      ["merge_group", { merge_group: { head_sha: head } }],
-      ["push", { before: baseSha, after: head }],
-      ["pull_request", undefined],
-    ] as const) {
-      expect(eventBaseSha(eventName, event), eventName).toBeUndefined();
     }
   });
 });
@@ -1843,39 +1572,88 @@ describe("CI build and compose mapping", () => {
   );
 });
 
-describe("CI mirror lookup callers", () => {
-  const rows = discoverMirrorCallers();
-
-  test("every caller of the CI mirror lookup is in the reviewed table", () => {
-    // A new, moved or changed caller fails here. Review its login and its
-    // upstreams, then regenerate the table:
-    //   bun scripts/ci-mirror-callers.ts > scripts/ci-mirror-callers.json
-    const listed = new Map(callerTable.map((row) => [row.caller, row]));
-    for (const row of rows) {
-      expect(listed.get(row.caller), row.caller).toEqual(row);
+describe("lookups at run time", () => {
+  // timeout: a refused lookup is retried after 2 s and 5 s before falling back.
+  test("a merge group falls back to the pinned source when the mirror cannot serve an image", () => {
+    const pinned = mirrorImages.at(0);
+    if (!pinned) {
+      throw new TypeError("Image inventory is empty");
     }
-    expect(callerTable.map(({ caller }) => caller)).toEqual(
-      rows.map(({ caller }) => caller),
-    );
+    const run = (answer: string) => {
+      const root = fixture({
+        "bin/docker": `#!/bin/bash\necho "ERROR: ${answer}" >&2\nexit 1\n`,
+      });
+      chmodSync(path.join(root, "bin/docker"), 0o755);
+      return Bun.spawnSync({
+        cmd: [
+          process.execPath,
+          path.join(import.meta.dir, "ci-service-images.ts"),
+          "--image",
+          pinned.source,
+        ],
+        env: {
+          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+          CI_IMAGE_MIRROR_ENABLED: "true",
+          GITHUB_EVENT_NAME: "merge_group",
+          GITHUB_JOB: "e2e",
+        },
+      });
+    };
+    for (const answer of [
+      "x: not found",
+      "failed to authorize: 403 Forbidden",
+    ]) {
+      const result = run(answer);
+      expect(result.exitCode, answer).toBe(0);
+      expect(result.stdout.toString(), answer).toBe(`${pinned.source}\n`);
+      const stderr = result.stderr.toString();
+      expect(stderr, answer).toContain("::warning title=ci-mirror-fallback::");
+      expect(stderr, answer).toContain('"job":"e2e"');
+      expect(stderr, answer).toContain('"decision":"fallback"');
+    }
+  }, 30_000);
+
+  test("an unlisted reference passes through with its own log line", () => {
+    const elsewhere = `docker.io/library/example:1@sha256:${"9".repeat(64)}`;
+    const result = Bun.spawnSync({
+      cmd: [
+        process.execPath,
+        path.join(import.meta.dir, "ci-service-images.ts"),
+        "--image",
+        elsewhere,
+      ],
+      env: {
+        PATH: process.env["PATH"] ?? "",
+        CI_IMAGE_MIRROR_ENABLED: "true",
+      },
+    });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe(`${elsewhere}\n`);
+    expect(result.stderr.toString()).toContain('"decision":"not-in-inventory"');
   });
 
-  test("follows shell scripts and records conditional logins", () => {
-    const row = (caller: string) =>
-      rows.find((entry) => entry.caller === caller);
-    for (const script of [
-      "scripts/rehearse-migration-upgrade.sh",
-      "scripts/ci/build-sandbox-image.sh",
-    ]) {
-      expect(row(script)?.upstreams, script).toContain("docker-hub");
-    }
-    expect(
-      row(
-        ".github/workflows/ci.yml > migration-upgrade-rehearsal > Rehearse the upgrade from the promoted release at scale",
-      ),
-    ).toMatchObject({ login: "no", mergeGroup: true });
-    // The planner's login may be skipped or may fail.
-    expect(
-      row(".github/workflows/ci.yml > ci-plan > Resolve available CI images"),
-    ).toMatchObject({ login: "conditional", mergeGroup: true });
+  test("the summary counts each job's lookups and the images that fell back", () => {
+    const line = (
+      job: string,
+      image: string,
+      decision: Parameters<typeof lookupLine>[0]["decision"],
+    ) => lookupLine({ workflow: "ci.yml", job, image, decision });
+    const log = [
+      `e2e\tStart stack\t2026-12-01T00:00:00Z ${line("e2e", "postgres", "mirror")}`,
+      `e2e\tStart stack\t2026-12-01T00:00:01Z ${line("e2e", "redis", "fallback")}`,
+      `plan\tResolve\t2026-12-01T00:00:02Z ${line("plan", "redis", "fallback")}`,
+      `plan\tResolve\t2026-12-01T00:00:03Z ${line("plan", "other", "not-in-inventory")}`,
+      "unrelated line",
+      "ci-mirror-lookup {not json",
+      'x ci-mirror-lookup {"job":"e2e","image":"postgres","decision":"unknown"}',
+    ].join("\n");
+    const summary = summarizeLookups(log);
+    expect(Object.fromEntries(summary.jobs)).toEqual({
+      e2e: { mirror: 1, fallback: 1, disabled: 0, "not-in-inventory": 0 },
+      plan: { mirror: 0, fallback: 1, disabled: 0, "not-in-inventory": 1 },
+    });
+    expect(Object.fromEntries(summary.fallbacks)).toEqual({ redis: 2 });
+    expect(formatSummary(summary)).toContain("| e2e | 1 | 1 | 0 | 0 |");
+    expect(formatSummary(summary)).toContain("- 2 × redis");
   });
 });

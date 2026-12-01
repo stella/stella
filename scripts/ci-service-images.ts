@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, statSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import path from "node:path";
 
 import { isPathStrictlyInside } from "../packages/portable-path/src/index";
@@ -150,18 +150,7 @@ export const collectImageReferences = async (
   return [...sources].filter((source) => !localImages.has(source)).toSorted();
 };
 
-type MirrorImage = { source: string; name: string; upstream?: string };
-
-/**
- * The registry each declared upstream names. An entry declares which one its
- * source comes from; validation checks the declaration against the source,
- * and the merge-group fallback decision reads only the declaration.
- */
-const UPSTREAM_REGISTRIES = new Map([
-  ["docker-hub", "docker.io"],
-  ["mcr", "mcr.microsoft.com"],
-  ["ghcr", "ghcr.io"],
-]);
+type MirrorImage = { source: string; name: string };
 
 // A pinned source: a registry host, a lowercase repository path, a tag AND a
 // digest. Docker Hub's other host names are refused, so one repository has
@@ -196,8 +185,7 @@ const isMirrorImage = (entry: unknown): entry is MirrorImage =>
   "source" in entry &&
   typeof entry.source === "string" &&
   "name" in entry &&
-  typeof entry.name === "string" &&
-  (!("upstream" in entry) || typeof entry.upstream === "string");
+  typeof entry.name === "string";
 
 export const mirrorImageReference = ({ source, name }: MirrorImage) => {
   const separator = source.indexOf("@");
@@ -225,22 +213,31 @@ type ResolveImageOptions = {
   enabled: boolean;
   available: (reference: string) => Promise<boolean>;
   /** Called for a mirrored image when mirroring is disabled for the run. */
-  disabled?: (mirror: string) => Promise<void> | void;
+  disabled?: (mirror: string) => void;
+  /** Called for a reference the inventory does not list. */
+  unlisted?: (reference: string) => void;
 };
 
+/**
+ * Mirror first: an inventory image resolves to its CI mirror copy when the
+ * mirror serves it, and to its own pinned source otherwise. A reference the
+ * inventory does not list passes through unchanged (the static inventory
+ * check keeps CI references listed).
+ */
 export const resolveImageReference = async ({
   reference,
   enabled,
   available,
   disabled,
+  unlisted,
 }: ResolveImageOptions) => {
-  const canonical = canonicalImage(reference);
-  const image = mirrorImages.find(({ source }) => source === canonical);
+  const image = inventoryEntry(reference);
   if (!image) {
+    unlisted?.(reference);
     return reference;
   }
   if (!enabled) {
-    await disabled?.(mirrorImageReference(image));
+    disabled?.(mirrorImageReference(image));
     return reference;
   }
   const mirror = mirrorImageReference(image);
@@ -288,70 +285,27 @@ export const inspectMirror = async (
 const annotation = (text: string) =>
   text.replaceAll("%", "%25").replaceAll("\r", "%0D").replaceAll("\n", "%0A");
 
+/** The visible warning for a lookup that falls back to the pinned source. */
+export const fallbackWarning = (reference: string, lookup: MirrorLookup) =>
+  `::warning title=ci-mirror-fallback::${annotation(
+    `CI mirror ${lookup.state} (${lookup.detail}): ${reference}; using the pinned upstream image`,
+  )}`;
+
+export type LookupDecision =
+  "mirror" | "fallback" | "disabled" | "not-in-inventory";
+
 /**
- * A merge group uses the CI mirror or fails: every shard falling back at once
- * is what exhausts the upstream pull limit. Pull request and other runs warn
- * and fall back to the pinned upstream image.
+ * One line per lookup on stderr (stdout carries the resolved references), so
+ * scripts/ci-mirror-summary.ts can count, per job, how often the mirror
+ * served an image and how often its pinned source was pulled instead.
  */
-export const mirrorRequired = (eventName: string | undefined) =>
-  eventName === "merge_group";
-
-const PIN_CHANGE_HINT =
-  "A pull request that changes scripts/ci-service-images.json is mirrored before it is queued. A maintainer runs: gh workflow run mirror-ci-service-images.yml -R stella/stella --ref main -f pins-ref=<pull request branch> and queues the pull request again once that run succeeds.";
-
-export const mirrorFallback = ({
-  reference,
-  lookup,
-  required,
-}: {
-  reference: string;
-  lookup: MirrorLookup;
-  required: boolean;
-}) => {
-  if (required && lookup.state === "absent") {
-    return {
-      fail: true,
-      message: `::error title=ci-mirror-missing::${annotation(
-        `${reference} is not in the CI mirror. ${PIN_CHANGE_HINT}`,
-      )}`,
-    };
-  }
-  if (required) {
-    return {
-      fail: true,
-      message: `::error title=ci-mirror-unreachable::${annotation(
-        `The CI mirror lookup for ${reference} failed (${lookup.detail}). This run does not fall back to the upstream registry.`,
-      )}`,
-    };
-  }
-  return {
-    fail: false,
-    message: `::warning title=ci-mirror-fallback::${annotation(
-      `CI mirror ${lookup.state} (${lookup.detail}): ${reference}; using the pinned upstream image`,
-    )}`,
-  };
-};
-
-export const disabledMirror = ({
-  reference,
-  required,
-}: {
-  reference: string;
-  required: boolean;
-}) =>
-  required
-    ? {
-        fail: true,
-        message: `::error title=ci-mirror-disabled::${annotation(
-          `Mirroring is disabled for this run (the registry login failed or no token is available), but this run must use the CI mirror for ${reference}. It does not fall back to the upstream registry.`,
-        )}`,
-      }
-    : {
-        fail: false,
-        message: `::warning title=ci-mirror-fallback::${annotation(
-          `CI mirror disabled: ${reference}; using the pinned upstream image`,
-        )}`,
-      };
+export const lookupLine = (fields: {
+  workflow: string;
+  job: string;
+  image: string;
+  decision: LookupDecision;
+  reason?: string;
+}) => `ci-mirror-lookup ${JSON.stringify(fields)}`;
 
 /** Limits on a branch's pin list mirrored before it is queued. */
 export const BRANCH_PIN_LIMITS = {
@@ -364,8 +318,8 @@ export const BRANCH_PIN_LIMITS = {
  * The new pins a dispatched mirror run may copy from a branch's pin list
  * before the branch is queued. main's own list is the allowlist: each mirror
  * name keeps the upstream repository it has on main, and a repository main
- * mirrors keeps its names. A new image family is not copied: its merge group
- * pulls it from upstream (newImageFamily) and the push trigger mirrors it.
+ * mirrors keeps its names. A new image family is not copied: it is pulled
+ * from its pinned source until the push trigger mirrors it after merge.
  */
 export const branchPins = (
   text: string,
@@ -388,9 +342,7 @@ export const branchPins = (
   if (inventory.length > limits.entries) {
     return refuse(`The pin list has more than ${limits.entries} entries`);
   }
-  const images = inventory.map(({ source, name, upstream }) =>
-    upstream === undefined ? { source, name } : { source, name, upstream },
-  );
+  const images = inventory.map(({ source, name }) => ({ source, name }));
   const problems = compareMirrorImages(
     images.map(({ source }) => source),
     images,
@@ -403,8 +355,7 @@ export const branchPins = (
   const reviewed = new Set(main.map(({ source }) => source));
   const baseNames = new Set(main.map(({ name }) => name));
   // A new image family (a name and a repository main has neither of) is not
-  // mirrored before review: its pull request and merge group pull it from
-  // upstream (newImageFamily), and the push trigger mirrors it once merged.
+  // mirrored before review; the push trigger mirrors it once merged.
   const added = images.filter(
     ({ source, name }) => !reviewed.has(source) && baseNames.has(name),
   );
@@ -460,245 +411,24 @@ export const mappingProblems = (
   return problems;
 };
 
-/**
- * An image a pull request introduces, under a name and from an upstream
- * repository the base branch has neither of, cannot be in the mirror before
- * merge; it is pulled from its pinned upstream instead. Renaming an image the
- * base already mirrors does not qualify, and without a readable base list
- * nothing does.
- */
-export const newImageFamily = (
-  image: MirrorImage,
-  base: readonly MirrorImage[] | undefined,
-) => {
-  const identity = repositoryIdentity(image.source);
-  return (
-    base !== undefined &&
-    identity !== undefined &&
-    validateInventory([image]).length === 0 &&
-    !base.some(
-      (entry) =>
-        entry.name === image.name ||
-        repositoryIdentity(entry.source) === identity,
-    )
-  );
-};
-
-/** The base commit GitHub records for the run, never one the head names. */
-export const eventBaseSha = (eventName: string | undefined, event: unknown) => {
-  let sha: unknown;
-  if (typeof event !== "object" || event === null) {
-    return undefined;
-  }
-  if (eventName === "pull_request" && "pull_request" in event) {
-    const pullRequest = event.pull_request;
-    if (
-      typeof pullRequest === "object" &&
-      pullRequest !== null &&
-      "base" in pullRequest &&
-      typeof pullRequest.base === "object" &&
-      pullRequest.base !== null &&
-      "sha" in pullRequest.base
-    ) {
-      sha = pullRequest.base.sha;
-    }
-  } else if (eventName === "merge_group" && "merge_group" in event) {
-    const group = event.merge_group;
-    if (typeof group === "object" && group !== null && "base_sha" in group) {
-      sha = group.base_sha;
-    }
-  }
-  return typeof sha === "string" && /^[0-9a-f]{40}$/u.test(sha)
-    ? sha
-    : undefined;
-};
-
-const gitShow = async (object: string) => {
-  const child = Bun.spawn(["git", "show", object], {
-    stdout: "pipe",
-    stderr: "ignore",
-  });
-  const text = await new Response(child.stdout).text();
-  return (await child.exited) === 0 ? text : undefined;
-};
-
-let baseInventory: Promise<MirrorImage[] | undefined> | undefined;
-const readBaseInventory = async () => {
-  const sha = eventBaseSha(process.env["GITHUB_EVENT_NAME"], readEvent());
-  if (sha === undefined) {
-    return undefined;
-  }
-  const object = `${sha}:scripts/ci-service-images.json`;
-  let text = await gitShow(object);
-  if (text === undefined) {
-    // A shallow checkout may lack the base commit; fetch only that commit.
-    const fetch = Bun.spawn(
-      [
-        "bash",
-        path.join(import.meta.dir, "retry.sh"),
-        "git",
-        "fetch",
-        "--no-tags",
-        "--depth",
-        "1",
-        "origin",
-        sha,
-      ],
-      { stdout: "ignore", stderr: "inherit" },
-    );
-    if ((await fetch.exited) === 0) {
-      text = await gitShow(object);
-    }
-  }
-  if (text === undefined) {
-    return undefined;
-  }
-  try {
-    const parsed: unknown = JSON.parse(text);
-    // An invalid base list exempts nothing.
-    return Array.isArray(parsed) &&
-      parsed.every(isMirrorImage) &&
-      validateInventory(parsed).length === 0
-      ? parsed
-      : undefined;
-  } catch {
-    return undefined;
-  }
-};
-const readBase = async () => {
-  baseInventory ??= readBaseInventory();
-  return baseInventory;
-};
-
 /** The inventory entry a pinned reference names, in any accepted spelling. */
 export const inventoryEntry = (reference: string) =>
   mirrorImages.find(({ source }) => source === canonicalImage(reference));
 
-const imageFor = (mirror: string) =>
-  mirrorImages.find((image) => mirrorImageReference(image) === mirror);
-
-/**
- * Whether this runner is logged in to the mirror's registry. docker login
- * records a registry under "auths" (even when a credential store holds the
- * secret) or names a helper for it; docker logout removes it.
- */
-export const mirrorLoginPresent = (config: unknown) => {
-  if (typeof config !== "object" || config === null) {
-    return false;
-  }
-  const registries = (key: string) => {
-    const value =
-      key in config
-        ? Object.entries(config).find(([name]) => name === key)?.[1]
-        : undefined;
-    return typeof value === "object" && value !== null
-      ? Object.keys(value)
-      : [];
-  };
-  return [...registries("auths"), ...registries("credHelpers")].some(
-    (registry) => registry === "ghcr.io" || registry === "https://ghcr.io",
-  );
-};
-
-const readDockerConfig = (): unknown => {
-  const directory =
-    process.env["DOCKER_CONFIG"] ??
-    path.join(process.env["HOME"] ?? "", ".docker");
-  try {
-    return JSON.parse(
-      readFileSync(path.join(directory, "config.json"), "utf-8"),
-    );
-  } catch {
-    return undefined;
-  }
-};
-
-/**
- * What a run does when the mirror cannot serve an image. Only a merge group
- * requires the mirror, and only where the mirror's answer is authoritative:
- * - an entry that declares no upstream fails, with no exception;
- * - an entry from another upstream than Docker Hub falls back;
- * - a Docker Hub entry fails only when the runner is logged in to the
- *   mirror, so that "not found" and lookup errors are real answers; without
- *   a login the lookup proves nothing and the entry falls back, as it did
- *   before the mirror was required;
- * - a Docker Hub image family new to the base branch falls back.
- * Every fallback pulls the entry's own pinned source by digest.
- */
-export const fallbackPolicy = ({
-  image,
-  required: mirrorIsRequired,
-  loginPresent,
-  base,
-}: {
-  image: MirrorImage | undefined;
-  required: boolean;
-  loginPresent: boolean;
-  base: readonly MirrorImage[] | undefined;
-}):
-  | "fallback"
-  | "upstream-fallback"
-  | "unauthenticated-fallback"
-  | "new-family"
-  | "fail" => {
-  if (!mirrorIsRequired) {
-    return "fallback";
-  }
-  if (image?.upstream === undefined) {
-    return "fail";
-  }
-  if (image.upstream !== "docker-hub") {
-    return "upstream-fallback";
-  }
-  if (!loginPresent) {
-    return "unauthenticated-fallback";
-  }
-  return newImageFamily(image, base) ? "new-family" : "fail";
-};
-
-const FALLBACK_WARNINGS = {
-  "new-family": "ci-mirror-new-image",
-  "upstream-fallback": "ci-mirror-upstream-fallback",
-  "unauthenticated-fallback": "ci-mirror-unauthenticated-fallback",
-} as const;
-
-/**
- * One line per lookup, so a run's lookups can be checked against the
- * reviewed caller table (scripts/ci-mirror-callers.json).
- */
-const logLookup = (mirror: string, login: boolean, decision: string) => {
-  const image = imageFor(mirror);
+const logLookup = (
+  image: string,
+  decision: LookupDecision,
+  reason?: string,
+) => {
   process.stderr.write(
-    `ci-mirror-lookup ${JSON.stringify({
+    `${lookupLine({
       workflow: process.env["GITHUB_WORKFLOW_REF"] ?? "",
       job: process.env["GITHUB_JOB"] ?? "",
-      image: image?.name ?? mirror,
-      upstream: image?.upstream ?? "undeclared",
-      login,
+      image,
       decision,
+      ...(reason === undefined ? {} : { reason }),
     })}\n`,
   );
-};
-
-/** Whether this run may pull this image from upstream when the mirror fails. */
-const fallbackAllowed = async (mirror: string) => {
-  const image = imageFor(mirror);
-  const loginPresent = mirrorLoginPresent(readDockerConfig());
-  // Only an authenticated Docker Hub decision depends on the base list.
-  const base =
-    required && loginPresent && image?.upstream === "docker-hub"
-      ? await readBase()
-      : undefined;
-  const policy = fallbackPolicy({ image, required, loginPresent, base });
-  logLookup(mirror, loginPresent, policy);
-  if (image !== undefined && policy !== "fail" && policy !== "fallback") {
-    process.stderr.write(
-      `::warning title=${FALLBACK_WARNINGS[policy]}::${annotation(
-        `${image.name} (${image.upstream}) is not served by the CI mirror in this merge group (${policy}); pulling ${image.source} by digest`,
-      )}\n`,
-    );
-  }
-  return policy !== "fail";
 };
 
 const inspectWithDocker = async (reference: string) => {
@@ -710,36 +440,14 @@ const inspectWithDocker = async (reference: string) => {
   return { ok: (await child.exited) === 0, detail };
 };
 
-const readEvent = (): unknown => {
-  const eventPath = process.env["GITHUB_EVENT_PATH"];
-  if (!eventPath) {
-    return undefined;
-  }
-  try {
-    return JSON.parse(readFileSync(eventPath, "utf-8"));
-  } catch {
-    return undefined;
-  }
-};
-
-const required = mirrorRequired(process.env["GITHUB_EVENT_NAME"]);
-
 const mirrorAvailable = async (reference: string) => {
   const lookup = await inspectMirror(reference, inspectWithDocker, Bun.sleep);
   if (lookup.state === "available") {
-    logLookup(reference, mirrorLoginPresent(readDockerConfig()), "mirror");
+    logLookup(reference, "mirror");
     return true;
   }
-  const fallback = mirrorFallback({
-    reference,
-    lookup,
-    required: !(await fallbackAllowed(reference)),
-  });
-  // Stdout carries the resolved references; annotations go to stderr.
-  process.stderr.write(`${fallback.message}\n`);
-  if (fallback.fail) {
-    process.exit(1);
-  }
+  logLookup(reference, "fallback", lookup.state);
+  process.stderr.write(`${fallbackWarning(reference, lookup)}\n`);
   return false;
 };
 
@@ -828,16 +536,7 @@ export const compareMirrorImages = (
   const problems: string[] = [];
   const sources = new Set<string>();
   const names = new Set<string>();
-  for (const { source, name, upstream } of images) {
-    if (
-      upstream !== undefined &&
-      UPSTREAM_REGISTRIES.get(upstream) !==
-        repositoryIdentity(source)?.split("/").at(0)
-    ) {
-      problems.push(
-        `Mirror source ${source} is not from its declared upstream ${upstream}`,
-      );
-    }
+  for (const { source, name } of images) {
     if (
       !SOURCE_PATTERN.test(source) ||
       DOCKER_HUB_ALIASES.has(source.slice(0, source.indexOf("/"))) ||
@@ -964,15 +663,11 @@ if (import.meta.main) {
       reference,
       enabled,
       available: mirrorAvailable,
-      disabled: async (mirror) => {
-        const outcome = disabledMirror({
-          reference: mirror,
-          required: !(await fallbackAllowed(mirror)),
-        });
-        process.stderr.write(`${outcome.message}\n`);
-        if (outcome.fail) {
-          process.exit(1);
-        }
+      disabled: (mirror) => {
+        logLookup(mirror, "disabled");
+      },
+      unlisted: (unlistedReference) => {
+        logLookup(unlistedReference, "not-in-inventory");
       },
     });
   if (mode === "--image") {
