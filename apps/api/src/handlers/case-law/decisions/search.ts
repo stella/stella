@@ -227,7 +227,10 @@ import {
   createCorpusHitDispositionCounter,
 } from "@/api/lib/legal-search/corpus-hit-telemetry";
 import { runWithCorpusAdmissionEntrySink } from "@/api/lib/legal-search/corpus-index-admission";
-import type { CorpusIndexHit } from "@/api/lib/legal-search/corpus-index-client";
+import {
+  type CorpusIndexHit,
+  corpusSearchHasRoomFor,
+} from "@/api/lib/legal-search/corpus-index-client";
 import { DECISION_TIMESTAMP_FIELD } from "@/api/lib/legal-search/corpus-index-config";
 import type { ServingCorpusIndexGeneration } from "@/api/lib/legal-search/corpus-index-generation-store";
 import {
@@ -4431,8 +4434,7 @@ export const searchCorpusIndexDecisions = async (
     plan: countsPlan,
     read: readRankedCounts,
     scanEntered: scanEntered.promise,
-    hasRoom: (count) =>
-      getCorpusIndexClient(serving.cluster).searchHasRoomFor(count),
+    hasRoom: (count) => corpusSearchHasRoomFor(serving.cluster, count),
     onEarlyRead: () => {
       trace.rankedCountsEarlyReads += 1;
     },
