@@ -60,6 +60,12 @@ const planOf = (wordCount: number): RankedSearchPlan => {
   );
 };
 
+const callerAborted = () =>
+  new CorpusIndexError({
+    message: "cancelled by its caller",
+    reach: "caller_aborted",
+  });
+
 /** What one decision holds: words on its field, the cut mark, words on its passages. */
 type Holding = { field: number[]; cut: boolean; passages: number[] };
 
@@ -72,12 +78,18 @@ const holdingsEngine = ({
   plan,
   holdings,
   failing,
+  abortAfter,
 }: {
   plan: RankedSearchPlan;
   holdings: ReadonlyMap<string, Holding>;
   failing: string | null;
+  /** The caller stops waiting when this many requests have been sent. */
+  abortAfter: number | null;
 }) => {
+  const caller = new AbortController();
   const asked: string[] = [];
+  let started = 0;
+  let inFlight = 0;
   const settledDepths: number[] = [];
   let deepest = 0;
   const holderOf = (query: string): ((holding: Holding) => boolean) => {
@@ -95,12 +107,25 @@ const holdingsEngine = ({
     }
     return panic(`Unexpected membership query: ${query}`);
   };
-  const aggregate: Aggregate = async ({ query }) => {
+  const aggregate: Aggregate = async ({ query, signal }) => {
+    started += 1;
+    // As the client does: an aborted request is refused before it is sent.
+    if (signal?.aborted === true) {
+      return Result.err(callerAborted());
+    }
     asked.push(query);
+    inFlight += 1;
+    if (asked.length === abortAfter) {
+      caller.abort();
+    }
     const depth = 1 + Math.max(0, ...settledDepths);
     await Promise.resolve();
+    inFlight -= 1;
     settledDepths.push(depth);
     deepest = Math.max(deepest, depth);
+    if (signal?.aborted === true) {
+      return Result.err(callerAborted());
+    }
     if (failing !== null && query.startsWith(`((${failing}) AND (`)) {
       return Result.err(new CorpusIndexError({ message: "engine refused" }));
     }
@@ -117,7 +142,14 @@ const holdingsEngine = ({
       },
     });
   };
-  return { aggregate, asked, depth: () => deepest };
+  return {
+    aggregate,
+    signal: caller.signal,
+    asked,
+    depth: () => deepest,
+    started: () => started,
+    inFlight: () => inFlight,
+  };
 };
 
 /** The read before the word and cut reads shared a batch, kept as the oracle. */
@@ -184,16 +216,28 @@ const caseArbitrary = fc
             type: fc.constantFrom("field" as const, "passages" as const),
             index: fc.integer({ min: 0, max: wordCount - 1 }),
           }),
+          fc.record({
+            type: fc.constant("abort" as const),
+            afterSent: fc.integer({ min: 1, max: 2 * wordCount + 1 }),
+          }),
         ),
       ),
     }),
   );
 
 type Failing =
-  { type: "cut_mark" } | { type: "field" | "passages"; index: number };
+  | { type: "cut_mark" }
+  | { type: "field" | "passages"; index: number }
+  | { type: "abort"; afterSent: number };
 
-const failingQueryOf = (plan: RankedSearchPlan, failing: Failing): string => {
+/** The read the engine refuses; none when the caller aborts instead. */
+const failingQueryOf = (
+  plan: RankedSearchPlan,
+  failing: Failing,
+): string | null => {
   switch (failing.type) {
+    case "abort":
+      return null;
     case "cut_mark":
       return plan.partialQuery;
     case "field":
@@ -216,10 +260,22 @@ const outcomeOf = (
     ? { type: "refused", code: read.error.code }
     : { type: "words", words: read.value };
 
+/** What `all` holds beyond `some`, counting repeats. */
+const beyond = (all: readonly string[], some: readonly string[]): string[] => {
+  const rest = [...all];
+  for (const query of some) {
+    const at = rest.indexOf(query);
+    if (at !== -1) {
+      rest.splice(at, 1);
+    }
+  }
+  return rest;
+};
+
 describe("a ranked page's words", () => {
-  test("ranked page words read in one batch equal the serial read, with one wait fewer", async () => {
+  test("ranked page words read in one batch equal the serial read, sharing the last group's wait", async () => {
     await assertProperty(
-      "ranked page words read in one batch equal the serial read, with one wait fewer",
+      "ranked page words read in one batch equal the serial read, sharing the last group's wait",
       fc.asyncProperty(
         caseArbitrary,
         async ({ wordCount, holdings, failing }) => {
@@ -231,18 +287,18 @@ describe("a ranked page's words", () => {
             id,
             revision: REVISION,
           }));
-          const failingQuery =
-            failing === null ? null : failingQueryOf(plan, failing);
           const run = async (read: typeof readRankedPageWords) => {
             const engine = holdingsEngine({
               plan,
               holdings: byId,
-              failing: failingQuery,
+              failing: failing === null ? null : failingQueryOf(plan, failing),
+              abortAfter: failing?.type === "abort" ? failing.afterSent : null,
             });
             const outcome = outcomeOf(
               await read({
                 aggregate: engine.aggregate,
                 observer: "unobserved",
+                signal: engine.signal,
                 indexId: "fixture-index",
                 plan,
                 revisionField:
@@ -251,6 +307,12 @@ describe("a ranked page's words", () => {
                 copies,
               }),
             );
+            // Nothing the read started is still running once it answers,
+            // and it starts nothing afterwards.
+            const startedBy = engine.started();
+            expect(engine.inFlight()).toBe(0);
+            await Promise.resolve();
+            expect(engine.started()).toBe(startedBy);
             return { outcome, asked: engine.asked, depth: engine.depth() };
           };
           const batched = await run(readRankedPageWords);
@@ -258,6 +320,19 @@ describe("a ranked page's words", () => {
 
           expect(batched.outcome).toEqual(serial.outcome);
           if (batched.outcome.type === "refused") {
+            // A refused word read: the serial read stopped before the cut
+            // mark, the batch had already sent it. Nothing else differs.
+            // An abort ends each at a different request, so only the
+            // outcome is compared.
+            if (failing?.type === "abort") {
+              return;
+            }
+            expect(beyond(serial.asked, batched.asked)).toEqual([]);
+            expect(
+              beyond(batched.asked, serial.asked).map((query) =>
+                query.startsWith(`((${plan.partialQuery}) AND (`),
+              ),
+            ).toEqual(failing?.type === "field" ? [true] : []);
             return;
           }
           // The same requests, so the same engine work.
@@ -266,7 +341,8 @@ describe("a ranked page's words", () => {
             expect(batched.depth).toBe(0);
             return;
           }
-          // Four at a time: the word reads and the cut mark share their waits.
+          // Four at a time: the word reads and the cut mark share their
+          // waits, one fewer whenever the words leave room in the last four.
           const anyCut = holdings.some(({ cut }) => cut);
           const passageWaits = anyCut ? Math.ceil(wordCount / 4) : 0;
           expect(batched.depth).toBe(
