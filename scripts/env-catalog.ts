@@ -1993,6 +1993,8 @@ export const TOOLING_ENV_KEYS = new Set([
   "REPOSITORY",
   // Main PR-depth status publisher inputs.
   "RESULTS",
+  // Route tests append the declared reads they proved read only to this file.
+  "ROUTE_EFFECT_PROOF_FILE",
   "RETRY_ATTEMPTS",
   "RETRY_DELAYS_SECONDS",
   // scripts/retry.sh: `warning` for callers that tolerate the failure.

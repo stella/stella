@@ -101,7 +101,7 @@ const resolveSpecifier = (from: string, specifier: string) => {
 };
 
 const isTypeOnlyImport = (declaration: ts.ImportDeclaration) =>
-  declaration.importClause?.isTypeOnly === true;
+  declaration.importClause?.phaseModifier === ts.SyntaxKind.TypeKeyword;
 
 const parseFile = (file: string): ParsedFile => {
   const text = readFileSync(path.join(SOURCE_ROOT, file), "utf-8");
