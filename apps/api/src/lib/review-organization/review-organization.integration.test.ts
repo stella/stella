@@ -1193,7 +1193,7 @@ describe("review organization seed and reset", () => {
     ).toBe(1);
   });
 
-  test("reset clears a final invoice that deducts a paid advance", async () => {
+  test("reset clears an issued final invoice that deducts a paid advance", async () => {
     const [matter] = await testDb
       .select({ id: workspaces.id, clientId: workspaces.clientId })
       .from(workspaces)
@@ -1280,6 +1280,15 @@ describe("review organization seed and reset", () => {
       vatAmount: cents(210),
       grossAmount: cents(1210),
     });
+    // Issued: the reset removes deductions no writer may remove by hand.
+    await testDb
+      .update(invoices)
+      .set({
+        status: INVOICE_STATUS.FINALIZED,
+        invoiceNumber: `F-${finalId.slice(-12)}`,
+        finalizedAt: new Date("2026-10-20T09:00:00Z"),
+      })
+      .where(eq(invoices.id, finalId));
 
     const outcome = await resetReviewOrganization({
       config: config(fixture.reviewOrgId),

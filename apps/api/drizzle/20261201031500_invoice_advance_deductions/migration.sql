@@ -59,18 +59,31 @@ CREATE POLICY "review_reset_owner_delete" ON "invoice_advance_deductions" FOR DE
 -- One guard for every writer, whatever row it changes: a deduction, a
 -- payment on a deducted advance, or either invoice. Each check runs after
 -- the row is written, so the sums include it. The advance row is locked
--- first, which serializes deductions and payment voids of one advance (the
--- payment owner locks the same row before it reads the paid sum).
+-- first, which serializes deductions and payment writes of one advance (the
+-- payment owner locks the same row before it reads the paid sum). A payment
+-- write locks it FOR NO KEY UPDATE, which the key-share lock a concurrent
+-- payment insert takes through its foreign key does not conflict with.
+-- Deletes reached by a cascade from a deleted invoice or organization run
+-- below the statement that deleted it and are not refused.
 -- stella-migration-safety: reviewed security-definer - Reads only the two linked invoices, their payments and deductions to refuse an inconsistent write; fixed search path and trigger-only use.
 CREATE FUNCTION public.stella_invoice_advance_deduction_guard() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   advance_id uuid;
+  touched uuid[];
   advance_row public.invoices;
   final_row public.invoices;
   deducted bigint;
   paid bigint;
 BEGIN
-  IF TG_TABLE_NAME = 'invoice_advance_deductions' THEN
+  IF TG_TABLE_NAME = 'invoice_advance_deductions' AND TG_OP = 'DELETE' THEN
+    -- An issued invoice keeps its deductions: only a draft that was never
+    -- issued replaces them.
+    IF pg_catalog.pg_trigger_depth() = 1 AND EXISTS (SELECT 1 FROM public.invoices f
+      WHERE f.id = OLD.invoice_id AND f.finalized_at IS NOT NULL) THEN
+      RAISE EXCEPTION 'The deductions of an issued invoice cannot be removed' USING ERRCODE = '23514';
+    END IF;
+    RETURN NULL;
+  ELSIF TG_TABLE_NAME = 'invoice_advance_deductions' THEN
     advance_id := NEW.advance_invoice_id;
     SELECT * INTO advance_row FROM public.invoices WHERE id = advance_id FOR UPDATE;
     SELECT * INTO final_row FROM public.invoices WHERE id = NEW.invoice_id;
@@ -95,10 +108,31 @@ BEGIN
       RAISE EXCEPTION 'A credited advance cannot be deducted' USING ERRCODE = '23514';
     END IF;
   ELSIF TG_TABLE_NAME = 'invoice_payments' THEN
-    IF NOT EXISTS (SELECT 1 FROM public.invoice_advance_deductions d WHERE d.advance_invoice_id = NEW.invoice_id) THEN
+    IF TG_OP = 'DELETE' AND pg_catalog.pg_trigger_depth() > 1 THEN
       RETURN NULL;
     END IF;
-    advance_id := NEW.invoice_id;
+    -- The invoice the payment is on, and the one it left when it moved or
+    -- was deleted; OLD exists only on an update or delete.
+    IF TG_OP <> 'DELETE' THEN
+      touched := touched || NEW.invoice_id;
+    END IF;
+    IF TG_OP <> 'INSERT' THEN
+      touched := touched || OLD.invoice_id;
+    END IF;
+    FOREACH advance_id IN ARRAY ARRAY(SELECT DISTINCT t FROM pg_catalog.unnest(touched) t ORDER BY t) LOOP
+      PERFORM 1 FROM public.invoices WHERE id = advance_id FOR NO KEY UPDATE;
+      IF EXISTS (SELECT 1 FROM public.invoice_advance_deductions d WHERE d.advance_invoice_id = advance_id) THEN
+        SELECT COALESCE(SUM(d.gross_amount), 0) INTO deducted FROM public.invoice_advance_deductions d
+          JOIN public.invoices f ON f.id = d.invoice_id
+          WHERE d.advance_invoice_id = advance_id AND f.status <> 'void';
+        SELECT COALESCE(SUM(p.amount), 0) INTO paid FROM public.invoice_payments p
+          WHERE p.invoice_id = advance_id AND p.voided_at IS NULL;
+        IF deducted > paid THEN
+          RAISE EXCEPTION 'Deductions of an advance cannot exceed its payments' USING ERRCODE = '23514';
+        END IF;
+      END IF;
+    END LOOP;
+    RETURN NULL;
   ELSE
     -- An advance with live deductions keeps its issued state and identity.
     -- A new row has no deductions yet, and OLD exists only on an update.
@@ -144,8 +178,8 @@ BEGIN
   RETURN NULL;
 END $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION public.stella_invoice_advance_deduction_guard() FROM PUBLIC;--> statement-breakpoint
-CREATE TRIGGER invoice_advance_deductions_guard AFTER INSERT OR UPDATE ON invoice_advance_deductions FOR EACH ROW EXECUTE FUNCTION public.stella_invoice_advance_deduction_guard();--> statement-breakpoint
-CREATE TRIGGER invoice_payments_advance_deduction_guard AFTER INSERT OR UPDATE OF amount, invoice_id, voided_at ON invoice_payments FOR EACH ROW EXECUTE FUNCTION public.stella_invoice_advance_deduction_guard();--> statement-breakpoint
+CREATE TRIGGER invoice_advance_deductions_guard AFTER INSERT OR UPDATE OR DELETE ON invoice_advance_deductions FOR EACH ROW EXECUTE FUNCTION public.stella_invoice_advance_deduction_guard();--> statement-breakpoint
+CREATE TRIGGER invoice_payments_advance_deduction_guard AFTER INSERT OR UPDATE OF amount, invoice_id, voided_at OR DELETE ON invoice_payments FOR EACH ROW EXECUTE FUNCTION public.stella_invoice_advance_deduction_guard();--> statement-breakpoint
 CREATE TRIGGER invoices_advance_deduction_guard AFTER INSERT OR UPDATE OF status, document_type, organization_id, seller_profile_id, client_id, workspace_id, currency, original_invoice_id, invoice_number, invoice_date ON invoices FOR EACH ROW EXECUTE FUNCTION public.stella_invoice_advance_deduction_guard();
 --> statement-breakpoint
 
