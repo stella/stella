@@ -266,6 +266,8 @@ export const TAGGED_FAILURE_REASON = {
   EmailParseError: "tagged_failure",
   EmptiedDocumentBatchError: "tagged_failure",
   EmptiedDocumentRepairArgumentsError: "tagged_failure",
+  // A detached read that never got an engine slot: capacity, never a defect.
+  EngineQueueStarvedError: "work_capacity_unavailable",
   EntityCheckCancelledError: "tagged_failure",
   EntityCheckInputError: "tagged_failure",
   EntityCheckUnavailableError: "tagged_failure",
