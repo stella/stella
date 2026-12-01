@@ -266,6 +266,8 @@ const postToAcs = async (
   return {
     browser: browserJar(consumed),
     setCookies: consumed.headers.getSetCookie(),
+    /** The cookies this browser's next cross-site post carries. */
+    crossSiteCookies: crossSiteCookieHeader(consumed),
     status: consumed.status,
     location: new URL(consumed.headers.get("location") ?? "", env.FRONTEND_URL),
     current: cookieHeader === "" ? null : await sessionOf(cookieHeader),
@@ -805,8 +807,8 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
 
     // A click on the app's tile in the identity provider's portal posts a
     // response that answers no request. It never signs anyone in: the browser
-    // is sent to start that provider's sign-in here, which completes without
-    // a prompt because the person is signed in at the identity provider.
+    // lands on that provider's sign-in here, which starts at once where the
+    // provider signed this browser in before.
     describe("a sign-in the identity provider starts", () => {
       /** The identity provider's response to no request. */
       const unsolicitedResponse = (
@@ -872,13 +874,63 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           .from(account)
           .where(eq(account.providerId, provider.providerId));
 
-      test("the response is sent back to start here, and the round trip signs the person in", async () => {
-        const fixture = await samlFixture("idp-start", "jit_active");
+      /** One SP-initiated sign-in as `person`, started from the button. */
+      const signInFromButton = async (
+        fixture: SamlProviderFixture,
+        person: DirectoryUser,
+      ) => {
+        const started = await startSamlSignIn(fixture);
+        const signedIn = await postToAcs(fixture, {
+          samlResponse: respondTo(fixture, started, entraAssertion(person)),
+          relayState: started.relayState,
+          cookieHeader: started.cookieHeader,
+          address: started.address,
+        });
+        expect(signedIn.location.searchParams.get("error")).toBeNull();
+        expect(signedIn.current?.user.email).toBe(person.mail ?? "");
+        return signedIn;
+      };
+
+      test("in a browser new to the provider, the response lands on the provider's button and signs no one in", async () => {
+        const fixture = await samlFixture("idp-start-new", "jit_active");
         try {
           const person = directoryUser(`ada-${unique()}@${fixture.domain}`);
           const unsolicited = await postUnsolicited(
             acsUrlOf(fixture),
             unsolicitedResponse(fixture, entraAssertion(person)),
+          );
+          expect(unsolicited.status).toBe(302);
+          // The launch link: the page shows the button, nothing starts.
+          expect(unsolicited.location.href).toBe(
+            ssoProviderUrls.launchUrlFor(fixture.provider.providerId),
+          );
+          expect(unsolicited.cookieHeader).not.toContain("sso_provider_start");
+          expect(unsolicited.current).toBeNull();
+          expect(await userByEmail(person.mail ?? "")).toBeNull();
+          expect(await providerAccounts(fixture)).toEqual([]);
+
+          // The button's sign-in completes and remembers the provider.
+          const signedIn = await signInFromButton(fixture, person);
+          expect(signedIn.crossSiteCookies).toContain("sso_provider_signed_in");
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("in a browser that signed in with the provider before, the sign-in starts at once and completes", async () => {
+        const fixture = await samlFixture("idp-start", "jit_active");
+        try {
+          const person = directoryUser(`ada-${unique()}@${fixture.domain}`);
+          const before = await signInFromButton(fixture, person);
+          const sessionsBefore = await rootDb
+            .select({ id: session.id })
+            .from(session)
+            .where(eq(session.ssoProviderId, fixture.provider.id));
+
+          const unsolicited = await postUnsolicited(
+            acsUrlOf(fixture),
+            unsolicitedResponse(fixture, entraAssertion(person)),
+            before.crossSiteCookies,
           );
           expect(unsolicited.status).toBe(302);
           expect(unsolicited.location.href).toBe(
@@ -889,20 +941,25 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
           );
           // The unsolicited assertion itself signed no one in.
           expect(unsolicited.current).toBeNull();
-          expect(await userByEmail(person.mail ?? "")).toBeNull();
-          expect(await providerAccounts(fixture)).toEqual([]);
+          expect(
+            await rootDb
+              .select({ id: session.id })
+              .from(session)
+              .where(eq(session.ssoProviderId, fixture.provider.id)),
+          ).toEqual(sessionsBefore);
 
           // The page starts the provider's sign-in without a click.
+          const browser = [before.crossSiteCookies, unsolicited.cookieHeader]
+            .filter((cookies) => cookies !== "")
+            .join("; ");
           const started = await startSamlSignIn(fixture, SIGN_IN_PAGE_RETURN, {
-            cookieHeader: unsolicited.cookieHeader,
+            cookieHeader: browser,
             providerStart: true,
           });
           const signedIn = await postToAcs(fixture, {
             samlResponse: respondTo(fixture, started, entraAssertion(person)),
             relayState: started.relayState,
-            cookieHeader: [unsolicited.cookieHeader, started.cookieHeader].join(
-              "; ",
-            ),
+            cookieHeader: [browser, started.cookieHeader].join("; "),
             address: started.address,
           });
           expect(signedIn.location.searchParams.get("error")).toBeNull();
@@ -923,15 +980,17 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         const fixture = await samlFixture("idp-start-loop", "jit_active");
         try {
           const person = directoryUser(`ada-${unique()}@${fixture.domain}`);
+          const before = await signInFromButton(fixture, person);
           const first = await postUnsolicited(
             acsUrlOf(fixture),
             unsolicitedResponse(fixture, entraAssertion(person)),
+            before.crossSiteCookies,
           );
           expect(first.location.searchParams.get("ssoStart")).toBe("provider");
           const second = await postUnsolicited(
             acsUrlOf(fixture),
             unsolicitedResponse(fixture, entraAssertion(person)),
-            first.cookieHeader,
+            [before.crossSiteCookies, first.cookieHeader].join("; "),
           );
           expect(second.status).toBe(302);
           expect(second.location.origin).toBe(new URL(env.FRONTEND_URL).origin);
@@ -941,7 +1000,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             error: "sso_browser_mismatch",
           });
           expect(second.current).toBeNull();
-          expect(await providerAccounts(fixture)).toEqual([]);
+          expect(await providerAccounts(fixture)).toHaveLength(1);
         } finally {
           await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
         }

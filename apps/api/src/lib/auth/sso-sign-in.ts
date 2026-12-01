@@ -481,15 +481,29 @@ const SSO_PROVIDER_START_COOKIE = "sso_provider_start";
 const SSO_PROVIDER_START_MAX_AGE_SECONDS = 300;
 
 /**
- * Better Auth's cookie overrides for SSO: the SAML RelayState and provider
- * start cookies are SameSite=None, so the identity provider's form post to
- * the assertion consumer carries them.
+ * The cookie a completed SAML sign-in leaves, signed with its provider id:
+ * the person chose that provider in this browser before. Only then does an
+ * identity-provider-started sign-in start here without a click; elsewhere it
+ * lands on the provider's sign-in button, because a signed response from an
+ * identity provider proves nothing about what this browser's user wants.
+ */
+const SSO_PROVIDER_SIGNED_IN_COOKIE = "sso_provider_signed_in";
+/** Browsers cap a cookie's lifetime at 400 days. */
+const SSO_PROVIDER_SIGNED_IN_MAX_AGE_SECONDS = 400 * 24 * 60 * 60;
+
+/**
+ * Better Auth's cookie overrides for SSO: the SAML RelayState, provider start
+ * and provider signed-in cookies are SameSite=None, so the identity
+ * provider's form post to the assertion consumer carries them.
  */
 export const SSO_COOKIE_OVERRIDES = {
   [SAML_RELAY_STATE_COOKIE]: {
     attributes: { sameSite: "none", secure: true, httpOnly: true },
   },
   [SSO_PROVIDER_START_COOKIE]: {
+    attributes: { sameSite: "none", secure: true, httpOnly: true },
+  },
+  [SSO_PROVIDER_SIGNED_IN_COOKIE]: {
     attributes: { sameSite: "none", secure: true, httpOnly: true },
   },
 } as const satisfies NonNullable<
@@ -545,8 +559,8 @@ const postedResponseKind = (
  * - One that answers no request at all (no `InResponseTo`, the identity
  *   provider started the sign-in) goes on to the plugin too, which verifies
  *   it and refuses it as unsolicited: it never signs anyone in, and
- *   {@link restartProviderStartedSignIn} sends the browser to start a sign-in
- *   here instead.
+ *   {@link restartProviderStartedSignIn} sends the browser to that
+ *   provider's sign-in here instead.
  * - Any other post (it answers a request this browser did not start, cannot
  *   be read, or names no SAML provider) returns to the web sign-in page with
  *   `sso_browser_mismatch`, offering a known provider's sign-in again.
@@ -609,15 +623,18 @@ const isSamlProvider = async (
 
 /**
  * A response the identity provider started, which the plugin verified and
- * refused as unsolicited, sends the browser to start that provider's sign-in
- * here, once: the person is signed in at the identity provider, so the round
- * trip needs no prompt. If the provider answers that with another unsolicited
- * response, the page shows `sso_browser_mismatch` with the provider's sign-in
- * button instead of starting again. The redirect only ever names this app's
- * own sign-in page and the provider in the path. It is a 302 like every
- * assertion consumer redirect: Better Auth keeps the endpoint's status when an
- * after hook replaces its response, and browsers follow a 302 to a POST with
- * a GET.
+ * refused as unsolicited, lands on that provider's sign-in page here instead
+ * of an error. In a browser that completed a sign-in with that provider
+ * before, the page starts the provider's sign-in at once, and the person,
+ * signed in at the identity provider, needs no prompt; anywhere else it shows
+ * the provider's sign-in button, so an identity provider cannot sign a
+ * browser into an account its user did not choose. If the provider answers
+ * the automatic start with another unsolicited response, the page shows
+ * `sso_browser_mismatch` with the button instead of starting again. The
+ * redirect only ever names this app's own sign-in page and the provider in
+ * the path. It is a 302 like every assertion consumer redirect: Better Auth
+ * keeps the endpoint's status when an after hook replaces its response, and
+ * browsers follow a 302 to a POST with a GET.
  */
 const restartProviderStartedSignIn = createAuthMiddleware(async (ctx) => {
   const returned: unknown = await Promise.resolve(ctx.context.returned);
@@ -629,32 +646,62 @@ const restartProviderStartedSignIn = createAuthMiddleware(async (ctx) => {
   if (location === null) {
     return;
   }
-  const cookie = ctx.context.createAuthCookie(SSO_PROVIDER_START_COOKIE, {
+  const providerId =
+    ssoCallbackProviderId(ctx) ??
+    panic("an assertion consumer names its provider");
+  const startCookie = ctx.context.createAuthCookie(SSO_PROVIDER_START_COOKIE, {
     maxAge: SSO_PROVIDER_START_MAX_AGE_SECONDS,
   });
-  const started = await ctx.getSignedCookie(cookie.name, ctx.context.secret);
+  const started = await ctx.getSignedCookie(
+    startCookie.name,
+    ctx.context.secret,
+  );
+  const signedInCookie = ctx.context.createAuthCookie(
+    SSO_PROVIDER_SIGNED_IN_COOKIE,
+    { maxAge: SSO_PROVIDER_SIGNED_IN_MAX_AGE_SECONDS },
+  );
   const error = new URL(location, "https://relative.invalid").searchParams.get(
     "error",
   );
   if (error !== SAML_UNSOLICITED_RESPONSE) {
-    // The restarted sign-in came back: the next tile click starts afresh.
-    if (error === null && started !== null) {
-      ctx.setCookie(cookie.name, "", { ...cookie.attributes, maxAge: 0 });
+    if (error === null) {
+      // A completed sign-in: remember the provider in this browser, and let
+      // the next click on the tile start afresh.
+      await ctx.setSignedCookie(
+        signedInCookie.name,
+        providerId,
+        ctx.context.secret,
+        signedInCookie.attributes,
+      );
+      if (started !== null) {
+        ctx.setCookie(startCookie.name, "", {
+          ...startCookie.attributes,
+          maxAge: 0,
+        });
+      }
     }
     return;
   }
-  const providerId =
-    ssoCallbackProviderId(ctx) ??
-    panic("an assertion consumer names its provider");
+  const signedInBefore =
+    (await ctx.getSignedCookie(signedInCookie.name, ctx.context.secret)) ===
+    providerId;
+  if (!signedInBefore) {
+    throw ctx.redirect(
+      ssoLaunchUrl({ origin: env.FRONTEND_URL, providerId }).toString(),
+    );
+  }
   if (started === providerId) {
-    ctx.setCookie(cookie.name, "", { ...cookie.attributes, maxAge: 0 });
+    ctx.setCookie(startCookie.name, "", {
+      ...startCookie.attributes,
+      maxAge: 0,
+    });
     throw ctx.redirect(browserMismatchUrl(providerId));
   }
   await ctx.setSignedCookie(
-    cookie.name,
+    startCookie.name,
     providerId,
     ctx.context.secret,
-    cookie.attributes,
+    startCookie.attributes,
   );
   throw ctx.redirect(
     ssoProviderStartUrl({ origin: env.FRONTEND_URL, providerId }).toString(),
