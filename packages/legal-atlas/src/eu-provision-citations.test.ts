@@ -1048,3 +1048,23 @@ test("an explicitly named historical EU issuer supplies legacy era evidence", ()
     ).at(0)?.act.celex,
   ).toBe("31999R2016");
 });
+
+test.each([
+  "Regulation (EU) 2019/12. Domestic law: Article 2, Article 3 and Article 4 of Regulation 2019/12.",
+  "Regulation (EU) 2019/12. National Regulation 2019/12: Articles 2, 3 and 4.",
+])(
+  "a national same-number instrument never inherits EU identity for an article list in %s",
+  (text) => {
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+    const instruments = inspectEuInstrumentReferences(text);
+    expect(
+      instruments.filter((item) => item.status === "resolved"),
+    ).toHaveLength(1);
+    expect(instruments).toContainEqual(
+      expect.objectContaining({
+        status: "unbound",
+        reason: "contradictory-instrument-context",
+      }),
+    );
+  },
+);

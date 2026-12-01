@@ -185,19 +185,22 @@ export const parseEuWorkIdentifier = (raw: string): EuActIdentity | null => {
   );
   const year = match?.groups?.["year"];
   const number = match?.groups?.["number"];
+  if (year === undefined || number === undefined) {
+    return null;
+  }
+  const parsedYear = Number(year);
+  const parsedNumber = Number(number);
   if (
-    year === undefined ||
-    number === undefined ||
-    Number(year) < 1950 ||
-    Number(year) > Temporal.Now.plainDateISO("UTC").year ||
-    Number(number) === 0
+    parsedYear < 1950 ||
+    parsedYear > Temporal.Now.plainDateISO("UTC").year ||
+    parsedNumber === 0
   ) {
     return null;
   }
   return actIdentity(
     match?.groups?.["kind"] === "L" ? "directive" : "regulation",
-    Number(year),
-    Number(number),
+    parsedYear,
+    parsedNumber,
   );
 };
 
