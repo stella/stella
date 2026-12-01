@@ -108,7 +108,10 @@ describe("site matter rules", () => {
       "portal.xn--bcher-kva.invalid",
     ]) {
       expect(
-        prepareMatterRuleMatcher(rules, () => true)({ ...evidence, browserHost }),
+        prepareMatterRuleMatcher(
+          rules,
+          () => true,
+        )({ ...evidence, browserHost }),
       ).toMatchObject({ type: "matched", rule: { matterId: "a" } });
     }
     for (const browserHost of [
@@ -117,7 +120,10 @@ describe("site matter rules", () => {
       null,
     ]) {
       expect(
-        prepareMatterRuleMatcher(rules, () => true)({ ...evidence, browserHost }),
+        prepareMatterRuleMatcher(
+          rules,
+          () => true,
+        )({ ...evidence, browserHost }),
       ).toEqual({ type: "none" });
     }
   });
