@@ -16,6 +16,7 @@ import {
   queryPerfDatabaseName,
   type QueryPerfProfileId,
 } from "./profiles";
+import { disableAutovacuum } from "./seeded-tables";
 import {
   QUERY_PERF_CONNECTION_SETTINGS,
   QUERY_PERF_DIAGNOSTIC_CONNECTION_SETTINGS,
@@ -265,6 +266,10 @@ export const withQueryPerfFixture = async <T>({
               connection: QUERY_PERF_CONNECTION_SETTINGS,
             });
             try {
+              await deadline.run(
+                "disable autovacuum",
+                async () => await disableAutovacuum(db),
+              );
               return await deadline.run(
                 "profile",
                 async () => await run(db, deadline, fixture.openClient),
