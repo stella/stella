@@ -158,7 +158,7 @@ const UNOWNED_FAILURES = [
 // A member route is a tenant action, so the admission boundary decides it.
 const memberRoute: RouteDefinition = {
   access: "member",
-  config: {},
+  config: { effect: "read" },
   run: async () => await Promise.resolve({ value: "served" }),
 };
 

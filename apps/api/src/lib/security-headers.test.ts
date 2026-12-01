@@ -48,7 +48,7 @@ const definition = (
   cache?: RouteCachePolicy,
 ): RouteDefinition => ({
   access: "public",
-  config: {},
+  config: { effect: "read" },
   ...(cache === undefined ? {} : { cache }),
   run: async (request) => await answer(request),
 });

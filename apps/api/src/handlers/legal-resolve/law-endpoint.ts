@@ -28,7 +28,6 @@ type LawRouteHandlerOptions = {
 };
 
 const lawConfig = {
-  effect: "read",
   ...legalResolveBaseConfig,
   contract: "patch",
   query: v.object({

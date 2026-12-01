@@ -19,6 +19,7 @@ export const organizationScopeRejected: RejectedSessionConfig<
 > = true;
 
 export const declaredAccountScope = {
+  effect: "write",
   accountAccess: "account-control",
   contract: "patch",
   access: "write",

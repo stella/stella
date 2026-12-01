@@ -736,7 +736,7 @@ test("safe handlers group plain errors by declared route across source-line move
         "/first/:entityId": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async ({ ctx, route }) =>
               await first.handler({
                 ...createContext(first, safeDb),
@@ -748,7 +748,7 @@ test("safe handlers group plain errors by declared route across source-line move
         "/second/:entityId": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async ({ ctx, route }) =>
               await second.handler({
                 ...createContext(second, safeDb),
@@ -833,7 +833,7 @@ test("safe handlers preserve request scope through shared helpers and detached r
         "/first/:id": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async ({ ctx, route }) =>
               await endpoint.handler({
                 ...createContext(endpoint, safeDb),
@@ -845,7 +845,7 @@ test("safe handlers preserve request scope through shared helpers and detached r
         "/second/:id": {
           GET: {
             access: "public",
-            config: {},
+            config: { effect: "read" },
             run: async ({ ctx, route }) =>
               await endpoint.handler({
                 ...createContext(endpoint, safeDb),

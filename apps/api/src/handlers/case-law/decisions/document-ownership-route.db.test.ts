@@ -104,8 +104,8 @@ if (!databaseUrl || !enabled) {
           },
         };
         const definition = createSafePublicSubjectFollowUpHandler({
-          effect: "read",
           config: {
+            effect: "read",
             contract: "patch",
             accountAccess: ACCOUNT_ACCESS.sandbox,
             mcp: { type: "internal", reason: "public_indexing" },

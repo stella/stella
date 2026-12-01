@@ -238,7 +238,7 @@ describe("finite HTTP action admission", () => {
         );
         const action: RouteDefinition = {
           access: "public",
-          config: {},
+          config: { effect: "read" },
           run: async ({ ctx }) => {
             const { set } = ctx;
             set.headers["access-control-allow-origin"] = "https://example.test";
@@ -654,7 +654,9 @@ describe("finite HTTP action admission", () => {
       );
       expect(
         await endpoint.handler(asTestRaw(context(controller.signal))),
-      ).toMatchObject({ code: 400 });
+      ).toMatchObject({
+        code: 400,
+      });
       expect(calls).toBe(0);
       expect(deps.counts()).toEqual({ acquisitions: 1, releases: 1 });
     });
@@ -724,7 +726,9 @@ describe("finite HTTP action admission", () => {
         );
         expect(
           await endpoint.handler(asTestRaw(context(controller.signal))),
-        ).toMatchObject({ code: 400 });
+        ).toMatchObject({
+          code: 400,
+        });
         expect(calls).toBe(0);
         expect(deps.counts()).toEqual({ acquisitions: 1, releases: 1 });
       });

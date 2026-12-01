@@ -58,7 +58,10 @@ const failing = (message: string) =>
     throw new TypeError(message);
   });
 
-const NAMED_BODY = { effect: "write", body: v.object({ name: v.string() }) };
+const NAMED_BODY = {
+  effect: "write",
+  body: v.object({ name: v.string() }),
+} as const;
 
 /**
  * Serve `table` on a real `Bun.serve` with the limiters as app-wide stages,

@@ -26,7 +26,6 @@ type DecisionRouteHandlerOptions = {
 };
 
 const decisionConfig = {
-  effect: "read",
   ...legalResolveBaseConfig,
   contract: "patch",
   query: v.object({

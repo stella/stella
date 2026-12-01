@@ -700,7 +700,7 @@ describe("the request lifecycle", () => {
       // caller check, so only the admission boundary decides.
       const connections: RouteDefinition = {
         access: "member",
-        config: {},
+        config: { effect: "read" },
         run: async () => await Promise.resolve({ value: "é".repeat(300) }),
       };
       const server = serve(

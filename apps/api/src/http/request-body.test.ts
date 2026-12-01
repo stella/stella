@@ -128,7 +128,7 @@ describe("bounded request bodies", () => {
         "/v1/action": {
           POST: {
             access: "public",
-            config: {},
+            config: { effect: "write" },
             run: async ({ ctx }) => {
               const bounded = await reframeBoundedRequest(ctx.request, 1024);
               if (Result.isError(bounded)) {

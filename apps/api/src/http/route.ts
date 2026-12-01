@@ -50,9 +50,9 @@ type WireSchema<TInput> = StandardSchemaV1<TInput, unknown>;
  * - `read`: answers from stored state and changes none of it.
  * - `write`: may change stored state.
  */
-export const ROUTE_EFFECTS = ["read", "write"] as const;
+const ROUTE_EFFECTS = ["read", "write"] as const;
 
-export type RouteEffect = (typeof ROUTE_EFFECTS)[number];
+type RouteEffect = (typeof ROUTE_EFFECTS)[number];
 
 export type RouteConfig = {
   readonly effect: RouteEffect;

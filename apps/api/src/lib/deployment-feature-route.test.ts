@@ -62,13 +62,14 @@ const gateFor = (enabled: boolean) =>
   deploymentFeatureGate(FLAG, { isEnabled: () => enabled });
 
 const strictQuery = {
+  effect: "read",
   query: v.object({ q: v.pipe(v.string(), v.minLength(1)) }),
 } satisfies RouteConfig;
 
 describe("deploymentFeatureGate", () => {
   test("returns 404 without executing a disabled route", async () => {
     let executed = false;
-    const server = serveGated(gateFor(false), {}, () => {
+    const server = serveGated(gateFor(false), { effect: "read" }, () => {
       executed = true;
     });
 
@@ -79,7 +80,7 @@ describe("deploymentFeatureGate", () => {
   });
 
   test("answers a disabled route exactly as an absent one", async () => {
-    const server = serveGated(gateFor(false), {});
+    const server = serveGated(gateFor(false), { effect: "read" });
 
     const disabled = await server.fetch("http://localhost/feature");
     const absent = await server.fetch("http://localhost/nowhere");
@@ -117,7 +118,7 @@ describe("deploymentFeatureGate", () => {
           return enabled;
         },
       }),
-      {},
+      { effect: "read" },
     );
     expect(reads).toBe(0);
 

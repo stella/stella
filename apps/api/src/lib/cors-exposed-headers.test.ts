@@ -30,7 +30,7 @@ const server = serveForTest(
       "/download": {
         GET: {
           access: "public",
-          config: {},
+          config: { effect: "read" },
           run: async () =>
             await Promise.resolve(
               new Response("document", {
@@ -45,7 +45,7 @@ const server = serveForTest(
       "/challenge": {
         GET: {
           access: "public",
-          config: {},
+          config: { effect: "read" },
           run: async () =>
             await Promise.resolve(
               new Response(null, {

@@ -83,7 +83,9 @@ const serveGet = (
     createHttpApp({
       middleware: [errorBoundary],
       routes: routes({
-        [path]: { GET: { access: "public", config: {}, run: answer } },
+        [path]: {
+          GET: { access: "public", config: { effect: "read" }, run: answer },
+        },
       }),
     }),
   );
