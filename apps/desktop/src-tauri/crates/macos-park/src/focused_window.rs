@@ -48,6 +48,9 @@ const SECURE_TEXT_FIELD: &str = "AXSecureTextField";
 pub struct FocusedWindowDetails {
   pub window_title: Option<String>,
   pub document: Option<String>,
+  /// The window's `AXIdentifier`, only when the caller asked for it. Arc
+  /// names its private windows there and not in the title.
+  pub window_identifier: Option<String>,
 }
 
 pub fn accessibility_trusted() -> bool {
@@ -152,6 +155,41 @@ fn string_attribute(element: &CFType, name: &str) -> Result<Option<String>, ()> 
   Ok(Some(string.to_string()))
 }
 
+/// A string attribute the element may not have: `Ok(None)` when it has
+/// none, `Err` when the read failed (a timeout, a closed window) or the
+/// value is oversized, so a caller can withhold what it cannot vouch for.
+fn optional_string_attribute(
+  element: &CFType,
+  name: &str,
+) -> Result<Option<String>, ()> {
+  let cf_name = CFString::new(name);
+  let mut value = ptr::null();
+  // SAFETY: The live AX element and CFString remain owned during the call;
+  // the output points to stack storage. Successful Copy results are retained.
+  let status = unsafe {
+    AXUIElementCopyAttributeValue(
+      element.as_CFTypeRef(),
+      cf_name.as_concrete_TypeRef(),
+      &mut value,
+    )
+  };
+  match status {
+    AX_SUCCESS => {
+      let Some(string) =
+        owned_type(value).and_then(|value| value.downcast::<CFString>())
+      else {
+        return Ok(None);
+      };
+      if string.char_len() > MAX_ATTRIBUTE_UTF16_UNITS {
+        return Err(());
+      }
+      Ok(Some(string.to_string()))
+    }
+    AX_ATTRIBUTE_UNSUPPORTED | AX_NO_VALUE => Ok(None),
+    _ => Err(()),
+  }
+}
+
 fn local_document_path(value: &str) -> Option<String> {
   // Only local file authorities are accepted, including percent-encoded paths.
   let remainder = value.strip_prefix("file://")?;
@@ -180,8 +218,14 @@ fn local_document_path(value: &str) -> Option<String> {
 }
 
 /// Reads one focused window without prompting or logging captured values.
-/// A focus change during the bounded reads discards the observation.
-pub fn focused_window_details(pid: i32) -> Option<FocusedWindowDetails> {
+/// A focus change during the bounded reads discards the observation. With
+/// `read_identifier` the window's `AXIdentifier` is read too, under the
+/// same per-element timeout as the title. A window without one is read as
+/// usual; a failed or oversized read of it discards the observation.
+pub fn focused_window_details(
+  pid: i32,
+  read_identifier: bool,
+) -> Option<FocusedWindowDetails> {
   if pid <= 0 || !accessibility_trusted() {
     return None;
   }
@@ -196,12 +240,20 @@ pub fn focused_window_details(pid: i32) -> Option<FocusedWindowDetails> {
   let document = string_attribute(&window, "AXDocument")
     .ok()?
     .and_then(|value| local_document_path(&value));
+  // A private window may be named only here: a failed read withholds the
+  // observation instead of passing the window as an ordinary one.
+  let window_identifier = if read_identifier {
+    optional_string_attribute(&window, "AXIdentifier").ok()?
+  } else {
+    None
+  };
   if window != focused_window(&application)? {
     return None;
   }
   Some(FocusedWindowDetails {
     window_title,
     document,
+    window_identifier,
   })
 }
 

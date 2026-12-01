@@ -775,11 +775,18 @@ struct DetailCaptureApp<'a> {
   name: &'a str,
 }
 
+/// Whether an app's window titles and documents are recorded, and shown
+/// from history: never for a password manager, whose titles name vault
+/// entries.
 fn details_enabled(settings: &ActivitySettings, app: DetailCaptureApp<'_>) -> bool {
+  use crate::activity_details::WindowOwner;
   settings.records_details()
     && !is_excluded(&settings.app_name_only_apps, app.identifier)
-    && (!crate::activity_details::is_browser(app.identifier, app.name)
-      || settings.records_browser_titles(app.identifier))
+    && match WindowOwner::of(app.identifier, app.name) {
+      WindowOwner::Browser => settings.records_browser_titles(app.identifier),
+      WindowOwner::PasswordManager => false,
+      WindowOwner::Other => true,
+    }
 }
 
 static MONOTONIC_EPOCH: OnceLock<Instant> = OnceLock::new();
@@ -1834,7 +1841,11 @@ impl ActivityManager {
             name: &name,
           },
         ) {
-          crate::activity_details::sanitized_details(window_title, None)
+          crate::activity_details::sanitized_details(
+            crate::activity_details::WindowOwner::of(&identifier, &name),
+            window_title,
+            None,
+          )
         } else {
           WindowDetails::default()
         };
@@ -1884,7 +1895,11 @@ impl ActivityManager {
           },
         );
         let details = if include_details {
-          crate::activity_details::sanitized_details(window_title, document)
+          crate::activity_details::sanitized_details(
+            crate::activity_details::WindowOwner::of(&identifier, &name),
+            window_title,
+            document,
+          )
         } else {
           WindowDetails::default()
         };
@@ -3578,6 +3593,16 @@ pub fn flush_on_exit(app: &AppHandle) {
   }
 }
 
+/// The lock, screen saver or sign-in screen in front: waking the screen or
+/// typing a password there is time away with the screen locked, never time
+/// in an app.
+fn lock_screen_observation(identifier: &str, idle: Duration) -> Option<Observation> {
+  crate::activity_details::is_lock_screen(identifier).then_some(Observation::Idle {
+    idle,
+    display: GapDisplay::Locked,
+  })
+}
+
 fn observe_now(
   app: &AppHandle,
   idle: Duration,
@@ -3598,6 +3623,9 @@ fn observe_now(
     .identifier
     .clone()
     .unwrap_or_else(|| foreground.name.clone());
+  if let Some(away) = lock_screen_observation(&identifier, idle) {
+    return away;
+  }
   if !is_excluded(&settings.excluded_apps, &identifier) {
     crate::foreground_app_visual::foreground_app_visual(&foreground);
   }
@@ -5058,6 +5086,49 @@ mod tests {
         );
         assert_eq!(recorded[0].document.is_some(), capture && !app_name_only);
       }
+    }
+  }
+
+  #[test]
+  fn password_managers_record_and_show_their_app_name_only() {
+    for identifier in ["com.1password.1password", "1password.exe"] {
+      let mut manager = recording_manager();
+      manager.set_capture_details(true, at(0)).unwrap();
+      // Recorded before password managers were known: kept, never shown.
+      let date = local_date(at(0));
+      manager.days.entry(date).or_default().push(ActivitySegment {
+        app_identifier: identifier.into(),
+        app_name: "1Password".into(),
+        window_title: Some("Bank - login".into()),
+        document: None,
+        matter_id: None,
+        call: false,
+        start: at(0),
+        end: at(5),
+      });
+      manager.observe(at(10), active_details(identifier));
+      manager.observe(at(15), active_details(identifier));
+      manager.observe(at(20), Observation::Unattributed);
+
+      let recorded = manager.days.values().flatten().collect::<Vec<_>>();
+      assert_eq!(recorded.len(), 2, "{identifier}");
+      assert_eq!(recorded[0].window_title.as_deref(), Some("Bank - login"));
+      assert_eq!(recorded[1].window_title, None, "{identifier}");
+      assert_eq!(recorded[1].document, None, "{identifier}");
+      let snapshot = manager.day_snapshot(
+        date,
+        at(20),
+        &ActivityCaller::for_account_test(1, "fixture"),
+        0,
+        ActivityDetailsAccess::Ready,
+      );
+      assert!(
+        snapshot
+          .segments
+          .iter()
+          .all(|segment| segment.window_title.is_none() && segment.document.is_none()),
+        "{identifier}"
+      );
     }
   }
 
@@ -7769,6 +7840,52 @@ mod tests {
         )
       })
       .collect()
+  }
+
+  #[test]
+  fn input_on_the_lock_screen_is_time_away_on_both_platforms() {
+    for lock_screen in ["com.apple.loginwindow", "LockApp.exe", "LogonUI.exe"] {
+      let mut manager = recording_manager();
+      for second in (0..=100).step_by(5) {
+        active_at(&mut manager, second);
+      }
+      // Locked at 100 s; from 650 s the member wakes the screen and types a
+      // password, so input is fresh while the lock screen is in front.
+      for second in (105..=700).step_by(5) {
+        let last_input = if second < 650 { 100 } else { second };
+        let idle = Duration::from_secs(u64::try_from(second - last_input).unwrap());
+        let observation = lock_screen_observation(lock_screen, idle).unwrap();
+        sample_gap_at(
+          &mut manager,
+          at(second),
+          monotonic_at(second),
+          idle,
+          observation,
+        );
+      }
+      active_at(&mut manager, 705);
+
+      // Word before the lock, nothing on the lock screen, Word again after.
+      assert_eq!(
+        segments(&manager),
+        [("word".into(), 0, 100)],
+        "{lock_screen}"
+      );
+      assert_eq!(
+        manager
+          .open
+          .as_ref()
+          .map(|open| (open.segment.app_identifier.as_str(), open.segment.start)),
+        Some(("word", at(705))),
+        "{lock_screen}"
+      );
+      assert_eq!(
+        gaps(&manager),
+        [(100, 705, GapEnd::Input, GapDisplay::Locked)],
+        "{lock_screen}"
+      );
+    }
+    assert!(lock_screen_observation("com.microsoft.Word", Duration::ZERO).is_none());
   }
 
   #[test]
