@@ -45,7 +45,11 @@ const PARALEGAL = {
   },
 };
 
-type Organization = { members: (typeof ASSOCIATE)[] } | null;
+type OrganizationMember = {
+  userId: string;
+  user: { email: string; image: string | null; name: string };
+};
+type Organization = { members: OrganizationMember[] } | null;
 type Shares = {
   participants: { userId: string; name: string; email: string }[];
   matterShare: { workspaceId: string } | null;

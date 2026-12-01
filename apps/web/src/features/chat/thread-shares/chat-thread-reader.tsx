@@ -33,7 +33,7 @@ import { detached } from "@/lib/detached";
 import { notifyUserError } from "@/lib/errors/user-toast";
 
 /** A person a shared thread names, as an avatar: their face, or a former member's. */
-export const ChatThreadPersonAvatar = ({
+const ChatThreadPersonAvatar = ({
   person,
   className,
 }: {

@@ -656,6 +656,13 @@ test("the chat header has no history button of its own: the title's switcher rea
   expect(unexpected).toEqual([]);
 });
 
+const QUESTION_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000c1",
+);
+const ANSWER_ID = toSafeId<"chatMessage">(
+  "00000000-0000-7000-8000-0000000000c2",
+);
+
 const OWNER_PERSON = {
   type: "member" as const,
   id: "00000000-0000-7000-8000-0000000000b1",
@@ -680,11 +687,11 @@ const sharedThread = (via: "member" | "matter") =>
       owner: OWNER_PERSON,
       authors: [
         {
-          messageId: "00000000-0000-7000-8000-0000000000c1",
+          messageId: QUESTION_ID,
           author: OWNER_PERSON,
         },
         {
-          messageId: "00000000-0000-7000-8000-0000000000c2",
+          messageId: ANSWER_ID,
           author: OWNER_PERSON,
         },
       ],
@@ -693,7 +700,9 @@ const sharedThread = (via: "member" | "matter") =>
     messages: [
       {
         createdAt: "2026-10-10T12:00:00.000Z",
-        id: "00000000-0000-7000-8000-0000000000c1",
+        edited: false,
+        id: QUESTION_ID,
+        revision: 0,
         parts: [
           { content: "Which clauses does the lease cover?", type: "text" },
         ],
@@ -701,7 +710,9 @@ const sharedThread = (via: "member" | "matter") =>
       },
       {
         createdAt: "2026-10-10T12:00:01.000Z",
-        id: "00000000-0000-7000-8000-0000000000c2",
+        edited: false,
+        id: ANSWER_ID,
+        revision: 0,
         parts: [{ content: ANSWER, type: "text" }],
         role: "assistant",
       },

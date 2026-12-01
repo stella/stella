@@ -20,8 +20,7 @@ import { unwrapApiResponse } from "@/lib/errors/api";
 import { toSafeId } from "@/lib/safe-id";
 
 /** The only role a share holds in this version: the colleague reads. */
-export const CHAT_THREAD_SHARE_ROLE =
-  "view" satisfies ChatThreadParticipantRole;
+const CHAT_THREAD_SHARE_ROLE = "view" satisfies ChatThreadParticipantRole;
 
 const shareRoutes = (threadRef: ChatThreadRef) =>
   api.chat.threads({ threadId: toSafeId<"chatThread">(threadRef.threadId) })

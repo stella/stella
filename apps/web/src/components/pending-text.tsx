@@ -173,6 +173,7 @@ type PendingTextMessageKey =
   | "chat.landing.skills"
   | "chat.newChat"
   | "chat.placeholder"
+  | "chat.share.action"
   | "clauses.allClauses"
   | "clauses.createClause"
   | "clauses.export"

@@ -192,9 +192,10 @@ const renderDialog = (threadRef: ThreadRef) => {
     invitations: [],
     members: [OWNER, ASSOCIATE, PARALEGAL].map((member) => ({
       createdAt: joinedAt,
+      billingAccess: false,
       id: `membership-${member.userId}`,
       organizationId: ORGANIZATION_ID,
-      role: "member",
+      role: "member" as const,
       userId: member.userId,
       user: { id: member.userId, ...member.user },
     })),
