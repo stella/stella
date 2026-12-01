@@ -145,7 +145,9 @@ const measureWrite = async (
     tx: Pick<GatedTestDb, "execute" | "insert" | "update">,
   ) => Promise<unknown>,
 ) => {
-  let measured: { blocks: number; ms: number } | null = null;
+  const measured: { value: { blocks: number; ms: number } | null } = {
+    value: null,
+  };
   await database
     .transaction(async (tx) => {
       for (const statement of DISABLED_FOR[calendar]) {
@@ -156,7 +158,10 @@ const measureWrite = async (
       const started = await databaseClock(tx);
       await write(tx);
       const ms = (await databaseClock(tx)) - started;
-      measured = { blocks: (await transactionBlocks(tx)) - before, ms };
+      measured.value = {
+        blocks: (await transactionBlocks(tx)) - before,
+        ms,
+      };
       throw new RolledBackError();
     })
     .catch((error: unknown) => {
@@ -164,7 +169,7 @@ const measureWrite = async (
         throw error;
       }
     });
-  return measured ?? panic("The write was not measured");
+  return measured.value ?? panic("The write was not measured");
 };
 
 /** The cheaper of two runs: the first warms what the second reuses. */

@@ -60,12 +60,13 @@ const REDACTED_AT = new Date("2026-01-01T00:00:00.000Z");
 
 const openSourceId = createSafeId<"caseLawSource">();
 const withheldSourceId = createSafeId<"caseLawSource">();
-const withheldDescriptor = (allowsRedistribution: boolean) => ({
-  allowsDerivedAi: false,
-  allowsRedistribution,
-  attribution: null,
-  license: "restricted",
-});
+const withheldDescriptor = (allowsRedistribution: boolean) =>
+  ({
+    allowsDerivedAi: false,
+    allowsRedistribution,
+    attribution: null,
+    license: "restricted",
+  }) as const;
 
 let client: PGlite;
 let db: ReturnType<typeof drizzle>;
