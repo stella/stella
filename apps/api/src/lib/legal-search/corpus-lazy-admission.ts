@@ -1,5 +1,3 @@
-import { panic } from "better-result";
-
 import { byScoreThenId, type RankedHit } from "./rerank";
 
 /**
@@ -11,6 +9,12 @@ export type CorpusRankingDemand = {
   /** Entries past the page cursor the scan reads: the page and one more. */
   size: number;
   settles: (prefix: readonly RankedHit[]) => boolean;
+  /**
+   * Whether a candidate reaching this key would sit at or above the page
+   * cursor: a deep page must determine those too before its own entries.
+   * Absent on a first page.
+   */
+  ahead?: ((upper: { id: string; score: number }) => boolean) | undefined;
 };
 
 /** Probes per ranking at most: two sized chunks, then everything left. */
@@ -18,9 +22,17 @@ export const LAZY_ADMISSION_MAX_PROBES = 3;
 const FIRST_CHUNK_FLOOR = 32;
 const CHUNK_GROWTH = 4;
 
-/** How many unknown candidates the probe with this index reads. */
-const chunkSize = (demand: CorpusRankingDemand, probe: number): number => {
-  const first = Math.max(FIRST_CHUNK_FLOOR, 2 * demand.size);
+/**
+ * How many unknown candidates the probe with this index reads. The first is
+ * sized by what the page needs: twice its entries, plus every candidate that
+ * could rank above its cursor.
+ */
+const chunkSize = (
+  demand: CorpusRankingDemand,
+  probe: number,
+  ahead: number,
+): number => {
+  const first = Math.max(FIRST_CHUNK_FLOOR, 2 * demand.size + ahead);
   switch (probe) {
     case 0:
       return first;
@@ -60,6 +72,11 @@ type LazyAdmission = {
   /** Entries the eager ranking holds: known exactly when complete. */
   units: { min: number; max: number };
   probes: number;
+  /**
+   * The probes ran out with candidates still unknown, which a probe that
+   * learns every id it reads never leaves: the caller reads the rest.
+   */
+  exhausted: boolean;
 };
 
 /** Ranks before `candidate` were it to reach its upper score. */
@@ -87,6 +104,7 @@ export const admitLazily = async ({
   rankKnown,
   demand,
 }: LazyAdmissionOptions): Promise<LazyAdmission> => {
+  let ahead = 0;
   for (let probes = 0; ; probes += 1) {
     const unknown = candidateIds
       .filter((id) => !isKnown(id))
@@ -103,6 +121,7 @@ export const admitLazily = async ({
         complete: true,
         units: { min: ranked.length, max: ranked.length },
         probes,
+        exhausted: false,
       };
     }
     const determined = ranked.findIndex((hit) => !beats(hit, highest));
@@ -114,14 +133,25 @@ export const admitLazily = async ({
         // Every unknown candidate may add one entry, and none removes one.
         units: { min: ranked.length, max: ranked.length + unknown.length },
         probes,
+        exhausted: false,
       };
     }
     if (probes >= LAZY_ADMISSION_MAX_PROBES) {
-      return panic("Lazy admission left candidates after its last probe");
+      return {
+        ranked: prefix,
+        complete: false,
+        units: { min: ranked.length, max: ranked.length + unknown.length },
+        probes,
+        exhausted: true,
+      };
+    }
+    if (probes === 0 && demand.ahead !== undefined) {
+      const isAhead = demand.ahead;
+      ahead = unknown.filter((upper) => isAhead(upper)).length;
     }
     // await-in-loop: each probe is sized by what the previous one settled.
     await probe(
-      unknown.slice(0, chunkSize(demand, probes)).map(({ id }) => id),
+      unknown.slice(0, chunkSize(demand, probes, ahead)).map(({ id }) => id),
     );
   }
 };

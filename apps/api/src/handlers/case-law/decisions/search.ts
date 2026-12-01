@@ -2756,6 +2756,10 @@ export const rehydrateNamedCaseLawDecisions = async (
   options: RehydrateCaseLawCandidatesOptions & { indexed?: undefined },
 ) => await rehydrateAdmitting("published", options);
 
+/** Logged when lazy admission ran out of probes with candidates unknown. */
+const CASE_LAW_LAZY_ADMISSION_EXHAUSTED_EVENT =
+  "case_law.search.lazy_admission_exhausted";
+
 type ScannedUpperScores = (
   scoreOf: (fields: CorpusIndexHit, lexicalScore: number) => number | null,
 ) => ReadonlyMap<string, number>;
@@ -2930,9 +2934,10 @@ const rehydrateAdmitting = async (
     if (lazy === undefined) {
       await readRows(candidates);
     } else {
-      // The copies known already (earlier rounds, sibling phrasings) rank
-      // without a statement; the rest are probed in rank order until the
-      // page is settled (`admitLazily`).
+      // The copies this search knows already (earlier rounds) rank without a
+      // probe; the rest are probed in rank order until the page is settled
+      // (`admitLazily`). A candidate a sibling phrasing read is still in a
+      // probe's chunk, which the call scope answers without a statement.
       await readRows(
         candidates.filter((candidate) => indexed.servable.has(candidate.id)),
       );
@@ -2948,6 +2953,15 @@ const rehydrateAdmitting = async (
         rankKnown: () => rankHydrated().ranked,
         demand: lazy.demand,
       });
+      if (admitted.exhausted) {
+        // Not reachable while every probe learns the ids it reads; should it
+        // happen, the rest are read as the eager ranking reads them.
+        logger.warn(CASE_LAW_LAZY_ADMISSION_EXHAUSTED_EVENT, {
+          probes: admitted.probes,
+        });
+        await readRows(candidates);
+        return rankHydrated();
+      }
       const ranking = rankHydrated();
       return admitted.complete
         ? ranking

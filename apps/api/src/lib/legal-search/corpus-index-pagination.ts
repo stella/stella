@@ -51,6 +51,7 @@ import type { RankedHit, ScoredCandidate } from "@/api/lib/legal-search/rerank";
 import { corpusIndexReadRefusal } from "@/api/lib/legal-search/search-index-unavailable";
 import { LIMITS } from "@/api/lib/limits";
 import { requestBoundedTimeout } from "@/api/lib/load/request-latency-budget";
+import { logger } from "@/api/lib/observability/logger";
 
 /**
  * The client answers a failed search with a typed `CorpusIndexError` so its
@@ -439,7 +440,11 @@ type ScanPage<TContext> = {
   passageCountById: Map<string, number>;
   /** The ranker's applied revision per id; the page's passages were read from these. */
   revisionById: ReadonlyMap<string, CorpusProjectionRevision>;
-  /** Clause addressing each document's best passage (see `passageClause`). */
+  /**
+   * Clause addressing each document's best passage (see `passageClause`).
+   * Like the passage counts and revisions, it covers the page's ids; under a
+   * partial ranking it holds only the candidates the ranker probed.
+   */
   passageClauseById: Map<string, string>;
   /** Why the scan ended, and so what follows the page. */
   stop: CorpusIndexScanStop;
@@ -1278,6 +1283,10 @@ const pageRankingDemand = (
 ): CorpusRankingDemand => ({
   size: limit + 1,
   settles: (prefix) => windowAfterCursor(prefix, parsedCursor).length > limit,
+  ahead:
+    parsedCursor === null
+      ? undefined
+      : (upper) => !isAfterSearchCursor(upper, parsedCursor),
 });
 
 /**
@@ -1301,17 +1310,28 @@ const scanBudgetDecision = (scanned: number, budget: number): string =>
     Math.min(LIMITS.corpusIndexSearchCandidateLimit, budget - scanned),
   )}`;
 
+/** Logged when a ranker's partial ranking did not settle its page. */
+export const CORPUS_LAZY_RANKING_UNSETTLED_EVENT =
+  "corpus_index.search.lazy_ranking_unsettled";
+
 /**
  * A partial ranking settles only a page with more behind it in its window; a
- * page that ends its window reads the whole ranking (its groups).
+ * page that ends its window reads the whole ranking (its groups). A ranker
+ * that answers otherwise breaks the demand's contract: the page then reads
+ * the whole ranking, which is the answer either way, and says so.
  */
-const requireSettledPage = (
+const partialSettlesPage = (
   ranking: Pick<CorpusIndexRanking<unknown>, "partial">,
   hasMoreInWindow: boolean,
-): void => {
-  if (ranking.partial !== undefined && !hasMoreInWindow) {
-    panic("A partial ranking left the page short of its window");
+): boolean => {
+  if (ranking.partial === undefined || hasMoreInWindow) {
+    return true;
   }
+  logger.warn(CORPUS_LAZY_RANKING_UNSETTLED_EVENT, {
+    unitsMin: ranking.partial.units.min,
+    unitsMax: ranking.partial.units.max,
+  });
+  return false;
 };
 
 /** The units the budget counts: candidates before any ranking, else entries. */
@@ -1515,8 +1535,11 @@ const readWindowPage = async <TContext>({
     ranking = passages.admit(await rankCandidates(candidates, rankingScope));
     windowed = windowAfterCursor(ranking.ranked, parsedCursor);
   }
+  if (!partialSettlesPage(ranking, windowed.length > limit)) {
+    ranking = passages.admit(await rankCandidates(candidates, wholeScope));
+    windowed = windowAfterCursor(ranking.ranked, parsedCursor);
+  }
   const hasMoreInWindow = windowed.length > limit;
-  requireSettledPage(ranking, hasMoreInWindow);
   const pageRanked = hasMoreInWindow ? windowed.slice(0, limit) : windowed;
   // A follow-up request replays this window and can only reach deeper
   // candidates while the window's own budget is not exhausted; past it a

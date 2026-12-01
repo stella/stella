@@ -25,6 +25,10 @@ import type {
 import { resetPublicCaseLawConfigForTesting } from "@/api/lib/case-law/public-case-law-config";
 import type { CaseLawCandidateAdmission } from "@/api/lib/legal-search/case-law-candidate-admission";
 import {
+  CASE_LAW_RANKING_SIGNAL_FIELDS,
+  CITATION_AUTHORITY_BUCKET_MAX,
+} from "@/api/lib/legal-search/case-law-ranking-signals";
+import {
   type CorpusIndexHit,
   getCorpusIndexClient,
 } from "@/api/lib/legal-search/corpus-index-client";
@@ -205,13 +209,18 @@ beforeAll(async () => {
       revision,
     });
     passages.push(...documents);
-    // A superseded copy the index still holds, scored on its own.
-    if (index % 10 === 6) {
+    // A superseded copy the index still holds, scored on its own and written
+    // with another authority than the applied copy: lower on some, higher on
+    // others. Only the highest score over every scanned copy bounds where
+    // the applied one ranks.
+    if (index % 5 === 1) {
       const stale = createSafeId<"corpusIndexProjectionIntent">();
       passages.push(
         ...documents.map((document) => ({
           ...document,
           projection_revision: stale,
+          [CASE_LAW_RANKING_SIGNAL_FIELDS.citationAuthorityBucket]:
+            index % 10 === 1 ? 0 : CITATION_AUTHORITY_BUCKET_MAX,
         })),
       );
     }

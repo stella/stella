@@ -129,6 +129,15 @@ const demandOf = (scenario: Scenario): CorpusRankingDemand => ({
   size: scenario.limit + 1,
   settles: (prefix) =>
     prefix.filter(afterCursor(scenario.cursor)).length > scenario.limit,
+  ahead:
+    scenario.cursor === null
+      ? undefined
+      : (upper) =>
+          !afterCursor(scenario.cursor)({
+            ...upper,
+            lexicalScore: 0,
+            citationAuthority: 0,
+          }),
 });
 
 const runLazy = async (scenario: Scenario) => {
