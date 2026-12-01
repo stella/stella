@@ -1009,7 +1009,8 @@
     },
     "speechBackend": {
       "cpu": "Na procesore",
-      "cpuAfterGpuCrash": "Na procesore: grafická karta pri spúšťaní modelu reči dvakrát spadla. stella ju skúsi znova po ďalšej aktualizácii.",
+      "cpuAfterGpuCrash": "Na procesore: grafická karta dvakrát nedokázala spustiť model reči. stella ju skúsi znova po ďalšej aktualizácii.",
+      "cpuForThisSession": "Na procesore do reštartu aplikácie stella: grafická karta nedokázala spustiť model reči.",
       "gpu": "Na grafickej karte",
       "title": "Kde beží model reči"
     },

@@ -37,7 +37,7 @@ use crate::{
   dictation_focus::{self, FocusTarget, Insertion},
   dictation_format::{AppClass, Segment, Stroke},
   dictation_gesture::DictationId,
-  dictation_gpu::{self, Backend as GpuBackend},
+  dictation_gpu::{self, Backend as GpuBackend, Settled},
   dictation_hold_key::{Action, HoldChoice},
   dictation_input,
   dictation_live::{Ended, Live, Transcribe, Transcription},
@@ -1178,9 +1178,10 @@ fn focused_on_password(app: &AppHandle, pressed: Option<&FocusTarget>) -> bool {
   dictation_focus::in_password_field(now.as_ref().or(pressed))
 }
 
-/// Transcribes on the worker, starting one as needed. A worker that dies
-/// before it answered its first request on the graphics card crashed there
-/// (`dictation_gpu`): the same audio goes to a new worker on the processor.
+/// Transcribes on the worker, starting one as needed. A worker whose first
+/// request on the graphics card died or brought no text failed to start
+/// there (`dictation_gpu`): the same audio goes to a new worker on the
+/// processor.
 fn transcribe(
   worker: &mut Option<Worker>,
   model: &Path,
@@ -1203,23 +1204,27 @@ fn transcribe(
     if first_on_gpu {
       dictation_gpu::before_start();
     }
-    match current.transcribe(model, samples, run) {
-      Ok(response) => {
+    let reply = current
+      .transcribe(model, samples, run)
+      .inspect_err(|error| tracing::warn!(%error, "dictation worker stopped"))
+      .map(|response| match response {
+        Response::Text(text) => Some(text),
+        Response::Failed => None,
+      });
+    match dictation_gpu::settle(first_on_gpu, reply) {
+      Settled::Answer(text) => {
         if first_on_gpu {
           dictation_gpu::started();
         }
-        return match response {
-          Response::Text(text) => Some(text),
-          Response::Failed => None,
-        };
+        return text;
       }
-      Err(error) => {
-        tracing::warn!(%error, "dictation worker stopped");
+      Settled::RetryOnProcessor => {
         *worker = None;
-        if !first_on_gpu {
-          return None;
-        }
-        dictation_gpu::crashed();
+        dictation_gpu::failed_start();
+      }
+      Settled::Stopped => {
+        *worker = None;
+        return None;
       }
     }
   }

@@ -1009,7 +1009,8 @@
     },
     "speechBackend": {
       "cpu": "On the processor",
-      "cpuAfterGpuCrash": "On the processor: the graphics card crashed twice while the speech model started. stella tries it again after its next update.",
+      "cpuAfterGpuCrash": "On the processor: the graphics card failed twice to start the speech model. stella tries it again after its next update.",
+      "cpuForThisSession": "On the processor until stella restarts: the graphics card failed to start the speech model.",
       "gpu": "On the graphics card",
       "title": "Where the speech model runs"
     },

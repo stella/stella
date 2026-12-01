@@ -1009,7 +1009,8 @@
     },
     "speechBackend": {
       "cpu": "Sur le processeur",
-      "cpuAfterGpuCrash": "Sur le processeur : la carte graphique a planté deux fois au démarrage du modèle vocal. stella réessaiera après sa prochaine mise à jour.",
+      "cpuAfterGpuCrash": "Sur le processeur : la carte graphique a échoué deux fois au démarrage du modèle vocal. stella réessaiera après sa prochaine mise à jour.",
+      "cpuForThisSession": "Sur le processeur jusqu’au redémarrage de stella : la carte graphique a échoué au démarrage du modèle vocal.",
       "gpu": "Sur la carte graphique",
       "title": "Où le modèle vocal s’exécute"
     },

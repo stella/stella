@@ -1009,7 +1009,8 @@
     },
     "speechBackend": {
       "cpu": "Procesorā",
-      "cpuAfterGpuCrash": "Procesorā: grafiskā karte divreiz avarēja, startējot runas modeli. stella mēģinās vēlreiz pēc nākamā atjauninājuma.",
+      "cpuAfterGpuCrash": "Procesorā: grafiskajai kartei divreiz neizdevās startēt runas modeli. stella mēģinās vēlreiz pēc nākamā atjauninājuma.",
+      "cpuForThisSession": "Procesorā, līdz stella tiks restartēta: grafiskajai kartei neizdevās startēt runas modeli.",
       "gpu": "Grafiskajā kartē",
       "title": "Kur darbojas runas modelis"
     },

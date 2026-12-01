@@ -1009,7 +1009,8 @@
     },
     "speechBackend": {
       "cpu": "No processador",
-      "cpuAfterGpuCrash": "No processador: a placa de vídeo travou duas vezes ao iniciar o modelo de fala. A stella tentará novamente após a próxima atualização.",
+      "cpuAfterGpuCrash": "No processador: a placa de vídeo falhou duas vezes ao iniciar o modelo de fala. A stella tentará novamente após a próxima atualização.",
+      "cpuForThisSession": "No processador até a stella reiniciar: a placa de vídeo falhou ao iniciar o modelo de fala.",
       "gpu": "Na placa de vídeo",
       "title": "Onde o modelo de fala é executado"
     },

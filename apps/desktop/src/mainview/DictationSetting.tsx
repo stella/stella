@@ -234,6 +234,7 @@ export type DictationSnapshot = {
 const SPEECH_BACKEND_LABELS = {
   cpu: "speechBackend.cpu",
   cpuAfterGpuCrash: "speechBackend.cpuAfterGpuCrash",
+  cpuForThisSession: "speechBackend.cpuForThisSession",
   gpu: "speechBackend.gpu",
 } as const;
 
@@ -1348,7 +1349,7 @@ const DictationModelRow = ({
 };
 
 /** Where the speech model runs, and why on the processor after the graphics
- *  card crashed starting it. */
+ *  card failed starting it. */
 const DictationSpeechBackendRow = ({ backend }: { backend: SpeechBackend }) => {
   const t = useTranslations("dictation");
   return (

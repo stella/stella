@@ -1010,6 +1010,7 @@
     "speechBackend": {
       "cpu": "En el procesador",
       "cpuAfterGpuCrash": "En el procesador: la tarjeta gráfica falló dos veces al iniciar el modelo de voz. stella volverá a intentarlo tras su próxima actualización.",
+      "cpuForThisSession": "En el procesador hasta que stella se reinicie: la tarjeta gráfica falló al iniciar el modelo de voz.",
       "gpu": "En la tarjeta gráfica",
       "title": "Dónde se ejecuta el modelo de voz"
     },

@@ -1009,7 +1009,8 @@
     },
     "speechBackend": {
       "cpu": "Auf dem Prozessor",
-      "cpuAfterGpuCrash": "Auf dem Prozessor: Die Grafikkarte ist beim Start des Sprachmodells zweimal abgestürzt. stella versucht es nach dem nächsten Update erneut.",
+      "cpuAfterGpuCrash": "Auf dem Prozessor: Die Grafikkarte konnte das Sprachmodell zweimal nicht starten. stella versucht es nach dem nächsten Update erneut.",
+      "cpuForThisSession": "Auf dem Prozessor bis zum Neustart von stella: Die Grafikkarte konnte das Sprachmodell nicht starten.",
       "gpu": "Auf der Grafikkarte",
       "title": "Wo das Sprachmodell läuft"
     },

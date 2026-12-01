@@ -1009,7 +1009,8 @@
     },
     "speechBackend": {
       "cpu": "Na procesorze",
-      "cpuAfterGpuCrash": "Na procesorze: karta graficzna dwukrotnie uległa awarii podczas uruchamiania modelu mowy. stella spróbuje ponownie po następnej aktualizacji.",
+      "cpuAfterGpuCrash": "Na procesorze: karta graficzna dwukrotnie nie zdołała uruchomić modelu mowy. stella spróbuje ponownie po następnej aktualizacji.",
+      "cpuForThisSession": "Na procesorze do ponownego uruchomienia aplikacji stella: karta graficzna nie zdołała uruchomić modelu mowy.",
       "gpu": "Na karcie graficznej",
       "title": "Gdzie działa model mowy"
     },

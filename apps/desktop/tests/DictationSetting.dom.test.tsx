@@ -2381,6 +2381,18 @@ test("Windows says where the speech model runs, and why on the processor after a
   expect(crashed.getByText(messages.cpuAfterGpuCrash)).toBeTruthy();
   crashed.unmount();
 
+  // One failed start moves only this session, so the lockout line is not
+  // shown for it.
+  const failedNow = await renderSetting({
+    ...ENABLED_SNAPSHOT,
+    speechBackend: "cpuForThisSession",
+  });
+  await waitFor(() => {
+    expect(failedNow.getByText(messages.cpuForThisSession)).toBeTruthy();
+  });
+  expect(failedNow.queryByText(messages.cpuAfterGpuCrash)).toBeNull();
+  failedNow.unmount();
+
   const gpu = await renderSetting({
     ...ENABLED_SNAPSHOT,
     speechBackend: "gpu",

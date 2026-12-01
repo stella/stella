@@ -4,12 +4,13 @@
 //! A graphics driver that crashes while the model starts on it cannot be
 //! caught, and it takes the worker process down with it. So a marker file
 //! is written before a worker's first request on the graphics card (model
-//! load and first decode) and removed once that request is answered. A
-//! worker that dies first leaves it behind: that request is transcribed
-//! again on the processor, and so is the rest of the session. At the next
-//! launch, one crashed start is retried on the graphics card; after
-//! [`MAX_CRASHED_STARTS`], the processor is kept until the next build of
-//! stella, and Settings says why.
+//! load and first decode) and removed once that request is answered with
+//! text. A worker that dies first leaves it behind, and so does one that
+//! answers without text (the model or its first decode failed on the card):
+//! that request is transcribed again on the processor, and so is the rest
+//! of the session. At the next launch, one failed start is retried on the
+//! graphics card; after [`MAX_CRASHED_STARTS`], the processor is kept until
+//! the next build of stella, and Settings says why.
 //!
 //! The worker never loads OBS Studio's Vulkan hook layer, which the Vulkan
 //! loader would otherwise put into every Vulkan process: stella draws
@@ -49,8 +50,12 @@ pub enum Backend {
   /// No graphics card the speech engine can use: no Vulkan 1.2 driver, or
   /// a build without the Vulkan backend.
   Cpu,
-  /// The graphics card crashed while the model started on it.
+  /// The graphics card failed to start the model [`MAX_CRASHED_STARTS`]
+  /// times under this build.
   CpuAfterGpuCrash,
+  /// The graphics card failed to start the model in this session; the next
+  /// launch chooses again.
+  CpuForThisSession,
 }
 
 /// Whether this computer can run the speech model on its graphics card.
@@ -201,7 +206,7 @@ pub fn before_start() {
   }
 }
 
-/// The worker answered its first request on the graphics card.
+/// The worker answered its first request on the graphics card with text.
 pub fn started() {
   let removed = lock().marker.remove();
   if let Err(error) = removed {
@@ -209,12 +214,36 @@ pub fn started() {
   }
 }
 
-/// The worker died before it answered its first request on the graphics
-/// card: the marker stays, and the rest of this session runs on the
-/// processor.
-pub fn crashed() {
-  tracing::warn!("dictation worker crashed starting on the graphics card");
-  lock().backend = Backend::CpuAfterGpuCrash;
+/// The worker died, or answered without text, on its first request on the
+/// graphics card: the marker stays, and the rest of this session runs on
+/// the processor.
+pub fn failed_start() {
+  tracing::warn!("dictation worker failed starting on the graphics card");
+  lock().backend = Backend::CpuForThisSession;
+}
+
+/// What a worker's reply to a request comes to.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Settled<T> {
+  /// The reply stands, text or none.
+  Answer(Option<T>),
+  /// The first request on the graphics card brought no text: the same audio
+  /// goes to a new worker on the processor.
+  RetryOnProcessor,
+  /// The worker is gone; the next request starts a new one.
+  Stopped,
+}
+
+/// Settles a worker's reply. Only the first request on the graphics card is
+/// retried, so a dictation is transcribed at most twice, and a request on
+/// the processor that fails is final.
+pub fn settle<T, E>(first_on_gpu: bool, reply: Result<Option<T>, E>) -> Settled<T> {
+  match (first_on_gpu, reply) {
+    (_, Ok(Some(text))) => Settled::Answer(Some(text)),
+    (true, Ok(None) | Err(_)) => Settled::RetryOnProcessor,
+    (false, Ok(None)) => Settled::Answer(None),
+    (false, Err(_)) => Settled::Stopped,
+  }
 }
 
 /// The worker's environment for `backend`.
@@ -223,7 +252,9 @@ pub fn configure_worker(process: &mut std::process::Command, backend: Backend) {
   process.env(OBS_LAYER_OFF, "1");
   match backend {
     Backend::Gpu => process.env_remove(VULKAN_OFF),
-    Backend::Cpu | Backend::CpuAfterGpuCrash => process.env(VULKAN_OFF, "1"),
+    Backend::Cpu | Backend::CpuAfterGpuCrash | Backend::CpuForThisSession => {
+      process.env(VULKAN_OFF, "1")
+    }
   };
 }
 
@@ -291,6 +322,57 @@ mod tests {
       Backend::Gpu
     );
     assert_eq!(starting(&MarkerRead::Unreadable, THIS).crashed_starts, 2);
+  }
+
+  /// A worker's reply as the engine passes it on: text, none, or the
+  /// worker died.
+  type Reply = Result<Option<&'static str>, ()>;
+  const TEXT: Reply = Ok(Some("text"));
+  const NO_TEXT: Reply = Ok(None);
+  const DIED: Reply = Err(());
+
+  #[test]
+  fn a_first_request_on_the_graphics_card_without_text_goes_to_the_processor() {
+    assert_eq!(settle(true, NO_TEXT), Settled::RetryOnProcessor);
+    assert_eq!(settle(true, DIED), Settled::RetryOnProcessor);
+    assert_eq!(settle(true, TEXT), Settled::Answer(Some("text")));
+  }
+
+  #[test]
+  fn a_request_on_the_processor_or_a_warm_worker_is_final() {
+    assert_eq!(settle(false, NO_TEXT), Settled::Answer(None));
+    assert_eq!(settle(false, DIED), Settled::Stopped);
+    assert_eq!(settle(false, TEXT), Settled::Answer(Some("text")));
+  }
+
+  /// The engine retries on a new worker, which never starts on the graphics
+  /// card again this session: whatever each worker replies, one dictation
+  /// reaches at most two workers, and text from either is kept.
+  #[test]
+  fn any_replies_reach_at_most_two_workers_and_keep_the_text() {
+    let replies = [TEXT, NO_TEXT, DIED];
+    for first in &replies {
+      for second in &replies {
+        let mut workers = 0;
+        let mut first_on_gpu = true;
+        let mut script = [*first, *second].into_iter();
+        let outcome = loop {
+          workers += 1;
+          let reply = script.next().expect("a third worker was asked");
+          match settle(first_on_gpu, reply) {
+            Settled::Answer(text) => break text,
+            Settled::Stopped => break None,
+            Settled::RetryOnProcessor => first_on_gpu = false,
+          }
+        };
+        assert!(workers <= 2);
+        let expected = match (first, second) {
+          (Ok(Some(text)), _) | (_, Ok(Some(text))) => Some(*text),
+          _ => None,
+        };
+        assert_eq!(outcome, expected, "{first:?} then {second:?}");
+      }
+    }
   }
 
   #[test]

@@ -1009,7 +1009,8 @@
     },
     "speechBackend": {
       "cpu": "Protsessoril",
-      "cpuAfterGpuCrash": "Protsessoril: graafikakaart jooksis kõnemudeli käivitamisel kaks korda kokku. stella proovib seda pärast järgmist uuendust uuesti.",
+      "cpuAfterGpuCrash": "Protsessoril: graafikakaardil ebaõnnestus kõnemudeli käivitamine kaks korda. stella proovib seda pärast järgmist uuendust uuesti.",
+      "cpuForThisSession": "Protsessoril kuni stella taaskäivitumiseni: graafikakaardil ebaõnnestus kõnemudeli käivitamine.",
       "gpu": "Graafikakaardil",
       "title": "Kus kõnemudel töötab"
     },

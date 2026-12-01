@@ -1009,7 +1009,8 @@
     },
     "speechBackend": {
       "cpu": "Procesoriuje",
-      "cpuAfterGpuCrash": "Procesoriuje: vaizdo plokštė du kartus užstrigo paleidžiant kalbos modelį. stella bandys dar kartą po kito atnaujinimo.",
+      "cpuAfterGpuCrash": "Procesoriuje: vaizdo plokštei du kartus nepavyko paleisti kalbos modelio. stella bandys dar kartą po kito atnaujinimo.",
+      "cpuForThisSession": "Procesoriuje, kol stella bus paleista iš naujo: vaizdo plokštei nepavyko paleisti kalbos modelio.",
       "gpu": "Vaizdo plokštėje",
       "title": "Kur veikia kalbos modelis"
     },

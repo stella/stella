@@ -1009,7 +1009,8 @@
     },
     "speechBackend": {
       "cpu": "A processzoron",
-      "cpuAfterGpuCrash": "A processzoron: a videokártya kétszer összeomlott a beszédmodell indításakor. A stella a következő frissítése után újra megpróbálja.",
+      "cpuAfterGpuCrash": "A processzoron: a videokártya kétszer nem tudta elindítani a beszédmodellt. A stella a következő frissítése után újra megpróbálja.",
+      "cpuForThisSession": "A processzoron a stella újraindításáig: a videokártya nem tudta elindítani a beszédmodellt.",
       "gpu": "A videokártyán",
       "title": "Hol fut a beszédmodell"
     },
