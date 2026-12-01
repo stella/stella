@@ -1451,7 +1451,9 @@ export const processDocumentProcessingRun = async (
               run,
               source,
             })
-          ).unwrap();
+          ).unwrap(
+            "A structure run fails its attempt when its worker was stopped from outside",
+          );
           if (structureOutcome === "source_superseded") {
             await markRunCancelled(
               database,

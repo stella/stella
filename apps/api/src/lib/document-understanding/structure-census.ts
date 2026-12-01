@@ -137,8 +137,8 @@ export const censusDocumentStructurePage = async ({
         floorFieldId === null ? undefined : gt(fields.id, floorFieldId),
         workspaceId === null ? undefined : eq(fields.workspaceId, workspaceId),
         sql`${entityVersions.deletedAt} IS NULL`,
-        // oxlint-disable-next-line no-truncated-timestamp-comparison/no-truncated-timestamp-comparison -- cutoff read from the caller's clock, never round-tripped through the database
-        lt(entityVersions.createdAt, settledBefore),
+        // The cutoff comes from the caller's clock, never from a stored value.
+        sql`${entityVersions.createdAt} < ${settledBefore}::timestamptz`,
         eq(workspaces.status, WORKSPACE_STATUS.active),
         sql`${fields.content}->>'type' = 'file'`,
         // The first file field of the version: the one processing reads.

@@ -9,10 +9,10 @@ import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import * as v from "valibot";
 
-import type { rootDb } from "@/api/db/root";
 import type { documentProcessingRuns } from "@/api/db/schema";
 import { documentUnderstandingRecords } from "@/api/db/schema";
 import type { FieldContent } from "@/api/db/schema-validators";
+import type { RootDatabase } from "@/api/db/types";
 import { loadStructureSourceProjection } from "@/api/lib/document-content-provenance";
 import type { CurrentDocumentSource } from "@/api/lib/document-processing-queue-policy";
 import {
@@ -97,8 +97,8 @@ const isCurrentStructureSource = (
   source.content.sha256Hex === run.sourceSha256Hex;
 
 /** Whether the record already describes these bytes with the current builder. */
-export const hasCurrentDocumentStructure = async (
-  database: Pick<typeof rootDb, "select">,
+const hasCurrentDocumentStructure = async (
+  database: Pick<RootDatabase, "select">,
   run: StructureRun,
 ): Promise<boolean> =>
   (
@@ -127,7 +127,7 @@ export const executeStructureRun = async ({
   run,
   source,
 }: {
-  database: typeof rootDb;
+  database: RootDatabase;
   dependencies?: StructureRunDependencies;
   lifecycleSignal: AbortSignal;
   run: StructureRun;
