@@ -44,6 +44,16 @@ describe("MissingDecisionBody", () => {
     expect(markup).not.toContain(messages.common.retry);
   });
 
+  test("publisher top matter without a judgment names the missing body", () => {
+    const markup = renderPane(MISSING_BODY_REASON.emptyPayload);
+
+    expect(markup).toContain(messages.caseLaw.viewer.textUnavailable);
+    expect(markup).toContain(
+      messages.caseLaw.research.answers.failureReasons.noText,
+    );
+    expect(markup).not.toContain(messages.common.retry);
+  });
+
   // The list page's "configure a source and run a sync" line used to stand
   // here, telling a reader of one decision to go administer an import.
   test("never the case-law list's empty state", () => {
@@ -55,7 +65,8 @@ describe("MissingDecisionBody", () => {
         ),
       ).toBe(
         reason === MISSING_BODY_REASON.absent ||
-          reason === MISSING_BODY_REASON.unavailable,
+          reason === MISSING_BODY_REASON.unavailable ||
+          reason === MISSING_BODY_REASON.emptyPayload,
       );
     }
   });
