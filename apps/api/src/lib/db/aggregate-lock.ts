@@ -3300,9 +3300,11 @@ type LockDeductedAdvancesOptions = {
 
 /**
  * Locks the advances a final invoice deducts, in id order, after the caller
- * holds the final invoice's own lock. The payment owner locks an advance's
- * row before it reads the paid sum, so a deduction and a payment void of one
- * advance are serialized and each sees the other's committed amounts.
+ * holds the final invoice's own lock, and returns the ids it locked. The
+ * payment owner locks an advance's row before it reads the paid sum, so a
+ * deduction and a payment void of one advance are serialized and each sees
+ * the other's committed amounts. The caller reads what it checks about the
+ * locked rows itself.
  */
 export const lockDeductedAdvances = async (
   tx: Transaction,
@@ -3311,17 +3313,7 @@ export const lockDeductedAdvances = async (
   advanceInvoiceIds.length === 0
     ? []
     : await tx
-        .select({
-          id: invoices.id,
-          status: invoices.status,
-          documentType: invoices.documentType,
-          currency: invoices.currency,
-          sellerProfileId: invoices.sellerProfileId,
-          clientId: invoices.clientId,
-          workspaceId: invoices.workspaceId,
-          invoiceNumber: invoices.invoiceNumber,
-          invoiceDate: invoices.invoiceDate,
-        })
+        .select({ id: invoices.id })
         .from(invoices)
         .where(
           and(

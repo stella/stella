@@ -363,7 +363,40 @@ type InsertAdvanceDeductionsOptions = {
   recordAuditEvent: AuditRecorder;
 };
 
-type LockedAdvance = Awaited<ReturnType<typeof lockDeductedAdvances>>[number];
+/**
+ * What the checks read about the advances `lockDeductedAdvances` locked: the
+ * rows are held until commit, so these values are the ones the deduction is
+ * written against.
+ */
+const readLockedAdvances = async (
+  tx: Transaction,
+  locked: readonly { id: SafeId<"invoice"> }[],
+) =>
+  locked.length === 0
+    ? []
+    : await tx
+        .select({
+          id: invoices.id,
+          status: invoices.status,
+          documentType: invoices.documentType,
+          currency: invoices.currency,
+          sellerProfileId: invoices.sellerProfileId,
+          clientId: invoices.clientId,
+          workspaceId: invoices.workspaceId,
+          invoiceNumber: invoices.invoiceNumber,
+          invoiceDate: invoices.invoiceDate,
+        })
+        .from(invoices)
+        .where(
+          inArray(
+            invoices.id,
+            locked.map(({ id }) => id),
+          ),
+        )
+        .orderBy(asc(invoices.id))
+        .limit(locked.length);
+
+type LockedAdvance = Awaited<ReturnType<typeof readLockedAdvances>>[number];
 
 /** What the deduction checks read about each locked advance. */
 const readAdvanceLedgers = async (
@@ -380,10 +413,13 @@ const readAdvanceLedgers = async (
 ) => ({
   advances: new Map(
     (
-      await lockDeductedAdvances(tx, {
-        advanceInvoiceIds: advanceIds,
-        workspaceId,
-      })
+      await readLockedAdvances(
+        tx,
+        await lockDeductedAdvances(tx, {
+          advanceInvoiceIds: advanceIds,
+          workspaceId,
+        }),
+      )
     ).map((advance) => [advance.id, advance]),
   ),
   credited: await creditedAdvances(tx, advanceIds),
