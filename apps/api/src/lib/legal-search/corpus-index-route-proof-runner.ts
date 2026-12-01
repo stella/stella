@@ -705,8 +705,13 @@ const unknownLayout = (passNumber: number): RangeLayout => ({
 /**
  * Learn the route's ranges from what one page read. A page of a later pass
  * replaces what the run knew, one of the same pass adds the ranges it saw
- * ended, an older one says nothing. A page that proved the route or
- * repaired drift moved it to a new pass whose ranges are not laid out yet.
+ * ended, an older one says nothing. A page that proved the route moved it to
+ * a new pass whose ranges are not laid out yet. A page that repaired drift
+ * may or may not have moved it (a repair that changed nothing revokes
+ * nothing), so the run forgets that pass's ranges but not its number: the
+ * next page's reading, of the same pass or a later one, lays them out again.
+ * Either applies only to a page of the pass the run knows or a later one, so
+ * a page delayed past a later pass's reading moves nothing back.
  */
 const learnLayout = (
   report: RouteReport,
@@ -723,11 +728,16 @@ const learnLayout = (
       completed,
     };
   }
-  if (advance.type === "proven" || advance.type === "drift_repaired") {
-    report.layout = unknownLayout(
-      Math.max(report.layout.passNumber, layout?.passNumber ?? 0) + 1,
-    );
+  if (advance.type !== "proven" && advance.type !== "drift_repaired") {
+    return;
   }
+  const pagePass = layout?.passNumber ?? report.layout.passNumber;
+  if (pagePass < report.layout.passNumber) {
+    return;
+  }
+  report.layout = unknownLayout(
+    advance.type === "proven" ? pagePass + 1 : pagePass,
+  );
 };
 
 /** Adapt the route's census page size to what one page's census took. */
