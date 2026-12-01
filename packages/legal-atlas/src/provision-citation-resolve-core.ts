@@ -682,7 +682,7 @@ const printedSection = (
       : `${capital ? "/" : ""}${provision.sectionSuffix}`,
     (provision.sectionSuperscript ?? "")
       .split("")
-      .map((digit) => SUPERSCRIPT_DIGITS.charAt(Number(digit)))
+      .map((digit) => SUPERSCRIPT_DIGITS.charAt("0123456789".indexOf(digit)))
       .join(""),
   ].join("");
 };

@@ -21,6 +21,7 @@
  */
 import { panic } from "better-result";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { stripDiacritics } from "@stll/text-normalize";
 
 import type { ParagraphListDepth } from "./document-ast.js";
@@ -313,13 +314,15 @@ export const readStatuteSectionDesignator = (
     "u",
   );
   const groups = pattern.exec(value)?.groups;
-  const number = groups?.["number"];
-  if (groups === undefined || number === undefined) {
+  const section = parseIntegerToken(groups?.["number"], {
+    sign: "unsigned",
+  });
+  if (groups === undefined || section.isErr()) {
     return null;
   }
   const parts: StatuteSectionDesignatorParts = {
     book: groups["book"],
-    section: Number(number),
+    section: section.value,
     suffix: groups["suffix"],
     superscript: groups["superscript"],
   };
