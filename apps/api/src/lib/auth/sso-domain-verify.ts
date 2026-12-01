@@ -1,9 +1,6 @@
 import { Result, TaggedError } from "better-result";
 
-import {
-  SSO_DOMAIN_TXT_HOST_PREFIX,
-  SSO_DOMAIN_TXT_VALUE_PREFIX,
-} from "@stll/api-contract/sso";
+import { domainTxtInstruction } from "@stll/api-contract/sso";
 
 import { resolveDnsTxtRecords } from "@/api/lib/safe-outbound-fetch";
 
@@ -19,17 +16,6 @@ export class SsoDomainDnsError extends TaggedError("sso_domain_dns_error")<{
 export type DomainVerificationOutcome =
   | { status: "verified"; matchedHost: string }
   | { status: "not_found"; checkedHosts: readonly string[] };
-
-/** Builds the DNS TXT host and value an administrator must publish. */
-export const domainTxtInstruction = (
-  domain: string,
-  verificationToken: string,
-) => ({
-  txtHost: `${SSO_DOMAIN_TXT_HOST_PREFIX}${domain}`,
-  txtValue: verificationToken.startsWith(SSO_DOMAIN_TXT_VALUE_PREFIX)
-    ? verificationToken
-    : `${SSO_DOMAIN_TXT_VALUE_PREFIX}${verificationToken}`,
-});
 
 const resolveTxtWithTimeout = async (
   resolveTxt: TxtResolver,
