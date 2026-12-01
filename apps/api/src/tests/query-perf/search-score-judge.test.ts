@@ -135,7 +135,7 @@ describe("the scorecard verdict", () => {
     expect(table).toContain(
       `| term/none/1/first | pgStatements | 10 | 11 | +1 | ${SEARCH_SCORE_VERDICT.rose} |`,
     );
-    expect(table).toContain("13 of 14 rows unchanged.");
+    expect(table).toContain("14 of 15 rows unchanged.");
   });
 });
 
