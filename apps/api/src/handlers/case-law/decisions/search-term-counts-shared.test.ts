@@ -126,22 +126,75 @@ describe("term decision counts shared by a call's phrasings", () => {
     expect(engine.asked).toEqual(["text:a", "text:bb"]);
   });
 
-  test("counts under another filter are not shared", async () => {
-    const engine = countingEngine(new Set());
+  test.each([
+    ["filter", { filter: "jurisdiction:SVK" }],
+    ["index", { indexId: "other-index" }],
+    ["count field", { decisionCountField: "decision_id" }],
+    ["cluster", { cluster: "q10" }],
+  ] as const)(
+    "counts under another %s are not shared",
+    async (_name, other) => {
+      const engine = countingEngine(new Set());
+      const shared = createSharedKeyedReads<number>();
+      await readTermDecisionCounts({
+        ...READ,
+        cluster: "q09",
+        aggregate: engine.aggregate,
+        queries: ["text:a"],
+        shared,
+      });
+      await readTermDecisionCounts({
+        ...READ,
+        cluster: "q09",
+        ...other,
+        aggregate: engine.aggregate,
+        queries: ["text:a"],
+        shared,
+      });
+      expect(engine.asked).toEqual(["text:a", "text:a"]);
+    },
+  );
+
+  test("a waiter whose leader's read is aborted reads the count itself and gets it", async () => {
+    const answer = Promise.withResolvers<undefined>();
+    const asked: string[] = [];
+    const aggregate: Aggregate = async ({ query, signal }) => {
+      asked.push(query);
+      await answer.promise;
+      return signal?.aborted === true
+        ? Result.err(
+            new CorpusIndexError({
+              message: "cancelled by its caller",
+              reach: "caller_aborted",
+            }),
+          )
+        : Result.ok({ decisions: { value: 42 } });
+    };
     const shared = createSharedKeyedReads<number>();
-    await readTermDecisionCounts({
+    const leaderStops = new AbortController();
+    let waiterShared = 0;
+    const leader = readTermDecisionCounts({
       ...READ,
-      aggregate: engine.aggregate,
+      aggregate,
+      signal: leaderStops.signal,
       queries: ["text:a"],
       shared,
     });
-    await readTermDecisionCounts({
+    const waiter = readTermDecisionCounts({
       ...READ,
-      filter: "jurisdiction:SVK",
-      aggregate: engine.aggregate,
+      aggregate,
       queries: ["text:a"],
       shared,
+      onShared: (counts) => {
+        waiterShared += counts;
+      },
     });
-    expect(engine.asked).toEqual(["text:a", "text:a"]);
+    leaderStops.abort();
+    answer.resolve(undefined);
+    expect(outcomeOf(await leader).type).toBe("refused");
+    expect(outcomeOf(await waiter)).toEqual({ type: "counts", counts: [42] });
+    // The leader's failed read was not shared: the waiter read it again.
+    expect(asked).toEqual(["text:a", "text:a"]);
+    expect(waiterShared).toBe(0);
   });
 });

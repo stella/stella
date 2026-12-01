@@ -4579,6 +4579,7 @@ export const searchCorpusIndexDecisions = async (
       decisionCountField,
       queries: termQueries(checkedTerms),
       ...sharedTermCounts,
+      cluster: serving.cluster,
     });
     return counts.map((values) => ({
       allTerms: page.hits.length,
@@ -4616,6 +4617,7 @@ export const searchCorpusIndexDecisions = async (
                     plan: rankedPlan,
                     limit,
                     ...sharedTermCounts,
+                    cluster: serving.cluster,
                   }),
                 {
                   label: "case-law-term-decision-counts",

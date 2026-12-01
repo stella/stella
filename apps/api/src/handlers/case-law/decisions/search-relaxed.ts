@@ -413,6 +413,8 @@ type SharedTermDecisionCounts = {
    * answered from that read. Absent, every count is read here.
    */
   shared?: ReadSharedKeys<number> | undefined;
+  /** The engine cluster the counts are read from, part of what a shared count is. */
+  cluster?: string | undefined;
   /** Told how many of the counts another phrasing's read answered. */
   onShared?: ((counts: number) => void) | undefined;
 };
@@ -430,6 +432,7 @@ type SharedTermDecisionCounts = {
  */
 export const readTermDecisionCounts = async ({
   shared,
+  cluster,
   onShared,
   ...read
 }: ReadTermDecisionCountsOptions & SharedTermDecisionCounts): Promise<
@@ -443,6 +446,7 @@ export const readTermDecisionCounts = async ({
     try: async () =>
       await shared({
         scope: JSON.stringify([
+          cluster ?? null,
           read.indexId,
           read.filter ?? null,
           read.decisionCountField,
