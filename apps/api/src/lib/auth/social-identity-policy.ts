@@ -1,5 +1,8 @@
 import type { MicrosoftEntraIDProfile } from "@better-auth/core/social-providers";
 import type { BetterAuthOptions } from "better-auth";
+import { panic } from "better-result";
+
+import { AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE } from "@stll/auth-model";
 
 import { MICROSOFT_CONSUMER_TENANT_ID } from "@/api/lib/auth/microsoft-identity";
 import { isResolvedSsoSignIn } from "@/api/lib/auth/sso-sign-in";
@@ -115,7 +118,7 @@ export const createSocialIdentityValidation =
     requireMicrosoftVerifiedEmailClaim,
     warn,
   }: SocialIdentityValidationOptions): IdentityValidation =>
-  async ({ user, source }) => {
+  async ({ user, source }, context) => {
     if (
       source.method !== "oauth" &&
       source.method !== "sso-oidc" &&
@@ -151,6 +154,32 @@ export const createSocialIdentityValidation =
     }
     if (requireMicrosoftVerifiedEmailClaim) {
       return denial;
+    }
+    switch (source.action) {
+      // A new account starts only from a confirmed address: the person
+      // confirms it with an emailed code, then connects this identity.
+      case "create-user":
+        return {
+          error: AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE,
+          errorDescription: "Confirm this email address with a code first.",
+        };
+      // Connecting it needs an account whose address is already confirmed.
+      case "link-account": {
+        const owner =
+          typeof user.id === "string"
+            ? await context.context.internalAdapter.findUserById(user.id)
+            : null;
+        if (owner?.emailVerified !== true) {
+          return denial;
+        }
+        break;
+      }
+      // An identity bound to its account before keeps signing in.
+      case "sign-in":
+        break;
+      default:
+        source.action satisfies never;
+        return panic(`Unhandled identity action: ${String(source.action)}`);
     }
     const configured = tenantId?.toLowerCase();
     let tenantMode: MicrosoftClaimWarning["tenantMode"] = "specific";
@@ -189,7 +218,11 @@ export const createSocialIdentityValidation =
 export const SOCIAL_ACCOUNT_LINKING_OPTIONS = {
   enabled: true,
   disableImplicitLinking: true,
-  trustedProviders: [],
+  // With implicit linking off, trust only decides an explicit connect from a
+  // signed-in account. Microsoft may not confirm the address; the identity
+  // validation then connects it only to an account whose address is
+  // confirmed, and the addresses must still match.
+  trustedProviders: ["microsoft"],
   allowDifferentEmails: false,
 } satisfies NonNullable<
   NonNullable<BetterAuthOptions["account"]>["accountLinking"]

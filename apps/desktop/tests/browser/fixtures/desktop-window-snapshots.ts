@@ -123,6 +123,7 @@ export const SETTINGS_DICTATION = {
   lockGestures: "doubleTapOrSpace",
   model: { status: "ready" },
   modelBytes: 740_363_168,
+  speechBackend: null,
   phase: "idle",
   recentApps: [{ identifier: "com.apple.mail", kind: "email", name: "Mail" }],
   retypeKeys: { code: "KeyV", modifiers: ["alt", "shift"] },

@@ -9,7 +9,16 @@ export const AUTH_SOCIAL_PROVIDER_IDS = [
   "apple",
 ] as const;
 export type AuthSocialProviderId = (typeof AUTH_SOCIAL_PROVIDER_IDS)[number];
+/** The provider id of an account holding a password rather than an identity. */
+export const AUTH_CREDENTIAL_PROVIDER_ID = "credential";
 export const AUTH_ACCESS_RESET_ERROR_CODE = "confirm_access_reset";
+/**
+ * A social sign-in that would start a new account from an address its
+ * provider does not confirm: the address is confirmed with an emailed code
+ * first, and the identity is connected afterwards.
+ */
+export const AUTH_EMAIL_CONFIRMATION_REQUIRED_ERROR_CODE =
+  "email_confirmation_required";
 /** No sign-in code is sent: the account named signs in with a password. */
 export const AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE =
   "sign_in_code_unavailable";

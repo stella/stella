@@ -6,9 +6,10 @@ import entry4 from "./reformat_into_template";
 import entry5 from "./save_site_notes";
 import entry6 from "./search";
 import entry7 from "./search_across_matters";
-import entry8 from "./search_guidance";
-import entry9 from "./search_legislation";
-import entry10 from "./verify_quote";
+import entry8 from "./search_case_law";
+import entry9 from "./search_guidance";
+import entry10 from "./search_legislation";
+import entry11 from "./verify_quote";
 
 export default {
   "create_organization": entry0,
@@ -19,7 +20,8 @@ export default {
   "save_site_notes": entry5,
   "search": entry6,
   "search_across_matters": entry7,
-  "search_guidance": entry8,
-  "search_legislation": entry9,
-  "verify_quote": entry10,
+  "search_case_law": entry8,
+  "search_guidance": entry9,
+  "search_legislation": entry10,
+  "verify_quote": entry11,
 } as const;

@@ -1,7 +1,6 @@
 import { Result } from "better-result";
 import { and, eq } from "drizzle-orm";
 import { jwtVerify, SignJWT } from "jose";
-import { hkdfSync } from "node:crypto";
 
 import { Temporal } from "@stll/time";
 
@@ -16,7 +15,6 @@ import { prepareAgentClientCredential } from "@/api/agent-auth/credentials";
 import { IdJagValidationError, validateIdJag } from "@/api/agent-auth/id-jag";
 import { agentDelegation, agentRegistration } from "@/api/db/agent-auth-schema";
 import { createOrganizationForAccount, rootDb } from "@/api/db/root";
-import { env } from "@/api/env";
 import {
   AgentTokenError,
   createAgentOAuthClient,
@@ -31,6 +29,7 @@ import type { ServiceAuthCeremony } from "@/api/lib/agent-auth";
 import { getAuth } from "@/api/lib/auth";
 import { getAuthIssuerUrl } from "@/api/lib/auth/auth-paths";
 import { createOrganizationInTransaction } from "@/api/lib/auth/create-organization-in-transaction";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { findAccountIdByEmail } from "@/api/lib/db/account-row";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -42,26 +41,10 @@ import { newOrganizationEvaluation } from "@/api/lib/usage/organization-access-s
 
 /**
  * The intermediate `oauth-id-jag+jwt` is Stella's own assertion: only this
- * service signs and verifies it. Its HS256 key is derived from the auth
- * secret under a dedicated label, so every API task and every deploy accepts
- * an assertion another task issued, while the key stays separate from every
- * other use of that secret.
+ * service signs and verifies it, with its own derived HS256 key, so every API
+ * task and every deploy accepts an assertion another task issued.
  */
 const SERVICE_ASSERTION_ALG = "HS256";
-const SERVICE_ASSERTION_KEY_INFO =
-  "stella/agent-auth/id-jag-service-assertion/v1";
-const SERVICE_ASSERTION_KEY_BYTES = 32;
-
-const serviceAssertionKey = (): Uint8Array =>
-  new Uint8Array(
-    hkdfSync(
-      "sha256",
-      env.BETTER_AUTH_SECRET,
-      new Uint8Array(0),
-      SERVICE_ASSERTION_KEY_INFO,
-      SERVICE_ASSERTION_KEY_BYTES,
-    ),
-  );
 
 /**
  * The spec-shaped result of a clean (matched or auto-provisioned) ID-JAG
@@ -229,7 +212,7 @@ const signServiceAssertion = async (
     .setSubject(registrationId)
     .setIssuedAt()
     .setExpirationTime(`${AGENT_AUTH_ASSERTION_TTL_SECONDS}s`)
-    .sign(serviceAssertionKey());
+    .sign(deriveSigningKey("idJagServiceAssertion"));
 };
 
 /**
@@ -243,7 +226,7 @@ export const verifyServiceAssertion = async (
   const issuer = getAuthIssuerUrl();
   const verified = await Result.tryPromise(
     async () =>
-      await jwtVerify(assertion, serviceAssertionKey(), {
+      await jwtVerify(assertion, deriveSigningKey("idJagServiceAssertion"), {
         issuer,
         audience: issuer,
         algorithms: [SERVICE_ASSERTION_ALG],

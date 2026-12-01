@@ -101,8 +101,10 @@ const readCaseLawSourceRegistryQuery = definePublicLawSharedQuery(
   },
 );
 
-export const readCaseLawSourceRegistry = async () =>
+export const readCaseLawSourceRegistry = async (
+  caseLawDb: CaseLawPublicReadDb = caseLawPublicReadDb,
+) =>
   await Result.tryPromise({
-    try: async () => await caseLawPublicReadDb(readCaseLawSourceRegistryQuery),
+    try: async () => await caseLawDb(readCaseLawSourceRegistryQuery),
     catch: (cause) => sourceRegistryError(cause),
   });

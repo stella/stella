@@ -4,7 +4,10 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
-import { ORGANIZATION_SSO_SEAT_LIMIT_MAX } from "@stll/api-contract/sso";
+import {
+  identifySsoBrand,
+  ORGANIZATION_SSO_SEAT_LIMIT_MAX,
+} from "@stll/api-contract/sso";
 import type {
   OrganizationScimTokenSummary,
   OrganizationSsoPendingMemberSummary,
@@ -64,11 +67,7 @@ import { resourceMutation } from "@/lib/workspace-realtime";
 import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import { SsoDomains } from "./sso-domains";
-import {
-  identifySsoBrand,
-  parseSeatLimitInput,
-  scimBaseUrl,
-} from "./sso-setup.logic";
+import { parseSeatLimitInput, scimBaseUrl } from "./sso-setup.logic";
 import {
   CopyValueField,
   SSO_PROTOCOL_NAMES,
@@ -433,8 +432,59 @@ const isProvisioningMode = (
 ): value is OrganizationSsoProvisioningMode =>
   PROVISIONING_MODES.some((mode) => mode.value === value);
 
+type ProvisioningModeFieldProps = {
+  provisioningMode: OrganizationSsoProvisioningMode;
+  onChanged: Refresh;
+};
+
+/**
+ * What a first SSO sign-in does for someone who is not yet a member. A choice
+ * saves at once; a refused save shows its error.
+ */
+export const SsoProvisioningModeField = ({
+  onChanged,
+  provisioningMode,
+}: ProvisioningModeFieldProps) => {
+  const t = useTranslations();
+  const policyMutation = usePolicyMutation({
+    onChanged,
+    successKey: "settings.organization.sso.active.provisioningUpdated",
+  });
+  const modes = PROVISIONING_MODES.map((mode) => ({
+    value: mode.value,
+    label: t(mode.label),
+  }));
+  return (
+    <Field className="max-w-sm">
+      <FieldLabel>
+        {t("settings.organization.sso.active.firstSignIn")}
+      </FieldLabel>
+      <Select
+        disabled={policyMutation.isPending}
+        items={modes}
+        onValueChange={(value) => {
+          if (isProvisioningMode(value) && value !== provisioningMode) {
+            policyMutation.mutate({ provisioningMode: value });
+          }
+        }}
+        value={provisioningMode}
+      >
+        <SelectTrigger className="w-full">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectPopup>
+          {modes.map((mode) => (
+            <SelectItem key={mode.value} value={mode.value}>
+              {mode.label}
+            </SelectItem>
+          ))}
+        </SelectPopup>
+      </Select>
+    </Field>
+  );
+};
+
 type NewPeopleProps = {
-  requirement: OrganizationSsoPolicyRequirement;
   provisioningMode: OrganizationSsoProvisioningMode;
   seatLimit: number | null;
   activeSeatCount: number;
@@ -448,7 +498,6 @@ const SsoNewPeople = ({
   onChanged,
   pendingMembers,
   provisioningMode,
-  requirement,
   seatLimit,
 }: NewPeopleProps) => {
   const t = useTranslations();
@@ -461,10 +510,6 @@ const SsoNewPeople = ({
     onChanged,
     successKey: "settings.organization.sso.active.provisioningUpdated",
   });
-  const modes = PROVISIONING_MODES.map((mode) => ({
-    value: mode.value,
-    label: t(mode.label),
-  }));
   const parsedSeatLimit = parseSeatLimitInput(
     seatLimitInput,
     ORGANIZATION_SSO_SEAT_LIMIT_MAX,
@@ -535,42 +580,16 @@ const SsoNewPeople = ({
     >
       <SettingsPanel>
         <div className="flex flex-col gap-4">
-          <Field className="max-w-sm">
-            <FieldLabel>
-              {t("settings.organization.sso.active.firstSignIn")}
-            </FieldLabel>
-            <Select
-              disabled={policyMutation.isPending}
-              items={modes}
-              onValueChange={(value) => {
-                if (isProvisioningMode(value) && value !== provisioningMode) {
-                  policyMutation.mutate({
-                    requirement,
-                    provisioningMode: value,
-                  });
-                }
-              }}
-              value={provisioningMode}
-            >
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectPopup>
-                {modes.map((mode) => (
-                  <SelectItem key={mode.value} value={mode.value}>
-                    {mode.label}
-                  </SelectItem>
-                ))}
-              </SelectPopup>
-            </Select>
-          </Field>
+          <SsoProvisioningModeField
+            onChanged={onChanged}
+            provisioningMode={provisioningMode}
+          />
           <Form
             className="flex flex-wrap items-end gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               if (parsedSeatLimit.valid) {
                 policyMutation.mutate({
-                  requirement,
                   seatLimit: parsedSeatLimit.seatLimit,
                 });
               }
@@ -848,7 +867,6 @@ export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
         onChanged={onChanged}
         pendingMembers={settings.pendingMembers}
         provisioningMode={settings.provisioningMode}
-        requirement={settings.requirement}
         seatLimit={settings.seatLimit}
       />
       <SsoScim onChanged={onChanged} tokens={settings.scimTokens} />

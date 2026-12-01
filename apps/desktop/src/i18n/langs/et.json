@@ -1007,6 +1007,13 @@
       "description": "Esita lühike vaikne heli, kui salvestamine algab ja kui see lõpeb.",
       "title": "Helid"
     },
+    "speechBackend": {
+      "cpu": "Protsessoril",
+      "cpuAfterGpuCrash": "Protsessoril: graafikakaardil ebaõnnestus kõnemudeli käivitamine kaks korda. stella proovib seda pärast järgmist uuendust uuesti.",
+      "cpuForThisSession": "Protsessoril kuni stella taaskäivitumiseni: graafikakaardil ebaõnnestus kõnemudeli käivitamine.",
+      "gpu": "Graafikakaardil",
+      "title": "Kus kõnemudel töötab"
+    },
     "speechModel": "Kõnemudel",
     "stopPhrases": {
       "description": "Käed-vabad dikteerimisel öelge lõpetamiseks üks neist fraasidest ja tehke paus. Fraasi ei kirjutata.",
@@ -1622,11 +1629,14 @@
     "activityStoppedStoreUnreadable": "Tegevus: Seiskunud · Salvestatud tegevust ei saa lugeda",
     "checkForUpdates": "Kontrolli värskendusi",
     "dictation": "Dikteerimine",
+    "dictationCancel": "Tühista dikteerimine",
     "dictationFix": "Paranda viimane dikteerimine…",
     "dictationHint": "Dikteerimiseks hoidke all {key}",
     "dictationManaged": "Dikteerimine: Teie organisatsioon lülitas välja",
     "dictationRetype": "Sisesta viimane dikteering uuesti",
     "dictationSettings": "Dikteerimise seaded…",
+    "dictationStart": "Alusta dikteerimist",
+    "dictationStop": "Lõpeta dikteerimine",
     "dictationTurnOn": "Lülita dikteerimine sisse…",
     "documentsSyncing": "{count, plural, one {1 dokument sünkroniseerub} other {{count} dokumenti sünkroniseerub}}",
     "finishEditing": "Lõpeta muutmine",

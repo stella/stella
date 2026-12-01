@@ -1,0 +1,10 @@
+{
+  "route": "/settings/account/security",
+  "reason": "Sign-in methods name an SSO identity by its provider and organization and say which organizations admit only their own SSO sign-in: one read of the account's own SSO identities and the organizations that require SSO (bounded reads by user key).",
+  "budget": {
+    "depth": 0,
+    "requests": ["GET /v1/me/sso-sign-in"],
+    "dbQueries": { "GET /v1/me/sso-sign-in": 6 },
+    "responseSizes": { "GET /v1/me/sso-sign-in": 1024 }
+  }
+}

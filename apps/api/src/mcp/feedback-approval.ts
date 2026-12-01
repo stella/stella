@@ -15,8 +15,9 @@ import type { FeedbackReportInput } from "@stll/api-contract/feedback";
 import { createSha256 } from "@stll/sha256/bun";
 import { stableStringify } from "@stll/stable-stringify";
 
-const APPROVAL_PREFIX = "fb1";
-const APPROVAL_PATTERN = /^fb1\.([0-9]{1,16})\.[A-Za-z0-9_-]{43}$/u;
+/** The format and its key id: `fb2` approvals carry the feedback purpose key. */
+const APPROVAL_PREFIX = "fb2";
+const APPROVAL_PATTERN = /^fb2\.([0-9]{1,16})\.[A-Za-z0-9_-]{43}$/u;
 
 /** How long a prepared report stays submittable. */
 export const FEEDBACK_APPROVAL_TTL_MS = 60 * 60 * 1000;
@@ -24,7 +25,7 @@ export const FEEDBACK_APPROVAL_TTL_MS = 60 * 60 * 1000;
 type ApprovalSubject = {
   organizationId: string;
   report: FeedbackReportInput;
-  secret: string;
+  key: Uint8Array;
   userId: string;
 };
 
@@ -35,10 +36,10 @@ const signature = ({
   expiresAt,
   organizationId,
   report,
-  secret,
+  key,
   userId,
 }: ApprovalSubject & { expiresAt: number }): string =>
-  new Bun.CryptoHasher("sha256", secret)
+  new Bun.CryptoHasher("sha256", key)
     .update(
       [
         APPROVAL_PREFIX,

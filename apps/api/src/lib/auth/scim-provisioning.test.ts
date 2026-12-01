@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { deriveScimCredentialHashSecret } from "./scim-provisioning";
+import { deriveScimCredentialHashSecret } from "@/api/lib/auth/signing-keys";
 
 describe("deriveScimCredentialHashSecret", () => {
   test("produces a deterministic 64-char hex digest distinct from the base secret", () => {

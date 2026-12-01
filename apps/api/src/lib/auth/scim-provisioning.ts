@@ -44,19 +44,8 @@ export const SCIM_ALL_SCOPES: readonly SCIMScope[] = [
   "scim.groups.write",
 ];
 
-const SCIM_CREDENTIAL_HASH_SCOPE = "stella:scim-credential-hash:v1";
-
 const SCIM_USERS_PATH = "/scim/v2/Users";
 const SCIM_ERROR_SCHEMA = "urn:ietf:params:scim:api:messages:2.0:Error";
-
-/**
- * Derives an independent HMAC secret for `@better-auth/scim` managed
- * credentials from the deployment auth secret.
- */
-export const deriveScimCredentialHashSecret = (secret: string): string =>
-  new Bun.CryptoHasher("sha256", secret)
-    .update(SCIM_CREDENTIAL_HASH_SCOPE)
-    .digest("hex");
 
 /** RFC 7644 `scimType` values this policy refuses with. */
 type ScimRefusalType = "invalidValue" | "mutability";
@@ -296,7 +285,7 @@ export const refuseScimEmailChangeOutsideOrganization = async (
 };
 
 export type CreateScimProvisioningPluginOptions = {
-  secret: string;
+  credentialHashSecret: string;
 };
 
 type ScimPlugin = ReturnType<typeof scim>;
@@ -320,7 +309,7 @@ export type ScimProvisioningPlugin = Omit<ScimPlugin, "schema"> & {
  * Inbound SCIM 2.0 service provider backed by `@better-auth/scim`.
  */
 export const createScimProvisioningPlugin = ({
-  secret,
+  credentialHashSecret,
 }: CreateScimProvisioningPluginOptions): ScimProvisioningPlugin => {
   const resolveUser = async (
     input: SCIMIdentityResolutionInput,
@@ -445,7 +434,7 @@ export const createScimProvisioningPlugin = ({
   const plugin = scim({
     connections: [],
     managedConnections: {
-      credentialHashSecret: deriveScimCredentialHashSecret(secret),
+      credentialHashSecret,
       maxActiveCredentials: 5,
       lastUsedWriteIntervalSeconds: 300,
     },

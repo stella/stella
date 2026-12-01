@@ -1007,6 +1007,13 @@
       "description": "تشغيل صوت قصير وهادئ عند بدء التسجيل وعند انتهائه.",
       "title": "الأصوات"
     },
+    "speechBackend": {
+      "cpu": "على المعالج",
+      "cpuAfterGpuCrash": "على المعالج: فشلت بطاقة الرسومات مرتين في تشغيل نموذج الكلام. ستحاول stella مرة أخرى بعد تحديثها التالي.",
+      "cpuForThisSession": "على المعالج حتى إعادة تشغيل stella: فشلت بطاقة الرسومات في تشغيل نموذج الكلام.",
+      "gpu": "على بطاقة الرسومات",
+      "title": "مكان تشغيل نموذج الكلام"
+    },
     "speechModel": "نموذج الكلام",
     "stopPhrases": {
       "description": "عند الإملاء دون الضغط المستمر، قل إحدى هذه العبارات ثم توقف قليلًا للإنهاء. لا تُكتب العبارة.",
@@ -1622,11 +1629,14 @@
     "activityStoppedStoreUnreadable": "النشاط: توقف التسجيل · تتعذر قراءة النشاط المحفوظ",
     "checkForUpdates": "التحقق من التحديثات",
     "dictation": "الإملاء",
+    "dictationCancel": "إلغاء الإملاء",
     "dictationFix": "تصحيح آخر إملاء…",
     "dictationHint": "اضغط مع الاستمرار على {key} للإملاء",
     "dictationManaged": "الإملاء: أوقفته مؤسستك",
     "dictationRetype": "كتابة آخر إملاء مرة أخرى",
     "dictationSettings": "إعدادات الإملاء…",
+    "dictationStart": "بدء الإملاء",
+    "dictationStop": "إيقاف الإملاء",
     "dictationTurnOn": "تشغيل الإملاء…",
     "documentsSyncing": "{count, plural, zero {لا مستندات قيد المزامنة} one {مستند واحد قيد المزامنة} two {مستندان قيد المزامنة} few {{count} مستندات قيد المزامنة} many {{count} مستنداً قيد المزامنة} other {{count} مستند قيد المزامنة}}",
     "finishEditing": "إنهاء التحرير",

@@ -19,7 +19,11 @@ import { Result, TaggedError } from "better-result";
 
 import { STALE_TIME } from "@/lib/consts";
 import { detached } from "@/lib/detached";
-import { apiRetryDelayMs, shouldRetryAPIRequest } from "@/lib/errors/api";
+import {
+  apiRetryDelayMs,
+  serverApiRetryDelayMs,
+  shouldRetryAPIRequest,
+} from "@/lib/errors/api";
 import { notifySessionExpired } from "@/lib/errors/session-expired";
 import { endReadsWithRequest } from "@/ssr-read-lifetime";
 
@@ -402,7 +406,10 @@ export const createAppQueryClient = () => {
         // connection) would reach the route's error page. Mutations keep
         // TanStack's no-retry default: a write is never replayed silently.
         retry: shouldRetryAPIRequest,
-        retryDelay: apiRetryDelayMs,
+        retryDelay:
+          typeof window === "undefined"
+            ? serverApiRetryDelayMs
+            : apiRetryDelayMs,
       },
     },
   });

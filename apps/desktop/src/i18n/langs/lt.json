@@ -1007,6 +1007,13 @@
       "description": "Groti trumpą tylų garsą, kai įrašymas prasideda ir kai baigiasi.",
       "title": "Garsai"
     },
+    "speechBackend": {
+      "cpu": "Procesoriuje",
+      "cpuAfterGpuCrash": "Procesoriuje: vaizdo plokštei du kartus nepavyko paleisti kalbos modelio. stella bandys dar kartą po kito atnaujinimo.",
+      "cpuForThisSession": "Procesoriuje, kol stella bus paleista iš naujo: vaizdo plokštei nepavyko paleisti kalbos modelio.",
+      "gpu": "Vaizdo plokštėje",
+      "title": "Kur veikia kalbos modelis"
+    },
     "speechModel": "Kalbos modelis",
     "stopPhrases": {
       "description": "Diktuodami nelaikydami klavišo, norėdami baigti pasakykite vieną iš šių frazių ir padarykite pauzę. Frazė neįrašoma.",
@@ -1622,11 +1629,14 @@
     "activityStoppedStoreUnreadable": "Veikla: Sustabdyta · Įrašytos veiklos negalima perskaityti",
     "checkForUpdates": "Tikrinti naujinimus",
     "dictation": "Diktavimas",
+    "dictationCancel": "Atšaukti diktavimą",
     "dictationFix": "Taisyti paskutinį diktavimą…",
     "dictationHint": "Norėdami diktuoti, laikykite {key}",
     "dictationManaged": "Diktavimas: Išjungė jūsų organizacija",
     "dictationRetype": "Įvesti paskutinį diktavimą dar kartą",
     "dictationSettings": "Diktavimo nustatymai…",
+    "dictationStart": "Pradėti diktavimą",
+    "dictationStop": "Baigti diktavimą",
     "dictationTurnOn": "Įjungti diktavimą…",
     "documentsSyncing": "{count, plural, one {{count} dokumentas sinchronizuojamas} few {{count} dokumentai sinchronizuojami} other {{count} dokumentų sinchronizuojama}}",
     "finishEditing": "Baigti redagavimą",

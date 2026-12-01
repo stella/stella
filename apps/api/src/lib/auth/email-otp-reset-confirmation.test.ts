@@ -6,9 +6,9 @@ import { describe, expect, test } from "bun:test";
 
 import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
 
+import { addressProof } from "@/api/lib/auth/address-proof";
 import {
   EMAIL_OTP_ALLOWED_ATTEMPTS,
-  emailOtpPromotionEmail,
   requireEmailOtpResetConfirmation,
 } from "@/api/lib/auth/email-otp-reset-confirmation";
 import {
@@ -57,10 +57,11 @@ const createFixture = async ({
           // Production sweeps durable credentials at this point; record what
           // the account still holds when it does.
           before: async (update, ctx) => {
-            const promoted = emailOtpPromotionEmail(update, ctx);
-            if (!ctx || promoted === undefined) {
+            const proof = await addressProof(update, ctx);
+            if (!ctx || proof === undefined) {
               return;
             }
+            const promoted = proof.email;
             const found =
               await ctx.context.internalAdapter.findUserByEmail(promoted);
             if (!found) {

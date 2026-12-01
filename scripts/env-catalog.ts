@@ -2172,6 +2172,8 @@ export const AMBIENT_ENV_KEYS = new Set([
   "CARGO_MANIFEST_DIR",
   "CARGO_PKG_VERSION",
   "CI",
+  // Windows sets it; the desktop reports it as the computer's name.
+  "COMPUTERNAME",
   // Captured by the Docker transport owner and consumed by the Docker CLI.
   "DOCKER_CONFIG",
   "DOCKER_HOST",
@@ -2196,4 +2198,7 @@ export const AMBIENT_ENV_KEYS = new Set([
   "TAURI_ENV_TARGET_TRIPLE",
   "TMPDIR",
   "TZ",
+  // The Vulkan SDK's installer sets it (scripts/ci/vulkan-sdk.sh in CI); the
+  // Windows x64 desktop build links the speech engine against its Lib.
+  "VULKAN_SDK",
 ]);

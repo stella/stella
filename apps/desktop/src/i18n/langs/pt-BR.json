@@ -1007,6 +1007,13 @@
       "description": "Tocar um som curto e discreto quando a gravação começa e quando termina.",
       "title": "Sons"
     },
+    "speechBackend": {
+      "cpu": "No processador",
+      "cpuAfterGpuCrash": "No processador: a placa de vídeo falhou duas vezes ao iniciar o modelo de fala. A stella tentará novamente após a próxima atualização.",
+      "cpuForThisSession": "No processador até a stella reiniciar: a placa de vídeo falhou ao iniciar o modelo de fala.",
+      "gpu": "Na placa de vídeo",
+      "title": "Onde o modelo de fala é executado"
+    },
     "speechModel": "Modelo de fala",
     "stopPhrases": {
       "description": "Em um ditado com mãos livres, diga uma destas frases e faça uma pausa para terminar. A frase não é digitada.",
@@ -1622,11 +1629,14 @@
     "activityStoppedStoreUnreadable": "Atividade: Parada · Não é possível ler a atividade salva",
     "checkForUpdates": "Verificar atualizações",
     "dictation": "Ditado",
+    "dictationCancel": "Cancelar o ditado",
     "dictationFix": "Corrigir o último ditado…",
     "dictationHint": "Segure {key} para ditar",
     "dictationManaged": "Ditado: Desativado pela sua organização",
     "dictationRetype": "Digitar o último ditado de novo",
     "dictationSettings": "Configurações de ditado…",
+    "dictationStart": "Iniciar o ditado",
+    "dictationStop": "Parar o ditado",
     "dictationTurnOn": "Ativar o ditado…",
     "documentsSyncing": "{count, plural, one {{count} documento sincronizando} other {{count} documentos sincronizando}}",
     "finishEditing": "Concluir edição",

@@ -1007,6 +1007,13 @@
       "description": "Atskaņot īsu, klusu skaņu, kad ieraksts sākas un kad tas beidzas.",
       "title": "Skaņas"
     },
+    "speechBackend": {
+      "cpu": "Procesorā",
+      "cpuAfterGpuCrash": "Procesorā: grafiskajai kartei divreiz neizdevās startēt runas modeli. stella mēģinās vēlreiz pēc nākamā atjauninājuma.",
+      "cpuForThisSession": "Procesorā, līdz stella tiks restartēta: grafiskajai kartei neizdevās startēt runas modeli.",
+      "gpu": "Grafiskajā kartē",
+      "title": "Kur darbojas runas modelis"
+    },
     "speechModel": "Runas modelis",
     "stopPhrases": {
       "description": "Diktējot bez taustiņa turēšanas, sakiet vienu no šīm frāzēm un ieturiet pauzi, lai pabeigtu. Frāze netiek ierakstīta.",
@@ -1622,11 +1629,14 @@
     "activityStoppedStoreUnreadable": "Darbība: Pārtraukta · Saglabāto darbību nevar nolasīt",
     "checkForUpdates": "Pārbaudīt atjauninājumus",
     "dictation": "Diktēšana",
+    "dictationCancel": "Atcelt diktēšanu",
     "dictationFix": "Labot pēdējo diktātu…",
     "dictationHint": "Lai diktētu, turiet {key}",
     "dictationManaged": "Diktēšana: Izslēdza jūsu organizācija",
     "dictationRetype": "Ievadīt pēdējo diktātu vēlreiz",
     "dictationSettings": "Diktēšanas iestatījumi…",
+    "dictationStart": "Sākt diktēšanu",
+    "dictationStop": "Beigt diktēšanu",
     "dictationTurnOn": "Ieslēgt diktēšanu…",
     "documentsSyncing": "{count, plural, zero {{count} dokumentu tiek sinhronizēts} one {{count} dokuments tiek sinhronizēts} other {{count} dokumenti tiek sinhronizēti}}",
     "finishEditing": "Pabeigt rediģēšanu",

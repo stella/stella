@@ -25,6 +25,7 @@ import {
   CONTENT_DELIVERY_AUDIT_ACTION,
   type ContentDisposition,
 } from "@/api/lib/audited-download";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import type { SafeId } from "@/api/lib/branded-types";
 import { isStampableDocx } from "@/api/lib/docx-stamp";
 import type { HandlerError } from "@/api/lib/errors/tagged-errors";
@@ -328,7 +329,7 @@ export const readFileHandler = async ({
       now,
       organizationId,
       purpose,
-      secret: env.BETTER_AUTH_SECRET,
+      key: deriveSigningKey("fileContentGrant"),
       userId,
       workspaceId,
     });
@@ -414,7 +415,7 @@ export const readFilePartUrlHandler = async ({
     organizationId,
     part,
     purpose,
-    secret: env.BETTER_AUTH_SECRET,
+    key: deriveSigningKey("fileContentGrant"),
     userId,
     workspaceId,
   });

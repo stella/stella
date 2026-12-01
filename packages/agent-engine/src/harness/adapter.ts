@@ -3,9 +3,8 @@ import { type Result, TaggedError } from "better-result";
 import type { AgentHarness } from "@stll/api-contract/agent-harness";
 import type {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
-  DESKTOP_RUNNER_FS_POLICIES,
   DESKTOP_RUNNER_HARNESS_CAPABILITIES,
-  DESKTOP_RUNNER_NETWORK_POLICIES,
+  DESKTOP_RUNNER_RUN_SANDBOX,
   DesktopRunnerApprovalMode,
   DesktopRunnerReasoningEffort,
 } from "@stll/api-contract/desktop-runner";
@@ -22,8 +21,8 @@ import type { HarnessTranscriptMessage } from "./transcript-handoff";
  * outside that. `approvals` sets how much it asks inside those bounds.
  */
 export type HarnessRunPolicy = {
-  network: (typeof DESKTOP_RUNNER_NETWORK_POLICIES)[number];
-  fs: (typeof DESKTOP_RUNNER_FS_POLICIES)[number];
+  network: (typeof DESKTOP_RUNNER_RUN_SANDBOX)["chat"]["network"];
+  fs: (typeof DESKTOP_RUNNER_RUN_SANDBOX)["chat"]["fs"];
   approvals: DesktopRunnerApprovalMode;
 };
 
@@ -294,6 +293,28 @@ export class HarnessProbeError extends TaggedError("HarnessProbeError")<{
 }> {}
 
 /**
+ * One completion: a single non-interactive turn that answers `transcript`
+ * with the harness's tools off, nothing reachable beyond its model, no MCP
+ * server and no approvals. Its final message is the answer, JSON matching
+ * `outputSchema` when one is given; the caller validates it, the harness is
+ * not trusted to.
+ */
+export type HarnessCompletionInput = {
+  /** The run the turn belongs to. */
+  runId: string;
+  /** An empty directory the harness runs in; nothing is written there. */
+  workspaceDir: string;
+  model: string;
+  /** The effort the turn asks the model for; `null` leaves it to the harness. */
+  reasoningEffort: DesktopRunnerReasoningEffort | null;
+  instructions: string;
+  /** The messages to answer, newest last. */
+  transcript: readonly HarnessTranscriptMessage[];
+  /** A JSON Schema the final message must match, passed to the harness natively. */
+  outputSchema: Readonly<Record<string, unknown>> | null;
+};
+
+/**
  * A local coding-agent harness. `probe` initializes the harness and reads its
  * account and models without starting a session or sending a prompt, so it
  * is safe as a health check.
@@ -305,5 +326,12 @@ export type HarnessAdapter = {
   probe: () => Promise<Result<HarnessProbe, HarnessProbeError>>;
   startTurn: (
     input: HarnessTurnInput,
+  ) => Promise<Result<HarnessTurn, HarnessStartError>>;
+  /**
+   * Run a completion (`HarnessCompletionInput`). Absent for a harness that
+   * cannot hold its turn to one tool-free answer.
+   */
+  startCompletion?: (
+    input: HarnessCompletionInput,
   ) => Promise<Result<HarnessTurn, HarnessStartError>>;
 };

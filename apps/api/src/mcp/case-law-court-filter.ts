@@ -16,7 +16,10 @@ import {
   type CountedCourtVocabulary,
   readCountedCourtVocabulary,
 } from "@/api/handlers/case-law/decisions/shelf-courts";
-import { caseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
+import {
+  type CaseLawPublicReadDb,
+  caseLawPublicReadDb,
+} from "@/api/lib/case-law-public-read-db";
 import { readNonRedistributableCaseLawSourceIds } from "@/api/lib/case-law/non-redistributable-sources";
 import type { AgentCaseLawSearchWarning } from "@/api/lib/case-law/search-warnings";
 import {
@@ -517,13 +520,14 @@ class CourtVocabularyNotCurrent extends TaggedError(
 /** The counted vocabulary under the same source policy the search reads. */
 const readPublicCountedCourtVocabulary = async (
   country: string,
+  caseLawDb: CaseLawPublicReadDb = caseLawPublicReadDb,
 ): Promise<CountedCourtVocabulary> => {
-  const excluded = await readNonRedistributableCaseLawSourceIds();
+  const excluded = await readNonRedistributableCaseLawSourceIds(caseLawDb);
   if (Result.isError(excluded)) {
     return await Promise.reject(excluded.error);
   }
   return await readCountedCourtVocabulary({
-    caseLawDb: caseLawPublicReadDb,
+    caseLawDb,
     country,
     excludedSourceIds: excluded.value,
   });
@@ -540,24 +544,33 @@ const readCachedCourtNames = async (
   country: string,
   readVocabulary: (country: string) => Promise<CountedCourtVocabulary>,
 ): Promise<readonly string[]> =>
-  await courtNamesCache.read(country, async () => {
-    const vocabulary = await readVocabulary(country);
-    switch (vocabulary.status) {
-      case "current":
-        return vocabulary.courts;
-      case "stale":
-      case "building":
-        return await Promise.reject(
-          new CourtVocabularyNotCurrent({
-            message: `The court counts are ${vocabulary.status}`,
-            status: vocabulary.status,
-          }),
-        );
-      default:
-        vocabulary satisfies never;
-        return panic("Unhandled court vocabulary status");
-    }
-  });
+  await courtNamesCache.read(
+    country,
+    async () => await readCurrentCourtNames(country, readVocabulary),
+  );
+
+/** The counted vocabulary's courts while it is current; a rejection otherwise. */
+const readCurrentCourtNames = async (
+  country: string,
+  readVocabulary: (country: string) => Promise<CountedCourtVocabulary>,
+): Promise<readonly string[]> => {
+  const vocabulary = await readVocabulary(country);
+  switch (vocabulary.status) {
+    case "current":
+      return vocabulary.courts;
+    case "stale":
+    case "building":
+      return await Promise.reject(
+        new CourtVocabularyNotCurrent({
+          message: `The court counts are ${vocabulary.status}`,
+          status: vocabulary.status,
+        }),
+      );
+    default:
+      vocabulary satisfies never;
+      return panic("Unhandled court vocabulary status");
+  }
+};
 
 /**
  * The country's admitted courts, or null when they cannot be read in time. A
@@ -568,13 +581,23 @@ const loadCaseLawCourtNames = async (
   context: McpRequestContext,
   country: string,
 ): Promise<readonly string[] | null> => {
+  // A measured reader stands for one request: production's own counted read
+  // through that reader, uncached, so it reads what a cache miss reads.
+  const measured = context.testDependencies?.caseLawPublicReadDb;
   const readVocabulary =
     context.testDependencies?.readCountedCaseLawCourtVocabulary ??
-    readPublicCountedCourtVocabulary;
+    (async (named: string) =>
+      await readPublicCountedCourtVocabulary(
+        named,
+        measured ?? caseLawPublicReadDb,
+      ));
   const read =
     context.testDependencies?.readCaseLawCourtNames ??
-    (async (named: string) =>
-      await readCachedCourtNames(named, readVocabulary));
+    (measured === undefined
+      ? async (named: string) =>
+          await readCachedCourtNames(named, readVocabulary)
+      : async (named: string) =>
+          await readCurrentCourtNames(named, readVocabulary));
   const courts = await runBoundedRequestStep(async () => await read(country), {
     label: "case-law-court-filter-vocabulary",
     budgetMs: COURT_NAMES_READ_BUDGET_MS,

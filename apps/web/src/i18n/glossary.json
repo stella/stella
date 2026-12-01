@@ -2033,6 +2033,145 @@
         "fr": "compétence",
         "pt-BR": "habilidade"
       }
+    },
+    {
+      "id": "single-sign-on",
+      "en": "single sign-on",
+      "note": "Single sign-on (SSO): signing in through the organization's identity provider. Customers meet the term in their identity provider's admin center, so each locale follows Microsoft's localized Microsoft Entra term (microsoft.com/<locale>/security/business/identity-access/microsoft-entra-single-sign-on for cs, sk, pl, et, hu, lt, lv; learn.microsoft.com/<locale>/entra/identity/enterprise-apps/what-is-single-sign-on for de, es, fr, pt-BR): sk jediné prihlásenie, pl logowanie jednokrotne, et ühekordne sisselogimine, hu egyszeri bejelentkezés, lt bendroji autentifikacija, lv vienotā pierakstīšanās, es inicio de sesión único, fr authentification unique, pt-BR logon único. cs keeps the catalog's jednotné přihlášení (Microsoft: jednotné přihlašování, the same qualifier; přihlášení is the app's sign-in noun). de keeps Single Sign-On, the form Microsoft gives in parentheses beside einmaliges Anmelden, because einmalig reads as \"one-time\". ar keeps تسجيل الدخول الموحد (unified sign-in); no localized Microsoft page was found. The banned forms read as a sign-in with a one-time code (lt vienkartinis, lv vienreizējs, cs jednorázový, sk jednorazový, pl jednorazowy, hu egyszer használatos, de einmalig, ar لمرة واحدة), or are the renderings replaced when this entry was added (sk jednotné prihlásenie, lv vienotā pieteikšanās, lt bendrasis prisijungimas). Estonian is the exception: Microsoft's own term starts with ühekordne, so et bans nothing here; its one-time code stays ühekordne kood. The key triggers cover strings whose English says only \"SSO\". Lint-only entry (not tabulated in TERMINOLOGY.md).",
+      "guidance": "use the locale's single sign-on term from glossary.json (Microsoft's localized Entra term); never a word that reads as a one-time code sign-in",
+      "keyTriggers": ["auth.sso.", "organization.sso."],
+      "forbidden": {
+        "ar": ["تسجيل الدخول لمرة واحدة"],
+        "cs": [
+          "jednorázové přihlášení",
+          "jednorázového přihlášení",
+          "jednorázovému přihlášení",
+          "jednorázovém přihlášení",
+          "jednorázovým přihlášením"
+        ],
+        "sk": [
+          "jednorazové prihlásenie",
+          "jednorazového prihlásenia",
+          "jednorazovému prihláseniu",
+          "jednorazovom prihlásení",
+          "jednorazovým prihlásením",
+          "jednotné prihlásenie",
+          "jednotného prihlásenia",
+          "jednotnému prihláseniu",
+          "jednotnom prihlásení",
+          "jednotným prihlásením"
+        ],
+        "pl": [
+          "logowanie jednorazowe",
+          "logowania jednorazowego",
+          "logowaniu jednorazowym",
+          "logowaniem jednorazowym",
+          "jednorazowe logowanie",
+          "jednorazowego logowania",
+          "jednorazowym logowaniu",
+          "jednorazowym logowaniem"
+        ],
+        "de": [
+          "einmaliges Anmelden",
+          "einmaligen Anmelden",
+          "einmaligem Anmelden",
+          "einmalige Anmeldung",
+          "einmaligen Anmeldung",
+          "Einmalanmeldung"
+        ],
+        "hu": [
+          "egyszer használatos bejelentkezés",
+          "egyszer használatos bejelentkezést",
+          "egyszer használatos bejelentkezéssel",
+          "egyszer használatos bejelentkezéshez"
+        ],
+        "lt": [
+          "vienkartinis prisijungimas",
+          "vienkartinio prisijungimo",
+          "vienkartiniam prisijungimui",
+          "vienkartinį prisijungimą",
+          "vienkartiniu prisijungimu",
+          "vienkartiniame prisijungime",
+          "vienkartinė registracija",
+          "vienkartinės registracijos",
+          "vienkartinę registraciją",
+          "vienkartine registracija",
+          "bendrasis prisijungimas",
+          "bendrojo prisijungimo",
+          "bendrajam prisijungimui",
+          "bendrąjį prisijungimą",
+          "bendruoju prisijungimu",
+          "bendrajame prisijungime"
+        ],
+        "lv": [
+          "vienreizēja pieteikšanās",
+          "vienreizējā pieteikšanās",
+          "vienreizējas pieteikšanās",
+          "vienreizējās pieteikšanās",
+          "vienreizēju pieteikšanos",
+          "vienreizējo pieteikšanos",
+          "vienreizēja pierakstīšanās",
+          "vienreizējā pierakstīšanās",
+          "vienreizējas pierakstīšanās",
+          "vienreizējās pierakstīšanās",
+          "vienreizēju pierakstīšanos",
+          "vienreizējo pierakstīšanos",
+          "vienotā pieteikšanās",
+          "vienotās pieteikšanās",
+          "vienoto pieteikšanos"
+        ],
+        "es": ["inicio de sesión de un solo uso"],
+        "fr": ["connexion à usage unique"],
+        "pt-BR": ["login de uso único", "logon de uso único"]
+      },
+      "translations": {
+        "ar": "تسجيل الدخول الموحد",
+        "cs": "jednotné přihlášení",
+        "sk": "jediné prihlásenie",
+        "pl": "logowanie jednokrotne",
+        "de": "Single Sign-On",
+        "et": "ühekordne sisselogimine",
+        "hu": "egyszeri bejelentkezés",
+        "lt": "bendroji autentifikacija",
+        "lv": "vienotā pierakstīšanās",
+        "es": "inicio de sesión único",
+        "fr": "authentification unique",
+        "pt-BR": "logon único"
+      }
+    },
+    {
+      "id": "identity-provider",
+      "en": "identity provider",
+      "note": "The service that holds the organization's accounts and signs members in (Microsoft Entra ID, Okta, Google Workspace). Every locale already used one rendering except Arabic, whose sign-in errors said مزود الهوية while the SSO settings say موفر الهوية; موفر is the settings majority and Microsoft Arabic's word for a provider. On SSO keys a bare \"provider\" is the identity provider too, so the bare مزود is banned there as well. Lint-only entry (not tabulated in TERMINOLOGY.md).",
+      "guidance": "use the locale's identity provider term from glossary.json",
+      "forbidden": {
+        "ar": [
+          "مزود الهوية",
+          "مزوّد الهوية",
+          "مزود هوية",
+          "مزوّد هوية",
+          "مزودي الهوية",
+          "مزوّدي الهوية"
+        ]
+      },
+      "keyTriggers": ["auth.sso.", "organization.sso."],
+      "forbiddenOnKey": {
+        "ar": ["مزود", "مزوّد", "مزودي", "مزوّدي"]
+      },
+      "translations": {
+        "ar": "موفر الهوية",
+        "cs": "poskytovatel identity",
+        "sk": "poskytovateľ identity",
+        "pl": "dostawca tożsamości",
+        "de": "Identitätsanbieter",
+        "et": "identiteedipakkuja",
+        "hu": "identitásszolgáltató",
+        "lt": "tapatybės teikėjas",
+        "lv": "identitātes nodrošinātājs",
+        "es": "proveedor de identidad",
+        "fr": "fournisseur d'identité",
+        "pt-BR": "provedor de identidade"
+      }
     }
   ]
 }

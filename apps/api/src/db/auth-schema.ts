@@ -23,6 +23,7 @@ import {
   denyStellaAccessPolicies,
 } from "@/api/db/rls";
 import {
+  admitNewSsoOidcConfig,
   admitSsoOidcConfig,
   admitSsoSamlConfig,
 } from "@/api/lib/db/sso-provider-config";
@@ -423,6 +424,10 @@ const tableOwnerAccess = (table: string) => {
   });
 };
 
+/** The sealing scope of a provider's OIDC configuration. */
+export const SSO_PROVIDER_OIDC_CONFIG_SCOPE =
+  "stella:sealed-text:v1:sso_provider.oidc_config";
+
 /**
  * An organization's OIDC identity provider, read by `@better-auth/sso` during
  * sign-in. Column keys mirror the plugin's field names. Rows are written only
@@ -448,15 +453,14 @@ export const ssoProvider = pgTable(
      */
     domain: text("domain").notNull(),
     /** The plugin's OIDC configuration JSON, client secret included, sealed. */
-    oidcConfig: sealedText(
-      "stella:sealed-text:v1:sso_provider.oidc_config",
-      admitSsoOidcConfig,
-    )("oidc_config"),
+    oidcConfig: sealedText(SSO_PROVIDER_OIDC_CONFIG_SCOPE, {
+      admit: admitSsoOidcConfig,
+      admitWrite: admitNewSsoOidcConfig,
+    })("oidc_config"),
     /** The plugin's SAML 2.0 configuration JSON, IdP certificate included, sealed. */
-    samlConfig: sealedText(
-      "stella:sealed-text:v1:sso_provider.saml_config",
-      admitSsoSamlConfig,
-    )("saml_config"),
+    samlConfig: sealedText("stella:sealed-text:v1:sso_provider.saml_config", {
+      admit: admitSsoSamlConfig,
+    })("saml_config"),
     /** The account that registered the provider, as the plugin records it. */
     userId: text("user_id").references(() => user.id, {
       onDelete: "set null",

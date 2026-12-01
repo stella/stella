@@ -10,7 +10,10 @@ import {
 import { Result } from "better-result";
 import * as v from "valibot";
 
-import { AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE } from "@stll/auth-model";
+import {
+  AUTH_CREDENTIAL_PROVIDER_ID,
+  AUTH_SIGN_IN_CODE_UNAVAILABLE_ERROR_CODE,
+} from "@stll/auth-model";
 
 import {
   checkReviewAccountAccess,
@@ -181,8 +184,6 @@ const createBodyEmailHook = ({
     return undefined;
   });
 
-const CREDENTIAL_PROVIDER_ID = "credential";
-
 /** Server-only: the operator command's one way to create the review account. */
 export const REVIEW_ACCOUNT_CREATE_USER_PATH = "/review-account/create-user";
 
@@ -285,7 +286,7 @@ export const createReviewAccountDatabaseHooks = (
   ): Promise<undefined> => {
     if (
       config.email === undefined ||
-      account.providerId === CREDENTIAL_PROVIDER_ID ||
+      account.providerId === AUTH_CREDENTIAL_PROVIDER_ID ||
       context === null ||
       context === undefined
     ) {
