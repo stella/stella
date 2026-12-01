@@ -152,6 +152,33 @@ export const collectImageReferences = async (
 
 type MirrorImage = { source: string; name: string };
 
+// A pinned source: a registry host, a lowercase repository path, a tag AND a
+// digest. Docker Hub's other host names are refused, so one repository has
+// one spelling; repositoryIdentity folds them anyway before any comparison.
+const SOURCE_PATTERN =
+  /^(?<registry>[a-z0-9]+(?:[.-][a-z0-9]+)+)\/(?<path>[a-z0-9]+(?:[._-][a-z0-9]+)*(?:\/[a-z0-9]+(?:[._-][a-z0-9]+)*)*):[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}@sha256:[a-f0-9]{64}$/u;
+const DOCKER_HUB_ALIASES = new Set([
+  "index.docker.io",
+  "registry-1.docker.io",
+  "registry.hub.docker.com",
+]);
+
+/** The upstream repository a pinned source copies, or undefined if invalid. */
+export const repositoryIdentity = (source: string) => {
+  const groups = SOURCE_PATTERN.exec(source)?.groups;
+  const registryName = groups?.["registry"];
+  const repositoryPath = groups?.["path"];
+  if (registryName === undefined || repositoryPath === undefined) {
+    return undefined;
+  }
+  const registry = DOCKER_HUB_ALIASES.has(registryName)
+    ? "docker.io"
+    : registryName;
+  return registry === "docker.io" && !repositoryPath.includes("/")
+    ? `${registry}/library/${repositoryPath}`
+    : `${registry}/${repositoryPath}`;
+};
+
 const isMirrorImage = (entry: unknown): entry is MirrorImage =>
   typeof entry === "object" &&
   entry !== null &&
@@ -352,11 +379,6 @@ export const PULL_REQUEST_PIN_LIMITS = {
   newPins: 4,
 };
 
-const upstreamRepository = (source: string) => {
-  const tagged = source.slice(0, source.indexOf("@"));
-  return tagged.slice(0, tagged.lastIndexOf(":"));
-};
-
 /**
  * The new pins a pull request (or a dispatched branch) may publish before it
  * is merged. main's own list is the allowlist: each mirror name keeps the
@@ -389,34 +411,19 @@ export const pullRequestPins = (
     images.map(({ source }) => source),
     images,
   );
-  const reviewed = new Set(main.map(({ source }) => source));
-  const repositories = new Map(
-    main.map(({ source, name }) => [name, upstreamRepository(source)]),
-  );
-  const names = new Map(
-    main.map(({ source, name }) => [upstreamRepository(source), name]),
-  );
-  const changed = images.filter(({ source }) => !reviewed.has(source));
-  // A new image family (a name and a repository main has neither of) is
-  // not mirrored before review: its pull request pulls it from upstream,
-  // and the push trigger mirrors it once it is merged.
-  const added = changed.filter(
-    ({ source, name }) =>
-      repositories.has(name) || names.has(upstreamRepository(source)),
-  );
-  for (const { source, name } of added) {
-    const repository = repositories.get(name);
-    const existing = names.get(upstreamRepository(source));
-    if (repository === undefined) {
-      problems.push(
-        `Mirror name ${name} copies ${upstreamRepository(source)}, which main mirrors as ${existing ?? "another name"}; a renamed image merges through review first`,
-      );
-    } else if (upstreamRepository(source) !== repository) {
-      problems.push(
-        `Mirror name ${name} copies ${repository} on main, not ${upstreamRepository(source)}`,
-      );
-    }
+  // Every entry's name-to-repository mapping is checked, unchanged ones
+  // included, so a rename never passes by keeping its source.
+  for (const problem of mappingProblems(images, main)) {
+    problems.push(problem);
   }
+  const reviewed = new Set(main.map(({ source }) => source));
+  const baseNames = new Set(main.map(({ name }) => name));
+  // A new image family (a name and a repository main has neither of) is not
+  // mirrored before review: its pull request pulls it from upstream, and the
+  // push trigger mirrors it once it is merged.
+  const added = images.filter(
+    ({ source, name }) => !reviewed.has(source) && baseNames.has(name),
+  );
   if (added.length > limits.newPins) {
     problems.push(
       `The pin list adds ${added.length} digests; at most ${limits.newPins} are mirrored before review`,
@@ -425,6 +432,68 @@ export const pullRequestPins = (
   return problems.length > 0
     ? { images: [], problems }
     : { images: added, problems };
+};
+
+/**
+ * A fork's pull request cannot publish to the mirror, so a pin change it
+ * makes would pass its own CI from upstream and then fail its merge group,
+ * which requires the mirror. It fails its own inventory check instead.
+ */
+export const forkPinChange = (
+  head: readonly MirrorImage[],
+  base: readonly MirrorImage[] | undefined,
+) => {
+  const entries = (images: readonly MirrorImage[]) =>
+    images
+      .map(({ name, source }) => `${name}\t${source}`)
+      .toSorted()
+      .join("\n");
+  if (base !== undefined && entries(head) === entries(base)) {
+    return undefined;
+  }
+  return "A pull request from a fork cannot change scripts/ci-service-images.json: its digests must be in the CI mirror before it can be queued. A maintainer pushes the change to a branch of this repository, whose mirror run publishes them, and opens the pull request from there.";
+};
+
+/**
+ * Names and repositories must keep their base mapping: a base name copies
+ * the repository it copies on the base, and a repository the base mirrors
+ * keeps the base's names. Repositories are compared as identities.
+ */
+export const mappingProblems = (
+  images: readonly MirrorImage[],
+  base: readonly MirrorImage[],
+) => {
+  const problems: string[] = [];
+  const repositories = new Map(
+    base.map(({ source, name }) => [name, repositoryIdentity(source)]),
+  );
+  const names = new Map<string, string[]>();
+  for (const { source, name } of base) {
+    const identity = repositoryIdentity(source);
+    if (identity !== undefined) {
+      names.set(identity, [...(names.get(identity) ?? []), name]);
+    }
+  }
+  for (const { source, name } of images) {
+    const identity = repositoryIdentity(source);
+    if (identity === undefined) {
+      problems.push(`Invalid mirror source: ${source}`);
+      continue;
+    }
+    const repository = repositories.get(name);
+    if (repository !== undefined && repository !== identity) {
+      problems.push(
+        `Mirror name ${name} copies ${repository} on main, not ${identity}`,
+      );
+    }
+    const existing = names.get(identity);
+    if (repository === undefined && existing !== undefined) {
+      problems.push(
+        `Mirror name ${name} copies ${identity}, which main mirrors as ${existing.join(", ")}; a renamed image merges through review first`,
+      );
+    }
+  }
+  return problems;
 };
 
 // A pull request that adds a pin starts its mirror run beside its CI. The
@@ -465,13 +534,19 @@ export const isNewPin = (
 export const newImageFamily = (
   image: MirrorImage,
   base: readonly MirrorImage[] | undefined,
-) =>
-  base !== undefined &&
-  !base.some(
-    (entry) =>
-      entry.name === image.name ||
-      upstreamRepository(entry.source) === upstreamRepository(image.source),
+) => {
+  const identity = repositoryIdentity(image.source);
+  return (
+    base !== undefined &&
+    identity !== undefined &&
+    validateInventory([image]).length === 0 &&
+    !base.some(
+      (entry) =>
+        entry.name === image.name ||
+        repositoryIdentity(entry.source) === identity,
+    )
   );
+};
 
 /** The base commit GitHub records for the run, never one the head names. */
 export const eventBaseSha = (eventName: string | undefined, event: unknown) => {
@@ -542,7 +617,10 @@ const readBaseInventory = async () => {
   }
   try {
     const parsed: unknown = JSON.parse(text);
-    return Array.isArray(parsed) && parsed.every(isMirrorImage)
+    // An invalid base list exempts nothing.
+    return Array.isArray(parsed) &&
+      parsed.every(isMirrorImage) &&
+      validateInventory(parsed).length === 0
       ? parsed
       : undefined;
   } catch {
@@ -735,9 +813,8 @@ export const compareMirrorImages = (
   const names = new Set<string>();
   for (const { source, name } of images) {
     if (
-      !/^[a-z0-9]+(?:[.-][a-z0-9]+)+\/(?:[a-z0-9.-]+\/)*[a-z0-9.-]+:[A-Za-z0-9_.-]+@sha256:[a-f0-9]{64}$/u.test(
-        source,
-      ) ||
+      !SOURCE_PATTERN.test(source) ||
+      DOCKER_HUB_ALIASES.has(source.slice(0, source.indexOf("/"))) ||
       canonicalImage(source) !== source ||
       !needsMirror(source)
     ) {
@@ -767,6 +844,13 @@ export const compareMirrorImages = (
   }
   return problems;
 };
+
+/** Validates a pin list on its own: entries, spellings, names, duplicates. */
+export const validateInventory = (images: readonly MirrorImage[]) =>
+  compareMirrorImages(
+    images.map(({ source }) => source),
+    images,
+  );
 
 export const composeImageOverrides = async (
   text: string,
@@ -841,6 +925,14 @@ if (import.meta.main) {
   const args = process.argv.slice(2);
   const mode = args.at(0);
   const enabled = process.env["CI_IMAGE_MIRROR_ENABLED"] === "true";
+  // Every mode reads this pin list; none resolves through an invalid one.
+  const invalid = validateInventory(mirrorImages);
+  if (invalid.length > 0) {
+    process.stderr.write(
+      `${invalid.map((problem) => `::error title=ci-mirror-inventory::${annotation(problem)}`).join("\n")}\n`,
+    );
+    process.exit(1);
+  }
   const resolve = async (reference: string) =>
     resolveImageReference({
       reference,
@@ -957,6 +1049,12 @@ if (import.meta.main) {
       mirrorImages,
     );
     problems.push(...compareCiMirrorReferences(references, mirrorImages));
+    if (process.env["GITHUB_EVENT_NAME"] === "pull_request" && !required) {
+      const problem = forkPinChange(mirrorImages, await readBase());
+      if (problem !== undefined) {
+        problems.push(problem);
+      }
+    }
     if (mode !== "--list") {
       const tracked = Bun.spawn(["git", "ls-files", "-z"], {
         cwd: root,

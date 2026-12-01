@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import {
   chmodSync,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -20,6 +22,7 @@ import {
   disabledMirror,
   dockerfileImages,
   eventBaseSha,
+  forkPinChange,
   inspectMirror,
   isNewPin,
   mirrorFallback,
@@ -28,7 +31,9 @@ import {
   newImageFamily,
   PULL_REQUEST_PIN_LIMITS,
   pullRequestPins,
+  repositoryIdentity,
   resolveImageReference,
+  validateInventory,
   waitForNewPin,
 } from "./ci-service-images";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
@@ -532,6 +537,7 @@ describe("mirror admission", () => {
         PATH: process.env["PATH"] ?? "",
         EVENT_NAME: eventName,
         REPOSITORY_ID: "1",
+        RUN_ID: "77",
         GITHUB_EVENT_PATH: path.join(root, "event.json"),
         GITHUB_OUTPUT: path.join(root, "output"),
       },
@@ -579,7 +585,7 @@ describe("mirror admission", () => {
     ]) {
       expect(
         admit("workflow_run", run({ pull_requests: pullRequests })),
-      ).toEqual({ exitCode: 0, output: `key=1-head-${sha}\n` });
+      ).toEqual({ exitCode: 0, output: "key=1-run-77\n" });
     }
   });
 
@@ -857,6 +863,154 @@ describe("CI mirror lookup", () => {
       }),
     ).toBe(image.source);
     expect(reported).toEqual([mirrorImageReference(image)]);
+  });
+});
+
+describe("pin list spelling", () => {
+  const digest = `sha256:${"1".repeat(64)}`;
+  const base = [
+    { source: `docker.io/library/postgres:18@${digest}`, name: "postgres" },
+  ];
+
+  test("folds Docker Hub host names and refuses them in a pin list", () => {
+    for (const source of [
+      `index.docker.io/library/postgres:18@${digest}`,
+      `registry-1.docker.io/library/postgres:18@${digest}`,
+      `registry.hub.docker.com/library/postgres:18@${digest}`,
+    ]) {
+      expect(repositoryIdentity(source), source).toBe(
+        "docker.io/library/postgres",
+      );
+      expect(
+        validateInventory([{ source, name: "database" }]).join("\n"),
+        source,
+      ).toContain("Invalid mirror source");
+    }
+  });
+
+  test("refuses a source without both tag and digest, or not lowercase", () => {
+    for (const source of [
+      `docker.io/library/postgres@${digest}`,
+      "docker.io/library/postgres:18",
+      `docker.io/library/Postgres:18@${digest}`,
+      `docker.io/postgres:18@${digest}`,
+    ]) {
+      expect(
+        validateInventory([{ source, name: "database" }]).join("\n"),
+        source,
+      ).toContain("Invalid mirror source");
+    }
+    expect(repositoryIdentity(`docker.io/library/postgres@${digest}`)).toBe(
+      undefined,
+    );
+  });
+
+  test("an existing family respelled under a new name is not new", () => {
+    for (const source of [
+      `index.docker.io/library/postgres:18@${digest}`,
+      `registry-1.docker.io/library/postgres:19@${"2".repeat(64).replace(/^/u, "sha256:")}`,
+      `docker.io/library/postgres@${digest}`,
+    ]) {
+      expect(newImageFamily({ name: "database", source }, base), source).toBe(
+        false,
+      );
+      const { images, problems } = pullRequestPins(
+        JSON.stringify([...base, { name: "database", source }]),
+        base,
+      );
+      expect(images, source).toEqual([]);
+      expect(problems.length, source).toBeGreaterThan(0);
+    }
+  });
+
+  test("a rename that keeps its source byte for byte is refused", () => {
+    const { images, problems } = pullRequestPins(
+      JSON.stringify([{ ...base[0], name: "database" }]),
+      base,
+    );
+    expect(images).toEqual([]);
+    expect(problems.join("\n")).toContain(
+      "which main mirrors as postgres; a renamed image merges through review first",
+    );
+  });
+
+  test("no resolution mode runs through an invalid pin list", () => {
+    const root = fixture({
+      "scripts/ci-service-images.json": JSON.stringify([
+        {
+          source: `index.docker.io/library/postgres:18@${digest}`,
+          name: "database",
+        },
+      ]),
+      Dockerfile: `FROM index.docker.io/library/postgres:18@${digest}\n`,
+      "compose.yml": `services:\n  db:\n    image: index.docker.io/library/postgres:18@${digest}\n`,
+    });
+    copyFileSync(
+      path.join(import.meta.dir, "ci-service-images.ts"),
+      path.join(root, "scripts/ci-service-images.ts"),
+    );
+    symlinkSync(
+      path.join(import.meta.dir, "../packages"),
+      path.join(root, "packages"),
+    );
+    for (const args of [
+      ["--image", `index.docker.io/library/postgres:18@${digest}`],
+      ["--resolve"],
+      ["--compose", path.join(root, "compose.yml")],
+      ["--build-contexts", path.join(root, "Dockerfile")],
+    ]) {
+      const result = Bun.spawnSync({
+        cmd: [
+          process.execPath,
+          path.join(root, "scripts/ci-service-images.ts"),
+          ...args,
+        ],
+        env: { ...process.env, CI_IMAGE_MIRROR_ENABLED: "false" },
+      });
+      expect(result.exitCode, args.join(" ")).not.toBe(0);
+      expect(result.stdout.toString(), args.join(" ")).toBe("");
+      expect(result.stderr.toString(), args.join(" ")).toContain(
+        "ci-mirror-inventory",
+      );
+    }
+  });
+});
+
+describe("fork pull requests", () => {
+  const base = [
+    {
+      source: `docker.io/library/postgres:18@sha256:${"1".repeat(64)}`,
+      name: "postgres",
+    },
+    {
+      source: `docker.io/library/redis:8@sha256:${"2".repeat(64)}`,
+      name: "redis",
+    },
+  ];
+
+  test("an unchanged pin list passes, in any order", () => {
+    expect(forkPinChange(base, base)).toBeUndefined();
+    expect(forkPinChange(base.toReversed(), base)).toBeUndefined();
+  });
+
+  test("any pin change, or an unreadable base, fails the fork's own check", () => {
+    const bumped = [
+      {
+        ...base[0],
+        source: `docker.io/library/postgres:18@sha256:${"3".repeat(64)}`,
+      },
+      base[1],
+    ];
+    for (const [label, head, against] of [
+      ["bumped digest", bumped, base],
+      ["removed entry", base.slice(1), base],
+      ["renamed", [{ ...base[0], name: "database" }, base[1]], base],
+      ["unreadable base", base, undefined],
+    ] as const) {
+      expect(forkPinChange(head as typeof base, against), label).toContain(
+        "A maintainer pushes the change to a branch of this repository",
+      );
+    }
   });
 });
 

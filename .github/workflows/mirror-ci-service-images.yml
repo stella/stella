@@ -28,8 +28,8 @@ on:
   # Growth: a completed pull request run publishes at most 4 new digests and
   # 16 GiB (measured compressed, all platforms), under digest-derived tags
   # that nothing else uses. A newer head of the same pull request cancels the
-  # older run. Until a cleanup removes digest-tagged copies main no longer
-  # pins, these copies stay: at most 4 and 16 GiB per completed run.
+  # older run. Retention: prune-ci-mirror-copies.yml (#9935) deletes
+  # digest-tagged copies main no longer pins once they are 14 days old.
   workflow_run: # zizmor: ignore[dangerous-triggers] main's code runs; the pull request's pin list is read as data and each digest is checked at its source
     workflows: [Service image pin change]
     types: [requested]
@@ -77,10 +77,11 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           REPOSITORY_ID: ${{ github.repository_id }}
+          RUN_ID: ${{ github.run_id }}
         run: |
           set -euo pipefail
-          if [[ ! "$REPOSITORY_ID" =~ ^[0-9]+$ ]]; then
-            echo "::error::The repository id must be numeric" >&2
+          if [[ ! "$REPOSITORY_ID" =~ ^[0-9]+$ || ! "$RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::The repository and run ids must be numeric" >&2
             exit 1
           fi
           if [[ "$EVENT_NAME" != workflow_run ]]; then
@@ -99,8 +100,9 @@ jobs:
           if [[ "$numbers" =~ ^[0-9]+$ ]]; then
             echo "key=$REPOSITORY_ID-pull-request-$numbers" >> "$GITHUB_OUTPUT"
           else
-            # No single pull request: a key no other run shares.
-            echo "key=$REPOSITORY_ID-head-$sha" >> "$GITHUB_OUTPUT"
+            # No single pull request: a key no other run shares, so this
+            # run neither cancels nor is cancelled by another.
+            echo "key=$REPOSITORY_ID-run-$RUN_ID" >> "$GITHUB_OUTPUT"
           fi
 
   mirror:
