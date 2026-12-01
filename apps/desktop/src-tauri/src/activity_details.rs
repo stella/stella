@@ -88,36 +88,35 @@ pub(crate) fn sanitized_details(
   }
 }
 
+/// The app's window details; `None` when the window did not answer in time
+/// or the read failed, which says nothing about its title or document.
+/// Windows serves captions from its own cache, so a busy app still answers.
 pub fn capture(
   foreground: &ForegroundApp,
   browser_titles_enabled: bool,
-) -> WindowDetails {
+) -> Option<WindowDetails> {
   if !browser_titles_enabled
     && is_browser(
       foreground.identifier.as_deref().unwrap_or(""),
       &foreground.name,
     )
   {
-    return WindowDetails::default();
+    return Some(WindowDetails::default());
   }
   #[cfg(target_os = "macos")]
   {
-    let Some(details) =
-      stella_desktop_macos::focused_window_details(foreground.process_id)
-    else {
-      return WindowDetails::default();
-    };
-    sanitized_details(details.window_title, details.document)
+    let details = stella_desktop_macos::focused_window_details(foreground.process_id)?;
+    Some(sanitized_details(details.window_title, details.document))
   }
   #[cfg(target_os = "windows")]
   {
-    sanitized_details(
+    Some(sanitized_details(
       stella_desktop_macos::focused_window_title(foreground.process_id),
       None,
-    )
+    ))
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
-  WindowDetails::default()
+  Some(WindowDetails::default())
 }
 
 pub fn access_status(enabled: bool) -> ActivityDetailsAccess {

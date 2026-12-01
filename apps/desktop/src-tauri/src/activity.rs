@@ -33,7 +33,7 @@ use crate::{
   activity_store::ActivityStore,
   config::APP_DATA_DIR_NAME,
   feature_gate::{DesktopFeature, FeatureGates},
-  foreground_app::{self, AppExclusion},
+  foreground_app::{self, AppExclusion, FrontWindow},
   keychain::{self, LocalDataKey, LocalDataKeyLookup},
   local_store::{self, StoreKey},
   local_window::{
@@ -328,6 +328,9 @@ pub enum Observation {
     window_title: Option<String>,
     document: Option<String>,
     privacy: CapturedWindowPrivacy,
+    /// The window details were read from, when known.
+    window: Option<FrontWindow>,
+    read: DetailsRead,
   },
   /// A known call app holds the microphone. The title is its own window's,
   /// when it was in front and details are on.
@@ -342,6 +345,17 @@ pub enum Observation {
   Idle { idle: Duration, display: GapDisplay },
   /// No attributable app, or one the user excluded.
   Unattributed,
+}
+
+/// Whether a sample's window details are what the window said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DetailsRead {
+  /// The window answered, or details are not recorded for the app.
+  Answered,
+  /// The window did not answer in time (an app busy saving, say) or the
+  /// read failed: nothing is known about its title or document. Its
+  /// `window`, when known, stayed in front throughout the attempt.
+  Failed,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -406,6 +420,8 @@ struct OpenSegment {
   idle_since: Option<DateTime<Utc>>,
   partition: DayPartition,
   privacy: CapturedWindowPrivacy,
+  /// The window its details were last read from, when known.
+  window: Option<FrontWindow>,
 }
 
 /// A stretch with no input, while it lasts.
@@ -1855,6 +1871,7 @@ impl ActivityManager {
           idle_since: None,
           partition,
           privacy: CapturedWindowPrivacy::Ordinary,
+          window: None,
         });
       }
       Observation::Active {
@@ -1863,6 +1880,8 @@ impl ActivityManager {
         window_title,
         document,
         privacy,
+        window,
+        read,
       } => {
         let include_details = details_enabled(
           &self.settings,
@@ -1891,14 +1910,24 @@ impl ActivityManager {
         if self.is_excluded(&identifier) {
           return closed | self.close_open(now);
         }
+        // A window that did not answer keeps what it last said, but only
+        // the same window of the same process: a title never moves to
+        // another window, and an unknown window keeps nothing.
+        let unanswered_same_window = |open: &OpenSegment| {
+          read == DetailsRead::Failed && window.is_some() && open.window == window
+        };
         if let Some(open) = self.open.as_mut()
           && open.segment.app_identifier == identifier
-          && open.segment.window_title == window_title
-          && open.segment.document == document
-          && open.privacy == privacy
+          && (unanswered_same_window(open)
+            || (open.segment.window_title == window_title
+              && open.segment.document == document
+              && open.privacy == privacy))
         {
           open.segment.end = now.min(open.last_input);
           open.last_seen = now;
+          if window.is_some() {
+            open.window = window;
+          }
           return closed;
         }
         closed |= self.close_open(now);
@@ -1919,6 +1948,7 @@ impl ActivityManager {
             .then_some(last_input),
           partition,
           privacy,
+          window,
         });
       }
     }
@@ -3595,11 +3625,19 @@ fn observe_now(
         name: &foreground.name,
       },
     );
-  let details = if include_details {
+  let (details, window) = if include_details {
+    let window = foreground_app::front_window(&foreground);
     let details = crate::activity_details::capture(
       &foreground,
       settings.records_browser_titles(&identifier),
     );
+    // A failed read speaks for a window only if that window stayed in front
+    // throughout it.
+    let window = match details {
+      Some(_) => window,
+      None => window
+        .filter(|window| foreground_app::front_window(&foreground) == Some(*window)),
+    };
     // The capture module verifies focused-window identity internally. Recheck
     // the owning app/process after the bounded OS call before attributing it.
     let Some(current) = foreground_app::current(app) else {
@@ -3612,9 +3650,14 @@ fn observe_now(
     if current.identifier != foreground.identifier || current.name != foreground.name {
       return Observation::Unattributed;
     }
-    Some(details)
+    (details, window)
   } else {
-    None
+    (Some(WindowDetails::default()), None)
+  };
+  let read = if details.is_some() {
+    DetailsRead::Answered
+  } else {
+    DetailsRead::Failed
   };
   let details = details.unwrap_or_default();
   Observation::Active {
@@ -3623,6 +3666,8 @@ fn observe_now(
     window_title: details.window_title,
     document: details.document,
     privacy: details.privacy,
+    window,
+    read,
   }
 }
 
@@ -3824,6 +3869,8 @@ mod tests {
       window_title: None,
       document: None,
       privacy: CapturedWindowPrivacy::Ordinary,
+      window: None,
+      read: DetailsRead::Answered,
     }
   }
 
@@ -3834,6 +3881,8 @@ mod tests {
       window_title: Some("Draft title".to_string()),
       document: Some("/private/draft.docx".to_string()),
       privacy: CapturedWindowPrivacy::Ordinary,
+      window: None,
+      read: DetailsRead::Answered,
     }
   }
 
@@ -5020,6 +5069,8 @@ mod tests {
             window_title: Some(title.into()),
             document: Some(document.into()),
             privacy: CapturedWindowPrivacy::Ordinary,
+            window: None,
+            read: DetailsRead::Answered,
           },
         );
         manager.flush(at(second)).unwrap();
@@ -5220,6 +5271,8 @@ mod tests {
                   // Ingestion must independently reject a recognized marker,
                   // even when a producer incorrectly reports ordinary privacy.
                   privacy: CapturedWindowPrivacy::Ordinary,
+                  window: None,
+                  read: DetailsRead::Answered,
                 },
               );
             }
@@ -5301,6 +5354,8 @@ mod tests {
             window_title: Some("A full sensitive caption".into()),
             document: Some(path.into()),
             privacy: CapturedWindowPrivacy::Ordinary,
+            window: None,
+            read: DetailsRead::Answered,
           },
         );
       }
@@ -5344,6 +5399,8 @@ mod tests {
         window_title: None,
         document: None,
         privacy: CapturedWindowPrivacy::Private,
+        window: None,
+        read: DetailsRead::Answered,
       },
     );
     assert_eq!(manager.open.as_ref().unwrap().segment.start, at(10));
@@ -5446,6 +5503,8 @@ mod tests {
           window_title: Some(raw.clone()),
           document: Some(raw.clone()),
           privacy: CapturedWindowPrivacy::Ordinary,
+          window: None,
+          read: DetailsRead::Answered,
         },
       );
     }
@@ -5620,6 +5679,147 @@ mod tests {
       [("word".into(), 0, 15), ("mail".into(), 15, 25)]
     );
     assert!(manager.open.is_none());
+  }
+
+  /// Word in front, its window `window` of process 7, as one sample read it:
+  /// `title` when it answered, nothing when the read failed.
+  fn word_read(window: Option<usize>, title: Option<&str>) -> Observation {
+    Observation::Active {
+      identifier: "word".into(),
+      name: "WORD".into(),
+      window_title: title.map(str::to_string),
+      document: title.map(|title| format!("/matters/{title}.docx")),
+      privacy: CapturedWindowPrivacy::Ordinary,
+      window: window.map(|window| FrontWindow::new(7, window)),
+      read: if title.is_some() {
+        DetailsRead::Answered
+      } else {
+        DetailsRead::Failed
+      },
+    }
+  }
+
+  fn titled_segments(
+    manager: &ActivityManager,
+  ) -> Vec<(Option<String>, Option<String>, i64, i64)> {
+    manager
+      .days
+      .values()
+      .flatten()
+      .map(|segment| {
+        (
+          segment.window_title.clone(),
+          segment.document.clone(),
+          (segment.start - at(0)).num_seconds(),
+          (segment.end - at(0)).num_seconds(),
+        )
+      })
+      .collect()
+  }
+
+  #[test]
+  fn a_window_that_does_not_answer_keeps_its_segment_and_document() {
+    let mut manager = recording_manager();
+    manager.observe(at(0), word_read(Some(1), Some("Lease")));
+    // Saving keeps Word from answering for two samples.
+    manager.observe(at(5), word_read(Some(1), None));
+    manager.observe(at(10), word_read(Some(1), None));
+    manager.observe(at(15), word_read(Some(1), Some("Lease")));
+    manager.observe(at(20), Observation::Unattributed);
+
+    assert_eq!(
+      titled_segments(&manager),
+      [(
+        Some("Lease".into()),
+        Some("/matters/Lease.docx".into()),
+        0,
+        20
+      )]
+    );
+  }
+
+  #[test]
+  fn a_title_never_moves_to_another_or_an_unknown_window() {
+    for failed in [word_read(Some(2), None), word_read(None, None)] {
+      let mut manager = recording_manager();
+      manager.observe(at(0), word_read(Some(1), Some("Lease")));
+      manager.observe(at(5), word_read(Some(1), Some("Lease")));
+      manager.observe(at(10), failed);
+      manager.observe(at(15), Observation::Unattributed);
+
+      assert_eq!(
+        titled_segments(&manager),
+        [
+          (
+            Some("Lease".into()),
+            Some("/matters/Lease.docx".into()),
+            0,
+            10
+          ),
+          (None, None, 10, 15),
+        ]
+      );
+    }
+  }
+
+  #[test]
+  fn a_failed_read_carries_nothing_to_another_app() {
+    let mut manager = recording_manager();
+    manager.observe(at(0), word_read(Some(1), Some("Lease")));
+    manager.observe(at(5), word_read(Some(1), Some("Lease")));
+    // Another app whose window happens to carry the same number.
+    manager.observe(
+      at(10),
+      Observation::Active {
+        identifier: "mail".into(),
+        name: "MAIL".into(),
+        window_title: None,
+        document: None,
+        privacy: CapturedWindowPrivacy::Ordinary,
+        window: Some(FrontWindow::new(7, 1)),
+        read: DetailsRead::Failed,
+      },
+    );
+    manager.observe(at(15), Observation::Unattributed);
+
+    let segments = titled_segments(&manager);
+    assert_eq!(segments[1], (None, None, 10, 15));
+    assert_eq!(
+      manager
+        .days
+        .values()
+        .flatten()
+        .nth(1)
+        .unwrap()
+        .app_identifier,
+      "mail"
+    );
+  }
+
+  #[test]
+  fn a_private_window_that_does_not_answer_stays_private() {
+    let private = |read: DetailsRead| Observation::Active {
+      identifier: "com.google.chrome".into(),
+      name: "Chrome".into(),
+      window_title: None,
+      document: None,
+      privacy: if read == DetailsRead::Answered {
+        CapturedWindowPrivacy::Private
+      } else {
+        CapturedWindowPrivacy::Ordinary
+      },
+      window: Some(FrontWindow::new(9, 4)),
+      read,
+    };
+    let mut manager = recording_manager();
+    manager.observe(at(0), private(DetailsRead::Answered));
+    manager.observe(at(5), private(DetailsRead::Failed));
+    manager.observe(at(10), private(DetailsRead::Answered));
+
+    let open = manager.open.as_ref().unwrap();
+    assert_eq!(open.privacy, CapturedWindowPrivacy::Private);
+    assert_eq!(open.segment.start, at(0));
+    assert!(manager.days.values().flatten().next().is_none());
   }
 
   #[test]
