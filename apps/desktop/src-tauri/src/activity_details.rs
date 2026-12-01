@@ -30,6 +30,9 @@ pub enum WindowOwner {
   Browser,
   /// Its window titles name vault entries: only the app name is kept.
   PasswordManager,
+  /// Microsoft Word, which decorates its titles with its own name and the
+  /// mode an older document opens in.
+  Word,
   Other,
 }
 
@@ -39,11 +42,16 @@ impl WindowOwner {
       Self::Browser
     } else if is_password_manager(identifier) {
       Self::PasswordManager
+    } else if listed(WORD_IDENTIFIERS, identifier) {
+      Self::Word
     } else {
       Self::Other
     }
   }
 }
+
+/// Microsoft Word: its macOS bundle identifier and Windows executable.
+const WORD_IDENTIFIERS: &[&str] = &["com.microsoft.word", "winword.exe"];
 
 const BROWSER_FAMILIES: &[&str] = &[
   "safari", "chrome", "chromium", "msedge", "edge", "firefox", "brave", "arc",
@@ -228,7 +236,7 @@ fn is_private_window(owner: WindowOwner, title: &str) -> bool {
   let title = lowercase_without_controls(title);
   let browser_markers = match owner {
     WindowOwner::Browser => BROWSER_PRIVATE_WINDOW_MARKERS,
-    WindowOwner::PasswordManager | WindowOwner::Other => &[],
+    WindowOwner::PasswordManager | WindowOwner::Word | WindowOwner::Other => &[],
   };
   PRIVATE_WINDOW_MARKERS
     .iter()
@@ -272,9 +280,14 @@ pub(crate) fn sanitized_details(
   }
   WindowDetails {
     privacy: CapturedWindowPrivacy::Ordinary,
-    window_title: title
-      .as_deref()
-      .and_then(|value| foreground_app::bounded_metadata(value, MAX_DETAIL_BYTES)),
+    // Kept in the comparable form, so a changed unread count or unsaved
+    // marker neither splits the segment nor is stored.
+    window_title: title.as_deref().and_then(|value| {
+      foreground_app::bounded_metadata(
+        &crate::activity_titles::normalized_title(owner, value),
+        MAX_DETAIL_BYTES,
+      )
+    }),
     document: document
       .as_deref()
       .and_then(|value| foreground_app::bounded_metadata(value, MAX_DETAIL_BYTES)),
@@ -474,11 +487,11 @@ mod tests {
   fn localized_browser_words_keep_other_apps_titles() {
     // The same words name ordinary documents: only a browser's window is
     // private by them.
-    for title in [
-      "Anonymní udání.docx",
-      "Anonym Vertrag.docx - Word",
-      "Inkognito (Inkognito).pages",
-      "Tryb prywatny - umowa.docx",
+    for (title, kept) in [
+      ("Anonymní udání.docx", "Anonymní udání.docx"),
+      ("Anonym Vertrag.docx - Word", "Anonym Vertrag.docx"),
+      ("Inkognito (Inkognito).pages", "Inkognito (Inkognito).pages"),
+      ("Tryb prywatny - umowa.docx", "Tryb prywatny - umowa.docx"),
     ] {
       let details = sanitized_details(
         WindowOwner::of("com.microsoft.Word", "Microsoft Word"),
@@ -486,7 +499,7 @@ mod tests {
         Some("/Matters/Anonymní udání.docx".into()),
       );
       assert_eq!(details.privacy, CapturedWindowPrivacy::Ordinary, "{title}");
-      assert_eq!(details.window_title.as_deref(), Some(title));
+      assert_eq!(details.window_title.as_deref(), Some(kept));
       assert_eq!(
         details.document.as_deref(),
         Some("/Matters/Anonymní udání.docx")

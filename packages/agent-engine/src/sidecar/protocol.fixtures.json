@@ -302,6 +302,45 @@
       },
       {
         "type": "completion.start",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000005",
+        "harness": "claude-code",
+        "executable": "/data/harness/claude-code/2.1.333/claude",
+        "configDir": "/data/harness-home/claude-code",
+        "launch": {
+          "configOverrides": [],
+          "environment": {},
+          "removedEnvironment": [],
+          "clientName": null,
+          "processGrant": false
+        },
+        "model": "sonnet",
+        "reasoningEffort": "low",
+        "instructions": "Answer with the JSON the schema describes and nothing else.",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Suggest a title for the warehouse lease renewal thread."
+          }
+        ],
+        "attachments": [
+          {
+            "path": "attachments/0192f3a0-6b1c-7d2e-8f30-0000000000f2/nájemní smlouva.pdf",
+            "url": "https://files.example.test/signed-lease"
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": ["title"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "type": "completion.start",
         "runId": "0192f3a0-6b1c-7d2e-8f30-000000000004",
         "harness": "codex",
         "executable": "/data/harness/codex/0.172.0/codex",

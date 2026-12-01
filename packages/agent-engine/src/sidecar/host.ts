@@ -25,6 +25,8 @@ import { antigravityDefinition } from "../harness/acp/antigravity";
 import type {
   HarnessAdapter,
   HarnessContinuationRequest,
+  HarnessInputFile,
+  HarnessInputFileType,
   HarnessInteractionResponse,
   HarnessLiveSession,
   HarnessProbe,
@@ -1168,6 +1170,7 @@ export class SidecarHost {
     message: SidecarCompletionStart,
     config: Config,
     workspaceDir: string,
+    run: HeldRun,
   ): Promise<Result<HarnessTurn, HarnessFailure>> {
     const transcript = v.safeParse(harnessTranscriptSchema, message.messages);
     if (!transcript.success) {
@@ -1198,6 +1201,26 @@ export class SidecarHost {
         signal: null,
       });
     }
+    const inputFiles = await this.completionFiles(message, workspaceDir, {
+      accepts: adapter.value.inputFileTypes,
+      signal: run.stopCopying.signal,
+    });
+    if (Result.isError(inputFiles)) {
+      return Result.err({
+        type: "harness_exited",
+        message: inputFiles.error,
+        exitCode: null,
+        signal: null,
+      });
+    }
+    if (isStopped(run)) {
+      return Result.err({
+        type: "harness_exited",
+        message: "The run was stopped before it started.",
+        exitCode: null,
+        signal: null,
+      });
+    }
     const started = await startCompletion({
       runId: message.runId,
       workspaceDir,
@@ -1205,11 +1228,60 @@ export class SidecarHost {
       reasoningEffort: message.reasoningEffort,
       instructions: message.instructions,
       transcript: transcript.output,
+      inputFiles: inputFiles.value,
       outputSchema: message.outputSchema ?? null,
     });
     return Result.isOk(started)
       ? Result.ok(started.value)
       : Result.err(START_FAILURE[started.error.reason](started.error.message));
+  }
+
+  /**
+   * A completion's files, copied into its folder and read as model input,
+   * every one of them: a file the harness cannot hand its model fails the
+   * completion, whose caller then answers from elsewhere, rather than letting
+   * it answer without the file.
+   */
+  private async completionFiles(
+    message: SidecarCompletionStart,
+    workspaceDir: string,
+    {
+      accepts,
+      signal,
+    }: { accepts: readonly HarnessInputFileType[]; signal: AbortSignal },
+  ): Promise<Result<HarnessInputFile[], string>> {
+    const attachments = message.attachments ?? [];
+    if (attachments.length === 0) {
+      return Result.ok([]);
+    }
+    const copied = await copyAttachments(attachments, workspaceDir, {
+      signal,
+    });
+    if (Result.isError(copied)) {
+      this.options.log(
+        `a completion's attachment failed: ${copied.error.message}`,
+      );
+      return Result.err(
+        "An attached file could not be copied to this computer.",
+      );
+    }
+    // Every file is the model's input: the request names each one.
+    const input = await readInputFiles({
+      attachments,
+      workspaceDir,
+      request: {
+        role: "user",
+        content: attachments.map(({ path: named }) => named).join("\n"),
+      },
+      accepts,
+    });
+    if (input.skipped.length > 0 || input.files.length !== attachments.length) {
+      for (const reason of input.skipped) {
+        this.options.log(`a completion's file is not model input: ${reason}`);
+      }
+      return Result.err("An attached file cannot be handed to the model.");
+    }
+    return Result.ok(input.files);
   }
 
   /**
@@ -1260,7 +1332,7 @@ export class SidecarHost {
         signal: null,
       });
     } else {
-      opened = await this.openCompletion(message, config, made.value);
+      opened = await this.openCompletion(message, config, made.value, run);
     }
     const workspaceDir = Result.isOk(made) ? made.value : "";
     let events: AsyncIterable<HarnessEvent>;

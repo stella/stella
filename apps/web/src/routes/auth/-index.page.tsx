@@ -31,6 +31,9 @@ export function SignInPage() {
   const screen = route.useSearch({
     select: (s) => signInScreen({ sso: s.sso, error: s.error }),
   });
+  const providerStart = route.useSearch({
+    select: (s) => s.ssoStart !== undefined,
+  });
   const location = useLocation({
     select: ({ hash, searchStr }) => ({ hash, searchStr }),
   });
@@ -40,7 +43,11 @@ export function SignInPage() {
     case "organization":
       return (
         <SignInShell>
-          <OrganizationSignIn redirectTo={redirectTo} source={screen.source} />
+          <OrganizationSignIn
+            providerStart={providerStart}
+            redirectTo={redirectTo}
+            source={screen.source}
+          />
         </SignInShell>
       );
     case "ssoError":

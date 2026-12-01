@@ -33,7 +33,8 @@ import {
   SquareCheckIcon,
   Trash2Icon,
 } from "@stll/ui/icons";
-import { KanbanColumnHeader } from "@stll/ui/kanban";
+import { KanbanCellAction, KanbanColumnHeader } from "@stll/ui/kanban";
+import { KanbanColumnColorSwatch } from "@stll/ui/kanban-column-header-shell";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "@stll/ui/menu";
 import { Popover, PopoverPopup } from "@stll/ui/popover";
 import { TruncatedText } from "@stll/ui/truncated-text";
@@ -70,8 +71,6 @@ import {
   KANBAN_COLUMN_BODY_CLASS,
   KANBAN_COLUMN_CLASS,
   KANBAN_COLUMN_PLAIN_CLASS,
-  KANBAN_COLUMN_SWATCH_CLASS,
-  kanbanColumnRestingBackground,
 } from "@/routes/_protected.workspaces/$workspaceId/-components/kanban/kanban-view.pending";
 import { useWorkspaceCalculationLabels } from "@/routes/_protected.workspaces/$workspaceId/-hooks/use-workspace-calculation-labels";
 
@@ -90,7 +89,6 @@ type KanbanColumnProps = {
   entitiesPending?: boolean | undefined;
   workspaceId: string;
   color?: string | undefined;
-  colorBg?: string | undefined;
   optionColor?: PropertyOptionColor | undefined;
   cardFields?: string[] | undefined;
   properties?: WorkspaceProperty[] | undefined;
@@ -128,7 +126,6 @@ export const KanbanColumn = ({
   entitiesPending = false,
   workspaceId,
   color,
-  colorBg,
   optionColor,
   cardFields,
   properties,
@@ -246,7 +243,6 @@ export const KanbanColumn = ({
   // instead of a generic highlight; a colourless column keeps that generic
   // highlight unchanged.
   const isColumnActive = isFileDragOver || isEntityDragOver;
-  const restingBackground = kanbanColumnRestingBackground(colorBg);
   const activeAccentBackground =
     isColumnActive && color
       ? `color-mix(in srgb, ${color} 22%, var(--background))`
@@ -255,13 +251,23 @@ export const KanbanColumn = ({
     isColumnActive && color
       ? `0 0 0 2px color-mix(in srgb, ${color} 55%, transparent)`
       : undefined;
-  const columnBackground = activeAccentBackground ?? restingBackground;
+
+  const taskFooterPlacement =
+    entities.length === 0 && !entitiesPending ? "start" : "end";
+  const taskFooter =
+    taskOnly && onCreate ? (
+      <div className="px-2 pb-2">
+        <KanbanCellAction onClick={() => onCreate("task")}>
+          {t("tasks.newTask")}
+        </KanbanCellAction>
+      </div>
+    ) : null;
 
   return (
     <div
       className={cn(
         KANBAN_COLUMN_CLASS,
-        !colorBg && KANBAN_COLUMN_PLAIN_CLASS,
+        KANBAN_COLUMN_PLAIN_CLASS,
         isColumnActive && !color && "bg-primary/5 ring-primary/50 ring-2",
         isDragging && "opacity-40",
       )}
@@ -270,10 +276,10 @@ export const KanbanColumn = ({
       data-drag-over={isEntityDragOver ? "true" : "false"}
       ref={columnRef}
       style={
-        columnBackground || activeAccentRing
+        activeAccentBackground || activeAccentRing
           ? {
-              ...(columnBackground
-                ? { backgroundColor: columnBackground }
+              ...(activeAccentBackground
+                ? { backgroundColor: activeAccentBackground }
                 : undefined),
               ...(activeAccentRing
                 ? { boxShadow: activeAccentRing }
@@ -354,6 +360,7 @@ export const KanbanColumn = ({
           />
         }
       />
+      {taskFooterPlacement === "start" ? taskFooter : null}
       <EntityActions
         actions={
           onCreate
@@ -415,38 +422,25 @@ export const KanbanColumn = ({
           />
         </div>
       </EntityActions>
-      {taskOnly && onCreate ? (
+      {taskFooterPlacement === "end" ? taskFooter : null}
+      {!taskOnly && onFileUpload && (
         <div className="border-t p-2">
           <Button
             className="w-full gap-1"
-            onClick={() => onCreate("task")}
+            onClick={() =>
+              openFilePicker({
+                accept: "*/*",
+                multiple: true,
+                onPick: (files) => onFileUpload(files),
+              })
+            }
             size="xs"
             variant="ghost"
           >
             <PlusIcon className="size-3" />
-            {t("tasks.newTask")}
+            {t("workspaces.kanban.uploadDocument")}
           </Button>
         </div>
-      ) : (
-        onFileUpload && (
-          <div className="border-t p-2">
-            <Button
-              className="w-full gap-1"
-              onClick={() =>
-                openFilePicker({
-                  accept: "*/*",
-                  multiple: true,
-                  onPick: (files) => onFileUpload(files),
-                })
-              }
-              size="xs"
-              variant="ghost"
-            >
-              <PlusIcon className="size-3" />
-              {t("workspaces.kanban.uploadDocument")}
-            </Button>
-          </div>
-        )
       )}
     </div>
   );
@@ -646,12 +640,7 @@ export const KanbanColumnSwatch = ({
   }
 
   if (!showPicker) {
-    return (
-      <span
-        className={KANBAN_COLUMN_SWATCH_CLASS}
-        style={{ backgroundColor: color }}
-      />
-    );
+    return <KanbanColumnColorSwatch color={color} />;
   }
 
   return (
@@ -666,10 +655,7 @@ export const KanbanColumnSwatch = ({
           shape="round"
           variant="plain"
         >
-          <span
-            className={cn("block", KANBAN_COLUMN_SWATCH_CLASS)}
-            style={{ backgroundColor: color }}
-          />
+          <KanbanColumnColorSwatch color={color} />
         </Button>
       }
       value={optionColor}

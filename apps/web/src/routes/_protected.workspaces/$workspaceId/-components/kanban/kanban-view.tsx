@@ -13,6 +13,7 @@ import {
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { isClosedTaskStatus } from "@stll/api-contract/entity-options";
 import { useLatestCallback, useMountEffect } from "@stll/ui/effects";
 import { KanbanIcon } from "@stll/ui/icons";
 import type { KanbanGroup } from "@stll/ui/kanban";
@@ -34,6 +35,7 @@ import {
   SettledQueryViewFeedback,
 } from "@/components/query-view-feedback";
 import { getInternalPropertyId } from "@/components/workspaces/entity-utils";
+import { kanbanNullBucketLabelKey } from "@/components/workspaces/kanban/kanban-null-bucket.logic";
 import { useKanbanSelectionOwner } from "@/components/workspaces/kanban/kanban-selection";
 import type { KanbanDraggedCard } from "@/components/workspaces/kanban/kanban-selection.logic";
 import {
@@ -394,6 +396,8 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
       ),
     [subgroupDefinition, subgroupEntities],
   );
+  const uncategorizedLabel = (propertyId: string) =>
+    t(kanbanNullBucketLabelKey(propertyId));
   const subgroupMatrix = (() => {
     if (
       !hasSupportedSubgroup ||
@@ -408,14 +412,14 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
         group: grouping,
         assigneeSubgroup: subgroup,
         rows: subgroupEntities,
-        uncategorizedLabel: t("common.uncategorized"),
+        uncategorizedLabel,
       });
     }
     return buildKanbanBoardMatrix({
       group: grouping,
       subgroup,
       rows: subgroupEntities,
-      uncategorizedLabel: t("common.uncategorized"),
+      uncategorizedLabel,
       resolveGroupValue: ({ grouping: axis, row }) =>
         resolveWorkspaceKanbanGroupValue(axis, row),
     });
@@ -508,7 +512,10 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
 
   const options = resolveKanbanGroupOptions(grouping);
 
-  const groups = getKanbanGroups(options, t("common.uncategorized"));
+  const groups = getKanbanGroups(
+    options,
+    uncategorizedLabel(groupByPropertyId),
+  );
 
   const handleDrop = async (
     targetValue: string | null,
@@ -1153,7 +1160,6 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
               calculations={calculations}
               cardFields={cardFields}
               color={group.color}
-              colorBg={group.colorBg}
               columnValue={value}
               fieldIds={fieldIds}
               filters={filters}
@@ -1164,16 +1170,22 @@ export const KanbanView = ({ view, workspaceId }: KanbanViewProps) => {
                   ? (c) => handleChangeColor(value, c)
                   : undefined
               }
-              onCreate={(kind) => {
-                detached(
-                  handleCreate({
-                    kind,
-                    taskStatus:
-                      isStatusGrouping && value !== null ? value : undefined,
-                  }),
-                  "kanban-view.create",
-                );
-              }}
+              onCreate={
+                isStatusGrouping && isClosedTaskStatus(value)
+                  ? undefined
+                  : (kind) => {
+                      detached(
+                        handleCreate({
+                          kind,
+                          taskStatus:
+                            isStatusGrouping && value !== null
+                              ? value
+                              : undefined,
+                        }),
+                        "kanban-view.create",
+                      );
+                    }
+              }
               onDrop={(cards) => {
                 detached(handleDrop(value, cards), "kanban-view.drop-card");
               }}
