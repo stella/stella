@@ -12,15 +12,32 @@ export const renderEmail = (chunks: ReactNode) => (
   <BidiText direction="ltr">{chunks}</BidiText>
 );
 
+/** The address on a line of its own, under the sentence that names it. */
+const renderEmailOnOwnLine = (chunks: ReactNode) => (
+  <BidiText className="block" direction="ltr">
+    {chunks}
+  </BidiText>
+);
+
 export const OTPEmailText = ({
+  address = "inline",
   email,
   id,
 }: {
+  /** `own-line`: the address breaks onto a line of its own. */
+  address?: "inline" | "own-line";
   email: string;
   id: "auth.weSentCodeTo" | "auth.resendCode" | "auth.enterPasswordFor";
 }) => {
   const t = useTranslations();
-  return <>{t.rich(id, { email: renderEmail, emailAddress: email })}</>;
+  return (
+    <>
+      {t.rich(id, {
+        email: address === "own-line" ? renderEmailOnOwnLine : renderEmail,
+        emailAddress: email,
+      })}
+    </>
+  );
 };
 
 /** Why this request's code mail bounced, and what to do about it. */

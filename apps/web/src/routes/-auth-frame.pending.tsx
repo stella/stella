@@ -18,8 +18,10 @@ export const AuthPickersPending = () => (
  * The sign-in frame. From the `lg` breakpoint it is two columns that fill the
  * viewport without page scroll: the wordmark, the tagline and an optional
  * note on the left, the page on the right (which scrolls on its own only if
- * it outgrows a short window). Below it, one column that scrolls, with the
- * note after the page.
+ * it outgrows a short window). The page is anchored at a fixed offset from
+ * the top, so its heading stays put from one step to the next whatever each
+ * step's height. Below it, one column that scrolls, with the note after the
+ * page.
  */
 export const AuthFrameShell = ({
   children,
@@ -58,7 +60,7 @@ export const AuthFrameShell = ({
         axis="vertical"
         className="lg:col-start-2 lg:row-span-2 lg:row-start-1"
       >
-        <div className="flex w-full min-w-0 justify-center lg:min-h-full lg:items-center">
+        <div className="flex w-full min-w-0 justify-center lg:min-h-full lg:items-start lg:pt-16">
           {children}
         </div>
       </ScrollArea>

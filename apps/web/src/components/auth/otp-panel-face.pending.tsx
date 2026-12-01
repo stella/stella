@@ -44,28 +44,35 @@ export const OTPProfessionalUseStatement = ({
   );
 
 export const OTPPanelLayout = ({
+  changeEmail,
   code,
   description,
   inbox,
   isBare,
+  password,
   resend,
 }: {
+  /** The action that goes back to the email step, under the address. */
+  changeEmail: ReactNode;
   code: ReactNode;
   description: ReactNode;
   inbox: ReactNode;
   isBare: boolean;
+  /** A password form that stands in for the code, once chosen. */
+  password?: ReactNode;
   resend: ReactNode;
 }) => {
   const header = (
     <>
       <FrameDescription>{description}</FrameDescription>
+      <div className="mt-1">{changeEmail}</div>
       <div className="mt-2">{inbox}</div>
     </>
   );
 
   const body = (
     <>
-      {code}
+      {password ?? code}
       <AuthCodeActionRow>{resend}</AuthCodeActionRow>
     </>
   );
@@ -85,9 +92,12 @@ export const OTPPanelLayout = ({
 
 export const OTPPanelPendingContent = ({
   email,
+  isBare = false,
   professionalUse = "panel",
 }: {
   email: string;
+  /** Flat, without the panel's own surfaces, as on `OTPPanelBody`. */
+  isBare?: boolean;
   /** Where the professional-use statement shows, as on `OTPPanelBody`. */
   professionalUse?: "panel" | "frame";
 }) => {
@@ -114,20 +124,26 @@ export const OTPPanelPendingContent = ({
       <OTPPanelLayout
         code={<AuthCodeVerificationPending />}
         description={
-          <>
-            {intlMounted ? (
-              <OTPEmailText email={email} id="auth.weSentCodeTo" />
-            ) : (
-              <FaceLabelPending className="w-48 max-w-full align-top" />
-            )}
-            {" · "}
-            <ButtonFace size="inline" variant="link">
-              <PendingText barClassName="w-28" id="auth.useDifferentEmail" />
-            </ButtonFace>
-          </>
+          intlMounted ? (
+            <OTPEmailText
+              address="own-line"
+              email={email}
+              id="auth.weSentCodeTo"
+            />
+          ) : (
+            <span aria-hidden="true" className="grid">
+              <FaceLabelPending className="w-36 max-w-full" />
+              <FaceLabelPending className="w-48 max-w-full" />
+            </span>
+          )
+        }
+        changeEmail={
+          <ButtonFace size="inline" variant="link">
+            <PendingText barClassName="w-28" id="auth.useDifferentEmail" />
+          </ButtonFace>
         }
         inbox={<InboxQuickJumpPending email={email} />}
-        isBare={false}
+        isBare={isBare}
         resend={
           <ButtonFace
             // The resend link names the address, so it wraps rather than overflow.
