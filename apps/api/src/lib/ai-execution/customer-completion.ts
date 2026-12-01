@@ -433,10 +433,13 @@ const runOnDesktop = async ({
       });
     }
   };
+  // Read each time: the admission can be cancelled while the run is awaited,
+  // which the check before the start cannot narrow away.
+  const aborted = () => signal.aborted;
   const listener = deps.runBell.listen(runId);
   try {
     for (;;) {
-      if (signal.aborted) {
+      if (aborted()) {
         await cancel();
         throw new CompletionCancelledError();
       }

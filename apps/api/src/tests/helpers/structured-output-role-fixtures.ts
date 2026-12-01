@@ -138,8 +138,9 @@ export const STRUCTURED_OUTPUT_PASSTHROUGHS: Readonly<
   // The AI action owner hands its caller's schema to the member's computer
   // or to the cloud generation; its callers are the roles.
   "lib/ai-execution/customer-completion.ts": [
+    "jsonSchema",
+    "null",
     "outputSchema",
-    "Readonly<Record<string, unknown>> | null",
   ],
   "lib/lists/verification/model-call.ts": ["outputSchema"],
 };
