@@ -59,7 +59,43 @@ test("incomplete review evidence does not assert a publisher-opening disagreemen
   expect(renderReviews("SVK")).toBe("");
 });
 
-test("outgoing review targets do not imply this decision has been reviewed", () => {
+test("a decision with no appeal review has no row at all", () => {
+  expect(
+    renderReviews("CZE", {
+      status: "none_found",
+      reason: "no_link_in_corpus",
+      basis: "available_corpus",
+      reviewedBy: [],
+      reviewedByTruncated: false,
+      reviews: [],
+      reviewsTruncated: false,
+    }),
+  ).toBe("");
+});
+
+test("a decision another decision reviews shows the row with its outcome", () => {
+  const html = renderReviews("CZE", {
+    status: "upheld",
+    basis: "available_corpus",
+    reviewedBy: [
+      {
+        ...reviews.reviews[0],
+        reviewedDecisionId: "00000000-0000-4000-8000-000000000702",
+        outcome: "upheld",
+        evidenceStatus: "consistent",
+      },
+    ],
+    reviewedByTruncated: false,
+    reviews: [],
+    reviewsTruncated: false,
+  });
+  expect(html).toContain("Appeal review");
+  expect(html).toContain("Left standing");
+  expect(html).toContain("SYN 2/2026");
+  expect(html).toContain("href=");
+});
+
+test("a decision that only reviews another shows that review, with no claim about its own", () => {
   const html = renderReviews("CZE", {
     status: "none_found",
     reason: "no_link_in_corpus",
@@ -69,9 +105,8 @@ test("outgoing review targets do not imply this decision has been reviewed", () 
     reviews: reviews.reviews,
     reviewsTruncated: false,
   });
-  expect(html).toContain("No reviewing decision found");
-  expect(html).toContain(
-    "No decision reviewing this decision was found in the available corpus.",
-  );
+  expect(html).toContain("Appeal review");
   expect(html).toContain("SYN 1/2026");
+  expect(html).not.toContain("reviewing decision found");
+  expect(html).not.toContain("available corpus");
 });
