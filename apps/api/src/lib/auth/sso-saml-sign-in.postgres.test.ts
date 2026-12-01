@@ -880,7 +880,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             acsUrlOf(fixture),
             unsolicitedResponse(fixture, entraAssertion(person)),
           );
-          expect(unsolicited.status).toBe(303);
+          expect(unsolicited.status).toBe(302);
           expect(unsolicited.location.href).toBe(
             ssoProviderStartUrl({
               origin: env.FRONTEND_URL,
@@ -933,7 +933,7 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
             unsolicitedResponse(fixture, entraAssertion(person)),
             first.cookieHeader,
           );
-          expect(second.status).toBe(303);
+          expect(second.status).toBe(302);
           expect(second.location.origin).toBe(new URL(env.FRONTEND_URL).origin);
           expect(second.location.pathname).toBe("/auth");
           expect(Object.fromEntries(second.location.searchParams)).toEqual({

@@ -609,12 +609,15 @@ const isSamlProvider = async (
 
 /**
  * A response the identity provider started, which the plugin verified and
- * refused as unsolicited, sends the browser (303) to start that provider's
- * sign-in here, once: the person is signed in at the identity provider, so
- * the round trip needs no prompt. If the provider answers that with another
- * unsolicited response, the page shows `sso_browser_mismatch` with the
- * provider's sign-in button instead of starting again. The redirect only ever
- * names this app's own sign-in page and the provider in the path.
+ * refused as unsolicited, sends the browser to start that provider's sign-in
+ * here, once: the person is signed in at the identity provider, so the round
+ * trip needs no prompt. If the provider answers that with another unsolicited
+ * response, the page shows `sso_browser_mismatch` with the provider's sign-in
+ * button instead of starting again. The redirect only ever names this app's
+ * own sign-in page and the provider in the path. It is a 302 like every
+ * assertion consumer redirect: Better Auth keeps the endpoint's status when an
+ * after hook replaces its response, and browsers follow a 302 to a POST with
+ * a GET.
  */
 const restartProviderStartedSignIn = createAuthMiddleware(async (ctx) => {
   const returned: unknown = await Promise.resolve(ctx.context.returned);
@@ -645,7 +648,7 @@ const restartProviderStartedSignIn = createAuthMiddleware(async (ctx) => {
     panic("an assertion consumer names its provider");
   if (started === providerId) {
     ctx.setCookie(cookie.name, "", { ...cookie.attributes, maxAge: 0 });
-    throw seeOther(ctx.redirect(browserMismatchUrl(providerId)));
+    throw ctx.redirect(browserMismatchUrl(providerId));
   }
   await ctx.setSignedCookie(
     cookie.name,
@@ -653,16 +656,10 @@ const restartProviderStartedSignIn = createAuthMiddleware(async (ctx) => {
     ctx.context.secret,
     cookie.attributes,
   );
-  throw seeOther(
-    ctx.redirect(
-      ssoProviderStartUrl({ origin: env.FRONTEND_URL, providerId }).toString(),
-    ),
+  throw ctx.redirect(
+    ssoProviderStartUrl({ origin: env.FRONTEND_URL, providerId }).toString(),
   );
 });
-
-/** The same redirect as 303 See Other: the browser follows it with a GET. */
-const seeOther = (redirect: APIError): APIError =>
-  new APIError("SEE_OTHER", undefined, redirect.headers);
 
 /** Sign-in fields that look a provider up instead of naming it. */
 const SSO_SIGN_IN_SEARCH_FIELDS = ["domain", "organizationSlug"] as const;
