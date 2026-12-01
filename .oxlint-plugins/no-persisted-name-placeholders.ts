@@ -46,20 +46,22 @@ const isTaskTranslatorFactory = (node: ESTree.Node | null | undefined) =>
   literalText(node.arguments.at(0)) === "tasks";
 
 const isNameValue = (node: ESTree.Node) => {
-  for (let parent = node.parent; parent !== undefined; parent = parent.parent) {
-    switch (parent.type) {
-      case "Property":
-        return NAME_FIELDS.has(identifierText(parent.key) ?? "");
-      case "VariableDeclarator":
-        return NAME_FIELDS.has(identifierText(parent.id) ?? "");
-      case "JSXAttribute":
-        return identifierText(parent.name) === "initialName";
-      case "ArrowFunctionExpression":
-      case "FunctionExpression":
-      case "FunctionDeclaration":
-        return false;
-      default:
-        break;
+  for (let parent = node.parent; parent !== null; parent = parent.parent) {
+    if (parent.type === "Property") {
+      return NAME_FIELDS.has(identifierText(parent.key) ?? "");
+    }
+    if (parent.type === "VariableDeclarator") {
+      return NAME_FIELDS.has(identifierText(parent.id) ?? "");
+    }
+    if (parent.type === "JSXAttribute") {
+      return identifierText(parent.name) === "initialName";
+    }
+    if (
+      parent.type === "ArrowFunctionExpression" ||
+      parent.type === "FunctionExpression" ||
+      parent.type === "FunctionDeclaration"
+    ) {
+      return false;
     }
   }
   return false;

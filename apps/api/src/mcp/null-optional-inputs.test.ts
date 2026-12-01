@@ -90,7 +90,9 @@ describe("MCP tool inputs read null as an omitted optional property", () => {
     expect(v.parse(schema, { task_id: taskId, name: "" })).toMatchObject({
       name: "",
     });
-    expect(v.parse(schema, { task_id: taskId })).not.toHaveProperty("name");
+    expect(
+      v.parse(schema, { task_id: taskId, status: "open" }),
+    ).not.toHaveProperty("name");
   });
 
   test("every valibot-defined tool parses through the null-as-absent wrapper", () => {

@@ -649,6 +649,9 @@ const fixtureRuleOverrides = [
   fixtureRuleOverride("no-section-sign-glyph.fixture.tsx", [
     "no-section-sign-glyph/no-section-sign-glyph",
   ]),
+  fixtureRuleOverride("no-persisted-name-placeholders.fixture.ts", [
+    "no-persisted-name-placeholders/no-persisted-name-placeholders",
+  ]),
   fixtureRuleOverride("no-em-dash-copy.fixture.tsx", [
     "no-em-dash-copy/no-em-dash-copy",
   ]),

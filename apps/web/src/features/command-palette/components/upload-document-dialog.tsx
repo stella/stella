@@ -11,6 +11,7 @@ import { Button } from "@stll/ui/button";
 import {
   Dialog,
   DialogFooter,
+  DialogFormState,
   DialogHeader,
   DialogPanel,
   DialogPopup,
@@ -141,6 +142,10 @@ export const UploadDocumentDialog = ({
       open
     >
       <DialogPopup className="max-w-lg">
+        <DialogFormState
+          dirty={submittedDraftName !== ""}
+          onDiscard={() => setDraftName(null)}
+        />
         <DialogHeader>
           <DialogTitle>{t("workspaces.kanban.uploadDocument")}</DialogTitle>
         </DialogHeader>
@@ -189,8 +194,9 @@ export const UploadDocumentDialog = ({
                     event.preventDefault();
                     if (submittedDraftName !== "") {
                       detached(
-                        draftOnce.run(() =>
-                          createDraftMatter(submittedDraftName),
+                        draftOnce.run(
+                          async () =>
+                            await createDraftMatter(submittedDraftName),
                         ),
                         "upload-document.create-draft-matter",
                       );
@@ -221,7 +227,7 @@ export const UploadDocumentDialog = ({
                     size="sm"
                     type="submit"
                   >
-                    {t("common.create")}
+                    {t("workspaces.createNewWorkspace")}
                   </Button>
                 </Form>
               )}

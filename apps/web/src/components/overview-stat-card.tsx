@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 
 import { useTranslations } from "use-intl";
 
@@ -16,7 +16,7 @@ type StatCardProps = {
   icon: ReactNode;
   label: StatCardLabel;
   value: ReactNode;
-  sublabel?: ReactNode;
+  sublabel?: string | ReactElement | undefined;
   onClick?: () => void;
 };
 
@@ -33,7 +33,7 @@ export const StatCard = ({
       icon={icon}
       label={t(label)}
       sublabel={
-        sublabel ? (
+        sublabel !== undefined && sublabel !== "" ? (
           <TruncatedText className="text-muted-foreground text-xs">
             {sublabel}
           </TruncatedText>

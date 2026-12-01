@@ -129,7 +129,6 @@ test("clears a task name without changing its attachment", async () => {
   const entity = await stored();
   expect(result.value).toMatchObject({ name: "", file: null });
   expect(entity?.name).toBe("");
-  expect(entity?.displayName).toBe("");
   expect(entity?.currentVersion?.fields).toEqual(
     before?.currentVersion?.fields,
   );

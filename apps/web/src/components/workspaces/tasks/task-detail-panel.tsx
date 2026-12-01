@@ -616,7 +616,7 @@ const TaskDetailPanelContent = ({
           switcher={<InspectorTabSwitcherTrigger />}
         />
         <TruncatedText className="flex-1 text-xs font-medium">
-          {isNewTask ? t("newTask") : <TaskName name={task?.name} />}
+          {isNewTask ? t("newTask") : <TaskName name={task.name} />}
         </TruncatedText>
         <Button
           aria-label={tCommon("close")}
