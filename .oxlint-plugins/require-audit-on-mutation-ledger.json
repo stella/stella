@@ -1271,6 +1271,14 @@
     "reason": "Shared public corpus or index maintenance with no tenant actor."
   },
   {
+    "id": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts::abandonCorpusProjectionAppendTx",
+    "writes": {
+      "update:corpusIndexProjectionIntents": 1,
+      "update:corpusIndexProjectionStates": 1
+    },
+    "reason": "Shared public corpus or index maintenance with no tenant actor."
+  },
+  {
     "id": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts::classifyCorpusProjectionReservationFailureTx",
     "writes": {
       "update:corpusIndexProjectionIntents": 1,
@@ -1282,14 +1290,6 @@
     "id": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts::continueCorpusProjectionAppendPartTx",
     "writes": {
       "update:corpusIndexProjectionIntents": 1
-    },
-    "reason": "Shared public corpus or index maintenance with no tenant actor."
-  },
-  {
-    "id": "apps/api/src/lib/legal-search/corpus-index-projection-store.ts::leaveFailedCorpusProjectionAppendTx",
-    "writes": {
-      "update:corpusIndexProjectionIntents": 1,
-      "update:corpusIndexProjectionStates": 1
     },
     "reason": "Shared public corpus or index maintenance with no tenant actor."
   },

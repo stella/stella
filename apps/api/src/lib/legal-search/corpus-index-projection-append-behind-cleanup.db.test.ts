@@ -84,7 +84,6 @@ import {
   abandonCorpusProjectionAppendTx,
   CORPUS_PROJECTION_LEASE_MAX_MS,
   type CorpusProjectionIntentLease,
-  leaveFailedCorpusProjectionAppendTx,
   proveAcceptedCorpusProjectionAppendsTx,
   recordAcceptedCorpusProjectionAppendsTx,
   reserveCorpusProjectionIntentsTx,
@@ -343,6 +342,7 @@ const loseAppend = async (
           leaseToken: lease.leaseToken,
           testNow: at,
           errorMessage: "append response was lost",
+          exit: { type: "unknown", rejection: "unknown", fault: "document" },
         }),
     ),
   ).toEqual({ status: "cleanup_pending" });
@@ -1495,7 +1495,7 @@ test("a refused stored-revision append is withdrawn with no delete, and its enti
   expect(
     await runInTransaction(
       async (tx) =>
-        await leaveFailedCorpusProjectionAppendTx(tx, {
+        await abandonCorpusProjectionAppendTx(tx, {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           testNow: attemptedAt,

@@ -42,6 +42,7 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
 import type { CorpusProjectionAppendScopedWorkSelection } from "@/api/lib/legal-search/corpus-index-projection-scope";
 import {
+  abandonCorpusProjectionAppendTx,
   continueCorpusProjectionAppendPartTx,
   CORPUS_PROJECTION_APPEND_RETRY_BASE_MS,
   CORPUS_PROJECTION_LEASE_MAX_MS,
@@ -49,7 +50,6 @@ import {
   type CorpusProjectionAppendAbandonResult,
   type CorpusProjectionFailedAppendExit,
   type CorpusProjectionIntentLease,
-  leaveFailedCorpusProjectionAppendTx,
   recordAcceptedCorpusProjectionAppendsTx,
   reserveCorpusProjectionIntentsTx,
   startCorpusProjectionAppendBatchTx,
@@ -904,7 +904,7 @@ const processPreparedRequest = async ({
       const outcomes = await mapSequentially(
         started,
         async (preparedEntry) =>
-          await leaveFailedCorpusProjectionAppendTx(tx, {
+          await abandonCorpusProjectionAppendTx(tx, {
             intentId: preparedEntry.material.lease.intentId,
             leaseToken: preparedEntry.material.lease.leaseToken,
             errorMessage: failure.errorMessage,
@@ -997,7 +997,7 @@ const processMultipartEntry = async ({
   }: AppendFailure): Promise<MultipartPartOutcome> => {
     const abandonedPart = await runInTransaction(
       async (tx) =>
-        await leaveFailedCorpusProjectionAppendTx(tx, {
+        await abandonCorpusProjectionAppendTx(tx, {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           errorMessage,

@@ -1464,15 +1464,6 @@ export const continueCorpusProjectionAppendPartTx = async (
 
 type CorpusProjectionAppendFailureFault = "document" | "engine";
 
-type AbandonCorpusProjectionAppendOptions = {
-  intentId: ProjectionIntentId;
-  leaseToken: string;
-  testNow?: Date;
-  errorMessage: string;
-  rejection?: CorpusIndexError["rejection"];
-  fault?: CorpusProjectionAppendFailureFault;
-};
-
 export type CorpusProjectionAppendAbandonResult =
   | { status: "cleanup_pending" }
   /** Refused before the engine persisted it: no delete owed. */
@@ -1678,7 +1669,7 @@ type ExitedAppendStart = {
   fault: CorpusProjectionAppendFailureFault;
 };
 
-export const leaveFailedCorpusProjectionAppendTx = async (
+export const abandonCorpusProjectionAppendTx = async (
   tx: Transaction,
   {
     intentId,
@@ -1847,23 +1838,6 @@ export const leaveFailedCorpusProjectionAppendTx = async (
       }
     : charged.left;
 };
-
-/**
- * A failed append whose outcome is unknown: assumed written until a census
- * after its proof deadline finds it empty, cleaned exactly otherwise.
- */
-export const abandonCorpusProjectionAppendTx = async (
-  tx: Transaction,
-  {
-    rejection = "unknown",
-    fault = "document",
-    ...options
-  }: AbandonCorpusProjectionAppendOptions,
-): Promise<CorpusProjectionAppendAbandonResult> =>
-  await leaveFailedCorpusProjectionAppendTx(tx, {
-    ...options,
-    exit: { type: "unknown", rejection, fault },
-  });
 
 export type UnparkCorpusProjectionAppendOptions = {
   family: CorpusFamily;

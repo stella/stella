@@ -37,9 +37,9 @@ import {
   observeCorpusProjectionPublication,
 } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
+  abandonCorpusProjectionAppendTx,
   CORPUS_PROJECTION_LEASE_MAX_MS,
   type CorpusProjectionIntentLease,
-  leaveFailedCorpusProjectionAppendTx,
   proveAcceptedCorpusProjectionAppendsTx,
   recordAcceptedCorpusProjectionAppendsTx,
   reserveCorpusProjectionIntentsTx,
@@ -312,7 +312,7 @@ describe.skipIf(!runEngineTests)(
         expect(
           await runInTransaction(
             async (tx) =>
-              await leaveFailedCorpusProjectionAppendTx(tx, {
+              await abandonCorpusProjectionAppendTx(tx, {
                 intentId: stray.intentId,
                 leaseToken: stray.leaseToken,
                 errorMessage: CORPUS_INDEX_ENGINE_NO_SHARDS_MESSAGE,

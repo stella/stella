@@ -1686,9 +1686,8 @@ describe("offline request caps", () => {
           intentId: lease.intentId,
           leaseToken: lease.leaseToken,
           errorMessage: "the indexer refused the document",
-          rejection: "definite",
-          fault: "document",
           testNow: abandonedAt,
+          exit: { type: "unknown", rejection: "definite", fault: "document" },
         }),
     );
     expect(abandoned.status).toBe("cleanup_pending");

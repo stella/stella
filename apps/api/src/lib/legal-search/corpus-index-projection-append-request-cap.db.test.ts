@@ -483,6 +483,7 @@ test("a reservation carries each entity's request cap, a legacy single mark read
         intentId: lease.intentId,
         leaseToken: lease.leaseToken,
         errorMessage: "shared request outcome unknown",
+        exit: { type: "unknown", rejection: "unknown", fault: "document" },
       });
     }
   });
