@@ -318,6 +318,7 @@ jobs:
       # A release checkout older than these actions or the scripts they run
       # from the workspace lacks them, so the workflow revision's copies win.
       - name: Restore release build actions
+        timeout-minutes: 2
         run: |
           rm -rf .github/actions/desktop-windows-build
           rm -rf .github/actions/setup-vulkan-sdk
