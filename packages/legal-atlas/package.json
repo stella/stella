@@ -118,6 +118,10 @@
     "./link-recall": {
       "types": "./src/link-recall.ts",
       "import": "./src/link-recall.ts"
+    },
+    "./eu-document-provision-citations": {
+      "types": "./src/eu-document-provision-citations.ts",
+      "import": "./src/eu-document-provision-citations.ts"
     }
   },
   "scripts": {

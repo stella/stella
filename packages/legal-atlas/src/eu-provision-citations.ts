@@ -1047,43 +1047,47 @@ const citationFor = ({
   };
 };
 
-/** Each instrument scans at most two finite windows; overlap groups use a sorted sweep. */
-export const inspectEuProvisionCitations = (
+const instrumentPathMatches = (
   text: string,
-  options: EuCitationOptions = {},
-): EuProvisionCitationAnalysis[] => {
-  const found: EuProvisionCitationAnalysis[] = [];
-  for (const instrument of inspectEuInstrumentReferences(text, options)) {
-    const start = Math.max(0, instrument.start - PATH_WINDOW);
-    const before = text.slice(start, instrument.start);
-    for (const pattern of BEFORE_PATHS) {
-      const match = pattern.exec(before);
-      if (match !== null) {
-        found.push(
-          citationFor({
-            instrument,
-            match,
-            offset: start,
-            trailing: "",
-            leading: before.slice(0, match.index),
-          }),
-        );
-      }
-    }
-    const after = text.slice(instrument.end, instrument.end + PATH_WINDOW);
-    const match = AFTER_PATH.exec(after);
+  instrument: EuInstrumentReferenceAnalysis,
+): EuCitationProjectionOptions[] => {
+  const paths: EuCitationProjectionOptions[] = [];
+  const start = Math.max(0, instrument.start - PATH_WINDOW);
+  const before = text.slice(start, instrument.start);
+  for (const pattern of BEFORE_PATHS) {
+    const match = pattern.exec(before);
     if (match !== null) {
-      found.push(
-        citationFor({
-          instrument,
-          match,
-          offset: instrument.end,
-          trailing: after.slice(match[0].length),
-          leading: "",
-        }),
-      );
+      paths.push({
+        instrument,
+        match,
+        offset: start,
+        trailing: "",
+        leading: before.slice(0, match.index),
+      });
     }
   }
+  const after = text.slice(instrument.end, instrument.end + PATH_WINDOW);
+  const match = AFTER_PATH.exec(after);
+  if (match !== null) {
+    paths.push({
+      instrument,
+      match,
+      offset: instrument.end,
+      trailing: after.slice(match[0].length),
+      leading: "",
+    });
+  }
+  return paths;
+};
+
+/** Each instrument scans at most two finite windows; overlap groups use a sorted sweep. */
+const inspectProvisionPaths = (
+  text: string,
+  instruments: EuInstrumentReferenceAnalysis[],
+): EuProvisionCitationAnalysis[] => {
+  const found = instruments.flatMap((instrument) =>
+    instrumentPathMatches(text, instrument).map(citationFor),
+  );
   const sorted = found.toSorted(
     (a, b) =>
       a.provisionSpan.start - b.provisionSpan.start ||
@@ -1152,6 +1156,11 @@ export const inspectEuProvisionCitations = (
   }
   return result.toSorted((a, b) => a.start - b.start);
 };
+export const inspectEuProvisionCitations = (
+  text: string,
+  options: EuCitationOptions = {},
+): EuProvisionCitationAnalysis[] =>
+  inspectProvisionPaths(text, inspectEuInstrumentReferences(text, options));
 export const locateEuProvisionCitations = (
   text: string,
   options: EuCitationOptions = {},
@@ -1174,6 +1183,130 @@ export const locateEuProvisionCitations = (
         ]
       : [],
   );
+
+/** Numbering/path compatibility alone does not establish an EU instrument. */
+export type UnprovenEuNumberedProvision = {
+  status: "unproven";
+  numbering: Extract<EuActIdentity, { number: number }>;
+  instrumentSpan: EuCitationSpan;
+  provisionSpan: EuCitationSpan;
+  reference: ProvisionReference;
+  start: number;
+  end: number;
+};
+
+/** Internal building block for the whole-document adapter; never a binding API. */
+export const inspectUnprovenEuNumberedProvisions = (
+  text: string,
+  options: EuCitationOptions = {},
+): UnprovenEuNumberedProvision[] => {
+  // Markerless number-first Hungarian forms are inventory-only candidates,
+  // never additions to the direct binding grammar.
+  const bareHungarian = (["directive", "regulation"] as const).map((kind) => ({
+    source: "number" as const,
+    kind,
+    pattern: new RegExp(
+      String.raw`(?<![\p{L}\d])${YEAR_NUMBER}${HSPACE}${EU_INSTRUMENT_LANGUAGE_PROFILES.hu[kind]}${WORD_END}`,
+      "dgiu",
+    ),
+  }));
+  const inventory = inspectEuInstrumentReferences(text, options);
+  const coverage = inventory.toSorted((a, b) => a.start - b.start);
+  let coveredEnd = -1;
+  const ends = coverage.map((item) => {
+    coveredEnd = Math.max(coveredEnd, item.end);
+    return coveredEnd;
+  });
+  const isCovered = (start: number, end: number): boolean => {
+    let low = 0;
+    let high = coverage.length;
+    while (low < high) {
+      const mid = Math.floor((low + high) / 2);
+      if ((coverage.at(mid)?.start ?? Infinity) <= start) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return low > 0 && (ends.at(low - 1) ?? -1) >= end;
+  };
+  for (const rule of bareHungarian) {
+    for (const match of text.matchAll(rule.pattern)) {
+      if (!isCovered(match.index, match.index + match[0].length)) {
+        inventory.push({
+          start: match.index,
+          end: match.index + match[0].length,
+          source: "number",
+          status: "unbound",
+          reason: "missing-eu-evidence",
+        });
+      }
+    }
+  }
+  const missing = new Set(
+    inspectProvisionPaths(text, inventory)
+      .filter(
+        (item) =>
+          item.status === "unbound" && item.reason === "missing-eu-evidence",
+      )
+      .map((item) => JSON.stringify([item.instrumentSpan, item.provisionSpan])),
+  );
+  const instruments = new Map(
+    inventory
+      .filter(
+        (item) =>
+          item.status === "unbound" && item.reason === "missing-eu-evidence",
+      )
+      .map((item) => [`${String(item.start)}:${String(item.end)}`, item]),
+  );
+  const result: UnprovenEuNumberedProvision[] = [];
+  const seen = new Set<string>();
+  for (const rule of [...INSTRUMENT_RULES, ...bareHungarian]) {
+    if (rule.source !== "number") {
+      continue;
+    }
+    for (const match of text.matchAll(rule.pattern)) {
+      const key = `${String(match.index)}:${String(match.index + match[0].length)}`;
+      const instrument = instruments.get(key);
+      if (instrument === undefined || seen.has(key)) {
+        continue;
+      }
+      seen.add(key);
+      const numbering = numberedActIdentity(
+        rule.kind,
+        match.groups ?? {},
+        citingYear(options),
+      );
+      if (numbering.status !== "resolved" || numbering.act.number === null) {
+        continue;
+      }
+      for (const path of instrumentPathMatches(text, instrument)) {
+        const projected = citationFor(path);
+        const reference = referenceFrom(path.match.groups ?? {});
+        if (
+          reference === null ||
+          projected.status !== "unbound" ||
+          projected.reason !== "missing-eu-evidence" ||
+          !missing.has(
+            JSON.stringify([projected.instrumentSpan, projected.provisionSpan]),
+          )
+        ) {
+          continue;
+        }
+        result.push({
+          status: "unproven",
+          numbering: numbering.act,
+          reference,
+          start: projected.start,
+          end: projected.end,
+          instrumentSpan: projected.instrumentSpan,
+          provisionSpan: projected.provisionSpan,
+        });
+      }
+    }
+  }
+  return result;
+};
 
 const EU_ANCHOR_SEPARATOR = EU_CITATION_ANCHORS.segmentSeparator;
 const EU_ANCHOR_STEP = RegExp.escape(EU_ANCHOR_SEPARATOR);
