@@ -525,9 +525,12 @@ export const AskUserCard = ({
       {/* Analysis */}
       {input.analysis && (
         <div className="border-border/50 text-muted-foreground border-t px-3 py-2 text-xs [&>*:first-child]:mt-0 [&>*:last-child]:mb-0">
+          {/* The input is read only once it has streamed in, so the analysis
+              is complete and renders without incomplete-Markdown repair. */}
           <Streamdown
             allowedTags={{ "stll-anon": ["ph"] }}
             components={analysisComponents}
+            parseIncompleteMarkdown={false}
             rehypePlugins={analysisRehypePlugins}
           >
             {input.analysis}

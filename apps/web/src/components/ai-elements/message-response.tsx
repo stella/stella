@@ -137,6 +137,9 @@ export const MessageResponseImpl = memo(
             img: components?.img ?? messageComponents.img,
           }}
           rehypePlugins={effectiveRehypePlugins}
+          // Incomplete-Markdown repair is for text still arriving. A settled
+          // answer is complete, so it renders exactly as its Markdown reads.
+          parseIncompleteMarkdown={props.isAnimating === true}
           {...props}
           // Streaming parses each block separately, yielding block-local positions.
           // Settled editable answers need one parse of the unchanged full source.
