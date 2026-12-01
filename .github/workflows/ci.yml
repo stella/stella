@@ -3205,10 +3205,11 @@ jobs:
         # limit of one variable and the step cannot start.
         run: |
           # A changed test repeats in this shard, which never generates the API
-          # runtime; tests that bundle or import the API read it like their own
-          # jobs do.
+          # runtime or the web route tree and messages; tests that bundle or
+          # import them read them like their own jobs do.
           bun --cwd=packages/cli run codegen:runtime
           bun --cwd=apps/api run generate:capability-runtime
+          bun --cwd=apps/web run generate:web-sources
           cat > "$RUNNER_TEMP/changed-files.json" <<'CHANGED_FILES_JSON'
           ${{ needs.ci-plan.outputs.changed_files }}
           CHANGED_FILES_JSON

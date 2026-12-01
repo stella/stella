@@ -1,17 +1,26 @@
 import { panic, Result } from "better-result";
-import { describe, expect, setDefaultTimeout, test } from "bun:test";
+import {
+  describe,
+  expect,
+  setDefaultTimeout,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { and, eq } from "drizzle-orm";
 
 import type { OrganizationSsoProvisioningMode } from "@stll/api-contract/sso";
+import { ssoSignInReturnUrls } from "@stll/api-contract/sso";
 
 import {
   member,
   organizationSsoDomain,
   organizationSsoPendingMember,
+  organizationSsoPolicy,
   ssoProvider,
   user,
 } from "@/api/db/auth-schema";
 import { createOrgOidcProvider, rootDb } from "@/api/db/root";
+import { env } from "@/api/env";
 import { ssoProviderUrls } from "@/api/handlers/organization-settings/sso/sso-urls";
 import { probeOidcDiscovery } from "@/api/lib/auth/sso-discovery";
 import { grantThirdPartyOutboundPermit } from "@/api/lib/auth/third-party-outbound-permit";
@@ -19,6 +28,13 @@ import { updateOrganizationSsoRequirement } from "@/api/lib/db/sso-management";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 import { signInHuman } from "@/api/tests/helpers/human-session";
+import {
+  finishMcpAuthorization,
+  pickOrganizationForOAuth,
+  restartExpiredAuthorization,
+  startSignedOutMcpAuthorization,
+} from "@/api/tests/helpers/mcp-sso-authorization";
+import { readSignedQuery } from "@/api/tests/helpers/oauth-grant";
 import { deleteOrganizationsForTest } from "@/api/tests/helpers/organization-deletion";
 import {
   CLIENT_ID,
@@ -105,6 +121,11 @@ const oidcFixture = async (
   ).unwrap();
   return { organizationId, domain, idp, provider };
 };
+
+/** When the MCP client opens the browser, in the expiry case. */
+const AUTHORIZED_AT = new Date("2026-06-01T08:00:00.000Z");
+const minutesAfterAuthorizing = (minutes: number) =>
+  new Date(AUTHORIZED_AT.getTime() + minutes * 60_000);
 
 const membershipOf = async (organizationId: string, userId: string) => ({
   members: await rootDb
@@ -193,5 +214,218 @@ if (!runPostgres || !process.env["DATABASE_URL"]) {
         }
       });
     }
+
+    describe("an MCP client's authorization whose first stella sign-in is SSO", () => {
+      const requirements = ["optional", "required"] as const;
+      for (const requirement of requirements) {
+        test(`SSO ${requirement}: a new identity from the verified domain joins and the grant is scoped to the organization`, async () => {
+          const fixture = await oidcFixture(
+            `mcp-new-${requirement}`,
+            "jit_active",
+          );
+          try {
+            // Written directly: the fixture's owner signed in by email code,
+            // so the settings handler would refuse to require SSO.
+            await rootDb
+              .update(organizationSsoPolicy)
+              .set({ requirement })
+              .where(
+                eq(
+                  organizationSsoPolicy.organizationId,
+                  fixture.organizationId,
+                ),
+              );
+            const authorization = await startSignedOutMcpAuthorization(
+              fixture.provider.providerId,
+            );
+            const signedIn = await signInWithSso(
+              fixture.idp,
+              fixture.provider.providerId,
+              verifiedClaims(
+                `subject-${unique()}`,
+                `ada-${unique()}@${fixture.domain}`,
+              ),
+              {
+                callbackURL: authorization.callbackURL,
+                errorCallbackURL: authorization.errorCallbackURL,
+                oauthQuery: authorization.signedQuery,
+              },
+            );
+            // The fragment carries the request on to the organization step.
+            expect(signedIn.location.href).toBe(authorization.callbackURL);
+            const userId =
+              signedIn.userId ?? panic("the sign-in kept no session");
+            expect(await membershipOf(fixture.organizationId, userId)).toEqual({
+              members: [{ role: "member" }],
+              pending: [],
+            });
+            expect(
+              await finishMcpAuthorization({
+                authorization,
+                browser: signedIn,
+                organizationStep: signedIn.location,
+                organizationId: fixture.organizationId,
+              }),
+            ).toBe(fixture.organizationId);
+          } finally {
+            await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+          }
+        });
+      }
+
+      test("an existing member signs in through SSO and the grant is scoped to the organization", async () => {
+        const fixture = await oidcFixture("mcp-existing", "jit_active");
+        try {
+          const claims = verifiedClaims(
+            `subject-${unique()}`,
+            `ada-${unique()}@${fixture.domain}`,
+          );
+          const first = await signInWithSso(
+            fixture.idp,
+            fixture.provider.providerId,
+            claims,
+          );
+          const authorization = await startSignedOutMcpAuthorization(
+            fixture.provider.providerId,
+          );
+          const signedIn = await signInWithSso(
+            fixture.idp,
+            fixture.provider.providerId,
+            claims,
+            {
+              callbackURL: authorization.callbackURL,
+              errorCallbackURL: authorization.errorCallbackURL,
+              oauthQuery: authorization.signedQuery,
+            },
+          );
+          expect(signedIn.userId).toBe(first.userId);
+          expect(signedIn.location.href).toBe(authorization.callbackURL);
+          expect(
+            await finishMcpAuthorization({
+              authorization,
+              browser: signedIn,
+              organizationStep: signedIn.location,
+              organizationId: fixture.organizationId,
+            }),
+          ).toBe(fixture.organizationId);
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("a refused SSO sign-in returns to sign-in with the authorization kept, and a retry from there resumes it", async () => {
+        const fixture = await oidcFixture("mcp-retry", "jit_active");
+        try {
+          const authorization = await startSignedOutMcpAuthorization(
+            fixture.provider.providerId,
+          );
+          const refused = await signInWithSso(
+            fixture.idp,
+            fixture.provider.providerId,
+            verifiedClaims(
+              `subject-${unique()}`,
+              `ada-${unique()}@elsewhere.example.test`,
+            ),
+            {
+              callbackURL: authorization.callbackURL,
+              errorCallbackURL: authorization.errorCallbackURL,
+              oauthQuery: authorization.signedQuery,
+            },
+          );
+          expect(refused.userId).toBeNull();
+          expect(refused.location.pathname).toBe("/auth");
+          expect(refused.location.searchParams.get("error")).not.toBeNull();
+          // Back to this provider's sign-in, the destination kept.
+          expect(refused.location.searchParams.get("sso")).toBe(
+            fixture.provider.providerId,
+          );
+          const redirectTo = refused.location.searchParams.get("redirectTo");
+          expect(redirectTo).toBe(authorization.redirectTo);
+
+          // The sign-in page the error returned to has no fragment: its
+          // destination alone carries the request into the retry.
+          const retry = ssoSignInReturnUrls({
+            origin: new URL(env.FRONTEND_URL).origin,
+            providerId: fixture.provider.providerId,
+            redirectTo:
+              redirectTo ?? panic("the error return kept no destination"),
+          });
+          const signedIn = await signInWithSso(
+            fixture.idp,
+            fixture.provider.providerId,
+            verifiedClaims(
+              `subject-${unique()}`,
+              `ada-${unique()}@${fixture.domain}`,
+            ),
+            retry,
+          );
+          expect(signedIn.location.href).toBe(authorization.callbackURL);
+          expect(
+            await finishMcpAuthorization({
+              authorization,
+              browser: signedIn,
+              organizationStep: signedIn.location,
+              organizationId: fixture.organizationId,
+            }),
+          ).toBe(fixture.organizationId);
+        } finally {
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+
+      test("a signed request that expires while the browser is at the identity provider is refused, and starting it again from its own request completes the grant", async () => {
+        const fixture = await oidcFixture("mcp-expired", "jit_active");
+        try {
+          setSystemTime(AUTHORIZED_AT);
+          const authorization = await startSignedOutMcpAuthorization(
+            fixture.provider.providerId,
+          );
+          // The sign-in page sat open: SSO starts just before the copy expires.
+          setSystemTime(minutesAfterAuthorizing(9));
+          const signedIn = await signInWithSso(
+            fixture.idp,
+            fixture.provider.providerId,
+            verifiedClaims(
+              `subject-${unique()}`,
+              `ada-${unique()}@${fixture.domain}`,
+            ),
+            {
+              callbackURL: authorization.callbackURL,
+              errorCallbackURL: authorization.errorCallbackURL,
+              oauthQuery: authorization.signedQuery,
+            },
+          );
+          expect(signedIn.location.href).toBe(authorization.callbackURL);
+          // Multi-factor at the identity provider took a few minutes more.
+          setSystemTime(minutesAfterAuthorizing(12));
+          const expiredQuery = readSignedQuery(signedIn.location);
+          const picked = await pickOrganizationForOAuth({
+            browser: signedIn,
+            organizationId: fixture.organizationId,
+            signedQuery: expiredQuery,
+          });
+          expect(picked.status).toBe(400);
+          expect(await picked.json()).toMatchObject({
+            error: "invalid_signature",
+          });
+
+          const restarted = await restartExpiredAuthorization({
+            browser: signedIn,
+            signedQuery: expiredQuery,
+          });
+          expect(
+            await finishMcpAuthorization({
+              authorization,
+              browser: signedIn,
+              organizationStep: restarted,
+              organizationId: fixture.organizationId,
+            }),
+          ).toBe(fixture.organizationId);
+        } finally {
+          setSystemTime();
+          await deleteOrganizationsForTest(rootDb, [fixture.organizationId]);
+        }
+      });
+    });
   });
 }

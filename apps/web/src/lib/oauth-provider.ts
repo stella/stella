@@ -4,6 +4,7 @@ import {
   type OAuthConsentClient,
   VERIFIED_OAUTH_CLIENT_BRANDS,
 } from "@stll/api-contract";
+import { authorizationRequestOf } from "@stll/api-contract/oauth-signed-request";
 
 const OAUTH_SIGNATURE_PARAM = "sig";
 const OAUTH_QUERY_HASH_PARAM = "oauth_query";
@@ -85,6 +86,56 @@ export const getOauthContinuationHref = (
     getSignedOauthQueryFromHash(url.hash) !== null ||
     hasSignedOauthQuery(url.search);
   return carriesRequest ? `${url.pathname}${url.search}${url.hash}` : null;
+};
+
+/**
+ * The provider's answer to a page posting a signed request it no longer
+ * accepts: in practice one past its expiry, the visitor having spent longer
+ * than that between the client opening the page and this step (at an
+ * identity provider's multi-factor prompt, say).
+ */
+const OAUTH_SIGNED_QUERY_REFUSED = "invalid_signature";
+
+export const isSignedOauthQueryRefusal = (error: unknown): boolean =>
+  typeof error === "object" &&
+  error !== null &&
+  "error" in error &&
+  error.error === OAUTH_SIGNED_QUERY_REFUSED;
+
+/**
+ * A fresh copy refused this soon after a restart is no expiry; restarting
+ * again would loop, so the page shows the refusal instead.
+ */
+export const OAUTH_RESTART_COOLDOWN_MS = 60_000;
+
+/**
+ * Where a page goes when the provider refuses the signed request it holds:
+ * the authorization endpoint with the client's own request, which signs a
+ * fresh copy and resumes where the browser's session stands. Null when the
+ * page holds no signed request, or restarted one within the cooldown.
+ */
+export const getOauthRestartHref = ({
+  authBaseUrl,
+  hash,
+  searchStr,
+  lastRestartAt,
+  now,
+}: {
+  /** The auth API's base, as the auth client calls it. */
+  authBaseUrl: string;
+  hash: string;
+  searchStr: string;
+  lastRestartAt: number | null;
+  now: number;
+}): string | null => {
+  const signedQuery = getSignedOauthQuery({ hash, searchStr });
+  if (
+    signedQuery === null ||
+    (lastRestartAt !== null && now - lastRestartAt < OAUTH_RESTART_COOLDOWN_MS)
+  ) {
+    return null;
+  }
+  return `${authBaseUrl}/oauth2/authorize?${authorizationRequestOf(signedQuery).toString()}`;
 };
 
 export const getOauthHashFragment = (query: string): string => {

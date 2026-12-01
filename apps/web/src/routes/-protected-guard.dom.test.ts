@@ -12,6 +12,9 @@ const { isRedirect } = await import("@tanstack/react-router");
 const { Result } = await import("better-result");
 const { sessionOptions } = await import("@/lib/auth-queries");
 const { loadProtectedContext } = await import("@/routes/-protected-guard");
+const { requireProfessionalUseForSignedInRoute } =
+  await import("@/routes/-auth-context");
+const { getOauthHashFragment } = await import("@/lib/oauth-provider");
 
 afterAll(async () => {
   await unregisterDomEnvironment();
@@ -46,28 +49,36 @@ const MEMBER_SESSION = {
   },
 } satisfies SessionData;
 
+/** Answers the professional-use read as an account that has not accepted. */
+const statementRequired = () =>
+  spyOn(globalThis, "fetch").mockImplementation(
+    Object.assign(
+      async (input: Parameters<typeof globalThis.fetch>[0]) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        expect(url.pathname).toBe("/v1/me/professional-use");
+        return Response.json({ status: "required" });
+      },
+      { preconnect: globalThis.fetch.preconnect },
+    ),
+  );
+
 describe("signed-in route guard", () => {
   test("sends an account that has not accepted the professional-use statement to accept it, before anything signed-in loads", async () => {
     const queryClient = new QueryClient();
     queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
-    const fetch = spyOn(globalThis, "fetch").mockImplementation(
-      Object.assign(
-        async (input: Parameters<typeof globalThis.fetch>[0]) => {
-          const url = new URL(
-            input instanceof Request ? input.url : String(input),
-          );
-          expect(url.pathname).toBe("/v1/me/professional-use");
-          return Response.json({ status: "required" });
-        },
-        { preconnect: globalThis.fetch.preconnect },
-      ),
-    );
+    const fetch = statementRequired();
     try {
       const guarded = await Result.tryPromise({
         try: async () =>
           await loadProtectedContext({
             context: { queryClient },
-            location: { pathname: "/workspaces", searchStr: "?view=list" },
+            location: {
+              hash: "",
+              pathname: "/workspaces",
+              searchStr: "?view=list",
+            },
           }),
         catch: (thrown) => thrown,
       });
@@ -92,6 +103,44 @@ describe("signed-in route guard", () => {
     } finally {
       fetch.mockRestore();
       queryClient.clear();
+    }
+  });
+
+  test("an OAuth step sends the account to the statement with its signed request, and nothing else from the fragment", async () => {
+    const signedQuery =
+      "client_id=client-123&state=s1&exp=1700000000&sig=abc123";
+    const cases = [
+      {
+        hash: getOauthHashFragment(signedQuery),
+        redirectTo: `/auth/organization#${getOauthHashFragment(signedQuery)}`,
+      },
+      { hash: "desktop_link=secret", redirectTo: "/auth/organization" },
+    ];
+    for (const { hash, redirectTo } of cases) {
+      const queryClient = new QueryClient();
+      queryClient.setQueryData(sessionOptions.queryKey, MEMBER_SESSION);
+      const fetch = statementRequired();
+      try {
+        const guarded = await Result.tryPromise({
+          try: async () =>
+            await requireProfessionalUseForSignedInRoute({
+              queryClient,
+              location: { hash, pathname: "/auth/organization", searchStr: "" },
+            }),
+          catch: (thrown) => thrown,
+        });
+        const thrown = Result.isError(guarded) ? guarded.error : undefined;
+        expect(isRedirect(thrown)).toBe(true);
+        expect(thrown).toMatchObject({
+          options: {
+            to: "/auth/professional-use",
+            search: { redirectTo },
+          },
+        });
+      } finally {
+        fetch.mockRestore();
+        queryClient.clear();
+      }
     }
   });
 });

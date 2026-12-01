@@ -11,10 +11,12 @@ import { createAuthClient } from "better-auth/react";
 import { Result } from "better-result";
 import * as v from "valibot";
 
+import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import { mcpHandoffSessionsSchema } from "@stll/api-contract/mcp-web-handoff";
 import { BILLING_ACCESS_MEMBER_FIELDS } from "@stll/auth-model";
 import { fetchWithTimeout } from "@stll/fetch";
 import { ac, roles } from "@stll/permissions";
+import { Temporal } from "@stll/time";
 
 import {
   discardBootPrefetch,
@@ -23,6 +25,7 @@ import {
 } from "@/boot-prefetch";
 import { getTranslator, useI18nStore } from "@/i18n/i18n-store";
 import { reportUnhandledAuthClientError } from "@/lib/account/auth-code-report";
+import { requireBrowserStorage } from "@/lib/account/browser-storage";
 import { notifyStepUp } from "@/lib/account/mcp-step-up";
 import { sessionSignInsClient } from "@/lib/account/session-sign-ins-client";
 import { ssrApiHeaders } from "@/lib/account/ssr-api-headers";
@@ -34,7 +37,11 @@ import {
   notifyUserError,
   reportUserVisibleError,
 } from "@/lib/errors/user-toast";
-import { getSignedOauthQueryFromHash } from "@/lib/oauth-provider";
+import {
+  getOauthRestartHref,
+  getSignedOauthQueryFromHash,
+  isSignedOauthQueryRefusal,
+} from "@/lib/oauth-provider";
 
 export const HTTP_TOO_MANY_REQUESTS = 429;
 
@@ -113,6 +120,48 @@ const withOauthQueryFromHash = (ctx: {
 
   ctx.headers.set("content-type", "application/json");
   ctx.body = JSON.stringify({ ...body, oauth_query: oauthQuery });
+};
+
+const OAUTH_RESTART_STORAGE_KEY = "stella:oauth-restart-at";
+
+/**
+ * Starts the page's OAuth request again when the provider refused the signed
+ * copy it holds, which it does once the copy expired. The restart time is
+ * kept in session storage so a refusal right after a restart shows instead
+ * of looping; without storage there is no guard, so no restart either.
+ */
+const restartRefusedOauthRequest = (error: unknown): boolean => {
+  if (typeof window === "undefined" || !isSignedOauthQueryRefusal(error)) {
+    return false;
+  }
+  const storage = requireBrowserStorage("session");
+  if (storage.isErr()) {
+    return false;
+  }
+  const now = Temporal.Now.instant().epochMilliseconds;
+  const recorded = Result.try(() =>
+    storage.value.getItem(OAUTH_RESTART_STORAGE_KEY),
+  ).unwrapOr(null);
+  const href = getOauthRestartHref({
+    authBaseUrl: `${browserAuthBaseUrl()}/api/auth`,
+    hash: window.location.hash,
+    searchStr: window.location.search,
+    lastRestartAt:
+      recorded === null
+        ? null
+        : parseIntegerToken(recorded, { sign: "unsigned" }).unwrapOr(null),
+    now,
+  });
+  if (
+    href === null ||
+    Result.try(() =>
+      storage.value.setItem(OAUTH_RESTART_STORAGE_KEY, String(now)),
+    ).isErr()
+  ) {
+    return false;
+  }
+  window.location.replace(href);
+  return true;
 };
 
 const authClientPlugins = [
@@ -202,7 +251,10 @@ const createStellaAuthClient = (redirectMode: "automatic" | "manual") =>
         ? { onRequest: withOauthQueryFromHash }
         : {}),
       onError: (context) => {
-        if (notifyStepUp(context.error)) {
+        if (
+          notifyStepUp(context.error) ||
+          restartRefusedOauthRequest(context.error)
+        ) {
           return;
         }
         if (context.response.status === HTTP_TOO_MANY_REQUESTS) {
