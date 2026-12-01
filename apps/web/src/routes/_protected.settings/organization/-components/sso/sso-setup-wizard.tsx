@@ -17,6 +17,7 @@ import { DetailsGrid, DetailsItem } from "@stll/ui/details-grid";
 import { DirectionalIcon } from "@stll/ui/directional-icon";
 import { ArrowLeftIcon, ExternalLinkIcon } from "@stll/ui/icons";
 
+import { SsoBrandMark } from "@/components/auth/sso-provider-mark";
 import { StepProgress } from "@/components/step-progress";
 import { detached } from "@/lib/detached";
 import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso-search.logic";
@@ -48,7 +49,6 @@ import {
   SSO_PROTOCOL_NAMES,
   ssoAppOrigin,
   ssoAuthOrigin,
-  SsoBrandMark,
   WizardFooter,
 } from "./sso-shared";
 

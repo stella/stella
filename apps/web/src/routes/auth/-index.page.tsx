@@ -1,12 +1,16 @@
 import { lazy, Suspense } from "react";
 
 import { getRouteApi, useLocation } from "@tanstack/react-router";
+import { panic } from "better-result";
 
 import { SignInPanel } from "@/components/auth/sign-in-panel";
 import { isAcceptInvitationRedirect } from "@/lib/redirect";
 
-import { SsoSignInSection } from "./-components/sso-sign-in-section";
-import { getOauthPostLoginRedirectTo } from "./-index.logic";
+import {
+  OrganizationSignIn,
+  SsoErrorScreen,
+} from "./-components/sso-organization-screens";
+import { getOauthPostLoginRedirectTo, signInScreen } from "./-index.logic";
 import { SignInShell } from "./-index.pending";
 
 const route = getRouteApi("/auth/");
@@ -24,9 +28,10 @@ export function SignInPage() {
     select: (s) => s.redirectTo ?? "/",
   });
   const entryMethod = route.useSearch({ select: (s) => s.method });
-  const ssoProviderId = route.useSearch({ select: (s) => s.sso });
-  const ssoError = route.useSearch({ select: (s) => s.error });
-  const ssoProviderStart = route.useSearch({
+  const screen = route.useSearch({
+    select: (s) => signInScreen({ sso: s.sso, error: s.error }),
+  });
+  const providerStart = route.useSearch({
     select: (s) => s.ssoStart !== undefined,
   });
   const location = useLocation({
@@ -34,24 +39,48 @@ export function SignInPage() {
   });
   const redirectTo = getOauthPostLoginRedirectTo(location) ?? defaultRedirectTo;
 
-  return (
-    <SignInShell>
-      <SignInPanel
-        entryMethod={entryMethod}
-        redirectTo={redirectTo}
-        reserveInvitationHint={isAcceptInvitationRedirect(defaultRedirectTo)}
-      />
-      <SsoSignInSection
-        redirectTo={redirectTo}
-        ssoError={ssoError}
-        ssoProviderId={ssoProviderId}
-        ssoProviderStart={ssoProviderStart}
-      />
-      {DevQuickStartButton === null ? null : (
-        <Suspense fallback={null}>
-          <DevQuickStartButton redirectTo={redirectTo} />
-        </Suspense>
-      )}
-    </SignInShell>
-  );
+  switch (screen.type) {
+    case "organization":
+      return (
+        <SignInShell>
+          <OrganizationSignIn
+            providerStart={providerStart}
+            redirectTo={redirectTo}
+            source={screen.source}
+          />
+        </SignInShell>
+      );
+    case "ssoError":
+      return (
+        <SignInShell>
+          <SsoErrorScreen
+            code={screen.code}
+            redirectTo={redirectTo}
+            source={screen.source}
+          />
+        </SignInShell>
+      );
+    case "options":
+      return (
+        <SignInShell>
+          <SignInPanel
+            entryMethod={entryMethod}
+            professionalUse="frame"
+            redirectTo={redirectTo}
+            reserveInvitationHint={isAcceptInvitationRedirect(
+              defaultRedirectTo,
+            )}
+            singleSignOn="offered"
+          />
+          {DevQuickStartButton === null ? null : (
+            <Suspense fallback={null}>
+              <DevQuickStartButton redirectTo={redirectTo} />
+            </Suspense>
+          )}
+        </SignInShell>
+      );
+    default:
+      screen satisfies never;
+      return panic("Unhandled sign-in screen");
+  }
 }

@@ -206,7 +206,10 @@ type LoadCurrentExtractedContentsOptions = {
 type RlsCurrentContentDb = Pick<Transaction, "query" | "rollback">;
 
 export type SystemSweep =
-  "search-indexing" | "deadline-scout" | "document-naming";
+  | "search-indexing"
+  | "deadline-scout"
+  | "document-naming"
+  | "document-structure";
 
 const resolveCurrentExtractedRowsFromDatabase = async (
   database: Pick<typeof rootDb, "query">,
@@ -595,6 +598,67 @@ export const loadCurrentDeadlineSourceReader = async (
     // database transaction can close it before performing that I/O.
     readText: async () =>
       await decryptContent(run.organizationId, ciphertext, iv),
+  };
+};
+
+/**
+ * The stored text and OCR page payload of exactly one processed source, for
+ * the structure run that describes it. Null when no projection holds that
+ * source. Decrypting each part is a separate call, so a caller reads only
+ * what it needs.
+ */
+export const loadStructureSourceProjection = async (
+  db: SystemExtractionReadDb,
+  sweep: Extract<SystemSweep, "document-structure">,
+  run: Pick<
+    DeadlineSourceRun,
+    | "entityId"
+    | "entityVersionId"
+    | "fieldId"
+    | "organizationId"
+    | "sourceFileId"
+    | "sourceSha256Hex"
+    | "workspaceId"
+  >,
+) => {
+  sweep satisfies "document-structure";
+  const rows = await db
+    .select({
+      ciphertext: extractedContent.ciphertext,
+      iv: extractedContent.iv,
+      ocrPayloadCiphertext: extractedContent.ocrPayloadCiphertext,
+      ocrPayloadIv: extractedContent.ocrPayloadIv,
+    })
+    .from(extractedContent)
+    .where(
+      and(
+        eq(extractedContent.entityId, run.entityId),
+        eq(extractedContent.organizationId, run.organizationId),
+        eq(extractedContent.workspaceId, run.workspaceId),
+        eq(extractedContent.sourceEntityVersionId, run.entityVersionId),
+        eq(extractedContent.sourceFieldId, run.fieldId),
+        eq(extractedContent.sourceFileId, run.sourceFileId),
+        eq(extractedContent.sourceSha256Hex, run.sourceSha256Hex),
+      ),
+    )
+    .limit(1);
+  const row = rows.at(0);
+  if (!row) {
+    return null;
+  }
+  const { ciphertext, iv, ocrPayloadCiphertext, ocrPayloadIv } = row;
+  return {
+    readText: async () =>
+      await decryptContent(run.organizationId, ciphertext, iv),
+    readOcrPayload:
+      ocrPayloadCiphertext === null || ocrPayloadIv === null
+        ? null
+        : async () =>
+            await decryptContent(
+              run.organizationId,
+              ocrPayloadCiphertext,
+              ocrPayloadIv,
+            ),
   };
 };
 

@@ -383,6 +383,7 @@ test("the real invoice send form sends its capability request without an idempot
       managedAIResidency: "eu",
       memoryExtractionEnabled: false,
       localRunMaxApprovalMode: "full_auto",
+      desktopAIActions: "preferred",
       timeMinimumUnitMinutes: 1,
       timeEditWindowDays: 30,
       timeLockedThroughMonth: null,

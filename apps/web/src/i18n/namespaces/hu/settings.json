@@ -711,6 +711,12 @@
         "remove": "{address} adatfiók eltávolítása",
         "title": "A szervezet adatfiókjai"
       },
+      "desktopAIActions": {
+        "adminOnly": "Ezt a beállítást csak szervezeti rendszergazda módosíthatja.",
+        "description": "Az AI-műveletek a tag csatlakoztatott számítógépén futnak, ha az át tudja venni őket, az ott bejelentkezett Codex- vagy Claude Code-előfizetéssel, egyébként a stella alkalmazás felhőjében. Ide tartoznak a tag által a saját számítógépén futtatott csevegések is. A számítógépen a művelethez szükséges adatok a tag előfizetésének feltételei szerint jutnak el az adott szolgáltatóhoz, nem a stella alkalmazás feltételei szerint. Kapcsolja ki, ha a tagok számítógépein egyetlen AI-művelet, csevegés sem futhat.",
+        "title": "AI-műveletek futtatása a tagok számítógépein",
+        "updated": "Az AI-műveletek beállítása frissült"
+      },
       "dictation": {
         "addCount": "{count, plural, one {# szó hozzáadása} other {# szó hozzáadása}}",
         "addLabel": "Szó vagy név hozzáadása",
