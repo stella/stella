@@ -192,6 +192,7 @@ const THREAD_LIST_PROJECTION = {
   updatedAtCursor:
     chatThreadListCursorCodec.cursorValue.as("updated_at_cursor"),
   workspaceId: chatThreads.workspaceId,
+  workspaceColor: workspacesTable.color,
   workspaceName: workspacesTable.name,
 } as const;
 
@@ -286,11 +287,13 @@ type ListedThreadItem = {
   item: ChatThreadListItem;
   workspaceId: string | null;
   workspaceName: string | null;
+  workspaceColor: string | null;
 };
 
 type WorkspaceThreadGroup = {
   workspaceId: string;
   workspaceName: string;
+  workspaceColor: string | null;
   threads: ChatThreadListItem[];
 };
 
@@ -300,7 +303,7 @@ type WorkspaceThreadGroup = {
 const groupListedThreads = (listed: readonly ListedThreadItem[]) => {
   const global: ChatThreadListItem[] = [];
   const groupedWorkspaceThreads = new Map<string, WorkspaceThreadGroup>();
-  for (const { item, workspaceId, workspaceName } of listed) {
+  for (const { item, workspaceId, workspaceColor, workspaceName } of listed) {
     if (workspaceId === null) {
       global.push(item);
       continue;
@@ -315,6 +318,7 @@ const groupListedThreads = (listed: readonly ListedThreadItem[]) => {
     }
     groupedWorkspaceThreads.set(workspaceId, {
       workspaceId,
+      workspaceColor,
       workspaceName,
       threads: [item],
     });
@@ -522,6 +526,7 @@ export const createGetThreads = ({
         listed.push({
           item: slice,
           workspaceId: thread.workspaceId,
+          workspaceColor: thread.workspaceColor,
           workspaceName: thread.workspaceName,
         });
       }

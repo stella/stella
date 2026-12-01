@@ -1,8 +1,6 @@
 import { useTranslations } from "use-intl";
 
-import { MatterIcon } from "@stll/ui/matter-icon";
-
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import {
   PARTY_ROLE_LABEL_KEYS,
   toPartyRole,
@@ -13,12 +11,8 @@ export const PartyMatterRow = ({ matter }: { matter: PartyMatter }) => {
   const t = useTranslations();
 
   return (
-    <MatterRefLink
-      className="hover:bg-muted flex items-center gap-2 rounded-md px-3 py-2 text-sm"
-      workspaceId={matter.id}
-    >
-      <MatterIcon className="size-4 shrink-0" matter={matter} />
-      <span className="font-medium">{matter.name}</span>
+    <div className="hover:bg-muted flex items-center gap-2 rounded-md px-3 py-2">
+      <MatterRef className="flex-1 text-sm font-medium" matter={matter} />
       <div className="ms-auto flex flex-wrap justify-end gap-1">
         {matter.roles.map((role) => {
           const parsedRole = toPartyRole(role);
@@ -36,6 +30,6 @@ export const PartyMatterRow = ({ matter }: { matter: PartyMatter }) => {
           );
         })}
       </div>
-    </MatterRefLink>
+    </div>
   );
 };

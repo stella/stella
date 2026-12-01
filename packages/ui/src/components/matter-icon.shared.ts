@@ -1,11 +1,66 @@
-// The matter glyph's contract, shared by its two renderers: the web's
-// (./matter-icon.tsx) and React Native's (./matter-icon.native.tsx). A
-// specific matter is drawn only in its own colour; the two other forms are
-// the muted "no matter" glyph and the tri-plane "all matters" stack.
+export type MatterIdentity = { id: string; color: string | null; name: string };
 
 export type MatterIconContract =
-  | { matter: { id: string; color: string | null } }
+  | { matter: MatterIdentity; locale?: string | undefined }
   | { variant: "none" | "all" };
+
+// These neutral grounds mute the swatch and keep even custom black (light
+// mode) or white (dark mode) above AA at the tile's small size.
+export const MATTER_TILE_LIGHT_GROUND_PERCENT = 55;
+export const MATTER_TILE_DARK_GROUND_PERCENT = 65;
+export const MATTER_TILE_LIGHT_GROUND = "--color-matter-tile-light";
+export const MATTER_TILE_DARK_GROUND = "--color-matter-tile-dark";
+
+export const matterTileBackground = ({
+  swatch,
+  ground,
+  groundPercent,
+}: {
+  swatch: string;
+  ground: string;
+  groundPercent: number;
+}) => `color-mix(in srgb, ${swatch}, var(${ground}) ${groundPercent}%)`;
+
+/** Native theme variables are normalized to RGB hex when resolved. */
+export const mixMatterTileBackground = ({
+  swatch,
+  ground,
+  groundPercent,
+}: {
+  swatch: number | string | undefined;
+  ground: number | string | undefined;
+  groundPercent: number;
+}) => {
+  if (typeof ground !== "string" || !/^#[0-9a-f]{6}$/iu.test(ground)) {
+    return undefined;
+  }
+  if (typeof swatch !== "string" || !/^#[0-9a-f]{6}$/iu.test(swatch)) {
+    return ground;
+  }
+  const groundWeight = groundPercent / 100;
+  const channels = [1, 3, 5].map((offset) => {
+    const source = Number.parseInt(swatch.slice(offset, offset + 2), 16);
+    const neutral = Number.parseInt(ground.slice(offset, offset + 2), 16);
+    const mixed = Math.round(
+      source * (1 - groundWeight) + neutral * groundWeight,
+    );
+    return mixed.toString(16).padStart(2, "0");
+  });
+  return `#${channels.join("")}`;
+};
+
+const LETTER_OR_DIGIT = /[\p{L}\p{Nd}]/u;
+
+export const firstMatterGrapheme = (
+  segments: Iterable<{ segment: string }>,
+) => {
+  for (const { segment } of segments) {
+    if (LETTER_OR_DIGIT.test(segment)) {
+      return segment;
+    }
+  }
+  return null;
+};
 
 /** The three planes of the "all matters" glyph, top to bottom, in their tints. */
 export const ALL_MATTERS_STACK = [

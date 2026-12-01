@@ -23,6 +23,7 @@ import { cn } from "@stll/ui/utils";
 import { DocumentIcon } from "@/components/document-icon";
 import { withDragAnnouncementData } from "@/components/drag-and-drop-live-region.logic";
 import { InlineEdit } from "@/components/inline-edit";
+import { MatterRef } from "@/components/matter-ref";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
 import Tooltip from "@/components/tooltip";
 import { MatterContextMenu } from "@/components/workspaces/matter-context-menu";
@@ -184,17 +185,14 @@ export const MatterCard = ({
                     value={rename.draft}
                   />
                 ) : (
-                  <Link
+                  <MatterRef
                     className="after:absolute after:inset-0"
                     // The link covers the card; a draggable link would start a
                     // native link drag instead of the card drag.
                     draggable={drag === "none" ? undefined : false}
                     onClick={() => setPreviewOpen(false)}
-                    params={{ workspaceId: workspace.id }}
-                    to="/workspaces/$workspaceId"
-                  >
-                    <IdentityText>{workspace.name}</IdentityText>
-                  </Link>
+                    matter={workspace}
+                  />
                 )}
               </h2>
               {showMatterNumber &&

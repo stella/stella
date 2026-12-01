@@ -574,6 +574,7 @@ describe("mergeGroupedChatThreadPages", () => {
           {
             workspaceId: "workspace-A",
             workspaceName: "Matter A",
+            workspaceColor: null,
             threads: [
               {
                 createdAt: "2026-05-16T07:00:00.000Z",
@@ -623,6 +624,7 @@ describe("mergeGroupedChatThreadPages", () => {
           {
             workspaceId: "workspace-A",
             workspaceName: "Matter A",
+            workspaceColor: null,
             threads: [
               {
                 createdAt: "2026-05-16T07:00:00.000Z",
@@ -653,6 +655,7 @@ describe("mergeGroupedChatThreadPages", () => {
           {
             workspaceId: "workspace-B",
             workspaceName: "Matter B",
+            workspaceColor: "--option-amber",
             threads: [
               {
                 createdAt: "2026-05-16T06:00:00.000Z",

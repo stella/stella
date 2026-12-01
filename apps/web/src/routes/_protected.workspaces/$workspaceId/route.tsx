@@ -17,6 +17,7 @@ import { WORKSPACE_STATUS } from "@stll/api-contract/workspace-status";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
+import { MatterIcon } from "@stll/ui/matter-icon";
 
 import { RouteDocumentTitle } from "@/components/route-document-title";
 import { WorkflowServiceTierPromptProvider } from "@/components/workspaces/workflow-service-tier-prompt";
@@ -192,7 +193,8 @@ const ArchivedMatterView = ({ workspaceId }: { workspaceId: string }) => {
   const unarchive = useUnarchiveWorkspace();
   return (
     <div className="flex flex-col gap-4 p-6">
-      <h1 className="text-xl font-semibold">
+      <h1 className="flex items-center gap-2 text-xl font-semibold">
+        <MatterIcon className="size-5 shrink-0" matter={workspace} />
         <BidiText>{workspace.name}</BidiText>
       </h1>
       <p className="text-muted-foreground text-sm">

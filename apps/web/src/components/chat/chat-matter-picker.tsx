@@ -113,10 +113,7 @@ const MatterPickerTriggerContent = (props: MatterPickerTriggerContentProps) => {
         icon = (
           <MatterIcon
             className="size-3 shrink-0"
-            matter={{
-              color: props.selectedMatter.color,
-              id: props.selectedMatter.id,
-            }}
+            matter={props.selectedMatter}
           />
         );
       } else {
@@ -212,10 +209,7 @@ const MatterCheckboxItem = ({
       onClick={onToggle}
     >
       <span className="flex min-w-0 items-center gap-2">
-        <MatterIcon
-          className="size-3.5 shrink-0"
-          matter={{ id: matter.id, color: matter.color }}
-        />
+        <MatterIcon className="size-3.5 shrink-0" matter={matter} />
         <TruncatedText className="flex-1 text-sm" dir="auto">
           {matter.name}
         </TruncatedText>

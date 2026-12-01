@@ -9,7 +9,6 @@ import {
   FileImageIcon,
   FileTextIcon,
   FolderIcon,
-  LayersIcon,
   LinkIcon,
   ListTodoIcon,
   MailIcon,
@@ -57,8 +56,7 @@ const DocumentFormatIcon = ({
 
 /**
  * A matter item's glyph, the web's for its kind (apps/web entity-kind-icon.tsx);
- * a document whose file's format is known draws that format's icon. A matter
- * and a chat, which search lists beside them, draw the glyphs of their tabs.
+ * a document whose file's format is known draws that format's icon.
  */
 export const EntityKindIcon = ({
   color,
@@ -86,8 +84,6 @@ export const EntityKindIcon = ({
       return <LinkIcon color={color} size={size} />;
     case "document":
       return <FileTextIcon color={color} size={size} />;
-    case "matter":
-      return <LayersIcon color={color} size={size} />;
     case "chat":
       return <MessageSquareIcon color={color} size={size} />;
     default:

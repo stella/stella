@@ -1,11 +1,19 @@
 import { LayersIcon } from "lucide-react-native";
+import { Text, useColorScheme, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
+import { graphemeSegments } from "unicode-segmenter/grapheme";
 import { useCSSVariable } from "uniwind";
 
 import { resolveMatterColor } from "../lib/matter-colors";
 import {
   ALL_MATTERS_STACK,
+  firstMatterGrapheme,
+  MATTER_TILE_DARK_GROUND,
+  MATTER_TILE_DARK_GROUND_PERCENT,
+  MATTER_TILE_LIGHT_GROUND,
+  MATTER_TILE_LIGHT_GROUND_PERCENT,
   type MatterIconContract,
+  mixMatterTileBackground,
 } from "./matter-icon.shared";
 
 /**
@@ -57,35 +65,95 @@ const themeVariable = (css: string): string | null => {
 const asColour = (value: string | number | undefined): string =>
   typeof value === "string" ? value : "currentColor";
 
-/**
- * The shared contract, with a matter's colour optional: the app's matter
- * records leave it out when none is stored, which the web reads as null.
- */
-type MatterIconProps = (
-  | { matter: { id: string; color?: string | null | undefined } }
-  | Exclude<MatterIconContract, { matter: unknown }>
-) & { size?: number | undefined };
+export type { MatterIdentity } from "./matter-icon.shared";
 
-/**
- * The web's `MatterIcon` (./matter-icon.tsx) on a phone: lucide's layers in
- * the matter's own colour, resolved by the web's `resolveMatterColor` (the
- * stored colour, else a swatch hashed from the id); the muted glyph for no
- * matter; the tri-plane stack for all of them.
- */
-export const MatterIcon = (props: MatterIconProps) => {
-  const size = props.size ?? 16;
-  const css =
-    "matter" in props
-      ? resolveMatterColor(props.matter.id, props.matter.color ?? null)
-      : null;
-  const variable = css === null ? MUTED : themeVariable(css);
-  const [resolved, ...stack] = useCSSVariable([
+type MatterIconProps = MatterIconContract & { size?: number | undefined };
+
+export const MatterIcon = (props: MatterIconProps) =>
+  "matter" in props ? <MatterTile {...props} /> : <MatterLayers {...props} />;
+
+const MatterTile = ({
+  matter,
+  locale,
+  size = 16,
+}: Extract<MatterIconContract, { matter: unknown }> & {
+  size?: number | undefined;
+}) => {
+  const isDark = useColorScheme() === "dark";
+  const swatch = resolveMatterColor(matter.id, matter.color);
+  const variable = themeVariable(swatch);
+  const [resolved, lightGround, darkGround] = useCSSVariable([
     variable ?? MUTED,
+    MATTER_TILE_LIGHT_GROUND,
+    MATTER_TILE_DARK_GROUND,
+  ]);
+  const backgroundColor = mixMatterTileBackground({
+    swatch: variable === null ? swatch : resolved,
+    ground: isDark ? darkGround : lightGround,
+    groundPercent: isDark
+      ? MATTER_TILE_DARK_GROUND_PERCENT
+      : MATTER_TILE_LIGHT_GROUND_PERCENT,
+  });
+  const foreground = isDark ? lightGround : darkGround;
+  const segments =
+    typeof Intl.Segmenter === "function"
+      ? new Intl.Segmenter(locale, { granularity: "grapheme" }).segment(
+          matter.name,
+        )
+      : graphemeSegments(matter.name);
+  const letter = firstMatterGrapheme(segments);
+  return (
+    <View
+      accessibilityElementsHidden
+      className="bg-matter-tile-light dark:bg-matter-tile-dark"
+      importantForAccessibility="no-hide-descendants"
+      style={{
+        alignItems: "center",
+        backgroundColor,
+        borderRadius: size * (5 / 24),
+        height: size,
+        justifyContent: "center",
+        width: size,
+      }}
+    >
+      {letter === null ? (
+        <LayersIcon color={asColour(foreground)} size={size * (14 / 24)} />
+      ) : (
+        <Text
+          allowFontScaling={false}
+          className="text-matter-tile-dark dark:text-matter-tile-light"
+          style={{
+            color: typeof foreground === "string" ? foreground : undefined,
+            fontSize: size * (15 / 24),
+            fontWeight: "600",
+          }}
+        >
+          {letter.toLocaleUpperCase(locale)}
+        </Text>
+      )}
+    </View>
+  );
+};
+
+const MatterLayers = ({
+  size = 16,
+  variant,
+}: Extract<MatterIconContract, { variant: unknown }> & {
+  size?: number | undefined;
+}) => {
+  const [muted, ...stack] = useCSSVariable([
+    MUTED,
     ...ALL_MATTERS_STACK.map(({ option }) => `--color-option-${option}`),
   ]);
-  if ("variant" in props && props.variant === "all") {
+  if (variant === "all") {
     return (
-      <Svg fill="none" height={size} viewBox="0 0 24 24" width={size}>
+      <Svg
+        accessible={false}
+        fill="none"
+        height={size}
+        viewBox="0 0 24 24"
+        width={size}
+      >
         {ALL_MATTERS_STACK.map(({ d, option }, index) => (
           <Path
             d={d}
@@ -99,10 +167,5 @@ export const MatterIcon = (props: MatterIconProps) => {
       </Svg>
     );
   }
-  return (
-    <LayersIcon
-      color={variable === null && css !== null ? css : asColour(resolved)}
-      size={size}
-    />
-  );
+  return <LayersIcon accessible={false} color={asColour(muted)} size={size} />;
 };

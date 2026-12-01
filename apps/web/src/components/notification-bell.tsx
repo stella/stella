@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 
 import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
@@ -27,7 +27,6 @@ import { Separator } from "@stll/ui/separator";
 import { cn } from "@stll/ui/utils";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
-import { MatterRefLink } from "@/components/matter-ref-link";
 import { useRelativeTime } from "@/i18n/formatting-context";
 import type { TranslationKey } from "@/i18n/types";
 import { useAnalytics } from "@/lib/analytics/provider";
@@ -381,6 +380,7 @@ const NotificationLink = ({
 }: NotificationLinkProps) => {
   const legalListsEnabled = useCallerFeatureEnabled(CALLER_FEATURE.legalLists);
   const openTask = useInspectorTabsStore((state) => state.openTask);
+  const navigate = useNavigate();
   if (target.entityType === NOTIFICATION_ENTITY_TYPE.CHAT_THREAD) {
     return (
       <PopoverClose
@@ -442,19 +442,24 @@ const NotificationLink = ({
       return (
         <PopoverClose
           render={
-            <MatterRefLink
-              className={className}
+            <Button
+              className="block w-full"
               onClick={() => {
                 onRead();
                 openTask({ taskId: entityId, workspaceId });
+                detached(
+                  navigate({
+                    to: "/workspaces/$workspaceId",
+                    params: { workspaceId },
+                  }),
+                  "notifications.open-task",
+                );
               }}
-              workspaceId={workspaceId}
-            >
-              {children}
-            </MatterRefLink>
+              variant="plain"
+            />
           }
         >
-          {children}
+          <span className={className}>{children}</span>
         </PopoverClose>
       );
     case NOTIFICATION_ENTITY_TYPE.FLOW_RUN:

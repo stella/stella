@@ -202,17 +202,6 @@ const type = async (input: HTMLInputElement, value: string) => {
   });
 };
 
-/** The colour an element paints, as the DOM normalizes it. */
-const paintedColor = (element: Element | null | undefined) =>
-  element instanceof SVGElement ? element.style.color : "";
-
-const expectedColor = (color: string) => {
-  const probe = document.createElement("span");
-  probe.style.color = color;
-  expect(probe.style.color).not.toBe("");
-  return probe.style.color;
-};
-
 const openList = async (input: HTMLInputElement) => {
   await testing.act(async () => {
     input.focus();
@@ -408,18 +397,19 @@ describe("matter combobox", () => {
       [options.at(0), NOVAK],
       [options.at(1), LEASE],
     ] as const) {
-      const icon = option?.querySelector("svg.lucide-layers");
+      const icon = option?.querySelector('svg[data-slot="matter-tile"]');
       expect(icon instanceof SVGElement).toBe(true);
-      expect(paintedColor(icon)).toBe(
-        expectedColor(resolveMatterColor(source.id, source.color)),
+      expect(icon?.querySelector("rect")?.getAttribute("fill")).toContain(
+        resolveMatterColor(source.id, source.color),
       );
       // Document order: the icon, then the name.
       expect(
-        [...(option?.querySelectorAll("svg.lucide-layers, bdi") ?? [])].map(
-          (element) => element.textContent,
-        ),
+        [
+          ...(option?.querySelectorAll('svg[data-slot="matter-tile"], bdi') ??
+            []),
+        ].map((element) => element.textContent),
       ).toEqual([
-        "",
+        source.name.at(0),
         source.name,
         ...(source.client === null ? [] : [source.client.displayName]),
       ]);
@@ -435,10 +425,12 @@ describe("matter combobox", () => {
     });
 
     expect(input.value).toBe(LEASE.name);
-    const addonIcon = ui.container.querySelector("svg.lucide-layers");
+    const addonIcon = ui.container.querySelector(
+      'svg[data-slot="matter-tile"]',
+    );
     expect(addonIcon instanceof SVGElement).toBe(true);
-    expect(paintedColor(addonIcon)).toBe(
-      expectedColor(resolveMatterColor(LEASE.id, LEASE.color)),
+    expect(addonIcon?.querySelector("rect")?.getAttribute("fill")).toContain(
+      resolveMatterColor(LEASE.id, LEASE.color),
     );
   });
 });

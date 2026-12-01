@@ -45,6 +45,7 @@ export type AttachmentDownloadResult =
 
 export type WorkspaceSummary = {
   clientName: string | null;
+  color: string | null;
   id: SafeId<"workspace">;
   lastActivityAt: string | null;
   name: string;

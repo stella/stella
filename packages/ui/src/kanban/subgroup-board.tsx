@@ -148,6 +148,9 @@ export type KanbanSubgroupBoardProps<TRow> = {
   matrix: KanbanBoardMatrix<TRow>;
   renderColumnHeader: (context: KanbanSubgroupColumnHeaderContext) => ReactNode;
   renderLaneIdentity: (context: KanbanSubgroupLaneIdentityContext) => ReactNode;
+  /** An interactive lane name, rendered beside the collapse button. */
+  renderLaneReference?:
+    ((context: KanbanSubgroupLaneIdentityContext) => ReactNode) | undefined;
   renderCell: (context: KanbanSubgroupCellContext<TRow>) => ReactNode;
   /**
    * What a lane's own row says about one column: its count by default. The
@@ -238,6 +241,7 @@ export const KanbanSubgroupBoard = <TRow,>({
   matrix,
   renderColumnHeader,
   renderLaneIdentity,
+  renderLaneReference,
   renderCell,
   renderLaneColumnSummary,
   renderLaneColumnAction,
@@ -791,6 +795,12 @@ export const KanbanSubgroupBoard = <TRow,>({
           const { group } = lane;
           const cells = cellsByLaneValue.get(group.value) ?? [];
           const count = rowsIn(cells);
+          const laneReference = renderLaneReference?.({ group, count }) ?? null;
+          const tally = (
+            <span className="text-muted-foreground text-xs tabular-nums">
+              {formatCount(count)}
+            </span>
+          );
           const defaultCollapsed =
             count === 0
               ? !expandedEmptyLaneValues.has(group.value)
@@ -830,12 +840,17 @@ export const KanbanSubgroupBoard = <TRow,>({
                 <div
                   className={cn(
                     "bg-background sticky start-0 z-10 flex w-fit items-center",
+                    laneReference !== null &&
+                      "max-w-full gap-2 pe-2 text-sm font-medium",
                     KANBAN_CHROME_ROW_HEIGHT,
                   )}
                   data-kanban-lane-identity=""
                 >
                   <button
                     aria-expanded={!collapsed}
+                    aria-label={
+                      laneReference !== null ? group.label : undefined
+                    }
                     className={cn(
                       "hover:bg-muted/60 flex items-center gap-2 rounded-lg px-2 text-start text-sm font-medium",
                       KANBAN_CHROME_ROW_HEIGHT,
@@ -852,11 +867,19 @@ export const KanbanSubgroupBoard = <TRow,>({
                       flip={collapsed}
                       icon={ChevronDownIcon}
                     />
-                    {renderLaneIdentity({ group, count })}
-                    <span className="text-muted-foreground text-xs tabular-nums">
-                      {formatCount(count)}
-                    </span>
+                    {laneReference === null && (
+                      <>
+                        {renderLaneIdentity({ group, count })}
+                        {tally}
+                      </>
+                    )}
                   </button>
+                  {laneReference !== null && (
+                    <>
+                      {laneReference}
+                      {tally}
+                    </>
+                  )}
                 </div>
 
                 {renderRow({

@@ -90,7 +90,9 @@ const TASK_SOURCES = {
       referenceFromHref(
         `#stella-entity=${MATTER_ID}:${TASK_ID}`,
         "Call the counterparty",
-        { renderWorkspaceId: OTHER_MATTER_ID },
+        {
+          renderWorkspaceId: OTHER_MATTER_ID,
+        },
       ),
     ),
   legacyAssistantAnswer: () =>
@@ -228,7 +230,10 @@ describe("which glyph a reference gets", () => {
     });
     expect(
       glyphOf(persisted, facts({ entity: { status: "missing" } })),
-    ).toEqual({ type: "entity", source: { type: "unknown" } });
+    ).toEqual({
+      type: "entity",
+      source: { type: "unknown" },
+    });
   });
 
   test("a session hint stands in for a kind the persisted href dropped", () => {
@@ -254,7 +259,11 @@ describe("which glyph a reference gets", () => {
       referenceFromHref(`#stella-user=${USER_ID}`, "Jan Kubica"),
     );
 
-    expect(glyphOf(matter, PENDING_FACTS)).toEqual({ type: "matter" });
+    expect(glyphOf(matter, PENDING_FACTS)).toEqual({
+      type: "matter",
+      id: matter.matterId,
+      name: matter.label,
+    });
     expect(glyphOf(decision, PENDING_FACTS)).toEqual({ type: "decision" });
     expect(glyphOf(skill, PENDING_FACTS)).toEqual({ type: "skill" });
     // A person draws from the name the message already shows, then from the
@@ -346,7 +355,10 @@ describe("references that must not look real", () => {
     );
     expect(
       resolveReferenceVisual(person, facts({ user: { status: "missing" } })),
-    ).toEqual({ type: "plain", label: "jankubica96" });
+    ).toEqual({
+      type: "plain",
+      label: "jankubica96",
+    });
   });
 
   test.each(["https://example.test", "#folio:seq-1", "#stella-source=1"])(

@@ -21,7 +21,7 @@ import {
 import { cn } from "@stll/ui/utils";
 
 import { SignalCard } from "@/components/inbox/signal-card";
-import { MatterRefLink } from "@/components/matter-ref-link";
+import { MatterRef } from "@/components/matter-ref";
 import { KanbanCard } from "@/components/workspaces/kanban/kanban-card";
 import { useKanbanEntityDropTarget } from "@/components/workspaces/kanban/use-kanban-drop-targets";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -84,7 +84,7 @@ export const EntityViewKanban = ({
   const canUpdate = usePermissions({ entity: ["update"] });
   const pendingRef = useRef(new Set<string>());
   const [pending, setPending] = useState<ReadonlySet<string>>(new Set());
-  const sourceSchema = useEntityViewGroupingSchema(rows);
+  const { schema: sourceSchema, matters } = useEntityViewGroupingSchema(rows);
   const schema = {
     ...sourceSchema,
     builtInGroups: sourceSchema.builtInGroups.map((group) => ({
@@ -256,6 +256,14 @@ export const EntityViewKanban = ({
     );
   };
 
+  const renderGroupMatter = (id: string, value: string | null) => {
+    const matter =
+      id === ENTITY_VIEW_GROUP.MATTER && value !== null
+        ? matters.get(value)
+        : undefined;
+    return matter ? <MatterRef matter={matter} /> : null;
+  };
+
   return (
     <KanbanSubgroupBoard
       className="min-h-0 flex-1"
@@ -265,12 +273,19 @@ export const EntityViewKanban = ({
       renderColumnHeader={({ column, count }) =>
         column.type === "group" ? (
           <KanbanColumnHeader
-            title={<UserText>{column.group.label}</UserText>}
+            title={
+              renderGroupMatter(groupId, column.group.value) ?? (
+                <UserText>{column.group.label}</UserText>
+              )
+            }
             meta={format.number(count)}
           />
         ) : null
       }
       renderLaneIdentity={({ group }) => <UserText>{group.label}</UserText>}
+      renderLaneReference={({ group }) =>
+        renderGroupMatter(subgroupId, group.value)
+      }
       renderCell={({ cell, laneValue }) => (
         <EntityViewKanbanCell
           organizationId={organizationId}
@@ -405,9 +420,13 @@ const EntityViewKanbanCell = ({
                 }
                 context={
                   <span className="text-muted-foreground flex items-center gap-1.5 text-xs">
-                    <MatterRefLink workspaceId={row.entry.workspaceId}>
-                      <UserText>{row.entry.workspaceName}</UserText>
-                    </MatterRefLink>
+                    <MatterRef
+                      matter={{
+                        id: row.entry.workspaceId,
+                        name: row.entry.workspaceName,
+                        color: row.entry.workspaceColor,
+                      }}
+                    />
                     <WorkRiskBadge risk={row.entry.workRisk} />
                   </span>
                 }

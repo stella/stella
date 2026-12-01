@@ -118,7 +118,11 @@ export const InspectorTabIcon = ({ tab }: { tab: InspectorTab }) => {
       return (
         <MatterIcon
           className="size-3.5"
-          matter={{ id: tab.workspaceId, color: tab.color ?? null }}
+          matter={{
+            id: tab.workspaceId,
+            color: tab.color ?? null,
+            name: tab.label,
+          }}
         />
       );
     case "external":
