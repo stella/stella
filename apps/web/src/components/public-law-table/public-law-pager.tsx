@@ -231,7 +231,7 @@ const PageList = ({
   }
   return (
     <ol
-      aria-busy={stale || undefined}
+      aria-busy={stale || pending || undefined}
       className={cn(
         "flex flex-wrap items-center gap-1 transition-opacity duration-200",
         stale && "opacity-56",

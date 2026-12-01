@@ -140,7 +140,6 @@ test("a rail whose counts could not be read says so and reads them again on retr
   };
   const view = renderFilter(undefined, {
     type: "unavailable",
-    retrying: false,
     onRetry,
   });
   const alert = view.getByRole("alert");
@@ -150,13 +149,6 @@ test("a rail whose counts could not be read says so and reads them again on retr
   const retry = view.getByRole("button", { name: messages.common.retry });
   fireEvent.click(retry);
   expect(retries).toBe(1);
-  // While the retry is on its way, the button says so.
-  view.rerenderWith({ type: "unavailable", retrying: true, onRetry });
-  expect(
-    view
-      .getByRole("button", { name: messages.common.retry })
-      .getAttribute("aria-busy"),
-  ).toBe("true");
 });
 
 test("a filter chosen with the rail open keeps the rail's state while the new counts are read", () => {

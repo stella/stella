@@ -30,7 +30,6 @@ const read = (
   data: undefined,
   isPlaceholderData: false,
   isError: false,
-  isFetching: false,
   ...overrides,
 });
 
@@ -47,7 +46,7 @@ describe("a search's description state", () => {
   });
 
   test("the first description is pending until it answers", () => {
-    expect(stateOf({ isFetching: true })).toEqual({ type: "pending" });
+    expect(stateOf({})).toEqual({ type: "pending" });
     expect(stateOf({ data: description(3) })).toEqual({
       type: "answered",
       description: description(3),
@@ -58,7 +57,6 @@ describe("a search's description state", () => {
     const kept = stateOf({
       data: description(3),
       isPlaceholderData: true,
-      isFetching: true,
     });
     expect(kept).toEqual({ type: "refreshing", description: description(3) });
     // The rail draws the kept facets, marked as not this search's.
@@ -73,28 +71,27 @@ describe("a search's description state", () => {
   test("a failure is this search's own, even while an earlier one's is kept", () => {
     expect(
       stateOf({ data: description(3), isPlaceholderData: true, isError: true }),
-    ).toEqual({ type: "failed", retrying: false, onRetry: retry });
+    ).toEqual({ type: "failed", onRetry: retry });
   });
 
-  test("a retry is retrying until it answers, then answered", () => {
-    expect(stateOf({ isError: true })).toMatchObject({
+  test("a retry of a failed first description is pending until it answers", () => {
+    // The query keeps no answer to fall back on: its failure, then a retry
+    // that starts it over, then the answer.
+    expect(stateOf({ isError: true })).toEqual({
       type: "failed",
-      retrying: false,
-    });
-    expect(stateOf({ isError: true, isFetching: true })).toMatchObject({
-      type: "failed",
-      retrying: true,
-    });
-    expect(stateOf({ data: description(5) })).toEqual({
-      type: "answered",
-      description: description(5),
+      onRetry: retry,
     });
     expect(
       decisionFilterRail({
         browse: BROWSE,
-        description: stateOf({ isError: true, isFetching: true }),
+        description: stateOf({ isError: true }),
       }),
-    ).toMatchObject({ type: "unavailable", retrying: true });
+    ).toEqual({ type: "unavailable", onRetry: retry });
+    expect(stateOf({ isError: false })).toEqual({ type: "pending" });
+    expect(stateOf({ data: description(5) })).toEqual({
+      type: "answered",
+      description: description(5),
+    });
   });
 
   test("a description with no facets draws the corpus's, with its own count", () => {

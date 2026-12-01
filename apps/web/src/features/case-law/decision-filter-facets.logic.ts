@@ -260,7 +260,7 @@ export type DecisionFilterRail =
   | { type: "ready"; facets: DecisionFilterFacets }
   | { type: "refreshing"; facets: DecisionFilterFacets }
   | { type: "pending" }
-  | { type: "unavailable"; retrying: boolean; onRetry: () => void };
+  | { type: "unavailable"; onRetry: () => void };
 
 export const decisionFilterRail = ({
   browse,
@@ -296,7 +296,6 @@ export const decisionFilterRail = ({
     case "failed":
       return {
         type: "unavailable",
-        retrying: description.retrying,
         onRetry: description.onRetry,
       };
     default:

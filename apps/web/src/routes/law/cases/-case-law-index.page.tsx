@@ -183,11 +183,19 @@ const NO_BROWSE_FACETS: CaseLawBrowseFacets = {
  */
 const describedTotal = (
   description: SearchDescriptionState,
-  pageTotal: SearchTotal | undefined,
-): SearchTotal =>
-  description.type === "answered" || description.type === "refreshing"
-    ? description.description.total
-    : (pageTotal ?? SEARCH_TOTAL_NOT_COUNTED);
+  firstPage: {
+    data: { total: SearchTotal } | undefined;
+    isPlaceholderData: boolean;
+  },
+): SearchTotal => {
+  if (description.type === "answered" || description.type === "refreshing") {
+    return description.description.total;
+  }
+  // A first page kept from an earlier search counts that search.
+  return firstPage.isPlaceholderData
+    ? SEARCH_TOTAL_NOT_COUNTED
+    : (firstPage.data?.total ?? SEARCH_TOTAL_NOT_COUNTED);
+};
 
 /**
  * The facets a chip names its value from: the ones the rail draws, or the
@@ -485,7 +493,7 @@ export function PublicCaseLawIndex() {
       detached(descriptionQuery.refetch(), "cases.search-description-retry");
     },
   });
-  const searchTotal = describedTotal(description, firstPage?.total);
+  const searchTotal = describedTotal(description, firstPageQuery);
   const pager = publicLawNumberedPagerModel({
     countPending: description.type === "pending",
     countStale: description.type === "refreshing",

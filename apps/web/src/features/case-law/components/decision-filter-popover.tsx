@@ -129,7 +129,7 @@ export const DecisionFilterPopover = ({
         )}
       >
         {rail.type === "unavailable" ? (
-          <FacetsUnavailable onRetry={rail.onRetry} retrying={rail.retrying} />
+          <FacetsUnavailable onRetry={rail.onRetry} />
         ) : null}
         {rail.type === "pending" ? (
           <section>
@@ -189,23 +189,13 @@ export const DecisionFilterPopover = ({
 };
 
 /** The counts could not be read: said in place, with a way to read them again. */
-const FacetsUnavailable = ({
-  onRetry,
-  retrying,
-}: {
-  onRetry: () => void;
-  retrying: boolean;
-}) => {
+const FacetsUnavailable = ({ onRetry }: { onRetry: () => void }) => {
   const t = useTranslations();
   return (
     <RecoverableErrorStatus
       actions={
-        <Button
-          loading={retrying}
-          onClick={onRetry}
-          size="sm"
-          variant="outline"
-        >
+        // A retry draws the pending sections until it lands.
+        <Button onClick={onRetry} size="sm" variant="outline">
           {t("common.retry")}
         </Button>
       }

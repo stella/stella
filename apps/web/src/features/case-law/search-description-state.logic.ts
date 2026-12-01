@@ -12,8 +12,11 @@ export type SearchDescriptionState =
    */
   | { type: "refreshing"; description: SearchDescription }
   | { type: "answered"; description: SearchDescription }
-  /** It could not be read; `retrying` while a retry is on its way. */
-  | { type: "failed"; retrying: boolean; onRetry: () => void };
+  /**
+   * It could not be read. A retry starts it over: the query has no answer
+   * to keep, so it is pending again until the retry lands.
+   */
+  | { type: "failed"; onRetry: () => void };
 
 /** The parts of the description's query the state is read from. */
 export type SearchDescriptionRead = {
@@ -21,7 +24,6 @@ export type SearchDescriptionRead = {
   /** The data answers an earlier search, kept while this one's is read. */
   isPlaceholderData: boolean;
   isError: boolean;
-  isFetching: boolean;
 };
 
 export const searchDescriptionState = ({
@@ -42,7 +44,7 @@ export const searchDescriptionState = ({
   }
   // A failure is this search's own, whatever an earlier one answered.
   if (read.isError) {
-    return { type: "failed", retrying: read.isFetching, onRetry };
+    return { type: "failed", onRetry };
   }
   if (read.data !== undefined) {
     return { type: "refreshing", description: read.data };
