@@ -15,6 +15,23 @@ import {
   CASE_LAW_WORK_EXPRESSIONS_METADATA_KEY,
   caseLawSourceLanguagesOf,
 } from "@stll/api-contract/case-law-source-languages";
+import { PublisherRateLimitRefusalError } from "@stll/case-law-adapters/retry";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { withDocumentStageWindow } from "@stll/case-law-ingestion-core/document-stage-observation";
+import type {
+  IngestionResult,
+  StoredRawReparseInput,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  decodeSourceRawEnvelope,
+  encodeSourceRawEnvelope,
+  PUBLISHER_REQUEST,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  STORED_RAW_REPARSE_REJECTION,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { DECISION_JUDGE_ROLE } from "@stll/case-law-ingestion-core/judges-consts";
+import { parseFormexBibliography } from "@stll/case-law-parsers/eu-ecj-formex-bibliography";
+import { parseEcjNotice } from "@stll/case-law-parsers/eu-ecj-notice";
 import { ZipArchive } from "@stll/docx-core/zip";
 import { load } from "@stll/html";
 import type * as cheerio from "@stll/html";
@@ -29,7 +46,6 @@ import {
   caseLawSources,
   corpusIndexGenerations,
 } from "@/api/db/schema";
-import { ADAPTER_KEYS } from "@/api/handlers/case-law/consts";
 import {
   buildDecision,
   buildListingQuery,
@@ -40,9 +56,6 @@ import {
   refreshEcjStoredFormex,
 } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
 import type { EcjSparqlBinding } from "@/api/handlers/case-law/ingestion/adapters/eu-ecj";
-import { PublisherRateLimitRefusalError } from "@/api/handlers/case-law/ingestion/adapters/retry";
-import { parseFormexBibliography } from "@/api/handlers/case-law/ingestion/parsers/eu-ecj-formex-bibliography";
-import { parseEcjNotice } from "@/api/handlers/case-law/ingestion/parsers/eu-ecj-notice";
 import {
   classifyObservation,
   resolveExistingDecisionPolicy,
@@ -50,7 +63,6 @@ import {
 import type { ExistingDecision } from "@/api/handlers/case-law/ingestion/pipeline/decision-identity";
 import { PROCESS_DECISION_STATUS } from "@/api/handlers/case-law/ingestion/pipeline/outcomes";
 import { DECISION_REFRESH } from "@/api/handlers/case-law/ingestion/pipeline/types";
-import { DECISION_JUDGE_ROLE } from "@/api/handlers/case-law/judges/consts";
 import { createSafeId } from "@/api/lib/branded-types";
 import { splitStoredDecisionTextMetadata } from "@/api/lib/case-law/decision-text";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
@@ -58,22 +70,10 @@ import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-mani
 import { deriveCorpusIndexProjectionDescriptor } from "@/api/lib/legal-search/corpus-index-projection-descriptor";
 import { caseLawProjectionInputFromCanonical } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import { parsePrimaryReferenceType } from "@/api/lib/legal-search/decision-primary-reference";
-import { withDocumentStageWindow } from "@/api/lib/legal-search/document-stage-observation";
 import {
   partialObservationFromMetadata,
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
-import type {
-  IngestionResult,
-  StoredRawReparseInput,
-} from "@/api/lib/legal-search/ingestion-types";
-import {
-  decodeSourceRawEnvelope,
-  encodeSourceRawEnvelope,
-  PUBLISHER_REQUEST,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  STORED_RAW_REPARSE_REJECTION,
-} from "@/api/lib/legal-search/ingestion-types";
 import { isRecord } from "@/api/lib/type-guards";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock, asTestRaw } from "@/api/tests/helpers/test-tool-set";
@@ -381,6 +381,7 @@ describe("notice publication outcomes", () => {
   const storedDecision = (result: IngestionResult) =>
     ({
       id: createSafeId<"caseLawDecision">(),
+      sourceId: createSafeId<"caseLawSource">(),
       caseNumber: result.caseNumber,
       caseNumberType: parsePrimaryReferenceType(result.caseNumberType),
       citationKey: null,
@@ -587,6 +588,7 @@ describe("notice publication outcomes", () => {
       const observedAt = new Date("2026-10-03T00:00:00Z");
       const outcome = await resolveExistingDecisionPolicy({
         scopedDb,
+        sourceId: existing.sourceId,
         existing,
         result: refused,
         shape,
@@ -651,6 +653,7 @@ describe("notice publication outcomes", () => {
       expect(
         await resolveExistingDecisionPolicy({
           scopedDb,
+          sourceId: partialExisting.sourceId,
           existing: partialExisting,
           result: enriched,
           shape: enrichmentShape,
@@ -682,6 +685,7 @@ describe("notice publication outcomes", () => {
         expect(
           await resolveExistingDecisionPolicy({
             scopedDb,
+            sourceId: existing.sourceId,
             existing,
             result: gone,
             shape: goneShape,

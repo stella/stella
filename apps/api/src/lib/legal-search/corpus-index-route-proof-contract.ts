@@ -39,9 +39,61 @@ export type CorpusIndexRouteProofRevokeReason =
 /**
  * A clean pass proves its route for this long after it STARTED: its oldest
  * observation is that old, whatever the pass's length. A reader may ask for a
- * shorter bound, never a longer one.
+ * shorter bound, never a longer one; only a flip may read a longer one, under
+ * an operator's acceptance (`CorpusIndexRouteProofAgeAcceptance`).
  */
-export const CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS = 48;
+export const CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS = 72;
+
+/**
+ * The oldest proof an operator may accept for one flip, from its pass's
+ * start: seven days, the longest split maturation period a manifest declares
+ * (`CORPUS_FINAL_INDEX_INDEXING_V8`). A proof is a point-in-time engine
+ * observation. Every change known to void it revokes it (the reasons above),
+ * every projection write carries its own engine observation, and the flip
+ * re-reads each index's incarnation and document total, so age only stands
+ * for what the engine does on its own: merging splits and applying deletes as
+ * they mature. Past one maturation period every split the pass read may have
+ * been rewritten that way since, unseen.
+ */
+export const CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS = 7 * 24;
+
+/**
+ * A proving pass's age, read in whole microseconds, in hours to one decimal,
+ * rounded down: a proof shown as 72.0 h old may be minutes past the maximum.
+ */
+export const corpusIndexRouteProofAgeHours = (ageUs: string): string => {
+  const tenths = BigInt(ageUs) / 360_000_000n;
+  return `${String(tenths / 10n)}.${String(tenths % 10n)}`;
+};
+
+/** Module-private, so an acceptance is constructible only below. */
+const OPERATOR_ACCEPTED: unique symbol = Symbol(
+  "corpusIndexRouteProofAgeAcceptance",
+);
+
+/**
+ * An operator's acceptance, for one flip, of unrevoked proofs older than the
+ * maximum age: such a proof counts while its pass started at most `hours`
+ * ago. Only an age is accepted; a revoked, never proven, unattested or
+ * replaced route stays refused.
+ */
+export type CorpusIndexRouteProofAgeAcceptance = {
+  readonly hours: number;
+  readonly [OPERATOR_ACCEPTED]: true;
+};
+
+/**
+ * The acceptance an operator states, or null when it accepts nothing older
+ * than the maximum age or more than the hard bound.
+ */
+export const acceptCorpusIndexRouteProofAge = (
+  hours: number,
+): CorpusIndexRouteProofAgeAcceptance | null =>
+  Number.isSafeInteger(hours) &&
+  hours > CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS &&
+  hours <= CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS
+    ? { hours, [OPERATOR_ACCEPTED]: true }
+    : null;
 
 /**
  * Why a route's open pass was started over from its beginning without
@@ -50,9 +102,12 @@ export const CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS = 48;
  * - `pass_too_old_to_prove`: the pass started longer ago than the maximum
  *   age, so the proof its end would write is expired the instant it is
  *   written; walking on would cost a whole pass and prove nothing.
+ * - `renewal`: an operator renews the route's proof before it expires; the
+ *   proof the new pass would replace keeps being read until it does.
  */
 const CORPUS_INDEX_ROUTE_PASS_RESTART_REASONS = [
   "pass_too_old_to_prove",
+  "renewal",
 ] as const;
 export type CorpusIndexRoutePassRestartReason =
   (typeof CORPUS_INDEX_ROUTE_PASS_RESTART_REASONS)[number];

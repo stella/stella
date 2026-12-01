@@ -148,6 +148,7 @@ export const TAGGED_FAILURE_REASON = {
   CorpusGenerationRetiringError: "tagged_failure",
   CorpusGenerationSearchEndpointMissingError: "tagged_failure",
   CorpusGenerationUndeclaredError: "tagged_failure",
+  CorpusGenerationUnknownRouteError: "tagged_failure",
   CorpusGenerationUsageError: "tagged_failure",
   CorpusIndexError: "tagged_failure",
   CorpusIndexFlipPairRefusedError: "tagged_failure",
@@ -181,6 +182,9 @@ export const TAGGED_FAILURE_REASON = {
   CorpusStatusError: "tagged_failure",
   CourtListenerRawDecodeError: "tagged_failure",
   CourtListenerRecordRejectedError: "tagged_failure",
+  // The court filter's loader reads it as "keep the filter as sent" and logs
+  // it; reaching a failure sink would mean that wiring broke.
+  CourtVocabularyNotCurrent: "tagged_failure",
   CoverageError: "tagged_failure",
   CredentialNotFoundError: "tagged_failure",
   CurrentWorkspaceMemberPermissionError: "tagged_failure",
@@ -244,6 +248,7 @@ export const TAGGED_FAILURE_REASON = {
   DocumentPacingOutcome: "tagged_failure",
   DocumentProcessingJobError: "tagged_failure",
   DocumentProcessingRunSettledError: "tagged_failure",
+  DocumentStructureMissingError: "tagged_failure",
   DocumentPackageError: "request_invalid",
   DocumentPropertiesParseError: "tagged_failure",
   DocumentRunReconcileError: "tagged_failure",
@@ -256,6 +261,8 @@ export const TAGGED_FAILURE_REASON = {
   DocxReviewError: "tagged_failure",
   DocxStampError: "tagged_failure",
   DocxTranslationError: "tagged_failure",
+  // The turn's model did not answer the draft check in time or in schema.
+  DraftVerificationError: "upstream_unavailable",
   EbookError: "request_invalid",
   EbsBalanceReadError: "tagged_failure",
   EbsConfigurationMissingError: "tagged_failure",
@@ -265,6 +272,8 @@ export const TAGGED_FAILURE_REASON = {
   EmailParseError: "tagged_failure",
   EmptiedDocumentBatchError: "tagged_failure",
   EmptiedDocumentRepairArgumentsError: "tagged_failure",
+  // A detached read that never got an engine slot: capacity, never a defect.
+  EngineQueueStarvedError: "work_capacity_unavailable",
   EntityCheckCancelledError: "tagged_failure",
   EntityCheckInputError: "tagged_failure",
   EntityCheckUnavailableError: "tagged_failure",
@@ -335,6 +344,7 @@ export const TAGGED_FAILURE_REASON = {
   InvalidParentError: "tagged_failure",
   InvalidScopeInputError: "tagged_failure",
   InvalidUuidError: "tagged_failure",
+  InvoiceExportUnsupportedError: "conflict",
   InvoicingInputError: "tagged_failure",
   // A lookup the register's request budget cannot pay for: the register is
   // not asked, and the caller is told it is unavailable for now.
@@ -460,6 +470,7 @@ export const TAGGED_FAILURE_REASON = {
   RedisConfigurationError: "tagged_failure",
   RedisRateLimitReplyError: "tagged_failure",
   ReferenceFieldError: "tagged_failure",
+  ReformatRefusedError: "tagged_failure",
   RepeatedQueryFingerprintError: "tagged_failure",
   ReplayArgumentsError: "tagged_failure",
   ReplayStageError: "tagged_failure",

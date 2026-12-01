@@ -1,13 +1,8 @@
 import { Result } from "better-result";
 import { File } from "expo-file-system";
 
-import type {
-  DesktopDictationCleanupStyle,
-  DesktopDictationTranslationLanguage,
-} from "@stll/api-contract/desktop-dictation-cleanup";
-
 import type { AccessTokenSource } from "@/connection/session";
-import { cleanUpDictation, transcribeWithinClass } from "@/state/dictation";
+import { transcribeWithinClass } from "@/state/dictation";
 import type { ModelClass } from "@/state/dictation-fallback";
 import { RecordingReadError } from "@/state/dictation-kept";
 import type { PieceFailure } from "@/state/dictation-kept";
@@ -57,37 +52,6 @@ export const transcribePiece = async ({
     );
   }
   return await transcribeWithinClass({ fetch, source, audio, choice });
-};
-
-/** The joined text, tidied by stella AI when the person turned that on; the words as heard when cleanup fails. */
-export const finalText = async ({
-  source,
-  cleanup,
-  style,
-  translateTo,
-  joined,
-  locale,
-}: {
-  readonly source: AccessTokenSource;
-  readonly cleanup: boolean;
-  readonly style: DesktopDictationCleanupStyle;
-  /** The language to write the text in; null keeps the spoken one. */
-  readonly translateTo: DesktopDictationTranslationLanguage | null;
-  readonly joined: string;
-  readonly locale: string;
-}): Promise<string> => {
-  if (!cleanup) {
-    return joined;
-  }
-  const cleaned = await cleanUpDictation({
-    fetch,
-    source,
-    transcript: joined,
-    locale,
-    style,
-    translateTo,
-  });
-  return cleaned.isOk() && cleaned.value !== "" ? cleaned.value : joined;
 };
 
 /**

@@ -50,7 +50,7 @@ const createLocalBudget = () => {
   context.init({ duration: REVIEW_ACCOUNT_SIGN_IN_BUDGET.durationMs });
   return createAccountAttemptBudget(context, {
     counterPrefix: "password-account",
-    budgetFor: () => REVIEW_ACCOUNT_SIGN_IN_BUDGET,
+    budgetsFor: () => [REVIEW_ACCOUNT_SIGN_IN_BUDGET],
   });
 };
 

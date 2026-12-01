@@ -248,7 +248,6 @@
     "scripts/e2e-spec-shards.test.ts": ["**"],
     "scripts/env-tool.test.ts": ["**"],
     "scripts/extension-release-step.test.ts": ["**"],
-    "scripts/failure-as-empty-baseline.test.ts": ["**"],
     "scripts/failure-tags.test.ts": ["**"],
     "scripts/fast-required-predicates.test.ts": ["**"],
     "scripts/fetch-public-documents.test.ts": ["**"],
@@ -373,6 +372,10 @@
     "scripts/promote-desktop-release.test.sh": ["**"],
     "scripts/promote-dispatch.test.ts": ["**"],
     "scripts/proof-run-titles.test.ts": ["**"],
+    "scripts/prune-superseded-release-drafts.test.ts": [
+      ".github/workflows/release.yml",
+      "scripts/prune-superseded-release-drafts.sh"
+    ],
     "scripts/public-law-surface-consumers.test.ts": ["**"],
     "scripts/publish-declarations.test.ts": ["**"],
     "scripts/publish-manifest.test.ts": ["**"],
@@ -382,7 +385,6 @@
     "scripts/publisher-fetch.test.ts": ["**"],
     "scripts/pull-base-images.test.sh": ["**"],
     "scripts/quarantine-prune.test.sh": ["**"],
-    "scripts/query-data-state-baseline.test.ts": ["**"],
     "scripts/query-perf-scope.test.ts": ["**"],
     "scripts/raised-timeout-census.test.ts": ["**"],
     "scripts/ratchet-derived-totals.test.ts": ["**"],
@@ -405,6 +407,7 @@
     "scripts/release-health-workflow.test.ts": ["**"],
     "scripts/release-health.test.ts": ["**"],
     "scripts/release-heavy-verdict.test.ts": ["**"],
+    "scripts/release-npm-catch-up.test.ts": ["**"],
     "scripts/release-pr-retry.test.ts": ["**"],
     "scripts/release-pull-request-refresh.test.ts": ["**"],
     "scripts/release-pull-requests.test.sh": ["**"],
@@ -495,6 +498,10 @@
       "scripts/upload-release-assets.sh"
     ],
     "scripts/validate-main-heavy-sha.test.ts": ["**"],
+    "scripts/verify-fast.test.ts": [
+      "scripts/verify-fast.ts",
+      "scripts/verify-error.ts"
+    ],
     "scripts/verify-release-candidate-tree.test.ts": ["**"],
     "scripts/verify-release-tree-proof.test.ts": ["**"],
     "scripts/verify-step.test.sh": ["**"],

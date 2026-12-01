@@ -46,7 +46,8 @@ type PrepareTimeEntryInsertProps = {
   userId: SafeId<"user">;
   body: TimeEntryInsertInput;
   dateWindow?: "entry" | "timer_completion";
-  resolvedRate?: ResolvedRate | null | undefined;
+  resolvedRate?:
+    Pick<ResolvedRate, "hourlyRate" | "currency"> | null | undefined;
   billingSnapshot?: { hourlyRate: number; currency: string } | undefined;
 };
 

@@ -1,12 +1,23 @@
-import { sql, type SQLWrapper } from "drizzle-orm";
+import { panic } from "better-result";
+import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
+import type { CorpusRevisionRetrieval } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
+  CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS,
+  CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES,
   CORPUS_INDEX_APPEND_PRODUCING_INTENT_STATUSES,
+  CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES,
+  CORPUS_INDEX_DELETING_INTENT_STATUSES,
   CORPUS_INDEX_OUTSTANDING_INDEX_QUIESCENT_STATUSES,
+  CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
+  CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAPS,
+  CORPUS_INDEX_PROJECTION_LEGACY_SINGLE_APPEND_REQUEST_CAP,
   CORPUS_INDEX_QUIESCENT_INTENT_STATUSES,
+  type CorpusIndexAppendHold,
   type CorpusIndexDesiredAction,
   corpusIndexIntentStatusesWithCopy,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
 
 const sqlLiteralValues = (values: readonly string[]) =>
   sql.join(
@@ -25,6 +36,37 @@ type CorpusProjectionWorkColumns = {
   appliedIndexId: SQLWrapper;
   desiredIndexId: SQLWrapper;
 };
+
+/** The request cap check: one of the powers of two the contract lists. */
+export const corpusIndexProjectionAppendRequestCapIsValid = (
+  appendRequestCap: SQLWrapper,
+) =>
+  sql`${appendRequestCap} IN (${sql.raw(CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAPS.join(", "))})`;
+
+type CorpusProjectionAppendRequestCapColumns = {
+  appendMode: SQLWrapper;
+  appendRequestCap: SQLWrapper;
+};
+
+/**
+ * An entity's effective request cap, the SQL twin of
+ * `corpusIndexProjectionAppendRequestCapOf`: a row the retired `single` mode
+ * still marks is capped at the legacy single cap.
+ */
+export const corpusIndexProjectionAppendRequestCap = ({
+  appendMode,
+  appendRequestCap,
+}: CorpusProjectionAppendRequestCapColumns): SQL<number> =>
+  sql<number>`CASE WHEN ${appendMode} = 'single'
+    THEN LEAST(${appendRequestCap}, ${sql.raw(String(CORPUS_INDEX_PROJECTION_LEGACY_SINGLE_APPEND_REQUEST_CAP))})
+    ELSE ${appendRequestCap}
+  END`;
+
+/** The entity is not capped below a full request. */
+export const corpusIndexProjectionAppendRequestIsFull = (
+  columns: CorpusProjectionAppendRequestCapColumns,
+): SQL<boolean> =>
+  sql<boolean>`${corpusIndexProjectionAppendRequestCap(columns)} = ${sql.raw(String(CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL))}`;
 
 /** One source of truth for the scheduler and its partial queue index. */
 export const corpusIndexProjectionNeedsWork = ({
@@ -52,12 +94,16 @@ export const corpusIndexProjectionNeedsWork = ({
 )`;
 
 /**
- * One source of truth for the append queue and its partial index: this row has
- * no earlier revision left in the index. A replacement stays out until its old
- * revision settles, so a claim costs the rows it can take rather than every
- * replacement still waiting its turn. The queue's outstanding-intent probe
- * remains the authority; this only keeps the walk from reaching what it would
- * refuse.
+ * One source of truth for the `query_only` append queue and its partial
+ * index: this row names no revision that is still live. Readers of such a
+ * generation cannot tell two copies of an entity apart, so a replacement of a
+ * named copy stays out until that copy settles, and a claim costs the rows it
+ * can take rather than every replacement still waiting its turn. A generation
+ * whose hits carry their revision appends a replacement beside the copy its
+ * state names (`corpusIndexProjectionAppendGateIsClear`), so its walk does
+ * not read this. The queue's append-gate probe
+ * (`corpusIndexProjectionIntentHoldsAppend`) remains the authority; this only
+ * keeps the walk from reaching what it would refuse.
  */
 export const corpusIndexProjectionAppendIsUnblocked = ({
   appliedRevision,
@@ -66,6 +112,28 @@ export const corpusIndexProjectionAppendIsUnblocked = ({
   appliedRevision: SQLWrapper;
   appliedRevisionSettled: SQLWrapper;
 }) => sql`(${appliedRevision} IS NULL OR ${appliedRevisionSettled})`;
+
+/**
+ * One source of truth for the stored-revision append walk: this row names no
+ * live revision, or names one whose replacement is at a newer epoch, which is
+ * appended beside it. A row that names a live revision at its own desired
+ * epoch (a repair of the served revision itself) cannot be appended: that
+ * epoch's append row is the named revision, so a reservation would find its
+ * place taken. The walk never offers such a row, so it never holds the queue
+ * head while takeable rows wait behind it.
+ */
+export const corpusIndexProjectionAppendIsReachableBesideNamedCopy = ({
+  appliedRevision,
+  appliedRevisionSettled,
+  appliedEpoch,
+  desiredEpoch,
+}: {
+  appliedRevision: SQLWrapper;
+  appliedRevisionSettled: SQLWrapper;
+  appliedEpoch: SQLWrapper;
+  desiredEpoch: SQLWrapper;
+}) =>
+  sql`(${appliedRevision} IS NULL OR ${appliedRevisionSettled} OR ${desiredEpoch} > ${appliedEpoch})`;
 
 export const corpusIndexProjectionIsBlocked = (workStatus: SQLWrapper) =>
   sql`${workStatus} = 'blocked'`;
@@ -267,7 +335,8 @@ export const corpusIndexProjectionProducesAppend = (status: SQLWrapper) =>
 
 /**
  * One source of truth for "this entity still owes the index an exact action",
- * shared by the append and erasure anti-joins. The partial index that answers
+ * shared by the erasure anti-join and, under `query_only` retrieval, the
+ * append one (`corpusIndexProjectionIntentHoldsAppend`). The partial index that answers
  * them leaves out a subset of these statuses
  * (`corpusIndexProjectionOutstandingIndexPredicate`), so PostgreSQL proves
  * this predicate implies the index's and the probe never walks an entity's
@@ -275,6 +344,190 @@ export const corpusIndexProjectionProducesAppend = (status: SQLWrapper) =>
  */
 export const corpusIndexProjectionIntentIsOutstanding = (status: SQLWrapper) =>
   sql`${status} NOT IN (${sqlLiteralValues(CORPUS_INDEX_QUIESCENT_INTENT_STATUSES)})`;
+
+/**
+ * One source of truth for "this other revision holds back a new append of its
+ * entity" (`CORPUS_INDEX_INTENT_APPEND_GATE`), read through
+ * `corpusIndexProjectionAppendGateIsClear`. Under `query_only` retrieval it is the outstanding
+ * predicate itself. Under `stored` retrieval a revision being deleted, its
+ * delete committed or not, is left out as well; the list it excludes still
+ * contains every status the outstanding partial index leaves out, so the
+ * index keeps answering the probe.
+ */
+const corpusIndexProjectionIntentHoldsAppend = (
+  status: SQLWrapper,
+  retrieval: CorpusRevisionRetrieval,
+) => {
+  switch (retrieval.type) {
+    case "query_only":
+      return corpusIndexProjectionIntentIsOutstanding(status);
+    case "stored":
+      return sql`${status} NOT IN (${sqlLiteralValues([
+        ...CORPUS_INDEX_QUIESCENT_INTENT_STATUSES,
+        ...CORPUS_INDEX_DELETING_INTENT_STATUSES,
+        ...CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES,
+      ])})`;
+    default:
+      retrieval satisfies never;
+      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
+};
+
+/** A revision whose exact delete is queued or may be in flight. */
+const corpusIndexProjectionIntentIsDeleting = (status: SQLWrapper) =>
+  sql`${status} IN (${sqlLiteralValues(CORPUS_INDEX_DELETING_INTENT_STATUSES)})`;
+
+/** A revision being deleted, its delete committed or not. */
+const corpusIndexProjectionIntentIsDeletingOrCommitted = (status: SQLWrapper) =>
+  sql`${status} IN (${sqlLiteralValues([
+    ...CORPUS_INDEX_DELETING_INTENT_STATUSES,
+    ...CORPUS_INDEX_DELETE_COMMITTED_INTENT_STATUSES,
+  ])})`;
+
+/** Another revision of the entity, as the append gate reads it. */
+type CorpusProjectionGateRevision = {
+  status: SQLWrapper;
+  id: SQLWrapper;
+};
+
+/** The revision the state names as applied: the copy readers are given. */
+const corpusIndexProjectionIntentIsNamedApplied = (
+  { status, id }: CorpusProjectionGateRevision,
+  namedRevision: SQLWrapper,
+) =>
+  sql`(${status} = 'applied' AND ${id} IS NOT DISTINCT FROM ${namedRevision})`;
+
+export type CorpusProjectionAppendGateOptions = {
+  /**
+   * A subquery selecting the entity's other revisions that meet `condition`,
+   * correlated by the caller.
+   */
+  others: (condition: (revision: CorpusProjectionGateRevision) => SQL) => SQL;
+  /** The revision the entity's state names as applied. */
+  namedRevision: SQLWrapper;
+  retrieval: CorpusRevisionRetrieval;
+};
+
+/** At most `max` of the entity's other revisions meet `condition`. */
+const atMostOthers = (
+  others: CorpusProjectionAppendGateOptions["others"],
+  condition: (revision: CorpusProjectionGateRevision) => SQL,
+  max: number,
+) =>
+  sql`(SELECT count(*) FROM (${others(condition)} LIMIT ${sql.raw(String(max + 1))}) AS counted) <= ${sql.raw(String(max))}`;
+
+/**
+ * The gate's terms in the order a hold is named, each the condition that
+ * clears it. `corpusIndexProjectionAppendGateIsClear` is their conjunction,
+ * evaluated in this order, and `corpusIndexProjectionAppendHold` names the
+ * first one that fails, so the two cannot disagree.
+ */
+const appendGateTerms = ({
+  others,
+  namedRevision,
+  retrieval,
+}: CorpusProjectionAppendGateOptions): readonly (readonly [
+  Exclude<CorpusIndexAppendHold, "clear">,
+  SQL,
+])[] => {
+  switch (retrieval.type) {
+    case "query_only":
+      return [
+        [
+          "held_by_revision",
+          sql`NOT EXISTS (${others(({ status }) => corpusIndexProjectionIntentIsOutstanding(status))})`,
+        ],
+      ];
+    case "stored": {
+      const isNamed = (revision: CorpusProjectionGateRevision) =>
+        corpusIndexProjectionIntentIsNamedApplied(revision, namedRevision);
+      return [
+        [
+          "held_by_revision",
+          sql`NOT EXISTS (${others(
+            (
+              revision,
+            ) => sql`${corpusIndexProjectionIntentHoldsAppend(revision.status, retrieval)}
+            AND NOT ${isNamed(revision)}`,
+          )})`,
+        ],
+        [
+          "held_by_deleting_revisions",
+          atMostOthers(
+            others,
+            (revision) =>
+              sql`(${corpusIndexProjectionIntentIsDeleting(revision.status)} OR ${isNamed(revision)})`,
+            CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS,
+          ),
+        ],
+        [
+          "held_by_unsettled_deletes",
+          atMostOthers(
+            others,
+            (revision) =>
+              sql`(${corpusIndexProjectionIntentIsDeletingOrCommitted(revision.status)} OR ${isNamed(revision)})`,
+            CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES - 1,
+          ),
+        ],
+      ];
+    }
+    default:
+      retrieval satisfies never;
+      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
+};
+
+/**
+ * One source of truth for "nothing holds back a new append of this entity",
+ * shared by the append queue, the operator's unpark and the deferred-state
+ * wake. `others(condition)` is a subquery selecting the entity's other
+ * revisions that meet `condition`, correlated by the caller, and
+ * `namedRevision` is the revision its state names as applied.
+ *
+ * - `query_only`: no other revision is outstanding, the named one included:
+ *   readers cannot tell two copies apart, so a replacement waits for the
+ *   named copy to settle.
+ * - `stored`: readers are given only the named copy, so a replacement is
+ *   appended beside it, and its proof retires the named copy in the same
+ *   transaction that names the replacement. No other revision holds the
+ *   append (`corpusIndexProjectionIntentHoldsAppend`; the named copy does
+ *   not); the older copies no delete has been committed for, the named copy
+ *   that proof will retire counted with them, are at most
+ *   `CORPUS_INDEX_APPEND_MAX_DELETING_REVISIONS`; and the older copies in
+ *   all, those under a committed delete included, leave room for the new one
+ *   within `CORPUS_INDEX_APPEND_MAX_ENTITY_COPIES`.
+ */
+export const corpusIndexProjectionAppendGateIsClear = (
+  options: CorpusProjectionAppendGateOptions,
+): SQL => {
+  const terms = appendGateTerms(options).map(([, clears]) => clears);
+  const last = terms.at(-1) ?? panic("The append gate has no terms");
+  // A CASE, not AND: PostgreSQL may evaluate AND's operands in any order,
+  // and the counts must not run for an entity a revision in flight already
+  // holds, the prefix every reservation walks again.
+  return sql`(${sqlCaseFragment({
+    branches: terms
+      .slice(0, -1)
+      .map((clears) => sql`WHEN NOT ${clears} THEN false`),
+    fallback: last,
+  })})`;
+};
+
+const APPEND_GATE_CLEAR = "clear" satisfies CorpusIndexAppendHold;
+
+/**
+ * Which hold the append gate puts on the entity (`CORPUS_INDEX_APPEND_HOLDS`),
+ * for the operator surfaces that name it; the queue reads the gate itself.
+ */
+export const corpusIndexProjectionAppendHold = (
+  options: CorpusProjectionAppendGateOptions,
+): SQL<CorpusIndexAppendHold> =>
+  sql<CorpusIndexAppendHold>`(${sqlCaseFragment({
+    branches: appendGateTerms(options).map(
+      ([hold, clears]) => sql`WHEN NOT ${clears} THEN ${sql.raw(`'${hold}'`)}`,
+    ),
+    fallback: sql.raw(`'${APPEND_GATE_CLEAR}'`),
+  })})`;
 
 /** The outstanding-intent partial index's own predicate, as it was built. */
 export const corpusIndexProjectionOutstandingIndexPredicate = (

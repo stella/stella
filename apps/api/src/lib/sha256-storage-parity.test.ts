@@ -151,12 +151,12 @@ for (const text of texts) {
       },
       {
         counterPrefix: "otp-account",
-        budgetFor: () => ({ max: 10, durationMs: 1000 }),
+        budgetsFor: () => [{ max: 10, durationMs: 1000 }],
       },
     );
     expect((await budget.reserve(` ${text} `)).isOk()).toBe(true);
     expect(observed.split("\u001f").at(0)).toBe(
-      `otp-account:${legacyHex(text.trim().toLowerCase())}`,
+      `otp-account:1000:${legacyHex(text.trim().toLowerCase())}`,
     );
   });
 }

@@ -15,18 +15,26 @@ import { openText, sealText } from "@/api/lib/db/sealed-text";
  * receives the plaintext and no reader can skip the envelope. A value that
  * cannot be sealed or opened fails the statement; select this column only
  * where the secret is needed. `admit` checks the plaintext on both sides:
- * a value it refuses is neither stored nor handed to a reader.
+ * a value it refuses is neither stored nor handed to a reader. `admitWrite`
+ * adds checks for new writes only, for an invariant rows stored before it
+ * may break and readers handle.
  */
 export const sealedText = (
   scope: SealedTextScope,
-  admit: (plaintext: string) => Result<string, Error> = Result.ok,
+  {
+    admit = Result.ok,
+    admitWrite = Result.ok,
+  }: {
+    admit?: (plaintext: string) => Result<string, Error>;
+    admitWrite?: (plaintext: string) => Result<string, Error>;
+  } = {},
 ) =>
   customType<{ data: string; driverData: string }>({
     dataType: () => "text",
     toDriver: (value) => {
-      const sealed = admit(value).andThen((admitted) =>
-        sealText(scope, admitted),
-      );
+      const sealed = admit(value)
+        .andThen(admitWrite)
+        .andThen((admitted) => sealText(scope, admitted));
       if (Result.isError(sealed)) {
         throw sealed.error;
       }

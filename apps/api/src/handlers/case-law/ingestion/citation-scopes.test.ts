@@ -2,6 +2,15 @@ import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import * as v from "valibot";
 
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  CITATION_SCOPE_METADATA_KEY,
+  citationScopeAstHash,
+  citationScopeEnvelope,
+  validatedCitationScopes,
+} from "@stll/case-law-parsers/citation-scopes";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import {
   isDocumentAst,
@@ -15,20 +24,11 @@ import { mapCourtListenerRecord as uncheckedMapCourtListenerRecord } from "@/api
 import { recordedClusters } from "@/api/handlers/case-law/ingestion/adapters/courtlistener/test-records";
 import { extractDecisionCitations } from "@/api/handlers/case-law/ingestion/citation-extractor";
 import {
-  CITATION_SCOPE_METADATA_KEY,
-  citationScopeAstHash,
-  citationScopeEnvelope,
-  validatedCitationScopes,
-} from "@/api/handlers/case-law/ingestion/citation-scopes";
-import {
   absentDecisionTextFields,
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { sanitizeResult } from "@/api/lib/legal-search/ingestion-normalization";
-import type { IngestionResult } from "@/api/lib/legal-search/ingestion-types";
-import { plainTextIngestionResult } from "@/api/lib/legal-search/plain-text-assembly";
 import { sortDeep } from "@/api/lib/sort-deep";
-import { guardParser } from "@/api/tests/helpers/parser-reader-guard";
 
 const mapCourtListenerRecord = guardParser(uncheckedMapCourtListenerRecord);
 

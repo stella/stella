@@ -62,6 +62,7 @@ import { ZipArchive } from "@stll/docx-core/zip";
 import { parseCaseLawDecisionAst } from "@stll/legal-ast/case-law-reader";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import type { Block } from "@stll/legal-ast/document-ast";
+import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@stll/legal-morphology/dictionary";
 import { RUNTIME_MODE } from "@stll/runtime-mode";
 import { waitFor } from "@stll/test-kit";
 import { createTestState } from "@stll/test-state";
@@ -129,7 +130,6 @@ import type {
   LegislationAmendmentChannelObservation,
   LegislationAmendmentRelation,
 } from "@/api/lib/legal-search/legislation-ingestion-types";
-import { NO_EXPANSION_DICTIONARY_IDENTITY } from "@/api/lib/legal-search/morphology/dictionary";
 import { PUBLIC_READ_TIMEOUT_CODE } from "@/api/lib/legal-search/public-read-timeout";
 import { LIMITS } from "@/api/lib/limits";
 import {
@@ -3049,6 +3049,7 @@ describe("OpenAI-compatible MCP tools", () => {
         caseLawDb: caseLawPublicReadDb,
         observer,
         signal: expect.any(AbortSignal),
+        callScope: expect.any(Object),
       });
 
       expect(parseToolPayload(result)).toEqual({
@@ -3381,6 +3382,20 @@ describe("OpenAI-compatible MCP tools", () => {
     });
   });
 
+  /**
+   * The contract tests read every ERROR line, so the continuation runs on an
+   * in-memory store: a store the environment cannot reach in time would log
+   * its own error beside the one under test.
+   */
+  const contractContext = () =>
+    createContext({
+      testDependencies: {
+        caseLawSearchContinuation: createCaseLawContinuation({
+          store: createFakeContinuationStore().store,
+        }),
+      },
+    });
+
   test("an output with an undeclared key is stripped, returned, and logged as a defect", async () => {
     searchDecisionsHandlerMock.mockResolvedValue({
       paginationOutcome: SEARCH_PAGINATION_COMPLETE,
@@ -3403,7 +3418,7 @@ describe("OpenAI-compatible MCP tools", () => {
     try {
       const result = await handleMcpToolCall({
         args: { country: "CZE", queries: ["contract"] },
-        context: createContext(),
+        context: contractContext(),
         toolName: "search_case_law",
       });
 
@@ -3456,7 +3471,7 @@ describe("OpenAI-compatible MCP tools", () => {
     try {
       const result = await handleMcpToolCall({
         args: { country: "CZE", queries: ["contract"] },
-        context: createContext(),
+        context: contractContext(),
         toolName: "search_case_law",
       });
 
@@ -4110,6 +4125,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
+      callScope: expect.any(Object),
     });
   });
 
@@ -4815,7 +4831,7 @@ describe("OpenAI-compatible MCP tools", () => {
       expect(JSON.stringify(result)).not.toContain("private read diagnostics");
     });
 
-    test("answers a continuation when every phrasing hit the deadline, however it expired", async () => {
+    test("answers a typed timeout when every phrasing hit the deadline, however it expired", async () => {
       searchDecisionsHandlerMock.mockImplementation(
         async ({ body: { query } }: { body: { query: string } }) => {
           if (query === "thrown") {
@@ -4837,8 +4853,10 @@ describe("OpenAI-compatible MCP tools", () => {
         toolName: "search_case_law",
       });
 
-      expect(result.isError).not.toBe(true);
-      expect(parseToolPayload(result)).toMatchObject({ status: "running" });
+      expect(validationEnvelope(result)).toMatchObject({
+        code: "public_read_timeout",
+        retryable: true,
+      });
       expect(JSON.stringify(result)).not.toContain("private read diagnostics");
     });
 
@@ -4898,7 +4916,7 @@ describe("OpenAI-compatible MCP tools", () => {
       );
     });
 
-    test("answers a continuation, not an error, when no phrasing finished", async () => {
+    test("answers a typed timeout, not a promise to keep running, when no phrasing finished", async () => {
       searchDecisionsHandlerMock.mockImplementation(async () => timedOut());
 
       const result = await handleMcpToolCall({
@@ -4913,10 +4931,9 @@ describe("OpenAI-compatible MCP tools", () => {
         toolName: "search_case_law",
       });
 
-      expect(result.isError).not.toBe(true);
-      expect(parseToolPayload(result)).toMatchObject({
-        status: "running",
-        phase: "not_started",
+      expect(validationEnvelope(result)).toMatchObject({
+        code: "public_read_timeout",
+        retryable: true,
       });
     });
 
@@ -5143,6 +5160,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
+      callScope: expect.any(Object),
     });
   });
 
@@ -7406,6 +7424,7 @@ describe("OpenAI-compatible MCP tools", () => {
       caseLawDb: caseLawPublicReadDb,
       observer,
       signal: expect.any(AbortSignal),
+      callScope: expect.any(Object),
     });
   });
 
@@ -14123,6 +14142,7 @@ const OUTPUT_CHECK_PENDING: readonly string[] = [
   "read_case_law_decision_blocks",
   "read_contact",
   "read_guidance",
+  "reformat_into_template",
   "remove_matter_member",
   "resolve_case_law_decision",
   "resolve_law_citation",

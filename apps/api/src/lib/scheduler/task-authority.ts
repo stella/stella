@@ -141,6 +141,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
     "case-law-sitemap-touch-fold.ts",
     "Folds public legal corpus sitemap touches under the load governor.",
   ),
+  "caseLaw.mirrorSourceRedistribution": platform(
+    "case-law-source-redistribution-mirror.ts",
+    "Mirrors public legal corpus source policy onto decisions under the load governor.",
+  ),
   "caseLaw.refreshSitemapShards": platform(
     "case-law-sitemap-shard-refresh.ts",
     "Public legal corpus sitemap.",
@@ -182,6 +186,10 @@ export const SCHEDULER_TASK_AUTHORITY = {
   "corpusIndex.backfillJobDetail": platform(
     "corpus-index-job-detail-backfill.ts",
     "Public legal corpus index bookkeeping.",
+  ),
+  "corpusIndex.sweepSupersededRevisions": platform(
+    "corpus-projection-revision-sweep.ts",
+    "Public legal corpus index bookkeeping retention.",
   ),
   "desktopEditSessions.expire": platform(
     "desktop-edit-session-expiry.ts",

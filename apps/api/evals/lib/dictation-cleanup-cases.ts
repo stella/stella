@@ -47,6 +47,15 @@ export const dictationCleanupCases: readonly DictationCleanupCase[] = [
     expected: "Vážený pane,\n\nPřijdete zítra? Ano! Poznámka: bez příloh",
   },
   {
+    // The desktop and the phone write dictated citations before cleanup.
+    id: "cs-written-citation",
+    locale: "cs",
+    transcript:
+      "lhůta plyne podle §\u00A02 odst.\u00A01 písm.\u00A0a) zákona č.\u00A089/2012 Sb. tečka",
+    expected:
+      "Lhůta plyne podle §\u00A02 odst.\u00A01 písm.\u00A0a) zákona č.\u00A089/2012 Sb.",
+  },
+  {
     id: "sk-paragraph",
     locale: "sk",
     transcript: "nový odstavec dobrý deň čiarka posielam zmluvu bodka",

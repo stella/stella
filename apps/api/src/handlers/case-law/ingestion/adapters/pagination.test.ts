@@ -3,6 +3,18 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 import * as v from "valibot";
 
+import type { FirstPageNumber } from "@stll/case-law-adapters/pagination";
+import {
+  createPagePaginatedFetch,
+  decodeOffsetCursor,
+  decodeTraversalCursor,
+  defineWalkKind,
+  encodeOffsetCursor,
+  encodeTraversalCursor,
+} from "@stll/case-law-adapters/pagination";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/ingestion-constants";
+import type { IngestionItem } from "@stll/case-law-ingestion-core/ingestion-types";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
 import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
 import { assertProperty } from "@stll/property-testing";
 
@@ -11,9 +23,6 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
-import { ADAPTER_KEYS } from "@/api/lib/legal-search/ingestion-constants";
-import type { IngestionItem } from "@/api/lib/legal-search/ingestion-types";
-import { plainTextIngestionResult } from "@/api/lib/legal-search/plain-text-assembly";
 import {
   mockFetchWithFixtures,
   saveFixture,
@@ -24,16 +33,6 @@ import {
   asTestRaw,
   readTestJson,
 } from "@/api/tests/helpers/test-tool-set";
-
-import type { FirstPageNumber } from "./pagination";
-import {
-  createPagePaginatedFetch,
-  decodeOffsetCursor,
-  decodeTraversalCursor,
-  defineWalkKind,
-  encodeOffsetCursor,
-  encodeTraversalCursor,
-} from "./pagination";
 
 const testFetchState = createTestFetch();
 
@@ -590,10 +589,10 @@ describe("a page the origin never answered does not move the cursor", () => {
       expect(result.error.stopKind).toBe("source_unreachable");
       expect(result.error.cursor).toBe("offset:30");
     }
-    expect(requestedPages).toEqual(["10", "10", "10"]);
+    expect(requestedPages).toEqual(Array.from({ length: 6 }, () => "10"));
     requestedPages.length = 0;
     expect(await walk(fetchPage, "offset:30", 2)).toBe("offset:30");
-    expect(requestedPages).toEqual(["10", "10", "10", "10", "10", "10"]);
+    expect(requestedPages).toEqual(Array.from({ length: 12 }, () => "10"));
   });
 
   test("a bad-gateway outage holds the cursor instead of consuming the collection", async () => {
@@ -619,6 +618,38 @@ describe("a page the origin never answered does not move the cursor", () => {
    * what keeps one page from stalling a source. A 504 is the publisher proxy's
    * own read timeout; a transport timeout has no response and holds the cursor.
    */
+  test("a transient 500 is retried before skipping the page", async () => {
+    const requestedPages: number[] = [];
+    testFetchState.set(
+      asFetchMock(async (input: Parameters<typeof globalThis.fetch>[0]) => {
+        const url = new URL(
+          input instanceof Request ? input.url : String(input),
+        );
+        const page = Number.parseInt(url.searchParams.get("page") ?? "", 10);
+        requestedPages.push(page);
+        if (requestedPages.length <= 2) {
+          return new Response("transient error", { status: 500 });
+        }
+        return Response.json({
+          results: [{ id: 1 }, { id: 2 }, { id: 3 }],
+          total: 40,
+        });
+      }),
+    );
+    restore = () => {
+      testFetchState.restore();
+    };
+
+    const fetchPage = createTestPageFetcher({ firstPage: 0 });
+    const result = await fetchPage("offset:30", {});
+    expect(result.isOk()).toBe(true);
+    if (result.isOk()) {
+      expect(result.value.decisions).toHaveLength(3);
+      expect(result.value.nextCursor).toBe("offset:33");
+    }
+    expect(requestedPages).toEqual([10, 10, 10]);
+  });
+
   test.each([500, 503, 504])(
     "a %i still skips its own page",
     async (status) => {
@@ -633,6 +664,9 @@ describe("a page the origin never answered does not move the cursor", () => {
 
       expect(cursor).toBe("offset:36");
       expect(endpoint.requestedPages).toContain(11);
+      if (status === 500) {
+        expect(endpoint.requestedPages.filter((p) => p === 10)).toHaveLength(3);
+      }
     },
   );
 });

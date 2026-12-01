@@ -2,6 +2,8 @@ import { panic, Result } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq, inArray, sql, type SQLWrapper } from "drizzle-orm";
 
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+
 import type { Transaction } from "@/api/db/root";
 import type { ScopedDb } from "@/api/db/safe-db";
 import {
@@ -22,7 +24,6 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@/api/lib/case-law/decision-text";
 import type { CaseLawRootHandle } from "@/api/lib/case-law/maintenance-lane";
-import { plainTextIngestionResult } from "@/api/lib/legal-search/plain-text-assembly";
 import { openRawSourceWriteWindow } from "@/api/lib/legal-search/raw-source-storage";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import {
@@ -38,6 +39,7 @@ import {
 import { processDecision } from "./pipeline/decision";
 import { classifyObservation } from "./pipeline/decision-existing";
 import {
+  DECISION_IDENTITY_OUTCOME,
   observeDecision,
   resolveDecisionIdentityTx,
 } from "./pipeline/decision-identity";
@@ -255,7 +257,7 @@ if (!databaseUrl || !enabled) {
             input: input("standalone", "b".repeat(64)),
             sourceId,
           }).unwrap();
-          const identity = await scopedDb(
+          const resolution = await scopedDb(
             async (tx) =>
               await resolveDecisionIdentityTx(tx, {
                 ...observed,
@@ -265,6 +267,10 @@ if (!databaseUrl || !enabled) {
                 proposedDecisionId: createSafeId<"caseLawDecision">(),
               }),
           );
+          const identity =
+            resolution.type === DECISION_IDENTITY_OUTCOME.RESOLVED
+              ? resolution
+              : panic("Refresh fixture is its own source's decision");
           if (!identity.existing) {
             panic("Refresh fixture must already exist");
           }
@@ -293,7 +299,10 @@ if (!databaseUrl || !enabled) {
             panic("Refresh must produce a write plan");
           }
           prepared = {
-            ...identity,
+            existing: identity.existing,
+            composition: identity.composition,
+            persistedSourceDocumentId: identity.persistedSourceDocumentId,
+            ecliIdentity: identity.ecliIdentity,
             decisionId: standalone,
             sourceId,
             result: observed.observed,

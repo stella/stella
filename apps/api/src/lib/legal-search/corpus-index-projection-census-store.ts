@@ -15,7 +15,10 @@ import {
   lockRegisteredCorpusProjectionManifestForMutation,
   readRegisteredCorpusProjectionManifestForCleanup,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { CORPUS_PROJECTION_DELETE_MAX_REVISIONS } from "@/api/lib/legal-search/corpus-index-projection-engine";
+import {
+  CORPUS_PROJECTION_CENSUS_MAX_REVISIONS,
+  CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
+} from "@/api/lib/legal-search/corpus-index-projection-engine";
 import {
   corpusProjectionAcceptedAppendCleanupFence,
   corpusProjectionAppendIsPublished,
@@ -72,10 +75,10 @@ const validateCensusPage = ({
   if (
     !Number.isSafeInteger(limit) ||
     limit < 1 ||
-    limit > CORPUS_PROJECTION_DELETE_MAX_REVISIONS
+    limit > CORPUS_PROJECTION_CENSUS_MAX_REVISIONS
   ) {
     return panic(
-      `Corpus projection census page size must be an integer from 1 to ${CORPUS_PROJECTION_DELETE_MAX_REVISIONS}`,
+      `Corpus projection census page size must be an integer from 1 to ${CORPUS_PROJECTION_CENSUS_MAX_REVISIONS}`,
     );
   }
   if (after !== null && !isUuid(after)) {
@@ -186,7 +189,7 @@ export const revalidateAppliedCorpusProjectionCensusTx = async (
 ): Promise<AppliedCorpusProjectionCensusCandidate[]> => {
   if (
     options.revisions.length === 0 ||
-    options.revisions.length > CORPUS_PROJECTION_DELETE_MAX_REVISIONS
+    options.revisions.length > CORPUS_PROJECTION_CENSUS_MAX_REVISIONS
   ) {
     return panic("Corpus projection census revalidation batch is invalid");
   }
@@ -322,9 +325,10 @@ export const repairAppliedCorpusProjectionDriftTx = async (
     .returning({ id: corpusIndexProjectionIntents.id });
   // The copy is drift, so the state stops naming it and becomes a first
   // append: it needs work until a re-append lands, whatever a failed attempt
-  // charges short of `blocked`. The re-append waits for the retired revision
-  // to settle, so the state is queued for the append walk at the instant it
-  // can have settled.
+  // charges short of `blocked`. Where hits carry their revision the re-append
+  // runs beside the retired revision's delete and the state is runnable now;
+  // otherwise it waits for that revision to settle and is queued for the
+  // instant it can have (`corpusProjectionRetiredRevisionRunnableAt`).
   // audit: skip - applied-state bookkeeping on the derived public corpus projection
   const unnamed = await tx
     .update(corpusIndexProjectionStates)
@@ -338,6 +342,7 @@ export const repairAppliedCorpusProjectionDriftTx = async (
       updatedAt: corpusProjectionRetiredRevisionRunnableAt(
         manifest,
         corpusIndexProjectionStates.appliedRevision,
+        repairAt,
       ),
     })
     .where(

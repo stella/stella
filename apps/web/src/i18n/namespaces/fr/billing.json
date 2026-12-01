@@ -75,7 +75,10 @@
       "manageCodes": "Gérer les codes",
       "noCodesYet": "Aucun code de facturation",
       "task": "Tâche",
-      "taskCode": "Code de tâche"
+      "taskCode": "Code de tâche",
+      "teamCodeHint": "Un code de l’équipe. Modifiez-le dans les paramètres de facturation.",
+      "teamCodes": "Codes de facturation de l’équipe",
+      "teamCodesDescription": "Proposés dans chaque dossier à côté de ses propres codes."
     },
     "decimalHours": "({hours} h)",
     "deleteSelected": "Supprimer la sélection",
@@ -192,9 +195,45 @@
     "invoiceNarrativePlaceholder": "Description destinée au client (facultatif)",
     "invoices": {
       "addEntries": "Ajouter des entrées",
+      "advance": {
+        "create": "Créer la facture d'acompte",
+        "description": "Le brouillon facture une ligne au taux de TVA du dossier. Vérifiez-le avant de le finaliser.",
+        "fillIn": "Saisissez une description et un montant"
+      },
+      "allDocuments": "Tous les types de document",
       "confirmDelete": "Cette action supprimera définitivement ce brouillon de facture et dissociera toutes les entrées. Elle est irréversible.",
       "confirmVoid": "L'annulation de cette facture dissociera toutes les entrées de temps et dépenses, qui retrouveront leur statut antérieur.",
       "createInvoice": "Créer une facture",
+      "credit": {
+        "amount": "Montant partiel",
+        "amountTooHigh": "Au plus {amount}",
+        "chooseLine": "Choisissez au moins une ligne à créditer",
+        "create": "Créer l'avoir",
+        "description": "Une ligne créditée en totalité redevient facturable dès l'émission de l'avoir. Avec un montant partiel, le travail reste facturé.",
+        "full": "En totalité",
+        "none": "Non crédité"
+      },
+      "creditFor": "Avoir sur {invoiceNumber}",
+      "creditNotes": "Avoirs",
+      "creditedInFull": "Entièrement crédité",
+      "deduction": {
+        "advanceDeducted": "Une facture déduit cet acompte. Annulez d’abord cette facture ou retirez la déduction de son brouillon.",
+        "advanceMeta": "Émis le {date} · payé {paid} · déduit ailleurs {deducted}",
+        "amountDue": "Reste dû après acomptes : {amount}",
+        "amountTooHigh": "Au plus {amount} peut être déduit",
+        "deduct": "Déduire",
+        "deductAdvance": "Déduire un acompte",
+        "deductedAdvances": "Acomptes déduits",
+        "deductedBy": "Déduit sur les factures",
+        "description": "Acomptes payés, émis pour ce client par le même vendeur en {currency}. Chaque déduction retire la TVA indiquée sur l’acompte.",
+        "exportUnsupported": "Ce format ne peut pas indiquer les déductions d’acomptes. Exportez la facture en ISDOC ou UBL, ou téléchargez le PDF.",
+        "none": "Aucun acompte payé ne reste à déduire.",
+        "refused": "La déduction de l’acompte a été refusée. Vérifiez les montants ainsi que le vendeur et la devise de la facture.",
+        "save": "Enregistrer les déductions",
+        "skip": "Ne pas déduire",
+        "title": "Déduire les acomptes payés",
+        "tooMany": "Il existe plus d’acomptes payés que cette fenêtre n’en affiche."
+      },
       "dueDate": "Date d'échéance",
       "editInvoice": "Modifier la facture",
       "export": {
@@ -204,6 +243,7 @@
         "exporting": "Préparation de l'export…",
         "isdoc": "Facture électronique ISDOC (ABRA Gen et autres)",
         "ksefFa3": "Facture électronique KSeF FA(3) (XML)",
+        "peppolSk": "Peppol (Slovaquie)",
         "spreadsheets": "Feuilles de calcul",
         "xlsx": "Factures (XLSX)",
         "xlsxLines": "Lignes de facture (XLSX)"
@@ -212,6 +252,7 @@
       "invoiceDate": "Date de la facture",
       "invoiceDetail": "Détail de la facture",
       "invoiceNumber": "Numéro de facture",
+      "issueCreditNote": "Émettre un avoir",
       "lineOverrides": {
         "editedRecorded": "Modifié · enregistré : {description}, {quantity} × {rate}",
         "quantity": "Quantité",
@@ -220,6 +261,7 @@
       "linkedExpenses": "Dépenses liées",
       "linkedTimeEntries": "Entrées de temps liées",
       "markSent": "Marquer comme envoyée",
+      "newAdvance": "Nouvelle facture d'acompte",
       "noEntries": "Aucune entrée liée à cette facture",
       "noInvoices": "Aucune facture",
       "paidAt": "Payée le",
@@ -351,6 +393,7 @@
     },
     "rates": {
       "addRate": "Ajouter un tarif",
+      "createRateCard": "Créer une grille tarifaire",
       "createRateTable": "Créer un barème",
       "defaultRate": "Tarif par défaut",
       "deleteRateTable": "Supprimer le barème",
@@ -358,16 +401,30 @@
       "effectiveFrom": "Applicable à partir du",
       "effectiveRateRequired": "Aucun taux applicable n’est défini pour ce dossier, cette personne et cette date. Ajoutez un taux ou enregistrez ce temps comme non facturable.",
       "effectiveTo": "Applicable jusqu'au",
+      "fallback": {
+        "client": "Ce dossier n’a pas de barème propre. Son temps est valorisé selon la grille tarifaire du client ({clientCard}).",
+        "clientAndTeam": "Ce dossier n’a pas de barème propre. Son temps est valorisé selon la grille tarifaire du client ({clientCard}), puis selon celle de l’équipe ({teamCard}).",
+        "none": "Ce dossier n’a pas de barème, et ni son client ni l’équipe n’ont de grille tarifaire. Créez un barème pour valoriser son temps.",
+        "team": "Ce dossier n’a pas de barème propre. Son temps est valorisé selon la grille tarifaire de l’équipe ({teamCard})."
+      },
+      "firstCardIsDefault": "La première grille tarifaire est celle par défaut.",
       "firstTableIsDefault": "Le premier barème du dossier est son barème par défaut.",
       "hourlyRate": "Taux horaire",
       "logNonBillable": "Enregistrer comme non facturable",
+      "manageRateCards": "Gérer les grilles tarifaires",
+      "noRateCards": "Aucune grille tarifaire",
       "noRateEntries": "Aucune entrée tarifaire",
       "noRateFound": "Aucun tarif configuré",
       "noRateTables": "Aucun barème",
       "ongoing": "En cours",
       "onlyDefaultApplies": "Seuls les tarifs du barème par défaut du dossier s'appliquent.",
+      "onlyDefaultCardApplies": "Seuls les tarifs de la grille tarifaire par défaut s’appliquent.",
       "override": "Remplacer",
       "perHour": "/h",
+      "rateCard": "Grille tarifaire",
+      "rateCardNoLongerAvailable": "Cette grille tarifaire n’est plus disponible. Revenez en arrière et choisissez-en une autre.",
+      "rateCardSectionDescription": "Tarifs des dossiers sans barème propre et codes de facturation utilisables dans tout dossier.",
+      "rateCards": "Grilles tarifaires",
       "rateCount": "{count, plural, one {# tarif} other {# tarifs} many {# tarifs}}",
       "rateEntries": "Entrées tarifaires",
       "rateResolved": "Tarif résolu",
@@ -375,6 +432,11 @@
       "rateTables": "Barèmes",
       "rates": "Tarifs",
       "setAsDefault": "Définir par défaut",
+      "source": {
+        "client": "De la grille tarifaire du client",
+        "matter": "Du barème du dossier",
+        "organization": "De la grille tarifaire de l’équipe"
+      },
       "tableNamePlaceholder": "p. ex. Standard 2025"
     },
     "revertToDraft": "Repasser en brouillon",

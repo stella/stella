@@ -7,6 +7,8 @@
  */
 import { panic } from "better-result";
 
+import { distance, fold } from "./spelling";
+
 export const LEARNED_FIX_STATUSES = [
   /** Seen once; not applied yet. */
   "learning",
@@ -62,6 +64,84 @@ export type LearnedFixChange =
 export const learnedFixKey = (phrase: string): string =>
   phrase.trim().toLowerCase().replaceAll("’", "'").replaceAll(/\s+/gu, " ");
 
+/** Shorter words, in letters, are too likely to be other words. */
+const MIN_SLIP_LETTERS = 4;
+/** Letters of the longer side for each edit a slip may need beyond sounding alike. */
+const LETTERS_PER_EDIT = 7;
+
+/**
+ * Spellings of one sound across the dictation languages, each compared as
+ * the letter it maps to. None starts another, so the order the pattern
+ * tries them in does not matter.
+ */
+const SOUNDS_ALIKE = new Map([
+  ["sch", "s"],
+  ["sh", "s"],
+  ["sz", "s"],
+  ["cz", "c"],
+  ["rz", "r"],
+  ["tz", "c"],
+  ["ts", "c"],
+  ["ph", "f"],
+  ["th", "t"],
+  ["ck", "k"],
+  ["ue", "u"],
+  ["oe", "o"],
+  ["ae", "a"],
+  ["w", "v"],
+  ["y", "i"],
+]);
+
+const SOUND_SPELLINGS = new RegExp([...SOUNDS_ALIKE.keys()].join("|"), "gu");
+
+/** `folded` as it sounds: alike spellings made one, a doubled letter written once. */
+const soundKey = (folded: string): string =>
+  folded
+    .replaceAll(
+      SOUND_SPELLINGS,
+      (spelling) =>
+        SOUNDS_ALIKE.get(spelling) ?? panic("A spelling of a sound has none"),
+    )
+    .replaceAll(/(\p{L})\1+/gu, "$1");
+
+/**
+ * Whether dictated `from` written as `to` is plausibly a slip of speech
+ * recognition, the same words misheard or misspelled ("Novak" as "Nowak",
+ * "Libenska" as "Libeňská"), rather than other words the person chose
+ * instead ("Sunday" for "Saturday", "include" for "exclude"). Case,
+ * diacritics, apostrophes, hyphens and spaces never count; spellings of
+ * one sound and doubled letters do not either. Beyond those, a slip needs
+ * at least four letters on each side, no digits, no part of a word added or
+ * dropped (as "ne" negates a Czech word), the same last letter (another
+ * ending is another form or role: "smlouvy" for "smlouvě", "employer" for
+ * "employee") and at most one edit for every seven letters, so a short word
+ * allows none. Symmetric, so the slip turned back is one too.
+ */
+export const isPlausibleSlip = (from: string, to: string): boolean => {
+  if (/\p{N}/u.test(`${from}${to}`)) {
+    return false;
+  }
+  const a = fold(from.replaceAll(/\s+/gu, ""));
+  const b = fold(to.replaceAll(/\s+/gu, ""));
+  const lengths = [Array.from(a).length, Array.from(b).length];
+  if (Math.min(...lengths) < MIN_SLIP_LETTERS) {
+    return false;
+  }
+  if (soundKey(a) === soundKey(b)) {
+    return true;
+  }
+  if (
+    a.startsWith(b) ||
+    b.startsWith(a) ||
+    a.endsWith(b) ||
+    b.endsWith(a) ||
+    Array.from(a).at(-1) !== Array.from(b).at(-1)
+  ) {
+    return false;
+  }
+  return distance(a, b) <= Math.floor(Math.max(...lengths) / LETTERS_PER_EDIT);
+};
+
 /**
  * `fixes` after `changes`, in order. The most recently changed fix is last.
  * The limit holds after every change, so the result is the same however a
@@ -97,6 +177,11 @@ const applied = (
   const known = fixes.find((fix) => learnedFixKey(fix.from) === fromKey);
   switch (change.type) {
     case "corrected": {
+      // Observed, not said: other words the person chose teach nothing.
+      // A taught fix is deliberate and never checked.
+      if (!isPlausibleSlip(change.from, change.to)) {
+        return [...fixes];
+      }
       const next = turnedBack(fixes, change);
       const current = next.find((fix) => learnedFixKey(fix.from) === fromKey);
       const updated: LearnedFix =

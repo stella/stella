@@ -66,7 +66,11 @@ const recordingGate = (
         return { type: "deferred", step: target.name, retryAfterMs: 5 };
       }
       await work({
-        query: async () => [],
+        // The gate's CHECK constraints reach no forced row security.
+        query: async (query) =>
+          query.includes('"forcedTables"')
+            ? [{ forcedTables: "", public: true }]
+            : [],
         run: async (statement) => {
           const statements = target.name.endsWith(".workspace_entity_feature")
             ? await blockStatementsOf(statement)

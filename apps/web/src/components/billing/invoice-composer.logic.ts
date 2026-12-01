@@ -109,9 +109,11 @@ export const composeTotals = ({
     netAmountMinor,
     ...vat,
   }));
+  // A new invoice deducts no advances yet; those are added on its draft.
   const calculated = calculateDocumentTotals({
     documentType: "invoice",
     lines,
+    advanceDeductions: [],
   });
   return calculated.isOk() ? calculated.value.totals : null;
 };
@@ -285,6 +287,7 @@ export const clientInvoiceDetails = <
     entryAdjustments?: unknown;
     documentType?: unknown;
     originalInvoiceId?: unknown;
+    creditLines?: unknown;
     invoiceNumber?: unknown;
   },
 >({
@@ -293,6 +296,7 @@ export const clientInvoiceDetails = <
   entryAdjustments: _entryAdjustments,
   documentType: _documentType,
   originalInvoiceId: _originalInvoiceId,
+  creditLines: _creditLines,
   invoiceNumber: _invoiceNumber,
   ...details
 }: TBody) => details;

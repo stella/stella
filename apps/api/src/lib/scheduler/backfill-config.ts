@@ -21,11 +21,13 @@ export const SCHEDULER_BACKFILL_IDS = {
   claimedErasures: "caseLaw.reconcileClaimedErasures.minutely",
   coverage: "caseLaw.refreshCoverage.fiveMinute",
   populationCounts: "caseLaw.foldPopulationCounts.minutely",
+  sourceRedistribution: "caseLaw.mirrorSourceRedistribution.minutely",
   sitemapTouches: "caseLaw.foldSitemapTouches.minutely",
   decisionIdentifiers: "caseLaw.reconcileDecisionIdentifiers.minutely",
   provisionState: "caseLaw.backfillProvisionState.minutely",
   parsedInputState: "caseLaw.backfillParsedInputState.fiveMinute",
   expressionIds: "legislation.backfillExpressionIds.fiveMinute",
+  projectionRevisions: "corpusIndex.sweepSupersededRevisions.minutely",
 } as const;
 
 /**

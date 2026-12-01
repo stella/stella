@@ -27,7 +27,6 @@ describe("settingsNavSections", () => {
         [
           "/settings/account/profile",
           "/settings/account/security",
-          "/settings/account/desktop",
           "/settings/account/connections",
           "/settings/account/memory",
           "/settings/account/beta",
@@ -38,6 +37,7 @@ describe("settingsNavSections", () => {
         [
           "/settings/organization/general",
           "/settings/organization/members",
+          "/settings/organization/sso",
           "/settings/organization/usage",
           "/settings/organization/audit-logs",
         ],

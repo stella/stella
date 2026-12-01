@@ -5,10 +5,13 @@ import {
   getOauthContinuationHref,
   getOauthHashFragment,
   getOauthRedirectUrl,
+  getOauthRestartHref,
   getSignedOauthQuery,
   getSignedOauthQueryFromHash,
   hasOauthPrompt,
   hasSignedOauthQuery,
+  isSignedOauthQueryRefusal,
+  OAUTH_RESTART_COOLDOWN_MS,
 } from "@/lib/oauth-provider";
 
 describe("hasSignedOauthQuery", () => {
@@ -166,5 +169,94 @@ describe("getOauthContinuationHref", () => {
     ]) {
       expect(getOauthContinuationHref(elsewhere)).toBeNull();
     }
+  });
+});
+
+describe("getOauthRestartHref", () => {
+  const signed =
+    "client_id=client-123&code_challenge=abc&resource=https%3A%2F%2Fapi.example.test%2Fmcp&scope=read%3Amatters+write%3Amatters&state=s1&exp=1700000000&ba_iat=1699999400000&ba_param=client_id&ba_param=exp&sig=abc123";
+  const authBaseUrl = "https://api.example.test/api/auth";
+  const now = 1_800_000_000_000;
+
+  test("sends the page's request to the authorization endpoint without its signature", () => {
+    const href = getOauthRestartHref({
+      authBaseUrl,
+      hash: `#${getOauthHashFragment(signed)}`,
+      searchStr: "",
+      lastRestartAt: null,
+      now,
+    });
+    const url = new URL(href ?? "");
+    expect(`${url.origin}${url.pathname}`).toBe(
+      `${authBaseUrl}/oauth2/authorize`,
+    );
+    expect([...url.searchParams]).toEqual([
+      ["client_id", "client-123"],
+      ["code_challenge", "abc"],
+      ["resource", "https://api.example.test/mcp"],
+      ["scope", "read:matters write:matters"],
+      ["state", "s1"],
+    ]);
+  });
+
+  test("reads a request the page holds in its query", () => {
+    expect(
+      getOauthRestartHref({
+        authBaseUrl,
+        hash: "",
+        searchStr: `?${signed}`,
+        lastRestartAt: null,
+        now,
+      }),
+    ).not.toBeNull();
+  });
+
+  test("a page without a signed request has nothing to restart", () => {
+    expect(
+      getOauthRestartHref({
+        authBaseUrl,
+        hash: "",
+        searchStr: "?redirectTo=%2F",
+        lastRestartAt: null,
+        now,
+      }),
+    ).toBeNull();
+  });
+
+  test("restarts at most once per cooldown", () => {
+    const page = {
+      authBaseUrl,
+      hash: `#${getOauthHashFragment(signed)}`,
+      searchStr: "",
+    };
+    expect(
+      getOauthRestartHref({
+        ...page,
+        lastRestartAt: now - OAUTH_RESTART_COOLDOWN_MS + 1,
+        now,
+      }),
+    ).toBeNull();
+    expect(
+      getOauthRestartHref({
+        ...page,
+        lastRestartAt: now - OAUTH_RESTART_COOLDOWN_MS,
+        now,
+      }),
+    ).not.toBeNull();
+  });
+});
+
+describe("isSignedOauthQueryRefusal", () => {
+  test("recognizes the provider's refusal of a signed request", () => {
+    expect(
+      isSignedOauthQueryRefusal({ error: "invalid_signature", status: 400 }),
+    ).toBe(true);
+  });
+
+  test("ignores other refusals", () => {
+    expect(
+      isSignedOauthQueryRefusal({ error: "invalid_request", status: 400 }),
+    ).toBe(false);
+    expect(isSignedOauthQueryRefusal(null)).toBe(false);
   });
 });

@@ -2,19 +2,6 @@ import { panic } from "better-result";
 import { afterEach, describe, expect, test } from "bun:test";
 import fc from "fast-check";
 
-import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
-import { assertProperty } from "@stll/property-testing";
-import { rejectionOf } from "@stll/property-testing/rejection";
-
-import { ADAPTER_KEYS } from "@/api/handlers/case-law/consts";
-import {
-  isReadRefusal,
-  readOutcomeOfStatus,
-} from "@/api/lib/errors/read-outcome";
-import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
-import { createTestFetch } from "@/api/tests/helpers/test-fetch";
-import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-
 import {
   PUBLISHER_BODY_MAX_BYTES,
   type PublisherReadInit,
@@ -24,7 +11,19 @@ import {
   readPublisherBytes,
   readPublisherText,
   unreadPublisherError,
-} from "./publisher-read";
+} from "@stll/case-law-adapters/publisher-read";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { INGESTION_STOP_KIND } from "@stll/legal-atlas/ingestion-cycle";
+import { assertProperty } from "@stll/property-testing";
+import { rejectionOf } from "@stll/property-testing/rejection";
+
+import {
+  isReadRefusal,
+  readOutcomeOfStatus,
+} from "@/api/lib/errors/read-outcome";
+import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
+import { createTestFetch } from "@/api/tests/helpers/test-fetch";
+import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
 const testFetchState = createTestFetch();
 

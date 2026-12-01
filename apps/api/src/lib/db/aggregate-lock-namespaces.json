@@ -23,6 +23,7 @@
   "organizationObjectIntent": "0x0f10ccb0::integer",
   "personalCatalog": "hashtext(<identity>)",
   "professionalUseAcceptance": "hashtext('professional-use')",
+  "rateCardOrganization": "0x0f10ccb9::integer",
   "rateTableWorkspace": "hashtext('rate-table-workspace')",
   "readerAnnotation": "0x0f10ccaf::integer",
   "sampleCase": "hashtext('lists.sample-case')"

@@ -442,7 +442,7 @@ const NON_DRAFT_OWNERS = new Map<
     },
   ],
   [
-    "routes/_protected.workspaces/$workspaceId/-components/billing/billing-codes-dialog.tsx#BillingCodesDialog",
+    "components/billing/billing-codes-dialog.tsx#BillingCodesPanel",
     {
       type: "parent-owned",
       reason:

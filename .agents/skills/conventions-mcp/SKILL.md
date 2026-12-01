@@ -23,7 +23,8 @@ whether a contract change helped.
    drives the real tools with the real schemas and scores each step separately
    (authored, created, configured, filled, or the workflow's equivalents). Run it
    before and after a contract change and put both tables in the PR. A change that
-   is "obviously better" without numbers is a hypothesis. [review]
+   is "obviously better" without numbers is a hypothesis. A new eval registers
+   with the shared harness (`apps/api/evals/README.md`). [review]
 2. **Keep the rejected call, in the eval only.** The eval records the raw input
    of every call the schema rejected before the handler ran; a pass rate without
    the rejected payloads cannot say whether the model or the contract failed.
@@ -174,7 +175,7 @@ at 0.
   `apps/api/src/lib/agent-input-owner.test.ts`
 - Registry-wide guards: `apps/api/src/mcp/uuid-id-inputs.test.ts`,
   `apps/api/src/mcp/null-optional-inputs.test.ts`
-- Warnings census and references: `apps/api/src/lib/docx/template-warnings.ts`,
+- Warnings census and references: `packages/docx-engine/src/template-warnings.ts`,
   `apps/api/src/mcp/template-workflow-reference.ts`
 - Authoring eval: `apps/api/evals/template-authoring.ts`
 

@@ -6,6 +6,8 @@ import * as authSchema from "@/api/db/auth-schema";
 import * as schema from "@/api/db/schema";
 import { WORKSPACE_DELETION_RETAINED_TABLES } from "@/api/lib/organization-storage-teardown";
 import {
+  REVIEW_RESET_BILLING_DEPENDENTS,
+  REVIEW_RESET_BILLING_STAGES,
   REVIEW_RESET_BILLING_TABLES,
   REVIEW_RESET_CLEARED_TABLES,
   REVIEW_RESET_KEPT_TABLES,
@@ -120,7 +122,12 @@ describe("review organization reset scope", () => {
   });
 
   test("invoice records admit the owner-fenced reset independently of matter visibility", () => {
-    for (const name of ["invoices", "invoice_lines", "invoice_payments"]) {
+    for (const name of [
+      "invoices",
+      "invoice_lines",
+      "invoice_payments",
+      "invoice_advance_deductions",
+    ]) {
       const table = tables.get(name);
       expect(table, name).toBeDefined();
       const policyNames = new Set(
@@ -167,10 +174,25 @@ describe("review organization reset scope", () => {
         .filter((name) => retained.includes(name))
         .toSorted(),
     ).toEqual(retained.toSorted());
-    // The owner deletes them, so none may force row security on its owner.
+    // The owner deletes them, so none may force row security on its owner
+    // unless its own review reset policies admit that delete.
     const unforced = new Set(TABLE_POLICY_SETTINGS_BASELINE);
+    const ownerResetFenced = (name: string) => {
+      const table = tables.get(name);
+      const policyNames = new Set(
+        table === undefined
+          ? []
+          : getTableConfig(table).policies.map(({ name: policy }) => policy),
+      );
+      return (
+        policyNames.has("review_reset_owner_select") &&
+        policyNames.has("review_reset_owner_delete")
+      );
+    };
     expect(
-      REVIEW_RESET_BILLING_TABLES.filter((name) => !unforced.has(name)),
+      REVIEW_RESET_BILLING_TABLES.filter(
+        (name) => !unforced.has(name) && !ownerResetFenced(name),
+      ),
     ).toEqual([]);
     // A stage deletes its tables in one statement: a RESTRICT among them
     // would be checked before its row's own delete.
@@ -186,17 +208,70 @@ describe("review organization reset scope", () => {
         .map(({ child, parent }) => `${child} -> ${parent}`),
     ).toEqual([]);
     // While the matters still stand, nothing outside the retained set may
-    // hold a billing row back with a restrictive reference.
+    // hold a billing row back with a restrictive reference, unless the stage
+    // that deletes its parent names it in the same statement.
+    const namedWithParent = (edge: Edge) =>
+      REVIEW_RESET_BILLING_STAGES.some(
+        (stage) =>
+          stage.includes(edge.child) && cascadeClosure(stage).has(edge.parent),
+      );
     const blocking = edges.filter(
       (edge) =>
         billing.has(edge.parent) &&
         !billing.has(edge.child) &&
         edge.onDelete !== "cascade" &&
-        edge.onDelete !== "set null",
+        edge.onDelete !== "set null" &&
+        !namedWithParent(edge),
     );
     expect(
       blocking.map(({ child, parent }) => `${child} -> ${parent}`),
     ).toEqual([]);
+  });
+
+  test("a billing dependent with a restrictive reference is deleted by name with its documents", () => {
+    const retained = new Set(
+      WORKSPACE_DELETION_RETAINED_TABLES.map(
+        (table) => getTableConfig(table).name,
+      ),
+    );
+    // Cascades from a retained table, and also references one restrictively:
+    // a cascade alone would leave it for the reference check to find.
+    const dependents = [...tables.keys()]
+      .filter((name) => !retained.has(name))
+      .filter((name) => {
+        const outgoing = edges.filter(
+          (edge) => edge.child === name && retained.has(edge.parent),
+        );
+        return (
+          outgoing.some((edge) => edge.onDelete === "cascade") &&
+          outgoing.some(
+            (edge) =>
+              edge.onDelete !== "cascade" && edge.onDelete !== "set null",
+          )
+        );
+      })
+      .toSorted();
+    expect(
+      REVIEW_RESET_BILLING_DEPENDENTS.map(
+        (table) => getTableConfig(table).name,
+      ).toSorted(),
+    ).toEqual(dependents);
+    for (const name of dependents) {
+      const stage = REVIEW_RESET_BILLING_STAGES.find((candidate) =>
+        candidate.includes(name),
+      );
+      expect(stage, name).toBeDefined();
+      // Every retained table it references leaves in the same statement.
+      for (const edge of edges.filter(
+        (candidate) =>
+          candidate.child === name && retained.has(candidate.parent),
+      )) {
+        expect(
+          cascadeClosure(stage ?? []).has(edge.parent),
+          `${name} -> ${edge.parent}`,
+        ).toBe(true);
+      }
+    }
   });
 
   test("the delete order empties a restrictive child before its parent", () => {

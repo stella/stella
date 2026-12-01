@@ -50,7 +50,7 @@ export const SortProperty = <TRow extends TableRowData = TableTreeNode>({
           <div className="flex flex-col" key={direction}>
             <Button
               aria-pressed={isActive}
-              className="justify-start font-normal"
+              className="w-full justify-start font-normal"
               disabled={!canSort || availability.type === "unavailable"}
               disabledReason={
                 availability.type === "unavailable"

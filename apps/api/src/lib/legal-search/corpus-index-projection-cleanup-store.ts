@@ -45,7 +45,9 @@ import {
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   CORPUS_INDEX_APPEND_CANCEL_REASON,
+  CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
   type CorpusIndexIntentStatus,
+  corpusIndexProjectionHalvedAppendRequestCap,
 } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { lockRegisteredCorpusProjectionManifestForMutation } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
 import {
@@ -54,7 +56,10 @@ import {
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { corpusProjectionErasureIsExcluded } from "@/api/lib/legal-search/corpus-index-projection-erasure-evidence";
 import { CORPUS_INDEX_PROJECTION_INTENT_LIFECYCLE } from "@/api/lib/legal-search/corpus-index-projection-intent-transition-spec";
-import { corpusProjectionAppendPublishBarrier } from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
+import {
+  corpusProjectionAppendPublishBarrier,
+  corpusProjectionUnknownAppendCleanupNotBefore,
+} from "@/api/lib/legal-search/corpus-index-projection-publish-fence";
 import {
   lockCorpusIndexProjectionIntentMutationsTx,
   lockCorpusIndexProjectionMutationsTx,
@@ -71,6 +76,7 @@ import {
   judgeCorpusProjectionCleanupSettlement,
 } from "@/api/lib/legal-search/corpus-index-projection-settlement-judgement";
 import {
+  corpusIndexProjectionAppendRequestCap,
   corpusIndexProjectionCleanupIsDue,
   corpusIndexProjectionIntentIsOutstanding,
   corpusIndexProjectionRevisionIsRestorable,
@@ -2120,6 +2126,13 @@ const chargeExpiredAppendStatesTx = async (
   }
 };
 
+/**
+ * A shared append whose lease expired says nothing about which of its
+ * revisions, if any, failed: each one is retried uncharged in a request of at
+ * most half the size (`corpusIndexProjectionHalvedAppendRequestCap`), never
+ * above the cap it already had. A revision started before requests recorded
+ * their size has no count to halve and goes to a request of its own.
+ */
 const deferExpiredBatchStatesTx = async (
   tx: Transaction,
   {
@@ -2127,14 +2140,35 @@ const deferExpiredBatchStatesTx = async (
     generation,
     targets,
     transitionAt,
-  }: ChargeExpiredAppendStatesOptions,
+  }: Omit<ChargeExpiredAppendStatesOptions, "targets"> & {
+    targets: readonly (ExpiredAppendStateTarget & {
+      appendRequestRevisionCount: number | null;
+    })[];
+  },
 ): Promise<void> => {
+  const halvedCap = sqlCaseFragment({
+    operand: sql`${corpusIndexProjectionStates.entityId}`,
+    branches: targets.map(
+      ({ entityId, appendRequestRevisionCount }) =>
+        sql`WHEN ${entityId}::uuid THEN ${
+          appendRequestRevisionCount === null
+            ? 1
+            : corpusIndexProjectionHalvedAppendRequestCap({
+                sharedWith: appendRequestRevisionCount,
+                current: CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
+              })
+        }::integer`,
+    ),
+    fallback: sql`1`,
+  });
   await tx
     .update(corpusIndexProjectionStates)
     .set({
       workStatus: "retry_scheduled",
       retryNotBefore: sql<Date>`${transitionAt}::timestamptz + ${CORPUS_PROJECTION_APPEND_RETRY_BASE_MS} * INTERVAL '1 millisecond'`,
-      appendMode: "single",
+      appendRequestCap: sql<number>`LEAST(${corpusIndexProjectionAppendRequestCap(corpusIndexProjectionStates)}, ${halvedCap})`,
+      // The cap now carries what the retired mark said.
+      appendMode: "batchable",
       lastFailureKind: "append_unknown",
       lastFailureMessage:
         "projection batch append lease expired with unknown outcome",
@@ -2456,8 +2490,11 @@ type RetireExpiredUnknownAppendsOptions = {
 
 /**
  * An expired append whose outcome is unknown may have written anything up to
- * its request's end, so it goes to exact cleanup behind the barrier counted
- * from its start, and its entity is charged as the request decides.
+ * its request's end, so it goes to cleanup behind the barrier counted from
+ * its start, and its entity is charged as the request decides. Its cleanup
+ * waits past its proof deadline, as an unknown request's does
+ * (`corpusProjectionUnknownAppendCleanupNotBefore`), so the proof cycle's
+ * census can withdraw it first when nothing of it was published.
  */
 const retireExpiredUnknownAppendsTx = async (
   tx: Transaction,
@@ -2492,6 +2529,14 @@ const retireExpiredUnknownAppendsTx = async (
     ),
     fallback: sql`${corpusIndexProjectionIntents.appendPublishBarrierAt}`,
   });
+  const cleanupNotBeforeSql = sqlCaseFragment({
+    operand: sql`${corpusIndexProjectionIntents.id}`,
+    branches: barriers.map(
+      ({ id, barrier }) =>
+        sql`WHEN ${id} THEN ${corpusProjectionUnknownAppendCleanupNotBefore(barrier, manifest)}::timestamptz`,
+    ),
+    fallback: sql`${corpusIndexProjectionIntents.cleanupNotBefore}`,
+  });
   await tx
     .update(corpusIndexProjectionIntents)
     .set({
@@ -2499,7 +2544,7 @@ const retireExpiredUnknownAppendsTx = async (
       leaseToken: null,
       leaseExpiresAt: null,
       appendPublishBarrierAt: barrierSql,
-      cleanupNotBefore: barrierSql,
+      cleanupNotBefore: cleanupNotBeforeSql,
       lastError: "projection append lease expired with unknown outcome",
       updatedAt: transitionAt,
     })

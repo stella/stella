@@ -3,7 +3,14 @@ import * as v from "valibot";
 
 import { AGENT_INPUT_NORMALIZATION_KIND } from "@stll/agent-input";
 import { RESOURCE_TYPE, resourceRef } from "@stll/api-contract";
-import { apiDateSchema } from "@stll/api-contract/api-date";
+import {
+  boundedApiDateSchema,
+  legislationDocumentTypeSchema,
+  legislationLanguageCodeSchema,
+  legislationStatusFilterSchema,
+  nonEmptyStringSchema,
+  positiveIntegerSchema,
+} from "@stll/api-contract/domain-schemas";
 import {
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT,
   LEGISLATION_PUBLISHER_WINDOW_INCONSISTENT_MESSAGE,
@@ -167,8 +174,7 @@ const WITHHELD_WORDING_MESSAGE =
   "The source licence does not permit AI use of this wording. Read it at the statute's url instead.";
 
 const asOfInputSchema = v.pipe(
-  apiDateSchema,
-  v.maxLength(10),
+  boundedApiDateSchema,
   v.description(
     "Read the consolidation in force on this ISO date (YYYY-MM-DD); omit it " +
       "for the text in force today.",
@@ -178,8 +184,7 @@ const asOfInputSchema = v.pipe(
 const searchLegislationArgsSchema = nullAsAbsent(
   v.strictObject({
     query: v.pipe(
-      v.string(),
-      v.minLength(1),
+      nonEmptyStringSchema,
       v.maxLength(LIMITS.searchQueryMaxLength),
       v.description("Search query"),
     ),
@@ -188,32 +193,25 @@ const searchLegislationArgsSchema = nullAsAbsent(
     ),
     document_type: v.optional(
       v.pipe(
-        v.string(),
-        v.minLength(1),
-        v.maxLength(128),
+        legislationDocumentTypeSchema,
         v.description("Filter by document type"),
       ),
     ),
     status: v.optional(
       v.pipe(
-        v.string(),
-        v.minLength(1),
-        v.maxLength(32),
+        legislationStatusFilterSchema,
         v.description("Filter by publication status"),
       ),
     ),
     language: v.optional(
       v.pipe(
-        v.string(),
-        v.minLength(1),
-        v.maxLength(8),
+        legislationLanguageCodeSchema,
         v.description("Filter by language code"),
       ),
     ),
     date_from: v.optional(
       v.pipe(
-        apiDateSchema,
-        v.maxLength(10),
+        boundedApiDateSchema,
         v.description(
           "Filter statutes effective from this ISO date (YYYY-MM-DD)",
         ),
@@ -221,8 +219,7 @@ const searchLegislationArgsSchema = nullAsAbsent(
     ),
     date_to: v.optional(
       v.pipe(
-        apiDateSchema,
-        v.maxLength(10),
+        boundedApiDateSchema,
         v.description(
           "Filter statutes effective up to this ISO date (YYYY-MM-DD)",
         ),
@@ -238,10 +235,7 @@ const searchLegislationArgsSchema = nullAsAbsent(
     ),
     limit: v.optional(
       v.pipe(
-        v.number(),
-        v.integer(),
-        v.minValue(1),
-        v.maxValue(LIMITS.caseLawSearchPageSizeMax),
+        positiveIntegerSchema(LIMITS.caseLawSearchPageSizeMax),
         v.description(
           `Max results to return; defaults to ${DEFAULT_SEARCH_LIMIT}.`,
         ),

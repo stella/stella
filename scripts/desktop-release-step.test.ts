@@ -30,6 +30,38 @@ const temporary = (): string =>
     `desktop-release-${crypto.randomUUID()}`,
   );
 
+const LOCAL_ACTION_PREFIX = "./.github/actions/";
+
+const repositoryFile = (relative: string): string =>
+  readFileSync(new URL(`../${relative}`, import.meta.url), "utf-8");
+
+/** The workspace scripts a local action runs, directly or through the
+ * scripts it runs; comment lines name none. */
+const workspaceScripts = (actionName: string): string[] => {
+  const found = new Set<string>();
+  const pending = [repositoryFile(`.github/actions/${actionName}/action.yml`)];
+  for (
+    let source = pending.pop();
+    source !== undefined;
+    source = pending.pop()
+  ) {
+    for (const line of source.split("\n")) {
+      if (line.trimStart().startsWith("#")) {
+        continue;
+      }
+      for (const [script] of line.matchAll(
+        /(?<![\w./$-])scripts\/[\w./-]+\.(?:sh|ts)\b/gu,
+      )) {
+        if (!found.has(script)) {
+          found.add(script);
+          pending.push(repositoryFile(script));
+        }
+      }
+    }
+  }
+  return [...found].toSorted();
+};
+
 const releaseToolingViolations = (workflowSource: string): string[] => {
   const workflow = Bun.YAML.parse(workflowSource);
   if (!record(workflow) || !record(workflow["jobs"])) {
@@ -60,7 +92,7 @@ const releaseToolingViolations = (workflowSource: string): string[] => {
       const run = typeof rawStep["run"] === "string" ? rawStep["run"] : "";
       const uses = typeof rawStep["uses"] === "string" ? rawStep["uses"] : "";
       return run.includes("desktop-release-step.ts") ||
-        uses.includes("desktop-windows-build")
+        uses.startsWith(LOCAL_ACTION_PREFIX)
         ? [index]
         : [];
     });
@@ -112,21 +144,38 @@ const releaseToolingViolations = (workflowSource: string): string[] => {
       ) {
         violations.push(`${jobName}: script does not use preserved tooling`);
       }
-      if (uses.includes("desktop-windows-build")) {
+      if (uses.startsWith(LOCAL_ACTION_PREFIX)) {
+        const actionName = uses.slice(LOCAL_ACTION_PREFIX.length);
         const destination = uses.slice(2);
-        const actionRestored = steps
+        const restores = steps
           .slice(releaseCheckoutIndex + 1, index)
-          .some(
-            (candidate) =>
-              record(candidate) &&
-              typeof candidate["run"] === "string" &&
-              candidate["run"].includes(`rm -rf ${destination}`) &&
-              candidate["run"].includes(
-                `cp -R "$RELEASE_TOOLING/actions/desktop-windows-build" ${destination}`,
-              ),
+          .flatMap((candidate) =>
+            record(candidate) && typeof candidate["run"] === "string"
+              ? [candidate["run"]]
+              : [],
           );
+        const actionRestored = restores.some(
+          (restore) =>
+            restore.includes(`rm -rf ${destination}`) &&
+            restore.includes(
+              `cp -R "$RELEASE_TOOLING/actions/${actionName}" ${destination}`,
+            ),
+        );
         if (!actionRestored) {
-          violations.push(`${jobName}: action is not restored after checkout`);
+          violations.push(
+            `${jobName}: ${actionName} is not restored after checkout`,
+          );
+        }
+        for (const script of workspaceScripts(actionName)) {
+          if (
+            !restores.some((restore) =>
+              restore.includes(`cp "$RELEASE_TOOLING/${script}" ${script}`),
+            )
+          ) {
+            violations.push(
+              `${jobName}: ${script} for ${actionName} is not restored after checkout`,
+            );
+          }
         }
       }
     }
@@ -197,7 +246,7 @@ test("release jobs preserve workflow tooling before checking out release source"
     );
   expect(releaseToolingViolations(brokenWorkflow)).toEqual([
     "build: script does not use preserved tooling",
-    "build: action is not restored after checkout",
+    "build: desktop-windows-build is not restored after checkout",
   ]);
 
   expect(
@@ -207,7 +256,34 @@ test("release jobs preserve workflow tooling before checking out release source"
         "echo cleanup omitted",
       ),
     ),
-  ).toEqual(["build: action is not restored after checkout"]);
+  ).toEqual(["build: desktop-windows-build is not restored after checkout"]);
+});
+
+test("a release build restores every local action and the scripts it runs", () => {
+  expect(workspaceScripts("setup-vulkan-sdk")).toEqual([
+    "scripts/ci/vulkan-sdk.sh",
+    "scripts/retry.sh",
+  ]);
+
+  expect(
+    releaseToolingViolations(
+      releaseWorkflow.replace(
+        'cp -R "$RELEASE_TOOLING/actions/setup-vulkan-sdk" .github/actions/setup-vulkan-sdk',
+        "echo action restore omitted",
+      ),
+    ),
+  ).toEqual(["build: setup-vulkan-sdk is not restored after checkout"]);
+
+  expect(
+    releaseToolingViolations(
+      releaseWorkflow.replace(
+        'cp "$RELEASE_TOOLING/scripts/retry.sh" scripts/retry.sh',
+        "echo script restore omitted",
+      ),
+    ),
+  ).toEqual([
+    "build: scripts/retry.sh for setup-vulkan-sdk is not restored after checkout",
+  ]);
 });
 
 test("the preserved release script imports only Node built-ins", () => {

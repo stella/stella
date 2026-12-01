@@ -1,0 +1,4 @@
+{
+  "add-column": "One text column with a constant default on desktop_runner_runs: a catalog-only change that rewrites no rows, under 1s lock_timeout and 5s statement_timeout.",
+  "add-constraint": "The run kind check on desktop_runner_runs, which holds few rows (pruned ended runs), so validation reads them within the 5s statement_timeout and ACCESS EXCLUSIVE acquisition is bounded by the 1s lock_timeout."
+}

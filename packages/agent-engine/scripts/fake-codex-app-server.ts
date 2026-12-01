@@ -140,6 +140,8 @@ const backgroundTerminal = (itemId: string) => ({
 
 const userAgent = (version: string) =>
   `stella/${version} (Mac OS 27.0; arm64) test`;
+/** The first Codex release a completion runs on. */
+export const FAKE_COMPLETION_VERSION = "0.172.0";
 /** A version older than the bundled compatibility policy supports. */
 export const FAKE_OUTDATED_VERSION = "0.150.0";
 export const FAKE_THREAD_ID = "thread-a";
@@ -1607,6 +1609,15 @@ export const FAKE_SCENARIOS = {
         nextCursor: null,
       },
     },
+    {
+      expect: "account/rateLimits/read",
+      result: rateLimitsRead(planLimits(40)),
+    },
+  ],
+  /** Signed in at the first release completions are verified on. */
+  probe_completion_release: [
+    ...handshake(signedIn, FAKE_COMPLETION_VERSION),
+    { expect: "model/list", result: { data: [], nextCursor: null } },
     {
       expect: "account/rateLimits/read",
       result: rateLimitsRead(planLimits(40)),

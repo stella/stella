@@ -8,19 +8,22 @@ import type { SafeId } from "@/api/lib/branded-types";
 import { splitIngestRequests } from "@/api/lib/corpus-index/core";
 import {
   CORPUS_INDEX_ENGINE_INGEST_MAX_BYTES,
+  CORPUS_INDEX_QUEUED_INGEST_TIMEOUT_MS,
   type CorpusIndexClient,
   corpusIndexCommittedIngestTimeoutMs,
   type CorpusIndexDeleteTask,
   CorpusIndexError,
 } from "@/api/lib/legal-search/corpus-index-client";
 import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
+import { CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL } from "@/api/lib/legal-search/corpus-index-projection-contract";
 import { LIMITS } from "@/api/lib/limits";
 import { brandValidatedCorpusIndexProjectionIntentId } from "@/api/lib/safe-id-boundaries";
 import { isRecord } from "@/api/lib/type-guards";
 
 type ProjectionRevision = SafeId<"corpusIndexProjectionIntent">;
 
-export const CORPUS_PROJECTION_APPEND_MAX_REVISIONS = 512;
+export const CORPUS_PROJECTION_APPEND_MAX_REVISIONS =
+  CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL;
 export const CORPUS_PROJECTION_APPEND_MAX_REQUEST_BYTES =
   LIMITS.corpusIndexIngestMaxBytes;
 export const CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES =
@@ -28,20 +31,16 @@ export const CORPUS_PROJECTION_APPEND_MAX_SINGLE_REVISION_BYTES =
 export const CORPUS_PROJECTION_APPEND_MAX_REVISION_BYTES =
   LIMITS.corpusPayloadMaxDecompressedBytes;
 export const CORPUS_PROJECTION_DELETE_MAX_REVISIONS = 128;
-export const CORPUS_PROJECTION_UNKNOWN_APPEND_MARGIN_MS = 5000;
-
 /**
- * Coordinator requests retained during rollout. The projection executor uses
- * wait_for and confirms presence for both modes before recording applied.
- * Queued WAL acceptance alone cannot prove a revision is searchable.
+ * The most revisions one census aggregation names. A census only reads, so
+ * its bound is the engine's aggregation timeout
+ * (`CORPUS_INDEX_AGGREGATION_TIMEOUT_MS`), not the delete batch: production
+ * route proof pages of 128 revisions took 0.9 to 2.7 s at the median and up
+ * to 9.8 s at the worst on one route. Callers size their pages within this
+ * bound by what they measure (`corpus-index-route-proof.ts`).
  */
-export const CORPUS_PROJECTION_APPEND_COMMIT_MODE = {
-  published: "published",
-  queued: "queued",
-} as const;
-
-export type CorpusProjectionAppendCommitMode =
-  (typeof CORPUS_PROJECTION_APPEND_COMMIT_MODE)[keyof typeof CORPUS_PROJECTION_APPEND_COMMIT_MODE];
+export const CORPUS_PROJECTION_CENSUS_MAX_REVISIONS = 512;
+const CORPUS_PROJECTION_UNKNOWN_APPEND_MARGIN_MS = 5000;
 
 export type CorpusProjectionAppendEntry = {
   revision: ProjectionRevision;
@@ -53,26 +52,6 @@ export type CorpusProjectionAppendRequest = {
   ndjson: string;
 };
 
-type CorpusProjectionAppendClient = Pick<
-  CorpusIndexClient,
-  "ingestCommittedBatch"
->;
-
-type AppendCorpusProjectionBatchOptions = {
-  client: CorpusProjectionAppendClient;
-  indexId: string;
-  /** The target index's commit window, which bounds each request's wait. */
-  commitTimeoutSecs: number;
-  entries: readonly CorpusProjectionAppendEntry[];
-  clock?: () => Date;
-};
-
-export type CorpusProjectionAppendReceipt = {
-  revisionCount: number;
-  documentCount: number;
-  requestCount: number;
-};
-
 export class CorpusProjectionAppendError extends TaggedError(
   "CorpusProjectionAppendError",
 )<{
@@ -81,14 +60,9 @@ export class CorpusProjectionAppendError extends TaggedError(
     | "invalid_batch"
     | "invalid_revision"
     | "invalid_document"
-    | "revision_too_large"
-    | "append_unknown";
-  stage: "validation" | "append";
-  committedRevisions: ProjectionRevision[];
-  unknownRevisions: ProjectionRevision[];
+    | "revision_too_large";
+  stage: "validation";
   unattemptedRevisions: ProjectionRevision[];
-  unknownOutcomeObservedAt: Date | null;
-  cause?: CorpusIndexError | undefined;
 }> {
   static {
     declareFingerprintFields(this, ["stage"]);
@@ -96,7 +70,7 @@ export class CorpusProjectionAppendError extends TaggedError(
 }
 
 const invalidAppend = (
-  code: Exclude<CorpusProjectionAppendError["code"], "append_unknown">,
+  code: CorpusProjectionAppendError["code"],
   message: string,
   unattemptedRevisions: ProjectionRevision[],
 ): Result<never, CorpusProjectionAppendError> =>
@@ -105,10 +79,7 @@ const invalidAppend = (
       message,
       code,
       stage: "validation",
-      committedRevisions: [],
-      unknownRevisions: [],
       unattemptedRevisions,
-      unknownOutcomeObservedAt: null,
     }),
   );
 
@@ -200,108 +171,13 @@ export const planCorpusProjectionAppendRequests = (
   );
 };
 
-export const appendCorpusProjectionBatch = async ({
-  client,
-  indexId,
-  commitTimeoutSecs,
-  entries,
-  clock = () => new Date(),
-}: AppendCorpusProjectionBatchOptions): Promise<
-  Result<CorpusProjectionAppendReceipt, CorpusProjectionAppendError>
-> => {
-  const planned = planCorpusProjectionAppendRequests(entries);
-  if (planned.isErr()) {
-    return Result.err(planned.error);
-  }
-
-  const documentCount = entries.reduce(
-    (total, entry) => total + entry.documents.length,
-    0,
-  );
-  const committedRevisions: ProjectionRevision[] = [];
-  const acceptedParts = new Set<ProjectionRevision>();
-  const appendRequestAt = async (
-    requestIndex: number,
-  ): Promise<Result<void, CorpusProjectionAppendError>> => {
-    const request = planned.value.at(requestIndex);
-    if (request === undefined) {
-      return Result.ok(undefined);
-    }
-    const ingested = await client.ingestCommittedBatch({
-      indexId,
-      ndjson: request.ndjson,
-      observer: "unobserved",
-      commitTimeoutSecs,
-    });
-    if (ingested.isErr()) {
-      const unknownOutcomeObservedAt = clock();
-      const unknownRevisions = [
-        ...new Set([
-          ...acceptedParts,
-          ...request.entries.map(({ revision }) => revision),
-        ]),
-      ];
-      const unattemptedRevisions = [
-        ...new Set(
-          planned.value
-            .slice(requestIndex + 1)
-            .flatMap(({ entries: laterEntries }) =>
-              laterEntries.map(({ revision }) => revision),
-            ),
-        ).values(),
-      ].filter((revision) => !unknownRevisions.includes(revision));
-      return Result.err(
-        new CorpusProjectionAppendError({
-          message: "corpus projection append outcome is partially unknown",
-          code: "append_unknown",
-          stage: "append",
-          committedRevisions,
-          unknownRevisions,
-          unattemptedRevisions,
-          unknownOutcomeObservedAt,
-          cause: ingested.error,
-        }),
-      );
-    }
-    for (const { revision } of request.entries) {
-      acceptedParts.add(revision);
-    }
-    const laterRevisions = new Set(
-      planned.value
-        .slice(requestIndex + 1)
-        .flatMap(({ entries: laterEntries }) =>
-          laterEntries.map(({ revision }) => revision),
-        ),
-    );
-    for (const { revision } of request.entries) {
-      if (!laterRevisions.has(revision)) {
-        committedRevisions.push(revision);
-        acceptedParts.delete(revision);
-      }
-    }
-    return appendRequestAt(requestIndex + 1);
-  };
-  const appendResult = await appendRequestAt(0);
-  if (appendResult.isErr()) {
-    return Result.err(appendResult.error);
-  }
-  return Result.ok({
-    revisionCount: entries.length,
-    documentCount,
-    requestCount: planned.value.length,
-  });
-};
-
-export const corpusProjectionRevisionsQuery = (
+/** The raw `projection_revision` terms of 1 to `max` revisions, OR-ed. */
+const projectionRevisionTerms = (
   revisions: readonly ProjectionRevision[],
+  { max, purpose }: { max: number; purpose: string },
 ): string => {
-  if (
-    revisions.length === 0 ||
-    revisions.length > CORPUS_PROJECTION_DELETE_MAX_REVISIONS
-  ) {
-    return panic(
-      `corpus projection delete requires 1-${CORPUS_PROJECTION_DELETE_MAX_REVISIONS} revisions`,
-    );
+  if (revisions.length === 0 || revisions.length > max) {
+    return panic(`corpus projection ${purpose} requires 1-${max} revisions`);
   }
   return revisions
     .map((revision) =>
@@ -311,6 +187,14 @@ export const corpusProjectionRevisionsQuery = (
     )
     .join(" OR ");
 };
+
+export const corpusProjectionRevisionsQuery = (
+  revisions: readonly ProjectionRevision[],
+): string =>
+  projectionRevisionTerms(revisions, {
+    max: CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
+    purpose: "delete",
+  });
 
 type CorpusProjectionDeleteClient = Pick<CorpusIndexClient, "deleteByQuery">;
 
@@ -355,7 +239,10 @@ export const censusCorpusProjectionRevisions = async ({
 }: ProjectionRevisionCensusOptions): Promise<
   Result<CorpusProjectionRevisionCensus, CorpusIndexError>
 > => {
-  const query = corpusProjectionRevisionsQuery(revisions);
+  const query = projectionRevisionTerms(revisions, {
+    max: CORPUS_PROJECTION_CENSUS_MAX_REVISIONS,
+    purpose: "census",
+  });
   const aggregated = await client.aggregate({
     observer: "unobserved",
     indexId,
@@ -583,16 +470,47 @@ export const countCorpusProjectionRevisions = async ({
 };
 
 /**
- * Whole-request budget of one projection append into `manifest`'s indexes:
- * the ingest waits for the generation's commit window. An append may start
- * only while its lease covers this budget, and an append whose outcome is
- * unknown may still be inside it, so the start margin and the unknown
- * barrier both read it here.
+ * The longest a REST ingest into `manifest`'s indexes may run: the committed
+ * (`wait_for`) budget, which follows the generation's commit window. An append
+ * whose outcome is unknown counts its barrier from it
+ * (`corpusProjectionAppendPublishBarrier`), and an offline run's kill deadline
+ * is the same budget. The appender's own requests are queued and end far
+ * sooner (`CORPUS_PROJECTION_APPEND_START_MARGIN_MS`); the barrier keeps this
+ * longer bound because a task of the previous release may still be waiting
+ * on a committed request during a rollout, and the only cost is a later
+ * cleanup of an unknown outcome.
  */
 export const corpusProjectionAppendIngestBudgetMs = (
   manifest: CorpusIndexManifest,
 ): number =>
   corpusIndexCommittedIngestTimeoutMs(corpusIndexCommitTimeoutSecs(manifest));
+
+/**
+ * Time after a queued request answers for the transaction that records its
+ * acceptance: one statement over at most one request's revisions, under the
+ * locks every projection writer takes. A lease that ends inside it is not
+ * unsafe, only wasteful: the expired-lease sweep sends the revision to
+ * cleanup behind its unknown-outcome barrier and the entity is appended again.
+ */
+export const CORPUS_PROJECTION_APPEND_RECORD_ALLOWANCE_MS = 30_000;
+
+/**
+ * Lease an append must still hold when it starts: the queued ingest's whole
+ * budget (`CORPUS_INDEX_QUEUED_INGEST_TIMEOUT_MS`, refusal retries included),
+ * the transaction that records the acceptance, and the unknown-outcome
+ * margin. Recording releases the lease, so nothing this process does for the
+ * revision runs past it. The expired-lease sweep turns an `append_started` row
+ * whose lease has passed into cleanup, so any shorter margin lets it reclaim
+ * an append that is still in flight. The ingest start enforces it on every
+ * request, a batch or a single revision (`startCorpusProjectionAppendBatchTx`).
+ *
+ * The generation does not enter it: a queued request holds no commit wait,
+ * and publication is proven later by the proof drain, which holds no lease.
+ */
+export const CORPUS_PROJECTION_APPEND_START_MARGIN_MS =
+  CORPUS_INDEX_QUEUED_INGEST_TIMEOUT_MS +
+  CORPUS_PROJECTION_APPEND_RECORD_ALLOWANCE_MS +
+  CORPUS_PROJECTION_UNKNOWN_APPEND_MARGIN_MS;
 
 /** The commit window a generation's indexes were created with. */
 export const corpusIndexCommitTimeoutSecs = (
@@ -609,9 +527,9 @@ export const corpusIndexCommitTimeoutSecs = (
 /**
  * Milliseconds after the engine accepts an append when its documents are
  * guaranteed observable: committed by the engine's own commit timer and
- * published as a split. Under `published` the ingest call has already spent
- * this delay; under `queued` the caller still owes all of it, so search,
- * census, convergence, and delete-by-query all fence on it.
+ * published as a split. A queued append still owes all of it once its
+ * request answers, so search, census, convergence, and delete-by-query all
+ * fence on it.
  */
 export const corpusIndexAppendPublishDelayMs = (
   manifest: CorpusIndexManifest,

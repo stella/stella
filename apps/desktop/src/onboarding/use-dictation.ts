@@ -3,13 +3,24 @@ import { useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Result } from "better-result";
 
+import type { DictationCustomWord } from "@stll/api-contract/dictation-vocabulary";
 import { useMountEffect } from "@stll/ui/effects";
 
+import { isCustomWords } from "../shared/custom-words";
 import { subscribeDesktopEvent } from "../shared/desktop-events";
-import { isHoldKey } from "../shared/hold-key";
-import type { HoldKey } from "../shared/hold-key";
+import { isDictationAccess } from "../shared/dictation-access";
+import type { DictationAccess } from "../shared/dictation-access";
+import { isHoldKey, isKeyMode } from "../shared/hold-key";
+import type { HoldKey, KeyMode } from "../shared/hold-key";
+import { isLearnFromEditsState } from "../shared/learn-from-edits";
+import type {
+  LearnFromEditsChoice,
+  LearnFromEditsState,
+} from "../shared/learn-from-edits";
 import { isShortcutKeys } from "../shared/shortcut-keys";
 import type { ShortcutKeys } from "../shared/shortcut-keys";
+import { isVoicePhrases } from "../shared/voice-phrases";
+import type { VoicePhrases } from "../shared/voice-phrases";
 import { reportOnboardingFailure } from "./onboarding-telemetry";
 
 /** The parts of the native dictation snapshot (`dictation.rs`) setup shows. */
@@ -43,28 +54,39 @@ export const namedDictationFailure = (
   DICTATION_FAILURES.find((named) => named === failure) ?? null;
 
 export type DictationSnapshot = {
-  available: boolean;
+  /** Setup goes on to dictation only while it is available. */
+  access: DictationAccess;
   /** Whether the transcribed text goes through stella to the organization's
    *  AI provider before it is typed; on by default. */
   cleanup: boolean;
-  /** Whether the account has stella AI transcription; without it the
-   *  choice of where speech is transcribed is not offered. */
-  cloudAvailable: boolean;
+  /** Whether stella AI transcription can be chosen; otherwise the choice
+   *  of where speech is transcribed is not offered. */
+  cloudAccess: DictationAccess;
   /** The stella AI model the user picked; null: the region's default. */
   cloudModel: string | null;
   /** A model was stored but cannot be read: none is shown as chosen, and
    *  nothing goes to stella AI until the speaker picks one. */
   cloudModelUnreadable?: boolean | undefined;
-  /** Names and terms stella should spell the speaker's way. */
-  customWords: string[];
+  /** Names and terms stella should spell the speaker's way, each with the
+   *  forms it is misheard as. */
+  customWords: DictationCustomWord[];
   /** Where speech is transcribed. */
   destination: "cloud" | "local";
   enabled: boolean;
   failure: string | null;
   /** The key dictation listens for. */
   holdKey: HoldKey;
+  /** The phrases after which the rest of a dictation is an instruction
+   *  for cleanup. */
+  instructionPhrases: VoicePhrases;
+  /** Whether a press of the key twice keeps a dictation going. */
+  keyMode: KeyMode;
   /** Control, Option (Alt) and Space: the `combination` choice. */
   keys: ShortcutKeys;
+  /** Whether the field a dictation went into is read again to learn from
+   *  the speaker's edits, and for how many seconds at most. */
+  learnFromEdits: LearnFromEditsState;
+  learnFromEditsSeconds: number;
   model: DictationModel;
   modelBytes: number;
   phase: "idle" | "recording" | "transcribing";
@@ -73,6 +95,8 @@ export type DictationSnapshot = {
   /** Whether cleanup also gets the focused window's title. */
   shareWindowTitle: boolean;
   shortcutTaken: boolean;
+  /** The phrases that finish a hands-free dictation. */
+  stopPhrases: VoicePhrases;
   /** Whether this computer can read the text before the cursor. */
   textBeforeCursorAvailable: boolean;
 };
@@ -105,17 +129,20 @@ const isModel = (value: unknown): value is DictationModel => {
 
 const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   isRecord(value) &&
-  typeof value["available"] === "boolean" &&
+  isDictationAccess(value["access"]) &&
   typeof value["cleanup"] === "boolean" &&
-  typeof value["cloudAvailable"] === "boolean" &&
+  isDictationAccess(value["cloudAccess"]) &&
   (value["cloudModel"] === null || typeof value["cloudModel"] === "string") &&
-  Array.isArray(value["customWords"]) &&
-  value["customWords"].every((word) => typeof word === "string") &&
+  isCustomWords(value["customWords"]) &&
   (value["destination"] === "local" || value["destination"] === "cloud") &&
   typeof value["enabled"] === "boolean" &&
   (value["failure"] === null || typeof value["failure"] === "string") &&
   isHoldKey(value["holdKey"]) &&
+  isVoicePhrases(value["instructionPhrases"]) &&
+  isKeyMode(value["keyMode"]) &&
   isShortcutKeys(value["keys"]) &&
+  isLearnFromEditsState(value["learnFromEdits"]) &&
+  typeof value["learnFromEditsSeconds"] === "number" &&
   isModel(value["model"]) &&
   typeof value["modelBytes"] === "number" &&
   (value["phase"] === "idle" ||
@@ -124,6 +151,7 @@ const isDictationSnapshot = (value: unknown): value is DictationSnapshot =>
   typeof value["shareTextBeforeCursor"] === "boolean" &&
   typeof value["shareWindowTitle"] === "boolean" &&
   typeof value["shortcutTaken"] === "boolean" &&
+  isVoicePhrases(value["stopPhrases"]) &&
   typeof value["textBeforeCursorAvailable"] === "boolean";
 
 /** A model that is neither on disk nor on its way. */
@@ -154,8 +182,9 @@ export type DictationControls = {
   ) => Promise<void>;
   setCloudModel: (modelId: string) => Promise<void>;
   setShare: (piece: DictationSharedPiece, enabled: boolean) => Promise<void>;
+  setLearnFromEdits: (choice: LearnFromEditsChoice) => Promise<void>;
   /** Resolves to whether the native side stored the list. */
-  setCustomWords: (words: string[]) => Promise<boolean>;
+  setCustomWords: (words: DictationCustomWord[]) => Promise<boolean>;
 };
 
 /** What cleanup may also read, each behind its own switch. */
@@ -271,7 +300,13 @@ export const useDictation = (): DictationControls => {
     );
   };
 
-  const setCustomWords = async (words: string[]) =>
+  const setLearnFromEdits = async (choice: LearnFromEditsChoice) => {
+    await run(async () =>
+      invoke<unknown>("dictation_set_learn_from_edits", { choice }),
+    );
+  };
+
+  const setCustomWords = async (words: DictationCustomWord[]) =>
     (await run(async () =>
       invoke<unknown>("dictation_set_custom_words", { words }),
     )) !== null;
@@ -288,6 +323,7 @@ export const useDictation = (): DictationControls => {
     setCloudModel,
     setCustomWords,
     setDestination,
+    setLearnFromEdits,
     setShare,
     snapshot,
     turnOn,

@@ -2,6 +2,7 @@ import { Result } from "better-result";
 import * as v from "valibot";
 
 import { moneyExportSchema } from "@stll/api-contract/billing-money";
+import { InvoiceExportUnsupportedError } from "@stll/invoicing";
 import { withBillingRead } from "@stll/permissions";
 import { Temporal } from "@stll/time";
 
@@ -19,7 +20,6 @@ import {
   toExportRecords,
 } from "@/api/lib/billing/invoice-export-records";
 import { resourceIdSchema, workspaceParams } from "@/api/lib/custom-schema";
-import { declareAggregateMutation } from "@/api/lib/db/aggregate-mutation-declaration";
 import { holdMemberAccessOnTx } from "@/api/lib/db/member-access-hold";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { extractLangFromRequest } from "@/api/lib/locale";
@@ -73,6 +73,11 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
       realtime: noResourceSetUpdates(
         "Stores a generated export download; nothing a web view lists changes.",
       ),
+      aggregateMutation: {
+        type: "independent",
+        reason:
+          "Reads issued invoices and writes only a temporary export object and its download audit event; no matter or invoice row changes.",
+      },
     },
     async function* ({
       safeDb,
@@ -106,6 +111,9 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
             (error) =>
               new HandlerError({
                 status: 409,
+                ...(InvoiceExportUnsupportedError.is(error)
+                  ? { code: "invoice_export_advance_deduction_unsupported" }
+                  : {}),
                 message: error.message,
                 hint: "Choose another format, or export the invoices this format cannot hold separately.",
               }),
@@ -194,11 +202,5 @@ export const createInvoicesExport = (writeObject = writeS3ObjectWithRetry) =>
   );
 
 const exportInvoices = createInvoicesExport();
-
-declareAggregateMutation(exportInvoices, {
-  type: "independent",
-  reason:
-    "Reads issued invoices and writes only a temporary export object and its download audit event; no matter or invoice row changes.",
-});
 
 export default exportInvoices;

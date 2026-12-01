@@ -39,6 +39,9 @@ pub enum Cleanup {
   /// Turned off: the transcript is typed as it is.
   Off,
   Applied,
+  /// Applied by an API that refused the speaker's instructions: cleaned
+  /// without them.
+  AppliedWithoutInstructions,
   /// Refused, failed or implausible: the transcript is typed.
   Skipped,
   TimedOut,

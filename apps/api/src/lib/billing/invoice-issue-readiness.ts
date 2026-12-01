@@ -1,72 +1,286 @@
 import { panic } from "better-result";
+import { and, eq } from "drizzle-orm";
 
-import { INVOICE_ISSUE_BLOCKER } from "@stll/api-contract/billing";
-import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
-import type { InvoiceDocumentType } from "@stll/invoicing";
+import type {
+  InvoiceIssueBlocker,
+  InvoiceIssueBlockerCode,
+} from "@stll/api-contract/billing";
+import {
+  INVOICE_ISSUE_RULE_CITATIONS,
+  type InvoiceDocumentType,
+  invoiceIssueBlockers,
+  type InvoiceIssueDocument,
+  type InvoiceIssueNumbering,
+  type InvoiceIssueParty,
+  type InvoiceIssueSeller,
+} from "@stll/invoicing";
 
+import { invoiceLines, invoices, sellerProfiles } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import type { InvoiceBuyerSnapshot } from "@/api/lib/billing/invoice-prefill.logic";
+import { invoiceInMatter } from "@/api/lib/billing/invoice-scope";
 import { findDefaultNumberSeries } from "@/api/lib/billing/number-series";
 import type { SafeId } from "@/api/lib/branded-types";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
 
-/** The parts of an invoice that decide whether it can be issued. */
-type InvoiceIssueCandidate = {
+/** The seller profile columns the issue evaluator reads. */
+export const ISSUE_SELLER_COLUMNS = {
+  legalName: sellerProfiles.legalName,
+  registrationId: sellerProfiles.registrationId,
+  taxId: sellerProfiles.taxId,
+  vatId: sellerProfiles.vatId,
+  vatPayer: sellerProfiles.vatPayer,
+  registerEntry: sellerProfiles.registerEntry,
+  barRegistration: sellerProfiles.barRegistration,
+  addressLine1: sellerProfiles.addressLine1,
+  city: sellerProfiles.city,
+  country: sellerProfiles.country,
+} as const;
+
+type IssueSellerRow = Pick<
+  typeof sellerProfiles.$inferSelect,
+  keyof typeof ISSUE_SELLER_COLUMNS
+>;
+
+export const issueSellerOf = (seller: IssueSellerRow): InvoiceIssueSeller => ({
+  name: seller.legalName,
+  registrationId: seller.registrationId,
+  taxId: seller.taxId,
+  vatId: seller.vatId,
+  vatPayer: seller.vatPayer,
+  registerEntry: seller.registerEntry,
+  barRegistration: seller.barRegistration,
+  addressLine1: seller.addressLine1,
+  city: seller.city,
+  country: seller.country,
+});
+
+export const issueBuyerOf = (
+  buyer: Pick<
+    InvoiceBuyerSnapshot,
+    | "buyerName"
+    | "buyerRegistrationId"
+    | "buyerTaxId"
+    | "buyerVatId"
+    | "buyerAddressLine1"
+    | "buyerCity"
+    | "buyerCountry"
+  >,
+): InvoiceIssueParty => ({
+  name: buyer.buyerName,
+  registrationId: buyer.buyerRegistrationId,
+  taxId: buyer.buyerTaxId,
+  vatId: buyer.buyerVatId,
+  addressLine1: buyer.buyerAddressLine1,
+  city: buyer.buyerCity,
+  country: buyer.buyerCountry,
+});
+
+type IssueNumberingOptions = {
   documentType: InvoiceDocumentType;
   sellerProfileId: SafeId<"sellerProfile"> | null;
   /** A number set by hand, or kept after reverting, needs no series. */
   invoiceNumber: string | null;
+};
+
+export const readIssueNumbering = async (
+  tx: Transaction,
+  { documentType, sellerProfileId, invoiceNumber }: IssueNumberingOptions,
+): Promise<InvoiceIssueNumbering> => {
+  if (invoiceNumber !== null) {
+    return "assigned";
+  }
+  return (await findDefaultNumberSeries(tx, documentType, sellerProfileId)) ===
+    undefined
+    ? "none"
+    : "default_series";
+};
+
+/** The parts of a stored invoice that decide whether it can be issued. */
+type InvoiceIssueCandidate = IssueNumberingOptions & {
+  id: SafeId<"invoice">;
+  originalInvoiceId: SafeId<"invoice"> | null;
+  taxableSupplyDate: string | null;
   /** An invoice issued before keeps its content when it is issued again. */
   finalizedAt: Date | null;
 };
 
+type ReadInvoiceIssueBlockersOptions = {
+  organizationId: SafeId<"organization">;
+  workspaceId: SafeId<"workspace">;
+};
+
 /**
- * Everything that stops this invoice from being issued, in the order issuing
- * checks it. The one owner of these preconditions: finalizing refuses on the
- * first, and the invoice prefill reports all of them so the composer offers
- * "Issue invoice" only when issuing can succeed.
+ * Everything that stops a stored invoice from being issued, read for the
+ * `@stll/invoicing` evaluator: its seller profile, the buyer it carries, its
+ * lines' VAT treatments and the original a credit note corrects.
  */
 export const readInvoiceIssueBlockers = async (
   tx: Transaction,
   candidate: InvoiceIssueCandidate,
+  { organizationId, workspaceId }: ReadInvoiceIssueBlockersOptions,
 ): Promise<InvoiceIssueBlocker[]> => {
-  const blockers: InvoiceIssueBlocker[] = [];
-  if (candidate.sellerProfileId === null && candidate.finalizedAt === null) {
-    blockers.push(INVOICE_ISSUE_BLOCKER.sellerProfileMissing);
-  }
-  if (
-    candidate.invoiceNumber === null &&
-    (await findDefaultNumberSeries(
-      tx,
-      candidate.documentType,
-      candidate.sellerProfileId,
-    )) === undefined
-  ) {
-    blockers.push(INVOICE_ISSUE_BLOCKER.numberSeriesMissing);
-  }
-  return blockers;
+  const [seller, buyerRows, lines, originals, numbering] = await Promise.all([
+    candidate.sellerProfileId === null
+      ? undefined
+      : tx
+          .select(ISSUE_SELLER_COLUMNS)
+          .from(sellerProfiles)
+          .where(
+            and(
+              eq(sellerProfiles.id, candidate.sellerProfileId),
+              eq(sellerProfiles.organizationId, organizationId),
+            ),
+          )
+          .limit(1)
+          .then((rows) => rows.at(0)),
+    tx
+      .select({
+        buyerName: invoices.buyerName,
+        buyerRegistrationId: invoices.buyerRegistrationId,
+        buyerTaxId: invoices.buyerTaxId,
+        buyerVatId: invoices.buyerVatId,
+        buyerAddressLine1: invoices.buyerAddressLine1,
+        buyerCity: invoices.buyerCity,
+        buyerCountry: invoices.buyerCountry,
+      })
+      .from(invoices)
+      .where(eq(invoices.id, candidate.id))
+      .limit(1),
+    tx
+      .select({
+        vatTreatment: invoiceLines.vatTreatment,
+        exemptionReason: invoiceLines.exemptionReason,
+      })
+      .from(invoiceLines)
+      .innerJoin(invoices, eq(invoices.id, invoiceLines.invoiceId))
+      .where(
+        and(
+          eq(invoiceLines.invoiceId, candidate.id),
+          // Scoped through the joined invoice: a client invoice spans
+          // matters, so its lines belong to the invoice's matters.
+          invoiceInMatter(invoices, workspaceId),
+        ),
+      ),
+    candidate.originalInvoiceId === null
+      ? []
+      : tx
+          .select({
+            number: invoices.invoiceNumber,
+            issueDate: invoices.invoiceDate,
+          })
+          .from(invoices)
+          .where(
+            and(
+              eq(invoices.id, candidate.originalInvoiceId),
+              eq(invoices.organizationId, organizationId),
+            ),
+          )
+          .limit(1),
+    readIssueNumbering(tx, candidate),
+  ]);
+  const buyer =
+    buyerRows.at(0) ?? panic("The invoice being issued is locked and exists");
+  const document: InvoiceIssueDocument = {
+    documentType: candidate.documentType,
+    issuance: candidate.finalizedAt === null ? "first" : "reissue",
+    numbering,
+    seller: seller === undefined ? null : issueSellerOf(seller),
+    buyer: issueBuyerOf(buyer),
+    taxableSupplyDate: candidate.taxableSupplyDate,
+    original: originals.at(0) ?? null,
+    lines,
+  };
+  return invoiceIssueBlockers(document);
 };
 
-/** The refusal issuing answers with for a blocker. */
-export const invoiceIssueBlockerError = (
-  blocker: InvoiceIssueBlocker,
-): HandlerError => {
-  switch (blocker) {
-    case INVOICE_ISSUE_BLOCKER.sellerProfileMissing:
-      return new HandlerError({
-        status: 409,
-        code: blocker,
-        message: "The invoice has no seller profile",
-        hint: "Create a seller profile (seller-profiles.create), set its id as sellerProfileId with invoices.update, then finalize again.",
-      });
-    case INVOICE_ISSUE_BLOCKER.numberSeriesMissing:
-      return new HandlerError({
-        status: 409,
-        code: blocker,
-        message: "No default number series configured for this document type",
-        hint: "Create a number series (number-series.create) for this documentType and this seller or all sellers, set it as default, then finalize again.",
-      });
-    default:
-      blocker satisfies never;
-      return panic(`Unknown invoice issue blocker: ${String(blocker)}`);
-  }
-};
+type BlockerText = { message: string; hint: string };
+
+/** What each blocker tells an agent, naming the call that fixes it. */
+const BLOCKER_TEXT = {
+  invoice_seller_profile_missing: {
+    message: "The invoice has no seller profile",
+    hint: "Create a seller profile (seller-profiles.create), set its id as sellerProfileId with invoices.update, then finalize again.",
+  },
+  invoice_number_series_missing: {
+    message: "No default number series configured for this document type",
+    hint: "Create a number series (number-series.create) for this documentType and this seller or all sellers, set it as default, then finalize again.",
+  },
+  invoice_seller_name_missing: {
+    message: "The seller profile has no legal name",
+    hint: "Set legalName with seller-profiles.update, then finalize again.",
+  },
+  invoice_seller_address_missing: {
+    message: "The seller profile has no complete address",
+    hint: "Set addressLine1, city and country with seller-profiles.update, then finalize again.",
+  },
+  invoice_seller_registration_id_missing: {
+    message: "The seller profile has no registration ID (IČO)",
+    hint: "Set registrationId with seller-profiles.update, then finalize again.",
+  },
+  invoice_seller_tax_id_missing: {
+    message: "The seller profile has no valid tax ID (NIP)",
+    hint: "Set taxId to the seller's NIP with seller-profiles.update, then finalize again.",
+  },
+  invoice_seller_vat_id_missing: {
+    message: "The seller profile has no VAT ID",
+    hint: "Set vatId with seller-profiles.update, then finalize again.",
+  },
+  invoice_seller_register_entry_missing: {
+    message: "The seller profile has no register entry",
+    hint: "Set registerEntry (or barRegistration for an advocate) with seller-profiles.update, then finalize again.",
+  },
+  invoice_buyer_name_missing: {
+    message: "The invoice has no buyer name",
+    hint: "Set buyerName with invoices.update, or name the matter's client, then finalize again.",
+  },
+  invoice_buyer_address_missing: {
+    message: "The invoice has no complete buyer address",
+    hint: "Set buyerAddressLine1, buyerCity and buyerCountry with invoices.update, then finalize again.",
+  },
+  invoice_buyer_vat_id_missing: {
+    message: "The invoice has a reverse-charge line but no buyer VAT ID",
+    hint: "Set buyerVatId with invoices.update, then finalize again.",
+  },
+  invoice_taxable_supply_date_missing: {
+    message: "The invoice has no taxable supply date",
+    hint: "Set taxableSupplyDate with invoices.update, then finalize again.",
+  },
+  invoice_original_missing: {
+    message: "The credit note does not reference an issued original invoice",
+    hint: "Create the credit note with the originalInvoiceId of the issued invoice it corrects (invoices.create).",
+  },
+  invoice_exemption_reason_missing: {
+    message: "An exempt line has no statutory exemption basis",
+    hint: "Set exemptionReason on every exempt or non-VAT-payer line with invoices.lines.update, then finalize again.",
+  },
+} as const satisfies Record<InvoiceIssueBlockerCode, BlockerText>;
+
+const requiredBy = (blocker: InvoiceIssueBlocker) =>
+  blocker.party === "settings"
+    ? ""
+    : ` (required by ${INVOICE_ISSUE_RULE_CITATIONS[blocker.rule]})`;
+
+/**
+ * The 409 issuing answers with: the first blocker's code, message and hint,
+ * and every blocker as an issue (`party.field`, code, message), so a caller
+ * can fix all of them before finalizing again.
+ */
+export const invoiceIssueRefusal = ([first, ...rest]: readonly [
+  InvoiceIssueBlocker,
+  ...InvoiceIssueBlocker[],
+]): HandlerError =>
+  new HandlerError({
+    status: 409,
+    code: first.code,
+    message: `${BLOCKER_TEXT[first.code].message}${requiredBy(first)}`,
+    hint:
+      rest.length === 0
+        ? BLOCKER_TEXT[first.code].hint
+        : `${BLOCKER_TEXT[first.code].hint} Fix every entry of issues before finalizing again.`,
+    issues: [first, ...rest].map((blocker) => ({
+      path: `${blocker.party}.${blocker.field}`,
+      code: blocker.code,
+      message: `${BLOCKER_TEXT[blocker.code].message}${requiredBy(blocker)}`,
+    })),
+  });

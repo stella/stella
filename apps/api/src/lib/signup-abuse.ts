@@ -1,6 +1,6 @@
 import { disposableEmailBlocklistSet } from "disposable-email-domains-js";
 
-import { env } from "@/api/env";
+import { deriveSigningKey } from "@/api/lib/auth/signing-keys";
 import { normalizeRateLimitClientAddress } from "@/api/lib/client-ip";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 import type { NormalizedEmail } from "@/api/lib/email/normalized-email";
@@ -49,7 +49,7 @@ export const isDisposableEmailAddress = (email: string): boolean => {
 };
 
 const identityHash = (identity: string): string =>
-  new Bun.CryptoHasher("sha256", env.BETTER_AUTH_SECRET)
+  new Bun.CryptoHasher("sha256", deriveSigningKey("signupAbuseIdentity"))
     .update(identity)
     .digest("hex");
 

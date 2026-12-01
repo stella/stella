@@ -448,6 +448,27 @@ type ProvisionPath = Pick<
   "unit" | "section" | "sectionSuffix" | "subsection" | "letter" | "point"
 >;
 
+/**
+ * How the subdivisions of a path read printed, in the profile's terms
+ * (`odst. 2 písm. g)`): empty when the path names the whole section.
+ */
+export const renderSubdivisionCitation = (
+  { citationTerms: terms }: JurisdictionProfile,
+  path: SubdivisionPath,
+): string => {
+  const parts: string[] = [];
+  if (path.subsection !== null) {
+    parts.push(`${terms.subsection} ${path.subsection}`);
+  }
+  if (path.letter !== null) {
+    parts.push(`${terms.letter} ${path.letter})`);
+  }
+  if (path.point !== null) {
+    parts.push(`${terms.point} ${path.point}`);
+  }
+  return parts.join(" ");
+};
+
 const renderCitation = (
   profile: JurisdictionProfile,
   provision: ProvisionPath,
@@ -457,14 +478,9 @@ const renderCitation = (
   const parts = [
     `${provision.unit === "article" ? terms.article : terms.section} ${String(provision.section)}${provision.sectionSuffix ?? ""}`,
   ];
-  if (provision.subsection !== null) {
-    parts.push(`${terms.subsection} ${provision.subsection}`);
-  }
-  if (provision.letter !== null) {
-    parts.push(`${terms.letter} ${provision.letter})`);
-  }
-  if (provision.point !== null) {
-    parts.push(`${terms.point} ${provision.point}`);
+  const subdivisions = renderSubdivisionCitation(profile, provision);
+  if (subdivisions !== "") {
+    parts.push(subdivisions);
   }
   return `${parts.join(" ")} ${workIdentifier}`;
 };
@@ -600,7 +616,7 @@ const namesFurtherProvision = (
   );
 };
 
-type SubdivisionPath = {
+export type SubdivisionPath = {
   subsection: string | null;
   letter: string | null;
   point: string | null;
@@ -664,6 +680,25 @@ const readSubdivisionPath = (
     }
     cursor += match[0].length;
   }
+};
+
+/**
+ * The subdivisions written after a section number that is already read
+ * (`odst. 2 písm. g)`, `/2`, `písm. h)`), in the profile's spelling. Null
+ * when anything else is left over or a level is named twice: the text then
+ * names no single provision's path.
+ */
+export const readSectionSubdivisions = (
+  text: string,
+  profile: JurisdictionProfile,
+): SubdivisionPath | null => {
+  const normalized = normalize(text);
+  const { path, end, repeated } = readSubdivisionPath(
+    normalized,
+    0,
+    compiledFor(profile),
+  );
+  return repeated || normalized.slice(end).trim() !== "" ? null : path;
 };
 
 type ActRefusal = Extract<

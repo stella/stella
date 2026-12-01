@@ -2,8 +2,6 @@ import { panic, Result } from "better-result";
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 
 import { DECISION_DOCKET_GRAMMARS } from "@stll/api-contract/decision-docket-grammar";
-import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
-
 import {
   assemblePlKisDecision as uncheckedAssemblePlKisDecision,
   encodePlKisCursor,
@@ -29,16 +27,15 @@ import {
   plKisRawPartsOf,
   plKisSlice,
   readPlKisListing,
-} from "@/api/handlers/case-law/ingestion/adapters/pl-kis";
-import type { PlKisBuildResult } from "@/api/handlers/case-law/ingestion/adapters/pl-kis";
-import { parsePlKisDocumentHtml as uncheckedParsePlKisDocumentHtml } from "@/api/handlers/case-law/ingestion/parsers/pl-kis";
-import { toPlainTextMetadataObject } from "@/api/lib/case-law/plain-text";
+} from "@stll/case-law-adapters/pl-kis";
+import type { PlKisBuildResult } from "@stll/case-law-adapters/pl-kis";
+import { PL_KIS_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/pl-kis.metadata-urls";
 import {
   decodeSourceRawEnvelope,
   encodeSourceRawEnvelope,
   SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
   toPlainTextIngestionResult,
-} from "@/api/lib/legal-search/ingestion-types";
+} from "@stll/case-law-ingestion-core/ingestion-types";
 /**
  * pl-kis against payloads eureka.mf.gov.pl served.
  *
@@ -49,19 +46,21 @@ import {
 import type {
   IngestionResult,
   StoredRawReparseInput,
-} from "@/api/lib/legal-search/ingestion-types";
-import { rehydrateMetadataUrls } from "@/api/lib/legal-search/metadata-urls";
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { rehydrateMetadataUrls } from "@stll/case-law-ingestion-core/metadata-urls";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
+import { parsePlKisDocumentHtml as uncheckedParsePlKisDocumentHtml } from "@stll/case-law-parsers/pl-kis";
 import {
   AST_STRUCTURE_DEGRADED,
   validateAst,
-} from "@/api/lib/legal-search/parsers/validate-ast";
+} from "@stll/case-law-parsers/validate-ast";
+import { sha256Hex as legacySha256Hex } from "@stll/sha256/node";
+
+import { toPlainTextMetadataObject } from "@/api/lib/case-law/plain-text";
 import { logger } from "@/api/lib/observability/logger";
 import { isRecord } from "@/api/lib/type-guards";
-import { guardParser } from "@/api/tests/helpers/parser-reader-guard";
 import { installTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
-
-import { PL_KIS_METADATA_URL_SCHEMA } from "./pl-kis.metadata-urls";
 
 const assemblePlKisDecision = guardParser(uncheckedAssemblePlKisDecision);
 

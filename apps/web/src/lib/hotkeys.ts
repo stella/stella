@@ -1,10 +1,10 @@
 import {
   detectPlatform,
-  formatForDisplay,
   getHotkeyManager,
   matchesKeyboardEvent,
 } from "@tanstack/react-hotkeys";
 import type { HotkeyChord, IndividualKey } from "@tanstack/react-hotkeys";
+import { panic } from "better-result";
 
 import type { TranslationKey } from "@/i18n/types";
 
@@ -26,6 +26,15 @@ export const HOTKEYS = {
 } as const satisfies Record<string, HotkeyChord>;
 
 /**
+ * System-wide shortcuts stella desktop registers, at their defaults
+ * (`default_shortcut` in apps/desktop/src-tauri/src/clipboard_shortcut.rs).
+ * The cheatsheet lists them; the browser never binds them.
+ */
+export const DESKTOP_HOTKEYS = {
+  CLIPBOARD_HISTORY: "Mod+Shift+V",
+} as const satisfies Record<string, HotkeyChord>;
+
+/**
  * The cheatsheet dialog opens on `?`. `Shift+/` is intentionally NOT a
  * TanStack `HotkeyChord` (that type excludes `Shift+<punctuation>` because the
  * physical key that yields `?` is keyboard-layout dependent). We match the
@@ -42,12 +51,15 @@ export type ShortcutContext = (typeof SHORTCUT_CONTEXTS)[number];
 
 /**
  * How a shortcut is bound. `hotkey` maps to a @tanstack `HotkeyChord` (bound with
- * `useHotkey`, displayed with `formatForDisplay`); `char` is a bare produced
- * character (layout-correct, matched via `KeyboardEvent.key`).
+ * `useHotkey`, displayed with `useFormatHotkey`); `char` is a bare produced
+ * character (layout-correct, matched via `KeyboardEvent.key`); `desktop` is a
+ * chord stella desktop registers system-wide: shown with the others, never
+ * bound in the browser and not rebindable here (the desktop app owns it).
  */
 export type ShortcutBinding =
   | { readonly type: "hotkey"; readonly hotkey: HotkeyChord }
-  | { readonly type: "char"; readonly char: string };
+  | { readonly type: "char"; readonly char: string }
+  | { readonly type: "desktop"; readonly hotkey: HotkeyChord };
 
 /**
  * The exact no-argument message keys used as shortcut and category labels.
@@ -60,6 +72,7 @@ type ShortcutCategoryKey = Extract<
   | "navigation.shortcutCategories.navigation"
   | "navigation.shortcutCategories.review"
   | "navigation.shortcutCategories.help"
+  | "settings.account.security.desktopApp"
   | "common.actions"
 >;
 
@@ -69,6 +82,7 @@ export type ShortcutLabelKey = Extract<
   | "navigation.toggleSidebar"
   | "navigation.toggleChat"
   | "navigation.showShortcuts"
+  | "navigation.openClipboardHistory"
   | "common.newMatter"
   | "common.logTime"
   | "common.find"
@@ -207,6 +221,20 @@ export const SHORTCUT_GROUPS = [
     ],
   },
   {
+    categoryKey: "settings.account.security.desktopApp",
+    shortcuts: [
+      {
+        id: "desktopClipboardHistory",
+        binding: {
+          type: "desktop",
+          hotkey: DESKTOP_HOTKEYS.CLIPBOARD_HISTORY,
+        },
+        labelKey: "navigation.openClipboardHistory",
+        contexts: ["global"],
+      },
+    ],
+  },
+  {
     categoryKey: "navigation.shortcutCategories.help",
     shortcuts: [
       {
@@ -264,22 +292,28 @@ export const resolveHydrationSafeHotkeyPlatform = (
 ): HotkeyPlatform =>
   state.status === "mounted" ? state.detected : SSR_HOTKEY_PLATFORM;
 
-export const formatHotkeyForPlatform = (
-  hotkey: HotkeyChord,
-  platform: HotkeyPlatform,
-): string => formatForDisplay(hotkey, { platform });
+export type FormatHotkey = (hotkey: HotkeyChord) => string;
 
 /**
- * Format a shortcut's full, platform-correct key combo for display. Callers
- * must pass the platform returned by useHydrationSafeHotkeyPlatform().
+ * Format a shortcut's full key combo for display. Callers pass the formatter
+ * returned by useFormatHotkey().
  */
 export const formatShortcutBinding = (
   binding: ShortcutBinding,
-  platform: HotkeyPlatform,
-): string =>
-  binding.type === "hotkey"
-    ? formatHotkeyForPlatform(binding.hotkey, platform)
-    : binding.char;
+  formatHotkey: FormatHotkey,
+): string => {
+  switch (binding.type) {
+    case "hotkey":
+    case "desktop":
+      return formatHotkey(binding.hotkey);
+    case "char":
+      return binding.char;
+    default: {
+      binding satisfies never;
+      return panic(`Unhandled binding: ${String(binding)}`);
+    }
+  }
+};
 
 /**
  * Whether a keyboard event originates from a text-entry control. Global

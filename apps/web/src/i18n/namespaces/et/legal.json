@@ -128,8 +128,8 @@
       "healthDelayed": "Hilineb",
       "healthDisabled": "Välja lülitatud",
       "healthSnapshot": "Fikseeritud hetktõmmis",
-      "healthStalled": "Takerdunud",
-      "healthUnknown": "Pole kunagi käivitunud",
+      "healthStalled": "Ei uuene",
+      "healthUnknown": "Pole veel laaditud",
       "inPreparation": "Ettevalmistamisel",
       "lastSync": "Viimane sünkroonimine",
       "notCountedYet": "Veel loendamata",
@@ -176,6 +176,15 @@
       "countryMismatch": "Eemaldati filtrid, mis ei kuulu valitud riigi ({country}) juurde: {filters}.",
       "remove": "Eemalda filter {filter}",
       "showInCountry": "Kuva {filter} riigis {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Kohtupraktika uuendamine välja lülitatud",
+      "moreSourcesBehind": "{count, plural, one {ja veel # allikas} other {ja veel # allikat}}",
+      "snapshot": "Kohtupraktika fikseeritud hetktõmmisest",
+      "sourcesBehind": "Ajakohastamata allikad",
+      "unknown": "Kohtupraktika uuendamise aeg teadmata",
+      "updated": "Kohtupraktika uuendatud {time}"
     },
     "languages": {
       "count": "{count, plural, one {# keel} other {# keelt}}",
@@ -336,8 +345,6 @@
       "abstract": "Kokkuvõte",
       "appealReviews": {
         "conflict": "Läbivaatamise andmed on puudulikud või vastuolulised. Läbivaatamise tulemust tuleb kontrollida.",
-        "corpusOnly": "Olemasolevast korpusest ei leitud seda lahendit läbivaatavat lahendit. See ei tõenda, et edasikaebust ei ole esitatud.",
-        "noneFound": "Läbivaatavat lahendit ei leitud",
         "overturned": "Tühistatud või muudetud",
         "partly": "Osaliselt tühistatud",
         "reviewedBy": "Läbivaatavad lahendid",

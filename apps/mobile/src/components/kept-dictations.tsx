@@ -8,10 +8,7 @@ import { applyLearnedFixes } from "@stll/transcript/corrections";
 import { respell } from "@stll/transcript/spelling";
 import { useExternalSyncEffect } from "@stll/ui/effects";
 
-import {
-  finalText,
-  transcribePiece,
-} from "@/components/dictation-transcription";
+import { transcribePiece } from "@/components/dictation-transcription";
 import { epochMilliseconds } from "@/connection/clock";
 import type { AccessTokenSource } from "@/connection/session";
 import { useSession } from "@/connection/session-provider";
@@ -25,7 +22,7 @@ import {
   removeKeptRecording,
   updateKeptDictation,
 } from "@/native/kept-dictation-files";
-import { readMatterVocabulary } from "@/state/dictation";
+import { finalText, readMatterVocabulary } from "@/state/dictation";
 import { joinChunks } from "@/state/dictation-chunks";
 import {
   recordingsToTranscribe,
@@ -194,15 +191,27 @@ const retryKept = async (
   if (joined === "") {
     return { type: "silent" };
   }
+  const session = source.session();
+  // How citations are written is the person's choice now, as their learned
+  // fixes are; a choice the phone cannot read leaves them as dictated.
+  const citations =
+    session === undefined
+      ? "as-dictated"
+      : (await readDictationChoice(deviceAccountStore, session)).match({
+          ok: (preferences) => preferences.citations,
+          err: () => "as-dictated" as const,
+        });
   const text = await finalText({
+    fetch,
     source,
     cleanup: kept.cleanup,
     style: kept.style,
     translateTo: kept.translateTo,
+    citations,
+    spoken: [kept.locale],
     joined,
     locale: kept.locale,
   });
-  const session = source.session();
   // Fixes the phone cannot read are not applied; the text stays as heard.
   const learned =
     session === undefined

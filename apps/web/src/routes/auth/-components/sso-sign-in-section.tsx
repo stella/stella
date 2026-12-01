@@ -4,7 +4,10 @@ import { queryOptions, useQuery } from "@tanstack/react-query";
 import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
-import { isSsoCallbackErrorCode } from "@stll/api-contract/sso";
+import {
+  isSsoCallbackErrorCode,
+  ssoSignInReturnUrls,
+} from "@stll/api-contract/sso";
 import type {
   PublicSsoProviderOption,
   SsoCallbackErrorCode,
@@ -34,6 +37,7 @@ const SSO_ERROR_KEYS = {
   sso_account_link_unavailable: "auth.sso.errors.accountLinkUnavailable",
   sso_provider_replaced: "auth.sso.errors.providerReplaced",
   sso_nonce_mismatch: "auth.sso.errors.signInFailed",
+  sso_browser_mismatch: "auth.sso.errors.browserMismatch",
   sso_sign_in_failed: "auth.sso.errors.signInFailed",
 } as const satisfies Record<SsoCallbackErrorCode, string>;
 
@@ -111,14 +115,14 @@ export const SsoSignInSection = ({
   ) => {
     setBusy(true);
     setLookupError(null);
-    const origin = window.location.origin;
-    const callbackURL = `${origin}${redirectTo.startsWith("/") ? redirectTo : "/"}`;
-    const errorCallbackURL = `${origin}/auth?redirectTo=${encodeURIComponent(redirectTo)}`;
     const result = await startSsoSignInRedirect({
       providerId: provider.providerId,
       protocol: provider.protocol,
-      callbackURL,
-      errorCallbackURL,
+      ...ssoSignInReturnUrls({
+        origin: window.location.origin,
+        providerId: provider.providerId,
+        redirectTo,
+      }),
       ...(loginHint !== undefined ? { loginHint } : {}),
     });
     if (result.isErr()) {

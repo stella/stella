@@ -15,6 +15,7 @@ import {
 import {
   createOnlineTableGate,
   declaresOnlineBuild,
+  validateConstraint,
   validateOnlineConstraints,
 } from "./online-ddl";
 import type { PolicyDefinition } from "./online-ddl";
@@ -54,6 +55,8 @@ const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
 const PROBE_COLUMN = "online_ddl_probe";
 const ENTITY_TABLE = "online_ddl_entities";
 const RETRY_MS = 2;
+/** Below the lock ladder's first request, so the hold budget cancels first. */
+const HOLD_BUDGET_MS = 50;
 
 type Contention = "writer" | "maintenance";
 
@@ -624,6 +627,84 @@ describe.skipIf(!enabled)("online lock-taking steps under contention", () => {
         >`SELECT convalidated AS validated FROM pg_constraint WHERE conname = ${constraintName}`;
         expect(validated.at(0)?.validated, constraintName).toBe(true);
       }
+    });
+  }, 60_000);
+
+  // timeout: creating the scratch database and its fixture schema outlasts the default budget.
+  test("a foreign key validation that lifts forced row security past its hold budget rolls back with FORCE in place and defers", async () => {
+    await withScratch(async (scratch) => {
+      const clients = "online_ddl_hold_clients";
+      const bills = "online_ddl_hold_bills";
+      const constraint = {
+        tableName: bills,
+        constraintName: "online_ddl_hold_bills_client_fk",
+      };
+      // The owner's policy hides every client, so only the lifted validation
+      // sees the bill's client.
+      for (const statement of [
+        `CREATE TABLE public.${clients} (id integer PRIMARY KEY)`,
+        `CREATE TABLE public.${bills} (id integer PRIMARY KEY, client_id integer)`,
+        `INSERT INTO public.${clients} VALUES (1)`,
+        `INSERT INTO public.${bills} VALUES (1, 1)`,
+        `ALTER TABLE public.${clients} ENABLE ROW LEVEL SECURITY`,
+        `ALTER TABLE public.${clients} FORCE ROW LEVEL SECURITY`,
+        `CREATE POLICY ${clients}_hidden ON public.${clients} USING (false)`,
+        `ALTER TABLE public.${bills} ADD CONSTRAINT ${constraint.constraintName} FOREIGN KEY (client_id) REFERENCES public.${clients} (id) NOT VALID`,
+      ]) {
+        await scratch.owner.unsafe(statement);
+      }
+      // The migrating login neither is a superuser nor bypasses row security.
+      expect(
+        await validateConstraint(scratch.connection, constraint),
+      ).toMatchObject({ tableName: clients, lockQueue: "blocks_writers" });
+      const run = async (gate: OnlineIndexGateOptions) =>
+        await validateOnlineConstraints({
+          connection: scratch.connection,
+          tables: createOnlineTableGate({
+            connection: scratch.connection,
+            gate,
+            reserveObserver: scratch.reserveObserver,
+          }),
+          constraints: [constraint],
+        });
+      const readState = async () =>
+        (
+          await scratch.owner<{ forced: boolean; validated: boolean }[]>`
+            SELECT
+              (SELECT relforcerowsecurity FROM pg_class WHERE oid = ${`public.${clients}`}::regclass) AS forced,
+              (SELECT convalidated FROM pg_constraint WHERE conname = ${constraint.constraintName}) AS validated`
+        ).at(0);
+
+      // With FORCE lifted and the client table held, the validation waits
+      // on the bills table until the hold budget cancels it.
+      await contend(scratch, bills, "maintenance");
+      scratch.executed.length = 0;
+      try {
+        expect(
+          await run({
+            ...healthyGate(scratch),
+            config: { ...gateConfig(600_000), longHolderMs: HOLD_BUDGET_MS },
+          }),
+        ).toEqual({
+          type: "deferred",
+          step: constraint.constraintName,
+          retryAfterMs: RETRY_MS,
+        });
+      } finally {
+        await scratch.blocker`COMMIT`;
+      }
+      // Cancelled by the hold budget, not retried by the lock ladder.
+      expect(
+        scratch.executed.filter((statement) => statement.startsWith("DO ")),
+      ).toHaveLength(1);
+      expect(await readState()).toEqual({ forced: true, validated: false });
+      const budgets = await scratch.builder<
+        { lock: string; statement: string }[]
+      >`SELECT current_setting('lock_timeout') AS lock, current_setting('statement_timeout') AS statement`;
+      expect(budgets.at(0)).toEqual({ lock: "1s", statement: "0" });
+
+      expect(await run(healthyGate(scratch))).toEqual({ type: "complete" });
+      expect(await readState()).toEqual({ forced: true, validated: true });
     });
   }, 60_000);
 

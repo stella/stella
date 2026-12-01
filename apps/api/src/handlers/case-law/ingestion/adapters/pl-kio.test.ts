@@ -8,9 +8,15 @@ import { Result } from "better-result";
  */
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
+import { buildPlDecision } from "@stll/case-law-adapters/pl-courts";
+import {
+  decodeSourceRawEnvelope,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import { guardParser } from "@stll/case-law-parsers/parser-reader-guard";
 import { sha256Hex as hashContent } from "@stll/sha256/node";
 
-import { buildPlDecision } from "@/api/handlers/case-law/ingestion/adapters/pl-courts";
 import {
   assemblePlKioDecision as uncheckedAssemblePlKioDecision,
   encodePlKioCursor,
@@ -30,12 +36,6 @@ import {
   fitsDecisionSearchCandidateRow,
   sanitizeResult,
 } from "@/api/lib/legal-search/ingestion-normalization";
-import {
-  decodeSourceRawEnvelope,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-} from "@/api/lib/legal-search/ingestion-types";
-import type { IngestionResult } from "@/api/lib/legal-search/ingestion-types";
-import { guardParser } from "@/api/tests/helpers/parser-reader-guard";
 import { createTestFetch } from "@/api/tests/helpers/test-fetch";
 import { asFetchMock } from "@/api/tests/helpers/test-tool-set";
 
@@ -835,7 +835,7 @@ describe("walking a month", () => {
     const seen = await stubPublisher({ listingStatus: 503 });
     const page = await plKioAdapter.fetchPage("2025-09:0+0", {});
     expect(Result.isError(page)).toBe(true);
-    expect(listingRequests(seen)).toHaveLength(3);
+    expect(listingRequests(seen)).toHaveLength(6);
   });
 
   test("a page yielding fewer rows than its count promises fails rather than advancing", async () => {
@@ -1083,7 +1083,7 @@ describe("walking a month", () => {
         if (url.endsWith("/Home/Details/30306")) {
           return html(courtless);
         }
-        return url.includes("/Home/Details/") ? html(plain) : html("");
+        return url.includes("/Home/Details/") ? html(plain) : html("<p>ok</p>");
       }),
     );
 
@@ -1153,7 +1153,7 @@ describe("walking the tail past the present month", () => {
         }
         return url.includes("/Home/Details/")
           ? html(await fixtureText("pl-kio-detail-13694.html"))
-          : html("");
+          : html("<p>ok</p>");
       }),
     );
     return seen;

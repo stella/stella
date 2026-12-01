@@ -18,6 +18,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { useFormatter } from "@/i18n/formatting-context";
 import { detached } from "@/lib/detached";
 import { MEDIUM_DATE_FORMAT } from "@/lib/relative-time";
+import { RATE_OWNER_SCOPE } from "@/lib/workspaces/queries/rate-owner";
 import { MatterApprovalView } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/matter-approval-view";
 import { PersonalTimesheetDay } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/personal-timesheet-day";
 
@@ -31,14 +32,12 @@ import {
 const route = getRouteApi("/_protected/workspaces/$workspaceId/timesheets");
 
 const RateManagementDialog = lazy(async () => {
-  const module =
-    await import("@/routes/_protected.workspaces/$workspaceId/-components/billing/rate-management-dialog");
+  const module = await import("@/components/billing/rate-management-dialog");
   return { default: module.RateManagementDialog };
 });
 
 const BillingCodesDialog = lazy(async () => {
-  const module =
-    await import("@/routes/_protected.workspaces/$workspaceId/-components/billing/billing-codes-dialog");
+  const module = await import("@/components/billing/billing-codes-dialog");
   return { default: module.BillingCodesDialog };
 });
 
@@ -189,14 +188,14 @@ export function TimesheetsPage() {
             <RateManagementDialog
               onOpenChange={setRateDialogOpen}
               open
-              workspaceId={workspaceId}
+              owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
             />
           )}
           {codesDialogOpen && (
             <BillingCodesDialog
               onOpenChange={setCodesDialogOpen}
               open
-              workspaceId={workspaceId}
+              owner={{ scope: RATE_OWNER_SCOPE.MATTER, workspaceId }}
             />
           )}
         </Suspense>

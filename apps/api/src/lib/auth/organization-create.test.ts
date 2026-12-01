@@ -80,14 +80,25 @@ const creationFixture = () => {
         },
       }),
       update: () => ({
-        set: (result: Pick<Receipt, "organizationId" | "name" | "slug">) => ({
+        // The completion is a replay write: each column is set through a
+        // CASE expression bound to its value, and the predicate adds the
+        // distinctness check after the account and key.
+        set: (assignments: Record<string, SQL>) => ({
           where: async (condition: SQL) => {
-            const key = matchingKey(condition);
-            const receipt = receipts.get(key);
+            const dialect = new PgDialect();
+            const { params } = dialect.sqlToQuery(condition);
+            expect(params.slice(0, 2)).toEqual([USER_ID, REQUEST_KEY]);
+            const receipt = receipts.get(REQUEST_KEY);
             if (receipt === undefined) {
               panic("Completion requires a claimed receipt");
             }
-            receipts.set(key, { ...receipt, ...result });
+            const completed = Object.fromEntries(
+              Object.entries(assignments).map(([column, assignment]) => [
+                column,
+                dialect.sqlToQuery(assignment).params.at(0),
+              ]),
+            );
+            receipts.set(REQUEST_KEY, { ...receipt, ...completed });
           },
         }),
       }),

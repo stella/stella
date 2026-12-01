@@ -23,6 +23,9 @@ export const desktopPresence = p.pgTable(
     desktopId: p.uuid("desktop_id").notNull(),
     version: p.varchar({ length: 64 }).notNull(),
     protocol: p.integer().notNull(),
+    // The computer's name as the desktop reported it; null until a desktop
+    // that reports one connects.
+    deviceName: p.varchar("device_name", { length: 64 }),
     lastSeenAt: timestamptz("last_seen_at").notNull().defaultNow(),
   },
   (table) => [

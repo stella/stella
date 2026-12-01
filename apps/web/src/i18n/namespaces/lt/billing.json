@@ -75,7 +75,10 @@
       "manageCodes": "Tvarkyti kodus",
       "noCodesYet": "Nėra atsiskaitymo kodų",
       "task": "Užduotis",
-      "taskCode": "Užduoties kodas"
+      "taskCode": "Užduoties kodas",
+      "teamCodeHint": "Komandos kodas. Jį galite pakeisti atsiskaitymo nustatymuose.",
+      "teamCodes": "Komandos atsiskaitymo kodai",
+      "teamCodesDescription": "Siūlomi kiekvienoje byloje šalia jos pačios kodų."
     },
     "decimalHours": "({hours}val.)",
     "deleteSelected": "Ištrinti pasirinktus",
@@ -192,9 +195,45 @@
     "invoiceNarrativePlaceholder": "Klientui skirtas aprašymas (neprivaloma)",
     "invoices": {
       "addEntries": "Pridėti įrašus",
+      "advance": {
+        "create": "Sukurti išankstinę sąskaitą",
+        "description": "Juodraštyje yra viena eilutė pagal bylos PVM tarifą. Peržiūrėkite ją prieš užbaigdami.",
+        "fillIn": "Įveskite aprašymą ir sumą"
+      },
+      "allDocuments": "Visi dokumentų tipai",
       "confirmDelete": "Tai visam laikui ištrins šią sąskaitos juodraštį ir atsies visus įrašus. Šio veiksmo negalima atšaukti.",
       "confirmVoid": "Panaikinus šią sąskaitą, bus atsieti visi laiko įrašai ir išlaidos, grąžinant juos į ankstesnę būseną.",
       "createInvoice": "Sukurti sąskaitą",
+      "credit": {
+        "amount": "Dalis sumos",
+        "amountTooHigh": "Daugiausia {amount}",
+        "chooseLine": "Pasirinkite bent vieną kredituojamą eilutę",
+        "create": "Sukurti kreditinę sąskaitą",
+        "description": "Išrašius kreditinę sąskaitą, už visa suma kredituotos eilutės darbą vėl galima išrašyti sąskaitą. Kredituojant dalį sumos darbas lieka įtrauktas į sąskaitą.",
+        "full": "Visa suma",
+        "none": "Nekredituoti"
+      },
+      "creditFor": "Kreditinė sąskaita sąskaitai {invoiceNumber}",
+      "creditNotes": "Kreditinės sąskaitos",
+      "creditedInFull": "Kredituota visa suma",
+      "deduction": {
+        "advanceDeducted": "Šį avansą įskaito sąskaita. Pirmiausia anuliuokite tą sąskaitą arba pašalinkite įskaitymą iš jos juodraščio.",
+        "advanceMeta": "Išrašyta {date} · apmokėta {paid} · įskaityta kitur {deducted}",
+        "amountDue": "Mokėtina atskaičius avansus: {amount}",
+        "amountTooHigh": "Galima įskaityti ne daugiau kaip {amount}",
+        "deduct": "Įskaityti",
+        "deductAdvance": "Įskaityti avansą",
+        "deductedAdvances": "Įskaityti avansai",
+        "deductedBy": "Įskaityta sąskaitose",
+        "description": "Apmokėti avansai, kuriuos tas pats pardavėjas išrašė šiam klientui valiuta {currency}. Kiekvienas įskaitymas atima avanse nurodytą PVM.",
+        "exportUnsupported": "Šis formatas negali perteikti avansų įskaitymų. Eksportuokite sąskaitą ISDOC arba UBL formatu arba atsisiųskite PDF.",
+        "none": "Neliko nė vieno apmokėto avanso, kurį būtų galima įskaityti.",
+        "refused": "Avanso įskaitymas atmestas. Patikrinkite sumas, sąskaitos pardavėją ir valiutą.",
+        "save": "Išsaugoti įskaitymus",
+        "skip": "Neįskaityti",
+        "title": "Įskaityti apmokėtus avansus",
+        "tooMany": "Apmokėtų avansų yra daugiau, nei rodo šis langas."
+      },
       "dueDate": "Mokėjimo terminas",
       "editInvoice": "Redaguoti sąskaitą",
       "export": {
@@ -204,6 +243,7 @@
         "exporting": "Ruošiamas eksportas…",
         "isdoc": "ISDOC el. sąskaita (ABRA Gen ir kt.)",
         "ksefFa3": "KSeF el. sąskaita FA(3) (XML)",
+        "peppolSk": "Peppol (Slovakija)",
         "spreadsheets": "Skaičiuoklės",
         "xlsx": "Sąskaitos (XLSX)",
         "xlsxLines": "Sąskaitų eilutės (XLSX)"
@@ -212,6 +252,7 @@
       "invoiceDate": "Sąskaitos data",
       "invoiceDetail": "Sąskaitos detalės",
       "invoiceNumber": "Sąskaitos numeris",
+      "issueCreditNote": "Išrašyti kreditinę sąskaitą",
       "lineOverrides": {
         "editedRecorded": "Pakeista · užregistruota: {description}, {quantity} × {rate}",
         "quantity": "Kiekis",
@@ -220,6 +261,7 @@
       "linkedExpenses": "Susietos išlaidos",
       "linkedTimeEntries": "Susieti laiko įrašai",
       "markSent": "Pažymėti kaip išsiųstą",
+      "newAdvance": "Nauja išankstinė sąskaita",
       "noEntries": "Nėra įrašų, susietų su šia sąskaita",
       "noInvoices": "Sąskaitų dar nėra",
       "paidAt": "Apmokėta",
@@ -351,6 +393,7 @@
     },
     "rates": {
       "addRate": "Pridėti įkainį",
+      "createRateCard": "Sukurti įkainių sąrašą",
       "createRateTable": "Sukurti įkainių lentelę",
       "defaultRate": "Numatytasis įkainis",
       "deleteRateTable": "Ištrinti įkainių lentelę",
@@ -358,16 +401,30 @@
       "effectiveFrom": "Galioja nuo",
       "effectiveRateRequired": "Šiai bylai, asmeniui ir datai nenustatytas galiojantis įkainis. Pridėkite įkainį arba registruokite laiką kaip neapmokestinamą.",
       "effectiveTo": "Galioja iki",
+      "fallback": {
+        "client": "Ši byla neturi savo įkainių lentelės. Jos laikas įkainojamas pagal kliento įkainių sąrašą ({clientCard}).",
+        "clientAndTeam": "Ši byla neturi savo įkainių lentelės. Jos laikas įkainojamas pagal kliento įkainių sąrašą ({clientCard}), o paskui pagal komandos įkainių sąrašą ({teamCard}).",
+        "none": "Ši byla neturi įkainių lentelės, o įkainių sąrašo neturi nei jos klientas, nei komanda. Kad laikas būtų įkainotas, sukurkite įkainių lentelę.",
+        "team": "Ši byla neturi savo įkainių lentelės. Jos laikas įkainojamas pagal komandos įkainių sąrašą ({teamCard})."
+      },
+      "firstCardIsDefault": "Pirmasis įkainių sąrašas yra numatytasis.",
       "firstTableIsDefault": "Pirmoji bylos įkainių lentelė yra numatytoji.",
       "hourlyRate": "Valandinis įkainis",
       "logNonBillable": "Registruoti kaip neapmokestinamą",
+      "manageRateCards": "Tvarkyti įkainių sąrašus",
+      "noRateCards": "Įkainių sąrašų dar nėra",
       "noRateEntries": "Įkainių įrašų dar nėra",
       "noRateFound": "Įkainis nesukonfigūruotas",
       "noRateTables": "Įkainių lentelių dar nėra",
       "ongoing": "Tęsiamas",
       "onlyDefaultApplies": "Taikomi tik numatytosios bylos lentelės įkainiai.",
+      "onlyDefaultCardApplies": "Taikomi tik numatytojo įkainių sąrašo įkainiai.",
       "override": "Nepaisyti",
       "perHour": "/val.",
+      "rateCard": "Įkainių sąrašas",
+      "rateCardNoLongerAvailable": "Šis įkainių sąrašas nebepasiekiamas. Grįžkite ir pasirinkite kitą sąrašą.",
+      "rateCardSectionDescription": "Įkainiai byloms be savos įkainių lentelės ir atsiskaitymo kodai, kuriuos gali naudoti kiekviena byla.",
+      "rateCards": "Įkainių sąrašai",
       "rateCount": "{count, plural, one {# įkainis} few {# įkainiai} many {# įkainio} other {# įkainių}}",
       "rateEntries": "Įkainių įrašai",
       "rateResolved": "Įkainis nustatytas",
@@ -375,6 +432,11 @@
       "rateTables": "Įkainių lentelės",
       "rates": "Įkainiai",
       "setAsDefault": "Nustatyti kaip numatytąjį",
+      "source": {
+        "client": "Iš kliento įkainių sąrašo",
+        "matter": "Iš bylos įkainių lentelės",
+        "organization": "Iš komandos įkainių sąrašo"
+      },
       "tableNamePlaceholder": "pvz. Standartinis 2025"
     },
     "revertToDraft": "Grąžinti į juodraštį",

@@ -14,8 +14,10 @@ import {
   caseLawDecisions,
   caseLawSources,
   corpusIndexGenerations,
+  corpusIndexGroupEnrollments,
   corpusIndexProjectionIntents,
   corpusIndexProjectionStates,
+  corpusIndexRouteProofs,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
 import { toSafeId } from "@/api/lib/branded-types";
@@ -209,12 +211,50 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
         if (step.isErr() || page > 50) {
           panic(`Route census failed on ${indexId}`);
         }
-        if (step.value.type === "proven") {
+        if (step.value.advance.type === "proven") {
           break;
         }
       }
     }
   };
+
+  /**
+   * Make the generation's route proofs (or the one of `indexId`) as old as a
+   * pass started `hours` ago would leave them, and its group attestations
+   * older still, as they were when those passes ran: nothing revoked, only
+   * aged.
+   */
+  const ageProofs = async (
+    generation: FlipGeneration,
+    hours: number,
+    indexId?: string,
+  ) =>
+    await runInTransaction(async (tx) => {
+      await tx
+        .update(corpusIndexGroupEnrollments)
+        .set({
+          attestedAt: sql`clock_timestamp() - make_interval(hours => ${hours + 1})`,
+        })
+        .where(
+          and(
+            eq(corpusIndexGroupEnrollments.generation, generation),
+            eq(corpusIndexGroupEnrollments.provisioningStatus, "attested"),
+          ),
+        );
+      await tx
+        .update(corpusIndexRouteProofs)
+        .set({
+          provenPassStartedAt: sql`clock_timestamp() - make_interval(hours => ${hours})`,
+        })
+        .where(
+          and(
+            eq(corpusIndexRouteProofs.generation, generation),
+            indexId === undefined
+              ? undefined
+              : eq(corpusIndexRouteProofs.indexId, indexId),
+          ),
+        );
+    });
 
   /** Walk the generation's seeding pass to its end. */
   const seedRoutes = async (generation: FlipGeneration) => {
@@ -412,6 +452,7 @@ export const createCorpusFlipFixture = (runInTransaction: Runner) => {
     register,
     attestGroups,
     proveRoutes,
+    ageProofs,
     seedRoutes,
     seedShown,
     seedErased,

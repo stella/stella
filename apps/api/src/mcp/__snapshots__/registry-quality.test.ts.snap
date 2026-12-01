@@ -2668,6 +2668,119 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
     }
   },
   {
+    "name": "reformat_into_template",
+    "scope": "stella:documents_write",
+    "additionalScopes": [
+      "stella:templates",
+      "stella:read"
+    ],
+    "access": "write",
+    "annotationReasons": {
+      "readOnlyHint": "Reformat into template changes state or starts stateful work.",
+      "destructiveHint": "Reformat into template is additive and does not overwrite or remove existing state.",
+      "openWorldHint": "Reformat into template is confined to the private workspace or a bounded computation."
+    },
+    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings.",
+    "annotations": {
+      "title": "Reformat into template",
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "entity_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Document entity ID to reformat"
+        },
+        "version_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Reformat this version instead of the current one"
+        },
+        "template_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Template ID from list_templates; omit to use the organisation's template tagged \\"house-style\\" that fits the document"
+        },
+        "numbering": {
+          "enum": [
+            "keep_source",
+            "house_scheme"
+          ],
+          "type": "string",
+          "description": "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme"
+        },
+        "accept_suggested_decisions": {
+          "type": "boolean",
+          "description": "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text"
+        },
+        "ask_role_questions": {
+          "type": "boolean",
+          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+        },
+        "role_decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block_id": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "blockId of a role question"
+              },
+              "role": {
+                "enum": [
+                  "title",
+                  "party",
+                  "recital",
+                  "articleHeading",
+                  "clause1",
+                  "clause2",
+                  "clause3",
+                  "letter",
+                  "roman",
+                  "bullet",
+                  "continuation",
+                  "signature",
+                  "annexList",
+                  "annexHeading",
+                  "heading",
+                  "body"
+                ],
+                "type": "string",
+                "description": "One of the roles the question offered"
+              }
+            },
+            "required": [
+              "block_id",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 500,
+          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+        },
+        "tracked_changes": {
+          "enum": [
+            "keep",
+            "accept",
+            "reject"
+          ],
+          "type": "string",
+          "description": "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+        }
+      }
+    }
+  },
+  {
     "name": "list_documents",
     "scope": "stella:read",
     "access": "read",
@@ -6792,7 +6905,7 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
       "openWorldHint": "Resolve billing rate is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "Resolve an effective hourly rate from the matter's default table for the date: user+activity > role+activity > activity > user > role > table default. Returns integer minor-unit rate and currency, or nulls if none applies.",
+    "description": "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: user+activity > role+activity > activity > user > role > default. Returns minor-unit rate, currency, source, or nulls.",
     "annotations": {
       "title": "Resolve billing rate",
       "destructiveHint": false,
@@ -6863,6 +6976,15 @@ exports[`MCP registry quality (advanced surface) tool surface snapshot (name, sc
           "type": "string",
           "format": "uuid",
           "description": "Invoice ID to read in detail"
+        },
+        "document_type": {
+          "enum": [
+            "invoice",
+            "advance",
+            "credit_note"
+          ],
+          "type": "string",
+          "description": "List only this document type"
         },
         "limit": {
           "type": "integer",
@@ -10497,6 +10619,119 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
     }
   },
   {
+    "name": "reformat_into_template",
+    "scope": "stella:documents_write",
+    "additionalScopes": [
+      "stella:templates",
+      "stella:read"
+    ],
+    "access": "write",
+    "annotationReasons": {
+      "readOnlyHint": "Reformat into template changes state or starts stateful work.",
+      "destructiveHint": "Reformat into template is additive and does not overwrite or remove existing state.",
+      "openWorldHint": "Reformat into template is confined to the private workspace or a bounded computation."
+    },
+    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \\"house-style\\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings.",
+    "annotations": {
+      "title": "Reformat into template",
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "inputSchema": {
+      "type": "object",
+      "required": [
+        "entity_id"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "entity_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Document entity ID to reformat"
+        },
+        "version_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Reformat this version instead of the current one"
+        },
+        "template_id": {
+          "type": "string",
+          "format": "uuid",
+          "description": "Template ID from list_templates; omit to use the organisation's template tagged \\"house-style\\" that fits the document"
+        },
+        "numbering": {
+          "enum": [
+            "keep_source",
+            "house_scheme"
+          ],
+          "type": "string",
+          "description": "keep_source (default) keeps every number the document shows; house_scheme renumbers in the template's scheme"
+        },
+        "accept_suggested_decisions": {
+          "type": "boolean",
+          "description": "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text"
+        },
+        "ask_role_questions": {
+          "type": "boolean",
+          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+        },
+        "role_decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block_id": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "blockId of a role question"
+              },
+              "role": {
+                "enum": [
+                  "title",
+                  "party",
+                  "recital",
+                  "articleHeading",
+                  "clause1",
+                  "clause2",
+                  "clause3",
+                  "letter",
+                  "roman",
+                  "bullet",
+                  "continuation",
+                  "signature",
+                  "annexList",
+                  "annexHeading",
+                  "heading",
+                  "body"
+                ],
+                "type": "string",
+                "description": "One of the roles the question offered"
+              }
+            },
+            "required": [
+              "block_id",
+              "role"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 500,
+          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+        },
+        "tracked_changes": {
+          "enum": [
+            "keep",
+            "accept",
+            "reject"
+          ],
+          "type": "string",
+          "description": "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
+        }
+      }
+    }
+  },
+  {
     "name": "list_documents",
     "scope": "stella:read",
     "access": "read",
@@ -14621,7 +14856,7 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
       "openWorldHint": "Resolve billing rate is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "Resolve an effective hourly rate from the matter's default table for the date: user+activity > role+activity > activity > user > role > table default. Returns integer minor-unit rate and currency, or nulls if none applies.",
+    "description": "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: user+activity > role+activity > activity > user > role > default. Returns minor-unit rate, currency, source, or nulls.",
     "annotations": {
       "title": "Resolve billing rate",
       "destructiveHint": false,
@@ -14692,6 +14927,15 @@ exports[`MCP registry quality (default surface) tool surface snapshot (name, sco
           "type": "string",
           "format": "uuid",
           "description": "Invoice ID to read in detail"
+        },
+        "document_type": {
+          "enum": [
+            "invoice",
+            "advance",
+            "credit_note"
+          ],
+          "type": "string",
+          "description": "List only this document type"
         },
         "limit": {
           "type": "integer",
@@ -18672,7 +18916,7 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
       "openWorldHint": "Resolve billing rate is confined to the private workspace or a bounded computation."
     },
     "feature": "FEATURE_TIME_BILLING",
-    "description": "Resolve an effective hourly rate from the matter's default table for the date: user+activity > role+activity > activity > user > role > table default. Returns integer minor-unit rate and currency, or nulls if none applies.",
+    "description": "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: user+activity > role+activity > activity > user > role > default. Returns minor-unit rate, currency, source, or nulls.",
     "annotations": {
       "title": "Resolve billing rate",
       "destructiveHint": false,
@@ -18743,6 +18987,15 @@ exports[`MCP registry quality (anonymized surface) tool surface snapshot (name, 
           "type": "string",
           "format": "uuid",
           "description": "Invoice ID to read in detail"
+        },
+        "document_type": {
+          "enum": [
+            "invoice",
+            "advance",
+            "credit_note"
+          ],
+          "type": "string",
+          "description": "List only this document type"
         },
         "limit": {
           "type": "integer",

@@ -22,6 +22,10 @@ import {
   indexedAccessPaths,
   scanOccurrences,
 } from "@/api/tests/query-plans/plan-walker";
+import {
+  scaleTableToProfile,
+  SYNTHETIC_SCALE_PROFILE,
+} from "@/api/tests/query-plans/scale-profile";
 import { vacuumUntilAllVisible } from "@/api/tests/query-plans/visibility";
 
 const enabled = process.env["STELLA_RUN_POSTGRES_TESTS"] === "true";
@@ -121,7 +125,14 @@ describe.skipIf(!enabled)("published court walks (postgres)", () => {
             read: (transaction: CaseLawPublicReadTransaction) => Promise<T>,
           ) => await read(tx),
         );
-        for (const decisions of [1000, 10_000]) {
+        // Measured statistics at two sizes, then production's: the walk must
+        // seek the published index whatever the planner believes about the
+        // table, or it walks the court index across every country's courts.
+        for (const { decisions, statistics } of [
+          { decisions: 1000, statistics: "measured" },
+          { decisions: 10_000, statistics: "measured" },
+          { decisions: 10_000, statistics: "production" },
+        ] as const) {
           await db.execute(sql`TRUNCATE ${schema}.case_law_decisions`);
           // Hidden courts precede the published names and make a heap-filtered
           // loose scan inspect excluded rows before reaching its first court.
@@ -138,6 +149,12 @@ describe.skipIf(!enabled)("published court walks (postgres)", () => {
             CROSS JOIN (VALUES ('published'), ('redacted'), ('listing-only')) statuses(status)`);
           await vacuumUntilAllVisible({ db, table: "case_law_decisions" });
           await db.execute(sql`ANALYZE case_law_sources`);
+          if (statistics === "production") {
+            await scaleTableToProfile(db, "case_law_decisions", {
+              tables: SYNTHETIC_SCALE_PROFILE.tables,
+              attributes: SYNTHETIC_SCALE_PROFILE.attributes,
+            });
+          }
           captured.length = 0;
           expect(await readCourtNames({ caseLawDb, country: "CZE" })).toEqual(
             Array.from(

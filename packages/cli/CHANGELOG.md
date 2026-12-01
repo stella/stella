@@ -1,5 +1,49 @@
 # @stll/cli
 
+## 8.9.2
+
+### Patch Changes
+
+- [#9784](https://github.com/stella/stella/pull/9784) [`dec2a07`](https://github.com/stella/stella/commit/dec2a0725bd636f300b9913b8f398725b5e4c32c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Invoice updates accept `advanceDeductions`, the paid advances a draft final invoice deducts.
+
+## 8.9.1
+
+### Patch Changes
+
+- [#9845](https://github.com/stella/stella/pull/9845) [`f1737ec`](https://github.com/stella/stella/commit/f1737ec93e2e707379cfd2724c781b6cb159e787) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `overlap-stack` (with `overlap-stack-<n>`) lays out overlapping round items cut out of each other by a mask, so the gap holds on any surface. The outline rail's faces use it, and the outcome screen's badge is cut out of its tile and connector instead of ringed in the page colour.
+
+## 8.9.0
+
+### Minor Changes
+
+- [#9779](https://github.com/stella/stella/pull/9779) [`c5b43ef`](https://github.com/stella/stella/commit/c5b43ef670c46c233fad5f0a10c46b5c98d63ddc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `invoices.prefill` reports each `issueBlockers` entry as an object naming its `code`, the `party` whose record supplies it (`settings`, `seller`, `buyer` or `invoice`), the `field` to fill and, for a particular the seller country's law requires, the `rule` that requires it; it also returns the `clientId` the buyer is copied from. `invoices.transition` refuses to finalize an invoice that lacks a required particular (seller and buyer identifiers and addresses, register entry, taxable supply date, a reverse-charge buyer's VAT ID, a credit note's original) with a 409 whose `issues` list every blocker by `party.field` and code.
+
+- [#9773](https://github.com/stella/stella/pull/9773) [`5706d3a`](https://github.com/stella/stella/commit/5706d3a3cb1881e8132e9805f5ca05c70a311a7f) Thanks [@jan-kubica](https://github.com/jan-kubica)! - New `rates.cards.*` capabilities manage team-wide and client rate cards and their rate lines, and `billing-codes.firm.*` manage team-wide billing codes. `resolve_rate` reports which owner's table priced a rate.
+
+### Patch Changes
+
+- [#9794](https://github.com/stella/stella/pull/9794) [`d570c77`](https://github.com/stella/stella/commit/d570c7723791fd29268b85750a1b7756b9639424) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `invoices.create` replays a repeated call that carries the same idempotency key instead of creating a second draft.
+
+- [#9769](https://github.com/stella/stella/pull/9769) [`24ba74c`](https://github.com/stella/stella/commit/24ba74ccc9ba8fc33c25ef611915763a43cfd8bc) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Invoice creation accepts the credit note's `creditLines`, and the invoice list filters by document type.
+
+## 8.8.0
+
+### Minor Changes
+
+- [#9729](https://github.com/stella/stella/pull/9729) [`e4d19f4`](https://github.com/stella/stella/commit/e4d19f481db569300361fbda32f82ed6f7b65a7c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella template reformat` takes `--ask-role-questions` to return the paragraphs whose role the formatter was unsure of, with the roles each may take, and `role_decisions` (via `--input`) to answer them on a second call.
+
+## 8.7.0
+
+### Minor Changes
+
+- [#9636](https://github.com/stella/stella/pull/9636) [`c6845b5`](https://github.com/stella/stella/commit/c6845b50db3852d22cf21dde246f08a2aae82472) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `stella template reformat` takes `--tracked-changes` (`keep`, `accept` or `reject`) for a document with tracked changes: keep them as tracked changes in the reformatted document, or reformat the text with all of them accepted or rejected.
+
+## 8.6.0
+
+### Minor Changes
+
+- [#9603](https://github.com/stella/stella/pull/9603) [`69a6fff`](https://github.com/stella/stella/commit/69a6fff6d58142e40bc49620a8ca0865a144653b) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Add `stella template reformat` to apply an organisation template's house style to a stored document and save the result as a new document beside it.
+
 ## 8.5.0
 
 ### Minor Changes

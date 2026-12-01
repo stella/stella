@@ -23,6 +23,41 @@ import { brandValidatedWorkspaceId } from "@/api/lib/safe-id-boundaries";
 
 import { draftingModeFor } from "./billing-draft-mode";
 
+type BillingCodeNameRow = {
+  workspaceId: SafeId<"workspace"> | null;
+  type: "task" | "activity";
+  code: string;
+  label: string;
+};
+
+/**
+ * The code names each matter offers: its own, then the firm's that it does
+ * not override with a code of the same type and literal.
+ */
+const matterCodeNames = (
+  rows: readonly BillingCodeNameRow[],
+  matterIds: readonly SafeId<"workspace">[],
+) => {
+  const own = new Set(
+    rows.flatMap((row) =>
+      row.workspaceId === null
+        ? []
+        : [`${row.workspaceId}\n${row.type}\n${row.code}`],
+    ),
+  );
+  return rows.flatMap((row) => {
+    const name = { type: row.type, code: row.code, name: row.label };
+    if (row.workspaceId !== null) {
+      return [{ matterId: row.workspaceId, ...name }];
+    }
+    return matterIds.flatMap((matterId) =>
+      own.has(`${matterId}\n${row.type}\n${row.code}`)
+        ? []
+        : [{ matterId, ...name }],
+    );
+  });
+};
+
 export const BILLING_DRAFT_CONTEXT_LIMITS = {
   historyDays: 90,
   earlierEntries: 200,
@@ -308,8 +343,12 @@ export const loadBillingDraftContext = async ({
               tx.query.billingCodes.findMany({
                 where: {
                   organizationId: { eq: organizationId },
-                  workspaceId: { in: ledesMatterIds },
                   active: { eq: true },
+                  // A matter's own codes and the firm's, which every matter offers.
+                  OR: [
+                    { workspaceId: { in: ledesMatterIds } },
+                    { workspaceId: { isNull: true } },
+                  ],
                 },
                 columns: {
                   workspaceId: true,
@@ -326,12 +365,10 @@ export const loadBillingDraftContext = async ({
       mode: "guided" as const,
       matters,
       guidelines,
-      codeNames: codeNames.map((row) => ({
-        matterId: row.workspaceId,
-        type: row.type,
-        code: row.code,
-        name: row.label,
-      })),
+      codeNames: matterCodeNames(codeNames, ledesMatterIds).slice(
+        0,
+        BILLING_DRAFT_CONTEXT_LIMITS.codeNames,
+      ),
       ...shared,
     });
   });

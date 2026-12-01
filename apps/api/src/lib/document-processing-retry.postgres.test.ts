@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
 
+import { rejectionOf } from "@stll/property-testing/rejection";
+
 import { organization } from "@/api/db/auth-schema";
 import type { rootDb } from "@/api/db/root";
 import {
@@ -27,6 +29,8 @@ import {
   documentProcessingRetryDelayMs,
   failDocumentProcessingAttempt,
 } from "@/api/lib/document-processing-retry";
+import { composeDocumentStructure } from "@/api/lib/document-understanding/layers";
+import { recordDocumentStructure } from "@/api/lib/document-understanding/record-structure";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 import type { GatedTestDb } from "@/api/tests/gated-test-database";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
@@ -128,6 +132,31 @@ const seedFixture = async (db: GatedTestDb) => {
     },
   };
 };
+
+/** What a real extraction records for the file it read. */
+const recordTextStructure = async (
+  database: Pick<typeof rootDb, "transaction">,
+  run: Parameters<typeof recordDocumentStructure>[1]["target"],
+) =>
+  await recordDocumentStructure(database, {
+    source: "native",
+    structure: composeDocumentStructure({
+      format: "application/pdf",
+      maxChars: 1000,
+      reading: null,
+      text: "Extracted text",
+      textIsMarkdown: true,
+    }),
+    target: {
+      entityId: run.entityId,
+      entityVersionId: run.entityVersionId,
+      fieldId: run.fieldId,
+      organizationId: run.organizationId,
+      sourceFileId: run.sourceFileId,
+      sourceSha256Hex: run.sourceSha256Hex,
+      workspaceId: run.workspaceId,
+    },
+  });
 
 if (!databaseUrl || !runPostgresTests) {
   describe.skip("document retry lifecycle against Postgres", () => {
@@ -321,8 +350,12 @@ if (!databaseUrl || !runPostgresTests) {
                 healthyRunId,
                 new AbortController().signal,
                 {
-                  executeNativeExtraction: async () => {
+                  executeNativeExtraction: async ({
+                    database: runDatabase,
+                    run: extractedRun,
+                  }) => {
                     healthyExtractions += 1;
+                    await recordTextStructure(runDatabase, extractedRun);
                     return "persisted";
                   },
                 },
@@ -442,6 +475,67 @@ if (!databaseUrl || !runPostgresTests) {
     label: string;
     run: Partial<typeof documentProcessingRuns.$inferInsert>;
   }[];
+
+  test("a run that recorded no file structure does not complete", async () => {
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const { db } = openClient();
+      const fixture = await seedFixture(db);
+      const database = asTestRaw<typeof rootDb>(db);
+      try {
+        const bareRunId = await fixture.insertRun();
+        const refusal = await rejectionOf(
+          processDocumentProcessingRun(
+            database,
+            bareRunId,
+            new AbortController().signal,
+            { executeNativeExtraction: async () => "persisted" },
+          ),
+        );
+        expect(String(refusal)).toContain(
+          "completed without its file's structure",
+        );
+        const bare = (
+          await db
+            .select()
+            .from(documentProcessingRuns)
+            .where(eq(documentProcessingRuns.id, bareRunId))
+        ).at(0);
+        expect(bare?.status).toBe("failed");
+        expect(bare?.finishedAt).toBeNull();
+
+        const recordedRunId = await (await seedFixture(db)).insertRun();
+        await processDocumentProcessingRun(
+          database,
+          recordedRunId,
+          new AbortController().signal,
+          {
+            executeNativeExtraction: async ({
+              database: runDatabase,
+              run: extractedRun,
+            }) => {
+              await recordTextStructure(runDatabase, extractedRun);
+              return "persisted";
+            },
+          },
+        );
+        const recorded = (
+          await db
+            .select({
+              organizationId: documentProcessingRuns.organizationId,
+              status: documentProcessingRuns.status,
+            })
+            .from(documentProcessingRuns)
+            .where(eq(documentProcessingRuns.id, recordedRunId))
+        ).at(0);
+        expect(recorded?.status).toBe("succeeded");
+        if (recorded) {
+          await deleteOrganizationsForTest(db, [recorded.organizationId]);
+        }
+      } finally {
+        await deleteOrganizationsForTest(db, [fixture.organizationId]);
+      }
+    });
+  });
 
   test.each(blockedDeliveries)(
     "the worker does not start extraction for $label",

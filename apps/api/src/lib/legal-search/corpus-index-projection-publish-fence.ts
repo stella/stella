@@ -2,8 +2,12 @@ import { panic } from "better-result";
 import { type SQL, sql, type SQLWrapper } from "drizzle-orm";
 
 import { corpusIndexProjectionIntents } from "@/api/db/schema";
+import { PUBLIC_READ_STATEMENT_TIMEOUT_MS } from "@/api/db/shared-pool-timeouts";
 import { corpusIndexMaturationPeriodMs } from "@/api/lib/legal-search/corpus-index-config";
-import type { CorpusIndexManifest } from "@/api/lib/legal-search/corpus-index-manifest";
+import {
+  type CorpusIndexManifest,
+  corpusIndexRevisionRetrieval,
+} from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   corpusIndexAppendPublishDelayMs,
   corpusProjectionAppendIngestBudgetMs,
@@ -192,22 +196,58 @@ const publishBarrier = (manifest: CorpusIndexManifest): SQL =>
   );
 
 /**
- * When a committed revision that is still not exactly present counts as
- * unpublished: its stored barrier plus one more publish delay. A census that
- * finds it absent, partial or in excess before then retries on a later pass,
- * so an engine that publishes up to one window late is proven, not cleaned
- * up. Derived here and never stored.
+/**
+ * Whether a revision nothing of which was found may leave without a delete:
+ * only where readers address the copy a state names (`stored` retrieval), so
+ * documents of a withdrawn revision that appear later, against the engine's
+ * word or after a census, are never served beside its successor. The absent
+ * census reopens such a revision's cleanup when it sees them.
  */
-export const corpusProjectionAcceptedAppendProofDeadline = (
+export const corpusProjectionWithdrawalIsSafe = (
+  manifest: CorpusIndexManifest,
+): boolean => {
+  const retrieval = corpusIndexRevisionRetrieval(manifest);
+  switch (retrieval.type) {
+    case "stored":
+      return true;
+    case "query_only":
+      return false;
+    default:
+      retrieval satisfies never;
+      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
+};
+
+/**
+ * The earliest cleanup claim of an ingest revision whose request never
+ * answered. Where it may be withdrawn (`corpusProjectionWithdrawalIsSafe`):
+ * its barrier plus two publish delays. Until then each proof drain censuses
+ * it and withdraws it only when the engine's positions prove publication
+ * final past its barrier and the census finds it empty; a census that finds
+ * any of it moves this instant to the present. Time never withdraws: when
+ * no drain could prove it in that window, it is cleaned up with a delete.
+ * Elsewhere it is cleaned up from its barrier.
+ */
+export const corpusProjectionUnknownAppendCleanupNotBefore = (
   appendPublishBarrierAt: Date,
   manifest: CorpusIndexManifest,
-): Date => {
-  const barrierMs = appendPublishBarrierAt.getTime();
-  if (!Number.isFinite(barrierMs)) {
-    return panic("Corpus projection proof deadline contract is invalid");
-  }
-  return new Date(barrierMs + corpusIndexAppendPublishDelayMs(manifest));
-};
+): Date =>
+  corpusProjectionWithdrawalIsSafe(manifest)
+    ? new Date(
+        appendPublishBarrierAt.getTime() +
+          corpusProjectionUnknownAppendCensusWindowMs(manifest),
+      )
+    : appendPublishBarrierAt;
+
+/**
+ * How long after its barrier an unknown ingest revision may be censused
+ * where it may be withdrawn: two publish delays, the gap between its barrier
+ * and its cleanup instant (`corpusProjectionUnknownAppendCleanupNotBefore`).
+ * A revision whose barrier is further back is due for cleanup.
+ */
+export const corpusProjectionUnknownAppendCensusWindowMs = (
+  manifest: CorpusIndexManifest,
+): number => 2 * corpusIndexAppendPublishDelayMs(manifest);
 
 /**
  * An accepted revision's barrier: the one its acceptance stored, or, for a
@@ -257,21 +297,59 @@ export const corpusProjectionAcceptedAppendCleanupFence = (
   cleanupFence(acceptedRevisionBarrier(manifest), transitionAt);
 
 /**
+ * How long a copy a newer applied revision replaced stays undeletable after
+ * the proof that replaced it. A public search resolves the revision a state
+ * names once per request and reads that copy from the engine later in the
+ * same request, so a delete issued while such a request runs could leave the
+ * entity out of one response. Such a request answers within the load
+ * balancer's 60 s idle window, its statements each within the public search
+ * budget; four of those budgets cover it with room.
+ */
+export const CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS =
+  4 * PUBLIC_READ_STATEMENT_TIMEOUT_MS.search;
+
+/**
+ * The earliest instant a replaced copy's delete may be claimed: its cleanup
+ * fence as an accepted append (`corpusProjectionAcceptedAppendCleanupFence`),
+ * and no sooner than the read grace after the proof that replaced it. The
+ * grace runs from the clock as the statement scheduling the cleanup executes,
+ * not from the instant the proof read at its start: only the state repoint
+ * and the commit follow that statement, so the replacement becomes visible
+ * with the whole grace still ahead of it.
+ */
+export const corpusProjectionReplacedCopyCleanupNotBefore = (
+  fenceCleanupNotBefore: SQL,
+): SQL =>
+  sql`GREATEST(${fenceCleanupNotBefore}, clock_timestamp() + make_interval(secs => ${CORPUS_PROJECTION_REPLACED_COPY_READ_GRACE_MS / 1000}))`;
+
+/**
  * Where a state that stopped naming `retiredRevision` goes in the append
  * walk's queue, which is ordered by `coalesce(retry_not_before, updated_at)`
- * and reads only what is runnable now: the revision's cleanup fence plus the
- * generation's split maturation period, the time a delete commonly takes to
- * settle. The walk takes no entity with an outstanding revision, so before
- * this instant it could only read such a state and refuse it. Settling the
- * revision moves the state to the present at once
- * (`wakeStatesAwaitingSettlementTx`), so this bounds the wait only when no
- * settlement of this release does.
+ * and reads only what is runnable now.
+ *
+ * - `stored` retrieval: `transitionAt`. The walk appends beside a revision
+ *   whose exact delete is in flight (`CORPUS_INDEX_INTENT_APPEND_GATE`), so
+ *   the state is runnable at once and the entity is served again as soon as
+ *   its new revision applies.
+ * - `query_only` retrieval: the revision's cleanup fence plus the
+ *   generation's split maturation period, the time a delete commonly takes to
+ *   settle. The walk takes no entity with an outstanding revision, so before
+ *   this instant it could only read such a state and refuse it. Settling the
+ *   revision moves the state to the present at once
+ *   (`wakeStatesAwaitingSettlementTx`), so this bounds the wait only when no
+ *   settlement of this release does.
  */
 export const corpusProjectionRetiredRevisionRunnableAt = (
   manifest: CorpusIndexManifest,
   retiredRevision: SQLWrapper,
-): SQL =>
-  sql`((
+  transitionAt: Date | SQL,
+): SQL => {
+  const retrieval = corpusIndexRevisionRetrieval(manifest);
+  switch (retrieval.type) {
+    case "stored":
+      return sql`${transitionAt}::timestamptz`;
+    case "query_only":
+      return sql`((
     SELECT retired.cleanup_not_before
     FROM ${corpusIndexProjectionIntents} retired
     WHERE retired.id = ${retiredRevision}
@@ -279,6 +357,11 @@ export const corpusProjectionRetiredRevisionRunnableAt = (
     manifest.engine.indexConfig.indexing_settings.merge_policy
       .maturation_period,
   )}::double precision * interval '1 millisecond')`;
+    default:
+      retrieval satisfies never;
+      return panic(`Unhandled revision retrieval: ${String(retrieval)}`);
+  }
+};
 
 /**
  * The same fence for the statement that records an acceptance, which cannot

@@ -43,9 +43,9 @@ use super::journal::{Journal, JournalBacking, SharedJournal};
 use super::state::RunnerState;
 use crate::device_proof::DeviceKey;
 use crate::runner_protocol::{
-  ApprovalKind, DESKTOP_ID_HEADER, Harness, HarnessReport, MAX_FRAME_BYTES, PATH,
-  PROTOCOL, RejectReason, RunAnswer, RunApproval, RunInput, RunOutcome, RunSiteGrants,
-  RunStart, RunTokenRefresh,
+  ApprovalKind, CompletionRunStart, DESKTOP_ID_HEADER, Harness, HarnessReport,
+  MAX_FRAME_BYTES, PATH, PROTOCOL, RejectReason, RunAnswer, RunApproval, RunInput,
+  RunOutcome, RunSiteGrants, RunStart, RunTokenRefresh,
 };
 
 const WAIT: Duration = Duration::from_secs(10);
@@ -269,6 +269,16 @@ impl HarnessHost for RecordingHost {
 
   fn start(&self, start: RunStart, sink: RunSink) -> Result<(), RejectReason> {
     self.record(format!("start {}", start.run_id));
+    self.sinks.lock().unwrap().insert(start.run_id, sink);
+    Ok(())
+  }
+
+  fn start_completion(
+    &self,
+    start: CompletionRunStart,
+    sink: RunSink,
+  ) -> Result<(), RejectReason> {
+    self.record(format!("completion {}", start.run_id));
     self.sinks.lock().unwrap().insert(start.run_id, sink);
     Ok(())
   }
@@ -502,6 +512,56 @@ async fn the_upgrade_carries_bearer_fresh_device_proof_and_installation_and_hell
     connection.close(1011, "internal_error").await;
   }
   assert_ne!(proofs[0], proofs[1], "every connection signs a new proof");
+  runner.stop().await;
+}
+
+fn completion_start(run_id: &str) -> Value {
+  json!({
+    "type": "run.start",
+    "kind": "completion",
+    "runId": run_id,
+    "harness": "codex",
+    "harnessVersion": "0.172.0",
+    "model": "gpt-test",
+    "reasoningEffort": null,
+    "instructions": "Answer with the JSON the schema describes.",
+    "messages": [{"role": "user", "content": "Suggest a title for the thread."}],
+    "outputSchema": {"type": "object"},
+    "policy": {"network": "closed", "fs": "none"},
+  })
+}
+
+#[tokio::test]
+async fn a_completion_reaches_its_host_once_and_a_host_without_completions_refuses_it()
+{
+  let gateway = Gateway::bind().await;
+  let host = Arc::new(RecordingHost::default());
+  let setup = Setup::new(Arc::clone(&host) as Arc<dyn HarnessHost>);
+  let runner = setup.start(&gateway);
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  connection.welcome(&[]).await;
+  for _ in 0..2 {
+    connection.send(completion_start(RUN)).await;
+    assert_eq!(
+      connection.receive().await,
+      json!({"type": "run.accepted", "runId": RUN})
+    );
+  }
+  assert_eq!(host.calls(), vec![format!("completion {RUN}")]);
+  runner.stop().await;
+
+  let gateway = Gateway::bind().await;
+  let setup = Setup::new(Arc::new(UnavailableHarnessHost::new("1.4.0".to_owned())));
+  let runner = setup.start(&gateway);
+  let mut connection = gateway.accept().await;
+  connection.hello().await;
+  connection.welcome(&[]).await;
+  connection.send(completion_start(RUN)).await;
+  assert_eq!(
+    connection.receive().await,
+    json!({"type": "run.rejected", "runId": RUN, "reason": "harness_unsupported"})
+  );
   runner.stop().await;
 }
 

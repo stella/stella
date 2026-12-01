@@ -40,18 +40,19 @@ import entry38 from "./organizationSettings";
 import entry39 from "./outboundAction";
 import entry40 from "./personalCatalog";
 import entry41 from "./professionalUseAcceptance";
-import entry42 from "./rateTableWorkspace";
-import entry43 from "./readerAnnotation";
-import entry44 from "./readerAnswer";
-import entry45 from "./requestReceipt";
-import entry46 from "./sampleCase";
-import entry47 from "./savedSearch";
-import entry48 from "./scoutRun";
-import entry49 from "./searchHistory";
-import entry50 from "./searchProjectionRepair";
-import entry51 from "./sharepointConsent";
-import entry52 from "./signal";
-import entry53 from "./signingSession";
+import entry42 from "./rateCardOrganization";
+import entry43 from "./rateTableWorkspace";
+import entry44 from "./readerAnnotation";
+import entry45 from "./readerAnswer";
+import entry46 from "./requestReceipt";
+import entry47 from "./sampleCase";
+import entry48 from "./savedSearch";
+import entry49 from "./scoutRun";
+import entry50 from "./searchHistory";
+import entry51 from "./searchProjectionRepair";
+import entry52 from "./sharepointConsent";
+import entry53 from "./signal";
+import entry54 from "./signingSession";
 
 export default {
   "accountDeletionRequest": entry0,
@@ -96,16 +97,17 @@ export default {
   "outboundAction": entry39,
   "personalCatalog": entry40,
   "professionalUseAcceptance": entry41,
-  "rateTableWorkspace": entry42,
-  "readerAnnotation": entry43,
-  "readerAnswer": entry44,
-  "requestReceipt": entry45,
-  "sampleCase": entry46,
-  "savedSearch": entry47,
-  "scoutRun": entry48,
-  "searchHistory": entry49,
-  "searchProjectionRepair": entry50,
-  "sharepointConsent": entry51,
-  "signal": entry52,
-  "signingSession": entry53,
+  "rateCardOrganization": entry42,
+  "rateTableWorkspace": entry43,
+  "readerAnnotation": entry44,
+  "readerAnswer": entry45,
+  "requestReceipt": entry46,
+  "sampleCase": entry47,
+  "savedSearch": entry48,
+  "scoutRun": entry49,
+  "searchHistory": entry50,
+  "searchProjectionRepair": entry51,
+  "sharepointConsent": entry52,
+  "signal": entry53,
+  "signingSession": entry54,
 } as const;

@@ -1,13 +1,17 @@
 import { panic, Result } from "better-result";
 
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+import { decodeSourceRawEnvelopeObjects } from "@stll/case-law-ingestion-core/ingestion-types";
+import type { IngestionResult } from "@stll/case-law-ingestion-core/ingestion-types";
+import {
+  assertReaderAcceptsAst,
+  guardParser,
+} from "@stll/case-law-parsers/parser-reader-guard";
 import { compareCodeUnit } from "@stll/collation";
 import { sha256Hex } from "@stll/sha256/bun";
 
-import { ADAPTER_KEYS } from "@/api/handlers/case-law/consts";
 import { getAdapter } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import type { ParserParityEntry } from "@/api/handlers/case-law/ingestion/parsers/parity-manifest";
-import { decodeSourceRawEnvelopeObjects } from "@/api/lib/legal-search/ingestion-types";
-import type { IngestionResult } from "@/api/lib/legal-search/ingestion-types";
 import {
   euEcjFixture,
   huBhgyFixture,
@@ -17,10 +21,6 @@ import {
   ukFclFixture,
 } from "@/api/tests/helpers/case-law-enrolled-fixtures";
 import type { EnrolledAdapterFixture } from "@/api/tests/helpers/case-law-enrolled-fixtures";
-import {
-  assertReaderAcceptsAst,
-  guardParser,
-} from "@/api/tests/helpers/parser-reader-guard";
 
 const INGESTION_ROOT = new URL(
   "../../handlers/case-law/ingestion/",

@@ -106,6 +106,8 @@
       "editedLabel": "Muudetud vastus",
       "failed": "Muudatust ei saanud ette valmistada. Proovige uuesti.",
       "formatKind": "Vormindus",
+      "formatNoText": "Valik ei sisalda teksti, millele seda vormingut saaks rakendada.",
+      "formatUnavailable": "Seda vormingut ei saa valitud tekstile rakendada.",
       "heading": "Pealkiri {level}",
       "history": "Vastuse ajalugu",
       "historyEmpty": "Varasemaid versioone pole.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Seda valikut ei saa muuta. Valige järjestikune tekstilõik.",
       "invalidUrl": "Sisestage kehtiv HTTP- või HTTPS-aadress.",
       "linkAddress": "Lingi aadress",
+      "linkSingleBlock": "Link peab jääma ühe lõigu või loendiüksuse piiresse.",
       "orderedList": "Nummerdatud loend",
       "proposal": "Soovitatud muudatus",
       "requesting": "Muudatuste ettevalmistamine…",
@@ -122,11 +125,11 @@
       "revertKind": "Taastatud versioon",
       "rewriteUnavailableAnonymized": "Anonüümitud režiimis ei saa vastuseid ümber sõnastada.",
       "stale": "See vastus on muutunud. Valige tekst uuesti.",
+      "styleUnsupportedBlock": "Seda teksti stiili ei saa valitud plokkidele rakendada.",
       "submit": "Taotle muudatust",
       "textStyle": "Teksti stiil",
       "unorderedList": "Täpploend",
-      "waitForAnswer": "Oodake, kuni vastus on valmis.",
-      "wholeBlockRequired": "Stiili muutmiseks valige terve lõik või loend."
+      "waitForAnswer": "Oodake, kuni vastus on valmis."
     },
     "answerNotFinished": "stella ei saanud seda vastust lõpetada.",
     "answerQuote": {
@@ -329,7 +332,13 @@
       "pickMatterPrompt": "Valige toimik, kuhu see dokument salvestada.",
       "previewName": "Dokument: {name}",
       "previewWaiting": "Sisu ootamine…",
-      "savePendingReview": "Enne dokumendi salvestamist lahendage ülevaatust ootavad AI soovitused."
+      "savePendingReview": "Enne dokumendi salvestamist lahendage ülevaatust ootavad AI soovitused.",
+      "verification": {
+        "failed": "Automaatset kontrolli allikate põhjal ei tehtud. Vaadake mustand enne kasutamist üle.",
+        "needsUser": "Allikate põhjal kontrollitud. {count, plural, one {# punkt vajab teie otsust.} other {# punkti vajavad teie otsust.}}",
+        "passed": "Allikate põhjal kontrollitud",
+        "revised": "Allikate põhjal kontrollitud. Parandatud versioon järgneb."
+      }
     },
     "credentialPasteAction": "Kasuta privaatset kaarti",
     "credentialPasteDescription": "See tekst näib olevat mandaat. Kasuta privaatset kaarti, et see vestlusesse ei satuks. Kui kaart ilmub, kleebi väärtus sinna uuesti.",
@@ -934,6 +943,7 @@
       "read_section": "Jaotise lugemine",
       "read_site_notes": "Veebisaidi märkmete lugemine",
       "read_story": "Dokumendi osa lugemine",
+      "reformat_into_template": "Vorminda malli järgi ümber",
       "remember": "Mällu salvestamine",
       "remove_matter_member": "Eemalda toimiku liige",
       "reply_comment": "Kommentaarile vastamine",

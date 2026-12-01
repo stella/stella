@@ -64,7 +64,7 @@ test("an account awaiting confirmation sees the statement and enters the product
       ),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
-    await page.getByRole("button", { name: "Accept" }).click();
+    await page.getByRole("button", { name: "I agree" }).click();
     await expect(page).toHaveURL(/\/workspaces\/?$/u);
     await expect(page).toHaveTitle(MATTERS_TITLE);
     await expect(

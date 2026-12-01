@@ -233,6 +233,7 @@ export const ProvisionCitingDecisions = ({
       )}
       {hasNextPage && (
         <Button
+          className="self-start"
           disabled={isFetchingNextPage}
           disabledReason={t("common.loading")}
           onClick={() =>

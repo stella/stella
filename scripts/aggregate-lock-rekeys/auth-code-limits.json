@@ -1,0 +1,8 @@
+[
+  {
+    "file": "apps/api/src/lib/confirmation-otp.ts",
+    "from": "9b33dce73b04603dfab29eb2fa9119276c4c6410a9613e5e9c63fc2135cacc84",
+    "to": "5af193b0566223362b875d993b153855632e847de1e4ba4e585b60dc11bfdc29",
+    "reason": "The consuming transaction compares the stored confirmation code through the shared code-storage helper instead of plain equality; same transaction boundary, same rows, no additional acquisition."
+  }
+]

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { panic } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { INVOICE_DUE_DAY_PRESETS, INVOICE_LANGUAGES } from "@stll/api-contract";
@@ -57,7 +58,10 @@ import { api } from "@/lib/api";
 import { invokeCapability } from "@/lib/capabilities/capability-request";
 import { detached } from "@/lib/detached";
 import { unwrapApiResponse } from "@/lib/errors/api";
-import { INVOICE_ISSUE_BLOCKER_FIXES } from "@/lib/errors/invoice-issue";
+import {
+  INVOICE_ISSUE_ERROR_KEYS,
+  invoiceIssueFixOf,
+} from "@/lib/errors/invoice-issue";
 import { userErrorFromThrown } from "@/lib/errors/user-safe";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
@@ -414,6 +418,8 @@ export const InvoiceComposer = ({
       {step === "issue" && (
         <IssueStep
           blockers={prefill.issueBlockers}
+          clientId={prefill.clientId}
+          onDetails={() => setStep("details")}
           buyerName={prefill.buyer.buyerName}
           currency={currency}
           dueDate={dueDate}
@@ -460,13 +466,20 @@ export const useComposerSubmit = ({
             await submit.run({
               operation: `invoices.${workspaceId}.create`,
               body,
-              send: async (payload) =>
+              send: async (payload, replayRequest) =>
                 await invokeCapability("invoices.create", async (request) =>
                   api
                     .invoices({
                       workspaceId: toSafeId<"workspace">(workspaceId),
                     })
-                    .put(payload, request),
+                    .put(payload, {
+                      ...request,
+                      headers: {
+                        "Idempotency-Key":
+                          replayRequest.headers["Idempotency-Key"],
+                        ...request.headers,
+                      },
+                    }),
                 ),
             }),
           );
@@ -1060,28 +1073,44 @@ const DetailsStep = ({
                   {t("billing.invoiceComposer.addSellerProfile")}
                 </Link>
               ) : (
-                <span className="flex flex-col">
+                <span className="flex flex-col gap-1">
                   <span>{seller.legalName}</span>
                   <SourceHint>
                     {t("billing.invoiceComposer.sources.defaultSeller")}
                   </SourceHint>
+                  <IssueBlockerNotes
+                    blockers={prefill.issueBlockers.filter(
+                      (blocker) => blocker.party === "seller",
+                    )}
+                    clientId={prefill.clientId}
+                  />
                 </span>
               )}
             </DetailsItem>
             <DetailsItem label={t("billing.invoiceComposer.buyer")}>
-              {buyer.buyerName === null ? (
-                <SourceHint>{t("billing.invoiceComposer.noClient")}</SourceHint>
-              ) : (
-                <span className="flex flex-col">
-                  <span>{buyer.buyerName}</span>
-                  {buyerLines.map((line) => (
-                    <bdi key={line}>{line}</bdi>
-                  ))}
+              <span className="flex flex-col gap-1">
+                {buyer.buyerName === null ? (
                   <SourceHint>
-                    {t("billing.invoiceComposer.sources.client")}
+                    {t("billing.invoiceComposer.noClient")}
                   </SourceHint>
-                </span>
-              )}
+                ) : (
+                  <span className="flex flex-col">
+                    <span>{buyer.buyerName}</span>
+                    {buyerLines.map((line) => (
+                      <bdi key={line}>{line}</bdi>
+                    ))}
+                    <SourceHint>
+                      {t("billing.invoiceComposer.sources.client")}
+                    </SourceHint>
+                  </span>
+                )}
+                <IssueBlockerNotes
+                  blockers={prefill.issueBlockers.filter(
+                    (blocker) => blocker.party === "buyer",
+                  )}
+                  clientId={prefill.clientId}
+                />
+              </span>
             </DetailsItem>
           </DetailsGrid>
         </FramePanel>
@@ -1116,6 +1145,13 @@ const DetailsStep = ({
               <SourceHint>
                 {t("billing.invoiceComposer.sources.lastWorkDay")}
               </SourceHint>
+              <IssueBlockerNotes
+                blockers={prefill.issueBlockers.filter(
+                  (blocker) =>
+                    blocker.code === "invoice_taxable_supply_date_missing",
+                )}
+                clientId={prefill.clientId}
+              />
             </div>
           </div>
           <div className="flex flex-col gap-1.5">
@@ -1197,6 +1233,13 @@ const DetailsStep = ({
                     : t(VAT_TREATMENT_LABELS[vat.vatTreatment])}
                 </span>
                 <SourceHint>{t(VAT_REASON_LABELS[vat.reason])}</SourceHint>
+                <IssueBlockerNotes
+                  blockers={prefill.issueBlockers.filter(
+                    (blocker) =>
+                      blocker.code === "invoice_exemption_reason_missing",
+                  )}
+                  clientId={prefill.clientId}
+                />
               </span>
             </DetailsItem>
             <DetailsItem label={t("common.currency")}>{currency}</DetailsItem>
@@ -1207,9 +1250,92 @@ const DetailsStep = ({
   );
 };
 
+type IssueBlockerNotesProps = {
+  blockers: readonly InvoiceIssueBlocker[];
+  /** The contact the buyer is copied from, where buyer details are fixed. */
+  clientId: string | null;
+  /** Opens the step holding the invoice's own fields; absent on that step. */
+  onDetails?: () => void;
+};
+
+type IssueBlockerFixProps = Omit<IssueBlockerNotesProps, "blockers"> & {
+  blocker: InvoiceIssueBlocker;
+};
+
+/** The link to where a blocker is fixed, when this screen can reach it. */
+const IssueBlockerFix = ({
+  blocker,
+  clientId,
+  onDetails,
+}: IssueBlockerFixProps) => {
+  const t = useTranslations();
+  const fix = invoiceIssueFixOf(blocker);
+  switch (fix.type) {
+    case "settings":
+      return (
+        <Link className="underline underline-offset-4" to={fix.to}>
+          {t(fix.labelKey)}
+        </Link>
+      );
+    case "client_contact":
+      return clientId === null ? null : (
+        <Link
+          className="underline underline-offset-4"
+          params={{ contactId: clientId }}
+          to="/contacts/$contactId"
+        >
+          {t(fix.labelKey)}
+        </Link>
+      );
+    case "invoice_field":
+      return onDetails === undefined ? null : (
+        <Button onClick={onDetails} size="inline" variant="link">
+          {t(fix.labelKey)}
+        </Button>
+      );
+    default:
+      fix satisfies never;
+      return panic("Unknown invoice issue fix");
+  }
+};
+
+/** Each blocker's message beside a link to where it is fixed. */
+const IssueBlockerNotes = ({
+  blockers,
+  clientId,
+  onDetails,
+}: IssueBlockerNotesProps) => {
+  const t = useTranslations();
+  if (blockers.length === 0) {
+    return null;
+  }
+  return (
+    <ul className="flex flex-col gap-2 text-sm">
+      {blockers.map((blocker) => (
+        <li className="flex items-start gap-2" key={blocker.code}>
+          <InfoIcon
+            aria-hidden
+            className="text-muted-foreground mt-0.5 size-4 shrink-0"
+          />
+          <span className="flex flex-col gap-0.5">
+            <span>{t(INVOICE_ISSUE_ERROR_KEYS[blocker.code])}</span>
+            <IssueBlockerFix
+              blocker={blocker}
+              clientId={clientId}
+              {...(onDetails === undefined ? {} : { onDetails })}
+            />
+          </span>
+        </li>
+      ))}
+    </ul>
+  );
+};
+
 type IssueStepProps = {
   /** Why issuing would be refused; empty when it can succeed. */
   blockers: readonly InvoiceIssueBlocker[];
+  clientId: string | null;
+  onDetails: () => void;
   buyerName: string | null;
   currency: string;
   dueDate: string | null;
@@ -1219,6 +1345,8 @@ type IssueStepProps = {
 
 const IssueStep = ({
   blockers,
+  clientId,
+  onDetails,
   buyerName,
   currency,
   dueDate,
@@ -1242,25 +1370,11 @@ const IssueStep = ({
           <FrameDescription>
             {t("billing.invoiceComposer.notReadyDescription")}
           </FrameDescription>
-          <ul className="flex flex-col gap-2 text-sm">
-            {blockers.map((blocker) => {
-              const fix = INVOICE_ISSUE_BLOCKER_FIXES[blocker];
-              return (
-                <li className="flex items-start gap-2" key={blocker}>
-                  <InfoIcon
-                    aria-hidden
-                    className="text-muted-foreground mt-0.5 size-4 shrink-0"
-                  />
-                  <span className="flex flex-col gap-0.5">
-                    <span>{t(fix.messageKey)}</span>
-                    <Link className="underline underline-offset-4" to={fix.to}>
-                      {t(fix.settingsLabelKey)}
-                    </Link>
-                  </span>
-                </li>
-              );
-            })}
-          </ul>
+          <IssueBlockerNotes
+            blockers={blockers}
+            clientId={clientId}
+            onDetails={onDetails}
+          />
         </FrameHeader>
       )}
       <FramePanel>
@@ -1357,7 +1471,7 @@ const ComposerFooter = ({
     draftDisabledReason ??
     (issueBlocker === undefined
       ? undefined
-      : t(INVOICE_ISSUE_BLOCKER_FIXES[issueBlocker].messageKey));
+      : t(INVOICE_ISSUE_ERROR_KEYS[issueBlocker.code]));
   return (
     <ComposerFooterFrame
       summary={

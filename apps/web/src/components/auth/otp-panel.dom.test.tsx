@@ -4,7 +4,10 @@ import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { afterAll, afterEach, expect, test } from "bun:test";
 
 import { SIGN_IN_ATTEMPT_HEADER } from "@stll/api-contract/email-delivery";
+import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+const EMAIL_CODE = "1".repeat(AUTH_EMAIL_CODE_LENGTH);
 
 GlobalRegistrator.register({ url: "http://localhost:3000/auth/sign-in" });
 // otp-panel imports the auth client, whose boot prefetch requests the
@@ -148,7 +151,7 @@ test("OTP verification refreshes the existing session before the two-factor rout
     component: () => (
       <OTPPanel
         email="member@example.test"
-        initialOtp="123456"
+        initialOtp={EMAIL_CODE}
         redirectTo="/account"
       />
     ),

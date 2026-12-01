@@ -39,6 +39,7 @@ import * as v from "valibot";
 import { createDetached } from "@stll/errors";
 
 import {
+  FAKE_COMPLETION_VERSION,
   FAKE_CONTEXT_WINDOW,
   FAKE_FORK_BOUNDARY,
   FAKE_FORKED_THREAD_ID,
@@ -1722,6 +1723,22 @@ describe("Codex adapter over a stdio app-server", () => {
     });
   });
 
+  test("a probe reports completions only from the release they were verified on", async () => {
+    const capabilitiesOf = async (scenario: FakeScenario) => {
+      const probed = await harnessFor(scenario).adapter.probe();
+      if (Result.isError(probed)) {
+        throw probed.error;
+      }
+      return probed.value;
+    };
+    const older = await capabilitiesOf("probe");
+    expect(older.version).not.toBe(FAKE_COMPLETION_VERSION);
+    expect(older.capabilities).not.toContain("completion");
+    const verified = await capabilitiesOf("probe_completion_release");
+    expect(verified.version).toBe(FAKE_COMPLETION_VERSION);
+    expect(verified.capabilities).toContain("completion");
+  });
+
   test("a probe of a Codex out of usage reports when its plan's limit resets", async () => {
     const probed = await harnessFor("probe_out_of_usage").adapter.probe();
     if (Result.isError(probed)) {
@@ -1935,6 +1952,72 @@ const cloudChatChunks = async () => {
   }
   return chunks;
 };
+
+describe("Codex completions", () => {
+  const OUTPUT_SCHEMA = {
+    type: "object",
+    properties: { title: { type: "string" } },
+    required: ["title"],
+    additionalProperties: false,
+  };
+
+  const complete = async (
+    outputSchema: Readonly<Record<string, unknown>> | null,
+  ) => {
+    const harness = harnessFor("text");
+    const startCompletion =
+      harness.adapter.startCompletion ??
+      panic("the Codex adapter runs completions");
+    const started = await startCompletion({
+      runId: "run-completion",
+      workspaceDir: harness.workspaceDir,
+      model: "gpt-test",
+      reasoningEffort: "low",
+      instructions: "Answer with the JSON the schema describes.",
+      transcript: [
+        { role: "user", content: "Suggest a title for the lease thread." },
+      ],
+      outputSchema,
+    });
+    if (Result.isError(started)) {
+      throw started.error;
+    }
+    const collected = collect(started.value);
+    await collected.done;
+    await started.value.dispose();
+    return { ...harness, events: collected.events };
+  };
+
+  test("answers in one read-only turn with no network, MCP server or question, held to the output schema", async () => {
+    const { events, received } = await complete(OUTPUT_SCHEMA);
+    expect(terminal(events)?.type).toBe("turn.completed");
+    const threadStart = received().find(
+      ({ method }) => method === "thread/start",
+    );
+    expect(threadStart?.params).toMatchObject({
+      model: "gpt-test",
+      approvalPolicy: "never",
+      sandbox: "read-only",
+      developerInstructions: "Answer with the JSON the schema describes.",
+      config: { web_search: "disabled" },
+    });
+    expect(JSON.stringify(threadStart?.params)).not.toContain("mcp_servers");
+    const turnStarts = received().filter(
+      ({ method }) => method === "turn/start",
+    );
+    expect(turnStarts).toHaveLength(1);
+    expect(turnStarts[0]?.params).toMatchObject({
+      effort: "low",
+      outputSchema: OUTPUT_SCHEMA,
+    });
+  });
+
+  test("leaves the answer free when no output schema is given", async () => {
+    const { received } = await complete(null);
+    const turnStart = received().find(({ method }) => method === "turn/start");
+    expect(turnStart?.params).not.toHaveProperty("outputSchema");
+  });
+});
 
 describe("Codex items as chat parts", () => {
   test("stella tool calls persist the same parts as a cloud chat turn making the same calls", async () => {

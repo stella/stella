@@ -8,6 +8,7 @@ const DRIZZLE_DIR = new URL("../../../drizzle/", import.meta.url);
 const INSTALLED_BY_TEST_DATABASE_BUILD = [
   "projection_revision",
   "projection_delete_tasks",
+  "projection_state_insert_order",
 ] as const;
 
 type CorpusProjectionMigrationDdlOptions = {

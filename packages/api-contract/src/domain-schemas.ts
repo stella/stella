@@ -1,0 +1,184 @@
+import * as v from "valibot";
+
+import { apiDateSchema } from "./api-date";
+import { BILLING_CODE_MAX_LENGTH } from "./billing";
+import { DEFAULT_VARCHAR_MAX_LENGTH } from "./limits";
+
+/**
+ * Shared Valibot domain schemas for bounded string, numeric, date, and array
+ * inputs across API and MCP surfaces.
+ *
+ * Each primitive encodes exact wire bounds once in `@stll/api-contract` so
+ * callers do not repeat raw `v.minLength` / `v.maxLength` / `v.minValue` /
+ * `v.maxValue` literals.
+ */
+
+/** Calendar date (`YYYY-MM-DD`) with explicit 10-character wire cap. */
+export const boundedApiDateSchema = v.pipe(apiDateSchema, v.maxLength(10));
+
+/** Required non-empty string without an upper length bound. */
+export const nonEmptyStringSchema = v.pipe(v.string(), v.minLength(1));
+
+/** Whole integer `>= 1`, optionally capped at `max` (e.g. a page-size limit). */
+export const positiveIntegerSchema = (max?: number) =>
+  max === undefined
+    ? v.pipe(v.number(), v.integer(), v.minValue(1))
+    : v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(max));
+
+/** Array requiring at least one item. */
+export const nonEmptyArraySchema = <TItem extends v.GenericSchema>(
+  item: TItem,
+) => v.pipe(v.array(item), v.minLength(1));
+
+// --- Matter, contact, counterparty & task domains --------------------------
+
+/** Matter reference / file number (1..64 chars). */
+export const matterReferenceInputSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(64),
+);
+
+/** Optional matter billing reference (up to 128 chars). */
+export const matterBillingReferenceSchema = v.pipe(
+  v.string(),
+  v.maxLength(128),
+);
+
+/** Contact display-name search query (up to 512 chars). */
+export const contactSearchQuerySchema = v.pipe(v.string(), v.maxLength(512));
+
+/** Business registry lookup identifier or company name (1..256 chars). */
+export const businessRegistryQuerySchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(DEFAULT_VARCHAR_MAX_LENGTH),
+);
+
+/** Counterparty registration or tax identifier (1..32 chars). */
+export const counterpartyIdentifierSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(32),
+);
+
+/** Person first or last name for counterparty screening (2..100 chars). */
+export const personNamePartSchema = v.pipe(
+  v.string(),
+  v.minLength(2),
+  v.maxLength(100),
+);
+
+/** Registered organization name for sanctions screening (1..512 chars). */
+export const organizationRegisteredNameSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(512),
+);
+
+/** Task status filter token (1..32 chars). */
+export const taskStatusFilterSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(32),
+);
+
+/** Task name (1..255 chars). */
+export const taskNameSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(255),
+);
+
+/** Reason for a governed task workflow change (trimmed, 1..1000 chars). */
+export const workflowReasonSchema = v.pipe(
+  v.string(),
+  v.trim(),
+  v.minLength(1),
+  v.maxLength(1000),
+);
+
+// --- Billing & time-entry domains ------------------------------------------
+
+/** IANA time zone identifier (1..64 chars, e.g. `Europe/Prague`). */
+export const ianaTimeZoneIdSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(64),
+);
+
+/** Time-entry work narrative (0..10_000 chars). */
+export const timeEntryNarrativeInputSchema = v.pipe(
+  v.string(),
+  v.minLength(0),
+  v.maxLength(10_000),
+);
+
+/** Client-facing invoice narrative (up to 10_000 chars). */
+export const timeEntryInvoiceNarrativeSchema = v.pipe(
+  v.string(),
+  v.maxLength(10_000),
+);
+
+/** BCP-47 narrative language tag (2..64 chars). */
+export const narrativeLanguageTagSchema = v.pipe(
+  v.string(),
+  v.minLength(2),
+  v.maxLength(64),
+  v.regex(/^[A-Za-z]{2,8}(?:-[A-Za-z0-9]{1,8})*$/u),
+);
+
+/** UTBMS/LEDES task or activity billing code (up to `BILLING_CODE_MAX_LENGTH`). */
+export const billingCodeInputSchema = v.pipe(
+  v.string(),
+  v.maxLength(BILLING_CODE_MAX_LENGTH),
+);
+
+// --- Knowledge (clauses & playbooks) domains -------------------------------
+
+/** Clause title (1..256 chars). */
+export const clauseTitleSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(DEFAULT_VARCHAR_MAX_LENGTH),
+);
+
+/** Short BCP-47 language tag for clauses (1..10 chars). */
+export const clauseLanguageTagSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(10),
+);
+
+/** Clause/playbook description or usage notes (up to 2000 chars). */
+export const knowledgeLongTextSchema = v.pipe(v.string(), v.maxLength(2000));
+
+/** Document type key for playbook scope (1..128 chars). */
+export const documentTypeKeySchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(128),
+);
+
+// --- Legislation search filter domains -------------------------------------
+
+/** Legislation document-type filter (1..128 chars). */
+export const legislationDocumentTypeSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(128),
+);
+
+/** Legislation publication-status filter (1..32 chars). */
+export const legislationStatusFilterSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(32),
+);
+
+/** Legislation language-code filter (1..8 chars). */
+export const legislationLanguageCodeSchema = v.pipe(
+  v.string(),
+  v.minLength(1),
+  v.maxLength(8),
+);

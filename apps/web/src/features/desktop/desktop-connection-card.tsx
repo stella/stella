@@ -6,26 +6,26 @@ import { useTranslations } from "use-intl";
 
 import { Button } from "@stll/ui/button";
 import { useMountEffect } from "@stll/ui/effects";
+import { ExternalLinkIcon, LinkIcon, MonitorIcon } from "@stll/ui/icons";
 import {
-  CircleCheckIcon,
-  ExternalLinkIcon,
-  LaptopIcon,
-  LinkIcon,
-  TriangleAlertIcon,
-} from "@stll/ui/icons";
+  List,
+  ListGroup,
+  ListItem,
+  ListItemActions,
+  ListItemContent,
+  ListItemDescription,
+  ListItemMedia,
+  ListItemTitle,
+} from "@stll/ui/list";
 import { stellaToast } from "@stll/ui/toast";
-import { cn } from "@stll/ui/utils";
 
 import { DesktopDownloadButtons } from "@/components/desktop-download-buttons";
+import { env } from "@/env";
 import {
   desktopCardState,
   offersDesktopSetup,
 } from "@/features/desktop/desktop-connection-card.logic";
 import type { DesktopCardState } from "@/features/desktop/desktop-connection-card.logic";
-import {
-  DESKTOP_CARD_TILE_CLASS,
-  DesktopConnectionCardFrame,
-} from "@/features/desktop/desktop-connection-card.pending";
 import { DesktopConnectionStatus } from "@/features/desktop/desktop-connection-status";
 import type { DesktopLinkApproval } from "@/features/desktop/desktop-connection-store.logic";
 import { desktopPresenceOptions } from "@/features/desktop/desktop-presence";
@@ -60,11 +60,12 @@ const notifyChallengeChanged = () => {
 const noChallengeOnServer = () => false;
 
 /**
- * The one place a person links stella desktop: it says what was found on
- * this computer, which account and server a link would use, and offers the
- * single action that moves it forward.
+ * The one place a person links stella desktop, a row of Settings →
+ * Connections: it says what was found on this computer, which account and
+ * server a link would use, and offers the action that moves it forward (and
+ * the download while nothing is set up here).
  */
-export const DesktopConnectionCard = () => {
+export const DesktopConnectionGroup = () => {
   const t = useTranslations();
   const user = useAuthenticatedUser();
   const platform = useHydrationSafeDesktopPlatform();
@@ -143,90 +144,110 @@ export const DesktopConnectionCard = () => {
   const identity =
     user.preferredName?.trim() || user.name?.trim() || user.email;
 
-  return (
-    <DesktopConnectionCardFrame
-      actions={
-        <>
-          {card.type === "verifying" ? (
-            <Button loading variant="outline">
-              <ExternalLinkIcon />
-              {t("settings.account.desktopOpenApp")}
-            </Button>
-          ) : null}
-          {card.type === "opening" ? (
-            <Button
-              onClick={() => {
-                openDesktopUrl(card.desktopUrl);
-              }}
-              variant="outline"
-            >
-              <ExternalLinkIcon />
-              {t("settings.account.desktopOpenApp")}
-            </Button>
-          ) : null}
-          {card.type === "approve" ? (
-            <Button
-              loading={connection.status === "connecting"}
-              onClick={onConnect}
-              size="lg"
-            >
-              <LinkIcon />
-              {t("common.approve")}
-            </Button>
-          ) : null}
-          {offersDesktopSetup(card) ? (
-            <Button
-              loading={connection.status === "connecting"}
-              onClick={onConnect}
-              variant="outline"
-            >
-              {t("settings.account.desktopConnectInstalled")}
-            </Button>
-          ) : null}
-        </>
-      }
-      detail={t.rich(copy.detailKey, {
-        bdi: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
-        host,
-        identity,
-        version:
-          card.type === "connected" || card.type === "outdated"
-            ? card.version
-            : "",
-      })}
-      tile={
-        <span
-          className={cn(
-            DESKTOP_CARD_TILE_CLASS,
-            copy.tone === "ok" && "bg-success/10 text-success-foreground",
-            copy.tone === "attention" &&
-              "bg-warning/10 text-warning-foreground",
-            copy.tone === "neutral" && "bg-primary/10 text-primary",
-            copy.tone === "muted" && "bg-muted text-muted-foreground",
-          )}
+  const actions = (
+    <>
+      {card.type === "verifying" ? (
+        <Button loading size="sm" variant="outline">
+          <ExternalLinkIcon />
+          {t("settings.account.desktopOpenApp")}
+        </Button>
+      ) : null}
+      {card.type === "opening" ? (
+        <Button
+          onClick={() => {
+            openDesktopUrl(card.desktopUrl);
+          }}
+          size="sm"
+          variant="outline"
         >
-          <copy.icon aria-hidden="true" className="size-5" />
-        </span>
-      }
-      title={t(copy.titleKey)}
-    >
+          <ExternalLinkIcon />
+          {t("settings.account.desktopOpenApp")}
+        </Button>
+      ) : null}
+      {card.type === "approve" ? (
+        <Button
+          loading={connection.status === "connecting"}
+          onClick={onConnect}
+          size="sm"
+        >
+          <LinkIcon />
+          {t("common.approve")}
+        </Button>
+      ) : null}
       {offersDesktopSetup(card) ? (
-        <div className="mt-4 border-t pt-4">
-          <DesktopDownloadButtons platform={platform} />
-        </div>
-      ) : null}
-      {connection.status === "error" ||
-      connection.status === "update-required" ||
-      connection.status === "refused" ? (
-        <div className="mt-3">
-          <DesktopConnectionStatus
-            onRetry={onConnect}
-            onSwitchAccount={switchAccount}
-            state={connection}
+        <>
+          <Button
+            loading={connection.status === "connecting"}
+            onClick={onConnect}
+            size="sm"
+            variant="outline"
+          >
+            {t("settings.account.desktopConnectInstalled")}
+          </Button>
+          <DesktopDownloadButtons
+            layout="inline"
+            platform={platform}
+            size="sm"
           />
-        </div>
+        </>
       ) : null}
-    </DesktopConnectionCardFrame>
+    </>
+  );
+
+  return (
+    <ListGroup aria-label={t("settings.account.security.desktopApp")}>
+      <List>
+        <ListItem layout="wrap">
+          <ListItemMedia>
+            <MonitorIcon />
+          </ListItemMedia>
+          <ListItemContent>
+            <ListItemTitle>{t(copy.titleKey)}</ListItemTitle>
+            {(card.type === "connected" || card.type === "outdated") &&
+            card.deviceName !== null ? (
+              <ListItemDescription variant="paragraph">
+                {t.rich("settings.account.desktopCardDevice", {
+                  // A name the user gave the computer, in any script.
+                  bdi: (chunks) => <bdi>{chunks}</bdi>,
+                  device: card.deviceName,
+                })}
+              </ListItemDescription>
+            ) : null}
+            <ListItemDescription variant="paragraph">
+              {t.rich(copy.detailKey, {
+                bdi: (chunks) => <bdi dir="ltr">{chunks}</bdi>,
+                host,
+                identity,
+                version:
+                  card.type === "connected" || card.type === "outdated"
+                    ? card.version
+                    : "",
+              })}
+            </ListItemDescription>
+            <ListItemDescription variant="paragraph">
+              {t("settings.account.desktopPrivacyDescription")}
+            </ListItemDescription>
+            {env.VITE_SELFHOST ? (
+              <ListItemDescription variant="paragraph">
+                {t("settings.account.desktopSelfHostDescription")}
+              </ListItemDescription>
+            ) : null}
+            {connection.status === "error" ||
+            connection.status === "update-required" ||
+            connection.status === "refused" ? (
+              <div className="mt-2">
+                <DesktopConnectionStatus
+                  onRetry={onConnect}
+                  onSwitchAccount={switchAccount}
+                  state={connection}
+                />
+              </div>
+            ) : null}
+          </ListItemContent>
+          <ListItemActions>{actions}</ListItemActions>
+        </ListItem>
+      </List>
+    </ListGroup>
   );
 };
 
@@ -234,8 +255,6 @@ const cardCopy = (card: DesktopCardState) => {
   switch (card.type) {
     case "connected":
       return {
-        icon: CircleCheckIcon,
-        tone: "ok",
         titleKey: "settings.account.desktopCardConnectedTitle",
         detailKey: card.version
           ? "settings.account.desktopCardConnectedDetail"
@@ -243,30 +262,22 @@ const cardCopy = (card: DesktopCardState) => {
       } as const;
     case "outdated":
       return {
-        icon: TriangleAlertIcon,
-        tone: "attention",
         titleKey: "settings.account.desktopCardOutdatedTitle",
         detailKey: "settings.account.desktopCardOutdatedDetail",
       } as const;
     case "approve":
       return {
-        icon: LinkIcon,
-        tone: "neutral",
         titleKey: "settings.account.desktopCardApproveTitle",
         detailKey: "settings.account.desktopCardApproveDetail",
       } as const;
     case "verifying":
     case "opening":
       return {
-        icon: LaptopIcon,
-        tone: "neutral",
         titleKey: "settings.account.desktopCardOpeningTitle",
         detailKey: "settings.account.desktopCardOpeningDetail",
       } as const;
     case "missing":
       return {
-        icon: LaptopIcon,
-        tone: "muted",
         titleKey: "settings.account.desktopCardMissingTitle",
         detailKey: "settings.account.desktopCardMissingDetail",
       } as const;

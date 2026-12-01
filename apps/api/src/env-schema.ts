@@ -3,6 +3,7 @@ import * as v from "valibot";
 
 import { apiDateTimeSchema } from "@stll/api-contract/api-date";
 import { normalizeOutlookTaskPaneOrigin } from "@stll/api-contract/outlook-client";
+import { AUTH_EMAIL_CODE_LENGTH_TRANSITION } from "@stll/auth-model";
 import {
   NODE_ENV,
   type NodeEnvLabel,
@@ -476,7 +477,18 @@ export const envApiServerSchema = {
    * out-of-band).
    */
   DEMO_ACCOUNT_EMAIL: v.optional(emailAddressSchema),
-  DEMO_ACCOUNT_OTP: v.optional(v.pipe(v.string(), v.digits(), v.length(6))),
+  DEMO_ACCOUNT_OTP: v.optional(
+    v.pipe(
+      v.string(),
+      v.digits(),
+      v.check(
+        (code) =>
+          code.length === AUTH_EMAIL_CODE_LENGTH_TRANSITION.current ||
+          code.length === AUTH_EMAIL_CODE_LENGTH_TRANSITION.previous,
+        "DEMO_ACCOUNT_OTP must have the current or the previous sign-in code length",
+      ),
+    ),
+  ),
   DEMO_ACCOUNT_ORGANIZATION_ID: v.optional(
     v.pipe(v.string(), v.regex(AUTH_PROVIDER_ID_PATTERN)),
   ),
@@ -834,13 +846,6 @@ export const envApiServerSchema = {
    * no issuer is accepted until an operator explicitly trusts one.
    */
   FEATURE_AGENT_ID_JAG: featureFlagSchema,
-
-  /**
-   * Dark-launch gate for organization single sign-on (OIDC). Off: the SSO
-   * sign-in endpoints are not mounted and no organization's SSO
-   * requirement is evaluated, so access is decided exactly as without SSO.
-   */
-  FEATURE_ENTERPRISE_SSO: featureFlagSchema,
 
   /**
    * Web search backend. Only Tavily is wired today; add a new

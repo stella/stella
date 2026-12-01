@@ -5,6 +5,7 @@
  * Option (Alt) and Space together.
  */
 
+import type { Keycap } from "./Keycaps";
 import {
   formatShortcut,
   modifierLabel,
@@ -53,14 +54,14 @@ type HoldKeyLabelOptions = {
 };
 
 /** One keycap per key held, ids stable per row. */
-const holdKeyCaps = ({
+export const holdKeyCaps = ({
   holdKey,
   keys,
   layout,
   locale,
   platform,
   right,
-}: HoldKeyLabelOptions): { id: string; label: string }[] => {
+}: HoldKeyLabelOptions): Keycap[] => {
   if (holdKey === "combination") {
     return shortcutKeycaps({ keys, layout, locale, platform });
   }
@@ -90,3 +91,15 @@ export const formatHoldKey = (options: HoldKeyLabelOptions) =>
     : holdKeyCaps(options)
         .map((cap) => cap.label)
         .join("+");
+
+/** How the key starts and ends a dictation; mirrors `KeyMode` in
+ *  `dictation_hold_key.rs`. */
+const KEY_MODES = ["holdOrLock", "hold"] as const;
+
+export type KeyMode = (typeof KEY_MODES)[number];
+
+export const isKeyMode = (value: unknown): value is KeyMode =>
+  KEY_MODES.some((mode) => mode === value);
+
+/** How the chosen key locks a dictation; mirrors `LockGestures`. */
+export type LockGestures = "doubleTap" | "doubleTapOrSpace";

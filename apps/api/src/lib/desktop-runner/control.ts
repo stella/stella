@@ -15,6 +15,7 @@ import {
   DESKTOP_RUNNER_LIMITS,
   DESKTOP_RUNNER_MAX_FRAME_BYTES,
   DESKTOP_RUNNER_MAX_TOKEN_LENGTH,
+  DESKTOP_RUNNER_RUN_SANDBOX,
   DESKTOP_RUNNER_SERVER_MESSAGE,
   DESKTOP_RUNNER_TIMING,
   type DesktopRunnerApprovalMode,
@@ -100,10 +101,12 @@ class DesktopRunnerCommandInvalid extends TaggedError(
 export type DesktopRunnerControlError =
   DesktopRunnerCommandInvalid | DatabaseError;
 
-type RunStart = Extract<
+type AnyRunStart = Extract<
   DesktopRunnerServerMessage,
   { type: typeof DESKTOP_RUNNER_SERVER_MESSAGE.runStart }
 >;
+type RunStart = Exclude<AnyRunStart, { kind: "completion" }>;
+type CompletionRunStart = Extract<AnyRunStart, { kind: "completion" }>;
 type RunInput = Extract<
   DesktopRunnerServerMessage,
   { type: typeof DESKTOP_RUNNER_SERVER_MESSAGE.runInput }
@@ -192,6 +195,30 @@ export type StartLocalRunOutcome =
   | { type: "folder_unavailable" }
   /** The message would not fit one frame, even with the longest token. */
   | { type: "too_large" };
+
+/**
+ * A completion run: one turn over `messages` on the member's computer, with
+ * no tools, folder, files, MCP token or approvals. Its final message is the
+ * answer, JSON matching `outputSchema` when one is given.
+ */
+type StartCompletionRunInput = {
+  owner: RunOwner;
+  desktopId: string;
+  harness: AgentHarness;
+  harnessVersion: string;
+  model: string;
+  reasoningEffort: DesktopRunnerReasoningEffort | null;
+  instructions: string;
+  messages: CompletionRunStart["messages"];
+  outputSchema?: CompletionRunStart["outputSchema"];
+};
+
+type StartCompletionRunOutcome = Exclude<
+  StartLocalRunOutcome,
+  {
+    type: "approvals_unavailable" | "folder_busy" | "folder_unavailable";
+  }
+>;
 
 export type QueueCommandOutcome =
   | { type: "queued" }
@@ -460,7 +487,7 @@ const startRun = async (
         harnessVersion: input.harnessVersion,
         model: input.model,
         reasoningEffort: input.reasoningEffort,
-        approvals: input.approvals,
+        run: { kind: "chat", approvals: input.approvals },
         workspaceIds: input.workspaceIds,
         linkedFolderId: input.linkedFolderId,
         chat,
@@ -480,6 +507,78 @@ const startRun = async (
     return Result.ok({ type: "assigned", runId });
   }
   return Result.ok(outcome);
+};
+
+const startCompletionRun = async (
+  deps: ControlDeps,
+  input: StartCompletionRunInput,
+): Promise<Result<StartCompletionRunOutcome, DesktopRunnerControlError>> => {
+  const runId = Bun.randomUUIDv7();
+  const message = {
+    type: DESKTOP_RUNNER_SERVER_MESSAGE.runStart,
+    kind: "completion",
+    runId,
+    harness: input.harness,
+    harnessVersion: input.harnessVersion,
+    model: input.model,
+    reasoningEffort: input.reasoningEffort,
+    instructions: input.instructions,
+    messages: input.messages,
+    ...(input.outputSchema === undefined
+      ? {}
+      : { outputSchema: input.outputSchema }),
+    policy: DESKTOP_RUNNER_RUN_SANDBOX.completion,
+  } as const;
+  const checked = v.safeParse(desktopRunnerServerMessageSchema, message);
+  if (!checked.success) {
+    return Result.err(invalid(message.type, checked.issues));
+  }
+  if (!fitsOneFrame(checked.output)) {
+    return Result.ok({ type: "too_large" });
+  }
+  const inserted = await Result.tryPromise({
+    try: async () =>
+      await insertAssignedRun(deps.db, {
+        owner: input.owner,
+        runId,
+        desktopId: input.desktopId,
+        harness: input.harness,
+        harnessVersion: input.harnessVersion,
+        model: input.model,
+        reasoningEffort: input.reasoningEffort,
+        run: { kind: "completion" },
+        // No MCP token reaches a completion run, so it reaches no workspace.
+        workspaceIds: [],
+        linkedFolderId: null,
+        chat: null,
+        payload: { plain: message, withNote: message },
+        now: deps.now(),
+        leaseMs: deps.timing.leaseMs,
+        seenSince: seenSince(deps),
+      }),
+    catch: toDatabaseError,
+  });
+  if (inserted.isErr()) {
+    return inserted;
+  }
+  const outcome = inserted.value;
+  switch (outcome.type) {
+    case "assigned":
+      deps.doorbell.ring(outcome.holder);
+      return Result.ok({ type: "assigned", runId });
+    case "no_computer":
+    case "harness_unavailable":
+    case "model_unavailable":
+    case "reasoning_effort_unavailable":
+      return Result.ok(outcome);
+    case "approvals_unavailable":
+    case "folder_busy":
+    case "folder_unavailable":
+      return panic("A completion run asks for no approval mode or folder");
+    default:
+      outcome satisfies never;
+      return panic("Unknown run assignment");
+  }
 };
 
 /** A queued command other than `run.start`, which `startRun` queues. */
@@ -901,6 +1000,13 @@ export const createDesktopRunnerControl = ({
     pickDesktop: async (options: PickDesktopOptions) =>
       await pickDesktop(deps, options),
     startRun: async (input: StartLocalRunInput) => await startRun(deps, input),
+    /**
+     * Start a completion run on the member's computer, which must report the
+     * harness ready with `completion`. Its answer is read from the run's
+     * messages; a run not accepted within `completionAcceptMs` ends as lost.
+     */
+    startCompletionRun: async (input: StartCompletionRunInput) =>
+      await startCompletionRun(deps, input),
     /**
      * Let runs work in a folder linked on one of the member's computers,
      * recording its audit event in the same transaction. `false` when that

@@ -106,6 +106,8 @@
       "editedLabel": "Resposta editada",
       "failed": "Não foi possível preparar a alteração. Tente novamente.",
       "formatKind": "Formatação",
+      "formatNoText": "A seleção não contém texto ao qual este formato possa ser aplicado.",
+      "formatUnavailable": "Este formato não pode ser aplicado ao texto selecionado.",
       "heading": "Título {level}",
       "history": "Histórico da resposta",
       "historyEmpty": "Nenhuma versão anterior.",
@@ -114,6 +116,7 @@
       "invalidSelection": "Esta seleção não pode ser editada. Selecione um trecho contínuo.",
       "invalidUrl": "Insira um endereço HTTP ou HTTPS válido.",
       "linkAddress": "Endereço do link",
+      "linkSingleBlock": "Um link deve ficar dentro de um único parágrafo ou item de lista.",
       "orderedList": "Lista numerada",
       "proposal": "Alteração sugerida",
       "requesting": "Preparando alterações…",
@@ -122,11 +125,11 @@
       "revertKind": "Versão restaurada",
       "rewriteUnavailableAnonymized": "Não é possível reformular respostas no modo anonimizado.",
       "stale": "Esta resposta mudou. Selecione o texto novamente.",
+      "styleUnsupportedBlock": "Este estilo de texto não pode ser aplicado aos blocos selecionados.",
       "submit": "Solicitar alteração",
       "textStyle": "Estilo de texto",
       "unorderedList": "Lista com marcadores",
-      "waitForAnswer": "Aguarde a conclusão da resposta.",
-      "wholeBlockRequired": "Selecione um parágrafo ou uma lista inteira para alterar seu estilo."
+      "waitForAnswer": "Aguarde a conclusão da resposta."
     },
     "answerNotFinished": "A stella não conseguiu concluir esta resposta.",
     "answerQuote": {
@@ -329,7 +332,13 @@
       "pickMatterPrompt": "Escolha um caso para salvar este documento.",
       "previewName": "Documento: {name}",
       "previewWaiting": "Aguardando conteúdo…",
-      "savePendingReview": "Resolva as sugestões de IA pendentes antes de salvar o documento."
+      "savePendingReview": "Resolva as sugestões de IA pendentes antes de salvar o documento.",
+      "verification": {
+        "failed": "A verificação automática com base nas fontes não foi executada. Revise o rascunho antes de usá-lo.",
+        "needsUser": "Verificado com base nas fontes. {count, plural, one {# ponto precisa da sua decisão.} many {# pontos precisam da sua decisão.} other {# pontos precisam da sua decisão.}}",
+        "passed": "Verificado com base nas fontes",
+        "revised": "Verificado com base nas fontes. Uma versão corrigida vem a seguir."
+      }
     },
     "credentialPasteAction": "Usar um cartão privado",
     "credentialPasteDescription": "Este texto parece ser uma credencial. Use um cartão privado para que não apareça no chat. Cole o valor novamente no cartão quando ele aparecer.",
@@ -934,6 +943,7 @@
       "read_section": "Lendo uma seção",
       "read_site_notes": "Lendo notas do site",
       "read_story": "Lendo uma parte do documento",
+      "reformat_into_template": "Reformatar com o modelo",
       "remember": "Salvando na memória",
       "remove_matter_member": "Remover membro do caso",
       "reply_comment": "Respondendo ao comentário",

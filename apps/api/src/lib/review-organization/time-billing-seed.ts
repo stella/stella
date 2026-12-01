@@ -10,6 +10,7 @@
 import { Result } from "better-result";
 import { and, eq, inArray, isNull } from "drizzle-orm";
 
+import { resultTx } from "@/api/db/safe-db";
 import {
   featureEnrolments,
   rateEntries,
@@ -17,10 +18,11 @@ import {
   timeEntries,
 } from "@/api/db/schema";
 import { enrolFeatureHandler } from "@/api/handlers/organization-settings/feature-enrolments/enrol";
-import { createRateTableHandler } from "@/api/handlers/rates/create";
-import { createRateEntryHandler } from "@/api/handlers/rates/entries/create";
+import { createRateTableInTx } from "@/api/handlers/rates/create";
+import { createRateEntryInTx } from "@/api/handlers/rates/entries/create";
 import { createTimeEntryHandler } from "@/api/lib/billing/time-entry-insert";
 import type { SafeId } from "@/api/lib/branded-types";
+import { lockRateTableWorkspace } from "@/api/lib/db/aggregate-lock";
 import { isDeploymentFeatureEnabled } from "@/api/lib/deployment-feature";
 import { inOrder } from "@/api/lib/review-organization/in-order";
 import { SAMPLE_RATE_TABLE } from "@/api/lib/review-organization/sample-data";
@@ -67,19 +69,20 @@ const ensureDefaultRateTable = async ({
     counts.rateTables.existing += 1;
     return Result.ok(table);
   }
-  const created = await Result.gen(() =>
-    createRateTableHandler({
-      safeDb: actor.safeDb,
+  const created = await resultTx(actor.safeDb, async (tx) => {
+    await lockRateTableWorkspace(tx, workspaceId);
+    return await createRateTableInTx({
+      tx,
       organizationId: actor.organizationId,
-      workspaceId,
+      owner: { scope: "matter", workspaceId },
       body: {
         name: SAMPLE_RATE_TABLE.name,
         currency: SAMPLE_RATE_TABLE.currency,
         isDefault: true,
       },
       recordAuditEvent: actor.recorderFor(workspaceId),
-    }),
-  );
+    });
+  });
   if (Result.isError(created)) {
     return Result.err(seedError("rate table", created.error));
   }
@@ -125,11 +128,12 @@ const seedRateTable = async (
     counts.rateEntries.existing += 1;
     return Result.ok(undefined);
   }
-  const entry = await Result.gen(() =>
-    createRateEntryHandler({
-      safeDb: actor.safeDb,
-      workspaceId,
-      session: { activeOrganizationId: actor.organizationId },
+  const entry = await resultTx(actor.safeDb, async (tx) => {
+    await lockRateTableWorkspace(tx, workspaceId);
+    return await createRateEntryInTx({
+      tx,
+      organizationId: actor.organizationId,
+      owner: { scope: "matter", workspaceId },
       params: { rateTableId },
       body: {
         currency,
@@ -137,8 +141,8 @@ const seedRateTable = async (
         effectiveFrom: SAMPLE_RATE_TABLE.effectiveFrom,
       },
       recordAuditEvent: actor.recorderFor(workspaceId),
-    }),
-  );
+    });
+  });
   if (Result.isError(entry)) {
     return Result.err(seedError("rate entry", entry.error));
   }

@@ -117,7 +117,9 @@ pub struct TranscribeSnapshot {
   available: bool,
   /// The speech model is on this computer.
   local_ready: bool,
-  cloud_available: bool,
+  /// Whether stella AI can be chosen, and when not, whether the
+  /// organization keeps transcription on this computer.
+  cloud_access: dictation::DictationAccess,
   /// Where dictation transcribes; the window starts there.
   destination: Destination,
   file: Option<FileChoice>,
@@ -619,9 +621,13 @@ pub fn transcribe_get_snapshot(
 ) -> Result<TranscribeSnapshot, String> {
   require_window(&window)?;
   let available = available(&app);
-  let cloud_available = available && dictation::cloud_available(&app);
+  let cloud_access = dictation::cloud_access(&app);
   let destination = match dictation::destination(&app).0 {
-    dictation_cloud::Destination::Cloud if cloud_available => Destination::Cloud,
+    dictation_cloud::Destination::Cloud
+      if cloud_access == dictation::DictationAccess::Available =>
+    {
+      Destination::Cloud
+    }
     _ => Destination::Local,
   };
   let (file, running) = state.update(|inner| {
@@ -633,7 +639,7 @@ pub fn transcribe_get_snapshot(
   Ok(TranscribeSnapshot {
     available,
     local_ready: dictation::installed_model().is_some(),
-    cloud_available,
+    cloud_access,
     destination,
     file,
     running,
@@ -749,6 +755,10 @@ pub async fn transcribe_start(
     account: account.clone(),
     matter_id,
     language: dictation::language(&app).hint,
+    vocabulary: crate::dictation_words::local_vocabulary(
+      &crate::dictation_words::stored_for(&account),
+    )
+    .into(),
     workers: Arc::clone(&workers),
   };
   state.update(|inner| {
@@ -826,6 +836,8 @@ struct Plan {
   account: String,
   matter_id: Option<String>,
   language: Option<&'static str>,
+  /// The account's custom words the speech model on this computer favours.
+  vocabulary: Arc<[String]>,
   workers: Arc<LocalWorkers>,
 }
 
@@ -927,13 +939,17 @@ async fn transcribe(
             match item {
               Decoded::Piece(piece) => {
                 let language = plan.language;
+                let vocabulary = Arc::clone(&plan.vocabulary);
                 let result = tauri::async_runtime::spawn_blocking(move || {
                   let text = local_text(
                     &worker,
                     &workers,
                     &model,
                     &piece.samples,
-                    language,
+                    crate::dictation_worker::Run {
+                      language,
+                      vocabulary: &vocabulary,
+                    },
                     piece.speech,
                   );
                   (piece, text)
@@ -990,9 +1006,13 @@ async fn deliver(
     match step {
       Step::Text(mut text) => {
         text.job = job;
-        // The speaker's learned fixes, as dictation applies them, so a
-        // recording spells their words the way they write them.
-        text.text = crate::dictation_learned::apply_for(account, &text.text);
+        // The speaker's learned fixes and misheard forms, as dictation
+        // applies them, so a recording spells their words the way they
+        // write them.
+        text.text = crate::dictation_spelling::rewrite_misheard(
+          &crate::dictation_learned::apply_for(account, &text.text),
+          &crate::dictation_words::custom_words_for(account),
+        );
         crate::logging::best_effort(
           app.emit_to(TRANSCRIBE_WINDOW_LABEL, PIECE_EVENT, &text),
           "transcribed piece was not delivered",
@@ -1225,9 +1245,9 @@ impl LocalWorker {
     &mut self,
     model: &Path,
     samples: &[f32],
-    language: Option<&str>,
+    run: crate::dictation_worker::Run<'_>,
   ) -> std::io::Result<Option<String>> {
-    crate::dictation_worker::write_request(&mut self.stdin, model, samples, language)?;
+    crate::dictation_worker::write_request(&mut self.stdin, model, samples, run)?;
     let reply = crate::dictation_worker::read_response(&mut self.stdout)?;
     Ok(match reply.response {
       crate::dictation_worker::Response::Text(text) => Some(text),
@@ -1258,7 +1278,7 @@ fn local_text(
   workers: &LocalWorkers,
   model: &Path,
   samples: &[f32],
-  language: Option<&str>,
+  run: crate::dictation_worker::Run<'_>,
   speech: bool,
 ) -> Result<String, Failure> {
   if !speech {
@@ -1271,7 +1291,7 @@ fn local_text(
     Some(running) => running,
     None => LocalWorker::start(workers).map_err(|_error| Failure::Local)?,
   };
-  let text = match running.transcribe(model, samples, language) {
+  let text = match running.transcribe(model, samples, run) {
     Ok(Some(text)) => Ok(text.trim().to_string()),
     Ok(None) => Err(Failure::Local),
     // A worker that stopped answering is dropped, and the next piece starts
@@ -1288,7 +1308,7 @@ fn local_text(
   _workers: &LocalWorkers,
   _model: &Path,
   _samples: &[f32],
-  _language: Option<&str>,
+  _run: crate::dictation_worker::Run<'_>,
   _speech: bool,
 ) -> Result<String, Failure> {
   Err(Failure::ModelMissing)

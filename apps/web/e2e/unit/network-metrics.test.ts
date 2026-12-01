@@ -71,7 +71,7 @@ describe("normalizeApiPath", () => {
   });
 
   test("replaces a file-content grant with its endpoint parameter", () => {
-    const grant = `fc1.eyJleHBpcmVzQXQiOjE3OTUxNzkxODA1Mjd9.${"a".repeat(43)}`;
+    const grant = `fc2.eyJleHBpcmVzQXQiOjE3OTUxNzkxODA1Mjd9.${"a".repeat(43)}`;
     expect(normalizeApiPath(`/v1/file-content/${grant}`)).toBe(
       "/v1/file-content/:grant",
     );

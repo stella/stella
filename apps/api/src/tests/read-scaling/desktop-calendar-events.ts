@@ -209,15 +209,12 @@ export const desktopCalendarEventsScalingScenario = {
                   organizationId: fixture.organizationId,
                   userId: fixture.userId,
                 },
+                {
+                  featureId: "activity-timeline",
+                  organizationId: fixture.organizationId,
+                  userId: fixture.userId,
+                },
               ],
-              grants: {
-                "activity-timeline": [
-                  {
-                    type: "organization",
-                    organizationId: fixture.organizationId,
-                  },
-                ],
-              },
             }),
             consumedProof,
             organizationId: fixture.organizationId,

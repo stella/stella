@@ -191,8 +191,15 @@ type KeyboardJobsOptions<Setup> = {
     piece: { readonly uri: string; readonly language: KeyboardLanguage },
     setup: Setup,
   ) => Promise<string | null>;
-  /** The joined text as the person gets it: cleaned up when they chose that. */
-  readonly finish: (joined: string, setup: Setup) => Promise<string>;
+  /**
+   * The joined text as the person gets it: cleaned up when they chose that,
+   * with the languages its pieces were recorded in.
+   */
+  readonly finish: (
+    joined: string,
+    setup: Setup,
+    languages: readonly KeyboardLanguage[],
+  ) => Promise<string>;
   readonly deliver: (jobId: string, outcome: KeyboardOutcome) => void;
 };
 
@@ -202,6 +209,8 @@ type Job<Setup> = {
   readonly pieces: Map<number, Promise<string | null>>;
   /** Every index taken, a last piece without audio included. */
   readonly seen: Set<number>;
+  /** The keyboard languages its pieces were recorded in. */
+  readonly languages: Set<KeyboardLanguage>;
   /** The last piece's index, once it came. */
   last: number | undefined;
 };
@@ -225,6 +234,7 @@ export const keyboardJobs = <Setup>(options: KeyboardJobsOptions<Setup>) => {
           setup: options.prepare(),
           pieces: new Map(),
           seen: new Set(),
+          languages: new Set(),
           last: undefined,
         };
         jobs.set(piece.jobId, job);
@@ -233,6 +243,7 @@ export const keyboardJobs = <Setup>(options: KeyboardJobsOptions<Setup>) => {
           job.pieces.set(piece.index, transcribed(options, job, uri, piece));
         }
         job.seen.add(piece.index);
+        job.languages.add(piece.language);
         if (piece.last) {
           job.last = piece.index;
         }
@@ -278,7 +289,8 @@ const conclude = async <Setup>(
     return;
   }
   const finished = await Result.tryPromise(
-    async () => await options.finish(joined, await job.setup),
+    async () =>
+      await options.finish(joined, await job.setup, [...job.languages]),
   );
   const text =
     finished.isOk() && finished.value !== "" ? finished.value : joined;

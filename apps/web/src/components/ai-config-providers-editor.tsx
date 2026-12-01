@@ -223,6 +223,7 @@ export const AIConfigProvidersEditor = ({
 
                 {showSaveButton ? (
                   <Button
+                    className="justify-self-start"
                     disabled={disabled || rowStatus === "checking"}
                     disabledReason={
                       disabled ? tCommon("saving") : tCommon("verifying")

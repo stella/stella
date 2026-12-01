@@ -42,8 +42,8 @@ import {
   socialProviderName,
 } from "./access-reset.logic";
 import type { SocialProvider } from "./access-reset.logic";
+import { EMAIL_CODE_LENGTH } from "./code-length.logic";
 import {
-  AUTH_CODE_LENGTH,
   AuthCodeSlots,
   AuthCodeVerification,
 } from "./code-verification-face.pending";
@@ -152,7 +152,7 @@ export const OTPPanelBody = ({
     providers: string[];
   } | null>(null);
   const invalidateSession = useInvalidateSession();
-  const isOtpComplete = otp.length === AUTH_CODE_LENGTH;
+  const isOtpComplete = otp.length === EMAIL_CODE_LENGTH;
   const { isPulsing: isOtpPulsing, pulse: pulseOtp } = usePulse(600);
 
   // A closure over `t` (not a parameter) so its type is never written out:
@@ -371,6 +371,7 @@ export const OTPPanelBody = ({
             })}
           </FrameDescription>
           <Button
+            className="w-full"
             loading={verifyOtp.isPending}
             disabled={verifyOtp.isPending}
             disabledReason={t("common.verifying")}
@@ -385,6 +386,7 @@ export const OTPPanelBody = ({
             {t("auth.continueWithEmail")}
           </Button>
           <Button
+            className="w-full"
             variant="ghost"
             disabled={verifyOtp.isPending}
             disabledReason={t("common.verifying")}
@@ -403,7 +405,7 @@ export const OTPPanelBody = ({
           onOtpChange={setOtp}
           onResend={() => resendOtp.mutate()}
           onSubmit={(code = otp) => {
-            if (code.length !== AUTH_CODE_LENGTH) {
+            if (code.length !== EMAIL_CODE_LENGTH) {
               pulseOtp();
               return;
             }
@@ -459,7 +461,7 @@ export const OTPPanelContent = ({
                 "rounded-md",
                 isOtpPulsing && "ring-primary ring-2",
               )}
-              maxLength={AUTH_CODE_LENGTH}
+              maxLength={EMAIL_CODE_LENGTH}
               onChange={onOtpChange}
               onComplete={(code: string) => {
                 onOtpChange(code);
@@ -467,7 +469,7 @@ export const OTPPanelContent = ({
               }}
               value={otp}
             >
-              <AuthCodeSlots Slot={InputOTPSlot} />
+              <AuthCodeSlots length={EMAIL_CODE_LENGTH} Slot={InputOTPSlot} />
             </InputOTP>
           }
           verify={

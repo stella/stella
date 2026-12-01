@@ -240,7 +240,7 @@ const heldRemoval = (db: GatedTestDb, data: Fixture) => {
       organizationId: data.organizationId,
       memberId: data.leaverMemberId,
       userId: data.leaverId,
-      actorUserId: brandPersistedUserId(data.ownerId),
+      actor: { type: "user", userId: brandPersistedUserId(data.ownerId) },
     });
     removed.resolve(undefined);
     await release.promise;
@@ -666,7 +666,10 @@ describeLocks("matter creation against organization removal (postgres)", () => {
                           organizationId: data.organizationId,
                           memberId: data.leaverMemberId,
                           userId: data.leaverId,
-                          actorUserId: brandPersistedUserId(data.ownerId),
+                          actor: {
+                            type: "user",
+                            userId: brandPersistedUserId(data.ownerId),
+                          },
                         },
                       );
                     }),

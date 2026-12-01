@@ -1,0 +1,4 @@
+{
+  "add-column": "The nullable cited_court_country column has no default, so no stored citation row is rewritten. ACCESS EXCLUSIVE covers the catalog change only, under 1s lock_timeout and 5s statement_timeout.",
+  "add-constraint": "The CHECK is added NOT VALID, so no stored citation row is scanned; ACCESS EXCLUSIVE covers the catalog change only, under 1s lock_timeout and 5s statement_timeout."
+}

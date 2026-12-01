@@ -128,8 +128,8 @@
       "healthDelayed": "Aizkavējas",
       "healthDisabled": "Izslēgts",
       "healthSnapshot": "Fiksēts momentuzņēmums",
-      "healthStalled": "Apstājies",
-      "healthUnknown": "Nekad nav palaists",
+      "healthStalled": "Netiek atjaunināts",
+      "healthUnknown": "Vēl nav ielādēts",
       "inPreparation": "Sagatavošanā",
       "lastSync": "Pēdējā sinhronizācija",
       "notCountedYet": "Vēl nav saskaitīts",
@@ -176,6 +176,15 @@
       "countryMismatch": "Noņemti filtri, kas neattiecas uz izvēlēto valsti ({country}): {filters}.",
       "remove": "Noņemt filtru {filter}",
       "showInCountry": "Rādīt {filter} valstī {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Tiesu prakses atjaunināšana izslēgta",
+      "moreSourcesBehind": "{count, plural, zero {un vēl # avoti} one {un vēl # avots} other {un vēl # avoti}}",
+      "snapshot": "Tiesu prakse no fiksēta momentuzņēmuma",
+      "sourcesBehind": "Neaktuālie avoti",
+      "unknown": "Tiesu prakses atjaunināšanas laiks nav zināms",
+      "updated": "Tiesu prakse atjaunināta {time}"
     },
     "languages": {
       "count": "{count, plural, zero {# valodu} one {# valoda} other {# valodas}}",
@@ -336,8 +345,6 @@
       "abstract": "Kopsavilkums",
       "appealReviews": {
         "conflict": "Dati par pārskatīšanu ir nepilnīgi vai pretrunīgi. Pārskatīšanas rezultāts ir jāpārbauda.",
-        "corpusOnly": "Pieejamajā korpusā nav atrasts nolēmums, ar kuru pārskatīts šis nolēmums. Tas nepierāda, ka sūdzība nav iesniegta.",
-        "noneFound": "Pārskatīšanas nolēmums nav atrasts",
         "overturned": "Atcelts vai grozīts",
         "partly": "Daļēji atcelts",
         "reviewedBy": "Pārskatīšanas nolēmumi",

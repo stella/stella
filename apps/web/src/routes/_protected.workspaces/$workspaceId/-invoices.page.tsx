@@ -1,4 +1,4 @@
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import type { ReactNode } from "react";
 
 import { useSuspenseInfiniteQuery } from "@tanstack/react-query";
@@ -11,17 +11,33 @@ import {
 } from "@tanstack/react-router";
 import { useTranslations } from "use-intl";
 
+import { NUMBER_SERIES_DOCUMENT_TYPES } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { PlusIcon } from "@stll/ui/icons";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@stll/ui/select";
 import { TableRow } from "@stll/ui/table";
 
 import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import {
+  INVOICE_DOCUMENT_TYPE_LABELS,
+  type InvoiceDocumentType,
+} from "@/components/billing/invoice-document-type";
 import { usePermissions } from "@/hooks/use-permissions";
 import { detached } from "@/lib/detached";
 import { invoicesInfiniteOptions } from "@/lib/workspaces/queries/invoices";
+import { AdvanceInvoiceDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/advance-invoice-dialog";
 import { InvoiceExportMenu } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-export-menu";
 import { isPartiallyPaid } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-payments.logic";
-import { InvoiceStatusBadge } from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
+import {
+  InvoiceDocumentTypeBadge,
+  InvoiceStatusBadge,
+} from "@/routes/_protected.workspaces/$workspaceId/-components/billing/invoice-status-badge";
 
 import {
   INVOICE_COLUMNS,
@@ -39,6 +55,11 @@ export function InvoicesPage() {
   const workspaceId = routeApi.useParams({
     select: (p) => p.workspaceId,
   });
+  const documentType = routeApi.useSearch({
+    select: (search) => search.documentType ?? null,
+  });
+  const navigate = useNavigate();
+  const [advanceOpen, setAdvanceOpen] = useState(false);
 
   const invoiceDetailMatch = useMatch({
     from: "/_protected/workspaces/$workspaceId/invoices/$invoiceId",
@@ -57,7 +78,30 @@ export function InvoicesPage() {
     <InvoicesShell
       actions={
         <>
+          <DocumentTypeFilter
+            onChange={(next) => {
+              detached(
+                navigate({
+                  to: "/workspaces/$workspaceId/invoices",
+                  params: { workspaceId },
+                  search: next === null ? {} : { documentType: next },
+                }),
+                "invoices.filter-document-type",
+              );
+            }}
+            value={documentType}
+          />
           <InvoiceExportMenu workspaceId={workspaceId} />
+          {canCreateInvoice && (
+            <Button
+              onClick={() => setAdvanceOpen(true)}
+              size="sm"
+              variant="ghost"
+            >
+              <PlusIcon className="size-4" />
+              {t("billing.invoices.newAdvance")}
+            </Button>
+          )}
           {canCreateInvoice && (
             <Link
               params={{ workspaceId }}
@@ -73,11 +117,56 @@ export function InvoicesPage() {
       }
     >
       <Suspense fallback={<InvoicesTableSkeleton />}>
-        <InvoicesList workspaceId={workspaceId} />
+        <InvoicesList documentType={documentType} workspaceId={workspaceId} />
       </Suspense>
+      <AdvanceInvoiceDialog
+        onOpenChange={setAdvanceOpen}
+        open={advanceOpen}
+        workspaceId={workspaceId}
+      />
     </InvoicesShell>
   );
 }
+
+const ALL_DOCUMENTS = "all";
+
+const DocumentTypeFilter = ({
+  value,
+  onChange,
+}: {
+  value: InvoiceDocumentType | null;
+  onChange: (documentType: InvoiceDocumentType | null) => void;
+}) => {
+  const t = useTranslations();
+  return (
+    <Select
+      onValueChange={(selected) =>
+        onChange(
+          NUMBER_SERIES_DOCUMENT_TYPES.find((type) => type === selected) ??
+            null,
+        )
+      }
+      value={value ?? ALL_DOCUMENTS}
+    >
+      <SelectTrigger
+        aria-label={t("billing.numberSeries.documentType")}
+        size="sm"
+      >
+        <SelectValue />
+      </SelectTrigger>
+      <SelectPopup>
+        <SelectItem value={ALL_DOCUMENTS}>
+          {t("billing.invoices.allDocuments")}
+        </SelectItem>
+        {NUMBER_SERIES_DOCUMENT_TYPES.map((type) => (
+          <SelectItem key={type} value={type}>
+            {t(INVOICE_DOCUMENT_TYPE_LABELS[type])}
+          </SelectItem>
+        ))}
+      </SelectPopup>
+    </Select>
+  );
+};
 
 const PAGE_SIZE = 50;
 
@@ -85,7 +174,13 @@ type InvoiceListItem = Awaited<
   ReturnType<NonNullable<ReturnType<typeof invoicesInfiniteOptions>["queryFn"]>>
 >["items"][number];
 
-const InvoicesList = ({ workspaceId }: { workspaceId: string }) => {
+const InvoicesList = ({
+  workspaceId,
+  documentType,
+}: {
+  workspaceId: string;
+  documentType: InvoiceDocumentType | null;
+}) => {
   const t = useTranslations();
   const navigate = useNavigate();
   const cells: Record<
@@ -93,8 +188,18 @@ const InvoicesList = ({ workspaceId }: { workspaceId: string }) => {
     (invoice: InvoiceListItem) => ReactNode
   > = {
     invoiceNumber: (invoice) => (
-      <span className="font-medium">
-        {invoice.invoiceNumber ?? t("billing.invoices.statuses.draft")}
+      <span className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">
+          {invoice.invoiceNumber ?? t("billing.invoices.statuses.draft")}
+        </span>
+        <InvoiceDocumentTypeBadge documentType={invoice.documentType} />
+        {invoice.originalInvoiceNumber !== null && (
+          <span className="text-muted-foreground text-xs">
+            {t("billing.invoices.creditFor", {
+              invoiceNumber: invoice.originalInvoiceNumber,
+            })}
+          </span>
+        )}
       </span>
     ),
     status: (invoice) => (
@@ -111,7 +216,9 @@ const InvoicesList = ({ workspaceId }: { workspaceId: string }) => {
     reference: (invoice) => invoice.reference ?? "—",
   };
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage } =
-    useSuspenseInfiniteQuery(invoicesInfiniteOptions(workspaceId, PAGE_SIZE));
+    useSuspenseInfiniteQuery(
+      invoicesInfiniteOptions(workspaceId, PAGE_SIZE, documentType),
+    );
   const invoices = data.pages.flatMap((page) => page.items);
 
   if (invoices.length === 0) {

@@ -175,19 +175,31 @@ const deferred = (): Deferred => {
 const piece = (
   index: number,
   last: boolean,
-  { jobId = JOB, uri = `file:///piece-${String(index)}.m4a` } = {},
+  {
+    jobId = JOB,
+    uri = `file:///piece-${String(index)}.m4a`,
+    language = "auto",
+  }: {
+    jobId?: string;
+    uri?: string;
+    language?: KeyboardPiece["language"];
+  } = {},
 ): KeyboardPiece => ({
   jobId,
   index,
   uri,
-  language: "auto",
+  language,
   durationMs: 1000,
   last,
 });
 
 /** Jobs whose pieces each wait for `answers[uri]`; what they delivered, and how often setup was read. */
 const harness = (
-  finish = async (joined: string) => await Promise.resolve(joined),
+  finish = async (
+    joined: string,
+    _setup: string,
+    _languages: readonly KeyboardPiece["language"][],
+  ) => await Promise.resolve(joined),
 ) => {
   const answers = new Map<string, Deferred>();
   const delivered: { jobId: string; outcome: KeyboardOutcome }[] = [];
@@ -233,6 +245,23 @@ describe("keyboard dictations", () => {
       { jobId: JOB, outcome: { type: "text", text: "first second third" } },
     ]);
     expect(prepared()).toBe(1);
+  });
+
+  test("the text is finished with the languages its pieces were recorded in", async () => {
+    const languages: (readonly KeyboardPiece["language"][])[] = [];
+    const { answer, jobs } = harness(async (joined, _setup, spoken) => {
+      languages.push(spoken);
+      return await Promise.resolve(joined);
+    });
+    const done = jobs.take([
+      piece(0, false, { language: "sk" }),
+      piece(1, true, { language: "sk" }),
+    ]);
+    await settle();
+    answer(0).resolve("prvý");
+    answer(1).resolve("druhý");
+    await done;
+    expect(languages).toEqual([["sk"]]);
   });
 
   test("a last piece taken before an earlier one waits for it", async () => {

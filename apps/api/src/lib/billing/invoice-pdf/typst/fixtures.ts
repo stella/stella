@@ -85,6 +85,7 @@ export const invoiceFixture = (lineCount: number) =>
       amountMinor: amountDueOf(756_250 * lineCount),
     },
     originalNumber: null,
+    advanceDeductions: [],
   }) satisfies RenderInvoicePdfOptions;
 
 export const DUMMY_ISDOC = `<?xml version="1.0" encoding="UTF-8"?>

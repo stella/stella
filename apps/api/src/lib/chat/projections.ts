@@ -6,6 +6,7 @@ import {
   NUMBER_SERIES_DOCUMENT_TYPES,
   TIME_ENTRY_ACTIVITY_GROUPS,
 } from "@stll/api-contract";
+import { RATE_TABLE_SCOPES } from "@stll/api-contract/billing";
 import { moneySchema } from "@stll/api-contract/billing-money";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import type { DoctrineTreatment } from "@stll/api-contract/case-law-doctrine";
@@ -35,6 +36,7 @@ import {
   ENTITY_CHECK_SUBJECT_TYPES,
   ENTITY_CHECK_UNAVAILABLE_REASONS,
 } from "@stll/business-registries/entity-checks";
+import { TEMPLATE_WARNING_CODES } from "@stll/docx-engine/template-warnings";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { READER_TEXT_QUOTE_ORPHAN_REASONS } from "@stll/legal-ast/reader-text-quote";
 
@@ -61,7 +63,6 @@ import {
   DOCUMENT_PROCESSING_KIND,
   DOCUMENT_PROCESSING_REQUIRED_STATUS,
 } from "@/api/lib/document-processing-contract";
-import { TEMPLATE_WARNING_CODES } from "@/api/lib/docx/template-warnings";
 import { legislationAmendmentEffectSchema } from "@/api/lib/legal-search/legislation-amendment-effect";
 import { LEGISLATION_AMENDMENT_CHANGE_KINDS } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { LegislationAmendmentCoverage } from "@/api/lib/legal-search/legislation-ingestion-types";
@@ -76,6 +77,12 @@ import {
   SANCTIONS_UNAVAILABLE_REASONS,
 } from "@/api/lib/lists/sanctions/screening-vocabulary";
 import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@/api/lib/search/pagination-outcome-projection";
+import {
+  REFORMAT_NOTE_ITEM_KINDS,
+  REFORMAT_NUMBERING_MODES,
+  REFORMAT_PARAGRAPH_ROLES,
+  REFORMAT_TEMPLATE_HEALTH_KINDS,
+} from "@/api/lib/templates/reformat-into-template-contract";
 
 import {
   caseNumberTypeProjection,
@@ -1251,12 +1258,13 @@ export const LIST_TIME_ENTRIES_PROJECTION = v.union([
 
 /**
  * resolve_rate. Source of truth: `handleResolveRateTool` (`billing-tools.ts`)
- * — a rate amount in minor units and a currency code, or nulls when no rate
- * table matches.
+ * — a rate amount in minor units, a currency code and the owner scope of the
+ * table that priced it, or nulls when no rate table matches.
  */
 export const RESOLVE_RATE_PROJECTION = v.strictObject({
   hourlyRate: v.nullable(moneySchema),
   currency: v.nullable(v.string()),
+  source: v.nullable(v.picklist(RATE_TABLE_SCOPES)),
 });
 
 /** One invoiced line item's matter entity card (`{ id, name }`). */
@@ -1434,6 +1442,24 @@ export const LIST_INVOICES_DETAIL_PROJECTION = v.strictObject({
         billingPurpose: v.string(),
         timeEntryId: v.nullable(passthroughId()),
         expenseId: v.nullable(passthroughId()),
+      }),
+    ),
+    // Paid advances a final invoice deducts; totals already subtract them.
+    advanceDeductions: v.array(
+      v.strictObject({
+        advanceInvoiceId: passthroughId(),
+        advanceNumber: v.string(),
+        advanceIssueDate: v.string(),
+        amount: moneySchema,
+        buckets: v.array(
+          v.strictObject({
+            vatRateBps: v.number(),
+            vatTreatment: v.string(),
+            netAmountMinor: moneySchema,
+            vatAmountMinor: moneySchema,
+            grossAmountMinor: moneySchema,
+          }),
+        ),
       }),
     ),
     totals: v.strictObject({
@@ -3033,6 +3059,78 @@ export const CREATE_TEMPLATE_PROJECTION = v.strictObject({
   // numbers differ for a template that declares any.
   fieldCount: v.number(),
   ...TEMPLATE_DESCRIBE_PROJECTION.entries,
+});
+
+const count = () => v.pipe(v.number(), v.integer());
+
+/**
+ * reformat_into_template: the new document (in the source's matter, so its
+ * ref is recovered from `entity_id`), the template used and the formatting
+ * note. Block ids are the engine's paragraph handles (`p12`), not tenant ids;
+ * `text` quotes the document, so a UUID inside it is masked, not dropped.
+ */
+export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
+  entityId: chatEntityRef({ from: "inputEntityWorkspace", param: "entity_id" }),
+  entityVersionId: passthroughId(),
+  fileName: v.string(),
+  template: v.strictObject({
+    templateId: passthroughId(),
+    name: v.string(),
+    selection: v.picklist(["given", "automatic"]),
+  }),
+  note: v.strictObject({
+    numbering: v.picklist(REFORMAT_NUMBERING_MODES),
+    counts: v.strictObject({
+      paragraphsPlaced: count(),
+      paragraphsOmitted: count(),
+      paragraphsNumbered: count(),
+      labelsWrittenAsText: count(),
+      referencesLinked: count(),
+      referencesKeptAsText: count(),
+      referencesHighlighted: count(),
+      footnotes: count(),
+      endnotes: count(),
+      fieldsFrozen: count(),
+      fillerLeft: count(),
+      commentsDropped: count(),
+      sectionBreaksDropped: count(),
+      repairs: count(),
+    }),
+    pages: v.strictObject({
+      source: v.nullable(count()),
+      output: v.nullable(count()),
+    }),
+    items: v.array(
+      v.strictObject({
+        kind: v.picklist(REFORMAT_NOTE_ITEM_KINDS),
+        blockId: v.optional(v.string()),
+        reason: v.optional(v.string()),
+        text: v.optional(contentText()),
+        targetBlockId: v.optional(v.string()),
+        count: v.optional(count()),
+        highlighted: v.optional(v.boolean()),
+      }),
+    ),
+    itemsOmitted: count(),
+    templateHealth: v.array(
+      v.strictObject({
+        kind: v.picklist(REFORMAT_TEMPLATE_HEALTH_KINDS),
+        styleId: v.optional(v.string()),
+        level: v.optional(count()),
+        reason: v.optional(v.string()),
+      }),
+    ),
+    roleQuestions: v.optional(
+      v.array(
+        v.strictObject({
+          blockId: v.string(),
+          text: v.optional(contentText()),
+          options: v.array(v.picklist(REFORMAT_PARAGRAPH_ROLES)),
+        }),
+      ),
+    ),
+    roleQuestionsOmitted: v.optional(count()),
+  }),
 });
 
 /**

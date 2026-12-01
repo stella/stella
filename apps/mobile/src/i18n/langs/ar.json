@@ -81,6 +81,12 @@
     "documentOpen": "فتح",
     "documentPreparing": "جارٍ إنشاء المستند",
     "documentReady": "المستند جاهز",
+    "draftCheck": {
+      "failed": "لم يُجرَ الفحص التلقائي مقارنةً بالمصادر. راجِع المسودة قبل استخدامها.",
+      "needsUser": "تم الفحص مقارنةً بالمصادر. {count, plural, zero {لا توجد نقاط تحتاج إلى قرارك.} one {نقطة واحدة تحتاج إلى قرارك.} two {نقطتان تحتاجان إلى قرارك.} few {# نقاط تحتاج إلى قرارك.} many {# نقطة تحتاج إلى قرارك.} other {# نقطة تحتاج إلى قرارك.}}",
+      "passed": "تم الفحص مقارنةً بالمصادر",
+      "revised": "تم الفحص مقارنةً بالمصادر. تليها نسخة مصحّحة."
+    },
     "edit": {
       "action": "تعديل",
       "cancel": "إلغاء",
@@ -390,6 +396,7 @@
       "read_section": "قراءة قسم",
       "read_site_notes": "قراءة ملاحظات الموقع",
       "read_story": "قراءة جزء من المستند",
+      "reformat_into_template": "إعادة التنسيق وفق القالب",
       "remember": "الحفظ في الذاكرة",
       "remove_matter_member": "إزالة عضو من ملف قانوني",
       "reply_comment": "الرد على التعليق",
@@ -902,6 +909,8 @@
     "deleteAccountHint": "يفتح حسابك على الويب، حيث يمكنك حذفه مع كل ما يخصك.",
     "dictationBuiltInMicrophone": "استخدام ميكروفون iPhone دائمًا",
     "dictationBuiltInMicrophoneHint": "يسجّل بميكروفون iPhone حتى عند توصيل AirPods أو سيارة، فتستمر في التشغيل بجودة كاملة بدلًا من التحول إلى صوت المكالمة.",
+    "dictationCitations": "تنسيق الإحالات القانونية",
+    "dictationCitationsHint": "تُكتب الإحالات المُملاة بالتشيكية أو السلوفاكية كما في التشريعات: تصبح «paragraf dva odstavec jedna písmeno a» على الشكل «§ 2 odst. 1 písm. a)».",
     "dictationCleanup": "التنقيح بالذكاء الاصطناعي",
     "dictationCleanupHint": "يصحّح أخطاء التعرّف والتنسيق المنطوق مثل «سطر جديد». يمر النص فقط، لا الصوت، عبر stella إلى مزوّد الذكاء الاصطناعي لدى مؤسستك؛ ولا تخزّنه stella.",
     "dictationLearnedDelete": "حذف ما تعلّمته stella",

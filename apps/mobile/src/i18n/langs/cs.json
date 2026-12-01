@@ -81,6 +81,12 @@
     "documentOpen": "Otevřít",
     "documentPreparing": "Vytváří se dokument",
     "documentReady": "Dokument připraven",
+    "draftCheck": {
+      "failed": "Automatická kontrola podle podkladů neproběhla. Před použitím koncept zkontrolujte.",
+      "needsUser": "Zkontrolováno podle podkladů. {count, plural, one {# bod čeká na vaše rozhodnutí.} few {# body čekají na vaše rozhodnutí.} many {# bodu čeká na vaše rozhodnutí.} other {# bodů čeká na vaše rozhodnutí.}}",
+      "passed": "Zkontrolováno podle podkladů",
+      "revised": "Zkontrolováno podle podkladů. Opravená verze následuje."
+    },
     "edit": {
       "action": "Upravit",
       "cancel": "Zrušit",
@@ -390,6 +396,7 @@
       "read_section": "Čtení oddílu",
       "read_site_notes": "Čtení poznámek k webu",
       "read_story": "Čtení části dokumentu",
+      "reformat_into_template": "Přeformátovat podle vzoru",
       "remember": "Ukládání do paměti",
       "remove_matter_member": "Odebrat člena spisu",
       "reply_comment": "Odpovídání na komentář",
@@ -902,6 +909,8 @@
     "deleteAccountHint": "Otevře váš účet na webu, kde ho můžete smazat i se vším, co je vaše.",
     "dictationBuiltInMicrophone": "Vždy používat mikrofon iPhonu",
     "dictationBuiltInMicrophoneHint": "Nahrává mikrofonem iPhonu, i když jsou připojená sluchátka AirPods nebo auto, takže hrají dál v plné kvalitě a nepřepnou se do režimu hovoru.",
+    "dictationCitations": "Formátovat právní citace",
+    "dictationCitationsHint": "Citace nadiktované česky nebo slovensky se zapíšou jako v předpisech: z „paragraf dva odstavec jedna písmeno a“ bude „§ 2 odst. 1 písm. a)“.",
     "dictationCleanup": "Upravit pomocí AI",
     "dictationCleanupHint": "Opraví chyby rozpoznávání a vyslovené formátování, například „nový řádek“. Jen text, ne zvuk, jde přes stella k poskytovateli AI vaší organizace; stella ho neukládá.",
     "dictationLearnedDelete": "Smazat, co se stella naučila",

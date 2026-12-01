@@ -2,6 +2,8 @@ import { panic } from "better-result";
 import { describe, expect, test } from "bun:test";
 
 import type { FeedbackReportInput } from "@stll/api-contract/feedback";
+import { createSha256 } from "@stll/sha256/bun";
+import { stableStringify } from "@stll/stable-stringify";
 
 import {
   checkFeedbackApproval,
@@ -9,7 +11,7 @@ import {
   FEEDBACK_APPROVAL_TTL_MS,
 } from "@/api/mcp/feedback-approval";
 
-const SECRET = "s".repeat(32);
+const KEY = new Uint8Array(32).fill(7);
 const NOW = 1_800_000_000_000;
 
 const report: FeedbackReportInput = {
@@ -23,7 +25,7 @@ const report: FeedbackReportInput = {
 const subject = {
   organizationId: "org_1",
   report,
-  secret: SECRET,
+  key: KEY,
   userId: "user_1",
 };
 
@@ -72,11 +74,11 @@ describe("feedback approval", () => {
     }
   });
 
-  test("is bound to the user, the organization, and the secret", () => {
+  test("is bound to the user, the organization, and the key", () => {
     for (const other of [
       { userId: "user_2" },
       { organizationId: "org_2" },
-      { secret: "t".repeat(32) },
+      { key: new Uint8Array(32).fill(8) },
     ]) {
       expect(
         checkFeedbackApproval({ ...subject, ...other, approval, now: NOW }),
@@ -114,12 +116,36 @@ describe("feedback approval", () => {
 
   test("rejects a forged expiry and malformed tokens", () => {
     const mac = approval.slice(approval.lastIndexOf(".") + 1);
-    const extended = `fb1.${String(NOW + 10 * FEEDBACK_APPROVAL_TTL_MS)}.${mac}`;
+    const extended = `fb2.${String(NOW + 10 * FEEDBACK_APPROVAL_TTL_MS)}.${mac}`;
 
-    for (const token of [extended, "", "fb1", "fb1.x.y", `${approval}x`]) {
+    for (const token of [extended, "", "fb2", "fb2.x.y", `${approval}x`]) {
       expect(
         checkFeedbackApproval({ ...subject, approval: token, now: NOW }),
       ).toBe("invalid");
     }
+  });
+
+  test("refuses an approval in the previous format, signed with the auth secret", () => {
+    const rootSecret = "r".repeat(32);
+    const expiresAt = String(NOW + FEEDBACK_APPROVAL_TTL_MS);
+    const mac = new Bun.CryptoHasher("sha256", rootSecret)
+      .update(
+        [
+          "fb1",
+          subject.userId,
+          subject.organizationId,
+          expiresAt,
+          createSha256().update(stableStringify(report)).digest("base64url"),
+        ].join(":"),
+      )
+      .digest("base64url");
+
+    expect(
+      checkFeedbackApproval({
+        ...subject,
+        approval: `fb1.${expiresAt}.${mac}`,
+        now: NOW,
+      }),
+    ).toBe("invalid");
   });
 });
