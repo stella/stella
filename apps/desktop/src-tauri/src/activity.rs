@@ -5820,12 +5820,19 @@ mod tests {
       (2_000..=3_000).contains(&polled_per_switch),
       "{polled_per_switch} ms per switch"
     );
-    // A switch event samples once the front settles.
+    // A switch event samples once the front settles. Both ways also lose
+    // the stretch's tail after its last sample, under a poll interval in
+    // all: a few milliseconds per switch.
     let event_driven_per_switch = event_driven / switches;
+    let settle =
+      i64::try_from(crate::activity_schedule::SWITCH_SETTLE.as_millis()).unwrap();
     assert!(
-      event_driven_per_switch
-        <= i64::try_from(crate::activity_schedule::SWITCH_SETTLE.as_millis()).unwrap(),
+      event_driven_per_switch <= settle + 25,
       "{event_driven_per_switch} ms per switch"
+    );
+    assert!(
+      polled >= 8 * event_driven,
+      "{polled} ms vs {event_driven} ms"
     );
   }
 
