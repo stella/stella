@@ -13,6 +13,8 @@ import {
   openNewChat,
   send,
   setComputerOnline,
+  stopButton,
+  THREAD_URL,
   transcript,
 } from "./computer";
 
@@ -49,6 +51,20 @@ const typeIntoComposer = async (page: Page, text: string) => {
   await composer(page).pressSequentially(text);
 };
 
+/**
+ * The first send of a new chat moves to the chat's own page, and its turn
+ * starts there: a draft is typed into that page's composer once the turn
+ * runs, as a member sees Stop before writing on.
+ */
+const waitForWorkingTurn = async (page: Page) => {
+  await expect(page).toHaveURL(THREAD_URL, {
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
+  await expect(stopButton(page)).toBeVisible({
+    timeout: PLAYWRIGHT_EXPECT_TIMEOUT_30_SECONDS_MS,
+  });
+};
+
 test.beforeEach(async ({ request }) => {
   await setComputerOnline(request, true);
 });
@@ -61,6 +77,7 @@ for (const agent of ["codex", "claude-code"] as const) {
     await openNewChat(page);
     await chooseRunOn(page, { place: "computer", agent, model: "steered" });
     await send(page, "Review the lease");
+    await waitForWorkingTurn(page);
 
     // While the agent works, the send beside Stop (a phone's only send)
     // steers, as Enter does.
@@ -134,6 +151,7 @@ test("Cmd/Ctrl+Enter queues a message until the working turn ends", async ({
     model: "slow_text",
   });
   await send(page, "Answer slowly");
+  await waitForWorkingTurn(page);
 
   await typeIntoComposer(page, STEER_TEXT);
   await expect(steerButton(page)).toBeVisible({
