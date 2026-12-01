@@ -20,6 +20,25 @@ import {
   DESKTOP_RUNNER_APPROVAL_DECISIONS,
   desktopRunnerQuestionAnswersSchema,
 } from "./desktop-runner-answers";
+import {
+  DESKTOP_RUNNER_APPROVAL_MODES,
+  DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+  DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES,
+  DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS,
+  DESKTOP_RUNNER_HARNESS_STATE,
+  DESKTOP_RUNNER_LIMITS,
+  DESKTOP_RUNNER_MAX_FRAME_BYTES,
+  DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH,
+  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
+  DESKTOP_RUNNER_REASONING_EFFORTS,
+} from "./desktop-runner-stored";
+import type {
+  DesktopRunnerApprovalMode,
+  DesktopRunnerFolderRestoreOutcome,
+  DesktopRunnerFolderRestoreRefusal,
+  DesktopRunnerLimits,
+  DesktopRunnerReasoningEffort,
+} from "./desktop-runner-stored";
 
 /**
  * Wire contract for the outbound WebSocket a desktop runner holds to the API.
@@ -39,15 +58,14 @@ import {
  * closed value plus rejected ones; the desktop's serde types round-trip the
  * same file, so either side drifting fails its tests.
  */
-export const DESKTOP_RUNNER_PROTOCOL = { current: 3, minimum: 2 } as const;
+export const DESKTOP_RUNNER_PROTOCOL = { current: 4, minimum: 3 } as const;
 
 /**
- * The first protocol with `run.site_grants`. A desktop on an older one keeps
- * the website approvals its runs started with and is never sent a change.
- * Once a desktop release that speaks this protocol is published, `minimum`
- * rises to it and this boundary goes.
+ * The first protocol with completion runs (`run.start` of kind
+ * `completion`). A desktop on an older one is never sent one; a newer one is
+ * sent one only for a harness that reports `completion`.
  */
-export const DESKTOP_RUNNER_SITE_GRANTS_PROTOCOL = 3;
+export const DESKTOP_RUNNER_COMPLETION_PROTOCOL = 4;
 
 /**
  * How many checkpoints a computer keeps per folder, newest first: the API
@@ -55,60 +73,12 @@ export const DESKTOP_RUNNER_SITE_GRANTS_PROTOCOL = 3;
  */
 export const DESKTOP_RUNNER_CHECKPOINTS_KEPT = 20;
 
-/** Largest frame either side sends or accepts, in UTF-8 bytes. */
-export const DESKTOP_RUNNER_MAX_FRAME_BYTES = 4 * 1024 * 1024;
-
 /**
  * The desktop feature an account needs to hold runner sockets. The API refuses
  * the upgrade without it and closes open sockets once it is turned off.
  */
 export const DESKTOP_RUNNER_FEATURE_ID =
   "local-agents" as const satisfies DesktopFeatureId;
-
-/**
- * What one account may hold through runner sockets and what one run may
- * store. The API enforces each; a desktop speaks the protocol without them.
- */
-export type DesktopRunnerLimits = {
-  /** Installations (installation id and device key) per account and organization. */
-  readonly maxRunnersPerAccount: number;
-  /**
-   * How long a run written to its computer's socket may wait to be accepted,
-   * or for its computer to return, before the API ends it as lost.
-   */
-  readonly abandonedRunMs: number;
-  /**
-   * How long a run never written to a socket may wait before the API ends it
-   * as lost: its computer is not connected, and the turn says so rather than
-   * waiting on. A run once written keeps `abandonedRunMs`, since the desktop
-   * starts a run before its acceptance reaches the API.
-   */
-  readonly unacceptedRunMs: number;
-  /** Sequenced messages (events, approval requests, the final one) one run may store. */
-  readonly maxMessagesPerRun: number;
-  /** UTF-8 bytes of sequenced messages one run may store. */
-  readonly maxMessageBytesPerRun: number;
-  /** Commands one run may queue, its `run.start` included. */
-  readonly maxCommandsPerRun: number;
-  /** How long an ended run, with its messages and commands, is kept. */
-  readonly endedRunRetentionMs: number;
-  /** UTF-8 bytes of frames one socket may have waiting to be stored. */
-  readonly maxQueuedBytesPerSocket: number;
-  /** Runner sockets one account may hold open on one API task. */
-  readonly maxSocketsPerAccount: number;
-};
-
-export const DESKTOP_RUNNER_LIMITS = {
-  maxRunnersPerAccount: 10,
-  abandonedRunMs: 24 * 60 * 60_000,
-  unacceptedRunMs: 2 * 60_000,
-  maxMessagesPerRun: 20_000,
-  maxMessageBytesPerRun: 64 * 1024 * 1024,
-  maxCommandsPerRun: 2000,
-  endedRunRetentionMs: 30 * 24 * 60 * 60_000,
-  maxQueuedBytesPerSocket: 4 * DESKTOP_RUNNER_MAX_FRAME_BYTES,
-  maxSocketsPerAccount: 4,
-} as const satisfies DesktopRunnerLimits;
 
 /** Where a desktop opens its runner socket (`wss://<api>/v1/desktop/runner`). */
 export const DESKTOP_RUNNER_PATH =
@@ -268,38 +238,6 @@ export const DESKTOP_RUNNER_SERVER_MESSAGE = {
 } as const;
 
 /**
- * How a folder restore ended on the computer: done, no checkpoint for the
- * run, a run using the folder, or a failure that left the folder as it was
- * before the restore. A restore asked again after it was done, or of a
- * checkpoint an earlier one's restore undid, answers `restored` without
- * touching the folder. `not_newest` (a newer checkpoint not undone yet) comes
- * only from a desktop from before any kept checkpoint could be restored.
- */
-export const DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS = [
-  "no_checkpoint",
-  "not_newest",
-  "folder_busy",
-  "failed",
-] as const;
-export type DesktopRunnerFolderRestoreRefusal =
-  (typeof DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS)[number];
-export const DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES = [
-  "restored",
-  ...DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS,
-] as const;
-export type DesktopRunnerFolderRestoreOutcome =
-  (typeof DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES)[number];
-
-export const DESKTOP_RUNNER_HARNESS_STATE = {
-  ready: "ready",
-  needsLogin: "needs_login",
-  limitUntil: "limit_until",
-  notInstalled: "not_installed",
-  unsupported: "unsupported",
-  unavailable: "unavailable",
-} as const;
-
-/**
  * Why an installed harness could not be checked, so it is neither offered nor
  * called unsupported: the desktop only knows that it cannot run it right now.
  *
@@ -320,6 +258,8 @@ export const DESKTOP_RUNNER_HARNESS_UNAVAILABLE_REASONS = [
  * `fork`: a run continues a session from a boundary an earlier run reported
  * (`run.start.harnessForkBoundary`) as a new session, leaving that one as it
  * was.
+ * `completion`: the harness answers a completion run: one non-interactive
+ * turn with its tools off and no network beyond its model.
  */
 export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "approvals",
@@ -328,6 +268,7 @@ export const DESKTOP_RUNNER_HARNESS_CAPABILITIES = [
   "image_input",
   "steer",
   "fork",
+  "completion",
 ] as const;
 export type DesktopRunnerHarnessCapability =
   (typeof DESKTOP_RUNNER_HARNESS_CAPABILITIES)[number];
@@ -423,56 +364,54 @@ const DESKTOP_RUNNER_UNCOMPLETED_RUN_OUTCOMES =
   );
 
 /**
- * A local run's sandbox. The network is open and file writes stay inside the
- * run workspace; workspace data is reachable only through the run's MCP token.
+ * A local run's sandbox. A chat run's network is `open` and its file writes
+ * stay inside the run workspace (`workspace`); workspace data is reachable
+ * only through the run's MCP token. A completion run reaches nothing beyond
+ * its model (`closed`) and no files at all (`none`).
  */
-export const DESKTOP_RUNNER_NETWORK_POLICIES = ["open"] as const;
-export const DESKTOP_RUNNER_FS_POLICIES = ["workspace"] as const;
+export const DESKTOP_RUNNER_NETWORK_POLICIES = ["open", "closed"] as const;
+export const DESKTOP_RUNNER_FS_POLICIES = ["workspace", "none"] as const;
+type DesktopRunnerNetworkPolicy =
+  (typeof DESKTOP_RUNNER_NETWORK_POLICIES)[number];
+type DesktopRunnerFsPolicy = (typeof DESKTOP_RUNNER_FS_POLICIES)[number];
+
+/** The sandbox of each run kind; a run of one kind never gets another's. */
+export const DESKTOP_RUNNER_RUN_SANDBOX = {
+  chat: { network: "open", fs: "workspace" },
+  completion: { network: "closed", fs: "none" },
+} as const satisfies Record<
+  "chat" | "completion",
+  { network: DesktopRunnerNetworkPolicy; fs: DesktopRunnerFsPolicy }
+>;
 
 /**
- * How much a local run asks before it acts, chosen per thread, listed from
- * the mode that does least on its own.
- * - `plan`: nothing that changes files runs without asking. The agent reads
- *   and researches, then proposes a plan and waits; once the member approves
- *   the plan the run continues as in `ask`, and a declined plan leaves it
- *   planning. Only a harness that can pause on a plan offers it.
- * - `ask`: edits inside the run workspace go ahead; commands and anything
- *   else are asked about.
- * - `auto`: the harness decides what is safe to do on its own and asks
- *   about the rest.
- * - `full_auto`: everything inside the harness's OS sandbox (writes confined
- *   to the run workspace and its caches) runs without asking; leaving the
- *   sandbox is always asked about. A desktop that cannot sandbox the
- *   harness does not offer it.
+ * What a run is. `chat`: a chat turn, with its tools, its folder and the
+ * run's MCP token. `completion`: one non-interactive turn that answers the
+ * messages it is given, with no tools, folder, token or approvals; its final
+ * message is the answer, which the API validates against `outputSchema`.
  */
-export const DESKTOP_RUNNER_APPROVAL_MODES = [
-  "plan",
-  "ask",
-  "auto",
-  "full_auto",
-] as const;
-export type DesktopRunnerApprovalMode =
-  (typeof DESKTOP_RUNNER_APPROVAL_MODES)[number];
-/** The mode every harness supports, and a thread's mode until one is chosen. */
-export const DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE =
-  "ask" satisfies DesktopRunnerApprovalMode;
+export const DESKTOP_RUNNER_RUN_KINDS = ["chat", "completion"] as const;
 
-/**
- * The reasoning efforts a harness may report for a model and a run may ask
- * for, ordered weakest to strongest. Codex and Claude Code each list the ones
- * a model accepts; an effort outside this list is left out of the report.
- */
-export const DESKTOP_RUNNER_REASONING_EFFORTS = [
-  "none",
-  "minimal",
-  "low",
-  "medium",
-  "high",
-  "xhigh",
-  "max",
-] as const;
-export type DesktopRunnerReasoningEffort =
-  (typeof DESKTOP_RUNNER_REASONING_EFFORTS)[number];
+/** UTF-16 code units of a completion run's serialized `outputSchema`. */
+export const DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH = 65_536;
+
+export {
+  DESKTOP_RUNNER_APPROVAL_MODES,
+  DESKTOP_RUNNER_DEFAULT_APPROVAL_MODE,
+  DESKTOP_RUNNER_FOLDER_RESTORE_OUTCOMES,
+  DESKTOP_RUNNER_FOLDER_RESTORE_REFUSALS,
+  DESKTOP_RUNNER_HARNESS_STATE,
+  DESKTOP_RUNNER_LIMITS,
+  DESKTOP_RUNNER_MAX_FRAME_BYTES,
+  DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH,
+  DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH,
+  DESKTOP_RUNNER_REASONING_EFFORTS,
+  type DesktopRunnerApprovalMode,
+  type DesktopRunnerFolderRestoreOutcome,
+  type DesktopRunnerFolderRestoreRefusal,
+  type DesktopRunnerLimits,
+  type DesktopRunnerReasoningEffort,
+};
 
 /**
  * The efforts of `reported` this contract carries, each once and in ladder
@@ -534,9 +473,6 @@ const harnessSessionIdSchema = v.nullable(
   v.pipe(v.string(), v.minLength(1), v.maxLength(256)),
 );
 
-/** Longest harness boundary either side carries. */
-export const DESKTOP_RUNNER_MAX_HARNESS_BOUNDARY_LENGTH = 256;
-
 /**
  * Where a completed turn ended in its harness session, as the harness names
  * it: a Codex turn id, or the uuid of a Claude Code session's last assistant
@@ -559,6 +495,7 @@ const tokenSchema = v.pipe(
 );
 
 const reasoningEffortSchema = v.picklist(DESKTOP_RUNNER_REASONING_EFFORTS);
+const instructionsSchema = v.pipe(v.string(), v.maxLength(65_536));
 
 const harnessModelSchema = v.object({
   id: modelIdSchema,
@@ -779,9 +716,6 @@ export type DesktopRunnerInputEvent = v.InferOutput<
   typeof desktopRunnerInputEventSchema
 >;
 
-/** Longest message one `run.input` steers a running turn with. */
-export const DESKTOP_RUNNER_MAX_INPUT_TEXT_LENGTH = 65_536;
-
 export const desktopRunnerOutputEventSchema = v.variant("status", [
   v.strictObject({
     status: v.literal("uploaded"),
@@ -974,6 +908,26 @@ export type DesktopRunnerDesktopMessage = v.InferOutput<
   typeof desktopRunnerDesktopMessageSchema
 >;
 
+const runMessagesSchema = v.pipe(
+  v.array(modelMessageSchema),
+  v.minLength(1),
+  v.maxLength(MAX_RUN_MESSAGES),
+);
+
+/** A JSON Schema object the answer of a completion run must match. */
+const outputSchemaSchema = v.pipe(
+  v.custom<Record<string, unknown>>(
+    (input) =>
+      typeof input === "object" && input !== null && !Array.isArray(input),
+    "The output schema is an object",
+  ),
+  v.check(
+    (schema) =>
+      JSON.stringify(schema).length <= DESKTOP_RUNNER_MAX_OUTPUT_SCHEMA_LENGTH,
+    "The output schema fits its bound",
+  ),
+);
+
 export const desktopRunnerServerMessageSchema = v.variant("type", [
   v.object({
     type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.welcome),
@@ -1002,66 +956,91 @@ export const desktopRunnerServerMessageSchema = v.variant("type", [
       v.maxValue(MAX_RECONNECT_DELAY_MS),
     ),
   }),
-  v.object({
-    type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.runStart),
-    runId: runIdSchema,
-    /** The folder the run works in; a chat's runs share one, so files stay between turns. */
-    folderId: v.pipe(v.string(), v.uuid()),
-    /**
-     * A folder the member linked on the computer, which the run works in
-     * instead; the computer alone knows its path. `null` for the chat's own,
-     * which a command queued before the field existed reads as.
-     */
-    linkedFolderId: v.optional(v.nullable(v.pipe(v.string(), v.uuid())), null),
-    harness: harnessSchema,
-    harnessVersion: desktopVersionSchema,
-    model: modelIdSchema,
-    /**
-     * The effort the run asks the model for, one the desktop reported for
-     * it; `null` leaves it to the harness.
-     */
-    // Absent only in a command queued before this field existed; make it
-    // required once no queued row can predate it (a day after deploy).
-    reasoningEffort: v.optional(v.nullable(reasoningEffortSchema), null),
-    /** The session to resume, from an earlier run's `run.finished`. */
-    harnessSessionId: harnessSessionIdSchema,
-    /**
-     * Set only with `harnessSessionId`, and only for a harness that reports
-     * `fork`: the run continues that session as a new one holding what it
-     * held through this boundary (an earlier run's `harnessBoundary`), and
-     * the session itself stays as it was. `null` resumes it whole; a
-     * command queued before the field existed reads as that.
-     */
-    harnessForkBoundary: v.optional(v.nullable(harnessBoundarySchema), null),
-    instructions: v.pipe(v.string(), v.maxLength(65_536)),
-    messages: v.pipe(
-      v.array(modelMessageSchema),
-      v.minLength(1),
-      v.maxLength(MAX_RUN_MESSAGES),
-    ),
-    attachments: v.pipe(
-      v.array(desktopRunnerAttachmentSchema),
-      v.maxLength(MAX_RUN_ATTACHMENTS),
-    ),
-    policy: v.object({
-      network: v.picklist(DESKTOP_RUNNER_NETWORK_POLICIES),
-      fs: v.picklist(DESKTOP_RUNNER_FS_POLICIES),
-      approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
+  v.variant("kind", [
+    v.object({
+      type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.runStart),
+      /** Absent in every chat run: a desktop before completion runs reads none. */
+      kind: v.optional(v.literal("chat")),
+      runId: runIdSchema,
+      /** The folder the run works in; a chat's runs share one, so files stay between turns. */
+      folderId: v.pipe(v.string(), v.uuid()),
       /**
-       * The websites the member always allows browser steps on, as stored
-       * when the run started: a step the level would ask about runs there
-       * without asking (`decideBrowserStep`). Absent means none, as in a
-       * command queued before the field existed.
+       * A folder the member linked on the computer, which the run works in
+       * instead; the computer alone knows its path. `null` for the chat's own,
+       * which a command queued before the field existed reads as.
        */
-      browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
+      linkedFolderId: v.optional(
+        v.nullable(v.pipe(v.string(), v.uuid())),
+        null,
+      ),
+      harness: harnessSchema,
+      harnessVersion: desktopVersionSchema,
+      model: modelIdSchema,
+      /**
+       * The effort the run asks the model for, one the desktop reported for
+       * it; `null` leaves it to the harness.
+       */
+      // Absent only in a command queued before this field existed; make it
+      // required once no queued row can predate it (a day after deploy).
+      reasoningEffort: v.optional(v.nullable(reasoningEffortSchema), null),
+      /** The session to resume, from an earlier run's `run.finished`. */
+      harnessSessionId: harnessSessionIdSchema,
+      /**
+       * Set only with `harnessSessionId`, and only for a harness that reports
+       * `fork`: the run continues that session as a new one holding what it
+       * held through this boundary (an earlier run's `harnessBoundary`), and
+       * the session itself stays as it was. `null` resumes it whole; a
+       * command queued before the field existed reads as that.
+       */
+      harnessForkBoundary: v.optional(v.nullable(harnessBoundarySchema), null),
+      instructions: instructionsSchema,
+      messages: runMessagesSchema,
+      attachments: v.pipe(
+        v.array(desktopRunnerAttachmentSchema),
+        v.maxLength(MAX_RUN_ATTACHMENTS),
+      ),
+      policy: v.object({
+        network: v.literal("open"),
+        fs: v.literal("workspace"),
+        approvals: v.picklist(DESKTOP_RUNNER_APPROVAL_MODES),
+        /**
+         * The websites the member always allows browser steps on, as stored
+         * when the run started: a step the level would ask about runs there
+         * without asking (`decideBrowserStep`). Absent means none, as in a
+         * command queued before the field existed.
+         */
+        browserSiteGrants: v.optional(browserSiteGrantOriginsSchema),
+      }),
+      mcp: v.object({
+        serverName: v.pipe(v.string(), v.regex(/^[a-z][a-z\d_]{0,63}$/u)),
+        url: v.pipe(v.string(), v.maxLength(2048), v.url()),
+        token: tokenSchema,
+        expiresAt: instantSchema,
+      }),
     }),
-    mcp: v.object({
-      serverName: v.pipe(v.string(), v.regex(/^[a-z][a-z\d_]{0,63}$/u)),
-      url: v.pipe(v.string(), v.maxLength(2048), v.url()),
-      token: tokenSchema,
-      expiresAt: instantSchema,
+    /**
+     * A completion run, sent only on `DESKTOP_RUNNER_COMPLETION_PROTOCOL` and
+     * only for a harness that reports `completion`: one turn over `messages`,
+     * with no session, folder, files, MCP token or approvals. Its final
+     * message is the answer: JSON matching `outputSchema` when one is given.
+     */
+    v.object({
+      type: v.literal(DESKTOP_RUNNER_SERVER_MESSAGE.runStart),
+      kind: v.literal("completion"),
+      runId: runIdSchema,
+      harness: harnessSchema,
+      harnessVersion: desktopVersionSchema,
+      model: modelIdSchema,
+      reasoningEffort: v.nullable(reasoningEffortSchema),
+      instructions: instructionsSchema,
+      messages: runMessagesSchema,
+      outputSchema: v.optional(outputSchemaSchema),
+      policy: v.object({
+        network: v.literal("closed"),
+        fs: v.literal("none"),
+      }),
     }),
-  }),
+  ]),
   /**
    * A user message for the run's running turn, sent only to a harness that
    * reports `steer`; its content is the message's text. The desktop answers

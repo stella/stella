@@ -128,8 +128,8 @@
       "healthDelayed": "Késik",
       "healthDisabled": "Kikapcsolva",
       "healthSnapshot": "Rögzített pillanatkép",
-      "healthStalled": "Elakadt",
-      "healthUnknown": "Még nem futott",
+      "healthStalled": "Nem frissül",
+      "healthUnknown": "Még nincs betöltve",
       "inPreparation": "Előkészületben",
       "lastSync": "Utolsó szinkronizálás",
       "notCountedYet": "Még nincs megszámolva",
@@ -176,6 +176,15 @@
       "countryMismatch": "A következő szűrőket eltávolítottuk, mert nem ehhez az országhoz tartoznak ({country}): {filters}.",
       "remove": "A(z) {filter} szűrő eltávolítása",
       "showInCountry": "{filter} megjelenítése ebben az országban: {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Az ítélkezési gyakorlat frissítése kikapcsolva",
+      "moreSourcesBehind": "{count, plural, one {és még # forrás} other {és még # forrás}}",
+      "snapshot": "Ítélkezési gyakorlat rögzített pillanatképből",
+      "sourcesBehind": "Nem naprakész források",
+      "unknown": "Az ítélkezési gyakorlat frissítésének ideje ismeretlen",
+      "updated": "Ítélkezési gyakorlat frissítve: {time}"
     },
     "languages": {
       "count": "{count, plural, one {# nyelv} other {# nyelv}}",
@@ -336,8 +345,6 @@
       "abstract": "Kivonat",
       "appealReviews": {
         "conflict": "A felülvizsgálatra vonatkozó adatok hiányosak vagy ellentmondásosak. A felülvizsgálat eredményét ellenőrizni kell.",
-        "corpusOnly": "A rendelkezésre álló korpuszban nem található ezt a határozatot felülvizsgáló határozat. Ez nem bizonyítja, hogy nem nyújtottak be jogorvoslatot.",
-        "noneFound": "Nem található felülvizsgáló határozat",
         "overturned": "Hatályon kívül helyezve vagy megváltoztatva",
         "partly": "Részben hatályon kívül helyezve",
         "reviewedBy": "Felülvizsgáló határozatok",

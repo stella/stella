@@ -7,7 +7,10 @@ import {
   PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD,
   PROFESSIONAL_USE_STATEMENT_VERSION,
 } from "@stll/api-contract/professional-use";
+import { AUTH_EMAIL_CODE_LENGTH } from "@stll/auth-model";
 import { unregisterDomEnvironment } from "@stll/property-testing/dom-environment";
+
+const EMAIL_CODE = "1".repeat(AUTH_EMAIL_CODE_LENGTH);
 
 GlobalRegistrator.register({ url: "http://localhost:3000/auth/error" });
 const originalFetch = globalThis.fetch;
@@ -45,6 +48,7 @@ const SecondFactor = () => {
 const mount = async (
   locale = "en",
   hint: ComponentProps<typeof SocialRecoveryPanel>["hint"] = defaultHint,
+  error = "account_not_linked",
 ) => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
@@ -56,7 +60,7 @@ const mount = async (
     path: "/auth/error",
     component: () => (
       <SocialRecoveryPanel
-        error="account_not_linked"
+        error={error}
         redirectTo="/chat"
         signedIn={false}
         hint={hint}
@@ -120,7 +124,7 @@ const submitProof = async (ui: ReturnType<typeof render>) => {
   );
   await waitFor(() => expect(ui.getByText(/We sent a code/u)).toBeDefined());
   expect(ui.getByText(messages.auth.professionalUseStatement)).toBeDefined();
-  fireEvent.change(ui.getByRole("textbox"), { target: { value: "123456" } });
+  fireEvent.change(ui.getByRole("textbox"), { target: { value: EMAIL_CODE } });
 };
 
 test("connecting requires successful email proof followed by an explicit click", async () => {
@@ -143,6 +147,32 @@ test("connecting requires successful email proof followed by an explicit click",
   expect(
     calls.find(({ path }) => path.endsWith("/link-social"))?.body["provider"],
   ).toBe("google");
+});
+test("an unconfirmed address is confirmed by code before the identity is offered", async () => {
+  const calls = fakeAuth(() =>
+    Response.json({ token: "session", user: { emailVerified: true } }),
+  );
+  const { ui } = await mount(
+    "en",
+    { method: null, provider: "microsoft" },
+    "email_confirmation_required",
+  );
+  expect(ui.getByText(messages.auth.emailConfirmation.title)).toBeDefined();
+  expect(
+    ui.getByText(messages.auth.emailConfirmation.description),
+  ).toBeDefined();
+  expect(ui.queryByRole("button", { name: "Connect Microsoft" })).toBeNull();
+  await submitProof(ui);
+  await waitFor(() =>
+    expect(ui.getByRole("button", { name: "Connect Microsoft" })).toBeDefined(),
+  );
+  expect(calls.some(({ path }) => path.endsWith("/link-social"))).toBe(false);
+  fireEvent.click(ui.getByRole("button", { name: "Connect Microsoft" }));
+  await waitFor(() =>
+    expect(
+      calls.find(({ path }) => path.endsWith("/link-social"))?.body["provider"],
+    ).toBe("microsoft"),
+  );
 });
 test("reset confirmation resends the same code with consent only after Continue", async () => {
   const calls = fakeAuth((body) =>
@@ -181,13 +211,13 @@ test("reset confirmation resends the same code with consent only after Continue"
   ).toEqual([
     {
       email: "person@example.com",
-      otp: "123456",
+      otp: EMAIL_CODE,
       [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
         PROFESSIONAL_USE_STATEMENT_VERSION,
     },
     {
       email: "person@example.com",
-      otp: "123456",
+      otp: EMAIL_CODE,
       confirmReset: true,
       [PROFESSIONAL_USE_DISPLAYED_VERSION_FIELD]:
         PROFESSIONAL_USE_STATEMENT_VERSION,

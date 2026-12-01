@@ -1,11 +1,13 @@
 import * as v from "valibot";
 
+import type { InvoiceLineCreditType } from "@stll/api-contract";
 import { apiDateSchema } from "@stll/api-contract/api-date";
 import { currencyCodeSchema } from "@stll/api-contract/currency-code";
 
 import { tInvoiceDocumentType } from "@/api/lib/billing/invoice-document-type";
 import {
   invoiceLanguageSchema,
+  minorUnitAmountSchema,
   resourceIdSchema,
 } from "@/api/lib/custom-schema";
 import { LIMITS } from "@/api/lib/limits";
@@ -16,6 +18,35 @@ export const createInvoiceBodySchema = v.object({
   ),
   documentType: v.optional(tInvoiceDocumentType),
   originalInvoiceId: v.optional(resourceIdSchema("invoice")),
+  creditLines: v.optional(
+    v.pipe(
+      v.array(
+        v.variant("type", [
+          v.object({
+            type: v.literal("full"),
+            lineId: resourceIdSchema("invoiceLine"),
+          }),
+          v.object({
+            type: v.literal("amount"),
+            lineId: resourceIdSchema("invoiceLine"),
+            netAmountMinor: v.pipe(
+              minorUnitAmountSchema(1),
+              v.description(
+                "Net amount to credit in minor units, at the original line's VAT",
+              ),
+            ),
+          }),
+        ]),
+      ),
+      v.maxLength(LIMITS.invoiceLinesPerInvoice),
+      v.description(
+        "Credit note only: lines of the original invoice to credit, read from invoices.get. " +
+          "full mirrors the line and, once the credit note is issued, makes the time entry, " +
+          "expense, or flat-fee work it billed billable again; amount credits part of it and " +
+          "releases nothing. Each line can be credited in full once.",
+      ),
+    ),
+  ),
   invoiceDate: apiDateSchema,
   dueDate: v.optional(v.nullable(apiDateSchema)),
   reference: v.optional(v.nullable(v.pipe(v.string(), v.maxLength(256)))),
@@ -76,3 +107,12 @@ export const createInvoiceBodySchema = v.object({
     ),
   ),
 });
+
+type CreditLineType = NonNullable<
+  v.InferOutput<typeof createInvoiceBodySchema>["creditLines"]
+>[number]["type"];
+true satisfies [CreditLineType] extends [InvoiceLineCreditType]
+  ? [InvoiceLineCreditType] extends [CreditLineType]
+    ? true
+    : never
+  : never;

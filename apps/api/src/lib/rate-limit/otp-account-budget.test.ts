@@ -199,8 +199,8 @@ describe("account verification budget", () => {
         status: "error",
         error: { statusCode: 429 },
       });
-      expect(await reserveAllowed(budget, "other@example.test")).toBeTypeOf(
-        "string",
+      expect(await reserveAllowed(budget, "other@example.test")).toHaveLength(
+        2,
       );
     } finally {
       context.kill();
@@ -354,12 +354,10 @@ describe("account verification budget", () => {
       error: { statusCode: 429 },
     });
     counter.advance(OTP_ACCOUNT_BUDGET.durationMs);
-    expect(await reserveAllowed(budget, "account@example.test")).toBeTypeOf(
-      "string",
+    expect(await reserveAllowed(budget, "account@example.test")).toHaveLength(
+      2,
     );
-    expect(await reserveAllowed(budget, "other@example.test")).toBeTypeOf(
-      "string",
-    );
+    expect(await reserveAllowed(budget, "other@example.test")).toHaveLength(2);
   });
 
   test("applies the configured account window", async () => {

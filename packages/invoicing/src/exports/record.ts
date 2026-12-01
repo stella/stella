@@ -7,6 +7,7 @@ import {
 } from "@stll/money";
 
 import type {
+  AdvanceDeductionAmounts,
   InvoiceDocumentType,
   InvoiceParty,
   InvoiceTotals,
@@ -58,6 +59,16 @@ export type InvoiceExportSeller = InvoiceParty & {
   homeCurrency: string;
 };
 
+/**
+ * A paid advance a final invoice takes off, one row per VAT bucket of the
+ * advance. Amounts are non-negative; `totals` already subtracts them.
+ */
+export type InvoiceExportAdvanceDeduction = AdvanceDeductionAmounts & {
+  advanceNumber: string;
+  /** `YYYY-MM-DD` the advance was issued. */
+  advanceIssueDate: string;
+};
+
 /** One issued invoice, advance invoice or credit note, ready to serialize. */
 export type InvoiceExportRecord = {
   id: string;
@@ -84,6 +95,9 @@ export type InvoiceExportRecord = {
   seller: InvoiceExportSeller;
   buyer: InvoiceParty;
   lines: InvoiceExportLine[];
+  /** Empty on every document but a final invoice that deducts advances. */
+  advanceDeductions: InvoiceExportAdvanceDeduction[];
+  /** The lines minus the advance deductions, per VAT bucket. */
   totals: InvoiceTotals;
 };
 

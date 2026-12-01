@@ -22,6 +22,9 @@ import { afterAll, beforeAll, beforeEach, expect, test } from "bun:test";
 import { and, eq, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle } from "drizzle-orm/pglite";
+import fc from "fast-check";
+
+import { assertProperty, propertyTestTimeout } from "@stll/property-testing";
 
 import { runUnderCorpusSchemaLane } from "@/api/db/corpus-schema-lane";
 import type { Transaction } from "@/api/db/root";
@@ -38,18 +41,36 @@ import {
 import { toSafeId } from "@/api/lib/branded-types";
 import { executedRows } from "@/api/lib/db/executed-rows";
 import {
+  decideCorpusIndexFlipParityTx,
+  walkCorpusIndexFlipCoverage,
+} from "@/api/lib/legal-search/corpus-index-flip-parity";
+import {
+  CORPUS_INDEX_FLIP_LIMITS,
   type CorpusIndexFlipPlan,
   type CorpusIndexFlipRequest,
   prepareCorpusIndexGenerationFlip,
+  readCorpusIndexAppliedDocumentsTx,
   runCorpusIndexGenerationFlip,
 } from "@/api/lib/legal-search/corpus-index-generation-flip";
+import { registeredCorpusIndexGroups } from "@/api/lib/legal-search/corpus-index-group-contract";
+import {
+  bindCorpusIndexGroupEnrollmentTx,
+  withdrawCorpusIndexGroupEnrollmentTx,
+} from "@/api/lib/legal-search/corpus-index-group-enrollment-store";
+import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import {
   lockActiveCorpusProjectionSourceByIdTx,
   synchronizeLockedCaseLawProjectionBatchTx,
 } from "@/api/lib/legal-search/corpus-index-projection-desired-state";
-import { CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS } from "@/api/lib/legal-search/corpus-index-route-proof-contract";
+import {
+  acceptCorpusIndexRouteProofAge,
+  CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
+  CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+} from "@/api/lib/legal-search/corpus-index-route-proof-contract";
+import { revokeCorpusIndexRouteProofTx } from "@/api/lib/legal-search/corpus-index-route-proof-store";
 import { readCorpusIndexRouteSeedingsTx } from "@/api/lib/legal-search/corpus-index-route-seeding";
 import { isPgError } from "@/api/lib/pg-error";
+import { isRecord } from "@/api/lib/type-guards";
 import {
   createCorpusFlipFixture,
   FLIP_V7 as V7,
@@ -71,6 +92,7 @@ const runInTransaction = async <T>(
 
 const fixture = createCorpusFlipFixture(runInTransaction);
 const {
+  ageProofs,
   engineClient,
   incarnations,
   lost,
@@ -153,7 +175,10 @@ const request = (
   // A fixture's changes are all younger than any watermark: none is lag.
   exemptMinutes: 0,
   coverage: { pageSize: 2, pageBudget: 100 },
-  maxProofAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  proofAge: {
+    type: "maximum_age",
+    maxAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+  },
   ...overrides,
 });
 
@@ -244,14 +269,16 @@ afterAll(async () => {
   await client.close();
 });
 
-beforeEach(async () => {
+const resetDatabase = async () => {
   await db.execute(
     sql.raw(
       'TRUNCATE TABLE "corpus_index_generations", "corpus_index_projection_states", "corpus_index_projection_intents", "corpus_index_generation_flips", "corpus_index_group_enrollments", "system_audit_runs", "case_law_sources" CASCADE',
     ),
   );
   fixture.reset();
-});
+};
+
+beforeEach(resetDatabase);
 
 test("a dry run checks everything and is never assigned a transaction id; the flip swaps the pair with a receipt", async () => {
   await readyPair();
@@ -295,10 +322,15 @@ test("a dry run checks everything and is never assigned a transaction id; the fl
     },
     parity: {
       exemptMinutes: 0,
-      walk: { pages: 2, walked: 3, last: entityId(3) },
+      walk: {
+        pages: 2,
+        walked: 3,
+        last: entityId(3),
+        insertWatermark: { type: "indexed" },
+      },
       coverageWalked: 3,
       tail: { type: "read", walked: 0 },
-      behindCursor: { type: "read", pages: 2, changedPages: 0, missing: 0 },
+      behindCursor: { type: "read", inserted: 0, reread: 0, missing: 0 },
     },
   });
   expect(await receipts()).toEqual([
@@ -385,7 +417,13 @@ test("each missing or stale proof refuses with its own reason, and nothing moves
     })
     .where(eq(corpusIndexRouteProofs.indexId, routeOf(V10)));
   expect(
-    refusalOf(await prepare(request(V10, V7, { maxProofAgeHours: 1 }))),
+    refusalOf(
+      await prepare(
+        request(V10, V7, {
+          proofAge: { type: "maximum_age", maxAgeHours: 1 },
+        }),
+      ),
+    ),
   ).toBe("route_proofs:not_current");
   await db
     .delete(corpusIndexRouteProofs)
@@ -463,7 +501,8 @@ test("a write that lands between the walk and the fence is caught under the fenc
   // A decision v7 shows that is created BEHIND the walk's cursor (an older
   // id, in a page the walk already read) with no state in v10: a writer that
   // projects the serving generation only. Neither the tail nor the
-  // regression statement reads it; the recount of the walked pages does.
+  // regression statement reads it; the read above the walk's insert
+  // watermark does.
   plan = requirePlan(await prepare(request(V10, V7)));
   expect(plan.walk?.last).toBe(entityId(7));
   await seedShown(V7, 0);
@@ -526,7 +565,7 @@ test("the database declining the flip its locks or its time is busy, never undec
       "busy:statement_timeout",
     ],
     ["AS last_entity_id", "57014", "busy:statement_timeout"],
-    ["counted.states", "57014", "busy:statement_timeout"],
+    ["AS inserted", "57014", "busy:statement_timeout"],
     ["pending_walk", "57014", "busy:statement_timeout"],
     ["pending_walk", "40P01", "busy:deadlock_victim"],
   ] as const) {
@@ -545,19 +584,80 @@ test("the database declining the flip its locks or its time is busy, never undec
     );
     await expectNothingWritten();
   }
-  // A statement timeout in phase 1's walk is busy too.
-  expect(
-    refusalOf(
-      await prepare(
-        request(V10, V7),
-        observedRunner(async (text, tx) => {
-          if (text.includes("AS last_entity_id")) {
-            await raiseOn(tx, "57014");
-          }
-        }),
-      ),
-    ),
-  ).toBe("busy:statement_timeout");
+  // Phase 1 is busy too, and names its phase and the limit of the statement
+  // that was refused: a walk page or a census fetch under the pool's
+  // statement timeout, a lock wait there under the server's lock timeout,
+  // and the insert watermark's wait for the fence under its own. A
+  // statement timeout during that wait is a typed refusal, not a failure.
+  const prepareLimits = CORPUS_INDEX_FLIP_LIMITS.prepare;
+  const prepareStatement = {
+    type: "statement_timeout",
+    ms: prepareLimits.statementTimeoutMs,
+  } as const;
+  for (const [marker, code, reason, limit] of [
+    ["AS last_entity_id", "57014", "statement_timeout", prepareStatement],
+    ["FETCH FORWARD", "57014", "statement_timeout", prepareStatement],
+    [
+      "AS last_entity_id",
+      "55P03",
+      "lock_unavailable",
+      { type: "lock_timeout", ms: prepareLimits.lockTimeoutMs },
+    ],
+    [
+      "lock_corpus_projection_mutations_exclusive",
+      "55P03",
+      "lock_unavailable",
+      { type: "lock_timeout", ms: prepareLimits.watermarkLockTimeoutMs },
+    ],
+    [
+      "lock_corpus_projection_mutations_exclusive",
+      "57014",
+      "statement_timeout",
+      prepareStatement,
+    ],
+  ] as const) {
+    // db-await-in-loop: one injected failure per run, each on a fresh phase 1
+    const prepared = await prepare(
+      request(V10, V7),
+      observedRunner(async (text, tx) => {
+        if (text.includes(marker)) {
+          await raiseOn(tx, code);
+        }
+      }),
+    );
+    const refusal = prepared.isErr()
+      ? prepared.error
+      : panic(`${marker} ${code}: not refused`);
+    expect({ marker, code, refusal: refusal.refusal }).toEqual({
+      marker,
+      code,
+      refusal: { class: "busy", reason, phase: { type: "prepare" }, limit },
+    });
+    expect(refusal.message).toContain("phase 1 (prepare)");
+    expect(refusal.message).toContain(
+      limit.ms === null ? "the server's default" : `${String(limit.ms)} ms`,
+    );
+  }
+  // Phase 2 names its own.
+  const fenced = await commit(
+    plan,
+    "dry_run",
+    observedRunner(async (text, tx) => {
+      if (text.includes("AS inserted")) {
+        await raiseOn(tx, "57014");
+      }
+    }),
+  );
+  const commitStatementMs = CORPUS_INDEX_FLIP_LIMITS.commit.statementTimeoutMs;
+  expect(fenced.isErr() && fenced.error.refusal).toEqual({
+    class: "busy",
+    reason: "statement_timeout",
+    phase: { type: "commit" },
+    limit: { type: "statement_timeout", ms: commitStatementMs },
+  });
+  expect(fenced.isErr() && fenced.error.message).toContain(
+    `phase 2 (under the fence) (a statement ran past ${String(commitStatementMs)} ms`,
+  );
 
   // The operator lane's budget runs out as the fenced work finishes, before
   // the commit: the lane aborts the transaction, so nothing is written.
@@ -713,4 +813,512 @@ test("a family's first flip needs the candidate's proofs and seeding only", asyn
     toGeneration: V10,
   });
   expect((await prepare(request(V10, null))).isOk()).toBe(true);
+});
+
+const HOUR_US = 3_600_000_000;
+
+/** A flip request whose operator accepts unrevoked proofs up to `hours` old. */
+const accepting = (
+  candidate: Generation,
+  replacing: Generation | null,
+  hours: number,
+) =>
+  request(candidate, replacing, {
+    proofAge: {
+      type: "operator_acceptance",
+      acceptance:
+        acceptCorpusIndexRouteProofAge(hours) ??
+        panic(`Not an acceptable age: ${String(hours)}`),
+    },
+  });
+
+test("an operator's acceptance is wider than the maximum age and within the hard bound, or none", () => {
+  for (const hours of [
+    0,
+    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+    CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS + 1,
+    100.5,
+    Number.NaN,
+  ]) {
+    expect(acceptCorpusIndexRouteProofAge(hours)).toBeNull();
+  }
+  for (const hours of [
+    CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS + 1,
+    CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS,
+  ]) {
+    expect(acceptCorpusIndexRouteProofAge(hours)?.hours).toBe(hours);
+  }
+});
+
+test("a proof past the maximum age refuses by default; the operator's acceptance takes it for that flip, judged again under the fence, and the receipt records it", async () => {
+  await readyPair();
+  await ageProofs(V10, CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS + 1);
+  const refused = await prepare(request(V10, V7));
+  expect(refusalOf(refused)).toBe("route_proofs:not_current");
+  expect(refused.isErr() && refused.error.details).toContain(
+    `${routeOf(V10)}: expired (proving pass started ${
+      (
+        await db
+          .select({
+            startedUs: sql<string>`(extract(epoch FROM ${corpusIndexRouteProofs.provenPassStartedAt}) * 1000000)::bigint::text`,
+          })
+          .from(corpusIndexRouteProofs)
+          .where(eq(corpusIndexRouteProofs.indexId, routeOf(V10)))
+      ).at(0)?.startedUs ?? panic("no proof row")
+    } us, 73.0 h ago)`,
+  );
+
+  // Judged under the fence by the plan's own acceptance: a proof that ages
+  // past it between the phases refuses there.
+  const outgrown = requirePlan(await prepare(accepting(V10, V7, 100)));
+  await ageProofs(V10, 101);
+  expect(refusalOf(await commit(outgrown, "dry_run"))).toBe(
+    "route_proofs:not_current",
+  );
+  await ageProofs(V10, CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS + 1);
+
+  const plan = requirePlan(await prepare(accepting(V10, V7, 100)));
+  expect(plan.proofs.length).toBeGreaterThan(0);
+  expect(new Set(plan.proofs.map(({ currentBy }) => currentBy))).toEqual(
+    new Set(["operator_acceptance"]),
+  );
+  const flipped = await commit(plan);
+  if (flipped.isErr() || flipped.value.type !== "flipped") {
+    panic(`Expected a flip: ${refusalOf(flipped)}`);
+  }
+  expect(flipped.value.evidence.proofAge).toEqual({
+    type: "operator_acceptance",
+    maximumAgeHours: CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS,
+    acceptedHours: 100,
+  });
+  // As stored: the rule, and per route the proving pass's start and its age
+  // under the fence.
+  const stored = executedRows(
+    await db.execute(sql`
+      SELECT evidence -> 'proofAge' AS proof_age,
+        evidence -> 'routeProofs' AS route_proofs
+      FROM corpus_index_generation_flips
+    `),
+  );
+  expect(stored).toHaveLength(1);
+  expect(stored.at(0)).toMatchObject({
+    proof_age: flipped.value.evidence.proofAge,
+  });
+  const routeProofs = flipped.value.evidence.routeProofs;
+  expect(stored.at(0)).toMatchObject({
+    route_proofs: routeProofs,
+  });
+  expect(routeProofs.map(({ indexId }) => indexId)).toEqual(
+    plan.proofs.map(({ indexId }) => indexId),
+  );
+  for (const proof of routeProofs) {
+    const planned =
+      plan.proofs.find(({ indexId }) => indexId === proof.indexId) ??
+      panic(`No planned proof of ${proof.indexId}`);
+    expect(proof.provenPassStartedAtUs).toBe(planned.provenPassStartedAtUs);
+    expect(proof.currentBy).toBe("operator_acceptance");
+    expect(Number(proof.provenPassAgeUs)).toBeGreaterThanOrEqual(
+      Number(planned.provenPassAgeUs),
+    );
+    expect(Number(proof.provenPassAgeUs)).toBeGreaterThan(
+      CORPUS_INDEX_ROUTE_PROOF_MAX_AGE_HOURS * HOUR_US,
+    );
+    expect(Number(proof.provenPassAgeUs)).toBeLessThan(74 * HOUR_US);
+  }
+});
+
+test("an operator's acceptance takes age only: revoked, never proven, unattested and replaced routes still refuse", async () => {
+  await readyPair();
+  const widest = CORPUS_INDEX_ROUTE_PROOF_ACCEPTED_AGE_MAX_HOURS;
+  const aged = async () => {
+    await ageProofs(V10, 100);
+    expect((await prepare(accepting(V10, V7, widest))).isOk()).toBe(true);
+  };
+  await aged();
+  const route = {
+    family: "case_law",
+    generation: V10,
+    indexId: routeOf(V10),
+  } as const;
+
+  // Older than the acceptance: expired.
+  const tooOld = await prepare(accepting(V10, V7, 99));
+  expect(refusalOf(tooOld)).toBe("route_proofs:not_current");
+  expect(tooOld.isErr() && tooOld.error.details.join("\n")).toContain(
+    `${routeOf(V10)}: expired`,
+  );
+
+  // Revoked.
+  await runInTransaction(
+    async (tx) =>
+      await revokeCorpusIndexRouteProofTx(tx, route, "present_drift"),
+  );
+  const revoked = await prepare(accepting(V10, V7, widest));
+  expect(refusalOf(revoked)).toBe("route_proofs:not_current");
+  expect(revoked.isErr() && revoked.error.details).toContain(
+    `${routeOf(V10)}: revoked (present_drift)`,
+  );
+  await proveRoutes(V10);
+  await aged();
+
+  // Never proven.
+  await db
+    .delete(corpusIndexRouteProofs)
+    .where(eq(corpusIndexRouteProofs.indexId, routeOf(V10)));
+  const never = await prepare(accepting(V10, V7, widest));
+  expect(refusalOf(never)).toBe("route_proofs:not_current");
+  expect(never.isErr() && never.error.details).toContain(
+    `${routeOf(V10)}: never proven`,
+  );
+  await proveRoutes(V10);
+  await aged();
+
+  // Unattested: a group under a contract of its own, withdrawn.
+  const manifest = CORPUS_INDEX_MANIFESTS[V10];
+  const enrolled =
+    registeredCorpusIndexGroups(manifest).find(
+      ({ contractVersion }) => contractVersion !== "base",
+    ) ?? panic("v10 enrolls no group of its own");
+  await runInTransaction(
+    async (tx) =>
+      await withdrawCorpusIndexGroupEnrollmentTx(tx, {
+        manifest,
+        indexGroup: enrolled.indexGroup,
+        actor: "service:flip-test",
+        reason: "index rebuilt",
+      }),
+  );
+  const unattested = await prepare(accepting(V10, V7, widest));
+  expect(refusalOf(unattested)).toBe("route_proofs:not_current");
+  expect(
+    unattested.isErr() &&
+      unattested.error.details.some((line) =>
+        line.startsWith(`${enrolled.indexId}: group not attested`),
+      ),
+  ).toBe(true);
+  await runInTransaction(async (tx) => {
+    await bindCorpusIndexGroupEnrollmentTx(tx, {
+      manifest,
+      indexGroup: enrolled.indexGroup,
+    });
+  });
+  await attestGroups(V10);
+  await proveRoutes(V10);
+  await aged();
+
+  // Replaced: the engine holds another incarnation than the proof walked.
+  incarnations.set(routeOf(V10), `${routeOf(V10)}:01JSECOND`);
+  expect(refusalOf(await prepare(accepting(V10, V7, widest)))).toBe(
+    "engine:index_replaced",
+  );
+  incarnations.set(routeOf(V10), `${routeOf(V10)}:01JFIRST`);
+  await expectNothingWritten();
+  expect(
+    (
+      await commit(requirePlan(await prepare(accepting(V10, V7, widest))))
+    ).isOk(),
+  ).toBe(true);
+});
+
+test("the flip back, with the pair reversed, takes an older proof only by the operator's acceptance", async () => {
+  await readyPair();
+  expect((await flip(V10, V7)).isOk()).toBe(true);
+  await ageProofs(V7, 100);
+  expect(refusalOf(await prepare(request(V7, V10)))).toBe(
+    "route_proofs:not_current",
+  );
+  const back = await commit(
+    requirePlan(await prepare(accepting(V7, V10, 120))),
+  );
+  if (back.isErr() || back.value.type !== "flipped") {
+    panic(`Expected a flip back: ${refusalOf(back)}`);
+  }
+  expect(back.value.evidence).toMatchObject({
+    from: V10,
+    to: V7,
+    proofAge: { type: "operator_acceptance", acceptedHours: 120 },
+  });
+  expect(await statuses()).toEqual({ [V7]: "serving", [V10]: "building" });
+});
+
+/** The census as one statement, the shape the fetches must agree with. */
+const oneStatementCensus = async (indexId: string) =>
+  executedRows(
+    await db.execute(sql`
+      SELECT count(*)::int AS "appliedRevisions",
+        coalesce(sum(named.expected), 0)::float8 AS expected
+      FROM ${corpusIndexProjectionStates} state
+      JOIN LATERAL (
+        SELECT intent.expected_document_count AS expected
+        FROM corpus_index_projection_intents intent
+        WHERE intent.id = state.applied_revision
+        LIMIT 1
+      ) named ON true
+      WHERE state.family = 'case_law'
+        AND state.generation = ${V10}
+        AND state.applied_index_id = ${indexId}
+        AND state.applied_action = 'upsert'
+        AND state.applied_revision IS NOT NULL
+    `),
+  ).at(0);
+
+const CENSUS_STATE_KINDS = ["shown", "pending", "erased", "none"] as const;
+
+/**
+ * Seed v10 with one state per entity of `kinds`, then read the applied
+ * census in fetches of `fetchRows`, counting the fetch statements it runs.
+ */
+const censusOf = async (
+  kinds: readonly (typeof CENSUS_STATE_KINDS)[number][],
+  fetchRows: number,
+) => {
+  await resetDatabase();
+  await register(V10, "building");
+  for (const [index, kind] of kinds.entries()) {
+    const n = index + 1;
+    switch (kind) {
+      case "shown":
+        // db-await-in-loop: fixture rows, in order
+        await seedShown(V10, n);
+        break;
+      case "pending":
+        // db-await-in-loop: fixture rows, in order
+        await seedPending(V10, n, 1);
+        break;
+      case "erased":
+        // db-await-in-loop: fixture rows, in order
+        await seedErased(V10, n);
+        break;
+      case "none":
+        break;
+      default:
+        kind satisfies never;
+        panic("Unhandled census state kind");
+    }
+  }
+  let fetches = 0;
+  const paged = await observedRunner(async (text) => {
+    if (text.includes("FETCH FORWARD")) {
+      fetches += 1;
+    }
+  })(
+    async (tx) =>
+      await readCorpusIndexAppliedDocumentsTx(
+        tx,
+        { family: "case_law", generation: V10, indexId: routeOf(V10) },
+        fetchRows,
+      ),
+  );
+  return {
+    paged,
+    oneStatement: await oneStatementCensus(routeOf(V10)),
+    fetches,
+  };
+};
+
+test(
+  "flip.applied-census-fetches-equal-one-statement",
+  async () => {
+    const fetchRows = 3;
+    // The page boundaries: no applied state, exactly one fetch's worth, and
+    // one more, so a last short fetch ends the read.
+    for (const [shown, fetches] of [
+      [0, 1],
+      [fetchRows, 2],
+      [fetchRows + 1, 2],
+    ] as const) {
+      // db-await-in-loop: each case reseeds the one database
+      const census = await censusOf(
+        Array.from({ length: shown }, () => "shown" as const),
+        fetchRows,
+      );
+      expect(census.paged.appliedRevisions).toBe(shown);
+      expect(census.oneStatement).toEqual(census.paged);
+      expect(census.fetches).toBe(fetches);
+    }
+    await assertProperty(
+      "flip.applied-census-fetches-equal-one-statement",
+      fc.asyncProperty(
+        fc.array(fc.constantFrom(...CENSUS_STATE_KINDS), { maxLength: 9 }),
+        fc.integer({ min: 1, max: 4 }),
+        async (kinds, rows) => {
+          const census = await censusOf(kinds, rows);
+          expect(census.oneStatement).toEqual(census.paged);
+          // Every fetch but the last is full: each statement reads at most
+          // `rows` states, and the census takes no more statements than that.
+          expect(census.fetches).toBe(
+            Math.floor(census.paged.appliedRevisions / rows) + 1,
+          );
+        },
+      ),
+      { numRuns: 12 },
+    );
+  },
+  propertyTestTimeout(240_000),
+);
+
+test("every inserted state takes its insert order, which no update changes", async () => {
+  await register(V10, "building");
+  await seedErased(V10, 1);
+  await seedErased(V10, 2);
+  // A value an insert names is replaced by the sequence's.
+  await db.execute(sql`
+    INSERT INTO ${corpusIndexProjectionStates}
+      (family, generation, entity_id, desired_action, desired_epoch,
+        applied_action, applied_epoch, applied_at, created_seq)
+    VALUES ('case_law', ${V10}, ${entityId(3)}, 'erase', 1,
+      'erase', 1, clock_timestamp(), 1)
+  `);
+  const stamped = (
+    await db
+      .select({ createdSeq: corpusIndexProjectionStates.createdSeq })
+      .from(corpusIndexProjectionStates)
+      .orderBy(corpusIndexProjectionStates.entityId)
+  ).map(({ createdSeq }) => createdSeq);
+  expect(stamped.every((value) => value !== null)).toBe(true);
+  expect(stamped).toEqual(
+    stamped.toSorted((left, right) => (left ?? 0) - (right ?? 0)),
+  );
+  expect(new Set(stamped).size).toBe(3);
+  expect(stamped.at(2)).not.toBe(1);
+
+  // An update may not move it.
+  const moved = await db
+    .execute(
+      sql`UPDATE ${corpusIndexProjectionStates} SET created_seq = NULL WHERE entity_id = ${entityId(1)}`,
+    )
+    .then(
+      () => "updated",
+      (error: unknown) =>
+        isPgError(error, "P0001")
+          ? "refused"
+          : panic("unexpected update failure", error),
+    );
+  expect(moved).toBe("refused");
+});
+
+test("a pair seeded before states took an insert order flips, and a state inserted behind the cursor after the walk is still caught", async () => {
+  await readyPair();
+  // As every state inserted before the column existed: no insert order.
+  // One transaction, so a failed update leaves the guard as it was, and the
+  // guard goes back to firing in every session.
+  await db.transaction(async (tx) => {
+    for (const statement of [
+      "ALTER TABLE corpus_index_projection_states DISABLE TRIGGER corpus_projection_states_created_seq_fixed",
+      "UPDATE corpus_index_projection_states SET created_seq = NULL",
+      "ALTER TABLE corpus_index_projection_states ENABLE ALWAYS TRIGGER corpus_projection_states_created_seq_fixed",
+    ]) {
+      // db-await-in-loop: three fixture statements, in order
+      await tx.execute(sql.raw(statement));
+    }
+  });
+  expect(
+    await db
+      .select({ entityId: corpusIndexProjectionStates.entityId })
+      .from(corpusIndexProjectionStates)
+      .where(sql`${corpusIndexProjectionStates.createdSeq} IS NOT NULL`),
+  ).toEqual([]);
+  const legacy = requirePlan(await prepare(request(V10, V7)));
+  const checked = await commit(legacy, "dry_run");
+  expect(checked.isOk() && checked.value.type).toBe("checked");
+
+  // A decision v7 alone shows, inserted after the walk behind its cursor:
+  // the only stamped state, and the one the fenced read finds.
+  await seedShown(V7, 0);
+  const behind = await commit(legacy, "dry_run");
+  expect(refusalOf(behind)).toBe("parity:regressions");
+  expect(behind.isErr() && behind.error.details).toContain(
+    `no state: ${entityId(0)}`,
+  );
+});
+
+test("the fenced read takes every state inserted since the walk up to its bound, and one more leaves the verdict undecided", async () => {
+  await readyPair();
+  const plan = requirePlan(await prepare(request(V10, V7)));
+  const walk = plan.walk ?? panic("the pair has a serving generation");
+  // Three decisions both generations show, inserted after the walk began.
+  for (const n of [4, 5, 6]) {
+    // db-await-in-loop: fixture rows, in order
+    await seedShown(V7, n);
+    // db-await-in-loop: fixture rows, in order
+    await seedShown(V10, n);
+  }
+  const decideWith = async (insertedMax: number) =>
+    await runInTransaction(
+      async (tx) =>
+        await decideCorpusIndexFlipParityTx(tx, walk, {
+          exemptMinutes: 0,
+          insertedMax,
+        }),
+    );
+  const atBound = await decideWith(3);
+  expect(atBound.isOk() && atBound.value.behindCursor).toMatchObject({
+    type: "read",
+    inserted: 3,
+    missing: 0,
+  });
+  expect(atBound.isOk() && atBound.value.verdict).toEqual({
+    type: "no_regression",
+  });
+  const pastBound = await decideWith(2);
+  expect(pastBound.isOk() && pastBound.value.behindCursor).toEqual({
+    type: "unprovable",
+    reason: "too_many_inserted",
+  });
+  expect(pastBound.isOk() && pastBound.value.verdict).toMatchObject({
+    type: "undecided",
+    reason: "too_many_inserted",
+  });
+});
+
+test("while the insert-order index is not ready the flip is undecided, and a walk that cannot prove coverage takes no watermark", async () => {
+  await readyPair();
+  const index = "corpus_index_projection_states_created_seq_idx";
+  const definition = executedRows(
+    await db.execute(
+      sql`SELECT pg_catalog.pg_get_indexdef(${index}::regclass) AS definition`,
+    ),
+  ).at(0);
+  const recreate =
+    isRecord(definition) && typeof definition["definition"] === "string"
+      ? definition["definition"]
+      : panic("the insert-order index is missing");
+  await db.execute(sql.raw(`DROP INDEX ${index}`));
+  try {
+    const plan = requirePlan(await prepare(request(V10, V7)));
+    expect(plan.walk?.insertWatermark).toEqual({ type: "unindexed" });
+    const refused = await commit(plan, "dry_run");
+    expect(refusalOf(refused)).toBe("undecided:parity_undecided");
+    expect(refused.isErr() && refused.error.message).toContain(
+      "insert_order_unindexed",
+    );
+  } finally {
+    await db.execute(sql.raw(recreate));
+  }
+
+  // No page budget, or a resumed walk: nothing behind the cursor can be
+  // proven, so the walk never asks for the exclusive fence.
+  for (const coverage of [
+    { pageSize: 2, pageBudget: 0, resumeFrom: null },
+    { pageSize: 2, pageBudget: 10, resumeFrom: { after: entityId(1) } },
+  ]) {
+    const statements: string[] = [];
+    // db-await-in-loop: one walk per case
+    const walked = await walkCorpusIndexFlipCoverage({
+      runInTransaction: observedRunner(async (text) => {
+        statements.push(text);
+      }),
+      family: "case_law",
+      candidate: V10,
+      coverage,
+    });
+    expect(walked.isOk() && walked.value.insertWatermark).toEqual({
+      type: "not_taken",
+    });
+    expect(
+      statements.filter((text) =>
+        text.includes("lock_corpus_projection_mutations_exclusive"),
+      ),
+    ).toEqual([]);
+  }
 });

@@ -109,7 +109,7 @@ test.beforeEach(async ({ page }) => {
       route,
       staticBody({
         contentType: "text/javascript",
-        body: "export const getRequestHost = () => location.host; export const getRequestHeader = () => undefined; export const getCookie = () => undefined; export const setCookie = () => { throw new Error('Server cookie writes are unavailable in this fixture'); };",
+        body: "export const getRequestHost = () => location.host; export const getRequest = () => { throw new Error('Server requests are unavailable in this fixture'); }; export const getRequestHeader = () => undefined; export const getCookie = () => undefined; export const setCookie = () => { throw new Error('Server cookie writes are unavailable in this fixture'); };",
       }),
     ),
   );

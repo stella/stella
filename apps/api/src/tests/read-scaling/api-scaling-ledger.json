@@ -45,10 +45,6 @@
       "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
     },
     {
-      "id": "GET /v1/case/decisions",
-      "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
-    },
-    {
       "id": "GET /v1/case/decisions/:decisionId",
       "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
     },
@@ -78,10 +74,6 @@
     },
     {
       "id": "GET /v1/case/decisions/facets",
-      "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
-    },
-    {
-      "id": "GET /v1/case/decisions/latest",
       "reason": "Requires a case fixture that grows persisted inputs at a fixed response window; pending read harness coverage."
     },
     {
@@ -1203,6 +1195,10 @@
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
     {
+      "id": "DELETE /v1/firm-billing-codes",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
       "id": "DELETE /v1/flows/:flowId",
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
@@ -1288,6 +1284,14 @@
     },
     {
       "id": "DELETE /v1/properties/:workspaceId/property/:propertyId",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
+      "id": "DELETE /v1/rate-cards",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
+      "id": "DELETE /v1/rate-cards/:rateTableId/entries",
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
     {
@@ -1511,6 +1515,10 @@
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
     {
+      "id": "PATCH /v1/firm-billing-codes",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
       "id": "PATCH /v1/invoices/:workspaceId/:invoiceId",
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
@@ -1556,6 +1564,14 @@
     },
     {
       "id": "PATCH /v1/number-series/:numberSeriesId",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
+      "id": "PATCH /v1/rate-cards",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
+      "id": "PATCH /v1/rate-cards/:rateTableId/entries",
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
     {
@@ -1689,10 +1705,6 @@
     {
       "id": "POST /v1/auth/sso/discover",
       "reason": "New public SSO provider discovery route; pending write scaling harness coverage."
-    },
-    {
-      "id": "POST /v1/case/decisions/search",
-      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
     {
       "id": "POST /v1/case/decisions/search/expand",
@@ -3139,6 +3151,10 @@
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
     {
+      "id": "PUT /v1/firm-billing-codes",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
       "id": "PUT /v1/flows/:flowId",
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
@@ -3184,6 +3200,14 @@
     },
     {
       "id": "PUT /v1/properties/:workspaceId/batch",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
+      "id": "PUT /v1/rate-cards",
+      "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
+    },
+    {
+      "id": "PUT /v1/rate-cards/:rateTableId/entries",
       "reason": "State-changing surface awaits the write harness for statements, transactions and emitted response bytes."
     },
     {

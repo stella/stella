@@ -1,18 +1,5 @@
 import { describe, expect, it } from "bun:test";
 
-import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
-import { readGzipJson } from "@/api/lib/gzip-json";
-import {
-  decodeSourceRawEnvelope,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  toPlainTextIngestionResult,
-} from "@/api/lib/legal-search/ingestion-types";
-import { isRecord } from "@/api/lib/type-guards";
-import {
-  rejectionOf,
-  requireReconciliation,
-} from "@/api/tests/helpers/case-law-adapter-test-utils";
-
 import {
   assembleAtRisDecision,
   AT_COURTS_SOURCE,
@@ -21,11 +8,24 @@ import {
   atRisNextMonth,
   atRisPreviousMonth,
   createAtCourtsAdapter,
-} from "./at-courts";
-import { AT_RIS_HEADNOTE_METADATA_URL_SCHEMA } from "./at-courts.metadata-urls";
-import type { AtRisReadText } from "./at-ris-throttle";
-import { AT_UMSE_SOURCE } from "./at-umse";
-import { readGatedResponseText } from "./publisher-read";
+} from "@stll/case-law-adapters/at-courts";
+import { AT_RIS_HEADNOTE_METADATA_URL_SCHEMA } from "@stll/case-law-adapters/at-courts.metadata-urls";
+import type { AtRisReadText } from "@stll/case-law-adapters/at-ris-throttle";
+import { AT_UMSE_SOURCE } from "@stll/case-law-adapters/at-umse";
+import { readGatedResponseText } from "@stll/case-law-adapters/publisher-read";
+import {
+  decodeSourceRawEnvelope,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  toPlainTextIngestionResult,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+
+import { READ_OUTCOME_METADATA_KEY } from "@/api/lib/errors/read-outcome";
+import { readGzipJson } from "@/api/lib/gzip-json";
+import { isRecord } from "@/api/lib/type-guards";
+import {
+  rejectionOf,
+  requireReconciliation,
+} from "@/api/tests/helpers/case-law-adapter-test-utils";
 
 const SOURCE_ID = "JJT_20260115_OGH0002_0010OB00001_26A0000_000";
 const SECOND_SOURCE_ID = "JJT_20260115_OGH0002_0010OB00001_26A0000_001";

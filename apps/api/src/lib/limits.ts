@@ -36,6 +36,11 @@ import {
 import { PUBLIC_STATUTE_SEARCH_PAGE_SIZE_MAX } from "@stll/api-contract/search";
 import { SSE_HEARTBEAT_INTERVAL_MS } from "@stll/api-contract/sse-heartbeat";
 import { BETTER_AUTH_ORGANIZATION_OPTIONS } from "@stll/auth-model";
+import {
+  CASE_LAW_HEADNOTE_KEYWORDS,
+  CASE_LAW_HEADNOTE_MAX_CHARS,
+  MCP_CASE_LAW_HEADNOTE_MAX_CHARS,
+} from "@stll/case-law-ingestion-core/decision-headnote";
 import { CHAT_CONTEXT_FILE_MAX_BYTES } from "@stll/chat-limits";
 import { SKILL_PACKAGE_LIMITS } from "@stll/skills/format";
 import { DAY_IN_MS } from "@stll/time";
@@ -214,6 +219,10 @@ export const LIMITS = {
   /** Longest submitted value a manifest `pattern` is matched against. A longer
    *  value is rejected as a field error instead of being matched. */
   templateFieldPatternValueMaxLength: 1000,
+  /** Longest block id a reformat role decision may name. */
+  reformatRoleBlockIdMaxLength: 64,
+  /** Role decisions one reformat call may carry. */
+  reformatRoleDecisionsMax: 500,
   clausesPerOrganization: 500,
   clausesPageSizeDefault: 50,
   clausesPageSizeMax: 200,
@@ -349,7 +358,7 @@ export const LIMITS = {
    *  bounded array (newest first), not cursor-paginated — see
    *  `playbooks/versions/list.ts`. */
   playbookDefinitionVersionsPerPlaybook: 50,
-  rateTablesPerWorkspace: 50,
+  rateTablesPerOwner: 50,
   rateTablesPageSizeDefault: 50,
   rateTablesPageSizeMax: 200,
   rateEntriesPerTable: 200,
@@ -366,7 +375,7 @@ export const LIMITS = {
   expensesPerWorkspace: 10_000,
   expensesPageSizeDefault: 100,
   expensesPageSizeMax: 200,
-  billingCodesPerWorkspace: 500,
+  billingCodesPerOwner: 500,
   billingCodesPageSizeDefault: 500,
   billingCodesPageSizeMax: 1000,
   overviewRecentEntities: 10,
@@ -866,15 +875,15 @@ export const LIMITS = {
    */
   caseLawYearFacetLimit: 200,
   /** One-row budget for the headnote a list row shows under the case number. */
-  caseLawHeadnoteMaxChars: 240,
-  mcpCaseLawHeadnoteMaxChars: 4000,
+  caseLawHeadnoteMaxChars: CASE_LAW_HEADNOTE_MAX_CHARS,
+  mcpCaseLawHeadnoteMaxChars: MCP_CASE_LAW_HEADNOTE_MAX_CHARS,
   mcpCaseLawSearchPageMaxChars: 60_000,
   /**
    * Terms of a publisher's classification one row draws as tags. A subject
    * index runs to dozens of terms on some sources, and a row is a hook, not
    * the index.
    */
-  caseLawHeadnoteKeywords: 8,
+  caseLawHeadnoteKeywords: CASE_LAW_HEADNOTE_KEYWORDS,
   /** Courts on the browse page's "newest decisions" shelf, by corpus size. */
   caseLawLatestCourts: 4,
   caseLawLatestPerCourt: 5,

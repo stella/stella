@@ -6,6 +6,7 @@ import {
   unregisterDomEnvironment,
 } from "@stll/property-testing/dom-environment";
 
+import type { DictationAccess } from "../src/shared/dictation-access";
 import type { AppSnapshot, DesktopAccountSnapshot } from "../src/shared/rpc";
 
 GlobalRegistrator.register({ url: "http://localhost/" });
@@ -74,7 +75,7 @@ const ACCOUNT = {
 
 type Native = {
   activity?: boolean;
-  dictation?: boolean;
+  dictation?: DictationAccess;
   /** "pending" never answers `get_state`, as before the snapshot arrives. */
   snapshot?: "ready" | "pending";
 };
@@ -82,7 +83,7 @@ type Native = {
 /** The native side of a linked account; features as `native` says. */
 const renderApp = async ({
   activity = false,
-  dictation = false,
+  dictation = "unavailable",
   snapshot = "ready",
 }: Native) => {
   const commands: string[] = [];
@@ -104,7 +105,7 @@ const renderApp = async ({
         case "is_activity_enabled":
           return activity;
         case "dictation_get_snapshot":
-          return { available: dictation };
+          return { access: dictation };
         case "get_desktop_telemetry_enabled":
           return true;
         case "permissions_get_snapshot":
@@ -158,7 +159,7 @@ const currentEntries = (nav: HTMLElement) =>
 test("the sidebar names every page in order and marks only the open one as current", async () => {
   const { entry, getByRole, nav } = await renderApp({
     activity: true,
-    dictation: true,
+    dictation: "available",
   });
 
   const names = [...nav.querySelectorAll("button")].map(
@@ -369,4 +370,17 @@ test("leaving AI and agents drops a link's focus before its card shows", async (
     { current: "page", name: pages.agents },
   ]);
   expect(document.activeElement?.closest("[data-settings-target]")).toBeNull();
+});
+
+test("dictation turned off by the organization keeps its page, which says so", async () => {
+  const { entry, findByText, nav } = await renderApp({ dictation: "managed" });
+
+  await act(async () => {
+    fireEvent.click(entry(pages.dictation));
+  });
+
+  expect(currentEntries(nav)).toEqual([
+    { current: "page", name: pages.dictation },
+  ]);
+  expect(await findByText(defaultMessages.dictation.managed)).toBeTruthy();
 });

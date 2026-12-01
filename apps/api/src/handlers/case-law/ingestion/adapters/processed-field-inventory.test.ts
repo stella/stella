@@ -16,10 +16,11 @@
  *    stores none in any recording.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, expectTypeOf, test } from "bun:test";
 import { existsSync } from "node:fs";
 import path from "node:path";
 
+import type { LeadingMarkerParser } from "@stll/case-law-parsers/court-paragraph-numbers";
 import { extractCourtParagraphNumbers } from "@stll/legal-ast/court-paragraph-numbers";
 import type { Block } from "@stll/legal-ast/document-ast";
 
@@ -29,6 +30,7 @@ import {
   BACKLOG_SKIP_REASONS,
   COURT_PARAGRAPH_NUMBERING_CONVENTIONS,
   COURT_PARAGRAPH_READERS,
+  type LeadingMarkerSourceKey,
   PROCESSED_FIELD_INVENTORY,
   PROCESSED_FIELD_SKIP_REASONS,
   PROCESSED_FIELDS,
@@ -280,6 +282,11 @@ describe("processed-field inventory", () => {
     });
   });
 });
+
+// Compile-time: the shared extractor, `courtParagraphNumbers`, accepts a
+// parser only from the sources declared to read a leading marker, so the
+// declaration and the extractor's subject change together.
+expectTypeOf<LeadingMarkerParser>().toEqualTypeOf<LeadingMarkerSourceKey>();
 
 describe("court paragraph readers", () => {
   const readerOf = (source: ProcessedFieldSourceKey) =>

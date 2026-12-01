@@ -6,12 +6,15 @@ import { useMountEffect } from "@stll/ui/effects";
 import { selectionToolbarBounds } from "@/components/selection-toolbar.logic";
 import type { SelectionToolbarAnchor } from "@/components/selection-toolbar.logic";
 
+/** A pointer drag reads the selection every frame; work that only matters
+ * once the reader lets go waits for a settled reading. */
+export type ChatSelectionReading =
+  | { type: "dragging" }
+  | { type: "settled"; pointer?: { x: number; y: number } };
+
 type ChatSelectionEventsOptions = {
   rootRef: RefObject<HTMLElement | null>;
-  readSelection: (
-    ownerDoc: Document,
-    pointer?: { x: number; y: number },
-  ) => void;
+  readSelection: (ownerDoc: Document, reading: ChatSelectionReading) => void;
   setDoc: Dispatch<SetStateAction<Document | null>>;
   setConfirmAt: Dispatch<SetStateAction<SelectionToolbarAnchor | null>>;
 };
@@ -38,26 +41,50 @@ export const useChatSelectionEvents = ({
     const ownerDoc = root.ownerDocument;
     setDoc(ownerDoc);
     let frame = 0;
+    let dragging = false;
     const onChange = () => {
       if (ignorePointerSelectionChange.current) {
         ignorePointerSelectionChange.current = false;
         return;
       }
       cancelAnimationFrame(frame);
-      frame = requestAnimationFrame(() => readSelection(ownerDoc));
+      frame = requestAnimationFrame(() =>
+        readSelection(
+          ownerDoc,
+          dragging ? { type: "dragging" } : { type: "settled" },
+        ),
+      );
+    };
+    const insideRoot = (target: EventTarget | null) => {
+      const NodeConstructor = ownerDoc.defaultView?.Node;
+      return (
+        NodeConstructor !== undefined &&
+        target instanceof NodeConstructor &&
+        root.contains(target)
+      );
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      dragging = insideRoot(event.target);
     };
     const onPointerUp = (event: PointerEvent) => {
-      const NodeConstructor = ownerDoc.defaultView?.Node;
-      if (
-        NodeConstructor === undefined ||
-        !(event.target instanceof NodeConstructor) ||
-        !root.contains(event.target)
-      ) {
+      const dragged = dragging;
+      dragging = false;
+      if (!insideRoot(event.target)) {
+        // A drag released outside the transcript still settles its words.
+        if (dragged) {
+          onChange();
+        }
         return;
       }
       cancelAnimationFrame(frame);
       ignorePointerSelectionChange.current = true;
-      readSelection(ownerDoc, { x: event.clientX, y: event.clientY });
+      readSelection(ownerDoc, {
+        type: "settled",
+        pointer: { x: event.clientX, y: event.clientY },
+      });
+    };
+    const onPointerCancel = () => {
+      dragging = false;
     };
     const onKeyDown = () => {
       // A keyboard-modified range belongs to its textual end, not the last
@@ -89,7 +116,15 @@ export const useChatSelectionEvents = ({
     ownerDoc.addEventListener("selectionchange", onChange, {
       signal: controller.signal,
     });
+    ownerDoc.addEventListener("pointerdown", onPointerDown, {
+      capture: true,
+      signal: controller.signal,
+    });
     ownerDoc.addEventListener("pointerup", onPointerUp, {
+      capture: true,
+      signal: controller.signal,
+    });
+    ownerDoc.addEventListener("pointercancel", onPointerCancel, {
       capture: true,
       signal: controller.signal,
     });

@@ -92,6 +92,7 @@ export {
   INVOICE_LINE_SOURCE,
   INVOICE_LINE_INPUT_LIMITS,
   INVOICE_LINE_QUANTITY_PATTERN,
+  INVOICE_LINE_CREDIT_TYPES,
   INVOICE_LINE_SOURCES,
   INVOICE_SEND_LIMITS,
   INVOICE_PAYMENT_INPUT_LIMITS,
@@ -111,6 +112,7 @@ export {
 export type {
   ExpenseCategory,
   InvoiceLanguage,
+  InvoiceLineCreditType,
   InvoiceLineSource,
   InvoicePaymentMethod,
   InvoiceStatus,

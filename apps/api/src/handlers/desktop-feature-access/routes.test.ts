@@ -5,6 +5,7 @@ import {
   DESKTOP_FEATURE_ACCESS_PATH,
   DESKTOP_FEATURE_IDS,
 } from "@stll/api-contract/desktop-feature-access";
+import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
 import { createTestState } from "@stll/test-state";
 
 import { env } from "@/api/env";
@@ -27,7 +28,7 @@ import { desktopFeatureAccessRoute } from "./routes";
 
 const ORGANIZATION_ID = "org_test";
 const USER_ID = "user_test";
-const GRANTED_EMAIL = "granted@example.test";
+const MEMBER_EMAIL = "member@example.test";
 
 type Caller = { email: string; emailVerified: boolean } | null;
 const testState = createTestState({ file: import.meta.path, config: env });
@@ -35,21 +36,17 @@ const testState = createTestState({ file: import.meta.path, config: env });
 const serve = (table: readonly RouteEntry[]) =>
   serveForTest(createHttpApp({ routes: table, middleware: [errorBoundary] }));
 
-const TIME_BILLING = {
-  enrolled: "enrolled",
-  notEnrolled: "not-enrolled",
-} as const;
-
 type ReadAsOptions = {
   caller: Caller;
   organizationId?: string;
-  timeBilling?: (typeof TIME_BILLING)[keyof typeof TIME_BILLING];
+  /** The member's own enrolments, all in ORGANIZATION_ID. */
+  enrolled?: readonly SelfServeFeatureId[];
 };
 
 const readAs = async ({
   caller,
   organizationId = ORGANIZATION_ID,
-  timeBilling = TIME_BILLING.enrolled,
+  enrolled = ["time-billing", "activity-timeline"],
 }: ReadAsOptions) => {
   const accountOrganizationId = toSafeId<"organization">(organizationId);
 
@@ -74,10 +71,11 @@ const readAs = async ({
           organizationId,
           userId: "user_test",
           identity: caller,
-          enrolments:
-            timeBilling === TIME_BILLING.enrolled
-              ? [{ featureId: "time-billing", organizationId, userId: USER_ID }]
-              : [],
+          enrolments: enrolled.map((featureId) => ({
+            featureId,
+            organizationId: ORGANIZATION_ID,
+            userId: USER_ID,
+          })),
         }),
         scopedDb: async () =>
           panic(
@@ -89,12 +87,13 @@ const readAs = async ({
     routes({ [DESKTOP_FEATURE_ACCESS_PATH]: { GET: endpoint } }),
   );
   testState.setConfig("FEATURE_TIME_BILLING", true);
+  // An operator grant no longer admits the self-serve activity timeline.
   testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
     "activity-timeline": [
       {
         type: "member",
         organizationId: ORGANIZATION_ID,
-        email: GRANTED_EMAIL,
+        email: MEMBER_EMAIL,
       },
     ],
   });
@@ -124,9 +123,9 @@ test("feature access requires the desktop account credential", async () => {
   }
 });
 
-test("a granted member enrolled in time billing sees the feature enabled", async () => {
+test("a member enrolled in time billing and the activity timeline sees it enabled", async () => {
   const body = await readAs({
-    caller: { email: GRANTED_EMAIL, emailVerified: true },
+    caller: { email: MEMBER_EMAIL, emailVerified: true },
   });
   expect(body).toStrictEqual({
     features: {
@@ -139,9 +138,9 @@ test("a granted member enrolled in time billing sees the feature enabled", async
   });
 });
 
-test("a granted member sees the feature enabled without reading identity again", async () => {
+test("an enrolled member sees the feature enabled without reading identity again", async () => {
   const body = await readAs({
-    caller: { email: GRANTED_EMAIL, emailVerified: true },
+    caller: { email: MEMBER_EMAIL, emailVerified: true },
   });
   expect(body).toStrictEqual({
     features: {
@@ -154,10 +153,10 @@ test("a granted member sees the feature enabled without reading identity again",
   });
 });
 
-test("a granted member without time billing sees the activity timeline hidden", async () => {
+test("a member enrolled in the activity timeline without time billing sees it hidden", async () => {
   const body = await readAs({
-    caller: { email: GRANTED_EMAIL, emailVerified: true },
-    timeBilling: TIME_BILLING.notEnrolled,
+    caller: { email: MEMBER_EMAIL, emailVerified: true },
+    enrolled: ["activity-timeline"],
   });
   expect(body).toStrictEqual({
     features: {
@@ -170,8 +169,8 @@ test("a granted member without time billing sees the activity timeline hidden", 
   });
 });
 
-test("a member grant does not cross the desktop account organization", async () => {
-  const caller = { email: GRANTED_EMAIL, emailVerified: true };
+test("an enrolment does not cross the desktop account organization", async () => {
+  const caller = { email: MEMBER_EMAIL, emailVerified: true };
   expect(await readAs({ caller })).toMatchObject({
     features: { "activity-timeline": { status: "enabled" } },
   });
@@ -180,10 +179,11 @@ test("a member grant does not cross the desktop account organization", async () 
   });
 });
 
-test("a verified member outside the grant sees only dictation enabled", async () => {
+test("a granted member who did not turn the activity timeline on sees only dictation enabled", async () => {
   expect(
     await readAs({
-      caller: { email: "other@example.test", emailVerified: true },
+      caller: { email: MEMBER_EMAIL, emailVerified: true },
+      enrolled: ["time-billing"],
     }),
   ).toStrictEqual({
     features: {
@@ -197,7 +197,7 @@ test("a verified member outside the grant sees only dictation enabled", async ()
 });
 
 test("an unverified or deleted caller sees every feature hidden", async () => {
-  for (const caller of [{ email: GRANTED_EMAIL, emailVerified: false }, null]) {
+  for (const caller of [{ email: MEMBER_EMAIL, emailVerified: false }, null]) {
     expect(await readAs({ caller })).toStrictEqual({
       features: {
         "activity-timeline": { status: "hidden" },
@@ -212,7 +212,7 @@ test("an unverified or deleted caller sees every feature hidden", async () => {
 
 test("the response decides every desktop feature and nothing else", async () => {
   const body: unknown = await readAs({
-    caller: { email: GRANTED_EMAIL, emailVerified: true },
+    caller: { email: MEMBER_EMAIL, emailVerified: true },
   });
   const features = isRecord(body) ? body["features"] : undefined;
   expect(

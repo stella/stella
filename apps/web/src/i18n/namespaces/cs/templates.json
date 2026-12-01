@@ -287,7 +287,6 @@
       "startFailed": "Pracovní postup se nepodařilo spustit.",
       "started": "Pracovní postup spuštěn",
       "starting": "Spouští se pracovní postup…",
-      "stepProgress": "Krok {current} z {total}",
       "tooManyInputDocuments": "Vyberte až {max} dokumentů pro spuštění tohoto pracovního postupu."
     },
     "saveFailed": "Pracovní postup se nepodařilo uložit.",

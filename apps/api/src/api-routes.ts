@@ -17,6 +17,7 @@ import {
 } from "@/api/handlers/auth/routes";
 import { authUiRoute } from "@/api/handlers/auth/ui-routes";
 import { bilingualTranslationsRoute } from "@/api/handlers/bilingual-translations/routes";
+import { firmBillingCodesRoute } from "@/api/handlers/billing-codes/firm/routes";
 import { billingCodesRoute } from "@/api/handlers/billing-codes/routes";
 import { caseLawRoute } from "@/api/handlers/case-law/routes";
 import { catalogueRoute } from "@/api/handlers/catalogue/routes";
@@ -90,6 +91,7 @@ import { playbooksRoute } from "@/api/handlers/playbooks/routes";
 import { playbookRunsRoute } from "@/api/handlers/playbooks/run-route";
 import { propertiesRoute } from "@/api/handlers/properties/routes";
 import { publicKnowledgeRoute } from "@/api/handlers/public-knowledge/routes";
+import { rateCardsRoute } from "@/api/handlers/rates/cards/routes";
 import { ratesRoute } from "@/api/handlers/rates/routes";
 import { recordingTranscriptionsRoute } from "@/api/handlers/recording-transcriptions/routes";
 import { reportsRoute } from "@/api/handlers/reports/routes";
@@ -138,8 +140,7 @@ import { workspaceEventsRoute } from "@/api/handlers/workspaces/events";
 import { workspacesRoute } from "@/api/handlers/workspaces/routes";
 import { mount, routes, servedIfLoaded } from "@/api/http/route";
 import { getAuth } from "@/api/lib/auth";
-import { AUTH_API_ROUTE } from "@/api/lib/auth/auth-paths";
-import { declareAggregateMutation } from "@/api/lib/db/aggregate-mutation-declaration";
+import { AUTH_API_ROUTE, AUTH_SCIM_API_ROUTE } from "@/api/lib/auth/auth-paths";
 import { defineEndpoint } from "@/api/lib/endpoints";
 import { API_RATE_LIMITS } from "@/api/lib/limits";
 import { createPublicCorpusRateLimitComposition } from "@/api/lib/rate-limit/public-corpus-rate-limit-composition";
@@ -154,16 +155,16 @@ const localDevRoutes = isLocalDevOpen()
   : undefined;
 
 /** Better Auth owns its endpoints, their bodies and their cookies. */
-const betterAuthHandler = declareAggregateMutation(
-  defineEndpoint.public(
-    { bodyMode: "none" },
-    async ({ request }) => await getAuth().handler(request),
-  ),
+const betterAuthHandler = defineEndpoint.public(
   {
-    type: "independent",
-    reason:
-      "Better Auth owns its account, session and organization tables and writes them through its own adapter.",
+    bodyMode: "none",
+    aggregateMutation: {
+      type: "independent",
+      reason:
+        "Better Auth owns its account, session and organization tables and writes them through its own adapter.",
+    },
   },
+  async ({ request }) => await getAuth().handler(request),
 );
 
 const agentAuthBudget = rateLimit({
@@ -193,24 +194,69 @@ const agentAuthConfirmBudget = rateLimit({
  * the group keeps every route's types for the web contract.
  */
 export const apiRoutes = mount([
-  authUiRoute,
-  authMetadataRoute,
-  mount([agentAuthRoute], { middleware: [agentAuthBudget] }),
-  mount([agentAuthConfirmRoute], { middleware: [agentAuthConfirmBudget] }),
-  healthRoute,
+  mount(
+    [
+      authUiRoute,
+      authMetadataRoute,
+      mount([agentAuthRoute], { middleware: [agentAuthBudget] }),
+      mount([agentAuthConfirmRoute], { middleware: [agentAuthConfirmBudget] }),
+      wellKnownRoute,
+      routes({
+        [AUTH_API_ROUTE]: { GET: betterAuthHandler, POST: betterAuthHandler },
+        // The most specific pattern answers with no fallback to the mount
+        // above, so the SCIM subtree serves its reads and creates as well.
+        [AUTH_SCIM_API_ROUTE]: {
+          GET: betterAuthHandler,
+          POST: betterAuthHandler,
+          PUT: betterAuthHandler,
+          PATCH: betterAuthHandler,
+          DELETE: betterAuthHandler,
+        },
+      }),
+    ],
+    {
+      deployment: {
+        type: "always-on",
+        reason:
+          "Authentication, OAuth discovery, and session endpoints are available on every deployment",
+      },
+    },
+  ),
+  mount([healthRoute, hostedUsageWebhookRoute, smokeRoute], {
+    deployment: {
+      type: "always-on",
+      reason:
+        "Health probes, hosted usage ingestion, and smoke endpoints are available on every deployment",
+    },
+  }),
   operatorRoute,
-  wellKnownRoute,
-  hostedUsageWebhookRoute,
   // The MCP transports carry their own budget; discovery and preflight are
   // unmetered.
-  mcpRoute,
-  mcpAppSandboxRoute,
-  visualSandboxRoute,
+  mount([mcpRoute, mcpAppSandboxRoute, visualSandboxRoute], {
+    deployment: {
+      type: "always-on",
+      reason:
+        "MCP transports and sandbox hosts are available on every deployment",
+    },
+  }),
   aiAutocompleteRoute,
-  feedbackPublicRoute,
+  mount(
+    [
+      feedbackPublicRoute,
+      notificationsRoute,
+      feedbackRoute,
+      pdfSigningSessionsRoute,
+    ],
+    {
+      deployment: {
+        type: "always-on",
+        reason:
+          "User notifications, feedback, and PDF signing handoffs are available on every deployment",
+      },
+    },
+  ),
   invoiceLinksRoute,
   memoriesRoute,
-  notificationsRoute,
   timeApprovalQueueRoute,
   internalTimeEntriesRoute,
   myTimeEntriesRoute,
@@ -219,43 +265,87 @@ export const apiRoutes = mount([
   memberTimeTargetsRoute,
   timeTimersRoute,
   servedIfLoaded(localDevRoutes?.devPublicRoute),
-  smokeRoute,
   syntheticRoute,
-  routes({
-    [AUTH_API_ROUTE]: { GET: betterAuthHandler, POST: betterAuthHandler },
-  }),
   mount(
     [
-      authCapabilitiesRoute,
-      workspaceEventsRoute,
-      workspacesRoute,
-      playbooksRoute,
-      playbookRunsRoute,
-      documentReviewsRoute,
-      documentReviewPassagesRoute,
-      documentTranslationsRoute,
-      recordingTranscriptionsRoute,
-      documentsRoute,
-      bilingualTranslationsRoute,
-      reportsRoute,
-      flowsRoute,
-      signalsRoute,
-      flowRunsRoute,
-      documentTypesRoute,
-      propertiesRoute,
-      fileContentRoute,
-      filesRoute,
-      folioCollabRoute,
-      desktopEditSessionsRoute,
-      uploadsRoute,
-      entitiesRoute,
-      docxSuggestionsRoute,
-      fieldsRoute,
-      templatesRoute,
-      styleSetsRoute,
-      templateCategoriesRoute,
+      mount(
+        [
+          authCapabilitiesRoute,
+          workspaceEventsRoute,
+          workspacesRoute,
+          playbooksRoute,
+          playbookRunsRoute,
+          documentReviewsRoute,
+          documentReviewPassagesRoute,
+          documentTranslationsRoute,
+          recordingTranscriptionsRoute,
+          documentsRoute,
+          bilingualTranslationsRoute,
+          reportsRoute,
+          flowsRoute,
+          signalsRoute,
+          flowRunsRoute,
+          documentTypesRoute,
+          propertiesRoute,
+          fileContentRoute,
+          filesRoute,
+          folioCollabRoute,
+          desktopEditSessionsRoute,
+          uploadsRoute,
+          entitiesRoute,
+          docxSuggestionsRoute,
+          fieldsRoute,
+          templatesRoute,
+          styleSetsRoute,
+          templateCategoriesRoute,
+          templateRecipesRoute,
+          externalPreviewRoute,
+          mcpConnectorsRoute,
+          sharepointRoute,
+          outboundActionsRoute,
+          catalogueRoute,
+          organizationSettingsRoute,
+          organizationsRoute,
+          apiKeysRoute,
+          desktopRegistryRoute,
+          aiConfigPublicRoute,
+          clauseCategoriesRoute,
+          clausesRoute,
+          contactsRoute,
+          publicSanctionsRoute,
+          mobileUpdatesRoute,
+          searchRoute,
+          savedSearchesRoute,
+          searchHistoryRoute,
+          auditLogsRoute,
+          legalReaderRoute,
+          chatRoute,
+          chatMcpAppsRoute,
+          chatRunOutputsRoute,
+          desktopRunnerAwaitedStepsRoute,
+          dictationRoute,
+          emailAIRoute,
+          userFilesRoute,
+          skillsRoute,
+          viewTemplatesRoute,
+          viewsRoute,
+          entityViewsRoute,
+          tasksRoute,
+          myTasksRoute,
+          accountExportsRoute,
+          dataExportsRoute,
+          meRoute,
+          verifyAuthRoute,
+        ],
+        {
+          deployment: {
+            type: "always-on",
+            reason:
+              "Core workspace, document, chat, search, template, and organization routes are available on every deployment; gated sub-routes declare their own flag",
+          },
+        },
+      ),
       templatePacksRoute,
-      templateRecipesRoute,
       timeEntriesRoute,
       billingCodesRoute,
       ratesRoute,
@@ -263,58 +353,23 @@ export const apiRoutes = mount([
       invoicesRoute,
       clientInvoicesRoute,
       sellerProfilesRoute,
+      rateCardsRoute,
+      firmBillingCodesRoute,
       numberSeriesRoute,
       vatRateRoute,
-      externalPreviewRoute,
-      mcpConnectorsRoute,
-      sharepointRoute,
-      outboundActionsRoute,
-      catalogueRoute,
-      organizationSettingsRoute,
-      organizationsRoute,
-      apiKeysRoute,
-      desktopRegistryRoute,
-      aiConfigPublicRoute,
-      clauseCategoriesRoute,
-      clausesRoute,
-      contactsRoute,
       legislationRoute,
       legislationCorpusRoute,
       softLawRoute,
       publicLegislationRoute,
-      publicSanctionsRoute,
-      mobileUpdatesRoute,
       publicKnowledgeRoute,
-      searchRoute,
-      savedSearchesRoute,
-      searchHistoryRoute,
       savedTimeNarrativesRoute,
-      auditLogsRoute,
       caseLawRoute,
-      legalReaderRoute,
       legalResolveRoute,
-      chatRoute,
-      chatMcpAppsRoute,
-      chatRunOutputsRoute,
-      desktopRunnerAwaitedStepsRoute,
-      dictationRoute,
-      emailAIRoute,
-      userFilesRoute,
-      skillsRoute,
       usageRoute,
-      viewTemplatesRoute,
-      viewsRoute,
-      entityViewsRoute,
       listsRoute,
-      tasksRoute,
-      myTasksRoute,
       workObligationsRoute,
       myWorkRoute,
-      accountExportsRoute,
-      dataExportsRoute,
-      meRoute,
       servedIfLoaded(localDevRoutes?.devRoute),
-      verifyAuthRoute,
     ],
     {
       prefix: STELLA_API_VERSION_PREFIX,
@@ -326,8 +381,6 @@ export const apiRoutes = mount([
       }),
     },
   ),
-  feedbackRoute,
-  pdfSigningSessionsRoute,
   desktopPresenceRoute,
   desktopFeatureAccessRoute,
   desktopTimeEntriesRoute,

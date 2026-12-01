@@ -22,8 +22,11 @@ const prefillInvoice = createSafeHandler(
       "each with where it came from; and the organization's VAT rate periods, " +
       "since billing fewer items can move the supply date into another rate; " +
       "plus issueBlockers, what would stop invoices.transition from finalizing " +
-      "the new invoice (invoice_seller_profile_missing, " +
-      "invoice_number_series_missing; empty when it can be issued). " +
+      "the new invoice: each names its code, the party whose record supplies " +
+      "it (settings, seller, buyer or invoice), the field to fill and, for a " +
+      "particular the seller country's law requires, the rule that requires it " +
+      "(empty when it can be issued); clientId is the contact the buyer is " +
+      "copied from. " +
       "Pass the chosen ids to invoices.create, which applies the same prefill.",
     permissions: withBillingRead({ invoice: ["create"] }),
     accountAccess: ACCOUNT_ACCESS.sandbox,

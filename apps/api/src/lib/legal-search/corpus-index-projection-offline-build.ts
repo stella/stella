@@ -7,6 +7,7 @@ import {
   inArray,
   max,
   min,
+  not,
   notInArray,
   sql,
 } from "drizzle-orm";
@@ -35,10 +36,12 @@ import {
   requireCorpusIndexManifest,
 } from "@/api/lib/legal-search/corpus-index-manifest";
 import { recoverExpiredCorpusProjectionIntentsTx } from "@/api/lib/legal-search/corpus-index-projection-cleanup-store";
-import type { CorpusIndexAppendFault } from "@/api/lib/legal-search/corpus-index-projection-contract";
+import {
+  CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL,
+  type CorpusIndexAppendFault,
+} from "@/api/lib/legal-search/corpus-index-projection-contract";
 import {
   CORPUS_PROJECTION_DELETE_MAX_REVISIONS,
-  corpusIndexAppendPublishDelayMs,
   proveCorpusProjectionRevisionsPresent,
 } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import { readReservedCorpusProjectionMaterialsTx } from "@/api/lib/legal-search/corpus-index-projection-materials";
@@ -69,6 +72,7 @@ import {
   executeCorpusProjectionProofCycle,
   proveCorpusProjectionRevisions,
 } from "@/api/lib/legal-search/corpus-index-projection-prover";
+import { createCorpusProjectionPublicationLog } from "@/api/lib/legal-search/corpus-index-projection-publication";
 import {
   CORPUS_PROJECTION_OFFLINE_INDEXER_END_MARGIN_MS,
   CORPUS_PROJECTION_OFFLINE_START_WINDOW_MS,
@@ -87,6 +91,7 @@ import {
   settleRejectedCorpusProjectionMaterials,
   validateCorpusProjectionPayloadPolicy,
 } from "@/api/lib/legal-search/corpus-index-projection-revision-block";
+import { corpusIndexProjectionAppendRequestIsFull } from "@/api/lib/legal-search/corpus-index-projection-sql";
 import {
   CORPUS_PROJECTION_APPEND_RETRY_BASE_MS,
   CORPUS_PROJECTION_APPEND_RETRY_CAP_MS,
@@ -161,9 +166,9 @@ import type { IngestionTransactionRunner } from "@/api/lib/replay-safe-ingestion
  * at most half that size (`readCorpusProjectionOfflineRequestCapsTx`). Files
  * are grouped by request cap (`corpusProjectionOfflineShardClass`), so a
  * delivery failure halves exactly what failed together. A retired revision
- * that shared its request leaves its entity in single requests, which the
- * per-row path sends; the batch never reserves such an entity. One that
- * switched to single delivery after the batch reserved it starts alone.
+ * that shared its request halves its entity's request cap, and the per-row
+ * path sends a capped entity; the batch never reserves one. One capped after
+ * the batch reserved it starts alone.
  *
  * The walk is complete by construction. A reservation the run gives up
  * unstarted (a closed start window, a lease that ran out waiting, a row
@@ -337,7 +342,10 @@ export type CorpusProjectionOfflineBuildOptions<Family extends CorpusFamily> = {
    * Census client of an engine endpoint that reads the route's index; it also
    * counts the route's published splits once the run ends.
    */
-  client: Pick<CorpusIndexClient, "aggregate" | "readPublishedSplitCounts">;
+  client: Pick<
+    CorpusIndexClient,
+    "aggregate" | "readIngestShardPositions" | "readPublishedSplitCounts"
+  >;
   family: Family;
   generation: string;
   indexId: string;
@@ -640,11 +648,12 @@ export const requireFreshReadCommittedStartTx = async (
 };
 
 /**
- * Entities of `leases` whose state now delivers alone. The reservation takes
- * only batchable entities, but a state can switch to single delivery after
+ * Entities of `leases` whose state is now capped below a full request. The
+ * reservation takes only entities at the full cap, but a cap can drop after
  * it (a shared delivery of the entity retired), and the offline start does
  * not refuse such a revision in a larger request, so the run composes its
- * requests from what the state says when the revision is built.
+ * requests from what the state says when the revision is built: such a
+ * revision starts alone.
  */
 const readSingleDeliveryEntitiesTx = async (
   tx: Transaction,
@@ -664,7 +673,9 @@ const readSingleDeliveryEntitiesTx = async (
         inArray(corpusIndexProjectionStates.entityId, [
           ...new Set(leases.map(({ entityId }) => entityId)),
         ]),
-        eq(corpusIndexProjectionStates.appendMode, "single"),
+        not(
+          corpusIndexProjectionAppendRequestIsFull(corpusIndexProjectionStates),
+        ),
       ),
     );
   return new Set(rows.map(({ entityId }) => entityId));
@@ -894,6 +905,8 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
   readonly #hold: CorpusProjectionOfflineBuildLockHold;
   readonly #progress: CorpusProjectionOfflineBuildProgress;
   readonly #pending = new Map<ProjectionRevision, PendingProof>();
+  /** Written positions this run has read, for its recovery proofs. */
+  readonly #publicationLog = createCorpusProjectionPublicationLog();
   /**
    * Built blocks waiting for a shard of their class, in reservation order.
    * A page is reserved only while this is empty, and the next shards serve
@@ -1173,23 +1186,21 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
    * an outstanding revision of the route certainly becomes decidable: a
    * start once its lease has ended (the sweep then moves it), an offline
    * commit once its barrier has passed and its indexer has certainly ended,
-   * an ingest commit at its proof deadline. A commit that still holds its
+   * an ingest commit at its barrier (an inexact one may wait longer, until
+   * the engine's positions prove it final). A commit that still holds its
    * lease has no barrier, but exists only inside the one transaction that
    * applies it, so no other transaction sees it. Null when none lies ahead.
    */
   async #nextDecidableAtMs(nowMs: number): Promise<number | null> {
     const t = corpusIndexProjectionIntents;
     const endedAfter = sql.raw(String(this.#plan.endedAfterMs));
-    const publishDelay = sql.raw(
-      String(corpusIndexAppendPublishDelayMs(this.#manifest)),
-    );
     const decidableAt = sql<string>`(CASE
       WHEN ${t.status} = 'append_started' THEN ${t.leaseExpiresAt}
       WHEN ${t.appendDelivery} = 'offline_indexer' THEN greatest(
         ${t.appendPublishBarrierAt},
         ${t.appendStartedAt} + ${endedAfter} * interval '1 millisecond'
       )
-      ELSE ${t.appendPublishBarrierAt} + ${publishDelay} * interval '1 millisecond'
+      ELSE ${t.appendPublishBarrierAt}
     END)`;
     const after = new Date(nowMs).toISOString();
     const [row] = await this.#options.runInTransaction(
@@ -1307,7 +1318,9 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
               eq(corpusIndexProjectionStates.generation, generation),
               eq(corpusIndexProjectionStates.desiredIndexId, indexId),
               eq(corpusIndexProjectionStates.workStatus, "retry_scheduled"),
-              eq(corpusIndexProjectionStates.appendMode, "batchable"),
+              corpusIndexProjectionAppendRequestIsFull(
+                corpusIndexProjectionStates,
+              ),
               // Entities this run charged for a lone kill wait for another.
               this.#chargedAlone.size === 0
                 ? undefined
@@ -1444,6 +1457,7 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
           await executeCorpusProjectionProofCycle({
             runInTransaction,
             client,
+            log: this.#publicationLog,
             family,
             generation,
             // One route holds one index, so there is nothing to rotate over.
@@ -1840,10 +1854,11 @@ class OfflineRouteBuild<Family extends CorpusFamily> {
         documentCount: built.value.documentCount,
         block,
         bytes,
-        // A revision whose entity delivers alone starts in a request of
-        // its own, whatever its cap.
+        // A revision whose entity was capped below a full request starts in
+        // a request of its own, whatever its offline cap.
         shardClass:
-          material.lease.appendMode === "single" ||
+          material.lease.appendRequestCap <
+            CORPUS_INDEX_PROJECTION_APPEND_REQUEST_CAP_FULL ||
           singles.has(material.lease.entityId)
             ? 1
             : corpusProjectionOfflineShardClass(

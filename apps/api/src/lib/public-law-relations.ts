@@ -283,7 +283,16 @@ const CASE_LAW_DECISION_INITIAL_VIEW_COLUMN_GRANTS = {
 // but generators must not grant a column the migrated views do not contain.
 const CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS = {
   text_state: "permitted",
+  // The listing walk reads it once a later migration grants it.
+  source_redistribution: "permitted",
 } as const;
+
+/**
+ * The decision view columns no migration grants yet. A grant generator leaves
+ * them out, and so does every harness that mirrors the migrations.
+ */
+export const CASE_LAW_DECISION_PENDING_VIEW_COLUMNS: ReadonlySet<string> =
+  new Set(Object.keys(CASE_LAW_DECISION_PENDING_VIEW_COLUMN_GRANTS));
 
 const CASE_LAW_DECISION_LATER_VIEW_COLUMN_GRANTS = {
   extraction_warnings: "required",

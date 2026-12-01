@@ -1,5 +1,13 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 
 import { RELEASE_HEALTH_ASSET } from "./release-health";
@@ -153,4 +161,152 @@ test("private record access follows the configured deployment repository", () =>
     "RECORD_STORE",
     `\${{ github.repository_owner }}/\${{ vars.STAGING_DEPLOY_REPOSITORY }}`,
   );
+});
+
+const stepRun = (found: Record<string, unknown>, name: string) => {
+  const steps = Array.isArray(found["steps"]) ? found["steps"] : [];
+  const step = steps.find(
+    (candidate: unknown) => isRecord(candidate) && candidate["name"] === name,
+  );
+  if (!isRecord(step) || typeof step["run"] !== "string") {
+    throw new TypeError(`missing step ${name}`);
+  }
+  return step["run"];
+};
+
+test("the health window starts only after the release is published", () => {
+  const { jobs } = workflow("release.yml");
+  expect(job(jobs, "dispatch-release-health")["needs"]).toContain(
+    "publish-release",
+  );
+  expect(job(jobs, "dispatch-release-health")["if"]).toBeUndefined();
+});
+
+test("a failed or cancelled health run does not block a new dispatch", () => {
+  const { jobs } = workflow("release.yml");
+  const run = stepRun(
+    job(jobs, "dispatch-release-health"),
+    "Dispatch release-health.yml",
+  );
+  const filter = /'(any\(\.\[\]\.workflow_runs\[\];[^']+)'/u.exec(run)?.at(1);
+  if (filter === undefined) {
+    throw new TypeError("de-duplication filter required");
+  }
+  const title = "Release health v1.2.3";
+  const dispatched = (
+    workflowRuns: {
+      display_title: string;
+      status: string;
+      conclusion: string | null;
+    }[],
+  ) =>
+    Bun.spawnSync({
+      cmd: ["jq", "-e", "--arg", "title", title, filter],
+      stdin: new TextEncoder().encode(
+        JSON.stringify([{ workflow_runs: workflowRuns }]),
+      ),
+    }).exitCode === 0;
+
+  const other = { display_title: "Release health v1.2.2" };
+  expect(
+    dispatched([{ ...other, status: "completed", conclusion: "success" }]),
+  ).toBe(false);
+  for (const conclusion of ["failure", "cancelled", "timed_out"]) {
+    expect(
+      dispatched([{ display_title: title, status: "completed", conclusion }]),
+      conclusion,
+    ).toBe(false);
+  }
+  expect(
+    dispatched([
+      { display_title: title, status: "completed", conclusion: "success" },
+    ]),
+  ).toBe(true);
+  for (const status of ["queued", "in_progress", "waiting"]) {
+    expect(
+      dispatched([{ display_title: title, status, conclusion: null }]),
+      status,
+    ).toBe(true);
+  }
+});
+
+describe("release lookup right after publication", () => {
+  const lookup = (answers: string[]) => {
+    const { jobs } = workflow("release-health.yml");
+    const run = stepRun(
+      job(jobs, "window"),
+      "Resolve the release and its predecessor",
+    );
+    const end = run.indexOf(
+      `bash "$GH_RETRY_SCRIPT" api "repos/\${GITHUB_REPOSITORY}/releases?per_page=100"`,
+    );
+    if (end === -1) {
+      throw new TypeError("release list lookup required");
+    }
+    const root = mkdtempSync(path.join(tmpdir(), "release-lookup-"));
+    try {
+      // Each answer is "<exit> <http status> <published_at>".
+      writeFileSync(path.join(root, "answers"), `${answers.join("\n")}\n`);
+      writeFileSync(
+        path.join(root, "gh-retry.sh"),
+        `set -euo pipefail
+answer=$(head -n 1 "$ANSWERS"); tail -n +2 "$ANSWERS" > "$ANSWERS.next"; mv "$ANSWERS.next" "$ANSWERS"
+echo "$*" >> "$CALLS"
+read -r code http published <<< "$answer"
+if ((code != 0)); then printf '%s -1\\n' "$http" > "$GH_RETRY_STATUS_FILE"; exit "$code"; fi
+printf '%s\\n' "\${published#-}"
+`,
+      );
+      mkdirSync(path.join(root, "bin"));
+      writeFileSync(path.join(root, "bin/sleep"), "#!/bin/sh\nexit 0\n");
+      chmodSync(path.join(root, "bin/sleep"), 0o755);
+      const result = Bun.spawnSync({
+        cmd: [
+          "bash",
+          "-c",
+          `${run.slice(0, end)}\nprintf 'published=%s\\n' "$published_at"`,
+        ],
+        env: {
+          PATH: `${path.join(root, "bin")}:${process.env["PATH"] ?? ""}`,
+          RELEASE_REF: "v1.2.3",
+          GITHUB_REPOSITORY: "example/repo",
+          RUNNER_TEMP: root,
+          GH_RETRY_SCRIPT: path.join(root, "gh-retry.sh"),
+          ANSWERS: path.join(root, "answers"),
+          CALLS: path.join(root, "calls"),
+        },
+      });
+      const calls = readFileSync(path.join(root, "calls"), "utf-8")
+        .trim()
+        .split("\n").length;
+      return {
+        exitCode: result.exitCode,
+        stdout: result.stdout.toString(),
+        stderr: result.stderr.toString(),
+        calls,
+      };
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  };
+
+  test("waits out a 404 and a draft until the release is published", () => {
+    const result = lookup(["1 404 -", "0 200 -", "0 200 2026-12-01T04:16:41Z"]);
+    expect(result.exitCode).toBe(0);
+    expect(result.calls).toBe(3);
+    expect(result.stdout).toContain("published=2026-12-01T04:16:41Z");
+  });
+
+  test("fails at once on any other lookup error", () => {
+    const result = lookup(["1 401 -", "0 200 2026-12-01T04:16:41Z"]);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.calls).toBe(1);
+  });
+
+  test("gives up after a bounded number of lookups", () => {
+    const result = lookup(Array.from({ length: 8 }, () => "1 404 -"));
+    expect(result.exitCode).not.toBe(0);
+    expect(result.calls).toBe(6);
+    expect(result.stdout).toContain("is not a published release");
+  });
 });

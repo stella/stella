@@ -1,8 +1,10 @@
+import { formatForDisplay } from "@tanstack/hotkeys";
+import type { HotkeyChord } from "@tanstack/react-hotkeys";
 import { describe, expect, test } from "bun:test";
 
 import {
   availableShortcutGroups,
-  formatHotkeyForPlatform,
+  DESKTOP_HOTKEYS,
   formatShortcutBinding,
   HOTKEYS,
   resolveHydrationSafeHotkeyPlatform,
@@ -14,6 +16,8 @@ import type { HotkeyPlatform } from "@/lib/hotkeys";
 import {
   collectShortcutCandidates,
   findContextCollisions,
+  isRebindableShortcut,
+  parseUserShortcuts,
 } from "@/lib/shortcut-overrides";
 
 const HOTKEY_PLATFORM_BY_NAME = {
@@ -23,6 +27,13 @@ const HOTKEY_PLATFORM_BY_NAME = {
 } as const satisfies Record<HotkeyPlatform, HotkeyPlatform>;
 
 const HOTKEY_PLATFORMS = Object.values(HOTKEY_PLATFORM_BY_NAME);
+
+// Outside a component the formatter takes the platform explicitly, as
+// useFormatHotkey() passes the hydration-safe one.
+const formatHotkeyForPlatform = (
+  hotkey: HotkeyChord,
+  platform: HotkeyPlatform,
+): string => formatForDisplay(hotkey, { platform });
 
 const allShortcuts = SHORTCUT_GROUPS.flatMap((group) =>
   group.shortcuts.map((shortcut) => ({
@@ -67,7 +78,9 @@ describe("shortcut registry is the single source of truth", () => {
     for (const shortcut of allShortcuts) {
       for (const platform of HOTKEY_PLATFORMS) {
         expect(
-          formatShortcutBinding(shortcut.binding, platform).length,
+          formatShortcutBinding(shortcut.binding, (hotkey) =>
+            formatHotkeyForPlatform(hotkey, platform),
+          ).length,
         ).toBeGreaterThan(0);
       }
     }
@@ -76,6 +89,56 @@ describe("shortcut registry is the single source of truth", () => {
   test("every registry shortcut has a unique, stable id", () => {
     const ids = allShortcuts.map((shortcut) => shortcut.id);
     expect(new Set(ids).size).toBe(ids.length);
+  });
+});
+
+describe("stella desktop's shortcuts", () => {
+  const desktopShortcuts = allShortcuts.filter(
+    (shortcut) => shortcut.binding.type === "desktop",
+  );
+
+  test("the clipboard history shortcut is listed under stella desktop", () => {
+    expect(
+      desktopShortcuts.map((shortcut) => [
+        shortcut.categoryKey,
+        shortcut.id,
+        shortcut.binding,
+      ]),
+    ).toEqual([
+      [
+        "settings.account.security.desktopApp",
+        "desktopClipboardHistory",
+        { type: "desktop", hotkey: DESKTOP_HOTKEYS.CLIPBOARD_HISTORY },
+      ],
+    ]);
+  });
+
+  test("they read per platform and are never rebindable here", () => {
+    for (const shortcut of desktopShortcuts) {
+      expect(isRebindableShortcut(shortcut.id)).toBe(false);
+      // A stored override for one is dropped on read, as for any fixed key:
+      // the same well-formed value is kept for a rebindable shortcut.
+      expect(
+        parseUserShortcuts(JSON.stringify({ [shortcut.id]: "Mod+M" })),
+      ).toEqual({});
+      expect(parseUserShortcuts(JSON.stringify({ search: "Mod+M" }))).toEqual({
+        search: { type: "hotkey", hotkey: "Mod+M" },
+      });
+    }
+    const clipboard = desktopShortcuts[0];
+    expect(clipboard).toBeDefined();
+    if (clipboard) {
+      expect(
+        formatShortcutBinding(clipboard.binding, (hotkey) =>
+          formatHotkeyForPlatform(hotkey, "mac"),
+        ),
+      ).toBe(formatHotkeyForPlatform("Mod+Shift+V", "mac"));
+      expect(
+        formatShortcutBinding(clipboard.binding, (hotkey) =>
+          formatHotkeyForPlatform(hotkey, "windows"),
+        ),
+      ).toBe(formatHotkeyForPlatform("Mod+Shift+V", "windows"));
+    }
   });
 });
 

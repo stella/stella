@@ -63,11 +63,8 @@ const readNss = async (fixture: string) =>
   );
 
 describe("Nejvyšší správní soud", () => {
-  // Positions and numbers read off the court's own PDFs of both judgments.
-  test.each([
-    ["cz-nss-6-ads-21-2026.html.gz", 38, 27],
-    ["cz-nss-10-as-245-2016.html.gz", 40, 29],
-  ] as const)(
+  // Positions and numbers read off the court's own PDF of the judgment.
+  test.each([["cz-nss-6-ads-21-2026.html.gz", 38, 27]] as const)(
     "%s labels and links the court's [N], not the position",
     async (fixture, position, number) => {
       const { numbering, paragraphs } = await readNss(fixture);

@@ -11,6 +11,7 @@ import {
   countryCodeOf,
   exportFileNamer,
   invoiceDescriptionOf,
+  type InvoiceExportAdvanceDeduction,
   type InvoiceExportLine,
   type InvoiceExportRecord,
   quantityText,
@@ -191,7 +192,7 @@ type BuyerTaxIdentity =
  * legal basis, which stella does not store, so they are refused.
  */
 const lineTaxOf = (
-  line: InvoiceExportLine,
+  line: Pick<InvoiceExportLine, "vatTreatment" | "vatRateBps">,
   identity: BuyerTaxIdentity,
 ): LineTax | string => {
   switch (line.vatTreatment) {
@@ -432,6 +433,12 @@ const accountNumberOf = (iban: string): string =>
 
 type Classified = { line: InvoiceExportLine; tax: LineTax; unitPrice: string };
 
+/** A deducted advance bucket with the FA(3) sum it reduces. */
+type ClassifiedDeduction = {
+  deduction: InvoiceExportAdvanceDeduction;
+  tax: LineTax;
+};
+
 const document = (
   record: InvoiceExportRecord,
   context: {
@@ -439,13 +446,14 @@ const document = (
     buyerCountry: string;
     buyerIdentification: string;
     lines: readonly Classified[];
+    deductions: readonly ClassifiedDeduction[];
     iban: string | null;
     generatedAt: string;
   },
 ): string => {
   const digits = currencyMinorUnitDigits(record.currency);
   const amount = (value: number) => decimalText(value, digits);
-  const { lines } = context;
+  const { lines, deductions } = context;
   const sums = new Map<string, { net: number; vat: number }>();
   for (const { line, tax } of lines) {
     const sum = sums.get(tax.bucket) ?? { net: 0, vat: 0 };
@@ -453,6 +461,23 @@ const document = (
     sum.vat += line.vatAmountMinor;
     sums.set(tax.bucket, sum);
   }
+  // An invoice after the supply that settles advance invoices (art. 106f
+  // ust. 3 ustawy o VAT, RodzajFaktury ROZ) states the full order in its
+  // lines, the value and tax reduced by the advances in P_13_x/P_14_x, and
+  // the amount still due in P_15. The calculation refuses a deduction outside
+  // the lines' own buckets, so each one reduces a sum the lines opened.
+  for (const { deduction, tax } of deductions) {
+    const sum =
+      sums.get(tax.bucket) ??
+      panic("An advance deduction has no FA(3) sum of its own");
+    sum.net -= deduction.netAmountMinor;
+    sum.vat -= deduction.vatAmountMinor;
+  }
+  // stella's FA(3) export refuses advance invoices, so an advance it deducts
+  // was not issued through KSeF here: it is named by number with NrKSeFZN.
+  const advanceNumbers = [
+    ...new Set(deductions.map(({ deduction }) => deduction.advanceNumber)),
+  ];
   const totals = Object.entries(BUCKETS).flatMap(([bucket, fields]) => {
     const sum = sums.get(bucket);
     if (sum === undefined) {
@@ -546,7 +571,13 @@ const document = (
         text("P_23", "2"),
         el("PMarzy", text("P_PMarzyN", "1")),
       ]),
-      text("RodzajFaktury", "VAT"),
+      text("RodzajFaktury", advanceNumbers.length === 0 ? "VAT" : "ROZ"),
+      advanceNumbers.map((number) =>
+        el("FakturaZaliczkowa", [
+          text("NrKSeFZN", "1"),
+          text("NrFaZaliczkowej", clip(number, 256)),
+        ]),
+      ),
       invoiceLines,
       payment,
     ]),
@@ -625,6 +656,14 @@ const prepare = (
     }
     lines.push({ line, tax, unitPrice });
   }
+  const deductions: ClassifiedDeduction[] = [];
+  for (const deduction of record.advanceDeductions) {
+    const tax = lineTaxOf(deduction, identity);
+    if (typeof tax === "string") {
+      return refuse(`advance ${deduction.advanceNumber}: ${tax}`);
+    }
+    deductions.push({ deduction, tax });
+  }
   if (
     record.currency !== "PLN" &&
     lines.some(({ tax }) => BUCKETS[tax.bucket].vat !== null)
@@ -647,6 +686,7 @@ const prepare = (
       buyerCountry,
       buyerIdentification: identification,
       lines,
+      deductions,
       iban,
       generatedAt,
     }),

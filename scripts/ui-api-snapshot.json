@@ -2207,6 +2207,7 @@
       "search",
       "search-child"
     ],
+    "DateRangeFilter.orientation": ["horizontal", "vertical"],
     "DateRangeFilter.size": ["compact", "touch"],
     "DateRangeFilter.variant": ["field", "inline"],
     "DetailsGrid.density": ["compact", "default"],
@@ -2328,6 +2329,7 @@
     "LandingItemText.iconTone": ["matter", "muted"],
     "LandingRowIcon.tone": ["matter", "muted"],
     "ListGroupTitle.tone": ["default", "destructive"],
+    "ListItem.layout": ["inline", "wrap"],
     "ListItemDescription.variant": ["code", "paragraph", "text"],
     "ListItemMedia.variant": ["icon", "initial"],
     "ListItemSkeleton.trailing": ["text"],
@@ -2364,6 +2366,7 @@
       "search-child"
     ],
     "PopoverPopup.padding": ["default", "md", "none", "sm", "xs"],
+    "PopoverTitle.size": ["default", "sm"],
     "PopoverTrigger.appearance": ["caption", "default"],
     "PreviewPane.overflow": ["clip", "scroll"],
     "PreviewPane.size": ["default", "thumbnail"],

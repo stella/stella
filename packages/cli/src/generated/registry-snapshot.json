@@ -1346,7 +1346,7 @@
         "query": {
           "type": "string",
           "maxLength": 256,
-          "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. matches.numbering court: label is the court's paragraph number; none: never cite position as one. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
+          "description": "Find all words (any inflection): matching paragraphs with neighbours, 1-based position, label, verbatim enclosing headingPath and deep link. Cite a paragraph only by its #par=N link (the court's number N), never by position. No match: matches.warnings names the words and next query. Replaces paging; no page/full."
         },
         "resume_after": {
           "type": "string",
@@ -6761,7 +6761,7 @@
       "scope": "documents_write"
     },
     "name": "reformat_into_template",
-    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document that cannot be reformatted without changing its text (tracked changes, a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings.",
+    "description": "Apply an organisation template's house style to a stored DOCX and save the result as a new document beside it; the source is not changed. The text is carried over verbatim: styles, numbering, headers and footers come from the template, and a cross-reference whose target is certain becomes a field. Omit template_id to use the matching template tagged \"house-style\". A document with tracked changes needs tracked_changes (ask the user). A document that cannot be reformatted without changing its text (a number the template would not show) is refused and nothing is saved. Returns the new document and a formatting note: counts, what stayed text, template findings.",
     "inputSchema": {
       "type": "object",
       "required": ["entity_id"],
@@ -6790,6 +6790,54 @@
         "accept_suggested_decisions": {
           "type": "boolean",
           "description": "Link a cross-reference whose target the rules clearly prefer; by default an uncertain one stays text"
+        },
+        "ask_role_questions": {
+          "type": "boolean",
+          "description": "Also return the paragraphs whose role was uncertain, with the roles each may take"
+        },
+        "role_decisions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "block_id": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "blockId of a role question"
+              },
+              "role": {
+                "enum": [
+                  "title",
+                  "party",
+                  "recital",
+                  "articleHeading",
+                  "clause1",
+                  "clause2",
+                  "clause3",
+                  "letter",
+                  "roman",
+                  "bullet",
+                  "continuation",
+                  "signature",
+                  "annexList",
+                  "annexHeading",
+                  "heading",
+                  "body"
+                ],
+                "type": "string",
+                "description": "One of the roles the question offered"
+              }
+            },
+            "required": ["block_id", "role"],
+            "additionalProperties": false
+          },
+          "maxItems": 500,
+          "description": "Answers to the role questions of an earlier call; any other answer is ignored"
+        },
+        "tracked_changes": {
+          "enum": ["keep", "accept", "reject"],
+          "type": "string",
+          "description": "For a document with tracked changes: keep carries them over as tracked changes; accept or reject reformats the text with all of them accepted or rejected. Omitted, such a document is refused so the user can choose"
         }
       }
     },
@@ -6921,6 +6969,16 @@
                     "type": "object",
                     "additionalProperties": true
                   }
+                },
+                "roleQuestions": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": true
+                  }
+                },
+                "roleQuestionsOmitted": {
+                  "type": "integer"
                 }
               },
               "required": [
@@ -13364,7 +13422,7 @@
       "featureId": "time-billing"
     },
     "name": "resolve_rate",
-    "description": "Resolve an effective hourly rate from the matter's default table for the date: user+activity > role+activity > activity > user > role > table default. Returns integer minor-unit rate and currency, or nulls if none applies.",
+    "description": "Resolve a matter's hourly rate for a date from the matter's, else client's, else firm's default table: user+activity > role+activity > activity > user > role > default. Returns minor-unit rate, currency, source, or nulls.",
     "inputSchema": {
       "type": "object",
       "required": ["matter_id", "user_id", "date"],
@@ -13401,9 +13459,20 @@
         },
         "currency": {
           "type": ["string", "null"]
+        },
+        "source": {
+          "anyOf": [
+            {
+              "examples": ["organization", "client", "matter"],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
         }
       },
-      "required": ["hourlyRate", "currency"]
+      "required": ["hourlyRate", "currency", "source"]
     },
     "annotations": {
       "title": "Resolve billing rate",
@@ -13437,6 +13506,11 @@
           "type": "string",
           "format": "uuid",
           "description": "Invoice ID to read in detail"
+        },
+        "document_type": {
+          "enum": ["invoice", "advance", "credit_note"],
+          "type": "string",
+          "description": "List only this document type"
         },
         "limit": {
           "type": "integer",
@@ -13656,6 +13730,13 @@
                 "additionalProperties": true
               }
             },
+            "advanceDeductions": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
             "totals": {
               "type": "object",
               "properties": {
@@ -13717,6 +13798,7 @@
             "timeEntries",
             "expenses",
             "lines",
+            "advanceDeductions",
             "totals"
           ]
         }

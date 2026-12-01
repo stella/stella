@@ -5,16 +5,15 @@ import { InputOTPGroup, InputOTPSlotFace } from "@stll/ui/input-otp-face";
 
 import { PendingText } from "@/components/pending-text";
 
-const AUTH_CODE_SLOT_INDEXES = [0, 1, 2, 3, 4, 5];
-export const AUTH_CODE_LENGTH = AUTH_CODE_SLOT_INDEXES.length;
-
 export const AuthCodeSlots = ({
+  length,
   Slot,
 }: {
+  length: number;
   Slot?: ComponentType<{ index: number }>;
 }) => (
   <InputOTPGroup>
-    {AUTH_CODE_SLOT_INDEXES.map((index) =>
+    {Array.from({ length }, (_, index) =>
       Slot ? (
         <Slot index={index} key={index} />
       ) : (
@@ -37,9 +36,9 @@ export const AuthCodeVerification = ({
   </div>
 );
 
-export const AuthCodeVerificationPending = () => (
+export const AuthCodeVerificationPending = ({ length }: { length: number }) => (
   <AuthCodeVerification
-    input={<AuthCodeSlots />}
+    input={<AuthCodeSlots length={length} />}
     verify={
       <ButtonFace size="default" variant="default">
         <PendingText barClassName="w-9" id="common.verify" />

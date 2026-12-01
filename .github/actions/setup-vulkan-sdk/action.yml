@@ -1,0 +1,45 @@
+name: Vulkan SDK
+description: >-
+  Install the Vulkan SDK the Windows x64 speech engine builds its Vulkan
+  backend against. The calling step owns the timeout.
+inputs:
+  cache:
+    description: >-
+      `use` restores and saves the installed SDK by version; `none` installs
+      it afresh from the checksum-pinned download (release builds, which use
+      no cache).
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Name the Vulkan SDK
+      id: sdk
+      shell: bash
+      run: bash scripts/ci/vulkan-sdk.sh describe >> "$GITHUB_OUTPUT"
+
+    - name: Check the cache input
+      shell: bash
+      env:
+        CACHE: ${{ inputs.cache }}
+      run: |
+        case "$CACHE" in
+          use|none) ;;
+          *) echo "cache must be use or none, not '$CACHE'" >&2; exit 1 ;;
+        esac
+
+    - name: Restore the Vulkan SDK
+      id: cache
+      if: inputs.cache == 'use'
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ${{ steps.sdk.outputs.dir }}
+        key: vulkan-sdk-${{ runner.os }}-${{ steps.sdk.outputs.version }}
+
+    - name: Install the Vulkan SDK
+      if: inputs.cache == 'none' || steps.cache.outputs.cache-hit != 'true'
+      shell: bash
+      run: bash scripts/ci/vulkan-sdk.sh install
+
+    - name: Point the build at the Vulkan SDK
+      shell: bash
+      run: bash scripts/ci/vulkan-sdk.sh activate

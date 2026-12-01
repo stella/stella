@@ -6,6 +6,7 @@ import {
   NUMBER_SERIES_DOCUMENT_TYPES,
   TIME_ENTRY_ACTIVITY_GROUPS,
 } from "@stll/api-contract";
+import { RATE_TABLE_SCOPES } from "@stll/api-contract/billing";
 import { moneySchema } from "@stll/api-contract/billing-money";
 import { COURT_TIER_LABELS } from "@stll/api-contract/case-law-court-tiers";
 import type { DoctrineTreatment } from "@stll/api-contract/case-law-doctrine";
@@ -35,6 +36,7 @@ import {
   ENTITY_CHECK_SUBJECT_TYPES,
   ENTITY_CHECK_UNAVAILABLE_REASONS,
 } from "@stll/business-registries/entity-checks";
+import { TEMPLATE_WARNING_CODES } from "@stll/docx-engine/template-warnings";
 import { DECISION_PARAGRAPH_NUMBERING } from "@stll/legal-ast/court-paragraph-number";
 import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
 import { READER_TEXT_QUOTE_ORPHAN_REASONS } from "@stll/legal-ast/reader-text-quote";
@@ -62,7 +64,6 @@ import {
   DOCUMENT_PROCESSING_KIND,
   DOCUMENT_PROCESSING_REQUIRED_STATUS,
 } from "@/api/lib/document-processing-contract";
-import { TEMPLATE_WARNING_CODES } from "@/api/lib/docx/template-warnings";
 import { legislationAmendmentEffectSchema } from "@/api/lib/legal-search/legislation-amendment-effect";
 import { LEGISLATION_AMENDMENT_CHANGE_KINDS } from "@/api/lib/legal-search/legislation-ingestion-types";
 import type { LegislationAmendmentCoverage } from "@/api/lib/legal-search/legislation-ingestion-types";
@@ -80,6 +81,7 @@ import { SEARCH_PAGINATION_OUTCOME_SCHEMA } from "@/api/lib/search/pagination-ou
 import {
   REFORMAT_NOTE_ITEM_KINDS,
   REFORMAT_NUMBERING_MODES,
+  REFORMAT_PARAGRAPH_ROLES,
   REFORMAT_TEMPLATE_HEALTH_KINDS,
 } from "@/api/lib/templates/reformat-into-template-contract";
 
@@ -1257,12 +1259,13 @@ export const LIST_TIME_ENTRIES_PROJECTION = v.union([
 
 /**
  * resolve_rate. Source of truth: `handleResolveRateTool` (`billing-tools.ts`)
- * — a rate amount in minor units and a currency code, or nulls when no rate
- * table matches.
+ * — a rate amount in minor units, a currency code and the owner scope of the
+ * table that priced it, or nulls when no rate table matches.
  */
 export const RESOLVE_RATE_PROJECTION = v.strictObject({
   hourlyRate: v.nullable(moneySchema),
   currency: v.nullable(v.string()),
+  source: v.nullable(v.picklist(RATE_TABLE_SCOPES)),
 });
 
 /** One invoiced line item's matter entity card (`{ id, name }`). */
@@ -1440,6 +1443,24 @@ export const LIST_INVOICES_DETAIL_PROJECTION = v.strictObject({
         billingPurpose: v.string(),
         timeEntryId: v.nullable(passthroughId()),
         expenseId: v.nullable(passthroughId()),
+      }),
+    ),
+    // Paid advances a final invoice deducts; totals already subtract them.
+    advanceDeductions: v.array(
+      v.strictObject({
+        advanceInvoiceId: passthroughId(),
+        advanceNumber: v.string(),
+        advanceIssueDate: v.string(),
+        amount: moneySchema,
+        buckets: v.array(
+          v.strictObject({
+            vatRateBps: v.number(),
+            vatTreatment: v.string(),
+            netAmountMinor: moneySchema,
+            vatAmountMinor: moneySchema,
+            grossAmountMinor: moneySchema,
+          }),
+        ),
       }),
     ),
     totals: v.strictObject({
@@ -1850,7 +1871,7 @@ const caseLawDecisionProjection = v.strictObject({
       numbering: v.pipe(
         v.picklist(DECISION_PARAGRAPH_NUMBERING),
         v.description(
-          "court: the decision's paragraphs carry the court's own numbers, each paragraph's label and #par= link. none: no stored paragraph carries one, so cite the decision, never a position.",
+          "court: paragraphs carry the court's own numbers; a paragraph that has one is labelled and linked (#par=) by it. none: no stored paragraph carries one, so cite the decision, never a position.",
         ),
       ),
       paragraphs: v.array(
@@ -1864,7 +1885,7 @@ const caseLawDecisionProjection = v.strictObject({
           label: v.pipe(
             v.nullable(v.string()),
             v.description(
-              "With numbering court, the court's paragraph number where this paragraph has one; otherwise a number the paragraph prints at its start, or null.",
+              "The court's paragraph number when the url ends #par= with it; otherwise a number the paragraph prints at its start (never a court pinpoint), or null.",
             ),
           ),
           headingPath: v.pipe(
@@ -3111,6 +3132,16 @@ export const REFORMAT_INTO_TEMPLATE_PROJECTION = v.strictObject({
         reason: v.optional(v.string()),
       }),
     ),
+    roleQuestions: v.optional(
+      v.array(
+        v.strictObject({
+          blockId: v.string(),
+          text: v.optional(contentText()),
+          options: v.array(v.picklist(REFORMAT_PARAGRAPH_ROLES)),
+        }),
+      ),
+    ),
+    roleQuestionsOmitted: v.optional(count()),
   }),
 });
 

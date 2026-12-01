@@ -56,7 +56,11 @@ import { LIMITS } from "@/api/lib/limits";
 import { cents, type CentsAmount } from "@/api/lib/money";
 import { errorBoundary } from "@/api/lib/observability/request-lifecycle";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
-import { seedIssuingSeller } from "@/api/tests/helpers/issuing-seller";
+import {
+  ISSUABLE_BUYER_PARTICULARS,
+  ISSUABLE_SELLER_PARTICULARS,
+  seedIssuingSeller,
+} from "@/api/tests/helpers/issuing-seller";
 import { serveForTest } from "@/api/tests/helpers/test-server";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
@@ -161,6 +165,7 @@ describe("invoice lines", () => {
     const detail = await runGet(invoiceId);
     const expected = calculateDocumentTotals({
       documentType: "invoice",
+      advanceDeductions: [],
       lines: [
         {
           description: "a",
@@ -1342,6 +1347,7 @@ describe("invoice lines", () => {
       id: sellerProfileId,
       organizationId: ids.orgA,
       legalName: "Kancelaria Wisła",
+      ...ISSUABLE_SELLER_PARTICULARS,
       vatId: "PL5260001246",
       vatPayer: true,
       country: "PL",
@@ -1350,7 +1356,12 @@ describe("invoice lines", () => {
     const invoiceId = await seedInvoice();
     await testDb
       .update(invoices)
-      .set({ sellerProfileId, currency: "PLN" })
+      .set({
+        sellerProfileId,
+        currency: "PLN",
+        ...ISSUABLE_BUYER_PARTICULARS,
+        taxableSupplyDate: "2026-09-29",
+      })
       .where(eq(invoices.id, invoiceId));
 
     const lineId = await expectCreated(invoiceId, {

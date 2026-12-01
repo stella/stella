@@ -3,11 +3,30 @@ import { Glob } from "bun";
 import path from "node:path";
 
 import { createCaseLawDecisionSlug } from "@stll/api-contract/case-law-decision-route";
+import { assembleAtRisDecision } from "@stll/case-law-adapters/at-courts";
+import { plCourtsAdapter } from "@stll/case-law-adapters/pl-courts";
+import { plSnAdapter } from "@stll/case-law-adapters/pl-sn";
+import {
+  type DecisionSupplement,
+  decodeSourceRawEnvelope,
+  encodeSourceRawEnvelope,
+  type IngestionResult,
+  type RawIngestionResult,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  toPlainTextIngestionResult,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { parseNssDecisionHtml } from "@stll/case-law-parsers/cz-nss";
+import { parseRegionalDecision } from "@stll/case-law-parsers/cz-regional";
+import { parseUsDecisionHtml } from "@stll/case-law-parsers/cz-us";
+import {
+  ecjDocumentRoot,
+  parseEcjDecisionHtml,
+} from "@stll/case-law-parsers/eu-ecj";
+import { parseSkUsDocumentXhtml } from "@stll/case-law-parsers/sk-us";
 import { load } from "@stll/html";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
 import { PROVISION_CITATION_GRAMMARS } from "@stll/legal-atlas/provision-citation-grammars";
 
-import { assembleAtRisDecision } from "../apps/api/src/handlers/case-law/ingestion/adapters/at-courts";
 import {
   assembleAtFindokDecision,
   parseFindokManifest,
@@ -27,8 +46,6 @@ import {
   normalizeHuBhgyRow,
   readHuBhgySearch,
 } from "../apps/api/src/handlers/case-law/ingestion/adapters/hu-bhgy";
-import { plCourtsAdapter } from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-courts";
-import { plSnAdapter } from "../apps/api/src/handlers/case-law/ingestion/adapters/pl-sn";
 import { skCourtsAdapter } from "../apps/api/src/handlers/case-law/ingestion/adapters/sk-courts";
 import { skUsAdapter } from "../apps/api/src/handlers/case-law/ingestion/adapters/sk-us";
 import {
@@ -37,27 +54,10 @@ import {
   isSelfCitation,
 } from "../apps/api/src/handlers/case-law/ingestion/citation-extractor";
 import { metadataUrlSchemaForAdapter } from "../apps/api/src/handlers/case-law/ingestion/metadata-url-schemas";
-import { parseNssDecisionHtml } from "../apps/api/src/handlers/case-law/ingestion/parsers/cz-nss";
-import { parseRegionalDecision } from "../apps/api/src/handlers/case-law/ingestion/parsers/cz-regional";
-import { parseUsDecisionHtml } from "../apps/api/src/handlers/case-law/ingestion/parsers/cz-us";
-import {
-  ecjDocumentRoot,
-  parseEcjDecisionHtml,
-} from "../apps/api/src/handlers/case-law/ingestion/parsers/eu-ecj";
-import { parseSkUsDocumentXhtml } from "../apps/api/src/handlers/case-law/ingestion/parsers/sk-us";
 import { segmentDecision } from "../apps/api/src/handlers/case-law/ingestion/segmenter";
 import { judgeNameKey } from "../apps/api/src/handlers/case-law/judges/judge-name";
 import { loadDocxArchive } from "../apps/api/src/lib/docx-archive";
 import { sanitizeResult } from "../apps/api/src/lib/legal-search/ingestion-normalization";
-import {
-  type DecisionSupplement,
-  decodeSourceRawEnvelope,
-  encodeSourceRawEnvelope,
-  type IngestionResult,
-  type RawIngestionResult,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  toPlainTextIngestionResult,
-} from "../apps/api/src/lib/legal-search/ingestion-types";
 import { parsePendingDocument } from "../apps/api/src/lib/legal-search/sk-document-parser";
 import {
   type LogRecord,

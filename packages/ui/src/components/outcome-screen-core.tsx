@@ -46,7 +46,7 @@ export const OutcomeStatusBadge = ({
   return (
     <span
       className={cn(
-        "text-background ring-background motion-safe:animate-outcome-badge flex size-5 items-center justify-center rounded-full ring-2",
+        "text-background motion-safe:animate-outcome-badge flex size-5 items-center justify-center rounded-full",
         toneClass,
         className,
       )}
@@ -65,7 +65,7 @@ export const StellaOutcomeTile = () => (
 );
 
 const OutcomeGlyph = ({ tone }: { tone: OutcomeTone }) => (
-  <div className="relative" aria-hidden="true">
+  <div className="outcome-badge-cutout relative" aria-hidden="true">
     <StellaOutcomeTile />
     <OutcomeStatusBadge
       className="absolute -end-1.25 -bottom-1.25"

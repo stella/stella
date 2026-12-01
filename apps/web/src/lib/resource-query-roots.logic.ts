@@ -11,8 +11,11 @@ export const organizationQueryRoot = () => ["organization"] as const;
 export const organizationSettingsQueryRoot = () =>
   ["organization-settings"] as const;
 
+/** Every matter's code lists, each of which also lists the team's codes. */
+export const allBillingCodesQueryRoot = () => ["billingCodes"] as const;
+
 export const billingCodesQueryRoot = (workspaceId: string) =>
-  ["billingCodes", workspaceId] as const;
+  [...allBillingCodesQueryRoot(), workspaceId] as const;
 
 /** Every matter's correspondence, for changes that reach across matters. */
 export const allCorrespondenceQueryRoot = () => ["correspondence"] as const;
@@ -39,8 +42,11 @@ export const legalListsQueryRoot = (workspaceId: string) =>
 export const propertiesQueryRoot = (workspaceId: string) =>
   ["properties", workspaceId] as const;
 
+/** Every matter's rates; a team or client card can price any of them. */
+export const allRatesQueryRoot = () => ["rates"] as const;
+
 export const ratesQueryRoot = (workspaceId: string) =>
-  ["rates", workspaceId] as const;
+  [...allRatesQueryRoot(), workspaceId] as const;
 
 export const tasksQueryRoot = (workspaceId: string) =>
   ["tasks", workspaceId] as const;

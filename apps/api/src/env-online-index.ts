@@ -76,7 +76,8 @@ export type OnlineIndexConfig = {
    * Gated work does not start while another session holds the target table
    * idle in a transaction this long, holds it in a transaction this old, or
    * already waits for a lock on it: joining the lock queue there would stall
-   * every later reader and writer of the table behind the step.
+   * every later reader and writer of the table behind the step. A
+   * writer-blocking step is cancelled once it has run `longHolderMs` itself.
    */
   idleHolderMs: number;
   longHolderMs: number;

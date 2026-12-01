@@ -1264,10 +1264,10 @@ const validateSessionCalls = (
     const closedOptions =
       call.arguments.length === 1 &&
       options?.type === "ObjectExpression" &&
-      options.properties.length === 4 &&
-      properties.size === 4 &&
-      ["connection", "target", "lockRetry", "onRetry"].every((name) =>
-        properties.has(name),
+      options.properties.length === 5 &&
+      properties.size === 5 &&
+      ["connection", "target", "lockRetry", "holdBudgetMs", "onRetry"].every(
+        (name) => properties.has(name),
       ) &&
       options.properties.every(
         (property) =>

@@ -58,6 +58,24 @@ export const linkedAccountsOptions = (userId: string) =>
     { resources: [RESOURCE_TYPE.USER], scope: { type: "user", userId } },
   );
 
+/**
+ * How SSO shapes the account's sign-in: its SSO identities with the
+ * organization that manages each, and the organizations that admit only their
+ * own SSO sign-in.
+ */
+export const accountSsoSignInOptions = (userId: string) =>
+  resourceQueryOptions(
+    queryOptions({
+      queryKey: ["me", "sso-sign-in", userId] as const,
+      queryFn: async ({ signal }) =>
+        unwrapApiResponse(
+          await api.me["sso-sign-in"].get({ fetch: { signal } }),
+        ),
+      staleTime: LINKED_ACCOUNTS_STALE_TIME_MS,
+    }),
+    { resources: [RESOURCE_TYPE.USER], scope: { type: "user", userId } },
+  );
+
 export const pendingDeletionTasksOptions = (userId: string) =>
   queryOptions({
     queryKey: ["me", "delete", "pending-tasks", userId] as const,

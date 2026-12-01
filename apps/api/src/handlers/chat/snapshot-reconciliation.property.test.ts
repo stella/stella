@@ -598,7 +598,7 @@ test(
                   parts: updatedParts,
                 },
                 preservesPartLayout: true,
-                parseResultOutput: (content) => content,
+                parseResultOutput: ({ content }) => content,
               });
               if (origin === "snapshot-derived") {
                 expectedProgress = update.value;
@@ -1362,7 +1362,7 @@ test(
           previous: { id: MESSAGE_ID, role: "assistant", parts },
           snapshot: { id: MESSAGE_ID, role: "assistant", parts: incoming },
           preservesPartLayout: true,
-          parseResultOutput: (content) => content,
+          parseResultOutput: ({ content }) => content,
         });
         expect(actual).toEqual(expected);
         const { reload, emitted } = await collectTurn(
@@ -1586,7 +1586,6 @@ const anchoredText = (
           ? {
               type: kind,
               content: content.slice(cursor, marker.position),
-              stepId: MESSAGE_ID,
             }
           : { type: kind, content: content.slice(cursor, marker.position) },
       );
@@ -1597,7 +1596,7 @@ const anchoredText = (
   if (cursor < content.length) {
     parts.push(
       kind === "thinking"
-        ? { type: kind, content: content.slice(cursor), stepId: MESSAGE_ID }
+        ? { type: kind, content: content.slice(cursor) }
         : { type: kind, content: content.slice(cursor) },
     );
   }
@@ -1656,14 +1655,12 @@ test("signed thinking snapshots enrich streamed content and survive later unsign
   const initial = {
     type: "thinking",
     content: "Reason",
-    stepId: "initial-step",
     signature: "initial-signature",
     redacted: false,
   } as const;
   const final = {
     type: "thinking",
     content: "Reason",
-    stepId: "final-step",
     signature: "final-signature",
     redacted: false,
   } as const;
@@ -1736,7 +1733,6 @@ test("snapshot-only signed reasoning keeps its identity through unsigned splits 
     type: "thinking",
     content: "AB",
     signature: "opaque",
-    stepId: "signed-step",
     redacted: false,
   } as const;
   const owner = new SnapshotPartReconciler([]);
@@ -1754,7 +1750,7 @@ test("snapshot-only signed reasoning keeps its identity through unsigned splits 
       previous: { id: MESSAGE_ID, role: "assistant", parts },
       snapshot: { id: MESSAGE_ID, role: "assistant", parts: snapshotParts },
       preservesPartLayout: true,
-      parseResultOutput: (content) => content,
+      parseResultOutput: ({ content }) => content,
     });
     expect(
       parts,
@@ -1872,17 +1868,15 @@ test(
           expectTerminalMonotonicity(emitted);
         }
         // Snapshots can introduce the entire block before any textual delta.
-        // Empty blocks carry opaque reasoning metadata, so identity matters even
-        // when every block occupies the same textual offset.
+        // An empty block's only identity is its redacted provider artefact,
+        // which an unsigned empty placeholder never inherits (below).
         for (const redacted of [false, true]) {
-          for (const content of [scenario.streamed + scenario.completion, ""]) {
-            if (redacted && content !== "") {
-              continue;
-            }
+          for (const content of redacted
+            ? []
+            : [scenario.streamed + scenario.completion]) {
             const signed = {
               type: "thinking",
               content,
-              stepId: `signed:${scenario.metadataToken}`,
               signature: `signature:${scenario.metadataToken}`,
               redacted,
               provenance: {
@@ -1893,23 +1887,14 @@ test(
                   : "anthropic-thinking-signature",
               },
             } as const;
-            const unsigned = {
-              type: "thinking",
-              content,
-              ...(content === "" ? { stepId: signed.stepId } : {}),
-            } as const;
+            const unsigned = { type: "thinking", content } as const;
             const expected = [signed];
             const splitAt = Math.floor(content.length / 2);
-            const split =
-              content === ""
-                ? [unsigned]
-                : ([
-                    { type: "thinking", content: content.slice(0, splitAt) },
-                    { type: "thinking", content: content.slice(splitAt) },
-                  ] satisfies UIMessage["parts"]);
-            if (content !== "") {
-              expect(split.every((part) => part.content.length > 0)).toBe(true);
-            }
+            const split = [
+              { type: "thinking", content: content.slice(0, splitAt) },
+              { type: "thinking", content: content.slice(splitAt) },
+            ] satisfies UIMessage["parts"];
+            expect(split.every((part) => part.content.length > 0)).toBe(true);
             const { reload, emitted } = await collectTurn(
               orderedTurn([expected, [unsigned], split, [unsigned], split]),
               (parts) => {
@@ -1936,7 +1921,7 @@ test(
                 ).toEqual(expected);
               }
             }
-            if (content !== "") {
+            {
               const repeated = {
                 type: "thinking",
                 content: content + content,
@@ -1963,16 +1948,10 @@ test(
           const signed = {
             type: "thinking",
             content: "",
-            stepId: `signed:${scenario.metadataToken}`,
             signature: `signature:${scenario.metadataToken}`,
             redacted,
           } as const;
-          const placeholder = {
-            type: "thinking",
-            content: "",
-            stepId: `placeholder:${scenario.metadataToken}`,
-          } as const;
-          expect(placeholder.stepId).not.toBe(signed.stepId);
+          const placeholder = { type: "thinking", content: "" } as const;
           const { reload } = await collectTurn(
             orderedTurn([[signed], [placeholder], [placeholder]]),
             (parts) => {
@@ -1998,19 +1977,19 @@ test(
               parts: [placeholder],
             },
             preservesPartLayout: true,
-            parseResultOutput: (output) => output,
+            parseResultOutput: ({ content }) => content,
           });
           expect(failures).toEqual([]);
           expect(
             reconciled.find(
               (part) =>
-                part.type === "thinking" && part.stepId === placeholder.stepId,
+                part.type === "thinking" && part.signature === undefined,
             ),
           ).toEqual(placeholder);
           expect(
             reconciled.find(
               (part) =>
-                part.type === "thinking" && part.stepId === signed.stepId,
+                part.type === "thinking" && part.signature === signed.signature,
             ),
           ).toEqual(signed);
         }
@@ -2082,7 +2061,7 @@ test(
             parts: [placeholderWithoutStep],
           },
           preservesPartLayout: true,
-          parseResultOutput: (content) => content,
+          parseResultOutput: ({ content }) => content,
         });
         expect(
           emptyReconciled.filter(
@@ -2129,7 +2108,7 @@ test(
 const occurrenceFixtures = (token: string) =>
   ({
     text: { type: "text", content: token },
-    thinking: { type: "thinking", content: token, stepId: MESSAGE_ID },
+    thinking: { type: "thinking", content: token },
     "tool-call": {
       type: "tool-call",
       metadata: { [CHAT_TOOL_EXECUTOR_METADATA_KEY]: "client" },

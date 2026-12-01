@@ -6,6 +6,8 @@ import { useTranslations } from "use-intl";
 
 import {
   dictationImportLines,
+  dictationTermFileFormat,
+  dictationTermFileLines,
   type DictationTermImport,
   MAX_ORGANIZATION_DICTATION_TERMS,
   readDictationTermImport,
@@ -127,7 +129,8 @@ const DictationImportSheetBody = ({
     setText(next);
     setReview(null);
   };
-  // A CSV shows only its first cells, so what is edited is what is added.
+  // A CSV shows only its first cells without its header, so what is edited
+  // is what is added.
   const readFile = async (file: File) => {
     if (checking || add.isPending) {
       return;
@@ -138,9 +141,10 @@ const DictationImportSheetBody = ({
       return;
     }
     edit(
-      file.name.toLowerCase().endsWith(".csv")
-        ? dictationImportLines(content.value, "csv").join("\n")
-        : content.value,
+      dictationTermFileLines(
+        content.value,
+        dictationTermFileFormat(file.name, content.value),
+      ).join("\n"),
     );
   };
 

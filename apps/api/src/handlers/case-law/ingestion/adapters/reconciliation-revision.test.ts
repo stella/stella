@@ -1,17 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
+import { plNcourtAdapter } from "@stll/case-law-adapters/pl-ncourt";
+import { plNsaAdapter } from "@stll/case-law-adapters/pl-nsa";
+import {
+  ADAPTER_KEYS,
+  type AdapterKey,
+} from "@stll/case-law-ingestion-core/ingestion-constants";
+
 import { listAdapters } from "@/api/handlers/case-law/ingestion/adapters/adapter-registry";
 import {
   czUsAdapter,
   type ListedDecision,
 } from "@/api/handlers/case-law/ingestion/adapters/cz-us";
-import { plNcourtAdapter } from "@/api/handlers/case-law/ingestion/adapters/pl-ncourt";
-import { plNsaAdapter } from "@/api/handlers/case-law/ingestion/adapters/pl-nsa";
 import { plUokikAdapter } from "@/api/handlers/case-law/ingestion/adapters/pl-uokik";
-import {
-  ADAPTER_KEYS,
-  type AdapterKey,
-} from "@/api/lib/legal-search/ingestion-constants";
 
 const risIdentityPayloads = ["JUT_20260101_1", "JUT_20260101_2"].map((id) => ({
   Data: { Metadaten: { Technisch: { ID: id } } },

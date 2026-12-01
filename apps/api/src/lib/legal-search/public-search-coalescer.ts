@@ -184,5 +184,12 @@ export const createPublicSearchCoalescer = <T>({
     return shareable ? structuredClone(answer) : answer;
   };
 
-  return { search };
+  /** Drops every kept answer; a search in flight still settles its callers. */
+  const clear = (): void => {
+    for (const key of [...entries.keys()]) {
+      forget(key);
+    }
+  };
+
+  return { search, clear };
 };

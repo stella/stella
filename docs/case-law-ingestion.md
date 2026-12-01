@@ -3,9 +3,9 @@
 ## Parser versions and re-parse scopes
 
 `PARSER_VERSIONS` in
-`apps/api/src/lib/legal-search/ingestion-constants.ts` is the runtime
+`packages/case-law-ingestion-core/src/ingestion-constants.ts` is the runtime
 parser-version contract. Its companion in
-`apps/api/src/lib/legal-search/parser-reparse-scopes.ts`,
+`packages/case-law-ingestion-core/src/parser-reparse-scopes.ts`,
 `PARSER_VERSION_SCOPES`, declares what replaying each version must recompute. An
 `all` scope covers every parser-owned value and records why a full re-parse is
 needed. A `features` scope limits the re-parse to its named stored decisions.
@@ -13,7 +13,7 @@ needed. A `features` scope limits the re-parse to its named stored decisions.
 Feature-scoped replay is valid only after each feature has dedicated storage
 and existing rows have been backfilled. Register that table, column or JSONB
 path, storage state, and backfill state in `PARSER_REPARSE_FEATURES` in
-`apps/api/src/lib/legal-search/parser-reparse-scopes.ts` first. The
+`packages/case-law-ingestion-core/src/parser-reparse-scopes.ts` first. The
 compiler rejects version mismatches, unknown features, and features that are
 not both stored and backfilled.
 
@@ -23,7 +23,22 @@ the files that can affect output. `PARSER_OUTPUT_BOUNDARIES` in
 telemetry, configuration, and connection setup. Traversal neither owns a
 boundary module nor continues through it. Boundary entries must exist and
 cannot be placed in adapter, parser, case-law, legal AST, text-normalization,
-hashing, or parser-version modules.
+hashing, or parser-version modules. Every file the traversal reaches under one
+of those output-shaping roots, in `apps/api` or in the case-law packages,
+counts; so does the whole closure of a parser module.
+
+Traversal stops at the database layer (`apps/api/src/db/`). A parser may read
+it only as a declared column width, `getColumns(table).column.length`; the
+guard resolves each such width from the table declaration and demands a bump
+when one changes. Any other import or use of a database module from a parser
+file fails the guard, so an unresolvable read never passes unnoticed.
+
+A change to a dependency patch in `patches/` demands a bump of every parser
+whose closure imports the patched package by value. `PARSER_PACKAGE_BOUNDARIES`
+lists the reviewed import specifiers that cannot shape parser output, such as
+the ORM's SQL-builder and schema entries. Matching is exact, so another subpath
+of the same package (a database driver entry) and every unlisted package still
+count. Type-only imports never count.
 
 ## Historical raw document coverage
 

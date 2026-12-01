@@ -119,6 +119,7 @@ const golden = ({
     amountMinor: amountDueOf(line.netAmount + line.vatAmount),
   },
   originalNumber: null,
+  advanceDeductions: [],
 });
 
 const textOf = async (value: RenderInvoicePdfOptions) => {

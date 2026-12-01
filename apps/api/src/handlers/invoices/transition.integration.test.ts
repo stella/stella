@@ -10,8 +10,6 @@ import {
 import { eq, inArray } from "drizzle-orm";
 import * as v from "valibot";
 
-import { INVOICE_ISSUE_BLOCKER } from "@stll/api-contract/billing";
-
 import { user as authUser } from "@/api/db/auth-schema";
 import {
   BILLING_STATUS,
@@ -33,6 +31,8 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
 import {
+  ISSUABLE_BUYER_PARTICULARS,
+  ISSUABLE_SELLER_PARTICULARS,
   removeIssuingSeller,
   seedIssuingSeller,
 } from "@/api/tests/helpers/issuing-seller";
@@ -148,8 +148,16 @@ describe("invoice transition integration", () => {
     });
 
     expect(await runTransition(invoiceId, "finalize")).toMatchObject({
-      code: 400,
-      response: { message: "Reverse charge requires a buyer VAT ID" },
+      code: 409,
+      response: {
+        code: "invoice_buyer_vat_id_missing",
+        issues: [
+          expect.objectContaining({
+            path: "buyer.vatId",
+            code: "invoice_buyer_vat_id_missing",
+          }),
+        ],
+      },
     });
     await testDb
       .update(invoices)
@@ -167,6 +175,7 @@ describe("invoice transition integration", () => {
       id: sellerProfileId,
       organizationId: ids.orgA,
       legalName: "Kancelária Dunaj",
+      ...ISSUABLE_SELLER_PARTICULARS,
       vatId: "SK1234567890",
       vatPayer: true,
       country: "SK",
@@ -232,6 +241,7 @@ describe("invoice transition integration", () => {
       id: sellerProfileId,
       organizationId: ids.orgA,
       legalName: "Legacy invoice seller",
+      ...ISSUABLE_SELLER_PARTICULARS,
       vatId: "SK1234567890",
       vatPayer: true,
       country: "SK",
@@ -244,6 +254,7 @@ describe("invoice transition integration", () => {
         .set({
           sellerProfileId,
           finalizedAt: new Date("2025-01-02T00:00:00Z"),
+          taxableSupplyDate: "2026-06-23",
           netAmount: null,
           vatAmount: null,
           totalAmount: cents(12_300),
@@ -321,6 +332,7 @@ describe("invoice transition integration", () => {
       id: sellerProfileId,
       organizationId: ids.orgA,
       legalName: "PL seller",
+      ...ISSUABLE_SELLER_PARTICULARS,
       vatId: "PL5260001246",
       vatPayer: true,
       country: "PL",
@@ -372,6 +384,7 @@ describe("invoice transition integration", () => {
       id: sellerProfileId,
       organizationId: ids.orgA,
       legalName: "CZ seller",
+      ...ISSUABLE_SELLER_PARTICULARS,
       vatId: "CZ12345678",
       vatPayer: true,
       country: "CZ",
@@ -380,7 +393,12 @@ describe("invoice transition integration", () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.DRAFT });
     await testDb
       .update(invoices)
-      .set({ sellerProfileId, currency: "EUR", vatAmount: cents(0) })
+      .set({
+        sellerProfileId,
+        currency: "EUR",
+        vatAmount: cents(0),
+        taxableSupplyDate: "2026-06-23",
+      })
       .where(eq(invoices.id, invoiceId));
     await seedVatLine(invoiceId, 10_000);
     await seedVatLine(invoiceId, -10_000);
@@ -419,6 +437,7 @@ describe("invoice transition integration", () => {
       id: sellerProfileId,
       organizationId: ids.orgA,
       legalName: "Reverse charge seller",
+      ...ISSUABLE_SELLER_PARTICULARS,
       vatId: "CZ12345678",
       vatPayer: true,
       country: "CZ",
@@ -427,7 +446,12 @@ describe("invoice transition integration", () => {
     const invoiceId = await seedInvoice({ status: INVOICE_STATUS.DRAFT });
     await testDb
       .update(invoices)
-      .set({ sellerProfileId, currency: "EUR", vatAmount: cents(0) })
+      .set({
+        sellerProfileId,
+        currency: "EUR",
+        vatAmount: cents(0),
+        taxableSupplyDate: "2026-06-23",
+      })
       .where(eq(invoices.id, invoiceId));
     let calls = 0;
     const handler = createTransitionInvoice({
@@ -473,7 +497,12 @@ describe("invoice transition integration", () => {
         id: sellerProfileId,
         organizationId: ids.orgA,
         legalName: `${sample.country} seller`,
-        vatId: `${sample.country}12345678`,
+        ...ISSUABLE_SELLER_PARTICULARS,
+        // A Polish seller is identified by a valid NIP.
+        vatId:
+          sample.country === "PL"
+            ? "PL5260001246"
+            : `${sample.country}12345678`,
         vatPayer: true,
         country: sample.country,
         defaultCurrency: sample.currency,
@@ -555,6 +584,7 @@ describe("invoice transition integration", () => {
       id: sellerProfileId,
       organizationId: ids.orgA,
       legalName: "Concurrent seller",
+      ...ISSUABLE_SELLER_PARTICULARS,
       vatId: "CZ12345678",
       vatPayer: true,
       country: "CZ",
@@ -600,6 +630,7 @@ describe("invoice transition integration", () => {
       id: sellerProfileId,
       organizationId: ids.orgA,
       legalName: "Credit seller",
+      ...ISSUABLE_SELLER_PARTICULARS,
       vatId: "CZ12345678",
       vatPayer: true,
       country: "CZ",
@@ -656,6 +687,7 @@ describe("invoice transition integration", () => {
         id: sellerProfileId,
         organizationId: ids.orgA,
         legalName: "Kancelaria Wisła",
+        ...ISSUABLE_SELLER_PARTICULARS,
         vatId: "PL5260001246",
         vatPayer: vatTreatment !== "not_vat_payer",
         country: "PL",
@@ -664,7 +696,11 @@ describe("invoice transition integration", () => {
       const invoiceId = await seedInvoice({ status: INVOICE_STATUS.DRAFT });
       await testDb
         .update(invoices)
-        .set({ sellerProfileId, currency: "PLN" })
+        .set({
+          sellerProfileId,
+          currency: "PLN",
+          taxableSupplyDate: "2026-06-23",
+        })
         .where(eq(invoices.id, invoiceId));
       await testDb.insert(invoiceLines).values({
         id: createSafeId<"invoiceLine">(),
@@ -684,11 +720,11 @@ describe("invoice transition integration", () => {
         source: "manual",
       });
 
-      expect(await runTransition(invoiceId, "finalize")).toEqual({
-        code: 400,
+      expect(await runTransition(invoiceId, "finalize")).toMatchObject({
+        code: 409,
         response: {
-          message: `Polish ${vatTreatment} invoice lines require an exemption basis`,
-          hint: "Add the statutory exemption reason to every exempt or non-VAT-payer line, then finalize again.",
+          code: "invoice_exemption_reason_missing",
+          hint: expect.stringContaining("invoices.lines.update"),
         },
       });
       await testDb.delete(invoices).where(eq(invoices.id, invoiceId));
@@ -808,7 +844,7 @@ describe("invoice transition integration", () => {
     expect(await runTransition(unnumbered, "finalize")).toMatchObject({
       code: 409,
       response: {
-        code: INVOICE_ISSUE_BLOCKER.numberSeriesMissing,
+        code: "invoice_number_series_missing",
         hint: expect.stringContaining("number-series.create"),
       },
     });
@@ -848,7 +884,7 @@ describe("invoice transition integration", () => {
     expect(await runTransition(invoiceId, "finalize")).toMatchObject({
       code: 409,
       response: {
-        code: INVOICE_ISSUE_BLOCKER.sellerProfileMissing,
+        code: "invoice_seller_profile_missing",
         hint: expect.stringContaining("seller-profiles.create"),
       },
     });
@@ -975,6 +1011,7 @@ const seedInvoice = async ({
     currency: "USD",
     sellerProfileId,
     status,
+    ...ISSUABLE_BUYER_PARTICULARS,
   });
   return invoiceId;
 };

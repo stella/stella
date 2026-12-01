@@ -15,12 +15,23 @@ const CHANGED_EVENT = "dictation-preview-changed";
 const SNAPSHOT_GLOBAL = "__dictationPreviewSnapshot";
 
 type Snapshot = {
-  stage: "hidden" | "listening" | "finishing";
+  stage: "hidden" | "listening" | "locked" | "finishing";
   text: string;
   anchor: "top" | "bottom";
+  /** Absent: none, as outside a locked dictation. */
+  finishKey?: string;
+  /** Absent: hidden, as before a long dictation's first cancel. */
+  cancel?: "hidden" | "pressAgain";
 };
 
 const HIDDEN: Snapshot = { stage: "hidden", text: "", anchor: "top" };
+
+/** The snapshot as the native side answers it: every field set. */
+const answered = (snapshot: Snapshot) => ({
+  finishKey: null,
+  cancel: "hidden",
+  ...snapshot,
+});
 
 test.use({ deviceScaleFactor: 2 });
 
@@ -43,7 +54,7 @@ const openPanel = async (
   await installTauriIpc(page, {
     windowLabel: "dictation-preview",
     unhandled: "rejectAsUnexpected",
-    arg: { initial: snapshot, global: SNAPSHOT_GLOBAL },
+    arg: { initial: answered(snapshot), global: SNAPSHOT_GLOBAL },
     handlers: (data) => ({
       account_record_use: () => null,
       desktop_report_error: () => null,
@@ -64,7 +75,7 @@ const answer = async (page: Page, snapshot: Snapshot) => {
     ({ global, next }) => {
       Reflect.set(globalThis, global, next);
     },
-    { global: SNAPSHOT_GLOBAL, next: snapshot },
+    { global: SNAPSHOT_GLOBAL, next: answered(snapshot) },
   );
   await emitTauriEvent(page, CHANGED_EVENT);
 };
@@ -144,6 +155,57 @@ for (const scheme of ["light", "dark"] as const) {
     await expect(card(page)).toHaveCount(0);
   });
 }
+
+test("a hands-free dictation says how to finish before any text", async ({
+  page,
+}) => {
+  await openPanel(page, "light", {
+    stage: "locked",
+    text: "",
+    anchor: "top",
+    finishKey: "fn",
+  });
+  await expect(card(page)).toBeVisible();
+  await expect(card(page)).toContainText("Listening hands-free…");
+  await expect(card(page)).toContainText("Press fn to finish, Esc to cancel.");
+
+  await answer(page, {
+    stage: "finishing",
+    text: "A memo dictated without holding the key.",
+    anchor: "top",
+  });
+  await expect(card(page)).toContainText("Finishing…");
+  await expect(card(page)).not.toContainText("Esc to cancel");
+});
+
+test("a long dictation's first Escape asks for a second", async ({ page }) => {
+  await openPanel(page, "light", {
+    stage: "listening",
+    text: "",
+    anchor: "top",
+    cancel: "pressAgain",
+  });
+  await expect(card(page)).toBeVisible();
+  await expect(card(page)).toContainText("Press Esc again to discard");
+
+  await answer(page, {
+    stage: "listening",
+    text: "The parties agree.",
+    anchor: "top",
+  });
+  await expect(card(page)).toContainText("The parties agree.");
+  await expect(card(page)).not.toContainText("Esc again");
+
+  // Beside a password field the ask shows with no stage and no text.
+  await answer(page, {
+    stage: "hidden",
+    text: "",
+    anchor: "top",
+    cancel: "pressAgain",
+  });
+  await expect(card(page)).toBeVisible();
+  await expect(card(page)).not.toContainText("Listening");
+});
 
 test("nothing shows before the first text or for a hidden dictation", async ({
   page,

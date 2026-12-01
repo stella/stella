@@ -19,9 +19,11 @@ import { UNSCANNED_CONTENT_WARNING } from "@stll/api-contract/file-scan-warnings
 import { ZipArchive } from "@stll/docx-core/zip";
 import { ATTACHED_TEMPLATE_SECURITY_RULE } from "@stll/docx-utils";
 import { sha256Hex as hashSha256Hex } from "@stll/sha256/node";
+import { rejectionOf, settledWithin, WaitTimeoutError } from "@stll/test-kit";
 
 import {
   documentProcessingRuns,
+  documentUnderstandingRecords,
   entityVersions,
   extractedContent,
   fields,
@@ -224,6 +226,20 @@ describe("presigned upload mutation flow", () => {
           .where(eq(searchDocuments.entityId, ids.entityA1))
       ).at(0)?.text,
     ).toContain("API upload citation proof");
+    // The run recorded the file's structure before it completed.
+    expect(
+      await testDb
+        .select({
+          structureSource: documentUnderstandingRecords.structureSource,
+        })
+        .from(documentUnderstandingRecords)
+        .where(
+          eq(
+            documentUnderstandingRecords.entityVersionId,
+            result.entityVersionId,
+          ),
+        ),
+    ).toEqual([{ structureSource: "native" }]);
 
     const fileField = (
       await testDb
@@ -560,7 +576,14 @@ describe("presigned upload mutation flow", () => {
         });
 
       try {
-        await Bun.sleep(200);
+        expect(
+          await rejectionOf(
+            settledWithin(finalizing, {
+              description: "finalizeUpload to bypass held admission gate",
+              timeoutMs: 200, // timeout: bounded window asserting finalize stays blocked on admission gate
+            }),
+          ),
+        ).toBeInstanceOf(WaitTimeoutError);
         expect(finalizeSettled).toBe(false);
         expect(
           recording.records.filter(

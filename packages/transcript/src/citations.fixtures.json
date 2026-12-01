@@ -1,0 +1,284 @@
+[
+  {
+    "name": "a Czech section, subsection and letter spoken as words",
+    "text": "podle paragraf dva odstavec jedna písmeno a",
+    "languages": ["cs"],
+    "expected": "podle §\u00a02 odst.\u00a01 písm.\u00a0a)"
+  },
+  {
+    "name": "inflected Czech units and digits",
+    "text": "podle paragrafu 2 odstavce 1 písmene a",
+    "languages": ["cs"],
+    "expected": "podle §\u00a02 odst.\u00a01 písm.\u00a0a)"
+  },
+  {
+    "name": "a Czech act number with its collection",
+    "text": "zákon číslo osmdesát devět lomeno dva tisíce dvanáct sbírky",
+    "languages": ["cs"],
+    "expected": "zákon č.\u00a089/2012 Sb."
+  },
+  {
+    "name": "an inflected act word and digits with a slash",
+    "text": "ve smyslu zákona číslo 89/2012 Sbírky zákonů",
+    "languages": ["cs"],
+    "expected": "ve smyslu zákona č.\u00a089/2012 Sb."
+  },
+  {
+    "name": "a sentence ending after the collection keeps one full stop",
+    "text": "podle zákona číslo 89 lomeno 2012 sbírky.",
+    "languages": ["cs"],
+    "expected": "podle zákona č.\u00a089/2012 Sb."
+  },
+  {
+    "name": "a treaty collection",
+    "text": "sdělení číslo 12 lomeno 2017 sbírky mezinárodních smluv",
+    "languages": ["cs"],
+    "expected": "sdělení č.\u00a012/2017 Sb. m. s."
+  },
+  {
+    "name": "an act number before its collection needs no act word",
+    "text": "vyhlášené pod číslo 12/2017 Sb.",
+    "languages": ["cs"],
+    "expected": "vyhlášené pod č.\u00a012/2017 Sb."
+  },
+  {
+    "name": "a number with a slash and no act or collection stays",
+    "text": "faktura číslo 12/2020 je splatná",
+    "languages": ["cs"],
+    "expected": "faktura číslo 12/2020 je splatná"
+  },
+  {
+    "name": "a year in words with hundreds",
+    "text": "zákon číslo čtyřicet lomeno tisíc devět set šedesát čtyři sbírky",
+    "languages": ["cs"],
+    "expected": "zákon č.\u00a040/1964 Sb."
+  },
+  {
+    "name": "a year spoken in hundreds",
+    "text": "zákon číslo 40 lomeno devatenáct set šedesát čtyři sbírky",
+    "languages": ["cs"],
+    "expected": "zákon č.\u00a040/1964 Sb."
+  },
+  {
+    "name": "a Czech unit joined before its ten",
+    "text": "paragraf jednadvacet",
+    "languages": ["cs"],
+    "expected": "§\u00a021"
+  },
+  {
+    "name": "hundreds and tens in words",
+    "text": "paragrafu dvě stě dvacet tři odstavce 2",
+    "languages": ["cs"],
+    "expected": "§\u00a0223 odst.\u00a02"
+  },
+  {
+    "name": "a section with a letter after its number",
+    "text": "§ 2a odstavec 3",
+    "languages": ["cs"],
+    "expected": "§\u00a02a odst.\u00a03"
+  },
+  {
+    "name": "an article and its subsection",
+    "text": "článku 5 odstavce 2",
+    "languages": ["cs"],
+    "expected": "čl.\u00a05 odst.\u00a02"
+  },
+  {
+    "name": "an article at the start of a sentence keeps its capital",
+    "text": "Článek 5 stanoví",
+    "languages": ["cs"],
+    "expected": "Čl.\u00a05 stanoví"
+  },
+  {
+    "name": "a Czech point is written out in its case",
+    "text": "podle § 2 odst. 3 písm. b) bodu 4 zákona",
+    "languages": ["cs"],
+    "expected": "podle §\u00a02 odst.\u00a03 písm.\u00a0b) bodu\u00a04 zákona"
+  },
+  {
+    "name": "a leading subsection stays written out",
+    "text": "podle odstavce jedna písmene b",
+    "languages": ["cs"],
+    "expected": "podle odstavce\u00a01 písm.\u00a0b)"
+  },
+  {
+    "name": "a range keeps its joiner",
+    "text": "paragraf třináct až dvacet čtyři",
+    "languages": ["cs"],
+    "expected": "§\u00a013 až 24"
+  },
+  {
+    "name": "subsections joined by and",
+    "text": "§ 4 odstavce 2 a 3",
+    "languages": ["cs"],
+    "expected": "§\u00a04 odst.\u00a02 a 3"
+  },
+  {
+    "name": "letters joined by and",
+    "text": "§ 4 odst. 2 písmene a a b",
+    "languages": ["cs"],
+    "expected": "§\u00a04 odst.\u00a02 písm.\u00a0a) a b)"
+  },
+  {
+    "name": "two citations in one sentence",
+    "text": "podle paragrafu 4 odstavce 2 a paragrafu 7 zákona číslo 89 lomeno 2012 sbírky",
+    "languages": ["cs"],
+    "expected": "podle §\u00a04 odst.\u00a02 a §\u00a07 zákona č.\u00a089/2012 Sb."
+  },
+  {
+    "name": "a sentence of a section stays written out",
+    "text": "§ 4 odstavce 1 věty první",
+    "languages": ["cs"],
+    "expected": "§\u00a04 odst.\u00a01 věty první"
+  },
+  {
+    "name": "a bare section word stays",
+    "text": "tento paragraf stanoví lhůtu",
+    "languages": ["cs"],
+    "expected": "tento paragraf stanoví lhůtu"
+  },
+  {
+    "name": "an ordinal before a unit stays",
+    "text": "v prvním odstavci a druhém paragrafu",
+    "languages": ["cs"],
+    "expected": "v prvním odstavci a druhém paragrafu"
+  },
+  {
+    "name": "a letter alone is no citation",
+    "text": "písmeno a je samohláska",
+    "languages": ["cs"],
+    "expected": "písmeno a je samohláska"
+  },
+  {
+    "name": "a unit followed by other words stays",
+    "text": "paragraf o odpovědnosti",
+    "languages": ["cs"],
+    "expected": "paragraf o odpovědnosti"
+  },
+  {
+    "name": "a written citation only gets its no-break spaces",
+    "text": "§ 2 odst. 1 písm. a)",
+    "languages": ["cs"],
+    "expected": "§\u00a02 odst.\u00a01 písm.\u00a0a)"
+  },
+  {
+    "name": "a section sign without a space",
+    "text": "§2 odst.1",
+    "languages": ["cs"],
+    "expected": "§\u00a02 odst.\u00a01"
+  },
+  {
+    "name": "a subsection before its section stays apart",
+    "text": "odstavce 1 paragrafu 5",
+    "languages": ["cs"],
+    "expected": "odstavce 1 §\u00a05"
+  },
+  {
+    "name": "a number word that does not continue the number stays",
+    "text": "paragraf dva tři strany",
+    "languages": ["cs"],
+    "expected": "§\u00a02 tři strany"
+  },
+  {
+    "name": "Slovak units and abbreviations",
+    "text": "podľa paragrafu dva odseku jeden písmeno a",
+    "languages": ["sk"],
+    "expected": "podľa §\u00a02 ods.\u00a01 písm.\u00a0a)"
+  },
+  {
+    "name": "a Slovak act before 1993 is in Zb.",
+    "text": "zákon číslo štyridsať lomené tisícdeväťstošesťdesiatštyri zbierky",
+    "languages": ["sk"],
+    "expected": "zákon č.\u00a040/1964 Zb."
+  },
+  {
+    "name": "a Slovak act from 1993 on is in Z. z.",
+    "text": "zákona číslo 400 lomeno 2015 zbierky zákonov",
+    "languages": ["sk"],
+    "expected": "zákona č.\u00a0400/2015 Z. z."
+  },
+  {
+    "name": "a Slovak compound number",
+    "text": "paragraf dvadsaťjeden",
+    "languages": ["sk"],
+    "expected": "§\u00a021"
+  },
+  {
+    "name": "Slovak hundreds in one word",
+    "text": "paragrafu dvesto odseku 2",
+    "languages": ["sk"],
+    "expected": "§\u00a0200 ods.\u00a02"
+  },
+  {
+    "name": "a written Slovak collection stays as written",
+    "text": "zákon č. 40/1964 Zb.",
+    "languages": ["sk"],
+    "expected": "zákon č.\u00a040/1964 Zb."
+  },
+  {
+    "name": "Czech rules never write a Slovak subsection",
+    "text": "paragraf 2 odsek 1",
+    "languages": ["cs"],
+    "expected": "§\u00a02 odsek 1"
+  },
+  {
+    "name": "Slovak rules never write a Czech subsection",
+    "text": "paragraf 2 odstavec 1",
+    "languages": ["sk"],
+    "expected": "§\u00a02 odstavec 1"
+  },
+  {
+    "name": "Czech and Slovak together apply only the section and the letter they share",
+    "text": "paragraf dva odstavec 1 a článku 3",
+    "languages": ["cs", "sk"],
+    "expected": "§\u00a02 odstavec 1 a čl.\u00a03"
+  },
+  {
+    "name": "Czech and Slovak together leave the collection as spoken",
+    "text": "zákon číslo 89 lomeno 2012 sbírky",
+    "languages": ["cs", "sk"],
+    "expected": "zákon č.\u00a089/2012 sbírky"
+  },
+  {
+    "name": "no language changes nothing",
+    "text": "paragraf dva odstavec jedna",
+    "languages": [],
+    "expected": "paragraf dva odstavec jedna"
+  },
+  {
+    "name": "a subsection alone stays as spoken",
+    "text": "nový odstavec jedna věc ještě a v odstavci 2 smlouvy",
+    "languages": ["cs"],
+    "expected": "nový odstavec jedna věc ještě a v odstavci 2 smlouvy"
+  },
+  {
+    "name": "a point alone stays as spoken",
+    "text": "bod jedna programu",
+    "languages": ["cs"],
+    "expected": "bod jedna programu"
+  },
+  {
+    "name": "a written subsection alone takes its number",
+    "text": "podle odst. jedna",
+    "languages": ["cs"],
+    "expected": "podle odst.\u00a01"
+  },
+  {
+    "name": "a written form with a decomposed accent still matches",
+    "text": "zákon c\u030c. 89/2012 Sb.",
+    "languages": ["cs"],
+    "expected": "zákon č.\u00a089/2012 Sb."
+  },
+  {
+    "name": "a run of letters longer than any number word is no number",
+    "text": "paragraf aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "languages": ["cs"],
+    "expected": "paragraf aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  },
+  {
+    "name": "text without a citation stays",
+    "text": "Pošlu smlouvu zítra, odstavce upravím.",
+    "languages": ["cs"],
+    "expected": "Pošlu smlouvu zítra, odstavce upravím."
+  }
+]

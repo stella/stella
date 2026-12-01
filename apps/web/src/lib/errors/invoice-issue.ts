@@ -1,37 +1,81 @@
-import { INVOICE_ISSUE_BLOCKER } from "@stll/api-contract/billing";
-import type { InvoiceIssueBlocker } from "@stll/api-contract/billing";
+import { panic } from "better-result";
+
+import type {
+  InvoiceIssueBlocker,
+  InvoiceIssueBlockerCode,
+} from "@stll/api-contract/billing";
 
 import type { TranslationKey } from "@/i18n/types";
 
 /**
- * What stops an invoice from being issued, and where it is fixed: the refusal
- * toast and the composer's review step read the same entry. Total over the
- * blockers, so a new precondition cannot ship without its message and page.
+ * What each issue blocker tells a person. The refusal toast and the composer
+ * read the same entry; total over the blocker codes, so a new requirement
+ * cannot ship without its message.
  */
-export const INVOICE_ISSUE_BLOCKER_FIXES = {
-  [INVOICE_ISSUE_BLOCKER.sellerProfileMissing]: {
-    messageKey: "errors.apiCodes.invoiceSellerProfileMissing",
-    settingsLabelKey: "admin.billingProfiles",
-    to: "/settings/organization/billing",
-  },
-  [INVOICE_ISSUE_BLOCKER.numberSeriesMissing]: {
-    messageKey: "errors.apiCodes.invoiceNumberSeriesMissing",
-    settingsLabelKey: "billing.numberSeries.title",
-    to: "/settings/organization/number-series",
-  },
-} as const satisfies Record<
-  InvoiceIssueBlocker,
-  {
-    messageKey: TranslationKey;
-    settingsLabelKey: TranslationKey;
-    to:
-      "/settings/organization/billing" | "/settings/organization/number-series";
-  }
->;
-
 export const INVOICE_ISSUE_ERROR_KEYS = {
-  [INVOICE_ISSUE_BLOCKER.sellerProfileMissing]:
-    INVOICE_ISSUE_BLOCKER_FIXES.invoice_seller_profile_missing.messageKey,
-  [INVOICE_ISSUE_BLOCKER.numberSeriesMissing]:
-    INVOICE_ISSUE_BLOCKER_FIXES.invoice_number_series_missing.messageKey,
-} as const satisfies Record<InvoiceIssueBlocker, TranslationKey>;
+  invoice_seller_profile_missing: "errors.apiCodes.invoiceSellerProfileMissing",
+  invoice_number_series_missing: "errors.apiCodes.invoiceNumberSeriesMissing",
+  invoice_seller_name_missing: "errors.apiCodes.invoiceSellerNameMissing",
+  invoice_seller_address_missing: "errors.apiCodes.invoiceSellerAddressMissing",
+  invoice_seller_registration_id_missing:
+    "errors.apiCodes.invoiceSellerRegistrationIdMissing",
+  invoice_seller_tax_id_missing: "errors.apiCodes.invoiceSellerTaxIdMissing",
+  invoice_seller_vat_id_missing: "errors.apiCodes.invoiceSellerVatIdMissing",
+  invoice_seller_register_entry_missing:
+    "errors.apiCodes.invoiceSellerRegisterEntryMissing",
+  invoice_buyer_name_missing: "errors.apiCodes.invoiceBuyerNameMissing",
+  invoice_buyer_address_missing: "errors.apiCodes.invoiceBuyerAddressMissing",
+  invoice_buyer_vat_id_missing: "errors.apiCodes.invoiceBuyerVatIdMissing",
+  invoice_taxable_supply_date_missing:
+    "errors.apiCodes.invoiceTaxableSupplyDateMissing",
+  invoice_original_missing: "errors.apiCodes.invoiceOriginalMissing",
+  invoice_exemption_reason_missing:
+    "errors.apiCodes.invoiceExemptionReasonMissing",
+} as const satisfies Record<InvoiceIssueBlockerCode, TranslationKey>;
+
+/**
+ * Where a blocker is fixed: an organization settings page, the client contact
+ * the buyer is copied from, or a field of the invoice being composed.
+ */
+export type InvoiceIssueFix =
+  | {
+      type: "settings";
+      to:
+        | "/settings/organization/billing"
+        | "/settings/organization/number-series";
+      labelKey: TranslationKey;
+    }
+  | { type: "client_contact"; labelKey: TranslationKey }
+  | { type: "invoice_field"; labelKey: TranslationKey };
+
+export const invoiceIssueFixOf = (
+  blocker: InvoiceIssueBlocker,
+): InvoiceIssueFix => {
+  switch (blocker.party) {
+    case "settings":
+      return blocker.field === "numberSeries"
+        ? {
+            type: "settings",
+            to: "/settings/organization/number-series",
+            labelKey: "billing.numberSeries.title",
+          }
+        : {
+            type: "settings",
+            to: "/settings/organization/billing",
+            labelKey: "admin.billingProfiles",
+          };
+    case "seller":
+      return {
+        type: "settings",
+        to: "/settings/organization/billing",
+        labelKey: "billing.sellerProfiles.edit",
+      };
+    case "buyer":
+      return { type: "client_contact", labelKey: "contacts.editContact" };
+    case "invoice":
+      return { type: "invoice_field", labelKey: "common.details" };
+    default:
+      blocker satisfies never;
+      return panic("Unknown invoice issue blocker party");
+  }
+};

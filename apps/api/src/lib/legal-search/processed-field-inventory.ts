@@ -29,7 +29,7 @@ import {
   type AdapterKey,
   IMPORT_SOURCE_KEYS,
   type ImportSourceKey,
-} from "@/api/lib/legal-search/ingestion-constants";
+} from "@stll/case-law-ingestion-core/ingestion-constants";
 
 /**
  * The processed fields every source declares. Grows one member at a time:
@@ -208,7 +208,6 @@ export const PROCESSED_FIELD_INVENTORY = {
         "src/handlers/case-law/ingestion/parsers/__fixtures__/cz-nss-22-as-35-2026.html.gz",
         "src/handlers/case-law/ingestion/parsers/__fixtures__/cz-nss-10-azs-28-2026.html.gz",
         "src/handlers/case-law/ingestion/parsers/__fixtures__/cz-nss-6-ads-21-2026.html.gz",
-        "src/handlers/case-law/ingestion/parsers/__fixtures__/cz-nss-10-as-245-2016.html.gz",
       ),
     ),
   },

@@ -31,7 +31,7 @@ import {
   SYSTEM_TIMERS,
 } from "@/api/lib/desktop-runner/session";
 import {
-  cancelRunsOfEndedChatTurns,
+  cancelRunsNoOneReads,
   type DesktopRunnerDb,
   expireAbandonedRuns,
   expireRunLeases,
@@ -170,19 +170,29 @@ const refusal = (status: number, message: string, code?: string) =>
   });
 
 /**
- * A run lives only while its chat turn holds it. However the turn ended, on
+ * A chat run lives only while its chat turn holds it, and a completion only
+ * while its caller may still wait for the answer. However the turn ended, on
  * whichever task, the run it left going is cancelled here; the cancel reaches
  * a computer that is away when it reconnects.
  */
-const cancelEndedChatTurnRuns = async ({
+const cancelUnreadRuns = async ({
   db,
   doorbell,
+  limits,
+  now,
 }: {
   db: DesktopRunnerDb;
   doorbell: DesktopRunnerDoorbell;
+  limits: DesktopRunnerLimits;
+  now: Date;
 }) => {
   const cancelled = await Result.tryPromise(
-    async () => await cancelRunsOfEndedChatTurns(db, { limit: EXPIRY_BATCH }),
+    async () =>
+      await cancelRunsNoOneReads(db, {
+        now,
+        completionRunMs: limits.completionRunMs,
+        limit: EXPIRY_BATCH,
+      }),
   );
   if (cancelled.isErr()) {
     // The next sweep finds them again.
@@ -196,8 +206,8 @@ const cancelEndedChatTurnRuns = async ({
 
 /**
  * The runs the API ends on a sweep: those no computer picked up in time or
- * whose computer stayed away, those whose leases lapsed, those past retention, and those
- * whose chat turn ended without them.
+ * whose computer stayed away, those whose leases lapsed, those past retention,
+ * those whose chat turn ended without them, and completions open too long.
  */
 const endRuns = async ({
   db,
@@ -218,6 +228,8 @@ const endRuns = async ({
         now,
         abandonedMs: limits.abandonedRunMs,
         unacceptedMs: limits.unacceptedRunMs,
+        completionAcceptMs: limits.completionAcceptMs,
+        completionRunMs: limits.completionRunMs,
         limit: EXPIRY_BATCH,
       }),
   );
@@ -236,6 +248,7 @@ const endRuns = async ({
       await pruneEndedRuns(db, {
         now,
         retentionMs: limits.endedRunRetentionMs,
+        completionRetentionMs: limits.completionRetentionMs,
         limit: EXPIRY_BATCH,
       }),
   );
@@ -243,7 +256,7 @@ const endRuns = async ({
     // Retention catches up on the next sweep.
     observeFailure(pruned.error, { sink: LEASE_SWEEP_SINK });
   }
-  await cancelEndedChatTurnRuns({ db, doorbell });
+  await cancelUnreadRuns({ db, doorbell, limits, now });
 };
 
 export type DesktopRunnerGateway = {

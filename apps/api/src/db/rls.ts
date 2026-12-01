@@ -633,6 +633,73 @@ export const orgPolicies = () => [
   }),
 ];
 
+const organizationOwnedRowCheck = sql`(workspace_id IS NULL AND ${organizationCheck})`;
+
+/**
+ * Organization policies for the rows of a matter-scoped table that no matter
+ * owns (`workspace_id IS NULL`): firm-wide rows, and rows owned by a client.
+ * They sit beside the table's workspace policies, which keep authorizing the
+ * matter rows exactly as before; a row with a matter never passes this one.
+ */
+export const organizationOwnedRowPolicies = (tableName: string) => [
+  p.pgPolicy(`${tableName}_organization_select`, {
+    for: "select",
+    to: stella,
+    using: organizationOwnedRowCheck,
+  }),
+  p.pgPolicy(`${tableName}_organization_insert`, {
+    for: "insert",
+    to: stella,
+    withCheck: organizationOwnedRowCheck,
+  }),
+  p.pgPolicy(`${tableName}_organization_update`, {
+    for: "update",
+    to: stella,
+    using: organizationOwnedRowCheck,
+    withCheck: organizationOwnedRowCheck,
+  }),
+  p.pgPolicy(`${tableName}_organization_delete`, {
+    for: "delete",
+    to: stella,
+    using: organizationOwnedRowCheck,
+  }),
+];
+
+// One primary-key probe of rate_tables per row; that table's own RLS decides.
+const rateTableOwnedEntryCheck = sql`(workspace_id IS NULL AND EXISTS (
+  SELECT 1 FROM public.rate_tables rt
+  WHERE rt.id = rate_entries.rate_table_id AND rt.workspace_id IS NULL
+))`;
+
+/**
+ * A firm or client rate table's lines carry no matter. They are visible
+ * exactly when their table is: the subquery reads `rate_tables` under its own
+ * row-level security, so the table's organization check decides.
+ */
+export const rateTableOwnedEntryPolicies = () => [
+  p.pgPolicy("rate_entries_owner_table_select", {
+    for: "select",
+    to: stella,
+    using: rateTableOwnedEntryCheck,
+  }),
+  p.pgPolicy("rate_entries_owner_table_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: rateTableOwnedEntryCheck,
+  }),
+  p.pgPolicy("rate_entries_owner_table_update", {
+    for: "update",
+    to: stella,
+    using: rateTableOwnedEntryCheck,
+    withCheck: rateTableOwnedEntryCheck,
+  }),
+  p.pgPolicy("rate_entries_owner_table_delete", {
+    for: "delete",
+    to: stella,
+    using: rateTableOwnedEntryCheck,
+  }),
+];
+
 /**
  * A reader's own notes on shared material. Rows belong to the organization,
  * but a private one is the author's alone: the organization sees it only
@@ -2323,7 +2390,11 @@ export const invoicePolicies = (table: InvoicePolicyColumns) => {
  * whole-invoice access, so a caller never sees part of an invoice it cannot open.
  */
 export const completeInvoiceVisibilityPolicy = (
-  tableName: "invoice_lines" | "invoice_payments" | "invoice_sends",
+  tableName:
+    | "invoice_advance_deductions"
+    | "invoice_lines"
+    | "invoice_payments"
+    | "invoice_sends",
   table: { invoiceId: p.AnyPgColumn },
 ) =>
   p.pgPolicy(`${tableName}_complete_invoice`, {

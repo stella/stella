@@ -16,6 +16,7 @@ GlobalRegistrator.register({ url: "http://localhost:3000/", width: 1280 });
 
 type Write = { method: string; path: string; body: Record<string, unknown> };
 const writes: Write[] = [];
+const readPaths: string[] = [];
 let reads: { pattern: RegExp; body: unknown }[] = [];
 
 const originalFetch = globalThis.fetch;
@@ -24,6 +25,7 @@ globalThis.fetch = Object.assign(
     const request = new Request(input, init);
     const path = new URL(request.url).pathname;
     if (request.method === "GET") {
+      readPaths.push(path);
       const read = reads.find(({ pattern }) => pattern.test(path));
       if (read === undefined) {
         // An unexpected read stays pending, so it never overwrites a fixture.
@@ -64,7 +66,7 @@ const { CorrespondenceAssigneeField } =
 const { ContactOwnersEditor } =
   await import("@/routes/_protected.contacts/-components/contact-owners-editor");
 const { RateManagementDialog } =
-  await import("@/routes/_protected.workspaces/$workspaceId/-components/billing/rate-management-dialog");
+  await import("@/components/billing/rate-management-dialog");
 const { toSafeId } = await import("@/lib/safe-id");
 const { roleOptions, sessionOptions } = await import("@/lib/auth-queries");
 const { MEMBER_SESSION } =
@@ -130,6 +132,7 @@ afterEach(() => {
   }
   clients.length = 0;
   writes.length = 0;
+  readPaths.length = 0;
   reads = [];
 });
 afterAll(async () => {
@@ -470,7 +473,7 @@ describe("member pickers save the chosen member", () => {
       <RateManagementDialog
         onOpenChange={() => {}}
         open={true}
-        workspaceId={WORKSPACE}
+        owner={{ scope: "matter", workspaceId: WORKSPACE }}
       />
     ));
     const table = await testing.screen.findByText("Standard");
@@ -497,6 +500,78 @@ describe("member pickers save the chosen member", () => {
     expect(await sent("PUT", /\/entries$/u)).toMatchObject({
       userId: DVORAK.id,
     });
+  });
+
+  test("client rate card entry holder: the card's own routes and team codes", async () => {
+    reads = [
+      organizationRead,
+      roleRead,
+      {
+        pattern: /\/entries$/u,
+        body: { items: [] },
+      },
+      {
+        pattern: /\/rate-cards$/u,
+        body: {
+          items: [
+            {
+              id: RATE_TABLE,
+              name: "Smluvní 2026",
+              currency: "CZK",
+              isDefault: true,
+              entryCount: 0,
+            },
+          ],
+        },
+      },
+      { pattern: /\/firm-billing-codes$/u, body: { items: [] } },
+    ];
+    await mount(() => (
+      <RateManagementDialog
+        onOpenChange={() => {}}
+        open={true}
+        owner={{
+          scope: "client",
+          organizationId: ORGANIZATION,
+          clientId: CONTACT,
+        }}
+      />
+    ));
+    expect(
+      await testing.screen.findByText(messages.billing.rates.rateCards),
+    ).toBeDefined();
+    const card = await testing.screen.findByText("Smluvní 2026");
+    await testing.act(async () => {
+      testing.fireEvent.click(card);
+    });
+    const addRate = await testing.screen.findByRole("button", {
+      name: messages.billing.rates.addRate,
+    });
+    await testing.act(async () => {
+      testing.fireEvent.click(addRate);
+    });
+    await choose(await pickerInput(messages.common.user), "dvorak");
+    const rate = testing.screen.getByPlaceholderText("350.00");
+    await testing.act(async () => {
+      testing.fireEvent.change(rate, { target: { value: "2500" } });
+    });
+    await testing.act(async () => {
+      testing.fireEvent.click(
+        testing.screen.getByRole("button", { name: messages.common.save }),
+      );
+    });
+
+    expect(
+      await sent("PUT", new RegExp(`/rate-cards/${RATE_TABLE}/entries$`, "u")),
+    ).toMatchObject({ userId: DVORAK.id, currency: "CZK" });
+    // A client card names only team codes, never a matter's.
+    expect(readPaths.some((path) => path.endsWith("/firm-billing-codes"))).toBe(
+      true,
+    );
+    expect(readPaths.some((path) => path.includes("/billing-codes/"))).toBe(
+      false,
+    );
+    expect(writes.some((write) => write.path.includes("/rates/"))).toBe(false);
   });
 
   test("account deletion: one member takes every task in a matter", async () => {

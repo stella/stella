@@ -10,12 +10,22 @@
 //! user-initiated work and on Windows above normal priority: a busy machine
 //! must not starve a dictation the speaker is waiting for.
 
+#![cfg_attr(
+  not(dictation),
+  allow(
+    dead_code,
+    reason = "only builds with the speech engine run the worker"
+  )
+)]
+
 use std::{
   io::{self, BufRead, Write},
   path::{Path, PathBuf},
 };
 
 use serde::{Deserialize, Serialize};
+
+use crate::dictation_words::MAX_LOCAL_TERMS;
 
 pub const WORKER_ARG: &str = "--dictation-worker";
 /// Ten minutes at the model's rate.
@@ -29,6 +39,17 @@ pub struct RequestHeader {
   /// A language hint, passed on only when the loaded model lists it.
   #[serde(default, skip_serializing_if = "Option::is_none")]
   pub language: Option<String>,
+  /// Terms to spell the speaker's way, in priority order; passed on only
+  /// when the loaded model takes a vocabulary.
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  pub vocabulary: Vec<String>,
+}
+
+/// What one transcription runs with besides the model and the audio.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Run<'a> {
+  pub language: Option<&'a str>,
+  pub vocabulary: &'a [String],
 }
 
 #[derive(Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,12 +73,13 @@ pub fn write_request(
   output: &mut impl Write,
   model_path: &Path,
   samples: &[f32],
-  language: Option<&str>,
+  run: Run<'_>,
 ) -> io::Result<()> {
   let header = RequestHeader {
     model_path: model_path.to_path_buf(),
     samples: samples.len(),
-    language: language.map(ToString::to_string),
+    language: run.language.map(ToString::to_string),
+    vocabulary: run.vocabulary.to_vec(),
   };
   serde_json::to_writer(&mut *output, &header)?;
   output.write_all(b"\n")?;
@@ -84,7 +106,7 @@ pub type Transcribed = (Option<String>, Option<String>);
 fn serve(
   input: &mut impl BufRead,
   output: &mut impl Write,
-  mut transcribe: impl FnMut(&Path, &[f32], Option<&str>) -> Transcribed,
+  mut transcribe: impl FnMut(&Path, &[f32], Run<'_>) -> Transcribed,
 ) -> io::Result<()> {
   let mut line = String::new();
   loop {
@@ -94,7 +116,7 @@ fn serve(
     }
     let header: RequestHeader =
       serde_json::from_str(&line).map_err(io::Error::other)?;
-    if header.samples > MAX_SAMPLES {
+    if header.samples > MAX_SAMPLES || header.vocabulary.len() > MAX_LOCAL_TERMS {
       return Err(io::ErrorKind::InvalidData.into());
     }
     let mut bytes = vec![0; header.samples * size_of::<f32>()];
@@ -105,8 +127,14 @@ fn serve(
       .copied()
       .map(f32::from_le_bytes)
       .collect::<Vec<_>>();
-    let (text, backend) =
-      transcribe(&header.model_path, &samples, header.language.as_deref());
+    let (text, backend) = transcribe(
+      &header.model_path,
+      &samples,
+      Run {
+        language: header.language.as_deref(),
+        vocabulary: &header.vocabulary,
+      },
+    );
     let reply = Reply {
       response: text.map_or(Response::Failed, Response::Text),
       backend,
@@ -121,7 +149,7 @@ fn serve(
 mod engine {
   use std::path::{Path, PathBuf};
 
-  use transcribe_cpp::{Model, RunOptions, Session};
+  use transcribe_cpp::{Feature, Model, RunOptions, Session};
 
   struct Loaded {
     path: PathBuf,
@@ -129,6 +157,8 @@ mod engine {
     backend: String,
     /// Empty when the model is language-agnostic.
     languages: Vec<String>,
+    /// Whether the model biases its output toward vocabulary terms.
+    vocabulary: bool,
   }
 
   /// The loaded model stays warm between requests of one worker.
@@ -148,11 +178,13 @@ mod engine {
           .map(|capabilities| capabilities.languages)
           .unwrap_or_default();
         let backend = model.backend();
+        let vocabulary = model.supports(Feature::Vocabulary);
         self.0 = Some(Loaded {
           path: model_path.to_path_buf(),
           session: model.session().ok()?,
           backend,
           languages,
+          vocabulary,
         });
       }
       self.0.as_mut()
@@ -162,17 +194,24 @@ mod engine {
       &mut self,
       model_path: &Path,
       pcm: &[f32],
-      language: Option<&str>,
+      run: super::Run<'_>,
     ) -> super::Transcribed {
       let Some(loaded) = self.load(model_path) else {
         return (None, None);
       };
       // A hint the model does not list would fail the run, so it is dropped.
-      let language = language
+      let language = run
+        .language
         .filter(|hint| loaded.languages.iter().any(|listed| listed == hint))
         .map(ToString::to_string);
+      let vocabulary = if loaded.vocabulary {
+        run.vocabulary.to_vec()
+      } else {
+        Vec::new()
+      };
       let options = RunOptions {
         language,
+        vocabulary,
         ..RunOptions::default()
       };
       let text = loaded
@@ -199,7 +238,7 @@ pub fn run_if_requested(args: &[std::ffi::OsString]) -> Option<i32> {
   let served = serve(
     &mut io::stdin().lock(),
     &mut io::stdout().lock(),
-    |model_path, pcm, language| engine.transcribe(model_path, pcm, language),
+    |model_path, pcm, run| engine.transcribe(model_path, pcm, run),
   );
   Some(i32::from(served.is_err()))
 }
@@ -212,7 +251,13 @@ mod tests {
 
   fn request(samples: &[f32]) -> Vec<u8> {
     let mut bytes = Vec::new();
-    write_request(&mut bytes, Path::new("/model.gguf"), samples, None).unwrap();
+    write_request(
+      &mut bytes,
+      Path::new("/model.gguf"),
+      samples,
+      Run::default(),
+    )
+    .unwrap();
     bytes
   }
 
@@ -315,21 +360,70 @@ mod tests {
   #[test]
   fn the_language_hint_reaches_the_model_side_unchanged() {
     let mut input = Vec::new();
-    write_request(&mut input, Path::new("/m"), &[0.0], Some("cs")).unwrap();
-    input.extend(request(&[0.0]));
-    let mut hints = Vec::new();
-
-    serve(
-      &mut Cursor::new(input),
-      &mut Vec::new(),
-      |_, _, language| {
-        hints.push(language.map(ToString::to_string));
-        (None, None)
+    write_request(
+      &mut input,
+      Path::new("/m"),
+      &[0.0],
+      Run {
+        language: Some("cs"),
+        vocabulary: &[],
       },
     )
     .unwrap();
+    input.extend(request(&[0.0]));
+    let mut hints = Vec::new();
+
+    serve(&mut Cursor::new(input), &mut Vec::new(), |_, _, run| {
+      hints.push(run.language.map(ToString::to_string));
+      (None, None)
+    })
+    .unwrap();
 
     assert_eq!(hints, vec![Some("cs".to_string()), None]);
+  }
+
+  #[test]
+  fn the_vocabulary_reaches_the_model_side_in_order() {
+    let terms = ["Kovářová & Partneři".to_string(), "Libeňská".to_string()];
+    let mut input = Vec::new();
+    write_request(
+      &mut input,
+      Path::new("/m"),
+      &[0.0],
+      Run {
+        language: None,
+        vocabulary: &terms,
+      },
+    )
+    .unwrap();
+    input.extend(request(&[0.0]));
+    let mut seen = Vec::new();
+
+    serve(&mut Cursor::new(input), &mut Vec::new(), |_, _, run| {
+      seen.push(run.vocabulary.to_vec());
+      (None, None)
+    })
+    .unwrap();
+
+    assert_eq!(seen, vec![terms.to_vec(), Vec::new()]);
+  }
+
+  #[test]
+  fn refuses_a_vocabulary_longer_than_any_list() {
+    let header = format!(
+      "{}\n",
+      serde_json::json!({
+        "modelPath": "/m",
+        "samples": 1,
+        "vocabulary": vec!["term"; MAX_LOCAL_TERMS + 1],
+      })
+    );
+
+    let served = serve(&mut Cursor::new(header), &mut Vec::new(), |_, _, _| {
+      panic!("an oversized vocabulary reached the model")
+    });
+
+    assert_eq!(served.unwrap_err().kind(), io::ErrorKind::InvalidData);
   }
 
   #[test]

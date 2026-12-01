@@ -11,6 +11,10 @@ use std::time::Duration;
 const DESKTOP_HTTP_USER_AGENT: &str = "stella-desktop";
 const LOCAL_CLIENT_IDENTITY_HEADER: &str = "x-stella-local-client";
 const LOCAL_CLIENT_IDENTITY: &str = concat!("desktop/", env!("CARGO_PKG_VERSION"));
+/// Every client, with or without a total timeout, gives up opening a
+/// connection after this long, so no request waits on an unreachable host
+/// forever.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(30);
 
 /// The identity every desktop request carries, for the one connection that
 /// is not made through reqwest: the runner's WebSocket upgrade.
@@ -30,6 +34,9 @@ pub(crate) fn identity_headers()
 
 #[derive(Default)]
 pub struct HttpClientOptions {
+  /// The whole request, body included. Without one, the caller bounds the
+  /// request itself (a per-request timeout, or a stall timeout on a body
+  /// whose transfer time depends on the link).
   pub timeout: Option<Duration>,
   pub redirect: reqwest::redirect::Policy,
 }
@@ -64,6 +71,7 @@ impl DesktopHttpClient {
       )]))
       .redirect(options.redirect)
       .referer(referer)
+      .connect_timeout(CONNECT_TIMEOUT)
       // Application retry owners rebuild possession proofs for each attempt.
       .retry(reqwest::retry::never());
     if let Some(timeout) = options.timeout {

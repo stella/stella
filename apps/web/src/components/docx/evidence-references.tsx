@@ -378,6 +378,7 @@ const EvidenceFilePicker = ({
       )}
       {query.hasNextPage && (
         <Button
+          className="w-full"
           disabled={query.isFetchingNextPage}
           disabledReason={t("caseLaw.loadingMore")}
           onClick={() => {

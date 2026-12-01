@@ -9,9 +9,11 @@ import {
 } from "./corpus-seed";
 import { createQueryPerfDeadline, type QueryPerfDeadline } from "./deadline";
 import { dropRetainedQueryPerfFixture, withQueryPerfFixture } from "./fixture";
-import { queryPerfDatabaseName } from "./profiles";
+import { migratedTemplateOf, queryPerfDatabaseName } from "./profiles";
 
-const SEEDED_CORPUS = `${queryPerfDatabaseName("corpus")}_seeded`;
+/** The kept seeded corpus of the checkout `databaseUrl` belongs to. */
+const seededCorpusName = (databaseUrl: string) =>
+  `${queryPerfDatabaseName("corpus", migratedTemplateOf(databaseUrl))}_seeded`;
 
 let seeded:
   { databaseUrl: string; seed: Promise<CorpusReadBudgetSeed> } | undefined;
@@ -46,7 +48,7 @@ export const withSeededCorpus = async <T>({
       databaseUrl,
       profileId: "corpus",
       deadline,
-      retainAs: SEEDED_CORPUS,
+      retainAs: seededCorpusName(databaseUrl),
       run: async (db, phases) =>
         await phases.run("seed", async () => await seedCorpusReadBudgets(db)),
     }),
@@ -56,7 +58,7 @@ export const withSeededCorpus = async <T>({
     databaseUrl,
     profileId: "corpus",
     deadline,
-    template: SEEDED_CORPUS,
+    template: seededCorpusName(databaseUrl),
     run: async (db, phases, openClient) =>
       await run({ db, deadline: phases, openClient, seed }),
   });
@@ -71,7 +73,7 @@ export const dropSeededCorpus = async () => {
   seeded = undefined;
   await dropRetainedQueryPerfFixture({
     databaseUrl,
-    name: SEEDED_CORPUS,
+    name: seededCorpusName(databaseUrl),
     profileId: "corpus",
   });
 };

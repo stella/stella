@@ -124,12 +124,12 @@
       "decisionsAcross": "قرارات من {count, plural, zero {لا نطاقات قضائية} one {نطاق قضائي واحد} two {نطاقين قضائيين} few {# نطاقات قضائية} many {# نطاقًا قضائيًا} other {# نطاق قضائي}}",
       "description": "حجم الاجتهاد القضائي في قاعدة البيانات حسب الدولة والمحكمة، ومدى حداثة كل مصدر.",
       "generatedAt": "أرقام بتاريخ {date}",
-      "healthCurrent": "محدّثة",
+      "healthCurrent": "محدّث",
       "healthDelayed": "متأخّر",
       "healthDisabled": "مُعطَّل",
       "healthSnapshot": "لقطة ثابتة",
-      "healthStalled": "متعثّر",
-      "healthUnknown": "لم يُشغَّل قط",
+      "healthStalled": "متوقف عن التحديث",
+      "healthUnknown": "لم يُحمَّل بعد",
       "inPreparation": "قيد الإعداد",
       "lastSync": "آخر مزامنة",
       "notCountedYet": "لم يُحصَ بعد",
@@ -176,6 +176,15 @@
       "countryMismatch": "أُزيلت عوامل التصفية لأنها لا تخص البلد المحدد ({country}): {filters}.",
       "remove": "إزالة عامل التصفية {filter}",
       "showInCountry": "عرض {filter} في {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "تحديثات الاجتهاد القضائي معطّلة",
+      "moreSourcesBehind": "{count, plural, zero {ولا مصادر أخرى} one {ومصدر واحد آخر} two {ومصدران آخران} few {و# مصادر أخرى} many {و# مصدرًا آخر} other {و# مصدر آخر}}",
+      "snapshot": "الاجتهاد القضائي من لقطة ثابتة",
+      "sourcesBehind": "مصادر غير محدّثة",
+      "unknown": "وقت تحديث الاجتهاد القضائي غير معروف",
+      "updated": "آخر تحديث للاجتهاد القضائي: {time}"
     },
     "languages": {
       "count": "{count, plural, zero {لا توجد لغات} one {لغة واحدة} two {لغتان} few {# لغات} many {# لغة} other {# لغة}}",
@@ -336,8 +345,6 @@
       "abstract": "الملخّص",
       "appealReviews": {
         "conflict": "المعلومات المتعلقة بالمراجعة غير مكتملة أو متعارضة. يجب التحقق من نتيجة المراجعة.",
-        "corpusOnly": "لم يُعثر في مجموعة القرارات المتاحة على قرار يراجع هذا القرار. وهذا لا يثبت عدم وجود طعن.",
-        "noneFound": "لم يُعثر على قرار يراجع هذا القرار",
         "overturned": "أُلغي أو عُدّل",
         "partly": "أُلغي جزئيًا",
         "reviewedBy": "القرارات التي أجرت المراجعة",

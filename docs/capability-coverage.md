@@ -40,6 +40,10 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | --- | --- | --- | --- | --- |
 | `billing-codes.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes create` |
 | `billing-codes.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes delete` |
+| `billing-codes.firm.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-create` |
+| `billing-codes.firm.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-delete` |
+| `billing-codes.firm.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-list` |
+| `billing-codes.firm.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes firm-update` |
 | `billing-codes.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes list` |
 | `billing-codes.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability billing-codes update` |
 
@@ -511,6 +515,14 @@ A compound action is a nested resource: `clauses.categories.create`, not
 | `rates.arrangement.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates arrangement-get` |
 | `rates.arrangement.summary.get` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates arrangement-summary-get` |
 | `rates.arrangement.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates arrangement-update` |
+| `rates.cards.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-create` |
+| `rates.cards.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-delete` |
+| `rates.cards.entries.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-create` |
+| `rates.cards.entries.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-delete` |
+| `rates.cards.entries.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-list` |
+| `rates.cards.entries.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-entries-update` |
+| `rates.cards.list` | read | stella:read | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-list` |
+| `rates.cards.update` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates cards-update` |
 | `rates.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates create` |
 | `rates.delete` | write, destructive | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates delete` |
 | `rates.entries.create` | write | stella:billing_write | FEATURE_TIME_BILLING | generic invoke → `stella capability rates entries-create` |
@@ -842,7 +854,7 @@ mechanics, and similar), not gaps in coverage.
 | account_lifecycle | 6 |
 | agent_autonomy_ceiling | 1 |
 | assistant_chat | 28 |
-| auth_plumbing | 53 |
+| auth_plumbing | 54 |
 | billing_ui | 1 |
 | chat_thread_ui | 34 |
 | compound_consent | 1 |

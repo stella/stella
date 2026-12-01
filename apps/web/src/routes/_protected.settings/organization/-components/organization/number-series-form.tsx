@@ -22,8 +22,8 @@ import {
   SelectValue,
 } from "@stll/ui/select";
 
+import { INVOICE_DOCUMENT_TYPE_LABELS } from "@/components/billing/invoice-document-type";
 import { useFormatter } from "@/i18n/formatting-context";
-import type { TranslationKey } from "@/i18n/types";
 import { detached } from "@/lib/detached";
 import type {
   NumberSeries,
@@ -37,12 +37,6 @@ import {
   numberSeriesFormSchema,
 } from "./number-series-form.logic";
 import { NumberSeriesSellerPicker } from "./number-series-seller-picker";
-
-const DOCUMENT_TYPE_LABELS = {
-  invoice: "billing.numberSeries.invoice",
-  advance: "billing.numberSeries.advance",
-  credit_note: "billing.numberSeries.creditNote",
-} as const satisfies Record<NumberSeriesInput["documentType"], TranslationKey>;
 
 type NumberSeriesFormProps = {
   series?: NumberSeries;
@@ -141,7 +135,7 @@ export const NumberSeriesForm = ({
                     <SelectValue />
                   </SelectTrigger>
                   <SelectPopup>
-                    {Object.entries(DOCUMENT_TYPE_LABELS).map(
+                    {Object.entries(INVOICE_DOCUMENT_TYPE_LABELS).map(
                       ([value, label]) => (
                         <SelectItem key={value} value={value}>
                           {t(label)}

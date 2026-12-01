@@ -27,9 +27,14 @@ import committedWeights from "../../mcp-connect-tool-weights.json" with { type: 
 // Research website notes add read_site_notes and save_site_notes (3,701
 // characters together) for coding agents that browse on the member's
 // computer. reformat_into_template adds 1,466 characters for applying an
-// organisation template's house style to a stored document.
+// organisation template's house style to a stored document; its choice for
+// a document with tracked changes (keep, accept or reject) adds 353; asking
+// and answering its paragraph-role questions adds 727.
+// list_invoices filters by document type (122 characters).
+// read_case_law_decision says a paragraph is cited by its #par=N link, the
+// court's own number, never by position (70).
 // These measured limits include that shape; lower them as tools shrink.
-const TOTAL_CONNECT_CHAR_BUDGET = 145_925;
+const TOTAL_CONNECT_CHAR_BUDGET = 147_196;
 const PER_TOOL_CONNECT_CHAR_CAP = 8179;
 
 describe("MCP connect-time tool budget", () => {

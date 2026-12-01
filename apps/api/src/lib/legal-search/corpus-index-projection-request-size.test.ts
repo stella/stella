@@ -18,16 +18,12 @@ import { describe, expect, test } from "bun:test";
 
 import { streamWithConcurrency } from "@stll/concurrency";
 
-import { CORPUS_INDEX_MANIFESTS } from "@/api/lib/legal-search/corpus-index-manifest";
 import { CORPUS_PROJECTION_APPEND_MAX_REQUEST_BYTES } from "@/api/lib/legal-search/corpus-index-projection-engine";
 import {
   advanceCorpusProjectionAppendTails,
-  corpusProjectionAppendStartMarginMs,
+  CORPUS_PROJECTION_APPEND_FLUSH_MARGIN_MS,
 } from "@/api/lib/legal-search/corpus-index-projection-executor";
 
-const V5_APPEND_START_MARGIN_MS = corpusProjectionAppendStartMarginMs(
-  CORPUS_INDEX_MANIFESTS.case_law_v5,
-);
 const REVISIONS = 512;
 const READ_CONCURRENCY = 32;
 const INDEX_ID = "case_law_v5_cs_sk";
@@ -84,7 +80,7 @@ const runCycle = async ({
       entries: [entry],
       mode: "buffer",
       nowMs: Date.now(),
-      appendStartMarginMs: V5_APPEND_START_MARGIN_MS,
+      flushMarginMs: CORPUS_PROJECTION_APPEND_FLUSH_MARGIN_MS,
     });
     tails = advanced.tails;
     if (advanced.flush.length === 0) {
@@ -104,7 +100,7 @@ const runCycle = async ({
     entries: [],
     mode: "flush-all",
     nowMs: Date.now(),
-    appendStartMarginMs: V5_APPEND_START_MARGIN_MS,
+    flushMarginMs: CORPUS_PROJECTION_APPEND_FLUSH_MARGIN_MS,
   }).flush) {
     sizes.push(tail.entries.length);
   }

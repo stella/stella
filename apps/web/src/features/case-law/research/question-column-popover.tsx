@@ -163,7 +163,7 @@ export const QuestionColumnPopover = ({
             <>
               <div className="flex flex-col p-1">
                 <Button
-                  className="justify-start"
+                  className="w-full justify-start"
                   onClick={() => act("edit")}
                   size="sm"
                   variant="ghost"
@@ -178,7 +178,7 @@ export const QuestionColumnPopover = ({
           <div className="flex flex-col p-1">
             <PinProperty column={column} />
             <Button
-              className="justify-start"
+              className="w-full justify-start"
               onClick={() => {
                 column.toggleVisibility(false);
                 setIsOpen(false);
@@ -235,7 +235,7 @@ export const QuestionColumnPopover = ({
               <div className="flex flex-col p-1">
                 {may("remove") && (
                   <Button
-                    className="justify-start"
+                    className="w-full justify-start"
                     onClick={() => act("remove")}
                     size="sm"
                     variant="ghost"
@@ -246,7 +246,7 @@ export const QuestionColumnPopover = ({
                 )}
                 {may("delete") && (
                   <Button
-                    className="text-destructive justify-start"
+                    className="text-destructive w-full justify-start"
                     onClick={() => act("delete")}
                     size="sm"
                     variant="ghost"

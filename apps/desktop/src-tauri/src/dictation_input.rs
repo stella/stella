@@ -1,8 +1,12 @@
 //! Types dictated text into the focused app as keyboard events, so inserting
 //! it never touches the clipboard. Formatting arrives as the few keystrokes
-//! `dictation_format` plans; nothing else presses a key.
+//! `dictation_format` plans; nothing else presses a key. `dictation_pacing`
+//! decides how fast: this module only posts its batches.
 
-use crate::dictation_format::{Key, Stroke};
+use crate::{
+  dictation_format::{Key, Stroke},
+  dictation_pacing::{self, Input, Pacing},
+};
 
 /// How long typing waits for the speaker to let go of the shortcut.
 #[cfg(any(target_os = "windows", test))]
@@ -13,17 +17,26 @@ const RELEASE_POLL: std::time::Duration = std::time::Duration::from_millis(10);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TypeTextFailed;
 
-/// Sends every stroke in order and stops at the first one the system refuses.
-pub fn send(strokes: &[Stroke]) -> Result<(), TypeTextFailed> {
-  for stroke in strokes {
-    match stroke {
-      Stroke::Text(text) => type_text(text.as_str())?,
-      Stroke::Key(key) => press(*key, false, false)?,
-      Stroke::Shift(key) => press(*key, false, true)?,
-      Stroke::Command(key) => press(*key, true, false)?,
-    }
+/// Sends every stroke in order at `pacing` and stops at the first one the
+/// system refuses.
+pub fn send(strokes: &[Stroke], pacing: Pacing) -> Result<(), TypeTextFailed> {
+  dictation_pacing::run(
+    &dictation_pacing::schedule(strokes, pacing, TEXT_UNITS),
+    post,
+    std::thread::sleep,
+  )
+}
+
+/// Posts one batch as the platform types it.
+fn post(input: &Input) -> Result<(), TypeTextFailed> {
+  match input {
+    Input::Text(units) => type_units(units),
+    Input::Press {
+      key,
+      command,
+      shift,
+    } => press(*key, *command, *shift),
   }
-  Ok(())
 }
 
 /// Asks `held` every `poll` until it reports nothing held, for at most
@@ -84,9 +97,13 @@ pub fn request_access() -> bool {
     || stella_desktop_macos::request_accessibility_permission()
 }
 
+/// One event carries this many units at most.
 #[cfg(target_os = "macos")]
-fn type_text(text: &str) -> Result<(), TypeTextFailed> {
-  stella_desktop_macos::type_text(text).map_err(|_error| TypeTextFailed)
+const TEXT_UNITS: usize = stella_desktop_macos::TEXT_EVENT_UNITS;
+
+#[cfg(target_os = "macos")]
+fn type_units(units: &[u16]) -> Result<(), TypeTextFailed> {
+  stella_desktop_macos::post_text(units).map_err(|_error| TypeTextFailed)
 }
 
 /// `command` is the Command key on macOS.
@@ -97,6 +114,7 @@ fn press(key: Key, command: bool, shift: bool) -> Result<(), TypeTextFailed> {
   let key = match key {
     Key::Return => FormattingKey::Return,
     Key::B => FormattingKey::B,
+    Key::Backspace => FormattingKey::Backspace,
   };
   stella_desktop_macos::press_key(key, command, shift).map_err(|_error| TypeTextFailed)
 }
@@ -107,32 +125,31 @@ pub const fn request_access() -> bool {
   true
 }
 
+/// Each unit is its own event pair; one batch takes this many.
 #[cfg(target_os = "windows")]
-fn type_text(text: &str) -> Result<(), TypeTextFailed> {
+const TEXT_UNITS: usize = 64;
+
+#[cfg(target_os = "windows")]
+fn type_units(units: &[u16]) -> Result<(), TypeTextFailed> {
   use winsafe::{self as w, co};
 
-  let units = text.encode_utf16().collect::<Vec<_>>();
-  for chunk in units.chunks(CHUNK_UNITS) {
-    let events = chunk
-      .iter()
-      .flat_map(|unit| {
-        [
-          co::KEYEVENTF::UNICODE,
-          co::KEYEVENTF::UNICODE | co::KEYEVENTF::KEYUP,
-        ]
-        .map(|flags| {
-          w::HwKbMouse::Kb(w::KEYBDINPUT {
-            wScan: *unit,
-            dwFlags: flags,
-            ..Default::default()
-          })
+  let events = units
+    .iter()
+    .flat_map(|unit| {
+      [
+        co::KEYEVENTF::UNICODE,
+        co::KEYEVENTF::UNICODE | co::KEYEVENTF::KEYUP,
+      ]
+      .map(|flags| {
+        w::HwKbMouse::Kb(w::KEYBDINPUT {
+          wScan: *unit,
+          dwFlags: flags,
+          ..Default::default()
         })
       })
-      .collect::<Vec<_>>();
-    send_input(&events)?;
-    std::thread::sleep(CHUNK_PAUSE);
-  }
-  Ok(())
+    })
+    .collect::<Vec<_>>();
+  send_input(&events)
 }
 
 /// `command` is the Control key on Windows. The modifier goes down before the
@@ -144,6 +161,7 @@ fn press(key: Key, command: bool, shift: bool) -> Result<(), TypeTextFailed> {
   let key = match key {
     Key::Return => co::VK::RETURN,
     Key::B => co::VK::CHAR_B,
+    Key::Backspace => co::VK::BACK,
   };
   let modifiers = [(command, co::VK::CONTROL), (shift, co::VK::SHIFT)]
     .into_iter()
@@ -171,9 +189,7 @@ fn press(key: Key, command: bool, shift: bool) -> Result<(), TypeTextFailed> {
         .map(|modifier| event(*modifier, true)),
     )
     .collect::<Vec<_>>();
-  send_input(&events)?;
-  std::thread::sleep(CHUNK_PAUSE);
-  Ok(())
+  send_input(&events)
 }
 
 #[cfg(target_os = "windows")]
@@ -185,12 +201,6 @@ fn send_input(events: &[winsafe::HwKbMouse]) -> Result<(), TypeTextFailed> {
     Err(TypeTextFailed)
   }
 }
-
-/// Lets the receiving app drain its queue between chunks.
-#[cfg(target_os = "windows")]
-const CHUNK_PAUSE: std::time::Duration = std::time::Duration::from_millis(2);
-#[cfg(target_os = "windows")]
-const CHUNK_UNITS: usize = 64;
 
 #[cfg(test)]
 mod tests {

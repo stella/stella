@@ -10,8 +10,6 @@ import {
 } from "bun:test";
 import { eq, inArray } from "drizzle-orm";
 
-import { INVOICE_ISSUE_BLOCKER } from "@stll/api-contract/billing";
-
 import { user as authUser } from "@/api/db/auth-schema";
 import {
   contacts,
@@ -32,6 +30,7 @@ import { createSafeId, type SafeId } from "@/api/lib/branded-types";
 import type { MemberRole } from "@/api/lib/member-roles";
 import { cents } from "@/api/lib/money";
 import { sessionMemberRole } from "@/api/lib/permission-authorization";
+import { ISSUABLE_SELLER_PARTICULARS } from "@/api/tests/helpers/issuing-seller";
 import { asTestRaw } from "@/api/tests/helpers/test-tool-set";
 import {
   getRlsFixture,
@@ -198,7 +197,8 @@ const seedSeller = async (vatId: string | null, vatPayer = vatId !== null) => {
     id,
     organizationId: ids.orgA,
     legalName: "Example Legal s.r.o.",
-    registrationId: "12345678",
+    ...ISSUABLE_SELLER_PARTICULARS,
+    country: "CZ",
     vatId,
     vatPayer,
     defaultCurrency: "CZK",
@@ -583,7 +583,7 @@ describe("invoice prefill issue readiness", () => {
       context(prefillInvoice.handler, {}),
     );
     return "issueBlockers" in prefill
-      ? prefill.issueBlockers
+      ? prefill.issueBlockers.map((blocker) => blocker.code)
       : panic(JSON.stringify(prefill));
   };
   const finalize = async (id: SafeId<"invoice">) =>
@@ -599,23 +599,21 @@ describe("invoice prefill issue readiness", () => {
     const first = await seedEntry("2026-09-10");
     const second = await seedEntry("2026-09-11");
     expect(await readBlockers()).toEqual([
-      INVOICE_ISSUE_BLOCKER.sellerProfileMissing,
-      INVOICE_ISSUE_BLOCKER.numberSeriesMissing,
+      "invoice_seller_profile_missing",
+      "invoice_number_series_missing",
     ]);
     const sellerless = createdId(await create({ timeEntryIds: [first] }));
     expect(await finalize(sellerless)).toMatchObject({
       code: 409,
-      response: { code: INVOICE_ISSUE_BLOCKER.sellerProfileMissing },
+      response: { code: "invoice_seller_profile_missing" },
     });
 
     await seedSeller(null);
-    expect(await readBlockers()).toEqual([
-      INVOICE_ISSUE_BLOCKER.numberSeriesMissing,
-    ]);
+    expect(await readBlockers()).toEqual(["invoice_number_series_missing"]);
     const unnumbered = createdId(await create({ timeEntryIds: [second] }));
     expect(await finalize(unnumbered)).toMatchObject({
       code: 409,
-      response: { code: INVOICE_ISSUE_BLOCKER.numberSeriesMissing },
+      response: { code: "invoice_number_series_missing" },
     });
     expect(await readInvoice(unnumbered)).toMatchObject({
       status: "draft",

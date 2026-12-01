@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 
-import { invalidInput, type InvoicingResult } from "../errors";
+import {
+  invalidInput,
+  type InvoiceExportResult,
+  refuseAdvanceDeductions,
+} from "../errors";
 import type { InvoiceDocumentType, InvoiceParty } from "../types";
 import {
   amountText,
@@ -185,10 +189,18 @@ const invoice = (record: InvoiceExportRecord): string => {
 export const buildPohodaXml = (
   records: readonly InvoiceExportRecord[],
   packageId: string,
-): InvoicingResult<string> => {
+): InvoiceExportResult<string> => {
   const first = records[0];
   if (!first) {
     return invalidInput("There are no issued invoices to export");
+  }
+  const deducting = refuseAdvanceDeductions({
+    records,
+    format: "pohoda",
+    formatName: "POHODA",
+  });
+  if (deducting !== null) {
+    return deducting;
   }
   const sellerIds = new Set(
     records.map((record) => record.seller.registrationNumber ?? ""),

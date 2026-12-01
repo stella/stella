@@ -81,6 +81,12 @@
     "documentOpen": "Ouvrir",
     "documentPreparing": "Création du document en cours",
     "documentReady": "Document prêt",
+    "draftCheck": {
+      "failed": "La vérification automatique par rapport aux sources n’a pas eu lieu. Relisez le brouillon avant de l’utiliser.",
+      "needsUser": "Vérifié par rapport aux sources. {count, plural, one {# point nécessite votre décision.} many {# points nécessitent votre décision.} other {# points nécessitent votre décision.}}",
+      "passed": "Vérifié par rapport aux sources",
+      "revised": "Vérifié par rapport aux sources. Une version corrigée suit."
+    },
     "edit": {
       "action": "Modifier",
       "cancel": "Annuler",
@@ -903,6 +909,8 @@
     "deleteAccountHint": "Ouvre votre compte sur le web, où vous pouvez le supprimer avec tout ce qui vous appartient.",
     "dictationBuiltInMicrophone": "Toujours utiliser le micro de l’iPhone",
     "dictationBuiltInMicrophoneHint": "Enregistre avec le micro de l’iPhone même si des AirPods ou une voiture sont connectés, qui gardent ainsi leur pleine qualité sonore au lieu de passer en mode appel.",
+    "dictationCitations": "Mettre en forme les citations juridiques",
+    "dictationCitationsHint": "Les citations dictées en tchèque ou en slovaque s’écrivent comme dans les textes de loi : « paragraf dva odstavec jedna písmeno a » devient « § 2 odst. 1 písm. a) ».",
     "dictationCleanup": "Corriger avec l’IA",
     "dictationCleanupHint": "Corrige les erreurs de reconnaissance et la mise en forme dictée, comme « nouvelle ligne ». Seul le texte, pas l’audio, passe par stella vers le fournisseur d’IA de votre organisation ; stella ne le conserve pas.",
     "dictationLearnedDelete": "Supprimer ce que stella a appris",

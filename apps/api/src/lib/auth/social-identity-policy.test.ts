@@ -28,6 +28,39 @@ const profile = {
   email,
 };
 
+/** An account a Microsoft sign-in without proof started, bound to it. */
+type AccountStore = {
+  adapter: {
+    create: (args: {
+      model: "user";
+      data: { email: string; name: string; emailVerified: boolean };
+    }) => Promise<{ id: string }>;
+  };
+  internalAdapter: {
+    createAccount: (account: {
+      userId: string;
+      providerId: string;
+      accountId: string;
+    }) => Promise<unknown>;
+  };
+};
+
+const bindMicrosoftAccount = async ({
+  adapter,
+  internalAdapter,
+}: AccountStore) => {
+  // Written directly: the account predates the identity validation.
+  const bound = await adapter.create({
+    model: "user",
+    data: { email, name: "Account", emailVerified: false },
+  });
+  await internalAdapter.createAccount({
+    userId: bound.id,
+    providerId: "microsoft",
+    accountId: "provider-account",
+  });
+};
+
 describe("social identity policy", () => {
   test("requires a configured tenant and verified email", () => {
     for (const verified of [true, false, undefined, "true", 1]) {
@@ -126,7 +159,11 @@ describe("social identity policy", () => {
   test.each([false, true])(
     "applies Microsoft claim mode: %s",
     async (required) => {
-      for (const verified of [false, true]) {
+      for (const [verified, bound] of [
+        [false, false],
+        [false, true],
+        [true, false],
+      ] as const) {
         const warnings: LogRecord[] = [];
         setLogSinkForTesting((record) => {
           warnings.push(record);
@@ -171,6 +208,9 @@ describe("social identity policy", () => {
               },
             },
           });
+          if (bound) {
+            await bindMicrosoftAccount(await auth.$context);
+          }
           const response = await auth.api.signInSocial({
             body: {
               provider: "microsoft",
@@ -178,8 +218,13 @@ describe("social identity policy", () => {
             },
             asResponse: true,
           });
-          expect(response.ok).toBe(!required || verified);
-          if (!required && !verified) {
+          expect(response.ok).toBe(verified || (bound && !required));
+          if (!required && !verified && !bound) {
+            expect(await response.json()).toMatchObject({
+              code: "email_confirmation_required",
+            });
+          }
+          if (!required && !verified && bound) {
             expect(warnings.length).toBeGreaterThan(0);
             for (const warning of warnings) {
               expect(warning).toEqual({
@@ -419,9 +464,10 @@ describe("social identity policy", () => {
           asResponse: true,
         });
 
-      // The first sign-in carries no proof, so the account starts unverified.
-      expect((await signIn()).ok).toBe(true);
+      // An account a sign-in without proof started before keeps signing in.
       const context = await auth.$context;
+      await bindMicrosoftAccount(context);
+      expect((await signIn()).ok).toBe(true);
       const created = await context.internalAdapter.findUserByEmail(email);
       expect(created?.user.emailVerified).toBe(false);
 

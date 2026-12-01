@@ -35,9 +35,23 @@ import {
 } from "@/api/handlers/case-law/decisions/read-response";
 import { searchDecisionsHandler } from "@/api/handlers/case-law/decisions/search";
 import {
+  SEARCH_DECISIONS_INPUT_ROLES,
+  searchCallCountry,
+  searchCallProfileOf,
+  searchPhrasingClass,
+} from "@/api/handlers/case-law/decisions/search-call-shape";
+import {
   searchDecisionsBodySchema,
   searchDecisionsResponseSchema,
 } from "@/api/handlers/case-law/decisions/search-schema";
+import {
+  recordCaseLawSearchCall,
+  SEARCH_CALL_OUTCOME,
+  SEARCH_CALL_SURFACE,
+  type SearchCallOutcome,
+  type SearchCallSettlement,
+  timeCaseLawSearchPhrasing,
+} from "@/api/handlers/case-law/decisions/search-telemetry";
 import {
   listSitemapShardDecisionsHandler,
   listSitemapShardsHandler,
@@ -94,7 +108,6 @@ import {
 import { readCourtRegistry } from "@/api/lib/case-law/court-presentation";
 import { loadPublicCourtWeights } from "@/api/lib/case-law/public-case-law-config";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
-import { deploymentFeatureGate } from "@/api/lib/deployment-feature-route";
 import {
   readPublicLawCountry,
   tPublicLawCountry,
@@ -102,6 +115,7 @@ import {
 } from "@/api/lib/legal-search/public-law-country";
 import { legislationPublicReadDb } from "@/api/lib/legislation-public-read-db";
 import { projectResponseText } from "@/api/lib/search/project-response-text";
+import { caseLawSearchFailureOutcome } from "@/api/mcp/tool-utils";
 
 const listDecisions = createSafeBoundedPublicHandler(
   {
@@ -419,6 +433,31 @@ const listCitingDecisions = createSafeBoundedPublicHandler(
   },
 );
 
+type SearchDecisionsAnswer = Awaited<ReturnType<typeof searchDecisionsHandler>>;
+
+/** The page a search answered, or null for a refusal. */
+const searchDecisionsPage = (answer: SearchDecisionsAnswer) =>
+  "hits" in answer ? answer : null;
+
+/** How an HTTP search call ended, from what its handler settled with. */
+const searchDecisionsCallOutcome = (
+  settled: SearchCallSettlement<SearchDecisionsAnswer>,
+): SearchCallOutcome => {
+  if (settled.type === "thrown") {
+    return caseLawSearchFailureOutcome(settled.error);
+  }
+  const page = searchDecisionsPage(settled.answer);
+  if (page === null) {
+    return caseLawSearchFailureOutcome(settled.answer);
+  }
+  if (page.paginationOutcome.type === "truncated") {
+    return SEARCH_CALL_OUTCOME.partial;
+  }
+  return page.hits.length === 0
+    ? SEARCH_CALL_OUTCOME.miss
+    : SEARCH_CALL_OUTCOME.hit;
+};
+
 const searchDecisions = createSafeBoundedPublicHandler(
   {
     contract: "patch",
@@ -429,14 +468,31 @@ const searchDecisions = createSafeBoundedPublicHandler(
     response: searchDecisionsResponseSchema,
   },
   async function* ({ body, request }) {
+    const country = searchCallCountry(body.country);
     const response = yield* Result.await(
       Result.tryPromise(
         async () =>
-          await searchDecisionsHandler({
-            body,
-            caseLawDb: caseLawPublicReadDb,
-            observer: "unobserved",
-            signal: request.signal,
+          await recordCaseLawSearchCall({
+            surface: SEARCH_CALL_SURFACE.http,
+            profile: searchCallProfileOf({
+              input: body,
+              roles: SEARCH_DECISIONS_INPUT_ROLES,
+              phrasingClasses: [searchPhrasingClass(body.query, country)],
+            }),
+            country,
+            outcomeOf: searchDecisionsCallOutcome,
+            run: async () =>
+              await timeCaseLawSearchPhrasing({
+                index: 0,
+                run: async () =>
+                  await searchDecisionsHandler({
+                    body,
+                    caseLawDb: caseLawPublicReadDb,
+                    observer: "unobserved",
+                    signal: request.signal,
+                  }),
+                answered: (answer) => searchDecisionsPage(answer) !== null,
+              }),
           }),
       ),
     );
@@ -549,6 +605,6 @@ export const publicCaseLawRoute = routes(
   },
   {
     prefix: "/case",
-    middleware: [deploymentFeatureGate("FEATURE_PUBLIC_LAW")],
+    deployment: { type: "flag", flag: "FEATURE_PUBLIC_LAW" },
   },
 );

@@ -2,7 +2,7 @@
   "pins": {
     "codex": "0.166.0",
     "claudeAgentSdk": "0.3.309",
-    "bun": "1.4.4"
+    "bun": "1.4.5"
   },
   "harnesses": {
     "codex": {
@@ -90,41 +90,41 @@
   },
   "tools": {
     "bun": {
-      "version": "1.4.4",
+      "version": "1.4.5",
       "assets": {
         "darwin-arm64": {
-          "url": "https://registry.npmjs.org/@oven/bun-darwin-aarch64/-/bun-darwin-aarch64-1.4.4.tgz",
+          "url": "https://registry.npmjs.org/@oven/bun-darwin-aarch64/-/bun-darwin-aarch64-1.4.5.tgz",
           "digest": {
-            "sha512": "cd6fe1c7073cb090082c6c01e5e4c2e22e3ca2e1977f457896bc6610e93724813a2646155b54d9875136a487a6a6ab1ece05b5b1c9132080ee74538df1b27633"
+            "sha512": "e0c2055c799cb47d84840c4b5e6dbfab136dbf5edd16d2c9ca5bda382b2b82ae8a4aa1d3b3a796e584ab26345b27161425a47dd357ec37c25f64e6be0ac5a959"
           },
-          "archiveBytes": 41545333,
+          "archiveBytes": 41036588,
           "target": "aarch64-apple-darwin",
           "executable": "package/bin/bun"
         },
         "darwin-x64": {
-          "url": "https://registry.npmjs.org/@oven/bun-darwin-x64-baseline/-/bun-darwin-x64-baseline-1.4.4.tgz",
+          "url": "https://registry.npmjs.org/@oven/bun-darwin-x64-baseline/-/bun-darwin-x64-baseline-1.4.5.tgz",
           "digest": {
-            "sha512": "bb34977244e734d4bb527d62862337d51ecfe622a7759eb9b7a663de223bd92adfa15dae23decc28cf33d6a7abda8447caa5c72d42094c8863faa4f951e123af"
+            "sha512": "cea7cb03903807e858321e56633612a2ddee674e85ce174fd0e130422b04cdd8ab62d5c68f97101657f2df50467cdb00b24d4677fc3f3b127f8eaa89ddc31c97"
           },
-          "archiveBytes": 43895192,
+          "archiveBytes": 43925447,
           "target": "x86_64-apple-darwin",
           "executable": "package/bin/bun"
         },
         "win32-arm64": {
-          "url": "https://registry.npmjs.org/@oven/bun-windows-aarch64/-/bun-windows-aarch64-1.4.4.tgz",
+          "url": "https://registry.npmjs.org/@oven/bun-windows-aarch64/-/bun-windows-aarch64-1.4.5.tgz",
           "digest": {
-            "sha512": "9f47a9e5944f099635f9da852699e7454641d70cb819853a02df1117ea72cf24822e390df51e2b161d8fb411c0805fe5835bce977fc2784477a4333ea78d004c"
+            "sha512": "3223c566704d0e705782bd6838d739a62cc2e1f38b8e720e7cd9187451275b32e6a054e0f3a9da6481b74af4bb77f1a096941202708a300cd28c8fd301c92247"
           },
-          "archiveBytes": 50843293,
+          "archiveBytes": 50487214,
           "target": "aarch64-pc-windows-msvc",
           "executable": "package/bin/bun.exe"
         },
         "win32-x64": {
-          "url": "https://registry.npmjs.org/@oven/bun-windows-x64-baseline/-/bun-windows-x64-baseline-1.4.4.tgz",
+          "url": "https://registry.npmjs.org/@oven/bun-windows-x64-baseline/-/bun-windows-x64-baseline-1.4.5.tgz",
           "digest": {
-            "sha512": "73ed7af55fa895edbdb24e46a45ba1e90e2e370443aaef6d5d901551822c75f1997a225e76e434df4064c478b73e63698fbc3f79cdbea0eda8911155142f62d6"
+            "sha512": "fd4dc373be2e1aa13a114a9e7fb98fb60f4ac09b3b8891f824744c7c86489f5f0cac987a5f3e2056f5835d1bf308bda3f303e54e7255cab3b89fb42ae2e33b4d"
           },
-          "archiveBytes": 55606170,
+          "archiveBytes": 55298167,
           "target": "x86_64-pc-windows-msvc",
           "executable": "package/bin/bun.exe"
         }

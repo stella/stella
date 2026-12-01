@@ -42,6 +42,9 @@ import {
 } from "@stll/legal-atlas/provision-citation-profile";
 import {
   nominativeTitle,
+  readSectionSubdivisions,
+  renderProvisionAnchor,
+  renderSubdivisionCitation,
   resolveActCitation,
 } from "@stll/legal-atlas/provision-citation-resolve";
 import { SK_PROFILE } from "@stll/legal-atlas/sk-provision-citation-profile";
@@ -235,13 +238,22 @@ const readCitedAct = async ({
     : { type: "unresolved", actName: read.actName };
 };
 
-type CitedProvision = { anchor: string; section: string };
+type CitedProvision = {
+  /** The section or article the preview is read under. */
+  anchor: string;
+  /** The subdivision cited inside it (`par_52-pism_g`), if any. */
+  citedAnchor: string | undefined;
+  section: string;
+};
 
 /**
  * The provisions a cited number may name, most likely first. The words that
  * introduce a number (`§`, `čl.`, `článok`) are the profile's own; an act
  * numbers its provisions by section or by article, never both, so a bare
- * number names a section, else the article of that number.
+ * number names a section, else the article of that number. Subdivisions
+ * written after the number (`odst. 2 písm. g)`) are read by the citation
+ * profile's own grammar and name the cited unit inside the provision; any
+ * other text after the number names nothing.
  */
 const citedProvisions = (
   section: string,
@@ -258,23 +270,45 @@ const citedProvisions = (
       term = candidate;
     }
   }
-  const match = /^(\d+)\s*([a-z])?$/iu.exec(
-    written.slice(term?.text.length ?? 0).trim(),
-  );
+  const cited = written.slice(term?.text.length ?? 0).trim();
+  // The designator alone; what follows it is the subdivision path.
+  const match = /^(\d+)(?:\s?([a-z])(?!\p{L}))?/iu.exec(cited);
   const number = match?.at(1);
-  if (number === undefined) {
+  const subdivisions =
+    match === null
+      ? null
+      : readSectionSubdivisions(cited.slice(match[0].length), profile);
+  const sectionNumber = parseIntegerToken(number, { sign: "unsigned" });
+  if (number === undefined || subdivisions === null || sectionNumber.isErr()) {
     return [];
   }
-  const designator = `${number}${match?.at(2)?.toLowerCase() ?? ""}`;
+  const suffix = match?.at(2)?.toLowerCase() ?? null;
+  const designator = `${number}${suffix ?? ""}`;
+  const subdivided =
+    subdivisions.subsection !== null ||
+    subdivisions.letter !== null ||
+    subdivisions.point !== null;
+  const spelledSubdivisions = renderSubdivisionCitation(profile, subdivisions);
   const units: readonly SectionUnit[] =
     term === undefined ? SECTION_UNITS : [term.unit];
-  return units.map((unit) => ({
-    anchor: `${statuteAnchorKindPrefix(profile.anchor, unit)}${designator}`,
-    section:
+  return units.map((unit) => {
+    const named =
       unit === "section"
         ? designator
-        : `${profile.citationTerms.article} ${designator}`,
-  }));
+        : `${profile.citationTerms.article} ${designator}`;
+    return {
+      anchor: `${statuteAnchorKindPrefix(profile.anchor, unit)}${designator}`,
+      citedAnchor: subdivided
+        ? renderProvisionAnchor(profile, {
+            unit,
+            section: sectionNumber.value,
+            sectionSuffix: suffix,
+            ...subdivisions,
+          })
+        : undefined,
+      section: subdivided ? `${named} ${spelledSubdivisions}` : named,
+    };
+  });
 };
 
 const collectionKey = (collection: string) =>
@@ -482,10 +516,17 @@ const createLawResolver =
       const preview = await readPreview({
         documentId: expression.id,
         anchor: provision.anchor,
-        citedAnchor: undefined,
+        citedAnchor: provision.citedAnchor,
         legislationDb,
       });
-      return "blocks" in preview
+      // A preview falls back to the whole provision when the cited unit is
+      // not in it, so a cited subdivision counts only when its own block is
+      // there: `§ 52 písm. z)` never answers with all of § 52.
+      return "blocks" in preview &&
+        (provision.citedAnchor === undefined ||
+          preview.blocks.some(
+            ({ anchorId }) => anchorId === provision.citedAnchor,
+          ))
         ? { section: provision.section, preview }
         : await readCited(rest);
     };
@@ -581,6 +622,7 @@ const HUNGARIAN_LAW_GRAMMAR: LawGrammar = {
   citedProvisions: (section) =>
     readHungarianProvision(section).map(({ unit, designator }) => ({
       anchor: `${statuteAnchorKindPrefix(STATUTE_ANCHOR_SCHEMES.HUN, unit)}${designator}`,
+      citedAnchor: undefined,
       section: `${designator}. ${unit === "section" ? "§" : "cikk"}`,
     })),
 };

@@ -25,6 +25,7 @@ test("every followed dispatch finds its run without relying on the answer", () =
     "autofix-generated-conflicts.yml",
     "deploy-outlook-addin.yml",
     "marketing-screenshots-update.yml",
+    "release-npm-catch-up.yml",
   ]);
   for (const { name, text } of followers) {
     expect(text, name).toContain("return_run_details: true");

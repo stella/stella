@@ -128,8 +128,8 @@
       "healthDelayed": "Delayed",
       "healthDisabled": "Switched off",
       "healthSnapshot": "Fixed snapshot",
-      "healthStalled": "Stalled",
-      "healthUnknown": "Never run",
+      "healthStalled": "Not updating",
+      "healthUnknown": "Not loaded yet",
       "inPreparation": "In preparation",
       "lastSync": "Last sync",
       "notCountedYet": "Not counted yet",
@@ -176,6 +176,15 @@
       "countryMismatch": "Filters removed because they do not belong to {country}: {filters}.",
       "remove": "Remove filter {filter}",
       "showInCountry": "Show {filter} in {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Case law updates switched off",
+      "moreSourcesBehind": "{count, plural, one {and # more source} other {and # more sources}}",
+      "snapshot": "Case law from a fixed snapshot",
+      "sourcesBehind": "Sources not up to date",
+      "unknown": "Case law update time unknown",
+      "updated": "Case law updated {time}"
     },
     "languages": {
       "count": "{count, plural, one {# language} other {# languages}}",
@@ -336,8 +345,6 @@
       "abstract": "Abstract",
       "appealReviews": {
         "conflict": "The review evidence is incomplete or conflicting. The review outcome requires verification.",
-        "corpusOnly": "No decision reviewing this decision was found in the available corpus. This does not establish that no appeal exists.",
-        "noneFound": "No reviewing decision found",
         "overturned": "Overturned",
         "partly": "Partly overturned",
         "reviewedBy": "Reviewing decisions",

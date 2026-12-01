@@ -1,6 +1,10 @@
 import { Result } from "better-result";
 
 import { MAX_TRANSCRIPTION_AUDIO_SECONDS } from "@stll/api-contract/transcription";
+import {
+  DEFAULT_DICTATION_CITATION_FORM,
+  writeDictationCitations,
+} from "@stll/transcript/citations";
 
 import type { ChatEditorController } from "@/components/chat-editor-provider";
 import { composerText } from "@/components/chat-editor-source";
@@ -176,7 +180,16 @@ export const transcribeDictationAudio = async ({
   if (text === "") {
     return { type: "silent" };
   }
-  return { type: "text", text };
+  // Dictated legal citations are written in the browser's languages, as the
+  // apps write them in the speaker's.
+  return {
+    type: "text",
+    text: writeDictationCitations({
+      text,
+      form: DEFAULT_DICTATION_CITATION_FORM,
+      tags: navigator.languages,
+    }),
+  };
 };
 
 export const acquireAndStartRecording = async ({

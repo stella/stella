@@ -83,7 +83,8 @@ function documentIdentityMark(
             }
             className={cn(
               "max-w-full overflow-hidden",
-              abbreviation.length > 4 && "px-0.5 text-[9px] tracking-normal",
+              abbreviation.length > 4 &&
+                "px-0.5 text-[9px] leading-[inherit] tracking-normal",
             )}
           />
         </span>
@@ -116,7 +117,7 @@ function referenceLabelMark(
   return (
     <span
       className={cn(
-        "@container/document-identity inline-flex max-w-full shrink-0 items-center justify-center font-mono leading-4 font-semibold tabular-nums",
+        "@container/document-identity inline-flex max-w-full shrink-0 items-center justify-center font-mono font-semibold tabular-nums",
         labels.short.length > 7 ? "text-[9px]" : "text-[10px]",
       )}
       style={{ width: `${labels.long.length + 0.25}ch` }}

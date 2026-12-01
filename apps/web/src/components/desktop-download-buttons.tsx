@@ -1,3 +1,5 @@
+import type { ReactNode } from "react";
+
 import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
@@ -12,57 +14,79 @@ import {
   WINDOWS_EXE_URL,
 } from "@/lib/desktop-downloads";
 
+/**
+ * - `stack` (default): the download for this computer, the other platform's
+ *   link under it, for a step of its own (onboarding).
+ * - `inline`: the other platform's link, then the download, as bare items
+ *   for a row's actions (`ListItemActions`), which lays them out and wraps
+ *   them with the row's other actions.
+ */
+type DesktopDownloadButtonsLayout = "stack" | "inline";
+
 type DesktopDownloadButtonsProps = {
   platform: DesktopPlatform;
-  size?: "default" | "lg";
+  size?: "sm" | "default" | "lg";
+  layout?: DesktopDownloadButtonsLayout;
 };
 
 export const DesktopDownloadButtons = ({
+  layout = "stack",
   platform,
   size = "default",
 }: DesktopDownloadButtonsProps) => {
   const t = useTranslations();
-  const primaryClass = cn(buttonVariants({ size }), "w-full sm:w-fit");
+  const fitClass = layout === "stack" ? "w-full sm:w-fit" : undefined;
+  const primaryClass = cn(buttonVariants({ size }), fitClass);
   const outlineClass = cn(
     buttonVariants({ size, variant: "outline" }),
-    "w-full sm:w-fit",
+    fitClass,
   );
-  const secondaryClass =
-    "text-muted-foreground hover:text-foreground w-fit text-sm underline-offset-2 hover:underline";
+  const secondaryClass = cn(
+    "text-muted-foreground hover:text-foreground w-fit underline-offset-2 hover:underline",
+    layout === "inline" ? "text-xs" : "text-sm",
+  );
+
+  // Inline, the link to the other platform reads first and the download for
+  // this computer ends the row, where a row's control sits.
+  const lay = (primary: ReactNode, secondary: ReactNode) =>
+    layout === "inline" ? (
+      <>
+        {secondary}
+        {primary}
+      </>
+    ) : (
+      <div className="flex flex-col items-start gap-2">
+        {primary}
+        {secondary}
+      </div>
+    );
 
   if (platform === "mac") {
-    return (
-      <div className="flex flex-col items-start gap-2">
-        <a className={primaryClass} href={sanitizeHref(MACOS_DMG_URL)}>
-          <DownloadIcon />
-          {t("settings.account.desktopDownloadMac")}
-        </a>
-        <a className={secondaryClass} href={sanitizeHref(WINDOWS_EXE_URL)}>
-          {t("settings.account.desktopDownloadOtherMac")}
-        </a>
-      </div>
+    return lay(
+      <a className={primaryClass} href={sanitizeHref(MACOS_DMG_URL)}>
+        <DownloadIcon />
+        {t("settings.account.desktopDownloadMac")}
+      </a>,
+      <a className={secondaryClass} href={sanitizeHref(WINDOWS_EXE_URL)}>
+        {t("settings.account.desktopDownloadOtherMac")}
+      </a>,
     );
   }
 
   if (platform === "windows") {
-    return (
-      <div className="flex flex-col items-start gap-2">
-        <a className={primaryClass} href={sanitizeHref(WINDOWS_EXE_URL)}>
-          <DownloadIcon />
-          {t("settings.account.desktopDownloadWindows")}
-        </a>
-        <a
-          className={secondaryClass}
-          href={sanitizeHref(WINDOWS_ARM64_EXE_URL)}
-        >
-          {t("settings.account.desktopDownloadWindowsArm")}
-        </a>
-      </div>
+    return lay(
+      <a className={primaryClass} href={sanitizeHref(WINDOWS_EXE_URL)}>
+        <DownloadIcon />
+        {t("settings.account.desktopDownloadWindows")}
+      </a>,
+      <a className={secondaryClass} href={sanitizeHref(WINDOWS_ARM64_EXE_URL)}>
+        {t("settings.account.desktopDownloadWindowsArm")}
+      </a>,
     );
   }
 
-  return (
-    <div className="flex flex-col items-start gap-2 sm:flex-row">
+  const both = (
+    <>
       <a className={primaryClass} href={sanitizeHref(WINDOWS_EXE_URL)}>
         <DownloadIcon />
         {t("settings.account.desktopDownloadWindows")}
@@ -71,6 +95,11 @@ export const DesktopDownloadButtons = ({
         <DownloadIcon />
         {t("settings.account.desktopDownloadMac")}
       </a>
-    </div>
+    </>
+  );
+  return layout === "inline" ? (
+    both
+  ) : (
+    <div className="flex flex-col items-start gap-2 sm:flex-row">{both}</div>
   );
 };

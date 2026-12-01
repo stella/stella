@@ -1,3 +1,10 @@
+// parser-output-unchanged: [at-findok] extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: extracted pure adapter runtime, PL, and AT-RIS modules into @stll/case-law-adapters; parsed output is unchanged.
+// parser-output-unchanged: diagnostics and pure helper imports moved to @stll/case-law-ingestion-core; parser output unchanged.
+// parser-output-unchanged: imports moved to @stll/case-law-ingestion-core; runtime behavior unchanged.
+// parser-output-unchanged: jurisdiction parser imports moved to @stll/case-law-parsers.
+// parser-output-unchanged: imports moved unchanged to @stll/case-law-parsers.
+// parser-output-unchanged: sections-from-ast moved verbatim to @stll/legal-ast without behavior changes.
 // parser-output-unchanged: [at-findok] migrated publisher transport to readAtFindok/readPublisher; served response parsing is unchanged.
 // parser-output-unchanged: source-fields-at: Inventory targets describe already retained source values without changing parsed decisions.
 // parser-output-unchanged: source-exclusion-contract: Publisher schemas, raw retention and coverage checks do not change parsed decision projections.
@@ -7,34 +14,61 @@
 // parser-output-unchanged: imports ingestion bindings directly from their existing owner.
 import { panic, Result, TaggedError } from "better-result";
 
+import { buildPlainTextItem } from "@stll/case-law-adapters/item-build";
+import {
+  PublisherPageError,
+  validatePublisherPage,
+} from "@stll/case-law-adapters/publisher-page";
+import { unreadPublisherError } from "@stll/case-law-adapters/publisher-read";
+import { adapterCatch } from "@stll/case-law-adapters/utils";
+import { ADAPTER_MANIFESTS } from "@stll/case-law-ingestion-core/adapter-manifest";
+import {
+  ADAPTER_KEYS,
+  ADAPTER_TIMEOUT,
+  PARSER_VERSIONS,
+} from "@stll/case-law-ingestion-core/case-law-consts";
+import { getIngestionDiagnosticsSink } from "@stll/case-law-ingestion-core/ingestion-diagnostics-sink";
+import {
+  defineSourceAdapter,
+  EMPTY_AST,
+  encodeSourceRawEnvelope,
+  excludedSourceSurface,
+  isPersistableSourceDocumentId,
+  PUBLISHER_REQUEST,
+  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
+  sourceTotalRead,
+  storedSourceSurface,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import type {
+  IngestionResult,
+  ReconciliationBuildOutcome,
+  ReconciliationSlicePage,
+  ReconciliationSlicePageOptions,
+  SourceAdapter,
+  SourceFieldDisposition,
+  SourceRawParts,
+  SourceSurfaceCensus,
+  SourceSurfaceDisposition,
+  SyncPage,
+} from "@stll/case-law-ingestion-core/ingestion-types";
+import { plainTextIngestionResult } from "@stll/case-law-ingestion-core/plain-text-assembly";
+import {
+  listFindokDocumentFields,
+  parseFindokDecisionXml,
+  parseFindokHeadnoteXml,
+} from "@stll/case-law-parsers/at-findok";
+import { AST_CONTENT_LOST } from "@stll/case-law-parsers/validate-ast";
 import { classifyFailure } from "@stll/errors";
+import { sectionsFromAst } from "@stll/legal-ast/sections-from-ast";
 // parser-output-unchanged: SHA-256 ownership changes preserve input bytes, serialization and update order, so stored hashes and parser output remain identical.
 import { sha256Hex as hashContent } from "@stll/sha256/bun";
 import { parsePlainDate, Temporal } from "@stll/time";
 import { isUuid } from "@stll/uuid-codec";
 
 import {
-  ADAPTER_KEYS,
-  ADAPTER_TIMEOUT,
-  PARSER_VERSIONS,
-} from "@/api/handlers/case-law/consts";
-import {
   FINDOK_REQUEST_INTERVAL_MS,
   readAtFindok,
 } from "@/api/handlers/case-law/ingestion/adapters/at-findok-throttle";
-import { buildPlainTextItem } from "@/api/handlers/case-law/ingestion/adapters/item-build";
-import {
-  PublisherPageError,
-  validatePublisherPage,
-} from "@/api/handlers/case-law/ingestion/adapters/publisher-page";
-import { unreadPublisherError } from "@/api/handlers/case-law/ingestion/adapters/publisher-read";
-import { adapterCatch } from "@/api/handlers/case-law/ingestion/adapters/utils";
-import {
-  listFindokDocumentFields,
-  parseFindokDecisionXml,
-  parseFindokHeadnoteXml,
-} from "@/api/handlers/case-law/ingestion/parsers/at-findok";
-import { sectionsFromAst } from "@/api/handlers/case-law/ingestion/sections-from-ast";
 import {
   absentDecisionTextFields,
   absentTextField,
@@ -47,41 +81,7 @@ import { toPlainText } from "@/api/lib/case-law/plain-text";
 import { DocxArchiveError, loadDocxArchive } from "@/api/lib/docx-archive";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { errorTag } from "@/api/lib/errors/utils";
-import { ADAPTER_MANIFESTS } from "@/api/lib/legal-search/adapter-manifest";
-import {
-  defineSourceAdapter,
-  EMPTY_AST,
-  encodeSourceRawEnvelope,
-  excludedSourceSurface,
-  isPersistableSourceDocumentId,
-  PUBLISHER_REQUEST,
-  SOURCE_RAW_ENVELOPE_CONTENT_TYPE,
-  sourceTotalRead,
-  storedSourceSurface,
-} from "@/api/lib/legal-search/ingestion-types";
-import type {
-  IngestionResult,
-  ReconciliationBuildOutcome,
-  ReconciliationSlicePage,
-  ReconciliationSlicePageOptions,
-  SourceAdapter,
-  SourceFieldDisposition,
-  SourceRawParts,
-  SourceSurfaceCensus,
-  SourceSurfaceDisposition,
-  SyncPage,
-} from "@/api/lib/legal-search/ingestion-types";
-import { AST_CONTENT_LOST } from "@/api/lib/legal-search/parsers/validate-ast";
-import { plainTextIngestionResult } from "@/api/lib/legal-search/plain-text-assembly";
-import { failureSink } from "@/api/lib/observability/failure";
-import { logger } from "@/api/lib/observability/logger";
-import { observeFailure } from "@/api/lib/observability/observe-failure";
 import { isRecord } from "@/api/lib/type-guards";
-
-const itemBuildFailed = failureSink({
-  event: "case_law.ingestion.item_build_failed",
-  expected: [],
-});
 
 const FINDOK_ORIGIN = "https://findok.bmf.gv.at";
 const IWG_ROOT = `${FINDOK_ORIGIN}/findok/iwg`;
@@ -986,7 +986,7 @@ export const assembleAtFindokDecision = (
   }
   const parsed = parseResult.value;
   if (parsed.textFidelity !== undefined) {
-    logger.error(AST_CONTENT_LOST, {
+    getIngestionDiagnosticsSink().error(AST_CONTENT_LOST, {
       parser: ADAPTER_KEYS.AT_FINDOK,
       caseNumber: item.gz,
       language: LANGUAGE,
@@ -1490,10 +1490,10 @@ const buildFindokPageItems = async ({
           ) {
             throw attempt.error;
           }
-          observeFailure(
+          getIngestionDiagnosticsSink().observeFailure(
             classifyFailure(attempt.error, "upstream_unavailable"),
             {
-              sink: itemBuildFailed,
+              event: "case_law.ingestion.item_build_failed",
               ctx: {
                 adapterKey: ADAPTER_KEYS.AT_FINDOK,
                 documentId: item.dokumentId,

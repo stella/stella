@@ -84,6 +84,22 @@ export const invoiceListMoneyResponse = v.looseObject({
     }),
   ),
 });
+const advanceDeduction = v.looseObject({
+  amount: moneySchema,
+  buckets: v.array(
+    v.looseObject({
+      netAmountMinor: moneySchema,
+      vatAmountMinor: moneySchema,
+      grossAmountMinor: moneySchema,
+    }),
+  ),
+});
+const deductibleAdvance = v.looseObject({
+  totalAmount: moneySchema,
+  paidAmount: moneySchema,
+  deductedAmount: moneySchema,
+  deductibleAmount: moneySchema,
+});
 export const invoiceDetailMoneyResponse = v.looseObject({
   ...invoiceAmounts,
   netAmount: moneySchema,
@@ -92,6 +108,13 @@ export const invoiceDetailMoneyResponse = v.looseObject({
   timeEntries: v.array(invoiceTime),
   expenses: v.array(invoiceExpense),
   lines: v.array(invoiceLine),
+  advanceDeductions: v.array(advanceDeduction),
+  deductibleAdvances: v.looseObject({
+    rows: v.optional(v.array(deductibleAdvance)),
+  }),
+  deductedBy: v.looseObject({
+    rows: v.optional(v.array(v.looseObject({ amount: moneySchema }))),
+  }),
   totals,
   payments: v.array(payment),
 });

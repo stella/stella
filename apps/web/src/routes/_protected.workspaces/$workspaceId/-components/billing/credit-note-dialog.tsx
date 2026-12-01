@@ -1,0 +1,326 @@
+import { useId, useState } from "react";
+
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "@tanstack/react-router";
+import { useTranslations } from "use-intl";
+
+import { INVOICE_LINE_CREDIT_TYPES } from "@stll/api-contract";
+import { EMPTY_LOCALE_INPUT_TEXT, localeInputText } from "@stll/money";
+import { Button } from "@stll/ui/button";
+import {
+  Dialog,
+  DialogDescription,
+  DialogFooter,
+  DialogFormState,
+  DialogHeader,
+  DialogPopup,
+  DialogTitle,
+} from "@stll/ui/dialog";
+import { useIsMounted } from "@stll/ui/effects";
+import { Input } from "@stll/ui/input";
+import {
+  Select,
+  SelectItem,
+  SelectPopup,
+  SelectTrigger,
+  SelectValue,
+} from "@stll/ui/select";
+
+import { formatCurrencyAmount } from "@/components/billing/format-currency";
+import { useFormattingLocale } from "@/i18n/formatting-context";
+import type { TranslationKey } from "@/i18n/types";
+import { api } from "@/lib/api";
+import { invokeCapability } from "@/lib/capabilities/capability-request";
+import { unwrapApiResponse } from "@/lib/errors/api";
+import { notifyUserError } from "@/lib/errors/user-toast";
+import { useIdempotentSubmit } from "@/lib/idempotency/use-idempotent-submit";
+import { localISODate } from "@/lib/local-iso-date";
+import { toSafeId } from "@/lib/safe-id";
+import { resourceMutation } from "@/lib/workspace-realtime";
+import { invoicesKeys } from "@/lib/workspaces/queries/invoices";
+
+import {
+  choiceFor,
+  type CreditAmountProblem,
+  type CreditLineInput,
+  creditLinesOf,
+  isCreditableLine,
+  type LineCreditChoice,
+  NO_LINE_CREDIT,
+} from "./credit-note-dialog.logic";
+
+/** The draft a dialog opens once it is created. */
+type CreatedInvoice = { id: string };
+
+type CreateInvoiceBody = Parameters<ReturnType<typeof api.invoices>["put"]>[0];
+
+type CreditedInvoice = {
+  id: string;
+  currency: string;
+  lines: readonly {
+    id: string;
+    description: string;
+    netAmount: number;
+    releasedAt: string | null;
+    creditedById: string | null;
+  }[];
+};
+
+const CHOICE_LABELS = {
+  full: "billing.invoices.credit.full",
+  amount: "billing.invoices.credit.amount",
+  none: "billing.invoices.credit.none",
+} as const satisfies Record<LineCreditChoice["type"], TranslationKey>;
+
+const PROBLEM_LABELS = {
+  invalid_format: "billing.invalidNumberFormat",
+  not_positive: "billing.amountMustBePositive",
+  more_than_line: "billing.invoices.credit.amountTooHigh",
+} as const satisfies Record<CreditAmountProblem, TranslationKey>;
+
+type CreditNoteDialogProps = {
+  invoice: CreditedInvoice;
+  workspaceId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+};
+
+/**
+ * Starts a draft credit note for an issued invoice: each line credited in
+ * full, by an amount, or not at all. The draft opens for review; issuing it
+ * makes the work its full lines billed billable again.
+ */
+export const CreditNoteDialog = ({
+  open,
+  onOpenChange,
+  ...props
+}: CreditNoteDialogProps) => (
+  <Dialog onOpenChange={onOpenChange} open={open}>
+    <DialogPopup className="max-w-lg">
+      {open && (
+        <CreditNoteForm {...props} onClose={() => onOpenChange(false)} />
+      )}
+    </DialogPopup>
+  </Dialog>
+);
+
+const CreditNoteForm = ({
+  invoice,
+  workspaceId,
+  onClose,
+}: Omit<CreditNoteDialogProps, "open" | "onOpenChange"> & {
+  onClose: () => void;
+}) => {
+  const t = useTranslations();
+  const locale = useFormattingLocale();
+  const navigate = useNavigate();
+  const isMounted = useIsMounted();
+  // Each line's controls are named by their action and the line they act on.
+  const labelIds = useId();
+  const creditLabelId = `${labelIds}-credit`;
+  const amountLabelId = `${labelIds}-amount`;
+  const queryClient = useQueryClient();
+  const submit = useIdempotentSubmit();
+  const [choices, setChoices] = useState<ReadonlyMap<string, LineCreditChoice>>(
+    new Map(),
+  );
+  const lines = invoice.lines.filter(isCreditableLine);
+  const result = creditLinesOf({
+    lines,
+    choices,
+    currency: invoice.currency,
+    locale,
+  });
+  const choose = (lineId: string, choice: LineCreditChoice) =>
+    setChoices((current) => new Map(current).set(lineId, choice));
+
+  const createCreditNote = resourceMutation({
+    mutation: "createCreditNote",
+    queryClient,
+    mutationFn: async (variables: {
+      workspaceId: string;
+      creditLines: readonly CreditLineInput[];
+    }): Promise<CreatedInvoice> => {
+      const body = {
+        documentType: "credit_note",
+        originalInvoiceId: toSafeId<"invoice">(invoice.id),
+        invoiceDate: localISODate(),
+        currency: invoice.currency,
+        timeEntryIds: [],
+        creditLines: variables.creditLines.map((line) => ({
+          ...line,
+          lineId: toSafeId<"invoiceLine">(line.lineId),
+        })),
+      } satisfies CreateInvoiceBody;
+      return unwrapApiResponse(
+        await submit.run({
+          operation: `invoices.${workspaceId}.credit.${invoice.id}`,
+          body,
+          send: async (payload, replay) =>
+            await invokeCapability("invoices.create", async (request) =>
+              api
+                .invoices({
+                  workspaceId: toSafeId<"workspace">(variables.workspaceId),
+                })
+                .put(payload, {
+                  ...request,
+                  headers: {
+                    "Idempotency-Key": replay.headers["Idempotency-Key"],
+                    ...request.headers,
+                  },
+                }),
+            ),
+        }),
+      );
+    },
+  });
+  const create = useMutation({
+    mutationFn: createCreditNote,
+    onSuccess: async (created) => {
+      await queryClient.invalidateQueries({
+        queryKey: invoicesKeys.all(workspaceId),
+      });
+      // A dialog dismissed while the draft was created leaves the page as it is.
+      if (!isMounted()) {
+        return;
+      }
+      onClose();
+      await navigate({
+        to: "/workspaces/$workspaceId/invoices/$invoiceId",
+        params: { workspaceId, invoiceId: created.id },
+      });
+    },
+    onError: (error) => notifyUserError(error, t("billing.failedToSave")),
+  });
+
+  return (
+    <>
+      <DialogFormState
+        dirty={choices.size > 0}
+        onDiscard={() => setChoices(new Map())}
+      />
+      <DialogHeader>
+        <DialogTitle>{t("billing.invoices.issueCreditNote")}</DialogTitle>
+        <DialogDescription>
+          {t("billing.invoices.credit.description")}
+        </DialogDescription>
+      </DialogHeader>
+      <span className="sr-only" id={creditLabelId}>
+        {t("billing.invoices.issueCreditNote")}
+      </span>
+      <span className="sr-only" id={amountLabelId}>
+        {t("billing.amount")} ({invoice.currency})
+      </span>
+      <ul className="mx-6 mb-6 flex flex-col divide-y rounded-lg border">
+        {lines.map((line) => {
+          const descriptionId = `${labelIds}-${line.id}`;
+          const creditLabelledBy = [creditLabelId, descriptionId].join(" ");
+          const amountLabelledBy = [amountLabelId, descriptionId].join(" ");
+          const choice = choiceFor(choices, line.id);
+          const problem =
+            result.type === "invalid" && result.lineId === line.id
+              ? result.problem
+              : null;
+          return (
+            <li className="flex flex-col gap-2 px-3 py-2" key={line.id}>
+              <div className="flex items-start justify-between gap-3">
+                <span
+                  className="min-w-0 text-sm wrap-break-word"
+                  dir="auto"
+                  id={descriptionId}
+                >
+                  {line.description}
+                </span>
+                <span className="text-muted-foreground shrink-0 text-sm tabular-nums">
+                  {formatCurrencyAmount(line.netAmount, invoice.currency)}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <Select
+                  onValueChange={(selected) => {
+                    if (selected === NO_LINE_CREDIT) {
+                      choose(line.id, { type: NO_LINE_CREDIT });
+                      return;
+                    }
+                    const type = INVOICE_LINE_CREDIT_TYPES.find(
+                      (candidate) => candidate === selected,
+                    );
+                    if (type === "amount") {
+                      choose(line.id, { type, input: EMPTY_LOCALE_INPUT_TEXT });
+                    } else if (type !== undefined) {
+                      choose(line.id, { type });
+                    }
+                  }}
+                  value={choice.type}
+                >
+                  <SelectTrigger aria-labelledby={creditLabelledBy} size="sm">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {INVOICE_LINE_CREDIT_TYPES.map((type) => (
+                      <SelectItem key={type} value={type}>
+                        {t(CHOICE_LABELS[type])}
+                      </SelectItem>
+                    ))}
+                    <SelectItem value={NO_LINE_CREDIT}>
+                      {t(CHOICE_LABELS[NO_LINE_CREDIT])}
+                    </SelectItem>
+                  </SelectPopup>
+                </Select>
+                {choice.type === "amount" && (
+                  <Input
+                    aria-invalid={problem !== null}
+                    aria-labelledby={amountLabelledBy}
+                    className="w-32"
+                    dir="ltr"
+                    inputMode="decimal"
+                    onChange={(event) =>
+                      choose(line.id, {
+                        type: "amount",
+                        input: localeInputText(event.currentTarget),
+                      })
+                    }
+                    value={choice.input}
+                  />
+                )}
+              </div>
+              {problem !== null &&
+                choice.type === "amount" &&
+                choice.input !== "" && (
+                  <p className="text-destructive text-xs">
+                    {t(PROBLEM_LABELS[problem], {
+                      amount: formatCurrencyAmount(
+                        Math.abs(line.netAmount),
+                        invoice.currency,
+                      ),
+                    })}
+                  </p>
+                )}
+            </li>
+          );
+        })}
+      </ul>
+      <DialogFooter>
+        <Button onClick={onClose} size="sm" variant="ghost">
+          {t("common.cancel")}
+        </Button>
+        <Button
+          disabled={result.type !== "ok" || create.isPending}
+          disabledReason={
+            create.isPending
+              ? t("common.loading")
+              : t("billing.invoices.credit.chooseLine")
+          }
+          onClick={() => {
+            if (result.type === "ok") {
+              create.mutate({ workspaceId, creditLines: result.creditLines });
+            }
+          }}
+          size="sm"
+        >
+          {t("billing.invoices.credit.create")}
+        </Button>
+      </DialogFooter>
+    </>
+  );
+};

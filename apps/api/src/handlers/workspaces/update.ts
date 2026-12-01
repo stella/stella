@@ -292,12 +292,12 @@ const checkStewardshipChange = ({
     body.confirmWidening !== true
   ) {
     return {
-      ok: false as const,
-      status: 409 as const,
+      ok: false,
+      status: 409,
       code: MATTER_VISIBILITY_WIDENING_UNCONFIRMED_CODE,
       message:
         "This shows the matter to people who cannot see it now. Confirm the change to apply it.",
-    };
+    } as const;
   }
   return null;
 };
@@ -579,21 +579,26 @@ export const updateWorkspaceHandler = async function* ({
       (body.clientId !== undefined && row.storedVisibility === null
         ? workspace.visibility
         : undefined);
+    const values = {
+      ...pickDefined(body, [
+        "name",
+        "clientId",
+        "reference",
+        "billingReference",
+        "billingNarrativeLanguage",
+        "color",
+        "documentNamingEnabled",
+        "leadUserId",
+      ]),
+      ...(visibility === undefined ? {} : { visibility }),
+    };
+    // A body that names no writable field leaves the matter as it is.
+    if (Object.keys(values).length === 0) {
+      return { ok: true as const };
+    }
     const updated = await tx
       .update(workspaces)
-      .set({
-        ...pickDefined(body, [
-          "name",
-          "clientId",
-          "reference",
-          "billingReference",
-          "billingNarrativeLanguage",
-          "color",
-          "documentNamingEnabled",
-          "leadUserId",
-        ]),
-        ...(visibility === undefined ? {} : { visibility }),
-      })
+      .set(values)
       .where(and(...conditions))
       .returning({ id: workspaces.id });
 

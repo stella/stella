@@ -125,11 +125,11 @@
       "description": "Kolik judikatury korpus obsahuje podle států a soudů a jak aktuální je každý zdroj.",
       "generatedAt": "Údaje k {date}",
       "healthCurrent": "Aktuální",
-      "healthDelayed": "Se zpožděním",
+      "healthDelayed": "Zpožděno",
       "healthDisabled": "Vypnuto",
-      "healthSnapshot": "Pevný snímek",
-      "healthStalled": "Bez postupu",
-      "healthUnknown": "Zatím nespuštěno",
+      "healthSnapshot": "Jednorázový snímek",
+      "healthStalled": "Neaktualizuje se",
+      "healthUnknown": "Zatím nenačteno",
       "inPreparation": "Připravuje se",
       "lastSync": "Poslední synchronizace",
       "notCountedYet": "Zatím nespočítáno",
@@ -176,6 +176,15 @@
       "countryMismatch": "Filtry byly odebrány, protože nepatří do země {country}: {filters}.",
       "remove": "Odebrat filtr {filter}",
       "showInCountry": "Zobrazit {filter} pro zemi {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Aktualizace judikatury jsou vypnuté",
+      "moreSourcesBehind": "{count, plural, one {a # další zdroj} few {a # další zdroje} many {a # dalšího zdroje} other {a # dalších zdrojů}}",
+      "snapshot": "Judikatura z jednorázového snímku",
+      "sourcesBehind": "Neaktuální zdroje",
+      "unknown": "Čas aktualizace judikatury není znám",
+      "updated": "Judikatura aktualizována {time}"
     },
     "languages": {
       "count": "{count, plural, one {# jazyk} few {# jazyky} other {# jazyků} many {# jazyka}}",
@@ -336,8 +345,6 @@
       "abstract": "Abstrakt",
       "appealReviews": {
         "conflict": "Podklady k přezkumu jsou neúplné nebo rozporné. Výsledek přezkumu je třeba ověřit.",
-        "corpusOnly": "V dostupném korpusu nebylo nalezeno rozhodnutí přezkoumávající toto rozhodnutí. To neznamená, že opravný prostředek neexistuje.",
-        "noneFound": "Přezkumné rozhodnutí nenalezeno",
         "overturned": "Zrušeno nebo změněno",
         "partly": "Částečně zrušeno",
         "reviewedBy": "Přezkoumávající rozhodnutí",

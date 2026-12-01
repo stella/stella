@@ -3,6 +3,8 @@
  * it made and the answer it gave. Pure, so the scoring itself is tested.
  */
 
+import type { JsonValue } from "@/api/lib/json-value";
+
 import type { GraphEvalTask } from "./graph-tools-case";
 
 export const GRAPH_TOOL_NAMES = {
@@ -14,11 +16,11 @@ export const GRAPH_TOOL_NAMES = {
 export type GraphToolCall = {
   name: string;
   /** The raw arguments the model sent, kept whole: the case is synthetic. */
-  input: unknown;
+  input: JsonValue;
   /** Null when the handler's schema accepted the call; else its issues. */
-  rejected: readonly string[] | null;
+  rejected: string[] | null;
   /** Node ids the call's result named, which later calls may use. */
-  returnedIds: readonly string[];
+  returnedIds: string[];
 };
 
 export type GraphRunScore = {

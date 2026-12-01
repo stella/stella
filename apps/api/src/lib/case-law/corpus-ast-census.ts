@@ -10,6 +10,7 @@ import {
   type Block,
   persistedDocumentAstSchema,
 } from "@stll/legal-ast/document-ast";
+import { emptyAstSchema } from "@stll/legal-ast/document-types";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
 import { setSharedStatementTimeout } from "@/api/db/shared-pool-timeouts";
@@ -25,7 +26,6 @@ import {
   prefetchCorpusTombstones,
 } from "@/api/lib/legal-search/corpus-tombstones";
 import type { CorpusTombstoneReader } from "@/api/lib/legal-search/corpus-tombstones";
-import { emptyAstSchema } from "@/api/lib/legal-search/document-types";
 import {
   COURT_PARAGRAPH_NUMBERING_CONVENTIONS,
   type CourtParagraphReader,
@@ -88,7 +88,7 @@ const declaredReader = (adapterKey: string): CourtParagraphReader | null =>
   DECLARED_READERS.get(adapterKey) ?? null;
 
 /** Count one valid stored decision's paragraph numbering. */
-export const countParagraphNumbering = (
+const countParagraphNumbering = (
   counts: CorpusParagraphNumberingCounts,
   blocks: readonly Block[],
 ): void => {

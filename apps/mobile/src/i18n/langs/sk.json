@@ -81,6 +81,12 @@
     "documentOpen": "Otvoriť",
     "documentPreparing": "Vytvára sa dokument",
     "documentReady": "Dokument je pripravený",
+    "draftCheck": {
+      "failed": "Automatická kontrola podľa podkladov neprebehla. Pred použitím koncept skontrolujte.",
+      "needsUser": "Skontrolované podľa podkladov. {count, plural, one {# bod čaká na vaše rozhodnutie.} few {# body čakajú na vaše rozhodnutie.} many {# bodu čaká na vaše rozhodnutie.} other {# bodov čaká na vaše rozhodnutie.}}",
+      "passed": "Skontrolované podľa podkladov",
+      "revised": "Skontrolované podľa podkladov. Opravená verzia nasleduje."
+    },
     "edit": {
       "action": "Upraviť",
       "cancel": "Zrušiť",
@@ -903,6 +909,8 @@
     "deleteAccountHint": "Otvorí váš účet na webe, kde ho môžete odstrániť aj so všetkým, čo je vaše.",
     "dictationBuiltInMicrophone": "Vždy používať mikrofón iPhonu",
     "dictationBuiltInMicrophoneHint": "Nahráva mikrofónom iPhonu, aj keď sú pripojené slúchadlá AirPods alebo auto, takže hrajú ďalej v plnej kvalite a neprepnú sa do režimu hovoru.",
+    "dictationCitations": "Formátovať právne citácie",
+    "dictationCitationsHint": "Citácie nadiktované po česky alebo po slovensky sa zapíšu ako v predpisoch: z „paragraf dva odsek jeden písmeno a“ bude „§ 2 ods. 1 písm. a)“.",
     "dictationCleanup": "Upraviť pomocou AI",
     "dictationCleanupHint": "Opraví chyby rozpoznávania a vyslovené formátovanie, napríklad „nový riadok“. Len text, nie zvuk, ide cez stella k poskytovateľovi AI vašej organizácie; stella ho neukladá.",
     "dictationLearnedDelete": "Vymazať, čo sa stella naučila",

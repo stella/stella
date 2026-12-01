@@ -1,12 +1,13 @@
 {
   "vocabulary": {
-    "protocol": 8,
+    "protocol": 9,
     "maxLineBytes": 8388608,
     "maxHeldRuns": 1000,
     "hostMessageTypes": [
       "hello",
       "harness.probe",
       "run.start",
+      "completion.start",
       "run.input",
       "run.approval",
       "run.answer",
@@ -265,6 +266,62 @@
           "token": "run-token-1",
           "expiresAt": "2026-10-28T12:00:00.000Z"
         }
+      },
+      {
+        "type": "completion.start",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000003",
+        "harness": "claude-code",
+        "executable": "/data/harness/claude-code/2.1.333/claude",
+        "configDir": "/data/harness-home/claude-code",
+        "launch": {
+          "configOverrides": [],
+          "environment": {},
+          "removedEnvironment": [],
+          "clientName": null,
+          "processGrant": false
+        },
+        "model": "sonnet",
+        "reasoningEffort": "low",
+        "instructions": "Answer with the JSON the schema describes and nothing else.",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Suggest a title for the warehouse lease renewal thread."
+          }
+        ],
+        "outputSchema": {
+          "type": "object",
+          "properties": {
+            "title": {
+              "type": "string"
+            }
+          },
+          "required": ["title"],
+          "additionalProperties": false
+        }
+      },
+      {
+        "type": "completion.start",
+        "runId": "0192f3a0-6b1c-7d2e-8f30-000000000004",
+        "harness": "codex",
+        "executable": "/data/harness/codex/0.172.0/codex",
+        "configDir": "/data/harness-home/codex",
+        "launch": {
+          "configOverrides": [],
+          "environment": {},
+          "removedEnvironment": [],
+          "clientName": null,
+          "processGrant": false
+        },
+        "model": "gpt-test",
+        "reasoningEffort": null,
+        "instructions": "",
+        "messages": [
+          {
+            "role": "user",
+            "content": "Name the parties to the lease."
+          }
+        ]
       },
       {
         "type": "run.input",
@@ -647,6 +704,16 @@
       {
         "name": "site grants without a revision",
         "line": "{\"type\":\"run.site_grants\",\"runId\":\"0b6f5c8e-2d3a-4f1b-9c7e-5a4d3b2c1e0f\",\"origins\":[]}",
+        "reason": "invalid"
+      },
+      {
+        "name": "completion.start without messages",
+        "line": "{\"type\": \"completion.start\", \"runId\": \"0192f3a0-6b1c-7d2e-8f30-000000000003\", \"harness\": \"claude-code\", \"executable\": \"/data/harness/claude-code/2.1.333/claude\", \"configDir\": \"/data/harness-home/claude-code\", \"launch\": {\"configOverrides\": [], \"environment\": {}, \"removedEnvironment\": [], \"clientName\": null, \"processGrant\": false}, \"model\": \"sonnet\", \"reasoningEffort\": \"low\", \"instructions\": \"Answer with the JSON the schema describes and nothing else.\", \"messages\": [], \"outputSchema\": {\"type\": \"object\", \"properties\": {\"title\": {\"type\": \"string\"}}, \"required\": [\"title\"], \"additionalProperties\": false}}",
+        "reason": "invalid"
+      },
+      {
+        "name": "completion.start with an MCP binding",
+        "line": "{\"type\": \"completion.start\", \"runId\": \"0192f3a0-6b1c-7d2e-8f30-000000000003\", \"harness\": \"claude-code\", \"executable\": \"/data/harness/claude-code/2.1.333/claude\", \"configDir\": \"/data/harness-home/claude-code\", \"launch\": {\"configOverrides\": [], \"environment\": {}, \"removedEnvironment\": [], \"clientName\": null, \"processGrant\": false}, \"model\": \"sonnet\", \"reasoningEffort\": \"low\", \"instructions\": \"Answer with the JSON the schema describes and nothing else.\", \"messages\": [{\"role\": \"user\", \"content\": \"Suggest a title for the warehouse lease renewal thread.\"}], \"outputSchema\": {\"type\": \"object\", \"properties\": {\"title\": {\"type\": \"string\"}}, \"required\": [\"title\"], \"additionalProperties\": false}, \"mcp\": {\"serverName\": \"stella\", \"url\": \"https://api.example.test/mcp\", \"token\": \"t\", \"expiresAt\": \"2026-10-28T13:00:00.000Z\"}}",
         "reason": "invalid"
       }
     ],

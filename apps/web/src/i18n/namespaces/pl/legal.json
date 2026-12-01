@@ -128,8 +128,8 @@
       "healthDelayed": "Opóźnione",
       "healthDisabled": "Wyłączone",
       "healthSnapshot": "Stały zrzut danych",
-      "healthStalled": "Bez postępu",
-      "healthUnknown": "Jeszcze nieuruchomione",
+      "healthStalled": "Nie aktualizuje się",
+      "healthUnknown": "Jeszcze nie wczytano",
       "inPreparation": "W przygotowaniu",
       "lastSync": "Ostatnia synchronizacja",
       "notCountedYet": "Jeszcze niepoliczone",
@@ -176,6 +176,15 @@
       "countryMismatch": "Usunięto filtry, które nie dotyczą kraju {country}: {filters}.",
       "remove": "Usuń filtr {filter}",
       "showInCountry": "Pokaż {filter} dla kraju {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Aktualizacje orzecznictwa wyłączone",
+      "moreSourcesBehind": "{count, plural, one {i # inne źródło} few {i # inne źródła} many {i # innych źródeł} other {i # innego źródła}}",
+      "snapshot": "Orzecznictwo ze stałego zrzutu danych",
+      "sourcesBehind": "Nieaktualne źródła",
+      "unknown": "Czas aktualizacji orzecznictwa nieznany",
+      "updated": "Orzecznictwo zaktualizowane {time}"
     },
     "languages": {
       "count": "{count, plural, one {# język} few {# języki} many {# języków} other {# języka}}",
@@ -336,8 +345,6 @@
       "abstract": "Streszczenie",
       "appealReviews": {
         "conflict": "Informacje o kontroli orzeczenia są niepełne lub sprzeczne. Wynik kontroli wymaga weryfikacji.",
-        "corpusOnly": "W dostępnym korpusie nie znaleziono orzeczenia kontrolującego to orzeczenie. Nie oznacza to, że nie wniesiono środka zaskarżenia.",
-        "noneFound": "Nie znaleziono orzeczenia kontrolnego",
         "overturned": "Uchylone lub zmienione",
         "partly": "Częściowo uchylone",
         "reviewedBy": "Orzeczenia kontrolujące",

@@ -1,5 +1,5 @@
 import { panic, Result, TaggedError } from "better-result";
-import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, or, type SQL, sql } from "drizzle-orm";
 
 import { declareFingerprintFields } from "@stll/errors";
 
@@ -154,6 +154,69 @@ const pruneCorpusIndexProjectionRevisionsTx = async (
       LIMIT ${CORPUS_PROJECTION_REVISION_PRUNE_LIMIT}
     )
   `);
+};
+
+/** Revision rows one superseded-revision sweep batch deletes at most. */
+export const CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH = 10_000;
+
+/**
+ * One batch of the superseded-revision sweep: delete at most `limit` revision
+ * rows below their generation's latest, oldest first, across every registered
+ * generation, and count them as `deleted`.
+ *
+ * Every reader takes a generation's latest revision and nothing older
+ * (`projectionRevisionQuery`, the flip, Plane's census snapshot), so a row
+ * below the latest is never read again. The latest is read in the same
+ * statement and never deleted. A row an uncommitted writer holds is invisible
+ * to the batch and left for a later one. Only rows no writer touches again
+ * are locked, so the batch needs no fence; the fenced prune above takes the
+ * same rows a few at a time while it holds the exclusive side anyway.
+ */
+export const supersededCorpusIndexProjectionRevisionsDeleteSql = (
+  limit: number,
+): SQL => {
+  if (
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH
+  ) {
+    return panic(
+      `Superseded revision sweep batch must be 1..${String(CORPUS_PROJECTION_REVISION_SWEEP_MAX_BATCH)} rows`,
+    );
+  }
+  return sql`
+    WITH superseded AS (
+      SELECT older.family, older.generation, older.revision
+      FROM ${corpusIndexGenerations} registered
+      CROSS JOIN LATERAL (
+        SELECT newest.revision
+        FROM ${corpusIndexProjectionRevisions} newest
+        WHERE newest.family = registered.family
+          AND newest.generation = registered.generation
+        ORDER BY newest.revision DESC
+        LIMIT 1
+      ) latest
+      CROSS JOIN LATERAL (
+        SELECT candidate.family, candidate.generation, candidate.revision
+        FROM ${corpusIndexProjectionRevisions} candidate
+        WHERE candidate.family = registered.family
+          AND candidate.generation = registered.generation
+          AND candidate.revision < latest.revision
+        ORDER BY candidate.revision
+        LIMIT ${limit}
+      ) older
+      LIMIT ${limit}
+    ),
+    deleted AS (
+      DELETE FROM ${corpusIndexProjectionRevisions} revision
+      USING superseded
+      WHERE revision.family = superseded.family
+        AND revision.generation = superseded.generation
+        AND revision.revision = superseded.revision
+      RETURNING 1
+    )
+    SELECT count(*)::int AS deleted FROM deleted
+  `;
 };
 
 /**

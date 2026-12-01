@@ -1,9 +1,10 @@
 import { panic, Result } from "better-result";
 
-import { ADAPTER_KEYS } from "@/api/handlers/case-law/consts";
-import { readPublisher } from "@/api/handlers/case-law/ingestion/adapters/publisher-read";
-import { INGESTION_USER_AGENT } from "@/api/handlers/case-law/ingestion/adapters/utils";
+import { readPublisher } from "@stll/case-law-adapters/publisher-read";
+import { ADAPTER_KEYS } from "@stll/case-law-ingestion-core/case-law-consts";
+
 import type { PublisherRemovalRead } from "@/api/handlers/case-law/ingestion/removal-reconciliation";
+import { INGESTION_USER_AGENT } from "@/api/lib/case-law/ingestion-user-agent";
 import { AdapterFetchError } from "@/api/lib/errors/tagged-errors";
 import { REMOVAL_UNPROBEABLE_REASON } from "@/api/lib/legal-search/removal-reconciliation-state";
 

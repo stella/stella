@@ -10,8 +10,8 @@ import { Input } from "@stll/ui/input";
 import { InputOTP, InputOTPSlot } from "@stll/ui/input-otp";
 import { cn } from "@stll/ui/utils";
 
+import { AUTHENTICATOR_CODE_LENGTH } from "@/components/auth/code-length.logic";
 import {
-  AUTH_CODE_LENGTH,
   AuthCodeSlots,
   AuthCodeVerification,
 } from "@/components/auth/code-verification-face.pending";
@@ -93,7 +93,7 @@ export function TwoFactorPage() {
     setBackupCode("");
   };
 
-  const isTotpComplete = totp.length === AUTH_CODE_LENGTH;
+  const isTotpComplete = totp.length === AUTHENTICATOR_CODE_LENGTH;
   const verification =
     mode === "totp" ? (
       <AuthCodeVerification
@@ -104,7 +104,7 @@ export function TwoFactorPage() {
               "rounded-md",
               isTotpPulsing && "ring-primary ring-2",
             )}
-            maxLength={AUTH_CODE_LENGTH}
+            maxLength={AUTHENTICATOR_CODE_LENGTH}
             onChange={setTotp}
             onComplete={(code: string) => {
               setTotp(code);
@@ -112,7 +112,10 @@ export function TwoFactorPage() {
             }}
             value={totp}
           >
-            <AuthCodeSlots Slot={InputOTPSlot} />
+            <AuthCodeSlots
+              length={AUTHENTICATOR_CODE_LENGTH}
+              Slot={InputOTPSlot}
+            />
           </InputOTP>
         }
         verify={
@@ -147,6 +150,7 @@ export function TwoFactorPage() {
         <Button
           aria-disabled={backupCode.length === 0 || undefined}
           className={cn(
+            "w-full",
             backupCode.length === 0 && "cursor-not-allowed opacity-64",
           )}
           disabled={verifyTwoFactor.isPending}

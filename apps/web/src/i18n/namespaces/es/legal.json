@@ -124,12 +124,12 @@
       "decisionsAcross": "resoluciones de {count, plural, one {# jurisdicción} other {# jurisdicciones} many {# jurisdicciones}}",
       "description": "Cuánta jurisprudencia contiene el corpus, por país y por tribunal, y cuán actualizada está cada fuente.",
       "generatedAt": "Datos a {date}",
-      "healthCurrent": "Actualizado",
+      "healthCurrent": "Al día",
       "healthDelayed": "Con retraso",
       "healthDisabled": "Desactivado",
       "healthSnapshot": "Instantánea fija",
-      "healthStalled": "Sin avance",
-      "healthUnknown": "Nunca ejecutado",
+      "healthStalled": "Actualización interrumpida",
+      "healthUnknown": "Aún no cargado",
       "inPreparation": "En preparación",
       "lastSync": "Última sincronización",
       "notCountedYet": "Aún sin contar",
@@ -176,6 +176,15 @@
       "countryMismatch": "Se han eliminado los filtros que no corresponden a {country}: {filters}.",
       "remove": "Quitar el filtro {filter}",
       "showInCountry": "Mostrar {filter} en {country}"
+    },
+    "freshness": {
+      "accessibleName": "{freshness}. {health}",
+      "disabled": "Actualizaciones de jurisprudencia desactivadas",
+      "moreSourcesBehind": "{count, plural, one {y # fuente más} many {y # fuentes más} other {y # fuentes más}}",
+      "snapshot": "Jurisprudencia de una instantánea fija",
+      "sourcesBehind": "Fuentes desactualizadas",
+      "unknown": "Fecha de actualización de la jurisprudencia desconocida",
+      "updated": "Jurisprudencia actualizada {time}"
     },
     "languages": {
       "count": "{count, plural, one {# idioma} other {# idiomas} many {# idiomas}}",
@@ -336,8 +345,6 @@
       "abstract": "Resumen",
       "appealReviews": {
         "conflict": "La información sobre la revisión es incompleta o contradictoria. Es necesario verificar el resultado.",
-        "corpusOnly": "No se encontró en el corpus disponible ninguna resolución que revise esta resolución. Esto no demuestra que no exista un recurso.",
-        "noneFound": "No se encontró una resolución revisora",
         "overturned": "Revocada o modificada",
         "partly": "Revocada parcialmente",
         "reviewedBy": "Resoluciones revisoras",
