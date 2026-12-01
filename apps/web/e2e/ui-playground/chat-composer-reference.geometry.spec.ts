@@ -489,7 +489,7 @@ test("a history row's context chips keep their height and never overlap on a pho
         chips: [...line.querySelectorAll(chipSelector)].map((chip) => {
           const box = chip.getBoundingClientRect();
           return {
-            text: chip.textContent ?? "",
+            text: chip.textContent,
             left: box.left,
             right: box.right,
             height: box.height,
