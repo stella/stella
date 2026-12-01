@@ -14,6 +14,7 @@ import {
   type TextField,
 } from "@stll/api-contract/case-law-text-field";
 import {
+  buildFulltextParagraphBlocks,
   readerAnchorPiecesOf,
   visibleDecisionBlocks,
 } from "@stll/legal-ast/case-law-reader";
@@ -25,6 +26,7 @@ import {
 } from "@stll/legal-ast/document-ast";
 import type {
   Block,
+  DocumentAst,
   ParagraphBlock,
   PublisherSummaryRole,
 } from "@stll/legal-ast/document-ast";
@@ -274,6 +276,57 @@ export const decisionTopMatter = ({
   return { abstract, legalSentence, liftedBlockIds };
 };
 
+/** One body projection for the detail response and the rendered reader. */
+export const decisionBodyContent = ({
+  ast,
+  caseNumberType,
+  fulltext,
+  textFields,
+}: {
+  ast: DocumentAst | null;
+  caseNumberType: DecisionPrimaryReferenceType;
+  fulltext: string | null;
+  textFields: ReadDecisionTextFields;
+}) => {
+  const visibleBlocks = visibleDecisionBlocks(ast, caseNumberType);
+  const topMatter = decisionTopMatter({ blocks: visibleBlocks, textFields });
+  const bodyBlocks = visibleBlocks.filter(
+    (block) => !topMatter.liftedBlockIds.has(block.id),
+  );
+  const content = (() => {
+    if (bodyBlocks.length > 0) {
+      return { type: "ast" as const };
+    }
+    if (fulltext) {
+      return { type: "fulltext" as const, text: fulltext };
+    }
+    return { type: "absent" as const };
+  })();
+  return { visibleBlocks, topMatter, bodyBlocks, content };
+};
+
+/** Every AST or plaintext block drawn below the reader's field supplements. */
+export const decisionDrawnBlocks = ({
+  topMatter,
+  bodyBlocks,
+  content,
+}: ReturnType<typeof decisionBodyContent>): Block[] => {
+  const body = (() => {
+    switch (content.type) {
+      case "ast":
+        return bodyBlocks;
+      case "fulltext":
+        return buildFulltextParagraphBlocks(content.text);
+      case "absent":
+        return [];
+      default:
+        content satisfies never;
+        return panic(`Unhandled decision body: ${String(content)}`);
+    }
+  })();
+  return [...topMatterBlocks(topMatter), ...body];
+};
+
 /** The anchor a block of publisher field text is drawn and marked under. */
 export const supplementBlockAnchorId = (
   pieceId: string,
@@ -292,10 +345,13 @@ export const decisionReaderTextPieces = (
   decision: ReaderTextDecision,
 ): ReaderTextPiece[] => {
   const ast = parseDocumentAst(decision.documentAst);
-  const topMatter = decisionTopMatter({
-    blocks: visibleDecisionBlocks(ast, decision.caseNumberType),
+  const projection = decisionBodyContent({
+    ast,
+    caseNumberType: decision.caseNumberType,
+    fulltext: decision.fulltext,
     textFields: decision.textFields,
   });
+  const { topMatter } = projection;
   const supplements = [topMatter.legalSentence, topMatter.abstract].flatMap(
     (source) =>
       source?.type === "text"
@@ -307,11 +363,7 @@ export const decisionReaderTextPieces = (
   );
   return [
     ...supplements,
-    ...visibleDecisionBlocks(
-      ast,
-      decision.caseNumberType,
-      decision.fulltext,
-    ).flatMap(readerAnchorPiecesOf),
+    ...decisionDrawnBlocks(projection).flatMap(readerAnchorPiecesOf),
   ];
 };
 

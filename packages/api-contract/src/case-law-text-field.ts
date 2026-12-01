@@ -12,6 +12,34 @@ export const DECISION_TEXT_SOURCE = {
   FULLTEXT: "fulltext",
 } as const;
 
+// parser-output-unchanged: Body absence reasons describe read responses only.
+/** Why a resolved decision read has no judgment body. */
+export const DECISION_BODY_UNAVAILABLE_REASON = {
+  absent: "absent",
+  pending: "pending",
+  readFailed: "readFailed",
+  unavailable: "unavailable",
+  emptyPayload: "emptyPayload",
+} as const;
+
+export type DecisionBodyUnavailableReason =
+  (typeof DECISION_BODY_UNAVAILABLE_REASON)[keyof typeof DECISION_BODY_UNAVAILABLE_REASON];
+
+/** Legacy flags are a projection of the explicit body state. */
+export const decisionBodyAvailability = (
+  bodyUnavailableReason: DecisionBodyUnavailableReason | null,
+) => ({
+  hasDocument: bodyUnavailableReason === null,
+  bodyUnavailableReason,
+  documentPending:
+    bodyUnavailableReason === DECISION_BODY_UNAVAILABLE_REASON.pending ||
+    bodyUnavailableReason === DECISION_BODY_UNAVAILABLE_REASON.readFailed,
+  documentReadFailed:
+    bodyUnavailableReason === DECISION_BODY_UNAVAILABLE_REASON.readFailed,
+  documentUnavailable:
+    bodyUnavailableReason === DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+});
+
 export const TEXT_FIELD_TYPE = {
   ABSENT: "absent",
   PRESENT: "present",

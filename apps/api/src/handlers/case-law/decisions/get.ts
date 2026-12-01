@@ -5,11 +5,17 @@ import * as v from "valibot";
 import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source";
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
 import { caseLawSourceLanguagesOf } from "@stll/api-contract/case-law-source-languages";
+import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
+import {
+  DECISION_BODY_UNAVAILABLE_REASON,
+  decisionBodyAvailability,
+} from "@stll/api-contract/case-law-text-field";
 import {
   readDecisionTextMetadata,
   readWholeDecisionHeadnote,
 } from "@stll/case-law-ingestion-core/decision-text";
 import { DECISION_JUDGE_ROLE_RANK } from "@stll/case-law-ingestion-core/judges-consts";
+import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 import type { DocumentAst } from "@stll/legal-ast/document-ast";
 import {
   hasUsableAst,
@@ -471,6 +477,7 @@ type ResolveDecisionBodyOptions = {
   decision: NonNullable<Awaited<ReturnType<typeof readDecisionRecord>>>;
   decisionId: SafeId<"caseLawDecision">;
   astProjection: "wire" | "internal";
+  textFields: ReadDecisionTextFields;
   readTombstones: CorpusTombstoneReader;
 };
 
@@ -524,6 +531,7 @@ const readHostDecisionBody = async ({
   decision,
   decisionId,
   astProjection,
+  textFields,
   readTombstones,
 }: ResolveDecisionBodyOptions) => {
   const payloadReaders = decisionPayloadReaders(tx, decision);
@@ -537,6 +545,14 @@ const readHostDecisionBody = async ({
   });
   const storedAst = astRead.payload;
   const hostAstIsUsable = hasUsableAst(storedAst);
+  const readerAst = hostAstIsUsable ? storedAst : null;
+  const astHasBody =
+    decisionBodyContent({
+      ast: readerAst,
+      caseNumberType: decision.caseNumberType,
+      fulltext: null,
+      textFields,
+    }).content.type === "ast";
   const sections =
     hostAstIsUsable && astProjection === "wire"
       ? await payloadReaders.readSections(storedAst)
@@ -549,10 +565,10 @@ const readHostDecisionBody = async ({
       ? omitDerivablePlainText(storedAst)
       : storedAst;
 
-  // Only fetch fulltext if no usable documentAst (fallback).
+  // Publisher top matter alone does not replace the plaintext judgment body.
   let fulltext: string | null = null;
   let corpusPayloadUnavailable = astRead.unavailable;
-  if (!hostAstIsUsable) {
+  if (!astHasBody) {
     const textRead = await resolveFulltext({
       textS3Key: decision.textS3Key,
       contentHash: decision.contentHash,
@@ -565,7 +581,7 @@ const readHostDecisionBody = async ({
   }
 
   let hostSectionsPresent = false;
-  if (!hostAstIsUsable && !fulltext && decision.redactedAt === null) {
+  if (!astHasBody && !fulltext && decision.redactedAt === null) {
     const hostSections = await readHostSections({
       tx,
       decision,
@@ -582,10 +598,16 @@ const readHostDecisionBody = async ({
     fulltext,
     corpusPayloadUnavailable,
     hostSectionsPresent,
-    astIsUsable: hostAstIsUsable,
+    readerAst,
     // Stored sections alone do not make a read readable: such a row stays
     // pending, so the on-demand document fetch still runs for it.
-    hasReadableDocument: hostAstIsUsable || Boolean(fulltext),
+    hasReadableDocument:
+      decisionBodyContent({
+        ast: readerAst,
+        caseNumberType: decision.caseNumberType,
+        fulltext,
+        textFields,
+      }).content.type !== "absent",
     projectionDigest: astRead.projectionDigest,
     documentAstSource: astRead.source,
   };
@@ -597,6 +619,7 @@ const resolveDecisionBody = async ({
   decision,
   decisionId,
   astProjection,
+  textFields,
   readTombstones,
 }: ResolveDecisionBodyOptions) => {
   const collectionSelection = await readCollectionPublications({
@@ -614,15 +637,11 @@ const resolveDecisionBody = async ({
     decision,
     decisionId,
     astProjection,
+    textFields,
     readTombstones,
   });
-  let {
-    documentAst,
-    astIsUsable,
-    sections,
-    fulltext,
-    corpusPayloadUnavailable,
-  } = host;
+  let { documentAst, readerAst, sections, fulltext, corpusPayloadUnavailable } =
+    host;
   let bodySource: DecisionBodySource = { textSource: "host" };
   let collectionDigest: string | null = null;
   // Stored sections still count as a host body when choosing between the
@@ -643,7 +662,7 @@ const resolveDecisionBody = async ({
       collectionContext.selfExtent === "section"
     ) {
       documentAst = null;
-      astIsUsable = false;
+      readerAst = null;
       fulltext = null;
       sections = null;
     }
@@ -673,7 +692,7 @@ const resolveDecisionBody = async ({
         const usableAst = hasUsableAst(collection.documentAst)
           ? collection.documentAst
           : null;
-        astIsUsable = usableAst !== null;
+        readerAst = usableAst;
         documentAst =
           usableAst !== null && astProjection === "wire"
             ? omitDerivablePlainText(usableAst)
@@ -695,7 +714,7 @@ const resolveDecisionBody = async ({
     bodySource.textSource === "host"
   ) {
     documentAst = null;
-    astIsUsable = false;
+    readerAst = null;
     fulltext = null;
     sections = null;
     corpusPayloadUnavailable = true;
@@ -708,7 +727,13 @@ const resolveDecisionBody = async ({
     bodySource,
     // Usability is read from the stored ASTs: an empty stored AST is an
     // object without blocks, and the wire projection omits plain text.
-    hasReadableDocument: astIsUsable || Boolean(fulltext),
+    hasReadableDocument:
+      decisionBodyContent({
+        ast: readerAst,
+        caseNumberType: decision.caseNumberType,
+        fulltext,
+        textFields,
+      }).content.type !== "absent",
     corpusPayloadUnavailable,
     projectionDigest: collectionDigest ?? host.projectionDigest,
     documentAstSource: host.documentAstSource,
@@ -826,6 +851,7 @@ export const readDecisionHandler = definePublicLawSharedQuery(
       decision,
       decisionId,
       astProjection,
+      textFields,
       readTombstones,
     });
 
@@ -837,7 +863,13 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     // re-entering the fetch path on every view would cost a claim that can
     // never succeed. Kept as derived booleans rather than a call so this
     // module stays a read.
-    const { documentPending, documentReadFailed, documentUnavailable } =
+    const {
+      hasDocument,
+      documentPending,
+      documentReadFailed,
+      documentUnavailable,
+      bodyUnavailableReason,
+    } =
       decision.redactedAt === null
         ? await resolveDocumentState({
             hasReadableDocument,
@@ -853,11 +885,9 @@ export const readDecisionHandler = definePublicLawSharedQuery(
             readTextColumnWritten: async () =>
               await readDecisionTextColumnWritten(tx, decisionId),
           })
-        : {
-            documentPending: false,
-            documentReadFailed: false,
-            documentUnavailable: false,
-          };
+        : decisionBodyAvailability(
+            DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+          );
 
     const presentation = courtPresentation(courtWeights, {
       country: decision.country,
@@ -869,7 +899,8 @@ export const readDecisionHandler = definePublicLawSharedQuery(
     return {
       ...decisionTextCompletionReasons({ type: "eligible" }),
       documentPending,
-      hasDocument: decision.hasDocument || hasReadableDocument,
+      hasDocument,
+      bodyUnavailableReason,
       documentReadFailed,
       documentUnavailable,
       id: decision.id,
@@ -1073,21 +1104,6 @@ export type ResolveDocumentStateInput = {
   readTextColumnWritten: () => Promise<boolean | null>;
 };
 
-type DocumentState = {
-  documentPending: boolean;
-  documentUnavailable: boolean;
-  /**
-   * Whether the pending state above is an object-storage failure rather
-   * than a document nobody has fetched yet. The reader sees the same
-   * thing either way, but the read-through must not: the publisher fetch
-   * cannot repair a row whose payload is already stored, and its store
-   * refuses a row that carries a corpus document, so treating an outage
-   * as unfetched work costs an outbound download per affected decision
-   * and holds the read for the fetch budget while it does.
-   */
-  documentReadFailed: boolean;
-};
-
 /**
  * Whether this decision's document is still to come, or is not coming.
  *
@@ -1110,9 +1126,13 @@ type DocumentState = {
  * | NULL    | any    | empty shape  | ''       | pending     |
  * | ''      | any    | empty shape  | ''       | unavailable |
  * | NULL    | NULL   | row-specific | document | served      |
+ * | NULL    | NULL   | row-specific | empty    | emptyPayload |
  * | text    | any    | row-specific | document | served      |
  * | NULL    | present| row-specific | ''       | pending     |
  * | any     | any    | any          | refused  | pending     |
+ *
+ * A row-specific hash never overrides an observed-empty resolved body.
+ * That state is separate from evidence that the publisher supplied no text.
  *
  * The sixth row is a trimmed canonical decision: its columns are empty
  * by design and object storage holds the document, so it is neither
@@ -1144,10 +1164,9 @@ export const resolveDocumentState = async ({
   pgAstPresent,
   resolvedFulltext,
   readTextColumnWritten,
-}: ResolveDocumentStateInput): Promise<DocumentState> => {
-  const settled = { documentReadFailed: false, documentUnavailable: false };
+}: ResolveDocumentStateInput) => {
   if (hasReadableDocument) {
-    return { ...settled, documentPending: false };
+    return decisionBodyAvailability(null);
   }
 
   // Ahead of every column test, including "nothing to fetch": with the
@@ -1156,36 +1175,43 @@ export const resolveDocumentState = async ({
   // can tell the two apart. Reporting "neither" here would render a
   // decision with no body as a complete one.
   if (corpusPayloadUnavailable) {
-    return {
-      documentPending: true,
-      documentReadFailed: true,
-      documentUnavailable: false,
-    };
+    return decisionBodyAvailability(
+      DECISION_BODY_UNAVAILABLE_REASON.readFailed,
+    );
   }
 
   if (documentUrl === null) {
-    return { ...settled, documentPending: false };
+    return decisionBodyAvailability(DECISION_BODY_UNAVAILABLE_REASON.absent);
   }
 
   if (!corpusServed) {
-    return {
-      documentPending: resolvedFulltext === null,
-      documentReadFailed: false,
-      documentUnavailable: resolvedFulltext === "",
-    };
+    return decisionBodyAvailability(
+      resolvedFulltext === null
+        ? DECISION_BODY_UNAVAILABLE_REASON.pending
+        : DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+    );
   }
 
   if (corpusCarriesDocument(contentHash) && !pgAstPresent) {
-    return { ...settled, documentPending: false };
+    return decisionBodyAvailability(
+      DECISION_BODY_UNAVAILABLE_REASON.emptyPayload,
+    );
   }
 
   const written = await readTextColumnWritten();
-
-  return {
-    documentPending: written === false,
-    documentReadFailed: false,
-    documentUnavailable: written === true,
-  };
+  switch (written) {
+    case false:
+      return decisionBodyAvailability(DECISION_BODY_UNAVAILABLE_REASON.pending);
+    case true:
+      return decisionBodyAvailability(
+        DECISION_BODY_UNAVAILABLE_REASON.unavailable,
+      );
+    case null:
+      return decisionBodyAvailability(DECISION_BODY_UNAVAILABLE_REASON.absent);
+    default:
+      written satisfies never;
+      return panic(`Unhandled text-column presence: ${String(written)}`);
+  }
 };
 
 type ResolveFulltextInput = {

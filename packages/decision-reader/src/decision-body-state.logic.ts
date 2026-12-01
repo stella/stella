@@ -1,3 +1,8 @@
+import {
+  DECISION_BODY_UNAVAILABLE_REASON,
+  type DecisionBodyUnavailableReason,
+} from "@stll/api-contract/case-law-text-field";
+
 import type { ReaderDecision } from "./reader-types";
 
 export const decisionHasNoDocument = (
@@ -18,16 +23,7 @@ export const decisionHasNoDocument = (
  * fetched yet resolves on its own, and a publisher that offers no text never
  * will. Collapsing them into "no text" is what leaves the pane blank.
  */
-export const MISSING_BODY_REASON = {
-  /** Nothing to fetch: the source record carries no document. */
-  absent: "absent",
-  /** Queued: the read-through has not brought the document in yet. */
-  pending: "pending",
-  /** The stored document could not be read. */
-  readFailed: "readFailed",
-  /** The publisher offers no text for this decision. */
-  unavailable: "unavailable",
-} as const;
+export const MISSING_BODY_REASON = DECISION_BODY_UNAVAILABLE_REASON;
 
 export type MissingBodyReason =
   (typeof MISSING_BODY_REASON)[keyof typeof MISSING_BODY_REASON];
@@ -37,13 +33,18 @@ export type DecisionDocumentState = {
   documentPending: boolean;
   documentReadFailed: boolean;
   documentUnavailable: boolean;
+  bodyUnavailableReason?: DecisionBodyUnavailableReason | null;
 };
 
 export const missingBodyReason = ({
   documentPending,
   documentReadFailed,
   documentUnavailable,
+  bodyUnavailableReason,
 }: DecisionDocumentState): MissingBodyReason => {
+  if (bodyUnavailableReason !== undefined && bodyUnavailableReason !== null) {
+    return bodyUnavailableReason;
+  }
   // Ahead of the other flags: with the payload refused, nothing else can
   // tell a failed read apart from a decision that never had a document.
   if (documentReadFailed) {

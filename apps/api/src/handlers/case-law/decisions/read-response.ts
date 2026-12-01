@@ -7,6 +7,7 @@ import { extractionWarningsSchema } from "@stll/api-contract/case-law-extraction
 import { DECISION_JUDGE_ROLES } from "@stll/api-contract/case-law-judges";
 import { decisionReviewsSchema } from "@stll/api-contract/case-law-reviews";
 import {
+  DECISION_BODY_UNAVAILABLE_REASON,
   DECISION_TEXT_INCOMPLETE_REASONS,
   DECISION_TEXT_WITHHELD_REASON,
   TEXT_ABSENCE_REASONS,
@@ -77,6 +78,7 @@ const DECISION_READER_TEXT_BYTES = {
     | "documentAstSource"
     | "textIncompleteReason"
     | "textWithheldReason"
+    | "bodyUnavailableReason"
   >,
   number
 >;
@@ -182,6 +184,9 @@ export const readDecisionSuccessResponseSchema = v.object({
   hasDocument: v.boolean(),
   documentReadFailed: v.boolean(),
   documentUnavailable: v.boolean(),
+  bodyUnavailableReason: v.optional(
+    v.nullable(v.enum(DECISION_BODY_UNAVAILABLE_REASON)),
+  ),
   id: resourceIdSchema("caseLawDecision"),
   resolution: v.union([
     v.object({ type: v.literal(DECISION_READ_RESOLUTION.DIRECT) }),

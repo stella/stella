@@ -83,3 +83,11 @@ describe("missingBodyRetryable", () => {
     expect(missingBodyRetryable(MISSING_BODY_REASON.absent)).toBe(false);
   });
 });
+
+test("an explicit empty-payload reason survives settled legacy flags", () => {
+  const reason = missingBodyReason(
+    state({ bodyUnavailableReason: MISSING_BODY_REASON.emptyPayload }),
+  );
+  expect(reason).toBe(MISSING_BODY_REASON.emptyPayload);
+  expect(missingBodyRetryable(reason)).toBe(false);
+});

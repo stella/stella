@@ -2,7 +2,10 @@ import type { DecisionBodySource } from "@stll/api-contract/case-law-body-source
 import type { CourtTierLabel } from "@stll/api-contract/case-law-court-tiers";
 import type { CaseLawDecisionLanguageAlternate } from "@stll/api-contract/case-law-decision-route";
 import type { DecisionJudgeRole } from "@stll/api-contract/case-law-judges";
-import type { ReadDecisionTextFields } from "@stll/api-contract/case-law-text-field";
+import type {
+  DecisionBodyUnavailableReason,
+  ReadDecisionTextFields,
+} from "@stll/api-contract/case-law-text-field";
 import type { DecisionPrimaryReferenceType } from "@stll/legal-ast/decision-identifier";
 import type { HeadingLevel } from "@stll/legal-ast/document-ast";
 
@@ -21,6 +24,8 @@ export type ReaderDecision = {
   documentPending: boolean;
   documentReadFailed: boolean;
   documentUnavailable: boolean;
+  /** Older API tasks and cached responses omit this during rollout. */
+  bodyUnavailableReason?: DecisionBodyUnavailableReason | null;
   fulltext: string | null;
   id: string;
   judges: readonly {

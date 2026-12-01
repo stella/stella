@@ -14,6 +14,10 @@
 import { panic } from "better-result";
 
 import { DECISION_BODY_TEXT_SOURCE } from "@stll/api-contract/case-law-body-source";
+import {
+  DECISION_BODY_UNAVAILABLE_REASON,
+  decisionBodyAvailability,
+} from "@stll/api-contract/case-law-text-field";
 import type { PublicCountrySurface } from "@stll/api-contract/public-country-capability";
 import {
   absentDecisionTextFields,
@@ -21,6 +25,7 @@ import {
   TEXT_ABSENCE_REASON,
 } from "@stll/case-law-ingestion-core/decision-text";
 import type { TextAbsenceReason } from "@stll/case-law-ingestion-core/decision-text";
+import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
 import { isDocumentAst } from "@stll/legal-ast/document-ast";
 
 import { envBase } from "@/api/env-base";
@@ -108,18 +113,29 @@ const reparsedForDev = async (
     id: decision.id,
     metadata: decision.metadata,
   });
-  return reparsed.status !== "reparsed"
-    ? decision
-    : {
-        ...decision,
-        ...(await transientDecisionAstProjection({
-          resolvedAst: reparsed.ast,
-          plainText: "include",
-        })),
-        documentPending: false,
-        hasDocument: true,
-        fulltext: null,
-      };
+  if (reparsed.status !== "reparsed") {
+    return decision;
+  }
+  const projection = await transientDecisionAstProjection({
+    resolvedAst: reparsed.ast,
+    plainText: "include",
+  });
+  const { content: body } = decisionBodyContent({
+    ast: projection.documentAst,
+    caseNumberType: decision.caseNumberType,
+    fulltext: null,
+    textFields: decision.textFields,
+  });
+  return {
+    ...decision,
+    ...projection,
+    ...decisionBodyAvailability(
+      body.type === "absent"
+        ? DECISION_BODY_UNAVAILABLE_REASON.emptyPayload
+        : null,
+    ),
+    fulltext: null,
+  };
 };
 
 /**
@@ -203,12 +219,22 @@ const hydrate = async ({
         plainText: "omit",
       })
     : { documentAst: null, projectionDigest: null, documentAstSource: null };
+  const fulltext = projection.documentAst === null ? document.fulltext : null;
+  const { content: body } = decisionBodyContent({
+    ast: projection.documentAst,
+    caseNumberType: decision.caseNumberType,
+    fulltext,
+    textFields: decision.textFields,
+  });
   return {
     ...decision,
     ...projection,
-    documentPending: false,
-    hasDocument: true,
-    fulltext: projection.documentAst === null ? document.fulltext : null,
+    ...decisionBodyAvailability(
+      body.type === "absent"
+        ? DECISION_BODY_UNAVAILABLE_REASON.emptyPayload
+        : null,
+    ),
+    fulltext,
   };
 };
 
@@ -274,6 +300,7 @@ const DECISION_READ_FIELD_KINDS = {
   documentReadFailed: DECISION_READ_FIELD_KIND.STATE,
   documentUnavailable: DECISION_READ_FIELD_KIND.STATE,
   hasDocument: DECISION_READ_FIELD_KIND.STATE,
+  bodyUnavailableReason: DECISION_READ_FIELD_KIND.STATE,
   source: DECISION_READ_FIELD_KIND.STATE,
 } as const satisfies Record<keyof ReadableDecision, DecisionReadFieldKind>;
 
@@ -380,10 +407,7 @@ const withheldDecisionRead = ({
   const state: DecisionReadPart<"state"> = {
     textIncompleteReason,
     textWithheldReason,
-    documentPending: false,
-    documentReadFailed: false,
-    documentUnavailable: true,
-    hasDocument: false,
+    ...decisionBodyAvailability(DECISION_BODY_UNAVAILABLE_REASON.unavailable),
     source: {
       id: read.source.id,
       name: read.source.name,

@@ -10,6 +10,13 @@
 
 import { describe, expect, test } from "bun:test";
 
+import {
+  absentDecisionTextFields,
+  TEXT_ABSENCE_REASON,
+} from "@stll/case-law-ingestion-core/decision-text";
+import { decisionBodyContent } from "@stll/decision-reader/reader-text-pieces.logic";
+import { DECISION_IDENTIFIER_TYPES } from "@stll/legal-ast/decision-identifier";
+
 import { resolveDocumentState } from "@/api/handlers/case-law/decisions/get";
 import { EMPTY_CORPUS_CONTENT_HASHES } from "@/api/lib/legal-search/corpus-storage";
 
@@ -51,14 +58,18 @@ describe("document state", () => {
       documentPending: false,
       documentReadFailed: false,
       documentUnavailable: false,
+      bodyUnavailableReason: null,
+      hasDocument: true,
     });
   });
 
-  test("a decision with nothing to fetch is neither", async () => {
+  test("a decision with nothing to fetch records absence", async () => {
     expect(await state({ documentUrl: null })).toEqual({
       documentPending: false,
       documentReadFailed: false,
       documentUnavailable: false,
+      bodyUnavailableReason: "absent",
+      hasDocument: false,
     });
   });
 
@@ -79,6 +90,8 @@ describe("document state", () => {
         documentPending: true,
         documentReadFailed: true,
         documentUnavailable: false,
+        bodyUnavailableReason: "readFailed",
+        hasDocument: false,
       });
     });
 
@@ -97,6 +110,8 @@ describe("document state", () => {
         documentPending: true,
         documentReadFailed: true,
         documentUnavailable: false,
+        bodyUnavailableReason: "readFailed",
+        hasDocument: false,
       });
     });
 
@@ -112,6 +127,8 @@ describe("document state", () => {
         documentPending: false,
         documentReadFailed: false,
         documentUnavailable: false,
+        bodyUnavailableReason: null,
+        hasDocument: true,
       });
     });
   });
@@ -121,20 +138,22 @@ describe("document state", () => {
       documentPending: true,
       documentReadFailed: false,
       documentUnavailable: false,
+      bodyUnavailableReason: "pending",
+      hasDocument: false,
     });
     expect(await state({ resolvedFulltext: "" })).toEqual({
       documentPending: false,
       documentReadFailed: false,
       documentUnavailable: true,
+      bodyUnavailableReason: "unavailable",
+      hasDocument: false,
     });
   });
 
-  test("a trimmed decision whose objects hold a document is neither", async () => {
-    // Canonical storage: the columns are empty by design and the hash
-    // says object storage has the document. A payload that then fails to
-    // arrive is an object-storage failure the read raises, not a
-    // document waiting to be fetched — and nothing here needs the
-    // column, so it is not read.
+  test("a canonical payload that resolves empty records an empty payload", async () => {
+    // A row-specific hash names a payload, not readable body content.
+    // An observed-empty read must remain distinct from a publisher absence
+    // and must not schedule another source download.
     expect(
       await state({
         corpusServed: true,
@@ -145,6 +164,8 @@ describe("document state", () => {
       documentPending: false,
       documentReadFailed: false,
       documentUnavailable: false,
+      bodyUnavailableReason: "emptyPayload",
+      hasDocument: false,
     });
   });
 
@@ -166,6 +187,8 @@ describe("document state", () => {
       documentPending: true,
       documentReadFailed: false,
       documentUnavailable: false,
+      bodyUnavailableReason: "pending",
+      hasDocument: false,
     });
 
     // The same row, once its document has been fetched and marked
@@ -182,6 +205,8 @@ describe("document state", () => {
       documentPending: false,
       documentReadFailed: false,
       documentUnavailable: true,
+      bodyUnavailableReason: "unavailable",
+      hasDocument: false,
     });
   });
 
@@ -199,6 +224,8 @@ describe("document state", () => {
       documentPending: true,
       documentReadFailed: false,
       documentUnavailable: false,
+      bodyUnavailableReason: "pending",
+      hasDocument: false,
     });
 
     expect(
@@ -212,6 +239,8 @@ describe("document state", () => {
       documentPending: false,
       documentReadFailed: false,
       documentUnavailable: true,
+      bodyUnavailableReason: "unavailable",
+      hasDocument: false,
     });
   });
 
@@ -226,6 +255,49 @@ describe("document state", () => {
       documentPending: false,
       documentReadFailed: false,
       documentUnavailable: false,
+      bodyUnavailableReason: "absent",
+      hasDocument: false,
     });
+  });
+});
+
+test("a legal sentence does not turn an empty canonical body into a document", async () => {
+  const decision = {
+    documentAst: null,
+    fulltext: "",
+    caseNumberType: DECISION_IDENTIFIER_TYPES.CASE_NUMBER,
+    textFields: {
+      legalSentence: { type: "present", text: "Publisher legal sentence." },
+    },
+  };
+  const { content } = decisionBodyContent({
+    ast: decision.documentAst,
+    caseNumberType: decision.caseNumberType,
+    fulltext: decision.fulltext,
+    textFields: {
+      ...absentDecisionTextFields(TEXT_ABSENCE_REASON.NOT_PUBLISHED),
+      legalSentence: {
+        type: "present",
+        text: decision.textFields.legalSentence.text,
+      },
+    },
+  });
+  expect(content.type).toBe("absent");
+  expect(decision.textFields.legalSentence.text).toBe(
+    "Publisher legal sentence.",
+  );
+  expect(
+    await state({
+      hasReadableDocument: content.type !== "absent",
+      corpusServed: true,
+      contentHash: REAL_HASH,
+      resolvedFulltext: decision.fulltext,
+    }),
+  ).toEqual({
+    documentPending: false,
+    documentReadFailed: false,
+    documentUnavailable: false,
+    bodyUnavailableReason: "emptyPayload",
+    hasDocument: false,
   });
 });

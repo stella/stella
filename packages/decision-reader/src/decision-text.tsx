@@ -4,10 +4,7 @@ import type { ReactElement, ReactNode, Ref } from "react";
 import { panic } from "better-result";
 
 import type { ProvisionPlacementFailure } from "@stll/api-contract/provision-placement";
-import {
-  firstDissentBlock,
-  visibleDecisionBlocks,
-} from "@stll/legal-ast/case-law-reader";
+import { firstDissentBlock } from "@stll/legal-ast/case-law-reader";
 import { locateCitationSpans } from "@stll/legal-ast/citation-passage";
 import type { CitationSpan } from "@stll/legal-ast/citation-passage";
 import type { DecisionCaption } from "@stll/legal-ast/decision-caption";
@@ -75,10 +72,10 @@ import { useReaderAdapters, useReaderMessages } from "./reader-adapters";
 import { ReaderInsetBox } from "./reader-inset-box";
 import type { ReaderSearchMatchRange } from "./reader-search";
 import {
-  decisionTopMatter,
+  decisionBodyContent,
+  decisionDrawnBlocks,
   editorialSupplementBlocks,
   supplementBlockAnchorId,
-  topMatterBlocks,
 } from "./reader-text-pieces.logic";
 import type {
   DecisionTopMatter,
@@ -1239,24 +1236,16 @@ export const DecisionText = ({
   const messages = useReaderMessages();
 
   const ast = parseDocumentAst(decision.documentAst);
-  const visibleBlocks = visibleDecisionBlocks(ast, decision.caseNumberType);
-  const wrappedRuns = wrappedParagraphRuns(visibleBlocks);
-  const topMatter = decisionTopMatter({
-    blocks: visibleBlocks,
+  const bodyProjection = decisionBodyContent({
+    ast,
+    caseNumberType: decision.caseNumberType,
+    fulltext: decision.fulltext,
     textFields: decision.textFields,
   });
+  const { visibleBlocks, topMatter, bodyBlocks, content } = bodyProjection;
+  const wrappedRuns = wrappedParagraphRuns(visibleBlocks);
   const courtOrigin = courtHeadnoteOrigin(decision);
-  // The document renders what the top matter did not take. Anchors still come
-  // from every visible block, wherever it ends up drawn; note grouping and
-  // the landing passage follow the order the page renders,
-  // which is the top matter first.
-  const bodyBlocks = visibleBlocks.filter(
-    (block) => !topMatter.liftedBlockIds.has(block.id),
-  );
-  const renderedBlocks = [
-    ...topMatterBlocks(topMatter),
-    ...bodyBlocks,
-  ] satisfies Block[];
+  const renderedBlocks = decisionDrawnBlocks(bodyProjection);
   const footnotes = footnoteParts(renderedBlocks);
   const caption = decisionCaption({
     blocks: bodyBlocks,
@@ -1311,154 +1300,161 @@ export const DecisionText = ({
   // somebody adds next: it is required wherever a decision is rendered,
   // including the states where the text itself did not resolve.
   const body = ((): ReactElement => {
-    if (visibleBlocks.length > 0) {
-      return (
-        <article
-          className={cn(
-            LEGAL_TEXT_CLASS_NAME,
-            "text-card-foreground text-start",
-          )}
-          lang={decision.language}
-          ref={articleRef}
-          style={{
-            fontFamily: "var(--reader-body-font)",
-            fontSize: "var(--reader-body-size)",
-            lineHeight: "var(--reader-body-line-height)",
-          }}
-        >
-          {hydrated && onAnnotationActivate !== undefined && (
-            <div className="sr-only">
-              {annotationAnchors.map((annotation) => (
-                <Button
-                  key={annotation.id}
-                  onClick={() => onAnnotationActivate(annotation.id)}
-                >
-                  {annotation.activationLabel ??
-                    (annotation.kind === "comment"
-                      ? messages["folio.comment"]
-                      : messages["legalReader.annotations.highlight"])}
-                </Button>
-              ))}
-            </div>
-          )}
-          <DecisionReference
-            activeMatchIndex={NO_ACTIVE_MATCH}
-            ranges={[]}
-            text={`${decision.court}, ${displayRef}`}
-          />
-          <DecisionTopMatterSections
-            activeMatchIndex={NO_ACTIVE_MATCH}
-            aiHeadnotes={aiHeadnotes}
-            anchorsByPieceId={anchorsByPieceId}
-            courtOrigin={courtOrigin}
-            annotationAnchors={
-              hydrated ? annotationAnchors : NO_ANNOTATION_ANCHORS
-            }
-            footnotes={footnotes}
-            key={decisionId}
-            notesByAnchorId={supplementsByAnchorId}
-            rangesByPieceId={NO_SEARCH_RANGES}
-            topMatter={topMatter}
-          />
-          {renderBlocksWithHoldingZone({
-            activeMatchIndex: NO_ACTIVE_MATCH,
-            apparatusLabel: messages["caseLaw.reader.headMatter"],
-            anchorsByPieceId,
-            blocks: bodyBlocks,
-            caption,
-            dissent,
-            footnotes,
-            landingAnchorId,
-            notesByAnchorId: supplementsByAnchorId,
-            rangesByPieceId: NO_SEARCH_RANGES,
-            sectionMap,
-            wrappedRuns,
-          })}
-        </article>
-      );
-    }
+    switch (content.type) {
+      case "ast":
+        return (
+          <article
+            className={cn(
+              LEGAL_TEXT_CLASS_NAME,
+              "text-card-foreground text-start",
+            )}
+            lang={decision.language}
+            ref={articleRef}
+            style={{
+              fontFamily: "var(--reader-body-font)",
+              fontSize: "var(--reader-body-size)",
+              lineHeight: "var(--reader-body-line-height)",
+            }}
+          >
+            {hydrated && onAnnotationActivate !== undefined && (
+              <div className="sr-only">
+                {annotationAnchors.map((annotation) => (
+                  <Button
+                    key={annotation.id}
+                    onClick={() => onAnnotationActivate(annotation.id)}
+                  >
+                    {annotation.activationLabel ??
+                      (annotation.kind === "comment"
+                        ? messages["folio.comment"]
+                        : messages["legalReader.annotations.highlight"])}
+                  </Button>
+                ))}
+              </div>
+            )}
+            <DecisionReference
+              activeMatchIndex={NO_ACTIVE_MATCH}
+              ranges={[]}
+              text={`${decision.court}, ${displayRef}`}
+            />
+            <DecisionTopMatterSections
+              activeMatchIndex={NO_ACTIVE_MATCH}
+              aiHeadnotes={aiHeadnotes}
+              anchorsByPieceId={anchorsByPieceId}
+              courtOrigin={courtOrigin}
+              annotationAnchors={
+                hydrated ? annotationAnchors : NO_ANNOTATION_ANCHORS
+              }
+              footnotes={footnotes}
+              key={decisionId}
+              notesByAnchorId={supplementsByAnchorId}
+              rangesByPieceId={NO_SEARCH_RANGES}
+              topMatter={topMatter}
+            />
+            {renderBlocksWithHoldingZone({
+              activeMatchIndex: NO_ACTIVE_MATCH,
+              apparatusLabel: messages["caseLaw.reader.headMatter"],
+              anchorsByPieceId,
+              blocks: bodyBlocks,
+              caption,
+              dissent,
+              footnotes,
+              landingAnchorId,
+              notesByAnchorId: supplementsByAnchorId,
+              rangesByPieceId: NO_SEARCH_RANGES,
+              sectionMap,
+              wrappedRuns,
+            })}
+          </article>
+        );
 
-    if (decision.fulltext) {
-      return (
-        <article
-          className={cn(
-            LEGAL_TEXT_CLASS_NAME,
-            "text-card-foreground text-start",
-          )}
-          lang={decision.language}
-          ref={articleRef}
-          style={{
-            fontFamily: "var(--reader-body-font)",
-            fontSize: "var(--reader-body-size)",
-            lineHeight: "var(--reader-body-line-height)",
-          }}
-        >
-          <DecisionReference
-            activeMatchIndex={NO_ACTIVE_MATCH}
-            ranges={[]}
-            text={`${decision.court}, ${displayRef}`}
-          />
-          <DecisionTopMatterSections
-            activeMatchIndex={NO_ACTIVE_MATCH}
-            aiHeadnotes={aiHeadnotes}
-            anchorsByPieceId={anchorsByPieceId}
-            courtOrigin={courtOrigin}
-            annotationAnchors={
-              hydrated ? annotationAnchors : NO_ANNOTATION_ANCHORS
-            }
-            footnotes={footnotes}
-            key={decisionId}
-            notesByAnchorId={supplementsByAnchorId}
-            rangesByPieceId={NO_SEARCH_RANGES}
-            topMatter={topMatter}
-          />
-          <FulltextFallback
-            activeMatchIndex={NO_ACTIVE_MATCH}
-            anchorsByPieceId={anchorsByPieceId}
-            notesByAnchorId={supplementsByAnchorId}
-            rangesByPieceId={NO_SEARCH_RANGES}
-            text={decision.fulltext}
-          />
-        </article>
-      );
-    }
+      case "fulltext":
+        return (
+          <article
+            className={cn(
+              LEGAL_TEXT_CLASS_NAME,
+              "text-card-foreground text-start",
+            )}
+            lang={decision.language}
+            ref={articleRef}
+            style={{
+              fontFamily: "var(--reader-body-font)",
+              fontSize: "var(--reader-body-size)",
+              lineHeight: "var(--reader-body-line-height)",
+            }}
+          >
+            <DecisionReference
+              activeMatchIndex={NO_ACTIVE_MATCH}
+              ranges={[]}
+              text={`${decision.court}, ${displayRef}`}
+            />
+            <DecisionTopMatterSections
+              activeMatchIndex={NO_ACTIVE_MATCH}
+              aiHeadnotes={aiHeadnotes}
+              anchorsByPieceId={anchorsByPieceId}
+              courtOrigin={courtOrigin}
+              annotationAnchors={
+                hydrated ? annotationAnchors : NO_ANNOTATION_ANCHORS
+              }
+              footnotes={footnotes}
+              key={decisionId}
+              notesByAnchorId={supplementsByAnchorId}
+              rangesByPieceId={NO_SEARCH_RANGES}
+              topMatter={topMatter}
+            />
+            <FulltextFallback
+              activeMatchIndex={NO_ACTIVE_MATCH}
+              anchorsByPieceId={anchorsByPieceId}
+              notesByAnchorId={supplementsByAnchorId}
+              rangesByPieceId={NO_SEARCH_RANGES}
+              text={content.text}
+            />
+          </article>
+        );
 
-    // Never a bare empty pane: the read says whether the text failed, is
-    // still coming, or was never offered, and the reader is told which. The
-    // abstract and the legal sentence come from the decision record rather
-    // than the document, so they survive a failed read and are what a lawyer
-    // can still work from.
-    return (
-      <article
-        className={cn(LEGAL_TEXT_CLASS_NAME, "text-card-foreground text-start")}
-        lang={decision.language}
-        ref={articleRef}
-        style={{
-          fontFamily: "var(--reader-body-font)",
-          fontSize: "var(--reader-body-size)",
-          lineHeight: "var(--reader-body-line-height)",
-        }}
-      >
-        <DecisionTopMatterSections
-          activeMatchIndex={NO_ACTIVE_MATCH}
-          aiHeadnotes={aiHeadnotes}
-          anchorsByPieceId={anchorsByPieceId}
-          courtOrigin={courtOrigin}
-          annotationAnchors={
-            hydrated ? annotationAnchors : NO_ANNOTATION_ANCHORS
-          }
-          footnotes={footnotes}
-          key={decisionId}
-          notesByAnchorId={supplementsByAnchorId}
-          rangesByPieceId={NO_SEARCH_RANGES}
-          topMatter={topMatter}
-        />
-        {adapters.renderBodyUnavailable({
-          decisionId: decision.id,
-          reason: missingBodyReason(decision),
-        })}
-      </article>
-    );
+      case "absent":
+        // Never a bare empty pane: the read says whether the text failed, is
+        // still coming, or was never offered, and the reader is told which. The
+        // abstract and the legal sentence come from the decision record rather
+        // than the document, so they survive a failed read and are what a lawyer
+        // can still work from.
+        return (
+          <article
+            className={cn(
+              LEGAL_TEXT_CLASS_NAME,
+              "text-card-foreground text-start",
+            )}
+            lang={decision.language}
+            ref={articleRef}
+            style={{
+              fontFamily: "var(--reader-body-font)",
+              fontSize: "var(--reader-body-size)",
+              lineHeight: "var(--reader-body-line-height)",
+            }}
+          >
+            <DecisionTopMatterSections
+              activeMatchIndex={NO_ACTIVE_MATCH}
+              aiHeadnotes={aiHeadnotes}
+              anchorsByPieceId={anchorsByPieceId}
+              courtOrigin={courtOrigin}
+              annotationAnchors={
+                hydrated ? annotationAnchors : NO_ANNOTATION_ANCHORS
+              }
+              footnotes={footnotes}
+              key={decisionId}
+              notesByAnchorId={supplementsByAnchorId}
+              rangesByPieceId={NO_SEARCH_RANGES}
+              topMatter={topMatter}
+            />
+            {adapters.renderBodyUnavailable({
+              decisionId: decision.id,
+              reason: missingBodyReason(decision),
+            })}
+          </article>
+        );
+      default:
+        content satisfies never;
+        return panic(`Unhandled decision body: ${String(content)}`);
+    }
   })();
 
   // A note whose paragraph the flow above did not draw (an anchor the text no
@@ -1467,16 +1463,7 @@ export const DecisionText = ({
   // over the blocks the page renders, top matter and fulltext paragraphs
   // included, so a note on a lifted headnote draws under it instead of at the
   // end.
-  const placementBlocks = visibleDecisionBlocks(
-    ast,
-    decision.caseNumberType,
-    decision.fulltext,
-  );
-  const drawnBlocks =
-    visibleBlocks.length === 0 && decision.fulltext
-      ? [...renderedBlocks, ...placementBlocks]
-      : renderedBlocks;
-  const drawnAnchorIds = new Set(drawnBlocks.map((block) => block.anchorId));
+  const drawnAnchorIds = new Set(renderedBlocks.map((block) => block.anchorId));
   const trailingNotes =
     notesByAnchorId === undefined
       ? []
