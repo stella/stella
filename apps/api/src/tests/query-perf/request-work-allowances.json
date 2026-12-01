@@ -17,11 +17,19 @@
   },
   {
     "id": "GET /v1/case/decisions decisionType elsewhere",
-    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's published decisions newest first through every row of a withheld source and every other type."
+    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's listable decisions newest first through every row of every other type.",
+    "ceiling": {
+      "pagesAtN": 657,
+      "pagesAt2N": 1284
+    }
   },
   {
     "id": "GET /v1/case/decisions decisionType absent",
-    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's published decisions newest first through every row of a withheld source and every other type."
+    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's listable decisions newest first through every row of every other type.",
+    "ceiling": {
+      "pagesAtN": 657,
+      "pagesAt2N": 1284
+    }
   },
   {
     "id": "GET /v1/case/decisions language elsewhere",
@@ -65,18 +73,10 @@
   },
   {
     "id": "GET /v1/case/decisions decisionType rare",
-    "reason": "The listing walks the country's published decisions newest first and tests the decision type row by row, so a type held only by a decision older than every listable decision of other types is reached after reading all of them: the walk grows with the listable decisions. Bounding it needs an index the walk can range over by type, which the planner takes under real statistics. Its ceiling was measured again when decision rows widened with the source redistribution column (#9863).",
+    "reason": "The listing walks the country's listable decisions newest first and tests the decision type row by row, so a type held only by a decision older than every listable decision of other types is reached after reading all of them: the walk grows with the listable decisions. Bounding it needs an index the walk can range over by type.",
     "ceiling": {
-      "pagesAtN": 6700,
-      "pagesAt2N": 13358
-    }
-  },
-  {
-    "id": "GET /v1/case/decisions sort value 1",
-    "reason": "The oldest-first listing reads its page from the oldest servable decisions, which at 2N are the listable rows the growth step adds; the rejected populations are dated after them and are never reached. One statement reads 5 pages at N and 8 at 2N with the same plan and index descents: the growth is where those rows lie in the heap (rows per page, which fell when decision rows widened with the source redistribution column, #9863), not a walk that grows with the corpus. The listing read that uses that column (#9864) changes this statement and must remove or shrink this entry.",
-    "ceiling": {
-      "pagesAtN": 6,
-      "pagesAt2N": 9
+      "pagesAtN": 658,
+      "pagesAt2N": 1285
     }
   }
 ]
