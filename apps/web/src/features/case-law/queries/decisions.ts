@@ -39,6 +39,7 @@ import {
 import { ROUTE_QUERY_STALE_TIME_MS } from "@/lib/react-query";
 import { toSafeId } from "@/lib/safe-id";
 import type { SafeId } from "@/lib/safe-id";
+import { resourceQueryOptions } from "@/lib/workspace-realtime";
 
 /**
  * Legal-vocabulary alternatives for a search's words, as the expansion
@@ -245,54 +246,58 @@ const searchRequestFilters = (filters: SearchDescriptionKey) => ({
  */
 export const searchDescriptionOptions = (listFilters: DecisionListFilters) => {
   const filters = searchDescriptionKey(listFilters);
-  return queryOptions({
-    queryKey: caseLawDecisionKeys.searchDescription(
-      filters ?? { country: listFilters.country, search: "" },
-    ),
-    // A browse listing describes nothing: the rail draws the corpus's facets.
-    queryFn:
-      filters === null
-        ? skipToken
-        : async ({ signal }) =>
-            // A read posted as a search body, like the search itself: the
-            // results page's own surface, with no automation capability.
-            await invokeAppOnlyWrite(
-              "case-law.search.facets.read",
-              async () => {
-                const response = await api.case.decisions.search.facets.post(
-                  {
-                    query: filters.search,
-                    // The facets the filter rail draws: every one but the
-                    // court/year matrix.
-                    facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
-                    ...searchRequestFilters(filters),
-                  },
-                  {
-                    fetch: {
-                      signal: AbortSignal.any([
-                        signal,
-                        AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
-                      ]),
+  // The public corpus: no write of this client changes it.
+  return resourceQueryOptions(
+    queryOptions({
+      queryKey: caseLawDecisionKeys.searchDescription(
+        filters ?? { country: listFilters.country, search: "" },
+      ),
+      // A browse listing describes nothing: the rail draws the corpus's facets.
+      queryFn:
+        filters === null
+          ? skipToken
+          : async ({ signal }) =>
+              // A read posted as a search body, like the search itself: the
+              // results page's own surface, with no automation capability.
+              await invokeAppOnlyWrite(
+                "case-law.search.facets.read",
+                async () => {
+                  const response = await api.case.decisions.search.facets.post(
+                    {
+                      query: filters.search,
+                      // The facets the filter rail draws: every one but the
+                      // court/year matrix.
+                      facets: [...DEFAULT_CASE_LAW_SEARCH_FACETS],
+                      ...searchRequestFilters(filters),
                     },
-                  },
-                );
-                return unwrapPublicLawResponse(
-                  response.error === null
-                    ? response
-                    : {
-                        ...response,
-                        error: withRetryAfterDetail(
-                          response.error,
-                          response.headers,
-                        ),
+                    {
+                      fetch: {
+                        signal: AbortSignal.any([
+                          signal,
+                          AbortSignal.timeout(PUBLIC_LAW_READ_TIMEOUT_MS),
+                        ]),
                       },
-                  "describePublicCaseLawSearch",
-                );
-              },
-            ),
-    staleTime: ROUTE_QUERY_STALE_TIME_MS,
-    retry: shouldRetrySearch,
-  });
+                    },
+                  );
+                  return unwrapPublicLawResponse(
+                    response.error === null
+                      ? response
+                      : {
+                          ...response,
+                          error: withRetryAfterDetail(
+                            response.error,
+                            response.headers,
+                          ),
+                        },
+                    "describePublicCaseLawSearch",
+                  );
+                },
+              ),
+      staleTime: ROUTE_QUERY_STALE_TIME_MS,
+      retry: shouldRetrySearch,
+    }),
+    { type: "independent" },
+  );
 };
 
 /** A search's description key, or null for a browse listing. */

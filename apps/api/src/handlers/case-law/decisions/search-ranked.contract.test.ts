@@ -174,6 +174,8 @@ const search = async (
       query,
       strict,
       limit: 10,
+      // The suite checks the word counts a short page reads.
+      termDecisionCounts: true,
     },
     caseLawDb,
     observer: "unobserved",
