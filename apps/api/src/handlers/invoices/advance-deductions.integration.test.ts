@@ -152,7 +152,7 @@ const seedPaidAdvance = async (paid: number) => {
     workspaceId: ids.wsA1,
     clientId: workspace?.clientId ?? null,
     documentType: "advance",
-    invoiceNumber: `ZF-${id.slice(0, 8)}`,
+    invoiceNumber: `ZF-${id.slice(-12)}`,
     invoiceDate: "2026-10-01",
     currency: "USD",
     status: INVOICE_STATUS.FINALIZED,
