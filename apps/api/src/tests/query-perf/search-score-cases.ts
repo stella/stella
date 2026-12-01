@@ -45,7 +45,7 @@ export type SearchScoreCase = {
 };
 
 /** A call's page holds twenty results, the recall cut. */
-export const SEARCH_SCORE_PAGE_LIMIT = 20;
+const SEARCH_SCORE_PAGE_LIMIT = 20;
 
 const hitAt = (index: number) =>
   REQUEST_WORK_HITS.at(index) ?? panic(`No fixture decision ${index}`);

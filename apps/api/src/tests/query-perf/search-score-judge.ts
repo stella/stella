@@ -32,8 +32,8 @@ const qualitySchema = v.strictObject({
   unreachablePages: count,
 });
 
-export const SEARCH_SCORE_WORK_STAGES = v.keyof(workSchema).options;
-export const SEARCH_SCORE_QUALITY_STAGES = v.keyof(qualitySchema).options;
+const SEARCH_SCORE_WORK_STAGES = v.keyof(workSchema).options;
+const SEARCH_SCORE_QUALITY_STAGES = v.keyof(qualitySchema).options;
 
 type ScoreStage =
   | (typeof SEARCH_SCORE_WORK_STAGES)[number]
@@ -66,7 +66,7 @@ export type SearchScoreBaseline = v.InferOutput<
  * A result this much better than its baseline fails until the baseline is
  * lowered, so a win is written down and cannot be spent later unreviewed.
  */
-export const SEARCH_SCORE_LOCK_IN_RATIO = 0.95;
+const SEARCH_SCORE_LOCK_IN_RATIO = 0.95;
 
 /** Rank-biased overlap's persistence: the first ten ranks carry about 65 % of it. */
 const RBO_PERSISTENCE = 0.9;
