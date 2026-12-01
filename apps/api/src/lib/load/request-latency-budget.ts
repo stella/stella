@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { AsyncLocalStorage } from "node:async_hooks";
 
+import type { WithTimeoutScheduler } from "@stll/concurrency/with-timeout";
 import { classifyFailure } from "@stll/errors";
 
 import { TimeoutError } from "@/api/lib/errors/tagged-errors";
@@ -239,26 +240,19 @@ const REQUEST_STEP_TIMEOUT_LABEL = {
 } as const;
 export type RequestStepLabel = keyof typeof REQUEST_STEP_TIMEOUT_LABEL;
 
-/**
- * Run an optional step under a named sub-budget of the request's budget.
- *
- * The step gets `budgetMs` or what is left of the request, whichever is
- * shorter; the census (`request-path-timeout-census.test.ts`) holds every
- * sub-budget under the budget of each tool that reaches it.
- */
-export const runBoundedRequestStep = async <T>(
-  operation: (signal: AbortSignal) => Promise<T>,
-  { label, budgetMs }: { label: RequestStepLabel; budgetMs: number },
-): Promise<BoundedRequestStep<T>> => {
-  const timeoutMs = requestBoundedTimeoutMs(budgetMs);
-  const outcome = await Result.tryPromise({
-    try: async () =>
-      await withTimeout(operation, {
-        label: REQUEST_STEP_TIMEOUT_LABEL[label],
-        timeoutMs,
-      }),
-    catch: (cause) => cause,
-  });
+type BoundedRequestStepOptions = {
+  label: RequestStepLabel;
+  budgetMs: number;
+  /** The deadline's timer; tests pass one they drive. */
+  scheduleTimeout?: WithTimeoutScheduler | undefined;
+};
+
+/** How a step that ran under `withTimeout` ended, as a bounded step. */
+const boundedStepOutcome = <T>(
+  outcome: Result<T, unknown>,
+  label: RequestStepLabel,
+  timeoutMs: number,
+): BoundedRequestStep<T> => {
   if (Result.isOk(outcome)) {
     return { status: "complete", value: outcome.value };
   }
@@ -272,4 +266,93 @@ export const runBoundedRequestStep = async <T>(
     };
   }
   return { status: "failed", error };
+};
+
+/**
+ * Run an optional step under a named sub-budget of the request's budget.
+ *
+ * The step gets `budgetMs` or what is left of the request, whichever is
+ * shorter; the census (`request-path-timeout-census.test.ts`) holds every
+ * sub-budget under the budget of each tool that reaches it.
+ */
+export const runBoundedRequestStep = async <T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+  { label, budgetMs, scheduleTimeout }: BoundedRequestStepOptions,
+): Promise<BoundedRequestStep<T>> => {
+  const timeoutMs = requestBoundedTimeoutMs(budgetMs);
+  const outcome = await Result.tryPromise({
+    try: async () =>
+      await withTimeout(operation, {
+        label: REQUEST_STEP_TIMEOUT_LABEL[label],
+        timeoutMs,
+        scheduleTimeout,
+      }),
+    catch: (cause) => cause,
+  });
+  return boundedStepOutcome(outcome, label, timeoutMs);
+};
+
+/**
+ * An optional step started before its answer is needed, and bounded only
+ * from `settle`: its sub-budget is the one `runBoundedRequestStep` would give
+ * it if started there, so starting it earlier can only give it more time,
+ * never abandon it sooner. When the sub-budget runs out, the step is aborted
+ * and answers `degraded`, as there. Disposing it (`using`) aborts a step
+ * whose answer is no longer wanted, on every way out of its scope; a settled
+ * step ignores it.
+ */
+export const startBoundedRequestStep = <T>(
+  operation: (signal: AbortSignal) => Promise<T>,
+  { label }: { label: RequestStepLabel },
+) => {
+  const controller = new AbortController();
+  const startedAt = performance.now();
+  // Its outcome is held as a value, so a failure before `settle` is still
+  // settle's to report.
+  const running = Result.tryPromise({
+    try: async () => await operation(controller.signal),
+    catch: (cause) => cause,
+  });
+  return {
+    /** When the step started, for the time it reports. */
+    startedAt,
+    settle: async ({
+      budgetMs,
+      scheduleTimeout,
+    }: Omit<BoundedRequestStepOptions, "label">): Promise<
+      BoundedRequestStep<T>
+    > => {
+      const timeoutMs = requestBoundedTimeoutMs(budgetMs);
+      const outcome = await Result.tryPromise({
+        try: async () =>
+          await withTimeout(
+            async (signal) => {
+              signal.addEventListener(
+                "abort",
+                () => {
+                  controller.abort(signal.reason);
+                },
+                { once: true },
+              );
+              return await running;
+            },
+            {
+              label: REQUEST_STEP_TIMEOUT_LABEL[label],
+              timeoutMs,
+              scheduleTimeout,
+            },
+          ),
+        catch: (cause) => cause,
+      });
+      // The deadline's failure, else the step's own outcome.
+      return boundedStepOutcome(
+        Result.isOk(outcome) ? outcome.value : outcome,
+        label,
+        timeoutMs,
+      );
+    },
+    [Symbol.dispose]: () => {
+      controller.abort();
+    },
+  };
 };

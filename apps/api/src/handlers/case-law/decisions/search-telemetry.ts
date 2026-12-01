@@ -612,6 +612,8 @@ const emptyPhrasingWork = (): CaseLawSearchPhrasingWork => ({
 type CaseLawSearchCall = {
   /** Shared by the call's record and every phrasing record inside it. */
   readonly callId: string;
+  /** How many phrasings the call asked for. */
+  readonly phrasingCount: number;
   readonly startedAt: number;
   /** Phrasing records written inside the call, completed or not. */
   phrasingRecords: number;
@@ -638,6 +640,14 @@ const searchPhrasingStore = new AsyncLocalStorage<number>();
  */
 export const caseLawSearchPhrasingInContext = (): number | undefined =>
   searchPhrasingStore.getStore();
+
+/**
+ * How many phrasings the search call the current code runs in asked for, or
+ * undefined outside any call. Fixed when the call starts, so every phrasing
+ * of the call reads the same number.
+ */
+export const caseLawSearchCallPhrasings = (): number | undefined =>
+  searchCallStore.getStore()?.phrasingCount;
 
 /** Which call and phrasing a phrasing record belongs to, when it has one. */
 const phrasingIdentity = (): LoggerAttributes => {
@@ -1277,6 +1287,7 @@ export const recordCaseLawSearchCall = async <TAnswer>({
 }: RecordCaseLawSearchCallOptions<TAnswer>): Promise<TAnswer> => {
   const call: CaseLawSearchCall = {
     callId: Bun.randomUUIDv7(),
+    phrasingCount: report.profile.phrasingCount,
     startedAt: performance.now(),
     phrasingRecords: 0,
     coalescedPhrasings: 0,

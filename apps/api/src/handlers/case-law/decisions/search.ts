@@ -79,6 +79,7 @@ import {
   beginPageDetails,
   CASE_LAW_SEARCH_DB_READ,
   CASE_LAW_SEARCH_STAGE,
+  caseLawSearchCallPhrasings,
   caseLawSearchTimeAccount,
   type CaseLawSearchTrace,
   createCaseLawSearchTrace,
@@ -333,7 +334,10 @@ import type {
 } from "@/api/lib/legal-search/rerank";
 import { searchIndexUnavailableResponse } from "@/api/lib/legal-search/search-index-unavailable";
 import { LIMITS } from "@/api/lib/limits";
-import { runBoundedRequestStep } from "@/api/lib/load/request-latency-budget";
+import {
+  runBoundedRequestStep,
+  startBoundedRequestStep,
+} from "@/api/lib/load/request-latency-budget";
 import { failureSink } from "@/api/lib/observability/failure";
 import { logger } from "@/api/lib/observability/logger";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
@@ -363,6 +367,7 @@ import {
   rankedCursorTarget,
   rankedHitTerms,
   rankedMatch,
+  type RankedSearchPlan,
   rankedSearchShape,
   readRankedPageWords,
   readRankedTermDecisionCounts,
@@ -3557,6 +3562,40 @@ const cursorMatchesCorpusReadTarget = (
  * Whether a page reads the facets and total: only a first page describes its
  * result set, and only for a caller that keeps the description.
  */
+/**
+ * The plan a search reads its ranked counts with: on a ranked first page of
+ * two or more words whose filters the engine applies, none otherwise.
+ */
+const rankedCountsPlanOf = (
+  plan: RankedSearchPlan | null,
+  body: SearchDecisionsBody,
+  isFirstPage: boolean,
+): RankedSearchPlan | null =>
+  plan !== null &&
+  isFirstPage &&
+  plan.words.length >= 2 &&
+  aggregationsApplyEveryFilter(body)
+    ? plan
+    : null;
+
+/**
+ * A call of one phrasing leaves engine slots free beside its scan, so its
+ * ranked counts start with the scan instead of after the page. They are
+ * bounded from where they would have started (`startBoundedRequestStep`), so
+ * they are abandoned no sooner than there. A call of several phrasings fills
+ * the engine queue with their scans, where counts started early only wait in
+ * it; it reads them after the page, as before.
+ */
+export const startCountsBesideScan = <T>(
+  plan: RankedSearchPlan | null,
+  read: (plan: RankedSearchPlan) => (signal: AbortSignal) => Promise<T>,
+) =>
+  plan !== null && caseLawSearchCallPhrasings() === 1
+    ? startBoundedRequestStep(read(plan), {
+        label: "case-law-term-decision-counts",
+      })
+    : null;
+
 const readsResultSetDescription = (
   body: SearchDecisionsBody,
   isFirstPage: boolean,
@@ -4269,6 +4308,28 @@ export const searchCorpusIndexDecisions = async (
     };
   });
 
+  const countsPlan = rankedCountsPlanOf(reads.plan, body, isFirstPage);
+  const readRankedCounts =
+    (rankedPlan: RankedSearchPlan) => async (stepSignal: AbortSignal) =>
+      await readRankedTermDecisionCounts({
+        aggregate: corpusEngineReads(
+          serving.cluster,
+          CORPUS_ENGINE_REQUEST_KIND.counts,
+        ).aggregate,
+        observer,
+        signal: stepSignal,
+        indexId,
+        filter: route.aggregationFilter,
+        decisionCountField,
+        plan: rankedPlan,
+        limit,
+        // The call's shared counts, early or after the page alike.
+        ...sharedTermCounts,
+        cluster: serving.cluster,
+      });
+  // Abandoned on every way out of this search.
+  using earlyCounts = startCountsBesideScan(countsPlan, readRankedCounts);
+
   // The strict page and the relaxed top-up are the same scan over different
   // queries; `omit` names decisions the relaxed one must leave out, and its
   // signal ends the scan when the top-up's own budget runs out.
@@ -4752,30 +4813,19 @@ export const searchCorpusIndexDecisions = async (
       if (rankedPlan !== null) {
         // Under the same sub-budget as the passage path's counts: they only
         // explain a short page, so they never hold the page past it.
-        return isFirstPage && rankedPlan.words.length >= 2
+        if (earlyCounts !== null) {
+          return rankedCountsOutcome(
+            await earlyCounts.settle({
+              budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
+            }),
+          );
+        }
+        return countsPlan !== null
           ? rankedCountsOutcome(
-              await runBoundedRequestStep(
-                async (stepSignal) =>
-                  await readRankedTermDecisionCounts({
-                    aggregate: corpusEngineReads(
-                      serving.cluster,
-                      CORPUS_ENGINE_REQUEST_KIND.counts,
-                    ).aggregate,
-                    observer,
-                    signal: stepSignal,
-                    indexId,
-                    filter: route.aggregationFilter,
-                    decisionCountField,
-                    plan: rankedPlan,
-                    limit,
-                    ...sharedTermCounts,
-                    cluster: serving.cluster,
-                  }),
-                {
-                  label: "case-law-term-decision-counts",
-                  budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
-                },
-              ),
+              await runBoundedRequestStep(readRankedCounts(countsPlan), {
+                label: "case-law-term-decision-counts",
+                budgetMs: CASE_LAW_RELAXED_TOP_UP_BUDGET_MS,
+              }),
             )
           : null;
       }
@@ -4813,11 +4863,13 @@ export const searchCorpusIndexDecisions = async (
     });
   // Each arm's own time is reported beside the stage's, which is the slower
   // of the two.
+  // An arm started before the stage (the counts beside the scan) is timed
+  // from its own start.
   const timedArm = async <TArm>(
     arm: "countsMs" | "topUpMs",
     run: () => Promise<TArm>,
+    armStartedAt = performance.now(),
   ): Promise<TArm> => {
-    const armStartedAt = performance.now();
     const value = await run();
     trace.arms[arm] = performance.now() - armStartedAt;
     return value;
@@ -4836,7 +4888,7 @@ export const searchCorpusIndexDecisions = async (
                 }).then(relaxedTopUpOutcome),
             )
           : null,
-        timedArm("countsMs", readCountsIfDue),
+        timedArm("countsMs", readCountsIfDue, earlyCounts?.startedAt),
       ]),
   );
   const { value: relaxed, completion: partialMatches } = settledRelaxedTopUp(
