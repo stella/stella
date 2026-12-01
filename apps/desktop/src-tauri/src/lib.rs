@@ -15,6 +15,7 @@ mod activity_schedule;
 mod activity_settings;
 mod activity_setup;
 mod activity_store;
+mod activity_titles;
 mod activity_window;
 mod app_lifecycle;
 mod app_window;

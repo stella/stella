@@ -785,7 +785,7 @@ fn details_enabled(settings: &ActivitySettings, app: DetailCaptureApp<'_>) -> bo
     && match WindowOwner::of(app.identifier, app.name) {
       WindowOwner::Browser => settings.records_browser_titles(app.identifier),
       WindowOwner::PasswordManager => false,
-      WindowOwner::Other => true,
+      WindowOwner::Word | WindowOwner::Other => true,
     }
 }
 
@@ -3002,6 +3002,16 @@ impl ActivityManager {
         segment.document = None;
         segment.window_title = None;
       }
+      // Titles kept before they were stored in the comparable form are
+      // shown in it, so old and new history group, match and read alike;
+      // the stored history stays as kept.
+      if let Some(title) = segment.window_title.as_mut() {
+        let owner = crate::activity_details::WindowOwner::of(
+          &segment.app_identifier,
+          &segment.app_name,
+        );
+        *title = crate::activity_titles::normalized_title(owner, title);
+      }
     }
     let browser_apps = self.browser_apps(&segments);
     let (drafted_entries, draft_unreadable) = match self.drafted_for_day(date) {
@@ -5130,6 +5140,108 @@ mod tests {
         "{identifier}"
       );
     }
+  }
+
+  #[test]
+  fn a_changing_unread_count_or_unsaved_marker_neither_splits_nor_is_kept() {
+    for (identifier, name, titles, kept) in [
+      (
+        "com.google.chrome",
+        "Google Chrome",
+        [
+          "(3) Inbox - Gmail",
+          "(4) Inbox - Gmail",
+          "Inbox (5) - Gmail",
+        ],
+        "Inbox - Gmail",
+      ),
+      (
+        "winword.exe",
+        "Microsoft Office",
+        [
+          "Smlouva.docx - Word",
+          "*Smlouva.docx - Word",
+          "Smlouva.docx [Compatibility Mode] - Word",
+        ],
+        "Smlouva.docx",
+      ),
+      (
+        "com.microsoft.word",
+        "Microsoft Word",
+        [
+          "Smlouva.docx",
+          "Smlouva.docx — Edited",
+          "Smlouva.docx [Compatibility Mode]",
+        ],
+        "Smlouva.docx",
+      ),
+    ] {
+      let mut manager = recording_manager();
+      manager.set_capture_details(true, at(0)).unwrap();
+      if identifier == "com.google.chrome" {
+        manager
+          .set_browser_title_capture(identifier, name, true, at(0))
+          .unwrap();
+      }
+      for (index, title) in titles.into_iter().enumerate() {
+        manager.observe(
+          at(i64::try_from(index).unwrap() * 5),
+          Observation::Active {
+            identifier: identifier.into(),
+            name: name.into(),
+            window_title: Some(title.into()),
+            document: None,
+            privacy: CapturedWindowPrivacy::Ordinary,
+          },
+        );
+      }
+      manager.observe(at(15), Observation::Unattributed);
+      let recorded = manager.days.values().flatten().collect::<Vec<_>>();
+      assert_eq!(recorded.len(), 1, "{identifier}");
+      assert_eq!(recorded[0].window_title.as_deref(), Some(kept));
+      assert_eq!((recorded[0].start, recorded[0].end), (at(0), at(15)));
+    }
+  }
+
+  #[test]
+  fn titles_kept_before_normalizing_are_shown_normalized_and_stay_as_kept() {
+    let mut manager = recording_manager();
+    manager.set_capture_details(true, at(0)).unwrap();
+    let date = local_date(at(0));
+    for (start, title) in [(0, "(3) Spis 12/2026"), (5, "(4) Spis 12/2026")] {
+      manager.days.entry(date).or_default().push(ActivitySegment {
+        app_identifier: "com.microsoft.teams2".into(),
+        app_name: "Microsoft Teams".into(),
+        window_title: Some(title.into()),
+        document: None,
+        matter_id: None,
+        call: false,
+        start: at(start),
+        end: at(start + 5),
+      });
+    }
+    let snapshot = manager.day_snapshot(
+      date,
+      at(10),
+      &ActivityCaller::for_account_test(1, "fixture"),
+      0,
+      ActivityDetailsAccess::Ready,
+    );
+    assert_eq!(
+      snapshot
+        .segments
+        .iter()
+        .map(|segment| segment.window_title.as_deref())
+        .collect::<Vec<_>>(),
+      [Some("Spis 12/2026"), Some("Spis 12/2026")]
+    );
+    assert_eq!(
+      manager.days[&date]
+        .iter()
+        .map(|segment| segment.window_title.as_deref())
+        .collect::<Vec<_>>(),
+      [Some("(3) Spis 12/2026"), Some("(4) Spis 12/2026")]
+    );
   }
 
   #[test]

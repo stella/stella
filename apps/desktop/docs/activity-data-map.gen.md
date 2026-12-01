@@ -49,7 +49,7 @@ Deleting: Delete day and Delete all history in Settings remove recorded days; ex
 | --- | --- | --- |
 | `appIdentifier` | The app in front: its bundle identifier or executable. | Never |
 | `appName` | The app's display name. | Only in a stella AI draft request the member asks for, once allowed |
-| `windowTitle` | The window or browser tab title, only with details on and, for a browser, only in browsers the member allowed. | Only in a stella AI draft request the member asks for, once allowed |
+| `windowTitle` | The window or browser tab title without unread counts, unsaved markers or Word's own decorations, only with details on and, for a browser, only in browsers the member allowed; never a password manager's. | Only in a stella AI draft request the member asks for, once allowed |
 | `document` | The open document's path, with details on. A draft request carries the document's name only, never its path. | Only in a stella AI draft request the member asks for, once allowed |
 | `matterId` | The matter the stretch was assigned to, if any. | Only in a stella AI draft request the member asks for, once allowed |
 | `call` | Whether the stretch was time on a call. | Never |
