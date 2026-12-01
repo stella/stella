@@ -40,6 +40,14 @@ end
 return 0
 `;
 
+const REPLACE_IF_EQUAL = `
+if redis.call("GET", KEYS[1]) == ARGV[1] then
+  redis.call("SET", KEYS[1], ARGV[2], "PX", ARGV[3])
+  return 1
+end
+return 0
+`;
+
 const COUNT_ATTEMPT = `
 local attempts = redis.call("INCR", KEYS[1])
 if attempts == 1 then
@@ -139,6 +147,17 @@ export const createContinuationStore = ({
       ),
     writeFinished: async (id, finished, ttl) =>
       await write(continuationKey(id, "finished"), finished, ttl),
+    replaceFinished: async (id, expected, finished, ttl) =>
+      (
+        await send("EVAL", [
+          REPLACE_IF_EQUAL,
+          "1",
+          continuationKey(id, "finished"),
+          expected,
+          finished,
+          String(ttl),
+        ])
+      ).map((reply) => reply === 1),
     readProgress: async (id) =>
       await readString(continuationKey(id, "progress")),
     writeProgress: async (id, progress, ttl) =>

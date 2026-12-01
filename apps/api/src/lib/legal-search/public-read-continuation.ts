@@ -58,6 +58,13 @@ export type ContinuationStore = {
     finished: string,
     ttlMs: number,
   ) => StoreResult<void>;
+  /** Write `finished` only over exactly `expected`; whether it was written. */
+  replaceFinished: (
+    workId: string,
+    expected: string,
+    finished: string,
+    ttlMs: number,
+  ) => StoreResult<boolean>;
   readProgress: (workId: string) => StoreResult<string | null>;
   writeProgress: (
     workId: string,
@@ -393,7 +400,7 @@ const LOCAL_FINISHED_MAX = 32;
 const LOCAL_ATTEMPTS_MAX = 256;
 
 type AttemptCounter = {
-  /** Count one more attempt at this work, returning the attempts so far. */
+  /** Count one more run of this work, returning the runs so far. */
   count: (workId: string) => Promise<number>;
   clear: (workId: string) => Promise<void>;
 };
@@ -406,9 +413,8 @@ type AttemptCounterOptions = {
 };
 
 /**
- * Runs per work, and token calls that could not tell whether to run: the
- * store's count across tasks, plus what this task counted while the store
- * could not. Neither an outage nor a
+ * Runs per work: the store's count across tasks, plus the runs this task
+ * started while the store could not count them. Neither an outage nor a
  * store that keeps blinking can stretch `maxAttempts` on a task, and a count
  * another task cleared stays cleared.
  */
@@ -620,7 +626,30 @@ const createFinishedAnswers = <R>({
     return local === null ? limits.retentionMs : local.expiresAtMs - now();
   };
 
-  return { readFinished, keepFinished, timeoutLeftMs };
+  /**
+   * Mark a timeout as told, only where it is still the timeout this task read:
+   * a newer run's answer or timeout, written meanwhile, stays as it is. The
+   * window restarts, which only keeps the marker past its token for longer.
+   */
+  const markDelivered = async (
+    workId: string,
+    marker: TimeoutMarker,
+  ): Promise<void> => {
+    const expected = JSON.stringify(marker);
+    const json = JSON.stringify({ ...marker, delivered: true });
+    reported(
+      "replace_finished",
+      await store.replaceFinished(workId, expected, json, limits.retentionMs),
+    );
+    if (liveEntry(localTimeouts, workId)?.json === expected) {
+      keepLocal(localTimeouts, workId, {
+        json,
+        expiresAtMs: now() + limits.retentionMs,
+      });
+    }
+  };
+
+  return { readFinished, keepFinished, markDelivered, timeoutLeftMs };
 };
 
 /**
@@ -1109,29 +1138,22 @@ const createJobAwaiter =
     }
   };
 
-type TimeoutAnswersOptions<R> = {
+type TimeoutAnswersOptions = {
   limits: PublicReadContinuationLimits;
-  keepFinished: (
-    workId: string,
-    finished: StoredFinished<R>,
-  ) => Promise<"kept" | "too_large">;
+  markDelivered: (workId: string, marker: TimeoutMarker) => Promise<void>;
   timeoutLeftMs: (workId: string) => Promise<number>;
 };
 
 /** How a timeout is told, and marked as told. */
 const createTimeoutAnswers = <A, R, P>({
   limits,
-  keepFinished,
+  markDelivered,
   timeoutLeftMs,
-}: TimeoutAnswersOptions<R>) => {
-  /**
-   * Mark a timeout as told, so the token that hears it next asks for the
-   * repeat. Written again rather than updated: the window restarts, which
-   * only keeps the marker past its token for longer.
-   */
+}: TimeoutAnswersOptions) => {
+  /** Mark a timeout as told, so the token that hears it next asks for the repeat. */
   const deliver = async (workId: string, marker: TimeoutMarker) => {
     if (!marker.delivered) {
-      await keepFinished(workId, { ...marker, delivered: true });
+      await markDelivered(workId, marker);
     }
   };
 
@@ -1291,24 +1313,133 @@ const createFollower = <A, R, P>({
 };
 
 /**
+ * Token calls this task could not place while the store was unreachable, per
+ * work: when the first of an unbroken run of them came. Apart from the
+ * attempts, since nothing ran, and broken as soon as the store answers for
+ * the work again, so an outage that passes leaves neither a token told the
+ * work is unfinished nor fewer runs for later.
+ */
+const createBlindPolls = ({
+  limits,
+  now,
+}: {
+  limits: PublicReadContinuationLimits;
+  now: () => number;
+}) => {
+  const since = new Map<string, number>();
+  return {
+    /** How long this work's token calls have been blind, this one included. */
+    blindForMs: (workId: string): number => {
+      const first = since.get(workId) ?? now();
+      since.delete(workId);
+      since.set(workId, first);
+      if (since.size > LOCAL_ATTEMPTS_MAX) {
+        const oldest = since.keys().next();
+        if (!oldest.done) {
+          since.delete(oldest.value);
+        }
+      }
+      return now() - first;
+    },
+    clear: (workId: string): void => {
+      since.delete(workId);
+    },
+    /** Past this, any run another task had going has settled. */
+    limitMs: limits.runBudgetMs + ABORT_GRACE_MS,
+  };
+};
+
+/**
  * A token whose work this task knows nothing of, while the store cannot say:
- * running it could repeat a timeout another task holds, so nothing runs.
- * Each such call counts as an attempt, so an outage still ends.
+ * running it could repeat a timeout another task holds, so nothing runs. It
+ * is told the work is unfinished only once its calls have been blind for
+ * longer than any run lasts: by then a run on another task has ended, and
+ * its answer is out of reach until the store is back.
  */
 const blindTokenAnswer = async <A, R, P>({
   work,
-  attempts,
-  limits,
+  blindPolls,
   running,
 }: {
   work: ContinuationWork<A, R, P>;
-  attempts: AttemptCounter;
-  limits: PublicReadContinuationLimits;
+  blindPolls: ReturnType<typeof createBlindPolls>;
   running: ReturnType<typeof createRunningAnswer<A, R, P>>;
 }): Promise<ContinuationOutcome<R, P>> =>
-  (await attempts.count(work.workId)) > limits.maxAttempts
+  blindPolls.blindForMs(work.workId) > blindPolls.limitMs
     ? { status: "exhausted", token: work.workId }
     : await running(work, "not_started", null);
+
+type AnswererOptions<A, R, P> = {
+  jobs: Map<string, Job<R, P>>;
+  blindPolls: ReturnType<typeof createBlindPolls>;
+  readFinished: (workId: string) => Promise<FinishedRead<R>>;
+  awaitJob: ReturnType<typeof createJobAwaiter<A, R, P>>;
+  running: ReturnType<typeof createRunningAnswer<A, R, P>>;
+  startOrFollow: ReturnType<typeof createFollower<A, R, P>>;
+  timedOut: (
+    work: ContinuationWork<A, R, P>,
+    marker: TimeoutMarker,
+  ) => Promise<ContinuationOutcome<R, P>>;
+};
+
+/** Answer one call: from this task's job, what is stored, or a run. */
+const createAnswerer =
+  <A, R, P>({
+    jobs,
+    blindPolls,
+    readFinished,
+    awaitJob,
+    running,
+    startOrFollow,
+    timedOut,
+  }: AnswererOptions<A, R, P>) =>
+  async ({
+    work,
+    via,
+    deadlineAtMs,
+  }: {
+    work: ContinuationWork<A, R, P>;
+    via: "call" | "token";
+    deadlineAtMs: number;
+  }): Promise<ContinuationOutcome<R, P>> => {
+    const { workId } = work;
+    const local = jobs.get(workId);
+    if (local !== undefined) {
+      return await awaitJob(work, local, deadlineAtMs);
+    }
+    const read = await readFinished(workId);
+    if (read.type !== "unknown") {
+      blindPolls.clear(workId);
+    }
+    switch (read.type) {
+      case "unknown":
+        return via === "token"
+          ? await blindTokenAnswer({ work, blindPolls, running })
+          : await startOrFollow(work, via, deadlineAtMs, null);
+      case "absent":
+        return await startOrFollow(work, via, deadlineAtMs, null);
+      case "found": {
+        const { finished } = read;
+        if (finished.type === "answer") {
+          return (
+            storedAnswer<R, P>(finished, via) ??
+            (await startOrFollow(work, via, deadlineAtMs, null))
+          );
+        }
+        // Told once, a token holder's next call is the repeat, as a fresh
+        // call is; past the repeat nothing runs it.
+        const final =
+          finished.timeouts >= MAX_TIMED_OUT_RUNS ||
+          (via === "token" && !finished.delivered);
+        return final
+          ? await timedOut(work, finished)
+          : await startOrFollow(work, via, deadlineAtMs, finished);
+      }
+      default:
+        read satisfies never;
+        return panic("Unhandled continuation answer read");
+    }
+  };
 
 export const createPublicReadContinuation = <A, R, P>({
   codec,
@@ -1336,14 +1467,15 @@ export const createPublicReadContinuation = <A, R, P>({
 
   const attempts = createAttemptCounter({ store, limits, now, reported });
 
-  const { readFinished, keepFinished, timeoutLeftMs } = createFinishedAnswers({
-    decodeResult: codec.result,
-    store,
-    limits,
-    now,
-    reported,
-    onStoreError,
-  });
+  const { readFinished, keepFinished, markDelivered, timeoutLeftMs } =
+    createFinishedAnswers({
+      decodeResult: codec.result,
+      store,
+      limits,
+      now,
+      reported,
+      onStoreError,
+    });
 
   const persistProgress = (workId: string, progress: P): void => {
     detached(async () => {
@@ -1408,7 +1540,7 @@ export const createPublicReadContinuation = <A, R, P>({
 
   const { deliver, timedOut } = createTimeoutAnswers<A, R, P>({
     limits,
-    keepFinished,
+    markDelivered,
     timeoutLeftMs,
   });
 
@@ -1445,50 +1577,15 @@ export const createPublicReadContinuation = <A, R, P>({
     awaitJob,
   });
 
-  const answer = async ({
-    work,
-    via,
-    deadlineAtMs,
-  }: {
-    work: ContinuationWork<A, R, P>;
-    via: "call" | "token";
-    deadlineAtMs: number;
-  }): Promise<ContinuationOutcome<R, P>> => {
-    const { workId } = work;
-    const local = jobs.get(workId);
-    if (local !== undefined) {
-      return await awaitJob(work, local, deadlineAtMs);
-    }
-    const read = await readFinished(workId);
-    switch (read.type) {
-      case "unknown":
-        return via === "token"
-          ? await blindTokenAnswer({ work, attempts, limits, running })
-          : await startOrFollow(work, via, deadlineAtMs, null);
-      case "absent":
-        return await startOrFollow(work, via, deadlineAtMs, null);
-      case "found": {
-        const { finished } = read;
-        if (finished.type === "answer") {
-          return (
-            storedAnswer<R, P>(finished, via) ??
-            (await startOrFollow(work, via, deadlineAtMs, null))
-          );
-        }
-        // Told once, a token holder's next call is the repeat, as a fresh
-        // call is; past the repeat nothing runs it.
-        const final =
-          finished.timeouts >= MAX_TIMED_OUT_RUNS ||
-          (via === "token" && !finished.delivered);
-        return final
-          ? await timedOut(work, finished)
-          : await startOrFollow(work, via, deadlineAtMs, finished);
-      }
-      default:
-        read satisfies never;
-        return panic("Unhandled continuation answer read");
-    }
-  };
+  const answer = createAnswerer<A, R, P>({
+    jobs,
+    blindPolls: createBlindPolls({ limits, now }),
+    readFinished,
+    awaitJob,
+    running,
+    startOrFollow,
+    timedOut,
+  });
 
   /** Join or start the work and answer within the response deadline. */
   const attach = async ({

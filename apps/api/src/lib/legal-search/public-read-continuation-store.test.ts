@@ -45,6 +45,28 @@ describe("public-read continuation store", () => {
     }
   });
 
+  test("a finished entry is replaced only over the value it is expected to hold", async () => {
+    for (const [reply, replaced] of [
+      [1, true],
+      [0, false],
+    ] as const) {
+      const { commands, ready } = recordingSender(reply);
+      const store = createContinuationStore({ ready });
+      // db-await-in-loop: one stubbed reply per case.
+      expect(
+        Result.unwrap(await store.replaceFinished("w1", "old", "new", 900)),
+      ).toBe(replaced);
+      expect(commands.at(0)?.command).toBe("EVAL");
+      expect(commands.at(0)?.args.slice(1)).toEqual([
+        "1",
+        "public-read-continuation:{w1}:finished",
+        "old",
+        "new",
+        "900",
+      ]);
+    }
+  });
+
   test("a lease is taken only if absent, and with an expiry", async () => {
     const { commands, ready } = recordingSender("OK");
     const store = createContinuationStore({ ready });

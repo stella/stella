@@ -45,6 +45,14 @@ export const createFakeContinuationStore = () => {
       await guarded(() => {
         put(`done:${id}`, done, ttl);
       }),
+    replaceFinished: async (id, expected, done, ttl) =>
+      await guarded(() => {
+        if (live(`done:${id}`) !== expected) {
+          return false;
+        }
+        put(`done:${id}`, done, ttl);
+        return true;
+      }),
     readProgress: async (id) => await guarded(() => live(`prog:${id}`)),
     writeProgress: async (id, progress, ttl) =>
       await guarded(() => {

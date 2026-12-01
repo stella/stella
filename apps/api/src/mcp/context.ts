@@ -223,6 +223,8 @@ export type McpRequestContext = {
     searchDecisionsHandler?: typeof searchDecisionsHandler;
     caseLawSearchContinuation?: CaseLawContinuation;
     publicReadResponseDeadlineMs?: number;
+    /** The clock a continued run is timed on; the engine queue's in tests. */
+    publicReadRunClock?: () => number;
     legislationSearchContinuation?: LegislationContinuation;
     compatCorpusContinuation?: CompatCorpusContinuation;
     listCaseLawProvisionDecisions?: typeof listCaseLawProvisionDecisions;

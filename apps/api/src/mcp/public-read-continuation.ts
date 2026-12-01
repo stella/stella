@@ -17,6 +17,7 @@ import {
 } from "@/api/lib/errors/action-admission-error";
 import { canonicalCorpusJson } from "@/api/lib/legal-search/corpus-aggregate-cache";
 import {
+  noPatientCorpusReads,
   type PatientCorpusReads,
   runAsCorpusSearchCaller,
   runWithPatientCorpusReads,
@@ -558,7 +559,11 @@ const continuedWork = <TArgs, TData, P>({
     // Out of the request's scopes: its public-read scope settles only after
     // every read inside it, and its budget would end the run with the call.
     run: async (runArgs, run) => {
-      const engineReads: PatientCorpusReads = { admitted: 0, leftQueued: 0 };
+      const engineReads = noPatientCorpusReads();
+      const runClock =
+        context.testDependencies?.publicReadRunClock ??
+        (() => performance.now());
+      const startedAtMs = runClock();
       const read = await runOutsideQueryCounter(
         async () =>
           await runOutsidePublicReadScope(
@@ -589,7 +594,12 @@ const continuedWork = <TArgs, TData, P>({
               ),
           ),
       );
-      return endedQueuedForEngine(read, run.signal, engineReads)
+      return endedQueuedForEngine({
+        read,
+        signal: run.signal,
+        engineReads,
+        runMs: runClock() - startedAtMs,
+      })
         ? Result.err(
             new EngineQueueStarvedError({
               message: `${toolName} spent its run queued for engine slots`,
@@ -601,15 +611,34 @@ const continuedWork = <TArgs, TData, P>({
 };
 
 /**
- * Whether a run that ended as a timeout spent it waiting for engine slots:
- * at least one read left the queue unadmitted and none was ever admitted.
+ * The share of a run its engine reads must have spent waiting (at least one
+ * of them at any moment) before the run counts as capacity: below it, the
+ * run spent its time in work of its own (database statements before or
+ * beside the engine reads), and that is a timeout like any other.
  */
-const endedQueuedForEngine = <TData>(
-  read: Result<InternalToolResult<TData>, unknown>,
-  signal: AbortSignal,
-  engineReads: PatientCorpusReads,
-): boolean => {
-  if (engineReads.admitted > 0 || engineReads.leftQueued === 0) {
+const QUEUED_SHARE_OF_RUN_FOR_CAPACITY = 0.8;
+
+/**
+ * Whether a run that ended as a timeout spent it waiting for engine slots:
+ * no read was ever admitted, one left the queue unadmitted, and its reads
+ * were waiting for most of the run.
+ */
+const endedQueuedForEngine = <TData>({
+  read,
+  signal,
+  engineReads,
+  runMs,
+}: {
+  read: Result<InternalToolResult<TData>, unknown>;
+  signal: AbortSignal;
+  engineReads: PatientCorpusReads;
+  runMs: number;
+}): boolean => {
+  if (
+    engineReads.admitted > 0 ||
+    engineReads.leftQueued === 0 ||
+    engineReads.queuedMs < runMs * QUEUED_SHARE_OF_RUN_FOR_CAPACITY
+  ) {
     return false;
   }
   if (signal.aborted) {

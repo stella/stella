@@ -62,6 +62,7 @@ const admitAlways: AdmitPublicRead = async ({ run }) =>
 const harness = (
   answer: () => InternalToolResult<Data> | Promise<InternalToolResult<Data>>,
   admitPublicRead: AdmitPublicRead = admitAlways,
+  runClock?: () => number,
 ) => {
   const fake = createFakeContinuationStore();
   const { store } = fake;
@@ -89,6 +90,7 @@ const harness = (
         testDependencies: {
           publicReadResponseDeadlineMs: deadlineMs,
           admitPublicRead,
+          ...(runClock === undefined ? {} : { publicReadRunClock: runClock }),
         },
       },
       execute: async () => {
@@ -351,42 +353,107 @@ describe("public read continuation over MCP", () => {
       },
     );
 
-    test("a run that spent its budget queued for engine slots is capacity, not a timeout", async () => {
-      const engine = createCorpusSearchAdmission({ slots: 1 });
+    /**
+     * An engine with its one slot taken, and one clock for the run and the
+     * queue that only the run's own steps move.
+     */
+    const fullEngine = async () => {
+      const clock = { ms: 0 };
+      const engine = createCorpusSearchAdmission({
+        slots: 1,
+        now: () => clock.ms,
+      });
       const held = await engine.acquire({
         waitLimit: new AbortController().signal,
       });
-      let starved = true;
-      const run = harness(async () => {
-        if (!starved) {
-          return toolDataResult<Data, Data>({ ok: true });
-        }
-        // The run's reads wait for a slot until their time runs out.
-        const queued = await engine.acquire({
-          waitLimit: AbortSignal.timeout(5),
-        });
-        expect(queued).toMatchObject({ type: "refused", reason: "expired" });
-        return structuredErrorResult({
-          code: "public_read_timeout",
-          message: "Case-law search exceeded its time budget.",
-          retryable: true,
-        });
+      /** One engine read that waits `ms` for a slot and leaves unadmitted. */
+      const starve = async (ms: number) => {
+        const limit = new AbortController();
+        const queued = engine.acquire({ waitLimit: limit.signal });
+        clock.ms += ms;
+        limit.abort();
+        expect(await queued).toMatchObject({ type: "refused" });
+      };
+      return {
+        clock,
+        starve,
+        release: () => {
+          if (held.type === "admitted") {
+            held.release();
+          }
+        },
+      };
+    };
+
+    const timedOutAnswer = () =>
+      structuredErrorResult({
+        code: "public_read_timeout",
+        message: "Case-law search exceeded its time budget.",
+        retryable: true,
       });
+
+    test.each([
+      { shape: "one read that waited out the run", waits: [58_000] },
+      {
+        shape: "reads that waited one after another, none for most of it",
+        waits: [15_000, 15_000, 15_000, 13_000],
+      },
+    ])(
+      "a run whose engine reads never got a slot is capacity, not a timeout: $shape",
+      async ({ waits }) => {
+        const engine = await fullEngine();
+        let starved = true;
+        const run = harness(
+          async () => {
+            if (!starved) {
+              return toolDataResult<Data, Data>({ ok: true });
+            }
+            for (const ms of waits) {
+              // db-await-in-loop: the reads come one after another.
+              await engine.starve(ms);
+            }
+            engine.clock.ms += 2000;
+            return timedOutAnswer();
+          },
+          admitAlways,
+          () => engine.clock.ms,
+        );
+        const token = tokenOf(await run.call(0));
+        run.release();
+        expect(fieldOf(await run.call(2000, token), "data")).toMatchObject({
+          status: "running",
+          phase: "not_started",
+        });
+        starved = false;
+        expect(await run.call(2000, token)).toMatchObject({
+          status: "success",
+          data: { ok: true },
+        });
+        expect(run.runs()).toBe(2);
+        engine.release();
+      },
+    );
+
+    test("a run that spent its time in its own reads before a short engine wait is a timeout", async () => {
+      const engine = await fullEngine();
+      const run = harness(
+        async () => {
+          // Database work of its own, then one engine read that gives up.
+          engine.clock.ms += 50_000;
+          await engine.starve(10_000);
+          return timedOutAnswer();
+        },
+        admitAlways,
+        () => engine.clock.ms,
+      );
       const token = tokenOf(await run.call(0));
       run.release();
-      expect(fieldOf(await run.call(2000, token), "data")).toMatchObject({
-        status: "running",
-        phase: "not_started",
+      expect(errorOf(await run.call(2000, token))).toMatchObject({
+        code: "public_read_timeout",
+        retryable: true,
       });
-      starved = false;
-      expect(await run.call(2000, token)).toMatchObject({
-        status: "success",
-        data: { ok: true },
-      });
-      expect(run.runs()).toBe(2);
-      if (held.type === "admitted") {
-        held.release();
-      }
+      expect(run.runs()).toBe(1);
+      engine.release();
     });
 
     test("a wait that outlasts its first answer ends with the timeout of the run it waited on", async () => {
