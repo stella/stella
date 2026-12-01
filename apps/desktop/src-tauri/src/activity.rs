@@ -710,8 +710,8 @@ pub struct ActivitySetupSnapshot {
 }
 
 /// What the activity settings show: their values, deletion state, and the
-/// names of the apps recorded on one day. It carries no segment, time,
-/// window title or document.
+/// names of the apps recorded on one day. It carries no segments, recorded
+/// times, window titles, or document paths.
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivitySettingsSnapshot {
@@ -5000,6 +5000,8 @@ mod tests {
     );
     assert_eq!(value["otherAccountHistoryDays"], 2);
     assert_eq!(value["deletionStatus"], "available");
+    assert_eq!(value["recordingStatus"], "recording");
+    assert_eq!(value["stoppedReason"], serde_json::Value::Null);
     let mut keys = value
       .as_object()
       .unwrap()
@@ -5026,8 +5028,10 @@ mod tests {
         "latestDate",
         "otherAccountHistoryDays",
         "persistence",
+        "recordingStatus",
         "retention",
         "sourceAppVisuals",
+        "stoppedReason",
         "today",
       ]
     );
