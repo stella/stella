@@ -773,10 +773,48 @@ describe("one render for a burst of identical anonymous documents", () => {
     await settleEverything(burst);
   });
 
-  test("a document that is not a complete 200 is never shared or kept: its waiters are refused", async () => {
-    const { serverFetch, settleEverything, singleFlight } = setup({
+  test("a 404 or a redirect reaches every waiter as it is, but never answers a later request", async () => {
+    for (const answer of [
+      { ...sharedPage, status: 404 },
+      {
+        ...sharedPage,
+        status: 302,
+        headers: { Location: "/law/svk/statutes/fixture-moved" },
+      },
+    ]) {
+      const { clock, serverFetch, settleEverything, singleFlight } = setup({
+        flights: sharing(),
+        page: answer,
+      });
+      const burst = Array.from(
+        { length: 3 },
+        async () => await serverFetch(anonymousDocument(STATUTE)),
+      );
+      await flush();
+      pages[0]?.finish();
+      const answered = await Promise.all(burst);
+      expect(pages).toHaveLength(1);
+      for (const response of answered) {
+        expect(response.status).toBe(answer.status);
+        expect(response.headers.get("Location")).toBe(
+          answer.headers["Location"] ?? null,
+        );
+        expect(response.headers.get("Set-Cookie")).toBeNull();
+      }
+      expect(singleFlight.state().tailDocuments).toBe(0);
+      // A later request renders again: only a complete 200 is kept.
+      clock.advance(1);
+      const later = serverFetch(anonymousDocument(STATUTE));
+      await flush();
+      expect(pages).toHaveLength(2);
+      await settleEverything([...burst, later]);
+    }
+  });
+
+  test("a status that is not a 200, redirect or 404 is not shared: its waiters are refused", async () => {
+    const { serverFetch, settleEverything } = setup({
       flights: sharing(),
-      page: { ...sharedPage, status: 404 },
+      page: { ...sharedPage, status: 500 },
     });
     const burst = Array.from(
       { length: 3 },
@@ -786,11 +824,10 @@ describe("one render for a burst of identical anonymous documents", () => {
     pages[0]?.finish();
     const [leader, ...waiters] = await Promise.all(burst);
     expect(pages).toHaveLength(1);
-    expect(leader?.status).toBe(404);
+    expect(leader?.status).toBe(500);
     for (const response of waiters) {
       expectRefused(response);
     }
-    expect(singleFlight.state().tailDocuments).toBe(0);
     await settleEverything(burst);
   });
 
@@ -911,6 +948,28 @@ describe("one render for a burst of identical anonymous documents", () => {
     await flush();
     expect(pages[0]?.request.signal.aborted).toBe(true);
     await settleEverything([leading]);
+  });
+
+  test("a request arriving after every viewer left leads a new render instead of joining the abandoned one", async () => {
+    const { serverFetch, settleEverything, singleFlight } = setup({
+      flights: sharing(),
+      page: sharedPage,
+    });
+    const first = new AbortController();
+    const leading = serverFetch(
+      anonymousDocument(STATUTE, { signal: first.signal }),
+    );
+    await flush();
+    first.abort();
+    // Arrives while the abandoned render is still ending.
+    expect(singleFlight.state().flights).toBe(0);
+    const late = serverFetch(anonymousDocument(STATUTE));
+    await flush();
+    expect(pages[0]?.request.signal.aborted).toBe(true);
+    expect(pages).toHaveLength(2);
+    pages[1]?.finish();
+    expect(await (await late).text()).toBe(PAGE_HTML);
+    await settleEverything([leading, late]);
   });
 
   test("the shared render stops only when every viewer has left", async () => {

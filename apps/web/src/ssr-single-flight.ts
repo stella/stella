@@ -19,9 +19,12 @@ import { isSsrDocumentRequest } from "@/ssr-request";
  * Only what a shared cache may already store is shared. A request joins only
  * when it has no cookie and no authorization header, is a GET for a document
  * on a public path, and matches the flight's host, address, language and
- * render variant; a response reaches a waiter only when it is a complete 200
- * with the anonymous shared-cache policy, no `Set-Cookie` and no `Vary` on
- * anything the key leaves out. Otherwise the waiters are answered 503 with
+ * render variant. A response reaches a waiter only when it has no
+ * `Set-Cookie` and no `Vary` on anything the key leaves out, and is either a
+ * complete 200 with the anonymous shared-cache policy (which also answers the
+ * same request for a few seconds) or a redirect or 404 (the same answer for
+ * every viewer, given to this render's waiters only). Otherwise the waiters
+ * are answered 503 with
  * Retry-After at once: a render that failed, was cut short or ran over the
  * byte cap would fail the same way again, and repeating it for every waiter
  * is what overload must never do. A request that arrives after the flight
@@ -70,24 +73,38 @@ export const shareKeyFor = (request: Request): string | null => {
 };
 
 /** Whether every viewer of the key may receive this response as it is. */
-export const isShareableResponse = (response: Response): boolean => {
-  if (
-    response.status !== 200 ||
-    response.body === null ||
-    response.headers.has("set-cookie") ||
-    response.headers.get("cache-control") !== ANONYMOUS_DOCUMENT_CACHE_CONTROL
-  ) {
-    return false;
-  }
+/**
+ * How a response may reach other viewers of its key: `keep` (a complete
+ * shareable 200, which its waiters receive and which answers the same
+ * request for a few seconds), `waiters` (a redirect or a 404, the same for
+ * everyone, which only the waiters of this render receive), or `none`.
+ */
+export type ResponseSharing = "keep" | "waiters" | "none";
+
+const isRedirect = (status: number) => status >= 300 && status < 400;
+const NOT_FOUND_STATUS = 404;
+
+export const responseSharing = (response: Response): ResponseSharing => {
   const vary = response.headers.get("vary");
-  return (
-    vary === null ||
+  const varies =
     vary
-      .split(",")
+      ?.split(",")
       .map((name) => name.trim().toLowerCase())
       .filter((name) => name !== "")
-      .every((name) => SHARED_VARY.has(name))
-  );
+      .some((name) => !SHARED_VARY.has(name)) ?? false;
+  if (response.headers.has("set-cookie") || varies) {
+    return "none";
+  }
+  if (
+    response.status === 200 &&
+    response.body !== null &&
+    response.headers.get("cache-control") === ANONYMOUS_DOCUMENT_CACHE_CONTROL
+  ) {
+    return "keep";
+  }
+  return isRedirect(response.status) || response.status === NOT_FOUND_STATUS
+    ? "waiters"
+    : "none";
 };
 
 type SharedDocument = {
@@ -100,7 +117,8 @@ type SharedDocument = {
 };
 
 type FlightOutcome =
-  { type: "shared"; document: SharedDocument } | { type: "refused" };
+  | { type: "shared"; document: SharedDocument; keep: boolean }
+  | { type: "refused" };
 
 type Flight = {
   waiters: number;
@@ -159,6 +177,59 @@ const joinChunks = (chunks: readonly Uint8Array[], size: number) => {
   return bytes;
 };
 
+// Complete shareable documents by key, for the few seconds they answer the
+// same request. They expire on read and on every new entry, so no timer
+// outlives the request that stored one; the oldest go first past the cap.
+const createCompletedDocuments = (
+  limits: SingleFlightLimits,
+  now: () => number,
+) => {
+  const documents = new Map<string, SharedDocument>();
+  let total = 0;
+  const forget = (key: string, document: SharedDocument) => {
+    if (documents.get(key) === document) {
+      documents.delete(key);
+      total -= document.bytes.byteLength;
+    }
+  };
+  const sweep = () => {
+    const at = now();
+    for (const [key, document] of documents) {
+      if (document.expiresAt <= at) {
+        forget(key, document);
+      }
+    }
+  };
+  return {
+    size: () => documents.size,
+    bytes: () => total,
+    get: (key: string) => {
+      sweep();
+      return documents.get(key);
+    },
+    keep: (key: string, document: SharedDocument) => {
+      const size = document.bytes.byteLength;
+      if (size > limits.maxTailBytes) {
+        return;
+      }
+      sweep();
+      const previous = documents.get(key);
+      if (previous !== undefined) {
+        forget(key, previous);
+      }
+      // Oldest first: a Map iterates in insertion order.
+      for (const [oldKey, oldDocument] of documents) {
+        if (total + size <= limits.maxTailBytes) {
+          break;
+        }
+        forget(oldKey, oldDocument);
+      }
+      documents.set(key, document);
+      total += size;
+    },
+  };
+};
+
 export const createSingleFlight = ({
   limits = DEFAULT_SINGLE_FLIGHT_LIMITS,
   now,
@@ -166,57 +237,18 @@ export const createSingleFlight = ({
   const flights = new Map<string, Flight>();
   // Each flight's check that ends its render once nobody is left.
   const flightControls = new WeakMap<Flight, () => void>();
-  const tail = new Map<string, SharedDocument>();
-  let tailBytes = 0;
-
-  const forget = (key: string, document: SharedDocument) => {
-    if (tail.get(key) === document) {
-      tail.delete(key);
-      tailBytes -= document.bytes.byteLength;
-    }
-  };
-
-  const keep = (key: string, document: SharedDocument) => {
-    const size = document.bytes.byteLength;
-    if (size > limits.maxTailBytes) {
-      return;
-    }
-    sweep();
-    const previous = tail.get(key);
-    if (previous !== undefined) {
-      forget(key, previous);
-    }
-    // Oldest first: a Map iterates in insertion order.
-    for (const [oldKey, oldDocument] of tail) {
-      if (tailBytes + size <= limits.maxTailBytes) {
-        break;
-      }
-      forget(oldKey, oldDocument);
-    }
-    tail.set(key, document);
-    tailBytes += size;
-  };
-
-  // Completed documents expire on read and on every new entry, so no timer
-  // outlives the request that stored one.
-  const sweep = () => {
-    const at = now();
-    for (const [key, document] of tail) {
-      if (document.expiresAt <= at) {
-        forget(key, document);
-      }
-    }
-  };
+  const tail = createCompletedDocuments(limits, now);
 
   // Reads the flight's copy of the body for its waiters, up to the cap; a
   // document over it is never handed out in part.
   const collect = async (
-    body: ReadableStream<Uint8Array>,
+    body: ReadableStream<Uint8Array> | null,
     response: Response,
+    keepIt: boolean,
   ): Promise<FlightOutcome> => {
     const chunks: Uint8Array[] = [];
     let size = 0;
-    for await (const chunk of body) {
+    for await (const chunk of body ?? []) {
       size += chunk.byteLength;
       if (size > limits.maxBufferBytes) {
         // Leaving the loop cancels this copy; the leader's copy goes on.
@@ -226,6 +258,7 @@ export const createSingleFlight = ({
     }
     return {
       type: "shared",
+      keep: keepIt,
       document: {
         expiresAt: now() + limits.tailMs,
         status: response.status,
@@ -257,13 +290,18 @@ export const createSingleFlight = ({
       if (flights.get(key) === flight) {
         flights.delete(key);
       }
-      if (value.type === "shared") {
-        keep(key, value.document);
+      if (value.type === "shared" && value.keep) {
+        tail.keep(key, value.document);
       }
       outcome.resolve(value);
     };
     const abandonIfEmpty = () => {
       if (!leaderPresent && flight.waiters === 0) {
+        // An abandoned render is ending; a request that arrives now leads a
+        // new one instead of joining it.
+        if (flights.get(key) === flight) {
+          flights.delete(key);
+        }
         controller.abort(request.signal.reason);
       }
     };
@@ -289,13 +327,23 @@ export const createSingleFlight = ({
       settle({ type: "refused" });
     });
     const rendered = await rendering;
-    if (!isShareableResponse(rendered) || rendered.body === null) {
+    const sharing = responseSharing(rendered);
+    if (sharing === "none") {
       // This response is the leader's alone; its waiters are refused.
       settle({ type: "refused" });
       return rendered;
     }
+    if (rendered.body === null) {
+      // A redirect without a body: its waiters receive the same answer.
+      collect(null, rendered, false)
+        .then(settle)
+        .catch((_collectError: unknown) => {
+          settle({ type: "refused" });
+        });
+      return rendered;
+    }
     const [own, copy] = rendered.body.tee();
-    collect(copy, rendered)
+    collect(copy, rendered, sharing === "keep")
       .then(settle)
       .catch((_collectError: unknown) => {
         // The render ended early (aborted or failed): nothing to share.
@@ -344,15 +392,14 @@ export const createSingleFlight = ({
         (sum, flight) => sum + flight.waiters,
         0,
       ),
-      tailDocuments: tail.size,
-      tailBytes,
+      tailDocuments: tail.size(),
+      tailBytes: tail.bytes(),
     }),
     serve: async (request, render) => {
       const key = shareKeyFor(request);
       if (key === null) {
         return await render(request);
       }
-      sweep();
       const completed = tail.get(key);
       if (completed !== undefined) {
         const completedAt = completed.expiresAt - limits.tailMs;
