@@ -102,6 +102,7 @@ import { PdfViewerControls } from "@/routes/_protected.workspaces/-components/pd
 
 import {
   DOCUMENT_DROP_ZONE_CLASS,
+  DOCUMENT_SHEET_SLOT,
   DOCUMENT_SHEET_SLOT_CLASS,
   DocumentPageFrame,
   DocumentToolbarRow,
@@ -794,7 +795,10 @@ function RouteComponentInner({
             />
           </DocumentToolbarRow>
         )}
-      <div className={DOCUMENT_SHEET_SLOT_CLASS}>
+      <div
+        className={DOCUMENT_SHEET_SLOT_CLASS}
+        data-slot={DOCUMENT_SHEET_SLOT}
+      >
         {(() => {
           if (showsReviewPane) {
             return (
