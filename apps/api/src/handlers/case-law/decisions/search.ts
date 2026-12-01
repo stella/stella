@@ -198,6 +198,7 @@ import type { OnlineIndexName } from "@/api/lib/db/online-index-readiness";
 import { POSTGRES_INTEGER_MAX } from "@/api/lib/db/postgres-integer";
 import { errorTag } from "@/api/lib/errors/utils";
 import { blendedRankSql } from "@/api/lib/legal-search/authority-sql";
+import type { CaseLawCandidateAdmission } from "@/api/lib/legal-search/case-law-candidate-admission";
 import {
   caseLawAppliedProjections,
   caseLawCorpusAppliedRevision,
@@ -207,6 +208,7 @@ import {
 } from "@/api/lib/legal-search/case-law-corpus-projection";
 import {
   CASE_LAW_RANKING_SCAN_FIELDS,
+  caseLawRankingSignalsOf,
   indexedCaseLawCandidateRow,
   type ServableCaseLawCopy,
 } from "@/api/lib/legal-search/case-law-indexed-candidates";
@@ -263,6 +265,10 @@ import {
   type CorpusSearchFacetName,
   readCorpusSearchFacets,
 } from "@/api/lib/legal-search/corpus-index-search-facets";
+import {
+  admitLazily,
+  type CorpusRankingDemand,
+} from "@/api/lib/legal-search/corpus-lazy-admission";
 import {
   caseLawCorpusFilterClauses,
   type CaseLawCorpusFilters,
@@ -2629,6 +2635,18 @@ type RehydrateCaseLawCandidatesOptions = CorpusCandidateRankingInput & {
         readServableCopies?: ReadServableCaseLawCopies | undefined;
         /** Adds the ids another phrasing's read answered. */
         countShared?: ((ids: number) => void) | undefined;
+        /**
+         * Present when the scan reads only a settled prefix of the ranking:
+         * candidates are probed in rank order until it is settled
+         * (`admitLazily`) and the ranking may be partial. Absent: every
+         * candidate is probed.
+         */
+        lazy?:
+          | {
+              demand: CorpusRankingDemand;
+              scannedUpperScores: ScannedUpperScores;
+            }
+          | undefined;
       }
     | undefined;
   timeDbRead?: TimeDbRead | undefined;
@@ -2738,6 +2756,35 @@ export const rehydrateNamedCaseLawDecisions = async (
   options: RehydrateCaseLawCandidatesOptions & { indexed?: undefined },
 ) => await rehydrateAdmitting("published", options);
 
+type ScannedUpperScores = (
+  scoreOf: (fields: CorpusIndexHit, lexicalScore: number) => number | null,
+) => ReadonlyMap<string, number>;
+
+/**
+ * The relevance score a candidate would rank at off one scanned passage of
+ * its copy: the same blend `rankCaseLawCandidates` computes, from the signals
+ * stored on that passage. Null for a passage without a well-formed signal
+ * set, which never ranks.
+ */
+const caseLawUpperScoreOf =
+  (courtWeights: CourtWeightMap) =>
+  (fields: CorpusIndexHit, lexicalScore: number): number | null => {
+    const signals = caseLawRankingSignalsOf(fields);
+    if (signals === null) {
+      return null;
+    }
+    const id = "upper";
+    const [hit] = rankCaseLawCandidates({
+      authorityById: new Map([[id, signals.citationAuthority]]),
+      candidates: [{ id, score: lexicalScore }],
+      courtTierById: new Map([
+        [id, decisionCourtWeight(courtWeights, signals).tier],
+      ]),
+      sort: "relevance",
+    });
+    return hit?.score ?? null;
+  };
+
 const rehydrateAdmitting = async (
   admission: CaseLawRowAdmission,
   {
@@ -2754,6 +2801,86 @@ const rehydrateAdmitting = async (
     excludedGroups = new Set(),
   }: RehydrateCaseLawCandidatesOptions,
 ) => {
+  /** The ranking of every candidate whose row is known. */
+  const rankHydrated = () => {
+    const byId = new Map<string, CandidateDecisionRow>();
+    for (const [id, row] of hydrated) {
+      // A search hit stands only on a copy the index applied; a named decision
+      // stands on its published row and shows no index text.
+      if (
+        row !== null &&
+        (admission === "published" || row.appliedRevision !== null)
+      ) {
+        byId.set(id, row);
+      }
+    }
+    const appliedById = caseLawAppliedProjections(byId.values());
+    const revisionById = new Map(
+      [...appliedById].map(([id, { revision }]) => [id, revision]),
+    );
+    const appliedCandidates =
+      selectAppliedCandidates === undefined
+        ? candidates
+        : selectAppliedCandidates(appliedById);
+    const authorityById = new Map<string, number>();
+    // The court a decision comes from is known the day it is published, which
+    // is what citation authority cannot say about a judgment nothing cites yet.
+    // Resolved here rather than read from the index because the registry is a
+    // per-jurisdiction pattern table an operator can revise without a rebuild.
+    const courtTierById = new Map<string, number>();
+    for (const [id, row] of byId) {
+      authorityById.set(id, row.citationAuthority);
+      courtTierById.set(id, decisionCourtWeight(courtWeights, row).tier);
+    }
+
+    // Candidates absent from eligible published rows are dropped. Every
+    // version is blended before the fold, so a version whose citation authority
+    // lifts it past a lexically stronger sibling still stands for the judgment;
+    // the versions of one decision then fold into their best-blended member. The
+    // scan's early-stop bound guarantees no unseen version could out-blend an
+    // emitted page, so the representative is the same on every rescan.
+    const ranked = rankCaseLawCandidates({
+      authorityById,
+      candidates: appliedCandidates.filter((candidate) =>
+        byId.has(candidate.id),
+      ),
+      courtTierById,
+      sort: body.sort ?? DEFAULT_SEARCH_SORT,
+    });
+    const { representatives, groupTokenById } = collapseByLanguageGroup(
+      ranked,
+      (hitId) => byId.get(hitId)?.languageGroupKey ?? null,
+    );
+
+    // No context travels with the ranking: what a page displays is read once
+    // the page is decided, for its ids only, so nothing the blend read has to
+    // be carried through the scan.
+    return {
+      context: null,
+      revisionById,
+      rehydratedCandidateCount: appliedCandidates.filter((candidate) =>
+        byId.has(candidate.id),
+      ).length,
+      ranked: representatives.filter((hit) => {
+        const token = groupTokenById.get(hit.id);
+        if (token === undefined) {
+          return panic("Missing language group token for representative");
+        }
+        return !excludedGroups.has(token);
+      }),
+      groups: representatives.flatMap((hit) => {
+        if (!byId.get(hit.id)?.canRecur) {
+          return [];
+        }
+        const token = groupTokenById.get(hit.id);
+        if (token === undefined) {
+          return panic("Missing language group token for representative");
+        }
+        return [token];
+      }),
+    };
+  };
+
   if (indexed === undefined) {
     const ids = candidates
       .filter((candidate) => !hydrated.has(candidate.id))
@@ -2781,99 +2908,60 @@ const rehydrateAdmitting = async (
       hydrated.set(String(row.id), row);
     }
   } else if (admission === "indexed") {
-    await readIndexedCandidateRows({
-      appliedProjections: indexed.appliedProjections,
-      body: withoutProvision(body),
-      caseLawDb,
-      candidates,
-      generation,
-      hitDispositions,
-      hydrated,
-      servable: indexed.servable,
-      readServableCopies:
-        indexed.readServableCopies ??
-        createSharedKeyedReads<ServableCaseLawCopy | null>(),
-      countShared: indexed.countShared ?? (() => undefined),
-      timeDbRead,
-    });
+    const readCopies =
+      indexed.readServableCopies ??
+      createSharedKeyedReads<ServableCaseLawCopy | null>();
+    const readRows = async (rowCandidates: readonly { id: string }[]) => {
+      await readIndexedCandidateRows({
+        appliedProjections: indexed.appliedProjections,
+        body: withoutProvision(body),
+        caseLawDb,
+        candidates: rowCandidates,
+        generation,
+        hitDispositions,
+        hydrated,
+        servable: indexed.servable,
+        readServableCopies: readCopies,
+        countShared: indexed.countShared ?? (() => undefined),
+        timeDbRead,
+      });
+    };
+    const lazy = indexed.lazy;
+    if (lazy === undefined) {
+      await readRows(candidates);
+    } else {
+      // The copies known already (earlier rounds, sibling phrasings) rank
+      // without a statement; the rest are probed in rank order until the
+      // page is settled (`admitLazily`).
+      await readRows(
+        candidates.filter((candidate) => indexed.servable.has(candidate.id)),
+      );
+      const admitted = await admitLazily({
+        candidateIds: candidates.map(({ id }) => id),
+        upperScoreById: lazy.scannedUpperScores(
+          caseLawUpperScoreOf(courtWeights),
+        ),
+        isKnown: (id) => indexed.servable.has(id),
+        probe: async (ids) => {
+          await readRows(ids.map((id) => ({ id })));
+        },
+        rankKnown: () => rankHydrated().ranked,
+        demand: lazy.demand,
+      });
+      const ranking = rankHydrated();
+      return admitted.complete
+        ? ranking
+        : {
+            ...ranking,
+            ranked: admitted.ranked,
+            partial: { units: admitted.units },
+          };
+    }
   } else {
     return panic("Named decisions are never ranked off the index");
   }
 
-  const byId = new Map<string, CandidateDecisionRow>();
-  for (const [id, row] of hydrated) {
-    // A search hit stands only on a copy the index applied; a named decision
-    // stands on its published row and shows no index text.
-    if (
-      row !== null &&
-      (admission === "published" || row.appliedRevision !== null)
-    ) {
-      byId.set(id, row);
-    }
-  }
-  const appliedById = caseLawAppliedProjections(byId.values());
-  const revisionById = new Map(
-    [...appliedById].map(([id, { revision }]) => [id, revision]),
-  );
-  const appliedCandidates =
-    selectAppliedCandidates === undefined
-      ? candidates
-      : selectAppliedCandidates(appliedById);
-  const authorityById = new Map<string, number>();
-  // The court a decision comes from is known the day it is published, which
-  // is what citation authority cannot say about a judgment nothing cites yet.
-  // Resolved here rather than read from the index because the registry is a
-  // per-jurisdiction pattern table an operator can revise without a rebuild.
-  const courtTierById = new Map<string, number>();
-  for (const [id, row] of byId) {
-    authorityById.set(id, row.citationAuthority);
-    courtTierById.set(id, decisionCourtWeight(courtWeights, row).tier);
-  }
-
-  // Candidates absent from eligible published rows are dropped. Every
-  // version is blended before the fold, so a version whose citation authority
-  // lifts it past a lexically stronger sibling still stands for the judgment;
-  // the versions of one decision then fold into their best-blended member. The
-  // scan's early-stop bound guarantees no unseen version could out-blend an
-  // emitted page, so the representative is the same on every rescan.
-  const ranked = rankCaseLawCandidates({
-    authorityById,
-    candidates: appliedCandidates.filter((candidate) => byId.has(candidate.id)),
-    courtTierById,
-    sort: body.sort ?? DEFAULT_SEARCH_SORT,
-  });
-  const { representatives, groupTokenById } = collapseByLanguageGroup(
-    ranked,
-    (hitId) => byId.get(hitId)?.languageGroupKey ?? null,
-  );
-
-  // No context travels with the ranking: what a page displays is read once
-  // the page is decided, for its ids only, so nothing the blend read has to
-  // be carried through the scan.
-  return {
-    context: null,
-    revisionById,
-    rehydratedCandidateCount: appliedCandidates.filter((candidate) =>
-      byId.has(candidate.id),
-    ).length,
-    ranked: representatives.filter((hit) => {
-      const token = groupTokenById.get(hit.id);
-      if (token === undefined) {
-        return panic("Missing language group token for representative");
-      }
-      return !excludedGroups.has(token);
-    }),
-    groups: representatives.flatMap((hit) => {
-      if (!byId.get(hit.id)?.canRecur) {
-        return [];
-      }
-      const token = groupTokenById.get(hit.id);
-      if (token === undefined) {
-        return panic("Missing language group token for representative");
-      }
-      return [token];
-    }),
-  };
+  return rankHydrated();
 };
 
 type DecisionIdentity = Extract<DecisionQueryIntent, { type: "identifier" }>;
@@ -3388,6 +3476,8 @@ type SearchCorpusIndexDependencies = {
   configuredVariant?: CorpusIndexQueryVariant;
   loadCourtWeights?: typeof loadPublicCourtWeights;
   readSourceRegistry?: typeof readCaseLawSourceRegistry;
+  /** How the scan's candidates are admitted; the environment's setting else. */
+  candidateAdmission?: CaseLawCandidateAdmission;
 };
 
 type CorpusIndexRequestConfigurationOptions = {
@@ -3412,6 +3502,8 @@ const corpusIndexRequestConfiguration = ({
   readSourceRegistry:
     dependencies.readSourceRegistry ??
     (async () => await readCaseLawSourceRegistry(caseLawDb)),
+  candidateAdmission:
+    dependencies.candidateAdmission ?? envBase.CASE_LAW_CANDIDATE_ADMISSION,
   readServingTarget:
     dependencies.readServingTarget ??
     (async () =>
@@ -3707,6 +3799,7 @@ export const searchCorpusIndexDecisions = async (
     loadCourtWeights,
     readSourceRegistry,
     sort,
+    candidateAdmission,
   } = corpusIndexRequestConfiguration({
     body,
     caseLawDb,
@@ -3756,6 +3849,8 @@ export const searchCorpusIndexDecisions = async (
       termCountsShared += counts;
     },
   };
+  // Every candidate the scans offered for ranking, probed or not.
+  const rankedCandidateIds = new Set<string>();
   const namedHydrated: HydratedDecisionRows = new Map();
   let pageRowsRead = 0;
   // The concurrent phase's two numbers, zero until it runs: a request answered
@@ -3780,6 +3875,12 @@ export const searchCorpusIndexDecisions = async (
       candidatesHydrated: hydrated.size + namedHydrated.size,
       candidatesShared,
       termCountsShared,
+      candidatesRanked: rankedCandidateIds.size,
+      // The keyed read records every id it answered in `servable`, the wide
+      // read every id it asked for in `hydrated`.
+      candidatesProbed:
+        new Set([...servable.keys(), ...hydrated.keys()]).size +
+        namedHydrated.size,
       hitDispositions: hitDispositions.snapshot(),
       country: body.country,
       db: dbTimer.timing(),
@@ -4199,8 +4300,27 @@ export const searchCorpusIndexDecisions = async (
       // walks windows the request's own cursor never named.
       rankCandidates: async (
         candidates,
-        { excludedGroups, selectAppliedCandidates, appliedProjections },
+        {
+          excludedGroups,
+          selectAppliedCandidates,
+          appliedProjections,
+          scannedUpperScores,
+          demand,
+        },
       ) => {
+        for (const { id } of candidates) {
+          rankedCandidateIds.add(id);
+        }
+        // A settled prefix of the ranking serves a strict page under the
+        // blend. The relaxed top-up filters the ranking after it is built,
+        // and a date order has no blend to bound, so both read it whole.
+        const lazy =
+          candidateAdmission === "lazy" &&
+          demand !== undefined &&
+          relaxed === null &&
+          sort === "relevance"
+            ? { demand, scannedUpperScores }
+            : undefined;
         const ranking = await rehydrateCaseLawCandidates({
           hitDispositions,
           body,
@@ -4218,6 +4338,7 @@ export const searchCorpusIndexDecisions = async (
                 countShared: (ids) => {
                   candidatesShared += ids;
                 },
+                lazy,
               }
             : undefined,
           excludedGroups,
@@ -4699,6 +4820,10 @@ export const searchCorpusIndexDecisions = async (
   const relaxedHits = relaxed.hits;
   const servedIds = new Set(page.hits.map((hit) => String(hit.decisionId)));
   const dispositions = hitDispositions.snapshot();
+  // Rows refused among the candidates probed. Lazy admission probes only as
+  // many as the page needs, so this counts refusals among those, not among
+  // every candidate scanned; the search record's `candidatesProbed` is the
+  // denominator of the share.
   reportCaseLawIncompleteAnswer({
     surface: "search",
     reason: "rehydration_row_dropped",

@@ -35,6 +35,7 @@ import {
   type CorpusProjectionRevisionField,
   corpusRevisionClause,
 } from "@/api/lib/legal-search/corpus-index-revision-clause";
+import type { CorpusRankingDemand } from "@/api/lib/legal-search/corpus-lazy-admission";
 import { quoteCorpusValue } from "@/api/lib/legal-search/corpus-query";
 import {
   CORPUS_BM25_PASSAGE_LIMIT,
@@ -163,6 +164,12 @@ type CorpusIndexRanking<TContext> = {
    * by; the scan refuses a ranking that emits anything else.
    */
   placedWithoutCopy?: ReadonlySet<string> | undefined;
+  /**
+   * Present on a ranking a demand let the ranker stop short of: `ranked` is
+   * then the determined prefix of the whole ranking, and `units` bounds how
+   * many entries the whole one holds. Absent: `ranked` is the whole ranking.
+   */
+  partial?: { units: { min: number; max: number } } | undefined;
 };
 
 const appliedCandidateBrand: unique symbol = Symbol("appliedCandidate");
@@ -219,18 +226,37 @@ type CorpusIndexRankingScope = {
   appliedProjections: (
     appliedById: ReadonlyMap<string, CorpusAppliedProjection>,
   ) => ReadonlyMap<string, CorpusIndexHit>;
+  /**
+   * The highest score each candidate could rank at, whichever of its scanned
+   * copies turns out to be the applied one: `scoreOf` applied to the best
+   * passage of every scanned copy, and the maximum kept. Only numbers leave
+   * the scan, so no hit of a copy Postgres does not serve reaches a ranker.
+   * A candidate none of whose copies scores (null) is absent.
+   */
+  scannedUpperScores: (
+    scoreOf: (fields: CorpusIndexHit, lexicalScore: number) => number | null,
+  ) => ReadonlyMap<string, number>;
+  /**
+   * Present when the scan reads only a prefix of the ranking: a ranker may
+   * then return a determined prefix that settles it (`partial`) instead of
+   * the whole ranking. Absent: the whole ranking.
+   */
+  demand?: CorpusRankingDemand | undefined;
 };
 
 const rankingScopeOf = (
   cursor: SearchCursor | null,
   passages: Pick<
     ReturnType<typeof appliedPassages>,
-    "selectCandidates" | "appliedProjections"
+    "selectCandidates" | "appliedProjections" | "upperScores"
   >,
+  demand: CorpusRankingDemand | null = null,
 ): CorpusIndexRankingScope => ({
   excludedGroups: new Set(cursor?.excludedGroups),
   selectAppliedCandidates: passages.selectCandidates,
   appliedProjections: passages.appliedProjections,
+  scannedUpperScores: passages.upperScores,
+  demand: demand ?? undefined,
 });
 
 /**
@@ -1141,6 +1167,23 @@ const appliedPassages = () => {
       appliedById: ReadonlyMap<string, CorpusAppliedProjection>,
     ): ReadonlyMap<string, CorpusIndexHit> =>
       new Map(applied(appliedById).map(({ id, best }) => [id, best.fields])),
+    // Whichever copy is applied, its candidate ranks by one of these best
+    // passages (a legacy copy merged with the current one keeps the better of
+    // the two), so the maximum bounds the candidate's score.
+    upperScores: (
+      scoreOf: (fields: CorpusIndexHit, lexicalScore: number) => number | null,
+    ): ReadonlyMap<string, number> => {
+      const upper = new Map<string, number>();
+      for (const [id, revisions] of passages) {
+        for (const { best } of revisions.values()) {
+          const score = scoreOf(best.fields, best.score);
+          if (score !== null && score > (upper.get(id) ?? -Infinity)) {
+            upper.set(id, score);
+          }
+        }
+      }
+      return upper;
+    },
     record: (passage: ScannedPassage): boolean => {
       const { id, revision } = passage;
       if (
@@ -1225,6 +1268,95 @@ const appliedPassages = () => {
 };
 
 /**
+ * What a page reads of its window's ranking: the first `limit + 1` entries
+ * past its cursor, and nothing beyond them unless the window ends there. A
+ * ranker may stop once a determined prefix holds them.
+ */
+const pageRankingDemand = (
+  limit: number,
+  parsedCursor: SearchCursor | null,
+): CorpusRankingDemand => ({
+  size: limit + 1,
+  settles: (prefix) => windowAfterCursor(prefix, parsedCursor).length > limit,
+});
+
+/**
+ * Chunk-space scan budget, grown to keep result-space reach constant across
+ * index layouts: a document that returns several passages, or candidates the
+ * ranker folded together, consumed budget the way extra passages did.
+ */
+const scanBudgetFor = (scanned: number, resultUnits: number): number => {
+  if (resultUnits === 0) {
+    return LIMITS.corpusIndexSearchScanLimit;
+  }
+  const perDocument = Math.min(scanned / resultUnits, PASSAGE_OVER_FETCH);
+  return Math.ceil(
+    LIMITS.corpusIndexSearchScanLimit * Math.max(1, perDocument),
+  );
+};
+
+/** What a budget decides: whether the scan goes on, and its next round's reach. */
+const scanBudgetDecision = (scanned: number, budget: number): string =>
+  `${String(scanned < budget)}:${String(
+    Math.min(LIMITS.corpusIndexSearchCandidateLimit, budget - scanned),
+  )}`;
+
+/**
+ * A partial ranking settles only a page with more behind it in its window; a
+ * page that ends its window reads the whole ranking (its groups).
+ */
+const requireSettledPage = (
+  ranking: Pick<CorpusIndexRanking<unknown>, "partial">,
+  hasMoreInWindow: boolean,
+): void => {
+  if (ranking.partial !== undefined && !hasMoreInWindow) {
+    panic("A partial ranking left the page short of its window");
+  }
+};
+
+/** The units the budget counts: candidates before any ranking, else entries. */
+const resultUnitsOf = (
+  ranking: Pick<CorpusIndexRanking<unknown>, "ranked" | "partial"> | null,
+  candidateCount: number,
+): number => {
+  if (ranking === null) {
+    return candidateCount;
+  }
+  return Math.max(1, ranking.partial?.units.max ?? ranking.ranked.length);
+};
+
+/**
+ * Whether a partial ranking's bounds decide the budget alike. The budget
+ * falls as entries grow, so the two ends decide every count between them.
+ */
+const unitsDecideBudget = (
+  scanned: number,
+  ranking: Pick<CorpusIndexRanking<unknown>, "partial"> | null,
+): boolean => {
+  const units = ranking?.partial?.units;
+  return (
+    units === undefined ||
+    scanBudgetDecision(
+      scanned,
+      scanBudgetFor(scanned, Math.max(1, units.min)),
+    ) ===
+      scanBudgetDecision(
+        scanned,
+        scanBudgetFor(scanned, Math.max(1, units.max)),
+      )
+  );
+};
+
+type WindowPageInput<TContext> =
+  ObservedCorpusIndexSearchPageInput<TContext> & {
+    /**
+     * Whether the ranker may answer with a determined prefix (a ranking
+     * demand). Off for a step of the offset chain.
+     */
+    admitLazily?: boolean | undefined;
+  };
+
+/**
  * One page of the cursor chain: a scan of the window its cursor names (the
  * first window without one) under the fixed round cap.
  */
@@ -1248,12 +1380,13 @@ const readWindowPage = async <TContext>({
   unseenScoreUpperBound,
   scanFields,
   rankedScan,
-}: ObservedCorpusIndexSearchPageInput<TContext>): Promise<
-  ScanPage<TContext>
-> => {
+  admitLazily = true,
+}: WindowPageInput<TContext>): Promise<ScanPage<TContext>> => {
   const passages = appliedPassages();
   const { candidates, passageClauseById, bestScoreById } = passages;
-  const rankingScope = rankingScopeOf(parsedCursor, passages);
+  const demand = admitLazily ? pageRankingDemand(limit, parsedCursor) : null;
+  const rankingScope = rankingScopeOf(parsedCursor, passages, demand);
+  const wholeScope = rankingScopeOf(parsedCursor, passages, null);
   const scores = scanScoreRecorder(bestScoreById);
   let ranking: CorpusIndexRanking<TContext> | null = null;
   let windowed: RankedHit[] = [];
@@ -1272,25 +1405,17 @@ const readWindowPage = async <TContext>({
   let earlyStopped = false;
   let indexMs = 0;
 
-  // Chunk-space scan budget, grown to keep result-space reach constant
-  // across index layouts. Recomputed each round from what the scan has seen so
-  // far, so it costs nothing until an index actually returns several passages
-  // per document. Once a ranking exists, the unit is what the ranker emits:
-  // candidates it folded together (the language versions of one decision)
-  // consumed scan budget the same way extra passages did.
-  const scanBudget = (): number => {
-    const resultUnits =
-      ranking === null ? candidates.length : Math.max(1, ranking.ranked.length);
-    if (resultUnits === 0) {
-      return LIMITS.corpusIndexSearchScanLimit;
+  // Recomputed from what the scan has seen; a partial ranking whose bounds
+  // do not decide it is read whole first (`unitsDecideBudget`).
+  const scanBudget = async (): Promise<number> => {
+    if (!unitsDecideBudget(scanned, ranking)) {
+      ranking = passages.admit(await rankCandidates(candidates, wholeScope));
+      windowed = windowAfterCursor(ranking.ranked, parsedCursor);
     }
-    const perDocument = Math.min(scanned / resultUnits, PASSAGE_OVER_FETCH);
-    return Math.ceil(
-      LIMITS.corpusIndexSearchScanLimit * Math.max(1, perDocument),
-    );
+    return scanBudgetFor(scanned, resultUnitsOf(ranking, candidates.length));
   };
 
-  while (startOffset < totalHits && scanned < scanBudget()) {
+  while (startOffset < totalHits && scanned < (await scanBudget())) {
     // Every round is one more sequential engine round trip in front of the
     // reader. The budget above bounds how many candidates a scan may reach;
     // this bounds how long it may take to give up trying.
@@ -1301,7 +1426,7 @@ const readWindowPage = async <TContext>({
 
     const maxHits = Math.min(
       LIMITS.corpusIndexSearchCandidateLimit,
-      scanBudget() - scanned,
+      (await scanBudget()) - scanned,
     );
     if (maxHits <= 0) {
       break;
@@ -1391,11 +1516,13 @@ const readWindowPage = async <TContext>({
     windowed = windowAfterCursor(ranking.ranked, parsedCursor);
   }
   const hasMoreInWindow = windowed.length > limit;
+  requireSettledPage(ranking, hasMoreInWindow);
   const pageRanked = hasMoreInWindow ? windowed.slice(0, limit) : windowed;
   // A follow-up request replays this window and can only reach deeper
   // candidates while the window's own budget is not exhausted; past it a
   // cursor could never be satisfied and must not be advertised.
-  const windowCanContinue = startOffset < totalHits && scanned < scanBudget();
+  const windowCanContinue =
+    startOffset < totalHits && scanned < (await scanBudget());
   const stop = resolveCorpusSearchCursor({
     parsedCursor,
     sort: order.type,
@@ -1518,6 +1645,9 @@ const readOffsetChainPage = async <TContext>(
       parsedCursor: cursor,
       // Only the page's own results are highlighted, once, below.
       snippetFields: [],
+      // The chain merges every step's revisions, passage counts and clauses,
+      // not only its page's, so each step reads its whole ranking.
+      admitLazily: false,
     });
     chain.push(...step.pageRanked);
     for (const [id, revision] of step.revisionById) {

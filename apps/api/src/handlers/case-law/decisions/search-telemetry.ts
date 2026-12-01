@@ -528,6 +528,8 @@ type CaseLawSearchPhrasingWork = {
   candidatesHydrated: number;
   candidatesShared: number;
   termCountsShared: number;
+  candidatesRanked: number;
+  candidatesProbed: number;
   pageRowsRead: number;
   db: CaseLawSearchDbTiming;
   time: CaseLawSearchTimeAccount;
@@ -541,6 +543,8 @@ const emptyPhrasingWork = (): CaseLawSearchPhrasingWork => ({
   candidatesHydrated: 0,
   candidatesShared: 0,
   termCountsShared: 0,
+  candidatesRanked: 0,
+  candidatesProbed: 0,
   pageRowsRead: 0,
   db: {
     reads: 0,
@@ -617,6 +621,8 @@ const addPhrasingWorkToCall = (work: CaseLawSearchPhrasingWork): void => {
   sum.candidatesHydrated += work.candidatesHydrated;
   sum.candidatesShared += work.candidatesShared;
   sum.termCountsShared += work.termCountsShared;
+  sum.candidatesRanked += work.candidatesRanked;
+  sum.candidatesProbed += work.candidatesProbed;
   sum.pageRowsRead += work.pageRowsRead;
   sum.db.reads += work.db.reads;
   for (const read of Object.values(CASE_LAW_SEARCH_DB_READ)) {
@@ -912,6 +918,14 @@ type CaseLawSearchCompletedEvent = {
    * own.
    */
   termCountsShared: number;
+  /** Candidates the scan offered for ranking, probed or not. */
+  candidatesRanked: number;
+  /**
+   * Candidates whose servability the search learned, by its own read or a
+   * sibling's. Ranking lazily probes only as many as the page needs, so
+   * `excluded / candidatesProbed` is the share refused among those probed.
+   */
+  candidatesProbed: number;
   country: string | undefined;
   /** This request's Postgres reads, per read. The total is their sum. */
   db: CaseLawSearchDbTiming;
@@ -965,6 +979,8 @@ export const reportCaseLawSearchCompleted = ({
   hitDispositions,
   candidatesHydrated,
   candidatesShared,
+  candidatesRanked,
+  candidatesProbed,
   country,
   db,
   earlyStopped,
@@ -991,6 +1007,8 @@ export const reportCaseLawSearchCompleted = ({
     candidatesHydrated,
     candidatesShared,
     termCountsShared,
+    candidatesRanked,
+    candidatesProbed,
     pageRowsRead,
     db: roundedDbTiming(db),
     time,
@@ -1007,6 +1025,8 @@ export const reportCaseLawSearchCompleted = ({
     candidatesHydrated,
     candidatesShared,
     termCountsShared,
+    candidatesRanked,
+    candidatesProbed,
     pageRowsRead,
     hitsReturned,
     indexMs: Math.round(indexMs),
@@ -1165,6 +1185,8 @@ const reportCaseLawSearchCall = ({
     candidatesHydrated: work.candidatesHydrated,
     candidatesShared: work.candidatesShared,
     termCountsShared: work.termCountsShared,
+    candidatesRanked: work.candidatesRanked,
+    candidatesProbed: work.candidatesProbed,
     pageRowsRead: work.pageRowsRead,
     ...timeAttributes(work.time),
     ...dbAttributes(work.db),

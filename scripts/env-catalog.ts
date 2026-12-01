@@ -366,6 +366,8 @@ const DESCRIPTION_OVERRIDES: Record<string, string> = {
     "Maximum queued and running document reviews a person started, per organization (1–100; default 2). Playbook runs over a table are not counted.",
   DOCUMENT_REVIEW_DAILY_STARTS_MAX:
     "Maximum document review starts per organization per Europe/Prague day (1–1000; default 20). Playbook runs over a table are not counted.",
+  CASE_LAW_CANDIDATE_ADMISSION:
+    'How case-law search admits the candidates it ranks: "lazy" probes them in rank order only until the page is settled, "eager" probes every one. Both give the same results; "eager" is the fallback while lazy admission is new.',
   CASE_LAW_DERIVED_AI:
     'Model calls for case-law derived layers: "on" generates a missing decision analysis when a reader opens it and refreshes its significance from the citation graph; "off" (the default) serves stored analyses only, so local, seeded and CI stacks never reach a model by serving a decision.',
   CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH:
@@ -870,6 +872,7 @@ export const ENV_CREDENTIAL_CLASSIFICATION = {
   DEPLOY_ENVIRONMENT: ENV_CREDENTIAL_KIND.notCredential,
   BETTER_AUTH_SECRET: ENV_CREDENTIAL_KIND.credential,
   BETTER_AUTH_URL: ENV_CREDENTIAL_KIND.notCredential,
+  CASE_LAW_CANDIDATE_ADMISSION: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_DERIVED_AI: ENV_CREDENTIAL_KIND.notCredential,
   CASE_LAW_PARSED_INPUT_STATE_BACKFILL_KILL_SWITCH:
     ENV_CREDENTIAL_KIND.notCredential,

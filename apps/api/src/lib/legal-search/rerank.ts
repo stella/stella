@@ -169,7 +169,8 @@ const addedBySignals = (
 };
 
 /** Larger id first — deterministic, keyset-cursor-stable tiebreak. */
-const byScoreThenId = (
+/** The order every blend sorts by: higher score first, then the higher id. */
+export const byScoreThenId = (
   a: { id: string; score: number },
   b: { id: string; score: number },
 ): number => {
