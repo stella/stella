@@ -110,6 +110,7 @@ describe("the completed-search record", () => {
   const searchEvent = {
     candidatesHydrated: 42,
     candidatesShared: 5,
+    termCountsShared: 0,
     country: "cz" as string | undefined,
     db: {
       reads: 6,
@@ -341,6 +342,7 @@ describe("the completed-search record", () => {
       passagesScanned: 300,
       candidatesHydrated: 42,
       candidatesShared: 5,
+      termCountsShared: 0,
       pageRowsRead: 20,
       hitsReturned: 20,
       indexMs: 89,
@@ -687,6 +689,7 @@ describe("the search-call record", () => {
     reportCaseLawSearchCompleted({
       candidatesHydrated: 1,
       candidatesShared: 0,
+      termCountsShared: 0,
       country: "CZE",
       db: {
         reads: 0,

@@ -3747,6 +3747,14 @@ export const searchCorpusIndexDecisions = async (
   const servable: ServableCaseLawCopies = new Map();
   // Candidates whose copy a sibling phrasing's read answered.
   let candidatesShared = 0;
+  // Term decision counts a sibling phrasing's read answered.
+  let termCountsShared = 0;
+  const sharedTermCounts = {
+    shared: callScope.termDecisionCounts,
+    onShared: (counts: number) => {
+      termCountsShared += counts;
+    },
+  };
   const namedHydrated: HydratedDecisionRows = new Map();
   let pageRowsRead = 0;
   // The concurrent phase's two numbers, zero until it runs: a request answered
@@ -3770,6 +3778,7 @@ export const searchCorpusIndexDecisions = async (
     reportCaseLawSearchCompleted({
       candidatesHydrated: hydrated.size + namedHydrated.size,
       candidatesShared,
+      termCountsShared,
       hitDispositions: hitDispositions.snapshot(),
       country: body.country,
       db: dbTimer.timing(),
@@ -4569,6 +4578,7 @@ export const searchCorpusIndexDecisions = async (
       filter: route.aggregationFilter,
       decisionCountField,
       queries: termQueries(checkedTerms),
+      ...sharedTermCounts,
     });
     return counts.map((values) => ({
       allTerms: page.hits.length,
@@ -4605,6 +4615,7 @@ export const searchCorpusIndexDecisions = async (
                     decisionCountField,
                     plan: rankedPlan,
                     limit,
+                    ...sharedTermCounts,
                   }),
                 {
                   label: "case-law-term-decision-counts",

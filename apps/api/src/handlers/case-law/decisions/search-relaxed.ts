@@ -25,6 +25,8 @@ import { LIMITS } from "@/api/lib/limits";
 import type { BoundedRequestStep } from "@/api/lib/load/request-latency-budget";
 import { isRecord } from "@/api/lib/type-guards";
 
+import type { ReadSharedKeys } from "./search-shared-keyed-reads";
+
 /**
  * The relaxed phase of a corpus-index case-law search.
  *
@@ -404,12 +406,88 @@ type ReadTermDecisionCountsOptions = {
   queries: readonly string[];
 };
 
+type SharedTermDecisionCounts = {
+  /**
+   * The call's counts, shared by its phrasings: a query another phrasing
+   * read, or is reading, under the same index, filter and count field, is
+   * answered from that read. Absent, every count is read here.
+   */
+  shared?: ReadSharedKeys<number> | undefined;
+  /** Told how many of the counts another phrasing's read answered. */
+  onShared?: ((counts: number) => void) | undefined;
+};
+
 /**
  * How many decisions hold each term on its own, under the request's filters:
  * which word of a query few decisions hold all of is the rare one. One
  * distinct count per term, so the answer is the engine's sketch estimate.
+ *
+ * With the call's shared counts, a count another phrasing read, or is
+ * reading, is taken from that read: the same query under the same index,
+ * filter and count field is the same count. A read that failed is not
+ * shared; a phrasing waiting on it reads the count itself, so it fails only
+ * where its own read fails.
  */
 export const readTermDecisionCounts = async ({
+  shared,
+  onShared,
+  ...read
+}: ReadTermDecisionCountsOptions & SharedTermDecisionCounts): Promise<
+  Result<number[], HandlerError<400 | 502 | 503>>
+> => {
+  if (shared === undefined) {
+    return await readEachTermDecisionCount(read);
+  }
+  let ownFailure: HandlerError<400 | 502 | 503> | undefined;
+  const answered = await Result.tryPromise({
+    try: async () =>
+      await shared({
+        scope: JSON.stringify([
+          read.indexId,
+          read.filter ?? null,
+          read.decisionCountField,
+        ]),
+        keys: read.queries,
+        read: async (missing) => {
+          const counts = await readEachTermDecisionCount({
+            ...read,
+            queries: missing,
+          });
+          if (Result.isError(counts)) {
+            ownFailure = counts.error;
+            return await Promise.reject(counts.error);
+          }
+          return new Map(
+            missing.map((query, index) => [
+              query,
+              counts.value[index] ?? panic("Missing term decision count"),
+            ]),
+          );
+        },
+      }),
+    catch: (cause) => cause,
+  });
+  if (Result.isError(answered)) {
+    if (ownFailure !== undefined) {
+      return Result.err(ownFailure);
+    }
+    return panic(
+      "Shared term decision counts failed without a read of their own",
+      answered.error,
+    );
+  }
+  onShared?.(answered.value.shared);
+  return Result.ok(
+    read.queries.map(
+      (query) =>
+        answered.value.values.get(query) ??
+        panic("Missing shared term decision count"),
+    ),
+  );
+};
+
+/** Each count read here, one engine aggregation per query. */
+const readEachTermDecisionCount = async ({
   aggregate,
   observer,
   signal,
