@@ -160,6 +160,54 @@
     }
   },
   {
+    "id": "GET /v1/case/browse/calendar country value 0",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it. On identical code its 2N reading takes one of two values, 23 pages apart (4519 in run 46592924812, 4542 in run 46611892710; the court hit case read them the other way round), so the ceiling is the higher one. The entry leaves with the calendar counts (#9889).",
+    "ceiling": {
+      "pagesAtN": 1548,
+      "pagesAt2N": 4542
+    }
+  },
+  {
+    "id": "GET /v1/case/browse/calendar court hit",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it.",
+    "ceiling": {
+      "pagesAtN": 1548,
+      "pagesAt2N": 4542
+    }
+  },
+  {
+    "id": "GET /v1/case/browse/calendar court elsewhere",
+    "reason": "The calendar's years level walks the court's published decisions one year at a time and drops each row of a withheld source in a join filter, so a court whose rows include a withheld source's reads them all: the walk grows with them. A calendar aggregate maintained with the population counts, read under the source policy, bounds it.",
+    "ceiling": {
+      "pagesAtN": 436,
+      "pagesAt2N": 1026
+    }
+  },
+  {
+    "id": "GET /v1/case/browse/calendar year value 1",
+    "reason": "A year's months count the court's published decisions in that year and drop each row of a withheld source in a join filter, so a year a withheld source fills is read row by row: the count grows with it. A calendar aggregate maintained with the population counts bounds it.",
+    "ceiling": {
+      "pagesAtN": 391,
+      "pagesAt2N": 744
+    }
+  },
+  {
+    "id": "GET /v1/case/decisions/latest country value 0",
+    "reason": "The shelf walks each shelf court's published decisions newest first and drops each row of a withheld source in a join filter, so a withheld source's newer decisions of that court are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a shelf read from maintained counts.",
+    "ceiling": {
+      "pagesAtN": 773,
+      "pagesAt2N": 1342
+    }
+  },
+  {
+    "id": "GET /v1/case/decisions/latest readingLanguages value 0",
+    "reason": "The shelf walks each shelf court's published decisions newest first and drops each row of a withheld source in a join filter, so a withheld source's newer decisions of that court are read and dropped one by one: the walk grows with them. Bounding it needs the source policy inside the walk's index or a shelf read from maintained counts.",
+    "ceiling": {
+      "pagesAtN": 773,
+      "pagesAt2N": 1342
+    }
+  },
+  {
     "id": "GET /v1/case/decisions decisionType rare",
     "reason": "The listing walks the country's published decisions newest first and tests the decision type row by row, so a type held only by a decision older than every listable decision of other types is reached after reading all of them: the walk grows with the listable decisions. Bounding it needs an index the walk can range over by type, which the planner takes under real statistics. Its ceiling was measured again when decision rows widened with the source redistribution column (#9863).",
     "ceiling": {

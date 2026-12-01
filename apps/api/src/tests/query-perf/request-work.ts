@@ -64,6 +64,8 @@ type RequestWork<T> = {
 };
 
 type MeasureRequestWorkOptions<T> = {
+  /** The measured request, named in a refusal. */
+  label: string;
   database: GatedTestDb;
   /**
    * The database the process's own pools connect to. The measured fixture
@@ -100,6 +102,7 @@ const processSessions = async (database: GatedTestDb, name: string) =>
  * there after the request is a read the measurement did not see.
  */
 export const measureRequestWork = async <T>({
+  label,
   database,
   processDatabase,
   run,
@@ -115,7 +118,7 @@ export const measureRequestWork = async <T>({
   const escaped = await processSessions(database, processDatabase);
   if (escaped > 0) {
     return panic(
-      `A request opened ${String(escaped)} sessions on ${processDatabase} beside the measured reader; route every read of the surface through the injected reader`,
+      `${label}: the request opened ${String(escaped)} sessions on ${processDatabase} beside the measured reader; route every read of the surface through the injected reader`,
     );
   }
   const statements = measured.statements.map(({ query, plan }) => ({
