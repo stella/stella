@@ -783,13 +783,16 @@ export const revokeUserProviderAccounts = async (
       ),
     )
     .returning({ id: accountTable.id });
-  const record = createBackgroundAuditRecorder({ account: { userId } });
-  for (const { id } of removed) {
-    await record(tx, {
+  if (removed.length === 0) {
+    return;
+  }
+  await createBackgroundAuditRecorder({ account: { userId } })(
+    tx,
+    removed.map(({ id }) => ({
       type: "account.sign_in_method.disconnected",
       resourceId: id,
-    });
-  }
+    })),
+  );
 };
 
 /** Ends every session and durable credential an account holds before recovery. */
