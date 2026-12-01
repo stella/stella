@@ -7,6 +7,8 @@ import { assertProperty } from "@stll/property-testing";
 import {
   EU_ACT_ALIASES,
   EU_PRIMARY_WORKS,
+  EU_PROVISION_PARAGRAPH_LABELS,
+  EU_PROVISION_POINT_LABELS,
   euProvisionAnchor,
   euProvisionSourceUrl,
   inspectEuInstrumentReferences,
@@ -149,7 +151,10 @@ describe("EU primary-law work identity", () => {
     ["267. cikk EUMSZ", "tfeu"],
     ["Artikel 267 AEUV", "tfeu"],
     ["Article 267 TFUE", "tfeu"],
-    ["Article 47 Charter of Fundamental Rights", "charter"],
+    [
+      "Article 47 Charter of Fundamental Rights of the European Union",
+      "charter",
+    ],
   ] as const;
   test.each(primaryFixtures)("reads primary law %s", (printed, kind) => {
     expect(locateEuProvisionCitations(printed).at(0)?.act).toEqual(
@@ -973,4 +978,207 @@ describe("pre-2015 year-first pairs", () => {
       ).toEqual([]);
     },
   );
+});
+
+describe("qualified aliases and preceding subunits", () => {
+  test.each([
+    "Charter of Fundamental Rights of the European Union",
+    "Listiny základních práv Evropské unie",
+    "Charty základných práv Európskej únie",
+    "Karty Praw Podstawowych Unii Europejskiej",
+    "Charta der Grundrechte der Europäischen Union",
+    "Charte des droits fondamentaux de l'Union européenne",
+    "Carta dei diritti fondamentali dell'Unione europea",
+    "Európai Unió Alapjogi Chartája",
+    "EU Charter of Fundamental Rights",
+    "Charter of Fundamental Rights (EU)",
+    "EU-GRCh",
+    "GRCh (EU)",
+  ])("the Charter evidence span includes EU qualification in %s", (title) => {
+    const text = `Article 5 of ${title}`;
+    const citation = locateEuProvisionCitations(text).at(0);
+    expect(citation?.act.celex).toBe("12016P/TXT");
+    expect(citation?.evidenceSpan).toEqual({ start: 13, end: text.length });
+  });
+  test.each([
+    "Charter of Fundamental Rights",
+    "Charter of Fundamental Rights and Basic Freedoms",
+    "Charter of Fundamental Rights and Freedoms",
+    "Listiny základních práv a svobod",
+    "Listiny základných práv a slobôd",
+    "Karty Praw Podstawowych",
+    "Charta der Grundrechte",
+    "Charte des droits fondamentaux",
+    "GRCh",
+    "EU Charter of Fundamental Rights and Basic Freedoms",
+    "Charter of Fundamental Rights of the European Union and Basic Freedoms",
+    "Listiny základních práv Evropské unie a svobod",
+    "Charty základných práv Európskej únie a slobôd",
+  ])("a national or unqualified Charter title does not bind in %s", (title) => {
+    expect(locateEuProvisionCitations(`Article 5 of ${title}`)).toEqual([]);
+  });
+  test.each([
+    "Article 6 GDPR Act",
+    "Article 6 RODO Act",
+    "Article 6 obecné nařízení o ochraně osobních údajů zákona",
+    "Article 6 TEU Ratification Act",
+    "Article 6 Treaty on European Union Act",
+    "Article 6 TFEU Act",
+    "Article 6 Treaty on the Functioning of the European Union Act",
+    "UK GDPR 6. cikke",
+    "UK-GDPR 6. cikke",
+    "UK’s GDPR 6. cikke",
+    "Article 6 GDPR (UK)",
+    "Article 6 GDPR UK",
+    "Article 6 GDPR-UK",
+    "Article 6 GDPR-Act",
+  ])("an alias is not a prefix of a different qualified work in %s", (text) => {
+    expect(locateEuProvisionCitations(text)).toEqual([]);
+  });
+  test.each(["GDPR", "RODO"])(
+    "bare closed acronym %s retains its identity",
+    (alias) => {
+      expect(
+        locateEuProvisionCitations(`Article 6 ${alias}`).at(0)?.act.celex,
+      ).toBe("32016R0679");
+    },
+  );
+  const supportedUnits = [
+    ...EU_PROVISION_PARAGRAPH_LABELS,
+    ...EU_PROVISION_POINT_LABELS,
+  ];
+  test.each(supportedUnits)(
+    "every supported subunit vocabulary item $example refuses a preposed path",
+    ({ example }) => {
+      expect(
+        inspectEuProvisionCitations(`${example} (a) of Article 6 GDPR`),
+      ).toContainEqual(
+        expect.objectContaining({
+          status: "unbound",
+          reason: "unsupported-path",
+        }),
+      );
+    },
+  );
+  test.each([
+    "letter (a) of Article 6 GDPR",
+    "number (2) of Article 6 GDPR",
+    "Unterabsatzes 2 des Artikels 6 GDPR",
+    "punktu 2 Article 6 GDPR",
+    "letter [a] of Article 6 GDPR",
+    "letter a. of Article 6 GDPR",
+    "Buchstabe a des Artikels 6 GDPR",
+    "písmeno a článku 6 GDPR",
+    "písm.a) čl. 6 GDPR",
+    "odseku 2 článku 6 GDPR",
+    "ustępu 2 Article 6 GDPR",
+    "pontjának a 6. cikke GDPR",
+    "lettera a dell'Article 6 GDPR",
+    "phrase 2 de l'Article 6 GDPR",
+    "clause (a) of Article 6 GDPR",
+  ])(
+    "a known unit before the article is not silently dropped in %s",
+    (text) => {
+      expect(inspectEuProvisionCitations(text)).toContainEqual(
+        expect.objectContaining({
+          status: "unbound",
+          reason: "unsupported-path",
+        }),
+      );
+    },
+  );
+  test.each([
+    "*",
+    "a*",
+    "(a + b)",
+    "1, 2, 3 and 4 and 5 and 6",
+    "[opaque-designator]",
+  ])(
+    "an unknown preposed designator %s cannot become a bare article",
+    (value) => {
+      expect(
+        inspectEuProvisionCitations(`letter ${value} of Article 6 GDPR`),
+      ).toContainEqual(
+        expect.objectContaining({
+          status: "unbound",
+          reason: "unsupported-path",
+        }),
+      );
+    },
+  );
+  test.each([
+    [
+      "V článku 16 ods. 1 ZFEÚ a v článku 8 ods. 1 Charty základných práv Európskej únie",
+      "12016P/TXT",
+      8,
+      "1",
+      null,
+    ],
+    [
+      "art. 3 ust. 1, art. 4 ust. 1 i 2 oraz art. 6 ust. 1 Dyrektywy Rady 93/13/EWG",
+      "31993L0013",
+      6,
+      "1",
+      null,
+    ],
+    [
+      "Artykuł 6 ust. 1 i art. 7 ust. 1 dyrektywy Rady 93/13/EWG",
+      "31993L0013",
+      7,
+      "1",
+      null,
+    ],
+    [
+      "art. 14 ust. 1 lit. a) i art. 14 ust. 2 lit. b) rozporządzenia Rady (EWG) nr 1408/71",
+      "31971R1408",
+      14,
+      "2",
+      "b",
+    ],
+    [
+      "6. cikk (1) bekezdés a) pontja és a 7. cikke GDPR",
+      "32016R0679",
+      7,
+      null,
+      null,
+    ],
+  ] as const)(
+    "coordinated earlier articles own their units in %s",
+    (text, celex, section, subsection, letter) => {
+      expect(locateEuProvisionCitations(text)).toContainEqual(
+        expect.objectContaining({
+          act: expect.objectContaining({ celex }),
+          reference: expect.objectContaining({ section, subsection, letter }),
+        }),
+      );
+      expect(
+        inspectEuProvisionCitations(text).filter(
+          (entry) =>
+            entry.status === "unbound" && entry.reason === "unsupported-path",
+        ),
+      ).toEqual([]);
+    },
+  );
+  test.each([
+    "See Article 5. Letter i Article 6 GDPR",
+    "Article 5 letter i Article 6 GDPR",
+    "Article 5 and letter (a) of Article 6 GDPR",
+    "second subparagraph of Article 5 and Article 6 GDPR",
+    "Article 4 and letter (a) of Article 5 and Article 6 GDPR",
+  ])(
+    "a designator or preposed qualifier is not an article coordinator in %s",
+    (text) => {
+      expect(locateEuProvisionCitations(text)).toEqual([]);
+    },
+  );
+  test("unit words in a completed preceding sentence are not qualifiers", () => {
+    expect(
+      locateEuProvisionCitations("The letter was posted. Article 6 GDPR"),
+    ).toHaveLength(1);
+    expect(
+      locateEuProvisionCitations(
+        "The letter was posted. By virtue of Article 6 GDPR",
+      ),
+    ).toHaveLength(1);
+  });
 });

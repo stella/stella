@@ -237,7 +237,7 @@ export const EU_PROVISION_ARTICLE_LABELS = [
   { example: "článek", pattern: "člán(?:ek|ok|ku|kem|kom)" },
   { example: "čl.", pattern: String.raw`čl\.?` },
   { example: "cikk", pattern: "cikk" },
-  { example: "Artikel", pattern: "Artikel" },
+  { example: "Artikel", pattern: "Artikel(?:s)?" },
 ] as const satisfies readonly EuProvisionLabel[];
 
 export const EU_PROVISION_PARAGRAPH_LABELS = [
@@ -256,9 +256,11 @@ export const EU_PROVISION_POINT_LABELS = [
   { example: "písm.", pattern: String.raw`písm\.?` },
   { example: "pism.", pattern: String.raw`pism\.?` },
   { example: "lit.", pattern: String.raw`lit\.?` },
+  { example: "letter", pattern: "letters?" },
   { example: "point", pattern: "point" },
   { example: "lettre", pattern: "lettre" },
   { example: "Buchst.", pattern: String.raw`Buchst\.?` },
+  { example: "Buchstabe", pattern: "Buchstab(?:e|en|ens)" },
   { example: "pont", pattern: "pont" },
   { example: "lett.", pattern: String.raw`lett\.?` },
 ] as const satisfies readonly EuProvisionLabel[];
@@ -301,7 +303,8 @@ export type EuCitationUnboundReason =
   | "invalid-numbering"
   | "unsupported-path"
   | "conflicting-instruments"
-  | "contradictory-collection";
+  | "contradictory-collection"
+  | "contradictory-alias-title";
 export type LocatedEuInstrumentReference = EuCitationSpan & {
   act: EuActIdentity;
   source: LocatedEuProvisionCitation["source"];
@@ -451,10 +454,44 @@ const referenceFrom = (
   };
 };
 
+const CHARTER_TITLE_PROFILES = [
+  {
+    title: "Charter of Fundamental Rights",
+    qualification: "of the European Union",
+  },
+  { title: "Listin(?:a|y) základních práv", qualification: "Evropské unie" },
+  { title: "Chart(?:a|y) základných práv", qualification: "Európskej únie" },
+  {
+    title: "Kart(?:a|y) praw podstawowych",
+    qualification: "Unii Europejskiej",
+  },
+  { title: "Charta der Grundrechte", qualification: "der Europäischen Union" },
+  {
+    title: "Charte des droits fondamentaux",
+    qualification: "de l’Union européenne",
+  },
+  {
+    title: "Carta dei diritti fondamentali",
+    qualification: "dell’Unione europea",
+  },
+] as const;
+const CHARTER_TITLE_SOURCE = CHARTER_TITLE_PROFILES.map(
+  ({ title }) => title,
+).join("|");
+const ADJACENT_EU = String.raw`(?:EU|EÚ|UE)`;
+const QUALIFIED_CHARTER_NAME = [
+  ...CHARTER_TITLE_PROFILES.map(
+    ({ title, qualification }) => `${title} ${qualification}`,
+  ),
+  String.raw`Európai Unió Alapjogi Chartája`,
+  String.raw`${ADJACENT_EU}(?:${SPACE}|${WS}[-–]${WS})(?:${CHARTER_TITLE_SOURCE}|GRCh)`,
+  String.raw`(?:${CHARTER_TITLE_SOURCE}|GRCh)${SPACE}(?:\(${WS}${ADJACENT_EU}${WS}\)|${ADJACENT_EU})`,
+].join("|");
+
 const PRIMARY_ALIASES = {
   teu: String.raw`(?:TEU|SEU|ZEÚ|EUV|EUSZ|TUE|Treaty on European Union|Smlouvy o Evropské unii|Zmluvy o Európskej únii|Traktatu o Unii Europejskiej|Vertrag(?:s)? über die Europäische Union|traité sur l’Union européenne)`,
   tfeu: String.raw`(?:TFEU|SFEU|ZFEÚ|AEUV|EUMSZ|TFUE|Treaty on the Functioning of the European Union|Smlouvy o fungování Evropské unie|Zmluvy o fungovaní Európskej únie|Traktatu o funkcjonowaniu Unii Europejskiej|Vertrag(?:s)? über die Arbeitsweise der Europäischen Union|traité sur le fonctionnement de l’Union européenne)`,
-  charter: String.raw`(?:Charter of Fundamental Rights(?: of the European Union)?|Listiny základních práv Evropské unie|Charty základných práv Európskej únie|Karty praw podstawowych(?: Unii Europejskiej)?|Charta der Grundrechte(?: der Europäischen Union)?|Charte des droits fondamentaux(?: de l’Union européenne)?|Európai Unió Alapjogi Chartája|GRCh)`,
+  charter: String.raw`(?:${QUALIFIED_CHARTER_NAME})`,
 } as const satisfies Record<keyof typeof EU_PRIMARY_WORKS, string>;
 
 type InstrumentRule =
@@ -519,6 +556,23 @@ const numberedInstrumentRules = (kind: EuActKind): InstrumentRule[] => {
     },
   ];
 };
+const CHARTER_TITLE_CONTINUATION = new RegExp(
+  String.raw`^${SPACE}(?:and|a|et|und|e|és|i)${SPACE}(?:[\p{L}]{1,24}${SPACE}){0,3}(?:freedoms|svobod\p{L}{0,8}|slobôd|libertés|Grundfreiheiten|libertà|szabadság\p{L}{0,16}|wolności)${WORD_END}`,
+  "iu",
+);
+const ALIAS_ACT_TITLE_CONTINUATION = new RegExp(
+  String.raw`^(?:${SPACE}|${WS}[-–]${WS})(?:(?:ratification|implementation|promulgation)${SPACE})?(?:Act|Law|Code|Bill|Statute|zákon\p{L}{0,8}|ustaw\p{L}{0,8}|Gesetz\p{L}{0,8}|loi|legge|törvény\p{L}{0,12})${WORD_END}`,
+  "iu",
+);
+const UK_GDPR_QUALIFIER = new RegExp(
+  String.raw`(?<!\p{L})(?:UK|United${SPACE}Kingdom)(?:[’']s)?[\s–—-]{1,512}$`,
+  "iu",
+);
+
+const UK_GDPR_SUFFIX = new RegExp(
+  String.raw`^${WS}(?:\(${WS}(?:UK|United${SPACE}Kingdom)${WS}\)|[\s–—-]{1,512}(?:UK|United${SPACE}Kingdom)${WORD_END})`,
+  "iu",
+);
 const INSTRUMENT_RULES: readonly InstrumentRule[] = [
   ...numberedInstrumentRules("directive"),
   ...numberedInstrumentRules("regulation"),
@@ -622,6 +676,31 @@ export const inspectEuInstrumentReferences = (
       const span = { start: match.index, end: match.index + match[0].length };
       const groups = match.groups ?? {};
       const evidence = bindingEvidence(rule, match, text);
+      if (
+        rule.source === "alias" &&
+        (ALIAS_ACT_TITLE_CONTINUATION.test(
+          text.slice(span.end, span.end + PATH_WINDOW),
+        ) ||
+          (rule.act.kind === "charter" &&
+            CHARTER_TITLE_CONTINUATION.test(
+              text.slice(span.end, span.end + PATH_WINDOW),
+            )) ||
+          (rule.act.celex === EU_ACT_ALIASES.gdpr.celex &&
+            (UK_GDPR_QUALIFIER.test(
+              text.slice(Math.max(0, span.start - PATH_WINDOW), span.start),
+            ) ||
+              UK_GDPR_SUFFIX.test(
+                text.slice(span.end, span.end + PATH_WINDOW),
+              ))))
+      ) {
+        found.push({
+          ...span,
+          source: rule.source,
+          status: "unbound",
+          reason: "contradictory-alias-title",
+        });
+        continue;
+      }
       if (
         CONTRADICTORY_COLLECTION.test(
           text.slice(span.end, span.end + PATH_WINDOW),
@@ -744,10 +823,153 @@ const HUNGARIAN_PATH_END = new RegExp(
   String.raw`^${WS}(?:$|[);:.!?]|(?:,${WS})?(?:szerint|alapján|értelmében|alkalmazásában|amely(?:nek|et|ben)?)${WORD_END})`,
   "iu",
 );
+const PRE_ARTICLE_SUBUNIT_LABELS: readonly EuProvisionLabel[] = [
+  ...EU_PROVISION_PARAGRAPH_LABELS,
+  ...EU_PROVISION_POINT_LABELS,
+  { example: "numeric point", pattern: NUMERIC_LABEL },
+  { example: "paragraphs", pattern: "paragraphs?|paragraphes?|alinéas?" },
+  {
+    example: "subparagraph",
+    pattern: String.raw`subparagraphs?|Unterabs(?:atz|ätze)\p{L}{0,8}`,
+  },
+  { example: "sentence", pattern: "sentences?|S(?:atz|ätze)" },
+  {
+    example: "paragraph word",
+    pattern: String.raw`Abs(?:atz|ätze)\p{L}{0,8}|odstav\p{L}{1,12}|akapit\p{L}{0,12}|comm(?:a|i)`,
+  },
+  {
+    example: "subparagraph word",
+    pattern: String.raw`pododstav\p{L}{1,12}|albekezd\p{L}{0,24}`,
+  },
+  {
+    example: "sentence word",
+    pattern: String.raw`vět\p{L}{0,12}|vet\p{L}{0,12}|zdani\p{L}{1,12}|mondat\p{L}{0,24}`,
+  },
+  {
+    example: "letter word",
+    pattern: String.raw`písmen\p{L}{0,12}|pismen\p{L}{0,12}|liter\p{L}{0,8}|lettres?|letter(?:a|e)|Buchstab\p{L}{1,8}`,
+  },
+  {
+    example: "paragraph inflection",
+    pattern: String.raw`paragraph\p{L}{0,8}|paragraf\p{L}{0,8}|odsek\p{L}{0,10}|ustęp\p{L}{0,10}|bekezd\p{L}{0,24}|alinéa\p{L}{0,8}`,
+  },
+  {
+    example: "point inflection",
+    pattern: String.raw`bod\p{L}{0,8}|punkt\p{L}{0,10}|pont\p{L}{0,24}|alpont\p{L}{0,24}|Ziffer\p{L}{0,8}|Nummer\p{L}{0,8}|numbers?|čísl\p{L}{0,10}|čisl\p{L}{0,10}`,
+  },
+  {
+    example: "sentence variants",
+    pattern: String.raw`Halbsatz\p{L}{0,8}|Spiegelstrich\p{L}{0,8}|phrases?|period\p{L}{1,8}`,
+  },
+  {
+    example: "other unit",
+    pattern:
+      "points?|subpoints?|clauses?|subclauses?|subsections?|sections?|items?|indents?|recitals?|annex(?:es)?|appendi(?:x|ces)|allegat(?:o|i)",
+  },
+];
+const QUALIFIER_VALUE = String.raw`(?:[\(\[\{/]{1,2}(?:\p{L}{1,32}|\d{1,8})[)\]}/.]{1,2}|(?:\d{1,8}|[a-z]|[ivxlcdm]{1,8})[)./]{1,2}|\d{1,8}|\p{L}{1,32}(?:-\p{L}{1,16})?)`;
 const PRE_ARTICLE_QUALIFIER = new RegExp(
-  String.raw`(?<!\p{L})(?:subparagraphs?|paragraphs?|sentences?|points?|indents?|recitals?|annex(?:es)?|Unterabs(?:atz|ätze)|Abs(?:atz|ätze)|S(?:atz|ätze)|pododstav\p{L}{1,12}|odstav\p{L}{1,12}|vět\p{L}{0,12}|vet\p{L}{0,12}|akapit\p{L}{0,12}|zdani\p{L}{1,12}|alinéas?|paragraphes?|comm(?:a|i)|allegat(?:o|i)|albekezd\p{L}{0,24}|mondat\p{L}{0,24})${WORD_END}(?:${WS}\([a-z0-9]{1,8}\)|${SPACE}(?:\d{1,4}[.)]?|[ivxlcdm]{1,8}[.)]?|[a-z][.)]|\p{L}{1,32}(?:-\p{L}{1,16})?)){0,6}(?:${WS}(?:of|in|within|du|de|der|des|von|del|della|dell|dans|w|v|ve)(?:${SPACE}(?:the|la|l))?[’']?)?${WS}$`,
+  String.raw`(?<!\p{L})${labelSource(PRE_ARTICLE_SUBUNIT_LABELS)}(?:${WS}${QUALIFIER_VALUE}(?:${SPACE}${QUALIFIER_VALUE}){0,5})?(?:${WS},${WS})?(?:${WS}(?:of|in|within|du|de|der|des|von|del|della|dell|dans|w|v|ve)(?:${SPACE}(?:the|la|l))?[’']?)?${WS}$`,
   "iu",
 );
+
+const PRE_ARTICLE_UNIT_WORD = new RegExp(
+  String.raw`(?<!\p{L})${labelSource(PRE_ARTICLE_SUBUNIT_LABELS)}`,
+  "giu",
+);
+const PRE_ARTICLE_OWNERSHIP = new RegExp(
+  String.raw`(?<!\p{L})(?:of|in|within|du|de|der|des|von|del|della|dell|dans|w|v|ve)(?:${SPACE}(?:the|la|l))?[’']?${WS}$`,
+  "iu",
+);
+const UNIT_CLAUSE_BOUNDARY = /[;:!?\r\n\u2028\u2029]|\p{L}{2,32}\.(?=\s|$)/gu;
+const COORDINATED_ARTICLE_SUFFIX = new RegExp(
+  String.raw`(?<![\p{L}\p{N}])(?:and|or|oraz|a|i|et|und|e|és)${SPACE}(?:(?:of|in|v|ve|w|du|de|der|des|von|del|della|a|az|the)${WS})?$`,
+  "iu",
+);
+const PREVIOUS_ARTICLE_MARKER = new RegExp(
+  String.raw`(?<![\p{L}\d])(?:(?:${labelSource(EU_PROVISION_ARTICLE_LABELS)}|artykuł\p{L}{0,8})${WS}\d{1,5}[a-z]?${WORD_END}|\d{1,5}[a-z]?\.${WS}cikk\p{L}{0,12}${WORD_END})`,
+  "giu",
+);
+const UNIT_LABEL_AT_END = new RegExp(
+  String.raw`(?<!\p{L})${labelSource(PRE_ARTICLE_SUBUNIT_LABELS)}${WS}$`,
+  "iu",
+);
+const REFERENCE_LABEL_WORD = new RegExp(
+  String.raw`(?<!\p{L})${labelSource([...EU_PROVISION_ARTICLE_LABELS, ...PRE_ARTICLE_SUBUNIT_LABELS])}`,
+  "giu",
+);
+const qualifierScope = (leading: string): string => {
+  const coordination = COORDINATED_ARTICLE_SUFFIX.exec(leading);
+  if (coordination === null) {
+    return leading;
+  }
+  const prior = leading.slice(0, coordination.index);
+  // A letter designator such as “i” must not masquerade as a conjunction.
+  if (
+    /^(?:a|i|e)(?=\s|$)/iu.test(coordination[0]) &&
+    UNIT_LABEL_AT_END.test(prior)
+  ) {
+    return leading;
+  }
+  const allArticles = [...prior.matchAll(PREVIOUS_ARTICLE_MARKER)];
+  const labelEnds = new Set(
+    [...prior.matchAll(REFERENCE_LABEL_WORD)].map(
+      (match) => match.index + match[0].length,
+    ),
+  );
+  const ordinalEnds = new Set(
+    allArticles
+      .filter((match) => /^\d/u.test(match[0]))
+      .map((match) => match.index + match[0].indexOf(".") + 1),
+  );
+  let boundary = 0;
+  for (const match of prior.matchAll(/[;:!?\r\n\u2028\u2029]|\.(?=\s|$)/gu)) {
+    const end = match.index + match[0].length;
+    if (match[0] !== "." || (!labelEnds.has(end) && !ordinalEnds.has(end))) {
+      boundary = end;
+    }
+  }
+  const articles = allArticles.filter((match) => match.index >= boundary);
+  if (articles.length === 0) {
+    return leading;
+  }
+  let previousEnd = boundary;
+  for (const [index, article] of articles.entries()) {
+    const between = prior.slice(previousEnd, article.index);
+    // A preposed qualifier can apply to the entire coordinated article group.
+    if (
+      (index === 0 || PRE_ARTICLE_OWNERSHIP.test(between)) &&
+      unscopedPreArticleQualifier(between)
+    ) {
+      return leading;
+    }
+    previousEnd = article.index + article[0].length;
+  }
+  return "";
+};
+const unscopedPreArticleQualifier = (leading: string): boolean => {
+  if (PRE_ARTICLE_QUALIFIER.test(leading)) {
+    return true;
+  }
+  const ownership = PRE_ARTICLE_OWNERSHIP.exec(leading);
+  if (ownership === null) {
+    return false;
+  }
+  // An explicit ownership connector still qualifies unknown designators.
+  const context = leading.slice(0, ownership.index);
+  let boundary = 0;
+  for (const match of context.matchAll(UNIT_CLAUSE_BOUNDARY)) {
+    if (!/^[ivxlcdm]{1,8}\.$/iu.test(match[0])) {
+      boundary = match.index + match[0].length;
+    }
+  }
+  return [...context.matchAll(PRE_ARTICLE_UNIT_WORD)].some(
+    (match) => match.index + match[0].length >= boundary,
+  );
+};
+
+const hasPreArticleQualifier = (leading: string): boolean =>
+  unscopedPreArticleQualifier(qualifierScope(leading));
 
 const CONTRADICTORY_COLLECTION = new RegExp(
   String.raw`^${SPACE}(?:\(${WS})?(?:Sb(?:\.|írky${SPACE}zákonů)?|Zb\.?|Zbierky${SPACE}zákonov|Z\.?${WS}z\.|Dz\.?${SPACE}U\.?|Coll\.)${WORD_END}`,
@@ -784,7 +1006,7 @@ const citationFor = ({
   const reference = referenceFrom(match.groups ?? {});
   if (
     reference === null ||
-    PRE_ARTICLE_QUALIFIER.test(leading) ||
+    hasPreArticleQualifier(leading) ||
     (trailing !== "" && !HUNGARIAN_PATH_END.test(trailing))
   ) {
     return {
