@@ -13,7 +13,7 @@ import { Trash2Icon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
 
 import { calendarDate, MINUTE_MS } from "./activity-logic";
-import type { MatterRule } from "./matter-learning";
+import { type MatterRule, normalizeRuleHost } from "./matter-learning";
 import { resolveMatters } from "./matter-resolve";
 import { useRuleLabel } from "./matter-rule-label";
 import {
@@ -105,8 +105,10 @@ const RuleRow = ({
   const tClipboard = useTranslations("clipboard");
   const ruleLabel = useRuleLabel();
   const [value, setValue] = useState(rule.value);
-  const draftValue = value.trim();
-  const changed = draftValue.length > 0 && draftValue !== rule.value;
+  const candidate =
+    rule.field === "browserHost" ? normalizeRuleHost(value) : value.trim();
+  const changed =
+    candidate !== null && candidate.length > 0 && candidate !== rule.value;
   return (
     <li className="flex flex-col gap-2 rounded-lg border p-3">
       <p className="text-sm text-pretty">
@@ -122,7 +124,7 @@ const RuleRow = ({
         onSubmit={(event) => {
           event.preventDefault();
           if (changed) {
-            onSave(draftValue);
+            onSave(candidate);
           }
         }}
       >

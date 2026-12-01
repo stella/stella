@@ -68,7 +68,20 @@ const durationSchema = v.pipe(
   v.maxValue(DESKTOP_BILLING_DRAFT_LIMITS.durationMinutes),
 );
 
+/** The canonical hostname, with no URL components or surrounding whitespace. */
+export const isBrowserHost = (value: string): boolean =>
+  /^(?:[a-z0-9._-]+|\[[\da-f:.]+\])$/u.test(value) &&
+  !value.endsWith(".") &&
+  value.length <= 253 &&
+  URL.parse(`https://${value}/`)?.hostname === value;
+
 export const desktopBillingDraftEvidenceSchema = v.strictObject({
+  browserHosts: v.optional(
+    v.pipe(
+      v.array(v.pipe(v.string(), v.check(isBrowserHost))),
+      v.maxLength(DESKTOP_BILLING_DRAFT_LIMITS.evidenceItems),
+    ),
+  ),
   documentNames: v.pipe(
     v.array(nameSchema),
     v.maxLength(DESKTOP_BILLING_DRAFT_LIMITS.evidenceItems),

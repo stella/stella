@@ -13,6 +13,9 @@
             "Mail"
           ],
           "evidence": {
+            "browserHosts": [
+              "registry.invalid"
+            ],
             "documentNames": [
               "Lease v3.docx"
             ],

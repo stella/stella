@@ -25,6 +25,7 @@ const MAX_RESPONSE_BYTES: usize = MAX_ENTRIES
   * MAX_MATCHED_EARLIER_ENTRIES
   * (MAX_EARLIER_NARRATIVE_UNITS * 6 + EARLIER_ENTRY_OVERHEAD_BYTES)
   + RESULT_ALLOWANCE_BYTES;
+const MAX_EVIDENCE_ITEMS: usize = 20;
 // The server bounds one generation at 60 seconds; waiting longer lets its own
 // bounded failure arrive instead of a client timeout.
 const DRAFT_TIMEOUT: Duration = Duration::from_secs(75);
@@ -40,6 +41,8 @@ struct ErrorBody {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct DraftEvidence {
+  #[serde(default, skip_serializing_if = "Vec::is_empty")]
+  browser_hosts: Vec<String>,
   document_names: Vec<String>,
   window_titles: Vec<String>,
 }
@@ -79,6 +82,15 @@ impl DraftRequest {
         steer.is_empty() || steer.chars().count() > MAX_STEER_CHARS
       })
       || (self.previous_result.is_some() && self.steer.is_none())
+      || self.entries.iter().any(|entry| {
+        entry.evidence.as_ref().is_some_and(|evidence| {
+          evidence.browser_hosts.len() > MAX_EVIDENCE_ITEMS
+            || evidence
+              .browser_hosts
+              .iter()
+              .any(|host| !crate::activity_details::is_browser_host(host))
+        })
+      })
     {
       return Err(FAILURE.to_string());
     }

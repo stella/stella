@@ -22,6 +22,7 @@ const openMatterIds = new Set([LEASE.matterId, PLANNING.matterId]);
 const windowTime = (title: string, minutes: number) => ({
   app: "Microsoft Word",
   documentPath: null,
+  browserHost: null,
   durationMs: minutes * MINUTE_MS,
   title,
 });

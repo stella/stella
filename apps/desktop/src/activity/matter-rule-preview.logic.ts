@@ -9,6 +9,7 @@ export const matterRulePreviewDaySchema = v.strictObject({
       app: v.string(),
       title: v.nullable(v.string()),
       documentPath: v.nullable(v.string()),
+      browserHost: v.nullable(v.string()),
       durationMs: durationSchema,
     }),
   ),
@@ -45,10 +46,9 @@ export const previewMatterRule = ({
   let conflictMs = 0;
 
   for (const evidence of day.evidence) {
-    const { app, title, documentPath, durationMs } = evidence;
+    const { app, title, documentPath, browserHost, durationMs } = evidence;
     if (matchesDraft(evidence).type === "matched") {
-      const label =
-        draft.field === "documentPath" ? (documentPath ?? app) : (title ?? app);
+      const label = { title, documentPath, browserHost, app }[draft.field] ?? app;
       examples.set(label, (examples.get(label) ?? 0) + durationMs);
     }
     const previous = before(evidence);

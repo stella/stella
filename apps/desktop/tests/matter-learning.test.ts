@@ -51,11 +51,13 @@ const document = (documentPath: string): SegmentEvidence => ({
   app: "Word",
   title: null,
   documentPath,
+  browserHost: null,
 });
 const windowTitle = (title: string): SegmentEvidence => ({
   app: "Outlook",
   title,
   documentPath: null,
+  browserHost: null,
 });
 
 const at = (seconds: number) =>
@@ -78,6 +80,47 @@ const segment = ({
   windowTitle: title,
   document: path,
   matterId,
+});
+
+describe("site matter rules", () => {
+  test("confirmed sites propose rules for exact hosts and subdomains", () => {
+    const evidence = {
+      ...windowTitle("Sign in"),
+      browserHost: "xn--bcher-kva.invalid",
+    };
+    const confirmation = {
+      evidence: [evidence],
+      matterId: "a",
+      suggestedMatterId: null,
+      nowMs: NOW_MS,
+    };
+    const trained = learn(
+      learn(EMPTY_MATTER_LEARNING, confirmation),
+      confirmation,
+    );
+    const [proposal] = ruleProposals(trained);
+    if (proposal === undefined) {
+      throw new Error("Two confirmations should propose a site rule");
+    }
+    const { rules } = acceptProposal(trained, proposal, "rule");
+    for (const browserHost of [
+      "xn--bcher-kva.invalid",
+      "portal.xn--bcher-kva.invalid",
+    ]) {
+      expect(
+        matchingRule(rules, { ...evidence, browserHost }, () => true)?.matterId,
+      ).toBe("a");
+    }
+    for (const browserHost of [
+      "other-xn--bcher-kva.invalid",
+      "xn--bcher-kva.invalid.other",
+      null,
+    ]) {
+      expect(
+        matchingRule(rules, { ...evidence, browserHost }, () => true),
+      ).toBeNull();
+    }
+  });
 });
 
 describe("learned weights", () => {
@@ -418,6 +461,7 @@ describe("member rules", () => {
                 app: timed.appName,
                 title: timed.windowTitle,
                 documentPath: timed.document,
+                browserHost: null,
               })),
               learning,
               nowMs: NOW_MS,

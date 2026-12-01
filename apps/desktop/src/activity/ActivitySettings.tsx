@@ -675,7 +675,11 @@ const CaptureModeRow = ({
               key={option}
               value={option}
             >
-              {t(CAPTURE_MODE_LABEL_KEYS[option])}
+              {t(
+                browser && option === "titles"
+                  ? "captureModeBrowserTitles"
+                  : CAPTURE_MODE_LABEL_KEYS[option],
+              )}
             </ToggleGroupItem>
           ))}
         </ToggleGroup>

@@ -233,6 +233,11 @@ const RECORDS: [Record; 9] = [
         Leaves::InAiDraftRequest,
       ),
       field(
+        "browserHost",
+        "The loaded site's host, only in browsers the member allowed. Paths, queries, fragments, credentials and ports are discarded at capture.",
+        Leaves::InAiDraftRequest,
+      ),
+      field(
         "matterId",
         "The matter the stretch was assigned to, if any.",
         Leaves::InAiDraftRequest,
@@ -375,7 +380,7 @@ const RECORDS: [Record; 9] = [
       ),
       field(
         "learning.rules",
-        "Rules the member made: a title, document path or app that names a matter.",
+        "Rules the member made: a title, document path, site or app that names a matter.",
         Leaves::Never,
       ),
       field(
@@ -456,6 +461,7 @@ fn segment_sample() -> ActivitySegment {
     app_name: "Example Editor".into(),
     window_title: Some("Draft".into()),
     document: Some("/Matters/Draft.docx".into()),
+    browser_host: Some("portal.invalid".into()),
     matter_id: Some("matter".into()),
     call: true,
     start: instant(0),
@@ -581,7 +587,7 @@ fn leaves_text(leaves: Leaves) -> &'static str {
 
 /// What the page says before the records, one paragraph each.
 const INTRO: [&str; 3] = [
-  "Every field Activity stores, where it is kept, whether and when it leaves the computer, and how long it stays. Nothing else is recorded: no keystrokes or typed text, no screen contents, no microphone sound and no website addresses.",
+  "Every field Activity stores, where it is kept, whether and when it leaves the computer, and how long it stays. Nothing else is recorded: no keystrokes or typed text, no screen contents, no microphone sound and no full website addresses.",
   "Two things leave the computer, both only on the member's action: the time entries they confirm, which carry the matter, date, duration, description, billable status and any billing codes, and the stella AI draft requests they ask for once they allowed drafts. Neither carries an app identifier or a document path. Activity sends no recorded data in telemetry or logs.",
   "Deleting: Delete day and Delete all history in Settings remove recorded days; excluding an app can delete its past stretches; the history of another account on the computer is deleted from Settings as a whole.",
 ];

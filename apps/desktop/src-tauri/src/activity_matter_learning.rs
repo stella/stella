@@ -28,6 +28,7 @@ const MAX_ID_BYTES: usize = 128;
 pub enum MatterRuleField {
   Title,
   DocumentPath,
+  BrowserHost,
   App,
 }
 
@@ -36,6 +37,7 @@ pub enum MatterRuleField {
 pub enum MatterRuleOp {
   Contains,
   StartsWith,
+  Domain,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -126,12 +128,25 @@ fn is_valid_value(value: &str, max_chars: usize) -> bool {
     && !value.chars().any(char::is_control)
 }
 
+fn valid_rule_pattern(field: MatterRuleField, op: MatterRuleOp, value: &str) -> bool {
+  if !is_valid_value(value, MAX_VALUE_CHARS) {
+    return false;
+  }
+  match (field, op) {
+    (MatterRuleField::BrowserHost, MatterRuleOp::Domain) => {
+      crate::activity_details::is_browser_host(value)
+    }
+    (MatterRuleField::BrowserHost, _) | (_, MatterRuleOp::Domain) => false,
+    _ => true,
+  }
+}
+
 pub(crate) fn validate_rules(rules: &[MatterRule]) -> Result<(), String> {
   let valid = rules.len() <= MAX_RULES
     && rules.iter().all(|rule| {
       is_valid_id(&rule.id)
         && is_valid_id(&rule.matter_id)
-        && is_valid_value(&rule.value, MAX_VALUE_CHARS)
+        && valid_rule_pattern(rule.field, rule.op, &rule.value)
     });
   if valid {
     Ok(())
@@ -153,7 +168,8 @@ impl MatterLearning {
       });
     let tallies = self.tallies.len() <= MAX_TALLIES
       && self.tallies.iter().all(|tally| {
-        is_valid_id(&tally.matter_id) && is_valid_value(&tally.value, MAX_VALUE_CHARS)
+        is_valid_id(&tally.matter_id)
+          && valid_rule_pattern(tally.field, tally.op, &tally.value)
       });
     if learned && tallies {
       Ok(())

@@ -65,7 +65,7 @@ type CardDraftEntryOptions = {
 
 /**
  * The only activity a card's drafting request carries: the entry's matter,
- * date, duration and app names, plus the document names and window titles
+ * date, duration and app names, plus the document names, window titles and sites
  * the card already shows, and those only when the user records titles.
  */
 export const cardDraftEntry = ({
@@ -102,10 +102,26 @@ export const cardDraftEntry = ({
         : [],
     ),
   );
-  if (documentNames.length === 0 && windowTitles.length === 0) {
+  const browserHosts = unique(
+    suggestion.segments.flatMap(({ browserHost }) =>
+      browserHost ? [browserHost] : [],
+    ),
+  ).slice(0, DESKTOP_BILLING_DRAFT_LIMITS.evidenceItems);
+  if (
+    documentNames.length === 0 &&
+    windowTitles.length === 0 &&
+    browserHosts.length === 0
+  ) {
     return entry;
   }
-  return { ...entry, evidence: { documentNames, windowTitles } };
+  return {
+    ...entry,
+    evidence: {
+      documentNames,
+      windowTitles,
+      ...(browserHosts.length === 0 ? {} : { browserHosts }),
+    },
+  };
 };
 
 /** The failure each server refusal code becomes at the native boundary

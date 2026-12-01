@@ -2,6 +2,8 @@ import { panic } from "better-result";
 
 import { normalizeUnicode } from "@stll/text-normalize";
 
+import { hostMatchesDomain } from "./host-matching";
+
 /**
  * The member's own matter rules and what this computer learned from their
  * confirmed entries. Everything here names matters by id only: a name comes
@@ -9,9 +11,14 @@ import { normalizeUnicode } from "@stll/text-normalize";
  * nothing here leaves the machine. Pure: the clock is an argument.
  */
 
-export const MATTER_RULE_FIELDS = ["title", "documentPath", "app"] as const;
+export const MATTER_RULE_FIELDS = [
+  "title",
+  "documentPath",
+  "app",
+  "browserHost",
+] as const;
 export type MatterRuleField = (typeof MATTER_RULE_FIELDS)[number];
-export const MATTER_RULE_OPS = ["contains", "startsWith"] as const;
+export const MATTER_RULE_OPS = ["contains", "startsWith", "domain"] as const;
 export type MatterRuleOp = (typeof MATTER_RULE_OPS)[number];
 
 /** Bounds shared with the native store, which refuses anything larger. */
@@ -81,6 +88,7 @@ export type SegmentEvidence = {
   app: string;
   title: string | null;
   documentPath: string | null;
+  browserHost: string | null;
 };
 
 const normalized = (text: string) =>
@@ -102,6 +110,8 @@ const fieldValue = (evidence: SegmentEvidence, field: MatterRuleField) => {
       return evidence.documentPath === null
         ? null
         : normalizedPath(evidence.documentPath);
+    case "browserHost":
+      return evidence.browserHost;
     case "app":
       return normalized(evidence.app);
     default:
@@ -110,16 +120,34 @@ const fieldValue = (evidence: SegmentEvidence, field: MatterRuleField) => {
   }
 };
 
-const ruleValue = ({ field, value }: Pick<MatterRule, "field" | "value">) =>
-  field === "documentPath" ? normalizedPath(value) : normalized(value);
+/** A site rule takes a bare host. URL canonicalization handles IDNs and IPs. */
+export const normalizeRuleHost = (value: string): string | null => {
+  const host = value.trim().replace(/\.+$/u, "");
+  if (!/^(?:[\p{L}\p{M}\p{N}._-]+|\[[\da-f:.]+\])$/iu.test(host)) {
+    return null;
+  }
+  return URL.parse(`https://${host}/`)?.hostname ?? null;
+};
+
+const ruleValue = ({ field, value }: Pick<MatterRule, "field" | "value">) => {
+  switch (field) {
+    case "browserHost":
+      return normalizeRuleHost(value);
+    case "documentPath":
+      return normalizedPath(value);
+    default:
+      return normalized(value);
+  }
+};
 
 const ruleMatches = (
   rule: Pick<MatterRule, "field" | "op" | "value">,
   evidence: SegmentEvidence,
+  value = ruleValue(rule),
 ) => {
   const value = ruleValue(rule);
   return (
-    value.trim().length > 0 &&
+    value !== null && value.trim().length > 0 &&
     matchesRuleValue(rule.op, value, fieldValue(evidence, rule.field))
   );
 };
@@ -133,6 +161,8 @@ const matchesRuleValue = (
     return false;
   }
   switch (op) {
+    case "domain":
+      return hostMatchesDomain(seen, value);
     case "contains":
       return seen.includes(value);
     case "startsWith":
@@ -157,7 +187,7 @@ export const prepareMatterRuleMatcher = (
   const prepared = rules
     .filter(({ matterId }) => isOpen(matterId))
     .map((rule) => ({ rule, value: ruleValue(rule) }))
-    .filter(({ value }) => value.trim().length > 0)
+    .filter(({ value }) => value !== null && value.trim().length > 0)
     .sort((left, right) => right.value.length - left.value.length);
 
   return (evidence: SegmentEvidence): MatterRuleMatch => {
@@ -165,6 +195,7 @@ export const prepareMatterRuleMatcher = (
       title: fieldValue(evidence, "title"),
       documentPath: fieldValue(evidence, "documentPath"),
       app: fieldValue(evidence, "app"),
+      browserHost: fieldValue(evidence, "browserHost"),
     };
     const best: MatterRule[] = [];
     let bestLength = 0;
@@ -302,6 +333,11 @@ const proposedRules = (
     return folder.length > 1 && folder.length <= MATTER_LEARNING_LIMITS.value
       ? [{ field: "documentPath", op: "startsWith", value: folder }]
       : [];
+  }
+  if (evidence.browserHost !== null) {
+    return [
+      { field: "browserHost", op: "domain", value: evidence.browserHost },
+    ];
   }
   const title = evidence.title?.trim() ?? "";
   return title.length > 0 &&

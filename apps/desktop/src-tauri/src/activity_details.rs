@@ -1,5 +1,5 @@
-//! Opt-in local window metadata. Browser details are withheld when privacy
-//! require separate browser consent: captions can omit private markers.
+//! Opt-in local window metadata. Browser titles and sites require separate
+//! consent and are withheld in recognized private windows.
 //!
 //! Ported from screenpipe's crates/screenpipe-a11y/src/incognito/titles.rs at commit 892199f7 (MIT, see NOTICE).
 //! Ported from screenpipe's crates/screenpipe-a11y/src/tree/macos.rs at commit 892199f7 (MIT, see NOTICE).
@@ -20,6 +20,7 @@ pub struct WindowDetails {
   pub privacy: CapturedWindowPrivacy,
   pub window_title: Option<String>,
   pub document: Option<String>,
+  pub browser_host: Option<String>,
 }
 
 /// What kind of app owns a window, which decides what its title may say
@@ -260,6 +261,7 @@ const PRIVATE: WindowDetails = WindowDetails {
   privacy: CapturedWindowPrivacy::Private,
   window_title: None,
   document: None,
+  browser_host: None,
 };
 
 pub(crate) fn sanitized_details(
@@ -291,7 +293,15 @@ pub(crate) fn sanitized_details(
     document: document
       .as_deref()
       .and_then(|value| foreground_app::bounded_metadata(value, MAX_DETAIL_BYTES)),
+    browser_host: None,
   }
+}
+
+#[cfg(any(test, target_os = "macos", target_os = "windows"))]
+fn browser_window_allows_page(title: Option<&str>, identifier: Option<&str>) -> bool {
+  title.is_some_and(|title| !is_private_window(WindowOwner::Browser, title))
+    && !identifier
+      .is_some_and(|id| is_private_window_identifier(WindowOwner::Browser, id))
 }
 
 /// The focused window of process `process_id`, read within the platform's
@@ -329,7 +339,7 @@ fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDeta
     // app's window pays for the extra read.
     let details = stella_desktop_macos::focused_window_details(
       process_id,
-      owner == WindowOwner::Browser,
+      (owner == WindowOwner::Browser).then_some(browser_window_allows_page),
     )?;
     if details
       .window_identifier
@@ -338,31 +348,47 @@ fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDeta
     {
       return Some(PRIVATE);
     }
-    Some(sanitized_details(
-      owner,
-      details.window_title,
-      details.document,
-    ))
+    let mut captured = sanitized_details(owner, details.window_title, details.document);
+    captured.browser_host = details.browser_host;
+    Some(captured)
   }
   #[cfg(target_os = "windows")]
   {
     // A Windows window has no identifier that names a private window, and
     // UI Automation gives top-level browser windows none: the caption is
     // all there is.
-    Some(sanitized_details(
-      owner,
-      u32::try_from(process_id)
-        .ok()
-        .and_then(stella_desktop_macos::focused_window_title),
-      None,
-    ))
+    let Some(caption) = u32::try_from(process_id)
+      .ok()
+      .and_then(stella_desktop_macos::focused_window_title)
+    else {
+      return Some(WindowDetails::default());
+    };
+    let browser_host = (owner == WindowOwner::Browser
+      && browser_window_allows_page(Some(&caption.title), None))
+    .then(|| caption.browser_host())
+    .flatten();
+    let mut captured = sanitized_details(owner, Some(caption.title), None);
+    captured.browser_host = browser_host;
+    Some(captured)
   }
   #[cfg(not(any(target_os = "macos", target_os = "windows")))]
   Some(WindowDetails::default())
 }
 
-/// The foreground app's window details; `None` when the window did not
-/// answer (see [`read_focused_window`]).
+/// Validates a host-only value at local settings and draft boundaries.
+pub(crate) fn is_browser_host(value: &str) -> bool {
+  value.len() <= 253
+    && !value.ends_with('.')
+    && value.bytes().all(|byte| {
+      byte.is_ascii_lowercase()
+        || byte.is_ascii_digit()
+        || matches!(byte, b'.' | b'-' | b'_' | b'[' | b']' | b':')
+    })
+    && tauri::Url::parse(&format!("https://{value}/"))
+      .is_ok_and(|url| url.host_str() == Some(value))
+}
+
+/// The foreground app's window details, or `None` when the read failed.
 pub fn capture(
   foreground: &ForegroundApp,
   browser_titles_enabled: bool,
@@ -429,6 +455,20 @@ mod tests {
   fn private(owner: WindowOwner, title: &str) -> bool {
     sanitized_details(owner, Some(title.into()), Some("/private.docx".into()))
       == PRIVATE
+  }
+
+  #[test]
+  fn page_reads_require_a_title_and_reject_private_titles_and_identifiers() {
+    assert!(browser_window_allows_page(Some("Matter list"), None));
+    assert!(!browser_window_allows_page(None, None));
+    assert!(!browser_window_allows_page(
+      Some("Matter list — Incognito"),
+      None
+    ));
+    assert!(!browser_window_allows_page(
+      Some("Matter list"),
+      Some("bigIncognitoBrowserWindow-2"),
+    ));
   }
 
   #[test]
