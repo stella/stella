@@ -19,9 +19,11 @@ import {
   composeImageOverrides,
   dockerfileImages,
   inspectMirror,
+  isNewPin,
   mirrorFallback,
   mirrorImageReference,
   resolveImageReference,
+  waitForNewPin,
 } from "./ci-service-images";
 import mirrorImages from "./ci-service-images.json" with { type: "json" };
 
@@ -349,6 +351,27 @@ describe("CI image publishing boundary", () => {
     );
   });
 
+  test("marks a pin-change pull request without privileges", () => {
+    const marker: unknown = Bun.YAML.parse(
+      readFileSync(
+        path.join(
+          import.meta.dir,
+          "../.github/workflows/service-image-pin-change.yml",
+        ),
+        "utf-8",
+      ),
+    );
+    expect(marker).toEqual(
+      expect.objectContaining({
+        name: "Service image pin change",
+        on: { pull_request: { paths: ["scripts/ci-service-images.json"] } },
+        permissions: {},
+      }),
+    );
+    expect(JSON.stringify(marker)).not.toContain("secrets.");
+    expect(JSON.stringify(marker)).not.toContain('"permissions":{"');
+  });
+
   test("publishes only through manual, scheduled or merged pin-change runs with narrowly scoped job permissions", () => {
     const workflow: unknown = Bun.YAML.parse(
       readFileSync(
@@ -376,6 +399,10 @@ describe("CI image publishing boundary", () => {
             branches: ["main"],
             paths: ["scripts/ci-service-images.json"],
           },
+          workflow_run: {
+            workflows: ["Service image pin change"],
+            types: ["requested"],
+          },
         },
         permissions: {},
         jobs: expect.objectContaining({
@@ -385,11 +412,20 @@ describe("CI image publishing boundary", () => {
         }),
       }),
     );
-    // A branch's pins are data for main's code: dispatch stays main-only and
-    // the branch name reaches the shell only through the environment.
+    // A branch's or pull request's pins are data for main's code: dispatch
+    // stays main-only, fork pull requests never run the job, and the branch
+    // name or head SHA reaches the shell only through the environment.
     expect(workflow).toHaveProperty(
       "jobs.mirror.if",
-      expect.stringContaining("github.ref == 'refs/heads/main'"),
+      expect.stringContaining(
+        "(github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')",
+      ),
+    );
+    expect(workflow).toHaveProperty(
+      "jobs.mirror.if",
+      expect.stringContaining(
+        "github.event.workflow_run.head_repository.full_name == github.repository",
+      ),
     );
     const steps: unknown =
       typeof workflow === "object" &&
@@ -403,10 +439,18 @@ describe("CI image publishing boundary", () => {
       "steps" in workflow.jobs.mirror
         ? workflow.jobs.mirror.steps
         : undefined;
+    expect(steps).toContainEqual({
+      name: "Checkout",
+      uses: expect.stringMatching(/^actions\/checkout@[0-9a-f]{40}$/u),
+      with: { "persist-credentials": false },
+    });
     expect(steps).toContainEqual(
       expect.objectContaining({
         id: "pins",
-        env: { PINS_REF: `\${{ inputs.pins-ref }}` },
+        env: {
+          PINS_REF: `\${{ inputs.pins-ref }}`,
+          PINS_SHA: `\${{ github.event.workflow_run.head_sha }}`,
+        },
         run: expect.not.stringContaining("${{"),
       }),
     );
@@ -469,6 +513,55 @@ describe("CI mirror lookup", () => {
     expect(lookup.state).toBe("absent");
   });
 
+  test("waits a bounded time for a pin the base branch does not have", async () => {
+    const answers = ["absent", "absent", "available"] as const;
+    const waits: number[] = [];
+    const lookup = await waitForNewPin(
+      async () => ({ state: answers[waits.length] ?? "absent", detail: "" }),
+      async (milliseconds) => {
+        waits.push(milliseconds);
+      },
+      60,
+      20,
+    );
+    expect(lookup.state).toBe("available");
+    expect(waits).toEqual([20, 20]);
+
+    let calls = 0;
+    const exhausted = await waitForNewPin(
+      async () => {
+        calls += 1;
+        return { state: "absent", detail: "not found" };
+      },
+      async () => {},
+      60,
+      20,
+    );
+    expect(exhausted.state).toBe("absent");
+    expect(calls).toBe(4);
+
+    const unreachable = await waitForNewPin(
+      async () => ({ state: "unreachable", detail: "timeout" }),
+      async () => {
+        throw new TypeError("Only an absent digest waits");
+      },
+      60,
+      20,
+    );
+    expect(unreachable.state).toBe("unreachable");
+  });
+
+  test("only a pin missing from the base inventory is new", () => {
+    const image = mirrorImages.at(0);
+    if (!image) {
+      throw new TypeError("Image inventory is empty");
+    }
+    const mirrored = mirrorImageReference(image);
+    expect(isNewPin(mirrored, mirrorImages)).toBe(false);
+    expect(isNewPin(mirrored, [])).toBe(true);
+    expect(isNewPin(mirrored, undefined)).toBe(false);
+  });
+
   test("fails a merge group on an absent digest and warns everywhere else", () => {
     const absent = { state: "absent" as const, detail: "not found" };
     const unreachable = { state: "unreachable" as const, detail: "timeout" };
@@ -479,7 +572,7 @@ describe("CI mirror lookup", () => {
     });
     expect(queued.fail).toBe(true);
     expect(queued.message).toStartWith("::error title=ci-mirror-missing::");
-    expect(queued.message).toContain("pins-ref");
+    expect(queued.message).toContain('"Mirror CI service images" run');
     for (const [lookup, eventName] of [
       [absent, "pull_request"],
       [unreachable, "merge_group"],

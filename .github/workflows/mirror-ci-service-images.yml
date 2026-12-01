@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       pins-ref:
-        description: Branch whose scripts/ci-service-images.json to mirror before it merges; the code still runs from main
+        description: Branch of this repository whose scripts/ci-service-images.json to mirror; the code still runs from main
         required: false
         type: string
   schedule:
@@ -20,11 +20,20 @@ on:
       - main
     paths:
       - scripts/ci-service-images.json
+  # A pull request that changes a pin publishes the new digest before its own
+  # CI and its merge group need it. The marker workflow runs unprivileged on
+  # the pull request; this run uses main's code and reads the pull request's
+  # pin list as data. Fork pull requests are skipped below.
+  workflow_run: # zizmor: ignore[dangerous-triggers] main's code runs; the pull request's pin list is read as data and each digest is checked at its source
+    workflows: [Service image pin change]
+    types: [requested]
 
 permissions: {}
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # Pull request runs all start on main; one group per head keeps a pending
+  # run from replacing another pull request's.
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_sha || github.ref }}
   cancel-in-progress: false
 
 env:
@@ -40,8 +49,13 @@ jobs:
   mirror:
     if: >-
       github.repository == 'stella/stella'
-      && (github.event_name != 'workflow_dispatch'
-      || github.ref == 'refs/heads/main')
+      && (github.event_name == 'schedule'
+      || github.event_name == 'push'
+      || (github.event_name == 'workflow_dispatch'
+      && github.ref == 'refs/heads/main')
+      || (github.event_name == 'workflow_run'
+      && github.event.workflow_run.event == 'pull_request'
+      && github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions:
@@ -66,23 +80,34 @@ jobs:
           bun test scripts/ci-service-images.test.ts
           bun scripts/ci-service-images.ts
       - name: Install registry copy tool
-        run: |
+        run:
+          | # zizmor: ignore[github-env] a fixed runner directory, no event data
           set -euo pipefail
           GOBIN="$RUNNER_TEMP/ci-mirror-bin" go install github.com/google/go-containerregistry/cmd/crane@v0.20.6
           echo "$RUNNER_TEMP/ci-mirror-bin" >> "$GITHUB_PATH"
-      - name: Read the requested branch's pins
+      - name: Read the pull request's or requested branch's pins
         id: pins
-        if: github.event_name == 'workflow_dispatch' && inputs.pins-ref != ''
+        if: github.event_name == 'workflow_run' || inputs.pins-ref != ''
         timeout-minutes: 2
         env:
           PINS_REF: ${{ inputs.pins-ref }}
+          PINS_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
-          if [[ ! "$PINS_REF" =~ ^[A-Za-z0-9._/-]+$ || "$PINS_REF" == *..* ]]; then
-            echo "::error::pins-ref must be a branch name" >&2
-            exit 1
+          if [[ -n "$PINS_SHA" ]]; then
+            if [[ ! "$PINS_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error::The pull request head must be a commit SHA" >&2
+              exit 1
+            fi
+            source_ref=$PINS_SHA
+          else
+            if [[ ! "$PINS_REF" =~ ^[A-Za-z0-9._/-]+$ || "$PINS_REF" == *..* ]]; then
+              echo "::error::pins-ref must be a branch name" >&2
+              exit 1
+            fi
+            source_ref=refs/heads/$PINS_REF
           fi
-          bash scripts/retry.sh git fetch --no-tags --depth 1 origin "refs/heads/$PINS_REF"
+          bash scripts/retry.sh git fetch --no-tags --depth 1 origin "$source_ref"
           git show FETCH_HEAD:scripts/ci-service-images.json > "$RUNNER_TEMP/ci-service-images.json"
           echo "inventory=$RUNNER_TEMP/ci-service-images.json" >> "$GITHUB_OUTPUT"
       - name: Authenticate to GHCR

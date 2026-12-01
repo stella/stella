@@ -259,7 +259,8 @@
     "ci-runner-loss-retry.yml/retry": "pr-fast",
     "ci.yml/dependency-review": "pr-fast",
     "ci.yml/dependency-audit": "pr-fast",
-    "refresh-cldr-exemplars.yml/refresh-exemplars": "pr-fast"
+    "refresh-cldr-exemplars.yml/refresh-exemplars": "pr-fast",
+    "service-image-pin-change.yml/mark": "pr-fast"
   },
   "pushMain": {
     "mirror-ci-service-images.yml": {

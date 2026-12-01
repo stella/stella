@@ -1,0 +1,27 @@
+name: Service image pin change
+
+# Marks a pull request that changes a pinned CI service image. "Mirror CI
+# service images" follows this run through workflow_run and publishes the
+# pull request's pins with main's code, so nothing privileged runs here.
+
+on:
+  pull_request:
+    paths:
+      - scripts/ci-service-images.json
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  mark:
+    name: Request the service image mirror
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Name the pins the mirror will read
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: echo "The mirror reads scripts/ci-service-images.json at $HEAD_SHA."

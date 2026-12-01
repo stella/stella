@@ -256,7 +256,7 @@ export const mirrorFallback = ({
     return {
       fail: true,
       message: `::error title=ci-mirror-missing::${annotation(
-        `${reference} is not in the CI mirror. Run "Mirror CI service images" from main with pins-ref set to the pull request branch, then queue the pull request again.`,
+        `${reference} is not in the CI mirror. The "Mirror CI service images" run of the pull request that changed scripts/ci-service-images.json publishes it: check that run, then queue the pull request again.`,
       )}`,
     };
   }
@@ -266,6 +266,61 @@ export const mirrorFallback = ({
       `CI mirror ${lookup.state} (${lookup.detail}): ${reference}; using the pinned upstream image`,
     )}`,
   };
+};
+
+// A pull request that adds a pin starts its mirror run beside its CI. The
+// planner waits a bounded time for such a digest; a pin the base branch
+// already had does not wait, since the base's mirror runs published it.
+export const waitForNewPin = async (
+  lookup: () => Promise<MirrorLookup>,
+  wait: (milliseconds: number) => Promise<void>,
+  budgetMilliseconds: number,
+  intervalMilliseconds = 20_000,
+) => {
+  let result = await lookup();
+  for (
+    let waited = 0;
+    result.state === "absent" && waited < budgetMilliseconds;
+    waited += intervalMilliseconds
+  ) {
+    await wait(intervalMilliseconds);
+    result = await lookup();
+  }
+  return result;
+};
+
+export const isNewPin = (
+  reference: string,
+  base: readonly MirrorImage[] | undefined,
+) =>
+  base !== undefined &&
+  !base.some((image) => mirrorImageReference(image) === reference);
+
+let baseInventory: Promise<MirrorImage[] | undefined> | undefined;
+const readBaseInventory = async () => {
+  const base = process.env["GITHUB_BASE_REF"];
+  if (!base) {
+    return undefined;
+  }
+  const child = Bun.spawn(
+    ["git", "show", `origin/${base}:scripts/ci-service-images.json`],
+    { stdout: "pipe", stderr: "ignore" },
+  );
+  const text = await new Response(child.stdout).text();
+  if ((await child.exited) !== 0) {
+    return undefined;
+  }
+  const parsed: unknown = JSON.parse(text);
+  return Array.isArray(parsed) ? parsed.filter(isMirrorImage) : undefined;
+};
+
+const newPinWaitMilliseconds = async (reference: string) => {
+  const seconds = Number(process.env["CI_MIRROR_NEW_PIN_WAIT_SECONDS"] ?? 0);
+  if (!Number.isInteger(seconds) || seconds <= 0) {
+    return 0;
+  }
+  baseInventory ??= readBaseInventory();
+  return isNewPin(reference, await baseInventory) ? seconds * 1000 : 0;
 };
 
 const inspectWithDocker = async (reference: string) => {
@@ -278,7 +333,24 @@ const inspectWithDocker = async (reference: string) => {
 };
 
 const mirrorAvailable = async (reference: string) => {
-  const lookup = await inspectMirror(reference, inspectWithDocker, Bun.sleep);
+  const budget = await newPinWaitMilliseconds(reference);
+  const lookup = await waitForNewPin(
+    async () => {
+      const result = await inspectMirror(
+        reference,
+        inspectWithDocker,
+        Bun.sleep,
+      );
+      if (result.state === "absent" && budget > 0) {
+        process.stderr.write(
+          `Waiting for this pull request's mirror run to publish ${reference}\n`,
+        );
+      }
+      return result;
+    },
+    Bun.sleep,
+    budget,
+  );
   if (lookup.state === "available") {
     return true;
   }
