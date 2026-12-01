@@ -56,11 +56,11 @@ const LETTERS = "abcdefghijklmnopqrstuvwxyz";
 const FAMILIES: readonly MarkerFamily[] = [
   {
     markerAt: (position) => `${romanNumeral(position)}.`,
-    anyMarker: "[IVX]+\\.",
+    anyMarker: "[IVXLCDM]+\\.",
   },
   {
     markerAt: (position) => `${String(position)}.`,
-    anyMarker: "\\d{1,2}\\.",
+    anyMarker: "\\d+\\.",
   },
   {
     markerAt: (position) => `${LETTERS.charAt(position - 1)})`,
@@ -76,6 +76,9 @@ const MAX_ITEMS = 26;
 const SEPARATOR = String.raw`(?:;[ \t]+|[ \t]*\n[ \t\n]*)`;
 // A marker is followed by a space and is never the end of the text.
 const AFTER_MARKER = String.raw`(?=[ \t]+\S)`;
+// Where a stray marker may stand: before a space or at the very end, so a
+// marker with nothing after it still counts as out of place.
+const AFTER_STRAY_MARKER = String.raw`(?=[ \t]|$)`;
 
 const escapeRegExp = (value: string) =>
   value.replaceAll(/[.*+?^${}()|[\]\\]/gu, (character) => `\\${character}`);
@@ -118,7 +121,7 @@ const itemsOfFamily = (
   // No other marker of the family may follow a separator inside an item:
   // that would be a skipped, repeated or out-of-order number.
   const stray = new RegExp(
-    `${SEPARATOR}${family.anyMarker}${AFTER_MARKER}`,
+    `${SEPARATOR}${family.anyMarker}${AFTER_STRAY_MARKER}`,
     "u",
   );
   for (const item of items) {

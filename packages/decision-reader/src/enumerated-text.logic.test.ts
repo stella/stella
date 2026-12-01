@@ -30,6 +30,13 @@ describe("a numbered list written as one text", () => {
     ]);
   });
 
+  test("a list of two complete items still splits", () => {
+    expect(itemTexts("I. První.; II. Druhá.")).toEqual([
+      "I. První.",
+      "II. Druhá.",
+    ]);
+  });
+
   test("lines, arabic numbers and letters are lists too", () => {
     expect(itemTexts("I. První věta.\nII. Druhá věta.")).toEqual([
       "I. První věta.",
@@ -64,8 +71,12 @@ describe("a numbered list written as one text", () => {
       // A marker after a comma or inside a sentence is not after a separator.
       "I. První, II. druhá.",
       "I. První věta podle nálezu sp. zn. II. ÚS 1/20.",
-      // A marker without text after it.
+      // A marker without text after it, alone or after the last item.
       "I. První.; II.",
+      "I. První.; II. Druhá.; III.",
+      // An out-of-order marker the list could never reach.
+      "I. První.; II. Druhá.; L. Padesátá.",
+      "1. První.; 2. Druhý.; 100. Stý.",
       "",
     ]) {
       expect({ text, items: enumeratedItems(text) }).toEqual({
