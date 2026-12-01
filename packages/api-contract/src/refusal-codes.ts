@@ -71,6 +71,7 @@ import type {
   PREVIEW_UNAVAILABLE_ERROR_CODE,
   SAVED_SEARCH_NOT_FOUND_ERROR_CODE,
 } from "./error";
+import type { FEATURE_ENROLMENT_REFUSAL_CODE } from "./feature-enrolments";
 import type { FOLIO_COLLAB_SEED_PREPARING_CODE } from "./folio-collab";
 import type { HOSTED_CHECKOUT_REFUSAL_CODE } from "./hosted-checkout";
 import type {
@@ -159,6 +160,7 @@ export type DomainApiRefusalCode =
   | ValueOf<typeof CHAT_QUEUE_SEND_REFUSAL>
   | ValueOf<typeof CONFLICT_CHECK_REFUSAL_CODE>
   | ValueOf<typeof DESKTOP_BILLING_DRAFT_REFUSAL_CODE>
+  | ValueOf<typeof FEATURE_ENROLMENT_REFUSAL_CODE>
   | ValueOf<typeof HOSTED_CHECKOUT_REFUSAL_CODE>
   | ValueOf<typeof LEGAL_HOLD_ERROR_CODE>
   | ValueOf<typeof MATTER_CONTACT_CAPACITY_CODE>

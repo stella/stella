@@ -302,6 +302,8 @@
   "settings": {
     "account": {
       "beta": "Beta funkcijos",
+      "betaActivity": "Veikla",
+      "betaActivityDescription": "Įrašyti programas ir dokumentus, su kuriais dirbate, per stella desktop ir paversti dieną laiko įrašų juodraščiais",
       "betaAvt": "AVT dokumentų tikrinimas",
       "betaAvtDescription": "Tikrinti bylos dokumentus teiginys po teiginio pagal sąrašo faktus",
       "betaDescription": "Išbandykite funkcijas, kurios dar kuriamos",
@@ -309,7 +311,9 @@
       "betaInboxDescription": "Rodyti gautuosius ir pranešimų varpelį",
       "betaLocalAgents": "Agentai jūsų kompiuteryje",
       "betaLocalAgentsDescription": "Vykdyti pokalbius su Codex arba Claude Code jūsų kompiuteryje per stella desktop",
+      "betaRequiresFeatures": "Pirmiausia įjunkite: {features}",
       "betaTimeBillingDescription": "Rodyti laiko stebėjimą, sąskaitas ir išlaidas",
+      "betaTurnsOffFeatures": "Tai išjungus, išjungiama ir: {features}",
       "chatNotifications": "Pokalbių pranešimai",
       "chatNotificationsBlocked": "Programos stella pranešimai šioje naršyklėje užblokuoti. Leiskite juos naršyklės svetainės nustatymuose.",
       "chatNotificationsDescription": "Gaukite pranešimą iš šios naršyklės, kai pokalbio atsakymas baigiamas, kol stella veikia fone.",

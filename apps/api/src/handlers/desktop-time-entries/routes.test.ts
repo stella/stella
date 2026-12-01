@@ -105,6 +105,13 @@ const exercise = async ({
   color?: string | null;
 }) => {
   const inserted: unknown[] = [];
+  const enrolments = (["time-billing", "activity-timeline"] as const)
+    .filter((featureId) => featureId !== hidden)
+    .map((featureId) => ({
+      featureId,
+      organizationId: toSafeId<"organization">(ORGANIZATION_ID),
+      userId: USER_ID,
+    }));
   const candidateRow = {
     id: WORKSPACE_ID,
     name: "Matter",
@@ -165,16 +172,7 @@ const exercise = async ({
     {
       featureAccess: {
         identity: { email: "desktop@example.test", emailVerified },
-        enrolments:
-          hidden === "time-billing"
-            ? []
-            : [
-                {
-                  featureId: "time-billing",
-                  organizationId: toSafeId<"organization">(ORGANIZATION_ID),
-                  userId: USER_ID,
-                },
-              ],
+        enrolments,
       },
     },
   );
@@ -185,16 +183,7 @@ const exercise = async ({
         organizationId: toSafeId<"organization">(ORGANIZATION_ID),
         userId: USER_ID,
         identity: { email: "desktop@example.test", emailVerified },
-        enrolments:
-          hidden === "time-billing"
-            ? []
-            : [
-                {
-                  featureId: "time-billing",
-                  organizationId: ORGANIZATION_ID,
-                  userId: USER_ID,
-                },
-              ],
+        enrolments,
       }),
       consumedProof: await claimFixtureDeviceProof({
         request: await device.signRequest({
@@ -236,14 +225,6 @@ const exercise = async ({
     ),
   );
   testState.setConfig("FEATURE_TIME_BILLING", true);
-  const member = {
-    type: "member",
-    organizationId: toSafeId<"organization">(ORGANIZATION_ID),
-    email: "desktop@example.test",
-  } as const;
-  testState.setConfig("API_FEATURE_ACCESS_GRANTS", {
-    "activity-timeline": hidden === "activity-timeline" ? [] : [member],
-  });
   let url = `http://localhost/v1/desktop/time-entries/${WORKSPACE_ID}`;
   if (picker) {
     url = "http://localhost/v1/desktop/matters?query=Matter";

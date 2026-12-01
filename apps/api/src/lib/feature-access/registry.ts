@@ -10,7 +10,9 @@
 // parser-output-unchanged: registering desktop cloud dictation access leaves ingestion features and parsed records unchanged.
 // parser-output-unchanged: registering access to dictation models that keep the audio leaves ingestion features and parsed records unchanged.
 // parser-output-unchanged: opening desktop dictation to every member leaves ingestion features and parsed records unchanged.
+// parser-output-unchanged: letting members turn on the desktop activity timeline leaves ingestion features and parsed records unchanged.
 import type { DesktopFeatureId } from "@stll/api-contract/desktop-feature-access";
+import type { SelfServeFeatureId } from "@stll/api-contract/feature-enrolments";
 import { VISUAL_PREVIEW_TOOL_NAME } from "@stll/api-contract/visual-preview";
 
 import type { DeploymentFeatureFlag } from "@/api/lib/deployment-feature";
@@ -53,7 +55,6 @@ export const CONFLICT_CHECK_FEATURE_ID = "conflict-check";
 
 export const CITATION_CHECK_FEATURE_ID = "citation-check";
 
-export const SELF_SERVE_FEATURE_IDS = ["time-billing", "local-agents"] as const;
 export const LIST_VERIFICATION_FEATURE_ID = "list-verification";
 export const GENERATED_VIEWS_FEATURE_ID = "generated-views";
 export const TABLE_ANALYSIS_FEATURE_ID = "table-analysis";
@@ -151,12 +152,13 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
     },
   },
 
-  // The desktop client gates this feature from its desktop feature access
-  // decision; no API source belongs to it. The timeline records time for
-  // billing, so it is never enabled without time billing.
+  // A member turns this on under Beta Features. The desktop client gates it
+  // from its desktop feature access decision; no API source belongs to it.
+  // The timeline records time for billing, so it is never enabled without
+  // time billing.
   "activity-timeline": {
     prerequisites: ["time-billing"],
-    enrolment: "invitation",
+    enrolment: "self-serve",
   },
   // A member turns this on under Beta Features. The desktop installs and runs
   // agent CLIs only while this decision is enabled; the chat offers a computer
@@ -359,10 +361,7 @@ export const FEATURE_REGISTRY = defineFeatureRegistry({
     },
   },
 } as const satisfies FeatureRegistry &
-  Record<
-    (typeof SELF_SERVE_FEATURE_IDS)[number],
-    FeatureDefinition & { enrolment: "self-serve" }
-  >);
+  Record<SelfServeFeatureId, FeatureDefinition & { enrolment: "self-serve" }>);
 
 export type FeatureId = keyof typeof FEATURE_REGISTRY;
 
@@ -371,7 +370,7 @@ export const CHAT_ONLY_FEATURE_TOOL_DEFINITIONS = [
   { name: VISUAL_PREVIEW_TOOL_NAME, featureId: GENERATED_VIEWS_FEATURE_ID },
 ] as const satisfies readonly { name: string; featureId: FeatureId }[];
 
-type SelfServeFeatureId = {
+type RegisteredSelfServeFeatureId = {
   [
     Id in FeatureId
   ]: (typeof FEATURE_REGISTRY)[Id]["enrolment"] extends "self-serve"
@@ -380,9 +379,23 @@ type SelfServeFeatureId = {
 }[FeatureId];
 
 true satisfies Exclude<
-  SelfServeFeatureId,
-  (typeof SELF_SERVE_FEATURE_IDS)[number]
+  RegisteredSelfServeFeatureId,
+  SelfServeFeatureId
 > extends never
+  ? true
+  : never;
+
+// A member can only turn on what they can also turn on its prerequisites
+// for, so a self-serve feature requires only self-serve features.
+type SelfServePrerequisite = {
+  [Id in SelfServeFeatureId]: (typeof FEATURE_REGISTRY)[Id] extends {
+    prerequisites: readonly (infer Prerequisite)[];
+  }
+    ? Prerequisite
+    : never;
+}[SelfServeFeatureId];
+
+true satisfies Exclude<SelfServePrerequisite, SelfServeFeatureId> extends never
   ? true
   : never;
 
