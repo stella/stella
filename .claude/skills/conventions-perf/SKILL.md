@@ -94,16 +94,7 @@ inventory for file-based surfaces. A new surface without a measurement fails the
 census. Do not infer API coverage from source regexes or MCP coverage from name
 prefixes. A route is a read or a write by the `effect` its config declares
 (required on every route), never by its HTTP method: a `POST` search is a
-read. `read` must be proven (`tests/read-scaling/route-effect.test.ts`): no
-write in the config, no metering, admission, model call or account deletion
-reached, and a read-only run in a route test or the request work gate. An
-unproven route is `unverified`, whatever its method: censuses measure it as
-a read, and anything about safety treats it as a write. A public route may
-be `unverified` only on `tests/read-scaling/unverified-reads.json`, which
-only shrinks. The owner walk reads the API source only: it does not see
-package internals, dynamic imports, or functions a route receives through
-its request context (the audit recorder, for one), so a write that arrives
-that way needs a declared `write`. Every exemption carries a typed reason the census checks, in a
+read. Every exemption carries a typed reason the census checks, in a
 shrink-only ledger; a reason that stops holding fails until its entry
 changes. Entries can be removed as coverage lands, never added to silence a
 new failure. A public-read surface (a route the public corpus policy classes,
