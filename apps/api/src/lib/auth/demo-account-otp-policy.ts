@@ -1,4 +1,4 @@
-import { hasCurrentDemoAccountOtpLength } from "@/api/lib/auth/demo-account-otp-length";
+import { hasCurrentDemoAccountOtpLength } from "@/api/lib/demo-account-otp-length";
 import { normalizeEmail } from "@/api/lib/email/normalized-email";
 
 export const DEMO_ACCOUNT_OTP_WARNING_EVENT =

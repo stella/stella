@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { fileURLToPath } from "node:url";
 
-import { DEMO_ACCOUNT_OTP_LENGTH_TRANSITION } from "@/api/lib/auth/demo-account-otp-length";
 import { DEMO_ACCOUNT_OTP_WARNING_EVENT } from "@/api/lib/auth/demo-account-otp-policy";
+import { DEMO_ACCOUNT_OTP_LENGTH_TRANSITION } from "@/api/lib/demo-account-otp-length";
 
 const baseEnv = {
   DEPLOY_ENVIRONMENT: "development",

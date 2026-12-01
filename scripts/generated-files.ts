@@ -653,7 +653,6 @@ const TRANSITIVE_GENERATOR_INPUTS = {
   "env-examples": [
     "apps/api/src/db/role-names.ts",
     "apps/api/src/lib/*",
-    "apps/api/src/lib/auth/demo-account-otp-length.ts",
     "apps/api/src/lib/case-law/derived-ai-mode.ts",
     "apps/api/src/lib/case-law/search-guidance-mode.ts",
     "apps/api/src/lib/email/normalized-email.ts",
@@ -708,7 +707,6 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/env-soft-law.ts",
     "apps/api/src/db/role-names.ts",
     "apps/api/src/lib/*",
-    "apps/api/src/lib/auth/demo-account-otp-length.ts",
     "packages/case-law-ingestion-core/src/decision-headnote.ts",
     "apps/api/src/lib/case-law/derived-ai-mode.ts",
     "apps/api/src/lib/case-law/search-guidance-mode.ts",
@@ -794,7 +792,6 @@ const TRANSITIVE_GENERATOR_INPUTS = {
     "apps/api/src/db-components.ts",
     "apps/api/src/db-url.ts",
     "apps/api/src/lib/*",
-    "apps/api/src/lib/auth/demo-account-otp-length.ts",
     "apps/api/src/lib/case-law/derived-ai-mode.ts",
     "apps/api/src/lib/case-law/search-guidance-mode.ts",
     "apps/api/src/lib/email/normalized-email.ts",

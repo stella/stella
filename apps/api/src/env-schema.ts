@@ -16,12 +16,12 @@ import {
 } from "@/api/env-apple-sign-in";
 import { envBaseServerSchema, featureFlagSchema } from "@/api/env-base-schema";
 import { softLawFullTextPermittedSourcesSchema } from "@/api/env-soft-law";
-import { isAcceptedDemoAccountOtpLength } from "@/api/lib/auth/demo-account-otp-length";
 import {
   AUTH_CLIENT_ADDRESS_HEADER,
   ORIGIN_VERIFY_HEADER,
   SIGNUP_RATE_LIMIT_IP_SOURCE,
 } from "@/api/lib/client-ip-config";
+import { isAcceptedDemoAccountOtpLength } from "@/api/lib/demo-account-otp-length";
 import {
   type EmailEventsInput,
   resolveEmailEvents,
