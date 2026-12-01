@@ -17,8 +17,8 @@ by handy-computer, and licensed under CC BY 4.0
 Desktop dictation's design was informed by Hex
 (https://github.com/anomalyco/hex), MIT License.
 
-The desktop Activity recorder includes code adapted from screenpipe, which
-is licensed as follows:
+Parts of the desktop Activity recorder are ported from screenpipe
+(https://screenpi.pe) at commit 892199f742e4, under the following license:
 
 MIT License
 
