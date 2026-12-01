@@ -16,26 +16,6 @@
     }
   },
   {
-    "id": "GET /v1/case/decisions decisionType hit",
-    "reason": "Under the harness's injected statistics profile, the public reader plans each decision type range of the listing as a walk of the country's listing index with the type tested per row, while real statistics plan it as an ordered range of the type index (list-decision-type-plan.db.test.ts). Remove once the profile carries statistics for expression indexes."
-  },
-  {
-    "id": "GET /v1/case/decisions decisionType elsewhere",
-    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's listable decisions newest first through every row of every other type.",
-    "ceiling": {
-      "pagesAtN": 657,
-      "pagesAt2N": 1284
-    }
-  },
-  {
-    "id": "GET /v1/case/decisions decisionType absent",
-    "reason": "The decision type has neither an index nor a population bucket: a type the country holds rarely, or not at all, walks the country's listable decisions newest first through every row of every other type.",
-    "ceiling": {
-      "pagesAtN": 657,
-      "pagesAt2N": 1284
-    }
-  },
-  {
     "id": "GET /v1/case/decisions language elsewhere",
     "reason": "The language filter has no population bucket, so its membership probe reads the requested country's published decisions of that language with LIMIT 1 and drops each row of a withheld source in a join filter. A language held at home only by rejected rows, or by none, reads every candidate row before it answers; a population bucket for language would answer it from the counts.",
     "ceiling": {
@@ -76,11 +56,27 @@
     }
   },
   {
-    "id": "GET /v1/case/decisions decisionType rare",
-    "reason": "The listing walks the country's listable decisions newest first and tests the decision type row by row, so a type held only by a decision older than every listable decision of other types is reached after reading all of them: the walk grows with the listable decisions. Bounding it needs an index the walk can range over by type.",
+    "id": "GET /v1/case/decisions decisionType elsewhere",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, does not fill its page from the capped listing walk (a constant number of rows), so the page is read from the type index: one ordered range per key the type admits. The ranges read keys × index descents pages: the number of descents is the same at N and 2N and each descent reads one page more at 2N, one index level deeper. The ceiling covers the budget the keys' descents exceed; it fails if the ranges read more.",
     "ceiling": {
-      "pagesAtN": 658,
-      "pagesAt2N": 1285
+      "pagesAtN": 106,
+      "pagesAt2N": 144
+    }
+  },
+  {
+    "id": "GET /v1/case/decisions decisionType absent",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, does not fill its page from the capped listing walk (a constant number of rows), so the page is read from the type index: one ordered range per key the type admits. The ranges read keys × index descents pages: the number of descents is the same at N and 2N and each descent reads one page more at 2N, one index level deeper. The ceiling covers the budget the keys' descents exceed; it fails if the ranges read more.",
+    "ceiling": {
+      "pagesAtN": 78,
+      "pagesAt2N": 102
+    }
+  },
+  {
+    "id": "GET /v1/case/decisions decisionType rare",
+    "reason": "A decision type the band's next rows rarely hold, or not at all, does not fill its page from the capped listing walk (a constant number of rows), so the page is read from the type index: one ordered range per key the type admits. The ranges read keys × index descents pages: the number of descents is the same at N and 2N and each descent reads one page more at 2N, one index level deeper. The ceiling covers the budget the keys' descents exceed; it fails if the ranges read more.",
+    "ceiling": {
+      "pagesAtN": 80,
+      "pagesAt2N": 103
     }
   }
 ]
