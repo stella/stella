@@ -89,3 +89,25 @@ export const CHAT_THREAD_SHARE_REFUSAL_CODE = {
 
 export type ChatThreadShareRefusalCode =
   (typeof CHAT_THREAD_SHARE_REFUSAL_CODE)[keyof typeof CHAT_THREAD_SHARE_REFUSAL_CODE];
+
+/**
+ * A person a shared thread names (its owner, or who wrote a message), as a
+ * member of the thread's organization: `member` with their display identity,
+ * or `former_member` once they left it, by id alone.
+ */
+export type ChatThreadPerson =
+  | { type: "member"; id: string; name: string; image: string | null }
+  | { type: "former_member"; id: string };
+
+/**
+ * Who wrote a page of a thread. A thread shared with no one is `private`
+ * and names no one; a shared thread names its owner and each message's
+ * author (an answer's author is who asked for it), in page order.
+ */
+export type ChatThreadAuthorship =
+  | { type: "private" }
+  | {
+      type: "shared";
+      owner: ChatThreadPerson;
+      authors: { messageId: string; author: ChatThreadPerson }[];
+    };

@@ -108,6 +108,20 @@ export const chatThreadAccessColumns = (reader: ChatThreadReader) => ({
   sharedRole: sql<ChatThreadParticipantRole | null>`(${effectiveShareRole(reader)})`,
 });
 
+/**
+ * Whether the `chat_threads` row in the enclosing statement is shared at
+ * all. Its owner sees every share of it, and a reader reaches it only
+ * through one, so the answer is the same for both. One probe of
+ * `chat_thread_shares_target_key` per thread, never per message.
+ */
+export const chatThreadSharedColumn = () =>
+  sql<boolean>`${exists(
+    new QueryBuilder()
+      .select({ one: sql`1` })
+      .from(chatThreadShares)
+      .where(eq(chatThreadShares.threadId, chatThreads.id)),
+  )}`;
+
 type AccessRow = {
   ownerUserId: string;
   sharedRole: ChatThreadParticipantRole | null;

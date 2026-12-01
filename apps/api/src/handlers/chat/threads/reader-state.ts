@@ -1,11 +1,23 @@
+import { panic } from "better-result";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import type { SQL, SQLWrapper } from "drizzle-orm";
 import { QueryBuilder } from "drizzle-orm/pg-core";
 
 import { CHAT_THREAD_NOT_FOUND_ERROR_CODE } from "@stll/api-contract";
+import {
+  CHAT_THREAD_PIN_STATE,
+  CHAT_THREAD_READ_STATE,
+  type ChatThreadPinState,
+  type ChatThreadReadState,
+} from "@stll/api-contract/chat";
 
-import { chatThreads, chatTurns } from "@/api/db/schema";
+import {
+  chatThreadReaderStates,
+  chatThreads,
+  chatTurns,
+} from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { sharedWithReaderPredicate } from "@/api/handlers/chat/thread-shares/access";
 import type { SafeId } from "@/api/lib/branded-types";
 import { NEWEST_CHAT_TURN_FIRST } from "@/api/lib/chat/turn-order";
 import type { ChatTurnStatus } from "@/api/lib/chat/turn-status";
@@ -52,14 +64,128 @@ export const LATEST_ANSWER = latestAnswer.as("latest_answer");
  * stored precision. The one rule for the list's readState and for the
  * read-state write's condition, so the two cannot disagree.
  */
-const unreadGiven = (latestAnswerSettledAt: SQLWrapper) =>
-  sql<boolean>`coalesce(${chatThreads.lastReadAt} IS NULL OR ${latestAnswerSettledAt}::timestamptz > ${chatThreads.lastReadAt}::timestamptz, false)`;
+const unreadGiven = (
+  latestAnswerSettledAt: SQLWrapper,
+  lastReadAt: SQLWrapper,
+) =>
+  sql<boolean>`coalesce(${lastReadAt} IS NULL OR ${latestAnswerSettledAt}::timestamptz > ${lastReadAt}::timestamptz, false)`;
 
 /** Unread, in a query that lateral-joins {@link LATEST_ANSWER}. */
-export const UNREAD_BESIDE_LATEST_ANSWER = unreadGiven(LATEST_ANSWER.settledAt);
+export const UNREAD_BESIDE_LATEST_ANSWER = unreadGiven(
+  LATEST_ANSWER.settledAt,
+  chatThreads.lastReadAt,
+);
 
 /** Unread, in a statement over chat_threads alone (an update's condition). */
-export const UNREAD = unreadGiven(latestAnswer);
+export const UNREAD = unreadGiven(latestAnswer, chatThreads.lastReadAt);
+
+// A thread shared with the reader keeps the reader's own states in
+// `chat_thread_reader_states`, by the same rules: no row is a thread the
+// reader never marked read and never pinned.
+
+/** The reader's own state row of the `chat_threads` row in the statement. */
+export const sharedReaderStateJoin = (userId: SafeId<"user">): SQL =>
+  and(
+    eq(chatThreadReaderStates.threadId, chatThreads.id),
+    eq(chatThreadReaderStates.userId, userId),
+  ) ?? sql`false`;
+
+/** Unread for the reader of a shared thread, beside {@link LATEST_ANSWER}. */
+export const SHARED_UNREAD_BESIDE_LATEST_ANSWER = unreadGiven(
+  LATEST_ANSWER.settledAt,
+  chatThreadReaderStates.lastReadAt,
+);
+
+/** Unread for the reader of a shared thread, over chat_threads joined to their state. */
+const SHARED_UNREAD = unreadGiven(
+  latestAnswer,
+  chatThreadReaderStates.lastReadAt,
+);
+
+type SharedReaderStateWrite = {
+  tx: Transaction;
+  organizationId: SafeId<"organization">;
+  threadId: SafeId<"chatThread">;
+  userId: SafeId<"user">;
+  /** The thread shared with the reader, in the scope the request named. */
+  thread: SQL;
+  transition:
+    | { state: "readState"; to: ChatThreadReadState }
+    | { state: "pinState"; to: ChatThreadPinState };
+};
+
+/**
+ * Change the reader's own state of a thread shared with them, never the
+ * owner's. Reads the state it replaces with the thread itself, so a thread
+ * not shared with the reader (any more) is `missing` and writes nothing, and
+ * a state the reader already holds is `unchanged`. Concurrent writes of the
+ * same state converge on the primary key.
+ */
+export const writeSharedReaderState = async ({
+  tx,
+  organizationId,
+  threadId,
+  userId,
+  thread,
+  transition,
+}: SharedReaderStateWrite): Promise<ReaderStateWrite> => {
+  const [current] = await tx
+    .select({
+      unread: SHARED_UNREAD,
+      pinnedAt: chatThreadReaderStates.pinnedAt,
+    })
+    .from(chatThreads)
+    .leftJoin(chatThreadReaderStates, sharedReaderStateJoin(userId))
+    .where(thread)
+    .limit(1);
+  if (current === undefined) {
+    return "missing";
+  }
+  const key = { threadId, organizationId, userId };
+  switch (transition.state) {
+    case "readState": {
+      const read = transition.to === CHAT_THREAD_READ_STATE.read;
+      if (read !== current.unread) {
+        return "unchanged";
+      }
+      const lastReadAt = read ? sql<Date>`now()` : null;
+      // audit: skip - per-reader read marker written on every open; no content, scope or access changes
+      await tx
+        .insert(chatThreadReaderStates)
+        .values({ ...key, lastReadAt })
+        .onConflictDoUpdate({
+          target: [
+            chatThreadReaderStates.threadId,
+            chatThreadReaderStates.userId,
+          ],
+          set: { lastReadAt },
+        });
+      return "changed";
+    }
+    case "pinState": {
+      const pin = transition.to === CHAT_THREAD_PIN_STATE.pinned;
+      if (pin === (current.pinnedAt !== null)) {
+        return "unchanged";
+      }
+      const pinnedAt = pin ? sql<Date>`now()` : null;
+      // audit: skip - the reader's own list order; the handler records the pin change
+      await tx
+        .insert(chatThreadReaderStates)
+        .values({ ...key, pinnedAt })
+        .onConflictDoUpdate({
+          target: [
+            chatThreadReaderStates.threadId,
+            chatThreadReaderStates.userId,
+          ],
+          set: { pinnedAt },
+        });
+      return "changed";
+    }
+    default:
+      transition satisfies never;
+      return panic("Unhandled reader state transition");
+  }
+};
 
 type ReaderThread = {
   organizationId: SafeId<"organization">;
@@ -81,6 +207,21 @@ export const readerThreadPredicate = ({
     eq(chatThreads.id, threadId),
     eq(chatThreads.organizationId, organizationId),
     eq(chatThreads.userId, userId),
+    scope.scope === "workspace"
+      ? eq(chatThreads.workspaceId, scope.workspaceId)
+      : isNull(chatThreads.workspaceId),
+  ) ?? sql`false`;
+
+/** A thread shared with the reader (never their own), in the scope the request named. */
+export const sharedReaderThreadPredicate = ({
+  organizationId,
+  scope,
+  threadId,
+  userId,
+}: ReaderThread): SQL =>
+  and(
+    eq(chatThreads.id, threadId),
+    sharedWithReaderPredicate({ organizationId, userId }),
     scope.scope === "workspace"
       ? eq(chatThreads.workspaceId, scope.workspaceId)
       : isNull(chatThreads.workspaceId),

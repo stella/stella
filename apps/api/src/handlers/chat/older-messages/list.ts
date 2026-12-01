@@ -11,18 +11,25 @@ import {
   decodeMessagePageCursor,
   loadChatMessagePage,
 } from "@/api/handlers/chat/message-page";
-import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
+import {
+  chatThreadSharedColumn,
+  readableChatThreadPredicate,
+} from "@/api/handlers/chat/thread-shares/access";
+import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
+import { readerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import { ACCOUNT_ACCESS, createSafeRootHandler } from "@/api/lib/api-handlers";
 import type { HandlerConfig } from "@/api/lib/api-handlers";
 import { resourceIdSchema } from "@/api/lib/custom-schema";
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 
 const config = {
   contract: "patch",
   description:
     "Page backwards through a chat thread you own or that is shared with " +
     "you, using the olderCursor a previous read returned. Returns only the " +
-    "message page and the next cursor, without the thread settings and " +
+    "message page, who wrote each message of a shared thread (authorship), " +
+    "and the next cursor, without the thread settings and " +
     "context estimate that chat.messages.list carries. The matterId scope " +
     "must match the one the thread was created in.",
   permissions: { chat: ["create"] },
@@ -66,7 +73,11 @@ const getOlderMessages = createSafeRootHandler(
       safeDb(async (tx) =>
         (
           await tx
-            .select({ workspaceId: chatThreads.workspaceId })
+            .select({
+              ownerUserId: chatThreads.userId,
+              shared: chatThreadSharedColumn(),
+              workspaceId: chatThreads.workspaceId,
+            })
             .from(chatThreads)
             .where(
               and(
@@ -106,17 +117,38 @@ const getOlderMessages = createSafeRootHandler(
       );
     }
 
+    const ownerUserId = brandPersistedUserId(thread.ownerUserId);
     const page = yield* Result.await(
       loadChatMessagePage({
         safeDb,
         threadId,
-        userId: user.id,
+        userId: ownerUserId,
         before: cursor,
       }),
     );
+    // A private thread names no one, so its page pays for no lookup.
+    const authorship = thread.shared
+      ? yield* Result.await(
+          safeDb(
+            async (tx) =>
+              await readChatThreadAuthorshipOnTx({
+                tx,
+                organizationId: session.activeOrganizationId,
+                shared: true,
+                ownerUserId,
+                authors: page.authors,
+              }),
+          ),
+        )
+      : ({ type: "private" } as const);
 
     return Result.ok({
-      messages: page.messages,
+      /** Who wrote the page, for a shared thread (`ChatThreadAuthorship`). */
+      authorship,
+      messages:
+        ownerUserId === user.id
+          ? page.messages
+          : readerVisibleMessages(page.messages),
       olderCursor: page.olderCursor,
     });
   },

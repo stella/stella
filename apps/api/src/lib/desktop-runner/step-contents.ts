@@ -24,6 +24,7 @@ import {
   userFiles,
 } from "@/api/db/schema";
 import type { Transaction } from "@/api/db/types";
+import { readableChatThreadPredicate } from "@/api/handlers/chat/thread-shares/access";
 import type { SafeId } from "@/api/lib/branded-types";
 import { decryptContent, encryptContent } from "@/api/lib/content-encryption";
 import { withAggregateTransaction } from "@/api/lib/db/aggregate-lock";
@@ -31,6 +32,7 @@ import { DESKTOP_RUNNER_OPEN_RUN_STATES } from "@/api/lib/desktop-runner/states"
 import type { DesktopRunnerDb, RunOwner } from "@/api/lib/desktop-runner/store";
 import { brandPersistedChatThreadId } from "@/api/lib/safe-id-boundaries";
 import { sqlCaseFragment } from "@/api/lib/sql-case-expression";
+import { memberReachesMatterSql } from "@/api/lib/workspaces/authorized-workspace-ids";
 
 /**
  * What the steps of a chat's local runs produced, as stella stores it: one
@@ -714,9 +716,10 @@ export type StoredStepContent =
 
 /**
  * One step's content, read in the member's own scope: the database shows a
- * step only with its thread, so a thread the member cannot see (another
- * member's, another organization's, one whose matter they can no longer
- * open) answers `null`, and `none` means the thread is theirs and holds
+ * step only with its thread, so a thread the member cannot read (another
+ * member's not shared with them, another organization's, one whose matter
+ * they can no longer open) answers `null`, and `none` means the thread is
+ * theirs, or shared with them, and holds
  * nothing for the step; `not_copied` is that for a fork whose source thread
  * still stores the step. Text is opened for the member's organization.
  */
@@ -755,8 +758,8 @@ export const readVisibleStepContent = async (
         .where(
           and(
             eq(chatThreads.id, threadId),
-            eq(chatThreads.userId, owner.userId),
-            eq(chatThreads.organizationId, owner.organizationId),
+            // The thread's owner, or a reader one of its shares covers.
+            readableChatThreadPredicate(owner),
           ),
         )
         .limit(1)
@@ -872,7 +875,8 @@ const COPY_STEPS_PER_STATEMENT = 200;
 /**
  * Copy what the steps of a forked thread's messages stored, inside the
  * database: each copy is owned by the fork's message that shows the step, so
- * it goes with that message. Both threads must be the owner's. Text is
+ * it goes with that message. The fork must be the owner's, and the source
+ * theirs or a thread shared with them that they can read. Text is
  * copied as stored (one organization encrypts both). An image row names the
  * fork's own copy of the step's file, found among the fork's files by the
  * bytes' hash; a step whose file the fork does not hold is left out, so the
@@ -888,6 +892,36 @@ export const copyStepContents = async (
 ): Promise<number> => {
   const ownedThread = (threadId: SafeId<"chatThread">) =>
     sql`EXISTS (SELECT 1 FROM ${chatThreads} WHERE ${chatThreads.id} = ${threadId} AND ${chatThreads.userId} = ${owner.userId} AND ${chatThreads.organizationId} = ${owner.organizationId})`;
+  // The source may also be a thread shared with the member (a copy they
+  // continue on their own): one a share covers them for, whose matter and
+  // every contributing matter they reach now, as its read policy requires.
+  // sql-perf-allow: bounded by one source thread; the share probe seeks chat_thread_shares_target_key and each access check is one matter
+  const readableSource = sql`EXISTS (
+    SELECT 1 FROM chat_threads source_thread
+    WHERE source_thread.id = ${sourceThreadId}
+      AND source_thread.organization_id = ${owner.organizationId}
+      AND (
+        source_thread.user_id = ${owner.userId}
+        OR EXISTS (
+          SELECT 1 FROM chat_thread_shares source_share
+          WHERE source_share.thread_id = source_thread.id
+            AND source_share.organization_id = source_thread.organization_id
+            AND (
+              (source_share.target_kind = 'member' AND source_share.user_id = ${owner.userId})
+              OR (source_share.target_kind = 'matter' AND source_share.workspace_id = source_thread.workspace_id)
+            )
+        )
+      )
+      AND (
+        source_thread.workspace_id IS NULL
+        OR ${memberReachesMatterSql(owner, sql`source_thread.workspace_id`)}
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM pg_catalog.unnest(source_thread.data_workspace_ids) AS contributing(workspace_id)
+        WHERE contributing.workspace_id IS NULL
+          OR NOT ${memberReachesMatterSql(owner, sql`contributing.workspace_id`)}
+      )
+  )`;
   const forkFile = sql`(SELECT fork_file.id FROM user_files fork_file JOIN user_files source_file ON source_file.id = ${contents.userFileId} WHERE fork_file.thread_id = ${targetThreadId} AND fork_file.user_id = ${owner.userId} AND fork_file.sha256_hex = source_file.sha256_hex ORDER BY fork_file.id LIMIT 1)`;
   let copied = 0;
   for (let from = 0; from < steps.length; from += COPY_STEPS_PER_STATEMENT) {
@@ -922,7 +956,7 @@ export const copyStepContents = async (
             contents.stepKey,
             batch.map((step) => step.stepKey),
           ),
-          ownedThread(sourceThreadId),
+          readableSource,
           ownedThread(targetThreadId),
           sql`(${contents.userFileId} IS NULL) = (${forkFile} IS NULL)`,
         ),

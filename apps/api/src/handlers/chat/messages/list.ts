@@ -37,8 +37,11 @@ import { readLatestChatCompactionOnTx } from "@/api/handlers/chat/persistent-com
 import {
   chatThreadAccessColumns,
   chatThreadAccessOf,
+  chatThreadSharedColumn,
   readableChatThreadPredicate,
 } from "@/api/handlers/chat/thread-shares/access";
+import { readChatThreadAuthorshipOnTx } from "@/api/handlers/chat/thread-shares/authorship";
+import { readerVisibleMessages } from "@/api/handlers/chat/thread-shares/reader-view";
 import {
   EMPTY_CHAT_THREAD_ATTACHED_FILES,
   readChatThreadAttachedFiles,
@@ -66,9 +69,32 @@ import { HandlerError } from "@/api/lib/errors/tagged-errors";
 import { getDisabledNativeToolSlugsFromSettingsRow } from "@/api/lib/mcp-connectors/catalog-metadata";
 import { failureSink } from "@/api/lib/observability/failure";
 import { observeFailure } from "@/api/lib/observability/observe-failure";
+import { brandPersistedUserId } from "@/api/lib/safe-id-boundaries";
 import type { ManagedModelTier } from "@/api/lib/usage/managed-model-tier";
 import { readManagedModelTierOnTx } from "@/api/lib/usage/organization-access-state";
 import { resolveWebSearchProvidersFromOrgSettingsRow } from "@/api/lib/web-search/load-org-keys";
+
+/**
+ * Where a thread runs, as a reader it is shared with sees it: the computer's
+ * harness and model, without the folder of the owner's computer it works in.
+ */
+const withoutOwnerFolder = (target: ChatRunTarget): ChatRunTarget => {
+  switch (target.kind) {
+    case CHAT_RUN_TARGET_KIND.cloud:
+      return target;
+    case CHAT_RUN_TARGET_KIND.local:
+      return {
+        kind: target.kind,
+        harness: target.harness,
+        model: target.model,
+        approvals: target.approvals,
+        reasoningEffort: target.reasoningEffort,
+      };
+    default:
+      target satisfies never;
+      return panic("Unhandled chat run target");
+  }
+};
 
 /**
  * Unwrap a read helper's Result when it ran on this handler's shared `tx`:
@@ -142,7 +168,8 @@ const config = {
   description:
     "Read the most recent page of a chat thread you own or that is shared " +
     "with you, together with how you reach it (access: owner, or a share " +
-    "and its role), the thread's context matters, model and reasoning-effort settings, " +
+    "and its role), who wrote each message of a shared thread (authorship), " +
+    "the thread's context matters, model and reasoning-effort settings, " +
     "anonymization flag, whether web search is available and enabled, and an " +
     "estimate of the model context the next send would carry. Pass " +
     "matterId for a matter-scoped thread and omit it for a global one; a " +
@@ -307,6 +334,7 @@ const getMessages = createSafeRootHandler(
               parentThreadId: chatThreads.parentThreadId,
               updatedAt: chatThreads.updatedAt,
               ...chatThreadAccessColumns(reader),
+              shared: chatThreadSharedColumn(),
             })
             .from(chatThreads)
             .where(
@@ -386,9 +414,17 @@ const getMessages = createSafeRootHandler(
         // demand from the sibling /messages/older endpoint as the user
         // scrolls up. lastActivityAt is the newest message's timestamp,
         // which the client compares against the recap staleness window.
+        const ownerUserId = brandPersistedUserId(thread.ownerUserId);
         const page = unwrapTxRead(
-          await loadChatMessagePage({ tx, threadId, userId: user.id }),
+          await loadChatMessagePage({ tx, threadId, userId: ownerUserId }),
         );
+        const authorship = await readChatThreadAuthorshipOnTx({
+          tx,
+          organizationId: session.activeOrganizationId,
+          shared: thread.shared,
+          ownerUserId,
+          authors: page.authors,
+        });
         const attachedFiles = await readChatThreadAttachedFiles({
           threadId,
           tx,
@@ -461,6 +497,7 @@ const getMessages = createSafeRootHandler(
         return {
           kind: "ok" as const,
           attachedFiles,
+          authorship,
           webSearchAvailable,
           modelTier,
           thread,
@@ -479,6 +516,7 @@ const getMessages = createSafeRootHandler(
           // A draft with no row yet is the caller's own.
           access: { type: CHAT_THREAD_ACCESS_TYPE.owner },
           activeSkill: null,
+          authorship: { type: "private" } as const,
           activeTurnId: null,
           activeTurnSteering: CHAT_TURN_STEERING.notSteerable,
           attachedFiles: EMPTY_CHAT_THREAD_ATTACHED_FILES,
@@ -533,6 +571,7 @@ const getMessages = createSafeRootHandler(
 
     const {
       attachedFiles,
+      authorship,
       thread,
       webSearchAvailable,
       page,
@@ -580,27 +619,38 @@ const getMessages = createSafeRootHandler(
         modelTier,
       });
 
-    const activeTurnSteering = await readActiveTurnSteering({
-      activeTurnId: page.activeTurnId,
-      organizationId: session.activeOrganizationId,
-      runTarget: chatRunTargetOf(thread),
-      threadId,
-      userId: user.id,
-    });
+    const access = chatThreadAccessOf(thread, user.id);
+    const runTarget = chatRunTargetOf(thread);
+    // A reader only follows the thread: no turn of it is theirs to steer, and
+    // which folder of the owner's computer it runs in stays the owner's.
+    const readerView = access.type === CHAT_THREAD_ACCESS_TYPE.participant;
+    const activeTurnSteering = readerView
+      ? CHAT_TURN_STEERING.notSteerable
+      : await readActiveTurnSteering({
+          activeTurnId: page.activeTurnId,
+          organizationId: session.activeOrganizationId,
+          runTarget,
+          threadId,
+          userId: user.id,
+        });
 
     return Result.ok({
       /** How the caller reaches the thread: owner, or a share and its role. */
-      access: chatThreadAccessOf(thread, user.id),
+      access,
       activeSkill: thread.activeSkill,
       activeTurnId: page.activeTurnId,
       /** Whether the active turn takes a message mid-turn (`ChatTurnSteering`). */
       activeTurnSteering,
       attachedFiles,
+      /** Who wrote the page, for a shared thread (`ChatThreadAuthorship`). */
+      authorship,
       forkProvenance: resolveForkProvenance({
         forkedFromMessageId: thread.forkedFromMessageId,
         parent,
       }),
-      messages: page.messages,
+      messages: readerView
+        ? readerVisibleMessages(page.messages)
+        : page.messages,
       olderCursor: page.olderCursor,
       contextMatterIds: thread.contextMatterIds,
       lastActivityAt: page.lastActivityAt,
@@ -611,7 +661,7 @@ const getMessages = createSafeRootHandler(
       webSearchEnabled: thread.webSearchEnabled,
       model: thread.chatModel,
       reasoningEffort: thread.chatReasoningEffort,
-      runTarget: chatRunTargetOf(thread),
+      runTarget: readerView ? withoutOwnerFolder(runTarget) : runTarget,
       context,
     });
   },

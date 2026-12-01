@@ -384,6 +384,28 @@ const chatTurnScopeCheck = sql`(
   )
 )`;
 
+// Reading a turn's state (which turn runs, its run, its timing): whoever may
+// read its thread, so a reader can follow the running answer. The ownership
+// columns must still match the thread, and every write stays the turn
+// owner's (`chatTurnScopeCheck`). A turn carries its thread's matter, so a
+// matter share matches it on the turn row.
+const chatTurnReadCheck = sql`(
+  (${userCheck} OR ${chatThreadShareCheck(sql`chat_turns.thread_id`, sql`chat_turns.workspace_id`)}) AND
+  ${organizationCheck} AND
+  (workspace_id IS NULL OR ${workspaceCheck}) AND
+  EXISTS (
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = chat_turns.thread_id
+      AND ct.user_id = chat_turns.user_id
+      AND ct.organization_id = chat_turns.organization_id
+      AND ct.workspace_id IS NOT DISTINCT FROM chat_turns.workspace_id
+      AND (
+        cardinality(ct.data_workspace_ids) = 0
+        OR ${workspaceArrayCheck(sql`ct.data_workspace_ids`)}
+      )
+  )
+)`;
+
 // Queue rows mirror the turn rows' ownership columns and prove they match
 // the owning thread, with the thread's embedded-data scope, as turns do.
 const chatQueueScopeCheck = (
@@ -442,10 +464,39 @@ const chatDerivedThreadScopeCheck = (threadIdSql: SQL) => sql`(
   )
 )`;
 
+// Derived chat content its thread's readers see with it (the thread's files,
+// what its local runs stored): the thread must be readable to the reader
+// under the rule `chat_thread_select` applies, written out here so it does
+// not rest on that policy. Writes keep `chatDerivedThreadScopeCheck`.
+const chatDerivedThreadReadCheck = (threadIdSql: SQL) => sql`(
+  EXISTS (
+    SELECT 1 FROM chat_threads ct
+    WHERE ct.id = ${threadIdSql}
+      AND ct.organization_id = (SELECT current_setting(
+        '${sql.raw(SETTING_ORGANIZATION_ID)}', true
+      ))
+      AND (
+        ct.user_id = (SELECT current_setting(
+          '${sql.raw(SETTING_USER_ID)}', true
+        ))
+        OR ${chatThreadShareCheck(sql`ct.id`, sql`ct.workspace_id`)}
+      )
+      AND (ct.workspace_id IS NULL OR ${workspaceAccessCheck(sql`ct.workspace_id`)})
+      AND (
+        cardinality(ct.data_workspace_ids) = 0
+        OR ${workspaceArrayCheck(sql`ct.data_workspace_ids`)}
+      )
+  )
+)`;
+
 const userFileScopeCheck = sql`(
   ${userCheck} AND
   ${chatDerivedThreadScopeCheck(sql`user_files.thread_id`)}
 )`;
+
+// A chat file is read with its thread: by its uploader, the thread's owner,
+// and by whoever a share of the thread covers. Every write stays the owner's.
+const userFileReadCheck = chatDerivedThreadReadCheck(sql`user_files.thread_id`);
 
 type EntityFeaturePolicyOptions = {
   columns: Record<string, p.AnyPgColumn>;
@@ -1012,7 +1063,7 @@ export const userFilePolicies = () => [
   p.pgPolicy("user_select", {
     for: "select",
     to: stella,
-    using: userFileScopeCheck,
+    using: userFileReadCheck,
   }),
   p.pgPolicy("user_insert", {
     for: "insert",
@@ -1515,6 +1566,46 @@ export const chatThreadSharePolicies = () => [
     for: "delete",
     to: stella,
     using: chatThreadShareDeleteCheck,
+  }),
+];
+
+// A reader's own read marker and pin of a thread shared with them: only that
+// reader, in the active organization, reads or changes their row. The row
+// holds ids and timestamps, never thread content; the handlers that read or
+// write it require the thread to be readable in the same statement.
+const chatThreadReaderStateCheck = sql`(${userCheck} AND ${organizationCheck})`;
+
+// Row security is forced on this table, so its owner role (cascades, member
+// offboarding) needs its own policy to reach other users' rows.
+const chatThreadReaderStateTableOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_thread_reader_states'::regclass)`;
+
+export const chatThreadReaderStatePolicies = () => [
+  p.pgPolicy("chat_thread_reader_state_owner", {
+    for: "all",
+    to: "public",
+    using: chatThreadReaderStateTableOwnerCheck,
+    withCheck: chatThreadReaderStateTableOwnerCheck,
+  }),
+  p.pgPolicy("chat_thread_reader_state_select", {
+    for: "select",
+    to: stella,
+    using: chatThreadReaderStateCheck,
+  }),
+  p.pgPolicy("chat_thread_reader_state_insert", {
+    for: "insert",
+    to: stella,
+    withCheck: chatThreadReaderStateCheck,
+  }),
+  p.pgPolicy("chat_thread_reader_state_update", {
+    for: "update",
+    to: stella,
+    using: chatThreadReaderStateCheck,
+    withCheck: chatThreadReaderStateCheck,
+  }),
+  p.pgPolicy("chat_thread_reader_state_delete", {
+    for: "delete",
+    to: stella,
+    using: chatThreadReaderStateCheck,
   }),
 ];
 
@@ -2146,7 +2237,7 @@ export const chatTurnPolicies = () => [
   p.pgPolicy("chat_turn_select", {
     for: "select",
     to: stella,
-    using: chatTurnScopeCheck,
+    using: chatTurnReadCheck,
   }),
   p.pgPolicy("chat_turn_insert", {
     for: "insert",
@@ -2304,9 +2395,10 @@ export const chatSecretPolicies = () => [
 const chatLocalRunStepContentOwnerCheck = sql`current_user = (SELECT pg_catalog.pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = 'public.chat_local_run_step_contents'::regclass)`;
 
 // What a local run's steps produced is thread content: a member reads a step
-// only with its thread, under the thread's own scope. Nothing but the
-// gateway's owner connection writes it, settled against the run that sends
-// it, so the application role gets no write policy.
+// only with its thread, under the thread's own scope, so a reader the thread
+// is shared with reads it as its owner does. Nothing but the gateway's owner
+// connection writes it, settled against the run that sends it, so the
+// application role gets no write policy.
 export const chatLocalRunStepContentPolicies = () => [
   p.pgPolicy("chat_local_run_step_contents_owner_access", {
     for: "all",
@@ -2317,7 +2409,7 @@ export const chatLocalRunStepContentPolicies = () => [
   p.pgPolicy("chat_local_run_step_content_select", {
     for: "select",
     to: stella,
-    using: chatDerivedThreadScopeCheck(
+    using: chatDerivedThreadReadCheck(
       sql`chat_local_run_step_contents.thread_id`,
     ),
   }),

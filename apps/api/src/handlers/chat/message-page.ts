@@ -36,7 +36,10 @@ import {
   isUuidPaginationCursorPart,
 } from "@/api/lib/pagination";
 import { normalizeTenantPageLimit } from "@/api/lib/rate-limit/action-size-limits";
-import { brandPersistedChatMessageId } from "@/api/lib/safe-id-boundaries";
+import {
+  brandPersistedChatMessageId,
+  brandPersistedUserId,
+} from "@/api/lib/safe-id-boundaries";
 import { parseUserFileId } from "@/api/lib/user-files/types";
 
 export type ClientMessage = {
@@ -129,6 +132,7 @@ export const decodeMessagePageCursor = (
 type LoadChatMessagePageOnTxArgs = {
   tx: Transaction;
   threadId: SafeId<"chatThread">;
+  /** The thread's owner, who uploaded the files its messages attach. */
   userId: SafeId<"user">;
   /** Boundary message id; the page returns rows strictly older than it. */
   before?: SafeId<"chatMessage"> | undefined;
@@ -137,11 +141,20 @@ type LoadChatMessagePageOnTxArgs = {
 type LoadChatMessagePageArgs = SafeDbOrTx &
   Omit<LoadChatMessagePageOnTxArgs, "tx">;
 
+/** The member who wrote one message of a page. */
+export type ChatMessageAuthorId = {
+  messageId: SafeId<"chatMessage">;
+  userId: SafeId<"user">;
+};
+
 export type ChatMessagePage = {
   /** The thread's turn not yet settled (accepted, running, or awaiting the
    *  user), which the page stops; null when every turn has settled. */
   activeTurnId: SafeId<"chatTurn"> | null;
   messages: ClientMessage[];
+  /** Who wrote each message of the page (an answer's author is who asked),
+   *  in page order. A column of the rows the page reads anyway. */
+  authors: ChatMessageAuthorId[];
   olderCursor: string | null;
   /** ISO timestamp of the newest message in this page (the last ascending
    *  row), or null when the page is empty. For the most-recent page this is
@@ -180,6 +193,7 @@ const loadChatMessagePageOnTx = async ({
   const rows = await tx
     .select({
       activeTurnId: sql<SafeId<"chatTurn"> | null>`(${activeTurnId})`,
+      authorUserId: chatMessages.userId,
       id: chatMessages.id,
       role: chatMessages.role,
       content: chatMessages.content,
@@ -224,6 +238,10 @@ const loadChatMessagePageOnTx = async ({
       userId,
       threadId,
     }),
+    authors: pageAscending.map((row) => ({
+      messageId: row.id,
+      userId: brandPersistedUserId(row.authorUserId),
+    })),
     olderCursor,
     lastActivityAt,
   };
