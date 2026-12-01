@@ -243,15 +243,18 @@ const ROLES = [
   "tanácselnök",
   "előadó bíró",
   "bíró",
-  "előadó",
 ].join("|");
+const CONTINUATION_ROLES = `${ROLES}|előadó`;
 const NAME = String.raw`(?:[Dd]r\.\s*)?\p{Lu}[\p{L}-]+(?:\s+(?:[Dd]r\.\s*)?\p{Lu}[\p{L}-]+){1,6}`;
 const SIGNED = new RegExp(
-  String.raw`^(?:${NAME}\s+s\.?\s*k\.(?:\s+(?:${ROLES}))?[,;/\s]*)+$`,
+  String.raw`^(?:${NAME}\s+s\.?\s*k\.(?:\s+(?:${CONTINUATION_ROLES}))?[,;/\s]*)+$`,
   "u",
 );
 const NAMED_ROLE = new RegExp(String.raw`^${NAME}\s+(?:${ROLES})$`, "u");
-const ROLE = new RegExp(String.raw`^(?:(?:${ROLES})[,;/\s]*)+$`, "iu");
+const ROLE = new RegExp(
+  String.raw`^(?:(?:${CONTINUATION_ROLES})[,;/\s]*)+$`,
+  "iu",
+);
 
 /** A tail must contain positive bench signature evidence; EOF is not evidence. */
 const signatureTailOf = (lines: readonly Line[]): "qualified" | Rejection => {

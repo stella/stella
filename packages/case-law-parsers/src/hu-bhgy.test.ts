@@ -865,6 +865,10 @@ describe("closing-date ownership", () => {
       ],
       rejection: "other-event",
     },
+    {
+      lines: ["..., 2019. március hónap 12.,", "Dr. Példa Anna előadó"],
+      rejection: "continued-body",
+    },
   ])(
     "undated-only fallback records $rejection without structural changes",
     ({ lines, rejection }) => {
@@ -879,6 +883,28 @@ describe("closing-date ownership", () => {
       ).toBe(rejection);
       expect(parsed.decisionDateResolution.reasonCounts).toMatchObject({
         [rejection]: 1,
+      });
+    },
+  );
+
+  test.each([
+    { signature: "Dr. Példa Anna bíró" },
+    { signature: "Dr. Példa Anna a tanács elnöke" },
+  ])(
+    "an explicit named bench role supplies positive signature evidence: $signature",
+    ({ signature }) => {
+      const parsed = parseDocument(
+        documentOf([
+          { text: "Indokolás" },
+          { text: "..., 2019. március hónap 12.," },
+          { text: signature },
+        ]),
+        { listedCaseNumber: "Kfv.1/2019/2", listedDecisionYear: 2019 },
+      );
+      expect(parsed.decisionDate).toBe("2019-03-12");
+      expect(parsed.decisionDateResolution).toMatchObject({
+        type: "resolved",
+        source: "closing-fallback",
       });
     },
   );
