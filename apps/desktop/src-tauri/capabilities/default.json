@@ -113,6 +113,7 @@
     "allow-activity-set-browser-title-capture",
     "allow-activity-set-app-detail-capture",
     "allow-activity-open-accessibility-settings",
+    "allow-activity-set-recording-status",
     "allow-activity-set-retention",
     "allow-activity-set-calendar-source",
     "allow-activity-exclude-app",

@@ -402,6 +402,21 @@ const RECORDS: [Record; 9] = [
         Leaves::Never,
       ),
       field(
+        "pause.type",
+        "Whether a pause has a deadline or needs a manual resume.",
+        Leaves::Never,
+      ),
+      field(
+        "pause.resumeAt",
+        "When a timed pause is due to end.",
+        Leaves::Never,
+      ),
+      field(
+        "pause.reason",
+        "Why a timed pause needs a manual resume.",
+        Leaves::Never,
+      ),
+      field(
         "answer.type",
         "The server's last answer about Activity for the account: granted or refused.",
         Leaves::CopiedFromServer,
