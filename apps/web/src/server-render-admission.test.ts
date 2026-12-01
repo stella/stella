@@ -11,6 +11,7 @@ import * as v from "valibot";
 
 import { restoreRealTimers } from "@stll/property-testing/fake-timers";
 import { createStartRuntime } from "@stll/start-runtime";
+import { waitFor } from "@stll/test-kit";
 
 import {
   createSsrAdmission,
@@ -22,9 +23,9 @@ import {
 import type { ScheduleTimeout } from "./ssr-admission";
 
 // The real server entry, with the start handler replaced by pages the test
-// finishes by hand, and the admission on a clock the test advances.
+// finishes by hand, and each test's own admission on a clock it advances.
 
-const BOUND = 3;
+const BOUND = 4;
 const limits = ssrAdmissionLimitsFor(BOUND);
 const SSR_LIFETIME_MS = 15_000;
 
@@ -61,7 +62,8 @@ type Page = {
   fail: (error: unknown) => void;
 };
 
-const pages: Page[] = [];
+// The pages the current test's renders started; each test starts empty.
+let pages: Page[] = [];
 // A page whose loaders run until the test finishes it, whatever its signal
 // says: the shape of a loader read that does not observe the request abort.
 const renderPage = async (request: Request): Promise<Response> => {
@@ -96,21 +98,6 @@ const defaultHandler = {
   },
 };
 
-const clock = createManualClock();
-const refusalLines: string[] = [];
-const admission = createSsrAdmission({
-  limits,
-  schedule: clock.schedule,
-  onRefused: createSsrRefusalLog({
-    limits,
-    intervalMs: 10_000,
-    schedule: clock.schedule,
-    writeDiagnostic: (line) => {
-      refusalLines.push(line);
-    },
-  }),
-});
-
 await mock.module("@tanstack/react-start/server-entry", () => ({
   createServerEntry: (entry: ServerEntry) => entry,
   default: defaultHandler,
@@ -129,7 +116,49 @@ await mock.module(
     >,
 );
 const { createServerFetch } = await import("@/server");
-const serverFetch = createServerFetch(admission);
+
+// A fresh admission, clock and refusal log for one test.
+const setup = () => {
+  pages = [];
+  const clock = createManualClock();
+  const refusalLines: string[] = [];
+  const admission = createSsrAdmission({
+    limits,
+    schedule: clock.schedule,
+    onRefused: createSsrRefusalLog({
+      limits,
+      intervalMs: 10_000,
+      schedule: clock.schedule,
+      writeDiagnostic: (line) => {
+        refusalLines.push(line);
+      },
+    }),
+  });
+  const serverFetch = createServerFetch(admission);
+  const settleEverything = async (responses: Promise<Response>[]) => {
+    for (let round = 0; round < 3; round++) {
+      for (const page of pages.splice(0)) {
+        page.finish();
+      }
+      await flush();
+      clock.advance(SSR_QUEUE_WAIT_MS);
+      await flush();
+    }
+    for (const response of await Promise.all(responses)) {
+      if (response.body !== null && !response.body.locked) {
+        await response.body.cancel();
+      }
+    }
+    await flush();
+    expect(admission.state()).toEqual({
+      running: 0,
+      anonymousRunning: 0,
+      queued: 0,
+      anonymousQueued: 0,
+    });
+  };
+  return { admission, clock, refusalLines, serverFetch, settleEverything };
+};
 
 const document = (pathname: string, init?: RequestInit) => {
   const headers = new Headers(init?.headers);
@@ -137,6 +166,11 @@ const document = (pathname: string, init?: RequestInit) => {
   headers.set("cookie", "session=fixture");
   return new Request(`https://stella.test${pathname}`, { ...init, headers });
 };
+
+const anonymousDocument = (pathname: string) =>
+  new Request(`https://stella.test${pathname}`, {
+    headers: { Accept: "text/html" },
+  });
 
 // Lets promise reactions and stream pulls settle; no timer is involved.
 const flush = async () => {
@@ -151,35 +185,14 @@ const isAnswered = async (response: Promise<Response>) => {
   return first !== marker;
 };
 
-const settleEverything = async (responses: Promise<Response>[]) => {
-  for (let round = 0; round < 3; round++) {
-    for (const page of pages.splice(0)) {
-      page.finish();
-    }
-    await flush();
-    clock.advance(SSR_QUEUE_WAIT_MS);
-    await flush();
-  }
-  for (const response of await Promise.all(responses)) {
-    if (response.body !== null && !response.body.locked) {
-      await response.body.cancel();
-    }
-  }
-  await flush();
-  expect(admission.state()).toEqual({
-    running: 0,
-    anonymousRunning: 0,
-    queued: 0,
-  });
-};
-
 afterEach(() => {
   restoreRealTimers();
 });
 
 describe("render admission in the server entry", () => {
   test("bound renders run, a bounded queue waits, and the rest are refused at once without rendering", async () => {
-    refusalLines.length = 0;
+    const { admission, clock, refusalLines, serverFetch, settleEverything } =
+      setup();
     const responses = Array.from(
       { length: limits.total + limits.queue + 2 },
       async () => await serverFetch(document("/law/cze/statutes/fixture")),
@@ -191,6 +204,7 @@ describe("render admission in the server entry", () => {
       running: limits.total,
       anonymousRunning: 0,
       queued: limits.queue,
+      anonymousQueued: 0,
     });
     const answered = await Promise.all(responses.map(isAnswered));
     expect(answered.filter(Boolean)).toHaveLength(2);
@@ -243,6 +257,7 @@ describe("render admission in the server entry", () => {
   });
 
   test("a page asked for without text/html takes a slot like any render", async () => {
+    const { serverFetch, settleEverything } = setup();
     const holding = Array.from(
       { length: limits.total + limits.queue },
       async () => await serverFetch(document("/law/cze/statutes/fixture")),
@@ -259,6 +274,7 @@ describe("render admission in the server entry", () => {
   });
 
   test("a render that throws returns its slot", async () => {
+    const { admission, serverFetch } = setup();
     const response = serverFetch(document("/law/cze/statutes/fixture"));
     await flush();
     pages.splice(0)[0]?.fail(new Error("loader failed"));
@@ -269,6 +285,7 @@ describe("render admission in the server entry", () => {
   });
 
   test("a viewer that leaves keeps the slot taken until the page's loaders settle, then returns it", async () => {
+    const { admission, serverFetch } = setup();
     const viewer = new AbortController();
     const response = serverFetch(
       document("/law/cze/statutes/fixture", { signal: viewer.signal }),
@@ -286,6 +303,7 @@ describe("render admission in the server entry", () => {
   });
 
   test("a render cut off by its deadline keeps the slot until its loaders settle, then returns it", async () => {
+    const { admission, serverFetch } = setup();
     jest.useFakeTimers();
     const response = serverFetch(document("/law/cze/statutes/fixture"));
     await flush();
@@ -302,6 +320,7 @@ describe("render admission in the server entry", () => {
   });
 
   test("health checks, static files, server functions and sitemaps are never queued or refused while renders are saturated", async () => {
+    const { admission, serverFetch, settleEverything } = setup();
     const directory = await mkdtemp(path.join(tmpdir(), "render-admission-"));
     const clientDirectoryUrl = pathToFileURL(`${directory}${path.sep}`);
     await Bun.write(new URL("assets/app.js", clientDirectoryUrl), "export {};");
@@ -343,4 +362,112 @@ describe("render admission in the server entry", () => {
     await settleEverything(saturating);
     await rm(directory, { force: true, recursive: true });
   });
+
+  test("anonymous traffic cannot take the slot or the queue places kept for signed-in viewers", async () => {
+    const { admission, serverFetch, settleEverything } = setup();
+    const statute = "/law/cze/statutes/fixture";
+    const anonymous = Array.from(
+      { length: limits.anonymous + limits.anonymousQueue },
+      async () => await serverFetch(anonymousDocument(statute)),
+    );
+    await flush();
+    // The anonymous share runs, the rest of it waits, and a slot stays free.
+    expect(admission.state()).toEqual({
+      running: limits.anonymous,
+      anonymousRunning: limits.anonymous,
+      queued: limits.anonymousQueue,
+      anonymousQueued: limits.anonymousQueue,
+    });
+    expect(admission.state().running).toBeLessThan(limits.total);
+    // One more anonymous request is refused although a queue place is free.
+    const overflow = await serverFetch(anonymousDocument(statute));
+    expect(overflow.status).toBe(503);
+    expect(admission.state().queued).toBeLessThan(limits.queue);
+
+    // A signed-in viewer runs in the kept slot, the next one waits in the
+    // kept queue place, and only a third finds no room.
+    const first = serverFetch(document("/workspaces"));
+    await flush();
+    expect(pages).toHaveLength(limits.anonymous + 1);
+    const second = serverFetch(document("/workspaces"));
+    await flush();
+    expect(admission.state().queued).toBe(limits.queue);
+    expect(await isAnswered(second)).toBe(false);
+    const third = await serverFetch(document("/workspaces"));
+    expect(third.status).toBe(503);
+
+    // When the signed-in render ends, the signed-in waiter takes its slot
+    // ahead of anonymous waiters, which their share still holds back.
+    const signedInPage = pages.at(-1);
+    signedInPage?.finish();
+    await (await first).text();
+    await flush();
+    expect(pages.at(-1)?.request.headers.get("cookie")).toBe("session=fixture");
+    expect(pages).toHaveLength(limits.anonymous + 2);
+    expect(admission.state().anonymousQueued).toBe(limits.anonymousQueue);
+
+    await settleEverything([...anonymous, second]);
+  });
+
+  test("over a real socket, a HEAD render and a client that disconnects both return their slot", async () => {
+    const { admission, serverFetch } = setup();
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: serverFetch,
+    });
+    const origin = `http://127.0.0.1:${String(server.port)}`;
+
+    const head = fetch(`${origin}/law/cze/statutes/fixture`, {
+      method: "HEAD",
+      headers: { cookie: "session=fixture" },
+    });
+    await untilState(
+      admission,
+      "a render to start",
+      (state) => state.running === 1,
+    );
+    pages.splice(0)[0]?.finish();
+    expect((await head).status).toBe(200);
+    await untilState(
+      admission,
+      "the slot to return",
+      (state) => state.running === 0,
+    );
+
+    const client = new AbortController();
+    const leaving = fetch(`${origin}/law/cze/statutes/fixture`, {
+      headers: { Accept: "text/html", cookie: "session=fixture" },
+      signal: client.signal,
+      // swallow-ok: the client's own abort is the event under test
+    }).catch((_error: unknown) => null);
+    await untilState(
+      admission,
+      "a render to start",
+      (state) => state.running === 1,
+    );
+    client.abort();
+    expect(await leaving).toBeNull();
+    pages.splice(0)[0]?.finish();
+    await untilState(
+      admission,
+      "the slot to return",
+      (state) => state.running === 0,
+    );
+
+    await server.stop(true);
+  });
 });
+
+// Socket I/O moves the admission; it has no event of its own to await.
+const untilState = async (
+  admission: ReturnType<typeof createSsrAdmission>,
+  description: string,
+  reached: (
+    state: ReturnType<ReturnType<typeof createSsrAdmission>["state"]>,
+  ) => boolean,
+) => {
+  await waitFor(() => (reached(admission.state()) ? true : undefined), {
+    description,
+  });
+};

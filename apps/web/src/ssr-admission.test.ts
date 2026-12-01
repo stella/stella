@@ -94,12 +94,19 @@ describe("SSR admission limits", () => {
   test("read a configured bound, keep room for signed-in viewers and queue as many as run", () => {
     expect(
       readSsrAdmissionLimits({ [SSR_MAX_IN_FLIGHT_ENV]: " 12 " }).unwrap(),
-    ).toEqual({ total: 12, anonymous: 9, queue: 12 });
+    ).toEqual({ total: 12, anonymous: 9, queue: 12, anonymousQueue: 9 });
     expect(ssrAdmissionLimitsFor(2)).toEqual({
       total: 2,
       anonymous: 1,
       queue: 2,
+      anonymousQueue: 1,
     });
+    // Signed-in viewers keep at least one slot and one place in the queue.
+    for (let total = 2; total <= 64; total++) {
+      const limits = ssrAdmissionLimitsFor(total);
+      expect(limits.total - limits.anonymous).toBeGreaterThanOrEqual(1);
+      expect(limits.queue - limits.anonymousQueue).toBeGreaterThanOrEqual(1);
+    }
   });
 
   test("reject a bound that is not a whole number in range", () => {
@@ -135,6 +142,7 @@ describe("SSR admission", () => {
       running: 0,
       anonymousRunning: 0,
       queued: 0,
+      anonymousQueued: 0,
     });
   });
 
@@ -243,7 +251,7 @@ describe("SSR admission", () => {
       "every interleaving keeps the bound and returns each slot exactly when its work stops",
       fc.asyncProperty(
         fc.integer({ min: 2, max: LARGEST_BOUND }),
-        fc.array(stepArbitrary, { maxLength: MOST_STEPS }),
+        fc.array(stepArbitrary, { maxLength: MOST_STEPS, size: "max" }),
         async (bound, steps) => {
           const limits = ssrAdmissionLimitsFor(bound);
           const clock = createManualClock();
@@ -253,9 +261,32 @@ describe("SSR admission", () => {
           });
           const arrivals: Arrival[] = [];
           for (const next of steps) {
+            const signedInWaitingBefore = arrivals.filter(
+              (arrival) =>
+                !arrival.anonymous &&
+                arrival.render === undefined &&
+                !arrival.answered,
+            ).length;
             await applyStep({ next, admission, arrivals, clock });
             await flush();
             const state = admission.state();
+            // A signed-in arrival is refused at once only when the places
+            // kept for signed-in viewers are all taken by signed-in waiters.
+            const arrived =
+              next.kind === "arrive" ? arrivals.at(-1) : undefined;
+            if (
+              arrived !== undefined &&
+              !arrived.anonymous &&
+              arrived.answered &&
+              arrived.render === undefined
+            ) {
+              expect(signedInWaitingBefore).toBeGreaterThanOrEqual(
+                limits.queue - limits.anonymousQueue,
+              );
+            }
+            expect(state.anonymousQueued).toBeLessThanOrEqual(
+              limits.anonymousQueue,
+            );
             expect(state.running).toBeLessThanOrEqual(limits.total);
             expect(state.anonymousRunning).toBeLessThanOrEqual(
               limits.anonymous,
@@ -271,6 +302,19 @@ describe("SSR admission", () => {
               (arrival) => arrival.render === undefined && !arrival.answered,
             );
             expect(state.queued).toBe(waiting.length);
+            expect(state.anonymousQueued).toBe(
+              waiting.filter((arrival) => arrival.anonymous).length,
+            );
+            // Nobody waits while a slot they may take is free.
+            for (const arrival of waiting) {
+              expect({
+                anonymous: arrival.anonymous,
+                couldRun:
+                  state.running < limits.total &&
+                  (!arrival.anonymous ||
+                    state.anonymousRunning < limits.anonymous),
+              }).toEqual({ anonymous: arrival.anonymous, couldRun: false });
+            }
             for (const arrival of waiting) {
               expect(clock.now() - arrival.arrivedAt).toBeLessThan(
                 SSR_QUEUE_WAIT_MS,
@@ -291,6 +335,7 @@ describe("SSR admission", () => {
             running: 0,
             anonymousRunning: 0,
             queued: 0,
+            anonymousQueued: 0,
           });
           // Each request either rendered once or was answered 503 unrendered.
           for (const arrival of arrivals) {
@@ -313,6 +358,7 @@ const MOST_STEPS = 60;
 const LONGEST_TICK_MS = 900;
 
 type EndHow =
+  | "complete"
   | "settle-loader"
   | "respond"
   | "throw"
@@ -332,6 +378,7 @@ const stepArbitrary: fc.Arbitrary<Step> = fc.oneof(
     kind: fc.constant("end" as const),
     pick: fc.nat(),
     how: fc.constantFrom<EndHow>(
+      "complete",
       "settle-loader",
       "respond",
       "throw",
@@ -439,6 +486,11 @@ const endRender = async (arrival: Arrival, how: EndHow) => {
     return;
   }
   switch (how) {
+    case "complete":
+      await endRender(arrival, "settle-loader");
+      await endRender(arrival, "respond");
+      await endRender(arrival, "read-body");
+      return;
     case "settle-loader":
       if (!arrival.loaderSettled) {
         arrival.loaderSettled = true;

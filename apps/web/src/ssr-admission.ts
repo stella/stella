@@ -25,12 +25,12 @@ import { isAnonymousRequest } from "./anonymous-request";
 export const SSR_MAX_IN_FLIGHT_ENV = "STELLA_WEB_SSR_MAX_IN_FLIGHT";
 
 /**
- * Conservative for a 1 GB task on a fraction of a vCPU. The runtime's own
- * memory comes first; a large public document (a long statute with its
- * dehydrated data) can hold tens of megabytes while it renders, so eight at
- * once stay well inside the rest. Renders are CPU-bound there, so more of
- * them at once would add latency and memory, not throughput. Raise it per
- * deployment through `STELLA_WEB_SSR_MAX_IN_FLIGHT` once peaks are measured.
+ * Conservative for a small web task. The runtime's own memory comes first; a
+ * large public document (a long statute with its dehydrated data) can hold
+ * tens of megabytes while it renders, so eight at once stay well inside the
+ * rest. Renders are CPU-bound, so on a small task more of them at once add
+ * latency and memory, not throughput. Raise it per deployment through
+ * `STELLA_WEB_SSR_MAX_IN_FLIGHT` once peaks are measured.
  */
 export const DEFAULT_SSR_MAX_IN_FLIGHT = 8;
 
@@ -47,11 +47,13 @@ const ANONYMOUS_SHARE = 0.75;
 export const SSR_QUEUE_WAIT_MS = 2000;
 
 /**
- * A slot whose work has not settled by then is returned and reported. Every
- * render already ends by its own deadlines (the response lifetime and each
- * read's timeout), so this only fires for work that never settles; without
- * it, such work would hold its slot forever and the renderer would refuse
- * every viewer while health checks still pass.
+ * A slot whose work has not settled by then is returned and reported. A
+ * render's own deadline answers the viewer, but the reads behind it end only
+ * by their timeouts and retries, so a slow API can keep a slot past this
+ * limit as well as work that never settles. Without it, such work would hold
+ * its slot until it ends, or forever, and the renderer would refuse every
+ * viewer while health checks still pass; a report here means a slow upstream
+ * or hung work.
  */
 export const SSR_SLOT_OVERDUE_MS = 60_000;
 
@@ -64,6 +66,11 @@ export type SsrAdmissionLimits = {
   anonymous: number;
   /** Requests that may wait for a slot. */
   queue: number;
+  /**
+   * Of those, requests without credentials: the rest of the queue is kept
+   * for signed-in viewers, so a burst of anonymous traffic never fills it.
+   */
+  anonymousQueue: number;
 };
 
 export class SsrAdmissionConfigError extends TaggedError(
@@ -88,13 +95,18 @@ const maxInFlightSchema = v.optional(
 /**
  * The queue is as long as the bound: a waiting request holds only its
  * connection, and a queue that deep absorbs a burst one render wide without
- * refusing anyone.
+ * refusing anyone. Anonymous requests get the same share of it as of the
+ * slots, so signed-in viewers always find a place to wait.
  */
-export const ssrAdmissionLimitsFor = (total: number): SsrAdmissionLimits => ({
-  total,
-  anonymous: Math.max(1, Math.floor(total * ANONYMOUS_SHARE)),
-  queue: total,
-});
+export const ssrAdmissionLimitsFor = (total: number): SsrAdmissionLimits => {
+  const anonymous = Math.max(1, Math.floor(total * ANONYMOUS_SHARE));
+  return {
+    total,
+    anonymous,
+    queue: total,
+    anonymousQueue: total - Math.max(1, total - anonymous),
+  };
+};
 
 /** Reads the bound from the server's environment; unset or empty uses the default. */
 export const readSsrAdmissionLimits = (
@@ -129,6 +141,7 @@ export type SsrAdmissionState = {
   running: number;
   anonymousRunning: number;
   queued: number;
+  anonymousQueued: number;
 };
 
 /** Keeps the render's slot until `work` settles, and hands `work` back. */
@@ -177,6 +190,7 @@ export const createSsrAdmission = ({
     running,
     anonymousRunning,
     queued: queue.length,
+    anonymousQueued: queue.filter((waiter) => waiter.anonymous).length,
   });
   const hasRoom = (anonymous: boolean) =>
     running < limits.total &&
@@ -222,7 +236,12 @@ export const createSsrAdmission = ({
       take(anonymous);
       return "granted";
     }
-    if (queue.length >= limits.queue) {
+    if (
+      queue.length >= limits.queue ||
+      (anonymous &&
+        queue.filter((waiter) => waiter.anonymous).length >=
+          limits.anonymousQueue)
+    ) {
       return "queue-full";
     }
     const outcome = Promise.withResolvers<SlotOutcome>();

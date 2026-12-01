@@ -16,6 +16,9 @@ export default {
     kind: "import",
     specifiers: [
       "@tanstack/react-start/server",
+      // The same handler from the packages that package re-exports.
+      "@tanstack/react-start-server",
+      "@tanstack/start-server-core",
       "apps/web/src/ssr-renderer.ts",
       "apps/web/src/ssr-response-stream.ts",
     ],
