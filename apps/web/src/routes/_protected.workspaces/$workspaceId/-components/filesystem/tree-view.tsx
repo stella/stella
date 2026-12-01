@@ -44,6 +44,7 @@ import {
   FileIcon,
 } from "@stll/ui/icons";
 import { MiddleTruncate } from "@stll/ui/middle-truncate";
+import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 import { RecordFieldValue } from "@stll/workspace-ui/field-value";
@@ -516,7 +517,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
   };
 
   const handleFolderCreated = (entityId: string) => {
-    setEditingEntityId(entityId);
     setExpandedIds((prev) => new Set(prev).add(entityId));
   };
 
@@ -524,7 +524,6 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
     entityId: string,
     parentId: string | null,
   ) => {
-    setEditingEntityId(entityId);
     setExpandedIds((prev) => {
       const next = new Set(prev).add(entityId);
       return parentId === null ? next : next.add(parentId);
@@ -958,7 +957,7 @@ export const FilesystemView = ({ workspaceId, view }: FilesystemViewProps) => {
         </div>
         <div className={FILESYSTEM_FOOTER_CLASS}>
           <AddEntityMenu
-            onFolderCreated={setEditingEntityId}
+            onFolderCreated={handleFolderCreated}
             parentId={currentFolderId}
             showTaskOption={false}
             workspaceId={workspaceId}
@@ -1268,7 +1267,11 @@ export const FilesystemRow = ({
   const [isFolderDropTarget, setIsFolderDropTarget] = useState(false);
 
   const { isDropTarget: isExternalDropTarget, pendingDrop } =
-    useVersionOrNewFileDrop({ entity: node, workspaceId, rowRef });
+    useVersionOrNewFileDrop({
+      entity: node,
+      workspaceId,
+      rowRef,
+    });
 
   const isExpanded = useLatestCallback(() => expanded);
   const isAncestor = useLatestCallback((entityId: string) =>
@@ -1509,7 +1512,13 @@ export const FilesystemRow = ({
         />
       ) : (
         <span className="flex min-w-0 items-center gap-1.5">
-          <MiddleTruncate value={name} />
+          {node.kind === "task" ? (
+            <TruncatedText>
+              <TaskName name={name} />
+            </TruncatedText>
+          ) : (
+            <MiddleTruncate value={name} />
+          )}
           {folderStatistics && formattedFolderSize && (
             <span className="text-muted-foreground flex shrink-0 items-center gap-1 text-xs tabular-nums">
               <span>

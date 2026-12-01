@@ -1,6 +1,7 @@
 import { Fragment, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -48,6 +49,7 @@ import {
 import { InlineEdit } from "@/components/inline-edit";
 import { useAnchoredMenu } from "@/components/inspector/use-anchored-menu";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
+import { CreateNamedItemDialog } from "@/components/workspaces/create-named-item-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { getLangDir, useI18nStore } from "@/i18n/i18n-store";
 import type { TranslationKey } from "@/i18n/types";
@@ -169,6 +171,7 @@ export const ViewSwitcher = ({
     onRenameView: setRenamingViewId,
   });
   const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
+  const [newLayout, setNewLayout] = useState<ViewLayoutType | null>(null);
   // A matter holds at most one overview and one correspondence view, so the
   // menus stop offering a layout the matter already has.
   const heldSingleLayouts = new Set<ViewLayoutType>(
@@ -222,26 +225,19 @@ export const ViewSwitcher = ({
               icon: VIEW_LAYOUT_ICONS[layoutType],
               label: t(LAYOUT_LABEL_KEYS[layoutType]),
               onSelect: () => {
+                if (!isSingleViewLayout(layoutType)) {
+                  setNewLayout(layoutType);
+                  return;
+                }
+                // The API relocalizes a single layout's canonical default name.
                 createView.mutate(
                   {
                     id: createUuid(),
-                    // A layout a matter holds once comes back under its
-                    // default name, which the API re-localizes per reader.
-                    // Others get "New {layout}": `layoutType` lets each
-                    // locale inflect it for the layout noun's gender (ICU
-                    // select), and it stays out of the default-name set.
-                    name: isSingleViewLayout(layoutType)
-                      ? t(LAYOUT_LABEL_KEYS[layoutType])
-                      : t("workspaces.views.newView", {
-                          layout: t(LAYOUT_LABEL_KEYS[layoutType]),
-                          layoutType,
-                        }),
+                    name: t(LAYOUT_LABEL_KEYS[layoutType]),
                     layout: defaultLayouts[layoutType],
                   },
                   {
-                    onSuccess: (view) => {
-                      onViewChange(view.id);
-                    },
+                    onSuccess: (view) => onViewChange(view.id),
                     onError: (error) => {
                       notifyUserError(error, t("errors.failedToCreateView"));
                     },
@@ -365,6 +361,30 @@ export const ViewSwitcher = ({
         }
         views={views}
       />
+      {canCreateView && newLayout !== null && (
+        <CreateNamedItemDialog
+          maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
+          onClose={() => setNewLayout(null)}
+          onCreate={async (name) => {
+            const created = await Result.tryPromise(async () =>
+              createView.mutateAsync({
+                id: createUuid(),
+                name,
+                layout: defaultLayouts[newLayout],
+              }),
+            );
+            if (Result.isError(created)) {
+              return false;
+            }
+            onViewChange(created.value.id);
+            return true;
+          }}
+          title={t("workspaces.views.newView", {
+            layout: t(LAYOUT_LABEL_KEYS[newLayout]),
+            layoutType: newLayout,
+          })}
+        />
+      )}
       {canCreateView && (
         <TemplatePickerDialog
           disallowedLayoutTypes={disallowedTemplateLayouts}

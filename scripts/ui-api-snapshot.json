@@ -1983,6 +1983,7 @@
       "TabsTab",
       "TabsTrigger"
     ],
+    "./task-name": ["TaskName", "useTaskDisplayName"],
     "./text": ["Text"],
     "./text-mark": [
       "SEARCH_HIT_DESCENDANT_MARK_CLASS",

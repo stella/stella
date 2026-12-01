@@ -33,7 +33,7 @@ export type StyleSelection =
 type StyleSetPickerDialogProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  initialName: string;
+  namePlaceholder: string;
   title: string;
   onCreate: (name: string, style: StyleSelection) => Promise<boolean>;
 };
@@ -41,14 +41,14 @@ type StyleSetPickerDialogProps = {
 export const StyleSetPickerDialog = ({
   open,
   onOpenChange,
-  initialName,
+  namePlaceholder,
   title,
   onCreate,
 }: StyleSetPickerDialogProps) => (
   <Dialog onOpenChange={onOpenChange} open={open}>
     {open ? (
       <StyleSetPickerDialogBody
-        initialName={initialName}
+        namePlaceholder={namePlaceholder}
         onCreate={onCreate}
         onOpenChange={onOpenChange}
         title={title}
@@ -83,7 +83,7 @@ const styleSetCreateDisabledReason = ({
 };
 
 const StyleSetPickerDialogBody = ({
-  initialName,
+  namePlaceholder,
   onCreate,
   onOpenChange,
   title,
@@ -94,7 +94,7 @@ const StyleSetPickerDialogBody = ({
   const { data, isLoading, isError } = useQuery(
     styleSetsOptions(organizationId),
   );
-  const [name, setName] = useState(initialName);
+  const [name, setName] = useState("");
   const [selection, setSelection] = useState<StyleSelection>({
     type: "stella",
   });
@@ -135,9 +135,9 @@ const StyleSetPickerDialogBody = ({
   return (
     <DialogPopup className="sm:max-w-lg">
       <DialogFormState
-        dirty={name !== initialName || selection.type !== "stella"}
+        dirty={name !== "" || selection.type !== "stella"}
         onDiscard={() => {
-          setName(initialName);
+          setName("");
           setSelection({ type: "stella" });
         }}
       />
@@ -155,6 +155,7 @@ const StyleSetPickerDialogBody = ({
             id={nameId}
             maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
             onChange={(event) => setName(event.target.value)}
+            placeholder={namePlaceholder}
             value={name}
           />
         </Field>

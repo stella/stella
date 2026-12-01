@@ -236,10 +236,7 @@ const cachedEntityViewsChrome = (
   if (cached === null) {
     return null;
   }
-  const views = entityViewsWithDefaults(
-    cached.views,
-    defaultEntityViews({ kanban: "", table: "" }),
-  );
+  const views = entityViewsWithDefaults(cached.views, defaultEntityViews());
   const activeView = selectEntityView(views, DEFAULT_ENTITY_VIEW_ID);
   return activeView === undefined
     ? null

@@ -16,7 +16,7 @@ type StatCardProps = {
   icon: ReactNode;
   label: StatCardLabel;
   value: ReactNode;
-  sublabel?: string | undefined;
+  sublabel?: ReactNode;
   onClick?: () => void;
 };
 

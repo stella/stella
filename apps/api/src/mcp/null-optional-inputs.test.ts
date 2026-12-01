@@ -74,6 +74,25 @@ if (capabilityCatalog === null) {
 }
 
 describe("MCP tool inputs read null as an omitted optional property", () => {
+  test("save_task distinguishes an empty name from an omitted name", () => {
+    const tool = definitionsWithRuntimeSchema.find(
+      ({ name }) => name === "save_task",
+    );
+    if (tool === undefined) {
+      throw new TypeError("Missing save_task input schema");
+    }
+    const matterId = "498a8cb3-d6fb-41ef-9af0-39847c6d3311";
+    const taskId = "c20710fb-2967-4772-bbe0-bbe66e7ba8a1";
+    const schema = tool.inputSchemaSource;
+    expect(v.parse(schema, { matter_id: matterId, name: "" })).toMatchObject({
+      name: "",
+    });
+    expect(v.parse(schema, { task_id: taskId, name: "" })).toMatchObject({
+      name: "",
+    });
+    expect(v.parse(schema, { task_id: taskId })).not.toHaveProperty("name");
+  });
+
   test("every valibot-defined tool parses through the null-as-absent wrapper", () => {
     const unwrapped = definitionsWithRuntimeSchema
       .filter(

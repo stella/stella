@@ -308,7 +308,7 @@ test("the real template picker creates its fresh view without a replay key", asy
   });
 });
 
-test("the real view switcher creates its selected layout without a replay key", async () => {
+test("the real view switcher stores the supplied name and selected layout without a replay key", async () => {
   const requests = installViewBoundary();
   const created: string[] = [];
   const view = await renderProtected(
@@ -332,6 +332,14 @@ test("the real view switcher creates its selected layout without a replay key", 
       }),
     ),
   );
+  const nameInput = await waitFor(() =>
+    view.getByRole("textbox", { name: messages.common.name }),
+  );
+  const create = view.getByRole("button", { name: messages.common.create });
+  expect(create.getAttribute("aria-disabled")).toBe("true");
+  expect(requests).toHaveLength(0);
+  fireEvent.change(nameInput, { target: { value: "  Discovery deadlines  " } });
+  fireEvent.click(create);
   await waitFor(() => expect(created).toHaveLength(1));
   expect(requests).toHaveLength(1);
   expect(new URL(requests.at(0)?.url ?? "").pathname).toBe(
@@ -340,6 +348,7 @@ test("the real view switcher creates its selected layout without a replay key", 
   expect(requests.at(0)?.headers.get("Idempotency-Key")).toBeNull();
   expect(await requests.at(0)?.json()).toMatchObject({
     id: created.at(0),
+    name: "Discovery deadlines",
     layout: tableLayout,
   });
 });

@@ -70,7 +70,7 @@ export const NewEntityViewTask = ({
             { workspaceId: toSafeId<"workspace">(selectedWorkspaceId) },
           ]),
           body: {
-            name: t("tasks.untitled"),
+            name: "",
             status,
             agendaKind,
             ...(assigneeUserId === undefined

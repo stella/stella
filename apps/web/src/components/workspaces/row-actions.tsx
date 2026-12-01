@@ -7,6 +7,7 @@ import { panic, Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import { isDocumentTranslationSourceEligible } from "@stll/api-contract/document-translation";
+import { ENTITY_NAME_MAX_LENGTH } from "@stll/api-contract/entity-options";
 import { fetchWithTimeout } from "@stll/fetch";
 import { BidiText } from "@stll/ui/bidi-text";
 import { Button } from "@stll/ui/button";
@@ -46,6 +47,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@stll/ui/menu";
+import { useTaskDisplayName } from "@stll/ui/task-name";
 import { stellaToast } from "@stll/ui/toast";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
@@ -79,6 +81,7 @@ import {
   type CopyToMatterEntity,
   resolveAncestorIds,
 } from "@/components/workspaces/copy-to-matter-dialog.logic";
+import { CreateNamedItemDialog } from "@/components/workspaces/create-named-item-dialog";
 import {
   getEntityName,
   getFirstFile,
@@ -401,6 +404,9 @@ export const RowActions = ({
   const retryCell = useRetryCell(toSafeId<"workspace">(workspaceId));
   const canCreateEntity = usePermissions({ entity: ["create"] });
   const [copyToMatterOpen, setCopyToMatterOpen] = useState(false);
+  const [folderRequest, setFolderRequest] = useState<FolderRequest | null>(
+    null,
+  );
   const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(
     null,
   );
@@ -411,7 +417,9 @@ export const RowActions = ({
   const [isDuplicating, setIsDuplicating] = useState(false);
   const [isOcrPending, setIsOcrPending] = useState(false);
   const [translationDialogState, setTranslationDialogState] =
-    useState<TranslationDialogState>({ type: "closed" });
+    useState<TranslationDialogState>({
+      type: "closed",
+    });
   const propertiesQuery = useQuery(propertiesOptions(workspaceId));
   const propertiesView = queryView(propertiesQuery);
   useQueryViewError(propertiesView, "RowActions:query");
@@ -420,6 +428,7 @@ export const RowActions = ({
   const duplicateTargetIdsRef = useRef(new Map<string, string>());
   const file = getFirstFile(entity);
   const name = getEntityName(entity);
+  const taskName = useTaskDisplayName(name);
   const isFolder = entity.kind === "folder";
   const isBulk = selectedEntities !== undefined && selectedEntities.length > 1;
   const bulkTargets = isBulk ? selectedEntities : [entity];
@@ -850,7 +859,9 @@ export const RowActions = ({
           title: t("workspaces.files.desktopEdit.takeoverWaiting"),
           description: t(
             "workspaces.files.desktopEdit.takeoverWaitingDescription",
-            { name: lockedByName },
+            {
+              name: lockedByName,
+            },
           ),
           type: "loading",
         });
@@ -1009,7 +1020,7 @@ export const RowActions = ({
     setDeleteRequest({
       ids: bulkTargets.map((target) => target.entityId),
       isBulk,
-      name,
+      name: entity.kind === "task" ? taskName.label : name,
     });
   };
   const handleDelete = ({ ids, isBulk: bulk, name: label }: DeleteRequest) => {
@@ -1153,7 +1164,7 @@ export const RowActions = ({
           "new-folder-from-selection",
           <CreateFolderFromSelectionMenuItem
             getAncestorIds={getAncestorIds}
-            onFolderCreated={onSubfolderCreated}
+            onRequest={setFolderRequest}
             targets={bulkTargets}
             workspaceId={workspaceId}
           />,
@@ -1178,17 +1189,22 @@ export const RowActions = ({
           rowSources={rowOcrSources}
           selectedSource={ocrSource}
         />
-        <RowFolderMenuActions
-          entity={entity}
-          isBulk={isBulk}
-          isFolder={isFolder}
-          onSubfolderCreated={offer(
-            sections,
-            "new-subfolder",
-            onSubfolderCreated,
-          )}
-          workspaceId={workspaceId}
-        />
+        {offer(
+          sections,
+          "new-subfolder",
+          <RowSubfolderMenuAction
+            canRevealFolder={onSubfolderCreated !== undefined}
+            isBulk={isBulk}
+            isFolder={isFolder}
+            onRequest={() =>
+              setFolderRequest({
+                type: "subfolder",
+                parentId: entity.entityId,
+              })
+            }
+            workspaceId={workspaceId}
+          />,
+        )}
         {offer(
           sections,
           "cell-review",
@@ -1298,6 +1314,14 @@ export const RowActions = ({
           />,
         )}
       </MenuPopup>
+      {folderRequest !== null && (
+        <CreateRowFolderDialog
+          onClose={() => setFolderRequest(null)}
+          onCreated={onSubfolderCreated}
+          request={folderRequest}
+          workspaceId={workspaceId}
+        />
+      )}
       <CopyToMatterDialog
         entities={copyToMatterEntities}
         onOpenChange={handleCopyToMatterOpenChange}
@@ -1538,31 +1562,6 @@ const RowCellMenuActions = ({
         workspaceId={workspaceId}
       />
     </>
-  );
-};
-
-const RowFolderMenuActions = ({
-  entity,
-  isBulk,
-  isFolder,
-  onSubfolderCreated,
-  workspaceId,
-}: {
-  entity: WorkspaceEntity;
-  isBulk: boolean;
-  isFolder: boolean;
-  onSubfolderCreated: RowActionsProps["onSubfolderCreated"];
-  workspaceId: string;
-}) => {
-  if (isBulk || !isFolder || onSubfolderCreated === undefined) {
-    return null;
-  }
-  return (
-    <CreateSubfolderMenuItem
-      entity={entity}
-      onSubfolderCreated={onSubfolderCreated}
-      workspaceId={workspaceId}
-    />
   );
 };
 
@@ -1913,19 +1912,35 @@ const RowFileOperationsMenu = ({
   );
 };
 
-type CreateSubfolderMenuItemProps = {
-  entity: WorkspaceEntity;
+const RowSubfolderMenuAction = ({
+  canRevealFolder,
+  isBulk,
+  isFolder,
+  onRequest,
+  workspaceId,
+}: {
+  canRevealFolder: boolean;
+  isBulk: boolean;
+  isFolder: boolean;
+  onRequest: () => void;
   workspaceId: string;
-  onSubfolderCreated: NonNullable<RowActionsProps["onSubfolderCreated"]>;
+}) => {
+  if (isBulk || !isFolder || !canRevealFolder) {
+    return null;
+  }
+  return (
+    <CreateSubfolderMenuItem onRequest={onRequest} workspaceId={workspaceId} />
+  );
 };
 
 const CreateSubfolderMenuItem = ({
-  entity,
+  onRequest,
   workspaceId,
-  onSubfolderCreated,
-}: CreateSubfolderMenuItemProps) => {
+}: {
+  onRequest: () => void;
+  workspaceId: string;
+}) => {
   const t = useTranslations();
-  const createEntities = useCreateEntities();
   const workflowView = useIsWorkflowRunning(workspaceId);
   const workflowDisabled = workflowActionsDisabled(workflowView);
   const isEntitiesLimitReached = useEntitiesCountLimit(workspaceId);
@@ -1934,37 +1949,10 @@ const CreateSubfolderMenuItem = ({
     return null;
   }
 
-  const handleCreateSubfolder = () => {
-    createEntities.mutate(
-      {
-        workspaceId,
-        type: "manual-input",
-        kind: "folder",
-        parentId: entity.entityId,
-        name: t("workspaces.newFolder"),
-      },
-      {
-        onSuccess: (data) => {
-          stellaToast.add({
-            title: t("success.folderCreated"),
-            type: "success",
-          });
-          onSubfolderCreated(data.entityId, entity.entityId);
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
-      },
-    );
-  };
-
   return (
     <>
       <WorkflowQueryFeedback display="menu" view={workflowView} />
-      <MenuItem
-        disabled={workflowDisabled || createEntities.isPending}
-        onClick={handleCreateSubfolder}
-      >
+      <MenuItem disabled={workflowDisabled} onClick={onRequest}>
         <FolderPlusIcon />
         {t("workspaces.filesystem.newSubfolder")}
       </MenuItem>
@@ -1972,21 +1960,28 @@ const CreateSubfolderMenuItem = ({
   );
 };
 
+type FolderRequest =
+  | { type: "subfolder"; parentId: string }
+  | {
+      type: "selection";
+      parentId: string | null;
+      entityIds: readonly string[];
+    };
+
 type CreateFolderFromSelectionMenuItemProps = {
   getAncestorIds: RowActionsProps["getAncestorIds"];
-  onFolderCreated: RowActionsProps["onSubfolderCreated"];
+  onRequest: (request: FolderRequest) => void;
   targets: readonly WorkspaceEntity[];
   workspaceId: string;
 };
 
 const CreateFolderFromSelectionMenuItem = ({
   getAncestorIds,
-  onFolderCreated,
+  onRequest,
   targets,
   workspaceId,
 }: CreateFolderFromSelectionMenuItemProps) => {
   const t = useTranslations();
-  const createFolder = useCreateFolderFromSelection();
   const workflowView = useIsWorkflowRunning(workspaceId);
   const workflowDisabled = workflowActionsDisabled(workflowView);
   const isEntitiesLimitReached = useEntitiesCountLimit(workspaceId);
@@ -2003,41 +1998,67 @@ const CreateFolderFromSelectionMenuItem = ({
     return null;
   }
 
-  // The menu closes, and the selection with it, before the request settles,
-  // so the outcome is read from the request itself rather than from
-  // per-call mutation callbacks bound to this item.
-  const handleCreate = async () => {
-    const created = await Result.tryPromise(
-      async () =>
-        await createFolder.mutateAsync({
-          workspaceId,
-          name: t("workspaces.newFolder"),
-          parentId: plan.parentId,
-          entityIds: plan.entityIds,
-        }),
-    );
-    if (Result.isError(created)) {
-      notifyUserError(created.error, t("errors.actionFailed"));
-      return;
-    }
-    stellaToast.add({ title: t("success.folderCreated"), type: "success" });
-    onFolderCreated?.(created.value.entityId, plan.parentId);
-  };
-
   return (
     <>
       <WorkflowQueryFeedback display="menu" view={workflowView} />
       <MenuItem
-        disabled={workflowDisabled || createFolder.isPending}
-        onClick={() =>
-          detached(handleCreate(), "row-actions.create-folder-from-selection")
-        }
+        disabled={workflowDisabled}
+        onClick={() => onRequest({ type: "selection", ...plan })}
       >
         <FolderPlusIcon />
         {t("workspaces.newFolder")}
       </MenuItem>
       <MenuSeparator />
     </>
+  );
+};
+
+const CreateRowFolderDialog = ({
+  onClose,
+  onCreated,
+  request,
+  workspaceId,
+}: {
+  onClose: () => void;
+  onCreated: RowActionsProps["onSubfolderCreated"];
+  request: FolderRequest;
+  workspaceId: string;
+}) => {
+  const t = useTranslations();
+  const createEntities = useCreateEntities();
+  const createFromSelection = useCreateFolderFromSelection();
+  const create = async (name: string) => {
+    const input = { name, parentId: request.parentId, workspaceId };
+    const created = await Result.tryPromise(async () =>
+      request.type === "selection"
+        ? createFromSelection.mutateAsync({
+            ...input,
+            entityIds: request.entityIds,
+          })
+        : createEntities.mutateAsync({
+            ...input,
+            type: "manual-input",
+            kind: "folder",
+          }),
+    );
+    if (Result.isError(created)) {
+      return false;
+    }
+    stellaToast.add({ title: t("success.folderCreated"), type: "success" });
+    onCreated?.(created.value.entityId, request.parentId);
+    return true;
+  };
+  return (
+    <CreateNamedItemDialog
+      maxLength={ENTITY_NAME_MAX_LENGTH}
+      onClose={onClose}
+      onCreate={create}
+      title={t(
+        request.type === "selection"
+          ? "workspaces.newFolder"
+          : "workspaces.filesystem.newSubfolder",
+      )}
+    />
   );
 };
 

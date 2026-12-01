@@ -43,6 +43,10 @@
     "./avatar": "./src/components/avatar.tsx",
     "./badge": "./src/components/badge.tsx",
     "./bidi-text": "./src/components/bidi-text.tsx",
+    "./task-name": {
+      "react-native": "./src/components/task-name.native.tsx",
+      "default": "./src/components/task-name.tsx"
+    },
     "./brand-icons": "./src/components/brand-icons.tsx",
     "./breadcrumb": "./src/components/breadcrumb.tsx",
     "./button": {
@@ -367,6 +371,7 @@
     "tailwindcss": "catalog:",
     "tsdown": "catalog:",
     "tsrs": "catalog:",
+    "use-intl": "catalog:",
     "vite": "catalog:"
   },
   "peerDependencies": {
@@ -385,7 +390,8 @@
     "react-native": ">=0.88.0",
     "react-native-svg": ">=15.16.0",
     "tailwindcss": "^4.3.0",
-    "uniwind": ">=1.13.0"
+    "uniwind": ">=1.13.0",
+    "use-intl": "^4.0.0"
   },
   "peerDependenciesMeta": {
     "@playwright/test": {
@@ -407,6 +413,9 @@
       "optional": true
     },
     "uniwind": {
+      "optional": true
+    },
+    "use-intl": {
       "optional": true
     }
   }

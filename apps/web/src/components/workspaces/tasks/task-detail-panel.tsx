@@ -17,6 +17,7 @@ import {
 import { Input } from "@stll/ui/input";
 import { ScrollArea } from "@stll/ui/scroll-area";
 import { Skeleton } from "@stll/ui/skeleton";
+import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 
@@ -142,8 +143,6 @@ const TaskDetailPanelContent = ({
   }, [taskError, taskId]);
 
   const [workflowReason, setWorkflowReason] = useState("");
-
-  const name = task?.name ?? t("untitled");
 
   const saveTask = resourceMutation({
     mutation: "updateTask",
@@ -617,7 +616,7 @@ const TaskDetailPanelContent = ({
           switcher={<InspectorTabSwitcherTrigger />}
         />
         <TruncatedText className="flex-1 text-xs font-medium">
-          {isNewTask ? t("newTask") : name}
+          {isNewTask ? t("newTask") : <TaskName name={task?.name} />}
         </TruncatedText>
         <Button
           aria-label={tCommon("close")}

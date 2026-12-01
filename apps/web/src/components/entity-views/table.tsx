@@ -21,6 +21,7 @@ import {
 } from "@stll/ui/icons";
 import { MattersNavIcon } from "@stll/ui/matter-icon";
 import { ReviewStatusBadge } from "@stll/ui/review-status-badge";
+import { TaskName } from "@stll/ui/task-name";
 import { TruncatedText } from "@stll/ui/truncated-text";
 import { cn } from "@stll/ui/utils";
 import type { SortableProperty } from "@stll/workspace-ui/sorts";
@@ -470,6 +471,16 @@ type CollectionCellProps = {
   entry: EntityViewEntry;
 };
 
+const CollectionEntryName = ({ entry }: { entry: EntityViewEntry }) => {
+  if (entry.type !== "entity") {
+    return <UserText>{entry.signal.title}</UserText>;
+  }
+  if (entry.entity.kind === "task") {
+    return <TaskName name={entry.entity.name} />;
+  }
+  return <UserText>{getEntityName(entry.entity)}</UserText>;
+};
+
 const CollectionCell = ({ column, entry }: CollectionCellProps) => {
   const context = use(CollectionRenderContext);
   if (context === null) {
@@ -504,10 +515,8 @@ const CollectionCell = ({ column, entry }: CollectionCellProps) => {
               }
             />
           )}
-          <TruncatedText className="font-medium" render={<UserText />}>
-            {entry.type === "entity"
-              ? getEntityName(entry.entity)
-              : entry.signal.title}
+          <TruncatedText className="font-medium">
+            <CollectionEntryName entry={entry} />
           </TruncatedText>
           {entry.type === "proposal" && (
             <ReviewStatusBadge tone="neutral">

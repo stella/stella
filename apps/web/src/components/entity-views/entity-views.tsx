@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
 import {
   useInfiniteQuery,
@@ -106,15 +106,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
       });
     }
   }, [analytics, saved.error]);
-  // oxlint-disable-next-line no-manual-memo/no-manual-memo -- load-bearing, without this memo boundary the React Compiler does not cache this value
-  const defaults = useMemo(
-    () =>
-      defaultEntityViews({
-        table: t(DEFAULT_ENTITY_VIEW_LABEL_KEYS.table),
-        kanban: t(DEFAULT_ENTITY_VIEW_LABEL_KEYS.kanban),
-      }),
-    [t],
-  );
+  const defaults = defaultEntityViews();
   const savedViews = (() => {
     if (!saved.data) {
       return [];
@@ -122,12 +114,24 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
     return saved.data.items;
   })();
   const views = entityViewsWithDefaults(savedViews, defaults);
+  const viewLabel = (view: WorkspaceView) => {
+    const type = view.layout.type;
+    return view.name === "" && (type === "kanban" || type === "table")
+      ? t(DEFAULT_ENTITY_VIEW_LABEL_KEYS[type])
+      : view.name;
+  };
   const [selectedId, setSelectedId] = useState<string>(DEFAULT_ENTITY_VIEW_ID);
   const [proposalView, setProposalView] = useState<InboxView>("open");
   const [draft, setDraft] = useState<WorkspaceView | null>(null);
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(
     null,
   );
+  const beginRename = (viewId: string) => {
+    const view = views.find(({ id }) => id === viewId);
+    if (view !== undefined) {
+      setEditing({ id: view.id, name: view.name });
+    }
+  };
   const activeView =
     draft?.id === selectedId ? draft : selectEntityView(views, selectedId);
   // The body a cold load draws next time is the one drawn now: keep the
@@ -284,7 +288,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
               ariaLabel={t("workspaces.views.viewSettings")}
               direction={direction}
               overflowLabel={t("common.showMore")}
-              views={views}
+              views={views.map((view) => ({ ...view, name: viewLabel(view) }))}
               reorder={
                 canUpdateView &&
                 views.every((view) => !view.id.startsWith("default:"))
@@ -300,7 +304,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
               }}
               onViewDoubleClick={(view) => {
                 if (isUnsavedViewId(view.id) ? canCreateView : canUpdateView) {
-                  setEditing({ id: view.id, name: view.name });
+                  beginRename(view.id);
                 }
               }}
               renderIcon={(view) => <EntityViewTabIcon view={view} />}
@@ -334,9 +338,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                           ? !canCreateView
                           : !canUpdateView
                       }
-                      onClick={() =>
-                        setEditing({ id: view.id, name: view.name })
-                      }
+                      onClick={() => beginRename(view.id)}
                     >
                       <PencilIcon className="size-3.5" />
                       {t("common.rename")}
@@ -374,7 +376,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                         >
                           {t("workspaces.views.newView", {
                             layoutType: view.layout.type,
-                            layout: view.name,
+                            layout: viewLabel(view),
                           })}
                         </MenuItem>
                       ))}

@@ -1,8 +1,10 @@
 import { Result } from "better-result";
 import { describe, expect, test } from "bun:test";
+import * as v from "valibot";
 
 import {
   entities,
+  searchProjectionRepairQueue,
   WORK_OBLIGATION_EVENT_TYPE,
   WORK_OBLIGATION_STATUS,
   WORK_OBLIGATION_TYPE,
@@ -13,7 +15,11 @@ import type { WorkObligationStatus } from "@/api/db/schema";
 import { AUDIT_ACTION, AUDIT_RESOURCE_TYPE } from "@/api/lib/audit-log";
 import type { AuditAction, AuditRecorder } from "@/api/lib/audit-log";
 import { createSafeId } from "@/api/lib/branded-types";
-import { updateTaskHandler } from "@/api/lib/tasks/update-task";
+import { withDeferredCommitEffects } from "@/api/lib/idempotency/commit-effects";
+import {
+  updateTaskBodySchema,
+  updateTaskHandler,
+} from "@/api/lib/tasks/update-task";
 import { WORK_OBLIGATION_TRANSITIONS } from "@/api/lib/work-obligations/transitions";
 import { mintAuthProviderId } from "@/api/tests/helpers/auth-provider-id";
 import {
@@ -29,6 +35,56 @@ const TASK_FEATURES_DISABLED = {
   governedWorkflow: false,
   legalLists: false,
 } as const;
+
+test("clears a task name and queues the new title for search", async () => {
+  const taskId = createSafeId<"entity">();
+  const workspaceId = createSafeId<"workspace">();
+  const userId = mintAuthProviderId<"user">();
+  const writtenNames: unknown[] = [];
+  const queuedTables: unknown[] = [];
+  const { safeDb } = createScopedDbMock({
+    select: () => ({
+      from: (table: unknown) =>
+        createSelectQueryMock(
+          table === entities ? [{ id: taskId, name: "Prepare filing" }] : [],
+        ).from(),
+    }),
+    update: () => ({
+      set: (values: Record<string, unknown>) => {
+        writtenNames.push(values.name);
+        return {
+          where: () => ({ returning: async () => [{ id: taskId }] }),
+        };
+      },
+    }),
+    insert: (table: unknown) => ({
+      select: () => ({
+        onConflictDoUpdate: async () => {
+          queuedTables.push(table);
+        },
+      }),
+    }),
+  });
+
+  const result = await withDeferredCommitEffects(
+    async () =>
+      await Result.gen(() =>
+        updateTaskHandler({
+          safeDb,
+          workspaceId,
+          userId,
+          recordAuditEvent: async () => {},
+          body: v.parse(updateTaskBodySchema, { taskId, name: "" }),
+          features: TASK_FEATURES_DISABLED,
+        }),
+      ),
+    // The test transaction is a double, so there is no real queue to flush.
+    () => false,
+  );
+  expect(result.isOk()).toBe(true);
+  expect(writtenNames).toEqual([""]);
+  expect(queuedTables).toEqual([searchProjectionRepairQueue]);
+});
 
 describe("updateTaskHandler feature compatibility", () => {
   test("rejects non-task item types while Legal Lists is disabled", async () => {

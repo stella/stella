@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 
 import { useQueryClient, useSuspenseQuery } from "@tanstack/react-query";
+import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
+import { ENTITY_NAME_MAX_LENGTH } from "@stll/api-contract";
 import { Button } from "@stll/ui/button";
 import { openFilePicker } from "@stll/ui/file-picker";
 import {
@@ -23,6 +25,7 @@ import {
 import { stellaToast } from "@stll/ui/toast";
 
 import { useInspectorTabsStore } from "@/components/inspector/inspector-tabs-store";
+import { CreateNamedItemDialog } from "@/components/workspaces/create-named-item-dialog";
 import { useEntitiesCountLimit } from "@/components/workspaces/hooks/use-limits";
 import { WorkflowQueryFeedback } from "@/components/workspaces/workflow-query-feedback";
 import { SharepointImportDialog } from "@/features/sharepoint/sharepoint-import-dialog";
@@ -90,6 +93,7 @@ export const AddEntityMenu = ({
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false);
   const [styleDialogOpen, setStyleDialogOpen] = useState(false);
   const [sharepointDialogOpen, setSharepointDialogOpen] = useState(false);
+  const [folderDialogOpen, setFolderDialogOpen] = useState(false);
   const queryClient = useQueryClient();
   const workflowView = useIsWorkflowRunning(workspaceId);
   const workflowDisabled = workflowActionsDisabled(workflowView);
@@ -117,28 +121,22 @@ export const AddEntityMenu = ({
   const isCreationDisabled =
     workflowDisabled || createEntities.isPending || createTask.isPending;
 
-  const handleCreateFolder = () => {
-    createEntities.mutate(
-      {
+  const handleCreateFolder = async (name: string) => {
+    const created = await Result.tryPromise(async () =>
+      createEntities.mutateAsync({
         workspaceId,
         type: "manual-input",
         kind: "folder",
         ...(parentId && { parentId }),
-        name: t("workspaces.newFolder"),
-      },
-      {
-        onSuccess: (data) => {
-          stellaToast.add({
-            title: t("success.folderCreated"),
-            type: "success",
-          });
-          onFolderCreated?.(data.entityId);
-        },
-        onError: (error) => {
-          notifyUserError(error, t("errors.actionFailed"));
-        },
-      },
+        name,
+      }),
     );
+    if (Result.isError(created)) {
+      return false;
+    }
+    stellaToast.add({ title: t("success.folderCreated"), type: "success" });
+    onFolderCreated?.(created.value.entityId);
+    return true;
   };
 
   const handleUploadClick = () => {
@@ -276,12 +274,23 @@ export const AddEntityMenu = ({
               {t("tasks.newTask")}
             </MenuItem>
           )}
-          <MenuItem disabled={isCreationDisabled} onClick={handleCreateFolder}>
+          <MenuItem
+            disabled={isCreationDisabled}
+            onClick={() => setFolderDialogOpen(true)}
+          >
             <FolderPlusIcon />
             {t("workspaces.newFolder")}
           </MenuItem>
         </MenuPopup>
       </Menu>
+      {folderDialogOpen && (
+        <CreateNamedItemDialog
+          maxLength={ENTITY_NAME_MAX_LENGTH}
+          onClose={() => setFolderDialogOpen(false)}
+          onCreate={handleCreateFolder}
+          title={t("workspaces.newFolder")}
+        />
+      )}
       {canUseTemplate && (
         <NewDocumentFromTemplateDialog
           onOpenChange={setTemplateDialogOpen}
@@ -298,7 +307,7 @@ export const AddEntityMenu = ({
       />
       {canCreateStyledDocument && (
         <StyleSetPickerDialog
-          initialName={t("styleSets.untitledDocument")}
+          namePlaceholder={t("styleSets.untitledDocument")}
           onCreate={handleCreateDocument}
           onOpenChange={setStyleDialogOpen}
           open={styleDialogOpen}

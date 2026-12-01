@@ -1,0 +1,40 @@
+import { expect, test } from "bun:test";
+
+import { lintSingleRule } from "./lint-single-rule";
+
+const lint = async (source: string, sourcePath = "source.tsx") =>
+  lintSingleRule("no-persisted-name-placeholders", source, { sourcePath });
+
+test.each([
+  'api.tasks({ workspaceId }).put({ name: t("tasks.untitled") });',
+  'openTask({ label: entity.name || t("tasks.untitled") });',
+  "const key = `tasks.untitled`; save({ name: translate(key) });",
+  'const taskText = useTranslations("tasks"); save({ name: taskText("untitled") });',
+  'const taskText = useTranslations("tasks"); taskText.rich("untitled");',
+  'createEntities.mutate({ name: t("workspaces.newFolder"), kind: "folder" });',
+  'const name = t("common.newMatter"); createWorkspace.mutateAsync({ name });',
+  '<NewDocument initialName={t("styleSets.untitledDocument")} />;',
+  'createView.mutate({ name: t("workspaces.views.layouts.table") });',
+])("reports a placeholder outside its display owner: %s", async (source) => {
+  expect(await lint(source)).toEqual([1]);
+});
+
+test.each([
+  'api.tasks({ workspaceId }).put({ name: "" });',
+  "updateTask({ name: input.trim() });",
+  "<TaskName name={entity.name} />;",
+  '<Input placeholder={t("workspaces.newFolder")} />;',
+  '<CreateNamedItemDialog title={t("workspaces.newFolder")} />;',
+  'createView.mutate({ name: t("workspaces.views.layouts.avt") });',
+  'const t = useTranslations("chat"); t("untitled");',
+  'const t = useTranslations("tasks"); function chat() { const t = useTranslations("chat"); return t("untitled"); }',
+  'const t = useTranslations(); <Button>{t("common.newMatter")}</Button>;',
+])("allows raw names and visible labels: %s", async (source) => {
+  expect(await lint(source)).toEqual([]);
+});
+
+test("the task display owner can translate its label but cannot write it as a name", async () => {
+  const path = "packages/ui/src/components/task-name.shared.ts";
+  expect(await lint('const label = t("tasks.untitled");', path)).toEqual([]);
+  expect(await lint('save({ name: t("tasks.untitled") });', path)).toEqual([1]);
+});

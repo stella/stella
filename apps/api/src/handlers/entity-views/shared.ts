@@ -26,7 +26,7 @@ import {
 export const entityViewParams = v.object({
   viewId: resourceIdSchema("workspaceView"),
 });
-const viewName = v.pipe(displayNameSchema(), v.regex(/\S/u));
+const viewName = displayNameSchema({ allowEmpty: true });
 export const entityViewBody = v.object({
   name: viewName,
   layout: tViewLayoutSchema,
