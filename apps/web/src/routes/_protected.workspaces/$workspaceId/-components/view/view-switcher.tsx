@@ -1,7 +1,6 @@
 import { Fragment, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { Result } from "better-result";
 import { useTranslations } from "use-intl";
 
 import {
@@ -49,10 +48,8 @@ import {
 import { InlineEdit } from "@/components/inline-edit";
 import { useAnchoredMenu } from "@/components/inspector/use-anchored-menu";
 import { QueryViewFeedback } from "@/components/query-view-feedback";
-import { CreateNamedItemDialog } from "@/components/workspaces/create-named-item-dialog";
 import { usePermissions } from "@/hooks/use-permissions";
 import { getLangDir, useI18nStore } from "@/i18n/i18n-store";
-import type { TranslationKey } from "@/i18n/types";
 import type { ViewLayout, ViewLayoutType } from "@/lib/api-contract";
 import { notifyUserError } from "@/lib/errors/user-toast";
 import { useCallerFeatureEnabled } from "@/lib/organization/feature-access/access";
@@ -68,6 +65,10 @@ import {
   useUpdateView,
 } from "@/lib/workspaces/mutations/views";
 import { viewsOptions } from "@/lib/workspaces/queries/views";
+import {
+  useViewNamePlaceholder,
+  VIEW_LAYOUT_LABEL_KEYS,
+} from "@/lib/workspaces/view-display-name";
 import { EMPTY_AVT_LAYOUT, switcherViews } from "@/lib/workspaces/view-layout";
 import { SaveAsTemplateDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/view/save-as-template-dialog";
 import { TemplatePickerDialog } from "@/routes/_protected.workspaces/$workspaceId/-components/view/template-picker-dialog";
@@ -75,17 +76,6 @@ import { VIEW_LAYOUT_ICONS } from "@/routes/_protected.workspaces/$workspaceId/-
 import { unavailableViewLayouts } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-options.logic";
 import type { ViewLayoutPreviewKind } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-preview";
 import { ViewLayoutPreview } from "@/routes/_protected.workspaces/$workspaceId/-components/view/view-layout-preview";
-
-const LAYOUT_LABEL_KEYS = {
-  overview: "workspaces.views.layouts.overview",
-  table: "workspaces.views.layouts.table",
-  filesystem: "workspaces.views.layouts.list",
-  kanban: "workspaces.views.layouts.kanban",
-  calendar: "workspaces.views.layouts.calendar",
-  timeline: "workspaces.views.layouts.timeline",
-  avt: "workspaces.views.layouts.avt",
-  correspondence: "correspondence.title",
-} as const satisfies Record<ViewLayoutType, TranslationKey>;
 
 const emptyLayout = (
   type: RequiredViewLayoutType | "correspondence",
@@ -163,6 +153,7 @@ export const ViewSwitcher = ({
   const allViewsView = queryView(allViewsQuery);
   const allViews = allViewsView.type === "items" ? allViewsView.items : [];
   const views = switcherViews(allViews, avtEnabled);
+  const getNamePlaceholder = useViewNamePlaceholder();
   const createView = useCreateView(workspaceId);
   const reorderViews = useReorderViews(workspaceId);
   const [renamingViewId, setRenamingViewId] = useState<string | null>(null);
@@ -171,7 +162,6 @@ export const ViewSwitcher = ({
     onRenameView: setRenamingViewId,
   });
   const [isTemplatePickerOpen, setIsTemplatePickerOpen] = useState(false);
-  const [newLayout, setNewLayout] = useState<ViewLayoutType | null>(null);
   // A matter holds at most one overview and one correspondence view, so the
   // menus stop offering a layout the matter already has.
   const heldSingleLayouts = new Set<ViewLayoutType>(
@@ -223,21 +213,21 @@ export const ViewSwitcher = ({
             ...createLayoutOptions.map((layoutType) => ({
               kind: layoutType,
               icon: VIEW_LAYOUT_ICONS[layoutType],
-              label: t(LAYOUT_LABEL_KEYS[layoutType]),
+              label: t(VIEW_LAYOUT_LABEL_KEYS[layoutType]),
               onSelect: () => {
-                if (!isSingleViewLayout(layoutType)) {
-                  setNewLayout(layoutType);
-                  return;
-                }
-                // The API relocalizes a single layout's canonical default name.
                 createView.mutate(
                   {
                     id: createUuid(),
-                    name: t(LAYOUT_LABEL_KEYS[layoutType]),
+                    name: "",
                     layout: defaultLayouts[layoutType],
                   },
                   {
-                    onSuccess: (view) => onViewChange(view.id),
+                    onSuccess: (view) => {
+                      onViewChange(view.id);
+                      if (canUpdateView && !isSingleViewLayout(layoutType)) {
+                        setRenamingViewId(view.id);
+                      }
+                    },
                     onError: (error) => {
                       notifyUserError(error, t("errors.failedToCreateView"));
                     },
@@ -348,43 +338,29 @@ export const ViewSwitcher = ({
         reorder={
           canUpdateView
             ? {
-                getDragData: (view) => withDragAnnouncementData({}, view.name),
+                getDragData: (view) =>
+                  withDragAnnouncementData(
+                    {},
+                    view.namePlaceholder ?? view.name,
+                  ),
                 getDropData: (view) =>
                   withDropAnnouncementData(
                     {},
-                    { type: "reorder", name: view.name },
+                    {
+                      type: "reorder",
+                      name: view.namePlaceholder ?? view.name,
+                    },
                   ),
                 isBlocked: viewActions.isAnyMenuOpen,
                 onReorder: handleReorder,
               }
             : null
         }
-        views={views}
+        views={views.map((view) => ({
+          ...view,
+          namePlaceholder: getNamePlaceholder(view),
+        }))}
       />
-      {canCreateView && newLayout !== null && (
-        <CreateNamedItemDialog
-          maxLength={DEFAULT_VARCHAR_MAX_LENGTH}
-          onClose={() => setNewLayout(null)}
-          onCreate={async (name) => {
-            const created = await Result.tryPromise(async () =>
-              createView.mutateAsync({
-                id: createUuid(),
-                name,
-                layout: defaultLayouts[newLayout],
-              }),
-            );
-            if (Result.isError(created)) {
-              return false;
-            }
-            onViewChange(created.value.id);
-            return true;
-          }}
-          title={t("workspaces.views.newView", {
-            layout: t(LAYOUT_LABEL_KEYS[newLayout]),
-            layoutType: newLayout,
-          })}
-        />
-      )}
       {canCreateView && (
         <TemplatePickerDialog
           disallowedLayoutTypes={disallowedTemplateLayouts}
@@ -457,13 +433,14 @@ const ViewRenameEditor = ({
   onStop,
 }: ViewRenameEditorProps) => {
   const { id, name } = view;
+  const getNamePlaceholder = useViewNamePlaceholder();
   const t = useTranslations();
   const [renameValue, setRenameValue] = useState(name);
   const updateView = useUpdateView(workspaceId);
 
   const handleRename = () => {
     const trimmed = renameValue.trim();
-    if (trimmed.length === 0 || trimmed === name) {
+    if (trimmed === name) {
       onStop();
       setRenameValue(name);
       return;
@@ -491,6 +468,7 @@ const ViewRenameEditor = ({
       }}
       onChange={setRenameValue}
       onCommit={handleRename}
+      placeholder={getNamePlaceholder({ name: "", layout: view.layout })}
       value={renameValue}
     />
   );
@@ -521,6 +499,7 @@ const useViewActionsMenu = ({
   onRenameView,
 }: UseViewActionsMenuOptions) => {
   const t = useTranslations();
+  const getNamePlaceholder = useViewNamePlaceholder();
   const canCreateView = usePermissions({ view: ["create"] });
   const canUpdateView = usePermissions({ view: ["update"] });
   const canDeleteView = usePermissions({ view: ["delete"] });
@@ -537,9 +516,10 @@ const useViewActionsMenu = ({
     createView.mutate(
       {
         id: createUuid(),
-        name: t("workspaces.views.copySuffix", {
-          name: view.name,
-        }),
+        name:
+          view.name === ""
+            ? ""
+            : t("workspaces.views.copySuffix", { name: view.name }),
         layout: view.layout,
       },
       {
@@ -609,7 +589,7 @@ const useViewActionsMenu = ({
                     {
                       kind: layoutType,
                       icon: VIEW_LAYOUT_ICONS[layoutType],
-                      label: t(LAYOUT_LABEL_KEYS[layoutType]),
+                      label: t(VIEW_LAYOUT_LABEL_KEYS[layoutType]),
                       onSelect: () => {
                         convertView.mutate(
                           {
@@ -682,7 +662,7 @@ const useViewActionsMenu = ({
               </AlertDialogTitle>
               <AlertDialogDescription>
                 {t("common.deleteConfirmDescription", {
-                  name: target.view.name,
+                  name: getNamePlaceholder(target.view) ?? target.view.name,
                 })}
               </AlertDialogDescription>
             </AlertDialogHeader>

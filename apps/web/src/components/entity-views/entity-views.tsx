@@ -52,13 +52,13 @@ import {
   entityViewRowsOptions,
   entityViewsOptions,
 } from "@/lib/workspaces/queries/entity-views";
+import { useViewNamePlaceholder } from "@/lib/workspaces/view-display-name";
 import { isTableView, mergeLayout } from "@/lib/workspaces/view-layout";
 import { useConfigStore } from "@/stores/config-store";
 import type { InboxLastView } from "@/stores/config-store";
 
 import {
   DEFAULT_ENTITY_VIEW_ID,
-  DEFAULT_ENTITY_VIEW_LABEL_KEYS,
   defaultEntityViews,
   ENTITY_VIEW_EXTRA_GROUPS,
   entityViewLastLayout,
@@ -114,12 +114,7 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
     return saved.data.items;
   })();
   const views = entityViewsWithDefaults(savedViews, defaults);
-  const viewLabel = (view: WorkspaceView) => {
-    const type = view.layout.type;
-    return view.name === "" && (type === "kanban" || type === "table")
-      ? t(DEFAULT_ENTITY_VIEW_LABEL_KEYS[type])
-      : view.name;
-  };
+  const getNamePlaceholder = useViewNamePlaceholder();
   const [selectedId, setSelectedId] = useState<string>(DEFAULT_ENTITY_VIEW_ID);
   const [proposalView, setProposalView] = useState<InboxView>("open");
   const [draft, setDraft] = useState<WorkspaceView | null>(null);
@@ -262,12 +257,18 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
   const canEditView = isUnsavedViewId(activeView.id)
     ? canCreateView
     : canUpdateView;
-  const persist = (view: WorkspaceView) => {
+  const persist = (
+    view: WorkspaceView,
+    onSaved?: (view: WorkspaceView) => void,
+  ) => {
     if (isUnsavedViewId(view.id) ? !canCreateView : !canUpdateView) {
       return;
     }
     setSelectedId(view.id);
-    save.mutate(view);
+    save.mutate(
+      view,
+      onSaved === undefined ? undefined : { onSuccess: onSaved },
+    );
   };
   const onLayoutChange = (layout: ViewLayout) => {
     if (canEditView) {
@@ -288,7 +289,10 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
               ariaLabel={t("workspaces.views.viewSettings")}
               direction={direction}
               overflowLabel={t("common.showMore")}
-              views={views.map((view) => ({ ...view, name: viewLabel(view) }))}
+              views={views.map((view) => ({
+                ...view,
+                namePlaceholder: getNamePlaceholder(view),
+              }))}
               reorder={
                 canUpdateView &&
                 views.every((view) => !view.id.startsWith("default:"))
@@ -314,12 +318,17 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                       viewId: editing.id,
                       renderLabel: (view) => (
                         <InlineEdit
+                          placeholder={getNamePlaceholder({
+                            name: "",
+                            layout: view.layout,
+                          })}
                           value={editing.name}
                           onChange={(name) => setEditing({ id: view.id, name })}
                           onCancel={() => setEditing(null)}
                           onCommit={() => {
-                            if (editing.name.trim()) {
-                              persist({ ...view, name: editing.name.trim() });
+                            const name = editing.name.trim();
+                            if (name !== view.name) {
+                              persist({ ...view, name });
                             }
                             setEditing(null);
                           }}
@@ -371,12 +380,22 @@ export const EntityViews = ({ organizationId, scope }: EntityViewsProps) => {
                         <MenuItem
                           key={view.id}
                           onClick={() =>
-                            persist({ ...view, id: `draft:${createUuid()}` })
+                            persist(
+                              { ...view, id: `draft:${createUuid()}` },
+                              (savedView) => {
+                                if (canUpdateView) {
+                                  setEditing({
+                                    id: savedView.id,
+                                    name: savedView.name,
+                                  });
+                                }
+                              },
+                            )
                           }
                         >
                           {t("workspaces.views.newView", {
                             layoutType: view.layout.type,
-                            layout: viewLabel(view),
+                            layout: getNamePlaceholder(view) ?? view.name,
                           })}
                         </MenuItem>
                       ))}

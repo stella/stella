@@ -38,3 +38,13 @@ test("the task display owner can translate its label but cannot write it as a na
   expect(await lint('const label = t("tasks.untitled");', path)).toEqual([]);
   expect(await lint('save({ name: t("tasks.untitled") });', path)).toEqual([1]);
 });
+
+test("keeps the existing folder archive path default at its owner", async () => {
+  const path = "apps/web/src/components/workspaces/row-actions.tsx";
+  expect(
+    await lint(
+      'createFolder.mutate({ name: t("workspaces.newFolder") });',
+      path,
+    ),
+  ).toEqual([]);
+});

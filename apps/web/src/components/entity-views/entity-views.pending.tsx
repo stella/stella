@@ -91,7 +91,7 @@ export const EntityViewTabIcon = ({ view }: { view: WorkspaceView }) =>
 
 /** A default view's name, which the app's messages give. */
 const defaultViewLabelKey = (view: WorkspaceView) => {
-  if (!view.id.startsWith("default:")) {
+  if (view.name !== "") {
     return null;
   }
   if (view.layout.type === "table") {

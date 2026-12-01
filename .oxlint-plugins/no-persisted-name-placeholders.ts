@@ -11,6 +11,12 @@ const NAME_PLACEHOLDER_KEYS = new Set([
   "workspaces.views.newView",
 ]);
 const NAME_FIELDS = new Set(["initialName", "name", "title"]);
+// These flows generate actual archive path segments or DOCX filenames.
+const FILENAME_DEFAULT_OWNERS = new Map([
+  ["workspaces.newFolder", /\/(?:add-entity-menu|row-actions)\.tsx$/u],
+  ["styleSets.untitledDocument", /\/add-entity-menu\.tsx$/u],
+  ["templates.untitledTemplate", /\/member-templates-page\.tsx$/u],
+]);
 const TASK_KEY = "tasks.untitled";
 const OWNER = /(?:^|\/)packages\/ui\/src\/components\/task-name\.shared\.ts$/u;
 const RULE_SOURCE =
@@ -73,13 +79,13 @@ export default eslintCompatPlugin({
         },
       },
       createOnce(context) {
-        const isOwner = () =>
-          OWNER.test(context.filename.replaceAll("\\", "/"));
+        const filename = () => context.filename.replaceAll("\\", "/");
+        const isOwner = () => OWNER.test(filename());
         const checkTaskKey = (node: ESTree.Node) => {
           if (
             literalText(node) === TASK_KEY &&
             !isOwner() &&
-            !RULE_SOURCE.test(context.filename.replaceAll("\\", "/"))
+            !RULE_SOURCE.test(filename())
           ) {
             context.report({ node, messageId: "owner" });
           }
@@ -119,6 +125,7 @@ export default eslintCompatPlugin({
                 isScopedTaskKey ||
                 NAME_PLACEHOLDER_KEYS.has(key) ||
                 LOCALIZED_VIEW_LAYOUT_KEY.test(key)) &&
+              FILENAME_DEFAULT_OWNERS.get(key)?.test(filename()) !== true &&
               isNameValue(node)
             ) {
               context.report({ node, messageId: "write" });

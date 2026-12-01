@@ -212,7 +212,7 @@ export function MemberTemplatesPage({
         source={templatesSource}
       />
       <StyleSetPickerDialog
-        namePlaceholder={t("templates.untitledTemplate")}
+        initialName={t("templates.untitledTemplate")}
         onCreate={openBlankTemplate}
         onOpenChange={setStylePickerOpen}
         open={stylePickerOpen}
