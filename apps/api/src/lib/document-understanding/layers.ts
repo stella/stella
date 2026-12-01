@@ -9,7 +9,7 @@
 import * as v from "valibot";
 
 /** The layers of a record, each built by its own builder. */
-export const DOCUMENT_UNDERSTANDING_LAYERS = [
+const DOCUMENT_UNDERSTANDING_LAYERS = [
   "structure",
   "description",
   "facts",
@@ -39,7 +39,7 @@ export const DOCUMENT_STRUCTURE_VERSION = 1;
  * The current builder version of each layer; null while the layer has no
  * builder. A stored layer built by a lower version is stale.
  */
-export const DOCUMENT_UNDERSTANDING_LAYER_VERSIONS = {
+const DOCUMENT_UNDERSTANDING_LAYER_VERSIONS = {
   structure: DOCUMENT_STRUCTURE_VERSION,
   description: null,
   facts: null,
@@ -62,7 +62,7 @@ export const documentUnderstandingLayerState = (
 };
 
 /** How much of one unit (a page, a sheet, the whole file) could be read. */
-export const DOCUMENT_UNIT_READABILITIES = [
+const DOCUMENT_UNIT_READABILITIES = [
   "text",
   "ocr",
   "unreadable",
