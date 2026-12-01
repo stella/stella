@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { sql } from "drizzle-orm";
-import { bigint, pgTable } from "drizzle-orm/pg-core";
+import { bigint, integer, pgTable } from "drizzle-orm/pg-core";
 
 import { rejectionOf } from "@stll/property-testing/rejection";
 
+import { jsonb } from "@/api/db/columns";
 import { createDatabase } from "@/api/db/sql-client";
 import { withGatedTestClients } from "@/api/tests/gated-test-database";
 
@@ -16,6 +17,11 @@ const LARGE = 9_007_199_254_740_993n;
 const int8Modes = pgTable("int8_modes", {
   asBigint: bigint("as_bigint", { mode: "bigint" }),
   asNumber: bigint("as_number", { mode: "number" }),
+});
+
+const jsonbValues = pgTable("jsonb_values", {
+  id: integer("id").primaryKey(),
+  value: jsonb("value").notNull(),
 });
 
 describe.skipIf(!enabled)("int8 decoding with PostgreSQL", () => {
@@ -31,6 +37,59 @@ describe.skipIf(!enabled)("int8 decoding with PostgreSQL", () => {
       >`SELECT 9::int8 AS small, 10::int8 AS ten, ${LARGE.toString()}::int8 AS large, count(*) AS rows FROM (VALUES (1), (2)) AS v(x)`;
       expect(row).toEqual({ small: 9n, ten: 10n, large: LARGE, rows: 2n });
       expect(row.ten > row.small).toBe(true);
+    });
+  });
+
+  test("raw drizzle executes decode int8 and timestamptz as the client does", async () => {
+    if (databaseUrl === undefined) {
+      throw new TypeError("DATABASE_URL required");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const client = openClient({ max: 1 }).sql;
+      const db = createDatabase({ client });
+      // Raw results carry no column codecs; they decode by the client's own
+      // options, so int8 stays a BigInt rather than a lexically ordered string.
+      const [row] = await db.execute<{
+        ten: unknown;
+        large: unknown;
+        at: unknown;
+      }>(
+        sql`SELECT 10::int8 AS ten, ${LARGE.toString()}::int8 AS large, '2026-01-02T03:04:05.678Z'::timestamptz AS at`,
+      );
+      expect(row?.ten).toBe(10n);
+      expect(row?.large).toBe(LARGE);
+      expect(row?.at).toBeInstanceOf(Date);
+      expect(row?.at instanceof Date ? row.at.toISOString() : null).toBe(
+        "2026-01-02T03:04:05.678Z",
+      );
+    });
+  });
+
+  test("jsonb values round-trip on the real engine", async () => {
+    if (databaseUrl === undefined) {
+      throw new TypeError("DATABASE_URL required");
+    }
+    await withGatedTestClients(databaseUrl, async ({ openClient }) => {
+      const client = openClient({ max: 1 }).sql;
+      const db = createDatabase({ client });
+      await db.execute(
+        sql`CREATE TEMP TABLE jsonb_values (id int PRIMARY KEY, value jsonb NOT NULL)`,
+      );
+      const values = [
+        { nested: { list: [1, "two", null] } },
+        ["a", 2, true],
+        "text",
+        7,
+        false,
+      ];
+      await db
+        .insert(jsonbValues)
+        .values(values.map((value, index) => ({ id: index, value })));
+      const rows = await db
+        .select({ value: jsonbValues.value })
+        .from(jsonbValues)
+        .orderBy(jsonbValues.id);
+      expect(rows.map((row) => row.value)).toEqual(values);
     });
   });
 
