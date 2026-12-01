@@ -11,9 +11,15 @@ import { SsoActive } from "@/routes/_protected.settings/organization/-components
 import { SsoOverview } from "@/routes/_protected.settings/organization/-components/sso/sso-overview";
 import { SsoProviderPicker } from "@/routes/_protected.settings/organization/-components/sso/sso-provider-picker";
 import { SsoSetupWizard } from "@/routes/_protected.settings/organization/-components/sso/sso-setup-wizard";
-import { SSO_SETTINGS_QUERY_KEY } from "@/routes/_protected.settings/organization/-components/sso/sso-shared";
+import {
+  SSO_SETTINGS_QUERY_KEY,
+  SsoOrganizationLine,
+} from "@/routes/_protected.settings/organization/-components/sso/sso-shared";
 
-import { OrganizationSsoPageShell } from "./-organization.sso.pending";
+import {
+  OrganizationSsoPageShell,
+  SsoOrganizationLinePending,
+} from "./-organization.sso.pending";
 
 const ssoRoute = getRouteApi("/_protected/settings/organization/sso");
 
@@ -45,7 +51,7 @@ export const OrganizationSsoPage = () => {
   const view = queryView(settingsQuery);
   if (view.type !== "items") {
     return (
-      <OrganizationSsoPageShell>
+      <OrganizationSsoPageShell organization={<SsoOrganizationLinePending />}>
         <QueryViewFeedback view={view} />
       </OrganizationSsoPageShell>
     );
@@ -53,7 +59,7 @@ export const OrganizationSsoPage = () => {
   const settings = view.items;
 
   if (search.setup === "picker") {
-    return <SsoProviderPicker />;
+    return <SsoProviderPicker organizationName={settings.organizationName} />;
   }
   if (search.setup !== undefined) {
     return (
@@ -74,7 +80,11 @@ export const OrganizationSsoPage = () => {
   }
 
   return (
-    <OrganizationSsoPageShell>
+    <OrganizationSsoPageShell
+      organization={
+        <SsoOrganizationLine organizationName={settings.organizationName} />
+      }
+    >
       {settings.providers.length === 0 ? (
         <SsoOverview domains={settings.domains} onChanged={invalidate} />
       ) : (

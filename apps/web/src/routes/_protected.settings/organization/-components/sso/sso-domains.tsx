@@ -298,7 +298,9 @@ const AddDomain = ({
   const trimmed = newDomain.trim();
   return (
     <Form
-      className="flex flex-wrap gap-2"
+      className="flex-wrap"
+      density="compact"
+      layout="inline"
       onSubmit={(event) => {
         event.preventDefault();
         if (trimmed !== "") {

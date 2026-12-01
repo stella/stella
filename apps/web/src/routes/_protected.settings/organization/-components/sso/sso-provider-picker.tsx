@@ -29,6 +29,7 @@ import {
   SSO_PROTOCOL_NAMES,
 } from "./sso-providers";
 import { providerPickerView } from "./sso-setup.logic";
+import { SsoOrganizationLine } from "./sso-shared";
 
 /** The shareable address of this picker, for another administrator. */
 const pickerLink = (): string => {
@@ -46,7 +47,12 @@ const RowChevron = () => (
 );
 
 /** Step 2 of the setup: which identity provider the organization uses. */
-export const SsoProviderPicker = () => {
+export const SsoProviderPicker = ({
+  organizationName,
+}: {
+  /** The organization the provider is connected for. */
+  organizationName: string;
+}) => {
   const t = useTranslations();
   const [query, setQuery] = useState("");
   const named = filterBySearchQuery({
@@ -82,6 +88,7 @@ export const SsoProviderPicker = () => {
           })}
         </span>
       </div>
+      <SsoOrganizationLine organizationName={organizationName} />
       <SettingsPageHeader
         description={t("settings.organization.sso.picker.description")}
         title={t("settings.organization.sso.picker.title")}

@@ -830,6 +830,7 @@
           "requireConfirm": "Nõua SSO-d",
           "requireConfirmBody": "Liikmed pääsevad organisatsiooni juurde ainult identiteedipakkuja kaudu sisse logides. SSO-d saab nõuda siis, kui iga liige on vähemalt korra SSO kaudu sisse loginud.",
           "requireConfirmTitle": "Kas nõuda SSO-d?",
+          "requiredBlocked": "Liikmed, kes pole veel SSO kaudu sisse loginud: {count}. Igaüks peab SSO kaudu korra sisse logima, enne kui seda saab nõuda.",
           "requiredDescription": "Juurdepääs organisatsioonile eeldab sisselogimist identiteedipakkuja kaudu. Kui liikme konto pakkuja juures inaktiveeritakse, lõpeb juurdepääs praeguse seansi lõppedes, liikmete automaatse halduse (SCIM) korral kohe.",
           "requiredTitle": "Ainult SSO",
           "requirementDescription": "Kehtib kõigile organisatsiooni liikmetele.",
@@ -865,6 +866,7 @@
           "discoverySuccess": "OpenID Connecti discovery-dokument on kinnitatud",
           "discoveryVerifiedDetail": "Kinnitatud väljaandja: {issuer}",
           "domainMissing": "Valige vähemalt üks domeen.",
+          "domainNotVerified": "Ühenduse salvestamiseks kinnitage domeen.",
           "domainsDescription": "Liikmed, kelle e-posti aadress kuulub nendesse kinnitatud domeenidesse, logivad sisse selle pakkuja kaudu.",
           "domainsLabel": "Domeenid",
           "entityId": "Entity ID",
@@ -992,6 +994,7 @@
           "spValuesRail": "Väärtuste kopeerimine Oktasse",
           "spValuesTitle": "Kopeerige rakenduse stella väärtused Oktasse"
         },
+        "organizationLine": "Organisatsioon: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Vali pakkuja",
           "domainDescription": "Kinnitamine tõendab, et teie organisatsioon haldab domeeni e-posti aadresse. SSO-d saab kasutada ainult kinnitatud domeenide puhul.",

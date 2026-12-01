@@ -830,6 +830,7 @@
           "requireConfirm": "Vynútiť SSO",
           "requireConfirmBody": "Členovia budú mať prístup k organizácii až po prihlásení cez poskytovateľa identity. SSO je možné vynútiť, keď sa každý člen aspoň raz prihlási cez SSO.",
           "requireConfirmTitle": "Vynútiť SSO?",
+          "requiredBlocked": "Členovia, ktorí sa zatiaľ neprihlásili cez SSO: {count}. Kým bude možné SSO vyžadovať, musí sa cez neho každý raz prihlásiť.",
           "requiredDescription": "Prístup k organizácii vyžaduje prihlásenie cez poskytovateľa identity. Člen, ktorého účet poskytovateľ deaktivuje, stratí prístup po skončení aktuálnej relácie, pri automatickej správe členov (SCIM) okamžite.",
           "requiredTitle": "Iba cez SSO",
           "requirementDescription": "Platí pre všetkých členov organizácie.",
@@ -865,6 +866,7 @@
           "discoverySuccess": "Dokument discovery OpenID Connect bol overený",
           "discoveryVerifiedDetail": "Overený vydavateľ: {issuer}",
           "domainMissing": "Vyberte aspoň jednu doménu.",
+          "domainNotVerified": "Na uloženie pripojenia overte doménu.",
           "domainsDescription": "Členovia s e-mailovou adresou na týchto overených doménach sa prihlasujú cez tohto poskytovateľa.",
           "domainsLabel": "Domény",
           "entityId": "Entity ID",
@@ -992,6 +994,7 @@
           "spValuesRail": "Skopírovať hodnoty do Okta",
           "spValuesTitle": "Skopírujte hodnoty z aplikácie stella do Okta"
         },
+        "organizationLine": "Organizácia: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Vybrať poskytovateľa",
           "domainDescription": "Overením preukážete, že vaša organizácia spravuje e-mailové adresy v doméne. SSO je možné použiť iba pre overené domény.",

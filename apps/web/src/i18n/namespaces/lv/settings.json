@@ -830,6 +830,7 @@
           "requireConfirm": "Pieprasīt SSO",
           "requireConfirmBody": "Dalībnieki varēs piekļūt organizācijai tikai pēc pieslēgšanās ar identitātes nodrošinātāju. SSO var pieprasīt, kad katrs dalībnieks vismaz reizi ir pieslēdzies ar SSO.",
           "requireConfirmTitle": "Vai pieprasīt SSO?",
+          "requiredBlocked": "Dalībnieki, kuri vēl nav pieteikušies ar SSO: {count}. Lai SSO varētu pieprasīt, ikvienam ar to ir jāpiesakās vienreiz.",
           "requiredDescription": "Piekļuvei organizācijai nepieciešama pieslēgšanās ar identitātes nodrošinātāju. Ja dalībnieka konts pie nodrošinātāja tiek deaktivizēts, piekļuve beidzas līdz ar pašreizējo sesiju, bet ar automātisku dalībnieku pārvaldību (SCIM) nekavējoties.",
           "requiredTitle": "Tikai SSO",
           "requirementDescription": "Attiecas uz visiem organizācijas dalībniekiem.",
@@ -865,6 +866,7 @@
           "discoverySuccess": "OpenID Connect discovery dokuments pārbaudīts",
           "discoveryVerifiedDetail": "Pārbaudītais izdevējs: {issuer}",
           "domainMissing": "Atlasiet vismaz vienu domēnu.",
+          "domainNotVerified": "Lai saglabātu savienojumu, verificējiet domēnu.",
           "domainsDescription": "Dalībnieki, kuru e-pasta adrese ir šajos apstiprinātajos domēnos, pieslēdzas ar šo nodrošinātāju.",
           "domainsLabel": "Domēni",
           "entityId": "Entity ID",
@@ -992,6 +994,7 @@
           "spValuesRail": "Vērtību kopēšana uz Okta",
           "spValuesTitle": "Nokopējiet lietotnes stella vērtības pakalpojumā Okta"
         },
+        "organizationLine": "Organizācija: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Izvēlēties nodrošinātāju",
           "domainDescription": "Apstiprināšana pierāda, ka jūsu organizācija pārvalda šī domēna e-pasta adreses. SSO var izmantot tikai apstiprinātiem domēniem.",

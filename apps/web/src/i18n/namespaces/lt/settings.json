@@ -830,6 +830,7 @@
           "requireConfirm": "Reikalauti SSO",
           "requireConfirmBody": "Nariai galės pasiekti organizaciją tik prisijungę per tapatybės teikėją. SSO galima reikalauti, kai kiekvienas narys bent kartą prisijungė per SSO.",
           "requireConfirmTitle": "Reikalauti SSO?",
+          "requiredBlocked": "Nariai, dar neprisijungę per SSO: {count}. Kad SSO būtų galima reikalauti, kiekvienas turi bent kartą per jį prisijungti.",
           "requiredDescription": "Norint pasiekti organizaciją, būtina prisijungti per tapatybės teikėją. Teikėjui išjungus nario paskyrą, prieiga baigiasi pasibaigus dabartinei sesijai, o naudojant automatinį narių valdymą (SCIM) iškart.",
           "requiredTitle": "Tik SSO",
           "requirementDescription": "Taikoma visiems organizacijos nariams.",
@@ -865,6 +866,7 @@
           "discoverySuccess": "OpenID Connect discovery dokumentas patvirtintas",
           "discoveryVerifiedDetail": "Patvirtintas išdavėjas: {issuer}",
           "domainMissing": "Pasirinkite bent vieną domeną.",
+          "domainNotVerified": "Patvirtinkite domeną, kad išsaugotumėte ryšį.",
           "domainsDescription": "Nariai, kurių el. pašto adresas priklauso šiems patvirtintiems domenams, prisijungia per šį teikėją.",
           "domainsLabel": "Domenai",
           "entityId": "Entity ID",
@@ -992,6 +994,7 @@
           "spValuesRail": "Reikšmių kopijavimas į Okta",
           "spValuesTitle": "Nukopijuokite programos stella reikšmes į Okta"
         },
+        "organizationLine": "Organizacija: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Pasirinkti teikėją",
           "domainDescription": "Patvirtinimas įrodo, kad jūsų organizacija valdo domeno el. pašto adresus. SSO galima naudoti tik patvirtintiems domenams.",

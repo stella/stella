@@ -830,6 +830,7 @@
           "requireConfirm": "Exigir SSO",
           "requireConfirmBody": "Los miembros solo podrán acceder a la organización tras iniciar sesión mediante el proveedor de identidad. El SSO puede exigirse cuando todos los miembros hayan iniciado sesión mediante SSO al menos una vez.",
           "requireConfirmTitle": "¿Exigir SSO?",
+          "requiredBlocked": "Miembros que aún no han iniciado sesión mediante SSO: {count}. Todos deben iniciar sesión una vez mediante SSO antes de poder exigirlo.",
           "requiredDescription": "El acceso a la organización requiere iniciar sesión mediante el proveedor de identidad. Si el proveedor desactiva la cuenta de un miembro, este pierde el acceso al terminar la sesión actual, o de inmediato con la gestión automática de miembros (SCIM).",
           "requiredTitle": "Solo SSO",
           "requirementDescription": "Se aplica a todos los miembros de la organización.",
@@ -865,6 +866,7 @@
           "discoverySuccess": "Documento de descubrimiento de OpenID Connect verificado",
           "discoveryVerifiedDetail": "Emisor verificado: {issuer}",
           "domainMissing": "Selecciona al menos un dominio.",
+          "domainNotVerified": "Verifica un dominio para guardar la conexión.",
           "domainsDescription": "Los miembros con una dirección de correo electrónico en estos dominios verificados inician sesión mediante este proveedor.",
           "domainsLabel": "Dominios",
           "entityId": "Entity ID",
@@ -992,6 +994,7 @@
           "spValuesRail": "Copiar valores en Okta",
           "spValuesTitle": "Copiar los valores de stella en Okta"
         },
+        "organizationLine": "Organización: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Elegir proveedor",
           "domainDescription": "La verificación demuestra que tu organización gestiona las direcciones de correo electrónico del dominio. El SSO solo puede usarse con dominios verificados.",

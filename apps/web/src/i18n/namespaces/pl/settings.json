@@ -830,6 +830,7 @@
           "requireConfirm": "Wymagaj SSO",
           "requireConfirmBody": "Członkowie uzyskają dostęp do organizacji dopiero po zalogowaniu się przez dostawcę tożsamości. SSO można wymagać, gdy każdy członek przynajmniej raz zaloguje się przez SSO.",
           "requireConfirmTitle": "Wymagać SSO?",
+          "requiredBlocked": "Członkowie, którzy jeszcze nie zalogowali się przez SSO: {count}. Każdy musi raz zalogować się przez SSO, zanim będzie można go wymagać.",
           "requiredDescription": "Dostęp do organizacji wymaga zalogowania się przez dostawcę tożsamości. Członek, którego konto dostawca dezaktywuje, traci dostęp po zakończeniu bieżącej sesji, a przy automatycznym zarządzaniu członkami (SCIM) natychmiast.",
           "requiredTitle": "Tylko SSO",
           "requirementDescription": "Dotyczy wszystkich członków organizacji.",
@@ -865,6 +866,7 @@
           "discoverySuccess": "Dokument discovery OpenID Connect został zweryfikowany",
           "discoveryVerifiedDetail": "Zweryfikowany wystawca: {issuer}",
           "domainMissing": "Wybierz co najmniej jedną domenę.",
+          "domainNotVerified": "Zweryfikuj domenę, aby zapisać połączenie.",
           "domainsDescription": "Członkowie z adresem e-mail w tych zweryfikowanych domenach logują się przez tego dostawcę.",
           "domainsLabel": "Domeny",
           "entityId": "Entity ID",
@@ -992,6 +994,7 @@
           "spValuesRail": "Skopiuj wartości do Okta",
           "spValuesTitle": "Skopiuj wartości z aplikacji stella do Okta"
         },
+        "organizationLine": "Organizacja: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Wybierz dostawcę",
           "domainDescription": "Weryfikacja potwierdza, że organizacja zarządza adresami e-mail w domenie. SSO można używać tylko dla zweryfikowanych domen.",

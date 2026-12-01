@@ -24,7 +24,11 @@ import { SSO_SETUP_PICKER } from "@/routes/_protected.settings/-organization.sso
 import type { SsoSetupKind } from "@/routes/_protected.settings/-organization.sso-search.logic";
 
 import { SsoProvisioningModeField } from "./sso-active";
-import { OidcConnectStep, SamlConnectStep } from "./sso-connect-steps";
+import {
+  OidcConnectStep,
+  SamlConnectStep,
+  SsoDomainsNeeded,
+} from "./sso-connect-steps";
 import {
   AttributesStep,
   GuideIntro,
@@ -32,6 +36,7 @@ import {
   InstructionStep,
   SpValuesStep,
 } from "./sso-guide-content";
+import { namedProvider, SSO_PROTOCOL_NAMES } from "./sso-providers";
 import {
   afterGuideSave,
   draftSamlProviderId,
@@ -45,11 +50,10 @@ import {
 import type { SamlServiceProviderUrls, SsoGuideStep } from "./sso-setup.logic";
 import {
   CopyValueField,
-  namedProvider,
-  SSO_PROTOCOL_NAMES,
   ssoAppOrigin,
   ssoAuthOrigin,
-  WizardFooter,
+  SsoOrganizationLine,
+  WizardStep,
 } from "./sso-shared";
 
 const SSO_SETTINGS_PATH = "/settings/organization/sso";
@@ -207,7 +211,7 @@ export const SsoSetupWizard = ({
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button
           aria-label={t("common.goBack")}
           onClick={goBack}
@@ -225,6 +229,12 @@ export const SsoSetupWizard = ({
             {SSO_PROTOCOL_NAMES[protocol]}
           </span>
         </div>
+        {/* The setup opens in whichever organization is active, so every
+            step names the one the connection is saved into. */}
+        <SsoOrganizationLine
+          className="ms-auto min-w-0 text-xs"
+          organizationName={settings.organizationName}
+        />
       </div>
       <StepProgress
         currentStep={index}
@@ -239,6 +249,7 @@ export const SsoSetupWizard = ({
           {t(guideStepLabels(kind, step).title)}
         </h1>
         <WizardStepBody
+          first={index === 0}
           goNext={next}
           kind={kind}
           onChanged={onChanged}
@@ -256,6 +267,8 @@ export const SsoSetupWizard = ({
 };
 
 type WizardStepBodyProps = {
+  /** The guide's first step, where a missing domain is said first. */
+  first: boolean;
   kind: SsoSetupKind;
   step: SsoGuideStep;
   provider: OrganizationSsoProviderSummary | undefined;
@@ -269,8 +282,9 @@ type WizardStepBodyProps = {
   onSavedAt: (connection: string | undefined) => Promise<void>;
 };
 
-/** The open step's content and its footer. */
+/** The open step's content and its action, in the one step frame. */
 const WizardStepBody = ({
+  first,
   goNext,
   kind,
   onChanged,
@@ -283,15 +297,22 @@ const WizardStepBody = ({
   verifiedDomains,
 }: WizardStepBodyProps) => {
   const t = useTranslations();
+  // Saving the connection needs a verified domain; the guide says so on its
+  // first step, where DNS can start propagating while the provider is set up.
+  const domainsNeeded = first &&
+    provider === undefined &&
+    verifiedDomains.length === 0 && (
+      <SsoDomainsNeeded domains={settings.domains} onChanged={onChanged} />
+    );
   switch (step) {
     case "createApp":
     case "downloadMetadata":
     case "assign":
       return (
-        <>
+        <WizardStep primary={goNext}>
+          {domainsNeeded}
           <InstructionStep kind={kind} step={step} />
-          <WizardFooter primary={goNext} />
-        </>
+        </WizardStep>
       );
     case "spValues":
     case "attributes": {
@@ -299,33 +320,33 @@ const WizardStepBody = ({
         return null;
       }
       return (
-        <>
+        <WizardStep primary={goNext}>
           {step === "spValues" ? (
             <SpValuesStep kind={kind} urls={spUrlsFor(provider, providerId)} />
           ) : (
             <AttributesStep kind={kind} />
           )}
-          <WizardFooter primary={goNext} />
-        </>
+        </WizardStep>
       );
     }
     case "connect":
       if (provider !== undefined) {
         return (
-          <>
+          <WizardStep primary={goNext}>
             <SavedConnection
               onChanged={onChanged}
               provider={provider}
               providerName={providerName}
               settings={settings}
             />
-            <WizardFooter primary={goNext} />
-          </>
+          </WizardStep>
         );
       }
       if (kind === "oidc") {
         return (
           <OidcConnectStep
+            domains={settings.domains}
+            onChanged={onChanged}
             onSaved={onSavedAt}
             verifiedDomains={verifiedDomains}
           />
@@ -336,7 +357,9 @@ const WizardStepBody = ({
       }
       return (
         <SamlConnectStep
+          domains={settings.domains}
           kind={kind}
+          onChanged={onChanged}
           onSaved={onSavedAt}
           providerId={providerId}
           verifiedDomains={verifiedDomains}
@@ -344,18 +367,23 @@ const WizardStepBody = ({
       );
     case "redirect":
       return provider === undefined ? null : (
-        <>
+        <WizardStep primary={goNext}>
           <GuideIntro messageKey="settings.organization.sso.oidc.redirectIntro" />
           <CopyValueField
             label={t("settings.organization.sso.connect.redirectUriLabel")}
             value={provider.callbackUrl}
           />
-          <WizardFooter primary={goNext} />
-        </>
+        </WizardStep>
       );
     case "test":
       return provider === undefined ? null : (
-        <>
+        <WizardStep
+          primary={
+            <Button render={<Link to={SSO_SETTINGS_PATH} />}>
+              {t("settings.organization.sso.wizard.finish")}
+            </Button>
+          }
+        >
           <p className="text-muted-foreground text-sm">
             {t("settings.organization.sso.wizard.testBody", {
               provider: providerName ?? provider.displayName ?? provider.issuer,
@@ -376,14 +404,7 @@ const WizardStepBody = ({
               {t("settings.organization.sso.wizard.testAction")}
             </Button>
           </div>
-          <WizardFooter
-            primary={
-              <Button render={<Link to={SSO_SETTINGS_PATH} />}>
-                {t("settings.organization.sso.wizard.finish")}
-              </Button>
-            }
-          />
-        </>
+        </WizardStep>
       );
     default:
       step satisfies never;

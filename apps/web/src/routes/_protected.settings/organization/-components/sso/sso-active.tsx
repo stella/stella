@@ -35,7 +35,7 @@ import {
   CollapsibleTrigger,
 } from "@stll/ui/collapsible";
 import { DestructiveConfirmDialog } from "@stll/ui/destructive-confirm-dialog";
-import { Field, FieldLabel } from "@stll/ui/field";
+import { Field, FieldDescription, FieldLabel } from "@stll/ui/field";
 import { Form } from "@stll/ui/form";
 import { ExternalLinkIcon } from "@stll/ui/icons";
 import { Input } from "@stll/ui/input";
@@ -313,15 +313,23 @@ const REQUIREMENT_CHOICES = [
   description: TranslationKey;
 }[];
 
-/** Optional or required SSO; requiring it asks first. */
+/**
+ * Optional or required SSO; requiring it asks first. Requiring it is open
+ * only once every member has signed in through SSO, and until then the
+ * choice says how many have not.
+ */
 const SsoSignInMode = ({
+  membersWithoutSsoCount,
   onChanged,
   requirement,
 }: {
   requirement: OrganizationSsoPolicyRequirement;
+  membersWithoutSsoCount: number;
   onChanged: Refresh;
 }) => {
   const t = useTranslations();
+  const requireBlocked =
+    requirement !== "required" && membersWithoutSsoCount > 0;
   const [confirming, setConfirming] = useState(false);
   const policyMutation = usePolicyMutation({
     onChanged,
@@ -343,7 +351,10 @@ const SsoSignInMode = ({
               <input
                 checked={requirement === choice.value}
                 className="accent-primary mt-0.5 size-4 shrink-0"
-                disabled={policyMutation.isPending}
+                disabled={
+                  policyMutation.isPending ||
+                  (choice.value === "required" && requireBlocked)
+                }
                 name="sso-requirement"
                 onChange={() => {
                   if (choice.value === "required") {
@@ -360,6 +371,13 @@ const SsoSignInMode = ({
                 <span className="text-muted-foreground text-xs">
                   {t(choice.description)}
                 </span>
+                {choice.value === "required" && requireBlocked && (
+                  <span className="text-warning-foreground text-xs">
+                    {t("settings.organization.sso.active.requiredBlocked", {
+                      count: membersWithoutSsoCount,
+                    })}
+                  </span>
+                )}
               </span>
             </Label>
           ))}
@@ -558,31 +576,20 @@ const SsoNewPeople = ({
 
   return (
     <SettingsSection
-      action={
-        <span className="text-muted-foreground text-sm tabular-nums">
-          {seatLimit === null
-            ? t("settings.organization.sso.active.seatsActive", {
-                count: activeSeatCount,
-              })
-            : t("settings.organization.sso.active.seatsUsed", {
-                active: String(activeSeatCount),
-                limit: String(seatLimit),
-              })}
-        </span>
-      }
       description={t(
         "settings.organization.sso.active.provisioningDescription",
       )}
       title={t("settings.organization.sso.active.provisioningTitle")}
     >
+      {/* A settings form's stack: the fields one under another at the start,
+          each with what qualifies it, and the seat limit's save under it. */}
       <SettingsPanel>
-        <div className="flex flex-col gap-4">
+        <div className="flex w-full flex-col gap-6">
           <SsoProvisioningModeField
             onChanged={onChanged}
             provisioningMode={provisioningMode}
           />
           <Form
-            className="flex flex-wrap items-end gap-2"
             onSubmit={(event) => {
               event.preventDefault();
               if (parsedSeatLimit.valid) {
@@ -592,7 +599,7 @@ const SsoNewPeople = ({
               }
             }}
           >
-            <Field className="max-w-48">
+            <Field className="max-w-sm">
               <FieldLabel>
                 {t("settings.organization.sso.active.seatLimitLabel")}
               </FieldLabel>
@@ -605,8 +612,19 @@ const SsoNewPeople = ({
                 )}
                 value={seatLimitInput}
               />
+              <FieldDescription>
+                {seatLimit === null
+                  ? t("settings.organization.sso.active.seatsActive", {
+                      count: activeSeatCount,
+                    })
+                  : t("settings.organization.sso.active.seatsUsed", {
+                      active: String(activeSeatCount),
+                      limit: String(seatLimit),
+                    })}
+              </FieldDescription>
             </Field>
             <Button
+              className="w-fit"
               disabled={policyMutation.isPending || !parsedSeatLimit.valid}
               disabledReason={
                 policyMutation.isPending
@@ -858,7 +876,11 @@ export const SsoActive = ({ onChanged, settings }: SsoActiveProps) => {
   return (
     <>
       <SsoConnections onChanged={onChanged} providers={settings.providers} />
-      <SsoSignInMode onChanged={onChanged} requirement={settings.requirement} />
+      <SsoSignInMode
+        membersWithoutSsoCount={settings.membersWithoutSsoCount}
+        onChanged={onChanged}
+        requirement={settings.requirement}
+      />
       <SsoNewPeople
         activeSeatCount={settings.activeSeatCount}
         onChanged={onChanged}

@@ -830,6 +830,7 @@
           "requireConfirm": "Imposer le SSO",
           "requireConfirmBody": "Les membres ne pourront accéder à l'organisation qu'après s'être connectés via le fournisseur d'identité. Le SSO peut être imposé dès que chaque membre s'est connecté au moins une fois via SSO.",
           "requireConfirmTitle": "Imposer le SSO ?",
+          "requiredBlocked": "Membres qui ne se sont pas encore connectés via le SSO : {count}. Chacun doit se connecter une fois via le SSO avant qu’il puisse être exigé.",
           "requiredDescription": "L'accès à l'organisation nécessite une connexion via le fournisseur d'identité. Un membre dont le compte est désactivé chez le fournisseur perd l'accès à la fin de la session en cours, ou immédiatement avec la gestion automatique des membres (SCIM).",
           "requiredTitle": "SSO uniquement",
           "requirementDescription": "S'applique à tous les membres de l'organisation.",
@@ -865,6 +866,7 @@
           "discoverySuccess": "Document de découverte OpenID Connect vérifié",
           "discoveryVerifiedDetail": "Émetteur vérifié : {issuer}",
           "domainMissing": "Sélectionnez au moins un domaine.",
+          "domainNotVerified": "Vérifiez un domaine pour enregistrer la connexion.",
           "domainsDescription": "Les membres dont l'adresse e-mail appartient à ces domaines vérifiés se connectent via ce fournisseur.",
           "domainsLabel": "Domaines",
           "entityId": "Entity ID",
@@ -992,6 +994,7 @@
           "spValuesRail": "Copier les valeurs dans Okta",
           "spValuesTitle": "Copier les valeurs de stella dans Okta"
         },
+        "organizationLine": "Organisation : <b>{organization}</b>",
         "overview": {
           "chooseProvider": "Choisir un fournisseur",
           "domainDescription": "La vérification prouve que votre organisation gère les adresses e-mail du domaine. Le SSO n'est disponible que pour les domaines vérifiés.",

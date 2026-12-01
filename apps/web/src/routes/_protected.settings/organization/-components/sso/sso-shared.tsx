@@ -4,6 +4,7 @@ import { useTranslations } from "use-intl";
 
 import { sanitizeHref } from "@stll/decision-reader/sanitize-href";
 import { Button } from "@stll/ui/button";
+import { cn } from "@stll/ui/utils";
 
 import { CopyControl } from "@/components/copy-control";
 import { env } from "@/env";
@@ -118,3 +119,27 @@ export const WizardStep = ({
     </div>
   </div>
 );
+
+/**
+ * The organization SSO is set up for. The page and the setup open in
+ * whichever organization is active, so they always say which one it is.
+ */
+export const SsoOrganizationLine = ({
+  className,
+  organizationName,
+}: {
+  organizationName: string;
+  className?: string | undefined;
+}) => {
+  const t = useTranslations();
+  return (
+    <p className={cn("text-muted-foreground text-sm", className)}>
+      {t.rich("settings.organization.sso.organizationLine", {
+        organization: organizationName,
+        b: (chunks) => (
+          <strong className="text-foreground font-medium">{chunks}</strong>
+        ),
+      })}
+    </p>
+  );
+};

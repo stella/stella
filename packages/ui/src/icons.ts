@@ -78,6 +78,18 @@ export { Building2Icon as SharedWithOrganizationIcon } from "lucide-react";
 // sharedOnPurpose: SharedWithOrganizationIcon, as above.
 export { Building2Icon as BusinessRegistryIcon } from "lucide-react";
 
+// Security: a person's sign-in, sessions and passkeys, and what the desktop
+// app may reach on the computer.
+export { ShieldIcon as SecurityIcon } from "lucide-react";
+// Anonymization: names and identifiers kept out of what the AI and a
+// connected client see. Its settings entry, the chat toggle, the anonymized
+// MCP address and the anonymizing tools draw it.
+export { EyeOffIcon as AnonymizationIcon } from "lucide-react";
+// Hiding something from view: a column, a property, a secret's characters,
+// accepted items, a term the anonymization ignores.
+// sharedOnPurpose: AnonymizationIcon, lucide's crossed eye is the common hide mark.
+export { EyeOffIcon as HideIcon } from "lucide-react";
+
 // Dictating a message: speech that becomes text in the message box. The
 // mobile composer's round button shows it while there is nothing to send.
 export { MicIcon as DictateIcon } from "lucide-react";
@@ -210,7 +222,6 @@ export {
   EqualIcon,
   ExternalLinkIcon,
   EyeIcon,
-  EyeOffIcon,
   FileAudioIcon,
   FileBadgeIcon,
   FileCheckIcon,
@@ -340,7 +351,6 @@ export {
   ShapesIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
-  ShieldIcon,
   SigmaIcon,
   SignatureIcon,
   SlashIcon,

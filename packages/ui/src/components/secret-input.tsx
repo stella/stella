@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 
-import { EyeIcon, EyeOffIcon } from "../icons";
+import { EyeIcon, HideIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { Button } from "./button";
 import { Input } from "./input";
@@ -55,7 +55,7 @@ const SecretInput = ({
         variant="ghost"
       >
         {isRevealed ? (
-          <EyeOffIcon aria-hidden="true" />
+          <HideIcon aria-hidden="true" />
         ) : (
           <EyeIcon aria-hidden="true" />
         )}

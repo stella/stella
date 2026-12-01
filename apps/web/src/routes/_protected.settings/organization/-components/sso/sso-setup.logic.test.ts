@@ -232,18 +232,24 @@ describe("seat limit input", () => {
 
 describe("domains a new connection covers", () => {
   test("a sole verified domain is covered even when it was unticked", () => {
-    expect(coveredSsoDomains(["a.example.test"], new Set())).toEqual([
-      "a.example.test",
-    ]);
+    expect(
+      coveredSsoDomains(["a.example.test"], new Set(["a.example.test"])),
+    ).toEqual(["a.example.test"]);
   });
 
-  test("with several verified domains, only the ticked ones", () => {
+  test("with several verified domains, every one not unticked", () => {
     expect(
       coveredSsoDomains(
         ["a.example.test", "b.example.test"],
         new Set(["b.example.test", "gone.example.test"]),
       ),
-    ).toEqual(["b.example.test"]);
+    ).toEqual(["a.example.test"]);
+  });
+
+  test("a domain verified after the guide opened is covered", () => {
+    expect(
+      coveredSsoDomains(["a.example.test", "late.example.test"], new Set()),
+    ).toEqual(["a.example.test", "late.example.test"]);
   });
 });
 

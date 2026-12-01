@@ -1,4 +1,4 @@
-import { EyeOffIcon, GlobeIcon, type LucideIcon } from "@stll/ui/icons";
+import { AnonymizationIcon, GlobeIcon, type LucideIcon } from "@stll/ui/icons";
 import { cn } from "@stll/ui/utils";
 
 import { getCatalogueIconImageSrc } from "@/components/catalogue/catalogue-entry-icon.logic";
@@ -50,7 +50,7 @@ const SLUG_LUCIDE_OVERRIDES: Readonly<
   Record<SlugLucideOverrideKey, LucideIcon>
 > = {
   "web-search": GlobeIcon,
-  anonymize: EyeOffIcon,
+  anonymize: AnonymizationIcon,
 };
 
 const isSlugLucideOverrideKey = (slug: string): slug is SlugLucideOverrideKey =>

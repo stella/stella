@@ -203,17 +203,18 @@ export const parseSeatLimitInput = (
 };
 
 /**
- * The verified domains a new connection covers. A sole verified domain is
- * shown without a checkbox, so it is always covered, whatever was ticked
- * while other domains were listed.
+ * The verified domains a new connection covers: every one the administrator
+ * did not untick, so a domain verified while the guide is open is covered
+ * too. A sole verified domain is shown without a checkbox, so it is always
+ * covered, whatever was unticked while other domains were listed.
  */
 export const coveredSsoDomains = (
   verifiedDomains: readonly string[],
-  selected: ReadonlySet<string>,
+  excluded: ReadonlySet<string>,
 ): string[] =>
   verifiedDomains.length === 1
     ? [...verifiedDomains]
-    : verifiedDomains.filter((domain) => selected.has(domain));
+    : verifiedDomains.filter((domain) => !excluded.has(domain));
 
 /** The identity provider's SAML values a connection is saved with. */
 export type SamlIdpDetails = {

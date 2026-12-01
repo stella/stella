@@ -830,6 +830,7 @@
           "requireConfirm": "فرض SSO",
           "requireConfirmBody": "لن يتمكن الأعضاء من الوصول إلى المؤسسة إلا بعد تسجيل الدخول عبر موفر الهوية. يمكن فرض SSO بعد أن يسجل كل عضو الدخول عبر SSO مرة واحدة على الأقل.",
           "requireConfirmTitle": "هل تريد فرض SSO؟",
+          "requiredBlocked": "الأعضاء الذين لم يسجلوا الدخول عبر SSO بعد: {count}. يجب على الجميع تسجيل الدخول عبر SSO مرة واحدة قبل أن يصبح إلزاميًا.",
           "requiredDescription": "يتطلب الوصول إلى المؤسسة تسجيل الدخول عبر موفر الهوية. إذا ألغى الموفر تنشيط حساب أحد الأعضاء، فقد العضو وصوله عند انتهاء الجلسة الحالية، أو فورا مع الإدارة التلقائية للأعضاء (SCIM).",
           "requiredTitle": "SSO فقط",
           "requirementDescription": "ينطبق على جميع أعضاء المؤسسة.",
@@ -865,6 +866,7 @@
           "discoverySuccess": "تم التحقق من مستند اكتشاف OpenID Connect",
           "discoveryVerifiedDetail": "المُصدر الذي تم التحقق منه: {issuer}",
           "domainMissing": "اختر نطاقا واحدا على الأقل.",
+          "domainNotVerified": "تحقق من نطاق لحفظ الاتصال.",
           "domainsDescription": "يسجل الأعضاء الذين لديهم عنوان بريد إلكتروني في هذه النطاقات الموثقة الدخول عبر هذا الموفر.",
           "domainsLabel": "النطاقات",
           "entityId": "Entity ID",
@@ -992,6 +994,7 @@
           "spValuesRail": "نسخ القيم إلى Okta",
           "spValuesTitle": "انسخ قيم stella إلى Okta"
         },
+        "organizationLine": "المؤسسة: <b>{organization}</b>",
         "overview": {
           "chooseProvider": "اختيار الموفر",
           "domainDescription": "يثبت التوثيق أن مؤسستك تدير عناوين البريد الإلكتروني في النطاق. لا يمكن استخدام SSO إلا للنطاقات الموثقة.",

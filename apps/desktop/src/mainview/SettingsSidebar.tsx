@@ -8,7 +8,7 @@ import {
   CpuIcon,
   DictateIcon,
   InfoIcon,
-  ShieldIcon,
+  SecurityIcon,
   SignatureIcon,
   SlidersHorizontalIcon,
 } from "@stll/ui/icons";
@@ -84,7 +84,7 @@ const PAGE_ICONS = {
   dictation: DictateIcon,
   general: SlidersHorizontalIcon,
   notifications: BellIcon,
-  permissions: ShieldIcon,
+  permissions: SecurityIcon,
   signing: SignatureIcon,
 } as const satisfies Record<SettingsPage, LucideIcon>;
 
