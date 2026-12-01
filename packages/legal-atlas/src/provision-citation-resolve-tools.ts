@@ -7,6 +7,7 @@
  * own profiles.
  */
 export {
+  checkProvisionPathWithProfile,
   nominativeTitle,
   readAnchorCitation,
   readSectionSubdivisions,

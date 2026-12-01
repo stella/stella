@@ -1,4 +1,4 @@
-import { panic } from "better-result";
+import { panic, Result } from "better-result";
 
 import { parseIntegerToken } from "@stll/agent-input/numeric-token";
 import {
@@ -31,6 +31,7 @@ import {
   type WorkIdentifier,
 } from "./provision-citation-profile";
 import { provisionCitationProfileFor } from "./provision-citation-profiles";
+import { readCanonicalRoman, ROMAN_NUMERAL_SOURCE } from "./roman-numeral";
 
 /**
  * A run of ASCII digits the grammar matched, as a number; NaN where there is
@@ -138,13 +139,6 @@ const SHAPE_VALUES = {
   "digits-or-words": String.raw`\d{1,2}|\p{L}+`,
 } as const satisfies Record<LevelValueShape, string>;
 
-/**
- * The Roman numerals a level may use, 1 to 399: canonical only (`iv`, never
- * `iiv`, `il` or `vx`). The pattern and `romanNumber` read the same letters.
- */
-const ROMAN_NUMERAL = String.raw`(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})`;
-const ROMAN_ONLY = new RegExp(String.raw`^(?:${ROMAN_NUMERAL})$`, "iu");
-
 /** The closers a lettered item may carry: `)` unless the profile says otherwise. */
 const letterClosers = (profile: JurisdictionProfile): readonly string[] =>
   levelValueOf(profile, "letter").closers ?? [];
@@ -167,35 +161,10 @@ const levelValueSource = (
   level: SubdivisionLevel,
 ): string => {
   const { shape, closers = [], roman = false } = levelValueOf(profile, level);
-  const value = `(?<value>${roman ? `${ROMAN_NUMERAL}|` : ""}${SHAPE_VALUES[shape]})`;
+  const value = `(?<value>${roman ? `${ROMAN_NUMERAL_SOURCE}|` : ""}${SHAPE_VALUES[shape]})`;
   return closers.length === 0
     ? value
     : `${value}(?<closer>${closers.map((closer) => RegExp.escape(closer)).join("|")})?`;
-};
-
-const ROMAN_DIGITS: Readonly<Record<string, number>> = {
-  i: 1,
-  v: 5,
-  x: 10,
-  l: 50,
-  c: 100,
-};
-
-/**
- * A canonical Roman numeral's number (`iv` is 4), or null where it is not
- * one. The value pattern admits canonical numerals only.
- */
-const romanNumber = (numeral: string): number | null => {
-  let total = 0;
-  for (const [index, digit] of numeral.split("").entries()) {
-    const value = ROMAN_DIGITS[digit];
-    const next = ROMAN_DIGITS[numeral.charAt(index + 1)] ?? 0;
-    if (value === undefined) {
-      return null;
-    }
-    total += value < next ? -value : value;
-  }
-  return total;
 };
 
 const normalize = (text: string) =>
@@ -757,6 +726,97 @@ const readsDesignator = (
   );
 };
 
+/** Why a profile cannot spell a path: the path is refused, never coerced. */
+export type ProvisionPathRefusal =
+  | { reason: "undeclared-book" }
+  | { reason: "undeclared-superscript" }
+  | { reason: "suffix-case" }
+  | { reason: "undeclared-paragraph" }
+  | { reason: "value-shape"; level: AnchoredSubdivisionLevel }
+  | { reason: "anchor-round-trip" };
+
+/** The path's designator parts the profile would not read, as a refusal. */
+const designatorRefusal = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): ProvisionPathRefusal | null => {
+  const shapes = new Set(profile.sectionNumberShapes);
+  if (path.book !== undefined && !shapes.has("book-colon")) {
+    return { reason: "undeclared-book" };
+  }
+  if (path.sectionSuperscript !== undefined && !shapes.has("superscript")) {
+    return { reason: "undeclared-superscript" };
+  }
+  return readsDesignator(profile, {
+    section: path.section,
+    suffix: path.sectionSuffix ?? undefined,
+  })
+    ? null
+    : { reason: "suffix-case" };
+};
+
+/** A stored level value as the profile spells it: Roman levels store digits. */
+const storedValuePattern = (
+  profile: ReadableProfile,
+  level: AnchoredSubdivisionLevel,
+): RegExp =>
+  new RegExp(
+    String.raw`^(?:${SHAPE_VALUES[levelValueOf(profile, level).shape]})$`,
+    "u",
+  );
+
+const sameValue = (left: unknown, right: unknown) =>
+  (left ?? null) === (right ?? null);
+
+/** Whether two paths name the same provision, absent and null alike. */
+const samePath = (left: ProvisionPath, right: ProvisionPath): boolean =>
+  (
+    [
+      "unit",
+      "section",
+      "sectionSuffix",
+      "book",
+      "sectionSuperscript",
+      "paragraph",
+      "subsection",
+      "letter",
+      "point",
+    ] as const
+  ).every((key) => sameValue(left[key], right[key]));
+
+/**
+ * The path, where the profile can spell it, or why not: every part it
+ * names must be one the profile states, every value must have its level's
+ * stored shape, and the path must come back unchanged from its anchor.
+ */
+export const checkProvisionPathWithProfile = (
+  profile: ReadableProfile,
+  path: ProvisionPath,
+): Result<ProvisionPath, ProvisionPathRefusal> => {
+  checked(profile);
+  const designator = designatorRefusal(profile, path);
+  if (designator !== null) {
+    return Result.err(designator);
+  }
+  if (
+    path.paragraph !== undefined &&
+    (optionalStatuteAnchorKindPrefix(profile.anchor, "paragraph") === null ||
+      !profile.subdivisionTerms.some(({ level }) => level === "paragraph"))
+  ) {
+    return Result.err({ reason: "undeclared-paragraph" });
+  }
+  for (const level of ANCHORED_SUBDIVISION_LEVELS) {
+    const value = valueAt(path, level);
+    if (value !== null && !storedValuePattern(profile, level).test(value)) {
+      return Result.err({ reason: "value-shape", level });
+    }
+  }
+  const read = parseAnchor(profile, renderProvisionAnchor(profile, path));
+  return read !== null && samePath(read, path)
+    ? Result.ok(path)
+    : Result.err({ reason: "anchor-round-trip" });
+};
+
 /**
  * The provision path a publisher anchor names, read through the same scheme
  * that minted it. Only an anchor that renders back to itself is read, so
@@ -902,11 +962,12 @@ const valueReading = (
 ): string | null => {
   const spec = levelValueOf(profile, level);
   const plain = value.toLowerCase().replace(/^0+(?=\d)/u, "");
-  if (spec.roman !== true || !ROMAN_ONLY.test(value)) {
+  const roman = readCanonicalRoman(value);
+  if (spec.roman !== true || roman === null) {
     return plain;
   }
   if (value === value.toUpperCase() || (closer ?? "") !== "") {
-    return String(romanNumber(plain) ?? plain);
+    return String(roman);
   }
   return new RegExp(String.raw`^(?:${SHAPE_VALUES[spec.shape]})$`, "iu").test(
     value,

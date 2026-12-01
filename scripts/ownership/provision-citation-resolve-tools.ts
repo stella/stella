@@ -27,6 +27,11 @@ export default {
         reason: "Generates titles and citations against the raw Czech profile.",
       },
       {
+        path: "packages/legal-atlas/src/provision-path-schema.test.ts",
+        reason:
+          "Round-trips paths read with built Polish and Hungarian-style profiles.",
+      },
+      {
         path: "packages/legal-atlas/src/provision-profile-designators.test.ts",
         reason:
           "Exercises section designators, the paragraph level and value spellings with built Polish and Hungarian-style profiles.",
