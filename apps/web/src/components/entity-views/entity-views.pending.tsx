@@ -3,15 +3,15 @@ import type { ReactNode } from "react";
 
 import type { QueryClient } from "@tanstack/react-query";
 
-import {
-  ButtonFace,
-  FaceLabelPending,
-  SelectTriggerFace,
-} from "@stll/ui/control-face";
+import { ButtonFace, FaceLabelPending } from "@stll/ui/control-face";
 import { EyeIcon, KanbanIcon, PlusIcon, TableIcon } from "@stll/ui/icons";
 import { TOOLBAR_ROW_HEIGHT } from "@stll/ui/layout-tokens";
 import { cn } from "@stll/ui/utils";
-import { ViewChromeBar, ViewToolbarChrome } from "@stll/ui/view-toolbar-shell";
+import {
+  ViewChromeBar,
+  ViewToolbarChipFace,
+  ViewToolbarChrome,
+} from "@stll/ui/view-toolbar-shell";
 import { SortChipsFace } from "@stll/workspace-ui/sorts-face";
 import { WorkspaceViewSwitcherFace } from "@stll/workspace-ui/view-strip";
 
@@ -22,6 +22,7 @@ import {
   ENTITY_VIEW_EXTRA_GROUPS,
   entityViewLastLayout,
   entityViewsWithDefaults,
+  isDefaultEntityViewFilter,
   selectEntityView,
 } from "@/components/entity-views/defaults.logic";
 import { EntityViewBodyPending } from "@/components/entity-views/entity-view-body.pending";
@@ -132,10 +133,14 @@ const GroupByValueFace = ({ groupBy }: { groupBy: string | undefined }) => {
 const EntityViewsToolbarFace = ({ view }: { view: WorkspaceView }) => (
   <ViewToolbarChrome aria-hidden="true">
     {/* "Showing: New", which waits on the app's messages as a whole. */}
-    <SelectTriggerFace size="sm">
+    <ViewToolbarChipFace showSelectIcon>
       <FaceLabelPending className="w-24" />
-    </SelectTriggerFace>
-    <FilterChipsFace filters={view.layout.filters} />
+    </ViewToolbarChipFace>
+    <FilterChipsFace
+      filters={view.layout.filters.filter(
+        (filter) => !isDefaultEntityViewFilter(filter),
+      )}
+    />
     <SortChipsFace sorts={view.layout.sorts} />
     {view.layout.type === "kanban" && <KanbanGroupingSettingsFace />}
     {view.layout.type === "table" && (

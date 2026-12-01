@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
-import { ButtonFace, SelectTriggerFace } from "@stll/ui/control-face";
+import { ButtonFace } from "@stll/ui/control-face";
 import { Settings2Icon } from "@stll/ui/icons";
+import { ViewToolbarChipFace } from "@stll/ui/view-toolbar-shell";
 
 import { PendingText } from "@/components/pending-text";
 import { getInternalPropertyId } from "@/components/workspaces/internal-ids.logic";
@@ -41,7 +42,6 @@ export const groupByChoiceLabelKey = (
 };
 
 /** The group-by select's box: narrow on a phone, sized to its value from sm. */
-const GROUP_BY_TRIGGER_CLASS = "h-7 min-h-0 w-28 sm:h-6 sm:w-auto sm:min-w-24";
 
 /**
  * The group-by control's row: its label (from `sm`, or none) and the select.
@@ -90,9 +90,9 @@ export const GroupByControlFace = ({ value }: { value: ReactNode }) => (
   <GroupByControlRow
     label={<PendingText barClassName="w-14" id="workspaces.views.groupBy" />}
   >
-    <SelectTriggerFace className={GROUP_BY_TRIGGER_CLASS} size="sm">
+    <ViewToolbarChipFace className="w-28 sm:w-auto sm:min-w-24" showSelectIcon>
       {value}
-    </SelectTriggerFace>
+    </ViewToolbarChipFace>
   </GroupByControlRow>
 );
 

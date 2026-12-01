@@ -29,6 +29,8 @@ const itemGap = (items: readonly DOMRect[]): number => {
 type UseInlineOverflowOptions = {
   /** The active item's index; the policy keeps it on screen. */
   activeIndex: number;
+  /** A control that keeps its width beside the visible items. */
+  reservedControl?: HTMLElement | null;
   /**
    * Each item's key, in display order; the measuring copy of an item carries
    * its key in `INLINE_OVERFLOW_ITEM_ATTRIBUTE`.
@@ -65,6 +67,7 @@ type UseInlineOverflowOptions = {
 export const useInlineOverflow = ({
   activeIndex,
   itemKeys,
+  reservedControl,
 }: UseInlineOverflowOptions) => {
   const itemCount = itemKeys.length;
   const order = itemKeys.join(KEY_SEPARATOR);
@@ -93,10 +96,14 @@ export const useInlineOverflow = ({
           `[${INLINE_OVERFLOW_TRIGGER_ATTRIBUTE}]`,
         );
 
+        const reservedWidth = reservedControl
+          ? reservedControl.getBoundingClientRect().width +
+            (Number.parseFloat(getComputedStyle(row).columnGap) || 0)
+          : 0;
         emit(
           resolveInlineOverflow({
             activeIndex,
-            availableWidth: row.getBoundingClientRect().width,
+            availableWidth: row.getBoundingClientRect().width - reservedWidth,
             gap: itemGap(copies.map(({ box }) => box)),
             itemWidths: keys.map((key) => boxByKey.get(key)?.width ?? 0),
             triggerWidth: trigger?.getBoundingClientRect().width ?? 0,
@@ -110,9 +117,12 @@ export const useInlineOverflow = ({
       const observer = new ResizeObserver(recompute);
       observer.observe(row);
       observer.observe(measure);
+      if (reservedControl) {
+        observer.observe(reservedControl);
+      }
       return () => observer.disconnect();
     },
-    [activeIndex, measure, order],
+    [activeIndex, measure, order, reservedControl],
     null,
   );
 

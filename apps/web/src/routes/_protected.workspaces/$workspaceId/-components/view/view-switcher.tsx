@@ -202,7 +202,7 @@ export const ViewSwitcher = ({
   const addControl = canCreateView ? (
     <Menu>
       <MenuTrigger
-        aria-label={t("common.add")}
+        aria-label={t("workspaces.views.addView")}
         render={
           <Button
             disabled={createView.isPending}

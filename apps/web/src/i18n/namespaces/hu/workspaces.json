@@ -1323,6 +1323,7 @@
     "uploadDocuments": "Dokumentumok feltöltése",
     "views": {
       "addAdvancedFilter": "Speciális szűrő hozzáadása",
+      "addView": "Nézet hozzáadása",
       "advancedFilterCount": "{count, plural, =0 {bármelyik} one {# szabály} other {# szabály}}",
       "aiGenerated": "AI által generált",
       "calendar": {

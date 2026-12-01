@@ -1,12 +1,13 @@
 import type { ComponentProps, ReactNode } from "react";
 
-import { FilterIcon } from "../icons";
+import { ChevronsUpDownIcon, FilterIcon } from "../icons";
 import { cn } from "../lib/utils";
 import { ButtonFace } from "./control-face";
 import {
   VIEW_FILTER_BUTTON,
-  VIEW_FILTER_CHIP,
   VIEW_FILTER_ICON_CLASS_NAME,
+  VIEW_TOOLBAR_CHIP_ACTION,
+  VIEW_TOOLBAR_CHIP_ICON_ACTION,
 } from "./view-toolbar-classes";
 
 /*
@@ -61,16 +62,53 @@ export const ViewFilterButtonFace = () => (
   </ButtonFace>
 );
 
-/**
- * The face of a `ViewFilterChip` (./view-toolbar.tsx), for a loading view:
- * the chip's box around what the caller draws of its content.
- */
-export const ViewFilterChipFace = ({ children }: { children: ReactNode }) => (
-  <ButtonFace
-    className={VIEW_FILTER_CHIP.className}
-    size={VIEW_FILTER_CHIP.size}
-    variant={VIEW_FILTER_CHIP.variant}
+/** The shared border, surface and height around a toolbar chip's actions. */
+export const ViewToolbarChip = ({ children }: { children: ReactNode }) => (
+  <span
+    className="bg-muted/50 inline-flex shrink-0 items-center rounded-md border"
+    data-slot="view-toolbar-chip"
   >
     {children}
-  </ButtonFace>
+  </span>
+);
+
+export const ViewToolbarChipSelectIcon = () => (
+  <span
+    aria-hidden="true"
+    className="text-muted-foreground flex"
+    data-slot="view-toolbar-chip-select-icon"
+  >
+    <ChevronsUpDownIcon />
+  </span>
+);
+
+/** A chip's loaded dimensions before its actions and labels are ready. */
+export const ViewToolbarChipFace = ({
+  children,
+  className,
+  endIcon,
+  showSelectIcon = false,
+}: {
+  children: ReactNode;
+  className?: string;
+  endIcon?: ReactNode;
+  showSelectIcon?: boolean;
+}) => (
+  <ViewToolbarChip>
+    <ButtonFace
+      {...VIEW_TOOLBAR_CHIP_ACTION}
+      className={cn(VIEW_TOOLBAR_CHIP_ACTION.className, className)}
+    >
+      {children}
+      {showSelectIcon && <ViewToolbarChipSelectIcon />}
+    </ButtonFace>
+    {endIcon && (
+      <ButtonFace {...VIEW_TOOLBAR_CHIP_ICON_ACTION}>{endIcon}</ButtonFace>
+    )}
+  </ViewToolbarChip>
+);
+
+/** The loading face of a filter chip. */
+export const ViewFilterChipFace = ({ children }: { children: ReactNode }) => (
+  <ViewToolbarChipFace>{children}</ViewToolbarChipFace>
 );
