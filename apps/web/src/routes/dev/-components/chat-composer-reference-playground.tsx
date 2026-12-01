@@ -15,13 +15,13 @@ import type { ChatDraftAttachment } from "@/components/chat-editor-provider";
 import { ChatInputSurface } from "@/components/chat-input-surface";
 import { pastedTextChipContent } from "@/components/chat-pasted-text-extension";
 import { ChatDraftAttachmentChips } from "@/components/chat/chat-draft-attachment-chips";
+import { ThreadContextLine } from "@/components/chat/thread-context-line";
 import { InlinePill } from "@/components/inline-pill";
 import type { ChatHistoryItem } from "@/features/chat/queries";
 import { useChatDraftStore } from "@/lib/chat-draft-store";
 import { getChatThreadKey, toChatThreadId } from "@/lib/chat-thread-ref";
 import type { ChatThreadRef } from "@/lib/chat-thread-ref";
 import { DOCX_MIME } from "@/lib/consts";
-import { ThreadContextLine } from "@/routes/_protected.chat/-components/thread-context-line";
 
 import { composerReferenceVariants } from "../-visual-metadata";
 

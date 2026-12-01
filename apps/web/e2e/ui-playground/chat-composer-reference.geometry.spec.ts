@@ -281,8 +281,7 @@ const ownersAt = async (
       at.map(({ x, y }) => {
         const hit = document.elementFromPoint(x, y);
         const owner = named.find(
-          ([, element]) =>
-            element !== null && hit !== null && element.contains(hit),
+          ([, element]) => hit !== null && element.contains(hit),
         );
         return owner === undefined ? null : owner[0];
       }),
