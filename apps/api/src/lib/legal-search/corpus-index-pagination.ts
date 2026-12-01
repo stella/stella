@@ -11,6 +11,8 @@ import type { RegistryRequestObservation } from "@stll/business-registries/share
 import { mapWithConcurrency } from "@stll/concurrency";
 
 import { HandlerError } from "@/api/lib/errors/tagged-errors";
+import { CORPUS_ENGINE_REQUEST_KIND } from "@/api/lib/legal-search/corpus-engine-answer";
+import { corpusEngineReads } from "@/api/lib/legal-search/corpus-engine-reads";
 import type { QuickwitCluster } from "@/api/lib/legal-search/corpus-generation-contract";
 import { classifyCorpusHit } from "@/api/lib/legal-search/corpus-hit-disposition";
 import {
@@ -27,7 +29,6 @@ import {
   CORPUS_INDEX_SEARCH_TIMEOUT_MS,
   corpusIndexBudgetExpiry,
   CorpusIndexError,
-  getCorpusIndexClient,
 } from "@/api/lib/legal-search/corpus-index-client";
 import {
   type CorpusAppliedProjection,
@@ -592,7 +593,10 @@ const readPageSnippets = async ({
         ? Result.err(
             highlightWindowSpent(highlightWindow.endsAtRequestDeadline),
           )
-        : await getCorpusIndexClient(cluster).search({
+        : await corpusEngineReads(
+            cluster,
+            CORPUS_ENGINE_REQUEST_KIND.highlight,
+          ).search({
             observer,
             signal,
             indexId,
@@ -820,7 +824,10 @@ const readScanRound = async ({
       if (scanQuery !== undefined) {
         panic("A decision ranking reads through the scored transport only");
       }
-      const result = await getCorpusIndexClient(cluster).search({
+      const result = await corpusEngineReads(
+        cluster,
+        CORPUS_ENGINE_REQUEST_KIND.scan,
+      ).search({
         observer,
         signal,
         indexId,
@@ -920,7 +927,10 @@ const readScoredScanRound = async ({
   size,
   scanFields = [],
 }: ReadScoredScanRoundOptions): Promise<CorpusIndexScoredSearchResponse> => {
-  const result = await getCorpusIndexClient(cluster).scoredSearch({
+  const result = await corpusEngineReads(
+    cluster,
+    CORPUS_ENGINE_REQUEST_KIND.scan,
+  ).scoredSearch({
     observer,
     signal,
     indexId,

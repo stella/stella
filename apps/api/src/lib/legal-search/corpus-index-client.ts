@@ -10,6 +10,10 @@ import { readCappedBytes } from "@stll/skills/streaming";
 import { Temporal } from "@stll/time";
 
 import { envBase } from "@/api/env-base";
+import {
+  corpusEngineAnswerOf,
+  reportCorpusEngineAnswer,
+} from "@/api/lib/legal-search/corpus-engine-answer";
 import type { QuickwitCluster } from "@/api/lib/legal-search/corpus-generation-contract";
 import {
   type CorpusSearchAdmission,
@@ -2288,6 +2292,7 @@ const buildClient = (
                 message: "corpus index search returned an invalid response",
               });
             }
+            reportCorpusEngineAnswer(corpusEngineAnswerOf(response));
             return {
               numHits,
               hits,
@@ -2335,6 +2340,7 @@ const buildClient = (
                   "corpus index scored search returned an invalid response",
               });
             }
+            reportCorpusEngineAnswer(corpusEngineAnswerOf(response));
             return parsed;
           },
           catch: toCorpusIndexError,
@@ -2423,6 +2429,7 @@ const buildClient = (
                   "corpus index aggregation returned an invalid response",
               });
             }
+            reportCorpusEngineAnswer(corpusEngineAnswerOf(response));
             return response["aggregations"];
           },
           catch: toCorpusIndexError,
