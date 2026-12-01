@@ -488,6 +488,7 @@ export function PublicCaseLawIndex() {
   const searchTotal = describedTotal(description, firstPage?.total);
   const pager = publicLawNumberedPagerModel({
     countPending: description.type === "pending",
+    countStale: description.type === "refreshing",
     deepestPage: caseLawDeepestPage(pageSize),
     page: wantedPage,
     pageSize,

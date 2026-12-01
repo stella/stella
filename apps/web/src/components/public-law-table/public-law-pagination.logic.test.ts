@@ -591,3 +591,33 @@ describe("a pager whose count is on its way", () => {
     expect(model.pagesPending).toBe(false);
   });
 });
+
+describe("a pager whose page shows it is the last", () => {
+  test("holds no pending pages after it while the count is on its way", () => {
+    const model = publicLawNumberedPagerModel({
+      countPending: true,
+      deepestPage: 10,
+      rest: PUBLIC_LAW_PAGE_REST.end,
+      page: 1,
+      pageSize: 50,
+      total: SEARCH_TOTAL_NOT_COUNTED,
+    });
+    expect(model.items).toEqual([{ type: "page", page: 1 }]);
+    expect(model.nextPage).toBeNull();
+    expect(model.pagesPending).toBe(true);
+  });
+
+  test("an earlier search's count is marked stale, a fresh one is not", () => {
+    const input = {
+      deepestPage: 10,
+      rest: PUBLIC_LAW_PAGE_REST.more,
+      page: 1,
+      pageSize: 50,
+      total: { type: SEARCH_TOTAL_TYPE.ESTIMATE, count: 116_300 },
+    } as const;
+    expect(
+      publicLawNumberedPagerModel({ ...input, countStale: true }).pagesStale,
+    ).toBe(true);
+    expect(publicLawNumberedPagerModel(input).pagesStale).toBe(false);
+  });
+});

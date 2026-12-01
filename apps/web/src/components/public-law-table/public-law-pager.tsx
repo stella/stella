@@ -16,6 +16,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@stll/ui/select";
+import { cn } from "@stll/ui/utils";
 
 import {
   PublicLawCurrentPage,
@@ -159,6 +160,9 @@ export const PublicLawPager = ({
             pending={
               navigation.type === "numbered" && navigation.model.pagesPending
             }
+            stale={
+              navigation.type === "numbered" && navigation.model.pagesStale
+            }
           />
 
           {navigation.type === "chain" &&
@@ -208,6 +212,7 @@ const PageList = ({
   onPageRequest,
   pageLink,
   pending,
+  stale,
 }: {
   currentPage: number;
   items: readonly PublicLawPageItem[];
@@ -215,6 +220,8 @@ const PageList = ({
   pageLink: PublicLawPageLink;
   /** The count is on its way: the other pages hold their places, unlinked. */
   pending: boolean;
+  /** The numbers are an earlier search's, kept while this one's are counted. */
+  stale: boolean;
 }) => {
   const t = useTranslations();
   const format = useFormatter();
@@ -223,7 +230,13 @@ const PageList = ({
     return null;
   }
   return (
-    <ol className="flex flex-wrap items-center gap-1">
+    <ol
+      aria-busy={stale || undefined}
+      className={cn(
+        "flex flex-wrap items-center gap-1 transition-opacity duration-200",
+        stale && "opacity-56",
+      )}
+    >
       {items.map((item) => {
         switch (item.type) {
           case "gap":
