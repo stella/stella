@@ -7,6 +7,16 @@ import {
 } from "@stll/api-contract/search";
 
 import {
+  listBrowseCourtsHandler,
+  listBrowseCourtsQuerySchema,
+  readBrowseCalendarHandler,
+  readBrowseCalendarQuerySchema,
+} from "@/api/handlers/case-law/decisions/browse-hubs";
+import {
+  listLatestDecisionsHandler,
+  listLatestDecisionsQuerySchema,
+} from "@/api/handlers/case-law/decisions/latest";
+import {
   listDecisionsHandler,
   listDecisionsQuerySchema,
 } from "@/api/handlers/case-law/decisions/list";
@@ -55,6 +65,11 @@ type RequestSurface<Input> = {
   schema: { entries: Record<string, unknown> };
   /** A request every case varies one input of. */
   base: Input;
+  /**
+   * Inputs a case of one input needs beside it, e.g. the year a month is
+   * read in: without it the case measures only the refusal.
+   */
+  companions?: { [Key in keyof Input]?: Partial<Input> };
   dimensions: DimensionCases<Input>;
   run: (
     input: Input,
@@ -90,10 +105,10 @@ const schemaMaximumLength = (entry: unknown): number | undefined => {
 };
 
 const withInput = <Input, Key extends keyof Input>(
-  base: Input,
+  surface: Pick<RequestSurface<Input>, "base" | "companions">,
   key: Key,
   value: Input[Key],
-): Input => ({ ...base, [key]: value });
+): Input => ({ ...surface.base, ...surface.companions?.[key], [key]: value });
 
 /** Every request a surface's dimension cases make, one input varied at a time. */
 const surfaceRequests = <Input>(
@@ -125,7 +140,7 @@ const surfaceRequests = <Input>(
               }
             : undefined,
         run: async (caseLawDb) =>
-          await surface.run(withInput(surface.base, key, value), caseLawDb),
+          await surface.run(withInput(surface, key, value), caseLawDb),
       });
     }
   }
@@ -139,7 +154,10 @@ const membership = <Value>(values: {
   elsewhere: Value;
   absent: Value;
   rare?: Value;
-}) => ({ type: "membership" as const, ...values });
+}) => ({
+  type: "membership" as const,
+  ...values,
+});
 
 /** Phrasings of one question, as an agent sends several. */
 const PHRASINGS = [
@@ -173,7 +191,12 @@ const outcomeOfHandler = (response: unknown): RequestOutcome => {
       : panic("A refusal carried no status");
   }
   if (isRecord(response)) {
-    const rows = response["hits"] ?? response["items"];
+    // A listing's page, a court list, a calendar's periods, a shelf's courts.
+    const rows =
+      response["hits"] ??
+      response["items"] ??
+      response["courts"] ??
+      response["periods"];
     if (isUnknownArray(rows)) {
       return { type: "answered", results: rows.length };
     }
@@ -388,14 +411,84 @@ const searchDecisionsSurface: RequestSurface<
     ),
 };
 
+const browseCalendarSurface: RequestSurface<
+  v.InferInput<typeof readBrowseCalendarQuerySchema>
+> = {
+  id: "GET /v1/case/browse/calendar",
+  budgetId: "request.caseLaw.browseCalendar",
+  schema: readBrowseCalendarQuerySchema,
+  base: { country: REQUEST_WORK_HOME, court: court.hit },
+  // A month is read within its year; alone it is refused.
+  companions: { month: { year: "2020" } },
+  dimensions: {
+    country: { type: "values", values: [REQUEST_WORK_HOME] },
+    court: membership(court),
+    // The servable decisions' year, and the rejected populations' year.
+    year: { type: "values", values: ["2020", "2025"] },
+    month: { type: "values", values: ["6"] },
+  },
+  run: async (input, caseLawDb) =>
+    outcomeOfHandler(
+      await readBrowseCalendarHandler(
+        v.parse(readBrowseCalendarQuerySchema, input),
+        caseLawDb,
+      ),
+    ),
+};
+
+const browseCourtsSurface: RequestSurface<
+  v.InferInput<typeof listBrowseCourtsQuerySchema>
+> = {
+  id: "GET /v1/case/browse/courts",
+  budgetId: "request.caseLaw.browseCourts",
+  schema: listBrowseCourtsQuerySchema,
+  base: { country: REQUEST_WORK_HOME },
+  dimensions: {
+    country: { type: "values", values: [REQUEST_WORK_HOME] },
+  },
+  run: async (input, caseLawDb) =>
+    outcomeOfHandler(
+      await listBrowseCourtsHandler(
+        v.parse(listBrowseCourtsQuerySchema, input),
+        caseLawDb,
+      ),
+    ),
+};
+
+const latestDecisionsSurface: RequestSurface<
+  v.InferInput<typeof listLatestDecisionsQuerySchema>
+> = {
+  id: "GET /v1/case/decisions/latest",
+  budgetId: "request.caseLaw.latestDecisions",
+  schema: listLatestDecisionsQuerySchema,
+  base: { country: REQUEST_WORK_HOME },
+  dimensions: {
+    country: { type: "values", values: [REQUEST_WORK_HOME] },
+    readingLanguages: { type: "values", values: ["sk,cs"] },
+  },
+  run: async (input, caseLawDb) =>
+    outcomeOfHandler(
+      await listLatestDecisionsHandler(
+        v.parse(listLatestDecisionsQuerySchema, input),
+        caseLawDb,
+      ),
+    ),
+};
+
 export const REQUEST_SURFACES = [
   searchCaseLawToolSurface,
   listDecisionsSurface,
   searchDecisionsSurface,
+  browseCalendarSurface,
+  browseCourtsSurface,
+  latestDecisionsSurface,
 ] as const;
 
 export const measuredRequests = (): MeasuredRequest[] => [
   ...surfaceRequests(searchCaseLawToolSurface),
   ...surfaceRequests(listDecisionsSurface),
   ...surfaceRequests(searchDecisionsSurface),
+  ...surfaceRequests(browseCalendarSurface),
+  ...surfaceRequests(browseCourtsSurface),
+  ...surfaceRequests(latestDecisionsSurface),
 ];

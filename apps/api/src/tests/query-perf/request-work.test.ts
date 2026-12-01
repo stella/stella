@@ -7,6 +7,8 @@ import * as v from "valibot";
 import { treeBaseRevision } from "@stll/scripts/src/tree-base-revision";
 
 import { caseLawSources, publishedCaseLawDecisions } from "@/api/db/schema";
+import { resetBrowseFacetsForTesting } from "@/api/handlers/case-law/decisions/facets";
+import { resetLatestDecisionsForTesting } from "@/api/handlers/case-law/decisions/latest";
 import { resetCaseLawSearchAnswersForTesting } from "@/api/handlers/case-law/decisions/search";
 import { caseLawSearchStageInContext } from "@/api/handlers/case-law/decisions/search-telemetry";
 import type { CaseLawPublicReadDb } from "@/api/lib/case-law-public-read-db";
@@ -383,10 +385,13 @@ const measureAll = async (database: GatedTestDb, processDatabase: string) => {
     // switch to a generic plan after five runs, so their pages would depend
     // on how often the connection ran them since the last invalidation.
     resetCaseLawSearchAnswersForTesting();
+    resetBrowseFacetsForTesting();
+    resetLatestDecisionsForTesting();
     // db-await-in-loop: one reset per measured request, on its own connection.
     await database.execute(sql`DISCARD PLANS`);
     // db-await-in-loop: requests are measured one at a time; each owns its statements.
     const work = await measureRequestWork({
+      label: requestKey(request),
       database,
       processDatabase,
       run: async (caseLawDb) => {
@@ -473,6 +478,7 @@ describe.skipIf(!enabled)("request work on PostgreSQL", () => {
             return {
               requests: await measureAll(measuring, processDatabase),
               planted: await measureRequestWork({
+                label: PLANTED_WALK,
                 database: measuring,
                 processDatabase,
                 run: plantedWalk,
