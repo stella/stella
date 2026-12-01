@@ -23,7 +23,15 @@ the files that can affect output. `PARSER_OUTPUT_BOUNDARIES` in
 telemetry, configuration, and connection setup. Traversal neither owns a
 boundary module nor continues through it. Boundary entries must exist and
 cannot be placed in adapter, parser, case-law, legal AST, text-normalization,
-hashing, or parser-version modules.
+hashing, or parser-version modules. Every file the traversal reaches under one
+of those output-shaping roots, in `apps/api` or in the case-law packages,
+counts; so does the whole closure of a parser module.
+
+Traversal stops at the database layer (`apps/api/src/db/`). A parser may read
+it only as a declared column width, `getColumns(table).column.length`; the
+guard resolves each such width from the table declaration and demands a bump
+when one changes. Any other import or use of a database module from a parser
+file fails the guard, so an unresolvable read never passes unnoticed.
 
 A change to a dependency patch in `patches/` demands a bump of every parser
 whose closure imports the patched package by value. `PARSER_PACKAGE_BOUNDARIES`
