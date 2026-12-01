@@ -399,20 +399,23 @@ async fn connect(gateway: &Gateway, resume: &[(&str, u32)], state: &str) -> Conn
 }
 
 /// The first `harness.status` that reports Codex as `state`. Reports of
-/// other states, left over from an earlier probe, are skipped until `WAIT`
-/// runs out; any other message fails the test.
+/// other states, left over from an earlier probe, are skipped; the whole
+/// wait is bounded by `WAIT`, and any other message fails the test.
 async fn status(connection: &mut Connection, state: &str) -> Value {
-  let deadline = tokio::time::Instant::now() + WAIT;
-  loop {
-    let status = connection.receive_type("harness.status").await;
-    if codex_state(&status["harness"]) == Some(state) {
-      return status;
+  let mut last = Value::Null;
+  let found = tokio::time::timeout_at(tokio::time::Instant::now() + WAIT, async {
+    loop {
+      let status = connection.receive_type("harness.status").await;
+      if codex_state(&status["harness"]) == Some(state) {
+        return status;
+      }
+      last = status;
     }
-    assert!(
-      tokio::time::Instant::now() < deadline,
-      "Codex never reported {state}; last {status}"
-    );
-  }
+  })
+  .await;
+  found.unwrap_or_else(|_| {
+    panic!("Codex never reported {state} within {WAIT:?}; last {last}")
+  })
 }
 
 /// The run's messages up to and including its `run.finished`.
