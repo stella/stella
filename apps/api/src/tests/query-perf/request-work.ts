@@ -27,7 +27,10 @@ import { measureJobStatements } from "./statement-measurement";
  * transaction as the public-law reader role under the public read guards,
  * as `publicLawReadDb` does in production.
  */
-const measuredCaseLawDb = (database: GatedTestDb, onRead: () => void) =>
+export const measuredCaseLawDb = (
+  database: GatedTestDb,
+  onRead: () => void = () => undefined,
+) =>
   asTestRaw<CaseLawPublicReadDb>(
     async <T>(
       read: (tx: CaseLawPublicReadTransaction) => Promise<T>,

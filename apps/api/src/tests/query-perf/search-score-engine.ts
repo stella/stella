@@ -1,7 +1,13 @@
-import { Result } from "better-result";
+import { panic, Result } from "better-result";
 import { spyOn } from "bun:test";
 
+import { sleep } from "@stll/concurrency/sleep";
+
 import { caseLawSearchPhrasingInContext } from "@/api/handlers/case-law/decisions/search-telemetry";
+import {
+  type CorpusSearchAdmissionGate,
+  reportCorpusAdmissionWait,
+} from "@/api/lib/legal-search/corpus-index-admission";
 import { getCorpusIndexClient } from "@/api/lib/legal-search/corpus-index-client";
 
 import {
@@ -105,8 +111,67 @@ const createEngineChains = () => {
  * planted words it names, and records what every call asked for at the one
  * seam every search reaches the engine through.
  */
-export const installSearchScoreEngine = () => {
+type InstallSearchScoreEngineOptions = {
+  /**
+   * How long each call takes once admitted. Zero for the scorecard, whose
+   * work and depth need no timers; the timing mode sets it.
+   */
+  delayMs?: number;
+  /**
+   * A gate each call waits in before it is answered, as the client's own
+   * reads wait in the process's engine queue (the spies replace the client
+   * methods that hold it). Its lanes and callers are read from the calling
+   * search, and each wait is reported to the search like the client's.
+   */
+  admission?: CorpusSearchAdmissionGate;
+  /**
+   * Count decisions by the planted words a query names instead of the whole
+   * fixture, so few decisions hold every word of a two-word query and the
+   * per-word counts are read, as they are on a short real page.
+   */
+  countByTopic?: boolean;
+};
+
+/** Long enough that no fixture read gives up waiting for a slot. */
+const TIMING_ADMISSION_WAIT_MS = 60_000;
+
+export const installSearchScoreEngine = ({
+  delayMs = 0,
+  admission,
+  countByTopic = false,
+}: InstallSearchScoreEngineOptions = {}) => {
   const engine = getCorpusIndexClient(REQUEST_WORK_MANIFEST.cluster);
+  // Without a delay or a gate the answer settles within microtasks, which
+  // the depth relies on.
+  const served = async <T>(answer: () => T): Promise<T> => {
+    if (admission === undefined && delayMs === 0) {
+      return await Promise.resolve(answer());
+    }
+    const admitted =
+      admission === undefined
+        ? null
+        : await admission.acquire({
+            waitLimit: AbortSignal.timeout(TIMING_ADMISSION_WAIT_MS),
+            maxWaitMs: TIMING_ADMISSION_WAIT_MS,
+            signal: undefined,
+          });
+    if (admitted !== null) {
+      reportCorpusAdmissionWait(admitted.waitedMs);
+    }
+    if (admitted?.type === "refused") {
+      return panic(`A timed engine call was refused: ${admitted.reason}`);
+    }
+    try {
+      if (delayMs > 0) {
+        await sleep(delayMs);
+      }
+      return answer();
+    } finally {
+      admitted?.release();
+    }
+  };
+  const decisionsIn = (text: string) =>
+    countByTopic ? { value: answersTo(text).length } : undefined;
   const calls: SearchScoreEngineCall[] = [];
   const chains = createEngineChains();
   const spies = [
@@ -123,7 +188,7 @@ export const installSearchScoreEngine = () => {
           aggregations: 0,
           depth: chain.depth,
         });
-        const answer = await Promise.resolve(
+        const answer = await served(() =>
           Result.ok({
             numHits: answers.length,
             hits: answers.slice(from, from + size).map((hit, rank) => ({
@@ -150,7 +215,7 @@ export const installSearchScoreEngine = () => {
           depth: chain.depth,
         });
         const hits = answers.slice(from, from + maxHits);
-        const answer = await Promise.resolve(
+        const answer = await served(() =>
           Result.ok({
             numHits: answers.length,
             hits: hits.map(requestWorkHitFields),
@@ -174,9 +239,15 @@ export const installSearchScoreEngine = () => {
         aggregations: Object.keys(aggs).length,
         depth: chain.depth,
       });
-      const answer = await Promise.resolve(
-        Result.ok(requestWorkAggregations(Object.keys(aggs))),
-      );
+      const answer = await served(() => {
+        const aggregations = requestWorkAggregations(Object.keys(aggs));
+        const decisions = decisionsIn(query);
+        return Result.ok(
+          decisions !== undefined && "decisions" in aggregations
+            ? { ...aggregations, decisions }
+            : aggregations,
+        );
+      });
       chain.settle();
       return answer;
     }),
