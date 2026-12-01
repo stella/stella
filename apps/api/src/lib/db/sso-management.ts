@@ -41,13 +41,13 @@ import {
   admitSsoOidcConfig,
   admitSsoSamlConfig,
 } from "@/api/lib/db/sso-provider-config";
+import { ssoProviderKindOfIssuer } from "@/api/lib/db/sso-provider-kind";
 import {
   countOrganizationActiveSeats,
   listOrganizationPendingSsoMembers,
 } from "@/api/lib/db/sso-provisioning";
 import { isPgError, PG_ERROR } from "@/api/lib/pg-error";
 import { brandPersistedOrganizationId } from "@/api/lib/safe-id-boundaries";
-import { ssoProviderKindOfIssuer } from "@/api/lib/sso-provider-kind";
 import { isRecord } from "@/api/lib/type-guards";
 
 const domainTxtInstruction = (domain: string, token: string) => ({
