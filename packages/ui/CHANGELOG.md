@@ -1,5 +1,11 @@
 # @stll/ui
 
+## 0.93.1
+
+### Patch Changes
+
+- [#9663](https://github.com/stella/stella/pull/9663) [`ccec094`](https://github.com/stella/stella/commit/ccec094af05d5e333ec7b6badbb7b988c0564562) Thanks [@jan-kubica](https://github.com/jan-kubica)! - `Textarea` with `maxRows` now keeps `rows` lines as its minimum height (never more than `maxRows`), so an empty field that grows with its content shows its whole placeholder.
+
 ## 0.93.0
 
 ### Minor Changes

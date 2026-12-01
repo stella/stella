@@ -1,5 +1,11 @@
 # @stll/cli
 
+## 8.9.2
+
+### Patch Changes
+
+- [#9784](https://github.com/stella/stella/pull/9784) [`dec2a07`](https://github.com/stella/stella/commit/dec2a0725bd636f300b9913b8f398725b5e4c32c) Thanks [@jan-kubica](https://github.com/jan-kubica)! - Invoice updates accept `advanceDeductions`, the paid advances a draft final invoice deducts.
+
 ## 8.9.1
 
 ### Patch Changes
