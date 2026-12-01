@@ -257,7 +257,7 @@ test("where policy keeps details off, the row says so and offers nothing to turn
   ).toBe(false);
 });
 
-test("where policy keeps browser titles off, a browser offers no titles and the list says who decided", async () => {
+test("where policy keeps browser titles off, the browser recording choice is disabled and the list says who decided", async () => {
   const { findByRole, findByText } = await renderPane({
     readable: true,
     captureDetails: true,
@@ -270,12 +270,12 @@ test("where policy keeps browser titles off, a browser offers no titles and the 
   });
   expect(group.getAttribute("aria-describedby")).toBe(note.id);
   const titles = [...group.querySelectorAll("button")].find(
-    (button) => button.textContent === messages.captureModeTitles,
+    (button) => button.textContent === messages.captureModeBrowserTitles,
   );
   expect(titles?.disabled).toBe(true);
 });
 
-test("without the browser policy, a browser can still be chosen for titles", async () => {
+test("without the browser policy, a browser can still be chosen for tab titles and sites", async () => {
   const { findByRole, queryByText } = await renderPane({
     readable: true,
     captureDetails: true,
@@ -287,7 +287,7 @@ test("without the browser policy, a browser can still be chosen for titles", asy
   });
   expect(queryByText(messages.browserTitlesManaged)).toBeNull();
   const titles = [...group.querySelectorAll("button")].find(
-    (button) => button.textContent === messages.captureModeTitles,
+    (button) => button.textContent === messages.captureModeBrowserTitles,
   );
   expect(titles?.disabled).toBe(false);
 });

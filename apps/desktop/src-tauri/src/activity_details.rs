@@ -375,19 +375,6 @@ fn read_focused_window(owner: WindowOwner, process_id: i64) -> Option<WindowDeta
   Some(WindowDetails::default())
 }
 
-/// Validates a host-only value at local settings and draft boundaries.
-pub(crate) fn is_browser_host(value: &str) -> bool {
-  value.len() <= 253
-    && !value.ends_with('.')
-    && value.bytes().all(|byte| {
-      byte.is_ascii_lowercase()
-        || byte.is_ascii_digit()
-        || matches!(byte, b'.' | b'-' | b'_' | b'[' | b']' | b':')
-    })
-    && tauri::Url::parse(&format!("https://{value}/"))
-      .is_ok_and(|url| url.host_str() == Some(value))
-}
-
 /// The foreground app's window details, or `None` when the read failed.
 pub fn capture(
   foreground: &ForegroundApp,

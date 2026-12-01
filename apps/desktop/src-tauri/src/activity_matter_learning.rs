@@ -134,7 +134,7 @@ fn valid_rule_pattern(field: MatterRuleField, op: MatterRuleOp, value: &str) -> 
   }
   match (field, op) {
     (MatterRuleField::BrowserHost, MatterRuleOp::Domain) => {
-      crate::activity_details::is_browser_host(value)
+      crate::browser_host::is_canonical_host(value)
     }
     (MatterRuleField::BrowserHost, _) | (_, MatterRuleOp::Domain) => false,
     _ => true,

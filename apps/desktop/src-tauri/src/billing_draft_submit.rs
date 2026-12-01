@@ -88,7 +88,7 @@ impl DraftRequest {
             || evidence
               .browser_hosts
               .iter()
-              .any(|host| !crate::activity_details::is_browser_host(host))
+              .any(|host| !crate::browser_host::is_canonical_host(host))
         })
       })
     {

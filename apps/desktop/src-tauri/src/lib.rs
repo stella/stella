@@ -26,6 +26,7 @@ mod billing_draft_commands;
 mod billing_draft_settings;
 mod billing_draft_submit;
 mod bridge;
+mod browser_host;
 mod calendar_commands;
 mod calendar_read;
 mod chatgpt_auth;
