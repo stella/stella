@@ -455,7 +455,7 @@ it, and add it here in the same change that adds it to `packages/ui`.
 - `TableChart` `xMode`: `category`, `numeric`
 - `TableHeader` `surface`: `muted`, `plain`
 - `TabsList` `variant`: `default`, `underline`
-- `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `rowTitle`, `section`, `title`
+- `TaskName`, `Text` `variant`: `badge`, `body`, `button`, `caption`, `display`, `error`, `headline`, `label`, `link`, `rowTitle`, `section`, `title`
 - `TextMark` `state`: `active`, `matched`, `rest`
 - `TextMark` `tone`: `destructive`, `muted`, `option-green`, `option-purple`, `option-red`, `option-sky`, `option-violet`, `option-yellow`, `success`, `warning`
 - `TextMark` `variant`: `dotted`, `fill`, `strike`, `underline`, `wavy`

@@ -229,7 +229,7 @@ test("the stored name projection preserves empty task names", async () => {
   const migration = readFileSync(
     nodePath.join(
       DRIZZLE_DIR,
-      "20261201140746_task_display_name",
+      "20261201195700_task_display_name",
       "migration.sql",
     ),
     "utf-8",

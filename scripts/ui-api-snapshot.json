@@ -2461,6 +2461,20 @@
     "TableHeader.surface": ["muted", "plain"],
     "TableRow.tone": ["default", "muted"],
     "TabsList.variant": ["default", "underline"],
+    "TaskName.variant": [
+      "badge",
+      "body",
+      "button",
+      "caption",
+      "display",
+      "error",
+      "headline",
+      "label",
+      "link",
+      "rowTitle",
+      "section",
+      "title"
+    ],
     "Text.variant": [
       "badge",
       "body",
